@@ -188,6 +188,6 @@ export function browserTabAfterClose(
   const gone = new Set(closed);
   const at = order.findIndex(tab => tab.id === activeId);
   if (at < 0) return undefined;
-  const next = order.slice(at + 1).find(tab => !gone.has(tab.id));
-  return (next ?? order.slice(0, at).findLast(tab => !gone.has(tab.id)))?.id;
+  const stays = (tab: BrowserPageTab) => !gone.has(tab.id);
+  return (order.slice(at + 1).find(stays) ?? order.slice(0, at).filter(stays).at(-1))?.id;
 }

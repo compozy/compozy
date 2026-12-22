@@ -1,5 +1,9 @@
 import { useState } from "react";
-import { browserTabLayout, type BrowserPageTab } from "../lib/browser-tab-groups";
+import {
+  browserTabAfterClose,
+  browserTabLayout,
+  type BrowserPageTab,
+} from "../lib/browser-tab-groups";
 import type { BrowserTabsFixture } from "./browser-tabs";
 
 /** How long the daemon takes to refuse a close. */
@@ -16,10 +20,7 @@ export function usePreviewTabs(fixture: BrowserTabsFixture) {
     setTabs(current => current.map(tab => (tab.id === id ? { ...tab, ...fields } : tab)));
   const close = (ids: string[]) => {
     const { order } = browserTabLayout(tabs);
-    const stays = order.filter(tab => !ids.includes(tab.id));
-    const at = order.findIndex(tab => tab.id === activeId);
-    if (activeId && ids.includes(activeId))
-      setActiveId((order.slice(at).find(tab => stays.includes(tab)) ?? stays.at(-1))?.id);
+    setActiveId(browserTabAfterClose(order, activeId, ids));
     const gone = tabs.filter(tab => ids.includes(tab.id));
     const stuck = gone.filter(tab => fixture.stuck?.includes(tab.id));
     setTabs(tabs.filter(tab => !ids.includes(tab.id)));
@@ -34,7 +35,12 @@ export function usePreviewTabs(fixture: BrowserTabsFixture) {
     const at = afterId
       ? rest.findIndex(tab => tab.id === afterId) + 1
       : rest.findIndex(tab => tab.group.key === moved.group.key && tab.pinned === moved.pinned);
-    setTabs(rest.toSpliced(at, 0, moved).map((tab, position) => ({ ...tab, position })));
+    setTabs(
+      [...rest.slice(0, at), moved, ...rest.slice(at)].map((tab, position) => ({
+        ...tab,
+        position,
+      }))
+    );
   };
   const select = (id: string) => {
     setActiveId(id);
