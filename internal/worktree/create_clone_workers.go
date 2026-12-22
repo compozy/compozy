@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -24,6 +25,7 @@ func (s *Service) cloneEntries(
 	raw []byte,
 ) int {
 	createCloneParents(ctx, target, entries)
+	directories := donorDirectories(ctx, donor, entries)
 	workers, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var next atomic.Int64
@@ -37,7 +39,7 @@ func (s *Service) cloneEntries(
 					return
 				}
 				entry := entries[i]
-				if !entry.regular || excluded[entry.path] {
+				if !entry.regular || excluded[entry.path] || !directories[path.Dir(entry.path)] {
 					continue
 				}
 				stat, ok, err := s.cloneEntry(ctx, donor, target, modes, entry)
@@ -144,6 +146,32 @@ func hashClone(ctx context.Context, file *os.File, size int64) ([]byte, error) {
 		}
 	}
 	return hash.Sum(nil), nil
+}
+
+// donorDirectories reports which index directories are real directories in the donor.
+// Git treats a file behind a symlinked directory as deleted, so it is not a file of the donor checkout.
+func donorDirectories(ctx context.Context, donor string, entries []indexEntry) map[string]bool {
+	known := map[string]bool{".": true}
+	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return known
+		}
+		isDonorDirectory(donor, path.Dir(entry.path), known)
+	}
+	return known
+}
+
+func isDonorDirectory(donor, dir string, known map[string]bool) bool {
+	if result, ok := known[dir]; ok {
+		return result
+	}
+	result := isDonorDirectory(donor, path.Dir(dir), known)
+	if result {
+		info, err := os.Lstat(filepath.Join(donor, filepath.FromSlash(dir)))
+		result = err == nil && info.IsDir()
+	}
+	known[dir] = result
+	return result
 }
 
 func createCloneParents(ctx context.Context, target string, entries []indexEntry) {

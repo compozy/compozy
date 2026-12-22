@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/compozy/compozy/internal/config"
 )
@@ -41,6 +43,44 @@ func TestCloneIndex(t *testing.T) {
 		if clonePathsCollide(ctx, root, entries) {
 			t.Fatal("canceled scan reported collision")
 		}
+	})
+
+	t.Run("Should join canceled clone workers before returning", func(t *testing.T) {
+		t.Parallel()
+		const name = "joined"
+		donor, target := t.TempDir(), t.TempDir()
+		if err := os.WriteFile(filepath.Join(donor, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		raw := makeCloneIndexFixture(name)
+		entries, err := parseIndexFiles(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			release := make(chan struct{})
+			service := &Service{cloneFile: func(string, string) error {
+				cancel()
+				<-release
+				return ctx.Err()
+			}}
+			var returned atomic.Bool
+			go func() {
+				service.cloneEntries(ctx, donor, target, cloneModes{}, entries, nil, raw)
+				returned.Store(true)
+			}()
+			synctest.Wait()
+			if returned.Load() {
+				t.Error("cloneEntries returned while a worker was active")
+			}
+			close(release)
+			synctest.Wait()
+			if !returned.Load() {
+				t.Error("cloneEntries did not return after its worker finished")
+			}
+		})
 	})
 
 	t.Run("Should clear only accepted entries with an unaccepted hard link", func(t *testing.T) {

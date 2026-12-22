@@ -4280,6 +4280,7 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		for _, path := range []string{"edited", "deleted", "exec", "private", "readonly", "corrupt"} {
 			writeCloneFixture(t, root, path, "committed\n", 0o644)
 		}
+		writeCloneFixture(t, root, "redirected/nested/file", "committed\n", 0o644)
 		f.git(root, "add", ".")
 		f.git(root, "commit", "-m", "donor fixture")
 		plain := createCloneFixture(t, f, "Plain", "")
@@ -4293,12 +4294,23 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			}
 		}
 		writeCloneFixture(t, root, "untracked", "private", 0o600)
+		redirected := filepath.Join(root, "redirected")
+		outside := filepath.Join(t.TempDir(), "outside")
+		if err := os.Rename(redirected, outside); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, redirected); err != nil {
+			t.Fatal(err)
+		}
 		index := filepath.Join(root, ".git/index")
 		before, err := os.ReadFile(index)
 		if err != nil {
 			t.Fatal(err)
 		}
 		f.service.cloneFile = func(src, dst string) error {
+			if strings.Contains(filepath.ToSlash(src), "/redirected/") {
+				t.Errorf("cloned a file behind a symlinked donor directory: %s", src)
+			}
 			if err := copyCloneFixture(src, dst); err != nil {
 				return err
 			}
@@ -4487,15 +4499,13 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("Should join canceled workers before rollback", func(t *testing.T) {
+	t.Run("Should roll back a canceled clone checkout", func(t *testing.T) {
 		t.Parallel()
 		f, _ := newCloneIntegrationFixture(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		checkoutPath := filepath.Join(f.worktreesRoot, "canceled-clone-checkout")
 		var active atomic.Int64
-		rollbackStarted := make(chan struct{})
-		signalRollback := sync.OnceFunc(func() { close(rollbackStarted) })
 		f.service.cloneFile = func(src, dst string) error {
 			if filepath.Base(dst) == "probe" {
 				return copyCloneFixture(src, dst)
@@ -4514,11 +4524,6 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 				t.Error(listing)
 			}
 			cancel()
-			// Stay active so a rollback that does not join the workers observes this one.
-			select {
-			case <-rollbackStarted:
-			case <-time.After(500 * time.Millisecond):
-			}
 			return copyCloneFixture(src, dst)
 		}
 		rollbacks := 0
@@ -4530,7 +4535,6 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 					if count := active.Load(); count != 0 {
 						t.Errorf("active workers at rollback = %d, want 0", count)
 					}
-					signalRollback()
 				}
 				return nil
 			},
