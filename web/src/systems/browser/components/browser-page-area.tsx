@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import { useDocumentVisible } from "@/hooks/use-document-visible";
 import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
 import type { BrowserTab } from "../types";
 import { BrowserAgentLayer } from "./browser-agent-layer";
@@ -23,6 +24,8 @@ interface PageAreaProps {
 /** The page of a tab and all that covers it. */
 export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps) {
   const { editor } = view;
+  const documentVisible = useDocumentVisible();
+  const shown = documentVisible && app.visible !== false && view.passive.stream?.connected === true;
   return (
     <div className="@container/annotation relative flex size-full min-h-0 min-w-0 overflow-hidden">
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -34,6 +37,7 @@ export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps)
           onResize={view.resize.mutate}
           // A page with an open dialog does not answer a new size.
           driving={view.driving && !tab.pending_dialog}
+          shown={shown}
           onClose={() => view.setDevice(false)}
         >
           <BrowserPageSurface app={app} tab={tab} view={view} page={page} onTake={onTake} />

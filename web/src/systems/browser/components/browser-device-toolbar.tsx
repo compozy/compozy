@@ -24,6 +24,11 @@ export interface BrowserDeviceToolbarProps {
   children?: ReactNode;
   zoom?: number;
   driving?: boolean;
+  /**
+   * This window is on screen and has the stream of the page. Two windows of one operator both
+   * drive, so without this check each one would answer the size of the other without end.
+   */
+  shown?: boolean;
 }
 type Dimensions = ReturnType<typeof useDimensions>;
 
@@ -35,10 +40,15 @@ export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
   const dimensions = useDimensions(props, { mode: "fill", width: nextWidth, height: nextHeight });
   const { size, invalid } = dimensions;
   const { width, height } = invalid ? viewport : size;
-  const { driving, onResize } = props;
+  const { driving, shown = true, onResize } = props;
   const [attempt, setAttempt] = useState(0);
   const lastFill = useRef<string | undefined>(undefined);
   useEffect(() => {
+    if (!shown) {
+      // Another window can change the size now, so the return sends this one again.
+      lastFill.current = undefined;
+      return;
+    }
     // The stream handles Fill on a free page. A resize action would claim it.
     if (
       !driving ||
@@ -78,6 +88,7 @@ export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
     attempt,
     zoom,
     driving,
+    shown,
     readOnly,
     open,
     viewport.mode,
