@@ -39,9 +39,18 @@ func TestBrowserMediaChromium(t *testing.T) {
 		t.Parallel()
 		m, agent, _ := chromiumService(t)
 		ctx := t.Context()
-		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			fmt.Fprint(w, `<!doctype html><style>body{margin:0}a,div{display:block;height:60px}</style>
-				<a href="/target">Link</a><div>Page menu</div>
+		var photo bytes.Buffer
+		requireOK(t, png.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 60, 60))))
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/photo.png" {
+				w.Header().Set("Content-Type", "image/png")
+				if _, err := w.Write(photo.Bytes()); err != nil {
+					t.Errorf("Cannot serve the image: %v", err)
+				}
+				return
+			}
+			fmt.Fprint(w, `<!doctype html><style>body{margin:0}a,div,img{display:block;height:60px}</style>
+				<a href="/target">Link</a><div>Page menu</div><img src="/photo.png" alt="">
 				<script>window.cancelled = 0;
 				document.addEventListener("contextmenu", e=>{
 				  if (e.target.tagName === "DIV") { e.preventDefault(); window.cancelled++; }
@@ -106,6 +115,15 @@ func TestBrowserMediaChromium(t *testing.T) {
 			menus[0].ID == "" || s.tab.control.Observe() != before || before.Owner != agent.OwnerKey() {
 			t.Fatalf("Unexpected menu or owner: %+v", menus)
 		}
+		press(140)
+		menus = read()
+		if len(menus) != 1 || menus[0].Target != "image" || menus[0].URL != site.URL+"/photo.png" {
+			t.Fatal("The image did not receive its own menu.")
+		}
+		raw, err := json.Marshal(menuRequest{Type: inputContextAction, ID: menus[0].ID, Action: menuSaveImage})
+		requireOK(t, err)
+		requireOK(t, s.Handle(ctx, raw))
+		expectMenuDownload(t, s, human, before, photo.Bytes())
 	})
 	t.Run(
 		"Should apply the fill size and density before the first frame on both tabs of a profile",
@@ -1040,4 +1058,34 @@ func TestBrowserMediaChromium(t *testing.T) {
 			t.Fatalf("retained = %d, last = %q", len(rows), data)
 		}
 	})
+}
+
+func expectMenuDownload(t *testing.T, s *Stream, human Actor, before ControlState, want []byte) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var event struct {
+		mediaNotice
+		AutoSave bool `json:"auto_save"`
+	}
+	requireOK(t, s.tab.until(ctx, func() (bool, error) {
+		messages, err := s.window.Flush(time.Now())
+		for _, message := range messages {
+			if json.Unmarshal(message.Data, &event) == nil && event.Type == mediaDownload && event.DownloadID != "" {
+				return true, err
+			}
+		}
+		return false, err
+	}))
+	if event.AutoSave || event.Name != "photo.png" || s.tab.control.Observe() != before {
+		t.Fatal("The image download changed control or bypassed the download policy.")
+	}
+	file, err := s.tab.manager.Download(ctx, human, s.tab.id, event.DownloadID)
+	requireOK(t, err)
+	got, err := io.ReadAll(io.LimitReader(file.Body, int64(len(want))+1))
+	requireOK(t, file.Body.Close())
+	requireOK(t, err)
+	if !bytes.Equal(got, want) {
+		t.Fatal("The download did not contain the menu image.")
+	}
 }
