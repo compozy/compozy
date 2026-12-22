@@ -97,7 +97,13 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 	if _, ok := docs["_tests.md"]; !ok {
 		result.Warnings = append(result.Warnings, "The test document is missing or unreadable")
 	}
-	if err := writeOverviewPage(ctx, result.Path, page, mode); err != nil {
+	err = writeOverviewPage(ctx, result.Path, page, mode)
+	if errors.Is(err, fileutil.ErrPublishedNotDurable) {
+		// The new page is in place, so an error would make the author think that the old page is still there.
+		result.Warnings = append(result.Warnings, "The page is published, but the disk did not confirm the write")
+		return result, nil
+	}
+	if err != nil {
 		return result, fmt.Errorf("publish overview: %w", err)
 	}
 	return result, nil

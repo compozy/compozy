@@ -79,6 +79,9 @@ func TestOverviewValidation(t *testing.T) {
 		if err := os.Rename(overviewFixture(t), dir); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.Mkdir(filepath.Join(dir, "adrs", "notes.md"), 0o700); err != nil {
+			t.Fatal(err)
+		}
 		docs, _, err := overviewDocuments(t.Context(), dir)
 		if err != nil || len(docs["adrs/ADR-001.md"]) == 0 {
 			t.Fatalf("documents = %v, error = %v", docs, err)
@@ -90,6 +93,9 @@ func TestOverviewValidation(t *testing.T) {
 		cancel()
 		if _, _, err := overviewDocuments(ctx, dir); !errors.Is(err, context.Canceled) {
 			t.Fatalf("read error = %v", err)
+		}
+		if _, _, err := overviewADRNames(ctx, dir); !errors.Is(err, context.Canceled) {
+			t.Fatalf("ADR list error = %v", err)
 		}
 		if _, _, err := prepareOverviewStamp(
 			ctx,

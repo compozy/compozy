@@ -92,29 +92,33 @@ func overviewTestCount(ids map[string]bool) overview.TestCount {
 }
 
 // overviewADRNames lists the ADR files and reports whether all users can traverse their directory.
-func overviewADRNames(dir string) ([]string, bool, error) {
-	path := filepath.Join(dir, "adrs")
-	info, err := os.Lstat(path)
+// It uses one directory handle that does not follow links, because a link can lead outside the workspace.
+func overviewADRNames(ctx context.Context, dir string) (names []string, traversable bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	directory, err := fileutil.OpenDirectory(filepath.Join(dir, "adrs"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, true, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
-	// A link can lead outside the workspace, so its entries must not be listed.
-	if info.Mode()&fs.ModeSymlink != 0 {
-		return nil, false, fileutil.ErrSymlink
-	}
-	entries, err := os.ReadDir(path)
+	defer func() { err = errors.Join(err, directory.Close()) }()
+	info, err := directory.Stat()
 	if err != nil {
 		return nil, false, err
 	}
-	var names []string
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
-			names = append(names, filepath.Join("adrs", entry.Name()))
+	entries, err := directory.ReadDir()
+	if err != nil {
+		return nil, false, err
+	}
+	for _, name := range entries {
+		if strings.HasSuffix(name, ".md") {
+			names = append(names, filepath.Join("adrs", name))
 		}
 	}
+	slices.Sort(names)
 	return names, info.Mode().Perm()&0o011 == 0o011, nil
 }
 
@@ -124,7 +128,7 @@ func overviewDocuments(ctx context.Context, dir string) (map[string][]byte, os.F
 		return nil, mode, fmt.Errorf("read source documents: %w", err)
 	}
 	names := []string{"_spec.md", "_user_stories.md", "_tests.md", "_slices.md", "_dx.md", "_uiux.md"}
-	adrs, traversable, err := overviewADRNames(dir)
+	adrs, traversable, err := overviewADRNames(ctx, dir)
 	if err != nil {
 		return nil, mode, fmt.Errorf("list ADR documents: %w", err)
 	}
@@ -139,7 +143,10 @@ func overviewDocuments(ctx context.Context, dir string) (map[string][]byte, os.F
 		}
 		data, info, err := fileutil.ReadRegularFile(filepath.Join(dir, name))
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) || (name == "_tests.md" && errors.Is(err, fs.ErrPermission)) {
+			// A subdirectory of adrs can have a name that ends in .md.
+			nested := errors.Is(err, fileutil.ErrDirectory) && slices.Contains(adrs, name)
+			if nested || errors.Is(err, fs.ErrNotExist) ||
+				(name == "_tests.md" && errors.Is(err, fs.ErrPermission)) {
 				continue
 			}
 			return nil, mode, fmt.Errorf("read source %s: %w", name, err)
