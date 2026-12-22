@@ -2,8 +2,10 @@ package globaldb
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -100,5 +102,44 @@ func BenchmarkRuntimeCatalogFacets(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// Home repeats this read while it is open. The ledger does not change between two iterations.
+func BenchmarkRuntimeOverviewPoll(b *testing.B) {
+	const rows = 8000
+	ctx := b.Context()
+	db := runtimeCatalogFixture(b)
+	since := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	summaries := make([]store.EventSummary, rows)
+	for i := range summaries {
+		eventType := "agent.message"
+		if i%4 == 0 {
+			eventType = "hook.dispatch.complete"
+		}
+		summaries[i] = store.EventSummary{
+			ID: fmt.Sprintf("overview-%05d", i), ProfileID: store.DefaultProfileID,
+			SessionID: "perf-session-0000", WorkspaceID: "ws-perf", Type: eventType, AgentName: "coder",
+			Outcome: "success", Summary: "event", Timestamp: since.Add(time.Duration(i) * 2 * time.Minute),
+		}
+	}
+	if err := db.WriteEventSummaries(ctx, summaries); err != nil {
+		b.Fatal(err)
+	}
+	query := store.OverviewSinceQuery{ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, Since: since}
+	b.ReportAllocs()
+	for b.Loop() {
+		buckets, err := db.CountEventsByHourWeekday(ctx, query)
+		if err != nil {
+			b.Fatal(err)
+		}
+		events := 0
+		for _, bucket := range buckets {
+			events += bucket.Events
+		}
+		hooks, err := db.CountHookDispatchesSince(ctx, query)
+		if err != nil || events != rows || hooks.Runs != rows/4 {
+			b.Fatalf("events=%d hooks=%+v error=%v", events, hooks, err)
+		}
 	}
 }
