@@ -217,7 +217,8 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 		info.PendingFileChoosers = []FileChooser{}
 		info.PendingDialog = nil
 		t := &liveTab{
-			incarnation:       m.nextPage.Add(1),
+			incarnation: m.nextPage.Add(1),
+			anchor:      old.anchor, homeKnown: true,
 			requestedRuntime:  target,
 			profileGeneration: old.profileGeneration + 1,
 			createdAfter:      old.createdAfter,

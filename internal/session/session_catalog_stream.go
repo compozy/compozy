@@ -102,6 +102,7 @@ type CatalogEvent struct {
 	DeletedSession           *Info
 	InstanceID               string
 	NameChanged              bool
+	ActivityOnly             bool
 	ExecutionLocationChanged bool
 	Sequence                 int64
 	Name                     CatalogEventName
@@ -234,6 +235,21 @@ func (m *Manager) SubscribeSessionCatalogEvents(
 	return broadcaster.subscribe(ctx, scope)
 }
 
+type catalogObserver struct {
+	extension bool
+	notify    func(CatalogEvent)
+}
+
+// AddSessionCatalogObserver installs a manager-lifetime observer for session and side chat changes.
+func (m *Manager) AddSessionCatalogObserver(observe func(CatalogEvent)) {
+	if observe == nil {
+		return
+	}
+	m.catalogEventsMu.Lock()
+	defer m.catalogEventsMu.Unlock()
+	m.catalogObservers = append(m.catalogObservers, catalogObserver{notify: observe})
+}
+
 func (m *Manager) publishSessionCatalogEvent(event CatalogEvent) {
 	m.publishSessionCatalogEventCount(event)
 }
@@ -245,7 +261,7 @@ func (m *Manager) publishSessionCatalogEventCount(event CatalogEvent) int {
 	m.statusSummaryGen.Add(1)
 	m.catalogEventsMu.Lock()
 	broadcaster := m.catalogEvents
-	observe := m.extensionCatalogObserver
+	observers := m.catalogObservers
 	m.catalogEventsMu.Unlock()
 	published := 0
 	if broadcaster != nil {
@@ -253,8 +269,12 @@ func (m *Manager) publishSessionCatalogEventCount(event CatalogEvent) int {
 		catalogEvent.DeletedSession = nil
 		published = broadcaster.publish(catalogEvent)
 	}
-	if observe != nil && event.Name == CatalogEventNameChanged && event.SessionID != "" {
-		observe(event)
+	if event.SessionID != "" {
+		for _, observer := range observers {
+			if event.Name == CatalogEventNameChanged || (!observer.extension && event.Name == CatalogEventNameSide) {
+				observer.notify(event)
+			}
+		}
 	}
 	return published
 }
@@ -263,7 +283,9 @@ func (m *Manager) publishSessionCatalogWakeForEvent(session *Session, event acp.
 	if session == nil || !catalogWakeEventType(event.Type) {
 		return
 	}
-	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.Info()))
+	change := sessionCatalogEventFromInfo(CatalogEventUpserted, session.Info())
+	change.ActivityOnly = event.Type != acp.EventTypeDone && event.Type != acp.EventTypeError
+	m.publishSessionCatalogEvent(change)
 }
 
 // PublishHistoryCleanupChanged wakes every catalog subscriber of one profile
@@ -287,7 +309,9 @@ func (m *Manager) PublishSessionCatalogChanged(ctx context.Context, sessionID st
 	if err != nil || info == nil {
 		return
 	}
-	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, info))
+	change := sessionCatalogEventFromInfo(CatalogEventUpserted, info)
+	change.ActivityOnly = true
+	m.publishSessionCatalogEvent(change)
 }
 
 func sessionCatalogEventFromInfo(kind CatalogEventKind, info *Info) CatalogEvent {

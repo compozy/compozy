@@ -38,6 +38,9 @@ type ServiceConfig struct {
 
 type Manager struct {
 	nextPage         atomic.Uint64
+	groups           map[SessionScope]groupHistory
+	pending          map[pageKey]*liveTab
+	placements       sync.Mutex
 	catalog          catalogStream
 	recentlyClosed   []closedTab
 	cleanup          sync.WaitGroup
@@ -54,6 +57,10 @@ type Manager struct {
 
 type liveTab struct {
 	incarnation       uint64
+	anchor            string
+	homeVersion       uint64 // Manager.mu protects the pending-open fence.
+	homeKnown         bool
+	shelvedAt         int64
 	attachingPage     uint64
 	profileGeneration int64
 	createdAfter      int64
@@ -116,6 +123,7 @@ func NewService(options *ServiceConfig) *Manager {
 	cfg.initRuntime()
 	m := &Manager{
 		cfg:              cfg,
+		pending:          make(map[pageKey]*liveTab),
 		tabs:             make(map[string]*liveTab),
 		pendingLoopOpens: make(map[string]pendingLoopOpen),
 		dormant:          make(map[string]dormantTab),

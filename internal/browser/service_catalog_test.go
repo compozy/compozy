@@ -49,7 +49,8 @@ func TestBrowserCatalogStream(t *testing.T) {
 			m.publishReveal(RevealEvent{WorkspaceID: "ws", ProfileID: "p", TabID: "tab", ExpiresIn: 10 * time.Second})
 			for i, kind := range []string{"upserted", "upserted", "upserted", "removed", "browser_reveal"} {
 				got := <-events
-				if got.Kind != kind || got.HomeChanged != (i == 1 || i == 2) || (i == 2 && got.PreviousHomeSessionID != "home") ||
+				if got.Kind != kind || got.HomeChanged != (i == 1 || i == 2) ||
+					(i == 2 && got.PreviousHomeSessionID != "home") ||
 					(i == 4 && (got.Reveal == nil || got.EventID != "")) ||
 					(i != 4 && got.Cursor.Seq != uint64(i+2)) {
 					t.Fatal(i, got)

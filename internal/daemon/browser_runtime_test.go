@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net"
@@ -15,11 +16,16 @@ import (
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/clientstate"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/vault"
+	"github.com/compozy/compozy/internal/windowmanager"
+	"github.com/compozy/compozy/internal/windowmanager/statekeys"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -502,4 +508,286 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			t.Fatal("The relay survived nonce replay.")
 		}
 	})
+}
+
+type browserSessionRegistry struct {
+	Registry
+	retained string
+	child    store.SessionSubagent
+}
+
+func (r browserSessionRegistry) SessionInstanceID(_ context.Context, id string) (string, error) {
+	if id == r.retained {
+		return "", nil
+	}
+	return "", store.ErrSessionNotFound
+}
+
+func (r browserSessionRegistry) GetSubagentByChild(_ context.Context, id string) (store.SessionSubagent, error) {
+	if r.child.ChildSessionID == nil || *r.child.ChildSessionID != id {
+		return store.SessionSubagent{}, store.ErrSubagentNotFound
+	}
+	return r.child, nil
+}
+
+func TestBrowserSessionDirectory(t *testing.T) {
+	t.Parallel()
+	team := func(id, parent string, kind store.LineageKind) *session.Info {
+		return &session.Info{ID: id, Name: id, ProfileID: "profile", WorkspaceID: "project",
+			Lineage: &store.SessionLineage{ParentSessionID: parent, Kind: kind}}
+	}
+	infos := []*session.Info{
+		team("root", "", store.LineageKindRoot),
+		team("side", "root", store.LineageKindSide),
+		team("recovery", "side", store.LineageKindRecovery),
+		team("move", "recovery", store.LineageKindMove),
+		team("fork", "root", store.LineageKindFork),
+		team("continue", "root", store.LineageKindContinue),
+		team("child", "fork", store.LineageKindSpawn),
+		team("cross", "foreign", store.LineageKindProvenance),
+		team("other", "different", store.LineageKindSpawn),
+		team("cycle", "cycle", store.LineageKindSpawn),
+		team("broken", "retained", store.LineageKindSpawn),
+		{ID: "foreign", ProfileID: "profile", WorkspaceID: "other"},
+		{ID: "different", ProfileID: "private", WorkspaceID: "project"},
+		{ID: "user", ProfileID: "profile", State: session.StateStopped},
+		{
+			ID:        "user-child",
+			ProfileID: "profile",
+			Lineage: &store.SessionLineage{
+				ParentSessionID: "user",
+				Kind:            store.LineageKindSpawn,
+				SpawnRole:       store.SubagentSpawnRole,
+			},
+		},
+	}
+	dir := browserSessionDirectory{
+		&bootState{sessions: &fakeSessionManager{infos: infos}, registry: browserSessionRegistry{
+			retained: "retained",
+			child:    store.SessionSubagent{ChildSessionID: new("user-child"), Status: store.SubagentStatusCompleted},
+		}},
+	}
+	scope := browser.SessionScope{ProfileID: "profile", WorkspaceID: "project"}
+	for id, want := range map[string]string{
+		"root": "root", "side": "root", "recovery": "root", "move": "root", "fork": "fork", "continue": "continue",
+		"child": "fork", "cross": "cross", "other": "other", "foreign": "", "different": "",
+	} {
+		t.Run("Should resolve the scoped home of "+id, func(t *testing.T) {
+			t.Parallel()
+			got, err := dir.Home(t.Context(), scope, id)
+			if err != nil || got.ID != want || got.Name != want {
+				t.Fatalf("Home(%s) = %+v, %v, want %s", id, got, err, want)
+			}
+		})
+	}
+	t.Run("Should map User sessions and describe only their known facts", func(t *testing.T) {
+		t.Parallel()
+		user := browser.SessionScope{ProfileID: "profile", WorkspaceID: "@user"}
+		home, err := dir.Home(t.Context(), user, "user-child")
+		if err != nil || home.ID != "user" || !home.Finished {
+			t.Fatalf("User home = %+v, %v", home, err)
+		}
+		facts, err := dir.Describe(t.Context(), user, []string{"user", "user-child", "root", "missing", "user"})
+		if moved, ok := facts["root"]; err != nil || len(facts) != 3 || !ok || moved != (browser.SessionFact{}) ||
+			!facts["user-child"].Finished || facts["user"] != home {
+			t.Fatalf("User facts = %+v, %v", facts, err)
+		}
+	})
+	t.Run("Should distinguish deletion from incomplete or cyclic lineage", func(t *testing.T) {
+		t.Parallel()
+		if _, err := dir.Home(t.Context(), scope, "missing"); !errors.Is(err, browser.ErrSessionUnknown) {
+			t.Fatalf("Missing session = %v", err)
+		}
+		for _, id := range []string{"cycle", "retained", "broken"} {
+			if _, err := dir.Home(t.Context(), scope, id); err == nil || errors.Is(err, browser.ErrSessionUnknown) {
+				t.Fatalf("Home(%s) = %v", id, err)
+			}
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := dir.Describe(ctx, scope, []string{"root"}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Canceled lookup = %v", err)
+		}
+	})
+}
+
+// The daemon must resolve current ancestry before it can migrate saved windows.
+func TestBrowserSessionBoot(t *testing.T) {
+	t.Parallel()
+	f := newDaemonWindowManagerFixture(t)
+	ctx := t.Context()
+	const profile = testWindowManagerProfileID
+	ws := f.workspace.ID
+	parent := &session.Info{ID: "parent", ProfileID: profile, WorkspaceID: ws}
+	child := &session.Info{ID: "child", ProfileID: profile, WorkspaceID: ws,
+		Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: parent.ID}}
+	leaf := &session.Info{ID: "leaf", ProfileID: profile, WorkspaceID: ws,
+		Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: child.ID}}
+	state := &bootState{logger: discardLogger(), workspaceResolver: f.resolver, registry: browserSessionRegistry{},
+		sessions: &fakeSessionManager{infos: []*session.Info{parent, child, leaf}}}
+	state.windowManagers = f.registry
+	pool, err := newTerminalDatabasePool(f.homePaths.HomeDir, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := pool.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	db, err := pool.Open(ctx, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{homePaths: f.homePaths}
+	boot := func() {
+		mgr := browser.NewService(&browser.ServiceConfig{Database: pool.Open, Sessions: browserSessionDirectory{state}})
+		t.Cleanup(func() {
+			if err := mgr.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		state.browser = &browserRuntime{Manager: mgr, db: pool}
+		d.reconcileBrowserProfile(ctx, state, profile, []string{ws})
+	}
+	save := func(id, owner, home string, position int64) {
+		t.Helper()
+		row := workspacedb.BrowserTab{ID: id, ProfileID: profile, BrowserProfile: "default", CreatorKind: "agent",
+			CreatorID: owner, OwnerSessionID: owner, Position: position, LastURL: "https://example.org/",
+			ViewportJSON: "{}", TaintedSecretRefsJSON: "[]"}
+		if home != "" {
+			row.HomeSessionID = sql.NullString{String: home, Valid: true}
+			row.AnchorSessionID = owner
+		}
+		if err := db.SaveBrowserTab(ctx, row, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(id string) workspacedb.BrowserTab {
+		t.Helper()
+		row, err := db.GetBrowserTab(ctx, profile, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	save("brw_first", leaf.ID, "", 0)
+	save("brw_moved", leaf.ID, "deleted", 3)
+	save("brw_lost", "unknown", "", 0)
+	save("brw_last", parent.ID, parent.ID, 14)
+	save("brw_early", parent.ID, parent.ID, 2)
+	save("brw_closed", leaf.ID, "deleted", 4)
+	if _, err := db.CloseBrowserTabLife(ctx, profile, "brw_closed", 0, string(browser.CloseByUser)); err != nil {
+		t.Fatal(err)
+	}
+	snap := daemonWindowManagerSnapshot(windowmanager.WorkspaceID(ws), 1, "Primary")
+	tab := daemonTestTab("browser")
+	snap.Desktops[0].Tabs = append(snap.Desktops[0].Tabs, tab)
+	snap.Desktops[0].ActiveTabID = tab.ID
+	snap.Windows["browser"] = windowmanager.Window{ID: "browser", App: windowmanager.BrowserAppID,
+		DesktopID: snap.Desktops[0].ID, TabID: tab.ID,
+		Route: windowmanager.RouteIntent{Pathname: "/browser/brw_moved", Search: windowmanager.RouteSearch{}}}
+	if err := f.repository.Commit(ctx, daemonWindowManagerCommit(snap, 0)); err != nil {
+		t.Fatal(err)
+	}
+	read := func(key string) clientstate.Entry {
+		t.Helper()
+		entry, err := f.engine.Get(ctx, clientstate.WorkspaceID(ws), windowManagerStateDomain, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return entry
+	}
+	before := read(statekeys.Snapshot(profile))
+	unknown := &browserLayoutLookup{
+		ctx:     ctx,
+		profile: profile,
+		indexes: map[string]*browserLayoutIndex{ws: {unresolved: map[string]bool{"brw_moved": true}}},
+	}
+	if err := f.repository.migrateBrowserLayout(
+		ctx,
+		snap.WorkspaceID,
+		unknown,
+	); !errors.Is(
+		err,
+		windowmanager.ErrBrowserLayoutDeferred,
+	) {
+		t.Fatalf("unresolved layout = %v", err)
+	}
+	for _, key := range []string{statekeys.BrowserLayout(profile), statekeys.BrowserLayoutBackup(profile)} {
+		if _, err := f.engine.Get(
+			ctx,
+			clientstate.WorkspaceID(ws),
+			windowManagerStateDomain,
+			key,
+		); !errors.Is(
+			err,
+			clientstate.ErrNotFound,
+		) {
+			t.Fatalf("deferred migration wrote %q: %v", key, err)
+		}
+	}
+	boot()
+	first := get("brw_first")
+	if !first.HomeSessionID.Valid || first.HomeSessionID.String != parent.ID || first.AnchorSessionID != leaf.ID ||
+		first.Position == 0 {
+		t.Fatalf("legacy tab = %+v", first)
+	}
+	if lost := get("brw_lost"); !lost.HomeSessionID.Valid || lost.HomeSessionID.String != "" || lost.Closed {
+		t.Fatalf("lost owner = %+v", lost)
+	}
+	if moved := get("brw_moved"); moved.Closed || moved.HomeSessionID.String != parent.ID {
+		t.Fatalf("reparented tab = %+v", moved)
+	}
+	if get("brw_last").Position != 14 || get("brw_early").Position != 2 {
+		t.Fatal("boot changed the saved order")
+	}
+	if backup := read(statekeys.BrowserLayoutBackup(profile)); !bytes.Equal(before.Value, backup.Value) {
+		t.Fatal("layout backup differs from the original snapshot")
+	}
+	after := read(statekeys.Snapshot(profile))
+	got, err := f.repository.Load(ctx, snap.WorkspaceID)
+	if err != nil || string(got.Windows["browser"].Route.Search["session"]) != `"parent"` {
+		t.Fatalf("migrated routes = %+v, %v", got.Windows, err)
+	}
+	boot()
+	if first != get("brw_first") || read(statekeys.Snapshot(profile)).Rev != after.Rev {
+		t.Fatal("second boot rewrote the tab or layout")
+	}
+	fences := 0
+	q := browserSessionChanges{wake: make(chan struct{}, 1), fence: func(browser.SessionScope) { fences++ }}
+	ev := session.CatalogEvent{
+		Kind:         session.CatalogEventUpserted,
+		SessionID:    child.ID,
+		ProfileID:    profile,
+		WorkspaceID:  ws,
+		ActivityOnly: true,
+	}
+	q.observe(ev)
+	ev.ActivityOnly = false
+	q.observe(ev)
+	ev.Kind = session.CatalogEventDeleted
+	ev.SessionID = "deleted"
+	q.observe(ev)
+	if fences != 2 || len(q.pending) != 1 {
+		t.Fatalf("pending fences = %d, batches = %d", fences, len(q.pending))
+	}
+	child.Lineage = nil
+	if err := q.drain(ctx, state.browser); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"brw_first", "brw_moved", "brw_closed"} {
+		if row := get(id); row.HomeSessionID.String != child.ID || row.Closed != (id == "brw_closed") {
+			t.Fatalf("unlinked tab = %+v", row)
+		}
+	}
+	child.Lineage = &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: parent.ID}
+	if err := state.browser.SessionChanged(ctx, browserSessionScope(profile, ws), child.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"brw_first", "brw_moved", "brw_closed"} {
+		if row := get(id); row.HomeSessionID.String != parent.ID || row.Closed != (id == "brw_closed") {
+			t.Fatalf("reparented tab = %+v", row)
+		}
+	}
 }

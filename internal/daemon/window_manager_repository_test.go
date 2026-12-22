@@ -376,10 +376,10 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 		f := newDaemonWindowManagerFixture(t)
 		ctx := t.Context()
 		ws := windowmanager.WorkspaceID(f.workspace.ID)
-		empty := func(context.Context, string, windowmanager.WorkspaceID, ...string) (map[string]bool, error) {
-			return map[string]bool{}, nil
+		empty := func(context.Context, string, string) (*browserLayoutIndex, error) {
+			return &browserLayoutIndex{}, nil
 		}
-		f.repository.browserTabs = empty
+		f.repository.browserHomes = empty
 		if _, err := f.repository.Load(ctx, ws); !errors.Is(err, windowmanager.ErrSnapshotNotFound) {
 			t.Fatalf("initial layout error = %v", err)
 		}
@@ -412,26 +412,21 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		restarted.browserTabs = empty
+		restarted.browserHomes = empty
 		cold, err := restarted.Load(ctx, ws)
-		if err != nil || len(cold.Windows) != 0 {
-			t.Fatalf("stale tab survived restart, windows=%v, error=%v", cold.Windows, err)
+		if err != nil || len(cold.Windows) != 1 || cold.Windows[id].Route.Pathname != "/browser" {
+			t.Fatalf("restart did not select Start, windows=%v, error=%v", cold.Windows, err)
 		}
 	})
 
-	t.Run("Should prune project tabs closed before the first load and preserve unresolved links", func(t *testing.T) {
+	t.Run("Should select Start for closed pages and preserve unresolved links", func(t *testing.T) {
 		t.Parallel()
 		f := newDaemonWindowManagerFixture(t)
 		ctx := t.Context()
 		ws := windowmanager.WorkspaceID(f.workspace.ID)
-		catalog := map[string]bool{"brw_existing": true}
-		f.repository.browserTabs = func(
-			_ context.Context, _ string, _ windowmanager.WorkspaceID, pending ...string,
-		) (map[string]bool, error) {
-			if len(pending) > 0 {
-				catalog["brw_closed"] = false
-			}
-			return catalog, nil
+		catalog := map[string]windowmanager.BrowserHome{"brw_existing": {Restorable: true}}
+		f.repository.browserHomes = func(context.Context, string, string) (*browserLayoutIndex, error) {
+			return &browserLayoutIndex{tabs: catalog}, nil
 		}
 		s := daemonWindowManagerSnapshot(ws, 1, "Primary")
 		for _, id := range []windowmanager.WindowID{"existing", "closed", "resolving"} {
@@ -449,13 +444,15 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 			t.Fatal(err)
 		}
 		delete(catalog, "brw_existing")
+		catalog["brw_closed"] = windowmanager.BrowserHome{}
 		got, err := f.repository.Load(ctx, ws)
-		if err != nil || len(got.Windows) != 1 || got.Windows["resolving"].ID != "resolving" {
+		if err != nil || len(got.Windows) != 3 || got.Windows["resolving"].Route.Pathname != "/browser/brw_resolving" ||
+			got.Windows["closed"].Route.Pathname != "/browser" || got.Windows["existing"].Route.Pathname != "/browser" {
 			t.Fatalf("windows after external close = %v, error = %v", got.Windows, err)
 		}
 	})
 
-	t.Run("Should prune a confirmed project tab after an external close on either desktop", func(t *testing.T) {
+	t.Run("Should select the next page after an external close on either desktop", func(t *testing.T) {
 		t.Parallel()
 		f := newDaemonWindowManagerFixture(t)
 		ctx := t.Context()
@@ -464,14 +461,14 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 			t.Run("Should consult the owner after focus on "+string(desktop), func(t *testing.T) {
 				const id = "project-tab"
 				const browserID = "brw_project"
-				open := map[string]bool{browserID: true}
-				f.repository.browserTabs = func(
-					_ context.Context, _ string, owner windowmanager.WorkspaceID, _ ...string,
-				) (map[string]bool, error) {
-					if owner != project {
+				open := map[string]windowmanager.BrowserHome{browserID: {Restorable: true}}
+				f.repository.browserHomes = func(
+					_ context.Context, _ string, owner string,
+				) (*browserLayoutIndex, error) {
+					if owner != string(project) {
 						t.Fatalf("unexpected tab owner %q", owner)
 					}
-					return open, nil
+					return &browserLayoutIndex{tabs: open, next: map[string]string{"": "brw_next"}}, nil
 				}
 				s := daemonWindowManagerSnapshot(desktop, 1, "Primary")
 				tab := daemonTestTab(id)
@@ -498,7 +495,7 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 				}
 				delete(open, browserID)
 				closed, err := f.repository.Load(ctx, desktop)
-				if err != nil || len(closed.Windows) != 0 {
+				if err != nil || len(closed.Windows) != 1 || closed.Windows[id].Route.Pathname != "/browser/brw_next" {
 					t.Fatalf("closed tab survived reload: windows=%v error=%v", closed.Windows, err)
 				}
 			})
@@ -540,10 +537,10 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 		if err := f.repository.Commit(ctx, daemonWindowManagerCommit(s, 0)); err != nil {
 			t.Fatal(err)
 		}
-		reads := map[windowmanager.WorkspaceID]int{}
-		f.repository.browserTabs = func(
-			_ context.Context, profile string, ws windowmanager.WorkspaceID, _ ...string,
-		) (map[string]bool, error) {
+		reads := map[string]int{}
+		f.repository.browserHomes = func(
+			_ context.Context, profile, ws string,
+		) (*browserLayoutIndex, error) {
 			if profile != testWindowManagerProfileID {
 				t.Fatalf("unexpected profile %q", profile)
 			}
@@ -551,10 +548,14 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 			switch ws {
 			case "ws_0123456789abcdef":
 				return nil, workspacepkg.ErrWorkspaceNotFound
-			case project:
-				return map[string]bool{"brw_first": true}, nil
-			case windowmanager.UserDesktopWorkspaceID:
-				return map[string]bool{"brw_second": true}, nil
+			case string(project):
+				return &browserLayoutIndex{
+					tabs: map[string]windowmanager.BrowserHome{"brw_first": {Restorable: true}},
+				}, nil
+			case "@user":
+				return &browserLayoutIndex{
+					tabs: map[string]windowmanager.BrowserHome{"brw_second": {Restorable: true}},
+				}, nil
 			case "ws_fedcba9876543210":
 				return nil, errors.New("browser store unavailable")
 			default:
@@ -565,17 +566,17 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, wrong := got.Windows["wrong"]; wrong || len(got.Windows) != 7 ||
-			reads[project] != 1 || reads[windowmanager.UserDesktopWorkspaceID] != 1 {
+		if got.Windows["wrong"].Route.Pathname != "/browser" || len(got.Windows) != 8 ||
+			reads[string(project)] != 1 || reads["@user"] != 1 {
 			t.Fatalf("windows = %v, database reads = %v", got.Windows, reads)
 		}
 		if _, ok := got.Windows["unavailable"]; !ok {
 			t.Fatal("a failed Browser lookup removed the unavailable window")
 		}
-		windows := map[string]bool{}
-		collectBrowserWindows(got, project, windows)
-		if len(windows) != 1 || !windows["brw_first"] {
-			t.Fatalf("unexpected project tabs at boot: %v", windows)
+		for _, id := range []windowmanager.WindowID{"project", "user", "stale", "unavailable", "remote"} {
+			if got.Windows[id].Route.Pathname != s.Windows[id].Route.Pathname {
+				t.Fatalf("window %s lost its selected page: %+v", id, got.Windows[id])
+			}
 		}
 	})
 

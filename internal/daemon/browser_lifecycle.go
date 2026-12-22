@@ -40,7 +40,7 @@ func (o browserLifecycleObserver) turnEnded(ctx context.Context, run session.Pro
 		Kind:          browser.ActorAgent,
 		ID:            run.SessionID,
 		ProfileID:     run.ProfileID,
-		WorkspaceID:   run.WorkspaceID,
+		WorkspaceID:   browserSessionScope(run.ProfileID, run.WorkspaceID).WorkspaceID,
 		RunID:         run.RunID,
 		RunGeneration: uint64(run.Generation),
 		LoopRunID:     run.LoopRunID,
@@ -62,6 +62,12 @@ func (browserLifecycleObserver) OnSessionCreated(context.Context, *session.Sessi
 func (o browserLifecycleObserver) OnSessionStopped(ctx context.Context, stopped *session.Session) {
 	if stopped == nil || stopped.ID == "" {
 		return
+	}
+	if events, ok := o.controls.(browser.SessionEvents); ok {
+		info := stopped.Info()
+		if err := events.SessionChanged(ctx, browserSessionScope(info.ProfileID, info.WorkspaceID), info.ID); err != nil {
+			slog.WarnContext(ctx, "Cannot update browser tabs after session stop", "session_id", info.ID, "error", err)
+		}
 	}
 	if err := o.controls.SessionStopped(ctx, stopped.ID); err != nil {
 		slog.WarnContext(
