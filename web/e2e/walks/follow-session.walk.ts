@@ -233,9 +233,17 @@ test.describe("Browser steps", () => {
       await expect(steps).not.toHaveCount(0);
     };
     const observeSteps = (step: string) =>
-      walk.observe(step, "Each of the four Browser calls gives its page.", reader, () =>
-        expect(steps).toHaveCount(4)
-      );
+      walk.observe(step, "Each of the four Browser calls gives its page.", reader, async () => {
+        try {
+          await expect(steps).toHaveCount(4);
+        } catch (error) {
+          // The stored calls show if the daemon or the client lost the page of a step.
+          const stored = await runtime.requestJSON<unknown>(
+            `/api/workspaces/${workspaceId}/sessions/${session.id}/transcript`
+          );
+          throw new Error(`Stored conversation: ${JSON.stringify(stored)}`, { cause: error });
+        }
+      });
     await unfoldSteps();
     if (!(await observeSteps("7 steps of a live turn"))) {
       // The stored conversation can have the pages that the live one does not have.
