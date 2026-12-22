@@ -36,10 +36,16 @@ Browser UX · S3 · S4 · US-001 · US-002 · US-009 · UT-011 · UT-018 · UT-0
 14. Use `compozy browser list --state asleep --json` to find the first page without waking it.
     Select it in the original window. Verify its ID, desktop runtime, group and position.
 15. Close one tab. Confirm that it does not reopen after the next relay reconnect.
-16. Download the same attachment twice from a desktop tab. Open **Downloads** in the toolbar. Check the progress of each file.
+16. In a fresh persistent desktop tab, click the same attachment twice. Check both transfers in **Downloads**.
     - Select **Show in folder** beside a finished file. Confirm that Downloads contains the original and a numbered copy.
     - Interrupt a resumable transfer. Restore the connection. Check that the transfer completes with the same filename.
     - Interrupt a transfer that cannot resume. Check that the list shows the failure and that all saved files remain intact.
+    - Start a download without a click. Repeat with a download that starts six seconds after your click.
+    - Have an agent download a file on the desktop page. Then click another download link in that document.
+    - Verify that all four files wait for **Save**. Check that the agent received no file artifact.
+    - Save one file. Verify one copy in Downloads. Close the desktop app window. Verify the other files expire.
+    - In an Incognito desktop tab, click a download link. Close the tab before you select **Save**.
+    - Verify that the unsaved file expires and the saved copy remains.
 17. Open the sign-in popup. Confirm that it can send its result to the opener and cannot access protected origins.
 18. Request full screen. Confirm that the app window retains its bounds.
 19. On a fresh site, request clipboard access, full screen, pointer lock, camera and microphone access, and location access.

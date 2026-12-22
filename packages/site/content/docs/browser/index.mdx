@@ -37,7 +37,10 @@ A tab that is not in use can be **Asleep**. Select its row or address suggestion
 Browser omits duplicate addresses from **Recent**. Recent addresses omit query parameters and fragments.
 On a Remote Computer, `localhost` refers to that computer.
 
-## Open a link in a streamed page
+## Open a link
+
+Pages on **This computer** and streamed pages share the same right-click menu.
+Some sites show their own menu instead.
 
 Right-click a link and select **Open in new tab** to keep the current page on screen.
 The new tab opens in the background in the same Browser. **Copy link address** copies the URL.
@@ -99,7 +102,8 @@ You cannot reopen a tab while its home session is archived or after you delete t
 
 ## Use the keyboard
 
-These keys work when a streamed page has the focus. Browser reads them from your [shortcuts](/docs/configuration/shortcuts/). A changed shortcut applies at once.
+These shortcuts work on **This computer** and on streamed pages when the page has focus.
+Browser reads them from your [shortcuts](/docs/configuration/shortcuts/). A changed shortcut applies at once.
 
 - Cmd+T opens a new page in the same Browser. The address field gets the focus.
 - Option+Cmd+Right and Option+Cmd+Left show the next and the previous page on a Mac.
@@ -151,16 +155,21 @@ This tab does not share cookies with the original tab. Select **Cancel** to dism
 
 ## Save or dismiss a download
 
-On **This computer**, Browser saves files to your Downloads folder. Open **Downloads** beside the address to see the progress of each file.
+Open **Downloads** beside the address to see the progress of each file.
+On **This computer**, clicking a download link in a persistent tab can save the file directly to your Downloads folder.
 If a name already exists, Browser adds a suffix, such as `receipt (1).pdf`. The existing file stays unchanged.
-When the download finishes, select **Show in folder** beside the file to locate it.
+After you save the file, select **Show in folder** beside it to locate it.
 
 On a persistent streamed page, a download from your click saves automatically on your computer without another CompozyOS prompt.
 Only the client that received the click saves the file automatically.
 
-Check **Downloads** for files that wait for **Save**. These include downloads in Incognito and downloads that an agent started.
+In **Downloads**, select **Save** for files from an agent or an Incognito download link.
 Files also wait if an agent already acted on the page or Browser cannot identify who started the download.
+On **This computer**, a download that starts five seconds or more after your click also waits.
 Reconnecting does not save a second copy.
+
+The desktop app removes unsaved files when you close the app window.
+Closing an Incognito tab also removes its unsaved files.
 
 Select **Clear list** to dismiss the entries without saving the files. This leaves copies you already saved on your computer.
 

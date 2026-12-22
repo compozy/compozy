@@ -37,7 +37,10 @@ Uma aba que não está em uso pode ficar **Suspensa**. Selecione a linha da aba 
 Em **Recentes**, o Navegador omite endereços duplicados, parâmetros de consulta e fragmentos.
 Em um computador remoto, `localhost` se refere àquele computador.
 
-## Abra um link em uma página transmitida
+## Abra um link
+
+Em **Este computador** e em páginas transmitidas, o clique com o botão direito abre o mesmo menu do Navegador.
+Alguns sites exibem o próprio menu.
 
 Clique com o botão direito no link e selecione **Abrir em nova aba** para manter a página atual na tela.
 A nova aba abre em segundo plano no mesmo Navegador. **Copiar endereço do link** copia a URL.
@@ -104,7 +107,8 @@ Você não pode reabrir uma aba enquanto a sessão de origem estiver arquivada o
 
 ## Use o teclado
 
-Estas teclas funcionam quando uma página transmitida está em foco. O Navegador usa os seus [atalhos](/docs/configuration/shortcuts/). Um atalho alterado vale imediatamente.
+Com a página em foco, os atalhos funcionam em **Este computador** e em páginas transmitidas.
+O Navegador usa os seus [atalhos](/docs/configuration/shortcuts/). Um atalho alterado vale imediatamente.
 
 - Cmd+T abre uma nova página no mesmo Navegador. O campo de endereço recebe o foco.
 - No Mac, Option+Cmd+Direita e Option+Cmd+Esquerda mostram a próxima página e a anterior.
@@ -156,16 +160,21 @@ Essa aba não compartilha cookies com a original. Para dispensar a solicitação
 
 ## Salve ou dispense um download
 
-Em **Este computador**, o Navegador salva os arquivos na pasta Downloads. Abra **Downloads** ao lado do endereço para ver o progresso de cada arquivo.
+Abra **Downloads** ao lado do endereço para ver o progresso de cada arquivo.
+Em **Este computador**, um clique no link de download em uma aba persistente pode salvar o arquivo diretamente na pasta Downloads.
 Se o nome já existir, o Navegador adiciona um sufixo, como em `receipt (1).pdf`. O arquivo existente permanece intacto.
-Quando o download terminar, selecione **Mostrar na pasta** ao lado do arquivo para localizá-lo.
+Depois de salvar o arquivo, selecione **Mostrar na pasta** ao lado dele para localizá-lo.
 
 Em uma aba persistente transmitida, seu clique inicia o download sem outra confirmação do CompozyOS.
 Só o cliente que recebeu o clique salva o arquivo automaticamente no seu computador.
 
-Abra **Downloads** e selecione **Salvar** para arquivos de abas anônimas ou downloads iniciados por agentes.
+Em **Downloads**, selecione **Salvar** para downloads iniciados por um agente ou por um link em uma aba anônima.
 O arquivo também aguarda sua confirmação se um agente já atuou na página ou se a origem da ação for desconhecida.
+Em **Este computador**, downloads que começam cinco segundos ou mais após o clique também aguardam sua confirmação.
 A reconexão não salva uma segunda cópia.
+
+Quando você fecha a janela do app de desktop, o app remove os arquivos não salvos.
+Fechar uma aba anônima também remove os arquivos não salvos dessa aba.
 
 Selecione **Limpar lista** para remover os itens sem salvar os arquivos. As cópias que você já salvou permanecem no computador.
 

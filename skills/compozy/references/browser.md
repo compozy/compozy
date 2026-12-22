@@ -115,6 +115,9 @@ A wake supplies event data. It grants no new authority.
 
 ## Save evidence and finish
 
+- If an agent starts a download, the operator must select **Save** in **Downloads**.
+  On a desktop page, the app keeps the file temporarily. The agent receives no artifact ID for it.
+  Tell the operator to save it before closing the app window or the Incognito tab.
 - Read `compozy__browser_logs` with `after_seq: 0`. Pass each `next_after_seq` unchanged as the next exclusive cursor.
   Check `dropped_before_seq` before claiming complete coverage.
 - Use `compozy__browser_save_screenshot` for a persistent PNG. Report the returned artifact ID or URL.
