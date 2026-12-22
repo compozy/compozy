@@ -172,7 +172,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	quality := limits.jpegQuality()
 	meta := wire.FrameMeta{Type: "frame_meta", Revision: revision, Generation: gen, Scale: info.Scale}
 	tainted := v.Tainted(t.id) || info.VaultTainted
-	width, height := display.captureSize(info, limits.width, tainted, &meta)
+	width, height := display.captureSize(&info, limits.width, tainted, &meta)
 	var err error
 	if tainted {
 		masked, err = s.maskedJPEG(width, height, quality)
@@ -181,9 +181,9 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		}
 	} else {
 		if s.canUseCast(latest, meta) {
-			raw, err = t.castJPEG(ctx, info, latest.data, width, height, quality)
+			raw, err = t.castJPEG(ctx, &info, latest.data, width, height, quality)
 		} else {
-			raw, err = t.captureStream(ctx, info, width, height, quality)
+			raw, err = t.captureStream(ctx, &info, width, height, quality)
 		}
 		if err != nil || raw == nil {
 			return err
@@ -212,7 +212,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	})
 }
 
-func (d displayRequest) captureSize(info TabSnapshot, capWidth int, masked bool, meta *wire.FrameMeta) (int, int) {
+func (d displayRequest) captureSize(info *TabSnapshot, capWidth int, masked bool, meta *wire.FrameMeta) (int, int) {
 	if !masked && d.DPR == 0 && capWidth == 0 && info.Scale <= 1 {
 		// Legacy clients request the original capture.
 		return 0, 0
@@ -252,7 +252,7 @@ func (s *Stream) canUseCast(latest *castFrame, meta wire.FrameMeta) bool {
 
 func (t *liveTab) castJPEG(
 	ctx context.Context,
-	info TabSnapshot,
+	info *TabSnapshot,
 	encoded string,
 	width, height, quality int,
 ) ([]byte, error) {
@@ -274,7 +274,7 @@ func (t *liveTab) castJPEG(
 	return wire.FitJPEG(data, width, height, quality, quality < 92)
 }
 
-func (t *liveTab) captureStream(ctx context.Context, info TabSnapshot, width, height, quality int) ([]byte, error) {
+func (t *liveTab) captureStream(ctx context.Context, info *TabSnapshot, width, height, quality int) ([]byte, error) {
 	params := map[string]any{"format": "jpeg", "quality": quality}
 	target := float64(width) / float64(info.pageViewport().Width)
 	var navigation *uint64

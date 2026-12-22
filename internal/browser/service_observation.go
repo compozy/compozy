@@ -172,7 +172,7 @@ func (m *Manager) ListDevServers(ctx context.Context, a Actor) ([]DevServerInfo,
 }
 
 type JournalBackend interface {
-	Record(context.Context, Actor, TabSnapshot, *RedactedValues, JournalEntry) error
+	Record(context.Context, Actor, *TabSnapshot, *RedactedValues, JournalEntry) error
 	Facets(context.Context, Actor, JournalListRequest) (JournalFacets, error)
 	List(context.Context, Actor, JournalListRequest) (JournalPage, error)
 	Export(context.Context, Actor, JournalExportRequest) (JournalExport, error)
@@ -412,7 +412,7 @@ func (t *liveTab) recordFailedClose(ctx context.Context, a Actor, reason CloseRe
 	if info.VaultTainted || info.Control.LoginReqID != "" {
 		info.URL, info.Title = "", ""
 	}
-	if err := t.recordAt(ctx, a, info, entry); err != nil {
+	if err := t.recordAt(ctx, a, &info, entry); err != nil {
 		slog.WarnContext(ctx, "Cannot record the failed browser tab close.", fieldTabID, t.id, "error", err)
 	}
 }

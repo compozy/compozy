@@ -140,7 +140,7 @@ func (j *browserJournal) store(a browser.Actor) journal.Store {
 func (j *browserJournal) Record(
 	ctx context.Context,
 	a browser.Actor,
-	t browser.TabSnapshot,
+	t *browser.TabSnapshot,
 	values *browser.RedactedValues,
 	entry browser.JournalEntry,
 ) error {

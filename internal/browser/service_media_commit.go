@@ -170,7 +170,7 @@ func (t *liveTab) captureAnnotation(
 		if len(elems) > 0 && len(marks.Strokes) == 0 {
 			return AnnotationCapture{ScreenshotFailed: true}, nil
 		}
-		v := t.snapshot().pageViewport()
+		v := t.pageViewport()
 		crop = AnnotationRect{Width: float64(v.Width), Height: float64(v.Height)}
 	default:
 		crop = marks.Rectangles[0]
@@ -194,7 +194,7 @@ func (t *liveTab) captureAnnotation(
 	if err != nil {
 		return AnnotationCapture{}, err
 	}
-	dpr := float64(cfg.Width) / float64(t.snapshot().pageViewport().Width)
+	dpr := float64(cfg.Width) / float64(t.pageViewport().Width)
 	return CompositeStreamedAnnotationMarks(data, crop, dpr, marks)
 }
 
