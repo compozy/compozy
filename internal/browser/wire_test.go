@@ -758,6 +758,8 @@ func TestStreamInput(t *testing.T) {
 			`{"type":"mouse","action":"mouseMoved","revision":1,"generation":1}`,
 			`{"type":"wheel","deltaY":10,"revision":1,"generation":1}`,
 			`{"type":"select_menu","index":0,"revision":1,"generation":1}`,
+			`{"type":"key","action":"keyDown","key":"a","revision":0,"generation":1}`,
+			`{"type":"text","text":"boxes","generation":1}`,
 			`{"type":"key","action":"keyDown","key":"a","revision":3,"generation":1}`,
 		} {
 			requireCode(t, s.Handle(ctx, []byte(input)), ErrorCodePermissionDenied)
@@ -768,6 +770,41 @@ func TestStreamInput(t *testing.T) {
 		if got := page.recordedMethods(); !slices.Equal(got, []string{cdpDispatchKeyEvent, cdpInsertText}) {
 			t.Fatalf("Unexpected input across a resize and a document change: %v", got)
 		}
+	})
+	t.Run("Should reject a key from an old viewport if control or the document changes", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			page := &servicePage{}
+			s := testInputStream(t, AttachOperate, page)
+			control := s.tab.control
+			defer control.Close()
+			requireOK(t, control.Take(ctx, s.viewer.actor))
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":800,"height":600}`)))
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":640,"height":480}`)))
+			page.resetMethods()
+			key := []byte(`{"type":"key","action":"keyDown","key":"a","revision":1,"generation":0}`)
+
+			// The same operator takes control again after the first frame check.
+			var msg streamInput
+			requireOK(t, json.Unmarshal(key, &msg))
+			requireOK(t, s.validateFrame(fieldKey, &msg))
+			requireOK(t, control.Release(ctx, s.viewer.actor))
+			requireOK(t, control.Take(ctx, s.viewer.actor))
+			requireCode(t, s.handleInput(ctx, fieldKey, msg), ErrorCodePermissionDenied)
+
+			// The document changes while the admitted key waits for its turn.
+			result := make(chan error, 1)
+			s.viewer.input.Lock()
+			go func() { result <- s.Handle(ctx, key) }()
+			synctest.Wait()
+			control.Refs().HandleEvent(CDPEvent{Method: cdpPageFrameNavigated})
+			s.viewer.input.Unlock()
+			requireCode(t, <-result, ErrorCodePermissionDenied)
+			if got := page.recordedMethods(); len(got) != 0 {
+				t.Fatalf("An obsolete key reached the page: %v", got)
+			}
+		})
 	})
 	t.Run("Should release held input across a resize without reclaiming control", func(t *testing.T) {
 		t.Parallel()
@@ -800,6 +837,13 @@ func TestStreamInput(t *testing.T) {
 		requireOK(t, s.Handle(ctx, release))
 		requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"keyUp","key":"Shift","revision":1}`)))
 		requireOK(t, control.Release(ctx, s.viewer.actor))
+		key := []byte(`{"type":"key","action":"keyDown","key":"a","revision":1}`)
+		text := []byte(`{"type":"text","text":"a","revision":1}`)
+		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, text), ErrorCodePermissionDenied)
+		if control.Observe().Owner != Unclaimed {
+			t.Fatal("Input from the old viewport claimed the free page.")
+		}
 		agent := Actor{
 			Kind:          ActorAgent,
 			ID:            "agent",
@@ -810,9 +854,8 @@ func TestStreamInput(t *testing.T) {
 		}
 		requireOK(t, control.Take(ctx, agent))
 		requireCode(t, s.Handle(ctx, release), ErrorCodePermissionDenied)
-		key := []byte(`{"type":"key","action":"keyDown","key":"a","revision":1}`)
 		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
-		requireCode(t, s.Handle(ctx, []byte(`{"type":"text","text":"a","revision":1}`)), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, text), ErrorCodePermissionDenied)
 		requireOK(t, control.Release(ctx, agent))
 		want := []string{cdpMousePressed, cdpRawKeyDown, cdpMouseReleased, cdpKeyUp}
 		if !slices.Equal(actions, want) {

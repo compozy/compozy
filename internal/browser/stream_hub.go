@@ -144,7 +144,7 @@ func (v *Viewer) handle(
 	ctx context.Context,
 	kind string,
 	now time.Time,
-	passive bool,
+	requireOwner bool,
 	dispatch func(context.Context, uint64) error,
 ) error {
 	if ctx.Err() != nil {
@@ -190,8 +190,8 @@ func (v *Viewer) handle(
 		v.mu.Unlock()
 		return c.passive(ctx, &passiveInput{viewer: v, action: inputWheel, dispatch: dispatch})
 	case inputMouse, fieldKey, "text":
-		// A hover or late release must not claim the page, even if its owner just left.
-		if passive {
+		// A hover, late release or key from an older viewport cannot claim the page.
+		if requireOwner {
 			break
 		}
 		if err := c.takeInput(ctx, v.actor, v); err != nil {

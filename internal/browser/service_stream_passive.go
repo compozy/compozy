@@ -39,7 +39,7 @@ func (c *SessionControl) admitsPassiveLocked(v *Viewer, action string) bool {
 func (p *passiveInput) mergeWheel(next *passiveInput) bool {
 	a, b := p.wheel, next.wheel
 	if p.viewer != next.viewer || a == nil || b == nil || a.Modifiers != b.Modifiers ||
-		a.Revision != b.Revision || a.Generation != b.Generation {
+		a.frameRevision() != b.frameRevision() || a.Generation != b.Generation {
 		return false
 	}
 	a.DeltaX += b.DeltaX
@@ -115,7 +115,7 @@ func (s *Stream) passiveAction(ctx context.Context, msg *streamInput) error {
 		if closed || !allowed {
 			return denied()
 		}
-		if err := s.validateFrame(inputPassive, *msg); err != nil {
+		if err := s.validateFrame(inputPassive, msg); err != nil {
 			return err
 		}
 		return s.dispatchPassive(ctx, epoch, msg)

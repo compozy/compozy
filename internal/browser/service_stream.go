@@ -140,10 +140,11 @@ const (
 type streamInput struct {
 	inputSession string
 	menu         *menuRequest
-	ShortcutID   string `json:"shortcut_id"`
-	WindowsKey   int    `json:"windowsVirtualKeyCode"`
-	Revision     uint64 `json:"revision"`
-	Generation   uint64 `json:"generation"`
+	resizeEpoch  uint64
+	ShortcutID   string  `json:"shortcut_id"`
+	WindowsKey   int     `json:"windowsVirtualKeyCode"`
+	Revision     *uint64 `json:"revision"`
+	Generation   uint64  `json:"generation"`
 	menuSelection
 	DialogAnswer
 	Query, Direction                              string
@@ -188,7 +189,7 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if msg.Action == "" {
 		msg.Action = msg.Event
 	}
-	if err := s.validateFrame(kind, msg); err != nil {
+	if err := s.validateFrame(kind, &msg); err != nil {
 		return err
 	}
 	if kind == inputMouse && msg.Button == "right" {
@@ -218,21 +219,51 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	return err
 }
 
-func (s *Stream) validateFrame(kind string, msg streamInput) error {
-	if msg.Revision != 0 {
-		_, revision := s.tab.media.viewport.Current()
-		// A resize invalidates coordinates. Keys, text and a held mouse button still belong to this document.
-		afterResize := msg.Revision < revision && msg.validAfterResize(kind)
-		if msg.Generation != s.tab.control.Refs().annotationSequence() || revision != msg.Revision && !afterResize {
-			s.resetCapture()
-			return denied()
-		}
+func (msg *streamInput) frameRevision() uint64 {
+	if msg.Revision == nil {
+		return 0
 	}
-	return nil
+	return *msg.Revision
 }
 
-func (msg streamInput) validAfterResize(kind string) bool {
-	return kind == fieldKey || kind == fieldText || kind == inputMouse && msg.Action == cdpMouseReleased
+func (s *Stream) validateFrame(kind string, msg *streamInput) error {
+	// Older clients can omit the frame stamp. An explicit revision starts at one.
+	if msg.Revision == nil && msg.Generation == 0 {
+		return nil
+	}
+	_, current := s.tab.media.viewport.Current()
+	revision := msg.frameRevision()
+	if revision != 0 && revision <= current && msg.Generation == s.tab.control.Refs().annotationSequence() {
+		if revision == current || kind == inputMouse && msg.Action == cdpMouseReleased {
+			return nil
+		}
+		if kind == fieldKey || kind == fieldText {
+			return s.validateResizeKey(kind, msg)
+		}
+	}
+	s.resetCapture()
+	return denied()
+}
+
+// A key from an older viewport can continue an epoch, but cannot claim a free page.
+func (s *Stream) validateResizeKey(kind string, msg *streamInput) error {
+	c := s.viewer.hub.control
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s.viewer.mode != AttachOperate || c.state.Draining || !c.owns(s.viewer.actor) {
+		return denied()
+	}
+	if msg.resizeEpoch == 0 {
+		msg.resizeEpoch = c.state.Epoch
+		return nil
+	}
+	if msg.resizeEpoch != c.state.Epoch {
+		return denied()
+	}
+	if c.owner.Kind == ActorHuman && !msg.passiveInput(kind) {
+		c.humanInputLocked(s.viewer)
+	}
+	return nil
 }
 
 func (msg streamInput) passiveInput(kind string) bool {
@@ -263,9 +294,10 @@ func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) 
 			return err
 		}
 	}
-	err := s.viewer.handle(ctx, kind, time.Now(), passive, func(ctx context.Context, epoch uint64) error {
+	requireOwner := passive || msg.resizeEpoch != 0
+	err := s.viewer.handle(ctx, kind, time.Now(), requireOwner, func(ctx context.Context, epoch uint64) error {
 		// Fill can publish a newer revision while this input waits for admission.
-		if err := s.validateFrame(kind, msg); err != nil {
+		if err := s.validateFrame(kind, &msg); err != nil {
 			return err
 		}
 		return s.dispatch(ctx, epoch, kind, msg)
