@@ -51,7 +51,6 @@ export interface StartProps {
   limit?: boolean;
   /** The number of tabs that stayed open after the last close. */
   closeFailures?: number;
-  onRetryClose?: () => void;
   onProfile: (value: string) => void;
   onOpen: (url: string, owner?: string) => void;
   onClose: (ids: string[]) => Promise<void>;
@@ -279,18 +278,9 @@ function StartResults(props: StartProps & { first: boolean }) {
             <Alert variant="warning">
               <AlertTitle>
                 {failures === 1
-                  ? m.browser_could_not_close_the_tab({}, { locale })
-                  : m.browser_could_not_close_count_tabs({ count: failures }, { locale })}
+                  ? m.browser_1_tab_could_not_close({}, { locale })
+                  : m.browser_count_tabs_could_not_close({ count: failures }, { locale })}
               </AlertTitle>
-              <Button
-                className="justify-self-start"
-                size="sm"
-                variant="secondary"
-                disabled={props.closing}
-                onClick={props.onRetryClose}
-              >
-                {m.browser_retry({}, { locale })}
-              </Button>
             </Alert>
           )}
         </BrowserStartTabs>

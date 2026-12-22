@@ -41,7 +41,6 @@ export function startFixture(state: string, readOnly = false): StartProps {
     noProject: state === "project",
     limit: state === "limit",
     closeFailures: state === "close-failed" ? stuck.length : 0,
-    onRetryClose: noop,
     error: state === "failed" ? "Chromium could not install." : undefined,
     installing:
       state === "installing" ? { bytes_downloaded: 67108864, bytes_total: 104857600 } : undefined,

@@ -113,17 +113,13 @@ describe("Browser start", () => {
     expect(onOpen).toHaveBeenCalledWith("http://localhost:3000/");
     expect(onOpenTab).toHaveBeenCalledTimes(1);
   });
-  it("names the tab limit and offers a retry for tabs that stayed open", async () => {
+  it("names the tab limit and the number of tabs that stayed open", () => {
     const { rerender } = render(<BrowserStartPage {...startFixture("limit")} />);
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Tab limit reached. Close a tab to open another."
     );
-    const onRetryClose = vi.fn();
-    rerender(<BrowserStartPage {...startFixture("close-failed")} onRetryClose={onRetryClose} />);
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Could not close 2 tabs.");
-    await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(onRetryClose).toHaveBeenCalledOnce();
+    rerender(<BrowserStartPage {...startFixture("close-failed")} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("2 tabs could not close.");
   });
   it("reveals every pending sign-in with the requesting session", async () => {
     const props = startFixture("idle");
@@ -365,19 +361,19 @@ describe("Browser start controller", () => {
     fireEvent.load(image);
     expect(row.querySelector("img")).toBeNull();
   });
-  it("keeps a tab that the daemon refuses to close, with one message and a retry", async () => {
+  it("keeps a tab that the daemon refuses to close, with one message until a later close succeeds", async () => {
     const { close } = start("installed", [tab, { ...tab, tab_id: "other", title: "Orders" }]);
     close.mockImplementation(async (_, tab_id) => {
       if (tab_id === "other") throw new BrowserApiError("Refused", 500, "browser_failed");
       return { tab_id, closed: true };
     });
     await userEvent.click(await screen.findByRole("button", { name: "Close all" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Could not close the tab.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 tab could not close.");
     expect(screen.getByRole("button", { name: "Orders" })).toBeVisible();
     close.mockClear();
     close.mockResolvedValue({ tab_id: "other", closed: true });
-    await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    const row = screen.getByRole("group", { name: "Orders" });
+    await userEvent.click(within(row).getByRole("button", { name: "Close tab" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(close).toHaveBeenCalledExactlyOnceWith(expect.anything(), "other");
   });

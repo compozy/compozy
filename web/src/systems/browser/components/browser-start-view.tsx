@@ -237,7 +237,6 @@ export function BrowserStartView(
       opening={tabs.open.isPending}
       closing={closing}
       closeFailures={failedCloses.length}
-      onRetryClose={() => void close(failedCloses)}
       noProject={!props.workspaceId}
       onChoose={props.onChooseProject}
       {...startErrors(controller, locale)}
