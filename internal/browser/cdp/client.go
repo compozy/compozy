@@ -355,8 +355,9 @@ func (s *Session) send(r *request, params, result any) error {
 	if len(data) > c.limit {
 		return ErrFrameTooLarge
 	}
+	data = append(data, 0)
 	r.id = id
-	r.frame = append(data, 0)
+	r.frame = data
 	r.reply = make(chan response, 1)
 	select {
 	case <-ctx.Done():
