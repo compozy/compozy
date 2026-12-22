@@ -412,6 +412,25 @@ it("keeps a background page asleep while its window is hidden and wakes the same
   expect(open).not.toHaveBeenCalled();
 });
 
+it("reads a changed page again only when its window shows, because a read wakes a sleeping page", async () => {
+  const client = new QueryClient();
+  const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...tab, state: "ready" });
+  const view = (visible: boolean) => (
+    <QueryClientProvider client={client}>
+      <BrowserWindowApp {...app} focused={visible} visible={visible} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(true));
+  await screen.findByLabelText("Page");
+  rerender(view(false));
+  get.mockClear();
+  await act(() => client.invalidateQueries({ queryKey: browserKeys.tab(app, tab.tab_id) }));
+  expect(screen.getByLabelText("Page")).toBeInTheDocument();
+  expect(get).not.toHaveBeenCalled();
+  rerender(view(true));
+  await waitFor(() => expect(get).toHaveBeenCalledOnce());
+});
+
 it("routes address, find and close shortcuts only to the focused visible window", async () => {
   const client = new QueryClient();
   const onClose = vi.fn();
