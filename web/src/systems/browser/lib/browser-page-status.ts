@@ -27,6 +27,7 @@ const causes: Partial<Record<BrowserCloseReason, typeof m.browser_the_loop_stopp
   loop_cancelled: m.browser_the_loop_stopped,
   loop_ended: m.browser_this_tab_closed_when_its_loop_finished,
   profile_cleared: m.browser_the_browser_profile_was_cleared,
+  session_archived: m.browser_this_tab_closed_when_its_session_was_archived,
   runtime_switch: m.browser_this_tab_moved_to_another_runtime,
   crashed: m.browser_the_browser_stopped_unexpectedly,
 };
@@ -46,6 +47,9 @@ export function closedTabText(facts: ClosedTabFacts, locale: Locale = getLocale(
   };
 }
 
+/** How long a closed tab can return. */
+const REOPEN_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 export type ReopenBlock =
   | "private"
   | "profile_cleared"
@@ -53,6 +57,20 @@ export type ReopenBlock =
   | "session_ended"
   | "closed_by_operator"
   | "unknown";
+
+/**
+ * Why the daemon does not return a closed tab, from what this client knows of it. The refusal
+ * itself has one code for every cause.
+ */
+export function reopenBlock(
+  { reason, closedAt }: ClosedTabFacts,
+  { private: secret, now }: { private: boolean; now: number }
+): ReopenBlock {
+  if (secret) return "private";
+  if (reason === "profile_cleared") return "profile_cleared";
+  if (reason === "session_archived" || reason === "session_deleted") return "session_ended";
+  return closedAt && now - Date.parse(closedAt) > REOPEN_WINDOW_MS ? "expired" : "unknown";
+}
 
 /** Why a closed tab cannot return. The page address stays in the journal, except for a private tab. */
 export function goneTabText(block: ReopenBlock, locale: Locale = getLocale()) {
@@ -67,7 +85,6 @@ export function goneTabText(block: ReopenBlock, locale: Locale = getLocale()) {
 }
 
 export interface TabLimit {
-  scope: "workspace" | "daemon";
   /** Pages that are awake now. */
   awake?: number;
   limit: number;

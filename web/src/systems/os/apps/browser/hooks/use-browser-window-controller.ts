@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
+import { shallowEqual } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { useState } from "react";
 
@@ -26,6 +27,7 @@ import {
 } from "../../../lib/browser-window-identity";
 import type { OsWindowRoute } from "../../../lib/os-types";
 import { sessionWindowRouteComputer } from "../../../lib/session-window-identity";
+import { shortcutActionLabel } from "../../../lib/window-manager-shortcuts";
 import { browserWindowsStore, localBrowserSelection } from "../../../stores/browser-windows-store";
 import { useBrowserWindowPreferences } from "./use-browser-window-preferences";
 import {
@@ -87,6 +89,17 @@ function useBrowserWindowScope(windowId: string) {
   };
 }
 
+/** The keys that close and return a tab. No key opens one: the shell uses ⌘T for its own tabs. */
+function useTabShortcutLabels() {
+  return useDesktop(state => {
+    const effective = state.windowManagerConfig?.effectiveShortcuts;
+    return {
+      close: shortcutActionLabel(effective, "window.close", navigator.platform) ?? undefined,
+      reopen: shortcutActionLabel(effective, "window.tab.reopen", navigator.platform) ?? undefined,
+    };
+  }, shallowEqual);
+}
+
 export function useBrowserWindowController(windowId: string) {
   const locale = useLocale();
   const { coordinator } = useOsShell();
@@ -110,6 +123,7 @@ export function useBrowserWindowController(windowId: string) {
     visible,
     readOnly: aggregate,
   });
+  const shortcuts = useTabShortcutLabels();
   const sessionTitle = useHomeSessionTitle(scope, browserRouteSession(route));
   const [annotationTab, setAnnotationTab] = useState<string>();
   const serverSessions = useServerSessions(scope, view.mode === "start" && !aggregate);
@@ -126,6 +140,7 @@ export function useBrowserWindowController(windowId: string) {
     ...view,
     ...tabs,
     activeTabId,
+    shortcuts,
     windowTitle: sessionTitle
       ? m.shell_apps_browser_of_session({ name: sessionTitle }, { locale })
       : undefined,

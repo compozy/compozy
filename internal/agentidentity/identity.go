@@ -57,8 +57,10 @@ func Resolve(ctx context.Context, opts ResolveOptions) (Caller, error) {
 	if targetProfileID == "" {
 		targetProfileID = snapshot.ProfileID
 	}
-	if (strings.TrimSpace(opts.ExpectedWorkspaceID) != "" || opts.ExpectedProfileID != "") &&
-		(opts.ExpectedWorkspaceID != snapshot.WorkspaceID || targetProfileID != snapshot.ProfileID) {
+	expectedWorkspaceID := strings.TrimSpace(opts.ExpectedWorkspaceID)
+	target := workspaceaccess.ScopeTarget(expectedWorkspaceID, targetProfileID)
+	if (expectedWorkspaceID != "" || opts.ExpectedProfileID != "") &&
+		target != workspaceaccess.ScopeTarget(snapshot.WorkspaceID, snapshot.ProfileID) {
 		if err := ValidateWorkspaceAccess(ctx, opts.WorkspaceAccess, workspaceaccess.Request{
 			Actor: workspaceaccess.ActorRef{
 				Kind:        workspaceaccess.ActorAgentSession,
@@ -66,7 +68,7 @@ func Resolve(ctx context.Context, opts ResolveOptions) (Caller, error) {
 				WorkspaceID: snapshot.WorkspaceID,
 				AgentName:   snapshot.AgentName,
 			},
-			Target: workspaceaccess.ScopeTarget(opts.ExpectedWorkspaceID, targetProfileID),
+			Target: target,
 			Seam:   workspaceaccess.SeamIdentity,
 		}); err != nil {
 			return Caller{}, err

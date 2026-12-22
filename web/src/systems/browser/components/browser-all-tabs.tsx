@@ -40,9 +40,9 @@ function ListSection({
 }) {
   return (
     <section aria-label={name}>
-      <h3 className="flex px-2 pt-3.5 pb-1.5 text-meta font-medium text-muted-foreground">
+      <h2 className="flex px-2 pt-3.5 pb-1.5 text-meta font-medium text-muted-foreground">
         {label}
-      </h3>
+      </h2>
       {children}
     </section>
   );

@@ -6,7 +6,7 @@ persona: Ada
 journey: J-integrated-browser
 expected: The agent receives a receipt, a saved PNG and two consecutive log pages without duplicate entries.
 entry_points: compozy browser open; compozy__browser_snapshot
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -22,7 +22,7 @@ Integrated Browser · S3 · US-007–US-010 · E2E-006
 2. Read the accessibility tree with `snapshot`. Identify the Email and Pay now references from this result.
 3. Use `act` to fill a test address and click Pay now. Wait for the receipt.
 4. Reuse an old field reference. Expect `browser_stale_ref` and obtain another snapshot.
-5. Save a screenshot. Select **Open in Browser** on the transcript card and verify the receipt.
+5. Save a screenshot. Select **Show tab** on the transcript card and verify the receipt.
 6. Read logs with `--after-seq 0 --limit 1`. Pass `next_after_seq` unchanged to the next request.
 7. Compare both pages with the fixture events. Close the tab.
 8. Open Journal and select the receipt. Check the actor, session, result, duration, and full address.

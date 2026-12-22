@@ -10,6 +10,7 @@ import { GuestDriver, type Command } from "./guest-driver";
 import { saveBrowserDownload } from "./native-download";
 import { NavigationGuard, type NavigationPolicy } from "./navigation";
 import { browserOpenRequest } from "./renderer-bridge";
+import type { DesktopCapability } from "./uds-transport";
 import type { AttachGrant } from "./webview-gate";
 
 interface Envelope extends Command, NavigationPolicy {
@@ -84,6 +85,7 @@ const maxFrame = 64 * 1024 * 1024;
 // No renderer sees the socket, desktop ticket or raw debugger messages.
 export class CdpRelay {
   readonly #product: WebContents;
+  readonly #capabilities: ReadonlySet<DesktopCapability>;
   readonly #origin: string;
   readonly #opens = new Map<string, number>();
   readonly #stream: Duplex;
@@ -96,8 +98,14 @@ export class CdpRelay {
   #closed = false;
   #line = "";
 
-  constructor(stream: Duplex, product: WebContents, protectedOrigins: readonly string[]) {
+  constructor(
+    stream: Duplex,
+    product: WebContents,
+    protectedOrigins: readonly string[],
+    capabilities: readonly DesktopCapability[] = []
+  ) {
     this.#product = product;
+    this.#capabilities = new Set(capabilities);
     this.#origin = product.mainFrame.origin;
     this.#guard = new NavigationGuard([this.#origin, ...protectedOrigins]);
     this.#stream = stream;
@@ -268,7 +276,7 @@ export class CdpRelay {
           else contents.close();
         }
       );
-      const driver = new GuestDriver(contents, emit);
+      const driver = new GuestDriver(contents, emit, this.#capabilities.has("input_activity"));
       this.#guests.set(tab_id, { driver, grant, contents, window });
       contents.once("destroyed", () => driver.close("crashed"));
       contents.once("render-process-gone", () => {
@@ -346,6 +354,9 @@ export class CdpRelay {
         break;
       case "fence_drain":
         void guest.driver.drain(frame.epoch ?? 0, frame);
+        break;
+      case "prepare_unload":
+        guest.driver.prepareUnload(frame.request_id);
         break;
       case "human_input_rejected":
         guest.driver.rejectInput(frame.desktop_input_seq);

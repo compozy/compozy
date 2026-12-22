@@ -148,7 +148,7 @@ export const viewportFixtures = {
   gone: { state: "gone", description: goneTabText("profile_cleared", "en") },
   limit: {
     state: "limit",
-    description: tabLimitText({ scope: "daemon", awake: 32, limit: 32 }, "en"),
+    description: tabLimitText({ awake: 32, limit: 32 }, "en"),
     onRetry: noop,
   },
 } as const;

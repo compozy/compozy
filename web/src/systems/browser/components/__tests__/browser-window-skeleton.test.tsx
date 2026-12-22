@@ -9,6 +9,7 @@ import { browserKeys } from "../../lib/query-keys";
 import { BrowserWindowApp } from "../browser-window-app";
 import { HeadlessBrowserSurface } from "../headless-browser-surface";
 import { BrowserPagePrompts } from "../browser-page-prompts";
+import { useBrowserRecentlyClosed } from "../../hooks/use-browser-home";
 import { useDesktopPage } from "../../hooks/use-desktop-page";
 import { promptFixtures } from "../../mocks/browser-window-fixtures";
 import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
@@ -158,7 +159,7 @@ it.each([
   ["navigation_blocked", "The browser blocked this popup."],
   ["loop_ended", "This tab closed when its Loop finished."],
   ["session_archived", "This tab closed when its session was archived."],
-  ["session_deleted", "This tab closed when its session was deleted."],
+  ["session_deleted", "Its session was archived or deleted. The address is still in the journal."],
 ] as const)("handles the close reason %s from the tab request", async (reason, description) => {
   const onClose = vi.fn();
   const request = vi
@@ -182,6 +183,58 @@ it.each([
     expect(onClose).not.toHaveBeenCalled();
   }
   expect(request).toHaveBeenCalledOnce();
+});
+
+function ClosedPages() {
+  const closed = useBrowserRecentlyClosed(app, "");
+  return (
+    <ul aria-label="Closed pages">
+      {closed.map(page => (
+        <li key={page.tab_id}>{page.title}</li>
+      ))}
+    </ul>
+  );
+}
+
+it("shows the page again after Reopen and takes it off the closed tabs", async () => {
+  const user = userEvent.setup();
+  let open = false;
+  const closedTab: BrowserTab = { ...tab, closed_at: "2026-12-22T04:00:00Z" };
+  vi.mocked(browserApi.list).mockImplementation(async (_scope, filters) => {
+    if (filters?.closed) return browserTabPageFixture(open ? [] : [closedTab]);
+    return browserTabPageFixture(open ? [tab] : []);
+  });
+  const get = vi.spyOn(browserApi, "get").mockImplementation(async () => {
+    if (open) return tab;
+    throw new BrowserApiError(
+      "Tab not found.",
+      404,
+      "browser_tab_not_found",
+      undefined,
+      "loop_ended"
+    );
+  });
+  const reopen = vi.spyOn(browserApi, "reopenTab").mockImplementation(async () => {
+    open = true;
+    return tab;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <BrowserWindowApp {...app} />
+      <ClosedPages />
+    </QueryClientProvider>
+  );
+  await user.click(await screen.findByRole("button", { name: "Reopen" }));
+  await screen.findByLabelText("Page");
+  await waitFor(() =>
+    expect(screen.getByRole("list", { name: "Closed pages" })).toBeEmptyDOMElement()
+  );
+  expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
+  expect(reopen).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    tab.tab_id
+  );
+  expect(get).toHaveBeenCalledTimes(2);
 });
 
 function WindowToolbar() {
@@ -212,7 +265,7 @@ it("keeps a protected dormant tab private and inactive in a read-only window", a
     </QueryClientProvider>
   );
   const { rerender } = render(view(false));
-  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Dormant"));
+  await screen.findByText("This tab is asleep");
   expect(screen.getByText("Browser · Build")).toBeInTheDocument();
   rerender(view(true));
   expect(screen.queryByText(/Shop/)).toBeNull();
@@ -284,52 +337,53 @@ it.each(["Retry", "refocus"])("keeps a failed resume inactive until %s", async a
   expect(get).toHaveBeenCalledTimes(2);
 });
 
-it.each(["Reopen", "tab selection"])(
-  "restores a dormant background page with the same ID only after %s",
-  async action => {
-    const client = new QueryClient();
-    const saved: BrowserTab = {
-      ...tab,
-      state: "dormant",
-      runtime: "auto",
-      origin: { creator_kind: "agent", background: true },
-      viewer: { can_close: true, can_drive: false, driving: false },
-    };
-    vi.mocked(browserApi.list).mockImplementation(async (_scope, filters) =>
-      filters?.cursor
-        ? browserTabPageFixture([saved])
-        : browserTabPageFixture([{ ...tab, tab_id: "brw_0" }], { next_cursor: "brw_0" })
-    );
-    const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...tab, state: "ready" });
-    const open = vi.spyOn(browserApi, "open");
-    const view = (focused: boolean) => (
-      <QueryClientProvider client={client}>
-        <TopbarSlotProvider>
-          <WindowTabLabel />
-          <BrowserWindowApp {...app} windowTitle="Browser · Build" focused={focused} visible />
-        </TopbarSlotProvider>
-      </QueryClientProvider>
-    );
-    const { rerender } = render(view(false));
-    const reopen = await screen.findByRole("button", { name: "Reopen" });
-    expect(screen.getByRole("status")).toHaveTextContent("Dormant");
-    expect(screen.getByText("Browser · Build")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Page")).toBeNull();
-    expect(get).not.toHaveBeenCalled();
-    if (action === "Reopen") await userEvent.click(reopen);
-    else rerender(view(true));
-    await screen.findByLabelText("Page");
-    expect(screen.queryByText(/Dormant/)).toBeNull();
-    expect(screen.getByText("Browser · Build")).toBeInTheDocument();
-    expect(browserApi.list).toHaveBeenCalledTimes(2);
-    expect(get).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ workspaceId: app.workspaceId }),
-      tab.tab_id,
-      expect.any(AbortSignal)
-    );
-    expect(open).not.toHaveBeenCalled();
-  }
-);
+it("keeps a background page asleep while its window is hidden and wakes the same page when it shows", async () => {
+  const client = new QueryClient();
+  const saved: BrowserTab = {
+    ...tab,
+    state: "dormant",
+    runtime: "auto",
+    origin: { creator_kind: "agent", background: true },
+    viewer: { can_close: true, can_drive: false, driving: false },
+  };
+  vi.mocked(browserApi.list).mockImplementation(async (_scope, filters) =>
+    filters?.cursor
+      ? browserTabPageFixture([saved])
+      : browserTabPageFixture([{ ...tab, tab_id: "brw_0" }], { next_cursor: "brw_0" })
+  );
+  const wake = createDeferred<BrowserTab>();
+  const get = vi.spyOn(browserApi, "get").mockReturnValue(wake.promise);
+  const open = vi.spyOn(browserApi, "open");
+  const view = (visible: boolean) => (
+    <QueryClientProvider client={client}>
+      <TopbarSlotProvider>
+        <WindowTabLabel />
+        <BrowserWindowApp
+          {...app}
+          windowTitle="Browser · Build"
+          focused={false}
+          visible={visible}
+        />
+      </TopbarSlotProvider>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(false));
+  await screen.findByText("This tab is asleep");
+  expect(screen.getByText("Browser · Build")).toBeInTheDocument();
+  expect(get).not.toHaveBeenCalled();
+  rerender(view(true));
+  await screen.findByRole("status", { name: "Loading page" });
+  expect(screen.queryByText("This tab is asleep")).toBeNull();
+  await act(async () => wake.resolve({ ...tab, state: "ready" }));
+  await screen.findByLabelText("Page");
+  expect(screen.getByText("Browser · Build")).toBeInTheDocument();
+  expect(get).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    tab.tab_id,
+    expect.any(AbortSignal)
+  );
+  expect(open).not.toHaveBeenCalled();
+});
 
 it("routes address, find and close shortcuts only to the focused visible window", async () => {
   const client = new QueryClient();

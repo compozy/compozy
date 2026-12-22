@@ -75,6 +75,8 @@ export interface BrowserWindowAppProps extends BrowserScope {
   targetSessionId?: string;
   onStartSession?: () => Promise<string>;
   onSendAnnotation?: (item: PendingBrowserAnnotation) => Promise<void> | void;
+  /** Adds an image of the page to a conversation. Undefined for a tab whose image must stay private. */
+  addScreenshot?: (tab: BrowserTab) => (() => void) | undefined;
   onOpenStart?: () => void;
   initialUrl?: string;
   searchUrl?: string;
