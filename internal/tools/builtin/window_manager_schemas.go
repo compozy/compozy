@@ -137,6 +137,8 @@ const windowManagerWindowOpenInputSchema = `{
 		"desktop_id":{"type":"string","minLength":1},
 		"route":` + windowManagerRouteSchema + `,
 		"floating_rect":` + windowManagerRectSchema + `,
+		"activate":{"type":"boolean","default":true},
+		"beside_window_id":{"type":"string","minLength":1},
 		"insert_tiled":{"type":"boolean"},
 		"insert_edge":{"type":"string","enum":["left","right","top","bottom"]},
 		"floating":{"type":"boolean"},

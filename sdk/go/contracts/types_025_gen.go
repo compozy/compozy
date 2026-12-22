@@ -4,6 +4,52 @@ package contracts
 
 import "time"
 
+type SessionsVerdictParams struct {
+	Workspace    string                         `json:"workspace,omitempty"`
+	Agent        string                         `json:"agent"`
+	Prompt       string                         `json:"prompt"`
+	Contract     string                         `json:"contract,omitempty"`
+	Runtime      *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	TimeoutMS    int64                          `json:"timeout_ms,omitempty"`
+	MaxTokens    int64                          `json:"max_tokens,omitempty"`
+	InvocationID string                         `json:"invocation_id,omitempty"`
+}
+
+type SessionsVerdictResult struct {
+	SessionID      string `json:"session_id"`
+	Text           string `json:"text"`
+	Tokens         *int64 `json:"tokens,omitempty"`
+	TokensReported bool   `json:"tokens_reported"`
+	Status         string `json:"status"`
+	StopReason     string `json:"stop_reason"`
+	StopError      string `json:"stop_error,omitempty"`
+	ArchiveError   string `json:"archive_error,omitempty"`
+	DurationMS     int64  `json:"duration_ms"`
+}
+
+type ShutdownRequest struct {
+	Reason     string `json:"reason"`
+	DeadlineMS int64  `json:"deadline_ms"`
+}
+
+type ShutdownResponse struct {
+	Acknowledged bool `json:"acknowledged"`
+}
+
+type SkillActivationPayload struct {
+	Active  bool                           `json:"active"`
+	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
+}
+
+type SkillActivationReasonCode string
+
+type SkillActivationReasonPayload struct {
+	Gate    string                    `json:"gate"`
+	Code    SkillActivationReasonCode `json:"code"`
+	Missing []string                  `json:"missing,omitempty"`
+	Message string                    `json:"message"`
+}
+
 type SkillSummary struct {
 	Name        string                 `json:"name"`
 	Description string                 `json:"description,omitempty"`
@@ -244,63 +290,3 @@ type SpawnTTLExpiredPayload struct {
 type Speed string
 
 type State string
-
-type SteerDeliveryMode string
-
-const (
-	SteerDeliveryModeInjected          SteerDeliveryMode = "injected"
-	SteerDeliveryModePendingInjection  SteerDeliveryMode = "pending_injection"
-	SteerDeliveryModePendingBoundary   SteerDeliveryMode = "pending_boundary"
-	SteerDeliveryModeAfterTurn         SteerDeliveryMode = "after_turn"
-	SteerDeliveryModeInterruptFallback SteerDeliveryMode = "interrupt_fallback"
-)
-
-type StopReason string
-
-type StuckLoopExecution struct {
-	ExecutionID string              `json:"execution_id"`
-	LoopRunID   string              `json:"loop_run_id"`
-	Kind        LoopExecutionKind   `json:"kind"`
-	NodeID      string              `json:"node_id,omitempty"`
-	Status      LoopExecutionStatus `json:"status"`
-	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
-	SessionID   string              `json:"session_id,omitempty"`
-	AgeMillis   int64               `json:"age_ms"`
-}
-
-type SubagentObservationPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
-}
-
-type SubagentPullRequestPayload struct {
-	URL    string `json:"url"`
-	Number int    `json:"number"`
-	State  string `json:"state"`
-}
-
-type SubagentRuntimePayload struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-}
-
-type SubagentSettledPayload struct {
-	Event           HookEvent                `json:"event"`
-	Timestamp       time.Time                `json:"timestamp"`
-	Isolation       string                   `json:"isolation"`
-	Worktree        *SubagentWorktreePayload `json:"worktree,omitempty"`
-	ProfileID       string                   `json:"profile_id,omitempty"`
-	WorkspaceID     string                   `json:"workspace_id"`
-	SubagentID      string                   `json:"subagent_id"`
-	ParentSessionID string                   `json:"parent_session_id"`
-	ChildSessionID  *string                  `json:"child_session_id"`
-	Origin          string                   `json:"origin"`
-	Status          string                   `json:"status"`
-	Runtime         SubagentRuntimePayload   `json:"runtime"`
-	DurationMS      int64                    `json:"duration_ms"`
-	Role            string                   `json:"role"`
-	Depth           int                      `json:"depth"`
-	TaskChars       int                      `json:"task_chars"`
-	ResultTruncated bool                     `json:"result_truncated"`
-	Usage           *SubagentUsagePayload    `json:"usage,omitempty"`
-	Labels          map[string]string        `json:"labels,omitempty"`
-}

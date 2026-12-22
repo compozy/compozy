@@ -281,9 +281,15 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Result: NamedType{Name: "BrowserTabSnapshot", Value: apicontract.BrowserTabSnapshot{}},
 	},
 	{
-		Method: HostAPIMethod("browser/close"),
-		Params: NamedType{Name: "BrowserCloseParams", Value: BrowserCloseParams{}},
-		Result: NamedType{Name: "BrowserCloseResult", Value: apicontract.BrowserCloseResult{}},
+		Method:          HostAPIMethod("browser/close"),
+		Params:          NamedType{Name: "BrowserCloseParams", Value: BrowserCloseParams{}},
+		Result:          NamedType{Name: "BrowserCloseResult", Value: apicontract.BrowserCloseResult{}},
+		AlternateResult: NamedType{Name: "BrowserBulkCloseResult", Value: apicontract.BrowserBulkCloseResult{}},
+	},
+	{
+		Method: HostAPIMethod("browser/reopen"),
+		Params: NamedType{Name: "BrowserReopenParams", Value: BrowserReopenParams{}},
+		Result: NamedType{Name: "BrowserTabSnapshot", Value: apicontract.BrowserTabSnapshot{}},
 	},
 	{
 		Method: HostAPIMethod("browser/navigate"),

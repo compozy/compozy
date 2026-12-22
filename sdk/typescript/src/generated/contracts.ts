@@ -42,6 +42,7 @@ export type HostAPIMethod =
   | "browser/navigate"
   | "browser/open"
   | "browser/profiles/list"
+  | "browser/reopen"
   | "browser/request_login"
   | "browser/save_screenshot"
   | "browser/snapshot"
@@ -1243,12 +1244,131 @@ export interface BrowserActResult {
   epoch: number;
 }
 
-export interface BrowserCloseParams {
-  workspace_id: string;
+export interface CloseFailure {
   tab_id: string;
+  code: ErrorCode;
+  reason?: string;
+  message: string;
+}
+
+export interface BrowserBulkCloseResult {
+  closed: string[];
+  failed: CloseFailure[];
+}
+
+export interface BrowserCloseParams {
+  mine?: boolean;
+  workspace_id: string;
+  tab_id?: string;
+}
+
+export interface TabGroup {
+  key: string;
+  label: string;
+  color: number;
+  order: number;
+}
+
+export interface AgentRef {
+  session_id: string;
+  label: string;
+}
+
+export interface AgentUse {
+  acting?: AgentRef[];
+  waiting?: AgentRef[];
+}
+
+export type TabState = string;
+
+export interface TabLoadError {
+  code: string;
+  url: string;
+  retry_url?: string;
+}
+
+export type ActorKind = string;
+
+export interface TabOrigin {
+  creator_kind: ActorKind;
+  creator_id?: string;
+  session_id?: string;
+  background: boolean;
+}
+
+export interface TabViewer {
+  can_drive: boolean;
+  driving: boolean;
+  can_close: boolean;
+}
+
+export type RuntimeKind = string;
+
+export interface ControlState {
+  owner: string;
+  epoch: number;
+  draining: boolean;
+  annotating: boolean;
+  devtools: boolean;
+  login_req_id?: string;
+}
+
+export interface FileChooser {
+  document_gen?: number;
+  chooser_id: string;
+  accept: string[];
+  multiple: boolean;
+}
+
+export interface Dialog {
+  dialog_id?: string;
+  document_gen?: number;
+  type: string;
+  message: string;
+  default_prompt: string;
+}
+
+export interface BrowserTabSnapshot {
+  home_session_id: string;
+  group: TabGroup;
+  position: number;
+  pinned: boolean;
+  audible: boolean;
+  muted: boolean;
+  use: AgentUse;
+  life: number;
+  closed_at?: ISODateTime;
+  workspace_id?: string;
+  monitor_pinned?: boolean;
+  navigation_id?: number;
+  opener_tab_id?: string;
+  state?: TabState;
+  can_go_back?: boolean;
+  can_go_forward?: boolean;
+  loading?: boolean;
+  load_error?: TabLoadError;
+  favicon_url?: string;
+  scale?: number;
+  last_activity_at?: ISODateTime;
+  origin?: TabOrigin;
+  runtime_reason?: string;
+  viewer?: TabViewer;
+  zoom?: number;
+  color_scheme?: string;
+  tab_id: string;
+  browser_profile: string;
+  url: string;
+  title: string;
+  runtime: RuntimeKind;
+  viewport: Viewport;
+  control: ControlState;
+  vault_tainted: boolean;
+  pending_file_choosers: FileChooser[];
+  pending_dialog?: Dialog;
 }
 
 export interface BrowserCloseResult {
+  tab?: BrowserTabSnapshot;
   tab_id: string;
   closed: boolean;
 }
@@ -1263,8 +1383,6 @@ export interface BrowserJournalExport {
   bundle_base64: number[];
   artifacts: string[];
 }
-
-export type ActorKind = string;
 
 export interface BrowserJournalExportParams {
   actor_kind?: ActorKind;
@@ -1326,12 +1444,21 @@ export interface BrowserJournalPage {
 }
 
 export interface BrowserListParams {
+  mine?: boolean;
+  session_id?: string;
+  creator_session_id?: string;
+  group?: string;
+  state?: string;
+  closed?: boolean;
   workspace_id: string;
   cursor?: string;
   limit?: number;
 }
 
+export type CloseReason = string;
+
 export interface BrowserLoginRequestRecord {
+  close_reason?: CloseReason;
   request_id: string;
   tab_id: string;
   session_id: string;
@@ -1441,6 +1568,11 @@ export interface BrowserProfilesResult {
   profiles: BrowserProfileSummary[];
 }
 
+export interface BrowserReopenParams {
+  workspace_id: string;
+  tab_id: string;
+}
+
 export interface BrowserRequestLoginParams {
   workspace_id: string;
   tab_id: string;
@@ -1480,89 +1612,24 @@ export interface BrowserSnapshotResult {
   image?: number[];
 }
 
-export type TabState = string;
-
-export interface TabLoadError {
-  code: string;
-  url: string;
-  retry_url?: string;
-}
-
-export interface TabOrigin {
-  creator_kind: ActorKind;
-  background: boolean;
-}
-
-export interface TabViewer {
-  can_drive: boolean;
-  driving: boolean;
-  can_close: boolean;
-}
-
-export type RuntimeKind = string;
-
-export interface ControlState {
-  owner: string;
-  epoch: number;
-  draining: boolean;
-  annotating: boolean;
-  devtools: boolean;
-  login_req_id?: string;
-}
-
-export interface FileChooser {
-  document_gen?: number;
-  chooser_id: string;
-  accept: string[];
-  multiple: boolean;
-}
-
-export interface Dialog {
-  dialog_id?: string;
-  document_gen?: number;
-  type: string;
-  message: string;
-  default_prompt: string;
-}
-
-export interface BrowserTabSnapshot {
-  workspace_id?: string;
-  monitor_pinned?: boolean;
-  navigation_id?: number;
-  opener_tab_id?: string;
-  state?: TabState;
-  can_go_back?: boolean;
-  can_go_forward?: boolean;
-  loading?: boolean;
-  load_error?: TabLoadError;
-  favicon_url?: string;
-  scale?: number;
-  last_activity_at?: ISODateTime;
-  origin?: TabOrigin;
-  runtime_reason?: string;
-  viewer?: TabViewer;
-  zoom?: number;
-  color_scheme?: string;
-  tab_id: string;
-  browser_profile: string;
-  url: string;
-  title: string;
-  runtime: RuntimeKind;
-  viewport: Viewport;
-  control: ControlState;
-  vault_tainted: boolean;
-  pending_file_choosers: FileChooser[];
-  pending_dialog?: Dialog;
+export interface CatalogCursor {
+  epoch: string;
+  seq: number;
 }
 
 export interface BrowserTabPage {
-  total?: number;
-  pending_logins?: number;
+  awake: number;
+  agents_active: number;
+  audible: number;
+  catalog: CatalogCursor;
+  total: number;
+  pending_logins: number;
   tabs: BrowserTabSnapshot[];
   next_cursor: string;
 }
 
 export interface BrowserWaitParams {
+  control_available?: boolean;
   workspace_id: string;
   tab_id: string;
   selector?: string;
@@ -1574,6 +1641,7 @@ export interface BrowserWaitParams {
 }
 
 export interface BrowserWaitResult {
+  condition: string;
   tab_id: string;
   url: string;
   matched: boolean;
@@ -7800,7 +7868,11 @@ export interface HostAPIMethodMap {
   };
   "browser/close": {
     params: BrowserCloseParams;
-    result: BrowserCloseResult;
+    result: BrowserCloseResult | BrowserBulkCloseResult;
+  };
+  "browser/reopen": {
+    params: BrowserReopenParams;
+    result: BrowserTabSnapshot;
   };
   "browser/navigate": {
     params: BrowserNavigateParams;

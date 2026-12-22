@@ -14,6 +14,7 @@ import (
 )
 
 type ServiceConfig struct {
+	Sessions               SessionDirectory
 	LiveConfig             func() LiveConfig
 	Runtime                RuntimeConfig
 	Login                  LoginConfig

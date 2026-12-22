@@ -63,6 +63,7 @@ func TestAllHostAPIMethodsReturnsCanonicalWireOrder(t *testing.T) {
 			HostAPIMethodBrowserList,
 			HostAPIMethodBrowserGet,
 			HostAPIMethodBrowserClose,
+			HostAPIMethodBrowserReopen,
 			HostAPIMethodBrowserNavigate,
 			HostAPIMethodBrowserSnapshot,
 			HostAPIMethodBrowserSaveScreenshot,

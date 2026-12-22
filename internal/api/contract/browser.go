@@ -28,7 +28,34 @@ type BrowserWaitResult = browser.WaitResult
 type BrowserLogsResult = browser.LogsResult
 type BrowserEvaluateRequest = browser.EvaluateRequest
 type BrowserEvaluateResult = browser.EvaluateResult
+type BrowserBulkCloseRequest = browser.BulkCloseRequest
+type BrowserBulkCloseResult = browser.BulkCloseResult
+type BrowserReopenRequest = browser.ReopenRequest
+type BrowserUpdateRequest = browser.UpdateTabRequest
+type BrowserLoginPage = browser.LoginPage
+
+// BrowserCatalogPayload carries metadata only. A reveal has no cursor.
+type BrowserCatalogPayload struct {
+	Catalog               *browser.CatalogCursor `json:"catalog,omitempty"`
+	Kind                  string                 `json:"kind,omitempty"`
+	WorkspaceID           string                 `json:"workspace_id,omitempty"`
+	ProfileID             string                 `json:"profile_id,omitempty"`
+	TabID                 string                 `json:"tab_id,omitempty"`
+	HomeSessionID         *string                `json:"home_session_id,omitempty"`
+	PreviousHomeSessionID *string                `json:"previous_home_session_id,omitempty"`
+	Reason                browser.CloseReason    `json:"reason,omitempty"`
+	TurnAgeMS             *int64                 `json:"turn_age_ms,omitempty"`
+	ExpiresInMS           int64                  `json:"expires_in_ms,omitempty"`
+}
 type BrowserError struct {
+	Limit               int      `json:"limit,omitempty"`
+	Scope               string   `json:"scope,omitempty"`
+	Awake               *int     `json:"awake,omitempty"`
+	OwnTabIDs           []string `json:"own_tab_ids,omitempty"`
+	ReleaseAfterSeconds int      `json:"release_after_seconds,omitempty"`
+	HeldBy              string   `json:"held_by,omitempty"`
+	Cause               string   `json:"cause,omitempty"`
+
 	ActiveRuntime          browser.RuntimeKind    `json:"active_runtime,omitempty"`
 	ClearResult            *BrowserClearedProfile `json:"clear_result,omitempty"`
 	Reason                 browser.CloseReason    `json:"reason,omitempty"`

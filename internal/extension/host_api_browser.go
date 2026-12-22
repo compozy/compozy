@@ -21,7 +21,7 @@ func WithHostAPIBrowser(get func() HostAPIBrowser) HostAPIOption {
 
 func registerBrowserMethods(h *HostAPIHandler, handlers map[string]hostAPIMethodFunc) {
 	for _, op := range []string{
-		"open", "list", "get", "close", "navigate", "snapshot", "save_screenshot", "act",
+		"open", "list", "get", "close", "reopen", "navigate", "snapshot", "save_screenshot", "act",
 		"wait", "logs", browserProfilesList, "request_login", "journal/list", "journal/export",
 	} {
 		handlers["browser/"+op] = func(ctx context.Context, raw json.RawMessage) (any, error) {

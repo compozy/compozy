@@ -5,7 +5,23 @@ import (
 	"strings"
 )
 
+func (c OpenWindowCommand) backgroundInstanceExists(snapshot *Snapshot) bool {
+	if c.activates() || valueOrZero(c.Window.InstanceKey) == "" {
+		return false
+	}
+	app := strings.TrimSpace(c.Window.App)
+	for _, w := range snapshot.Windows {
+		if w.App == app && valueOrZero(w.InstanceKey) == *c.Window.InstanceKey {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *reducer) openWindow(snapshot *Snapshot, command OpenWindowCommand) (bool, error) {
+	if command.backgroundInstanceExists(snapshot) {
+		return false, nil
+	}
 	spec := command.Window
 	edge, err := openInsertEdge(spec)
 	if err != nil {
@@ -28,6 +44,9 @@ func (r *reducer) openWindow(snapshot *Snapshot, command OpenWindowCommand) (boo
 	di, _ := desktopIndexByID(snapshot, window.DesktopID)
 	d := &snapshot.Desktops[di]
 	anchor, active := r.openWindowAnchor(snapshot, d, spec)
+	if !command.activates() && spec.BesideWindowID != nil && valueOrZero(anchor) != *spec.BesideWindowID {
+		return false, nil
+	}
 	snapshot.Windows[window.ID] = window
 	policy := r.config.NewWindowPolicy
 	if command.policy != "" {
@@ -46,7 +65,9 @@ func (r *reducer) openWindow(snapshot *Snapshot, command OpenWindowCommand) (boo
 		index := tabHoldingID(d.Tabs, active) + 1
 		insertTab(d, tab, index)
 		assignTabWindows(snapshot, d, tab)
-		d.ActiveTabID = tab.ID
+		if command.activates() {
+			d.ActiveTabID = tab.ID
+		}
 		r.changes.tab(tab.ID)
 		r.changes.node(tab.Root.ID)
 	}

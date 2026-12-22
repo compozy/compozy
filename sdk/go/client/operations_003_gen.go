@@ -222,10 +222,61 @@ func (c *Client) BrowserAttachTicket(ctx context.Context, params BrowserAttachTi
 	return &out, nil
 }
 
+// BrowserBulkCloseParams carries the path, query, and header parameters.
+type BrowserBulkCloseParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserBulkClose Close selected tabs
+func (c *Client) BrowserBulkClose(ctx context.Context, params BrowserBulkCloseParams, body BulkCloseRequest) (*BulkCloseResult, error) {
+	path := "/api/workspaces/{workspace_id}/browser-close"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BulkCloseResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserCatalogStreamParams carries the path, query, and header parameters.
+type BrowserCatalogStreamParams struct {
+	WorkspaceID   *string `url:"workspace_id"`
+	AllWorkspaces *bool   `url:"all_workspaces"`
+	Profile       *string `url:"profile"`
+}
+
+// BrowserCatalogStream Stream browser catalog changes
+func (c *Client) BrowserCatalogStream(ctx context.Context, params BrowserCatalogStreamParams) (*Stream[BrowserCatalogPayload], error) {
+	path := "/api/browsers/catalog-stream"
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.AllWorkspaces != nil {
+		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return newStream[BrowserCatalogPayload](ctx, c, "GET", path, nil, nil, "browserCatalogStream")
+}
+
 // BrowserCloseParams carries the path, query, and header parameters.
 type BrowserCloseParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	TabID       string  `url:"tab_id"`
+	Life        *int    `url:"life"`
 	Profile     *string `url:"profile"`
 }
 
@@ -235,6 +286,9 @@ func (c *Client) BrowserClose(ctx context.Context, params BrowserCloseParams) (*
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
 	query := url.Values{}
+	if params.Life != nil {
+		query.Set("life", strconv.Itoa(*params.Life))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -382,58 +436,6 @@ func (c *Client) BrowserDownloadDismiss(ctx context.Context, params BrowserDownl
 
 // BrowserDownloadsParams carries the path, query, and header parameters.
 type BrowserDownloadsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserDownloads List tab downloads
-func (c *Client) BrowserDownloads(ctx context.Context, params BrowserDownloadsParams) (*DownloadList, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out DownloadList
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserEvaluateParams carries the path, query, and header parameters.
-type BrowserEvaluateParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserEvaluate Browser evaluate
-func (c *Client) BrowserEvaluate(ctx context.Context, params BrowserEvaluateParams, body EvaluateRequest) (*EvaluateResult, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/evaluate"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out EvaluateResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserFindParams carries the path, query, and header parameters.
-type BrowserFindParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	TabID       string  `url:"tab_id"`
 	Profile     *string `url:"profile"`

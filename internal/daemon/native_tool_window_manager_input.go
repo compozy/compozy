@@ -90,6 +90,8 @@ type windowManagerWindowListInput struct {
 }
 
 type windowManagerWindowOpenPayload struct {
+	Activate            *bool                         `json:"activate,omitempty"`
+	BesideWindowID      string                        `json:"beside_window_id,omitempty"`
 	WindowID            string                        `json:"window_id,omitempty"`
 	App                 string                        `json:"app,omitempty"`
 	InstanceKey         string                        `json:"instance_key,omitempty"`

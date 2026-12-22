@@ -118,9 +118,12 @@ type OpenWindowCommand struct {
 	policy          NewWindowPolicy
 	Window          WindowSpec
 	RestoreWindowID *WindowID
+	Activate        *bool
 }
 
 func (OpenWindowCommand) CommandID() CommandID { return CommandWindowOpen }
+
+func (c OpenWindowCommand) activates() bool { return c.Activate == nil || *c.Activate }
 
 type NavigateWindowCommand struct {
 	WindowID WindowID    `json:"window_id"`
