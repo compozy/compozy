@@ -256,6 +256,22 @@ func (c *Client) CheckComputerMoveTarget(ctx context.Context, body CheckTargetRe
 	return &out, nil
 }
 
+// CheckProviderAdapterParams carries the path, query, and header parameters.
+type CheckProviderAdapterParams struct {
+	ProviderID string `url:"provider_id"`
+}
+
+// CheckProviderAdapter Read the npm registry for a newer adapter release without an install
+func (c *Client) CheckProviderAdapter(ctx context.Context, params CheckProviderAdapterParams) (*ProviderAdapterResponse, error) {
+	path := "/api/providers/{provider_id}/adapter/check"
+	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
+	var out ProviderAdapterResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // CheckSessionMCPParams carries the path, query, and header parameters.
 type CheckSessionMCPParams struct {
 	WorkspaceID string  `url:"workspace_id"`

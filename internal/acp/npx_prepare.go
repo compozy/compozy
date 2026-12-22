@@ -193,7 +193,8 @@ func (l *localLauncher) prepareNPX(ctx context.Context, spec LaunchSpec) error {
 	if args == nil || npxLocalBinary(positional, spec) {
 		return nil
 	}
-	prepareCtx, cancel := context.WithTimeout(ctx, defaultNPXPrepareTimeout)
+	budget := l.prepareBudget - spec.adapter.waited
+	prepareCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	select {
 	case l.installations.slot <- struct{}{}:
@@ -211,7 +212,7 @@ func (l *localLauncher) prepareNPX(ctx context.Context, spec LaunchSpec) error {
 	}
 	var err error
 	if bridge {
-		err = l.installBridge(ctx, spec, args)
+		err = l.installBridge(ctx, spec, args, budget)
 	} else {
 		defer func() { <-l.installations.slot }()
 		err = l.installNPX(prepareCtx, spec, args)
@@ -228,8 +229,10 @@ func (l *localLauncher) prepareNPX(ctx context.Context, spec LaunchSpec) error {
 // A probe deadline must not interrupt npm while it replaces a bridge package.
 // The installer retains the slot until it exits. Explicit cancellation still
 // shuts the process tree down and joins it before returning.
-func (l *localLauncher) installBridge(ctx context.Context, spec LaunchSpec, args []string) error {
-	installCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultNPXPrepareTimeout)
+func (l *localLauncher) installBridge(
+	ctx context.Context, spec LaunchSpec, args []string, budget time.Duration,
+) error {
+	installCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
 	done := make(chan error, 1)
 	spec = cloneLaunchSpec(spec)
 	go func() {

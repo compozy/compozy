@@ -10,8 +10,8 @@ const toolSurfaceShellKey = "shell"
 
 // globalOnlyConfigRoots are sections that only the home config may set.
 var globalOnlyConfigRoots = []string{
-	toolSurfaceMarketplaceKey, ProviderUsageConfigKey, toolSurfaceShellKey, desktopConfigKey,
-	vaultConfigKey,
+	toolSurfaceMarketplaceKey, ProviderUsageConfigKey, ProviderAdaptersConfigKey, toolSurfaceShellKey,
+	desktopConfigKey, vaultConfigKey,
 }
 
 const (

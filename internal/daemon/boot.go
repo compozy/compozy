@@ -112,6 +112,7 @@ type bootState struct {
 	providerVault         *vault.Service
 	modelCatalog          *modelCatalogRuntime
 	providerUsage         *providerUsageRuntime
+	providerAdapters      *providerAdapterService
 	marketplace           *marketplaceRuntime
 	voiceModels           *localmodel.Store
 	marketplaceNotifier   marketplacepkg.Notifier
