@@ -268,6 +268,7 @@ test.describe("Browser steps", () => {
       reader,
       async () => {
         await expect(steps.filter({ hasText: "Read" })).toHaveCount(1);
+        await expect(steps.filter({ hasText: "Read" })).toContainText(/Read\s*cart/);
         await expect(captured).toHaveCount(1);
         await expect(captured).toContainText(/Captured\s*cart/);
         await expect(captured).toContainText(host);
