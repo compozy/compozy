@@ -136,6 +136,44 @@ describe("BrowserWireClient", () => {
     client.setDisplay({ ...display, theme: "light" });
     expect(resumed?.messages.at(-2)).toEqual({ ...request, theme: "light" });
   });
+  it("reports whether the page is on screen, once per change and again on a new stream (UT-039)", async () => {
+    const wake = wakeSources();
+    const { socket } = await connect({ wake });
+    const reports = (target?: TestSocket) =>
+      (target?.messages ?? []).filter(
+        (message): message is { type: string; client_id: string; on_screen: boolean } =>
+          (message as { type: string }).type === "on_screen"
+      );
+    client.setOnScreen(true);
+    socket?.receive(JSON.stringify({ type: "control", features: ["display"] }));
+    await vi.advanceTimersByTimeAsync(0);
+    // An older daemon does not know the message.
+    expect(reports(socket)).toEqual([]);
+
+    const features = JSON.stringify({ type: "control", features: ["display", "on_screen"] });
+    socket?.receive(features);
+    socket?.receive(features);
+    client.setOnScreen(true);
+    await vi.advanceTimersByTimeAsync(0);
+    client.setOnScreen(false);
+    await vi.advanceTimersByTimeAsync(0);
+    const id = reports(socket)[0]?.client_id;
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    expect(reports(socket)).toEqual([
+      { type: "on_screen", client_id: id, on_screen: true },
+      { type: "on_screen", client_id: id, on_screen: false },
+    ]);
+
+    client.setOnScreen(true);
+    socket?.close();
+    wake.events.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    const resumed = TestSocket.sockets[1];
+    resumed?.onopen?.();
+    resumed?.receive(features);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reports(resumed)).toEqual([{ type: "on_screen", client_id: id, on_screen: true }]);
+  });
   it("keeps a measured pane paused until the first control, even after a visibility change", async () => {
     const wake = wakeSources();
     const { socket } = await connect({ wake });

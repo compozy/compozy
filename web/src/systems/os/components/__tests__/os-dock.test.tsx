@@ -53,6 +53,7 @@ const launchCatalog = vi.hoisted(() => ({
 }));
 
 const jumpToSession = vi.hoisted(() => vi.fn());
+const openBrowserHome = vi.hoisted(() => vi.fn());
 const notifyUser = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/user-feedback", () => ({ notifyUser }));
@@ -147,6 +148,10 @@ vi.mock("../../hooks/use-os-shell", () => ({
 
 vi.mock("../../hooks/use-session-launch-catalog", () => ({
   useSessionLaunchCatalog: () => launchCatalog,
+}));
+
+vi.mock("../../hooks/use-open-browser-home", () => ({
+  useOpenBrowserHome: () => openBrowserHome,
 }));
 
 vi.mock("../../hooks/use-attention-jump", () => ({
@@ -1155,23 +1160,26 @@ describe("OsDock", () => {
   });
 
   it.each(["split", "compact"] as const)(
-    "Should show live Browser tabs and pending sign-in in %s",
+    "Should show the Browser tabs, sound and pending sign-in in %s",
     presentation => {
       setDockState({ ...desktopState(), presentation });
       renderDock(
         <DesktopDock
-          badges={{ browser: 3, browserLogins: 1 }}
+          badges={{ browser: 3, browserLogins: 1, browserAudible: true }}
           onNewSession={vi.fn()}
           onOpenSettings={vi.fn()}
           contextMenusEnabled
         />
       );
       const browser = screen.getByRole("button", {
-        name: "Browser · 3 live tabs · Sign-in required",
+        name: "Browser · 3 tabs · Plays sound · Sign-in required",
       });
       expect(browser).toHaveTextContent("1");
       fireEvent.click(browser);
-      expect(dockShell.coordinator.userOpen).toHaveBeenCalledWith({ app: "browser" });
+      expect(openBrowserHome).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ workspaceId: "workspace:test", sessionId: "" }),
+        expect.anything()
+      );
     }
   );
 
@@ -1189,7 +1197,7 @@ describe("OsDock", () => {
       );
       expect(
         screen
-          .getByRole("button", { name: "Browser · 3 live tabs" })
+          .getByRole("button", { name: "Browser · 3 tabs" })
           .querySelector('[data-slot="os-dock-badge"]')
       ).toBeNull();
     }

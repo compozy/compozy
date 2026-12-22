@@ -111,7 +111,7 @@ describe("cmd-palette client-op table — tabs", () => {
   it("Should dispatch reopen without requiring a focused window [UT-052]", () => {
     const context = opContext(null, null);
     void run("window.tab.reopen", context);
-    expect(context.manager.reopenWindow).toHaveBeenCalledOnce();
+    expect(context.shell.reopenClosed).toHaveBeenCalledExactlyOnceWith(null);
   });
 
   it("Should ignore a jump slot beyond the bar's tabs", () => {

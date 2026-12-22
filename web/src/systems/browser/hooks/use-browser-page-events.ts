@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { browserApi } from "../adapters/browser-api";
 import { browserAddress, browserLocation } from "../lib/browser-address";
 import { saveBrowserFile } from "../lib/browser-download";
+import { refreshBrowserCatalog } from "../lib/query-catalog";
 import { browserFeatureUnavailable, browserQueries } from "../lib/query-options";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserWireEvent } from "../lib/browser-wire-client";
@@ -136,6 +137,10 @@ export function useBrowserPageInbox(
   const { open } = useBrowserTabs(app, false);
   const close = useMutation({
     mutationFn: (tabId: string) => browserApi.closeTab(app, { tab_id: tabId }),
+    onSuccess: (_, tabId) => {
+      client.removeQueries({ queryKey: browserKeys.tab(app, tabId), type: "inactive" });
+      void refreshBrowserCatalog(client, app);
+    },
   });
   const blocked = Boolean(app.readOnly || tab.vault_tainted);
   const downloads = useDownloads(app, tab, blocked);

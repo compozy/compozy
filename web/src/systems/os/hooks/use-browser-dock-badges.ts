@@ -30,6 +30,6 @@ export function useBrowserDockBadges(enabled: boolean) {
     browser: data?.total ?? 0,
     browserLogins: data?.pending_logins ?? 0,
     // Only the desktop app plays the pages of this computer.
-    browserAudible: isDesktopShell() && data?.audible === true,
+    browserAudible: isDesktopShell() && (data?.audible ?? 0) > 0,
   };
 }

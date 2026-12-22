@@ -49,47 +49,18 @@ function reopenFailed() {
   });
 }
 
-/** Follows the page on screen: it is seen here, and the next one shows when it closes elsewhere. */
-function usePageOnScreen({
-  tabs,
-  ready,
-  scope,
-  browser,
-  activeTabId,
-  visible,
-  onGone,
-}: {
-  tabs: readonly BrowserTab[];
-  ready: boolean;
-  scope: BrowserScope;
-  browser: string | null;
-  activeTabId: string | undefined;
-  visible: boolean;
-  onGone: (next: string | undefined) => void;
-}) {
-  const { computerId } = scope;
+/** The page on screen is seen in this client, so it has no unseen mark. */
+function usePageSeen(
+  { computerId }: BrowserScope,
+  browser: string | null,
+  activeTabId: string | undefined,
+  visible: boolean
+) {
   useEffect(() => {
     if (!visible || !activeTabId || browser === null) return;
     browserWindowsStore.trigger.pageSeen({ browser, tabId: activeTabId });
     browserTabViewStore.trigger.tabSeen({ key: browserTabKey({ computerId }, activeTabId) });
   }, [activeTabId, browser, computerId, visible]);
-
-  const held = useRef<readonly BrowserTab[]>([]);
-  const gone = useEffectEvent(onGone);
-  useEffect(() => {
-    if (!ready) return;
-    const before = held.current;
-    held.current = tabs;
-    // A page this window never listed is a link to a closed page. Its own view says so.
-    const left =
-      activeTabId !== undefined &&
-      before.some(tab => tab.tab_id === activeTabId) &&
-      !tabs.some(tab => tab.tab_id === activeTabId);
-    if (!left) return;
-    const open = new Set(tabs.map(tab => tab.tab_id));
-    const closed = before.flatMap(tab => (open.has(tab.tab_id) ? [] : [tab.tab_id]));
-    gone(nextBrowserTab(before, closed, activeTabId)?.tab_id);
-  }, [activeTabId, ready, tabs]);
 }
 
 /** The pages of the Browser in one window, and what the operator does with them there. */
@@ -166,9 +137,12 @@ export function useBrowserWindowTabs({
     leaving.current = true;
     if (page) commands.closeTabs([page]);
     void coordinator.userClose(windowId).then(closed => {
+      if (closed) {
+        if (page) browserWindowsStore.trigger.browserEmptied({ home });
+        return;
+      }
       leaving.current = false;
-      if (!closed) select();
-      else if (page) browserWindowsStore.trigger.browserEmptied({ home });
+      select();
     });
     return true;
   }
@@ -191,17 +165,26 @@ export function useBrowserWindowTabs({
     });
   }, [journal, windowId]);
 
-  usePageOnScreen({
-    tabs,
-    ready: list.ready,
-    scope,
-    browser: home && !journal ? browserHomeKey(home) : null,
-    activeTabId,
-    visible,
-    onGone: next => {
-      if (!leaving.current) select(next);
-    },
+  usePageSeen(scope, home && !journal ? browserHomeKey(home) : null, activeTabId, visible);
+
+  const held = useRef<readonly BrowserTab[]>([]);
+  const showNext = useEffectEvent((before: readonly BrowserTab[], closed: readonly string[]) => {
+    if (activeTabId && !leaving.current)
+      select(nextBrowserTab(before, closed, activeTabId)?.tab_id);
   });
+  useEffect(() => {
+    if (!list.ready) return;
+    const before = held.current;
+    held.current = tabs;
+    // A page this window never listed is a link to a closed page. Its own view says so.
+    if (!before.some(tab => tab.tab_id === activeTabId)) return;
+    const open = new Set(tabs.map(tab => tab.tab_id));
+    if (activeTabId === undefined || open.has(activeTabId)) return;
+    showNext(
+      before,
+      before.flatMap(tab => (open.has(tab.tab_id) ? [] : [tab.tab_id]))
+    );
+  }, [activeTabId, list.ready, tabs]);
   useLinkedPageHome({ windowId, scope, home, tabId: journal ? undefined : activeTabId });
 
   return {

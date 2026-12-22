@@ -288,7 +288,7 @@ export function BrowserStartView(
       installing={installing ? status : undefined}
       onReload={() => void tabs.refetch()}
       onOpen={open}
-      onClose={close}
+      onClose={async ids => close(ids)}
       onJournal={props.onOpenJournal}
       onSettings={props.onOpenSettings}
       onOpenTab={id => {

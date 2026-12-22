@@ -22,7 +22,7 @@ const reveal = z.object({
   tab_id: z.string().min(1),
   home_session_id: z.string(),
   turn_age_ms: z.number().nonnegative(),
-  expires_in_ms: z.number().positive(),
+  expires_in_ms: z.number(),
 });
 
 export type BrowserCatalogChange = z.infer<typeof changed>;
