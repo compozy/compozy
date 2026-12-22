@@ -65,6 +65,12 @@ func TestBrowserMediaChromium(t *testing.T) {
 				</script>`)
 		}))
 		defer site.Close()
+		_, fixture, _, fill, _ := vaultSetup()
+		fixture.policy.ProfileID = human.ProfileID
+		fixture.policy.WorkspaceID = human.WorkspaceID
+		fixture.policy.AllowedOrigins = []string{site.URL}
+		m.cfg.Login.Policy = VaultPolicy{Store: fixture}
+		m.cfg.Login.Reader = fixture
 		tab, err := m.Open(ctx, human, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
 		requireOK(t, err)
 		binding := AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate}
@@ -156,6 +162,18 @@ func TestBrowserMediaChromium(t *testing.T) {
 			evaluate(`location.hash === "#next" && window.presses===3`) != "true" {
 			t.Fatal("A navigation lost the key or sent a stale report.")
 		}
+		evaluate(`window.mode="ignore"`)
+		fill.Selector = "input"
+		_, err = m.Act(ctx, human, tab.TabID, fill)
+		requireOK(t, err)
+		if !s.tab.snapshot().VaultTainted {
+			t.Fatal("The vault fill did not protect the tab.")
+		}
+		if reports := press("vault", "k", 2); len(reports) != 1 || reports[0].ShortcutID != "vault" || reports[0].Used {
+			t.Fatalf("Unexpected shortcut report after a vault fill: %+v", reports)
+		}
+		_, err = m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: "document.activeElement.value"})
+		requireCode(t, err, ErrorCodeTabTaintedEvaluateDenied)
 	})
 	t.Run("Should show only an uncanceled trusted page menu without taking agent control", func(t *testing.T) {
 		t.Parallel()

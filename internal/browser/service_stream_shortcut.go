@@ -90,7 +90,7 @@ func (s *Stream) armShortcut(ctx context.Context, g *pageCause, msg *streamInput
 	t := s.tab
 	t.mu.Lock()
 	main := t.media.mainFrameID
-	allowed := t.info.Runtime == RuntimeHeadless && t.info.PendingDialog == nil && !t.info.VaultTainted
+	allowed := t.info.Runtime == RuntimeHeadless && t.info.PendingDialog == nil
 	t.mu.Unlock()
 	if !allowed || main == "" {
 		return inputFrame{}, false
@@ -117,14 +117,13 @@ func (s *Stream) consumeShortcut(g *pageCause, epoch uint64) bool {
 	c := v.hub.control
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.control != c || t.info.PendingDialog != nil || t.info.VaultTainted || t.media.life == nil ||
-		t.media.life.Err() != nil {
+	if t.control != c || t.info.PendingDialog != nil || t.media.life == nil || t.media.life.Err() != nil {
 		return false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state.Epoch != epoch || c.state.Draining || !c.owns(v.actor) || c.page.client != g.client ||
-		c.page.gestures.operator != g || g.viewer != v || c.state.LoginReqID != "" {
+		c.page.gestures.operator != g || g.viewer != v {
 		return false
 	}
 	cause := c.effectLocked(effectShortcut, nil)
