@@ -953,7 +953,8 @@ test("two groups, a partial failure and a read-only view", async ({ appPage, run
       expect(await client.list()).toHaveLength(3);
     }
   );
-  await shop.window.getByRole("button", { name: /^Browser, 3 tabs/ }).click();
+  // All profiles does not read the count of the pages, so the button has only its name.
+  await shop.window.getByRole("button", { name: "Browser", exact: true }).click();
   await walk.observe(
     "13 · pages",
     "The window opens again with the three pages, and no close request went out",
