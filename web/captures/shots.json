@@ -1,0 +1,15 @@
+[
+  { "name": "strip-groups", "story": "systems-browser-components-browsertabstrip--groups", "proto": { "slug": "browser-ux-02-tabs", "state": "groups" }, "locales": ["en", "pt-BR"] },
+  { "name": "strip-attention", "story": "systems-browser-components-browsertabstrip--collapsed-needs-you", "proto": { "slug": "browser-ux-02-tabs", "state": "folded-attention" } },
+  { "name": "strip-marks", "story": "systems-browser-components-browsertabstrip--marks", "proto": { "slug": "browser-ux-02-tabs", "state": "marks" } },
+  { "name": "strip-overflow", "story": "systems-browser-components-browsertabstrip--overflow", "proto": { "slug": "browser-ux-02-tabs", "state": "overflow" } },
+  { "name": "strip-drag", "story": "systems-browser-components-browsertabstrip--drag", "proto": { "slug": "browser-ux-02-tabs", "state": "drag" } },
+  { "name": "strip-list", "story": "systems-browser-components-browsertabstrip--all-tabs", "proto": { "slug": "browser-ux-02-tabs", "state": "list" }, "locales": ["en", "pt-BR"] },
+  { "name": "strip-close-failed", "story": "systems-browser-components-browsertabstrip--close-fails", "proto": { "slug": "browser-ux-02-tabs", "state": "close-failed" } },
+  { "name": "strip-read-only", "story": "systems-browser-components-browsertabstrip--read-only", "proto": { "slug": "browser-ux-02-tabs", "state": "read-only" } },
+  { "name": "start-groups", "story": "systems-browser-components-browserstartpage--groups", "proto": { "slug": "browser-ux-08-start", "state": "groups" }, "locales": ["en", "pt-BR"] },
+  { "name": "start-empty", "story": "systems-browser-components-browserstartpage--empty", "proto": { "slug": "browser-ux-08-start", "state": "empty" } },
+  { "name": "start-servers", "story": "systems-browser-components-browserstartpage--dev-servers", "proto": { "slug": "browser-ux-08-start", "state": "servers" } },
+  { "name": "start-close-failed", "story": "systems-browser-components-browserstartpage--close-failed", "proto": { "slug": "browser-ux-08-start", "state": "close-failed" } },
+  { "name": "start-read-only", "story": "systems-browser-components-browserstartpage--read-only", "proto": { "slug": "browser-ux-08-start", "state": "read-only" } }
+]
