@@ -160,6 +160,13 @@ func TestOverviewGeneration(t *testing.T) {
 			t.Fatalf("mode = %o", info.Mode().Perm())
 		}
 	})
+	t.Run("Should read ADR status sections and omit the repeated ID from titles", func(t *testing.T) {
+		t.Parallel()
+		adr := readOverviewADR("adrs/adr-002-choice.md", "# ADR-002: Keep the files\n\n## Status\n\nAccepted\n\n## Context\n\nA decision.\n")
+		if adr.ID != "ADR-002" || adr.Title != "Keep the files" || adr.Status != "Accepted" {
+			t.Fatalf("ADR = %+v", adr)
+		}
+	})
 	t.Run("Should retain the baseline until the summary changes or review accepts it", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
