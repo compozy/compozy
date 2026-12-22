@@ -1,4 +1,4 @@
-import type { Locator, Page, Route } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 
 import {
   browserPageOnScreen,
@@ -22,6 +22,7 @@ import {
   closeNotice,
   closeToast,
   closeWithButton,
+  expectPicture,
   expectQuiet,
   groupColor,
   noteField,
@@ -112,12 +113,6 @@ function closeRequests(page: Page) {
     if (request.method() === "POST" && manyCloses.test(pathname)) requests.push(pathname);
   });
   return requests;
-}
-
-/** The picture of a page is on screen, so the image of the observation proves the page. */
-async function expectPicture(browser: Locator) {
-  await expect(browser.getByLabel("Browser page", { exact: true })).toBeVisible();
-  await expect(browser.getByText("Connecting…")).toHaveCount(0);
 }
 
 const refuse = (route: Route) =>

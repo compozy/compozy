@@ -172,6 +172,12 @@ export const closeNotice = (browser: Locator) =>
 export const closeToast = (page: Page) =>
   page.locator("[data-sonner-toast]").filter({ hasText: /tab/i });
 
+/** The picture of a page is on screen, so the image of the observation proves the page. */
+export async function expectPicture(browser: Locator): Promise<void> {
+  await expect(browser.getByLabel("Browser page", { exact: true })).toBeVisible();
+  await expect(browser.getByText("Connecting…")).toHaveCount(0);
+}
+
 /** No question before the close, and no message after it. */
 export async function expectQuiet(page: Page): Promise<void> {
   await expect(page.getByRole("dialog").or(page.getByRole("alertdialog"))).toHaveCount(0);

@@ -38,6 +38,7 @@ import { completeOnboardingIfPrompted } from "../fixtures/workspace";
 import {
   addressField,
   browserClient,
+  expectPicture,
   launchPaths,
   noteField,
   openProject,
@@ -223,6 +224,7 @@ test("upgrade a layout with an active window", async ({ browser: chromium, runti
     page,
     async () => {
       await expect.poll(() => stripOrder(windowOn(page, notesWindow))).toEqual([notes]);
+      await expectPicture(windowOn(page, notesWindow));
     }
   );
 
@@ -270,6 +272,7 @@ test("upgrade a layout with an active window", async ({ browser: chromium, runti
     async () => {
       await expect(addressField(browser)).toHaveValue(site.url("/orders"));
       await expect.poll(() => states([orders])).toEqual(["ready"]);
+      await expectPicture(browser);
     }
   );
   await setBrowserSettings(runtime, { idle_tab_timeout: "30m" });
@@ -295,7 +298,9 @@ test("upgrade a layout with an active window", async ({ browser: chromium, runti
   await showTab(page, runtime, workspaceId, notesWindow);
   await windowOn(page, notesWindow).getByRole("button", { name: "Close window" }).click();
   await expect(windowOn(page, notesWindow)).toHaveCount(0);
-  await runCommand(page, "reopen window", "window.reopen");
+  // With a Browser in focus, the command returns a page of that Browser and not the window.
+  await showTab(page, runtime, workspaceId, journalWindow);
+  await runCommand(page, "reopen closed tab", "window.tab.reopen");
   await walk.observe(
     "11 · Reopen window",
     "The window of the workspace Browser returns with its page",
@@ -869,6 +874,7 @@ test("two projects and user", async ({ appPage, runtime, walk }) => {
             pathname: `/browser/${pages.get(id)}`,
             search: { workspace: id },
           });
+          await expectPicture(browser);
         }
       );
       windows.set(id, await windowID(appWindow(appPage, "browser")));
