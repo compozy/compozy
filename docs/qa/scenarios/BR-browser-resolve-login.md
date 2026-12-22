@@ -4,9 +4,9 @@ area: BR
 title: Return one login outcome to the waiting session
 persona: Bruno
 journey: J-integrated-browser
-expected: The session receives one outcome and the resolved request leaves Needs you.
-entry_points: Needs you; compozy__browser_request_login
-qa_status: skipped
+expected: The session receives one outcome. The request of a subagent shows in its parent session, and an answered request leaves every surface.
+entry_points: Needs you; session conversation; session panel; compozy__browser_request_login
+qa_status: pending
 bug_ids:
 fix_status:
 retest_status:
@@ -22,7 +22,7 @@ Integrated Browser · S9 · US-014 · E2E-009 · IT-014
 2. Request login again on the same tab. Expect `browser_login_request_pending`.
 3. Open the request and complete the challenge as the operator. Select **Done signing in**.
 4. Verify control returns and the session receives one `completed` outcome.
-5. Repeat with **Cancel**, then with a daemon restart during a pending request.
+5. Repeat with **Decline**, then with a daemon restart during a pending request.
 6. Confirm the respective outcomes are `canceled` and `interrupted`. Check for stale requests or duplicate wakes.
    - Defer session recovery until sign-in. Simulate a failed resume. Confirm the interrupted receipt stays pending after the next sweep.
    - Repeat with an unavailable checkpoint journal. Confirm the daemon retains the receipt until a successful recovery.
@@ -41,6 +41,19 @@ Integrated Browser · S9 · US-014 · E2E-009 · IT-014
 13. Choose a different project. Verify that Browser keeps the picker open and does not report a closed tab.
 14. Choose the correct project. Verify the sign-in request appears and **All projects** remains selected.
 15. Repeat on a remote computer. Verify that Browser uses only that computer and the current profile.
+
+## Request of a subagent
+
+1. Open a parent session. Have two of its subagents request sign-in at the same time.
+2. Verify that the parent conversation shows two cards. Check the subagent name, host, reason and remaining time of each card.
+3. Verify that the **Browser** button of the parent shows the attention mark. Its accessible name must give the two names.
+4. Select **Open tab** on one card. Verify that the session Browser opens beside the conversation on that page.
+5. Complete the sign-in and select **Done signing in**. Verify that the card leaves the conversation at once, with no notice.
+6. Select **Decline** on the other card. Verify that it leaves at once and that the agent receives `canceled`.
+7. Return 500 for **Decline**. Verify that the card returns with an error message.
+8. Answer a request from another window of the application. Verify that the conversation keeps a notice until you select **Dismiss**.
+9. Let a request expire, then close the page of another request. Verify one notice for each.
+10. Repeat steps 1 to 6 on a Remote Computer that runs the previous release. Only the requests of the session itself show.
 
 ## Profile and All Projects coverage
 

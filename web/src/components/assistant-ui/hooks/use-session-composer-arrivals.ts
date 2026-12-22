@@ -9,7 +9,7 @@ import {
 } from "@/systems/session";
 import { appendToComposerDraft } from "@/systems/session/lib/session-side";
 
-/** Takes the files that another window sent to this composer, after the operator's own draft. */
+/** Takes the files and text that another window sent to this composer, after the operator's own draft. */
 export function useSessionComposerArrivals({
   sessionId,
   draftText,
@@ -35,7 +35,7 @@ export function useSessionComposerArrivals({
     let text = draftText;
     for (const arrival of arrivals) {
       // The attachment tile shows an upload that fails or passes a limit.
-      void aui.composer.addAttachment(arrival.file);
+      if (arrival.file) void aui.composer.addAttachment(arrival.file);
       if (!text.includes(arrival.text)) text = appendToComposerDraft(text, arrival.text);
     }
     if (text !== draftText) {

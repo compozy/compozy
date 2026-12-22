@@ -6,6 +6,7 @@ import {
 } from "../stores/session-composer-arrivals-store";
 import { sessionStore } from "../stores/session-store";
 import { sessionRowKeyFor } from "./session-row-ref";
+import { markdownQuote } from "./session-side";
 
 /**
  * Adds `text` after the draft in session `sessionId`'s composer and focuses it (S6 "Send to
@@ -22,9 +23,14 @@ export function appendToSessionComposer(
   });
 }
 
+/** Text of a page as a Markdown quote, with the address of the page below it. */
+export function quotePageText(text: string, url: string): string {
+  return `${markdownQuote(text.trim().replace(/\r\n?/g, "\n"))}\n\n${url}`;
+}
+
 /**
- * Attaches a file to session `sessionId`'s composer and adds its text after the draft. A composer
- * that is not on screen takes both when it opens.
+ * Adds an arrival's text after the draft in session `sessionId`'s composer and attaches its file. A
+ * composer that is not on screen takes both when it opens.
  */
 export function attachToSessionComposer(
   sessionId: string,

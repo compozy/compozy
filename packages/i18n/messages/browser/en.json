@@ -608,7 +608,6 @@
     "browser_this_tab_closed_when_its_loop_finished": "This tab closed when its Loop finished.",
     "browser_shown_in_another_window": "Shown in another window",
     "browser_show_here": "Show here",
-    "browser_decline": "Decline",
     "browser_agent_asked_you_to_sign_in": "{agent} asked you to sign in",
     "browser_request_expired_agent_continued": "The request expired. {agent} continued without this page.",
     "browser_you_signed_in_from_another_window": "You signed in from another window. {agent} continues.",

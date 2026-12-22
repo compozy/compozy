@@ -146,6 +146,7 @@ import {
   attachToSessionComposer,
   discardComposerDraftAttachments,
   resetSessionPromptRecovery,
+  quotePageText,
 } from "@/systems/session";
 import { parseSideCommand, SessionSideThreadBoundary } from "@/systems/session";
 
@@ -6792,6 +6793,24 @@ describe("SessionThread composer running semantics", () => {
     act(send);
     await waitFor(() => expect(screen.getAllByTestId("composer-attachment-tile")).toHaveLength(2));
     expect(composerText()).toBe(`Why is this cut?\n\n${url}`);
+  });
+
+  it("Should add text selected on a page after the draft as a quote with its address", async () => {
+    const sessionId = primarySessionFixture.id;
+    const url = "http://localhost:3000/checkout";
+    sessionStore.trigger.composerDraftChanged({ sessionId, text: "Is this correct?" });
+    renderComposer({ isSessionRunning: false, promptImageCapability: "supported" });
+    await waitFor(() => expect(composerText()).toBe("Is this correct?"));
+
+    act(() =>
+      attachToSessionComposer(sessionId, undefined, {
+        text: quotePageText(" Total\r\n\r\n$ 42.00 ", url),
+      })
+    );
+    await waitFor(() =>
+      expect(composerText()).toBe(`Is this correct?\n\n> Total\n>\n> $ 42.00\n\n${url}`)
+    );
+    expect(screen.queryByTestId("composer-attachment-tile")).toBeNull();
   });
 
   it("Should persist an edit committed before saved draft hydration is observed", async () => {

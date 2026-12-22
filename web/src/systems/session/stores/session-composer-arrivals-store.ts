@@ -1,8 +1,8 @@
 import { createStoreLogic } from "@xstate/store";
 
-/** A file that another window sent to a composer, with the line that says where it is from. */
+/** What another window sent to a composer: text that says where it is from, and maybe a file. */
 export interface SessionComposerArrival {
-  file: File;
+  file?: File;
   text: string;
 }
 
@@ -39,7 +39,7 @@ const sessionComposerArrivalsLogic = createStoreLogic<
  */
 export const sessionComposerArrivalsStore = sessionComposerArrivalsLogic.createStore();
 
-/** Hands the waiting files to one composer. A second composer of the session gets none. */
+/** Hands the waiting items to one composer. A second composer of the session gets none. */
 export function takeSessionComposerArrivals(sessionId: string): readonly SessionComposerArrival[] {
   const waiting = sessionComposerArrivalsStore.getSnapshot().context.arrivals[sessionId] ?? [];
   sessionComposerArrivalsStore.trigger.taken({ sessionId });

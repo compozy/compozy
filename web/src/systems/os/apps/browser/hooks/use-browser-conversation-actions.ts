@@ -4,7 +4,12 @@ import { shallowEqual } from "@xstate/store";
 import { normalizeComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
 import { browserApi, browserKeys, type BrowserScope, type BrowserTab } from "@/systems/browser";
-import { attachToSessionComposer, pageImageTarget } from "@/systems/session";
+import {
+  attachToSessionComposer,
+  pageContentTarget,
+  quotePageText,
+  type SessionComposerArrival,
+} from "@/systems/session";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
 import { useAttentionJump } from "../../../hooks/use-attention-jump";
@@ -48,15 +53,20 @@ function imageName({ title, url }: BrowserTab, type: string): string {
   return `${name || "page"}.${type === "image/jpeg" ? "jpg" : "png"}`;
 }
 
+type PageAction<Args extends unknown[]> = (
+  tab: BrowserTab
+) => ((...args: Args) => void) | undefined;
+
 /**
- * "Add screenshot to conversation" of one Browser window: for a page, the action that attaches its
- * image and address to a composer, or undefined when no composer can receive it.
+ * What one Browser window can add to a conversation: the image of a page, or text that the
+ * operator selected on it, each with the page address. For a page that no composer can receive,
+ * an action is undefined. Nothing is sent: the operator finishes the message.
  */
-export function useBrowserScreenshotTarget(
+export function useBrowserConversationActions(
   windowId: string,
   scope: BrowserScope,
   readOnly: boolean
-): (tab: BrowserTab) => (() => void) | undefined {
+): { addScreenshot: PageAction<[]>; addSelection: PageAction<[text: string]> } {
   const client = useQueryClient();
   const { coordinator, manager } = useOsShell();
   const jump = useAttentionJump();
@@ -69,6 +79,34 @@ export function useBrowserScreenshotTarget(
     ...scope,
     workspaceId: tab.workspace_id || scope.workspaceId,
   });
+  const target = (tab: BrowserTab) =>
+    readOnly
+      ? null
+      : pageContentTarget(
+          {
+            homeSessionId: tab.home_session_id || null,
+            ephemeral: tab.browser_profile === "incognito",
+            vaultTainted: tab.vault_tainted,
+          },
+          beside
+        );
+  const add = (tab: BrowserTab, sessionId: string, arrival: SessionComposerArrival) => {
+    attachToSessionComposer(sessionId, computerId, arrival);
+    const neighbor = sessionWindowsBeside(manager.getState(), windowId, computerId).find(
+      item => item.sessionId === sessionId
+    );
+    if (neighbor) {
+      void coordinator.userActivateWindow(neighbor.window.id);
+      return;
+    }
+    const { workspaceId } = owner(tab);
+    jump({
+      sessionId,
+      computerId,
+      workspaceId: workspaceId === USER_SCOPE_SELECTOR ? "" : workspaceId,
+      placement: "split",
+    });
+  };
   const { mutate, isPending } = useMutation({
     mutationFn: async ({ tab }: ScreenshotRequest) => {
       const { artifact_id } = await browserApi.screenshot(owner(tab), tab.tab_id);
@@ -76,40 +114,29 @@ export function useBrowserScreenshotTarget(
     },
     onSuccess: (image, { tab, sessionId }) => {
       const type = image.type || "image/png";
-      attachToSessionComposer(sessionId, computerId, {
+      add(tab, sessionId, {
         file: new File([image], imageName(tab, type), { type }),
         text: tab.url,
       });
-      const neighbor = sessionWindowsBeside(manager.getState(), windowId, computerId).find(
-        item => item.sessionId === sessionId
-      );
-      const { workspaceId } = owner(tab);
-      if (neighbor) void coordinator.userActivateWindow(neighbor.window.id);
-      else
-        jump({
-          sessionId,
-          computerId,
-          workspaceId: workspaceId === USER_SCOPE_SELECTOR ? "" : workspaceId,
-          placement: "split",
-        });
       void client.invalidateQueries({ queryKey: browserKeys.journal(owner(tab), {}) });
       void client.invalidateQueries({ queryKey: browserKeys.facets(owner(tab)) });
     },
     onError: error => notifyUser({ message: error.message, tone: "error" }),
   });
-  return tab => {
-    if (readOnly) return undefined;
-    const sessionId = pageImageTarget(
-      {
-        homeSessionId: tab.home_session_id || null,
-        ephemeral: tab.browser_profile === "incognito",
-        vaultTainted: tab.vault_tainted,
-      },
-      beside
-    );
-    if (!sessionId) return undefined;
-    return () => {
-      if (!isPending) mutate({ tab, sessionId });
-    };
+  return {
+    addScreenshot: tab => {
+      const sessionId = target(tab);
+      if (!sessionId) return undefined;
+      return () => {
+        if (!isPending) mutate({ tab, sessionId });
+      };
+    },
+    addSelection: tab => {
+      const sessionId = target(tab);
+      if (!sessionId) return undefined;
+      return text => {
+        if (text.trim()) add(tab, sessionId, { text: quotePageText(text, tab.url) });
+      };
+    },
   };
 }

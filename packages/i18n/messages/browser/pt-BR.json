@@ -608,7 +608,6 @@
     "browser_this_tab_closed_when_its_loop_finished": "Esta aba foi fechada quando o Loop terminou.",
     "browser_shown_in_another_window": "Exibida em outra janela",
     "browser_show_here": "Mostrar aqui",
-    "browser_decline": "Recusar",
     "browser_agent_asked_you_to_sign_in": "{agent} pediu que você entrasse",
     "browser_request_expired_agent_continued": "A solicitação expirou. {agent} continuou sem esta página.",
     "browser_you_signed_in_from_another_window": "Você entrou por outra janela. {agent} continua.",

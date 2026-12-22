@@ -21,7 +21,7 @@ import {
   SESSION_BROWSER_BUTTON_STATES,
   type SessionBrowserButtonFixture,
 } from "../../mocks/session-browser-fixtures";
-import { pageImageTarget, type PageImageSource } from "../../lib/session-page-image-target";
+import { pageContentTarget, type PageContentSource } from "../../lib/session-page-content-target";
 import { SessionBrowserActions } from "../session-browser-actions";
 import { SessionBrowserAnnotationRail } from "../session-browser-annotation-chip";
 import { SessionBrowserButton } from "../session-browser-button";
@@ -375,7 +375,7 @@ describe("Session Browser controls", () => {
   });
 
   // UT-031
-  it.each<[string, Partial<PageImageSource>, string[], string | null]>([
+  it.each<[string, Partial<PageContentSource>, string[], string | null]>([
     [
       "a session Browser to its own session",
       { homeSessionId: "sess-one" },
@@ -398,7 +398,7 @@ describe("Session Browser controls", () => {
     ],
   ])("sends a page image of %s", (_name, page, split, target) => {
     expect(
-      pageImageTarget(
+      pageContentTarget(
         { homeSessionId: null, ephemeral: false, vaultTainted: false, ...page },
         split
       )
