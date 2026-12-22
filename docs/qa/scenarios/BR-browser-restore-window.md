@@ -60,7 +60,7 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
    - Open a headless tab in the same profile. Confirm that the remote request can use it.
 19. Open a streamed tab in Fill mode. Take control and enter unsaved text.
 20. Open the same tab in a second window as the same operator. Keep both windows visible.
-21. Confirm the second window shows **Shown in another window** and **Show here**. Switch focus twice.
+21. Confirm the second window shows **This page is in another window** and **Show here**. Switch focus twice.
 22. Wait past `human_control_timeout`. Confirm that control expires without a reconnect or another ticket request.
     Take control in the first window again. Verify that it accepts input.
 23. Resize the second window and select **Show here**. Confirm the page fits once and retains the text and control.

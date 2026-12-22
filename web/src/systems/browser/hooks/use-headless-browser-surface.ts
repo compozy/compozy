@@ -25,7 +25,6 @@ export interface BrowserSurfaceProps {
   resolvedTheme?: "light" | "dark";
   agentName: string;
   onPopup: (url: string) => void;
-  onReveal?: () => Promise<void>;
 }
 export async function renderFrame(
   canvas: HTMLCanvasElement,
@@ -80,7 +79,6 @@ export function useHeadlessBrowserSurface({
   visible = true,
   resolvedTheme,
   onPopup,
-  onReveal,
 }: BrowserSurfaceProps) {
   const locale = useLocale();
 
@@ -108,14 +106,11 @@ export function useHeadlessBrowserSurface({
   const redacted = tab.vault_tainted;
   const paused = redacted || !visible || !intersecting;
   const { onPageEvent, pdf, closePdf } = useBrowserPageEvents({
-    scope,
     tabId,
-    canvas,
+    url: tab.url,
     readOnly,
-    interactive,
     redacted,
     onPopup,
-    onReveal,
   });
   function onEvent(event: BrowserWireEvent) {
     switch (event.type) {
@@ -165,10 +160,13 @@ export function useHeadlessBrowserSurface({
       case "popup":
       case "download":
       case "clipboard":
+      case "context_menu":
         onPageEvent(event);
         break;
       case "error":
         toast.error(browserStreamError(event.message || event.code, locale));
+        // This client can show a zoom that the daemon refused.
+        refresh();
         break;
     }
   }

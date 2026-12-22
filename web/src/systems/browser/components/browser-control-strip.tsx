@@ -6,7 +6,6 @@ import { Eye, Lock, MousePointerClick, type LucideIcon } from "@compozy/ui/icons
 
 export type BrowserStripState =
   | "idle"
-  | "dormant"
   | "agent"
   | "you"
   | "login"
@@ -73,10 +72,8 @@ function stripText(
       return { lead: m.browser_devtools_is_open_agents_are_paused({}, { locale }), more: detail };
     case "transfer":
       return { lead: detail ?? m.browser_transferring_control({}, { locale }) };
-    case "viewer":
-      return { lead: m.browser_you_can_view_this_page_only({}, { locale }), more: detail };
     default:
-      return { lead: m.browser_dormant({}, { locale }), more: detail };
+      return { lead: m.browser_you_can_view_this_page_only({}, { locale }), more: detail };
   }
 }
 
@@ -88,7 +85,7 @@ export function BrowserControlStrip(props: BrowserStripProps) {
   if (state === "idle") return null;
   const { icon: Icon, ink, surface = "bg-sunken" } = looks[state] ?? {};
   const { lead, more } = stripText(props, locale);
-  const quiet = state === "dormant" || state === "viewer";
+  const quiet = state === "viewer";
   return (
     <div
       className={cn(
@@ -115,7 +112,6 @@ function StripActions({ state, pending, onAction, onCancel }: BrowserStripProps)
     login: m.browser_done_signing_in,
     devtools: m.browser_close_devtools,
     idle: undefined,
-    dormant: undefined,
     transfer: undefined,
     viewer: undefined,
   }[state];

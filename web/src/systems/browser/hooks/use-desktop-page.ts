@@ -11,7 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { useDocumentVisible } from "@/hooks/use-document-visible";
 import { browserKeys } from "../lib/query-keys";
-import { BrowserPageContext } from "./use-browser-page-events";
+import { BrowserPageContext, dispatchPageEvent } from "./use-browser-page-events";
 import { useBrowserTabStream } from "./use-browser-tab-stream";
 import {
   acceptsDesktopInput,
@@ -105,10 +105,17 @@ export function useDesktopPage({
         case "navigation":
         case "dialog":
         case "file_chooser":
+        case "error":
           refresh();
           break;
         case "annotation_ended":
           page?.annotationEnded?.(event.annotation_session_id, event.document_seq);
+          break;
+        case "popup":
+        case "clipboard":
+        case "download":
+        case "context_menu":
+          if (!tab.vault_tainted) dispatchPageEvent(page, id, event);
           break;
       }
     },

@@ -66,7 +66,6 @@ export interface BrowserWindowAppProps extends BrowserScope {
   tabId?: string;
   readOnly?: boolean;
   onOpenTab: (tabId: string, owner?: string) => void;
-  onReveal?: () => Promise<void>;
   onOpenJournal: () => void;
   onOpenSettings: () => void;
   onOpenSession: (sessionId: string, owner?: string) => void;
@@ -75,8 +74,10 @@ export interface BrowserWindowAppProps extends BrowserScope {
   targetSessionId?: string;
   onStartSession?: () => Promise<string>;
   onSendAnnotation?: (item: PendingBrowserAnnotation) => Promise<void> | void;
-  /** Adds an image of the page to a conversation. Undefined for a tab whose image must stay private. */
+  /** Puts an image of the page in a draft. Undefined when no composer can receive it. */
   addScreenshot?: (tab: BrowserTab) => (() => void) | undefined;
+  /** Puts selected text of the page in a draft. Undefined when no composer can receive it. */
+  addSelection?: (tab: BrowserTab) => ((text: string) => void) | undefined;
   onOpenStart?: () => void;
   initialUrl?: string;
   searchUrl?: string;

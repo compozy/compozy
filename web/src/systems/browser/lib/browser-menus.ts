@@ -8,8 +8,9 @@ import type { BrowserShortcutAction, BrowserShortcutLabels } from "./browser-sho
 export type BrowserPageTarget =
   | { kind: "page" }
   | { kind: "link"; url: string }
-  | { kind: "image"; url: string }
-  | { kind: "selection"; text: string }
+  /** `link` is the address of the link around the image or the selection. */
+  | { kind: "image"; url: string; link?: string }
+  | { kind: "selection"; text: string; link?: string }
   /** `selected` is true when some of the field's text is selected. */
   | { kind: "field"; selected?: boolean };
 
@@ -33,7 +34,7 @@ export interface BrowserPageMenuOptions {
   /** The actions that the runtime can do. The menu leaves out the others. */
   can: ReadonlySet<BrowserPageAction>;
   history?: { back?: boolean; forward?: boolean };
-  /** The operator cannot change the page: a read-only viewer, or an agent has control. */
+  /** The operator cannot change the page, because an agent has control. */
   locked?: boolean;
   shortcuts?: BrowserShortcutLabels;
   searchUrl?: string;
@@ -45,13 +46,21 @@ const separator = (id: string): MenuTreeNode => ({ kind: "separator", id });
 const pageMenus: Record<BrowserPageTarget["kind"], readonly (readonly BrowserPageAction[])[]> = {
   page: [["back", "forward", "reload"], ["copy", "paste", "selectAll"], ["inspect"]],
   link: [["openLink", "copyLink"], ["inspect"]],
-  image: [["copyImage", "saveImage"], ["inspect"]],
-  selection: [["copy", "search", "addToConversation"], ["inspect"]],
+  image: [["openLink", "copyLink"], ["copyImage", "saveImage"], ["inspect"]],
+  selection: [["openLink", "copyLink"], ["copy", "search", "addToConversation"], ["inspect"]],
   field: [["copy", "paste", "selectAll"], ["inspect"]],
 };
 
-/** These actions read the page and change nothing in it. */
-const readActions = new Set<BrowserPageAction>(["copy", "copyLink", "copyImage", "saveImage"]);
+/** These actions change nothing in the page, so an agent's control does not stop them. */
+const readActions = new Set<BrowserPageAction>([
+  "copy",
+  "openLink",
+  "copyLink",
+  "copyImage",
+  "saveImage",
+  "search",
+  "addToConversation",
+]);
 
 const pageLabels = {
   back: m.browser_back,
@@ -77,6 +86,12 @@ const pageShortcuts: Partial<Record<BrowserPageAction, BrowserShortcutAction>> =
   selectAll: "selectAll",
 };
 
+/** The link that the operator right-clicked, also when it holds an image or selected text. */
+export function targetLink(target: BrowserPageTarget) {
+  if (target.kind === "link") return target.url;
+  return target.kind === "image" || target.kind === "selection" ? target.link : undefined;
+}
+
 function pageActionDisabled(
   action: BrowserPageAction,
   { target, history, locked }: BrowserPageMenuOptions
@@ -94,11 +109,13 @@ export function browserPageMenu(
   locale: Locale = getLocale()
 ): MenuTreeNode[] {
   const { target, can, shortcuts = {}, searchUrl, onAction } = options;
-  const supported = (action: BrowserPageAction) =>
-    can.has(action) &&
+  const link = targetLink(target);
+  const supported = (action: BrowserPageAction) => {
+    if (!can.has(action)) return false;
     // A script or mail link has no page to open.
-    (action !== "openLink" ||
-      (target.kind === "link" && Boolean(browserLocation(target.url).href)));
+    if (action === "openLink") return Boolean(link && browserLocation(link).href);
+    return action !== "copyLink" || Boolean(link);
+  };
   const nodes = pageMenus[target.kind].flatMap((actions, index): MenuTreeNode[] => [
     separator("group-" + index),
     ...actions.flatMap((action): MenuTreeNode[] => {

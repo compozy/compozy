@@ -32,15 +32,21 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 12. Trigger a confirmation on the first click of a double-click. Verify that the second click does not run.
 13. Release Enter, the mouse button and Shift during a dialog. Check the release order after the answer.
 
-14. Switch to Settings after the PDF arrives. Check that no notice covers Settings.
-15. Return to the original tab. Select **Open** and verify the receipt.
-16. Navigate before opening another PDF. Check that the old action disappears.
-17. Download two files. Check the toolbar count, file names and sizes. Save one and select **Clear list**.
+14. Open a PDF link. Verify that the document opens in the page area with no notice.
+15. Select **Close PDF**, then reconnect the tab. Verify that the page stays visible.
+16. Open the PDF again and navigate. Check that the PDF closes with its page.
+17. Click a download link. Verify that the file saves once on your computer and that **Downloads** shows it.
+    - Reconnect the tab. Verify that the file does not save again.
+    - Let an agent download two files. Verify that nothing saves until you select **Save**.
+    - Check the toolbar count, file names and sizes. Save one and select **Clear list**.
 18. Reconnect the tab. Verify that neither file returns and inline images do not appear as downloads.
 19. Repeat the dialog and chooser steps on this computer. Submit twice and check for one result.
 20. Widen the window around a fixed viewport. Open the fixture selector. Verify that the list stays beside the field.
 21. Check the current and disabled options. Select another option in one click. Verify one change on the page.
-22. Request two streamed popups. Start the first at `about:blank`.
+22. Click a link that opens a new tab. Verify that Browser shows the new page without a question.
+    - Repeat with Command or Control. Verify that the new page opens in the background.
+    - Let a page open a window without a click. Verify the mark in the address field, and open the page from its menu.
+    - Use an older daemon for the next two checks. Request two streamed popups. Start the first at `about:blank`.
     - Select **Allow**. Verify the first child retains its tab ID and `window.opener`. Check for duplicates.
     - Change only the opener's URL fragment. Select **Block** for the second popup. Verify only the second child closes.
     - On **This computer**, block a popup and allow another. Verify the opener stays open and one tab opens.

@@ -56,7 +56,13 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
         }
       >
         <BrowserPageContext value={view.pageEvents}>
-          <BrowserPageArea app={app} tab={tab} view={view} page={page} />
+          <BrowserPageArea
+            app={app}
+            tab={tab}
+            view={view}
+            page={page}
+            onTake={() => void takeControl()}
+          />
         </BrowserPageContext>
       </BrowserTabDrawer>
       {view.confirm && <ProfileActionDialog app={app} tab={tab} view={view} />}

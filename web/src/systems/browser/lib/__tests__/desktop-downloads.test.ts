@@ -1,13 +1,15 @@
 import { toast } from "@compozy/ui";
 import { expect, it, onTestFinished, vi } from "vitest";
 import type { BrowserDesktopBridge } from "../browser-desktop";
+import { browserDownloadsStore } from "../../stores/browser-downloads-store";
+import { browserTabKey } from "../../stores/browser-tab-view-store";
 import { subscribeDesktopDownloads } from "../desktop-downloads";
 
-it("keeps each transfer's toast until completion or failure after the guest closes", () => {
+it("lists each transfer of a tab, and reports the result of a tab that closed", () => {
   onTestFinished(() => {
     vi.restoreAllMocks();
+    browserDownloadsStore.trigger.scopeEvicted();
   });
-  const progress = vi.spyOn(toast, "info").mockReturnValue("progress");
   const saved = vi.spyOn(toast, "success").mockReturnValue("saved");
   const failed = vi.spyOn(toast, "error").mockReturnValue("failed");
   const unsubscribe = vi.fn();
@@ -26,6 +28,8 @@ it("keeps each transfer's toast until completion or failure after the guest clos
   );
   const [event, receive] = on.mock.calls[0]!;
   expect(event).toBe("download");
+  const key = browserTabKey({ computerId: "local" }, "tab");
+  const files = () => browserDownloadsStore.getSnapshot().context.rows[key] ?? [];
   const item = {
     tab_id: "tab",
     download_id: "one",
@@ -35,27 +39,28 @@ it("keeps each transfer's toast until completion or failure after the guest clos
     state: "progressing",
   };
   receive({ ...item, tab_id: "other" });
-  expect(progress).not.toHaveBeenCalled();
+  expect(files()).toEqual([]);
   receive(item);
   receive({ ...item, download_id: "two", total: 0 });
-  const first = progress.mock.calls[0]?.[1];
-  const second = progress.mock.calls[1]?.[1];
-  expect(first?.description).toBe("25%");
-  expect(second?.description).toBe("5 bytes");
-  expect(first?.id).not.toBe(second?.id);
+  receive({ ...item, received: 15 });
+  expect(files()).toEqual([
+    { id: "two", name: "receipt.csv", size: undefined, received: 5, status: "progress" },
+    { id: "one", name: "receipt.csv", size: 20, received: 15, status: "progress" },
+  ]);
+  receive({ ...item, download_id: "three", state: "completed" });
+  expect(files()[0]).toMatchObject({ id: "three", status: "done" });
+  expect(saved).not.toHaveBeenCalled();
   release();
-  receive({ ...item, download_id: "three" });
-  expect(progress).toHaveBeenCalledTimes(2);
+  receive({ ...item, download_id: "four" });
+  expect(files()).toHaveLength(3);
   receive({ ...item, state: "completed" });
   expect(unsubscribe).not.toHaveBeenCalled();
-  const result = saved.mock.calls[0]?.[1];
-  expect(result?.id).toBe(first?.id);
-  result?.action?.onClick();
+  saved.mock.calls[0]?.[1]?.action?.onClick();
   expect(showDownload).toHaveBeenCalledExactlyOnceWith("one");
   receive({ ...item, download_id: "two", state: "failed" });
   expect(failed).toHaveBeenCalledExactlyOnceWith(
     "Could not save receipt.csv to Downloads.",
-    expect.objectContaining({ id: second?.id })
+    expect.objectContaining({ id: "browser-download-two" })
   );
   expect(unsubscribe).toHaveBeenCalledOnce();
 });

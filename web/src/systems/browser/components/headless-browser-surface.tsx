@@ -9,6 +9,7 @@ import {
 import { AgentBrowserCursor } from "./agent-browser-cursor";
 import { BrowserPdfPage } from "./browser-pdf-page";
 import { BrowserPagePrompts } from "./browser-page-prompts";
+import { BrowserViewportState } from "./browser-viewport-state";
 
 export interface BrowserSurfaceProps extends StreamSurfaceProps {
   onFirstPress?: () => Promise<boolean>;
@@ -105,24 +106,29 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
   }, [retrying]);
   if (retrying && !delayed && !redacted)
     return (
-      <Pill role="status" className="absolute top-2 right-2">
+      <Pill role="status" className="absolute top-2 right-2 z-20">
         {m.browser_reconnecting({}, { locale })}
       </Pill>
     );
-  const stopped = stream.state === "error" || stream.state === "elsewhere";
+  if (stream.state === "elsewhere" && !redacted)
+    return (
+      <div role="status" className="absolute inset-0 z-20" data-state="elsewhere">
+        <BrowserViewportState state="elsewhere" onRetry={stream.showHere} />
+      </div>
+    );
+  const stopped = stream.state === "error";
   const connecting = stream.state === "connecting" || stream.state === "reconnecting";
   return (
     <>
       {stream.state === "degraded" && (
-        <Pill className="absolute top-2 right-2" tone="warning">
+        <Pill className="absolute top-2 right-2 z-20" tone="warning">
           {stream.reason || m.browser_reduced_quality({}, { locale })}
         </Pill>
       )}
       {(redacted || stopped || connecting) && (
         <div
           role="status"
-          className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-canvas/90 p-4 text-small-body data-[state=elsewhere]:bg-canvas"
-          data-state={stream.state}
+          className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-canvas/90 p-4 text-small-body"
         >
           {redacted ? (
             m.browser_vault_protected_page_hidden({}, { locale })
@@ -138,19 +144,15 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
 function StreamConnection({ stream, stopped }: { stream: BrowserStream; stopped: boolean }) {
   const locale = useLocale();
 
-  if (stopped) {
-    const elsewhere = stream.state === "elsewhere";
+  if (stopped)
     return (
       <>
-        {elsewhere
-          ? m.browser_shown_in_another_window({}, { locale })
-          : (stream.reason ?? m.browser_this_tab_is_closed({}, { locale }))}
-        <Button variant="secondary" size="sm" onClick={elsewhere ? stream.showHere : stream.retry}>
-          {elsewhere ? m.browser_show_here({}, { locale }) : m.browser_reconnect({}, { locale })}
+        {stream.reason ?? m.browser_this_tab_is_closed({}, { locale })}
+        <Button variant="secondary" size="sm" onClick={stream.retry}>
+          {m.browser_reconnect({}, { locale })}
         </Button>
       </>
     );
-  }
   return (
     <>
       <Spinner />

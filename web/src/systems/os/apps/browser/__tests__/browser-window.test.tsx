@@ -42,7 +42,6 @@ const harness = vi.hoisted(() => ({
   pathname: "/browser",
   open: vi.fn(),
   close: vi.fn(),
-  focus: vi.fn(),
   navigate: vi.fn(),
   retarget: vi.fn(),
   activate: vi.fn(),
@@ -129,7 +128,6 @@ vi.mock("../../../hooks/use-os-shell", () => ({
     coordinator: {
       userOpen: harness.open,
       userClose: harness.close,
-      userFocus: harness.focus,
       userActivateWindow: harness.activate,
     },
   }),
@@ -403,13 +401,6 @@ describe("Browser window", () => {
       expect(unsubscribe).toHaveBeenCalledOnce();
     }
   );
-
-  it("Should reveal the original window for a PDF without opening a second tab", async () => {
-    const props = mount("/browser/brw_1");
-    await props.onReveal?.();
-    expect(harness.focus).toHaveBeenCalledExactlyOnceWith("browser");
-    expect(harness.open).not.toHaveBeenCalled();
-  });
 
   it("keeps a direct project tab mounted when the first tab list is empty", async () => {
     harness.directProject = true;

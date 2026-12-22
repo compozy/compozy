@@ -1,5 +1,5 @@
 import type { BrowserChromeBarProps } from "../components/browser-chrome-bar";
-import type { BrowserDownloadRow } from "../components/browser-downloads";
+import type { BrowserDownloadRow } from "../lib/browser-download";
 import type { AddressSources } from "../lib/browser-address-suggestions";
 import { goneTabText, tabLimitText } from "../lib/browser-page-status";
 import { checkout } from "./browser-fixtures";
@@ -88,7 +88,6 @@ export const downloadStates: Record<string, readonly BrowserDownloadRow[]> = {
 };
 export const stripFixtures = {
   idle: { state: "idle" },
-  dormant: { state: "dormant", detail: "Checkout" },
   agent: { state: "agent", detail: "Loading the page" },
   you: { state: "you" },
   waiting: { state: "you", waiting: ["Atlas"] },
@@ -104,8 +103,6 @@ export const noticeFixtures = {
     label: "Allow",
     dismissLabel: "Block",
   },
-  pdf: { text: "PDF ready", label: "Open" },
-  clipboard: { text: "Copy the page's selected text", label: "Copy" },
   streamed: {
     text: "The desktop app was unavailable when this tab opened. The page is streamed.",
     label: "Use this computer",

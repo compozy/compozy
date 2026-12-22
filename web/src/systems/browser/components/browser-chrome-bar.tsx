@@ -46,6 +46,8 @@ export interface BrowserChromeBarProps {
   incognito?: boolean;
   viewer: boolean;
   locked: boolean;
+  /** An agent has control, but the operator can find, zoom and copy. */
+  passive?: boolean;
   loading: boolean;
   active: boolean;
   drawer: boolean;
@@ -66,6 +68,7 @@ export interface BrowserChromeBarProps {
   setZoom: (value: number) => void;
   setAppearance: (value: string) => void;
   addressRef?: Ref<HTMLInputElement>;
+  onAddressFocusChange?: (focused: boolean) => void;
   /** Suggestions of the address field, without the current tab. */
   places?: AddressSources;
   searchUrl?: string;
@@ -93,7 +96,7 @@ function pageActions(p: BrowserChromeBarProps, locale: Locale = getLocale()) {
       id: "screenshot",
       label: m.browser_screenshot({}, { locale }),
       icon: ImageIcon,
-      disabled: !p.active || p.locked || p.protectedPage || p.incognito,
+      disabled: !p.active || p.viewer || p.protectedPage || p.incognito,
       min: 480,
     },
     {
