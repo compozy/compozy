@@ -124,7 +124,11 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     zoom,
     ...panels,
     ...notices,
-    pageEvents: { ...notices.pageEvents, annotationEnded: editor.annotationEnded },
+    pageEvents: {
+      ...notices.pageEvents,
+      annotationEnded: editor.annotationEnded,
+      focused: props.focused,
+    },
     refresh,
     resize,
     chrome: {

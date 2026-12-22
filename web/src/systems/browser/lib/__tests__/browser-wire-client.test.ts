@@ -1,7 +1,11 @@
+import { act, renderHook } from "@testing-library/react";
+import { createElement, type PropsWithChildren } from "react";
 import { createDeferred } from "@/test/event-recorder";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
+import { BrowserPageContext } from "../../hooks/use-browser-page-events";
+import { useBrowserTabStream } from "../../hooks/use-browser-tab-stream";
 import {
   BrowserWireClient,
   type BrowserWireEvent,
@@ -77,6 +81,13 @@ async function connect(options: Partial<BrowserWireOptions> = {}) {
   socket?.onopen?.();
   return { socket, ...callbacks };
 }
+function reports(socket?: TestSocket) {
+  return (socket?.messages ?? []).filter(
+    (message): message is { type: string; client_id: string; on_screen: boolean } =>
+      (message as { type: string }).type === "on_screen"
+  );
+}
+const onScreenFeatures = JSON.stringify({ type: "control", features: ["display", "on_screen"] });
 describe("BrowserWireClient", () => {
   it("forwards page notices in order while a read-only viewer pauses frames", async () => {
     const { socket, onEvent } = await connect({ readOnly: true });
@@ -139,41 +150,99 @@ describe("BrowserWireClient", () => {
   it("reports whether the page is on screen, once per change and again on a new stream (UT-039)", async () => {
     const wake = wakeSources();
     const { socket } = await connect({ wake });
-    const reports = (target?: TestSocket) =>
-      (target?.messages ?? []).filter(
-        (message): message is { type: string; client_id: string; on_screen: boolean } =>
-          (message as { type: string }).type === "on_screen"
-      );
-    client.setOnScreen(true);
+    client.setOnScreen(true, false);
     socket?.receive(JSON.stringify({ type: "control", features: ["display"] }));
     await vi.advanceTimersByTimeAsync(0);
     // An older daemon does not know the message.
     expect(reports(socket)).toEqual([]);
 
-    const features = JSON.stringify({ type: "control", features: ["display", "on_screen"] });
-    socket?.receive(features);
-    socket?.receive(features);
-    client.setOnScreen(true);
+    socket?.receive(onScreenFeatures);
+    socket?.receive(onScreenFeatures);
+    client.setOnScreen(true, false);
     await vi.advanceTimersByTimeAsync(0);
-    client.setOnScreen(false);
+    client.setOnScreen(true, true);
+    await vi.advanceTimersByTimeAsync(0);
+    client.setOnScreen(false, true);
     await vi.advanceTimersByTimeAsync(0);
     const id = reports(socket)[0]?.client_id;
     expect(id).toMatch(/^[0-9a-f]{32}$/);
     expect(reports(socket)).toEqual([
-      { type: "on_screen", client_id: id, on_screen: true },
-      { type: "on_screen", client_id: id, on_screen: false },
+      { type: "on_screen", client_id: id, on_screen: true, focused: false },
+      { type: "on_screen", client_id: id, on_screen: true, focused: true },
+      { type: "on_screen", client_id: id, on_screen: false, focused: false },
     ]);
 
-    client.setOnScreen(true);
+    client.setOnScreen(true, false);
     socket?.close();
     wake.events.dispatchEvent(new Event("online"));
     await vi.advanceTimersByTimeAsync(0);
     const resumed = TestSocket.sockets[1];
     resumed?.onopen?.();
-    resumed?.receive(features);
+    resumed?.receive(onScreenFeatures);
     await vi.advanceTimersByTimeAsync(0);
-    expect(reports(resumed)).toEqual([{ type: "on_screen", client_id: id, on_screen: true }]);
+    expect(reports(resumed)).toEqual([
+      { type: "on_screen", client_id: id, on_screen: true, focused: false },
+    ]);
   });
+  it.each([
+    { state: "in use", report: { on_screen: true, focused: true } },
+    {
+      state: "beside the window in use",
+      window: false,
+      report: { on_screen: true, focused: false },
+    },
+    {
+      state: "in a client that lost focus",
+      inUse: false,
+      report: { on_screen: true, focused: false },
+    },
+    { state: "not on screen", visible: false },
+    { state: "in a hidden document", hidden: true },
+  ])(
+    "reports a page $state (UT-039)",
+    async ({
+      window: windowFocused = true,
+      inUse = true,
+      visible = true,
+      hidden = false,
+      report,
+    }) => {
+      vi.spyOn(document, "hasFocus").mockReturnValue(inUse);
+      const documentHidden = vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+      const page = { notify: vi.fn(), download: vi.fn(), focused: windowFocused };
+      const { unmount } = renderHook(
+        () =>
+          useBrowserTabStream({
+            scope: { workspaceId: "one", computerId: "local" },
+            tabId: "tab",
+            readOnly: false,
+            visible,
+            onFrame: vi.fn(),
+            onEvent: vi.fn(),
+          }),
+        {
+          wrapper: ({ children }: PropsWithChildren) =>
+            createElement(BrowserPageContext, { value: page }, children),
+        }
+      );
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      const [socket] = TestSocket.sockets;
+      await act(async () => {
+        socket?.onopen?.();
+        socket?.receive(onScreenFeatures);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(reports(socket).at(-1)).toMatchObject(report ?? { on_screen: false, focused: false });
+
+      documentHidden.mockReturnValue(true);
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(reports(socket).at(-1)).toMatchObject({ on_screen: false, focused: false });
+      unmount();
+    }
+  );
   it("keeps a measured pane paused until the first control, even after a visibility change", async () => {
     const wake = wakeSources();
     const { socket } = await connect({ wake });

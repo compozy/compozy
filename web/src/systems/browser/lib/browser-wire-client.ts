@@ -41,7 +41,7 @@ export type BrowserWireInput =
       modifiers: number;
     }
   | { type: "text"; text: string }
-  | { type: "on_screen"; client_id: string; on_screen: boolean }
+  | { type: "on_screen"; client_id: string; on_screen: boolean; focused: boolean }
   | { type: "resize"; width: number; height: number }
   | { type: "navigate"; url: string }
   | {
@@ -142,7 +142,7 @@ export class BrowserWireClient {
   private display?: StreamDisplay;
   private supportsDisplay = false;
   private awaitingControl = false;
-  private onScreen = false;
+  private onScreen = { on_screen: false, focused: false };
   private supportsOnScreen = false;
   private painted = false;
   private paint = new AbortController();
@@ -165,9 +165,14 @@ export class BrowserWireClient {
     this.display = next;
     this.publishDisplay();
   }
-  /** Tells the daemon whether this client shows the page. The end of the stream clears it. */
-  setOnScreen(next: boolean) {
-    if (next === this.onScreen) return;
+  /**
+   * Tells the daemon whether this client shows the page, and whether the operator works in it.
+   * Only a focused client gets what the page copies. The end of the stream clears both.
+   */
+  setOnScreen(shown: boolean, inFocus: boolean) {
+    const next = { on_screen: shown, focused: shown && inFocus };
+    if (next.on_screen === this.onScreen.on_screen && next.focused === this.onScreen.focused)
+      return;
     this.onScreen = next;
     void this.publishOnScreen();
   }
@@ -175,7 +180,7 @@ export class BrowserWireClient {
     const signal = this.controller?.signal;
     if (!this.supportsOnScreen || !signal) return;
     const client_id = await browserClientId();
-    if (!signal.aborted) this.send({ type: "on_screen", client_id, on_screen: this.onScreen });
+    if (!signal.aborted) this.send({ type: "on_screen", client_id, ...this.onScreen });
   }
   private publishDisplay() {
     const display = this.display;

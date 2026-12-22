@@ -35,6 +35,8 @@ interface DownloadRow {
   size?: number;
 }
 interface PageEvents {
+  /** The page's window is the one in use in this client's shell. */
+  focused?: boolean;
   annotationEnded?: (id: string, documentSeq: number) => void;
   notify: (notice: PageNotice) => void;
   download: (file: DownloadRow) => void;
