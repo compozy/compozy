@@ -44,7 +44,12 @@ func (d *DB) writeOpenBrowserTab(ctx context.Context, profile, id string,
 
 // CloseBrowserTabLife reads the current revision under the SQLite write lock.
 // A zero life selects the current tab. A different life returns the row unchanged.
-func (d *DB) CloseBrowserTabLife(ctx context.Context, profile, id string, life int64, reason string) (BrowserTab, error) {
+func (d *DB) CloseBrowserTabLife(
+	ctx context.Context,
+	profile, id string,
+	life int64,
+	reason string,
+) (BrowserTab, error) {
 	var result BrowserTab
 	err := store.ExecuteWrite(ctx, d.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)

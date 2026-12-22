@@ -111,14 +111,9 @@ function DocsPage({ doc, site }: { doc: Doc; site: SiteId }) {
               {section.link ? (
                 <p>
                   See also{" "}
-                  <a
-                    href="#contrast-enhanced"
-                    className="underline underline-offset-2"
-                    style={{ color: doc.accent }}
-                    onClick={event => event.preventDefault()}
-                  >
+                  <span className="underline underline-offset-2" style={{ color: doc.accent }}>
                     {section.link}
-                  </a>
+                  </span>
                 </p>
               ) : null}
               {section.code ? (

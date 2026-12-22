@@ -221,13 +221,23 @@ func decodeOpenWindowPayload(raw json.RawMessage) (windowmanager.Command, error)
 		return nil, err
 	}
 	spec := windowmanager.WindowSpec{
-		ID: payload.Window.ID, App: payload.Window.App, InstanceKey: payload.Window.InstanceKey,
-		Route: payload.Window.Route, DesktopID: payload.Window.DesktopID,
-		FloatingRect: payload.Window.FloatingRect, InsertTiled: payload.Window.InsertTiled,
-		InsertEdge: windowmanager.DropPlacement(payload.Window.InsertEdge),
-		Floating:   payload.Window.Floating, StackTargetWindowID: payload.Window.StackTargetWindowID, BesideWindowID: payload.Window.BesideWindowID,
+		ID:                  payload.Window.ID,
+		App:                 payload.Window.App,
+		InstanceKey:         payload.Window.InstanceKey,
+		Route:               payload.Window.Route,
+		DesktopID:           payload.Window.DesktopID,
+		FloatingRect:        payload.Window.FloatingRect,
+		InsertTiled:         payload.Window.InsertTiled,
+		InsertEdge:          windowmanager.DropPlacement(payload.Window.InsertEdge),
+		Floating:            payload.Window.Floating,
+		StackTargetWindowID: payload.Window.StackTargetWindowID,
+		BesideWindowID:      payload.Window.BesideWindowID,
 	}
-	return windowmanager.OpenWindowCommand{Window: spec, Activate: payload.Activate, RestoreWindowID: payload.RestoreWindowID}, nil
+	return windowmanager.OpenWindowCommand{
+		Window:          spec,
+		Activate:        payload.Activate,
+		RestoreWindowID: payload.RestoreWindowID,
+	}, nil
 }
 
 func decodeNavigateWindowPayload(raw json.RawMessage) (windowmanager.Command, error) {
