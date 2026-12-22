@@ -77,6 +77,17 @@ func (s *Store) pruneShadow(ctx context.Context, dir string, retention time.Dura
 	return os.WriteFile(filepath.Join(dir, gcRecordFile), []byte(packedRefsVersion(dir)), 0o600)
 }
 
+// forgetCollection makes the next pass collect the shadow. Call it before the
+// protection of a pack ends: the refs do not change then, so a crash after the end
+// of the protection would keep the pack for good.
+func forgetCollection(dir string) error {
+	err := os.Remove(filepath.Join(dir, gcRecordFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 func packedRefsVersion(dir string) string {
 	info, err := os.Stat(filepath.Join(dir, "packed-refs"))
 	if err != nil {

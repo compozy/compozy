@@ -90,6 +90,35 @@ func TestNPMRegistryAnswers(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should own the lockfile settings and leave the version policy to the user", func(t *testing.T) {
+		t.Parallel()
+		// npm reads a flag before an .npmrc file.
+		bin, dir := t.TempDir(), t.TempDir()
+		script := "#!/bin/sh\necho \"$@\" > arguments\n"
+		if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		client := client
+		client.environment = func() []string { return []string{"PATH=" + bin} }
+		if err := client.install(t.Context(), dir, installRequest{}); err != nil {
+			t.Fatalf("install() error = %v", err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "arguments"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		arguments := strings.Fields(string(data))
+		for _, want := range []string{"--save=true", "--package-lock=true", "--package-lock-only=false"} {
+			if !slices.Contains(arguments, want) {
+				t.Errorf("npm arguments = %v, want %s", arguments, want)
+			}
+		}
+		for _, argument := range arguments {
+			if strings.HasPrefix(argument, "--before") || strings.HasPrefix(argument, "--min-release-age") {
+				t.Errorf("npm argument %s overrides the version policy of the user", argument)
+			}
+		}
+	})
 	t.Run("Should report an npm failure", func(t *testing.T) {
 		t.Parallel()
 		if _, err := client.releases(t.Context(), "unknown"); err == nil {
@@ -173,6 +202,56 @@ func TestLaunchEnvironment(t *testing.T) {
 		env := LaunchEnvironment(append(slices.Clone(base), "npm_config_proxy=http://caller.example"), cwd)
 		if got, _ := subprocess.LookupEnv(env, "npm_config_proxy"); got != "http://caller.example" {
 			t.Fatalf("npm_config_proxy = %q, want the caller value", got)
+		}
+	})
+
+	t.Run("Should ignore the letter case of a caller setting", func(t *testing.T) {
+		t.Parallel()
+		env := LaunchEnvironment(append(slices.Clone(base), "NPM_CONFIG_HTTPS_PROXY=http://caller.example"), cwd)
+		if got, ok := subprocess.LookupEnv(env, "npm_config_https_proxy"); ok && got != "http://caller.example" {
+			t.Fatalf("npm_config_https_proxy = %q, want only the caller value", got)
+		}
+	})
+
+	t.Run("Should export the Node options that npx exports", func(t *testing.T) {
+		t.Parallel()
+		empty, custom := t.TempDir(), filepath.Join(t.TempDir(), "custom-npmrc")
+		file := "node-options = --max-old-space-size=8192 --use-system-ca ; for the proxy\n"
+		if err := os.WriteFile(custom, []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		quoted := filepath.Join(t.TempDir(), "quoted-npmrc")
+		if err := os.WriteFile(quoted, []byte("node-options=\"--title=a#b\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		const fromFile = "--max-old-space-size=8192 --use-system-ca"
+		for _, tc := range []struct {
+			name string
+			env  []string
+			want string
+		}{
+			{"Should read the user file", []string{"npm_config_userconfig=" + custom}, fromFile},
+			{"Should read the user file of an uppercase name", []string{"NPM_CONFIG_USERCONFIG=" + custom}, fromFile},
+			{"Should keep a comment sign in quotes", []string{"npm_config_userconfig=" + quoted}, "--title=a#b"},
+			{
+				"Should replace NODE_OPTIONS of the caller",
+				[]string{"npm_config_userconfig=" + custom, "NODE_OPTIONS=--no-warnings"},
+				fromFile,
+			},
+			{
+				"Should prefer the environment setting of npm",
+				[]string{"npm_config_userconfig=" + custom, "NPM_CONFIG_NODE_OPTIONS=--trace-warnings"},
+				"--trace-warnings",
+			},
+			{"Should keep NODE_OPTIONS without an npm setting", []string{"NODE_OPTIONS=--no-warnings"}, "--no-warnings"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				env := LaunchEnvironment(append([]string{"PATH=/bin", "HOME=" + empty}, tc.env...), empty)
+				if got, _ := subprocess.LookupEnv(env, "NODE_OPTIONS"); got != tc.want {
+					t.Fatalf("NODE_OPTIONS = %q, want %q", got, tc.want)
+				}
+			})
 		}
 	})
 }

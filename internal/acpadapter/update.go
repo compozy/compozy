@@ -185,7 +185,11 @@ func (m *Manager) advance(ctx context.Context, u *unit, found registryAnswer, mi
 	}
 	if _, err := u.receipt(target); err != nil {
 		if err := m.install(ctx, u.store, target, backgroundNiceness); err != nil {
-			return m.rejectAttempt(u, target, err, false)
+			if _, defect := errors.AsType[*defectError](err); defect {
+				return m.rejectAttempt(u, target, err, false)
+			}
+			// The next check tries this version again. The interval limits the retries.
+			return m.fail(u, target, err)
 		}
 	}
 	if err := m.verifyHandshake(ctx, u, target); err != nil {

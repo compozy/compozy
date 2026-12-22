@@ -52,7 +52,7 @@ func (r record) allowed(version string) bool {
 func (r record) candidates(found registryAnswer, baseline string, now time.Time, minAge time.Duration) []string {
 	usable := func(version string) bool {
 		_, blocked := r.Blocked[version]
-		// An automatic update stops after two attempts. A user can still ask for one.
+		// An automatic update stops after two defects of a version. A user can still ask for one.
 		return !blocked && (minAge == 0 || r.Attempts[version] < maxAttempts)
 	}
 	if found.latest != "" {
