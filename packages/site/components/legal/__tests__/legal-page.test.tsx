@@ -82,6 +82,7 @@ describe("LegalPage", () => {
     ]) {
       expect(within(table).getByText(processor)).toBeDefined();
     }
+    expect(within(table).getAllByRole("row")).toHaveLength(11);
     expect(screen.getByText(/encrypted end to end/)).toBeDefined();
     expect(screen.getByText(/analytics scripts are never loaded/)).toBeDefined();
   });
