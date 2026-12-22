@@ -3096,6 +3096,7 @@ func addBrowserUXSchemas(t *testing.T, baseline, current map[string]any) {
 		{"SettingsBrowserPayload", "finished_tab_timeout human_control_timeout idle_tab_timeout", false},
 		{"CloseResult", "tab", false},
 		{"LoginResult", "close_reason", false},
+		{"SaveScreenshotResult", "title url", false},
 		{"SessionAttentionEventPayload", "source_session_id", false},
 		{"TabOrigin", "creator_id session_id", false},
 		{"TabSnapshot", "closed_at", false},

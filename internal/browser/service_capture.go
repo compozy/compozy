@@ -74,13 +74,18 @@ func (t *liveTab) captureScreenshot(
 	return shot.Data, info, nil
 }
 
-func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, error) {
+func (t *liveTab) capturePNG(ctx context.Context, targetScale float64) ([]byte, TabSnapshot, error) {
 	params := map[string]any{"format": "png", "fromSurface": true}
 	encoded, info, err := t.captureScreenshot(ctx, params, targetScale, nil)
 	if err != nil {
-		return nil, err
+		return nil, TabSnapshot{}, err
 	}
 	data, err := t.loginCapture(encoded)
+	return data, info, err
+}
+
+func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, error) {
+	data, info, err := t.capturePNG(ctx, targetScale)
 	if err != nil || targetScale != 1 || info.Runtime != RuntimeDesktop {
 		return data, err
 	}
