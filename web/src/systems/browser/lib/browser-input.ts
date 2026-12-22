@@ -334,41 +334,67 @@ export function installBrowserInput(
   window.addEventListener("blur", release, { signal });
   el.addEventListener("lostpointercapture", releaseButtons, { signal });
   el.addEventListener("pointercancel", releaseButtons, { signal });
+  const mouse = (
+    event: MouseEvent,
+    action: MouseInput["action"],
+    clickCount: number
+  ): MouseInput => ({
+    type: "mouse",
+    action,
+    ...browserPoint(el, event, viewport),
+    modifiers: modifiers(event),
+    button:
+      action === "mouseMoved" && !event.buttons
+        ? "none"
+        : (["left", "middle", "right", "back", "forward"][event.button] ??
+          (event.buttons === 2 ? "right" : "left")),
+    buttons: event.buttons,
+    clickCount,
+  });
+  const press = (event: MouseEvent) => {
+    flush();
+    const input = mouse(event, "mousePressed", Math.max(1, event.detail));
+    if (send(input)) buttons.set(event.button, input);
+  };
+  let awaitingMouse: number | undefined;
   const pointer = (event: PointerEvent) => {
-    const moving = event.type === "pointermove";
-    const down = event.type === "pointerdown";
-    if (!moving && !down && !buttons.has(event.button)) return;
-    if (down) {
-      event.preventDefault();
-      focus();
-      el.setPointerCapture(event.pointerId);
-    }
-    const input: MouseInput = {
-      type: "mouse",
-      action: moving ? "mouseMoved" : down ? "mousePressed" : "mouseReleased",
-      ...browserPoint(el, event, viewport),
-      modifiers: modifiers(event),
-      button:
-        moving && !event.buttons
-          ? "none"
-          : (["left", "middle", "right", "back", "forward"][event.button] ??
-            (event.buttons === 2 ? "right" : "left")),
-      buttons: event.buttons,
-      clickCount: moving ? 0 : Math.max(1, event.detail),
-    };
-    if (moving) {
-      move = input;
+    if (event.type === "pointermove") {
+      move = mouse(event, "mouseMoved", 0);
       for (const held of buttons.values()) {
-        held.x = input.x;
-        held.y = input.y;
+        held.x = move.x;
+        held.y = move.y;
       }
       schedule();
       return;
     }
+    if (event.type === "pointerdown") {
+      focus();
+      el.setPointerCapture(event.pointerId);
+      // Only `mousedown` has the click count of the system. A canceled `pointerdown` stops it.
+      if (event.pointerType === "mouse") {
+        awaitingMouse = event.button;
+        return;
+      }
+      event.preventDefault();
+      press(event);
+      return;
+    }
+    const held = buttons.get(event.button);
+    if (!held) return;
     flush();
-    if (!down) buttons.delete(event.button);
-    if (send(input) && down) buttons.set(event.button, input);
+    buttons.delete(event.button);
+    send(mouse(event, "mouseReleased", held.clickCount));
   };
+  el.addEventListener(
+    "mousedown",
+    event => {
+      event.preventDefault();
+      if (awaitingMouse !== event.button) return;
+      awaitingMouse = undefined;
+      press(event);
+    },
+    { signal }
+  );
   el.addEventListener("pointerdown", pointer, { signal });
   el.addEventListener("pointerup", pointer, { signal });
   el.addEventListener("pointermove", pointer, { signal });

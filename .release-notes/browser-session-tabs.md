@@ -16,6 +16,8 @@ You can recover eligible tabs among the last 50 closed in each Browser for up to
 Incognito tabs and tabs from cleared or deleted browser profiles cannot return.
 Restore an archived session before you try to reopen its tabs.
 
+A double click or a triple click now selects text in a streamed page.
+
 ## Migration notes
 
 - **Saved windows.** Earlier layouts could have one window per page. The upgrade combines ordinary

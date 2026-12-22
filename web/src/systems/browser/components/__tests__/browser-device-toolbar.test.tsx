@@ -386,6 +386,40 @@ describe("BrowserDeviceToolbar", () => {
     }
     expect(send).toHaveBeenCalledTimes(7);
   });
+  it("sends the click count of the system with each press and its release", () => {
+    const canvas = document.createElement("canvas");
+    const proxy = document.createElement("textarea");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 640, 320));
+    Object.defineProperty(canvas, "setPointerCapture", { value: vi.fn() });
+    const send = vi.fn((_input: unknown) => true);
+    const install = () => installBrowserInput(canvas, viewport, send, proxy);
+    const click = (detail: number, clientX: number) => {
+      const at = { button: 0, clientX, clientY: 20 };
+      // A browser gives no count in a pointer event.
+      fireEvent.pointerDown(canvas, { ...at, pointerType: "mouse", buttons: 1, detail: 0 });
+      fireEvent.mouseDown(canvas, { ...at, buttons: 1, detail });
+      fireEvent.pointerUp(canvas, { ...at, pointerType: "mouse", detail: 0 });
+    };
+    let dispose = install();
+    click(1, 10);
+    // The first press can take control, and then the page installs its input again.
+    dispose();
+    dispose = install();
+    try {
+      click(2, 10);
+      click(3, 10);
+      click(1, 200);
+      fireEvent.pointerDown(canvas, { button: 0, buttons: 1, pointerType: "touch", detail: 0 });
+      fireEvent.pointerUp(canvas, { button: 0, pointerType: "touch", detail: 0 });
+    } finally {
+      dispose();
+    }
+    const press = (clickCount: number) => [
+      [expect.objectContaining({ action: "mousePressed", clickCount })],
+      [expect.objectContaining({ action: "mouseReleased", clickCount })],
+    ];
+    expect(send.mock.calls).toEqual([1, 2, 3, 1, 1].flatMap(press));
+  });
   it("accepts only local cursor keywords", () => {
     expect(browserCursor("pointer")).toBe("pointer");
     expect(browserCursor("url(https://example.org/icon), pointer")).toBe("default");
