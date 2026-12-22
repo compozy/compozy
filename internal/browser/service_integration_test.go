@@ -113,7 +113,7 @@ func TestBrowserPersistence(t *testing.T) {
 		journal := &serviceJournal{}
 		m.cfg.Journal = journal
 		hooks := 0
-		m.cfg.ObserveTab = func(_ context.Context, _ Actor, v TabSnapshot, reason CloseReason) {
+		m.cfg.ObserveTab = func(_ context.Context, _ Actor, v *TabSnapshot, reason CloseReason) {
 			if v.TabID != a.ID || reason != CloseSessionDeleted {
 				t.Fatal(v, reason)
 			}

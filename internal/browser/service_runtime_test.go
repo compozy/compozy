@@ -73,7 +73,7 @@ type switchCheckpointStore struct {
 type runtimeCloseJournal struct{ serviceJournal }
 
 func (j *runtimeCloseJournal) Record(
-	ctx context.Context, a Actor, tab TabSnapshot, values *RedactedValues, entry JournalEntry,
+	ctx context.Context, a Actor, tab *TabSnapshot, values *RedactedValues, entry JournalEntry,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -1258,7 +1258,7 @@ func TestServiceRuntime(t *testing.T) {
 			_, err = m.Get(ctx, operator, other.TabID)
 			requireOK(t, err)
 			requireOK(t, m.CloseLoopRunTabs(ctx, agent.LoopRunID, CloseLoopEnded))
-			j.requireClose(t, tab, ActorSystem, CloseLoopEnded)
+			j.requireClose(t, &tab, ActorSystem, CloseLoopEnded)
 		})
 	}
 	t.Run("Should retire a finished Loop tab even when the switch cannot export cookies", func(t *testing.T) {
@@ -1283,7 +1283,7 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		_, err = m.Get(ctx, a, tab.TabID)
 		requireCloseReason(t, err, CloseLoopEnded)
-		j.requireClose(t, tab, ActorSystem, CloseLoopEnded)
+		j.requireClose(t, &tab, ActorSystem, CloseLoopEnded)
 	})
 	t.Run("Should retire a Loop tab when its explicit close fails during Done", func(t *testing.T) {
 		t.Parallel()
@@ -1312,7 +1312,7 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatalf("Failed close and Loop retirement = %+v", j.operations)
 		}
 		terminal := serviceJournal{operations: j.operations[1:]}
-		terminal.requireClose(t, tab, ActorSystem, CloseLoopEnded)
+		terminal.requireClose(t, &tab, ActorSystem, CloseLoopEnded)
 	})
 	t.Run("Should reject a Loop open when Done runs during authorization", func(t *testing.T) {
 		t.Parallel()
@@ -1353,7 +1353,7 @@ func TestServiceRuntime(t *testing.T) {
 		if len(rows) != 0 {
 			t.Fatalf("Open tabs after Loop retirement = %d", len(rows))
 		}
-		j.requireClose(t, tab, ActorSystem, CloseLoopEnded)
+		j.requireClose(t, &tab, ActorSystem, CloseLoopEnded)
 	})
 	t.Run("Should retire a fresh tab when its Loop finishes before publication", func(t *testing.T) {
 		t.Parallel()
@@ -1374,7 +1374,7 @@ func TestServiceRuntime(t *testing.T) {
 		requireCloseReason(t, err, CloseLoopEnded)
 		_, err = m.Get(ctx, operator, id)
 		requireCloseReason(t, err, CloseLoopEnded)
-		j.requireClose(t, TabSnapshot{TabID: id, URL: blankURL}, ActorSystem, CloseLoopEnded)
+		j.requireClose(t, &TabSnapshot{TabID: id, URL: blankURL}, ActorSystem, CloseLoopEnded)
 		if len(desktop.pages) != 1 || !desktop.pages[0].isClosed() {
 			t.Fatal("The unpublished desktop driver remained open.")
 		}
@@ -1529,7 +1529,7 @@ func TestServiceRuntime(t *testing.T) {
 		_, err = m.Execute(ctx, a, opClose, tab.TabID, nil)
 		requireOK(t, err)
 		tab.Title = "Report " + redacted
-		j.requireClose(t, tab, ActorHuman, CloseByUser)
+		j.requireClose(t, &tab, ActorHuman, CloseByUser)
 	})
 	t.Run("Should hide a pending login on dormant close after desktop disconnect", func(t *testing.T) {
 		t.Parallel()
@@ -1558,7 +1558,7 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		_, err = m.Execute(ctx, a, opClose, tab.TabID, nil)
 		requireOK(t, err)
-		j.requireClose(t, TabSnapshot{TabID: tab.TabID}, ActorHuman, CloseByUser)
+		j.requireClose(t, &TabSnapshot{TabID: tab.TabID}, ActorHuman, CloseByUser)
 	})
 	t.Run("Should preserve tab origin, desktop intent and native size across relay loss", func(t *testing.T) {
 		t.Parallel()
@@ -1788,7 +1788,7 @@ func TestServiceRuntime(t *testing.T) {
 		if !result.Cleared || result.ClosedTabs != 2 || len(j.operations) != 2 {
 			t.Fatalf("Profile clear = %+v, journal = %+v", result, j.operations)
 		}
-		for _, tab := range []TabSnapshot{saved, live} {
+		for _, tab := range []*TabSnapshot{&saved, &live} {
 			_, err = m.Get(ctx, a, tab.TabID)
 			requireCloseReason(t, err, CloseProfileCleared)
 			j.requireTabClose(t, tab, ActorSystem, CloseProfileCleared)

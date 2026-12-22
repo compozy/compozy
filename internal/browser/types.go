@@ -168,13 +168,20 @@ type TabSnapshot struct {
 	HomeSessionID       string        `json:"home_session_id"`
 	Group               TabGroup      `json:"group"`
 	Position            int64         `json:"position"`
-	Use                 *AgentUse     `json:"use"`
+	Pinned              bool          `json:"pinned"`
+	Audible             bool          `json:"audible"`
+	Muted               bool          `json:"muted"`
+	Use                 AgentUse      `json:"use"`
 	Life                int64         `json:"life"`
 	ClosedAt            time.Time     `json:"closed_at,omitzero"`
 	WorkspaceID         string        `json:"workspace_id,omitempty"`
+	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
 	NavigationID        uint64        `json:"navigation_id,omitempty"`
 	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
 	State               TabState      `json:"state,omitempty"`
+	CanGoBack           bool          `json:"can_go_back,omitempty"`
+	CanGoForward        bool          `json:"can_go_forward,omitempty"`
+	Loading             bool          `json:"loading,omitempty"`
 	LoadError           *TabLoadError `json:"load_error,omitempty"`
 	FaviconURL          string        `json:"favicon_url,omitempty"`
 	Scale               float64       `json:"scale,omitempty"`
@@ -191,16 +198,9 @@ type TabSnapshot struct {
 	Runtime             RuntimeKind   `json:"runtime"`
 	Viewport            Viewport      `json:"viewport"`
 	Control             ControlState  `json:"control"`
+	VaultTainted        bool          `json:"vault_tainted"`
 	PendingFileChoosers []FileChooser `json:"pending_file_choosers"`
 	PendingDialog       *Dialog       `json:"pending_dialog"`
-	Pinned              bool          `json:"pinned"`
-	Audible             bool          `json:"audible"`
-	Muted               bool          `json:"muted"`
-	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
-	CanGoBack           bool          `json:"can_go_back,omitempty"`
-	CanGoForward        bool          `json:"can_go_forward,omitempty"`
-	Loading             bool          `json:"loading,omitempty"`
-	VaultTainted        bool          `json:"vault_tainted"`
 }
 type TabPage struct {
 	Awake         int           `json:"awake"`

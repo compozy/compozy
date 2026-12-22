@@ -122,7 +122,7 @@ func (m *Manager) homeInputs(
 				continue
 			}
 			t.mu.Lock()
-			p := placementOf(t.anchor, t.info)
+			p := placementOf(t.anchor, &t.info)
 			o := *t.info.Origin
 			t.mu.Unlock()
 			if t.opening {
@@ -350,10 +350,12 @@ func (m *Manager) closeDeletedHomes(ctx context.Context, db *workspacedb.DB, s S
 		v.Life = closed.Life
 		v.HomeSessionID = r.HomeSessionID.String
 		if m.cfg.ObserveTab != nil {
-			m.cfg.ObserveTab(ctx, a, v, CloseSessionDeleted)
+			m.cfg.ObserveTab(ctx, a, &v, CloseSessionDeleted)
 		}
 		if m.cfg.Journal != nil {
-			issues = errors.Join(issues, m.recordClose(ctx, a, v, nil, CloseSessionDeleted))
+			save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			issues = errors.Join(issues, m.recordClose(save, a, &v, nil, CloseSessionDeleted))
+			cancel()
 		}
 	}
 	return issues

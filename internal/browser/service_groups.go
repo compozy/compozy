@@ -68,12 +68,12 @@ func (m *Manager) UpdateTab(ctx context.Context, a Actor, id string, r UpdateTab
 			return TabSnapshot{}, missingTab()
 		}
 		m.publishCatalog(catalogUpsert(a, id, view.HomeSessionID))
-		return m.labelTab(ctx, a, view), nil
+		return m.labelTab(ctx, a, &view), nil
 	}
 }
 
 type tabUpdate struct {
-	view         TabSnapshot
+	view         *TabSnapshot
 	previousMute bool
 }
 
@@ -98,7 +98,7 @@ func (m *Manager) planUpdateLocked(ctx context.Context, a Actor, id string, r Up
 	if (a.Kind == ActorApp || a.Kind == ActorExtension) && !ownsOrigin(a, v.Origin) {
 		return nil, denied()
 	}
-	changes := []tabUpdate{{view: v, previousMute: v.Muted}}
+	changes := []tabUpdate{{view: &v, previousMute: v.Muted}}
 	if r.Pinned != nil {
 		changes[0].view.Pinned = *r.Pinned
 	}
@@ -108,22 +108,22 @@ func (m *Manager) planUpdateLocked(ctx context.Context, a Actor, id string, r Up
 	if r.AfterTabID == nil {
 		return changes, nil
 	}
-	var peers []TabSnapshot
+	var peers []*TabSnapshot
 	for _, key := range m.listedTabsLocked(a) {
 		if key == id {
 			continue
 		}
 		peer, ok := m.placementViewLocked(ctx, a, key)
 		if ok && peer.Group.Key == v.Group.Key && peer.HomeSessionID == v.HomeSessionID {
-			peers = append(peers, peer)
+			peers = append(peers, &peer)
 		}
 	}
-	slices.SortFunc(peers, func(a, b TabSnapshot) int {
+	slices.SortFunc(peers, func(a, b *TabSnapshot) int {
 		return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(a.TabID, b.TabID))
 	})
 	index := 0
 	if *r.AfterTabID != "" {
-		index = slices.IndexFunc(peers, func(peer TabSnapshot) bool { return peer.TabID == *r.AfterTabID }) + 1
+		index = slices.IndexFunc(peers, func(peer *TabSnapshot) bool { return peer.TabID == *r.AfterTabID }) + 1
 		if index == 0 {
 			return nil, failure(ErrorCodeInvalidRequest, "Select an open tab in the same group and home.")
 		}
@@ -147,7 +147,7 @@ func (m *Manager) writePlacements(ctx context.Context, a Actor, changes []tabUpd
 	var rows []workspacedb.BrowserTab
 	var db *workspacedb.DB
 	for i := range changes {
-		v := &changes[i].view
+		v := changes[i].view
 		if v.BrowserProfile == profileIncognito {
 			continue
 		}

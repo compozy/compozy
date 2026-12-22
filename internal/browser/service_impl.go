@@ -14,7 +14,7 @@ import (
 )
 
 type ServiceConfig struct {
-	ObserveTab             func(context.Context, Actor, TabSnapshot, CloseReason)
+	ObserveTab             func(context.Context, Actor, *TabSnapshot, CloseReason)
 	Sessions               SessionDirectory
 	LiveConfig             func() LiveConfig
 	Runtime                RuntimeConfig

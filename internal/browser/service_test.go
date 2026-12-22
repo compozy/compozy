@@ -96,7 +96,7 @@ func (*serviceJournal) Prune(context.Context, time.Time) error { return nil }
 func (j *serviceJournal) Record(
 	ctx context.Context,
 	a Actor,
-	_ TabSnapshot,
+	_ *TabSnapshot,
 	_ *RedactedValues,
 	entry JournalEntry,
 ) error {
@@ -112,7 +112,7 @@ func (j *serviceJournal) Record(
 	return j.err
 }
 
-func (j *serviceJournal) requireClose(t *testing.T, tab TabSnapshot, actor ActorKind, reason CloseReason) {
+func (j *serviceJournal) requireClose(t *testing.T, tab *TabSnapshot, actor ActorKind, reason CloseReason) {
 	t.Helper()
 	if len(j.operations) != 1 {
 		t.Fatalf("Expected one close entry, got %+v", j.operations)
@@ -120,7 +120,7 @@ func (j *serviceJournal) requireClose(t *testing.T, tab TabSnapshot, actor Actor
 	j.requireTabClose(t, tab, actor, reason)
 }
 
-func (j *serviceJournal) requireTabClose(t *testing.T, tab TabSnapshot, actor ActorKind, reason CloseReason) {
+func (j *serviceJournal) requireTabClose(t *testing.T, tab *TabSnapshot, actor ActorKind, reason CloseReason) {
 	t.Helper()
 	for _, entry := range j.operations {
 		if entry.TabID != tab.TabID {
@@ -185,6 +185,27 @@ func (d *browserHomeFixture) Describe(
 	return out, d.fail
 }
 
+func (d *browserHomeFixture) CreatorLabels(
+	_ context.Context,
+	scope SessionScope,
+	keys []string,
+) (map[string]string, error) {
+	out := make(map[string]string)
+	if scope == d.scope {
+		for _, key := range keys {
+			switch key {
+			case "extension:docs":
+				out[key] = "Documentation"
+			case "app:viewer":
+				out[key] = "Preview"
+			case "loop:run":
+				out[key] = "Checks"
+			}
+		}
+	}
+	return out, nil
+}
+
 func browserHomes(a Actor) *browserHomeFixture {
 	return &browserHomeFixture{
 		scope: actorScope(a),
@@ -197,6 +218,37 @@ func browserHomes(a Actor) *browserHomeFixture {
 
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should label extension, app and Loop groups without exposing a different creator to mine",
+		func(t *testing.T) {
+			t.Parallel()
+			m, agent, op, _ := loginService(t)
+			ctx := t.Context()
+			m.cfg.Sessions = browserHomes(agent)
+			for _, tc := range []struct {
+				kind      ActorKind
+				id, label string
+			}{{ActorExtension, "docs", "Documentation"}, {ActorApp, "viewer", "Preview"}, {ActorAgent, "agent", "Checks"}} {
+				a := agent
+				a.Kind, a.ID, a.AppAllowed = tc.kind, tc.id, tc.kind == ActorApp
+				if a.Kind == ActorAgent {
+					a.LoopRunID = "run"
+				}
+				view, err := m.Open(ctx, a, OpenRequest{})
+				requireOK(t, err)
+				page, err := m.List(ctx, a, ListRequest{Mine: true})
+				requireOK(t, err)
+				if page.Total != 1 || page.Tabs[0].Group.Label != tc.label || view.Group.Label != tc.label {
+					t.Fatal(tc, page)
+				}
+			}
+			page, err := m.List(ctx, op, ListRequest{Mine: true})
+			requireOK(t, err)
+			if page.Total != 0 {
+				t.Fatal(page)
+			}
+		},
+	)
 	t.Run(
 		"Should resolve homes in the supplied scope and preserve the last facts on a directory error",
 		func(t *testing.T) {
@@ -1241,7 +1293,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		_, err = m.Get(ctx, operator, personal.TabID)
 		requireCloseReason(t, err, CloseByUser)
-		j.requireClose(t, personal, ActorHuman, CloseByUser)
+		j.requireClose(t, &personal, ActorHuman, CloseByUser)
 		restored, err := m.Get(ctx, operator, tab.TabID)
 		requireOK(t, err)
 		if restored.Origin == nil || restored.Origin.CreatorKind != ActorAgent || !restored.Origin.Background {
@@ -1368,7 +1420,7 @@ func TestBrowserService(t *testing.T) {
 		}
 		_, err = m.Get(ctx, operator, stopped.TabID)
 		requireCloseReason(t, err, CloseLoopCanceled)
-		j.requireClose(t, stopped, ActorSystem, CloseLoopCanceled)
+		j.requireClose(t, &stopped, ActorSystem, CloseLoopCanceled)
 	})
 	t.Run("Should keep a visible desktop tab without claiming control or capturing frames", func(t *testing.T) {
 		t.Parallel()
@@ -1416,7 +1468,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.Sweep(ctx, tab.LastActivityAt.Add(time.Hour)))
 		_, err = m.Get(ctx, agent, tab.TabID)
 		requireCloseReason(t, err, CloseIdle)
-		j.requireClose(t, tab, ActorSystem, CloseIdle)
+		j.requireClose(t, &tab, ActorSystem, CloseIdle)
 	})
 	t.Run("Should close only the finished Loop tabs and record the saved page once", func(t *testing.T) {
 		t.Parallel()
@@ -1450,7 +1502,7 @@ func TestBrowserService(t *testing.T) {
 		for _, tab := range []TabSnapshot{saved, active} {
 			_, err = m.Get(ctx, operator, tab.TabID)
 			requireCloseReason(t, err, CloseLoopEnded)
-			j.requireTabClose(t, tab, ActorSystem, CloseLoopEnded)
+			j.requireTabClose(t, &tab, ActorSystem, CloseLoopEnded)
 		}
 		_, err = m.Get(ctx, operator, other.TabID)
 		requireOK(t, err)
@@ -1701,7 +1753,7 @@ func TestBrowserService(t *testing.T) {
 		if !ok || warning.Warning.Retryable || warning.Result != (CloseResult{TabID: tab.TabID, Closed: true}) {
 			t.Fatalf("Live close result = %+v", out)
 		}
-		j.requireClose(t, tab, ActorAgent, CloseByAgent)
+		j.requireClose(t, &tab, ActorAgent, CloseByAgent)
 		if j.operations[0].SessionID != agent.ID {
 			t.Fatalf("Closing session = %q", j.operations[0].SessionID)
 		}
@@ -1733,7 +1785,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.RestoreWorkspace(ctx, operator, nil, nil))
 		_, err = m.Get(ctx, operator, tab.TabID)
 		requireCloseReason(t, err, CloseByUser)
-		j.requireClose(t, tab, ActorHuman, CloseByUser)
+		j.requireClose(t, &tab, ActorHuman, CloseByUser)
 	})
 	t.Run("Should omit passive display changes from the journal", func(t *testing.T) {
 		t.Parallel()
@@ -1806,7 +1858,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.Sweep(ctx, later))
 		_, err = m.Get(ctx, a, global.TabID)
 		requireCloseReason(t, err, CloseIdle)
-		j.requireClose(t, global, ActorSystem, CloseIdle)
+		j.requireClose(t, &global, ActorSystem, CloseIdle)
 		_, err = m.Get(ctx, a, local.TabID)
 		requireOK(t, err)
 	})

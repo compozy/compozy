@@ -376,6 +376,6 @@ func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {
 	child.ready = true
 	result := child.viewLocked(ctx, actor)
 	m.mu.Unlock()
-	m.opened(ctx, actor, result, false, false)
+	m.opened(ctx, actor, &result, false, false)
 	return nil
 }
