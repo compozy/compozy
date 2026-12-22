@@ -95,9 +95,6 @@ type navigationState struct {
 
 // Send only a change notice. Each viewer reads its own authorized snapshot.
 func (t *liveTab) notifyNavigation() {
-	if t.hub == nil {
-		return
-	}
 	t.mu.Lock()
 	next := navigationState{
 		id: t.info.NavigationID, url: t.info.URL, title: t.info.Title,
@@ -105,9 +102,15 @@ func (t *liveTab) notifyNavigation() {
 		failure: t.info.LoadError,
 	}
 	changed := next != t.nav.published
+	loadChanged := next.loading != t.nav.published.loading
 	t.nav.published = next
 	t.mu.Unlock()
-	if changed {
+	// A load can start and finish without a new title or URL. The catalog
+	// merges short loads while the stream reports both transitions.
+	if loadChanged {
+		t.publishActivity(false)
+	}
+	if changed && t.hub != nil {
 		t.broadcastMedia(map[string]string{fieldType: "navigation"})
 	}
 }
