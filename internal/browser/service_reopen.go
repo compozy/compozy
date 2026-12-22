@@ -158,14 +158,18 @@ func (m *Manager) Reopen(ctx context.Context, a Actor, id string, r ReopenReques
 		}
 		return TabSnapshot{}, missingTab()
 	}
+	// Clear must either invalidate the profile before selection or retire the published dormant tab.
+	gate := &m.cfg.Runtime.state.gate
+	gate.RLock()
 	m.placements.Lock()
 	view, err := m.reopenSelected(ctx, a, id, r)
 	m.placements.Unlock()
 	if err == nil {
 		m.publishCatalogNow(catalogUpsert(a, view.TabID, view.HomeSessionID))
-		if m.cfg.ObserveTab != nil {
-			m.cfg.ObserveTab(ctx, a, &view, "")
-		}
+	}
+	gate.RUnlock()
+	if err == nil && m.cfg.ObserveTab != nil {
+		m.cfg.ObserveTab(ctx, a, &view, "")
 	}
 	return view, err
 }
