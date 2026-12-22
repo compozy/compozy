@@ -129,15 +129,20 @@ func putBrowserGroup(ctx context.Context, q *sqlcgen.Queries, tab BrowserTab) er
 }
 
 // SaveBrowserPlacements commits a move or reorder and its group assignments together.
+// Supply Group only when a tab changes home or receives a new group assignment.
 func (d *DB) SaveBrowserPlacements(ctx context.Context, profile string, tabs []BrowserTab) error {
 	return store.ExecuteWrite(ctx, d.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
+		groupsChanged := false
 		for _, tab := range tabs {
 			if tab.ProfileID != profile {
 				return sql.ErrNoRows
 			}
-			if err := putBrowserGroup(ctx, q, tab); err != nil {
-				return err
+			if tab.Group.CreatorKey != "" {
+				if err := putBrowserGroup(ctx, q, tab); err != nil {
+					return err
+				}
+				groupsChanged = true
 			}
 			err := browserRevisionResult(q.UpdateBrowserTabPlacement(ctx, sqlcgen.UpdateBrowserTabPlacementParams{
 				ProfileID: profile, ID: tab.ID, Revision: tab.Revision, AnchorSessionID: tab.AnchorSessionID,
@@ -148,7 +153,10 @@ func (d *DB) SaveBrowserPlacements(ctx context.Context, profile string, tabs []B
 				return err
 			}
 		}
-		return q.PruneUnusedBrowserTabGroups(ctx, profile)
+		if groupsChanged {
+			return q.PruneUnusedBrowserTabGroups(ctx, profile)
+		}
+		return nil
 	})
 }
 

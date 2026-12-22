@@ -12,7 +12,8 @@ import (
 
 // BrowserTab contains the fields needed to persist and restore a tab.
 type BrowserTab struct {
-	CloseApplied                                           bool // Only the transaction that closed the tab sets this field.
+	// Only the transaction that closed the tab sets CloseApplied.
+	CloseApplied                                           bool
 	AnchorSessionID, OpenerTabID, FaviconURL, CloseReason  string
 	HomeSessionID                                          sql.NullString
 	ClosedAt, ShelvedAt                                    sql.NullInt64

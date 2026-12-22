@@ -132,6 +132,17 @@ func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string,
 	}
 }
 
+func (m *Manager) desktopCapturedDocument(t *liveTab) func(string) bool {
+	return func(loader string) bool {
+		if !m.currentPage(t) {
+			return false
+		}
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		return loader != "" && t.media.capturedLoaderID == loader
+	}
+}
+
 func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 	return DesktopTab{
 		Incarnation: t.incarnation,
@@ -161,15 +172,8 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 				t.desktopLoadFailed(raw, code)
 			}
 		},
-		CapturedDocument: func(loader string) bool {
-			if !m.currentPage(t) {
-				return false
-			}
-			t.mu.Lock()
-			defer t.mu.Unlock()
-			return loader != "" && t.media.capturedLoaderID == loader
-		},
-		Guard: m.desktopGuard(t),
+		CapturedDocument: m.desktopCapturedDocument(t),
+		Guard:            m.desktopGuard(t),
 		Notify: func(ctx context.Context, kind string, open bool, epoch uint64, client string) error {
 			m.mu.Lock()
 			ready := m.tabs[t.id] == t && t.ready && !m.closed && m.removing[t.owner.WorkspaceID] == ""
