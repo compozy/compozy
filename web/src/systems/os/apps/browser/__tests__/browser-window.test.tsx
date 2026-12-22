@@ -1,7 +1,12 @@
 // The OS controller maps window routes to Browser modes and preserves the window's scope on actions.
 import { settingsKeys } from "@/systems/settings";
-import { sessionScopedDetailOptions, type SessionPayload } from "@/systems/session";
+import {
+  sessionScopedDetailOptions,
+  takeSessionComposerArrivals,
+  type SessionPayload,
+} from "@/systems/session";
 import * as sessionOwnerApi from "@/systems/session/adapters/session-owner-api";
+import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { themePreferenceStore } from "@/systems/theme";
 import { workspaceKeys, windowDataScope } from "@/systems/workspace";
@@ -696,6 +701,23 @@ describe("Browser window", () => {
     });
     act(() => props.onAnnotationPanelChange?.(undefined));
     expect(harness.catalog).toHaveBeenLastCalledWith(false);
+  });
+
+  it("gives selected text to the session that owns the page and opens it beside the Browser", () => {
+    const { addSelection } = mount("/browser/brw_1");
+    const owned = browserTabFixture({ home_session_id: "s2", url: "https://shop.example/cart" });
+    addSelection?.(owned)?.("Total: $42");
+    expect(
+      takeSessionComposerArrivals(sessionRowKeyFor({ id: "s2", computerId: scope.computerId }))
+    ).toEqual([{ text: "> Total: $42\n\nhttps://shop.example/cart" }]);
+    expect(harness.jump).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sessionId: "s2",
+        computerId: scope.computerId,
+        placement: "split",
+      })
+    );
+    expect(addSelection?.({ ...owned, vault_tainted: true })).toBeUndefined();
   });
 
   it("applies the selected computer's Browser settings to its window", () => {
