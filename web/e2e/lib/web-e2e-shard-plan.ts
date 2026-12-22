@@ -80,7 +80,7 @@ export const WEB_E2E_SPEC_DURATIONS_SECONDS: Readonly<Record<string, number>> = 
   "vault.spec.ts": 13,
   "session-bulk-actions.spec.ts": 12,
   "tool-approval-grants.spec.ts": 11,
-  "integrated-browser.spec.ts": 8, // Estimate based on settings-transport plus workspace setup.
+  "integrated-browser.spec.ts": 110, // Estimate: three agent journeys with Chromium, one restart.
   "session-transcript-whitespace.spec.ts": 8,
   "storybook-ui.spec.ts": 8,
   "agent-categories.spec.ts": 7,

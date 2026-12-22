@@ -25,6 +25,7 @@ type options struct {
 	// Legacy placements for the layout-upgrade scenario: windows that leave
 	// their tiled tab for the floating layer, minimized, or a snapped half.
 	floating, minimized, snapped, pinned []windowmanager.WindowID
+	browser                              legacyBrowser
 }
 
 type workspaceResolver struct{ database *globaldb.GlobalDB }
@@ -98,9 +99,25 @@ func run(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	if _, err := engine.Apply(ctx, workspaceID, "window_manager", []clientstate.Op{
-		{Kind: clientstate.OpPut, Key: key, Value: encoded, IfRev: entry.Rev},
-	}, clientstate.ApplyOptions{Origin: "e2e.retired-knowledge-window"}); err != nil {
+	ops := []clientstate.Op{{Kind: clientstate.OpPut, Key: key, Value: encoded, IfRev: entry.Rev}}
+	if len(parsed.browser.tabs()) > 0 {
+		if err := forgetBrowserHomes(ctx, database, parsed); err != nil {
+			return err
+		}
+		marker := statekeys.BrowserLayout(parsed.profileID)
+		if _, err := engine.Get(ctx, workspaceID, "window_manager", marker); err == nil {
+			ops = append(ops, clientstate.Op{Kind: clientstate.OpDelete, Key: marker})
+		} else if !errors.Is(err, clientstate.ErrNotFound) {
+			return fmt.Errorf("read Browser layout marker: %w", err)
+		}
+	}
+	if _, err := engine.Apply(
+		ctx,
+		workspaceID,
+		"window_manager",
+		ops,
+		clientstate.ApplyOptions{Origin: "e2e.retired-knowledge-window"},
+	); err != nil {
 		return fmt.Errorf("persist raw seeded snapshot: %w", err)
 	}
 	stored, err := engine.Get(ctx, workspaceID, "window_manager", key)
@@ -120,6 +137,9 @@ func snapshotValueForSeed(current []byte, parsed options) ([]byte, error) {
 			return nil, fmt.Errorf("read raw snapshot file: %w", err)
 		}
 		return encoded, nil
+	}
+	if len(parsed.browser.tabs()) > 0 {
+		return legacyBrowserSnapshot(current, parsed)
 	}
 	snapshot, err := legacySnapshotForSeed(current)
 	if err != nil {
@@ -263,6 +283,9 @@ func parseOptions(args []string) (options, error) {
 	minimized := flags.String("minimized", "", "comma-separated windows moved to the floating layer, minimized")
 	snapped := flags.String("snapped", "", "two comma-separated windows snapped to the left and right halves")
 	pinned := flags.String("pinned", "", "comma-separated windows pinned in the legacy layout")
+	browserPlain := flags.String("browser-plain", "", "comma-separated Browser tabs with a window each, first active")
+	browserPinned := flags.String("browser-pinned", "", "comma-separated Browser tabs with a pinned window each")
+	browserSplit := flags.String("browser-split", "", "Browser tab whose window splits the active tab")
 	flags.Float64Var(&parsed.rect.X, "x", 0.55, "knowledge floating x")
 	flags.Float64Var(&parsed.rect.Y, "y", 0.1, "knowledge floating y")
 	flags.Float64Var(&parsed.rect.Width, "width", 0.4, "knowledge floating width")
@@ -275,6 +298,9 @@ func parseOptions(args []string) (options, error) {
 	}
 	parsed.floating, parsed.minimized = windowList(*floating), windowList(*minimized)
 	parsed.snapped, parsed.pinned = windowList(*snapped), windowList(*pinned)
+	parsed.browser = legacyBrowser{
+		plain: windowList(*browserPlain), pinned: windowList(*browserPinned), split: windowList(*browserSplit),
+	}
 	if strings.TrimSpace(parsed.homeDir) == "" || strings.TrimSpace(parsed.workspaceID) == "" ||
 		strings.TrimSpace(parsed.profileID) == "" {
 		return options{}, errors.New("legacy window seeder requires home and workspace")
