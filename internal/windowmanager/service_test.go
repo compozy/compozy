@@ -130,6 +130,42 @@ func TestCommandTransaction(t *testing.T) {
 		})
 	}
 
+	for _, tc := range []struct {
+		name      string
+		placement WindowSpec
+	}{
+		{name: "the beside-focus policy"},
+		{name: "a tiled insert", placement: WindowSpec{InsertTiled: true, InsertEdge: DropBottom}},
+		{name: "a closed stack target", placement: WindowSpec{StackTargetWindowID: new(WindowID("closed"))}},
+		{name: "a closed anchor", placement: WindowSpec{BesideWindowID: new(WindowID("closed"))}},
+	} {
+		t.Run("Should open an agent Browser link in a background tab despite "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			const ws = "workspace-a"
+			e := newTestEnvironment(t, besideFocusConfig(), ws)
+			client := registerTestClient(t, e.manager, ws, "operator")
+			before := openTestWindow(t, e.manager, ws, &client.ClientID, "work", "")
+			active := tabFor(t, before.Snapshot, "work")
+			spec := tc.placement
+			spec.ID, spec.App, spec.Route = "browser", BrowserAppID, testRoute("/browser/brw_link")
+			got, err := e.manager.Execute(t.Context(), CommandRequest{
+				WorkspaceID: ws, ClientID: &client.ClientID, ExpectedRevision: before.Snapshot.Revision,
+				Actor: Actor{Kind: "agent"}, Payload: OpenWindowCommand{Window: spec},
+			})
+			if err != nil || !got.Applied || got.Client == nil {
+				t.Fatalf("agent link = %+v, error = %v", got, err)
+			}
+			desktop := got.Snapshot.Desktops[0]
+			if len(desktop.Tabs) != len(before.Snapshot.Desktops[0].Tabs)+1 ||
+				tabFor(t, got.Snapshot, "browser").ID == active.ID ||
+				!reflect.DeepEqual(tabFor(t, got.Snapshot, "work"), active) ||
+				desktop.ActiveTabID != active.ID || got.Client.ActiveTab[desktop.ID] != active.ID ||
+				valueOrZero(got.Client.FocusedWindowID) != "work" {
+				t.Fatalf("agent link changed the operator's layout or focus: %+v, client = %+v", desktop, got.Client)
+			}
+		})
+	}
+
 	// Invariant: retired public app inputs execute as canonical apps; service transaction suite owns command admission.
 	t.Run("Should reject unregistered apps before execute or preview mutates state", func(t *testing.T) {
 		t.Parallel()

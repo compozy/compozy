@@ -26,9 +26,14 @@ func (m *Manager) resolveBrowserLink(
 	case "web", cliActorKind, "operator", "desktop", "cmd_palette", "":
 		// Keep the operator's activation choice. API clients can omit the kind.
 	default:
-		// A background navigation must not replace the operator's page, even
-		// when the link already names its home or the catalog has no entry.
+		// Keep the operator's layout intact even when the desktop policy
+		// or the request would place the new Browser beside the active window.
 		open.Activate = new(false)
+		open.policy = NewWindowTab
+		open.Window.InsertTiled = false
+		open.Window.InsertEdge = ""
+		open.Window.StackTargetWindowID = nil
+		open.Window.BesideWindowID = nil
 		if loc, valid := browserRouteLocation(snapshot.WorkspaceID, route); valid {
 			open.Window.InstanceKey = new(loc.instanceKey(route.Pathname))
 		}
