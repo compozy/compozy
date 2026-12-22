@@ -1,8 +1,4 @@
 {
     "title": "Worktree",
-    "pages": [
-        "index",
-        "bind",
-        "unbind"
-    ]
+    "pages": ["index", "bind", "unbind"]
 }

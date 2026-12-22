@@ -1,8 +1,4 @@
 {
     "title": "Record",
-    "pages": [
-        "index",
-        "start",
-        "stop"
-    ]
+    "pages": ["index", "start", "stop"]
 }

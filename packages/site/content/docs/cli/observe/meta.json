@@ -1,8 +1,4 @@
 {
     "title": "Observe",
-    "pages": [
-        "index",
-        "activity",
-        "overview"
-    ]
+    "pages": ["index", "activity", "overview"]
 }
