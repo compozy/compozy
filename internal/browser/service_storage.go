@@ -57,7 +57,7 @@ func (m *Manager) writeTab(ctx context.Context, t *liveTab, info *TabSnapshot, f
 	}
 	row.Life, row.FaviconURL = info.Life, info.FaviconURL
 	if create {
-		placementOf(t.anchor, *info).store(&row)
+		placementOf(t.anchor, info).store(&row)
 		row.OpenerTabID = info.OpenerTabID
 		row.ShelvedAt = sql.NullInt64{Int64: t.shelvedAt, Valid: t.shelvedAt != 0}
 		if info.Origin != nil {

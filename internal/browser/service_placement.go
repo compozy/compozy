@@ -18,13 +18,12 @@ type tabPlacement struct {
 	pinned, muted              bool
 }
 
-func placementOf(anchor string, v TabSnapshot) tabPlacement {
+func placementOf(anchor string, v *TabSnapshot) tabPlacement {
 	return tabPlacement{anchor: anchor, home: v.HomeSessionID, opener: v.OpenerTabID, icon: v.FaviconURL,
 		group: v.Group, position: v.Position, life: v.Life, pinned: v.Pinned, muted: v.Muted}
 }
 
 func (p tabPlacement) apply(v *TabSnapshot) {
-	v.Use = &AgentUse{}
 	v.HomeSessionID, v.OpenerTabID, v.FaviconURL = p.home, p.opener, p.icon
 	v.Group, v.Position, v.Life = p.group, p.position, max(1, p.life)
 	v.Pinned, v.Muted = p.pinned, p.muted
@@ -208,7 +207,6 @@ func (m *Manager) popupRequest(opener *liveTab, a Actor, r OpenRequest) (Actor, 
 		a = opener.owner
 		if o := opener.info.Origin; o != nil {
 			r.origin = *o
-			a.Kind, a.ID = o.CreatorKind, o.CreatorID
 		}
 	} else {
 		r.origin = creatorOf(a)

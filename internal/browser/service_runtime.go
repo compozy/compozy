@@ -196,7 +196,6 @@ func (m *Manager) prepareDesktopAttach(t *liveTab) {
 	if source := m.tabs[t.id]; source != nil && !source.ready && (source == t || source.incarnation == t.switchSource) {
 		source.attachingPage = t.incarnation
 		source.attaching = &TabSnapshot{
-			Use:                 &AgentUse{},
 			Life:                t.info.Life,
 			HomeSessionID:       t.info.HomeSessionID,
 			Group:               t.info.Group,

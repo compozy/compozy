@@ -11,7 +11,7 @@ import (
 
 const tabReady = "ready"
 
-func matchesTab(a Actor, r ListRequest, v TabSnapshot) bool {
+func matchesTab(a Actor, r ListRequest, v *TabSnapshot) bool {
 	if v.WorkspaceID != "" && v.WorkspaceID != a.WorkspaceID {
 		return false
 	}
@@ -78,7 +78,7 @@ func (m *Manager) tabPageLocked(ctx context.Context, a Actor, r ListRequest) Tab
 			v = m.dormant[id].snapshot(id, m.isLocalOperator(ctx, a))
 		}
 		v.WorkspaceID = a.WorkspaceID
-		if !matchesTab(a, r, v) {
+		if !matchesTab(a, r, &v) {
 			continue
 		}
 		page.Total++
@@ -136,9 +136,6 @@ func (m *Manager) labelTabs(ctx context.Context, s SessionScope, tabs []TabSnaps
 	creators := make(map[string]bool)
 	for i := range tabs {
 		v := &tabs[i]
-		if v.Use == nil {
-			v.Use = &AgentUse{}
-		}
 		if v.Origin != nil {
 			ids[v.Origin.SessionID] = true
 		}
@@ -187,10 +184,10 @@ func labelSnapshot(v *TabSnapshot, facts map[string]SessionFact, labels map[stri
 	}
 }
 
-func (m *Manager) labelTab(ctx context.Context, a Actor, v TabSnapshot) TabSnapshot {
-	views := []TabSnapshot{v}
+func (m *Manager) labelTab(ctx context.Context, a Actor, v *TabSnapshot) TabSnapshot {
+	views := []TabSnapshot{*v}
 	if err := m.labelTabs(ctx, actorScope(a), views); err != nil {
-		return v
+		return *v
 	}
 	return views[0]
 }

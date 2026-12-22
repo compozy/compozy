@@ -20,7 +20,7 @@ func ownsOrigin(a Actor, o *TabOrigin) bool {
 	return a.ID != "" && a.ID == o.CreatorID
 }
 
-func reuseRank(a Actor, home string, v TabSnapshot) int {
+func reuseRank(a Actor, home string, v *TabSnapshot) int {
 	if ownsOrigin(a, v.Origin) {
 		return 0
 	}
@@ -136,7 +136,7 @@ func (m *Manager) storePendingPlacement(ctx context.Context, t *liveTab, archive
 		return err
 	}
 	t.mu.Lock()
-	p := placementOf(t.anchor, t.info)
+	p := placementOf(t.anchor, &t.info)
 	t.mu.Unlock()
 	for {
 		row, err := db.GetBrowserTab(ctx, t.owner.ProfileID, t.id)
@@ -161,7 +161,7 @@ func (m *Manager) storePendingPlacement(ctx context.Context, t *liveTab, archive
 	}
 }
 
-func (m *Manager) opened(ctx context.Context, a Actor, v TabSnapshot, reveal, restore bool) {
+func (m *Manager) opened(ctx context.Context, a Actor, v *TabSnapshot, reveal, restore bool) {
 	if a.Kind == ActorAgent && !restore {
 		m.trackUse(a, v.TabID, opOpen, nil)()
 	}

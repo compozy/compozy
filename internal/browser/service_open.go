@@ -39,7 +39,8 @@ func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*liveTab, erro
 		}
 		count++
 		if reuse && old.canReuse(t) {
-			rank := reuseRank(t.owner, t.info.HomeSessionID, old.snapshotForRestore())
+			view := old.snapshotForRestore()
+			rank := reuseRank(t.owner, t.info.HomeSessionID, &view)
 			if rank < bestRank || rank == bestRank && old.id < best.id {
 				best, bestRank = old, rank
 			}
@@ -140,7 +141,7 @@ func (m *Manager) open(
 		if err != nil {
 			return TabSnapshot{}, err
 		}
-		return m.labelTab(ctx, a, view), nil
+		return m.labelTab(ctx, a, &view), nil
 	}
 	defer func() {
 		if err != nil && t.opening {
@@ -184,8 +185,8 @@ func (m *Manager) open(
 	t.activity = time.Now()
 	view := t.viewLocked(ctx, a)
 	m.mu.Unlock()
-	view = m.labelTab(ctx, a, view)
-	m.opened(ctx, a, view, r.Reveal, restore)
+	view = m.labelTab(ctx, a, &view)
+	m.opened(ctx, a, &view, r.Reveal, restore)
 	return view, nil
 }
 
