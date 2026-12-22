@@ -23,9 +23,10 @@ const (
 
 // BrowserEvent carries local match input. Page text and URLs never enter a wake or durable record.
 type BrowserEvent struct {
-	Condition string
-	Status    int
-	Value     string
+	CloseReason string
+	Condition   string
+	Status      int
+	Value       string
 }
 
 // BrowserSource authorizes the owner, pins the scoped tab and subscribes before Create returns.
@@ -122,7 +123,7 @@ func (s *Service) subscribeBrowser(ctx context.Context, spec Spec) (Watch, func(
 					return Outcome{Reason: ReasonBrowserUnavailable}, nil
 				}
 				if event.Condition == ReasonBrowserClosed {
-					return Outcome{Reason: ReasonBrowserClosed}, nil
+					return Outcome{Reason: ReasonBrowserClosed, CloseReason: event.CloseReason}, nil
 				}
 				if event.Condition != spec.Until {
 					continue
@@ -165,4 +166,21 @@ func (s *Service) admitBrowserLocked(item *entry) error {
 		return fmt.Errorf("%w: at most %d per browser tab", ErrLimit, MaxActivePerBrowser)
 	}
 	return nil
+}
+
+func (s *Service) browserCloseReason(ctx context.Context, item *entry, mon Monitor) string {
+	source, ok := s.browsers.(interface {
+		BrowserCloseReason(context.Context, string, string, string, time.Time, time.Time) string
+	})
+	if !ok {
+		return ""
+	}
+	return source.BrowserCloseReason(
+		ctx,
+		item.profileID,
+		item.workspaceID,
+		mon.BrowserTabID,
+		mon.CreatedAt,
+		mon.FiredAt,
+	)
 }

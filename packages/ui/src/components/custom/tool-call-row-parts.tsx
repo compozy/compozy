@@ -164,6 +164,13 @@ function ToolCallRowPreview({
   );
 }
 
+const VERB_LIMIT = 24;
+
+/** A verb such as "Opened" stays whole beside its object. A tool identifier can lose its end. */
+function isVerb(name: string): boolean {
+  return name.length <= VERB_LIMIT && !/[_.:/-]/.test(name);
+}
+
 /** Keep plain names on one line only while the user can expand them to read more. */
 function ToolCallRowSummary({
   toolName,
@@ -190,6 +197,7 @@ function ToolCallRowSummary({
         className={cn(
           "min-w-0 text-subtle transition-colors duration-base group-hover/tool-row:text-muted-foreground",
           wrapName ? "max-w-full wrap-anywhere whitespace-normal" : "truncate",
+          plain && !wrapName && Boolean(preview) && isVerb(toolName) && "shrink-0",
           wrapIdentifier && "text-balance"
         )}
         title={nativeTitle(toolName)}

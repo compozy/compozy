@@ -104,10 +104,7 @@ func (d *browserDesktop) Connected(profile, client string) bool {
 }
 
 func relayUnavailable() error {
-	return &browser.Error{
-		Code:    browser.ErrorCodeDesktopUnavailable,
-		Message: "Connect the desktop to use this runtime.",
-	}
+	return browser.DesktopUnavailable("not_connected")
 }
 
 func relayPurges(profile string, rows []browser.PartitionPurge) []desktoprelay.Purge {
@@ -418,7 +415,7 @@ func (s *browserRelaySession) attach(ctx context.Context, b *browserRelayBinding
 	case <-ctx.Done():
 		s.forget(b)
 		return nil, errors.Join(
-			relayUnavailable(),
+			browser.DesktopUnavailable("attach_failed"),
 			ctx.Err(),
 			s.relay.Release(transport, binding),
 			s.refreshPolicy(transport),

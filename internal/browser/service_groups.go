@@ -3,6 +3,7 @@ package browser
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"time"
@@ -159,6 +160,9 @@ func (m *Manager) writePlacements(ctx context.Context, a Actor, changes []tabUpd
 			}
 		}
 		row, err := db.GetBrowserTab(ctx, a.ProfileID, v.TabID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return missingTab()
+		}
 		if err != nil {
 			return err
 		}

@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"time"
@@ -67,7 +68,7 @@ func (m *Manager) SwitchRuntime(
 	// Finish holds the lease. Only now can the selected driver save its final cookies and release it.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
 	defer cancel()
-	err = errors.Join(err, op.stopDiscarded(cleanup, &result))
+	err = errors.Join(err, op.stopDiscarded(cleanup))
 	for _, t := range op.retiring {
 		m.mu.Lock()
 		err = errors.Join(err, m.closeTabLocked(cleanup, t, t.loopClose))
@@ -75,33 +76,7 @@ func (m *Manager) SwitchRuntime(
 	if len(result.MigratedTabs) == 0 {
 		return result, err
 	}
-	for _, t := range op.target {
-		m.mu.Lock()
-		current := m.tabs[t.id] == t
-		m.mu.Unlock()
-		if !current {
-			continue
-		}
-		err = errors.Join(
-			err,
-			m.storeTabRuntime(cleanup, t.owner, t.id, profile.BrowserProfile, string(r.Runtime), t.info.Life),
-		)
-	}
-	for id, d := range op.dormant {
-		result.MigratedTabs = append(result.MigratedTabs, id)
-		err = errors.Join(
-			err,
-			m.storeTabRuntime(
-				cleanup,
-				d.systemActor(),
-				id,
-				profile.BrowserProfile,
-				string(r.Runtime),
-				d.request.placement.life,
-			),
-		)
-	}
-	slices.Sort(result.MigratedTabs)
+	err = errors.Join(err, op.saveRuntimes(cleanup, &result))
 	// A popup worker can wait in Acquire. Join it after the lease unlocks.
 	// The replacements retain the lease, so stop only the old drivers.
 	for _, old := range op.source {
@@ -111,6 +86,40 @@ func (m *Manager) SwitchRuntime(
 		err = errors.Join(err, old.stopDriver(cleanup))
 	}
 	return result, err
+}
+
+// A close can commit after Finish releases the Manager lock. Only the
+// requested page must survive for the switch to succeed.
+func (op *runtimeSwitch) saveRuntimes(ctx context.Context, result *SwitchRuntimeResult) error {
+	m := op.manager
+	result.MigratedTabs = result.MigratedTabs[:0]
+	var issues error
+	save := func(a Actor, id string, life int64) {
+		err := m.storeTabRuntime(ctx, a, id, op.profile.BrowserProfile, string(result.Runtime), life)
+		if errors.Is(err, sql.ErrNoRows) {
+			if id == op.requested {
+				issues = errors.Join(issues, missingTab())
+			}
+			return
+		}
+		issues = errors.Join(issues, err)
+		result.MigratedTabs = append(result.MigratedTabs, id)
+	}
+	for _, t := range op.target {
+		m.mu.Lock()
+		current := m.tabs[t.id] == t
+		m.mu.Unlock()
+		if current {
+			save(t.owner, t.id, t.info.Life)
+		} else if t.id == op.requested && !slices.Contains(op.retiring, t) && !slices.Contains(op.discarded, t) {
+			issues = errors.Join(issues, missingTab())
+		}
+	}
+	for id, d := range op.dormant {
+		save(d.systemActor(), id, d.request.placement.life)
+	}
+	slices.Sort(result.MigratedTabs)
+	return issues
 }
 
 func (op *runtimeSwitch) reserve(ids []string) error {
@@ -323,8 +332,8 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var err error
-	for id := range op.dormant {
-		if d, ok := m.dormant[id]; ok {
+	for id, saved := range op.dormant {
+		if d, ok := m.dormant[id]; ok && !d.closing && d.request.placement.life == saved.request.placement.life {
 			d.request.Runtime = op.target[0].info.Runtime
 			d.relayLost = false
 			m.dormant[id] = d
@@ -381,20 +390,11 @@ func (m *Manager) storeTabRuntime(ctx context.Context, a Actor, id, slug, runtim
 	return db.SetBrowserRuntime(ctx, a.ProfileID, slug, id, runtime, life)
 }
 
-func (op *runtimeSwitch) stopDiscarded(cleanup context.Context, result *SwitchRuntimeResult) error {
+func (op *runtimeSwitch) stopDiscarded(cleanup context.Context) error {
 	var err error
 	for _, t := range op.discarded {
 		err = errors.Join(err, t.stop(cleanup))
 	}
-	result.MigratedTabs = slices.DeleteFunc(result.MigratedTabs, func(id string) bool {
-		for _, t := range op.discarded {
-			if t.id == id {
-				return true
-			}
-		}
-		return false
-	})
-
 	return err
 }
 

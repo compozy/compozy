@@ -1,11 +1,11 @@
 ---
 title: "compozy browser wait"
-description: "Aguardar um elemento, um texto, um trecho de URL ou a inatividade da rede."
+description: "Aguardar conteúdo da página, o fim da atividade de rede ou a liberação do controle."
 ---
 
 ## compozy browser wait
 
-Aguardar um elemento, um texto, um trecho de URL ou a inatividade da rede.
+Aguardar conteúdo da página, o fim da atividade de rede ou a liberação do controle.
 
 ```
 compozy browser wait <tab_id> [flags]
@@ -14,6 +14,7 @@ compozy browser wait <tab_id> [flags]
 ### Opções
 
 ```
+      --control-available     controle disponível
   -h, --help                  ajuda para wait
       --network-idle          rede ociosa
       --ref string            referência
