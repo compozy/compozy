@@ -1740,6 +1740,30 @@ it("goes to a new page only in the client that clicked, and lists a blocked one"
   expect(result.current.notice).toBeUndefined();
 });
 
+it("tells the operator one time that a page could not open, and keeps the page to try again", async () => {
+  const refused = new BrowserApiError("All pages are in use.", 409, "browser_tab_limit");
+  vi.spyOn(browserApi, "open").mockRejectedValue(refused);
+  const failed = vi.spyOn(toast, "error").mockReturnValue("failed");
+  const { result, receive } = renderPageInbox();
+  await receive({
+    type: "popup",
+    opener_tab_id: tab.tab_id,
+    url: "https://pay.example/start",
+    blocked: true,
+  });
+  act(() => result.current.popups.items.forEach(result.current.popups.onOpen));
+  await waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith(refused.message));
+  expect(result.current.popups.items).toHaveLength(1);
+
+  // The question of an older daemon shows only its own failure, in its own place.
+  act(() => result.current.openPopup("https://payment.example/start"));
+  await waitFor(() => expect(result.current.notice?.pending).toBe(false));
+  expect(result.current.notice?.text).toContain("payment.example");
+  act(() => result.current.notice?.action?.());
+  await waitFor(() => expect(result.current.notice?.text).toBe(refused.message));
+  expect(failed).toHaveBeenCalledOnce();
+});
+
 it.each([true, false])("opens a link once with daemon opener support set to %s", async opener => {
   shownPage.stream = { send: () => true, connected: true, passive: true, menu: true, opener };
   const open = vi.spyOn(browserApi, "open").mockResolvedValue({ ...tab, tab_id: "brw_child" });

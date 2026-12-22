@@ -353,7 +353,6 @@
     "browser_its_browser_profile_was_cleared_the_address_is": "Its browser profile was cleared. The address is still in the journal.",
     "browser_it_closed_more_than_7_days_ago_the": "It closed more than 7 days ago. The address is still in the journal.",
     "browser_its_session_was_archived_or_deleted_the_address": "Its session was archived or deleted. The address is still in the journal.",
-    "browser_you_closed_it_the_address_is_still_in": "You closed it. The address is still in the journal.",
     "browser_the_address_is_still_in_the_journal": "The address is still in the journal.",
     "browser_downloads_in_progress": "Downloads, in progress",
     "browser_clear_list": "Clear list",

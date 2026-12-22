@@ -33,10 +33,7 @@ import type { BrowserRuntime } from "../fixtures/runtime";
 import { sessionWindowSelectors, settingsOperatorSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
-import {
-  browserTabFixture,
-  browserTabPageFixture,
-} from "@/systems/browser/mocks/browser-wire-fixtures";
+import { browserTabFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 
 test("the Browser window opens its start screen and links to Browser settings", async ({
@@ -151,105 +148,17 @@ test.describe("Browser tab window", () => {
   });
 });
 
-// S5 owns the tab strip and its groups. The daemon suites own what a close and a reopen store.
-test.describe("Browser tab groups", () => {
-  // E2E-004
-  test("collapses a subagent's group, closes one, and returns its last page with the keyboard", async ({
-    appPage,
-    runtime,
-  }) => {
-    await ensureProjectWorkspace(appPage, runtime);
-    const page = (id: string, title: string, label: string, order: number) =>
-      browserTabFixture({
-        tab_id: "brw_" + id,
-        title,
-        url: "https://shop.example/" + id,
-        group: { key: "agent:" + label, label, color: order, order },
-        origin: { creator_kind: "agent", background: true },
-        viewer: { can_drive: true, driving: false, can_close: true },
-        state: "ready",
-      });
-    let open = [
-      page("cart", "Cart", "Checkout reviewer", 1),
-      page("receipt", "Receipt", "Checkout reviewer", 1),
-      page("contrast", "Contrast", "Accessibility reviewer", 2),
-      page("focus", "Focus order", "Accessibility reviewer", 2),
-    ];
-    let closed: typeof open = [];
-    const closeRequests: unknown[] = [];
-    await appPage.route(/\/browsers(?:\?.*)?$/, route => {
-      const wantsClosed = new URL(route.request().url()).searchParams.get("closed") === "true";
-      return route.fulfill({ json: browserTabPageFixture(wantsClosed ? closed : open) });
-    });
-    await appPage.route(/\/browsers\/brw_[a-z]+(?:\?.*)?$/, route => {
-      const tab = open.find(({ tab_id }) => route.request().url().includes(tab_id));
-      return tab ? route.fulfill({ json: tab }) : route.fallback();
-    });
-    await appPage.route(/\/browser-close(?:\?.*)?$/, route => {
-      const body = route.request().postDataJSON() as { tabs: { tab_id: string }[] };
-      closeRequests.push(body);
-      const ids = new Set(body.tabs.map(({ tab_id }) => tab_id));
-      const closed_at = new Date().toISOString();
-      closed = open.filter(({ tab_id }) => ids.has(tab_id)).map(tab => ({ ...tab, closed_at }));
-      open = open.filter(({ tab_id }) => !ids.has(tab_id));
-      return route.fulfill({ json: { closed: [...ids], failed: [] } });
-    });
-    await appPage.route(/\/browser-reopen(?:\?.*)?$/, route => {
-      const last = closed.pop();
-      if (!last) throw new Error("The strip asked for a tab that is not closed.");
-      const tab = { ...last, life: last.life + 1, closed_at: undefined };
-      open = [...open, tab];
-      return route.fulfill({ json: tab });
-    });
-    await appPage.goto(runtime.url("/browser"), { waitUntil: "domcontentloaded" });
-    await completeOnboardingIfPrompted(appPage);
-    const browser = appWindow(appPage, "browser");
-    const strip = browser.locator('[data-slot="tab-strip"]');
-    const groups = strip.getByRole("group");
-    await expect(groups).toHaveCount(2, { timeout: 20_000 });
-
-    const reviewer = strip.getByRole("button", { name: "Checkout reviewer, 2 tabs" });
-    await reviewer.click();
-    await expect(reviewer).toHaveAttribute("aria-expanded", "false");
-    await expect(strip.getByRole("tab")).toHaveCount(2);
-
-    await strip
-      .getByRole("button", { name: "Accessibility reviewer, 2 tabs" })
-      .click({ button: "right" });
-    await appPage.getByRole("menuitem", { name: "Close group" }).click();
-    await expect(groups).toHaveCount(1);
-    await expect(appPage.getByRole("dialog")).toHaveCount(0);
-    expect(closeRequests).toEqual([
-      {
-        tabs: [
-          { tab_id: "brw_contrast", life: 1 },
-          { tab_id: "brw_focus", life: 1 },
-        ],
-      },
-    ]);
-
-    await appPage.keyboard.press("ControlOrMeta+Shift+T");
-    await expect(
-      strip.getByRole("button", { name: "Accessibility reviewer, 1 tab", exact: true })
-    ).toBeVisible();
-    await expect(strip.getByRole("tab", { name: /^Focus order/ })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    );
-    await expect(reviewer).toHaveAttribute("aria-expanded", "false");
-  });
-});
-
 // These cases own the window of a session's Browser, with real agents, pages and layouts.
 test.describe("Browser of a session", () => {
   const shopper = "browser-shopper";
   const reviewer = "browser-reviewer";
+  const auditor = "browser-auditor";
   let site: BrowserTestSite;
   let agents: BrowserAgent[] = [];
 
   // The first page of a run also starts Chromium.
   test.describe.configure({ timeout: 180_000 });
-  test.use({ runtimeOptions: browserAgentRuntimeOptions(shopper, reviewer) });
+  test.use({ runtimeOptions: browserAgentRuntimeOptions(shopper, reviewer, auditor) });
   test.beforeEach(async () => {
     agents = [];
     site = await startBrowserTestSite();
@@ -369,6 +278,87 @@ test.describe("Browser of a session", () => {
     expect(keys.sort()).toEqual(
       [review, shop].map(agent => `${workspaceId}:session:${agent.sessionId}`).sort()
     );
+  });
+
+  // E2E-004
+  test("collapses a subagent's group, closes one, and returns its last page with the keyboard", async ({
+    appPage,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspaceId = await openProject(appPage, runtime);
+    const parent = await createNamedSessionForAgent(
+      runtime,
+      workspaceId,
+      "Review the checkout",
+      shopper
+    );
+    const checkout = await startAgent(appPage, runtime, workspaceId, reviewer, {
+      name: "Checkout reviewer",
+      parentSessionId: parent.id,
+    });
+    await checkout.open(site.url("/cart"));
+    await checkout.open(site.url("/receipt"));
+    const accessibility = await startAgent(appPage, runtime, workspaceId, auditor, {
+      name: "Accessibility reviewer",
+      parentSessionId: parent.id,
+    });
+    const contrast = await accessibility.open(site.url("/contrast"));
+    const focus = await accessibility.open(site.url("/focus"));
+    const closeRequests: unknown[] = [];
+    appPage.on("request", request => {
+      if (new URL(request.url()).pathname.endsWith("/browser-close"))
+        closeRequests.push(request.postDataJSON());
+    });
+
+    await appPage.goto(runtime.url(`/agents/${shopper}/sessions/${parent.id}`), {
+      waitUntil: "domcontentloaded",
+    });
+    const conversation = sessionWindow(appPage, parent.id);
+    await conversation.getByRole("button", { name: /^Browser, 4 tabs/ }).click({ timeout: 20_000 });
+    const browser = sessionBrowser(appPage, workspaceId, parent.id);
+    const strip = browser.locator('[data-slot="tab-strip"]');
+    const groups = strip.getByRole("group");
+    await expect(groups).toHaveCount(2, { timeout: 20_000 });
+    // No page is on screen, so the close and the reopen decide the selected page.
+    await browser.getByRole("button", { name: "New tab", exact: true }).click();
+    await expect(strip.getByRole("tab", { selected: true })).toHaveCount(0);
+
+    const reviewed = strip.getByRole("button", { name: /^Checkout reviewer, 2 tabs/ });
+    await reviewed.click();
+    await expect(reviewed).toHaveAttribute("aria-expanded", "false");
+    await expect(strip.getByRole("tab")).toHaveCount(2);
+
+    await strip
+      .getByRole("button", { name: /^Accessibility reviewer, 2 tabs/ })
+      .click({ button: "right" });
+    await appPage.getByRole("menuitem", { name: "Close group" }).click();
+    await expect(groups).toHaveCount(1);
+    await expect(appPage.getByRole("dialog")).toHaveCount(0);
+    expect(closeRequests).toEqual([
+      {
+        tabs: [
+          { tab_id: contrast, life: 1 },
+          { tab_id: focus, life: 1 },
+        ],
+      },
+    ]);
+
+    await appPage.keyboard.press("ControlOrMeta+Shift+T");
+    await expect(
+      strip.getByRole("button", { name: /^Accessibility reviewer, 1 tab(?:,|$)/ })
+    ).toBeVisible();
+    const returned = browserStripTab(browser, focus).getByRole("tab");
+    await expect(returned).toHaveAttribute("aria-selected", "true");
+    // Each read of the layout moves a window off a page that the daemon does not have open.
+    await expect
+      .poll(async () =>
+        (await browserWindows(runtime, workspaceId)).map(({ route }) => route.pathname)
+      )
+      .toEqual([`/browser/${focus}`]);
+    await expect(returned).toHaveAttribute("aria-selected", "true");
+    await expect(browserStripTab(browser, contrast)).toHaveCount(0);
+    await expect(reviewed).toHaveAttribute("aria-expanded", "false");
   });
 
   // E2E-005

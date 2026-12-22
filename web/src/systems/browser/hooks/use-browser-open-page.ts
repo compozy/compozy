@@ -1,5 +1,13 @@
+import { showBrowserError } from "../lib/browser-error";
 import type { BrowserTab, BrowserWindowAppProps } from "../types";
 import { useBrowserTabs } from "./use-browser-tabs";
+
+interface OpenPageOptions {
+  background?: boolean;
+  onOpened?: () => void;
+  /** Shows the failure in place of the usual message. */
+  onFailed?: (error: Error) => void;
+}
 
 /** Opens a page in the same Browser as `tab`, with its profile and its runtime. */
 export function useBrowserOpenPage(
@@ -10,7 +18,7 @@ export function useBrowserOpenPage(
   const { open } = useBrowserTabs(app, false);
   function openPage(
     url: string,
-    { background = false, onOpened }: { background?: boolean; onOpened?: () => void } = {}
+    { background = false, onOpened, onFailed = showBrowserError }: OpenPageOptions = {}
   ) {
     open.mutate(
       {
@@ -31,6 +39,7 @@ export function useBrowserOpenPage(
           if (!("tab_id" in result)) app.onOpenStart?.();
           else if (!background) app.onOpenTab(result.tab_id);
         },
+        onError: onFailed,
       }
     );
   }

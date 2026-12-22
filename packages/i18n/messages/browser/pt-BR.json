@@ -353,7 +353,6 @@
     "browser_its_browser_profile_was_cleared_the_address_is": "O perfil de navegador dela foi limpo. O endereço continua no Histórico.",
     "browser_it_closed_more_than_7_days_ago_the": "Ela foi fechada há mais de 7 dias. O endereço continua no Histórico.",
     "browser_its_session_was_archived_or_deleted_the_address": "A sessão dela foi arquivada ou excluída. O endereço continua no Histórico.",
-    "browser_you_closed_it_the_address_is_still_in": "Você a fechou. O endereço continua no Histórico.",
     "browser_the_address_is_still_in_the_journal": "O endereço continua no Histórico.",
     "browser_downloads_in_progress": "Downloads em andamento",
     "browser_clear_list": "Limpar lista",

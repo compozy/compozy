@@ -4,16 +4,12 @@ import { toast } from "@compozy/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { browserApi } from "../adapters/browser-api";
-import { browserAddress, browserLocation } from "../lib/browser-address";
+import { browserLocation } from "../lib/browser-address";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserNavigateRequest, BrowserScope, BrowserTab } from "../types";
 
 /** The address, the history and the loads of one page. */
-export function useBrowserNavigation(
-  scope: BrowserScope,
-  tab: BrowserTab,
-  searchUrl: string | undefined
-) {
+export function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab) {
   const locale = useLocale();
 
   const client = useQueryClient();
@@ -64,14 +60,6 @@ export function useBrowserNavigation(
       if (error.name !== "AbortError") toast.error(error.message);
     },
   });
-  const navigate = (input: string) => {
-    const url = browserAddress(input, searchUrl);
-    if (!url) {
-      toast.error(m.browser_enter_an_http_or_https_address({}, { locale }));
-      return;
-    }
-    nav.mutate({ url });
-  };
   const historyAction = (direction: "back" | "forward", allowed?: boolean) =>
     allowed === true || (!tab.state && allowed === undefined)
       ? () => nav.mutate({ direction })
@@ -94,7 +82,7 @@ export function useBrowserNavigation(
       nav.mutate(retryUrl ? { url: retryUrl } : { reload: true });
     },
     nav,
-    navigate,
+    navigate: (url: string) => nav.mutate({ url }),
     reload: () => nav.mutate({ reload: true }),
     stop:
       !stop.isPending && (tab.navigation_id || nav.isPending)

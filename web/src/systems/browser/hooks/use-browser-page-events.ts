@@ -184,6 +184,7 @@ function usePopupRequests(
         : previous
     );
   }
+  const [failure, setFailure] = useState<{ request: PopupRequest; message: string }>();
   const item = inbox.page === page && !blocked ? inbox.requests[0] : undefined;
   const pending = open.isPending || close.isPending || !interactive;
   function dismiss() {
@@ -191,7 +192,6 @@ function usePopupRequests(
       ...previous,
       requests: previous.requests.filter(entry => entry !== item),
     }));
-    open.reset();
     close.reset();
   }
   function finishChild() {
@@ -202,8 +202,14 @@ function usePopupRequests(
     if (!tabId) return dismiss();
     close.mutate(tabId, { onSuccess: finishChild });
   }
-  function allow({ tabId, url }: PopupRequest) {
-    if (!tabId) return openPage(url, { onOpened: dismiss });
+  function allow(request: PopupRequest) {
+    const { tabId, url } = request;
+    if (!tabId) {
+      setFailure(undefined);
+      // The question stays on screen and shows the failure, so no other message is necessary.
+      const onFailed = ({ message }: Error) => setFailure({ request, message });
+      return openPage(url, { onOpened: dismiss, onFailed });
+    }
     finishChild();
     app.onOpenTab(tabId);
   }
@@ -213,7 +219,9 @@ function usePopupRequests(
     return {
       text: closeFailed
         ? m.browser_could_not_close_the_popup_try_again({}, { locale })
-        : (open.error?.message ?? popupPrompt(item.url, locale)),
+        : failure?.request === item
+          ? failure.message
+          : popupPrompt(item.url, locale),
       label: m.browser_allow({}, { locale }),
       pending,
       action: () => {

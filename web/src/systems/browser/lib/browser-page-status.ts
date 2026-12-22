@@ -50,13 +50,7 @@ export function closedTabText(facts: ClosedTabFacts, locale: Locale = getLocale(
 /** How long a closed tab can return. */
 const REOPEN_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-export type ReopenBlock =
-  | "private"
-  | "profile_cleared"
-  | "expired"
-  | "session_ended"
-  | "closed_by_operator"
-  | "unknown";
+export type ReopenBlock = "private" | "profile_cleared" | "expired" | "session_ended" | "unknown";
 
 /**
  * Why the daemon does not return a closed tab, from what this client knows of it. The refusal
@@ -79,7 +73,6 @@ export function goneTabText(block: ReopenBlock, locale: Locale = getLocale()) {
     profile_cleared: m.browser_its_browser_profile_was_cleared_the_address_is,
     expired: m.browser_it_closed_more_than_7_days_ago_the,
     session_ended: m.browser_its_session_was_archived_or_deleted_the_address,
-    closed_by_operator: m.browser_you_closed_it_the_address_is_still_in,
     unknown: m.browser_the_address_is_still_in_the_journal,
   }[block]({}, { locale });
 }
