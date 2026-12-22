@@ -954,6 +954,23 @@ describe("useBrowserReveals (UT-022)", () => {
     expect(browserTabViewStore.getSnapshot().context.unseen).toEqual({});
   });
 
+  it("Should leave both windows of a split alone when one of them shows the page", () => {
+    const beside: OsWindow = {
+      ...browserWindow,
+      id: `${browserWindow.id}_split`,
+      route: { pathname: "/browser/brw_new", search: { session: home } },
+    };
+    const { reveal, openInBackground, selected, unseen } = mount([
+      sessionWindow,
+      browserWindow,
+      beside,
+    ]);
+    reveal();
+    expect(selected()).toBeUndefined();
+    expect(unseen()).toBe(false);
+    expect(openInBackground).not.toHaveBeenCalled();
+  });
+
   it.each([
     {
       name: "the session is on another desktop",
@@ -1115,6 +1132,19 @@ describe("useBrowserTabOpens (UT-021)", () => {
     await waitFor(() => expect(selected(browserWindow)).toBe("brw_new"));
     const { selections } = browserWindowsStore.getSnapshot().context;
     expect(selections[browserWindow.id]?.openerId).toBe(kept);
+  });
+
+  it("Should show the new page in the window of a split that shows its opener", async () => {
+    const beside: OsWindow = {
+      ...browserWindow,
+      id: `${browserWindow.id}_split`,
+      route: { pathname: "/browser/brw_opener", search: { session: "s_home" } },
+    };
+    vi.spyOn(browserApi, "get").mockResolvedValue({ ...opening, opener_tab_id: "brw_opener" });
+    const { receive, selected } = mount([browserWindow, beside]);
+    await receive();
+    await waitFor(() => expect(selected(beside)).toBe("brw_new"));
+    expect(selected(browserWindow)).toBeUndefined();
   });
 
   it("Should open the Browser of a new page without activation when no window shows it", async () => {

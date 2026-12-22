@@ -9,6 +9,7 @@ import {
   windowDataScope,
 } from "@/systems/workspace/lib/window-data-scope";
 
+import { shownPage } from "../stores/browser-windows-store";
 import { matchBrowserInstance, resolveAppDescriptorForPath } from "./app-catalog";
 import type { OsOpenTarget, OsWindow, OsWindowRoute } from "./os-types";
 import { sessionWindowInstanceKey, sessionWindowRouteComputer } from "./session-window-identity";
@@ -116,6 +117,14 @@ export function resolveAppDescriptorForRoute(
   return { app: resolved.app, instanceKey: browserWindowInstanceKey(route, partition) };
 }
 
+/** The window that shows a page in this client. It comes before the other windows of its Browser. */
+export function browserPageView(
+  windows: readonly OsWindow[],
+  tabId: string | null | undefined
+): OsWindow | undefined {
+  return tabId ? windows.find(window => shownPage(window) === tabId) : undefined;
+}
+
 /**
  * Gives each Browser open its window's identity, whichever surface asked for it. A Browser has one
  * window, so asking for another one focuses it, on the page it shows unless the open names one.
@@ -141,9 +150,14 @@ export function browserOpenTarget(
     target.forceNewInstance === true && target.placement === "split" && isBrowserPageRoute(route);
   if (existing === null || splitsPage) return { ...target, instanceKey, route };
   const { forceNewInstance: _new, afterWindowId: _after, route: _route, ...focus } = target;
+  const views = Object.values(state.windows).filter(
+    window => window.app === "browser" && window.instanceKey === instanceKey
+  );
+  const view = browserPageView([existing, ...views], matchBrowserInstance(route.pathname));
   return {
     ...focus,
     instanceKey,
+    ...(view && view !== existing ? { windowId: view.id } : {}),
     ...(route.pathname === BROWSER_START_PATH ? {} : { route }),
   };
 }

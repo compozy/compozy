@@ -11,22 +11,11 @@ import {
 } from "@/systems/browser";
 
 import type { OsShellHandle } from "../contexts/os-shell-context";
-import { matchBrowserInstance } from "../lib/app-catalog";
 import { browserRevealHome, decideBrowserReveal } from "../lib/browser-reveal";
 import { browserHomeKey } from "../lib/browser-window-identity";
 import type { OsWindow } from "../lib/os-types";
 import { desktopBrowserScope } from "../lib/browser-window-scope";
-import { browserWindowsStore, localBrowserSelection } from "../stores/browser-windows-store";
-
-/** The page a window shows in this client: its own selection, else the one its route names. */
-export function shownPage(window: OsWindow): string | undefined {
-  const { selections } = browserWindowsStore.getSnapshot().context;
-  return (
-    localBrowserSelection(selections, window.id, window.route) ??
-    matchBrowserInstance(window.route.pathname) ??
-    undefined
-  );
-}
+import { browserWindowsStore, shownPage } from "../stores/browser-windows-store";
 
 /** A desktop page is drawn outside its window, in its own stage. */
 function holdsKeyboard(window: OsWindow, tabId: string | undefined) {

@@ -3358,7 +3358,11 @@ describe("WindowManagerRuntime", () => {
     };
 
     /** The Browser of a session beside the Browser of its project. */
-    const browsers = (pathname: string, revision = SNAPSHOT.revision) => ({
+    const browsers = (
+      pathname: string,
+      revision = SNAPSHOT.revision,
+      split: ReturnType<typeof testWindow>[] = []
+    ) => ({
       ...withWindows([
         testWindow(
           "w-session",
@@ -3367,15 +3371,16 @@ describe("WindowManagerRuntime", () => {
           { instanceKey: "workspace:test:session:ses_1" }
         ),
         testWindow("w-workspace", "browser", workspaceRoute, { instanceKey: "workspace:test" }),
+        ...split,
       ]),
       revision,
     });
 
-    function startBrowsers(sessionPath: string) {
+    function startBrowsers(sessionPath: string, split?: ReturnType<typeof testWindow>[]) {
       const queryClient = new QueryClient();
       queryClient.setQueryData(
         windowManagerKeys.snapshot("workspace:test", "marketing"),
-        browsers(sessionPath)
+        browsers(sessionPath, undefined, split)
       );
       queryClient.setQueryData(TEST_CONFIG_KEY, SETTINGS_SECTION);
       const runtime = new WindowManagerRuntime(queryClient);
@@ -3443,6 +3448,25 @@ describe("WindowManagerRuntime", () => {
         expect(answers).toHaveLength(1);
       }
     );
+
+    it("Should focus the window that shows the page when its Browser has two windows", async () => {
+      const { answers, waitForCommand } = deferCommandAnswers();
+      const split = [
+        testWindow("w-split", "browser", sessionRoute, {
+          instanceKey: "workspace:test:session:ses_1",
+        }),
+      ];
+      const runtime = startBrowsers("/browser/brw_2", split);
+      const outcome = runtime.openOrFocus({ app: "browser", route: sessionRoute });
+      await waitForCommand(1);
+      expect(sentCommands()).toEqual(["focus w-split"]);
+      answers[0]!({
+        ...answer("w-split", true),
+        snapshot: browsers("/browser/brw_2", 8, split),
+      });
+      await expect(outcome.completion).resolves.toBe(true);
+      expect(outcome.windowId).toBe("w-split");
+    });
 
     it("Should name the window that shows the page when the focus is already elsewhere", async () => {
       const { answers, waitForCommand } = deferCommandAnswers();

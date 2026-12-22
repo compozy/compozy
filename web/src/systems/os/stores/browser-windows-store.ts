@@ -1,7 +1,8 @@
 import { createStore } from "@xstate/store";
 
+import { matchBrowserInstance } from "../lib/app-catalog";
 import type { BrowserHome } from "../lib/browser-window-identity";
-import type { OsWindowRoute } from "../lib/os-types";
+import type { OsWindow, OsWindowRoute } from "../lib/os-types";
 
 /** A page this client shows in a window whose shared route names another one. */
 interface LocalSelection {
@@ -87,4 +88,14 @@ export function localBrowserSelection(
 ): string | undefined {
   const selection = selections[windowId];
   return selection?.pathname === route.pathname ? selection.tabId : undefined;
+}
+
+/** The page a window shows in this client: its own selection, else the one its route names. */
+export function shownPage(window: OsWindow): string | undefined {
+  const { selections } = browserWindowsStore.getSnapshot().context;
+  return (
+    localBrowserSelection(selections, window.id, window.route) ??
+    matchBrowserInstance(window.route.pathname) ??
+    undefined
+  );
 }

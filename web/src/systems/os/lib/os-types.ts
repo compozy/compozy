@@ -91,6 +91,8 @@ export type OsArrangePreset = "two-up" | "grid" | "main-stack" | "columns";
 export interface OsOpenTarget {
   app: OsAppId;
   instanceKey?: string;
+  /** The live instance to use when more than one has this identity. */
+  windowId?: string;
   route?: OsWindowRoute;
   /** Open as a new tab right after the tab holding this window. */
   afterWindowId?: string;

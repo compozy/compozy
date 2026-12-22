@@ -5,6 +5,7 @@ import {
   browserHomeKey,
   browserHomeRoute,
   browserHomeWindows,
+  browserPageView,
   type BrowserHome,
 } from "./browser-window-identity";
 import type { OsBackgroundOpen, OsDesktopRuntimeStore, OsWindow } from "./os-types";
@@ -56,10 +57,11 @@ function sessionWindow(home: BrowserHome, state: BrowserRevealContext["state"]) 
   );
 }
 
-/** The window that shows a Browser: the one on screen, else the last one used. */
+/** The window of a Browser: the one that shows `tabId`, the one on screen, else the last one used. */
 export function browserHomeWindow(
   home: BrowserHome,
-  { state, partition }: Pick<BrowserRevealContext, "state" | "partition">
+  { state, partition }: Pick<BrowserRevealContext, "state" | "partition">,
+  tabId?: string
 ) {
   const windows = browserHomeWindows(state.windows, partition, home);
   const order = state.client?.focusOrder ?? [];
@@ -68,6 +70,7 @@ export function browserHomeWindow(
     return index < 0 ? order.length : index;
   };
   return (
+    browserPageView(windows, tabId) ??
     windows.find(window => onScreen(window, state)) ??
     windows.sort((a, b) => recency(a) - recency(b))[0]
   );
@@ -87,7 +90,7 @@ export function decideBrowserReveal(
   if (!session) return SIGNAL;
   const turnStartedAt = reveal.receivedAt - reveal.turn_age_ms;
   if (context.closedAt !== undefined && context.closedAt >= turnStartedAt) return SIGNAL;
-  const existing = browserHomeWindow(home, context);
+  const existing = browserHomeWindow(home, context, reveal.tab_id);
   if (!existing) {
     if (matchBrowserInstance(`/browser/${reveal.tab_id}`) === null) return SIGNAL;
     return {

@@ -98,6 +98,7 @@ export class WindowManagerSemanticOpenCoordinator {
     const existing = mruWindowInstance(state.windows, state.client?.focusOrder ?? [], {
       app: target.app,
       instanceKey: target.instanceKey ?? null,
+      windowId: target.windowId,
     });
     if (existing === null) return await this.retry(bindingKey, target, land);
     land(existing.id);
