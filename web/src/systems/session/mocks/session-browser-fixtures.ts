@@ -1,4 +1,6 @@
 /** Browser signals of a session, shared by the prototypes and the tests of its views. */
+import type { BrowserLoginRequest, BrowserTab } from "@/systems/browser";
+import type { OperationResponse } from "@/lib/api-contract";
 import type { BrowserStepImageState } from "../components/session-browser-step-view";
 import type { BrowserStepLinkKind } from "../hooks/use-session-browser-step";
 import type { SessionSignIn } from "../hooks/use-session-sign-in-requests";
@@ -6,6 +8,23 @@ import type { SessionBrowserSummary } from "../lib/session-browser-summary";
 
 const REVIEWER = "Checkout reviewer";
 const ACCESS = "Accessibility pass";
+
+/** The daemon's list of the sign-ins that wait, from single requests and their pages. */
+export function pendingLoginsFixture(
+  ...waiting: Array<{ login: BrowserLoginRequest; tab: BrowserTab; agent: string }>
+): OperationResponse<"browserLoginList", 200> {
+  return {
+    requests: waiting.map(({ login, tab, agent }) => {
+      const { url: _url, title: _title, ...request } = login;
+      return {
+        ...request,
+        agent: { session_id: login.session_id, label: agent },
+        home_session_id: tab.home_session_id,
+        tab,
+      };
+    }),
+  };
+}
 
 const QUIET: SessionBrowserSummary = {
   count: 5,

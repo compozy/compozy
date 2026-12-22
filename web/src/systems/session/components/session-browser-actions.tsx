@@ -24,7 +24,7 @@ export function SessionBrowserActions(
   const locale = useLocale();
 
   const actions = useSessionBrowserActions(props);
-  const summary = useSessionBrowserSummary(props);
+  const summary = useSessionBrowserSummary({ ...props, shownTabId: actions?.shownTabId });
   if (!actions) return null;
   const {
     split,

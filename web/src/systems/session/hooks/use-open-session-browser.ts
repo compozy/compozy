@@ -25,7 +25,7 @@ export function useOpenSessionBrowser(scope: BrowserScope, home: BrowserHomeId =
   const pageHome = async (tabId: string) => {
     const tab =
       cachedBrowserTab(client, scope, tabId) ??
-      // A page that is gone still opens: its window says what happened to it.
+      // A page that is gone opens the Browser of `home`. The daemon selects its next page or Start.
       (await client.fetchQuery(browserQueries.tab(scope, tabId)).catch(() => undefined));
     return tab?.home_session_id ?? home;
   };

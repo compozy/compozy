@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
+import { useSelector } from "@xstate/store-react";
 import { useState } from "react";
 import { toast } from "@compozy/ui";
 
@@ -10,7 +11,14 @@ import {
   type BrowserScope,
 } from "@/systems/browser";
 import { normalizeComputerId } from "@/lib/computer-scope";
-import { browserHomeWindows, useDesktop, useOsShell } from "@/systems/os";
+import {
+  browserHomeWindows,
+  browserWindowsStore,
+  localBrowserSelection,
+  matchBrowserInstance,
+  useDesktop,
+  useOsShell,
+} from "@/systems/os";
 import { useProfileReadScopeParams } from "@/systems/profiles";
 import { useOpenSessionBrowser } from "./use-open-session-browser";
 
@@ -33,13 +41,19 @@ export function useSessionBrowserActions({
   const { tabs } = useBrowserHomeTabs(scope, sessionId);
   // The daemon names the home on each tab. Without a tab, the session's own lineage does.
   const home = tabs[0]?.home_session_id || homeSessionId;
-  const shown = useDesktop(
-    state =>
-      browserHomeWindows(state.windows, state.client?.workspaceId, {
-        workspaceId: scope.workspaceId,
-        computerId: normalizeComputerId(scope.computerId),
-        sessionId: home,
-      }).find(window => window.shown && window.desktopId === state.activeDesktopId)?.id ?? null
+  const shownWindow = useDesktop(state =>
+    browserHomeWindows(state.windows, state.client?.workspaceId, {
+      workspaceId: scope.workspaceId,
+      computerId: normalizeComputerId(scope.computerId),
+      sessionId: home,
+    }).find(window => window.shown && window.desktopId === state.activeDesktopId)
+  );
+  const shown = shownWindow?.id ?? null;
+  // An agent can show a page in this client without a change of the window's route.
+  const revealed = useSelector(browserWindowsStore, state =>
+    shownWindow
+      ? localBrowserSelection(state.context.selections, shownWindow.id, shownWindow.route)
+      : undefined
   );
   const canOperate = !useProfileReadScopeParams().all_profiles && !readOnly;
   const openBrowser = useOpenSessionBrowser(scope, home);
@@ -78,6 +92,8 @@ export function useSessionBrowserActions({
         ? m.session_actions_open_browser_split({}, { locale })
         : m.session_actions_close_browser_split({}, { locale }),
     split: shown !== null,
+    /** The page on screen beside the session. */
+    shownTabId: revealed ?? (shownWindow ? matchBrowserInstance(shownWindow.route.pathname) : null),
     toggleSplit,
     canOperate,
     available,
