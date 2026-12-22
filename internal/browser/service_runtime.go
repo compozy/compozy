@@ -287,6 +287,9 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 			"Resolve the browser profile blockers before you clear the data.",
 		)
 	}
+	if err := m.waitForProfileCloses(ctx, p.ProcessKey); err != nil {
+		return err
+	}
 	// The global transaction retires the generation before any workspace drops a tab.
 	if err := s.profiles.clear(ctx, a, id, remove); err != nil {
 		return err
@@ -299,7 +302,11 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 	dormantErr := m.retireDormant(cleanup, CloseProfileCleared, func(_ string, d dormantTab) bool {
 		return d.profile == a.ProfileID && d.request.BrowserProfile == id
 	})
-	return errors.Join(liveErr, dormantErr, m.removeRuntimeData(cleanup, p), m.dispatchPurges(cleanup))
+	err = errors.Join(liveErr, dormantErr, m.removeRuntimeData(cleanup, p), m.dispatchPurges(cleanup))
+	if err != nil {
+		return &profileCleanupError{err}
+	}
+	return nil
 }
 
 func (m *Manager) removeRuntimeData(ctx context.Context, p ProfileRecord) error {
