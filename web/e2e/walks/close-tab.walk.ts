@@ -446,6 +446,18 @@ test("the window, the strip and a second client", async ({
         expect(JSON.stringify(tickets.filter(ticket => ticket.attached))).not.toContain("takeover");
       }
     );
+    await walk.observe(
+      "15 · other client",
+      "The client that did not select Reopen says that the page is in another window",
+      appPage,
+      async () => {
+        await expect(stripTab(browser, cart)).toHaveAttribute("aria-selected", "true");
+        await expect(
+          browser.getByRole("heading", { name: "This page is in another window" })
+        ).toBeVisible();
+        await expect(browser.getByRole("button", { name: "Show here" })).toBeEnabled();
+      }
+    );
   } finally {
     await peer.context().close();
   }
