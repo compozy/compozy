@@ -274,6 +274,11 @@ func TestToolConfigPathPolicy(t *testing.T) {
 			kind: ConfigValueString,
 		},
 		{
+			name: "Should allow shell session always-on placement mutation",
+			path: "shell.sessions.always_on",
+			kind: ConfigValueString,
+		},
+		{
 			name: "Should allow shell session scope mutation",
 			path: "shell.sessions.scope",
 			kind: ConfigValueString,

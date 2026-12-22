@@ -45,6 +45,9 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
+	if !applySessionCatalogInstanceThreads(c, &query) {
+		return
+	}
 	if query.Labels.Enabled() && !h.requireLabelListGrant(c) {
 		return
 	}
@@ -73,6 +76,7 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		h.respondError(c, StatusForHeartbeatError(err), err)
 		return
 	}
+	response.InstanceThreads = sessionCatalogInstanceThreadsEcho(query.InstanceThreads)
 	c.JSON(http.StatusOK, response)
 }
 

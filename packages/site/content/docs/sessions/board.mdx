@@ -360,7 +360,13 @@ Agents read the same `board_column` field through `compozy__session_list` and
 [Sessions API](/docs/api/sessions) for the exact flags and fields.
 
 `GET /api/sessions` and `GET /api/sessions/facets` accept `exclude_instance_main=true` to omit current main sessions.
-The default is `false`. The list returns `instance_summary` on authorized main sessions.
+The default is `false`.
+Both routes also accept `instance_threads=include|exclude|only` (default `include`). A thread is an
+always-on main session and every session nested under it; forks and continuations of a main are new
+top-level sessions. `exclude` removes whole threads from the rows, total and facets and wins over
+`exclude_instance_main`; `only` keeps just those threads and ignores `exclude_instance_main`. Responses
+echo the applied value as `instance_threads`, and a cursor stays bound to its mode. Other values
+return `400 invalid_request` with `instance_threads: must be include, exclude or only`. The list returns `instance_summary` on authorized main sessions.
 It includes the instance ID, state, pause reason, check settings, next wake time, last check status and time, and daily budget flag.
 It also counts enabled schedules, open proposals, pending skill reviews and unseen failures.
 The catalog applies the same access rules to filters, order and counts.

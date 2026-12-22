@@ -132,6 +132,8 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[contract.SettingsShellSessionSort]():       settingsShellSessionSortValues(),
 		reflect.TypeFor[contract.SettingsShellSessionGroupBy]():    {specNoneKey, "project", "profile"},
 		reflect.TypeFor[contract.SettingsShellSessionComputers]():  settingsShellSessionComputersValues(),
+		reflect.TypeFor[contract.SettingsShellSessionAlwaysOn]():   settingsShellSessionAlwaysOnValues(),
+		reflect.TypeFor[contract.SessionCatalogInstanceThreads]():  contract.SessionCatalogInstanceThreadsValues(),
 		reflect.TypeFor[contract.SettingsShellSessionScope]():      settingsShellSessionScopeValues(),
 		reflect.TypeFor[contract.SettingsShellTextSize]():          settingsShellTextSizeValues(),
 		reflect.TypeFor[contract.SettingsShellLetterSpacing]():     settingsShellLetterSpacingValues(),

@@ -9,6 +9,21 @@ import (
 	"strings"
 )
 
+// ListToolApprovalGrants List remembered native-tool approval decisions for one workspace
+func (c *Client) ListToolApprovalGrants(ctx context.Context, params ListToolApprovalGrantsParams) (*ToolApprovalGrantListResponse, error) {
+	path := "/api/tool-approval-grants"
+	query := url.Values{}
+	query.Set("workspace_id", params.WorkspaceID)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ToolApprovalGrantListResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListToolsParams carries the path, query, and header parameters.
 type ListToolsParams struct {
 	WorkspaceID *string `url:"workspace_id"`
@@ -168,6 +183,7 @@ type ListWorkspaceSessionsParams struct {
 	AncestorScope             *string   `url:"ancestor_scope"`
 	SkipTotal                 *bool     `url:"skip_total"`
 	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
+	InstanceThreads           *string   `url:"instance_threads"`
 	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
 	ExcludeAutomation         *bool     `url:"exclude_automation"`
 	State                     *string   `url:"state"`
@@ -239,6 +255,9 @@ func (c *Client) ListWorkspaceSessions(ctx context.Context, params ListWorkspace
 	}
 	if params.ExcludeInstanceMain != nil {
 		query.Set("exclude_instance_main", strconv.FormatBool(*params.ExcludeInstanceMain))
+	}
+	if params.InstanceThreads != nil {
+		query.Set("instance_threads", *params.InstanceThreads)
 	}
 	if params.ExcludeFinishedAutomation != nil {
 		query.Set("exclude_finished_automation", strconv.FormatBool(*params.ExcludeFinishedAutomation))
@@ -405,36 +424,4 @@ func (c *Client) ListWorkspaceSessions(ctx context.Context, params ListWorkspace
 type ListWorkspacesParams struct {
 	Archived          *bool `url:"archived"`
 	IncludeRepository *bool `url:"include_repository"`
-}
-
-// ListWorkspaces lists active workspaces.
-func (c *Client) ListWorkspaces(ctx context.Context) (*WorkspacesResponse, error) {
-	return c.ListWorkspacesWithParams(ctx, ListWorkspacesParams{})
-}
-
-// ListWorkspacesWithParams List active or archived workspaces
-func (c *Client) ListWorkspacesWithParams(ctx context.Context, params ListWorkspacesParams) (*WorkspacesResponse, error) {
-	path := "/api/workspaces"
-	query := url.Values{}
-	if params.Archived != nil {
-		query.Set("archived", strconv.FormatBool(*params.Archived))
-	}
-	if params.IncludeRepository != nil {
-		query.Set("include_repository", strconv.FormatBool(*params.IncludeRepository))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WorkspacesResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListWorktreesParams carries the path, query, and header parameters.
-type ListWorktreesParams struct {
-	WorkspaceID    string `url:"workspace_id"`
-	Refresh        *bool  `url:"refresh"`
-	IncludeRemoved *bool  `url:"include_removed"`
 }

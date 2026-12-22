@@ -10118,6 +10118,7 @@ export type SessionCatalogFacetsResponse = {
   by_profile: Array<SessionProfileFacetsPayload>;
   by_workspace: Array<SessionWorkspaceFacetsPayload>;
   facets: SessionCatalogFacetsPayload;
+  instance_threads?: "include" | "exclude" | "only";
   label_buckets?: Array<SessionLabelBucket>;
   label_catalog_revision?: string;
   later?: number;
@@ -10135,6 +10136,7 @@ export type SessionCatalogPagePayload = {
 
 export type SessionCatalogResponse = {
   ancestors?: Array<SessionPayload>;
+  instance_threads?: "include" | "exclude" | "only";
   label_buckets?: Array<SessionLabelBucket>;
   label_catalog_revision?: string;
   page: SessionCatalogPagePayload;
@@ -12976,6 +12978,7 @@ export type SettingsShellResponse = {
 };
 
 export type SettingsShellSessionsPayload = {
+  always_on?: "inline" | "strip" | "drawer";
   computers?: "together" | "separate";
   group_by?: "none" | "project" | "profile";
   scope?: "workspace" | "all-workspaces";
@@ -34327,6 +34330,10 @@ export type ListSessionsData = {
      */
     exclude_instance_main?: boolean;
     /**
+     * Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value.
+     */
+    instance_threads?: "include" | "exclude" | "only";
+    /**
      * Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it
      */
     exclude_finished_automation?: boolean;
@@ -34704,6 +34711,10 @@ export type ListSessionFacetsData = {
      * Exclude always-on main sessions from all session counts
      */
     exclude_instance_main?: boolean;
+    /**
+     * Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value.
+     */
+    instance_threads?: "include" | "exclude" | "only";
     /**
      * Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it
      */
@@ -49451,6 +49462,10 @@ export type ListWorkspaceSessionsData = {
      * Exclude always-on main sessions from the page and its total
      */
     exclude_instance_main?: boolean;
+    /**
+     * Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value.
+     */
+    instance_threads?: "include" | "exclude" | "only";
     /**
      * Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it
      */

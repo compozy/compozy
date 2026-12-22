@@ -20761,6 +20761,8 @@ export interface components {
       by_profile: components["schemas"]["SessionProfileFacetsPayload"][];
       by_workspace: components["schemas"]["SessionWorkspaceFacetsPayload"][];
       facets: components["schemas"]["SessionCatalogFacetsPayload"];
+      /** @enum {string} */
+      instance_threads?: "include" | "exclude" | "only";
       label_buckets?: components["schemas"]["SessionLabelBucket"][];
       label_catalog_revision?: string;
       later?: number;
@@ -20776,6 +20778,8 @@ export interface components {
     };
     SessionCatalogResponse: {
       ancestors?: components["schemas"]["SessionPayload"][];
+      /** @enum {string} */
+      instance_threads?: "include" | "exclude" | "only";
       label_buckets?: components["schemas"]["SessionLabelBucket"][];
       label_catalog_revision?: string;
       page: components["schemas"]["SessionCatalogPagePayload"];
@@ -23649,6 +23653,8 @@ export interface components {
       warnings: string[];
     };
     SettingsShellSessionsPayload: {
+      /** @enum {string|null} */
+      always_on?: "inline" | "strip" | "drawer" | null;
       /** @enum {string|null} */
       computers?: "together" | "separate" | null;
       /** @enum {string} */
@@ -53446,6 +53452,8 @@ export interface operations {
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
         exclude_instance_main?: boolean;
+        /** @description Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value. */
+        instance_threads?: "include" | "exclude" | "only";
         /** @description Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it */
         exclude_finished_automation?: boolean;
         /** @description Exclude every automation job or trigger run session the operator has not prompted, whatever its state; search, type, parent, root, archive=only and later=only reads ignore it */
@@ -53888,6 +53896,8 @@ export interface operations {
       query?: {
         /** @description Exclude always-on main sessions from all session counts */
         exclude_instance_main?: boolean;
+        /** @description Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value. */
+        instance_threads?: "include" | "exclude" | "only";
         /** @description Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it */
         exclude_finished_automation?: boolean;
         /** @description Exclude every automation job or trigger run session the operator has not prompted from the counts, whatever its state; facets ignore the text query, so the counts keep excluding runs a search can list. type, parent, root, archive=only and later=only reads ignore it */
@@ -73708,6 +73718,8 @@ export interface operations {
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
         exclude_instance_main?: boolean;
+        /** @description Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value. */
+        instance_threads?: "include" | "exclude" | "only";
         /** @description Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it */
         exclude_finished_automation?: boolean;
         /** @description Exclude every automation job or trigger run session the operator has not prompted, whatever its state; search, type, parent, root, archive=only and later=only reads ignore it */

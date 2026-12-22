@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"testing"
 	"time"
@@ -248,6 +249,92 @@ func TestSessionCatalogInstanceAuthority(t *testing.T) {
 			if len(empty.Sessions) != 0 || empty.Page.Total == nil || *empty.Page.Total != 0 || len(f.batches) != 3 {
 				t.Fatalf("empty page: %+v, batches %v", empty, f.batches)
 			}
+		}
+	})
+}
+
+func TestSessionCatalogInstanceThreads(t *testing.T) {
+	t.Parallel()
+
+	f := newInstanceCatalogFixture(t)
+	main := f.adopt(t, "coder")
+	f.register(t, "sess-ordinary", "peer")
+	nest := func(id, parent string, kind store.LineageKind) {
+		t.Helper()
+		f.register(t, id, "coder")
+		f.exec(t, "UPDATE sessions SET parent_session_id=?, root_session_id=?, lineage_kind=? WHERE id=?",
+			parent, main.MainSessionID, string(kind), id)
+	}
+	nest("sess-child", main.MainSessionID, store.LineageKindProvenance)
+	nest("sess-subagent", "sess-child", store.LineageKindProvenance)
+	nest("sess-child-continued", "sess-child", store.LineageKindContinue)
+	nest("sess-fork", main.MainSessionID, store.LineageKindFork)
+	nest("sess-fork-child", "sess-fork", store.LineageKindProvenance)
+
+	thread := []string{main.MainSessionID, "sess-child", "sess-child-continued", "sess-subagent"}
+	operator := []string{"sess-fork", "sess-fork-child", "sess-ordinary"}
+	everything := slices.Sorted(slices.Values(append(slices.Clone(thread), operator...)))
+	ids := func(page *contract.SessionCatalogResponse) []string {
+		out := make([]string, 0, len(page.Sessions))
+		for i := range page.Sessions {
+			out = append(out, page.Sessions[i].ID)
+		}
+		return slices.Sorted(slices.Values(out))
+	}
+	for _, tc := range []struct {
+		name  string
+		query string
+		echo  contract.SessionCatalogInstanceThreads
+		want  []string
+	}{
+		{"Should include every session by default", "", contract.SessionCatalogInstanceThreadsInclude, everything},
+		{
+			"Should leave out whole instance threads but keep forks of a main and their children",
+			"&instance_threads=exclude", contract.SessionCatalogInstanceThreadsExclude, operator,
+		},
+		{
+			"Should keep only instance threads with continuations of their members",
+			"&instance_threads=only", contract.SessionCatalogInstanceThreadsOnly, thread,
+		},
+		{
+			"Should keep the main under only even with exclude_instance_main",
+			"&instance_threads=only&exclude_instance_main=true", contract.SessionCatalogInstanceThreadsOnly, thread,
+		},
+		{
+			"Should let exclude win over exclude_instance_main",
+			"&instance_threads=exclude&exclude_instance_main=true", contract.SessionCatalogInstanceThreadsExclude,
+			operator,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var page contract.SessionCatalogResponse
+			f.read(t, "", tc.query, false, &page)
+			if got := ids(&page); !slices.Equal(got, tc.want) || page.Page.Total == nil ||
+				*page.Page.Total != len(tc.want) || page.InstanceThreads != tc.echo {
+				t.Fatalf("page = %v total %v echo %q, want %v echo %q",
+					got, page.Page.Total, page.InstanceThreads, tc.want, tc.echo)
+			}
+			var facets contract.SessionCatalogFacetsResponse
+			f.read(t, "/facets", tc.query, false, &facets)
+			if facets.Facets.All != len(tc.want) || facets.InstanceThreads != tc.echo {
+				t.Fatalf("facets = %+v, want all %d echo %q", facets, len(tc.want), tc.echo)
+			}
+		})
+	}
+
+	t.Run("Should reject a cursor replayed across instance thread modes", func(t *testing.T) {
+		var first contract.SessionCatalogResponse
+		f.read(t, "", "&instance_threads=exclude&limit=1", false, &first)
+		if first.Page.NextCursor == "" {
+			t.Fatalf("exclude page = %+v, want a next cursor", first.Page)
+		}
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+			"/api/sessions?workspace_id="+catalogWorkspace+"&instance_threads=only&limit=1&cursor="+
+				url.QueryEscape(first.Page.NextCursor), nil)
+		response := httptest.NewRecorder()
+		f.Engine.ServeHTTP(response, request)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("replayed cursor = %d %s, want 400", response.Code, response.Body.String())
 		}
 	})
 }

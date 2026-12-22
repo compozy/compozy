@@ -26,6 +26,10 @@ func diffShellSettings(current compozyconfig.ShellConfig, desired compozyconfig.
 		current.Sessions.ComputersExplicit != desired.Sessions.ComputersExplicit {
 		changed = append(changed, "shell.sessions.computers")
 	}
+	if current.Sessions.AlwaysOn != desired.Sessions.AlwaysOn ||
+		current.Sessions.AlwaysOnExplicit != desired.Sessions.AlwaysOnExplicit {
+		changed = append(changed, "shell.sessions.always_on")
+	}
 	if current.Sessions.Sort != desired.Sessions.Sort {
 		changed = append(changed, "shell.sessions.sort")
 	}
@@ -79,6 +83,14 @@ func applyShellSettings(editor *compozyconfig.OverlayEditor, settings compozycon
 		if err := editor.SetValue(
 			[]string{shellConfigRoot, shellSessionsKey, "computers"},
 			string(settings.Sessions.Computers),
+		); err != nil {
+			return err
+		}
+	}
+	if settings.Sessions.AlwaysOnExplicit {
+		if err := editor.SetValue(
+			[]string{shellConfigRoot, shellSessionsKey, "always_on"},
+			string(settings.Sessions.AlwaysOn),
 		); err != nil {
 			return err
 		}

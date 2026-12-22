@@ -278,6 +278,9 @@ type SettingsShellResponse struct {
 	Config          SettingsShellPayload            `json:"config"`
 }
 
+// SettingsShellSessionAlwaysOn is a daemon API value.
+type SettingsShellSessionAlwaysOn string
+
 // SettingsShellSessionComputers is a daemon API value.
 type SettingsShellSessionComputers string
 
@@ -293,6 +296,7 @@ type SettingsShellSessionSort string
 // SettingsShellSessionsPayload is a daemon API value.
 type SettingsShellSessionsPayload struct {
 	Computers *SettingsShellSessionComputers `json:"computers,omitempty"`
+	AlwaysOn  *SettingsShellSessionAlwaysOn  `json:"always_on,omitempty"`
 	GroupBy   SettingsShellSessionGroupBy    `json:"group_by,omitempty"`
 	Sort      SettingsShellSessionSort       `json:"sort,omitempty"`
 	Scope     SettingsShellSessionScope      `json:"scope,omitempty"`

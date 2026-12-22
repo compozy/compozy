@@ -92,6 +92,10 @@ func (m *Manager) projectActiveCatalogRows(
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	matches, err = m.filterInstanceThreadMatches(ctx, query, matches)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	return active, ids, matches, nil
 }
 
@@ -301,4 +305,46 @@ func catalogWorkspaceIDs(query ListQuery) []string {
 		return []string{query.WorkspaceID}
 	}
 	return query.CatalogWorkspaceIDs()
+}
+
+// filterInstanceThreadMatches applies the durable InstanceThreads rule to live
+// rows, which the page overlays instead of reading from the catalog. A live
+// hierarchy child the catalog has not saved yet joins through its parent.
+func (m *Manager) filterInstanceThreadMatches(
+	ctx context.Context,
+	query ListQuery,
+	matches []store.SessionInfo,
+) ([]store.SessionInfo, error) {
+	if query.InstanceThreads == store.SessionInstanceThreadsInclude || len(matches) == 0 {
+		return matches, nil
+	}
+	members := make(map[string]struct{}, len(matches))
+	if len(query.InstanceMainIDs) > 0 {
+		reader, ok := m.sessionCatalog.(store.SessionInstanceThreadReader)
+		if !ok || reader == nil {
+			return nil, errors.New("session: instance thread catalog is required")
+		}
+		candidates := make([]string, 0, 2*len(matches))
+		for index := range matches {
+			candidates = append(candidates, matches[index].ID)
+			if parent := store.HierarchyParentSessionID(matches[index].Lineage); parent != "" {
+				candidates = append(candidates, parent)
+			}
+		}
+		ids, err := reader.InstanceThreadSessionIDs(ctx, query.InstanceMainIDs, candidates)
+		if err != nil {
+			return nil, fmt.Errorf("session: read instance thread sessions: %w", err)
+		}
+		for _, id := range ids {
+			members[id] = struct{}{}
+		}
+	}
+	only := query.InstanceThreads == store.SessionInstanceThreadsOnly
+	return slices.DeleteFunc(matches, func(info store.SessionInfo) bool {
+		_, member := members[info.ID]
+		if !member {
+			_, member = members[store.HierarchyParentSessionID(info.Lineage)]
+		}
+		return member != only
+	}), nil
 }

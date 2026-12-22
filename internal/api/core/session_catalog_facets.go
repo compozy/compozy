@@ -41,6 +41,9 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
+	if !applySessionCatalogInstanceThreads(c, &query) {
+		return
+	}
 	instances, err := h.instanceFacets(c, &query, true)
 	if err != nil {
 		if !c.Writer.Written() {
@@ -68,6 +71,8 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 		ByProfile:   make([]contract.SessionProfileFacetsPayload, 0, len(facets.ByProfile)),
 		ByWorkspace: make([]contract.SessionWorkspaceFacetsPayload, 0, len(facets.ByWorkspace)),
 		Later:       facets.Later,
+
+		InstanceThreads: sessionCatalogInstanceThreadsEcho(query.InstanceThreads),
 	}
 	for _, workspace := range facets.ByWorkspace {
 		response.ByWorkspace = append(

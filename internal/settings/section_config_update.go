@@ -170,6 +170,10 @@ func (s *service) updateShellSection(
 		desired.Sessions.Computers = cfg.Shell.Sessions.Computers
 		desired.Sessions.ComputersExplicit = cfg.Shell.Sessions.ComputersExplicit
 	}
+	if !desired.Sessions.AlwaysOnExplicit {
+		desired.Sessions.AlwaysOn = cfg.Shell.Sessions.AlwaysOn
+		desired.Sessions.AlwaysOnExplicit = cfg.Shell.Sessions.AlwaysOnExplicit
+	}
 	if !desired.Appearance.UIFontExplicit {
 		desired.Appearance.UIFont = cfg.Shell.Appearance.UIFont
 	}

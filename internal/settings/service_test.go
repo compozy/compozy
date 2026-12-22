@@ -1809,12 +1809,43 @@ func TestUpdateSectionShell(t *testing.T) {
 		expected := desired
 		expected.Sessions.ScopeExplicit = true
 		expected.Sessions.Computers = compozyconfig.ShellSessionComputersSeparate
+		expected.Sessions.AlwaysOn = compozyconfig.ShellSessionAlwaysOnInline
 		expected.Sessions.ResolveGroupBy()
 		if !reflect.DeepEqual(loaded.Shell, expected) {
 			t.Fatalf("loaded Shell = %#v, want %#v", loaded.Shell, expected)
 		}
 		if strings.Contains(readFile(t, homePaths.ConfigFile), "computers =") {
 			t.Fatal("an omitted computer layout must stay out of config.toml")
+		}
+		if strings.Contains(readFile(t, homePaths.ConfigFile), "always_on =") {
+			t.Fatal("an omitted always-on placement must stay out of config.toml")
+		}
+	})
+
+	t.Run("Should persist an explicit always-on placement", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		service := testService(t, homePaths, Dependencies{})
+		desired := compozyconfig.ShellConfig{Sessions: compozyconfig.ShellSessionsConfig{
+			AlwaysOn:         compozyconfig.ShellSessionAlwaysOnDrawer,
+			AlwaysOnExplicit: true,
+		}}
+		result, err := service.UpdateSection(ctx, SectionUpdateRequest{Section: SectionShell, Shell: &desired})
+		if err != nil {
+			t.Fatalf("UpdateSection(shell) error = %v", err)
+		}
+		if result.Behavior != MutationBehaviorAppliedNow || !result.Applied || result.RestartRequired {
+			t.Fatalf("shell result = %#v, want live applied mutation", result)
+		}
+		loaded, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome(updated shell) error = %v", err)
+		}
+		if loaded.Shell.Sessions.AlwaysOn != compozyconfig.ShellSessionAlwaysOnDrawer ||
+			!loaded.Shell.Sessions.AlwaysOnExplicit {
+			t.Fatalf("stored sessions = %#v, want explicit drawer", loaded.Shell.Sessions)
 		}
 	})
 
