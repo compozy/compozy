@@ -47,7 +47,9 @@ func (m *Manager) selectOpenProfile(
 	}
 	s := m.cfg.Runtime.state
 	if m.needsAgentProfile(a, r, restore) {
-		s.gate.RLock()
+		if err := s.gate.RLock(ctx); err != nil {
+			return err
+		}
 		defer s.gate.RUnlock()
 		desktop := m.desktopConnected(a.ProfileID) || s.leases.usesDesktop(ProcessKey{a.ProfileID, profileDefault})
 		profile, err = s.profiles.agentProfile(ctx, a, desktop)
@@ -115,7 +117,9 @@ func (m *Manager) openWithSlot(ctx context.Context, t *liveTab, r OpenRequest) (
 func (m *Manager) tryOpenRuntime(ctx context.Context, t *liveTab, r OpenRequest) (<-chan struct{}, error) {
 	cfg := &m.cfg.Runtime
 	s := cfg.state
-	s.gate.RLock()
+	if err := s.gate.RLock(ctx); err != nil {
+		return nil, err
+	}
 	defer s.gate.RUnlock()
 	if err := m.authorize(ctx, t.owner); err != nil {
 		return nil, err

@@ -112,7 +112,9 @@ func (m *Manager) ReconcileWorkspace(
 	liveRun func(string) (bool, error),
 ) error {
 	gate := &m.cfg.Runtime.state.gate
-	gate.RLock()
+	if err := gate.RLock(ctx); err != nil {
+		return err
+	}
 	defer gate.RUnlock()
 	defer m.beginIndex(a)()
 	q, _, err := m.storage(ctx, a)

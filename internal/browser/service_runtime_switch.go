@@ -39,7 +39,9 @@ func (m *Manager) SwitchRuntime(
 		return empty, invalidAction()
 	}
 	s := m.cfg.Runtime.state
-	s.gate.Lock()
+	if err := s.gate.Lock(ctx); err != nil {
+		return empty, err
+	}
 	defer s.gate.Unlock()
 	tab, err := m.lookup(ctx, a, id)
 	if err != nil {
