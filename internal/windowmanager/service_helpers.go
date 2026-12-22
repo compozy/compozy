@@ -105,6 +105,11 @@ func resolveExpectedRevision(snapshot *Snapshot, request CommandRequest) (*Revis
 	if request.ExpectedRevision == snapshot.Revision {
 		return nil, nil
 	}
+	// Another client can create the same instance between the reveal and the open.
+	if c, ok := request.Payload.(OpenWindowCommand); ok && request.ExpectedRevision < snapshot.Revision &&
+		c.backgroundInstanceExists(snapshot) {
+		return new(request.ExpectedRevision), nil
+	}
 	conflict := &RevisionConflictError{Expected: request.ExpectedRevision, Current: snapshot.Revision}
 	if request.ExpectedRevision > snapshot.Revision || request.Rebase == nil {
 		return nil, conflict

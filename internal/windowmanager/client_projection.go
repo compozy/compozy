@@ -90,6 +90,9 @@ func projectIssuedCommand(view ClientView, snapshot Snapshot, payload Command) C
 			id = *c.WindowID
 		}
 	case OpenWindowCommand:
+		if !c.activates() {
+			return view
+		}
 		id = c.Window.ID
 	case NavigateWindowCommand:
 		id = c.WindowID

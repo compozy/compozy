@@ -1195,6 +1195,89 @@ func TestHistory(t *testing.T) {
 }
 
 func TestTabClientProjection(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		activate  *bool
+		tiled     bool
+		wantFocus WindowID
+	}{
+		{"Should keep the composer focused beside a background Browser", new(false), true, "c"},
+		{"Should keep the selected tab on a background open", new(false), false, "c"},
+		{"Should focus the new tab by default", nil, false, "browser"},
+		{"Should focus a sibling on explicit activation", new(true), true, "browser"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := threeTabs(t)
+			const ws = "workspace-a"
+			caller := ClientID("caller")
+			before := registerTestClient(t, e.manager, ws, caller)
+			peer := registerTestClient(t, e.manager, ws, "peer")
+			command := OpenWindowCommand{
+				Activate: tc.activate,
+				Window: WindowSpec{
+					ID: "browser", App: BrowserAppID, InstanceKey: new("workspace-a:session:s"),
+					Route: testRoute("/browser/brw_visible"), InsertTiled: tc.tiled,
+					BesideWindowID: new(WindowID("c")),
+				},
+			}
+			got := executeTestCommand(t, e.manager, ws, &caller, command)
+			if !got.Applied || got.Client == nil || valueOrZero(got.Client.FocusedWindowID) != tc.wantFocus ||
+				got.Client.ActiveTab["desktop-default"] != got.Snapshot.Windows[tc.wantFocus].TabID ||
+				got.Snapshot.Desktops[0].ActiveTabID != got.Snapshot.Windows[tc.wantFocus].TabID {
+				t.Fatalf("unexpected activation: %+v", got)
+			}
+			if tc.tiled {
+				ids := nodeWindowIDs(tabFor(t, got.Snapshot, "c").Root)
+				if !slices.Equal(ids, []WindowID{"c", "browser"}) {
+					t.Fatalf("unexpected placement: %v", ids)
+				}
+			}
+			if tc.wantFocus == "c" && !clientViewsEqual(before, *got.Client) {
+				t.Fatalf("background open changed the client: %+v", got.Client)
+			}
+			clients, err := e.manager.Clients(t.Context(), ws)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, view := range clients {
+				if view.ClientID == peer.ClientID && !clientViewsEqual(peer, view) {
+					t.Fatalf("peer changed: %+v", view)
+				}
+			}
+		})
+	}
+
+	t.Run("Should ignore a competing background open without navigation or activation", func(t *testing.T) {
+		t.Parallel()
+		e := threeTabs(t)
+		const ws = "workspace-a"
+		caller := ClientID("caller")
+		before := registerTestClient(t, e.manager, ws, caller)
+		peer := ClientID("peer")
+		registerTestClient(t, e.manager, ws, peer)
+		command := OpenWindowCommand{
+			Activate: new(false),
+			Window:   WindowSpec{App: BrowserAppID, InstanceKey: new(ws), Route: testRoute("/browser/brw_first")},
+		}
+		first := executeTestCommand(t, e.manager, ws, &peer, command)
+		command.Window.Route = testRoute("/browser/brw_other")
+		for _, revision := range []Revision{first.Snapshot.Revision - 1, first.Snapshot.Revision} {
+			got, err := e.manager.Execute(t.Context(), CommandRequest{
+				WorkspaceID: ws, ClientID: &caller, ExpectedRevision: revision, Payload: command,
+			})
+			if err != nil || got.Applied || got.Client == nil || !clientViewsEqual(before, *got.Client) ||
+				!reflect.DeepEqual(first.Snapshot, got.Snapshot) {
+				t.Fatalf("competing open changed the layout: %+v, error %v", got, err)
+			}
+		}
+		command.Activate = nil
+		duplicate := executeTestCommand(t, e.manager, ws, &caller, command)
+		if !duplicate.Applied || len(duplicate.Snapshot.Windows) != len(first.Snapshot.Windows)+1 {
+			t.Fatal("an explicit second view must remain possible")
+		}
+	})
+
 	t.Run("Should publish explicit activation when only the caller tab changes", func(t *testing.T) {
 		t.Parallel()
 		var events []Event
