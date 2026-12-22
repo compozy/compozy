@@ -256,7 +256,7 @@ func TestBrowserServiceLogin(t *testing.T) {
 		raw, err = m.executeLogin(ctx, op, "login-get", tab.TabID, []byte(`{"request_id":"`+pending.ID+`"}`))
 		requireOK(t, err)
 		terminal, ok := raw.(LoginResult)
-		if !ok || terminal.Outcome != "tab_closed" {
+		if !ok || terminal.Outcome != "tab_closed" || terminal.CloseReason != CloseByUser {
 			t.Fatal("The tab closure lost its receipt.")
 		}
 	})

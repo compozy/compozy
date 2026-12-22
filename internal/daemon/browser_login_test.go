@@ -482,6 +482,23 @@ func TestBrowserLoginBridge(t *testing.T) {
 			sessions.commits[1].Interaction.SessionID != child.ID || sessions.commits[1].After.PendingClarifyCount != 1 {
 			t.Fatal("the answer changed the parent or the unrelated question")
 		}
+		next, err := m.RequestLogin(ctx, child, tab.TabID, browser.LoginRequest{Reason: "Second sign-in"})
+		if err != nil || len(sessions.parents) != 2 {
+			t.Fatalf("second sign-in = %+v, %v, notifications = %v", next, err, sessions.parents)
+		}
+		if err := m.Close(ctx, op, tab.TabID); err != nil {
+			t.Fatal(err)
+		}
+		db, err := pool.Open(ctx, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := db.GetBrowserLoginRequest(ctx, profile, next.ID)
+		if err != nil || row.Status != "tab_closed" || row.CloseReason != string(browser.CloseByUser) ||
+			len(list(op, "parent")) != 0 || len(sessions.parents) != 2 || len(sessions.commits) != 4 ||
+			sessions.commits[3].After.PendingClarifyCount != 1 {
+			t.Fatalf("closed receipt = %+v, %v, notifications = %v", row, err, sessions.parents)
+		}
 	})
 	t.Run("Should isolate grants and revoke them on secret deletion", func(t *testing.T) {
 		t.Parallel()

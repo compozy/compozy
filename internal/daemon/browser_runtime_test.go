@@ -722,7 +722,11 @@ func TestBrowserSessionBoot(t *testing.T) {
 	}
 	d := &Daemon{homePaths: f.homePaths}
 	boot := func() {
-		mgr := browser.NewService(&browser.ServiceConfig{Database: pool.Open, Sessions: browserSessionDirectory{state}})
+		mgr := browser.NewService(&browser.ServiceConfig{
+			Database: pool.Open,
+			Sessions: browserSessionDirectory{state},
+			OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return loginTestPage{}, nil },
+		})
 		t.Cleanup(func() {
 			if err := mgr.Shutdown(context.Background()); err != nil {
 				t.Error(err)
@@ -835,6 +839,18 @@ func TestBrowserSessionBoot(t *testing.T) {
 	if first != get("brw_first") || read(statekeys.Snapshot(profile)).Rev != after.Rev {
 		t.Fatal("second boot rewrote the tab or layout")
 	}
+	actor := browser.Actor{
+		Kind:          browser.ActorAgent,
+		ID:            leaf.ID,
+		ProfileID:     profile,
+		WorkspaceID:   ws,
+		RunID:         "run",
+		RunGeneration: 1,
+	}
+	live, err := state.browser.Open(ctx, actor, browser.OpenRequest{})
+	if err != nil || live.HomeSessionID != parent.ID {
+		t.Fatalf("live tab = %+v, %v", live, err)
+	}
 	fences := 0
 	q := browserSessionChanges{wake: make(chan struct{}, 1), fence: func(browser.SessionScope) { fences++ }}
 	ev := session.CatalogEvent{
@@ -857,21 +873,37 @@ func TestBrowserSessionBoot(t *testing.T) {
 	if err := q.drain(ctx, state.browser); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"brw_first", "brw_moved", "brw_closed"} {
+	for _, id := range []string{"brw_first", "brw_moved", "brw_closed", live.TabID} {
 		if row := get(id); row.HomeSessionID.String != child.ID || row.Closed != (id == "brw_closed") {
 			t.Fatalf("unlinked tab = %+v", row)
 		}
+	}
+	if view, err := state.browser.Get(
+		ctx,
+		actor,
+		live.TabID,
+	); err != nil || view.HomeSessionID != child.ID ||
+		view.Life != live.Life {
+		t.Fatalf("unlinked live page = %+v, %v", view, err)
 	}
 	child.Lineage = &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: parent.ID}
 	if err := state.browser.SessionChanged(ctx, browserSessionScope(profile, ws), child.ID); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"brw_first", "brw_moved", "brw_closed"} {
+	for _, id := range []string{"brw_first", "brw_moved", "brw_closed", live.TabID} {
 		if row := get(id); row.HomeSessionID.String != parent.ID || row.Closed != (id == "brw_closed") {
 			t.Fatalf("reparented tab = %+v", row)
 		}
 	}
 
+	if view, err := state.browser.Get(
+		ctx,
+		actor,
+		live.TabID,
+	); err != nil || view.HomeSessionID != parent.ID ||
+		view.Life != live.Life {
+		t.Fatalf("reparented live page = %+v, %v", view, err)
+	}
 	state.registry = browserSessionRegistry{retained: "unreadable"}
 	save("brw_bad", "unreadable", "", 0)
 	bad := get("brw_bad")
