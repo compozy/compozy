@@ -37,7 +37,8 @@ Branches to walk:
 - click Update in a plain browser with no desktop app: the pill shows "Updating…" while the daemon
   restarts, and the tab reloads by itself onto the new version;
 - replace the runtime executable while the previous daemon is still running. Check that
-  GET /api/status reports `daemon.runtime_restart` and the desktop shows both versions;
+  GET /api/status reports `daemon.runtime_restart`, that GET /api/settings/update reports the same
+  value as `runtime_restart`, and that the desktop shows both versions within 10 s;
 - leave an active session before you select **Restart daemon**. Confirm that the notice warns
   about the session and that the tab reconnects to the installed version;
 - repeat with **Update** when the target version is already installed. Confirm that

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -392,8 +393,8 @@ func (r *RuntimeRegistry) listValidatedProvider(
 	validated.mu.Lock()
 	defer validated.mu.Unlock()
 	// Exact Go-value equality avoids re-parsing schemas while retaining non-JSON policy metadata.
-	if previous, ok := validated.entries[key]; ok && DescriptorsEqual(previous, descriptors) {
-		return previous, complete, nil
+	if previous, ok := validated.entries[key]; ok && DescriptorsEqual(previous.descriptors, descriptors) {
+		return previous.descriptors, complete, nil
 	}
 	valid := make([]Descriptor, 0, len(descriptors))
 	for i := range descriptors {
@@ -409,13 +410,13 @@ func (r *RuntimeRegistry) listValidatedProvider(
 	descriptors = valid
 	if complete {
 		if validated.entries == nil || len(validated.entries) >= validated.capacity {
-			validated.entries = make(map[projectionListingKey][]Descriptor)
+			validated.entries = make(map[projectionListingKey]validatedProviderListing)
 		}
 		immutable := make([]Descriptor, len(descriptors))
 		for i := range descriptors {
 			immutable[i] = cloneDescriptor(descriptors[i])
 		}
-		validated.entries[key] = immutable
+		validated.entries[key] = validatedProviderListing{descriptors: immutable}
 		return immutable, true, nil
 	}
 	return descriptors, complete, nil
@@ -423,6 +424,39 @@ func (r *RuntimeRegistry) listValidatedProvider(
 
 type validatedProviderListings struct {
 	mu       sync.Mutex
-	entries  map[projectionListingKey][]Descriptor
+	entries  map[projectionListingKey]validatedProviderListing
 	capacity int
+}
+
+type validatedProviderListing struct {
+	descriptors []Descriptor
+	fingerprint string // Set by the first fingerprint of this immutable listing.
+}
+
+// fingerprint encodes a retained listing once. Any other listing is encoded on each call.
+func (l *validatedProviderListings) fingerprint(key projectionListingKey, descriptors []Descriptor) (string, error) {
+	l.mu.Lock()
+	entry := l.entries[key]
+	l.mu.Unlock()
+	retained := len(descriptors) != 0 && len(entry.descriptors) == len(descriptors) &&
+		&entry.descriptors[0] == &descriptors[0]
+	if retained && entry.fingerprint != "" {
+		return entry.fingerprint, nil
+	}
+	encoded, err := json.Marshal(descriptors)
+	if err != nil {
+		return "", err
+	}
+	fingerprint := projectionFingerprint(encoded)
+	if !retained {
+		return fingerprint, nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if current := l.entries[key]; len(current.descriptors) == len(descriptors) &&
+		&current.descriptors[0] == &descriptors[0] {
+		current.fingerprint = fingerprint
+		l.entries[key] = current
+	}
+	return fingerprint, nil
 }

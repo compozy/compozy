@@ -39,6 +39,17 @@ func (p *projectionAvailabilityTestProvider) ProjectionAvailability(
 	return p.availability(ctx, scope, ids)
 }
 
+// workspaceAvailabilityTestProvider lists the same tools for every session of a workspace, as extensions do.
+type workspaceAvailabilityTestProvider struct {
+	projectionAvailabilityTestProvider
+}
+
+var _ ProjectionScopeProvider = (*workspaceAvailabilityTestProvider)(nil)
+
+func (p *workspaceAvailabilityTestProvider) ProjectionScope(scope Scope) Scope {
+	return Scope{ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID}
+}
+
 func (p registryTestProvider) ID() SourceRef {
 	return p.source
 }
@@ -876,6 +887,91 @@ func TestRuntimeRegistryProjections(t *testing.T) {
 			}
 		},
 	)
+
+	// Invariant: sessions with equal policy share one immutable hosted projection that includes extension
+	// tools, and a session that denies a tool never receives it from a sibling's snapshot.
+	// Owner: registry projection; canonical suite: TestRuntimeRegistryProjections.
+	t.Run("Should share hosted extension views only between sessions with equal policy", func(t *testing.T) {
+		t.Parallel()
+		native := descriptorWithID("compozy__alpha", "Alpha")
+		native.Source = BuiltinSource()
+		builtin, err := NewNativeProvider(BuiltinSource(), NativeTool{
+			Descriptor: native,
+			Call:       func(context.Context, Scope, CallRequest) (ToolResult, error) { return ToolResult{}, nil },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ping, pong := descriptorWithID("ext__notes__ping", "Ping"), descriptorWithID("ext__notes__pong", "Pong")
+		for _, descriptor := range []*Descriptor{&ping, &pong} {
+			descriptor.Source = SourceRef{Kind: SourceExtension, Owner: "notes"}
+			descriptor.Backend = BackendRef{
+				Kind: BackendExtensionHost, ExtensionID: "notes", Handler: descriptor.ID.String(),
+			}
+		}
+		pongAvailability := Available()
+		provider := &workspaceAvailabilityTestProvider{projectionAvailabilityTestProvider{
+			registryTestProvider: providerWithDescriptors(ping.Source, ping, pong),
+			availability: func(context.Context, Scope, []ToolID) map[ToolID]Availability {
+				return map[ToolID]Availability{ping.ID: Available(), pong.ID: pongAvailability}
+			},
+		}}
+		denyPong, err := ParseToolPattern(pong.ID.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry, err := NewRegistry(WithProviders(builtin, provider), WithPolicyInputResolver(
+			policyInputResolverFunc(func(_ context.Context, scope Scope) (PolicyInputs, error) {
+				inputs := DefaultPolicyInputs()
+				inputs.ExternalDefault = ExternalDefaultEnabled
+				if scope.SessionID == "narrowed" {
+					inputs.DenyTools = []ToolPattern{denyPong}
+				}
+				return inputs, nil
+			}), ToolsetCatalog{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		project := func(session string) []ToolView {
+			t.Helper()
+			ctx := registry.FreshReadContext(WithImmutableProjection(t.Context()))
+			views, err := registry.HostedSessionProjection(ctx, Scope{SessionID: session})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return views
+		}
+		ids := func(views []ToolView) []ToolID {
+			result := make([]ToolID, 0, len(views))
+			for i := range views {
+				result = append(result, views[i].Descriptor.ID)
+			}
+			return result
+		}
+		first, second := project("first"), project("second")
+		if want := []ToolID{native.ID, ping.ID, pong.ID}; !slices.Equal(ids(first), want) {
+			t.Fatalf("projection = %v, want %v", ids(first), want)
+		}
+		if &first[0] != &second[0] {
+			t.Fatal("equal policies did not share one projection")
+		}
+		if want := []ToolID{native.ID, ping.ID}; !slices.Equal(ids(project("narrowed")), want) {
+			t.Fatalf("denied tool leaked: %v", ids(project("narrowed")))
+		}
+		// Health stays advertised with its new state; withdrawn entitlement removes the tool.
+		pongAvailability = Unavailable(ReasonBackendUnhealthy)
+		if views := project("first"); len(views) != 3 || views[2].Availability.Executable {
+			t.Fatalf("unhealthy extension projection = %+v", views)
+		}
+		pongAvailability = Unavailable(ReasonMCPAuthRequired)
+		if want := []ToolID{native.ID, ping.ID}; !slices.Equal(ids(project("first")), want) {
+			t.Fatalf("withdrawn extension projection = %v", ids(project("first")))
+		}
+		pongAvailability = Available()
+		if views := project("second"); &views[0] != &first[0] {
+			t.Fatal("restored availability did not reuse its projection")
+		}
+	})
 
 	t.Run(
 		"Should batch only allowed tools by provider instance and refresh availability on every projection",
@@ -1968,6 +2064,12 @@ func requireViewReason(t *testing.T, views []ToolView, id ToolID, reason ReasonC
 		return
 	}
 	t.Fatalf("view %q not found in %#v", id, views)
+}
+
+type policyInputResolverFunc func(context.Context, Scope) (PolicyInputs, error)
+
+func (f policyInputResolverFunc) Resolve(ctx context.Context, scope Scope) (PolicyInputs, error) {
+	return f(ctx, scope)
 }
 
 type mutablePolicyInputResolver struct {

@@ -30,9 +30,11 @@ type CheckpointDependencies struct {
 }
 
 type checkpointServices struct {
-	captureMu     sync.Mutex
-	capturing     map[string]int
-	sweep         *sessioncheckpoint.RefOwners
+	captureMu sync.Mutex
+	capturing map[string]int
+	sweep     *sessioncheckpoint.RefOwners
+	// emptySessions belongs to the one active retention pass.
+	emptySessions map[string]store.SessionFilesStamp
 	settings      atomic.Pointer[config.SessionCheckpointsConfig]
 	shadow        *sessioncheckpoint.Store
 	reservations  CheckoutReservationRegistry

@@ -9,6 +9,12 @@ func ToolsetCatalog() (toolspkg.ToolsetCatalog, error) {
 
 var builtinToolsets = []toolspkg.Toolset{
 	{
+		ID: toolspkg.ToolsetIDProviderAdapters,
+		Tools: []string{
+			toolspkg.ToolIDProviderAdapterStatus.String(), toolspkg.ToolIDProviderAdapterManage.String(),
+		},
+	},
+	{
 		ID:    toolspkg.ToolsetIDProviderUsage,
 		Tools: []string{toolspkg.ToolIDProviderUsageList.String(), toolspkg.ToolIDProviderUsageRefresh.String()},
 	},

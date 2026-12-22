@@ -13,22 +13,39 @@ import (
 	"html/template"
 	"io"
 	"strings"
+	"sync"
 )
 
 //go:embed page.html.tmpl page.css page.js assets/*
 var files embed.FS
 
-// The stylesheet (self-hosted faces, generated theme tokens, layout), script, images and CSP are
-// fixed for the process, so the style and script hashes are computed once.
-var (
-	pageTemplate = template.Must(template.ParseFS(files, "page.html.tmpl"))
-	pageCSS      = buildCSS()
-	pageScript   = mustRead("page.js")
-	symbolURI    = dataURI("image/png", "assets/symbol.png")
-	convergeURI  = dataURI("image/jpeg", "assets/converge.jpg")
-	horizonURI   = dataURI("image/jpeg", "assets/horizon.jpg")
-	policy       = contentSecurityPolicy()
-)
+// pageAssets holds the stylesheet (self-hosted faces, generated theme tokens, layout), script,
+// images and the CSP with the style and script hashes.
+type pageAssets struct {
+	template *template.Template
+	css      string
+	script   string
+	symbol   string
+	converge string
+	horizon  string
+	policy   string
+}
+
+// The assets are fixed for the process. The first callback builds them, so other commands do not
+// keep about 2 MB that they never read.
+var loadAssets = sync.OnceValue(func() *pageAssets {
+	css := buildCSS()
+	script := mustRead("page.js")
+	return &pageAssets{
+		template: template.Must(template.ParseFS(files, "page.html.tmpl")),
+		css:      css,
+		script:   script,
+		symbol:   dataURI("image/png", "assets/symbol.png"),
+		converge: dataURI("image/jpeg", "assets/converge.jpg"),
+		horizon:  dataURI("image/jpeg", "assets/horizon.jpg"),
+		policy:   contentSecurityPolicy(css, script),
+	}
+})
 
 var fontFaces = []struct {
 	family string
@@ -41,13 +58,14 @@ var fontFaces = []struct {
 
 // ContentSecurityPolicy is the policy every rendered page must be served with.
 func ContentSecurityPolicy() string {
-	return policy
+	return loadAssets().policy
 }
 
 // Render writes the callback page for one outcome.
 func Render(w io.Writer, page Page) error {
 	var buf bytes.Buffer
-	if err := pageTemplate.Execute(&buf, newView(page)); err != nil {
+	assets := loadAssets()
+	if err := assets.template.Execute(&buf, newView(page, assets)); err != nil {
 		return fmt.Errorf("mcpoauthpage: render: %w", err)
 	}
 	if _, err := buf.WriteTo(w); err != nil {
@@ -71,11 +89,11 @@ func buildCSS() string {
 	return css.String()
 }
 
-func contentSecurityPolicy() string {
+func contentSecurityPolicy(css, script string) string {
 	return strings.Join([]string{
 		"default-src 'none'",
-		"style-src '" + sourceHash(pageCSS) + "'",
-		"script-src '" + sourceHash(pageScript) + "'",
+		"style-src '" + sourceHash(css) + "'",
+		"script-src '" + sourceHash(script) + "'",
 		"img-src data:",
 		"font-src data:",
 		"base-uri 'none'",

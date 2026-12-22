@@ -182,15 +182,19 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent instance skill-auto-approve off": singleArgSpec(kindAgent),
 
 	// Provider and provider models commands
-	"provider inspect":        singleArgSpec(kindProvider),
-	"provider auth status":    singleArgSpec(kindProvider),
-	"provider auth login":     singleArgSpec(kindProvider),
-	"provider models list":    singleArgSpec(kindProvider),
-	"provider models set":     {args: []completionArgSpec{{kind: kindProvider}, {kind: kindModel}}},
-	"provider models refresh": singleArgSpec(kindProvider),
-	"provider models status":  singleArgSpec(kindProvider),
-	"provider usage list":     singleArgSpec(kindProvider),
-	"provider usage refresh":  singleArgSpec(kindProvider),
+	"provider inspect":          singleArgSpec(kindProvider),
+	"provider auth status":      singleArgSpec(kindProvider),
+	"provider auth login":       singleArgSpec(kindProvider),
+	"provider models list":      singleArgSpec(kindProvider),
+	"provider models set":       {args: []completionArgSpec{{kind: kindProvider}, {kind: kindModel}}},
+	"provider models refresh":   singleArgSpec(kindProvider),
+	"provider models status":    singleArgSpec(kindProvider),
+	"provider usage list":       singleArgSpec(kindProvider),
+	"provider usage refresh":    singleArgSpec(kindProvider),
+	"provider adapter status":   singleArgSpec(kindProvider),
+	"provider adapter check":    singleArgSpec(kindProvider),
+	"provider adapter update":   singleArgSpec(kindProvider),
+	"provider adapter rollback": singleArgSpec(kindProvider),
 
 	// Profile commands
 	"profile use":       singleArgSpec(kindProfile),

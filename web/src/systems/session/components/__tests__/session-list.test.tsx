@@ -93,9 +93,11 @@ import { SessionListSubagentActionsHost } from "../session-list/session-list-sub
 import { SessionListThreadCatalog } from "../session-list/session-list-thread-catalog";
 import { listMatchCount } from "../session-list/session-list-computer-counts";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
+import { shareCatalogData } from "../../lib/session-catalog-sharing";
 import { formatLaterReturn } from "../../lib/session-later";
 import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
+import { ArchivedCleanup } from "../session-list/archived-cleanup";
 import { SessionSidebar } from "../session-sidebar";
 import { SessionViewOptionsMenu } from "../session-view-options-menu";
 import {
@@ -112,6 +114,8 @@ import { sessionMenuTree } from "../../lib/session-menu-tree";
 import { agentKeys } from "@/systems/agent";
 import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity-provider";
 
+const archivedCleanupDialog = vi.hoisted(() => ({ loads: 0 }));
+const renderedRows = vi.hoisted(() => [] as string[]);
 const mockListAgentInstances = vi.hoisted(() => vi.fn(async () => [] as AgentInstancePayload[]));
 const mockEnsureAgentInstanceMain = vi.hoisted(() =>
   vi.fn(async (ref: { id: string; profile_name: string }) =>
@@ -141,6 +145,24 @@ vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => (
   unarchiveAgentInstance: (...args: [{ id: string; profile_name: string }]) =>
     mockUnarchiveAgentInstance(...args),
 }));
+
+// Records each render of a row and keeps the real row.
+vi.mock("../session-list/session-list-row-view", async importOriginal => {
+  const actual = await importOriginal<typeof import("../session-list/session-list-row-view")>();
+  return {
+    ...actual,
+    SessionListRowView: (props: React.ComponentProps<typeof actual.SessionListRowView>) => {
+      renderedRows.push(props.session.id);
+      return <actual.SessionListRowView {...props} />;
+    },
+  };
+});
+
+// Counts the acquisition of the dialog's module and keeps the real dialog.
+vi.mock("../session-list/archived-cleanup-dialog", async importOriginal => {
+  archivedCleanupDialog.loads += 1;
+  return importOriginal<typeof import("../session-list/archived-cleanup-dialog")>();
+});
 
 // Dynamic JavaScript acquisition is an I/O boundary; these tests exercise the real query cache.
 vi.mock("@/systems/os/lib/app-registry", async importOriginal => ({
@@ -4533,6 +4555,39 @@ describe("SessionList folders and manual order", () => {
     }
   );
 
+  // Invariant: a catalog refresh renders the rows that changed and leaves the others asleep, while
+  // the handlers that the list keeps for them still reach the latest ones of its owners.
+  it.each(["plain", "folder"] as const)(
+    "Should render only the changed row when a refresh moves it in a %s list",
+    body => {
+      const before = fakeLayout();
+      const after = fakeLayout();
+      const viewWith = (layout: typeof before) =>
+        body === "folder" ? { ...view, layout } : { ...view };
+      const { onSelect, update } = renderList({ sessions: layoutRows, view: viewWith(before) });
+      const [rootOne, filedOne, rootTwo] = layoutRows;
+      const refresh = shareCatalogData(
+        { sessions: layoutRows },
+        { sessions: structuredClone([{ ...rootTwo!, name: "Renamed two" }, rootOne!, filedOne!]) }
+      ) as { sessions: SessionPayload[] };
+
+      renderedRows.length = 0;
+      update(refresh.sessions, viewWith(after));
+      expect(screen.getByText("Renamed two")).toBeInTheDocument();
+      expect([...new Set(renderedRows)]).toEqual(["r2"]);
+
+      fireEvent.click(screen.getByTestId("session-sidebar-session-r1"));
+      expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "r1" }));
+      if (body === "plain") return;
+      const header = screen.getByTestId("session-sidebar-folder-fb-header");
+      fireEvent.dragStart(rowContainer("r1"));
+      fireEvent.dragOver(header);
+      fireEvent.drop(header);
+      expect(after.moveSession).toHaveBeenCalledWith("r1", "fb");
+      expect(before.moveSession).not.toHaveBeenCalled();
+    }
+  );
+
   // BR-11: folders and manual order live in one (workspace, profile) pair; a list
   // spanning pairs has no layout, so filed sessions render as plain rows.
   it("Should render filed sessions as plain rows where no single pair owns the list", async () => {
@@ -7599,5 +7654,39 @@ describe("Always-on unified session list (IT-006)", () => {
         expect.objectContaining({ id: "sess-created-main", agent_name: "inbox-watcher" })
       )
     );
+  });
+});
+
+// Invariant: the archive cleanup dialog, with its date picker and calendar locales, loads on the
+// first open and not with the session list.
+// Owning layer: the session list. Canonical suite: this file.
+describe("ArchivedCleanup", () => {
+  beforeEach(() => {
+    // The counts and the last run stay in flight: only the dialog's own load matters here.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {}))
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("Should load the cleanup dialog on the first open", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ArchivedCleanup
+          view={{ ...view, shelf: "archive", archivedCount: 3, allProjects: true }}
+          testIdPrefix="session-sidebar"
+        />
+      </QueryClientProvider>
+    );
+    const open = screen.getByTestId("session-sidebar-archived-cleanup-open");
+    expect(archivedCleanupDialog.loads).toBe(0);
+
+    fireEvent.click(open);
+    expect(await screen.findByTestId("archived-cleanup-confirm")).toBeInTheDocument();
+    expect(archivedCleanupDialog.loads).toBe(1);
   });
 });

@@ -4,6 +4,48 @@ package client
 
 import "time"
 
+// SettingsMCPAuthBeginResponse is a daemon API value.
+type SettingsMCPAuthBeginResponse struct {
+	AuthorizationURL string    `json:"authorization_url"`
+	State            string    `json:"state"`
+	ExpiresAt        time.Time `json:"expires_at"`
+	CallbackURL      string    `json:"callback_url"`
+	ManualSupported  bool      `json:"manual_supported"`
+}
+
+// SettingsMCPAuthConfigPayload is a daemon API value.
+type SettingsMCPAuthConfigPayload struct {
+	Registration    string   `json:"registration,omitempty"`
+	IssuerURL       string   `json:"issuer_url,omitempty"`
+	ClientID        string   `json:"client_id,omitempty"`
+	ClientSecretRef string   `json:"client_secret_ref,omitempty"`
+	Scopes          []string `json:"scopes,omitempty"`
+}
+
+// SettingsMCPAuthConfigViewPayload is a daemon API value.
+type SettingsMCPAuthConfigViewPayload struct {
+	Registration           string   `json:"registration,omitempty"`
+	IssuerURL              string   `json:"issuer_url,omitempty"`
+	ClientID               string   `json:"client_id,omitempty"`
+	ClientSecretConfigured bool     `json:"client_secret_configured"`
+	Scopes                 []string `json:"scopes,omitempty"`
+}
+
+// SettingsMCPAuthExchangeRequest is a daemon API value.
+type SettingsMCPAuthExchangeRequest struct {
+	RedirectURL string `json:"redirect_url"`
+}
+
+// SettingsMCPAuthRefreshFailurePayload is a daemon API value.
+type SettingsMCPAuthRefreshFailurePayload struct {
+	Class         string    `json:"class"`
+	HTTPStatus    int       `json:"http_status,omitempty"`
+	OAuthError    string    `json:"oauth_error,omitempty"`
+	GrantRejected bool      `json:"grant_rejected"`
+	Attempts      int       `json:"attempts"`
+	OccurredAt    time.Time `json:"occurred_at"`
+}
+
 // SettingsMCPAuthStatusPayload is a daemon API value.
 type SettingsMCPAuthStatusPayload struct {
 	ServerName         string                                `json:"server_name"`
@@ -202,6 +244,26 @@ type SettingsPersonaResponse struct {
 	Config          SettingsDefaultsPayload    `json:"config"`
 }
 
+// SettingsProviderAdaptersPayload is a daemon API value.
+type SettingsProviderAdaptersPayload struct {
+	AutoUpdate bool `json:"auto_update"`
+}
+
+// SettingsProviderAdaptersResponse is a daemon API value.
+type SettingsProviderAdaptersResponse struct {
+	Section         SettingsSectionName             `json:"section"`
+	Scope           SettingsUserScopeKind           `json:"scope"`
+	Revision        string                          `json:"revision,omitempty"`
+	AvailableScopes []SettingsUserScopeKind         `json:"available_scopes"`
+	Config          SettingsProviderAdaptersPayload `json:"config"`
+}
+
+// SettingsProviderAdaptersUpdateRequest is a daemon API value.
+type SettingsProviderAdaptersUpdateRequest struct {
+	Config           SettingsProviderAdaptersPayload `json:"config"`
+	ExpectedRevision string                          `json:"expected_revision,omitempty"`
+}
+
 // SettingsProviderAuthStatusPayload is a daemon API value.
 type SettingsProviderAuthStatusPayload struct {
 	Mode        string                         `json:"mode"`
@@ -369,82 +431,3 @@ type SettingsProviderUsageUpdateRequest struct {
 	Config           SettingsProviderUsagePayload `json:"config"`
 	ExpectedRevision string                       `json:"expected_revision,omitempty"`
 }
-
-// SettingsProviderWritePayload is a daemon API value.
-type SettingsProviderWritePayload struct {
-	SessionEnv        map[string]SessionEnvBindingPayload     `json:"session_env,omitzero"`
-	AutoCompactWindow *int                                    `json:"auto_compact_window,omitempty"`
-	SteerCapability   SteerCapability                         `json:"steer_capability,omitempty"`
-	Command           string                                  `json:"command,omitempty"`
-	DisplayName       string                                  `json:"display_name,omitempty"`
-	Models            *SettingsProviderModelsPayload          `json:"models,omitzero"`
-	Harness           string                                  `json:"harness,omitempty"`
-	RuntimeProvider   string                                  `json:"runtime_provider,omitempty"`
-	Transport         string                                  `json:"transport,omitempty"`
-	BaseURL           string                                  `json:"base_url,omitempty"`
-	AuthMode          string                                  `json:"auth_mode,omitempty"`
-	EnvPolicy         string                                  `json:"env_policy,omitempty"`
-	RuntimeMCP        string                                  `json:"runtime_mcp,omitempty"`
-	HomePolicy        string                                  `json:"home_policy,omitempty"`
-	AuthStatusCmd     string                                  `json:"auth_status_command,omitempty"`
-	AuthLoginCmd      *string                                 `json:"auth_login_command,omitzero"`
-	AuthACPMethod     *string                                 `json:"auth_acp_method,omitzero"`
-	CredentialSlots   []SettingsProviderCredentialSlotPayload `json:"credential_slots,omitempty"`
-}
-
-// SettingsProvidersResponse is a daemon API value.
-type SettingsProvidersResponse struct {
-	Collection      SettingsCollectionName        `json:"collection"`
-	Scope           SettingsUserScopeKind         `json:"scope"`
-	AvailableScopes []SettingsUserScopeKind       `json:"available_scopes"`
-	Providers       []SettingsProviderItemPayload `json:"providers"`
-}
-
-// SettingsRedactPayload is a daemon API value.
-type SettingsRedactPayload struct {
-	Enabled bool `json:"enabled"`
-}
-
-// SettingsRoleConfigPayload is a daemon API value.
-type SettingsRoleConfigPayload struct {
-	Enabled         bool                          `json:"enabled"`
-	Agent           string                        `json:"agent"`
-	Provider        string                        `json:"provider"`
-	Model           string                        `json:"model"`
-	ReasoningEffort string                        `json:"reasoning_effort"`
-	Speed           *Speed                        `json:"speed,omitzero"`
-	ACPOptions      []AgentACPOptionSelection     `json:"acp_options"`
-	FallbackChain   []SettingsRoleFallbackPayload `json:"fallback_chain"`
-}
-
-// SettingsRoleFallbackPayload is a daemon API value.
-type SettingsRoleFallbackPayload struct {
-	SessionEnv      map[string]SessionEnvBindingPayload `json:"session_env,omitempty"`
-	Provider        string                              `json:"provider"`
-	Model           string                              `json:"model"`
-	ReasoningEffort string                              `json:"reasoning_effort"`
-	Speed           *Speed                              `json:"speed,omitzero"`
-	ACPOptions      []AgentACPOptionSelection           `json:"acp_options"`
-	Command         string                              `json:"command"`
-}
-
-// SettingsRolesConfigPayload is a daemon API value.
-type SettingsRolesConfigPayload struct {
-	AutoTitle SettingsRoleConfigPayload `json:"auto_title"`
-}
-
-// SettingsRolesResponse is a daemon API value.
-type SettingsRolesResponse struct {
-	Section         SettingsSectionName          `json:"section"`
-	Scope           SettingsWorkspaceScopeKind   `json:"scope"`
-	Revision        string                       `json:"revision,omitempty"`
-	WorkspaceID     string                       `json:"workspace_id,omitempty"`
-	AvailableScopes []SettingsWorkspaceScopeKind `json:"available_scopes"`
-	Config          SettingsRolesConfigPayload   `json:"config"`
-}
-
-// SettingsScopeKind is a daemon API value.
-type SettingsScopeKind string
-
-// SettingsSectionName is a daemon API value.
-type SettingsSectionName string

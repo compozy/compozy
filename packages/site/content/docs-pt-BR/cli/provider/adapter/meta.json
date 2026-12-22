@@ -1,0 +1,4 @@
+{
+    "title": "Adapter",
+    "pages": ["index", "check", "rollback", "status", "update"]
+}

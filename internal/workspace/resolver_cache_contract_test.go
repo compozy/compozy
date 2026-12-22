@@ -635,6 +635,57 @@ func TestWorkspaceContractAgentConfigSnapshotBound(t *testing.T) {
 	}
 }
 
+// Invariant: a current read never returns configuration older than its files, whatever the snapshot TTL is.
+// Owner: narrow workspace resolver; canonical suite: agent-config cache contracts.
+func TestWorkspaceContractCurrentAgentConfig(t *testing.T) {
+	t.Parallel()
+	for _, profileName := range []string{"", "marketing"} {
+		t.Run("Should observe config edits inside the snapshot bound for profile "+profileName, func(t *testing.T) {
+			t.Parallel()
+			now := time.Unix(1_700_046_000, 0).UTC()
+			resolver, ws, _ := newAgentConfigContractResolver(t,
+				WithSnapshotTTL(time.Hour), withNow(func() time.Time { return now }),
+			)
+			resourceDir := filepath.Join(ws.RootDir, compozyconfig.DirName)
+			if profileName != "" {
+				resourceDir = filepath.Join(resourceDir, compozyconfig.ProfilesDirName, profileName)
+			}
+			configFile := filepath.Join(resourceDir, compozyconfig.ConfigName)
+			writeAgentDef(t, filepath.Join(ws.RootDir, compozyconfig.DirName,
+				compozyconfig.AgentsDirName, "coder", agentDefinitionFile), "coder", "original")
+			previous := ""
+			for _, want := range []string{"coder", "reviewer", "coder"} {
+				writeFile(t, configFile, "[defaults]\nagent = \""+want+"\"\n")
+				if previous != "" {
+					bounded, err := resolver.ResolveAgentConfig(t.Context(), ws.ID, profileName)
+					if err != nil || bounded.Config.Defaults.Agent != previous {
+						t.Fatalf("bounded default agent = %q, %v, want %q inside the snapshot bound",
+							bounded.Config.Defaults.Agent, err, previous)
+					}
+				}
+				previous = want
+				current, err := resolver.ResolveCurrentAgentConfig(t.Context(), ws.ID, profileName)
+				if err != nil {
+					t.Fatal(err)
+				}
+				full, err := resolver.resolve(t.Context(), ws.ID, profileName, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if current.Config.Defaults.Agent != want || !reflect.DeepEqual(current.Config, full.Config) ||
+					current.ID != full.ID || current.RootDir != full.RootDir {
+					t.Fatalf("current default agent = %q, want %q and the full configuration",
+						current.Config.Defaults.Agent, want)
+				}
+			}
+			cached, err := resolver.ResolveCurrentAgentConfig(t.Context(), ws.ID, profileName)
+			if err != nil || agentModel(cached.Agents, "coder") != "original" {
+				t.Fatalf("unchanged current read = %+v, %v", cached.Agents, err)
+			}
+		})
+	}
+}
+
 // Invariant: deny edits obey the TTL and dependency polls make sidecars, catalogs and agent changes immediate.
 // Owner: narrow workspace resolver; canonical suite: agent-config cache contracts.
 func TestWorkspaceContractAgentConfigDependencyPoll(t *testing.T) {

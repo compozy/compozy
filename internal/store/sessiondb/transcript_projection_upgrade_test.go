@@ -1030,6 +1030,22 @@ func TestTranscriptProjectionUpgradePagesWithoutSorting(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should check compacted entries through covering indexes", func(t *testing.T) {
+		explain.plan = nil
+		if _, err := queries.ListMissingUnarchivedCompactionEntries(ctx); err != nil {
+			t.Fatal(err)
+		}
+		plan := strings.Join(explain.plan, "; ")
+		for _, want := range []string{
+			"e USING COVERING INDEX idx_events_transcript_entry_sequence",
+			"USING COVERING INDEX idx_events_active_sequence",
+		} {
+			if !strings.Contains(plan, want) {
+				t.Fatalf("compaction check plan = %q, want %q", plan, want)
+			}
+		}
+	})
 }
 
 // explainQueries records the plan of each generated query before it runs.

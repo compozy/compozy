@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
@@ -34,6 +35,36 @@ func (s *SessionDB) Query(ctx context.Context, query store.EventQuery) ([]store.
 		return nil, fmt.Errorf("store: query session events: %w", err)
 	}
 	return scanSessionEvents(ctx, rows, plan.reverse, s.owner.SessionID, "session event")
+}
+
+// EventWindowSequences finds the sequence bounds for events in [since, until).
+func (s *SessionDB) EventWindowSequences(
+	ctx context.Context, kind string, since, until time.Time,
+) (first, last int64, err error) {
+	if s == nil {
+		return 0, 0, errors.New("store: session database is required")
+	}
+	if ctx == nil {
+		return 0, 0, errors.New("store: query event window context is required")
+	}
+	s.acceptMu.RLock()
+	defer s.acceptMu.RUnlock()
+	if s.state.Load() != sessionStateOpen {
+		return 0, 0, store.ErrClosed
+	}
+	return eventWindowSequences(ctx, s.readDB, kind, since, until)
+}
+
+func eventWindowSequences(
+	ctx context.Context, db *sql.DB, kind string, since, until time.Time,
+) (first, last int64, err error) {
+	bounds, err := sqlcgen.New(db).EventWindowSequences(ctx, sqlcgen.EventWindowSequencesParams{
+		EventType: kind, Since: store.FormatTimestamp(since), Until: store.FormatTimestamp(until),
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("store: locate event window sequences: %w", err)
+	}
+	return bounds.FirstSequence, bounds.LastSequence, nil
 }
 
 // History returns ordered session events grouped by turn id.

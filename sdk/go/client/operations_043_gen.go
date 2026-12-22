@@ -54,7 +54,8 @@ func (c *Client) StopSessionHistoryCleanup(ctx context.Context, params StopSessi
 
 // StreamAccountParams carries the path, query, and header parameters.
 type StreamAccountParams struct {
-	AfterSequence *string `url:"after_sequence"`
+	AfterSequence    *string `url:"after_sequence"`
+	LastEventIDQuery *string `url:"last_event_id"`
 }
 
 // StreamAccount Stream changes for the active account
@@ -63,6 +64,9 @@ func (c *Client) StreamAccount(ctx context.Context, params StreamAccountParams) 
 	query := url.Values{}
 	if params.AfterSequence != nil {
 		query.Set("after_sequence", *params.AfterSequence)
+	}
+	if params.LastEventIDQuery != nil {
+		query.Set("last_event_id", *params.LastEventIDQuery)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
@@ -191,8 +195,9 @@ func (c *Client) StreamCmdPaletteViewSession(ctx context.Context, params StreamC
 
 // StreamComputersParams carries the path, query, and header parameters.
 type StreamComputersParams struct {
-	AfterSequence *string `url:"after_sequence"`
-	LastEventID   *string `url:"Last-Event-ID"`
+	AfterSequence    *string `url:"after_sequence"`
+	LastEventID      *string `url:"Last-Event-ID"`
+	LastEventIDQuery *string `url:"last_event_id"`
 }
 
 // StreamComputers Stream changes for the active account's computers
@@ -205,6 +210,9 @@ func (c *Client) StreamComputers(ctx context.Context, params StreamComputersPara
 	headers := http.Header{}
 	if params.LastEventID != nil {
 		headers.Set("Last-Event-ID", *params.LastEventID)
+	}
+	if params.LastEventIDQuery != nil {
+		query.Set("last_event_id", *params.LastEventIDQuery)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()

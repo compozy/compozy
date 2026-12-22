@@ -87,6 +87,10 @@ type stubClient struct {
 		UpdateSettingsProviderUsageRequest,
 		string,
 	) (SettingsMutationRecord, error)
+	updateSettingsProviderAdaptersFn func(
+		context.Context,
+		UpdateSettingsProviderAdaptersRequest,
+	) (SettingsMutationRecord, error)
 	reloadSettingsFn           func(context.Context) (SettingsMutationRecord, error)
 	listSettingsApplyRecordsFn func(context.Context, SettingsApplyHistoryQuery) (SettingsApplyHistoryRecord, error)
 	getOnboardingStatusFn      func(context.Context) (contract.OnboardingStatusResponse, error)
@@ -738,6 +742,16 @@ func (s *stubClient) UpdateSettingsProviderUsage(
 		return s.updateSettingsProviderUsageFn(ctx, request, collectionProfile)
 	}
 	return SettingsMutationRecord{}, errors.New("unexpected UpdateSettingsProviderUsage call")
+}
+
+func (s *stubClient) UpdateSettingsProviderAdapters(
+	ctx context.Context,
+	request UpdateSettingsProviderAdaptersRequest,
+) (SettingsMutationRecord, error) {
+	if s.updateSettingsProviderAdaptersFn != nil {
+		return s.updateSettingsProviderAdaptersFn(ctx, request)
+	}
+	return SettingsMutationRecord{}, errors.New("unexpected UpdateSettingsProviderAdapters call")
 }
 
 func (s *stubClient) UpdateSettingsShell(

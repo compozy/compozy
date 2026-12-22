@@ -1,6 +1,7 @@
 // Suite: command-palette view patch interpreter
 // Invariant: RFC 6902 test operations compare JSON objects by structural
-// equality, so equivalent member order cannot reject a frame the daemon accepts.
+// equality, so equivalent member order cannot reject a frame the daemon accepts. A patch leaves
+// its base unchanged and keeps the identity of every branch it does not touch.
 // Owning layer: web/src/systems/os/lib/cmd-palette-view-patch.ts
 // Canonical suite: this file.
 import { describe, expect, it } from "vitest";
@@ -39,6 +40,44 @@ describe("cmd-palette view patch", () => {
       ])
     );
     expect(next.sections?.[0]?.rows[0]?.title).toBe("After");
+  });
+
+  it("Should copy only the patched path and leave the base unchanged", () => {
+    const current: CmdPaletteViewPayload = {
+      ...payload("Before"),
+      sections: [
+        { rows: [{ id: "one", title: "Before" }] },
+        { rows: [{ id: "two", title: "Untouched" }] },
+      ],
+    };
+    const base = structuredClone(current);
+    const next = payloadFromProgramFrame(
+      current,
+      patchFrame([
+        { op: "replace", path: "/sections/0/rows/0/title", value: "After" },
+        { op: "add", path: "/sections/0/rows/-", value: { id: "three", title: "Added" } },
+        { op: "replace", path: "/sections/0/rows/1/title", value: "Renamed" },
+        { op: "remove", path: "/sections/0/rows/0" },
+      ])
+    );
+    expect(next.sections?.[0]?.rows).toEqual([{ id: "three", title: "Renamed" }]);
+    expect(current).toEqual(base);
+    expect(next.sections?.[1]).toBe(current.sections?.[1]);
+    expect(next.chrome).toBe(current.chrome);
+  });
+
+  it("Should leave the base and the operation values unchanged when a later operation fails", () => {
+    const current = payload("Before");
+    const base = structuredClone(current);
+    const frame = patchFrame([
+      { op: "add", path: "/sections/0/rows/0", value: { id: "zero", title: "Added" } },
+      { op: "replace", path: "/sections/0/rows/0/title", value: "Renamed" },
+      { op: "remove", path: "/sections/0/rows/9" },
+    ]);
+    const ops = structuredClone(frame.patch!.ops);
+    expect(() => payloadFromProgramFrame(current, frame)).toThrow();
+    expect(current).toEqual(base);
+    expect(frame.patch!.ops).toEqual(ops);
   });
 
   it("Should compare nested objects and arrays without insertion order", () => {

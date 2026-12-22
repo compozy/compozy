@@ -97,7 +97,7 @@ func (m *Manager) recordPromptEventBatch(
 			ID:        strings.TrimSpace(enriched.EventIDValue()),
 			TurnID:    enriched.TurnID,
 			Type:      enriched.Type,
-			AgentName: session.Info().AgentName,
+			AgentName: session.currentAgentName(),
 			Content:   payload,
 			Timestamp: enriched.Timestamp,
 		})

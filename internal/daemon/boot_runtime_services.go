@@ -34,6 +34,8 @@ func (d *Daemon) bootRuntimeServices(
 		return err
 	}
 	state.providerVault = providerVault
+	// Model probes and sessions both launch adapters.
+	d.bootProviderAdapters(state, cleanup)
 	if err := d.bootModelCatalog(ctx, state, cleanup); err != nil {
 		return err
 	}

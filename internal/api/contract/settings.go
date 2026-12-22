@@ -46,14 +46,15 @@ const (
 	SettingsSectionSkills     SettingsSectionName = "skills"
 	SettingsSectionAutomation SettingsSectionName = "automation"
 
-	SettingsSectionWindowManager   SettingsSectionName = "window-manager"
-	SettingsSectionCmdPalette      SettingsSectionName = "cmd-palette"
-	SettingsSectionAttention       SettingsSectionName = "attention"
-	SettingsSectionShell           SettingsSectionName = "shell"
-	SettingsSectionProviderUsage   SettingsSectionName = "provider-usage"
-	SettingsSectionObservability   SettingsSectionName = "observability"
-	SettingsSectionHooksExtensions SettingsSectionName = "hooks-extensions"
-	SettingsSectionMarketplace     SettingsSectionName = "marketplace"
+	SettingsSectionWindowManager    SettingsSectionName = "window-manager"
+	SettingsSectionCmdPalette       SettingsSectionName = "cmd-palette"
+	SettingsSectionAttention        SettingsSectionName = "attention"
+	SettingsSectionShell            SettingsSectionName = "shell"
+	SettingsSectionProviderUsage    SettingsSectionName = "provider-usage"
+	SettingsSectionProviderAdapters SettingsSectionName = "provider-adapters"
+	SettingsSectionObservability    SettingsSectionName = "observability"
+	SettingsSectionHooksExtensions  SettingsSectionName = "hooks-extensions"
+	SettingsSectionMarketplace      SettingsSectionName = "marketplace"
 )
 
 type SettingsCollectionName string
@@ -74,16 +75,21 @@ const (
 	SettingsApplyTargetSkills     SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionSkills)
 	SettingsApplyTargetAutomation SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionAutomation)
 
-	SettingsApplyTargetWindowManager   SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionWindowManager)
-	SettingsApplyTargetCmdPalette      SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionCmdPalette)
-	SettingsApplyTargetAttention       SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionAttention)
-	SettingsApplyTargetShell           SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionShell)
-	SettingsApplyTargetProviderUsage   SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionProviderUsage)
+	SettingsApplyTargetWindowManager    SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionWindowManager)
+	SettingsApplyTargetCmdPalette       SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionCmdPalette)
+	SettingsApplyTargetAttention        SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionAttention)
+	SettingsApplyTargetShell            SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionShell)
+	SettingsApplyTargetProviderUsage    SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionProviderUsage)
+	SettingsApplyTargetProviderAdapters SettingsApplyTargetName = SettingsApplyTargetName(
+		SettingsSectionProviderAdapters,
+	)
 	SettingsApplyTargetObservability   SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionObservability)
-	SettingsApplyTargetHooksExtensions SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionHooksExtensions)
-	SettingsApplyTargetMarketplace     SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionMarketplace)
-	SettingsApplyTargetProviders       SettingsApplyTargetName = SettingsApplyTargetName(SettingsCollectionProviders)
-	SettingsApplyTargetMCPServers      SettingsApplyTargetName = SettingsApplyTargetName(SettingsCollectionMCPServers)
+	SettingsApplyTargetHooksExtensions SettingsApplyTargetName = SettingsApplyTargetName(
+		SettingsSectionHooksExtensions,
+	)
+	SettingsApplyTargetMarketplace SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionMarketplace)
+	SettingsApplyTargetProviders   SettingsApplyTargetName = SettingsApplyTargetName(SettingsCollectionProviders)
+	SettingsApplyTargetMCPServers  SettingsApplyTargetName = SettingsApplyTargetName(SettingsCollectionMCPServers)
 
 	SettingsApplyTargetHooks SettingsApplyTargetName = SettingsApplyTargetName(SettingsCollectionHooks)
 )

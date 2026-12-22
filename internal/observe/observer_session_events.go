@@ -34,7 +34,7 @@ func (o *Observer) OnAgentEventForSession(ctx context.Context, sess *session.Ses
 	if sess == nil {
 		return
 	}
-	info := sess.Info()
+	info := sess.IdentityInfo()
 	if info == nil {
 		return
 	}

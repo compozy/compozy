@@ -414,9 +414,14 @@ type stubSettingsUpdateController struct {
 	GetFn       func(context.Context) (compozyupdate.MultiState, error)
 	ApplyFn     func(context.Context, []compozyupdate.Target) (core.SettingsUpdateApply, error)
 	CancelFn    func(context.Context) (core.SettingsUpdateCancel, error)
+	RestartInfo *contract.RuntimeRestartPayload
 	GetCalls    int
 	ApplyCalls  int
 	CancelCalls int
+}
+
+func (s *stubSettingsUpdateController) RuntimeRestartStatus(context.Context) *contract.RuntimeRestartPayload {
+	return s.RestartInfo
 }
 
 func (s *stubSettingsUpdateController) CheckUpdate(ctx context.Context) (compozyupdate.MultiState, error) {
@@ -1350,6 +1355,30 @@ func TestGetSettingsUpdateReturnsCurrentSnapshot(t *testing.T) {
 		}
 		if fixture.Update.GetCalls != 1 {
 			t.Fatalf("GetCalls = %d, want 1", fixture.Update.GetCalls)
+		}
+		if strings.Contains(resp.Body.String(), "runtime_restart") {
+			t.Fatalf("update payload = %s, want no restart guidance", resp.Body.String())
+		}
+	})
+
+	t.Run("Should report a displaced executable on the read and on the check", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newSettingsHandlerFixture(t, "api-core-http", &stubSettingsService{}, nil)
+		want := contract.RuntimeRestartPayload{ReplacementAvailable: true, InstalledVersion: "1.2.3"}
+		fixture.Update.RestartInfo = &want
+		for method, path := range map[string]string{
+			http.MethodGet:  "/api/settings/update",
+			http.MethodPost: "/api/settings/update/check",
+		} {
+			resp := performRequest(t, fixture.Engine, method, path, nil)
+			var payload contract.SettingsUpdateResponse
+			if err := json.Unmarshal(resp.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("%s %s error = %v", method, path, err)
+			}
+			if payload.RuntimeRestart == nil || *payload.RuntimeRestart != want {
+				t.Fatalf("%s %s runtime_restart = %#v, want %#v", method, path, payload.RuntimeRestart, want)
+			}
 		}
 	})
 
@@ -5049,6 +5078,62 @@ func TestSettingsProviderUsageHandlers(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSettingsProviderAdaptersHandlers(t *testing.T) {
+	t.Parallel()
+	newFixture := func(t *testing.T) (*stubSettingsService, func(method, body string) *httptest.ResponseRecorder) {
+		t.Helper()
+		service := &stubSettingsService{
+			GetSectionFn: func(_ context.Context, req settingspkg.SectionRequest) (settingspkg.SectionEnvelope, error) {
+				return settingspkg.SectionEnvelope{
+					Section:         req.Section,
+					Scope:           settingspkg.ScopeUser,
+					AvailableScopes: []settingspkg.ScopeKind{settingspkg.ScopeUser},
+					ProviderAdapters: &settingspkg.ProviderAdaptersSection{
+						Config: compozyconfig.DefaultProviderAdaptersConfig(),
+					},
+				}, nil
+			},
+		}
+		const path = "/api/settings/provider-adapters"
+		fixture := newSettingsHandlerFixture(t, "http", service, nil)
+		fixture.Engine.GET(path, fixture.Handlers.GetSettingsProviderAdapters)
+		fixture.Engine.PATCH(path, fixture.Handlers.UpdateSettingsProviderAdapters)
+		return service, func(method, body string) *httptest.ResponseRecorder {
+			response := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(
+				response, httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body)),
+			)
+			return response
+		}
+	}
+	t.Run("Should read and update the adapter policy", func(t *testing.T) {
+		t.Parallel()
+		service, call := newFixture(t)
+		response := call(http.MethodGet, "")
+		var body contract.SettingsProviderAdaptersResponse
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if response.Code != http.StatusOK || !body.Config.AutoUpdate {
+			t.Fatalf("GET = %d %s", response.Code, response.Body.String())
+		}
+		response = call(http.MethodPatch, `{"config":{"auto_update":false}}`)
+		got := service.LastUpdateSectionRequest.ProviderAdapters
+		if response.Code != http.StatusOK || got == nil || got.AutoUpdate {
+			t.Fatalf("PATCH = %d %s, config %#v", response.Code, response.Body.String(), got)
+		}
+	})
+	t.Run("Should reject an incomplete policy", func(t *testing.T) {
+		t.Parallel()
+		_, call := newFixture(t)
+		for _, body := range []string{`{}`, `{"config":{}}`, `{"config":{"auto_update":true,"unknown":1}}`} {
+			if response := call(http.MethodPatch, body); response.Code != http.StatusBadRequest {
+				t.Fatalf("PATCH %s = %d %s", body, response.Code, response.Body.String())
+			}
+		}
+	})
 }
 
 func TestSettingsShellGrouping(t *testing.T) {

@@ -105,6 +105,7 @@ type HostedService struct {
 	binds              map[string]*hostedBindRecord
 	projectionCache    hostedProjectionCache
 	sharedProjections  hostedSharedProjectionCache
+	snapshotEncodings  hostedSnapshotEncodings
 	projectionListings hostedProjectionListings
 	// bindReleases wakes projection streams when binds are released so they end promptly.
 	bindReleases changeSignal

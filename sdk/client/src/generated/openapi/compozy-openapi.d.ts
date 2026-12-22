@@ -3592,6 +3592,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/providers/{provider_id}/adapter/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Read the npm registry for a newer adapter release without an install */
+    post: operations["checkProviderAdapter"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/providers/{provider_id}/adapter/rollback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Use the previous adapter version for new sessions */
+    post: operations["rollbackProviderAdapter"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/providers/{provider_id}/adapter/update": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start an install of the newest adapter release for new sessions */
+    post: operations["updateProviderAdapter"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/providers/{provider_id}/auth/probe": {
     parameters: {
       query?: never;
@@ -5191,6 +5242,24 @@ export interface paths {
     head?: never;
     /** Update profile-layerable persona defaults */
     patch: operations["updateSettingsPersona"];
+    trace?: never;
+  };
+  "/api/settings/provider-adapters": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the managed ACP adapter settings section */
+    get: operations["getSettingsProviderAdapters"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Update the managed ACP adapter settings section */
+    patch: operations["updateSettingsProviderAdapters"];
     trace?: never;
   };
   "/api/settings/provider-usage": {
@@ -18812,6 +18881,32 @@ export interface components {
       slug?: string;
       version?: string;
     };
+    ProviderAdapterErrorPayload: {
+      /** Format: date-time */
+      at: string;
+      message: string;
+      version?: string;
+    };
+    ProviderAdapterPayload: {
+      auto_update: boolean;
+      available_version?: string;
+      baseline_version: string;
+      can_roll_back: boolean;
+      can_update: boolean;
+      held: boolean;
+      installed_version?: string;
+      /** Format: date-time */
+      last_check_at?: string | null;
+      last_error?: components["schemas"]["ProviderAdapterErrorPayload"] | null;
+      package: string;
+      previous_version?: string;
+      /** @enum {string} */
+      state: "not_installed" | "current" | "update_available" | "installing" | "failed" | "blocked";
+    };
+    ProviderAdapterResponse: {
+      adapter: components["schemas"]["ProviderAdapterPayload"];
+      provider: string;
+    };
     ProviderAuthProbeResponse: {
       auth_status: components["schemas"]["ProviderAuthStatusPayload"];
       probe?: components["schemas"]["ProviderAuthProbeResult"] | null;
@@ -18951,6 +19046,7 @@ export interface components {
       status_command?: string;
     };
     ProviderSummaryPayload: {
+      adapter?: components["schemas"]["ProviderAdapterPayload"] | null;
       auth_status: components["schemas"]["ProviderAuthStatusPayload"];
       default: boolean;
       display_name?: string;
@@ -21988,6 +22084,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace"
@@ -22034,6 +22131,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -22066,6 +22164,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -22131,6 +22230,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -22259,6 +22359,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -22429,6 +22530,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -22688,6 +22790,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -22719,6 +22822,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -22768,10 +22872,41 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
       workspace_id?: string;
+    };
+    SettingsProviderAdaptersPayload: {
+      auto_update: boolean;
+    };
+    SettingsProviderAdaptersResponse: {
+      available_scopes: "user"[];
+      config: components["schemas"]["SettingsProviderAdaptersPayload"];
+      revision?: string;
+      /** @enum {string} */
+      scope: "user";
+      /** @enum {string} */
+      section:
+        | "general"
+        | "persona"
+        | "roles"
+        | "skills"
+        | "automation"
+        | "window-manager"
+        | "cmd-palette"
+        | "attention"
+        | "shell"
+        | "provider-usage"
+        | "provider-adapters"
+        | "observability"
+        | "hooks-extensions"
+        | "marketplace";
+    };
+    SettingsProviderAdaptersUpdateRequest: {
+      config: components["schemas"]["SettingsProviderAdaptersPayload"];
+      expected_revision?: string;
     };
     SettingsProviderAuthStatusPayload: {
       code?: string;
@@ -22930,6 +23065,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -23016,6 +23152,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -23073,6 +23210,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace"
@@ -23117,6 +23255,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -23225,6 +23364,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -23274,6 +23414,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -23451,6 +23592,7 @@ export interface components {
       app: components["schemas"]["SettingsUpdateAppPayload"] | null;
       operation: components["schemas"]["SettingsUpdateOperationPayload"] | null;
       runtime: components["schemas"]["SettingsUpdateRuntimePayload"];
+      runtime_restart?: components["schemas"]["RuntimeRestartPayload"] | null;
     };
     SettingsUpdateRuntimePayload: {
       /** Format: date-time */
@@ -23625,6 +23767,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -23661,6 +23804,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -28529,6 +28673,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Sign-in progress and account state */
       200: {
         headers: {
@@ -28610,6 +28761,8 @@ export interface operations {
       query?: {
         /** @description Last account event ID in this auth generation */
         after_sequence?: string;
+        /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
+        last_event_id?: string;
       };
       header?: never;
       path?: never;
@@ -28617,6 +28770,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Account changes and stream resets */
       200: {
         headers: {
@@ -40904,6 +41064,8 @@ export interface operations {
       query?: {
         /** @description Resume from a computer event sequence */
         after_sequence?: string;
+        /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
+        last_event_id?: string;
       };
       header?: {
         /** @description Resume from the last computer event received */
@@ -40914,6 +41076,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Computer changes and resets */
       200: {
         headers: {
@@ -47760,6 +47929,192 @@ export interface operations {
       };
       /** @description Provider not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  checkProviderAdapter: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description CompozyOS provider id */
+        provider_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Adapter status after the action */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderAdapterResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Provider not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description npm registry check failed */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  rollbackProviderAdapter: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description CompozyOS provider id */
+        provider_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Adapter status after the action */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderAdapterResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Provider not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  updateProviderAdapter: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description CompozyOS provider id */
+        provider_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Adapter status after the action */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderAdapterResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Provider not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -56790,6 +57145,98 @@ export interface operations {
       };
     };
   };
+  getSettingsProviderAdapters: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SettingsProviderAdaptersResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  updateSettingsProviderAdapters: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SettingsProviderAdaptersUpdateRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SettingsApplyResponse"];
+        };
+      };
+      /** @description Invalid settings payload */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflicting settings change */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getSettingsProviderUsage: {
     parameters: {
       query?: never;
@@ -61400,6 +61847,8 @@ export interface operations {
         registration_only?: boolean;
         /** @description Include providers resolved for the selected profile */
         include_profile_providers?: boolean;
+        /** @description Include the workspace sessions. The default is true. */
+        include_sessions?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

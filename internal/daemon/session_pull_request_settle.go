@@ -53,14 +53,14 @@ func registerSessionPullRequests(
 		if err != nil || snapshot[info.ID] == "" {
 			return
 		}
-		workspace, err := reader.resolver.ResolveWorktreeWorkspace(ctx, info.WorkspaceID, "")
+		root, err := reader.workspaceRoot(ctx, info.WorkspaceID)
 		if err != nil {
 			return
 		}
-		if reader.service.IsDefaultBranch(ctx, workspace.Root, snapshot[info.ID]) {
+		if reader.service.IsDefaultBranch(ctx, root, snapshot[info.ID]) {
 			return
 		}
-		repo, err := reader.service.RepoKey(ctx, workspace.Root)
+		repo, err := reader.service.RepoKey(ctx, root)
 		if err != nil {
 			return
 		}
@@ -90,11 +90,11 @@ func sessionBranchSaver(
 			info.WorktreeID != "" {
 			return nil
 		}
-		workspace, err := reader.resolver.ResolveWorktreeWorkspace(ctx, info.WorkspaceID, "")
+		root, err := reader.workspaceRoot(ctx, info.WorkspaceID)
 		if err != nil {
 			return err
 		}
-		branch, err := branches.CurrentBranch(ctx, workspace.Root)
+		branch, err := branches.CurrentBranch(ctx, root)
 		if err != nil {
 			return err
 		}

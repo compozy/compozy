@@ -19,8 +19,10 @@ import (
 
 const (
 	sessionSQLiteStmtCacheLimit = 64
-	sessionSQLiteCacheKB        = -4096
-	sessionSQLiteMapBytes       = 16 << 20
+	// sessionSQLiteCacheKB holds the pages that the file mapping cannot serve: WAL frames and
+	// the pages of an open write transaction. A private page costs about twice its size in the
+	// SQLite allocator, and the allocator keeps its high-water mark for the life of the process.
+	sessionSQLiteCacheKB = -1024
 )
 
 type sessionSQLiteConnector struct {
@@ -410,7 +412,7 @@ func configureReadOnlySessionSQLiteConnection(
 		fmt.Sprintf("PRAGMA cache_size = %d", sessionSQLiteCacheKB),
 	}
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-		pragmas = append(pragmas, fmt.Sprintf("PRAGMA mmap_size = %d", sessionSQLiteMapBytes))
+		pragmas = append(pragmas, fmt.Sprintf("PRAGMA mmap_size = %d", store.MaxSQLiteReadMapBytes()))
 	}
 	pragmas = append(pragmas, "PRAGMA query_only = ON")
 	for _, pragma := range pragmas {
@@ -451,7 +453,7 @@ func configureWritableSessionSQLiteConnection(
 		fmt.Sprintf("PRAGMA cache_size = %d", sessionSQLiteCacheKB),
 	}
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-		pragmas = append(pragmas, fmt.Sprintf("PRAGMA mmap_size = %d", sessionSQLiteMapBytes))
+		pragmas = append(pragmas, fmt.Sprintf("PRAGMA mmap_size = %d", store.MaxSQLiteReadMapBytes()))
 	}
 	for _, pragma := range pragmas {
 		if err := execSessionSQLiteConnectionPragma(ctx, connection, pragma); err != nil {

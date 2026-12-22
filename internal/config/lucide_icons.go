@@ -3,12 +3,13 @@ package config
 import (
 	_ "embed"
 	"strings"
+	"sync"
 )
 
 //go:embed lucide_icons.gen.txt
 var lucideIconData string
 
-var lucideIcons = parseLucideIconCatalog(lucideIconData)
+var lucideIcons = sync.OnceValue(func() map[string]struct{} { return parseLucideIconCatalog(lucideIconData) })
 
 func parseLucideIconCatalog(data string) map[string]struct{} {
 	icons := make(map[string]struct{})
@@ -22,6 +23,6 @@ func parseLucideIconCatalog(data string) map[string]struct{} {
 
 // HasLucideIcon reports whether the embedded catalog contains the exact slug.
 func HasLucideIcon(slug string) bool {
-	_, found := lucideIcons[slug]
+	_, found := lucideIcons()[slug]
 	return found
 }

@@ -35,6 +35,20 @@ type workspaceAgentState struct {
 
 // ResolveAgentConfig resolves current configuration and agents without discovering skills.
 func (r *Resolver) ResolveAgentConfig(ctx context.Context, ref, profileName string) (ResolvedAgentConfig, error) {
+	return r.resolveAgentConfigRef(ctx, ref, profileName, false)
+}
+
+// ResolveCurrentAgentConfig is ResolveAgentConfig with the configuration freshness of ResolveForProfile:
+// each read compares the configuration files, and the snapshot TTL bounds only agent discovery.
+func (r *Resolver) ResolveCurrentAgentConfig(
+	ctx context.Context, ref, profileName string,
+) (ResolvedAgentConfig, error) {
+	return r.resolveAgentConfigRef(ctx, ref, profileName, true)
+}
+
+func (r *Resolver) resolveAgentConfigRef(
+	ctx context.Context, ref, profileName string, compareConfig bool,
+) (ResolvedAgentConfig, error) {
 	profileName = strings.TrimSpace(profileName)
 	profileID := ""
 	if profileName != "" {
@@ -45,31 +59,34 @@ func (r *Resolver) ResolveAgentConfig(ctx context.Context, ref, profileName stri
 		}
 	}
 	if ParseRef(ref).Kind == RefUser {
-		return r.resolveAgentConfig(ctx, Workspace{}, "", profileName, profileID)
+		return r.resolveAgentConfig(ctx, Workspace{}, "", profileName, profileID, compareConfig)
 	}
 	ws, identity, err := r.resolveRegistration(ctx, ref)
 	if err != nil {
 		return ResolvedAgentConfig{}, err
 	}
-	return r.resolveAgentConfig(ctx, ws, identity.WorkspaceID, profileName, profileID)
+	return r.resolveAgentConfig(ctx, ws, identity.WorkspaceID, profileName, profileID, compareConfig)
 }
 
 func (r *Resolver) resolveAgentConfig(
 	ctx context.Context,
 	ws Workspace,
 	workspaceID, profileName, profileID string,
+	compareConfig bool,
 ) (ResolvedAgentConfig, error) {
 	if err := checkContext(ctx); err != nil {
 		return ResolvedAgentConfig{}, err
 	}
 	cacheKey := workspaceProfileCacheKey(ws.ID, profileName)
+	var compared *cachedAgentConfig
+	if compareConfig {
+		compared = r.unchangedAgentConfig(cacheKey, ws, profileName)
+	}
 	now := r.now()
 	r.mu.RLock()
 	cached := r.agentConfigCache[cacheKey]
 	generation := r.agentConfigGeneration
-	if cached != nil && sameWorkspaceRuntimeInputs(cached.resolved.Workspace, ws) &&
-		r.snapshotTTL > 0 && !now.Before(cached.validatedAt) && now.Sub(cached.validatedAt) < r.snapshotTTL &&
-		now.Sub(cached.lastAccess()) < r.cacheTTL {
+	if (!compareConfig || cached == compared) && r.agentConfigFreshLocked(cached, ws, now) {
 		cached.setLastAccess(now)
 		if observed := r.agentConfigObserved[cacheKey]; observed != nil {
 			observed.setLastAccess(now)
@@ -119,6 +136,26 @@ func (r *Resolver) resolveAgentConfig(
 	}
 	r.mu.Unlock()
 	return resolved, nil
+}
+
+// agentConfigFreshLocked applies the snapshot and idle bounds while the resolver mutex is held.
+func (r *Resolver) agentConfigFreshLocked(cached *cachedAgentConfig, ws Workspace, now time.Time) bool {
+	return cached != nil && sameWorkspaceRuntimeInputs(cached.resolved.Workspace, ws) &&
+		r.snapshotTTL > 0 && !now.Before(cached.validatedAt) && now.Sub(cached.validatedAt) < r.snapshotTTL &&
+		now.Sub(cached.lastAccess()) < r.cacheTTL
+}
+
+// unchangedAgentConfig returns the cached entry whose configuration files still match.
+// It reads files outside the resolver mutex, so the caller must check that the entry is still cached.
+func (r *Resolver) unchangedAgentConfig(cacheKey string, ws Workspace, profileName string) *cachedAgentConfig {
+	r.mu.RLock()
+	cached := r.agentConfigCache[cacheKey]
+	r.mu.RUnlock()
+	// Snapshot maps are replaced and never changed in place.
+	if cached == nil || !r.snapshotConfigUnchanged(ws, profileName, cached.snapshots) {
+		return nil
+	}
+	return cached
 }
 
 // buildResolvedAgentConfig applies the full resolver's configuration and agent validation without skills.

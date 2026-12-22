@@ -75,6 +75,7 @@ type bootState struct {
 	runtimeWorkers       daemonRuntimeWorkers
 	accountToken         string
 	signInDeferred       []func(context.Context) error
+	sessionWatermarks    *bootSessionWatermarks // Read last by rewind recovery, which releases it.
 	remoteOperator       *remoteOperatorHandler
 	proactiveChecksMu    sync.RWMutex
 	skillsRegistry       *skills.Registry
@@ -111,6 +112,7 @@ type bootState struct {
 	providerVault         *vault.Service
 	modelCatalog          *modelCatalogRuntime
 	providerUsage         *providerUsageRuntime
+	providerAdapters      *providerAdapterService
 	marketplace           *marketplaceRuntime
 	voiceModels           *localmodel.Store
 	marketplaceNotifier   marketplacepkg.Notifier
