@@ -297,6 +297,56 @@ func TestFenceTakeover(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should retire a popup press without invalidating its opener", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			opener, other := c.NewSession(), c.NewSession()
+			const key = "Input.dispatchKeyEvent"
+			press := func(s *Session, sid string) {
+				t.Helper()
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := async(
+					func() error { return s.Call(ctx, sid, 1, key, release{Type: "keyDown", Code: "Enter"}, nil) },
+				)
+				down := p.next(t, key)
+				if sid == "popup" {
+					cancel()
+					if err := <-done; !errors.Is(err, context.Canceled) {
+						t.Fatal(err)
+					}
+					return
+				}
+				p.ack(t, down)
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+			}
+			press(opener, "popup")
+			press(other, "popup")
+			press(other, "live")
+			p.send(t, `{"method":"Page.javascriptDialogOpening","sessionId":"popup"}`)
+			synctest.Wait()
+			if err := opener.FenceTakeover(t.Context(), 2); err != nil {
+				t.Fatal(err)
+			}
+			p.send(t, `{"method":"Target.detachedFromTarget","params":{"sessionId":"popup"}}`)
+			synctest.Wait()
+			if err := opener.FenceTakeover(t.Context(), 3); err != nil || opener.DriverGeneration() != 1 {
+				t.Fatalf("Opener takeover = %v, generation = %d", err, opener.DriverGeneration())
+			}
+			fence := async(func() error { return other.FenceTakeover(t.Context(), 2) })
+			up := p.next(t, key)
+			if up.SessionID != "live" {
+				t.Fatalf("Release sent to %q", up.SessionID)
+			}
+			p.ack(t, up)
+			if err := <-fence; err != nil || other.DriverGeneration() != 1 {
+				t.Fatalf("Other takeover = %v, generation = %d", err, other.DriverGeneration())
+			}
+		})
+	})
 	t.Run("Should keep a release when the pipe sees the alert before the tab", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
