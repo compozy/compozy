@@ -87,7 +87,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     refresh
   );
   const { address, nav, navigate, reload, stop, back, forward, navigationError, retryNavigation } =
-    useBrowserNavigation(scope, tab, props.searchUrl);
+    useBrowserNavigation(scope, tab);
   const resize = useMutation({
     scope: viewportScope,
     mutationFn: (viewport: BrowserViewport) => browserApi.resize(scope, id, viewport),
