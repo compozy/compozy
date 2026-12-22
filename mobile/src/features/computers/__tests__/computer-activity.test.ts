@@ -65,6 +65,7 @@ describe("computer activity", () => {
     // Every active session is on the phone, so only the quiet ones are missing.
     expect(lineOf(more)).toBe("3 working · 4 need you");
     const busy = { ...more, moreActive: true };
+    expect(lineOf(busy)).toBe("3+ working · 4+ need you");
     expect(lineOf({ ...busy, sessions: withBadge("running") })).toBe("3+ working");
     expect(lineOf({ ...busy, sessions: withBadge("waiting-for-auth") })).toBe("1+ need you");
   });

@@ -227,6 +227,26 @@ describe("session view", () => {
     expect(orderOf(two, { sort: "name" })).toEqual(["h1", "s1", "h2", "s2"]);
   });
 
+  it("Should sort by one label order when two computers have different ones", () => {
+    const { labels, ...catalog } = fixtureLabelCatalog;
+    const reversed = labels.map(label => ({ ...label, position: labels.length - label.position }));
+    const priorities = (from: typeof labels) => from.filter(label => /urgent|high/i.test(label.name));
+    const rows = (prefix: string, from: typeof labels) =>
+      priorities(from).map(label =>
+        session(`${prefix}_${label.name.toLowerCase()}`, { session_labels: [label] })
+      );
+    const two = [
+      { ...labeled, sessions: rows("s", labels) },
+      {
+        ...home,
+        labelCatalog: { ...catalog, labels: reversed },
+        sessions: rows("h", reversed),
+      },
+    ];
+    const order = orderOf(two, { labelSort: "single:priority" });
+    expect(order.map(id => id.split("_")[1])).toEqual(["urgent", "urgent", "high", "high"]);
+  });
+
   it("Should group and sort by the labels of a group, in the order of the catalog", () => {
     const twice = session("twice", {
       session_labels: [fixtureLabels.storefront, fixtureLabels.payments],
@@ -331,6 +351,9 @@ describe("session threads", () => {
     expect(rowsOf(folded, { computers, search: "ledger" })).toEqual(["root", "child_0"]);
     const filter = toggleFilter(NO_FILTER, "agent", "checker");
     expect(rowsOf(DEFAULT_FOLDS, { computers, filter })).toEqual(["root", "child_0"]);
+    expect(rowsOf(folded, { computers, filter })).toEqual(["root", "child_0"]);
+    // The folds of the user come back with the full list.
+    expect(rowsOf(folded, { computers })).toEqual([]);
   });
 
   it("Should show the strongest state of folded children on their parent", () => {

@@ -66,8 +66,9 @@ export type SessionListItem =
     };
 
 /**
- * Flattens the sections into the items of one virtualized list. While the user searches, no group
- * folds, so a fold never hides what the words find.
+ * Flattens the sections into the items of one virtualized list. A group does not fold while the user
+ * searches, or while a filter reveals a child in it, so a fold never hides a match. The folds of the
+ * user stay for later.
  */
 export function sessionListItems(
   sections: readonly SessionSection[],
@@ -75,7 +76,8 @@ export function sessionListItems(
   searching = false
 ): SessionListItem[] {
   return sections.flatMap(section => {
-    const open = searching || (folds.open.get(section.key) ?? folds.depth !== "collapsed");
+    const held = searching || section.threads.some(({ revealed }) => revealed);
+    const open = held || (folds.open.get(section.key) ?? folds.depth !== "collapsed");
     const content = (): SessionListItem[] =>
       section.sections.length > 0
         ? sessionListItems(section.sections, folds, searching)
@@ -85,7 +87,7 @@ export function sessionListItems(
       kind: "header",
       key: `header:${section.key}`,
       section,
-      open: searching ? null : open,
+      open: held ? null : open,
     };
     return open ? [header, ...content()] : [header];
   });

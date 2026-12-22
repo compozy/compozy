@@ -90,6 +90,25 @@ export function sharedLabelGroups(
   });
 }
 
+const placeKey = (group: string, label: string) => `${group}\n${label}`;
+
+/**
+ * The labels of a session in the order that every computer shares. Each computer can have another
+ * order, so its own positions do not compare with those of the others.
+ */
+export function sharedLabelOrder(computers: readonly ComputerSessions[], locale: Locale) {
+  const places = new Map(
+    sharedLabelGroups(computers, locale).flatMap(group =>
+      group.labels.map((label, place) => [placeKey(group.key, label.key), place] as const)
+    )
+  );
+  return (labels: SessionRowLabel[]): SessionRowLabel[] =>
+    labels.map(label => {
+      const place = label.group === null ? undefined : places.get(placeKey(label.group, label.key));
+      return place === undefined ? label : { ...label, position: place };
+    });
+}
+
 /** The labels that belong to no group, from the catalogs and from the loaded sessions. */
 export function ungroupedLabels(computers: readonly ComputerSessions[]): SharedLabel[] {
   const found = new Map<string, SharedLabel>();

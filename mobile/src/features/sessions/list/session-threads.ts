@@ -4,7 +4,7 @@ import type { Locale } from "@compozy/i18n";
 import type { SessionRef, SessionSummary } from "@/data/sessions";
 
 import { sessionStatus, type SessionSignal } from "../session-status";
-import { rowLabels, type SessionRowLabel } from "./session-label-groups";
+import { rowLabels, sharedLabelOrder, type SessionRowLabel } from "./session-label-groups";
 import { staleLabelOf, type ComputerSessions } from "./session-list-model";
 import { sortedChildren, sortedThreads, type ThreadOrder } from "./session-order";
 
@@ -58,6 +58,7 @@ export function listedSessions(
   const staleLabels = new Map(
     computers.map(entry => [entry.computer.computer.id, staleLabelOf(entry, now, locale)])
   );
+  const inSharedOrder = sharedLabelOrder(computers, locale);
   const context = new Set<string>();
   const merged = mergeSessionPages(
     computers.map(entry => {
@@ -82,7 +83,7 @@ export function listedSessions(
       ref: { computerId, workspaceId: session.workspace_id, sessionId: session.id },
       session,
       computerName,
-      labels: rowLabels(top.session_labels, entries.get(computerId) ?? {}),
+      labels: inSharedOrder(rowLabels(top.session_labels, entries.get(computerId) ?? {})),
       signal: sessionStatus(session, locale),
       staleLabel: staleLabels.get(computerId) ?? null,
     };

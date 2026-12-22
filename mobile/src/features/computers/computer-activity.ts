@@ -107,11 +107,10 @@ export function activityLine(activity: ComputerActivity, locale: Locale): string
     if (total === 0) return m.mobile_computers_no_sessions({}, { locale });
     return countText(SESSIONS, total, more, locale);
   }
-  // The phone reads one page of the active sessions, with those that need the user first. When
-  // there are more, the last count of the page is a minimum.
+  // The phone reads one page of the active sessions. When there are more, each count is a minimum.
   return [
     working > 0 && countText(WORKING, working, moreActive, locale),
-    needsYou > 0 && countText(NEED_YOU, needsYou, moreActive && working === 0, locale),
+    needsYou > 0 && countText(NEED_YOU, needsYou, moreActive, locale),
   ]
     .filter(Boolean)
     .join(" · ");
