@@ -178,9 +178,7 @@ func (m *Manager) unloadLocked(ctx context.Context, t *liveTab, cause string, no
 		delete(m.unloads, t.pageKey())
 	} else {
 		u.failed = true
-		if driver, ok := t.driver.(interface{ ProcessDone() <-chan struct{} }); ok {
-			u.processDone = driver.ProcessDone()
-		}
+		u.processDone = t.failedCloseProcess()
 	}
 	if m.tabs[t.id] == t {
 		saved := t.sleepingTab()

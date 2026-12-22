@@ -261,16 +261,6 @@ func (t *liveTab) stop(ctx context.Context) error {
 	return errors.Join(t.stopPage(ctx), t.stopLeasedDriver(ctx))
 }
 
-func (t *liveTab) stopLeasedDriver(ctx context.Context) error {
-	t.stopOnce.Do(func() {
-		if t.lease != nil {
-			defer t.lease.Release(t.pageKey())
-		}
-		t.driverCloseErr = t.closeDriver(ctx)
-	})
-	return t.driverCloseErr
-}
-
 // Runtime switches transfer the lease before they stop the old driver.
 func (t *liveTab) stopDriver(ctx context.Context) error {
 	return errors.Join(t.stopPage(ctx), t.closeDriver(ctx))
