@@ -1,0 +1,119 @@
+package speccycle
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func overviewFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{"_spec.md": "# Overview\nUS-001\n", "_user_stories.md": "# Stories\nUS-001\n", "_tests.md": "# Tests\nUT-001–UT-014\nIT-001\nE2E-001\n", "_slices.md": twoPartPlan + "\n| Slice | Tests |\n| --- | --- |\n| S1 | UT-001–UT-014 |\n", "adrs/ADR-001.md": "# ADR-001: Keep files\nStatus: Accepted\n"}
+	summary := "---\ntitle: Review\nsummary: Check this change.\nlang: en\n---\n# Understand\n"
+	for _, id := range []string{"problem", "change", "scope", "delivery", "confirm"} {
+		summary += "\n## " + id + " {#" + id + " source=\"_spec.md#overview\"}\n\nRead the source.\n"
+	}
+	files["_overview.md"] = summary
+	for name, content := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// This suite owns validation, source facts, and atomic publication of the approval page.
+func TestOverviewGeneration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should report all problems and preserve the existing page", func(t *testing.T) {
+		t.Parallel()
+		dir := overviewFixture(t)
+		path := filepath.Join(dir, "_overview.html")
+		if err := os.WriteFile(path, []byte("existing page"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		invalid := "---\ntitle: Broken\n---\n# Group\n## Bad {#problem source=\"../outside.md\"}\n```spec:callout\ntone: wrong\nunknown: true\n```\nUS-999\n"
+		if err := os.WriteFile(filepath.Join(dir, "_overview.md"), []byte(invalid), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := RenderOverview(context.Background(), dir, dir, false)
+		var validation *OverviewValidationError
+		if !errors.As(err, &validation) || len(validation.Problems) < 8 {
+			t.Fatalf("validation = %v", err)
+		}
+		for _, problem := range validation.Problems {
+			if problem.Line < 1 {
+				t.Fatalf("problem lacks line: %+v", problem)
+			}
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil || string(data) != "existing page" {
+			t.Fatalf("page = %q, error = %v", data, readErr)
+		}
+	})
+	t.Run("Should derive facts and preserve unexplained slices and decisions", func(t *testing.T) {
+		t.Parallel()
+		dir := overviewFixture(t)
+		docs, err := overviewDocuments(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		facts, ids := collectOverviewFacts(dir, docs)
+		if facts.Stories != 1 || facts.Tests.Unit != 14 || facts.Tests.Integration != 1 || facts.Tests.EndToEnd != 1 || !facts.PlanOK || len(facts.Slices) != 2 || facts.Slices[1].Wave != 2 || facts.Slices[1].TestsKnown || len(facts.ADRs) != 1 || facts.ADRs[0].Status != "Accepted" || !ids["UT-007"] {
+			t.Fatalf("facts = %+v", facts)
+		}
+	})
+	t.Run("Should retain the baseline until the summary changes or review accepts it", func(t *testing.T) {
+		t.Parallel()
+		dir := overviewFixture(t)
+		ctx := context.Background()
+		if _, err := RenderOverview(ctx, dir, dir, false); err != nil {
+			t.Fatal(err)
+		}
+		source := filepath.Join(dir, "_spec.md")
+		if err := os.WriteFile(source, []byte("# Overview\nChanged.\nUS-001\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			result, err := RenderOverview(ctx, dir, dir, false)
+			if err != nil || !slices.Equal(result.Stale, []string{"_spec.md"}) {
+				t.Fatalf("result = %+v, error = %v", result, err)
+			}
+		}
+		result, err := RenderOverview(ctx, dir, dir, true)
+		if err != nil || len(result.Stale) != 0 {
+			t.Fatalf("review = %+v, error = %v", result, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "_run.md"), []byte("runtime changes"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		result, err = RenderOverview(ctx, dir, dir, false)
+		if err != nil || len(result.Stale) != 0 {
+			t.Fatalf("runtime = %+v, error = %v", result, err)
+		}
+		summaryPath := filepath.Join(dir, "_overview.md")
+		summary, err := os.ReadFile(summaryPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(source, []byte("# Overview\nChanged again.\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(summaryPath, []byte(strings.ReplaceAll(string(summary), "Check this change.", "Review this change.")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		result, err = RenderOverview(ctx, dir, dir, false)
+		if err != nil || len(result.Stale) != 0 {
+			t.Fatalf("summary = %+v, error = %v", result, err)
+		}
+	})
+}
