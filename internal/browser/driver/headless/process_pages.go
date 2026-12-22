@@ -108,7 +108,7 @@ func (p *process) createPage(ctx context.Context, params map[string]any) (string
 }
 
 func (p *process) closeTarget(ctx context.Context, target string) error {
-	return p.client.Call(ctx, "", 0, "Target.closeTarget", map[string]string{"targetId": target}, nil)
+	return ClosePageTarget(ctx, p.client, target)
 }
 
 // Each driver receives its own CDP events. Only the process can reject a
@@ -226,50 +226,16 @@ func hasOpener(owned map[string]string, id string) bool {
 func (p *process) closeUnclaimedPage(ctx context.Context, a attachment, disposition string) {
 	slog.DebugContext(ctx, "Closing an unclaimed browser target.",
 		"type", a.Target.Type, "has_opener", a.Target.Opener != "", "disposition", disposition)
-	release := false
+	closeTarget := func(work context.Context) error { return p.closeTarget(work, a.Target.ID) }
+	var err error
 	if a.Waiting {
-		guard, cancel := context.WithTimeout(ctx, 3*time.Second)
-		release = BlockPageExecution(guard, p.client, a.Session) == nil
-		cancel()
+		err = ClosePausedPage(ctx, p.client, a.Session, closeTarget)
+	} else {
+		work, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		err = closeTarget(work)
 	}
-	closeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	if err := p.closeTarget(closeCtx, a.Target.ID); err != nil {
-		if !errors.Is(err, cdp.ErrDisconnected) {
-			slog.WarnContext(ctx, "Cannot close an unclaimed browser target.")
-		}
-		return
+	if err != nil && !errors.Is(err, cdp.ErrDisconnected) {
+		slog.WarnContext(ctx, "Cannot close an unclaimed browser target.")
 	}
-	// Chromium can defer the unload until the debugger releases the renderer.
-	// A detach can also remove the session before the reply arrives.
-	if release {
-		err := p.client.Call(closeCtx, a.Session, 0, "Runtime.runIfWaitingForDebugger", nil, nil)
-		if err != nil && !errors.Is(err, cdp.ErrDisconnected) && closeCtx.Err() == nil {
-			slog.DebugContext(ctx, "The closing browser target did not acknowledge the debugger release.")
-		}
-	}
-}
-
-// FetchRequestPatterns holds each request before Chromium sends it.
-func FetchRequestPatterns() []map[string]string {
-	return []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}
-}
-
-type pageCaller interface {
-	Call(context.Context, string, uint64, string, any, any) error
-}
-
-// BlockPageExecution isolates a rejected page before its final debugger release.
-func BlockPageExecution(ctx context.Context, page pageCaller, sid string) error {
-	if err := page.Call(
-		ctx,
-		sid,
-		0,
-		"Fetch.enable",
-		map[string]any{"patterns": FetchRequestPatterns()},
-		nil,
-	); err != nil {
-		return err
-	}
-	return page.Call(ctx, sid, 0, "Emulation.setScriptExecutionDisabled", map[string]bool{"value": true}, nil)
 }

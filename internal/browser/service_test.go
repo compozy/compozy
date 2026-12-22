@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"net"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -19,6 +21,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/compozy/compozy/internal/browser/cdp"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/monitor"
@@ -217,6 +220,74 @@ func browserHomes(a Actor) *browserHomeFixture {
 		facts: map[string]SessionFact{
 			"root": {ID: "root", Name: "Main"}, "next": {ID: "next", Name: "Next"}, a.ID: {ID: a.ID, Name: "Reviewer"},
 		},
+	}
+}
+
+func testPopupTakeover(t *testing.T, takeChild bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), popupTimeout)
+	defer cancel()
+	m, agent, operator, _ := loginService(t)
+	view, err := m.Open(ctx, agent, OpenRequest{Runtime: RuntimeHeadless, colorScheme: "light"})
+	requireOK(t, err)
+	opener, err := m.lookup(ctx, operator, view.TabID)
+	requireOK(t, err)
+	page := opener.driver.(*servicePage)
+	page.resetMethods()
+	requireOK(t, opener.guard(ctx, "child", targetPage))
+	p := &popupPage{opener: opener, sid: "child", target: "popup", waiting: true, subs: make(map[chan CDPEvent]string)}
+	var epochs []uint64
+	var theme string
+	p.PageDriver = mockPage{PageDriver: page, call: func(
+		work context.Context, sid string, epoch uint64, method string, params, result any,
+	) error {
+		switch method {
+		case "Emulation.setDeviceMetricsOverride":
+			epochs = append(epochs, epoch)
+			if !takeChild && len(epochs) == 1 {
+				// Change the opener after popupPage.session mapped this command.
+				_, err := m.SetControl(work, operator, opener.id, ControlTake)
+				if err != nil {
+					return err
+				}
+			}
+			if epoch < opener.control.Observe().Epoch {
+				return cdp.ErrControlLost
+			}
+		case "Emulation.setEmulatedMedia":
+			features := params.(map[string]any)["features"].([]map[string]string)
+			theme = features[0][fieldValue]
+		}
+		return page.Call(work, sid, epoch, method, params, result)
+	}}
+	requireOK(t, opener.registerPopup(ctx, p))
+	child, err := m.lookup(ctx, operator, p.tab.id)
+	requireOK(t, err)
+	box, scheme := view.Viewport, view.ColorScheme
+	wantEpochs := []uint64{1, 2}
+	if takeChild {
+		state, err := m.SetControl(ctx, operator, child.id, ControlTake)
+		requireOK(t, err)
+		box, scheme = Viewport{Mode: viewportFreeform, Width: 930, Height: 640}, "dark"
+		requireOK(t, child.resize(ctx, state.Epoch, box))
+		requireOK(t, child.setAppearance(ctx, state.Epoch, scheme, nil))
+		wantEpochs = []uint64{1} // The child still shares the opener's first epoch.
+	}
+	requireOK(t, p.resume(ctx, false))
+	after, err := m.lookup(ctx, operator, child.id)
+	requireOK(t, err)
+	info := after.snapshot()
+	if after != child || info.Viewport != box || info.ColorScheme != scheme || theme != scheme ||
+		!slices.Equal(epochs, wantEpochs) {
+		t.Fatalf("Popup display = %v, theme = %q, resize epochs = %v", info.Viewport, theme, epochs)
+	}
+	methods := page.recordedMethods()
+	for _, method := range []string{"Fetch.enable", "Runtime.runIfWaitingForDebugger", "Runtime.addBinding",
+		"Page.addScriptToEvaluateOnNewDocument", "Page.setInterceptFileChooserDialog"} {
+		i := slices.Index(methods, method)
+		if i < 0 || slices.Contains(methods[i+1:], method) {
+			t.Fatalf("Expected one %s, got %v", method, methods)
+		}
 	}
 }
 
@@ -1334,6 +1405,17 @@ func TestBrowserService(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should keep a ready popup when control changes before the first resize", func(t *testing.T) {
+		t.Parallel()
+		t.Run("Should keep the operator display after a child takeover", func(t *testing.T) {
+			t.Parallel()
+			testPopupTakeover(t, true)
+		})
+		t.Run("Should retry the mapped command after an opener takeover", func(t *testing.T) {
+			t.Parallel()
+			testPopupTakeover(t, false)
+		})
+	})
 	t.Run("Should close a rejected popup before it can run", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -1365,10 +1447,12 @@ func TestBrowserService(t *testing.T) {
 		}
 	})
 	t.Run(
-		"Should release a paused popup only after blocking scripts and requests and requesting closure",
+		"Should release a guarded popup before close and close even if a guard or release fails",
 		func(t *testing.T) {
 			t.Parallel()
-			for _, fail := range []string{"", "Fetch.enable", "Emulation.setScriptExecutionDisabled"} {
+			for _, fail := range []string{
+				"", "Fetch.enable", "Emulation.setScriptExecutionDisabled", "Runtime.runIfWaitingForDebugger",
+			} {
 				var calls []string
 				page := mockPage{
 					call: func(_ context.Context, sid string, _ uint64, method string, params, _ any) error {
@@ -1399,14 +1483,16 @@ func TestBrowserService(t *testing.T) {
 					"targetInfo":{"type":"page","targetId":"popup"}}`),
 				}))
 				tab.workers.Wait()
+				requireOK(t, tab.popups["child"].Close(t.Context()))
+				tab.workers.Wait()
 				want := []string{"child/Fetch.enable"}
 				if fail != "Fetch.enable" {
 					want = append(want, "child/Emulation.setScriptExecutionDisabled")
 				}
-				want = append(want, "/Target.closeTarget")
-				if fail == "" {
+				if fail == "" || fail == "Runtime.runIfWaitingForDebugger" {
 					want = append(want, "child/Runtime.runIfWaitingForDebugger")
 				}
+				want = append(want, "/Target.closeTarget")
 				if !slices.Equal(calls, want) {
 					t.Fatalf("Failed command %q, popup calls = %v, want %v", fail, calls, want)
 				}
@@ -1416,6 +1502,112 @@ func TestBrowserService(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should keep the opener only when a rejected popup has already gone after detach", func(t *testing.T) {
+		t.Parallel()
+		for _, gone := range []bool{true, false} {
+			local, peer := net.Pipe()
+			client := cdp.New(local)
+			t.Cleanup(func() { requireOK(t, errors.Join(client.Close(), peer.Close())) })
+			requireOK(t, peer.SetDeadline(time.Now().Add(5*time.Second)))
+			life, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+			opener := &liveTab{id: "root", opening: true, cancel: cancel, watchDone: life.Done()}
+			opener.media.life = life
+			opener.manager = &Manager{tabs: map[string]*liveTab{opener.id: opener}}
+			page := mockPage{call: func(
+				ctx context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				if method == "Runtime.runIfWaitingForDebugger" {
+					return client.ReleaseForClose(ctx, sid)
+				}
+				return client.Call(ctx, sid, epoch, method, params, result)
+			}}
+			popup := &popupPage{PageDriver: page, opener: opener, sid: "child", target: "popup", waiting: true}
+			requireOK(t, popup.Close(life))
+			reader := bufio.NewReader(peer)
+			for _, method := range []string{"Fetch.enable", "Emulation.setScriptExecutionDisabled",
+				"Runtime.runIfWaitingForDebugger", "Target.closeTarget", "Target.getTargetInfo"} {
+				data, err := reader.ReadBytes(0)
+				requireOK(t, err)
+				var cmd struct {
+					ID                uint64
+					Method, SessionID string
+					Params            struct{ TargetID string }
+				}
+				requireOK(t, json.Unmarshal(data[:len(data)-1], &cmd))
+				if cmd.Method != method {
+					t.Fatalf("Got %s, want %s", cmd.Method, method)
+				}
+				if method == "Runtime.runIfWaitingForDebugger" {
+					// The pipe sees the detach before the driver updates its session map.
+					_, err = peer.Write(
+						[]byte(`{"method":"Target.detachedFromTarget","params":{"sessionId":"child"}}` + "\x00"),
+					)
+					requireOK(t, err)
+					continue
+				}
+				reply := `"result":{}`
+				if method == "Target.closeTarget" || method == "Target.getTargetInfo" {
+					if cmd.SessionID != "" || cmd.Params.TargetID != "popup" {
+						t.Fatal("The close or lookup addressed the wrong target.")
+					}
+					if method == "Target.closeTarget" || gone {
+						reply = `"error":{"code":-32602}`
+					}
+				}
+				_, err = fmt.Fprintf(peer, `{"id":%d,"sessionId":%q,%s}`+"\x00", cmd.ID, cmd.SessionID, reply)
+				requireOK(t, err)
+			}
+			opener.workers.Wait()
+			if opener.driverStopped() == gone {
+				t.Fatalf("Popup gone = %v, opener stopped = %v", gone, opener.driverStopped())
+			}
+		}
+	})
+	t.Run("Should let the opener process events during rejected popup cleanup", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			guard := make(chan struct{})
+			var closed bool
+			page := mockPage{call: func(ctx context.Context, _ string, _ uint64, method string, _, _ any) error {
+				switch method {
+				case "Fetch.enable":
+					select {
+					case <-guard:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				case "Runtime.runIfWaitingForDebugger":
+					<-ctx.Done()
+					return ctx.Err()
+				case "Target.closeTarget":
+					closed = ctx.Err() == nil
+				}
+				return nil
+			}}
+			tab := &liveTab{
+				driver:  page,
+				control: NewSessionControl(fenceDriver{}),
+				hub:     &StreamHub{tickets: &AttachTickets{}},
+			}
+			tab.media.life, tab.cancel = context.WithCancel(t.Context())
+			event := pageEvent{SessionID: "child", WaitingForDebugger: true}
+			event.TargetInfo.TargetID = "popup"
+			handled := make(chan error, 1)
+			go func() { handled <- tab.attachPopup(t.Context(), event) }()
+			synctest.Wait()
+			if len(handled) == 0 {
+				t.Error("The opener waited for the popup guard.")
+			}
+			close(guard)
+			requireOK(t, <-handled)
+			started := time.Now()
+			requireOK(t, tab.stopPage(t.Context()))
+			if !closed || time.Since(started) > time.Second {
+				t.Fatal("Tab shutdown did not wait for a bounded release and close.")
+			}
+		})
+	})
 	t.Run("Should close a popup probe when its first request precedes the resume reply", func(t *testing.T) {
 		t.Parallel()
 		opener := &liveTab{}

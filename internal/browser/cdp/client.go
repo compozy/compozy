@@ -48,6 +48,25 @@ type request struct {
 	frame           []byte
 	reply           chan response
 	mutation        bool
+	releaseForClose bool
+	releaseObserved bool
+}
+
+// CommandError excludes Chromium's message because it may contain page data.
+type CommandError struct {
+	method string
+	code   int
+}
+
+func (e *CommandError) Error() string {
+	return fmt.Sprintf("CDP %s failed with code %d", e.method, e.code)
+}
+
+// IsInvalidParams matches the command and protocol code without reading page data.
+func IsInvalidParams(err error, method string) bool {
+	const invalidParams = -32602
+	cmd, ok := errors.AsType[*CommandError](err)
+	return ok && cmd.method == method && cmd.code == invalidParams
 }
 
 type response struct {
@@ -181,6 +200,7 @@ func (c *Client) receive(m message) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if m.ID == 0 {
+		c.observeReleaseLocked(m.Event)
 		for ch := range c.subscribers {
 			select {
 			case ch <- m.Event:
@@ -197,13 +217,45 @@ func (c *Client) receive(m message) error {
 	delete(c.pending, m.ID)
 	res := response{result: m.Result}
 	if m.Error != nil {
-		res.err = fmt.Errorf("CDP %s failed with code %d", r.method, m.Error.Code)
+		res.err = &CommandError{method: r.method, code: m.Error.Code}
 	}
 	if r.mutation {
 		r.scope.complete(r, &res)
 	}
 	r.reply <- res
 	return nil
+}
+
+// Only a rejected page can finish its debugger release on an event. Keep
+// delivering the event normally. Fetch must hold the request until close.
+func (c *Client) observeReleaseLocked(e Event) {
+	sid := e.SessionID
+	switch e.Method {
+	case "Target.detachedFromTarget":
+		var detached struct{ SessionID string }
+		if json.Unmarshal(e.Params, &detached) != nil {
+			return
+		}
+		sid = detached.SessionID
+	case "Fetch.requestPaused":
+	default:
+		return
+	}
+	for _, r := range c.pending {
+		if r.releaseForClose && sid != "" && r.session == sid {
+			r.releaseObserved = true
+			if r.frame == nil {
+				c.finishReleaseLocked(r)
+			}
+		}
+	}
+}
+
+func (c *Client) finishReleaseLocked(r *request) {
+	if c.pending[r.id] == r {
+		delete(c.pending, r.id)
+		r.reply <- response{}
+	}
 }
 
 func (c *Client) write() {
@@ -226,6 +278,9 @@ func (c *Client) write() {
 			}
 			c.mu.Lock()
 			r.frame = nil
+			if r.releaseObserved {
+				c.finishReleaseLocked(r)
+			}
 			c.mu.Unlock()
 		}
 	}
@@ -265,9 +320,24 @@ func (s *Session) call(
 	params, result any,
 	mutation bool,
 ) error {
+	return s.send(&request{
+		ctx: ctx, scope: s, epoch: epoch, session: session, method: method, mutation: mutation,
+	}, params, result)
+}
+
+// ReleaseForClose lets a guarded target resume only for immediate disposal.
+// Chromium can detach or stop at Fetch before it sends the command reply.
+func (s *Session) ReleaseForClose(ctx context.Context, session string) error {
+	return s.send(&request{
+		ctx: ctx, scope: s, session: session, method: "Runtime.runIfWaitingForDebugger", releaseForClose: true,
+	}, nil, nil)
+}
+
+func (s *Session) send(r *request, params, result any) error {
+	ctx := r.ctx
 	c := s.client
 	c.mu.Lock()
-	reject := s.invalid || mutation && s.reject(epoch)
+	reject := s.invalid || r.mutation && s.reject(r.epoch)
 	c.mu.Unlock()
 	if reject {
 		return ErrControlLost
@@ -278,17 +348,16 @@ func (s *Session) call(
 		Session string `json:"sessionId,omitempty"`
 		Method  string `json:"method"`
 		Params  any    `json:"params,omitempty"`
-	}{id, session, method, params})
+	}{id, r.session, r.method, params})
 	if err != nil {
 		return err
 	}
 	if len(data) > c.limit {
 		return ErrFrameTooLarge
 	}
-	r := &request{
-		ctx: ctx, scope: s, id: id, epoch: epoch, session: session, method: method,
-		frame: append(data, 0), reply: make(chan response, 1), mutation: mutation,
-	}
+	r.id = id
+	r.frame = append(data, 0)
+	r.reply = make(chan response, 1)
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -299,14 +368,14 @@ func (s *Session) call(
 	select {
 	case <-ctx.Done():
 		// A timed out mutation still belongs to the fence until Chromium acknowledges it.
-		if !mutation {
+		if !r.mutation {
 			c.mu.Lock()
 			delete(c.pending, id)
 			c.mu.Unlock()
 		}
 		return ctx.Err()
 	case <-c.done:
-		if mutation {
+		if r.mutation {
 			return errors.Join(ErrControlLost, c.err)
 		}
 		return c.err
