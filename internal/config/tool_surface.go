@@ -68,6 +68,8 @@ var (
 		appUpdateCheckIntervalPath:                                 ConfigValueDuration,
 		toolSurfaceDefaultsAgentPath:                               ConfigValueString,
 		"user_scope.work_dir":                                      ConfigValueString,
+		"remote.push.enabled":                                      ConfigValueBool,
+		"remote.push.preview":                                      ConfigValueString,
 		"defaults.provider":                                        ConfigValueString,
 		configDefaultsModelPath:                                    ConfigValueString,
 		configDefaultsReasoningEffortPath:                          ConfigValueString,

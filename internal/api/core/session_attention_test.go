@@ -1747,13 +1747,17 @@ func TestSessionInteractionResolution(t *testing.T) {
 
 	t.Run("Should read the decision and the resolver of a settled request", func(t *testing.T) {
 		t.Parallel()
-		response := read(t, settled)
+		// The phone names the other device by this ID, so a random ID must stay readable.
+		const resolver = "device:dev_Kq7ZpX2mVt9RbW4sHn6LcY1uJd8FgA3eTo5QxNi0PwE"
+		answered := settled
+		answered.ResolvedBy = resolver
+		response := read(t, answered)
 		if response.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
 		}
 		var payload contract.SessionInteractionOutcomeResponse
 		testutil.DecodeJSONResponse(t, response, &payload)
-		if payload.Decision != "allow-once" || payload.Answer != "" || payload.ResolvedBy != "operator" ||
+		if payload.Decision != "allow-once" || payload.Answer != "" || payload.ResolvedBy != resolver ||
 			payload.ResolvedAt == nil || !payload.ResolvedAt.Equal(settledAt) || payload.Request != nil {
 			t.Fatalf("settled outcome = %#v", payload)
 		}

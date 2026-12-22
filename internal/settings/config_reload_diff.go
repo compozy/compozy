@@ -27,6 +27,9 @@ func reloadChangedPaths(current *compozyconfig.Config, desired *compozyconfig.Co
 	if current.UserScope.WorkDir != desired.UserScope.WorkDir {
 		changed = append(changed, "user_scope.work_dir")
 	}
+	if current.Remote.Push != desired.Remote.Push {
+		changed = append(changed, "remote.push.*")
+	}
 	if current.Client.RequestTimeout != desired.Client.RequestTimeout {
 		changed = append(changed, "client.request_timeout")
 	}

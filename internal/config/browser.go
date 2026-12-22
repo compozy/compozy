@@ -216,7 +216,7 @@ func (o browserOverlay) globalKey() string {
 	case o.CookieImportEnabled != nil:
 		return "cookie_import_enabled"
 	case o.Remote != nil:
-		return "remote"
+		return remoteConfigKey
 	case o.ExecutablePath != nil:
 		return "executable_path"
 	case o.Sandbox != nil:

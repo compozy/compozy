@@ -335,7 +335,8 @@ func (r PendingInteractionTransition) Normalize() PendingInteractionTransition {
 	r.InteractionID = strings.TrimSpace(r.InteractionID)
 	r.Status = strings.TrimSpace(r.Status)
 	r.Resolution = diagnostics.RedactAndBound(r.Resolution, PendingInteractionResolutionMaxBytes)
-	r.ResolvedBy = diagnostics.RedactAndBound(strings.TrimSpace(r.ResolvedBy), PendingInteractionResolutionMaxBytes)
+	// The resolver is an identity such as device:<id>. Clients match it with their own ID.
+	r.ResolvedBy = diagnostics.RedactExactAndBound(r.ResolvedBy, PendingInteractionResolutionMaxBytes)
 	// The winning answer's companion reaches the payload the same way the
 	// resolution does: redacted and bounded before it can reach persistence.
 	r.AnswerText = BoundPendingInteractionAnswerText(r.AnswerText, PendingInteractionAnswerTextMaxBytes)

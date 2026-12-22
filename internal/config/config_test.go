@@ -3526,7 +3526,7 @@ enabled = false
 	})
 	t.Run("Should restrict machine-wide provider writes to user scope", func(t *testing.T) {
 		t.Parallel()
-		for _, path := range []string{"provider_adapters.auto_update", "provider_usage.enabled", "provider_usage.refresh_interval", "provider_usage.providers.codex.enabled", "provider_usage.providers.claude.keychain_access"} {
+		for _, path := range []string{"provider_adapters.auto_update", "provider_usage.enabled", "provider_usage.refresh_interval", "provider_usage.providers.codex.enabled", "provider_usage.providers.claude.keychain_access", "remote.push.enabled", "remote.push.preview"} {
 			parts := strings.Split(path, ".")
 			if err := ValidateConfigWriteScope(WriteScopeUser, parts); err != nil {
 				t.Fatal(err)

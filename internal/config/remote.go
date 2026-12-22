@@ -40,6 +40,14 @@ type RemoteIngressConfig struct {
 	PublicURL string `toml:"public_url"`
 }
 
+const (
+	remoteConfigKey     = "remote"
+	remotePushConfigKey = "push"
+)
+
+// remotePushSegments prefixes the phone notification keys. Only the home config sets them.
+var remotePushSegments = []string{remoteConfigKey, remotePushConfigKey}
+
 // Push preview modes decide how much session text the encrypted phone notification carries.
 const (
 	PushPreviewFull  = "full"

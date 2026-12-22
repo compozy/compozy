@@ -110,7 +110,7 @@ function steeringFeedback(delivery: SendPromptResult["steer_delivery"]): SendFee
 /** The computer's answer. Null for a message that simply started a turn. */
 export function sendFeedback(
   { mode }: Pick<PromptSend, "mode">,
-  result: SendPromptResult
+  result: Pick<SendPromptResult, "disposition" | "queue_position" | "steer_delivery">
 ): SendFeedback | null {
   switch (result.disposition) {
     case "steering":

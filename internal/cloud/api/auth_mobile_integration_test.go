@@ -924,9 +924,7 @@ func (f authFixture) mobileCode(t *testing.T, attempt mobileAttempt, profile rem
 func (a mobileAttempt) tokenRequest(code string, jwk remoteproto.JWK) remoteproto.MobileTokenRequest {
 	return remoteproto.MobileTokenRequest{
 		Code: code, CodeVerifier: a.verifier, RedirectURI: auth.DefaultMobileRedirectURI,
-		MobileDevice: remoteproto.MobileDevice{
-			PublicJWK: jwk, Name: "Work phone", Platform: remoteproto.MobilePlatformAndroid, Model: "Pixel 11",
-		},
+		PublicJWK: jwk, Name: "Work phone", Platform: remoteproto.MobilePlatformAndroid, Model: "Pixel 11",
 	}
 }
 

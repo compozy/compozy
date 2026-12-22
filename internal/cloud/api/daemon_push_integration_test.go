@@ -426,7 +426,7 @@ func TestDaemonPhonePush(t *testing.T) {
 
 		host.uds(t, http.MethodPost, pushSessionPath(session)+"/approve", contract.ApproveSessionRequest{
 			RequestID: request.ProviderRequestID, TurnID: request.TurnID, Decision: "allow-once",
-		}).expect(t, http.StatusOK, request.InteractionID)
+		}).expect(t, http.StatusOK, request.ProviderRequestID)
 		withdrawal := services.awaitDelivery(t, "Apple receives the withdrawal", 2)
 		resolved := withdrawal.payload.Compozy
 		if withdrawal.token != iphone.registration.Token || withdrawal.pushType != "background" ||

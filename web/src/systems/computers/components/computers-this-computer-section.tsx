@@ -1,9 +1,9 @@
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
-import { Check, Sparkles, TriangleAlert, X } from "@compozy/ui/icons";
+import { Sparkles, TriangleAlert } from "@compozy/ui/icons";
 
-import { Button, CopyIconButton, Disclosure, Pill, Spinner, Switch } from "@compozy/ui";
+import { Button, CopyIconButton, Pill, Spinner, Switch } from "@compozy/ui";
 
 import { SettingRow } from "@/systems/settings/components/setting-row";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
@@ -15,9 +15,7 @@ import {
   type PendingApprovalFixture,
   type RemoteScope,
 } from "../mocks/remote-computers-types";
-import { ComputerPlatformIcon } from "./computer-platform-icon";
-import { LocalDeviceRow } from "./local-device-row";
-import { KeyFingerprint } from "./key-fingerprint";
+import { LocalDevicesDisclosure } from "./local-devices-disclosure";
 import { PhoneAppRow } from "./phone-app-row";
 import { ThisComputerNameRow } from "./this-computer-name-row";
 
@@ -170,7 +168,7 @@ export function ComputersThisComputerSection({
   hasRemoteComputers,
   devices,
   pendingApprovals,
-  defaultDevicesOpen = false,
+  defaultDevicesOpen,
   remoteLinkActivation,
   remoteToggleDisabled,
   onRequestToggleRunAgents,
@@ -186,9 +184,6 @@ export function ComputersThisComputerSection({
 }: ComputersThisComputerSectionProps) {
   const locale = useLocale();
 
-  const localApprovals = pendingApprovals.filter(
-    item => item.state === "pending" || item.state === "delivering"
-  );
   const runAgentsDisabled = !hasRemoteComputers && local.localRunAgents;
   const acceptsPhones = account.plan === "pro" && local.hostedRouteEnabled;
 
@@ -275,118 +270,15 @@ export function ComputersThisComputerSection({
             label={m.computers_require_approval_for_new_devices({}, { locale })}
           />
 
-          <div className="border-t border-line-soft px-4 py-2.5 pl-8">
-            <Disclosure
-              defaultOpen={defaultDevicesOpen}
-              label={
-                <span className="inline-flex items-center gap-2 text-body font-medium text-fg">
-                  <span>
-                    {m.computers_devices({}, { locale })}
-                    {devices.length})
-                  </span>
-                  {localApprovals.length > 0 ? (
-                    <Pill size="xs" tone="warning">
-                      {localApprovals.length}
-                      {m.computers_waiting_for_approval({}, { locale })}
-                    </Pill>
-                  ) : null}
-                </span>
-              }
-              size="md"
-              variant="inline"
-            >
-              <div className="mt-1 flex flex-col">
-                {localApprovals.map(approval => (
-                  <div
-                    className="border-t border-line-soft py-2.5 first:border-t-0"
-                    data-approval-id={approval.id}
-                    key={approval.id}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-start gap-2.5">
-                        <ComputerPlatformIcon
-                          className="mt-0.5"
-                          deviceKind={approval.deviceKind}
-                          size="sm"
-                          tone="muted"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="wrap-anywhere text-small-body font-medium text-fg">
-                              {approval.deviceName}
-                            </span>
-                            {approval.state === "delivering" ? (
-                              <Spinner aria-hidden="true" className="size-3 shrink-0 text-attn" />
-                            ) : (
-                              <TriangleAlert
-                                aria-hidden="true"
-                                className="size-3.5 shrink-0 text-attn"
-                              />
-                            )}
-                            <span className="text-eyebrow font-medium text-attn">
-                              {approval.state === "delivering"
-                                ? m.computers_delivering_decision({}, { locale })
-                                : m.computers_waiting_for_approval_9({}, { locale })}
-                            </span>
-                            <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
-                            <span className="text-eyebrow text-faint">{approval.createdLabel}</span>
-                          </div>
-                          {approval.keyFingerprint ? (
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <KeyFingerprint layout="inline" value={approval.keyFingerprint} />
-                              <span className="text-badge text-faint">
-                                {m.computers_approve_only_if_the_device_shows_this_fingerprint(
-                                  {},
-                                  { locale }
-                                )}
-                              </span>
-                            </div>
-                          ) : null}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Button
-                          disabled={approval.state === "delivering"}
-                          onClick={() => onDenyPending(approval.id, approval.computerId)}
-                          size="xs"
-                          type="button"
-                          variant="outline"
-                        >
-                          <X aria-hidden="true" />
-                          {m.computers_deny({}, { locale })}
-                        </Button>
-                        <Button
-                          disabled={approval.state === "delivering"}
-                          onClick={() => onApprovePending(approval.id, approval.computerId)}
-                          size="xs"
-                          type="button"
-                          variant="default"
-                        >
-                          <Check aria-hidden="true" />
-                          {m.computers_approve_9({}, { locale })}
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-
-                {devices.length === 0 && localApprovals.length === 0 ? (
-                  <p className="py-2 text-meta text-muted-foreground">
-                    {m.computers_no_other_devices_have_connected_to_this_computer({}, { locale })}
-                  </p>
-                ) : (
-                  devices.map(device => (
-                    <LocalDeviceRow
-                      device={device}
-                      key={device.id}
-                      onRequestRevokeDevice={onRequestRevokeDevice}
-                      onToggleDeviceScope={onToggleDeviceScope}
-                    />
-                  ))
-                )}
-              </div>
-            </Disclosure>
-          </div>
+          <LocalDevicesDisclosure
+            defaultOpen={defaultDevicesOpen}
+            devices={devices}
+            onApprovePending={onApprovePending}
+            onDenyPending={onDenyPending}
+            onRequestRevokeDevice={onRequestRevokeDevice}
+            onToggleDeviceScope={onToggleDeviceScope}
+            pendingApprovals={pendingApprovals}
+          />
         </>
       ) : null}
     </SettingsGroup>

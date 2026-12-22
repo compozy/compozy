@@ -86,6 +86,7 @@
       "name": "@compozy/mobile",
       "version": "0.0.0",
       "dependencies": {
+        "@babel/runtime": "7.29.17",
         "@compozy/client": "workspace:*",
         "@compozy/client-core": "workspace:*",
         "@compozy/i18n": "workspace:*",

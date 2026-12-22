@@ -22,6 +22,7 @@
         "eas-build-post-install": "bun ../packages/i18n/scripts/generate.ts --ensure"
     },
     "dependencies": {
+        "@babel/runtime": "7.29.17",
         "@compozy/client": "workspace:*",
         "@compozy/client-core": "workspace:*",
         "@compozy/i18n": "workspace:*",
