@@ -295,11 +295,8 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 		return ArtifactHandle{}, err
 	}
 	row, err := q.GetBrowserArtifact(ctx, a.ProfileID, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ArtifactHandle{}, missingTab()
-	}
 	if err != nil {
-		return ArtifactHandle{}, err
+		return ArtifactHandle{}, ArtifactOpenError(ctx, id, err)
 	}
 	rel, err := filepath.Rel(base, row.Path)
 	if err != nil || !filepath.IsLocal(rel) || row.ExpiresAt <= time.Now().UnixMilli() {
@@ -307,7 +304,7 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 	}
 	f, err := os.OpenInRoot(base, rel)
 	if err != nil {
-		return ArtifactHandle{}, err
+		return ArtifactHandle{}, ArtifactOpenError(ctx, id, err)
 	}
 	return ArtifactHandle{
 		Filename: row.Filename,
@@ -316,6 +313,18 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 		Bytes:    row.Bytes,
 		Body:     f,
 	}, nil
+}
+
+// ArtifactOpenError gives direct reads and journal exports the same missing artifact response.
+func ArtifactOpenError(ctx context.Context, id string, err error) error {
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, os.ErrNotExist) {
+		return missingTab()
+	}
+	if pathErr, ok := errors.AsType[*os.PathError](err); ok {
+		err = pathErr.Err
+	}
+	slog.ErrorContext(ctx, "Cannot open the Browser artifact.", "artifact_id", id, "error", err)
+	return fmt.Errorf("open browser artifact: %w", err)
 }
 
 // RestorableTabs reports open tabs and distinguishes closed pending links (false)
