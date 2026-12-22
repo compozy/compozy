@@ -9,12 +9,15 @@ import {
   SSH_STAGING_TERMINAL,
 } from "@/systems/terminal/mocks/terminal-fixtures";
 import { BrowserApiError, browserApi } from "@/systems/browser";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { terminalCatalogQuery, terminalScope, type TerminalInfo } from "@/systems/terminal/parts";
 
 import { sessionDetailOptions } from "../../lib/query-options";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
-import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import type { SessionPayload, UIMessage } from "../../types";
 import { SessionToolCallRow } from "../tool-call-card";
 

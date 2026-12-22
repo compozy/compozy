@@ -18,6 +18,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { browserApi, type BrowserLoginRequest } from "@/systems/browser";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import {
   profileScopeParams,
@@ -32,10 +36,6 @@ import {
 } from "@/systems/session/adapters/session-api-errors";
 import { useSession } from "@/systems/session/hooks/use-sessions";
 import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options";
-import {
-  browserTabFixture,
-  browserTabPageFixture,
-} from "@/systems/session/mocks/browser-wire-fixtures";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { sessionQuestionnaireStore } from "@/systems/session/stores/session-questionnaire-store";
 import type {

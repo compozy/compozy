@@ -10,8 +10,11 @@ import {
   pendingBrowserAnnotationsStore,
   type BrowserLoginRequest,
 } from "@/systems/browser";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
-import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import {
   SESSION_BROWSER_BUTTON_STATES,
   type SessionBrowserButtonFixture,
