@@ -41,11 +41,18 @@ Verify that such a key does nothing new.
 
 7. Open a page that does not use Command+K. Click it and press Command+K. Verify that the command palette opens one time.
 8. Open a page with its own Command+K. Click it and press Command+K. Verify that only the page reacts.
-9. Repeat steps 7 and 8 with focus in an iframe from another site.
+9. Repeat steps 7 and 8 with a text field in an iframe from another site.
+   Verify that the first click puts the cursor in the field.
    Verify that the palette opens once only when the frame does not use Command+K.
 10. Press Command+K and navigate the page at once. Verify that no command runs on the new page.
 11. Show the same streamed page in a second client. Check for **This page is in another window**.
     Press Command+K in the first one. Verify that the palette opens only there.
+
+**First click from a web client**
+
+- Open a page with two buttons in **This computer**. Open the same page in a smaller web client.
+- When the web client shows the page and accepts input, click the second button once.
+- Verify that only the second button responds. Verify that the desktop page keeps its size.
 
 **Editing keys**
 

@@ -327,7 +327,7 @@ export class GuestDriver {
       if (this.#closed) return;
       this.#emit("fence_drained", { epoch });
       this.#draining = false;
-      if (this.#humanActive) this.#input.replay(this.#guest);
+      if (this.#humanActive) this.#input.replay(this.#guest, this.#fence);
     } catch {
       this.#draining = true;
     }

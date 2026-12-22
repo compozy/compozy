@@ -22,6 +22,8 @@ function makeGuest(
     close: vi.fn(),
     sendInputEvent: vi.fn(),
     setZoomFactor: vi.fn(),
+    getZoomFactor: vi.fn(() => 1),
+    mainFrame: { frames: [] as object[] },
   });
   const emit = vi.fn();
   const driver = new GuestDriver(contents as unknown as WebContents, emit, options);
@@ -385,6 +387,32 @@ it("lets the mouse of a command through while the operator's mouse is locked", a
   expect(stopped).toHaveLength(5);
   expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 3 });
   expect(emit).not.toHaveBeenCalledWith("human_input", expect.anything());
+});
+
+it("routes the first click through child frames before control changes again", async () => {
+  const pending = Promise.withResolvers<void>();
+  const send = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue({});
+  const { contents, driver, emit } = makeGuest(send, { modifiers: () => ["meta", "shift"] });
+  contents.mainFrame.frames.push({});
+  contents.getZoomFactor.mockReturnValue(1.5);
+  const event = { preventDefault: vi.fn() };
+  const point = { x: 60, y: 90, button: "left", clickCount: 1 };
+  contents.emit("before-mouse-event", event, { ...point, type: "mouseDown" });
+  contents.emit("before-mouse-event", event, { ...point, type: "mouseUp" });
+  expect(send).not.toHaveBeenCalled();
+  await driver.drain(2, { human: true });
+  const click = { x: 40, y: 60, button: "left", clickCount: 1, modifiers: 12 };
+  expect(send.mock.calls).toEqual([
+    ["Input.dispatchMouseEvent", { ...click, type: "mousePressed", buttons: 1 }],
+    ["Input.dispatchMouseEvent", { ...click, type: "mouseReleased", buttons: 0 }],
+  ]);
+  expect(contents.sendInputEvent).not.toHaveBeenCalled();
+  const drain = driver.drain(3, { active: true });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(emit).not.toHaveBeenCalledWith("fence_drained", { epoch: 3 });
+  pending.resolve();
+  await drain;
+  expect(emit).toHaveBeenCalledWith("fence_drained", { epoch: 3 });
 });
 
 it("delivers the first free press once after the daemon confirms a human writer", async () => {

@@ -1,7 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { useBrowserPageEvents } from "./use-browser-page-events";
@@ -253,7 +253,8 @@ export function useHeadlessBrowserSurface({
   const canInput = canType && !paintSignal?.aborted;
   const { send } = stream;
   const { width, height, mode } = viewport;
-  useEffect(() => {
+  // Install the listeners before the browser paints the first interactive frame.
+  useLayoutEffect(() => {
     const el = canvas.current;
     if (!el || !canType || !keyboard.current || !paintSignal || paintSignal.aborted) return;
     const dispose = installBrowserInput(el, { width, height, mode }, send, keyboard.current, {

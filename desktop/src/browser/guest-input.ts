@@ -5,6 +5,7 @@ import {
   type BrowserPress,
   type LegacyBrowserPress,
 } from "./browser-keymap";
+import type { GuestFence } from "./guest-fence";
 import type { ModifierKey } from "./modifier-keys";
 import { isBrowserShortcut } from "./renderer-bridge";
 
@@ -90,6 +91,26 @@ const commandEvents = new Map<unknown, CommandMouse["type"]>([
   ["mouseReleased", "mouseUp"],
   ["mouseMoved", "mouseMove"],
 ]);
+
+// Chromium hit-tests a debugger click across frame boundaries. Electron sends a replay
+// through sendInputEvent to the main frame, even when the operator clicked a child frame.
+function frameMouse(input: Electron.MouseInputEvent, zoom: number) {
+  const { button = "left", modifiers = [] } = input;
+  const pressed = input.type === "mouseDown";
+  return {
+    type: pressed ? "mousePressed" : "mouseReleased",
+    x: input.x / zoom,
+    y: input.y / zoom,
+    button,
+    buttons: pressed ? { left: 1, right: 2, middle: 4 }[button] : 0,
+    clickCount: input.clickCount ?? 1,
+    modifiers:
+      (modifiers.includes("alt") ? 1 : 0) |
+      (modifiers.includes("control") ? 2 : 0) |
+      (modifiers.includes("meta") ? 4 : 0) |
+      (modifiers.includes("shift") ? 8 : 0),
+  };
+}
 
 // Keep both halves of a press while a takeover releases the previous writer's keys.
 export class GuestInput {
@@ -211,16 +232,24 @@ export class GuestInput {
     this.#pending.length = 0;
   }
 
-  replay(guest: WebContents) {
-    this.#replaying = true;
-    try {
-      for (const { input, delivers } of this.#pending.splice(0)) {
-        // The page can answer the input at once, and then its cause must exist.
-        if (delivers) this.#host.delivered(delivers);
-        guest.sendInputEvent(input);
+  replay(guest: WebContents, fence: GuestFence) {
+    for (const { input, delivers } of this.#pending.splice(0)) {
+      // The page can answer the input at once, and then its cause must exist.
+      if (delivers) this.#host.delivered(delivers);
+      if (
+        (input.type === "mouseDown" || input.type === "mouseUp") &&
+        guest.mainFrame.frames.length > 0 &&
+        guest.debugger.isAttached()
+      ) {
+        fence.replayMouse(frameMouse(input, guest.getZoomFactor()));
+        continue;
       }
-    } finally {
-      this.#replaying = false;
+      this.#replaying = true;
+      try {
+        guest.sendInputEvent(input);
+      } finally {
+        this.#replaying = false;
+      }
     }
   }
 }

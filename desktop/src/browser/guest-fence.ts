@@ -98,6 +98,15 @@ export class GuestFence {
     }
   }
 
+  /** A new writer must wait for the frame to receive the click of the operator. */
+  replayMouse(params: Params): void {
+    const command = this.#send("Input.dispatchMouseEvent", params);
+    this.add(command);
+    // A detached debugger can reject a click after dispatch. A retry could click twice.
+    const finish = () => this.delete(command);
+    void command.then(finish, finish);
+  }
+
   /** Waits for each command that no dialog interrupts. */
   settle(): Promise<void> {
     if (!this.#pending.size) return Promise.resolve();

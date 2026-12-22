@@ -25,6 +25,7 @@ import {
 import { expect, test, type DesktopInstance } from "../fixtures";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
 import {
+  browserPageOnScreen,
   browserRowPage,
   browserStripTab,
   clickBrowserRow,
@@ -308,6 +309,7 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   const [orders = "", ordersFrame = "", searchFrame = "", search = ""] = pages;
   const palette = product.getByTestId("os-command-palette");
   const osTabs = product.locator('[data-slot="os-tab"]');
+  const target = { desktop, product };
   const guestFor = (id: string) => product.locator(`[data-browser-guest="${id}"] webview`);
   // The native click can reach the cross-site frame after Playwright releases the mouse.
   const clickIn = async (id: string) => {
@@ -332,7 +334,7 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   ] as const) {
     await showDesktopPage(product, browser, id, pathname);
     await clickIn(id);
-    await pressCommand(product, "K");
+    await pressCommand(target, "K");
     await expect(palette).toBeVisible();
     await product.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
@@ -340,7 +342,7 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
 
   const osTabCount = await osTabs.count();
   await clickIn(ordersFrame);
-  await pressCommand(product, "T");
+  await pressCommand(target, "T");
   await expect(addressOf(browser)).toBeFocused();
   // Chromium routes the keys to the focused frame. Electron can report both host and guest as focused.
   await product.keyboard.type("orders");
@@ -360,12 +362,12 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   ] as const) {
     await showDesktopPage(product, browser, id, pathname);
     await clickIn(id);
-    await pressCommand(product, "K");
+    await pressCommand(target, "K");
     await expect(browserStripTab(browser, id)).toContainText("Own search");
     await expect(palette).toHaveCount(0);
   }
 
-  await pressCommand(product, "W");
+  await pressCommand(target, "W");
   await expect(browserStripTab(browser, search)).toHaveCount(0);
   await expect(browserStripTab(browser, searchFrame).getByRole("tab")).toHaveAttribute(
     "aria-selected",
@@ -373,7 +375,7 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   );
   await desktopPageOnScreen(product, searchFrame, "/search-frame");
   await clickIn(searchFrame);
-  await pressCommand(product, "T", { shift: true });
+  await pressCommand(target, "T", { shift: true });
   await expect(browserStripTab(browser, search).getByRole("tab")).toHaveAttribute(
     "aria-selected",
     "true"
@@ -592,7 +594,7 @@ test("shares an app page with a web client and keeps the size of the app", async
     // A new client shows All projects, so the link names the project of the page.
     const link = `/browser/${shared}?workspace=${encodeURIComponent(workspaceId)}`;
     await client.goto(runtime.url(link), { waitUntil: "domcontentloaded" });
-    const picture = appWindow(client, "browser").getByLabel("Browser page", { exact: true });
+    const picture = await browserPageOnScreen(appWindow(client, "browser"), blue, { fit: true });
     // The picture keeps the shape of the page in the app, also in a window of another shape. Its
     // bitmap has that shape only after a frame of the correct size, and then it accepts a click.
     const [width = 0, height = 0] = before;

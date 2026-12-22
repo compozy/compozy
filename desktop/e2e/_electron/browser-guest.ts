@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import type { DesktopInstance } from "./fixtures";
@@ -21,10 +24,23 @@ const macKeyCodes = { K: 40, T: 17, W: 13 };
  * that key has no native code.
  */
 export async function pressCommand(
-  product: Page,
+  { desktop, product }: { desktop: DesktopInstance; product: Page },
   letter: keyof typeof macKeyCodes,
   { shift = false }: { shift?: boolean } = {}
 ): Promise<void> {
+  // A synthetic Command+K can switch the active app on macOS. Send it to the focused frame.
+  if (process.platform === "darwin" && letter === "K" && !shift) {
+    const pid = desktop.app.process().pid;
+    if (!pid) throw new Error("The desktop app has no process ID.");
+    await promisify(execFile)("osascript", [
+      "-e",
+      `tell application "System Events"
+        if (unix id of first application process whose frontmost is true) is not ${pid} then error "The desktop app is not active."
+        keystroke "k" using command down
+      end tell`,
+    ]);
+    return;
+  }
   const cdp = await product.context().newCDPSession(product);
   const key = {
     code: `Key${letter}`,

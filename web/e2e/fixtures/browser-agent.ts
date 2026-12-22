@@ -197,12 +197,12 @@ export function browserRowPage(color: string, ...rows: string[]): string {
 /**
  * Waits until the operator sees the page of this color at its final size and can use it. While an
  * agent has control, the page takes no input and keeps the size that the agent uses. With
- * `agentControl`, the operator must see all of that page in the window.
+ * `fit`, the operator must see the whole page, even if another client sets its size.
  */
 export async function browserPageOnScreen(
   browser: Locator,
   color: string,
-  { agentControl = false } = {}
+  { agentControl = false, fit = agentControl } = {}
 ): Promise<Locator> {
   const canvas = browser.getByLabel("Browser page", { exact: true });
   const rgb = [1, 3, 5].map(index => Number.parseInt(color.slice(index, index + 2), 16));
@@ -215,7 +215,7 @@ export async function browserPageOnScreen(
           const page = element.getBoundingClientRect();
           const area = element.parentElement?.getBoundingClientRect();
           if (!area) return false;
-          if (expected.agentControl) {
+          if (expected.fit) {
             if (page.left < area.left - 2 || page.right > area.right + 2) return false;
             if (page.top < area.top - 2 || page.bottom > area.bottom + 2) return false;
           } else {
@@ -230,7 +230,7 @@ export async function browserPageOnScreen(
             expected.rgb.every((part, i) => Math.abs(part - (pixel[i] ?? 0)) < 12)
           );
         },
-        { rgb, agentControl }
+        { rgb, agentControl, fit }
       )
     )
     .toBe(true);
