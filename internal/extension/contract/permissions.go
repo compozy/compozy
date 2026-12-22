@@ -34,6 +34,7 @@ var consentByHostAPIMethod = map[string]string{
 	"browser/list":               permissionBrowserRead,
 	"browser/get":                permissionBrowserRead,
 	"browser/close":              permissionBrowserWrite,
+	"browser/reopen":             permissionBrowserWrite,
 	"browser/navigate":           permissionBrowserWrite,
 	"browser/snapshot":           permissionBrowserRead,
 	"browser/save_screenshot":    permissionBrowserWrite,

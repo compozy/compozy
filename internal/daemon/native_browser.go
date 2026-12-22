@@ -22,6 +22,7 @@ func (n *daemonNativeTools) browserToolBindings() map[toolspkg.ToolID]nativeTool
 		toolspkg.ToolIDBrowserList:           {call: n.browserCall, availability: availability},
 		toolspkg.ToolIDBrowserGet:            {call: n.browserCall, availability: availability},
 		toolspkg.ToolIDBrowserClose:          {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserReopen:         {call: n.browserCall, availability: availability},
 		toolspkg.ToolIDBrowserNavigate:       {call: n.browserCall, availability: availability},
 		toolspkg.ToolIDBrowserControl:        {call: n.browserCall, availability: availability},
 		toolspkg.ToolIDBrowserSnapshot:       {call: n.browserCall, availability: availability},
@@ -47,7 +48,7 @@ func browserToolFailure(err error, phase string, mutating bool) *browser.Error {
 		retry = true
 	case browser.ErrorCodeDisabled, browser.ErrorCodeInvalidRequest, browser.ErrorCodePermissionDenied,
 		browser.ErrorCodeControlAgentConflict, browser.ErrorCodeControlHuman, browser.ErrorCodeLoginRequestPending,
-		browser.ErrorCodeAnnotating, browser.ErrorCodeDevToolsOpen, browser.ErrorCodeTabNotFound,
+		browser.ErrorCodeAnnotating, browser.ErrorCodeDevToolsOpen, browser.ErrorCodeTabNotFound, browser.ErrorCodeTabNotReopenable,
 		browser.ErrorCodeTabLimitReached, browser.ErrorCodeNoFileChooser,
 		browser.ErrorCodeProfileRuntimeConflict, browser.ErrorCodeSecretOriginMismatch:
 		committed = false
@@ -97,6 +98,26 @@ func browserNativeError(id toolspkg.ToolID, phase string, err error) error {
 		logKeyPhase:                 failure.Phase,
 		"retryable":                 refusal.Retryable,
 		"effect_may_have_committed": *failure.EffectMayHaveCommitted,
+	}
+	if failure.Reason != "" {
+		details["reason"] = failure.Reason
+	}
+	if failure.Limit > 0 {
+		details["limit"] = failure.Limit
+		details["scope"] = failure.Scope
+		details["own_tab_ids"] = failure.OwnTabIDs
+	}
+	if failure.Awake != nil {
+		details["awake"] = *failure.Awake
+	}
+	if failure.ReleaseAfterSeconds > 0 {
+		details["release_after_seconds"] = failure.ReleaseAfterSeconds
+	}
+	if failure.HeldBy != "" {
+		details["held_by"] = failure.HeldBy
+	}
+	if failure.Cause != "" {
+		details["cause"] = failure.Cause
 	}
 	partial, encodeErr := structuredResult(details, string(failure.Code))
 	if encodeErr != nil {

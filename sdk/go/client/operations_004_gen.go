@@ -10,6 +10,58 @@ import (
 	"strings"
 )
 
+// BrowserDownloads List tab downloads
+func (c *Client) BrowserDownloads(ctx context.Context, params BrowserDownloadsParams) (*DownloadList, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out DownloadList
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserEvaluateParams carries the path, query, and header parameters.
+type BrowserEvaluateParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserEvaluate Browser evaluate
+func (c *Client) BrowserEvaluate(ctx context.Context, params BrowserEvaluateParams, body EvaluateRequest) (*EvaluateResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/evaluate"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out EvaluateResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserFindParams carries the path, query, and header parameters.
+type BrowserFindParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserFind Find text on the current page
 func (c *Client) BrowserFind(ctx context.Context, params BrowserFindParams, body FindRequest) (*FindResult, error) {
 	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/find"
@@ -373,70 +425,6 @@ func (c *Client) BrowserJournalList(ctx context.Context, params BrowserJournalLi
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out JournalPage
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserJournalListAllParams carries the path, query, and header parameters.
-type BrowserJournalListAllParams struct {
-	Kind          *string `url:"kind"`
-	TabID         *string `url:"tab_id"`
-	SessionID     *string `url:"session_id"`
-	Q             *string `url:"q"`
-	Since         *string `url:"since"`
-	Until         *string `url:"until"`
-	ActorKind     *string `url:"actor_kind"`
-	Outcome       *string `url:"outcome"`
-	Cursor        *string `url:"cursor"`
-	Limit         *int    `url:"limit"`
-	Profile       *string `url:"profile"`
-	AllWorkspaces bool    `url:"all_workspaces"`
-}
-
-// BrowserJournalListAll Browser journal list across all projects and User
-func (c *Client) BrowserJournalListAll(ctx context.Context, params BrowserJournalListAllParams) (*JournalPage, error) {
-	path := "/api/browser-journal"
-	query := url.Values{}
-	if params.Kind != nil {
-		query.Set("kind", *params.Kind)
-	}
-	if params.TabID != nil {
-		query.Set("tab_id", *params.TabID)
-	}
-	if params.SessionID != nil {
-		query.Set("session_id", *params.SessionID)
-	}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.Since != nil {
-		query.Set("since", *params.Since)
-	}
-	if params.Until != nil {
-		query.Set("until", *params.Until)
-	}
-	if params.ActorKind != nil {
-		query.Set("actor_kind", *params.ActorKind)
-	}
-	if params.Outcome != nil {
-		query.Set("outcome", *params.Outcome)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	query.Set("all_workspaces", strconv.FormatBool(params.AllWorkspaces))
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}

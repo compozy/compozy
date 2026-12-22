@@ -33,10 +33,14 @@ type ControlResult struct {
 	Control ControlState `json:"control"`
 }
 type CloseResult struct {
-	TabID  string `json:"tab_id"`
-	Closed bool   `json:"closed"`
+	Tab    *TabSnapshot `json:"tab,omitempty"`
+	TabID  string       `json:"tab_id"`
+	Closed bool         `json:"closed"`
 }
 type StatusResult struct {
+	Awake         int             `json:"awake"`
+	Asleep        int             `json:"asleep"`
+	Limit         int             `json:"limit"`
 	Engine        EngineStatus    `json:"engine"`
 	DesktopBridge bool            `json:"desktop_bridge"`
 	ActiveTabs    int             `json:"active_tabs"`
@@ -228,9 +232,8 @@ func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []
 		return m.List(ctx, a, r)
 	case opGet:
 		return m.Get(ctx, a, id)
-	case opClose:
-		err := m.Close(ctx, a, id)
-		return CloseResult{id, err == nil}, err
+	case opClose, "bulk-close", "reopen", "reopen-latest", "update", "login-list", "catalog-stream":
+		return m.executeCatalog(ctx, a, op, id, raw)
 	case opNavigate:
 		var r NavigateRequest
 		if err := decodeInput(raw, &r); err != nil {
@@ -323,7 +326,7 @@ func AllowsApp(op string) bool {
 		opOpen,
 		"list",
 		opGet,
-		opClose,
+		opClose, "bulk-close", "reopen", "reopen-latest", "update",
 		opNavigate,
 		"attach-ticket",
 		"stream",

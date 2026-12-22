@@ -85,6 +85,7 @@ var HostAPIBrowserOpenContract = HostAPIMethodContract[BrowserOpenParams, Browse
 var HostAPIBrowserListContract = HostAPIMethodContract[BrowserListParams, BrowserTabPage]{Method: HostAPIMethodBrowserList}
 var HostAPIBrowserGetContract = HostAPIMethodContract[BrowserGetParams, BrowserTabSnapshot]{Method: HostAPIMethodBrowserGet}
 var HostAPIBrowserCloseContract = HostAPIMethodContract[BrowserCloseParams, BrowserCloseResult]{Method: HostAPIMethodBrowserClose}
+var HostAPIBrowserReopenContract = HostAPIMethodContract[BrowserReopenParams, BrowserTabSnapshot]{Method: HostAPIMethodBrowserReopen}
 var HostAPIBrowserNavigateContract = HostAPIMethodContract[BrowserNavigateParams, BrowserNavigateResult]{Method: HostAPIMethodBrowserNavigate}
 var HostAPIBrowserSnapshotContract = HostAPIMethodContract[BrowserSnapshotParams, BrowserSnapshotResult]{Method: HostAPIMethodBrowserSnapshot}
 var HostAPIBrowserSaveScreenshotContract = HostAPIMethodContract[BrowserSaveScreenshotParams, BrowserSaveScreenshotResult]{Method: HostAPIMethodBrowserSaveScreenshot}

@@ -4,14 +4,58 @@ package contracts
 
 import "time"
 
+type BrowserActParams struct {
+	WorkspaceID string          `json:"workspace_id"`
+	TabID       string          `json:"tab_id"`
+	Action      string          `json:"action"`
+	Ref         string          `json:"ref,omitempty"`
+	Selector    string          `json:"selector,omitempty"`
+	X           *float64        `json:"x,omitempty"`
+	Y           *float64        `json:"y,omitempty"`
+	Text        *string         `json:"text,omitempty"`
+	Values      []string        `json:"values,omitempty"`
+	SourceRef   string          `json:"source_ref,omitempty"`
+	TargetRef   string          `json:"target_ref,omitempty"`
+	Key         string          `json:"key,omitempty"`
+	Modifiers   []string        `json:"modifiers,omitempty"`
+	DeltaX      *float64        `json:"delta_x,omitempty"`
+	DeltaY      *float64        `json:"delta_y,omitempty"`
+	Viewport    *Viewport       `json:"viewport,omitempty"`
+	Zoom        *float64        `json:"zoom,omitempty"`
+	ColorScheme string          `json:"color_scheme,omitempty"`
+	Dialog      *DialogResponse `json:"dialog,omitempty"`
+	TimeoutMS   int             `json:"timeout_ms,omitempty"`
+}
+
+type BrowserActResult struct {
+	PopupTabID          string        `json:"popup_tab_id,omitempty"`
+	Outcome             ActionOutcome `json:"outcome,omitempty"`
+	ErrorCode           ErrorCode     `json:"error_code,omitempty"`
+	HumanActionRequired bool          `json:"human_action_required,omitempty"`
+	TabID               string        `json:"tab_id"`
+	Action              string        `json:"action"`
+	URL                 string        `json:"url"`
+	Title               string        `json:"title"`
+	OK                  bool          `json:"ok"`
+	DialogPending       bool          `json:"dialog_pending,omitempty"`
+	Epoch               uint64        `json:"epoch"`
+}
+
+type BrowserBulkCloseResult struct {
+	Closed []string       `json:"closed"`
+	Failed []CloseFailure `json:"failed"`
+}
+
 type BrowserCloseParams struct {
+	Mine        bool   `json:"mine,omitempty"`
 	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id"`
+	TabID       string `json:"tab_id,omitempty"`
 }
 
 type BrowserCloseResult struct {
-	TabID  string `json:"tab_id"`
-	Closed bool   `json:"closed"`
+	Tab    *BrowserTabSnapshot `json:"tab,omitempty"`
+	TabID  string              `json:"tab_id"`
+	Closed bool                `json:"closed"`
 }
 
 type BrowserGetParams struct {
@@ -60,25 +104,32 @@ type BrowserJournalPage struct {
 }
 
 type BrowserListParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	Cursor      string `json:"cursor,omitempty"`
-	Limit       int    `json:"limit,omitempty"`
+	Mine             bool    `json:"mine,omitempty"`
+	SessionID        *string `json:"session_id,omitempty"`
+	CreatorSessionID string  `json:"creator_session_id,omitempty"`
+	Group            string  `json:"group,omitempty"`
+	State            string  `json:"state,omitempty"`
+	Closed           bool    `json:"closed,omitempty"`
+	WorkspaceID      string  `json:"workspace_id"`
+	Cursor           string  `json:"cursor,omitempty"`
+	Limit            int     `json:"limit,omitempty"`
 }
 
 type BrowserLoginRequestRecord struct {
-	ID                 string    `json:"request_id"`
-	TabID              string    `json:"tab_id"`
-	SessionID          string    `json:"session_id"`
-	Status             string    `json:"status"`
-	DeliveryMode       string    `json:"delivery_mode"`
-	DeliveryState      string    `json:"delivery_state"`
-	DeadlineAt         time.Time `json:"deadline_at"`
-	Reason             string    `json:"reason"`
-	ExpectedURLPattern string    `json:"expected_url_pattern"`
-	TimeoutSeconds     int       `json:"timeout_seconds"`
-	Outcome            string    `json:"outcome,omitempty"`
-	URL                string    `json:"url"`
-	Title              string    `json:"title"`
+	CloseReason        CloseReason `json:"close_reason,omitempty"`
+	ID                 string      `json:"request_id"`
+	TabID              string      `json:"tab_id"`
+	SessionID          string      `json:"session_id"`
+	Status             string      `json:"status"`
+	DeliveryMode       string      `json:"delivery_mode"`
+	DeliveryState      string      `json:"delivery_state"`
+	DeadlineAt         time.Time   `json:"deadline_at"`
+	Reason             string      `json:"reason"`
+	ExpectedURLPattern string      `json:"expected_url_pattern"`
+	TimeoutSeconds     int         `json:"timeout_seconds"`
+	Outcome            string      `json:"outcome,omitempty"`
+	URL                string      `json:"url"`
+	Title              string      `json:"title"`
 }
 
 type BrowserLogsParams struct {
@@ -161,41 +212,15 @@ type BrowserProfilesResult struct {
 	Profiles []BrowserProfileSummary `json:"profiles"`
 }
 
+type BrowserReopenParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+}
+
 type BrowserRequestLoginParams struct {
 	WorkspaceID        string `json:"workspace_id"`
 	TabID              string `json:"tab_id"`
 	Reason             string `json:"reason"`
 	ExpectedURLPattern string `json:"expected_url_pattern,omitempty"`
 	TimeoutSeconds     int    `json:"timeout_seconds,omitempty"`
-}
-
-type BrowserSaveScreenshotParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id"`
-}
-
-type BrowserSaveScreenshotResult struct {
-	TabID          string `json:"tab_id"`
-	ArtifactID     string `json:"artifact_id"`
-	ArtifactURL    string `json:"artifact_url"`
-	ScreenshotPath string `json:"screenshot_path"`
-}
-
-type BrowserSnapshotParams struct {
-	WorkspaceID  string `json:"workspace_id"`
-	TabID        string `json:"tab_id"`
-	IncludeImage bool   `json:"include_image,omitempty"`
-	MaxBytes     int    `json:"max_bytes,omitempty"`
-}
-
-type BrowserSnapshotResult struct {
-	TabID       string   `json:"tab_id"`
-	Generation  uint64   `json:"generation"`
-	URL         string   `json:"url"`
-	Title       string   `json:"title"`
-	Viewport    Viewport `json:"viewport"`
-	VisibleText string   `json:"visible_text"`
-	Tree        string   `json:"tree"`
-	Omitted     []string `json:"omitted"`
-	Image       []uint8  `json:"image,omitempty"`
 }

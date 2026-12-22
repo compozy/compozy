@@ -60,6 +60,7 @@ type BrowserLoginRequest struct {
 	DeadlineAt         int64          `json:"deadline_at"`
 	ResolvedAt         sql.NullInt64  `json:"resolved_at"`
 	ResolvedByActorID  sql.NullString `json:"resolved_by_actor_id"`
+	CloseReason        string         `json:"close_reason"`
 }
 
 type BrowserProfile struct {
@@ -106,6 +107,24 @@ type BrowserTab struct {
 	Background            sql.NullInt64  `json:"background"`
 	LastUrlFailed         sql.NullInt64  `json:"last_url_failed"`
 	RequestedRuntime      sql.NullString `json:"requested_runtime"`
+	AnchorSessionID       string         `json:"anchor_session_id"`
+	HomeSessionID         sql.NullString `json:"home_session_id"`
+	Position              int64          `json:"position"`
+	Pinned                int64          `json:"pinned"`
+	Muted                 int64          `json:"muted"`
+	FaviconUrl            string         `json:"favicon_url"`
+	ShelvedAt             sql.NullInt64  `json:"shelved_at"`
+	CloseReason           string         `json:"close_reason"`
+	Revision              int64          `json:"revision"`
+	Life                  int64          `json:"life"`
+}
+
+type BrowserTabGroup struct {
+	ProfileID     string `json:"profile_id"`
+	HomeSessionID string `json:"home_session_id"`
+	CreatorKey    string `json:"creator_key"`
+	Color         int64  `json:"color"`
+	Seq           int64  `json:"seq"`
 }
 
 type LegacyImport struct {

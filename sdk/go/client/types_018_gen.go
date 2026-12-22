@@ -7,6 +7,30 @@ import (
 	"time"
 )
 
+// ObserveFailureHealthPayload is a daemon API value.
+type ObserveFailureHealthPayload struct {
+	Status string                        `json:"status"`
+	Total  int                           `json:"total"`
+	ByKind map[FailureKind]int           `json:"by_kind,omitempty"`
+	Recent []SessionFailureHealthPayload `json:"recent,omitempty"`
+}
+
+// ObserveHealthPayload is a daemon API value.
+type ObserveHealthPayload struct {
+	Status             string                          `json:"status"`
+	UptimeSeconds      int64                           `json:"uptime_seconds"`
+	ActiveSessions     int                             `json:"active_sessions"`
+	ActiveAgents       int                             `json:"active_agents"`
+	GlobalDBSizeBytes  int64                           `json:"global_db_size_bytes"`
+	SessionDBSizeBytes int64                           `json:"session_db_size_bytes"`
+	Persistence        ObservePersistenceHealthPayload `json:"persistence"`
+	Retention          ObserveRetentionHealthPayload   `json:"retention"`
+	Failures           ObserveFailureHealthPayload     `json:"failures"`
+	AgentProbes        []AgentProbeHealthPayload       `json:"agent_probes,omitempty"`
+	Activities         []SessionActivityHealthPayload  `json:"activities,omitempty"`
+	Version            string                          `json:"version"`
+}
+
 // ObserveOverviewPayload is a daemon API value.
 type ObserveOverviewPayload struct {
 	SchemaVersion  string                      `json:"schema_version"`
@@ -102,6 +126,7 @@ type OpenAppEffect struct {
 
 // OpenRequest is a daemon API value.
 type OpenRequest struct {
+	SessionID      *string     `json:"session_id,omitempty"`
 	URL            string      `json:"url"`
 	BrowserProfile string      `json:"browser_profile"`
 	Ephemeral      bool        `json:"ephemeral"`

@@ -62,6 +62,11 @@ type AgentPreStartPayload struct {
 	Model           string    `json:"model,omitempty"`
 }
 
+type AgentRef struct {
+	SessionID string `json:"session_id"`
+	Label     string `json:"label"`
+}
+
 type AgentSoulConfigProvenancePayload struct {
 	Digest                 string `json:"digest"`
 	Source                 string `json:"source,omitempty"`
@@ -245,12 +250,6 @@ type AgentSoulSnapshotResolvedPayload struct {
 }
 
 type AgentSoulValidateParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-	Body        string `json:"body,omitempty"`
-}
-
-type AgentSoulValidateRequest struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name,omitempty"`
 	Body        string `json:"body,omitempty"`

@@ -7,6 +7,58 @@ import (
 	"time"
 )
 
+// Inspection is a daemon API value.
+type Inspection struct {
+	ChainRoot     MoveIdentity
+	Session       MoveSessionSummary
+	RepositoryKey string
+	OriginURL     string
+	Checkout      Worktree
+	Git           MoveEstimate
+	Ignored       *IgnoredMoveInventory
+	Writers       []MoveWriter
+	Monitors      []MoveMonitor
+	Request       *SessionMoveRequest
+	SigningKID    string `json:"source_signing_kid"`
+}
+
+// InstallExtensionRequest is a daemon API value.
+type InstallExtensionRequest struct {
+	Enable           bool                                  `json:"enable,omitzero"`
+	Scope            string                                `json:"scope,omitempty"`
+	WorkspaceID      string                                `json:"workspace_id,omitempty"`
+	Profile          string                                `json:"profile,omitempty"`
+	Inputs           map[string]Value                      `json:"inputs,omitempty"`
+	ExpectedDigest   string                                `json:"expected_digest,omitempty"`
+	Source           InstallExtensionSource                `json:"source"`
+	Ref              string                                `json:"ref"`
+	Version          string                                `json:"version,omitempty"`
+	Asset            string                                `json:"asset,omitempty"`
+	AllowUnverified  bool                                  `json:"allow_unverified,omitzero"`
+	Replace          bool                                  `json:"replace,omitzero"`
+	WithDependencies bool                                  `json:"with_dependencies,omitzero"`
+	Dependencies     map[string]ExtensionDependencyConsent `json:"dependencies,omitempty"`
+}
+
+// InstallExtensionResponse is a daemon API value.
+type InstallExtensionResponse struct {
+	EnableError           *ExtensionEnableError `json:"enable_error,omitzero"`
+	Extension             ExtensionPayload      `json:"extension"`
+	DependenciesInstalled []string              `json:"dependencies_installed,omitempty"`
+}
+
+// InstallExtensionSource is a daemon API value.
+type InstallExtensionSource string
+
+// Inventory is a daemon API value.
+type Inventory struct {
+	Runtimes    []Snapshot `json:"runtimes"`
+	GeneratedAt time.Time  `json:"generated_at"`
+}
+
+// InvokeStatus is a daemon API value.
+type InvokeStatus string
+
 // JobPayload is a daemon API value.
 type JobPayload struct {
 	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
@@ -220,6 +272,11 @@ type LogTailStatusPayload struct {
 	Status    string `json:"status"`
 }
 
+// LoginPage is a daemon API value.
+type LoginPage struct {
+	Requests []PendingLogin `json:"requests"`
+}
+
 // LoginRequest is a daemon API value.
 type LoginRequest struct {
 	Reason             string `json:"reason"`
@@ -234,19 +291,20 @@ type LoginResolution struct {
 
 // LoginResult is a daemon API value.
 type LoginResult struct {
-	ID                 string    `json:"request_id"`
-	TabID              string    `json:"tab_id"`
-	SessionID          string    `json:"session_id"`
-	Status             string    `json:"status"`
-	DeliveryMode       string    `json:"delivery_mode"`
-	DeliveryState      string    `json:"delivery_state"`
-	DeadlineAt         time.Time `json:"deadline_at"`
-	Reason             string    `json:"reason"`
-	ExpectedURLPattern string    `json:"expected_url_pattern"`
-	TimeoutSeconds     int       `json:"timeout_seconds"`
-	Outcome            string    `json:"outcome,omitempty"`
-	URL                string    `json:"url"`
-	Title              string    `json:"title"`
+	CloseReason        CloseReason `json:"close_reason,omitempty"`
+	ID                 string      `json:"request_id"`
+	TabID              string      `json:"tab_id"`
+	SessionID          string      `json:"session_id"`
+	Status             string      `json:"status"`
+	DeliveryMode       string      `json:"delivery_mode"`
+	DeliveryState      string      `json:"delivery_state"`
+	DeadlineAt         time.Time   `json:"deadline_at"`
+	Reason             string      `json:"reason"`
+	ExpectedURLPattern string      `json:"expected_url_pattern"`
+	TimeoutSeconds     int         `json:"timeout_seconds"`
+	Outcome            string      `json:"outcome,omitempty"`
+	URL                string      `json:"url"`
+	Title              string      `json:"title"`
 }
 
 // LogsListResponse is a daemon API value.
@@ -383,50 +441,4 @@ type LoopCatalogLastRunPayload struct {
 	BestGeneration *int64        `json:"best_generation,omitzero"`
 	BestScore      *float64      `json:"best_score,omitzero"`
 	CreatedAt      time.Time     `json:"created_at"`
-}
-
-// LoopCatalogResourceSpec is a daemon API value.
-type LoopCatalogResourceSpec struct {
-	UseWhen  string   `json:"use_when,omitempty"`
-	Keywords []string `json:"keywords,omitempty"`
-	Category string   `json:"category,omitempty"`
-}
-
-// LoopCatalogSourcePayload is a daemon API value.
-type LoopCatalogSourcePayload struct {
-	Kind  LoopSource `json:"kind"`
-	Layer string     `json:"layer"`
-}
-
-// LoopCatalogWorkspaceError is a daemon API value.
-type LoopCatalogWorkspaceError struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	Code        string `json:"code"`
-	Message     string `json:"message"`
-}
-
-// LoopCompletionState is a daemon API value.
-type LoopCompletionState string
-
-// LoopConfig is a daemon API value.
-type LoopConfig struct {
-	HumanGateEnabled  *bool                  `json:"human_gate_enabled,omitzero"`
-	ReattemptStrategy *LoopReattemptStrategy `json:"reattempt_strategy,omitzero"`
-	EnabledChecks     json.RawMessage        `json:"enabled_checks_json,omitempty"`
-	IterationCap      *int                   `json:"iteration_cap,omitzero"`
-	BudgetTokens      *int                   `json:"budget_tokens,omitzero"`
-	BudgetWallSec     *int                   `json:"budget_wall_sec,omitzero"`
-	BudgetOnExceeded  *LoopBudgetExceeded    `json:"budget_on_exceeded,omitzero"`
-	NoProgressWindow  *int                   `json:"no_progress_window,omitzero"`
-	FanOutWidth       *int                   `json:"fan_out_width,omitzero"`
-	GateMaxRevisions  *int                   `json:"gate_max_revisions,omitzero"`
-	RuntimeDefaults   *LoopRuntimeDefaults   `json:"runtime_defaults,omitzero"`
-	RuntimeRules      []LoopRuntimeRule      `json:"runtime_rules,omitempty"`
-	Environment       *LoopEnvironment       `json:"environment,omitzero"`
-}
-
-// LoopConfigResponse is a daemon API value.
-type LoopConfigResponse struct {
-	Config          *LoopConfig         `json:"config"`
-	EffectiveConfig LoopEffectiveConfig `json:"effective_config"`
 }

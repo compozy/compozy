@@ -81,6 +81,7 @@ var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionD
 	extensionprotocol.HostAPIMethodBrowserList:              {Reason: projectionReasonBrowserExcluded},
 	extensionprotocol.HostAPIMethodBrowserGet:               {Reason: projectionReasonBrowserExcluded},
 	extensionprotocol.HostAPIMethodBrowserClose:             {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserReopen:            {Reason: projectionReasonBrowserExcluded},
 	extensionprotocol.HostAPIMethodBrowserNavigate:          {Reason: projectionReasonBrowserExcluded},
 	extensionprotocol.HostAPIMethodBrowserSnapshot:          {Reason: projectionReasonBrowserExcluded},
 	extensionprotocol.HostAPIMethodBrowserSaveScreenshot:    {Reason: projectionReasonBrowserExcluded},
