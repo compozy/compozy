@@ -135,8 +135,7 @@ export function useNeedsYouQueue() {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     store.dismissSettled();
-    await store.reload();
-    setRefreshing(false);
+    await store.reload().finally(() => setRefreshing(false));
   }, [store]);
   return { snapshot, refreshing, refresh, dismissSettled: store.dismissSettled };
 }
@@ -160,9 +159,7 @@ export function useRequest(target: RequestTarget): { lookup: RequestLookup; retr
   // A notification can open the app before the computer connects. The next load tries again.
   const readAgain = needsRead && lookup.status === "unreachable" && loadedAt > read.loadedAt;
 
-  useEffect(() => {
-    if (readAgain) setRound(value => value + 1);
-  }, [readAgain, loadedAt]);
+  if (readAgain && round !== loadedAt) setRound(loadedAt);
 
   useEffect(() => {
     if (!needsRead) return;

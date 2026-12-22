@@ -67,7 +67,9 @@ type outboxFixture struct {
 	service  *push.Service
 	provider *pushProvider
 	computer store.ControlComputer
+	phone    outboxRegistration
 	now      time.Time
+	free     bool
 }
 
 func newOutboxFixture(t *testing.T) *outboxFixture {
@@ -85,8 +87,11 @@ func newOutboxFixture(t *testing.T) *outboxFixture {
 	}
 	f.service = f.newService()
 	db.SeedAccount(t, outboxAccount)
-	f.register(t, f.newPhone(t, outboxAccount, outboxPhone))
+	f.phone = f.newPhone(t, outboxAccount, outboxPhone)
+	f.register(t, f.phone)
 	db.SeedControlComputer(t, outboxAccount, "cmp_push", f.now)
+	db.Exec(t, `INSERT INTO %s.tunnels (computer_id, hostname, state, created_at)
+		VALUES ('cmp_push', 'push.compozy.run', 'active', $1)`, f.now)
 	if f.computer, err = cloud.ControlComputer(t.Context(), "cmp_push"); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +101,7 @@ func newOutboxFixture(t *testing.T) *outboxFixture {
 func (f *outboxFixture) newService() *push.Service {
 	return push.New(f.store, push.Config{
 		Now: func() time.Time { return f.now }, APNs: f.provider,
-		Entitled: func(context.Context, *store.Queries, string, time.Time) (bool, error) { return true, nil },
+		Entitled: func(context.Context, *store.Queries, string, time.Time) (bool, error) { return !f.free, nil },
 	})
 }
 
@@ -123,7 +128,7 @@ func (f *outboxFixture) newPhone(t *testing.T, account string, id remoteproto.De
 		t.Fatal(err)
 	}
 	return outboxRegistration{
-		principal: push.Principal{AccountID: account, DeviceID: id},
+		principal: push.Principal{AccountID: account, DeviceID: id, JKT: device.JKT, SessionID: "ds_" + string(id)},
 		input: remoteproto.PushRegistration{
 			Platform: remoteproto.PushPlatformAPNs, Environment: remoteproto.PushEnvironmentSandbox,
 			Token: "token-" + string(id), PushAttestation: attestation,
@@ -136,6 +141,30 @@ func (f *outboxFixture) register(t *testing.T, phone outboxRegistration) {
 	if err := f.service.Register(t.Context(), phone.principal, phone.input); err != nil {
 		t.Fatalf("Register(%s) = %v", phone.principal.DeviceID, err)
 	}
+}
+
+// removeScopes takes every scope of the phone on the relaying computer away.
+func (f *outboxFixture) removeScopes(t *testing.T) {
+	t.Helper()
+	if _, err := f.store.SetControlDeviceScopes(t.Context(), outboxPhone, f.computer.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *outboxFixture) turnRemoteAccessOff(t *testing.T) {
+	t.Helper()
+	f.db.Exec(t, "UPDATE %s.computers SET remote_enabled = false WHERE id = $1", string(f.computer.ID))
+}
+
+func (f *outboxFixture) limitComputer(t *testing.T) {
+	t.Helper()
+	f.db.Exec(t, "UPDATE %s.computers SET plan_limited = true WHERE id = $1", string(f.computer.ID))
+}
+
+// turnHostedRouteOff leaves the tunnel row that the hosted route setting leaves in the cloud.
+func (f *outboxFixture) turnHostedRouteOff(t *testing.T) {
+	t.Helper()
+	f.db.Exec(t, "UPDATE %s.tunnels SET state = 'deleted' WHERE computer_id = $1", string(f.computer.ID))
 }
 
 func (f *outboxFixture) epoch(t *testing.T, account string) int {
@@ -283,6 +312,26 @@ func TestPushOutbox(t *testing.T) {
 		f.expectSent(t)
 	})
 
+	// Business Rule 27: the computer can relay from an older snapshot, so the cloud checks the current state.
+	for _, test := range []struct {
+		name string
+		end  func(*outboxFixture, *testing.T)
+	}{
+		{"the phone loses its scopes", (*outboxFixture).removeScopes},
+		{"the owner turns remote access off", (*outboxFixture).turnRemoteAccessOff},
+		{"the plan limits the computer", (*outboxFixture).limitComputer},
+		{"the owner turns the hosted route off", (*outboxFixture).turnHostedRouteOff},
+	} {
+		t.Run("Should drop a relay after "+test.name, func(t *testing.T) {
+			t.Parallel()
+			f := newOutboxFixture(t)
+			test.end(f, t)
+			f.relay(t, notification(needsYou, "a", 1), dropped, remoteproto.PushReasonNotEligible)
+			f.deliver(t)
+			f.expectSent(t)
+		})
+	}
+
 	t.Run("Should refuse readable text in place of an encrypted preview", func(t *testing.T) {
 		t.Parallel()
 		f := newOutboxFixture(t)
@@ -378,6 +427,73 @@ func TestPushOutbox(t *testing.T) {
 		f.expectSent(t, alert.EventID, alert.EventID)
 	})
 
+	for _, test := range []struct {
+		name, reason string
+		end          func(*testing.T, *outboxFixture)
+	}{
+		{"the computer is unlinked", remoteproto.PushReasonNotEligible, func(t *testing.T, f *outboxFixture) {
+			t.Helper()
+			if err := f.store.UnlinkControlComputer(t.Context(), f.computer, f.now); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"the account is suspended", remoteproto.PushReasonNotEligible, func(t *testing.T, f *outboxFixture) {
+			t.Helper()
+			f.db.Exec(t, "UPDATE %s.accounts SET state = 'suspended', suspended_at = $2 WHERE id = $1",
+				outboxAccount, f.now)
+		}},
+		{"the phone loses its scopes", remoteproto.PushReasonNotEligible, func(t *testing.T, f *outboxFixture) {
+			t.Helper()
+			f.removeScopes(t)
+		}},
+		{"the owner turns remote access off", remoteproto.PushReasonNotEligible, func(t *testing.T, f *outboxFixture) {
+			t.Helper()
+			f.turnRemoteAccessOff(t)
+		}},
+		{"the plan limits the computer", remoteproto.PushReasonNotEligible, func(t *testing.T, f *outboxFixture) {
+			t.Helper()
+			f.limitComputer(t)
+		}},
+		{"the owner turns the hosted route off", remoteproto.PushReasonNotEligible, func(
+			t *testing.T, f *outboxFixture,
+		) {
+			t.Helper()
+			f.turnHostedRouteOff(t)
+		}},
+		{"the plan ends", remoteproto.PushReasonPlanRequired, func(_ *testing.T, f *outboxFixture) {
+			f.free = true
+		}},
+		{"the owner turns the kind off", remoteproto.PushReasonKindDisabled, func(t *testing.T, f *outboxFixture) {
+			t.Helper()
+			f.db.Exec(t, "UPDATE %s.push_registrations SET needs_you = false")
+		}},
+		{"the owner mutes the computer", remoteproto.PushReasonComputerMuted, func(t *testing.T, f *outboxFixture) {
+			t.Helper()
+			f.db.Exec(t, "UPDATE %s.push_registrations SET muted_computers = ARRAY[$1::text]", string(f.computer.ID))
+		}},
+	} {
+		t.Run("Should drop a retry after "+test.name, func(t *testing.T) {
+			// Business Rule 27: the cloud checks the access again before each send.
+			t.Parallel()
+			f := newOutboxFixture(t)
+			f.provider.answer(push.Result{Retry: true, Code: "503"})
+			alert := notification(needsYou, "a", 1)
+			f.relay(t, alert, queued, "")
+			f.deliver(t)
+			f.expectSent(t, alert.EventID)
+			f.provider.answer(push.Result{Accepted: true})
+
+			test.end(t, f)
+			f.now = f.now.Add(5 * time.Second)
+			f.deliver(t)
+			f.expectSent(t, alert.EventID)
+			f.expectOutcome(t, alert.EventID, dropped, test.reason)
+			if kept := f.count(t, "SELECT count(*) FROM %s.push_outbox WHERE payload IS NOT NULL"); kept != 0 {
+				t.Fatalf("%d dropped rows still hold a payload", kept)
+			}
+		})
+	}
+
 	t.Run("Should forget a token that the push service rejects as unregistered", func(t *testing.T) {
 		t.Parallel()
 		f := newOutboxFixture(t)
@@ -402,6 +518,47 @@ func TestPushOutbox(t *testing.T) {
 		}
 		f.relay(t, notification(needsYou, "b", 2), dropped, remoteproto.PushReasonNotRegistered)
 	})
+
+	for _, test := range []struct {
+		name string
+		want error
+		end  func(*testing.T, *outboxFixture)
+	}{
+		{"the phone signs out", push.ErrUnauthorized, func(t *testing.T, f *outboxFixture) {
+			t.Helper()
+			if err := f.store.Transaction(t.Context(), func(q *store.Queries) error {
+				if err := q.RevokeDeviceSessions(t.Context(), string(outboxPhone), f.now); err != nil {
+					return err
+				}
+				return q.SignOutDevice(t.Context(), outboxAccount, outboxPhone, f.now)
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"the account is suspended", push.ErrAccountSuspended, func(t *testing.T, f *outboxFixture) {
+			t.Helper()
+			f.db.Exec(t, "UPDATE %s.accounts SET state = 'suspended'")
+			f.db.Exec(t, "DELETE FROM %s.push_registrations")
+		}},
+		{"the account deletion starts", push.ErrAccountDeleting, func(t *testing.T, f *outboxFixture) {
+			t.Helper()
+			f.db.Exec(t, "UPDATE %s.accounts SET state = 'deleting'")
+			f.db.Exec(t, "DELETE FROM %s.push_registrations")
+		}},
+	} {
+		t.Run("Should refuse a registration that authenticated before "+test.name, func(t *testing.T) {
+			// Business Rule 6 and Invariant 17: a late request must not restore a deleted registration.
+			t.Parallel()
+			f := newOutboxFixture(t)
+			test.end(t, f)
+			if err := f.service.Register(t.Context(), f.phone.principal, f.phone.input); !errors.Is(err, test.want) {
+				t.Fatalf("Register() = %v, want %v", err, test.want)
+			}
+			if kept := f.count(t, "SELECT count(*) FROM %s.push_registrations"); kept != 0 {
+				t.Fatalf("%d push registrations came back", kept)
+			}
+		})
+	}
 
 	t.Run("Should move a token to the account that registers it last", func(t *testing.T) {
 		t.Parallel()

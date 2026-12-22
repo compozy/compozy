@@ -84,9 +84,7 @@ func (s *Service) CompleteOAuth(ctx context.Context, cb Callback) (result Callba
 	if SupportedProvider(cb.Provider) {
 		defer func() {
 			if retErr != nil {
-				s.cfg.Metrics.Count("cloud_sign_ins_total", observe.Labels{
-					providerField: cb.Provider, "result": "error", "new_account": "false",
-				})
+				s.countSignIn(cb.Provider, resultError, false)
 			}
 		}()
 	}
@@ -100,6 +98,12 @@ func (s *Service) CompleteOAuth(ctx context.Context, cb Callback) (result Callba
 		return CallbackResult{}, errOAuthState
 	}
 	return s.completeCookieOAuth(ctx, cb)
+}
+
+func (s *Service) countSignIn(provider, result string, newAccount bool) {
+	s.cfg.Metrics.Count("cloud_sign_ins_total", observe.Labels{
+		providerField: provider, resultField: result, "new_account": strconv.FormatBool(newAccount),
+	})
 }
 
 // completeCookieOAuth finishes a browser, notice, or desktop activation attempt bound to a cookie.
@@ -233,9 +237,7 @@ func (s *Service) signIn(
 		}
 		if !retryIdentity(err) {
 			if err == nil {
-				s.cfg.Metrics.Count("cloud_sign_ins_total", observe.Labels{
-					providerField: identity.Provider, "result": "ok", "new_account": strconv.FormatBool(created),
-				})
+				s.countSignIn(identity.Provider, resultOK, created)
 				if created {
 					s.cfg.Metrics.Count("cloud_new_accounts_total", observe.Labels{providerField: identity.Provider})
 				}

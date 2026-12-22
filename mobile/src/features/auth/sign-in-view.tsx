@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/mobile_auth";
 import { useLocale } from "@compozy/i18n/react";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScopedTheme } from "uniwind";
@@ -80,14 +80,19 @@ function Welcome({
   const [shown, setShown] = useState(false);
   const ms = useSceneClock({ time, entrance, running: shown && !paused });
 
+  // The symbol or the timer shows the screen. The second one changes nothing.
+  const show = () => {
+    if (shown) return;
+    setShown(true);
+    onShown?.();
+  };
+  const showLate = useEffectEvent(show);
+
   useEffect(() => {
-    if (shown) {
-      onShown?.();
-      return;
-    }
-    const timer = setTimeout(() => setShown(true), SYMBOL_WAIT_MS);
+    if (shown) return;
+    const timer = setTimeout(() => showLate(), SYMBOL_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [shown, onShown]);
+  }, [shown]);
 
   // The sign-out notice belongs to the resting screen. A new attempt replaces it.
   const notice = state.status === "idle" ? signOutNotice : null;
@@ -109,7 +114,7 @@ function Welcome({
           <WelcomeArt
             stage={{ width: screen.width, screenHeight: screen.height, artHeight }}
             ms={ms}
-            onShown={() => setShown(true)}
+            onShown={show}
           />
         )}
         <View

@@ -26,6 +26,8 @@ const (
 var (
 	errComputerUpdateRequired = &Error{http.StatusConflict, "computer_update_required",
 		"Update Compozy on this computer to use it from a phone."}
+	errRouteNotAllowedForDeviceKind = &Error{http.StatusForbidden, "operation_not_allowed_for_device_kind",
+		"Phones connect only through the hosted route."}
 	errScopeNotAllowedForDeviceKind = &Error{http.StatusBadRequest, "scope_not_allowed_for_device_kind",
 		"Phones can hold only sessions:operate."}
 	errDeviceKindNotAllowed = &Error{http.StatusForbidden, "device_kind_not_allowed",
@@ -71,11 +73,17 @@ func (s *Service) reportControl(
 	)
 }
 
-// admitMobileGrant refuses a mobile grant for a computer that did not report the mobile gate
-// on its last control link connect. Other device kinds ignore capabilities.
-func admitMobileGrant(device store.ControlDevice, computer store.ControlComputer) error {
+// admitMobileGrant refuses a mobile grant for a route other than the hosted one (Business Rule 16),
+// and for a computer that did not report the mobile gate on its last control link connect.
+// Other device kinds use every route of the plan and ignore capabilities.
+func admitMobileGrant(
+	device store.ControlDevice, computer store.ControlComputer, route remoteproto.RouteKind,
+) error {
 	if deviceKind(device) != remoteproto.DeviceKindMobile {
 		return nil
+	}
+	if route != remoteproto.RouteCloud {
+		return errRouteNotAllowedForDeviceKind
 	}
 	if !slices.Contains(computer.Capabilities, remoteproto.CapabilityMobileGate) {
 		return errComputerUpdateRequired

@@ -82,13 +82,13 @@ shares the setup steps.
 | Needs update             | The computer runs a CompozyOS version that does not support the phone app.     | Update CompozyOS on that computer.                                                    |
 
 If a computer loses its link to Compozy Cloud for more than 5 minutes, the app shows **Can't confirm
-access to {computer}** and tries again. If the secure connection fails the certificate check, the
-app shows **Can't verify {computer}. The connection was blocked.** and sends no session data.
+access to \{computer\}** and tries again. If the secure connection fails the certificate check, the
+app shows **Can't verify \{computer\}. The connection was blocked.** and sends no session data.
 
 ### Approve a new phone
 
 Set `remote.require_device_approval = true` on a computer to approve each new phone before it
-connects. The phone shows **Waiting for approval on {computer}**. Approve it in the desktop app or
+connects. The phone shows **Waiting for approval on \{computer\}**. Approve it in the desktop app or
 from the CLI:
 
 ```sh
@@ -97,7 +97,7 @@ compozy remote devices approve dev_01JFA3M9K7TR
 ```
 
 The phone connects without another tap. If you deny the request, the phone shows
-**{computer} denied this phone.** A request expires after 10 minutes. The phone then shows
+**\{computer\} denied this phone.** A request expires after 10 minutes. The phone then shows
 **Approval expired. Try again.**
 
 ## Work with sessions

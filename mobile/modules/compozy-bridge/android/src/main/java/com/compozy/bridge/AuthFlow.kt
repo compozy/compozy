@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.browser.customtabs.ExperimentalEphemeralBrowsing
 import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 
@@ -45,7 +44,6 @@ class AuthFlow(private val context: Context, private val cloud: CloudSession) {
   }
 
   /** Opens a Custom Tab, ephemeral where the browser supports it (Business Rule 5). */
-  @androidx.annotation.OptIn(ExperimentalEphemeralBrowsing::class)
   fun open(activity: Activity?, url: String, ephemeral: Boolean) {
     val builder = CustomTabsIntent.Builder().setShowTitle(true)
     if (ephemeral) {

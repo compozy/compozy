@@ -15,7 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func AccountStatus(installation account.Installation) contract.AccountStatusResponse {
+func AccountStatus(installation *account.Installation) contract.AccountStatusResponse {
 	status := contract.AccountStatusResponse{
 		Gate:     installation.Gate,
 		State:    installation.State,
@@ -69,7 +69,7 @@ func (h *BaseHandlers) GetAccount(c *gin.Context) {
 			return
 		}
 	}
-	c.JSON(http.StatusOK, AccountStatus(h.Account.Status()))
+	c.JSON(http.StatusOK, AccountStatus(new(h.Account.Status())))
 }
 
 func (h *BaseHandlers) StartAccountLogin(c *gin.Context) {

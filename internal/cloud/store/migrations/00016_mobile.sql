@@ -129,6 +129,8 @@ CREATE TABLE provider_credentials (
     account_id text NOT NULL,
     refresh_token_enc bytea NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
+    -- The first time the account deletion could not open the credential.
+    unreadable_since timestamptz,
     PRIMARY KEY (provider, subject)
 );
 CREATE INDEX provider_credentials_account_idx ON provider_credentials (account_id);

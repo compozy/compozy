@@ -9,7 +9,7 @@ const mobileQueueEntryPath = mobilePromptRoute + "/queue/:queue_entry_id"
 // profile, set ACP options, edit label definitions, or read files outside the changed ones.
 var mobileManagementOperations = []MobileOperation{
 	// Session actions.
-	{Managed: true, Method: http.MethodPatch, Route: mobileSessionPath, Fields: []string{"name"}},
+	{Managed: true, Method: http.MethodPatch, Route: mobileSessionPath, Fields: []string{fieldName}},
 	{Managed: true, Method: http.MethodPost, Route: mobileSessionPath + "/pin", Fields: []string{}},
 	{Managed: true, Method: http.MethodDelete, Route: mobileSessionPath + "/pin", Fields: []string{}},
 	{
@@ -17,7 +17,7 @@ var mobileManagementOperations = []MobileOperation{
 		Method:  http.MethodPost,
 		Route:   mobileSessionPath + "/archive",
 		Fields:  []string{},
-		Query:   []string{"stop", "processes", "with_children"},
+		Query:   []string{"stop", fieldProcesses, fieldWithChildren},
 	},
 	{Managed: true, Method: http.MethodPost, Route: mobileSessionPath + "/unarchive", Fields: []string{}},
 	{
@@ -25,7 +25,7 @@ var mobileManagementOperations = []MobileOperation{
 		Method:  http.MethodDelete,
 		Route:   mobileSessionPath,
 		Fields:  []string{},
-		Query:   []string{"processes", "with_children"},
+		Query:   []string{fieldProcesses, fieldWithChildren},
 	},
 	{
 		Managed: true,
@@ -37,12 +37,12 @@ var mobileManagementOperations = []MobileOperation{
 		Managed: true,
 		Method:  http.MethodPost,
 		Route:   mobileSessionPath + "/resume-later",
-		Fields:  []string{"with_children"},
+		Fields:  []string{fieldWithChildren},
 	},
 	{Managed: true, Method: http.MethodPost, Route: mobileSessionPath + "/fork", Fields: []string{
-		"message_id",
-		"name",
-		"idempotency_key",
+		fieldMessageID,
+		fieldName,
+		fieldIdempotencyKey,
 		"expected_epoch",
 		"expected_generation",
 		"expected_max_sequence",
@@ -52,7 +52,7 @@ var mobileManagementOperations = []MobileOperation{
 	{Managed: true, Method: http.MethodGet, Route: "/api/session-labels"},
 	{Managed: true, Method: http.MethodGet, Route: mobileSessionPath + "/labels"},
 	{Managed: true, Method: http.MethodPatch, Route: mobileSessionPath + "/labels", Fields: []string{
-		"expected_revision",
+		fieldExpectedRevision,
 		"catalog_revision",
 		"add",
 		"remove",
@@ -63,13 +63,13 @@ var mobileManagementOperations = []MobileOperation{
 		Managed: true,
 		Method:  http.MethodPut,
 		Route:   mobileQueueEntryPath,
-		Fields:  []string{"text", "message_id", "idempotency_key"},
+		Fields:  []string{fieldText, fieldMessageID, fieldIdempotencyKey},
 	},
 	{
 		Managed: true,
 		Method:  http.MethodPost,
 		Route:   mobileQueueEntryPath + "/steer",
-		Fields:  []string{"text", "message_id", "idempotency_key", "expected_turn_id"},
+		Fields:  []string{fieldText, fieldMessageID, fieldIdempotencyKey, "expected_turn_id"},
 	},
 	{Managed: true, Method: http.MethodDelete, Route: mobileQueueEntryPath, Fields: []string{}},
 	// Runtime. The computer keeps the ACP options of the session, so a phone never sends them.
@@ -78,7 +78,7 @@ var mobileManagementOperations = []MobileOperation{
 		Managed: true,
 		Method:  http.MethodPut,
 		Route:   mobileSessionPath + "/runtime",
-		Fields:  []string{"expected_revision", "runtime"},
+		Fields:  []string{fieldExpectedRevision, "runtime"},
 		Nested:  map[string][]string{"runtime": {"provider", "model", "reasoning_effort", "speed"}},
 	},
 	{
@@ -86,15 +86,15 @@ var mobileManagementOperations = []MobileOperation{
 		Method:  http.MethodDelete,
 		Route:   mobileSessionPath + "/runtime",
 		Fields:  []string{},
-		Query:   []string{"expected_revision"},
+		Query:   []string{fieldExpectedRevision},
 	},
 	// Changes and usage. "base" could name any commit and "reveal" shows secrets, so both stay out.
-	{Managed: true, Method: http.MethodGet, Route: mobileSessionPath + "/changes", Query: []string{"scope"}},
+	{Managed: true, Method: http.MethodGet, Route: mobileSessionPath + "/changes", Query: []string{fieldScope}},
 	{
 		Managed: true,
 		Method:  http.MethodGet,
 		Route:   mobileSessionPath + "/changes/patches",
-		Query:   []string{"scope", "revision", "path", "old_path"},
+		Query:   []string{fieldScope, "revision", "path", "old_path"},
 	},
 	{Managed: true, Method: http.MethodGet, Route: mobileSessionPath + "/usage"},
 }

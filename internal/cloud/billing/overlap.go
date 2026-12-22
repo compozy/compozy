@@ -23,16 +23,23 @@ func (s *Service) stripeOverlapStep(
 	case jobPending, jobCanceling:
 		return s.cancelOverlap(ctx, job, stripeID, storeID)
 	case jobCanceled:
-		if err := s.refundOverlap(ctx, stripeID); err != nil {
+		refunded, err := s.refundOverlap(ctx, stripeID)
+		if err != nil {
 			return "", err
 		}
+		if !refunded {
+			return s.advanceJob(ctx, job, jobUnrefunded)
+		}
 		return s.advanceJob(ctx, job, jobRefunded)
-	case jobRefunded:
+	case jobRefunded, jobUnrefunded:
+		body := "native_cloud_mail_store_overlap_refund_body"
+		if job.State == jobUnrefunded {
+			body = "native_cloud_mail_store_overlap_no_refund_body"
+		}
 		err := s.mailOwner(ctx, job, func(locale uilocale.Locale, rows []plan.Subscription) email.Message {
 			return email.Message{
 				Subject: locale.Text("native_cloud_mail_store_overlap_refund_subject"),
-				Text: locale.Format("native_cloud_mail_store_overlap_refund_body",
-					map[string]string{"store": storeName(rows, storeID)}),
+				Text:    locale.Format(body, map[string]string{"store": storeName(rows, storeID)}),
 			}
 		})
 		if err != nil {
@@ -146,30 +153,31 @@ func (s *Service) endOverlappingStripe(
 
 // refundOverlap refunds the unused part of the last paid Stripe invoice. Every input comes from
 // Stripe and stays the same after the cancellation, so a retry sends the same amount under the
-// same idempotency key.
-func (s *Service) refundOverlap(ctx context.Context, stripeID string) error {
+// same idempotency key. It reports false when nothing was left to refund.
+func (s *Service) refundOverlap(ctx context.Context, stripeID string) (bool, error) {
 	if s.cfg.Stripe == nil {
-		return ErrUnavailable
+		return false, ErrUnavailable
 	}
 	sub, _, err := s.cfg.Stripe.subscription(ctx, stripeID, s.cfg.MonthlyPrice, s.cfg.AnnualPrice)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if sub.EndsAt.IsZero() {
-		return errors.New("Stripe has not reported when the subscription ended")
+		return false, errors.New("Stripe has not reported when the subscription ended")
 	}
 	invoice, _, err := s.cfg.Stripe.lastPaidInvoice(ctx, stripeID)
 	if err != nil || invoice.ID == "" {
-		return err
+		return false, err
 	}
 	unused, period, err := invoice.unusedAt(sub.EndsAt)
 	if err != nil || unused <= 0 {
-		return err
+		return false, err
 	}
 	payments, err := s.cfg.Stripe.invoicePayments(ctx, invoice.ID)
 	if err != nil {
-		return err
+		return false, err
 	}
+	refunded := false
 	for _, payment := range payments {
 		amount := payment.AmountPaid * unused / period
 		if amount <= 0 {
@@ -177,10 +185,11 @@ func (s *Service) refundOverlap(ctx context.Context, stripeID string) error {
 		}
 		key := "overlap_refund_" + stripeID + "_" + payment.ID
 		if err := s.cfg.Stripe.refundPayment(ctx, key, payment, amount); err != nil {
-			return err
+			return false, err
 		}
+		refunded = true
 	}
-	return nil
+	return refunded, nil
 }
 
 // unusedAt returns the seconds of the paid period left at ended, and the length of that period.

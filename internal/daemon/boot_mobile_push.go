@@ -17,11 +17,9 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-const mobilePushReplayLimit = 500
-
 type mobilePushStore interface {
 	ListSessions(context.Context, store.SessionListQuery) ([]store.SessionInfo, error)
-	RecentAttentionSessionIDs(context.Context, time.Time, int) ([]string, error)
+	RecentAttentionSessionIDs(context.Context, time.Time) ([]string, error)
 	ListSessionInteractionsSince(context.Context, string, time.Time) ([]store.PendingInteraction, error)
 }
 
@@ -29,7 +27,7 @@ type mobilePushStore interface {
 type mobilePushReader struct{ store mobilePushStore }
 
 func (r mobilePushReader) RecentSessionIDs(ctx context.Context, since time.Time) ([]string, error) {
-	return r.store.RecentAttentionSessionIDs(ctx, since, mobilePushReplayLimit)
+	return r.store.RecentAttentionSessionIDs(ctx, since)
 }
 
 func (r mobilePushReader) Session(ctx context.Context, id string) (store.SessionInfo, bool, error) {
@@ -108,6 +106,9 @@ func (h mobilePushHost) Recipients(ctx context.Context, now time.Time) ([]mobile
 	admitted, err := h.host.PushRecipients(ctx, now)
 	if errors.Is(err, remotehost.ErrPushRouteOff) {
 		return nil, mobilepush.ErrRouteOff
+	}
+	if errors.Is(err, remotehost.ErrAccessUnconfirmed) {
+		return nil, fmt.Errorf("%w: %w", mobilepush.ErrAccessUnconfirmed, err)
 	}
 	if err != nil {
 		return nil, err
@@ -194,8 +195,8 @@ func (d *Daemon) observeMobilePush(ctx context.Context, state *bootState, observ
 		return
 	}
 	payload := hookspkg.RemotePushPayload{
-		PayloadBase: hookspkg.PayloadBase{Timestamp: d.now().UTC()},
-		EventID:     observation.EventID, Kind: string(observation.Kind), SessionID: observation.SessionID,
+		Timestamp: d.now().UTC(),
+		EventID:   observation.EventID, Kind: string(observation.Kind), SessionID: observation.SessionID,
 		DeviceCount: observation.DeviceCount, State: observation.State, Reason: observation.Reason,
 	}
 	dispatch := state.notifier.DispatchRemotePushSent

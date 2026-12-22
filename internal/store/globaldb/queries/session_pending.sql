@@ -21,7 +21,7 @@ SELECT id FROM (
  SELECT session_id AS id, resolved_at AS changed_at FROM session_pending_interactions
  WHERE resolved_at >= sqlc.arg(since)
 )
-GROUP BY id ORDER BY max(changed_at) DESC, id LIMIT sqlc.arg(row_limit);
+GROUP BY id ORDER BY max(changed_at) DESC, id;
 
 -- name: ListSessionInteractionsSince :many
 SELECT interaction_id, session_id, kind, provider_request_id, turn_id, title, payload_json, status, created_at,

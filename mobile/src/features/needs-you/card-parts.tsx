@@ -1,4 +1,4 @@
-import { parseTimestamp, resolveSessionTitle } from "@compozy/client-core";
+import { parseTimestamp } from "@compozy/client-core";
 import * as m from "@compozy/i18n/messages/mobile_needs_you";
 import { useLocale } from "@compozy/i18n/react";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
@@ -10,17 +10,14 @@ import { Icon, Text } from "@/components/ui";
 import { SessionAgentFace } from "@/features/agents/session-agent-face";
 import { projectName, untitledSession } from "@/features/sessions/session-status";
 import { formatShortTime } from "@/lib/time";
+import { useNow } from "@/lib/use-now";
 
 import { presentOutcome, problemText } from "./interaction-copy";
 import type { AnswerPhase, AnswerProblem, NeedsYouEntry } from "./needs-you-store";
+import { sessionTitle } from "./request-entry";
 
 /** Part of the screen height that the body of a dock can take before it scrolls. */
 const DOCK_BODY_SHARE = 0.4;
-
-/** The title of the session. Null while it has none. */
-export function sessionTitle({ item: { session } }: NeedsYouEntry): string | null {
-  return session && resolveSessionTitle(session);
-}
 
 /** Which session asks, on which computer, and since when (US-017.AC-1). */
 export function CardHeader({
@@ -33,11 +30,12 @@ export function CardHeader({
   onOpenSession?(): void;
 }) {
   const locale = useLocale();
+  const clock = useNow();
   const { session, computerId, computerName, interaction } = entry.item;
   const title = sessionTitle(entry) ?? untitledSession(locale);
   const asked = formatShortTime(
     new Date(parseTimestamp(interaction.created_at)),
-    now ?? new Date(),
+    now ?? clock,
     locale
   );
   const project = session && projectName(session, locale);

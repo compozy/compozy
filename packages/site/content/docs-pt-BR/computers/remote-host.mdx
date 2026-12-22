@@ -130,7 +130,7 @@ Se este computador ficar mais de 5 minutos sem uma lista de acesso recente do Co
 recusa novas conexões e pedidos de celulares com `503 access_unconfirmed` e fecha os fluxos abertos de
 celulares. A lista de acesso fica recente depois de um snapshot ou de um ping de controle bem-sucedido.
 Depois que o daemon reinicia, os celulares esperam o vínculo de controle ficar pronto. O celular
-mostra **Can't confirm access to {computer}** e tenta de novo.
+mostra **Can't confirm access to \{computer\}** e tenta de novo.
 
 ## Entrada de webhooks
 
@@ -210,7 +210,7 @@ mostra as próprias palavras no idioma do app.
 
 Os destinatários são os celulares que este computador aceita agora: não revogados, aprovados quando a
 aprovação é exigida, com `sessions:operate` e com a rota hospedada ativada. Um celular sem uma
-assinatura válida da chave push mostra o texto genérico "{computer} precisa de você". Com
+assinatura válida da chave push mostra o texto genérico "\{computer\} precisa de você". Com
 `preview = "none"`, todos os celulares mostram "CompozyOS: uma sessão precisa de você".
 [`[remote.push]`](/docs/configuration/config-toml#remotepush) desativa as notificações e define a
 prévia.
@@ -287,6 +287,7 @@ Com `--json`, cada resultado tem um `stage` e um `preview`:
 | `push_no_recipients` | `409`  | Nenhum celular recebe notificações deste computador. Entre em um celular e permita as notificações. |
 | `push_disabled`      | `409`  | As notificações push estão desativadas. Execute `compozy config set remote.push.enabled true`.      |
 | `push_route_off`     | `409`  | A rota hospedada está desativada. Execute `compozy remote cloud-route enable`.                      |
+| `access_unconfirmed` | `503`  | Este computador não confirmou o acesso de celulares no Compozy Cloud por 5 minutos. Tente de novo.  |
 | `device_not_found`   | `404`  | O `device_id` não é um celular que este computador conhece.                                         |
 | `cloud_unreachable`  | `502`  | Este computador não acessa o Compozy Cloud. Tente de novo.                                          |
 

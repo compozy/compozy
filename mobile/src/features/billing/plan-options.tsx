@@ -6,6 +6,7 @@ import { Pressable, View } from "react-native";
 import { Icon, Skeleton, Surface, Text } from "@/components/ui";
 import type { StoreProduct } from "@/data/billing";
 import { cn } from "@/lib/cn";
+import { numberFormat } from "@/lib/number-format";
 import { haptic } from "@/lib/haptics";
 
 import { annualSaving, periodText } from "./paywall-state";
@@ -58,7 +59,7 @@ function PlanOption({
     saving === null
       ? null
       : m.mobile_billing_save(
-          { percent: new Intl.NumberFormat(locale, { style: "percent" }).format(saving / 100) },
+          { percent: numberFormat(locale, { style: "percent" }).format(saving / 100) },
           { locale }
         );
   const monthText =

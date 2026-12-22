@@ -46,7 +46,7 @@ func NewRevenueCat(cfg RevenueCatConfig) (*RevenueCat, error) {
 	}
 	origin, err := url.Parse(cfg.Endpoint)
 	if err != nil || origin.Host == "" || origin.User != nil || origin.Path != "" ||
-		origin.RawQuery != "" || origin.Fragment != "" || (origin.Scheme != "https" && origin.Scheme != "http") {
+		origin.RawQuery != "" || origin.Fragment != "" || (origin.Scheme != schemeHTTPS && origin.Scheme != "http") {
 		return nil, errors.New("invalid RevenueCat API origin")
 	}
 	return &RevenueCat{config: cfg, client: &http.Client{
@@ -94,7 +94,7 @@ func (r *RevenueCat) request(ctx context.Context, method, appUserID string, out 
 		return errors.New("RevenueCat App User ID is required")
 	}
 	target := r.config.Endpoint + "/v1/subscribers/" + url.PathEscape(appUserID)
-	req, err := http.NewRequestWithContext(ctx, method, target, nil)
+	req, err := http.NewRequestWithContext(ctx, method, target, http.NoBody)
 	if err != nil {
 		return errors.New("cannot prepare RevenueCat request")
 	}

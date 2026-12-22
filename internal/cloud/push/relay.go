@@ -44,20 +44,9 @@ func (s *Service) Relay(
 		if err := lockAccount(ctx, q, computer.AccountID); err != nil {
 			return err
 		}
-		current, err := q.ControlComputer(ctx, computer.ID)
-		if errors.Is(err, store.ErrNotFound) || (err == nil && (current.AccountID != computer.AccountID ||
-			!current.UnlinkedAt.IsZero() || current.Key != computer.Key)) {
-			return ErrComputerNotLinked
-		}
+		current, err := admitComputer(ctx, q, computer)
 		if err != nil {
 			return err
-		}
-		account, err := q.ControlAccount(ctx, computer.AccountID)
-		if err != nil {
-			return err
-		}
-		if account.State != "active" {
-			return ErrAccountSuspended
 		}
 		entitled, err := s.config.Entitled(ctx, q, computer.AccountID, now)
 		if err != nil {
@@ -78,7 +67,7 @@ func (s *Service) Relay(
 		if err != nil {
 			return err
 		}
-		relay := relayContext{q: q, computer: computer, input: input, devices: devices, entitled: entitled, now: now}
+		relay := relayContext{q: q, computer: current, input: input, devices: devices, entitled: entitled, now: now}
 		for _, envelope := range input.Envelopes {
 			state, reason, err := relay.enqueue(ctx, envelope)
 			if err != nil {
@@ -102,6 +91,28 @@ func (s *Service) Relay(
 	}
 	s.notify()
 	return result, nil
+}
+
+// admitComputer returns the current row of a computer that is still linked to its active account.
+func admitComputer(
+	ctx context.Context, q *store.Queries, computer store.ControlComputer,
+) (store.ControlComputer, error) {
+	current, err := q.ControlComputer(ctx, computer.ID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && (current.AccountID != computer.AccountID ||
+		!current.UnlinkedAt.IsZero() || current.Key != computer.Key)) {
+		return store.ControlComputer{}, ErrComputerNotLinked
+	}
+	if err != nil {
+		return store.ControlComputer{}, err
+	}
+	account, err := q.ControlAccount(ctx, computer.AccountID)
+	if err != nil {
+		return store.ControlComputer{}, err
+	}
+	if account.State != accountActive {
+		return store.ControlComputer{}, ErrAccountSuspended
+	}
+	return current, nil
 }
 
 // Outcome returns the stored per-phone state of one event of the calling computer.
@@ -145,7 +156,7 @@ type relayContext struct {
 	now      time.Time
 }
 
-func (r relayContext) enqueue(ctx context.Context, envelope remoteproto.PushEnvelope) (string, string, error) {
+func (r *relayContext) enqueue(ctx context.Context, envelope remoteproto.PushEnvelope) (string, string, error) {
 	reason, err := r.dropReason(ctx, envelope.DeviceID)
 	if err != nil {
 		return "", "", err
@@ -186,23 +197,14 @@ func (r relayContext) enqueue(ctx context.Context, envelope remoteproto.PushEnve
 	return state, stored, nil
 }
 
-func (r relayContext) dropReason(ctx context.Context, id remoteproto.DeviceID) (string, error) {
+func (r *relayContext) dropReason(ctx context.Context, id remoteproto.DeviceID) (string, error) {
 	device, ok := r.devices[id]
-	switch {
-	case !ok || device.AccountID != r.computer.AccountID:
+	if !ok {
 		return remoteproto.PushReasonNotSameAccount, nil
-	case device.Revoked:
-		return remoteproto.PushReasonDeviceRevoked, nil
-	case device.Kind != remoteproto.DeviceKindMobile || !device.Registered:
-		return remoteproto.PushReasonNotRegistered, nil
-	case !r.entitled:
-		return remoteproto.PushReasonPlanRequired, nil
-	case (r.input.Kind == remoteproto.PushKindNeedsYou || r.input.Kind == remoteproto.PushKindResolved) &&
-		!device.Prefs.NeedsYou,
-		r.input.Kind == remoteproto.PushKindFinished && !device.Prefs.Finished:
-		return remoteproto.PushReasonKindDisabled, nil
-	case slices.Contains(device.Prefs.MutedComputers, r.computer.ID):
-		return remoteproto.PushReasonComputerMuted, nil
+	}
+	reason, err := recipientReason(ctx, r.q, device, r.computer, r.input.Kind, r.entitled)
+	if err != nil || reason != "" {
+		return reason, err
 	}
 	if !alertKind(r.input.Kind) {
 		return "", nil
@@ -216,6 +218,50 @@ func (r relayContext) dropReason(ctx context.Context, id remoteproto.DeviceID) (
 	newer, err := r.q.NewerPushAlertExists(ctx, id, r.input.GroupKey, r.input.Seq)
 	if err != nil || newer {
 		return remoteproto.PushReasonSuperseded, err
+	}
+	return "", nil
+}
+
+// recipientReason returns why a phone must not get a notification of a computer now, or an empty string
+// (Business Rule 27). The caller passes the current computer row, and the hosted route and the scopes are read
+// here, because the computer can hold an older snapshot and an alert can wait for a retry.
+func recipientReason(
+	ctx context.Context, q *store.Queries, device store.PushDevice, computer store.ControlComputer, kind string,
+	entitled bool,
+) (string, error) {
+	switch {
+	case device.AccountID != computer.AccountID:
+		return remoteproto.PushReasonNotSameAccount, nil
+	case device.Revoked:
+		return remoteproto.PushReasonDeviceRevoked, nil
+	case device.Kind != remoteproto.DeviceKindMobile || !device.Registered:
+		return remoteproto.PushReasonNotRegistered, nil
+	case !entitled:
+		return remoteproto.PushReasonPlanRequired, nil
+	case !computer.RemoteEnabled || computer.PlanLimited:
+		return remoteproto.PushReasonNotEligible, nil
+	}
+	hosted, err := q.HostedRouteOn(ctx, computer.ID)
+	if err != nil {
+		return "", err
+	}
+	if !hosted {
+		return remoteproto.PushReasonNotEligible, nil
+	}
+	scopes, err := q.EffectiveControlScopes(
+		ctx, store.ControlDevice{ID: device.ID, Kind: string(device.Kind)}, computer.ID,
+	)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case len(scopes) == 0:
+		return remoteproto.PushReasonNotEligible, nil
+	case (kind == remoteproto.PushKindNeedsYou || kind == remoteproto.PushKindResolved) && !device.Prefs.NeedsYou,
+		kind == remoteproto.PushKindFinished && !device.Prefs.Finished:
+		return remoteproto.PushReasonKindDisabled, nil
+	case slices.Contains(device.Prefs.MutedComputers, computer.ID):
+		return remoteproto.PushReasonComputerMuted, nil
 	}
 	return "", nil
 }

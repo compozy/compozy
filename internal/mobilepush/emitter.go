@@ -292,8 +292,9 @@ func (e *Emitter) attempt(ctx context.Context, item *delivery) {
 		}
 	case errors.Is(err, errNoRecipients):
 		e.finish(item)
-	case errors.Is(err, ErrRouteOff):
-		// After a start the route opens only when the control link is up. The event waits in silence.
+	case errors.Is(err, ErrRouteOff), errors.Is(err, ErrAccessUnconfirmed):
+		// The route opens, and the access is confirmed, only while the control link is up. The event waits
+		// in silence.
 		e.postpone(item)
 	default:
 		e.fail(ctx, item, event, err)
@@ -356,8 +357,8 @@ func (e *Emitter) fail(ctx context.Context, item *delivery, event Event, failure
 	}
 }
 
-// expire drops an event 10 minutes after its transition. An event that only waited for the route is not a
-// failed send.
+// expire drops an event 10 minutes after its transition. An event that only waited for the route or the
+// access confirmation is not a failed send.
 func (e *Emitter) expire(ctx context.Context, item *delivery) {
 	e.mu.Lock()
 	e.removeLocked(item)

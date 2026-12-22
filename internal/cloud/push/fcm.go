@@ -86,7 +86,7 @@ func NewFCM(config FCMConfig) (*FCM, error) {
 		config.Now = time.Now
 	}
 	if config.Client == nil {
-		config.Client = &http.Client{Timeout: sendTimeout, Transport: http.DefaultTransport.(*http.Transport).Clone()}
+		config.Client = &http.Client{Timeout: sendTimeout}
 	}
 	return &FCM{config: config, credentials: credentials, key: key}, nil
 }
@@ -136,30 +136,18 @@ func (f *FCM) Send(ctx context.Context, message Message) Result {
 }
 
 func (f *FCM) result(response *http.Response) Result {
-	raw, _ := io.ReadAll(io.LimitReader(response.Body, maxProviderBody))
+	body := io.LimitReader(response.Body, maxProviderBody)
 	if response.StatusCode == http.StatusOK {
 		var accepted struct {
 			Name string `json:"name"`
 		}
-		_ = json.Unmarshal(raw, &accepted)
+		if err := json.UnmarshalRead(body, &accepted); err != nil {
+			// The message is accepted. Only its name for the logs is missing.
+			return Result{Accepted: true}
+		}
 		return Result{Accepted: true, Code: accepted.Name[strings.LastIndex(accepted.Name, "/")+1:]}
 	}
-	var failure struct {
-		Error struct {
-			Status  string `json:"status"`
-			Details []struct {
-				ErrorCode string `json:"errorCode"`
-			} `json:"details"`
-		} `json:"error"`
-	}
-	_ = json.Unmarshal(raw, &failure)
-	code := failure.Error.Status
-	for _, detail := range failure.Error.Details {
-		if detail.ErrorCode != "" {
-			code = detail.ErrorCode
-		}
-	}
-	code = cmp.Or(code, strconv.Itoa(response.StatusCode))
+	code := cmp.Or(fcmFailureCode(body), strconv.Itoa(response.StatusCode))
 	switch {
 	case code == fcmUnregistered:
 		// A plain 404 or a sender mismatch is a project configuration error, not a dead token.
@@ -172,6 +160,27 @@ func (f *FCM) result(response *http.Response) Result {
 	default:
 		return Result{Code: code}
 	}
+}
+
+// fcmFailureCode returns the error code of a refused message. It is empty when the answer cannot be read, and
+// the status code alone decides the result.
+func fcmFailureCode(body io.Reader) string {
+	var failure struct {
+		Error struct {
+			Status  string `json:"status"`
+			Details []struct {
+				ErrorCode string `json:"errorCode"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.UnmarshalRead(body, &failure); err != nil {
+		return ""
+	}
+	code := failure.Error.Status
+	for _, detail := range failure.Error.Details {
+		code = cmp.Or(detail.ErrorCode, code)
+	}
+	return code
 }
 
 // accessToken exchanges a signed service-account assertion for an OAuth access token (RFC 7523).

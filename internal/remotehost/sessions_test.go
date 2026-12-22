@@ -117,11 +117,32 @@ func (f *sessionFixture) restart(t *testing.T, approval bool) {
 
 func (f *sessionFixture) lease(t *testing.T, seq uint64) {
 	t.Helper()
+	f.applyLease(t, seq, "free", remoteproto.RouteDirect, remoteproto.RouteSSH)
+}
+
+// hostedLease gives the computer the plan that phones need.
+func (f *sessionFixture) hostedLease(t *testing.T, seq uint64) {
+	t.Helper()
+	f.applyLease(t, seq, "pro", remoteproto.RouteDirect, remoteproto.RouteSSH, remoteproto.RouteCloud)
+}
+
+func (f *sessionFixture) applyLease(t *testing.T, seq uint64, plan string, routes ...remoteproto.RouteKind) {
+	t.Helper()
 	remoteOK(t, f.sessions.ApplyLease(t.Context(), remoteproto.EntitlementLease{
-		ComputerID: f.identity.ComputerID, AccountID: f.identity.AccountID, Plan: "free", Sequence: seq,
-		AllowedRoutes: []remoteproto.RouteKind{remoteproto.RouteDirect, remoteproto.RouteSSH},
-		ValidUntil:    f.clock.Now().Add(remoteproto.LeaseTTL).Unix(), SecurityEpoch: f.snapshot.SecurityEpoch,
+		ComputerID: f.identity.ComputerID, AccountID: f.identity.AccountID, Plan: plan, Sequence: seq,
+		AllowedRoutes: routes, SecurityEpoch: f.snapshot.SecurityEpoch,
+		ValidUntil: f.clock.Now().Add(remoteproto.LeaseTTL).Unix(),
 	}))
+}
+
+// applyPhone turns dev_member into a phone.
+func (f *sessionFixture) applyPhone(t *testing.T) {
+	t.Helper()
+	f.snapshot.SecurityEpoch++
+	f.snapshot.Devices[1].Kind = remoteproto.DeviceKindMobile
+	f.snapshot.Devices[1].Scopes = []remoteproto.Scope{remoteproto.ScopeSessions}
+	_, err := f.sessions.ApplySnapshot(t.Context(), f.snapshot)
+	remoteOK(t, err)
 }
 
 func (f *sessionFixture) mintInput(
@@ -156,16 +177,44 @@ func (f *sessionFixture) input(
 	return f.mintInput(t, id, f.snapshot.SecurityEpoch, remoteproto.RouteSSH, remotehost.ListenerTunnel, scopes...)
 }
 
+func (f *sessionFixture) hostedInput(
+	t *testing.T,
+	id remoteproto.DeviceID,
+	scopes ...remoteproto.Scope,
+) remotehost.MintInput {
+	t.Helper()
+	return f.mintInput(t, id, f.snapshot.SecurityEpoch, remoteproto.RouteCloud, remotehost.ListenerHosted, scopes...)
+}
+
 func (f *sessionFixture) authenticate(
 	t *testing.T,
 	id remoteproto.DeviceID,
 	result remotehost.MintResult,
 ) (remotehost.Principal, error) {
 	t.Helper()
+	return f.authenticateOn(t, id, result, remotehost.ListenerTunnel)
+}
+
+func (f *sessionFixture) authenticateHosted(
+	t *testing.T,
+	id remoteproto.DeviceID,
+	result remotehost.MintResult,
+) (remotehost.Principal, error) {
+	t.Helper()
+	return f.authenticateOn(t, id, result, remotehost.ListenerHosted)
+}
+
+func (f *sessionFixture) authenticateOn(
+	t *testing.T,
+	id remoteproto.DeviceID,
+	result remotehost.MintResult,
+	listener remotehost.Listener,
+) (remotehost.Principal, error) {
+	t.Helper()
 	proof, err := remoteproto.BuildDPoP(f.keys[id], http.MethodGet, testReadURL, result.Credential, f.clock.Now())
 	remoteOK(t, err)
 	return f.sessions.Authenticate(t.Context(), result.Credential, remotehost.DPoPProof{
-		Token: proof, Method: http.MethodGet, URL: testReadURL, Listener: remotehost.ListenerTunnel,
+		Token: proof, Method: http.MethodGet, URL: testReadURL, Listener: listener,
 	}, f.clock.Now())
 }
 
@@ -231,6 +280,28 @@ func TestRemoteSessionAdmission(t *testing.T) {
 			f.mintInput(t, "dev_member", 7, remoteproto.RouteCloud, remotehost.ListenerHosted),
 		)
 		remoteErrorIs(t, err, remotehost.ErrPlanRequired)
+	})
+	t.Run("Should admit a phone through the hosted route only", func(t *testing.T) {
+		t.Parallel()
+		// Business Rule 16. The grants are signed, so the computer itself refuses the other routes.
+		f := newSessionFixture(t, false, nil)
+		f.applyPhone(t)
+		f.hostedLease(t, 1)
+		for route, listener := range map[remoteproto.RouteKind]remotehost.Listener{
+			remoteproto.RouteSSH:    remotehost.ListenerTunnel,
+			remoteproto.RouteDirect: remotehost.ListenerDirect,
+		} {
+			mint := func(id remoteproto.DeviceID) error {
+				_, err := f.sessions.Mint(t.Context(), f.mintInput(
+					t, id, f.snapshot.SecurityEpoch, route, listener, remoteproto.ScopeSessions,
+				))
+				return err
+			}
+			remoteErrorIs(t, mint("dev_member"), remotehost.ErrRouteNotAllowedForDeviceKind)
+			remoteOK(t, mint("dev_admin"))
+		}
+		_, err := f.sessions.Mint(t.Context(), f.hostedInput(t, "dev_member", remoteproto.ScopeSessions))
+		remoteOK(t, err)
 	})
 	t.Run("Should prove the bound key and expire at sixty minutes", func(t *testing.T) {
 		t.Parallel()
@@ -992,13 +1063,9 @@ func TestRemoteSessionFreshness(t *testing.T) {
 	phoneFixture := func(t *testing.T) (*sessionFixture, remotehost.MintResult) {
 		t.Helper()
 		f := newSessionFixture(t, false, nil)
-		f.snapshot.SecurityEpoch++
-		f.snapshot.Devices[1].Kind = remoteproto.DeviceKindMobile
-		f.snapshot.Devices[1].Scopes = []remoteproto.Scope{remoteproto.ScopeSessions}
-		_, err := f.sessions.ApplySnapshot(t.Context(), f.snapshot)
-		remoteOK(t, err)
-		f.lease(t, 1)
-		mint, err := f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeSessions))
+		f.applyPhone(t)
+		f.hostedLease(t, 1)
+		mint, err := f.sessions.Mint(t.Context(), f.hostedInput(t, "dev_member", remoteproto.ScopeSessions))
 		remoteOK(t, err)
 		return f, mint
 	}
@@ -1007,16 +1074,16 @@ func TestRemoteSessionFreshness(t *testing.T) {
 		t.Parallel()
 		// UT-012.
 		f, mint := phoneFixture(t)
-		principal, err := f.authenticate(t, "dev_member", mint)
+		principal, err := f.authenticateHosted(t, "dev_member", mint)
 		remoteOK(t, err)
 		remoteEqual(t, remoteproto.DeviceKindMobile, principal.Kind)
 		f.clock.Advance(4*time.Minute + 59*time.Second)
-		_, err = f.authenticate(t, "dev_member", mint)
+		_, err = f.authenticateHosted(t, "dev_member", mint)
 		remoteOK(t, err)
 		f.clock.Advance(2 * time.Second)
-		_, err = f.authenticate(t, "dev_member", mint)
+		_, err = f.authenticateHosted(t, "dev_member", mint)
 		remoteErrorIs(t, err, remotehost.ErrAccessUnconfirmed)
-		_, err = f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeSessions))
+		_, err = f.sessions.Mint(t.Context(), f.hostedInput(t, "dev_member", remoteproto.ScopeSessions))
 		remoteErrorIs(t, err, remotehost.ErrAccessUnconfirmed)
 	})
 
@@ -1028,7 +1095,7 @@ func TestRemoteSessionFreshness(t *testing.T) {
 		f.clock.Advance(4 * time.Minute)
 		f.sessions.ConfirmAccess()
 		f.clock.Advance(4 * time.Minute)
-		_, err := f.authenticate(t, "dev_member", mint)
+		_, err := f.authenticateHosted(t, "dev_member", mint)
 		remoteOK(t, err)
 		remoteEqual(t, epoch, f.sessions.Snapshot().SecurityEpoch)
 	})
@@ -1038,12 +1105,12 @@ func TestRemoteSessionFreshness(t *testing.T) {
 		// UT-012.
 		f, mint := phoneFixture(t)
 		f.clock.Advance(5*time.Minute + time.Second)
-		_, err := f.authenticate(t, "dev_member", mint)
+		_, err := f.authenticateHosted(t, "dev_member", mint)
 		remoteErrorIs(t, err, remotehost.ErrAccessUnconfirmed)
 		changed, err := f.sessions.ApplySnapshot(t.Context(), f.snapshot)
 		remoteOK(t, err)
 		remoteEqual(t, false, changed)
-		_, err = f.authenticate(t, "dev_member", mint)
+		_, err = f.authenticateHosted(t, "dev_member", mint)
 		remoteOK(t, err)
 	})
 
@@ -1066,7 +1133,7 @@ func TestRemoteSessionFreshness(t *testing.T) {
 		_, err := f.sessions.RevokeDevice(t.Context(), "dev_member")
 		remoteOK(t, err)
 		f.clock.Advance(5*time.Minute + time.Second)
-		_, err = f.authenticate(t, "dev_member", mint)
+		_, err = f.authenticateHosted(t, "dev_member", mint)
 		remoteErrorIs(t, err, remotehost.ErrDeviceRevoked)
 	})
 
@@ -1131,7 +1198,11 @@ func TestRemoteSessionDeviceKindUpgrade(t *testing.T) {
 		remoteErrorIs(t, err, remotehost.ErrAccessUnconfirmed)
 		apply(f.snapshot, false)
 		remoteEqual(t, remoteproto.DeviceKindMobile, kind("dev_admin", desktop))
-		live := f.beginMutation(t, "dev_admin", remoteproto.ScopeSessions)
+		principal, err := f.authenticate(t, "dev_admin", desktop)
+		remoteOK(t, err)
+		live, release, err := f.sessions.BeginRequest(t.Context(), principal, true)
+		remoteOK(t, err)
+		t.Cleanup(release)
 
 		setKinds(remoteproto.DeviceKindDesktop, remoteproto.DeviceKindMobile, remoteproto.DeviceKindDesktop)
 		older := f.snapshot
@@ -1185,15 +1256,15 @@ func TestRemoteSessionDeviceKindUpgrade(t *testing.T) {
 		want.Devices = slices.Clone(kindless)
 		want.Devices[0].Kind, want.Devices[1].Kind = remoteproto.DeviceKindDesktop, remoteproto.DeviceKindMobile
 		remoteEqual(t, want, f.sessions.Snapshot())
-		f.lease(t, 1)
+		f.hostedLease(t, 1)
 		for id, kind := range map[remoteproto.DeviceID]remoteproto.DeviceKind{
 			"dev_admin":       remoteproto.DeviceKindDesktop,
 			"dev_member":      remoteproto.DeviceKindMobile,
 			"dev_other_admin": remoteproto.DeviceKindMobile,
 		} {
-			mint, err := f.sessions.Mint(t.Context(), f.input(t, id, remoteproto.ScopeSessions))
+			mint, err := f.sessions.Mint(t.Context(), f.hostedInput(t, id, remoteproto.ScopeSessions))
 			remoteOK(t, err)
-			principal, err := f.authenticate(t, id, mint)
+			principal, err := f.authenticateHosted(t, id, mint)
 			remoteOK(t, err)
 			remoteEqual(t, kind, principal.Kind)
 		}

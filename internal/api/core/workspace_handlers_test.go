@@ -1029,7 +1029,9 @@ func TestMobileSessionOptionsAgents(t *testing.T) {
 	)
 	fixture.Handlers.Config.Defaults.Provider = "codex"
 	fixture.Handlers.Config.Defaults.Model = "gpt-5.6-terra"
-	face := map[string]any{"version": 1, "avatar": "generated", "seed": "ledger-face"}
+	face := map[string]any{
+		"version": 1, "avatar": "generated", "seed": "ledger-face", "generation": 1, "color": "#7c5cff",
+	}
 	fixture.Handlers.AgentCatalog = stubAgentCatalog{
 		listForWorkspace: func(*workspacepkg.ResolvedWorkspace) ([]core.AgentCatalogEntry, error) {
 			return []core.AgentCatalogEntry{
@@ -1098,7 +1100,8 @@ func phoneAgentsFixture(t *testing.T, manager *testutil.StubSessionManager) hand
 		},
 		ResolveForProfileFn: func(_ context.Context, ref, profile string) (workspacepkg.ResolvedWorkspace, error) {
 			resolved := workspacepkg.ResolvedWorkspace{
-				Workspace:   workspacepkg.Workspace{ID: ref, Name: ref},
+				ID:          ref,
+				Name:        ref,
 				WorkspaceID: ref,
 				ProfileName: profile,
 				Agents:      own[ref],

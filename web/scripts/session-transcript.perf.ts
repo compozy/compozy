@@ -1,10 +1,14 @@
-import { applyTranscriptDelta, flattenTranscriptEntries } from "@compozy/client-core";
 import {
   flattenTranscriptMessages,
   type SessionTranscriptData,
 } from "../src/systems/session/lib/session-transcript-query";
 import type { NormalizedSessionTranscriptEntry as Entry } from "../src/systems/session/types";
 import { measure } from "./runtime-measure";
+
+// An older revision has these functions in the web query module, not in the shared package.
+const webTranscript = "../src/systems/session/lib/session-transcript-query";
+const { applyTranscriptDelta, flattenTranscriptEntries }: typeof import("@compozy/client-core") =
+  await import("@compozy/client-core").catch(() => import(webTranscript));
 
 const repository = await import("../src/systems/session/lib/session-thread-repository");
 // Exercise the same full read as the live tail hook on each revision.

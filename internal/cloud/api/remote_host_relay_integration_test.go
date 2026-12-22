@@ -45,6 +45,7 @@ func remoteFailoverFixture(t *testing.T) (authFixture, *remotetest.Replica, *rem
 		func(t *testing.T, config cloud.Config, register func(*cloud.App)) *remotetest.Replica {
 			t.Helper()
 			config.Issuer = edge.URL
+			config.HostedTunnels = newHostedFakeCloudflare(t).client
 			first = remotetest.StartReplica(t, config, register)
 			config.Postgres.PooledDSN = appendApplicationName(t, config.Postgres.PooledDSN, "remote-replica2-pool")
 			config.Postgres.DirectDSN = appendApplicationName(t, config.Postgres.DirectDSN, "remote-replica2-direct")

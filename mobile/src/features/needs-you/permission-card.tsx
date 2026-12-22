@@ -1,4 +1,9 @@
-import { permissionCardModel, type PermissionChoice } from "@compozy/client-core";
+import {
+  permissionCardModel,
+  type PermissionCardModel,
+  type PermissionChoice,
+  type PermissionRequest,
+} from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_needs_you";
 import { useLocale } from "@compozy/i18n/react";
@@ -59,8 +64,6 @@ export function PermissionCard({
   const tool = permissionToolName(permission, card.toolId ?? card.title);
   const risk = terminalRisk(tool, permission?.toolInput ?? {});
   const complete = detailsShown(permission, subject, tool);
-  const note = permissionNote(card.title, subject);
-  const folder = permissionFolder(permission);
   return (
     <View className="gap-3">
       <Dock.Head
@@ -69,29 +72,13 @@ export function PermissionCard({
         count={count ?? undefined}
       />
       <AskBody docked={docked}>
-        {note && (
-          <Text variant="callout" tone="muted">
-            {note}
-          </Text>
-        )}
-        {card.description && (
-          <Text variant="callout" tone="muted">
-            {card.description}
-          </Text>
-        )}
-        {risk === "irreversible" && <CannotBeUndone />}
-        {subject && <Subject subject={subject} />}
-        {!complete && (
-          <Text variant="callout" tone="warning">
-            {m.mobile_needs_you_incomplete({}, { locale })}
-          </Text>
-        )}
-        {permission && risk === "unclassifiable" && (
-          <Text variant="meta" tone="muted">
-            {m.mobile_needs_you_unclassified({}, { locale })}
-          </Text>
-        )}
-        {folder && <FolderLine folder={folder} />}
+        <Details
+          card={card}
+          permission={permission}
+          subject={subject}
+          risk={risk}
+          complete={complete}
+        />
         {place && (
           <Text variant="mono" tone="muted">
             {place}
@@ -115,6 +102,53 @@ export function PermissionCard({
         </>
       )}
     </View>
+  );
+}
+
+/** What the tool will do, and every warning about it. */
+function Details({
+  card,
+  permission,
+  subject,
+  risk,
+  complete,
+}: {
+  card: PermissionCardModel;
+  permission: PermissionRequest | null;
+  subject: PermissionSubject | null;
+  risk: TerminalRisk;
+  /** False when the card cannot show a part of the request. */
+  complete: boolean;
+}) {
+  const locale = useLocale();
+  const note = permissionNote(card.title, subject);
+  const folder = permissionFolder(permission);
+  return (
+    <>
+      {note && (
+        <Text variant="callout" tone="muted">
+          {note}
+        </Text>
+      )}
+      {card.description && (
+        <Text variant="callout" tone="muted">
+          {card.description}
+        </Text>
+      )}
+      {risk === "irreversible" && <CannotBeUndone />}
+      {subject && <Subject subject={subject} />}
+      {!complete && (
+        <Text variant="callout" tone="warning">
+          {m.mobile_needs_you_incomplete({}, { locale })}
+        </Text>
+      )}
+      {permission && risk === "unclassifiable" && (
+        <Text variant="meta" tone="muted">
+          {m.mobile_needs_you_unclassified({}, { locale })}
+        </Text>
+      )}
+      {folder && <FolderLine folder={folder} />}
+    </>
   );
 }
 

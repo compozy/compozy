@@ -22,11 +22,10 @@ export function SessionFilterStrip({
   onClearFilter,
 }: SessionFilterStripProps) {
   const locale = useLocale();
-  const chosen = groups.flatMap(({ facet, options }) =>
-    options
-      .filter(({ value }) => filter[facet].includes(value))
-      .map(option => ({ facet, ...option }))
-  );
+  const chosen = groups.flatMap(({ facet, options }) => {
+    const active = new Set(filter[facet]);
+    return options.filter(({ value }) => active.has(value)).map(option => ({ facet, ...option }));
+  });
   if (chosen.length === 0) return null;
   return (
     <ScrollView
@@ -34,6 +33,7 @@ export function SessionFilterStrip({
       showsHorizontalScrollIndicator={false}
       contentContainerClassName="items-center gap-2 px-4 pb-1 pt-2"
     >
+      {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list -- One chip for each filter value that the user chose. */}
       {chosen.map(({ facet, value, name, color }) => (
         <Chip
           key={`${facet}:${value}`}

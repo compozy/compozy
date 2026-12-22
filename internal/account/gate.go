@@ -233,7 +233,7 @@ func (s *Service) fetchGatePolicy(ctx context.Context, cloud gateCloud) {
 		next.GatePolicyKeys != s.installation.GatePolicyKeys ||
 		next.GatePolicyFetchedAt != s.installation.GatePolicyFetchedAt ||
 		next.OfflineGraceStartedAt != s.installation.OfflineGraceStartedAt {
-		if err := s.store.SaveInstallationAccount(ctx, next.AuthGeneration, next); err != nil {
+		if err := s.store.SaveInstallationAccount(ctx, next.AuthGeneration, &next); err != nil {
 			s.logger.WarnContext(ctx, "Could not save the sign-in gate policy", "error", err)
 		} else {
 			s.installation = next

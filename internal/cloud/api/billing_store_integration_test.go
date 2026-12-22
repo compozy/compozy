@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -34,6 +35,7 @@ const (
 	storePurchaseIntentPath = "/v1/billing/store-purchase-intent"
 	storeSyncPath           = "/v1/billing/store-sync"
 	checkoutPath            = "/v1/billing/checkout"
+	overlapMailSubject      = "Your Compozy Pro web subscription was canceled"
 )
 
 func newStoreBillingFixture(
@@ -121,7 +123,7 @@ func TestCloudStoreBilling(t *testing.T) {
 		deliverRevenueCatEvent(t, f, body)
 		account := billingAccount(t, f, owner)
 		if account.Plan != "pro" || account.Subscription == nil || account.Subscription.Source != "apple" ||
-			account.Subscription.Interval != "year" ||
+			account.Subscription.Interval == nil || *account.Subscription.Interval != "year" ||
 			account.Subscription.Manage != remoteproto.SubscriptionManageStore {
 			t.Fatalf("store purchase plan = %+v", account.AccountPlan)
 		}
@@ -398,6 +400,145 @@ func TestCloudStoreBilling(t *testing.T) {
 			assertAuthRow(t, f, owned, 1)
 		})
 
+	t.Run("Should keep the identity of a purchase that no webhook reported", func(t *testing.T) {
+		// Business Rule 14: the owner can delete the account after a sync and before the first webhook.
+		t.Parallel()
+		for _, tt := range []struct {
+			name, source, transaction string
+			purchase                  func(now time.Time) remotetest.RevenueCatPurchase
+		}{
+			{
+				name: "Should save the first App Store transaction", source: "apple", transaction: "1000000652379790",
+				purchase: func(now time.Time) remotetest.RevenueCatPurchase {
+					purchase := appStorePurchase(now)
+					purchase.Purchased, purchase.FirstPurchased = now, now
+					purchase.Transaction = int64(1000000652379790)
+					return purchase
+				},
+			},
+			{
+				name: "Should save the order of a Google Play renewal", source: "google_play", transaction: "GPA.6801-7988",
+				purchase: func(now time.Time) remotetest.RevenueCatPurchase {
+					purchase := appStorePurchase(now)
+					purchase.Store, purchase.Transaction = "play_store", "GPA.6801-7988..5"
+					return purchase
+				},
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				f, _, revenueCat := newStoreBillingFixture(t, nil)
+				const firstAddress = "store-synced@example.test"
+				first, second := newBillingDevice(t, f, firstAddress), newBillingDevice(t, f, "store-again@example.test")
+				purchase := tt.purchase(f.clock.Now())
+				revenueCat.Put(first.account, purchase)
+				remoteCloudRequest(t, f, first, http.MethodPost, storeSyncPath, map[string]any{}).
+					expect(t, http.StatusOK, fmt.Sprintf(`"source":%q`, tt.source))
+				remoteCloudRequest(t, f, first, http.MethodDelete, cloudAccountPath,
+					remoteproto.AccountDeleteRequest{ConfirmEmail: firstAddress}).
+					expect(t, http.StatusAccepted, "store_subscription_active")
+				awaitDeletionSweep(t, f, func() bool { return slices.Contains(revenueCat.Deletes(), first.account) })
+				assertAuthRow(t, f, fmt.Sprintf(`SELECT count(*) FROM subscriptions
+					WHERE account_id IS NULL AND store_original_transaction_id = '%s'`, storeTombstone(tt.transaction)), 1)
+
+				revenueCat.Put(second.account, purchase)
+				remoteCloudRequest(t, f, second, http.MethodPost, storeSyncPath, map[string]any{}).
+					expect(t, http.StatusOK, fmt.Sprintf(`"source":%q`, tt.source))
+				assertAuthRow(t, f, "SELECT count(*) FROM subscriptions", 1)
+				assertAuthRow(t, f, fmt.Sprintf(`SELECT count(*) FROM subscriptions WHERE account_id = '%s'
+					AND store_original_transaction_id = '%s'`, second.account, tt.transaction), 1)
+			})
+		}
+	})
+
+	t.Run("Should keep the transaction the webhook reports over the one a sync derives", func(t *testing.T) {
+		// Business Rule 14: the tombstone of the deleted account holds the confirmed transaction.
+		t.Parallel()
+		f, _, revenueCat := newStoreBillingFixture(t, nil)
+		const address = "store-derived@example.test"
+		owner := newBillingDevice(t, f, address)
+		purchase := appStorePurchase(f.clock.Now())
+		purchase.Purchased, purchase.FirstPurchased = f.clock.Now(), f.clock.Now()
+		purchase.Transaction = int64(1000000652379790)
+		revenueCat.Put(owner.account, purchase)
+		remoteCloudRequest(t, f, owner, http.MethodPost, storeSyncPath, map[string]any{}).
+			expect(t, http.StatusOK, `"source":"apple"`)
+		const saved = "SELECT count(*) FROM subscriptions WHERE store_original_transaction_id = '%s'"
+		assertAuthRow(t, f, fmt.Sprintf(saved, "1000000652379790"), 1)
+		deliverRevenueCatEvent(t, f, remotetest.RevenueCatEvent("evt_derived", "INITIAL_PURCHASE", owner.account,
+			"APP_STORE", "1000000652370000", map[string]any{"expiration_at_ms": purchase.Expires.UnixMilli()}))
+		assertAuthRow(t, f, fmt.Sprintf(saved, "1000000652370000"), 1)
+
+		remoteCloudRequest(t, f, owner, http.MethodPost, storeSyncPath, map[string]any{}).
+			expect(t, http.StatusOK, `"source":"apple"`)
+		assertAuthRow(t, f, fmt.Sprintf(saved, "1000000652370000"), 1)
+		assertAuthRow(t, f, "SELECT count(*) FROM subscriptions", 1)
+
+		remoteCloudRequest(t, f, owner, http.MethodDelete, cloudAccountPath,
+			remoteproto.AccountDeleteRequest{ConfirmEmail: address}).
+			expect(t, http.StatusAccepted, "store_subscription_active")
+		awaitDeletionSweep(t, f, func() bool { return slices.Contains(revenueCat.Deletes(), owner.account) })
+		assertAuthRow(t, f, fmt.Sprintf(saved, storeTombstone("1000000652370000"))+" AND account_id IS NULL", 1)
+		assertAuthRow(t, f, "SELECT count(*) FROM subscriptions", 1)
+	})
+
+	t.Run("Should change a confirmed transaction in a sync only for a new purchase", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct {
+			name, store, confirmed, want string
+			first, next                  any
+			renewal                      bool
+		}{
+			{
+				name: "Should save a new App Store purchase after an expiry", store: "app_store",
+				first: int64(1000000652370000), confirmed: "1000000652370000",
+				next: int64(1000000652990000), want: "1000000652990000",
+			},
+			{
+				name: "Should save a new Google Play order after an expiry", store: "play_store",
+				first: "GPA.1111-2222", confirmed: "GPA.1111-2222", next: "GPA.3333-4444", want: "GPA.3333-4444",
+			},
+			{
+				name: "Should keep the confirmed order of a Google Play renewal", store: "play_store",
+				first: "GPA.5555-6666", confirmed: "GPA.1111-2222", next: "GPA.5555-6666..0", want: "GPA.1111-2222",
+				renewal: true,
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				f, _, revenueCat := newStoreBillingFixture(t, nil)
+				owner := newBillingDevice(t, f, "store-next@example.test")
+				started := f.clock.Now()
+				purchase := appStorePurchase(started)
+				purchase.Store, purchase.Transaction = tt.store, tt.first
+				purchase.Purchased, purchase.FirstPurchased = started, started
+				revenueCat.Put(owner.account, purchase)
+				deliverRevenueCatEvent(t, f, remotetest.RevenueCatEvent("evt_confirmed", "INITIAL_PURCHASE",
+					owner.account, strings.ToUpper(tt.store), tt.confirmed,
+					map[string]any{"expiration_at_ms": purchase.Expires.UnixMilli()}))
+				const saved = `SELECT count(*) FROM subscriptions
+					WHERE store_status = 'active' AND store_original_transaction_id = '%s'`
+				assertAuthRow(t, f, fmt.Sprintf(saved, tt.confirmed), 1)
+
+				// The first period lasts 30 days.
+				later := started.Add(31 * 24 * time.Hour)
+				next := appStorePurchase(later)
+				next.Store, next.Transaction = tt.store, tt.next
+				next.Purchased, next.FirstPurchased = later, later
+				if tt.renewal {
+					next.FirstPurchased = started
+				}
+				revenueCat.Put(owner.account, next)
+				f.clock.Advance(later.Sub(started))
+				if err := f.replica.App.Billing.ReconcileStore(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				assertAuthRow(t, f, fmt.Sprintf(saved, tt.want), 1)
+				assertAuthRow(t, f, "SELECT count(*) FROM subscriptions", 1)
+			})
+		}
+	})
+
 	t.Run("Should count sandbox entitlements and honor the sandbox kill switch (UT-024)", func(t *testing.T) {
 		// Decision D3: sandbox purchases entitle any account unless the operator turns the rule off.
 		t.Parallel()
@@ -580,6 +721,36 @@ func TestCloudStoreReconcile(t *testing.T) {
 		assertAuthRow(t, f, "SELECT count(*) FROM subscriptions WHERE store_status = 'active'", 1)
 	})
 
+	t.Run("Should keep a late renewal when the fetch of another account fails", func(t *testing.T) {
+		// Business Rule 9: only the failed account falls back to its stored period end.
+		t.Parallel()
+		f, _, revenueCat := newStoreBillingFixture(t, nil)
+		owners := []remoteTestDevice{
+			newBillingDevice(t, f, "store-failed@example.test"), newBillingDevice(t, f, "store-renewed@example.test"),
+		}
+		for _, owner := range owners {
+			revenueCat.Put(owner.account, appStorePurchase(f.clock.Now()))
+			remoteCloudRequest(t, f, owner, http.MethodPost, storeSyncPath, map[string]any{}).
+				expect(t, http.StatusOK, `"plan":"pro"`)
+		}
+		f.clock.Advance(31 * 24 * time.Hour)
+		for _, owner := range owners {
+			revenueCat.Put(owner.account, appStorePurchase(f.clock.Now()))
+		}
+		// The run visits the accounts in ID order, so the failed one must come first.
+		var failed string
+		if err := f.conn.QueryRow(t.Context(), "SELECT min(id) FROM accounts").Scan(&failed); err != nil {
+			t.Fatal(err)
+		}
+		revenueCat.FailFor(failed)
+		if err := f.replica.App.Billing.ReconcileStoreLapses(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		const joined = "SELECT count(*) FROM subscriptions s JOIN accounts a ON a.id = s.account_id WHERE "
+		assertAuthRow(t, f, joined+"a.id = '"+failed+"' AND s.store_status = 'expired' AND a.pro_ended_at IS NOT NULL", 1)
+		assertAuthRow(t, f, joined+"a.id <> '"+failed+"' AND s.store_status = 'active' AND a.pro_ended_at IS NULL", 1)
+	})
+
 	t.Run(
 		"Should block an existing sandbox purchase after the operator turns the rule off (UT-024)",
 		func(t *testing.T) {
@@ -647,9 +818,23 @@ func countMails(resend *remotetest.ResendFixture, subject string) int {
 	return count
 }
 
+// expectOverlapMail checks the one overlap email and what it says about the refund.
+func expectOverlapMail(t *testing.T, resend *remotetest.ResendFixture, text string) {
+	t.Helper()
+	var bodies []string
+	for _, message := range resend.Messages() {
+		if message.Subject == overlapMailSubject {
+			bodies = append(bodies, message.Text)
+		}
+	}
+	if len(bodies) != 1 || !strings.Contains(bodies[0], text) {
+		t.Fatalf("overlap emails = %q, want one with %q", bodies, text)
+	}
+}
+
 func TestCloudStoreOverlapJobs(t *testing.T) {
 	t.Parallel()
-	const refundSubject = "Your Compozy Pro web subscription was canceled"
+	const refunded = "refunded the unused part of your last payment"
 	const jobDone = "SELECT count(*) FROM billing_jobs WHERE state = 'done'"
 
 	t.Run(
@@ -671,9 +856,7 @@ func TestCloudStoreOverlapJobs(t *testing.T) {
 				t.Fatalf("Stripe calls: cancels %v, refunds %v", deletes, refunds)
 			}
 			assertAuthRow(t, f, jobDone, 1)
-			if mails := countMails(resend, refundSubject); mails != 1 {
-				t.Fatalf("overlap emails = %d, want 1", mails)
-			}
+			expectOverlapMail(t, resend, refunded)
 		},
 	)
 
@@ -698,14 +881,12 @@ func TestCloudStoreOverlapJobs(t *testing.T) {
 			t.Fatalf("Stripe calls: cancels %v, refunds %v", deletes, refunds)
 		}
 		assertAuthRow(t, f, jobDone, 1)
-		if mails := countMails(resend, refundSubject); mails != 1 {
-			t.Fatalf("overlap emails = %d, want 1", mails)
-		}
+		expectOverlapMail(t, resend, refunded)
 	})
 
 	t.Run("Should refund nothing for a past-due period the owner never paid", func(t *testing.T) {
 		t.Parallel()
-		f, stripe, _, _ := startStripeOverlap(t, "overlap-past-due@example.test",
+		f, stripe, resend, _ := startStripeOverlap(t, "overlap-past-due@example.test",
 			func(sub *remotetest.StripeSubscription) {
 				sub.Status = "past_due"
 				sub.Invoices[0].PeriodEnd = sub.Invoices[0].PaidAt.AddDate(0, 0, 9)
@@ -717,6 +898,7 @@ func TestCloudStoreOverlapJobs(t *testing.T) {
 			t.Fatalf("Stripe calls: cancels %v, refunds %v", deletes, refunds)
 		}
 		assertAuthRow(t, f, jobDone, 1)
+		expectOverlapMail(t, resend, "there is no refund")
 	})
 
 	t.Run("Should keep Stripe when the store purchase ended before the job ran", func(t *testing.T) {
@@ -733,7 +915,7 @@ func TestCloudStoreOverlapJobs(t *testing.T) {
 			t.Fatalf("Stripe calls: cancels %v, refunds %v", deletes, refunds)
 		}
 		assertAuthRow(t, f, "SELECT count(*) FROM billing_jobs WHERE state = 'skipped'", 1)
-		if mails := countMails(resend, refundSubject); mails != 0 {
+		if mails := countMails(resend, overlapMailSubject); mails != 0 {
 			t.Fatalf("overlap emails = %d, want 0", mails)
 		}
 	})

@@ -5,6 +5,7 @@
 package api_test
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/sha256"
@@ -486,12 +487,14 @@ func TestCloudMobileRevoke(t *testing.T) {
 			owner := remotetest.ProviderProfile{
 				Subject: "owner@example.test", Email: "owner@example.test", Verified: true,
 			}
-			leaving, kept := f.enrollMobile(t, auth.Google, owner), f.enrollMobile(t, auth.Google, owner)
+			leaving, kept, silent := f.enrollMobile(t, auth.Google, owner), f.enrollMobile(t, auth.Google, owner),
+				f.enrollMobile(t, auth.Google, owner)
 			f.seedPushRows(t, leaving, kept)
+			assertSnapshotPhones(t, f.authFixture, leaving, kept, silent)
 			epoch := readSecurityEpoch(t, f.authFixture, leaving.account)
 
 			test.end(t, f, leaving)
-			assertAuthRow(t, f.authFixture, "SELECT count(*) FROM devices WHERE revoked_at IS NULL", 2)
+			assertAuthRow(t, f.authFixture, "SELECT count(*) FROM devices WHERE revoked_at IS NULL", 3)
 			assertAuthRow(t, f.authFixture, `SELECT count(*) FROM push_registrations p
 				JOIN device_sessions s ON s.device_id = p.device_id AND s.revoked_at IS NULL`, 1)
 			assertAuthRow(t, f.authFixture, "SELECT count(*) FROM push_registrations", 1)
@@ -501,6 +504,15 @@ func TestCloudMobileRevoke(t *testing.T) {
 			if next := readSecurityEpoch(t, f.authFixture, leaving.account); next != epoch+1 {
 				t.Fatalf("security epoch = %d, want %d without the attestation of the phone", next, epoch+1)
 			}
+			assertSnapshotPhones(t, f.authFixture, kept, silent)
+
+			// A computer drops the connections of a phone that a newer snapshot omits. A phone that never
+			// registered for push must lose its access too.
+			test.end(t, f, silent)
+			if next := readSecurityEpoch(t, f.authFixture, leaving.account); next != epoch+2 {
+				t.Fatalf("security epoch = %d, want %d without the phone that has no push registration", next, epoch+2)
+			}
+			assertSnapshotPhones(t, f.authFixture, kept)
 		})
 	}
 }
@@ -544,6 +556,79 @@ func TestCloudMobileDeletion(t *testing.T) {
 		assertAuthRow(t, f, "SELECT count(*) FROM provider_credentials", 0)
 		assertAuthRow(t, f, "SELECT count(*) FROM push_outbox", 0)
 		assertDeletedAccount(t, f)
+	})
+
+	t.Run("Should keep an Apple credential that a replica cannot open until one can", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		phone, request := f.enrollApple(t, appleOwner())
+		f.db.Exec(t, "UPDATE %s.devices SET last_fresh_auth_at = $1", f.clock.Now())
+		var sealed []byte
+		if err := f.conn.QueryRow(t.Context(), "SELECT refresh_token_enc FROM provider_credentials").
+			Scan(&sealed); err != nil {
+			t.Fatal(err)
+		}
+		f.db.Exec(t, "UPDATE %s.provider_credentials SET refresh_token_enc = $1", []byte("sealed with another key"))
+		f.deleteAccount(t, phone, appleOwner().Email).expect(t, http.StatusAccepted, `"state":"deleting"`)
+		retryAt := f.clock.Now().Add(time.Minute)
+		awaitDeletionSweep(t, f, func() bool {
+			var waiting int
+			err := f.conn.QueryRow(t.Context(), `SELECT count(*) FROM account_deletion_jobs
+				WHERE step = 8 AND store_cleanup_done AND retry_at = $1`, retryAt).Scan(&waiting)
+			return err == nil && waiting == 1
+		})
+		assertAuthRow(t, f, "SELECT count(*) FROM provider_credentials", 1)
+
+		f.db.Exec(t, "UPDATE %s.provider_credentials SET refresh_token_enc = $1", sealed)
+		f.clock.Advance(2 * time.Minute)
+		awaitDeletionSweep(t, f, func() bool {
+			deleted, err := f.replica.App.Store.AuthAccountDeleted(t.Context(), phone.account)
+			return err == nil && deleted
+		})
+		want := []remotetest.AppleRevocation{{
+			Client: remotetest.AppleBundleID, Token: remotetest.AppleRefreshToken(request.AuthorizationCode),
+		}}
+		if !slices.Equal(f.provider.AppleRevocations(), want) {
+			t.Fatal("deletion did not revoke the Apple refresh token after its key returned")
+		}
+	})
+
+	t.Run("Should drop a credential that no key opens one day after the first attempt", func(t *testing.T) {
+		// The deletion request is older than the limit, because earlier steps can take longer than one day.
+		t.Parallel()
+		db := remotetest.NewDatabase(t)
+		db.Migrate(t)
+		clock := clockwork.NewFakeClockAt(time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC))
+		const account = "acc_unreadable"
+		db.SeedAccount(t, account)
+		db.Exec(t, "UPDATE %s.accounts SET state = 'deleting' WHERE id = $1", account)
+		db.Exec(t, `INSERT INTO %s.account_deletion_jobs (account_id, requested_at, step, retry_at)
+			VALUES ($1, $2, 8, $2)`, account, clock.Now().Add(-25*time.Hour))
+		db.Exec(t, `INSERT INTO %s.provider_credentials (provider, subject, account_id, refresh_token_enc)
+			VALUES ('apple', 'A1', $1, $2)`, account, []byte("sealed"))
+		cloudStore, err := store.Open(t.Context(), db.Config(t, "unreadable"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(cloudStore.Close)
+		service := control.NewService(cloudStore, control.ServiceConfig{
+			Now: clock.Now, Billing: billing.New(cloudStore, billing.Config{Now: clock.Now}),
+			ProviderRevoker: &fixtureRevoker{failures: 3, failure: store.ErrProviderCredentialUnreadable},
+		})
+		for _, wait := range []time.Duration{0, 24*time.Hour - time.Second} {
+			clock.Advance(wait)
+			if err := service.SweepAccountDeletions(t.Context()); !errors.Is(err, store.ErrProviderCredentialUnreadable) {
+				t.Fatalf("deletion with an unreadable credential = %v, want a retry", err)
+			}
+		}
+		clock.Advance(2 * time.Minute)
+		if err := service.SweepAccountDeletions(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		deleted, err := cloudStore.AuthAccountDeleted(t.Context(), account)
+		if err != nil || !deleted {
+			t.Fatalf("account deleted = %t, %v", deleted, err)
+		}
 	})
 
 	t.Run("Should run the new cleanup once for a job past the identities step (IT-005)", func(t *testing.T) {
@@ -637,13 +722,14 @@ func TestCloudMobileDeletion(t *testing.T) {
 
 type fixtureRevoker struct {
 	failures int
+	failure  error
 	subjects []string
 }
 
 func (r *fixtureRevoker) RevokeProviderCredential(_ context.Context, credential store.ProviderCredential) error {
 	if r.failures > 0 {
 		r.failures--
-		return errors.New("fixture revoke failure")
+		return cmp.Or(r.failure, errors.New("fixture revoke failure"))
 	}
 	r.subjects = append(r.subjects, credential.Subject)
 	return nil
@@ -701,6 +787,27 @@ func readSecurityEpoch(t *testing.T, f authFixture, account string) int64 {
 		t.Fatal(err)
 	}
 	return epoch
+}
+
+// assertSnapshotPhones checks the phones that the security snapshot of the push computer admits.
+func assertSnapshotPhones(t *testing.T, f authFixture, phones ...mobilePhone) {
+	t.Helper()
+	devices, err := f.replica.App.Store.ControlSnapshotDevices(t.Context(), phones[0].account, "cmp_push")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, want []remoteproto.DeviceID
+	for _, device := range devices {
+		got = append(got, device.DeviceID)
+	}
+	for _, phone := range phones {
+		want = append(want, phone.id)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("security snapshot devices = %v, want %v", got, want)
+	}
 }
 
 func (p mobilePhone) path() string {

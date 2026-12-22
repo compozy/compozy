@@ -100,5 +100,5 @@ func (c *daemonClient) SendRemoteTestPush(
 // pushTestCodes are the errors that a test push prints with their code.
 var pushTestCodes = map[string]bool{
 	"push_no_recipients": true, "push_disabled": true, "push_route_off": true,
-	"device_not_found": true, "cloud_unreachable": true,
+	"access_unconfirmed": true, "device_not_found": true, "cloud_unreachable": true,
 }

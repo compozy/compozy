@@ -143,6 +143,9 @@ LEFT JOIN device_scopes AS global_scope ON global_scope.device_id = device.id AN
 LEFT JOIN device_scopes AS local_scope
     ON local_scope.device_id = device.id AND local_scope.computer_id = $1::text
 WHERE device.account_id = $2 AND device.revoked_at IS NULL
+    AND (device.kind <> 'mobile' OR EXISTS (
+        SELECT 1 FROM device_sessions AS session WHERE session.device_id = device.id AND session.revoked_at IS NULL
+    ))
 GROUP BY device.id, global_scope.device_id, global_scope.scopes, local_scope.device_id, local_scope.scopes
 ORDER BY device.id
 `

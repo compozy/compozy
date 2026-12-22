@@ -131,6 +131,10 @@ func (s *Sessions) PushRecipients(ctx context.Context, now time.Time) ([]PushRec
 	if admission.blocked || admission.entitled(remoteproto.RouteCloud, now) != nil {
 		return nil, ErrPushRouteOff
 	}
+	// The computer refuses every phone while its access confirmation is stale, so it notifies none.
+	if err := accessFresh(remoteproto.DeviceKindMobile, admission.accessConfirmedAt, now); err != nil {
+		return nil, err
+	}
 	recipients := make([]PushRecipient, 0, len(admission.snapshot.Devices))
 	ceiling := remoteproto.ScopeCeiling(remoteproto.DeviceKindMobile)
 	for _, device := range admission.snapshot.Devices {

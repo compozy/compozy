@@ -1,3 +1,5 @@
+import { waitFor } from "@testing-library/react-native";
+
 import NativeBridge from "../CompozyBridgeModule";
 import { openBridgeStream } from "../transport";
 
@@ -43,10 +45,9 @@ describe("openBridgeStream", () => {
     stream.close();
     emit("streamError", { code: "suspended", message: "The app moved to the background." });
     emit("streamClose");
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await waitFor(() => expect(native.closeStream).toHaveBeenCalledWith(streamId));
 
     expect(handlers.onError).not.toHaveBeenCalled();
     expect(handlers.onClose).not.toHaveBeenCalled();
-    expect(native.closeStream).toHaveBeenCalledWith(streamId);
   });
 });

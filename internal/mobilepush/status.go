@@ -14,7 +14,7 @@ func (e *Emitter) Status(ctx context.Context) remoteproto.PushStatus {
 		LastStage: e.last.stage, LastPlatform: e.last.platform,
 	}
 	for _, item := range e.pending {
-		// An event that waits for the route to open is not a failed send.
+		// An event that waits for the route or the access confirmation is not a failed send.
 		if item.failure != "" {
 			status.Backlog++
 		}
@@ -27,7 +27,7 @@ func (e *Emitter) Status(ctx context.Context) remoteproto.PushStatus {
 	}
 	e.mu.Unlock()
 
-	// Without a route or a readable approval no phone is notified, which is what zero says.
+	// Without a route, a confirmed access, or a readable approval no phone is notified, which is what zero says.
 	recipients, err := e.eligibility.Recipients(ctx, e.now())
 	if err != nil {
 		return status

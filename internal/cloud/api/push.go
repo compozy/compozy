@@ -89,5 +89,8 @@ func (r *controlRoutes) pushRespond(w http.ResponseWriter, req *http.Request, st
 }
 
 func pushPrincipal(principal control.DevicePrincipal) push.Principal {
-	return push.Principal{AccountID: principal.AccountID, DeviceID: principal.DeviceID}
+	return push.Principal{
+		AccountID: principal.AccountID, DeviceID: principal.DeviceID, JKT: principal.JKT,
+		SessionID: principal.SessionID,
+	}
 }

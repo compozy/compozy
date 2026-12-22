@@ -7,6 +7,8 @@ import {
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
+  type ScrollViewInstance,
+  type ViewInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -63,8 +65,8 @@ export function Sheet({ title, leading, trailing, children, footer, testID }: Sh
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const keyboard = useKeyboardHeight();
-  const scroll = useRef<ScrollView>(null);
-  const content = useRef<View>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const content = useRef<ViewInstance>(null);
   const space = Math.max(insets.bottom, MIN_BOTTOM_SPACE);
   // The iOS sheet adds the space of the home indicator below its content.
   const bottom = Platform.OS === "ios" ? space - insets.bottom : space;
@@ -111,6 +113,7 @@ export function Sheet({ title, leading, trailing, children, footer, testID }: Sh
         className="shrink grow-0"
         keyboardShouldPersistTaps="handled"
         alwaysBounceVertical={false}
+        // react-doctor-disable-next-line react-doctor/rn-scrollview-dynamic-padding -- The safe area and the footer set this padding. They change with rotation, not while the user scrolls.
         contentContainerStyle={{ paddingBottom: footer ? 12 : bottom }}
       >
         <View ref={content} collapsable={false}>

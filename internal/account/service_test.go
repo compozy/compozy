@@ -32,14 +32,14 @@ func TestAccountSignIn(t *testing.T) {
 	t.Run("Should persist an enrolled account and emit one change (UT-001)", func(t *testing.T) {
 		t.Parallel()
 		cloud := accountCloudStub{start: testGrant, poll: testAuthorized, enroll: testEnroll, profile: testProfile}
-		s, store, clock := newAccountTest(t, &cloud, Installation{State: SignedOut})
+		s, store, clock := newAccountTest(t, &cloud, &Installation{State: SignedOut})
 		events, stop := s.SubscribeSignIn()
 		defer stop()
 		attempt := startTestLogin(t, s, "google")
 		advanceSignIn(t, clock)
 		expectSignIn(t, events, SignInEvent{AttemptID: attempt.AttemptID, State: "signed_in"})
-		requireSignedIn(t, s.Status())
-		requireSignedIn(t, store.current())
+		requireSignedIn(t, new(s.Status()))
+		requireSignedIn(t, new(store.current()))
 		s.mu.Lock()
 		g := s.generation
 		changes := g.replay("4294967296") // Beginning of the first signed-in generation.
@@ -52,7 +52,7 @@ func TestAccountSignIn(t *testing.T) {
 	t.Run("Should replay only the current sign-in completion to a reconnecting subscriber", func(t *testing.T) {
 		t.Parallel()
 		cloud := accountCloudStub{start: testGrant, poll: testAuthorized, enroll: testEnroll, profile: testProfile}
-		s, _, clock := newAccountTest(t, &cloud, Installation{State: SignedOut})
+		s, _, clock := newAccountTest(t, &cloud, &Installation{State: SignedOut})
 		attempt := startTestLogin(t, s, "google")
 		live, stop := s.SubscribeSignIn()
 		defer stop()
@@ -109,7 +109,7 @@ func TestAccountSignIn(t *testing.T) {
 					return profile, err
 				},
 			}
-			s, _, clock := newAccountTest(t, &cloud, Installation{State: SignedOut})
+			s, _, clock := newAccountTest(t, &cloud, &Installation{State: SignedOut})
 			events, stop := s.SubscribeSignIn()
 			defer stop()
 			attempt, err := s.StartLoginWithConsent(t.Context(), "google", tc.optIn)
@@ -137,7 +137,7 @@ func TestAccountSignIn(t *testing.T) {
 			<-release
 			return testAuthorized("")
 		}}
-		s, store, clock := newAccountTest(t, &cloud, Installation{State: SignedOut})
+		s, store, clock := newAccountTest(t, &cloud, &Installation{State: SignedOut})
 		defer unblock()
 		events, stop := s.SubscribeSignIn()
 		defer stop()
@@ -167,7 +167,7 @@ func TestAccountSignIn(t *testing.T) {
 				Status: http.StatusServiceUnavailable, Code: "account_cloud_unreachable",
 			}
 		}}
-		s, store, _ := newAccountTest(t, &cloud, Installation{State: SignedOut})
+		s, store, _ := newAccountTest(t, &cloud, &Installation{State: SignedOut})
 		_, err := s.StartLogin(t.Context(), "")
 		if cloudclient.FailureCode(err) != "account_cloud_unreachable" ||
 			s.Status().State != SignedOut || store.current().State != SignedOut {
@@ -188,7 +188,7 @@ func TestAccountSignIn(t *testing.T) {
 				}
 				return testAuthorized(code)
 			}}
-		s, store, clock := newAccountTest(t, &cloud, Installation{State: SignedOut})
+		s, store, clock := newAccountTest(t, &cloud, &Installation{State: SignedOut})
 		defer unblock()
 		events, stop := s.SubscribeSignIn()
 		defer stop()
@@ -246,7 +246,7 @@ func TestAccountSignIn(t *testing.T) {
 							return profile, err
 						},
 					}
-					s, _, clock := newAccountTest(t, &cloud, Installation{State: SignedOut})
+					s, _, clock := newAccountTest(t, &cloud, &Installation{State: SignedOut})
 					oldKey, err := s.credentials.deviceKey(testAccountID, true)
 					if err != nil {
 						t.Fatal(err)
@@ -294,7 +294,7 @@ func TestAccountRefresh(t *testing.T) {
 				return remoteproto.DeviceSessionTokens{RefreshToken: "after", AccessToken: "access"}, nil
 			},
 		}
-		s, _, clock := newAccountTest(t, cloud, signedInInstallation())
+		s, _, clock := newAccountTest(t, cloud, new(signedInInstallation()))
 		if _, err := s.refresh(
 			s.generation,
 			true,
@@ -407,7 +407,7 @@ func TestAccountRefresh(t *testing.T) {
 					}
 					return testTokens(), nil
 				}}
-				s, store, clock := newAccountTest(t, &cloud, signedInInstallation())
+				s, store, clock := newAccountTest(t, &cloud, new(signedInInstallation()))
 				if _, err := s.refresh(s.generation, true); err != failure || s.Status().State != SignedIn {
 					t.Fatalf("cold offline refresh = %v, state %s", err, s.Status().State)
 				}
@@ -436,7 +436,7 @@ func TestAccountRefresh(t *testing.T) {
 			calls <- struct{}{}
 			return testTokens(), nil
 		}}
-		s, store, clock := newAccountTest(t, &cloud, signedInInstallation())
+		s, store, clock := newAccountTest(t, &cloud, new(signedInInstallation()))
 		blockAccountClock(t, clock, 1)
 		clock.Advance(24*time.Hour - time.Second)
 		select {
@@ -465,7 +465,7 @@ func TestAccountRefresh(t *testing.T) {
 			}
 			return testTokens(), nil
 		}}
-		s, store, clock := newAccountTest(t, &cloud, signedInInstallation())
+		s, store, clock := newAccountTest(t, &cloud, new(signedInInstallation()))
 		if _, err := s.refresh(s.generation, true); !errors.Is(err, unreachable) {
 			t.Fatalf("access refresh error = %v", err)
 		}
@@ -491,7 +491,7 @@ func TestAccountRefresh(t *testing.T) {
 						Status: http.StatusUnauthorized, Code: "reauth_required", Reason: tc.reason,
 					}
 				}}
-				s, store, _ := newAccountTest(t, &cloud, signedInInstallation())
+				s, store, _ := newAccountTest(t, &cloud, new(signedInInstallation()))
 				events, stop := s.SubscribeSignIn()
 				defer stop()
 				g := s.generation
@@ -521,7 +521,7 @@ func TestAccountRefresh(t *testing.T) {
 			refresh: func() (remoteproto.DeviceSessionTokens, error) { return testTokens(), nil },
 			stream:  "data:\n\ndata:\ndata:\n\nevent: approval.pending\ndata: {\"approval_id\":\"apr_next\"}\n\n",
 		}
-		s, _, _ := newAccountTest(t, cloud, signedInInstallation())
+		s, _, _ := newAccountTest(t, cloud, new(signedInInstallation()))
 		g := s.generation
 		if connected, err := s.receiveFeed(t.Context(), g); !connected || err != nil {
 			t.Fatalf("receiveFeed = %v, %v, want one uninterrupted stream", connected, err)
@@ -548,7 +548,7 @@ func TestAccountRefresh(t *testing.T) {
 	t.Run("Should stay signed out on restart after logout (UT-116)", func(t *testing.T) {
 		t.Parallel()
 		cloud := accountCloudStub{}
-		s, store, clock := newAccountTest(t, &cloud, signedInInstallation())
+		s, store, clock := newAccountTest(t, &cloud, new(signedInInstallation()))
 		// UT-093. Safety Invariant 11. An old account stream has one final eviction notice.
 		sub, err := s.Subscribe("")
 		if err != nil {
@@ -619,7 +619,7 @@ func TestAccountDeviceRename(t *testing.T) {
 		t.Helper()
 		cloud := &deviceRenameCloudStub{
 			refresh: func() (remoteproto.DeviceSessionTokens, error) { return testTokens(), nil }}
-		s, store, _ := newAccountTest(t, cloud, signedInInstallation())
+		s, store, _ := newAccountTest(t, cloud, new(signedInInstallation()))
 		s.mu.Lock()
 		before := s.generation.sequence
 		s.mu.Unlock()
@@ -765,10 +765,10 @@ func (s *accountStoreStub) ReadInstallationAccount(context.Context) (Installatio
 	return s.current(), nil
 }
 
-func (s *accountStoreStub) SaveInstallationAccount(_ context.Context, _ int64, state Installation) error {
+func (s *accountStoreStub) SaveInstallationAccount(_ context.Context, _ int64, state *Installation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.state = state
+	s.state = *state
 	return nil
 }
 
@@ -914,7 +914,7 @@ func TestSignInGate(t *testing.T) {
 	t.Run("Should close the current operator lifetime once the signed policy expires", func(t *testing.T) {
 		t.Parallel()
 		cloud := testGateCloud(t, time.Hour, false)
-		service, _, clock := newAccountTest(t, cloud, Installation{State: SignedOut}, WithSignInRequired(true))
+		service, _, clock := newAccountTest(t, cloud, &Installation{State: SignedOut}, WithSignInRequired(true))
 		assertTestGate(t, service, GateGrace, "policy")
 		lifetime := service.OperatorLifetime()
 		clock.Advance(time.Hour + time.Second)
@@ -946,7 +946,7 @@ func TestSignInGate(t *testing.T) {
 			service, store, _ := newAccountTest(
 				t,
 				testGateCloud(t, tc.until, tc.foreign),
-				initial,
+				&initial,
 				WithSignInRequired(tc.enabled),
 			)
 			assertTestGate(t, service, tc.want, "")
@@ -962,7 +962,7 @@ func TestSignInGate(t *testing.T) {
 		cloud.failure.Store(
 			&cloudclient.Failure{Code: "account_cloud_unreachable", Status: http.StatusServiceUnavailable},
 		)
-		service, store, clock := newAccountTest(t, cloud, Installation{
+		service, store, clock := newAccountTest(t, cloud, &Installation{
 			State: SignedOut, PreAccountInstall: true,
 		}, WithSignInRequired(true))
 		assertTestGate(t, service, GateGrace, "offline")
@@ -990,7 +990,7 @@ func TestSignInGate(t *testing.T) {
 		t.Parallel()
 		cloud := testGateCloud(t, 0, false)
 		cloud.failure.Store(&cloudclient.Failure{Status: http.StatusServiceUnavailable})
-		service, store, clock := newAccountTest(t, cloud, Installation{
+		service, store, clock := newAccountTest(t, cloud, &Installation{
 			State: SignedOut, PreAccountInstall: true,
 		}, WithSignInRequired(true))
 		assertTestGate(t, service, GateGrace, "offline")
@@ -1009,7 +1009,7 @@ func TestSignInGate(t *testing.T) {
 		t.Parallel()
 		cloud := testGateCloud(t, 0, false)
 		cloud.failure.Store(&cloudclient.Failure{Status: http.StatusProxyAuthRequired})
-		service, store, _ := newAccountTest(t, cloud, Installation{
+		service, store, _ := newAccountTest(t, cloud, &Installation{
 			State: SignedOut, PreAccountInstall: true, GatePolicyFetchedAt: accountTestTime(),
 		}, WithSignInRequired(true))
 		assertTestGate(t, service, GateGrace, "offline")
@@ -1022,7 +1022,7 @@ func TestSignInGate(t *testing.T) {
 		t.Parallel()
 		cloud := testGateCloud(t, 0, false)
 		cloud.failure.Store(&cloudclient.Failure{Status: http.StatusServiceUnavailable})
-		service, store, _ := newAccountTest(t, cloud, Installation{State: SignedOut}, WithSignInRequired(true))
+		service, store, _ := newAccountTest(t, cloud, &Installation{State: SignedOut}, WithSignInRequired(true))
 		assertTestGate(t, service, GateEnforced, "")
 		if !store.current().OfflineGraceStartedAt.IsZero() {
 			t.Fatal("fresh home recorded an offline grace deadline")
@@ -1032,7 +1032,7 @@ func TestSignInGate(t *testing.T) {
 	t.Run("Should keep verified grace when a later policy fails verification", func(t *testing.T) {
 		t.Parallel()
 		service, store, clock := newAccountTest(t, testGateCloud(t, time.Hour, false),
-			Installation{State: SignedOut}, WithSignInRequired(true))
+			&Installation{State: SignedOut}, WithSignInRequired(true))
 		assertTestGate(t, service, GateGrace, "policy")
 		cached := store.current()
 		lifetime := service.OperatorLifetime()
@@ -1070,7 +1070,7 @@ func TestSignInGate(t *testing.T) {
 			// RC-07: A failed policy verification fetch cannot revoke an unexpired signed grace.
 			t.Parallel()
 			cloud := testGateCloud(t, time.Hour, false)
-			service, store, _ := newAccountTest(t, cloud, Installation{State: SignedOut}, WithSignInRequired(true))
+			service, store, _ := newAccountTest(t, cloud, &Installation{State: SignedOut}, WithSignInRequired(true))
 			assertTestGate(t, service, GateGrace, "policy")
 			cached := store.current()
 			lifetime := service.OperatorLifetime()
@@ -1089,7 +1089,7 @@ func TestSignInGate(t *testing.T) {
 			t.Parallel()
 			cloud := testGateCloud(t, 0, false)
 			tc.setup(cloud)
-			service, store, _ := newAccountTest(t, cloud, Installation{
+			service, store, _ := newAccountTest(t, cloud, &Installation{
 				State: SignedOut, PreAccountInstall: true,
 			}, WithSignInRequired(true))
 			assertTestGate(t, service, GateGrace, "offline")
@@ -1182,12 +1182,12 @@ func signedInInstallation() Installation {
 func newAccountTest(
 	t *testing.T,
 	cloud Cloud,
-	initial Installation,
+	initial *Installation,
 	options ...Option,
 ) (*Service, *accountStoreStub, *clockwork.FakeClock) {
 	t.Helper()
 	initial.InstallationID = "ins_test"
-	store := &accountStoreStub{state: initial}
+	store := &accountStoreStub{state: *initial}
 	clock := clockwork.NewFakeClockAt(accountTestTime())
 	options = append([]Option{WithClock(clock), WithKeyring(&accountKeyringStub{})}, options...)
 	s, err := New(t.Context(), store, cloud, t.TempDir(), options...)
@@ -1231,7 +1231,7 @@ func testTokens() remoteproto.DeviceSessionTokens {
 	return remoteproto.DeviceSessionTokens{AccessToken: "access", RefreshToken: "refresh"}
 }
 
-func requireSignedIn(t *testing.T, installation Installation) {
+func requireSignedIn(t *testing.T, installation *Installation) {
 	t.Helper()
 	if installation.State != SignedIn || installation.Profile.Email != "pedro@example.com" ||
 		installation.Profile.Plan != "free" {

@@ -45,7 +45,7 @@ export function useSceneClock({
     (frame: FrameInfo) => {
       "worklet";
       // The first frame after a pause has no previous frame.
-      ms.value += frame.timeSincePreviousFrame ?? 0;
+      ms.set(ms.get() + (frame.timeSincePreviousFrame ?? 0));
     },
     [ms]
   );
@@ -53,7 +53,7 @@ export function useSceneClock({
   const active = running && visible && still === null;
 
   useEffect(() => {
-    if (still !== null) ms.value = still;
+    if (still !== null) ms.set(still);
   }, [ms, still]);
 
   useEffect(() => {

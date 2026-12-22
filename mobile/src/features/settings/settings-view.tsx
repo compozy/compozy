@@ -17,6 +17,7 @@ import {
   type SubscriptionSectionProps,
 } from "@/features/billing/subscription-section";
 import { LINKS, SUPPORT_EMAIL, openLink, openSupport } from "@/lib/links";
+import { numberFormat } from "@/lib/number-format";
 
 import type { AppearanceMode } from "./appearance";
 import { AppearanceRow } from "./appearance-row";
@@ -99,9 +100,7 @@ export function SettingsView({
         <SettingsRow
           icon={Smartphone}
           label={m.mobile_settings_devices({}, { locale })}
-          value={
-            deviceCount === null ? undefined : new Intl.NumberFormat(locale).format(deviceCount)
-          }
+          value={deviceCount === null ? undefined : numberFormat(locale).format(deviceCount)}
           onPress={onDevices}
           last
         />

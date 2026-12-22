@@ -18,11 +18,12 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const pushComputer remoteproto.ComputerID = "cmp_studio"
+
 const (
-	pushComputer  remoteproto.ComputerID = "cmp_studio"
-	pushSession                          = "sess-1"
-	pushRequest                          = "int-1"
-	secretCommand                        = "rm -rf ./build && make release"
+	pushSession   = "sess-1"
+	pushRequest   = "int-1"
+	secretCommand = "rm -rf ./build && make release"
 )
 
 // durableSessions is the committed session state that survives an emitter restart.
@@ -31,6 +32,10 @@ type durableSessions struct {
 	sessions     map[string]store.SessionInfo
 	interactions []store.PendingInteraction
 	changes      chan string
+	hangup       chan struct{}
+	failures     map[string]error
+	reads        map[string]int
+	onRead       func(id string, reads int)
 }
 
 func newDurableSessions() *durableSessions {
@@ -39,17 +44,45 @@ func newDurableSessions() *durableSessions {
 			pushSession: {ID: pushSession, WorkspaceID: "ws-1", Name: "Fix login"},
 			"sess-2":    {ID: "sess-2", WorkspaceID: "ws-1", Name: "Other work"},
 		},
-		changes: make(chan string, 16),
+		changes:  make(chan string, 16),
+		hangup:   make(chan struct{}),
+		failures: make(map[string]error),
+		reads:    make(map[string]int),
 	}
 }
 
+// failReads makes the reads of a session fail until cause is nil. The empty ID names the session list.
+func (d *durableSessions) failReads(id string, cause error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.failures[id] = cause
+}
+
+func (d *durableSessions) readCount(id string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.reads[id]
+}
+
 func (d *durableSessions) RecentSessionIDs(context.Context, time.Time) ([]string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.failures[""]; err != nil {
+		return nil, err
+	}
 	return []string{pushSession, "sess-2"}, nil
 }
 
 func (d *durableSessions) Session(_ context.Context, id string) (store.SessionInfo, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.reads[id]++
+	if d.onRead != nil {
+		d.onRead(id, d.reads[id])
+	}
+	if err := d.failures[id]; err != nil {
+		return store.SessionInfo{}, false, err
+	}
 	info, ok := d.sessions[id]
 	return info, ok, nil
 }
@@ -109,6 +142,8 @@ func (d *durableSessions) source() mobilepush.Source {
 				select {
 				case <-ctx.Done():
 					return
+				case <-d.hangup:
+					return
 				case id := <-d.changes:
 					select {
 					case out <- id:
@@ -141,13 +176,11 @@ func (p *pushPhones) Phones(context.Context) (map[remoteproto.DeviceID]string, e
 	return p.names, nil
 }
 
-func (p *pushPhones) routeOff(off bool) {
+// refuse makes the computer admit no phone for this cause. A nil cause admits them again.
+func (p *pushPhones) refuse(cause error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.err = nil
-	if off {
-		p.err = mobilepush.ErrRouteOff
-	}
+	p.err = cause
 }
 
 type sentPush struct {
@@ -516,26 +549,149 @@ func TestEmitterRecovery(t *testing.T) {
 		})
 	})
 
-	t.Run("Should hold an event in silence until the phone route opens", func(t *testing.T) {
+	t.Run("Should deliver an alert after a temporary read failure of its session", func(t *testing.T) {
 		t.Parallel()
+		// Business Rule 26.
 		synctest.Test(t, func(t *testing.T) {
 			f := newPushFixture()
-			f.phones.routeOff(true)
-			emitter, _ := f.run(t)
+			f.run(t)
+			f.state.failReads(pushSession, errors.New("database is locked"))
 			f.state.ask(pushSession, pushRequest, time.Now())
 			f.commit(pushSession)
-			status := emitter.Status(t.Context())
-			if len(f.relay.requests()) != 0 || status.Backlog != 0 || status.LastError != nil {
-				t.Fatalf("requests = %d, status = %+v", len(f.relay.requests()), status)
+			f.state.ask("sess-2", "int-other", time.Now())
+			f.commit("sess-2")
+			if sent := f.relay.requests(); len(sent) != 1 || sent[0].RequestID != "int-other" {
+				t.Fatalf("requests during the failure = %+v, want only the readable session", sent)
 			}
-			f.phones.routeOff(false)
-			time.Sleep(5 * time.Second)
+			f.state.failReads(pushSession, nil)
+			time.Sleep(time.Second)
 			synctest.Wait()
-			if sent := f.relay.requests(); len(sent) != 1 || sent[0].RequestID != pushRequest {
-				t.Fatalf("requests after the route opened = %+v", sent)
+			if sent := f.relay.requests(); len(sent) != 2 || sent[1].EventID != wantEventID("needs_you", pushRequest) {
+				t.Fatalf("requests after the failure = %+v, want the delayed alert", sent)
 			}
 		})
 	})
+
+	t.Run("Should replay the window when reads fail after the change stream reopens", func(t *testing.T) {
+		t.Parallel()
+		// Business Rule 26.
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.run(t)
+			f.state.failReads("", errors.New("database is locked"))
+			f.state.failReads(pushSession, errors.New("database is locked"))
+			f.state.hangup <- struct{}{}
+			f.state.ask(pushSession, pushRequest, time.Now())
+			time.Sleep(time.Second)
+			synctest.Wait()
+			f.state.failReads("", nil)
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if sent := f.relay.requests(); len(sent) != 0 {
+				t.Fatalf("requests during the failure = %+v", sent)
+			}
+			f.state.failReads(pushSession, nil)
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if sent := f.relay.requests(); len(sent) != 1 || sent[0].EventID != wantEventID("needs_you", pushRequest) {
+				t.Fatalf("requests after the failure = %+v, want the missed alert", sent)
+			}
+		})
+	})
+
+	t.Run("Should stop the reads of an unreadable session after the replay window", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.run(t)
+			f.state.failReads(pushSession, errors.New("row is corrupt"))
+			f.state.ask(pushSession, pushRequest, time.Now())
+			f.commit(pushSession)
+			time.Sleep(mobilepush.ReplayWindow)
+			synctest.Wait()
+			reads := f.state.readCount(pushSession)
+			time.Sleep(mobilepush.ReplayWindow)
+			synctest.Wait()
+			if got := f.state.readCount(pushSession); got != reads {
+				t.Fatalf("reads after the window = %d, want %d", got, reads)
+			}
+
+			f.state.failReads(pushSession, nil)
+			f.state.ask(pushSession, "int-later", time.Now())
+			f.commit(pushSession)
+			if sent := f.relay.requests(); len(sent) != 1 || sent[0].RequestID != "int-later" {
+				t.Fatalf("requests after a new commit = %+v, want only the new alert", sent)
+			}
+		})
+	})
+
+	for _, stopped := range []struct {
+		name     string
+		cause    error
+		cancelAt int
+	}{
+		{"Should stop a window replay at the first read after a cancellation", nil, 1},
+		{"Should stop the due retries at the first read after a cancellation", errors.New("database is locked"), 2},
+	} {
+		t.Run(stopped.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				state := newDurableSessions()
+				state.failReads(pushSession, stopped.cause)
+				state.failReads("sess-2", stopped.cause)
+				state.onRead = func(id string, reads int) {
+					if id == pushSession && reads == stopped.cancelAt {
+						cancel()
+					}
+				}
+				events, err := state.source().Subscribe(ctx)
+				if err != nil {
+					t.Fatalf("Subscribe() error = %v", err)
+				}
+				state.hangup <- struct{}{}
+				for event := range events {
+					t.Errorf("event = %+v, want none", event)
+				}
+				if got := state.readCount(pushSession); got != stopped.cancelAt {
+					t.Errorf("reads of the first session = %d, want %d", got, stopped.cancelAt)
+				}
+				if got := state.readCount("sess-2"); got != stopped.cancelAt-1 {
+					t.Errorf("reads of the next session = %d, want %d", got, stopped.cancelAt-1)
+				}
+			})
+		})
+	}
+
+	for _, closed := range []struct {
+		name  string
+		cause error
+	}{
+		{"Should hold an event in silence until the phone route opens", mobilepush.ErrRouteOff},
+		{"Should hold an event in silence until the phone access is confirmed", mobilepush.ErrAccessUnconfirmed},
+	} {
+		t.Run(closed.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				f.phones.refuse(closed.cause)
+				emitter, _ := f.run(t)
+				f.state.ask(pushSession, pushRequest, time.Now())
+				f.commit(pushSession)
+				status := emitter.Status(t.Context())
+				if len(f.relay.requests()) != 0 || status.Backlog != 0 || status.LastError != nil {
+					t.Fatalf("requests = %d, status = %+v", len(f.relay.requests()), status)
+				}
+				f.phones.refuse(nil)
+				time.Sleep(5 * time.Second)
+				synctest.Wait()
+				if sent := f.relay.requests(); len(sent) != 1 || sent[0].RequestID != pushRequest {
+					t.Fatalf("requests after the phones came back = %+v", sent)
+				}
+			})
+		})
+	}
 }
 
 // Invariant: only a turn the operator must act on or has not seen alerts a phone.
@@ -590,7 +746,7 @@ func TestSessionEvents(t *testing.T) {
 				interactions = append(interactions, item)
 			}
 			var kinds []mobilepush.Kind
-			for _, event := range mobilepush.SessionEvents(info, interactions, from) {
+			for _, event := range mobilepush.SessionEvents(&info, interactions, from) {
 				kinds = append(kinds, event.Kind)
 			}
 			if !slices.Equal(kinds, tt.want) {

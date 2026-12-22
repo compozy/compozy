@@ -150,7 +150,7 @@ function oneLine(text: string): string {
   return line.length > TARGET_LIMIT ? `${line.slice(0, TARGET_LIMIT - 1)}…` : line;
 }
 
-function describe(
+function toolDescription(
   kind: ToolKind,
   verb: ToolWords,
   target: string | null,
@@ -165,13 +165,13 @@ function describeCommand(command: string): ToolDescription {
   const intent = inferShellIntent(command);
   switch (intent?.action) {
     case "read":
-      return describe("read", VERB.read, intent.target, "file");
+      return toolDescription("read", VERB.read, intent.target, "file");
     case "list":
-      return describe("list", VERB.list, intent.target, "file");
+      return toolDescription("list", VERB.list, intent.target, "file");
     case "search":
-      return describe("search", VERB.search, intent.target);
+      return toolDescription("search", VERB.search, intent.target);
     default:
-      return describe("command", VERB.run, commandPreview(command));
+      return toolDescription("command", VERB.run, commandPreview(command));
   }
 }
 
@@ -180,37 +180,42 @@ function describeRegistered(name: string, input: UnknownRecord): ToolDescription
   switch (name) {
     case "Bash": {
       const command = firstText(input, ...COMMAND_FIELDS);
-      return command ? describeCommand(command) : describe("command", VERB.run, null);
+      return command ? describeCommand(command) : toolDescription("command", VERB.run, null);
     }
     case "Read":
-      return describe("read", VERB.read, path(), "file");
+      return toolDescription("read", VERB.read, path(), "file");
     case "Write":
-      return describe("edit", VERB.write, path(), "file");
+      return toolDescription("edit", VERB.write, path(), "file");
     case "Edit":
     case "NotebookEdit":
-      return describe("edit", VERB.edit, path(), "file");
+      return toolDescription("edit", VERB.edit, path(), "file");
     case "Delete":
-      return describe("edit", VERB.delete, path(), "file");
+      return toolDescription("edit", VERB.delete, path(), "file");
     case "Move": {
       const ends = [
         firstText(input, "source", "from") ?? path(),
         firstText(input, "destination", "to"),
       ];
-      return describe("edit", VERB.move, ends.filter(Boolean).join(" → ") || null, "text");
+      return toolDescription("edit", VERB.move, ends.filter(Boolean).join(" → ") || null, "text");
     }
     case "Grep":
-      return describe("search", VERB.search, textOf(input.pattern));
+      return toolDescription("search", VERB.search, textOf(input.pattern));
     case "Glob":
-      return describe("search", VERB.find, textOf(input.pattern));
+      return toolDescription("search", VERB.find, textOf(input.pattern));
     case "WebSearch":
-      return describe("web", VERB.searchWeb, textOf(input.query), "text");
+      return toolDescription("web", VERB.searchWeb, textOf(input.query), "text");
     case "WebFetch":
-      return describe("web", VERB.fetch, textOf(input.url));
+      return toolDescription("web", VERB.fetch, textOf(input.url));
     case "Task":
     case "Agent":
-      return describe("agent", VERB.agent, firstText(input, "description", "prompt"), "text");
+      return toolDescription(
+        "agent",
+        VERB.agent,
+        firstText(input, "description", "prompt"),
+        "text"
+      );
     case "Skill":
-      return describe("skill", VERB.skill, firstText(input, "skill", "name"));
+      return toolDescription("skill", VERB.skill, firstText(input, "skill", "name"));
     default:
       return null;
   }
@@ -223,16 +228,18 @@ function describeByInput(name: string, input: UnknownRecord): ToolDescription | 
   const path = firstText(input, ...PATH_FIELDS);
   if (path) {
     if ("old_string" in input || "new_string" in input || "edits" in input) {
-      return describe("edit", VERB.edit, path, "file");
+      return toolDescription("edit", VERB.edit, path, "file");
     }
     return "content" in input
-      ? describe("edit", VERB.write, path, "file")
-      : describe("read", VERB.read, path, "file");
+      ? toolDescription("edit", VERB.write, path, "file")
+      : toolDescription("read", VERB.read, path, "file");
   }
   const pattern = textOf(input.pattern);
-  if (pattern) return describe("search", VERB.search, pattern);
+  if (pattern) return toolDescription("search", VERB.search, pattern);
   const url = textOf(input.url);
-  return url && /fetch|browse|open|url/iu.test(name) ? describe("web", VERB.fetch, url) : null;
+  return url && /fetch|browse|open|url/iu.test(name)
+    ? toolDescription("web", VERB.fetch, url)
+    : null;
 }
 
 const NATIVE_KIND: readonly (readonly [RegExp, ToolKind])[] = [
@@ -246,18 +253,18 @@ function describeNative(name: string, input: UnknownRecord): ToolDescription {
   const kind = NATIVE_KIND.find(([pattern]) => pattern.test(name))?.[1] ?? "other";
   const verb = toolWords(name) ?? useNamed(humanizeToolName(name));
   const titled = name === "compozy__terminal_exec" || name === "compozy__terminal_open";
-  return describe(kind, verb, titled ? firstText(input, "title", "command") : null, "text");
+  return toolDescription(kind, verb, titled ? firstText(input, "title", "command") : null, "text");
 }
 
 function describeByName(part: TranscriptMessagePart, name: string): ToolDescription {
   // A free-form title ("Run the migration") is what the call works on, and never its verb.
   if (!/^[\w:.-]{1,80}$/u.test(name)) {
-    return describe("other", VERB.useTool, name, "text");
+    return toolDescription("other", VERB.useTool, name, "text");
   }
   const title = part.title?.trim();
   return title && title !== name && title !== "tool"
-    ? describe("other", VERB.useTool, title, "text")
-    : describe("other", VERB.use, humanizeToolName(name), "text");
+    ? toolDescription("other", VERB.useTool, title, "text")
+    : toolDescription("other", VERB.use, humanizeToolName(name), "text");
 }
 
 function isFolderListing(part: TranscriptMessagePart, name: string, input: UnknownRecord): boolean {
@@ -279,11 +286,11 @@ function describeCall(
   if (isNativeTool(name)) return describeNative(name, input);
   if (isExternalTool(part, name)) {
     const readable = humanizeToolName(part.mcpTool?.replace(/^ext__/u, "") || name);
-    return describe("plug", useNamed(readable), null);
+    return toolDescription("plug", useNamed(readable), null);
   }
   if (isFolderListing(part, name, input)) {
     const folder = target ?? firstText(input, ...PATH_FIELDS, ...FOLDER_FIELDS);
-    return describe("list", VERB.list, folder, "file");
+    return toolDescription("list", VERB.list, folder, "file");
   }
   const command = firstText(input, ...COMMAND_FIELDS);
   const registered = describeRegistered(
@@ -292,7 +299,7 @@ function describeCall(
   );
   if (registered) return registered;
   const words = toolWords(name);
-  if (words) return describe("other", words, null);
+  if (words) return toolDescription("other", words, null);
   return describeByInput(name, input) ?? describeByName(part, name);
 }
 
@@ -313,8 +320,8 @@ export function describeTool(
   const inferred = name === "Bash" && base.kind !== "command";
   if (!target || inferred) return { ...base, verb };
   if (base.kind === "list" || FILE_TOOLS.has(name)) {
-    return describe(base.kind, verb, target, "file");
+    return toolDescription(base.kind, verb, target, "file");
   }
   const shown = base.kind === "command" ? commandPreview(target) : target;
-  return describe(base.kind, verb, shown, base.targetKind);
+  return toolDescription(base.kind, verb, shown, base.targetKind);
 }

@@ -54,32 +54,7 @@ export function ComputerCard({
     .filter(Boolean)
     .join(", ");
 
-  const head = (
-    <View className="flex-row items-center gap-3">
-      <IconWell icon={PLATFORM_ICON[computer.platform]} tone="neutral" size={42} />
-      <View className="flex-1 gap-0.5">
-        <Text variant="item" tone="strong" numberOfLines={1}>
-          {computer.name}
-        </Text>
-        <Badge label={presentation.line} tone={presentation.tone} />
-      </View>
-      {counts && counts.workingAgents.length > 0 && (
-        <View className="flex-row gap-1">
-          {counts.workingAgents.map(({ workspaceId, agentName }) => (
-            <SessionAgentFace
-              key={`${workspaceId}/${agentName}`}
-              computerId={computer.id}
-              workspaceId={workspaceId}
-              agentName={agentName}
-              size={24}
-              state="working"
-              decorative
-            />
-          ))}
-        </View>
-      )}
-    </View>
-  );
+  const head = <CardHead computer={computer} presentation={presentation} counts={counts} />;
 
   if (opens) {
     return (
@@ -115,28 +90,12 @@ export function ComputerCard({
       <View accessible={retries !== undefined} accessibilityLabel={retries ? summary : undefined}>
         {head}
       </View>
-      {(detail || retries) && (
-        <Footer className="flex-wrap">
-          {detail && (
-            <Text variant="meta" tone="secondary" className="shrink grow basis-44">
-              {detail}
-            </Text>
-          )}
-          {retries && (
-            <Button
-              label={m.mobile_computers_try_again({}, { locale })}
-              variant="secondary"
-              size="sm"
-              loading={retrying}
-              onPress={() => retries(computer.id)}
-              accessibilityLabel={m.mobile_computers_try_again_for(
-                { name: computer.name },
-                { locale }
-              )}
-            />
-          )}
-        </Footer>
-      )}
+      <Problem
+        detail={detail}
+        name={computer.name}
+        retrying={retrying}
+        onRetry={retries && (() => retries(computer.id))}
+      />
       {line && !detail && (
         <Footer>
           <Text variant="meta" tone="secondary">
@@ -145,6 +104,79 @@ export function ComputerCard({
         </Footer>
       )}
     </Surface>
+  );
+}
+
+/** The computer, its status, and the agents that work on it now. */
+function CardHead({
+  computer,
+  presentation,
+  counts,
+}: {
+  computer: ComputerSnapshot["computer"];
+  presentation: ComputerStatusPresentation;
+  counts: ComputerActivity | null;
+}) {
+  return (
+    <View className="flex-row items-center gap-3">
+      <IconWell icon={PLATFORM_ICON[computer.platform]} tone="neutral" size={42} />
+      <View className="flex-1 gap-0.5">
+        <Text variant="item" tone="strong" numberOfLines={1}>
+          {computer.name}
+        </Text>
+        <Badge label={presentation.line} tone={presentation.tone} />
+      </View>
+      {counts && counts.workingAgents.length > 0 && (
+        <View className="flex-row gap-1">
+          {counts.workingAgents.map(({ workspaceId, agentName }) => (
+            <SessionAgentFace
+              key={`${workspaceId}/${agentName}`}
+              computerId={computer.id}
+              workspaceId={workspaceId}
+              agentName={agentName}
+              size={24}
+              state="working"
+              decorative
+            />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Why the phone does not reach the computer, and the button that tries again. */
+function Problem({
+  detail,
+  name,
+  retrying,
+  onRetry,
+}: {
+  detail: ComputerStatusPresentation["detail"];
+  name: string;
+  retrying?: boolean;
+  onRetry?(): void;
+}) {
+  const locale = useLocale();
+  if (!detail && !onRetry) return null;
+  return (
+    <Footer className="flex-wrap">
+      {detail && (
+        <Text variant="meta" tone="secondary" className="shrink grow basis-44">
+          {detail}
+        </Text>
+      )}
+      {onRetry && (
+        <Button
+          label={m.mobile_computers_try_again({}, { locale })}
+          variant="secondary"
+          size="sm"
+          loading={retrying}
+          onPress={onRetry}
+          accessibilityLabel={m.mobile_computers_try_again_for({ name }, { locale })}
+        />
+      )}
+    </Footer>
   );
 }
 

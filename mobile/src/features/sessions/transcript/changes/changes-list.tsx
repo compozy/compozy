@@ -144,7 +144,7 @@ export function ChangesList({
               { locale }
             )}
           </Text>
-        ) : null
+        ) : undefined
       }
       testID="session-changes"
     />

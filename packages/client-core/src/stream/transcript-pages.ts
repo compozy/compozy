@@ -161,7 +161,7 @@ export function transcriptFrameCanApply<M extends TranscriptMessageLike>(
   data: TranscriptPages<M> | undefined,
   frame: TranscriptFence & { readonly reset?: boolean }
 ): boolean {
-  return frame.reset === true || transcriptFrameMatches(data, frame);
+  return frame.reset ? true : transcriptFrameMatches(data, frame);
 }
 
 export function applyTranscriptSnapshot<M extends TranscriptMessageLike>(

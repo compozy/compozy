@@ -24,9 +24,10 @@ const (
 	// ResolvedMarkerTTL drops a late alert of a resolved request.
 	ResolvedMarkerTTL = 10 * time.Minute
 	maxTokenBytes     = 4096
+	accountActive     = "active"
 )
 
-// Entitlement reports whether an account holds Pro. It runs inside the relay transaction.
+// Entitlement reports whether an account holds Pro. It runs inside the relay transaction and before each send.
 type Entitlement func(ctx context.Context, q *store.Queries, accountID string, now time.Time) (bool, error)
 
 type Config struct {
@@ -45,10 +46,12 @@ type Service struct {
 	senders map[string]Sender
 }
 
-// Principal is the authenticated device that calls a registration route.
+// Principal is the authenticated device that calls a registration route, with the key and the session it used.
 type Principal struct {
 	AccountID string
 	DeviceID  remoteproto.DeviceID
+	JKT       string
+	SessionID string
 }
 
 type Error struct {
@@ -73,6 +76,9 @@ var (
 	ErrComputerNotLinked = &Error{http.StatusNotFound, "computer_not_linked", "This computer is not linked."}
 	ErrAccountSuspended  = &Error{
 		http.StatusForbidden, "account_suspended", "This account is suspended. Contact support@compozy.com.",
+	}
+	ErrAccountDeleting = &Error{
+		http.StatusConflict, "account_deleting", "Your account is being deleted. Try again in a few minutes.",
 	}
 )
 
@@ -222,8 +228,20 @@ func (s *Service) Unregister(ctx context.Context, principal Principal) error {
 	})
 }
 
-// registrationDevice reads the calling phone. The caller holds the account lock.
+// registrationDevice reads the calling phone. The caller holds the account lock, so a sign-out, a suspension,
+// or a deletion that ended after the request authenticated is visible here.
 func registrationDevice(ctx context.Context, q *store.Queries, principal Principal) (store.PushDevice, error) {
+	account, err := q.ControlAccount(ctx, principal.AccountID)
+	if err != nil {
+		return store.PushDevice{}, err
+	}
+	switch account.State {
+	case accountActive:
+	case "deleting":
+		return store.PushDevice{}, ErrAccountDeleting
+	default:
+		return store.PushDevice{}, ErrAccountSuspended
+	}
 	device, err := q.PushRegistrationDevice(ctx, principal.DeviceID)
 	if errors.Is(err, store.ErrNotFound) {
 		return store.PushDevice{}, ErrUnauthorized
@@ -236,6 +254,15 @@ func registrationDevice(ctx context.Context, q *store.Queries, principal Princip
 	}
 	if device.Kind != remoteproto.DeviceKindMobile {
 		return store.PushDevice{}, ErrNotMobile
+	}
+	active, err := q.ControlPrincipalActive(
+		ctx, principal.AccountID, principal.DeviceID, principal.JKT, principal.SessionID,
+	)
+	if err != nil {
+		return store.PushDevice{}, err
+	}
+	if !active {
+		return store.PushDevice{}, ErrUnauthorized
 	}
 	return device, nil
 }

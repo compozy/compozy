@@ -87,14 +87,14 @@ trabalham. **Add a computer** compartilha os passos de configuração.
 | Needs update             | O computador executa uma versão do CompozyOS sem suporte ao app para celular.                    | Atualize o CompozyOS nesse computador.                                                    |
 
 Se um computador perder o vínculo com o Compozy Cloud por mais de 5 minutos, o app mostra **Can't
-confirm access to {computer}** e tenta de novo. Se a conexão segura falhar na verificação do
-certificado, o app mostra **Can't verify {computer}. The connection was blocked.** e não envia
+confirm access to \{computer\}** e tenta de novo. Se a conexão segura falhar na verificação do
+certificado, o app mostra **Can't verify \{computer\}. The connection was blocked.** e não envia
 dados da sessão.
 
 ### Aprove um celular novo
 
 Defina `remote.require_device_approval = true` em um computador para aprovar cada celular novo antes
-da conexão. O celular mostra **Waiting for approval on {computer}**. Aprove-o no app para desktop ou
+da conexão. O celular mostra **Waiting for approval on \{computer\}**. Aprove-o no app para desktop ou
 na CLI:
 
 ```sh
@@ -103,7 +103,7 @@ compozy remote devices approve dev_01JFA3M9K7TR
 ```
 
 O celular se conecta sem outro toque. Se você negar o pedido, o celular mostra
-**{computer} denied this phone.** Um pedido expira depois de 10 minutos. O celular então mostra
+**\{computer\} denied this phone.** Um pedido expira depois de 10 minutos. O celular então mostra
 **Approval expired. Try again.**
 
 ## Trabalhe com sessões

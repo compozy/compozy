@@ -111,20 +111,21 @@ func (q *Queries) DeletePushRegistrationToken(
 	return deleted > 0, err
 }
 
-// SignOutDevicePush removes the push rows of a device whose session ended, and advances the security epoch when
-// the snapshot loses an attestation. A device has at most one active session, so no other session needs the rows.
+// SignOutDevice ends the access that depended on the session of a device. It removes the push rows, and it
+// advances the security epoch for a phone, because the snapshot admits a phone only while its session is active.
+// A device has at most one active session, so no other session needs the rows.
 // The caller holds the account lock and revoked the session in the same transaction.
-func (q *Queries) SignOutDevicePush(
+func (q *Queries) SignOutDevice(
 	ctx context.Context, account string, id remoteproto.DeviceID, now time.Time,
 ) error {
-	registration, err := q.PushRegistration(ctx, id)
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	device, err := q.PushRegistrationDevice(ctx, id)
+	if err != nil {
 		return err
 	}
 	if err := q.deleteDevicePush(ctx, id, remoteproto.PushReasonNotRegistered, now); err != nil {
 		return err
 	}
-	if registration.Attestation == "" {
+	if device.Kind != remoteproto.DeviceKindMobile {
 		return nil
 	}
 	_, err = q.AdvanceSecurity(ctx, ControlEvent{Type: remoteproto.ControlSnapshot, AccountID: account})

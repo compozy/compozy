@@ -16,7 +16,7 @@ func (s *Service) Checkout(ctx context.Context, accountID string, target Target,
 		return "", ErrInvalidRequest
 	}
 	price := s.cfg.AnnualPrice
-	if target.Interval == "month" {
+	if target.Interval == intervalMonth {
 		price = s.cfg.MonthlyPrice
 	}
 	if s.cfg.Stripe == nil || price == "" {

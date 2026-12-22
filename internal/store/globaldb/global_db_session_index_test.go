@@ -5834,11 +5834,33 @@ func TestSessionAttentionReplay(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		for limit, want := range map[int][]string{10: {"settled", "answered", "asked"}, 2: {"settled", "answered"}} {
-			got, err := db.RecentAttentionSessionIDs(t.Context(), since, limit)
-			if err != nil || !slices.Equal(got, want) {
-				t.Fatalf("sessions with limit %d = %v, %v; want %v", limit, got, err, want)
-			}
+		want := []string{"settled", "answered", "asked"}
+		got, err := db.RecentAttentionSessionIDs(t.Context(), since)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("sessions = %v, %v; want %v", got, err, want)
+		}
+	})
+	t.Run("Should list every session of a busy window", func(t *testing.T) {
+		t.Parallel()
+		// Business Rule 26 replays every transition of the window, so no count of sessions cuts the list.
+		db, workspace, _, now := subagentFixture(t)
+		const busy = 501
+		want := make([]string, 0, busy)
+		for index := range busy {
+			id := fmt.Sprintf("busy-%03d", index)
+			registerSubagentSession(t, db, workspace, id, "", "", now)
+			want = append(want, id)
+		}
+		if _, err := db.db.ExecContext(
+			t.Context(),
+			"UPDATE sessions SET attention_changed_at=? WHERE id LIKE 'busy-%'",
+			store.FormatTimestamp(now.Add(time.Minute)),
+		); err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.RecentAttentionSessionIDs(t.Context(), now.Add(30*time.Second))
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("sessions = %d, %v; want all %d", len(got), err, busy)
 		}
 	})
 }

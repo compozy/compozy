@@ -65,8 +65,7 @@ func (s *StoreSource) Since(ctx context.Context, from time.Time) ([]Event, error
 	return events, nil
 }
 
-// Subscribe follows committed changes. A closed change stream reopens and replays the window,
-// because a slow subscriber can miss commits.
+// Subscribe follows committed changes. A closed change stream reopens and replays the window.
 func (s *StoreSource) Subscribe(ctx context.Context) (<-chan Event, error) {
 	changes, err := s.changes(ctx)
 	if err != nil {
@@ -75,45 +74,10 @@ func (s *StoreSource) Subscribe(ctx context.Context) (<-chan Event, error) {
 	out := make(chan Event, 64)
 	go func() {
 		defer close(out)
-		for {
-			for id := range changes {
-				events, err := s.sessionEvents(ctx, id, s.now().Add(-ReplayWindow))
-				if err != nil {
-					s.logger.WarnContext(ctx, "mobilepush: reload session failed", "session_id", id, "error", err)
-					continue
-				}
-				if !send(ctx, out, events) {
-					return
-				}
-			}
-			if !s.reopen(ctx, &changes, out) {
-				return
-			}
-		}
+		follower := &storeFollower{StoreSource: s, out: out, reloads: make(map[string]reload)}
+		follower.run(ctx, changes)
 	}()
 	return out, nil
-}
-
-func (s *StoreSource) reopen(ctx context.Context, changes *<-chan string, out chan<- Event) bool {
-	for {
-		select {
-		case <-ctx.Done():
-			return false
-		case <-time.After(resubscribe):
-		}
-		next, err := s.changes(ctx)
-		if err != nil {
-			s.logger.WarnContext(ctx, "mobilepush: resubscribe failed", "error", err)
-			continue
-		}
-		*changes = next
-		events, err := s.Since(ctx, s.now().Add(-ReplayWindow))
-		if err != nil {
-			s.logger.WarnContext(ctx, "mobilepush: replay after resubscribe failed", "error", err)
-			return true
-		}
-		return send(ctx, out, events)
-	}
 }
 
 func send(ctx context.Context, out chan<- Event, events []Event) bool {
@@ -136,11 +100,11 @@ func (s *StoreSource) sessionEvents(ctx context.Context, id string, from time.Ti
 	if err != nil {
 		return nil, err
 	}
-	return SessionEvents(info, interactions, from), nil
+	return SessionEvents(&info, interactions, from), nil
 }
 
 // SessionEvents projects one session's durable state into the transitions at or after from.
-func SessionEvents(info store.SessionInfo, interactions []store.PendingInteraction, from time.Time) []Event {
+func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteraction, from time.Time) []Event {
 	base := Event{SessionID: info.ID, WorkspaceID: info.WorkspaceID, Title: sessionTitle(info)}
 	var events []Event
 	pending := false
@@ -178,7 +142,7 @@ func SessionEvents(info store.SessionInfo, interactions []store.PendingInteracti
 
 // finishedEvent reports a settled turn the operator has not seen. Subagent turns report to their parent.
 // A phone opens and marks as seen only sessions of the default profile, so turns of other profiles stay silent.
-func finishedEvent(base Event, info store.SessionInfo, pending bool, from time.Time) (Event, bool) {
+func finishedEvent(base Event, info *store.SessionInfo, pending bool, from time.Time) (Event, bool) {
 	attention := info.Attention
 	if pending || attention == nil || info.ArchivedAt != nil || attention.AttentionChangedAt == nil ||
 		attention.LastSettledRevision <= attention.LastSeenRevision ||
@@ -191,7 +155,7 @@ func finishedEvent(base Event, info store.SessionInfo, pending bool, from time.T
 	return base, true
 }
 
-func sessionTitle(info store.SessionInfo) string {
+func sessionTitle(info *store.SessionInfo) string {
 	return truncate(cmp.Or(info.Name, info.AgentName, "Session"), store.PendingInteractionTitleMaxBytes)
 }
 

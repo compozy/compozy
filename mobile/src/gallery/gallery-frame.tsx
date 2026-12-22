@@ -33,6 +33,7 @@ export function GalleryFrame({ screen = false, children }: GalleryFrameProps) {
             <ScrollView
               className="flex-1"
               contentContainerClassName="gap-6 px-4 pb-10"
+              // react-doctor-disable-next-line react-doctor/rn-scrollview-dynamic-padding -- The safe area sets this padding. It changes with rotation, not while the user scrolls.
               contentContainerStyle={{ paddingTop: insets.top + 16 }}
             >
               {children}

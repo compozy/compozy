@@ -17,7 +17,8 @@ import {
   type NeedsYouEntry,
   type NeedsYouSnapshot,
 } from "@/features/needs-you/needs-you-store";
-import { isQuestion, RequestDock, type RequestDockProps } from "@/features/needs-you/request-card";
+import { RequestDock, type RequestDockProps } from "@/features/needs-you/request-card";
+import { isQuestion } from "@/features/needs-you/request-entry";
 
 /** Time to read an outcome. After it, the line leaves the screen. */
 const OUTCOME_MS = 8_000;

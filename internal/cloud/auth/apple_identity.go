@@ -158,7 +158,8 @@ func (s *Service) saveProviderCredential(ctx context.Context, verified providerR
 }
 
 // RevokeProviderCredential revokes a stored provider refresh token. It implements
-// control.ProviderRevoker for the account deletion step.
+// control.ProviderRevoker for the account deletion step. It returns store.ErrProviderCredentialUnreadable
+// for a credential that this replica cannot open, because another replica can have its key.
 func (s *Service) RevokeProviderCredential(ctx context.Context, stored store.ProviderCredential) error {
 	var credential providerCredential
 	data, err := s.seal.Open(nil, nil, stored.SealedRefreshToken, credentialAAD(stored.Provider, stored.Subject))
@@ -166,10 +167,7 @@ func (s *Service) RevokeProviderCredential(ctx context.Context, stored store.Pro
 		err = json.Unmarshal(data, &credential)
 	}
 	if err != nil || stored.Provider != Apple || credential.RefreshToken == "" {
-		// Nothing can revoke a credential that no key opens. Deletion drops it.
-		s.cfg.Logger.WarnContext(ctx, "Stored provider credential is unreadable and was not revoked",
-			providerField, stored.Provider, "account_id", stored.AccountID)
-		return nil
+		return store.ErrProviderCredentialUnreadable
 	}
 	return s.oauth.appleRevoke(ctx, credential.Client, credential.RefreshToken, s.now())
 }

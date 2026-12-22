@@ -590,11 +590,20 @@ func TestCloudMobileGate(t *testing.T) {
 		owner := db.SeedControlDevice(t, "acc_owner", "dev_owner", true, signer, now())
 		phone := seedPhone(t, db, config, "dev_phone")
 		key := db.SeedControlComputer(t, owner.AccountID, "cmp_owner", now())
+		giveControlPro(t, db, owner.AccountID, now())
 		replica := startControlReplica(t, db, "mobile-gate", config)
-		grant := func(device remotetest.ControlDevice) controlTestResponse {
+		routeGrant := func(device remotetest.ControlDevice, route remoteproto.RouteKind) controlTestResponse {
 			t.Helper()
 			return controlRequest(t, replica, now(), device, http.MethodPost, "/v1/computers/cmp_owner/grants",
-				map[string]string{"route": "ssh"})
+				map[string]string{"route": string(route)})
+		}
+		// Business Rule 16. A phone connects only through the hosted route.
+		grant := func(device remotetest.ControlDevice) controlTestResponse {
+			t.Helper()
+			if device.ID == phone.ID {
+				return routeGrant(device, remoteproto.RouteCloud)
+			}
+			return routeGrant(device, remoteproto.RouteSSH)
 		}
 		requireDesktop := func() {
 			t.Helper()
@@ -637,8 +646,15 @@ func TestCloudMobileGate(t *testing.T) {
 		}
 		claims := decodeGrant(t, replica, grant(phone), now())
 		if claims.Kind != remoteproto.DeviceKindMobile || claims.Subject != phone.ID || claims.SecurityEpoch != 2 ||
+			claims.Route != remoteproto.RouteCloud ||
 			!slices.Equal(claims.Scopes, []remoteproto.Scope{remoteproto.ScopeSessions}) {
 			t.Fatalf("phone grant = %+v", claims)
+		}
+		for _, route := range []remoteproto.RouteKind{remoteproto.RouteSSH, remoteproto.RouteDirect} {
+			routeGrant(phone, route).
+				requireError(t, http.StatusForbidden, "operation_not_allowed_for_device_kind")
+			var result control.Grant
+			routeGrant(owner, route).decode(t, http.StatusOK, &result)
 		}
 
 		// A computer that goes back to an older version loses the phone grants.
@@ -653,6 +669,7 @@ func TestCloudMobileGate(t *testing.T) {
 		now := config.Now
 		phone := seedPhone(t, db, config, "dev_phone")
 		key := db.SeedControlComputer(t, phone.AccountID, "cmp_owner", now())
+		giveControlPro(t, db, phone.AccountID, now())
 		replica := startControlReplica(t, db, "mobile-scopes", config)
 		sessions := []remoteproto.Scope{remoteproto.ScopeSessions}
 		for _, tt := range []struct {
@@ -674,7 +691,7 @@ func TestCloudMobileGate(t *testing.T) {
 				t.Fatalf("snapshot with %s scope rows = %+v, want scopes %v", tt.name, snapshot.Devices, tt.want)
 			}
 			claims := decodeGrant(t, replica, controlRequest(t, replica, now(), phone, http.MethodPost,
-				"/v1/computers/cmp_owner/grants", map[string]string{"route": "ssh"}), now())
+				"/v1/computers/cmp_owner/grants", map[string]string{"route": string(remoteproto.RouteCloud)}), now())
 			if claims.Kind != remoteproto.DeviceKindMobile || !slices.Equal(claims.Scopes, tt.want) {
 				t.Fatalf("grant with %s scope rows = %+v, want scopes %v", tt.name, claims, tt.want)
 			}
@@ -903,6 +920,13 @@ func seedPhone(
 	phone := db.SeedControlDevice(t, "acc_owner", id, false, config.Keys.Signer(), config.Now())
 	db.Exec(t, "UPDATE %s.devices SET kind = 'mobile', platform = 'ios' WHERE id = $1", string(id))
 	return phone
+}
+
+// giveControlPro gives the account the plan that the hosted route needs.
+func giveControlPro(t *testing.T, db *remotetest.Database, account string, now time.Time) {
+	t.Helper()
+	db.Exec(t, `INSERT INTO %s.subscriptions (id, source, account_id, status, ends_at)
+		VALUES ('sub', 'complimentary', $1, 'active', $2)`, account, now.Add(time.Hour))
 }
 
 // connectSnapshot opens a control link with the reported capabilities and returns its first snapshot.

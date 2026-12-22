@@ -48,35 +48,36 @@ func (s *Service) ReconcileStore(ctx context.Context) error {
 
 // ReconcileStoreLapses ends Pro at once for accounts whose store period ended with no renewal
 // (Business Rule 9). It fetches the subscriber first, because a late renewal keeps Pro. When
-// RevenueCat does not answer, the stored period end decides, and the next store reconcile
-// fetches the account again.
+// RevenueCat does not answer for an account, the stored period end of that account decides, and the
+// next store reconcile fetches it again.
 func (s *Service) ReconcileStoreLapses(ctx context.Context) error {
 	ids, err := s.db.LapsedStoreAccounts(ctx, s.cfg.Now())
 	if err != nil {
 		return err
 	}
-	reachable := s.cfg.RevenueCat != nil
 	var failures []error
 	for _, id := range ids {
 		if ctx.Err() != nil {
 			break
 		}
-		var subscriber Subscriber
-		if reachable {
-			subscriber, err = s.fetchSubscriber(ctx, id)
-			// One failed fetch must not delay the other accounts of this run.
-			reachable = err == nil
-		}
-		if reachable {
-			err = s.reconcileStoreAccount(ctx, id, subscriber)
-		} else {
-			err = s.expireLapsedStoreAccount(ctx, id)
-		}
-		if err != nil {
+		if err := s.reconcileLapsedAccount(ctx, id); err != nil {
 			failures = append(failures, err)
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// reconcileLapsedAccount decides from the fetch of one account only. A failed fetch of another
+// account says nothing about a late renewal of this one.
+func (s *Service) reconcileLapsedAccount(ctx context.Context, accountID string) error {
+	if s.cfg.RevenueCat == nil {
+		return s.expireLapsedStoreAccount(ctx, accountID)
+	}
+	subscriber, err := s.fetchSubscriber(ctx, accountID)
+	if err != nil {
+		return s.expireLapsedStoreAccount(ctx, accountID)
+	}
+	return s.reconcileStoreAccount(ctx, accountID, subscriber)
 }
 
 func (s *Service) reconcileStoreAccount(ctx context.Context, accountID string, subscriber Subscriber) error {

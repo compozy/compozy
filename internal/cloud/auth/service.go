@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -28,11 +29,17 @@ const (
 	providerField      = "provider"
 	oauthCodeField     = "code"
 	oauthStateField    = "state"
+	clientIDField      = "client_id"
+	clientSecretField  = "client_secret"
+	redirectURIField   = "redirect_uri"
 	pkceChallengeField = "code_challenge"
 	accountActorPrefix = "account:"
 	systemActor        = "system"
 	deviceIDDetail     = "device_id"
 	reasonDetail       = "reason"
+	resultField        = "result"
+	resultOK           = "ok"
+	resultError        = "error"
 
 	stateActive     = "active"
 	stateSuspended  = "suspended"
@@ -120,9 +127,7 @@ func New(
 		return nil, err
 	}
 	cfg.EncryptionKey = nil
-	if cfg.Logger == nil {
-		cfg.Logger = slog.Default()
-	}
+	cfg.Logger = cmp.Or(cfg.Logger, slog.Default())
 	return &Service{
 		db: db, issuer: issuer, signer: signer, access: access, proofs: remoteproto.NewDPoPVerifier(),
 		seal: seal, refreshSeal: refreshSeal, refreshNonceKey: nonceKey, signInRateKey: rateKey,

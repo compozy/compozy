@@ -144,24 +144,26 @@ const actions = {
   },
 };
 
+async function answer(request, response) {
+  if (request.url === "/healthz") {
+    response.end("ok");
+    return;
+  }
+  const action = request.method === "POST" ? actions[request.url ?? ""] : undefined;
+  if (!action) {
+    response.writeHead(404).end();
+    return;
+  }
+  try {
+    await action(request);
+    response.writeHead(204).end();
+  } catch (error) {
+    response.writeHead(500).end(String(error));
+  }
+}
+
 function serve() {
-  const server = createServer(async (request, response) => {
-    if (request.url === "/healthz") {
-      response.end("ok");
-      return;
-    }
-    const action = request.method === "POST" ? actions[request.url ?? ""] : undefined;
-    if (!action) {
-      response.writeHead(404).end();
-      return;
-    }
-    try {
-      await action(request);
-      response.writeHead(204).end();
-    } catch (error) {
-      response.writeHead(500).end(String(error));
-    }
-  });
+  const server = createServer((request, response) => void answer(request, response));
   server.listen(PORT, "127.0.0.1");
   setTimeout(() => process.exit(0), LIFETIME_MS);
 }

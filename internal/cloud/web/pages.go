@@ -133,6 +133,7 @@ func bindAppleCallback(w http.ResponseWriter, provider, value string) {
 		return
 	}
 	const appleCallbackTTL = 15 * time.Minute
+	// #nosec G124 -- Apple posts the callback from its own origin, so the cookie needs SameSite=None.
 	http.SetCookie(w, &http.Cookie{
 		Name: appleCallbackCookie, Value: value, Path: "/", MaxAge: int(appleCallbackTTL.Seconds()),
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteNoneMode,

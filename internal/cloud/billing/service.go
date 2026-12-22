@@ -23,6 +23,10 @@ const (
 	UpgradePath       = "/billing/upgrade"
 	SuccessPath       = UpgradePath + "/success"
 	CheckoutCancelled = "cancelled" //nolint:misspell // Public purchase return URL.
+
+	intervalMonth = "month"
+	intervalYear  = "year"
+	schemeHTTPS   = "https"
 )
 
 type Config struct {
@@ -118,7 +122,7 @@ func (t Target) URL() string {
 func (s *Service) Target(form url.Values) (Target, error) {
 	target := Target{Interval: form.Get("interval"), Hostname: form.Get("hostname")}
 	if target.Interval == "" {
-		target.Interval = "year"
+		target.Interval = intervalYear
 	}
 	if !s.validTarget(target) {
 		return Target{}, ErrInvalidRequest
@@ -127,7 +131,7 @@ func (s *Service) Target(form url.Values) (Target, error) {
 }
 
 func (s *Service) validTarget(target Target) bool {
-	if target.Interval != "month" && target.Interval != "year" {
+	if target.Interval != intervalMonth && target.Interval != intervalYear {
 		return false
 	}
 	if target.Hostname == "" {

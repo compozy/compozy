@@ -61,14 +61,17 @@ export function useNewSession({ preferredComputerId, onStarted }: NewSessionOpti
   const computerId = computer?.id ?? null;
 
   const load = useCallback(
-    async (fromComputer: string, project?: string) => {
-      const key = answerKey(fromComputer, project);
-      const options = await sessions.options(fromComputer, project).catch(() => "error" as const);
-      // A failed repeat does not take away the options that the user sees.
-      setAnswers(known =>
-        options === "error" && known[key] ? known : { ...known, [key]: options }
-      );
-    },
+    (fromComputer: string, project?: string) =>
+      sessions
+        .options(fromComputer, project)
+        .catch(() => "error" as const)
+        .then(options => {
+          const key = answerKey(fromComputer, project);
+          // A failed repeat does not take away the options that the user sees.
+          setAnswers(known =>
+            options === "error" && known[key] ? known : { ...known, [key]: options }
+          );
+        }),
     [sessions]
   );
 
@@ -105,19 +108,19 @@ export function useNewSession({ preferredComputerId, onStarted }: NewSessionOpti
     if (!computer || !project || !agent) return;
     setCreating(true);
     setError(null);
-    try {
-      const session = await starter.start({
+    await starter
+      .start({
         computerId: computer.id,
         projectId: project.id,
         agentName: agent.name,
         prompt,
-      });
-      last.save(computer.id, { projectId: project.id, agentName: agent.name });
-      onStarted(session);
-    } catch (cause) {
-      setError(startSessionError(cause, computer.name));
-    }
-    setCreating(false);
+      })
+      .then(session => {
+        last.save(computer.id, { projectId: project.id, agentName: agent.name });
+        onStarted(session);
+      })
+      .catch((cause: unknown) => setError(startSessionError(cause, computer.name)))
+      .finally(() => setCreating(false));
   }, [agent, computer, last, onStarted, project, prompt, starter]);
 
   return {

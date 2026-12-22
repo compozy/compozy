@@ -100,11 +100,16 @@ func (s *Service) deliver(ctx context.Context, entry store.PushOutboxEntry) erro
 	if err != nil {
 		return err
 	}
-	if reason, err := s.staleReason(ctx, entry, now); err != nil || reason != "" {
+	for _, check := range []func(context.Context, store.PushOutboxEntry, time.Time) (string, error){
+		s.accessReason, s.staleReason,
+	} {
+		reason, err := check(ctx, entry, now)
 		if err != nil {
 			return err
 		}
-		return s.drop(ctx, entry, reason)
+		if reason != "" {
+			return s.drop(ctx, entry, reason)
+		}
 	}
 	var route routing
 	if err := json.Unmarshal(entry.Payload, &route); err != nil {
@@ -135,6 +140,32 @@ func (s *Service) deliver(ctx context.Context, entry store.PushOutboxEntry) erro
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer cancel()
 	return s.record(recordCtx, entry, target, result)
+}
+
+// accessReason repeats the access checks of the relay before each send. An alert can wait for a retry, and
+// the link, the remote access, the hosted route, the scopes, the plan, or the preferences can change in that time
+// (Business Rule 27).
+func (s *Service) accessReason(ctx context.Context, entry store.PushOutboxEntry, now time.Time) (string, error) {
+	account, err := s.db.ControlAccount(ctx, entry.AccountID)
+	if err != nil {
+		return "", err
+	}
+	computer, err := s.db.ControlComputer(ctx, entry.ComputerID)
+	if err != nil {
+		return "", err
+	}
+	if account.State != accountActive || computer.AccountID != entry.AccountID || !computer.UnlinkedAt.IsZero() {
+		return remoteproto.PushReasonNotEligible, nil
+	}
+	entitled, err := s.config.Entitled(ctx, s.db.Queries, entry.AccountID, now)
+	if err != nil {
+		return "", err
+	}
+	devices, err := s.db.PushRelayDevices(ctx, []remoteproto.DeviceID{entry.DeviceID})
+	if err != nil {
+		return "", err
+	}
+	return recipientReason(ctx, s.db.Queries, devices[entry.DeviceID], computer, entry.Kind, entitled)
 }
 
 // staleReason drops an alert that became obsolete while it was claimed or waited for a retry. The relay

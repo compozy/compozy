@@ -13,6 +13,9 @@ import (
 // ErrRouteOff reports that phones cannot reach this computer now, so it has no recipient to resolve.
 var ErrRouteOff = errors.New("mobilepush: phone route is off")
 
+// ErrAccessUnconfirmed reports that the computer cannot confirm phone access now, so it admits no phone.
+var ErrAccessUnconfirmed = errors.New("mobilepush: phone access is not confirmed")
+
 // Recipient is a phone the computer would admit now. PushKey is nil without a valid attestation.
 type Recipient struct {
 	DeviceID remoteproto.DeviceID

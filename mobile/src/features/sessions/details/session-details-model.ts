@@ -5,6 +5,7 @@ import { runtimeModelLabel, sessionRuntimeProjection } from "@/data/session-runt
 import type { SessionRef, SessionSummary } from "@/data/sessions";
 import { permissionTitle } from "@/features/needs-you/permission-request";
 import { permissionToolName } from "@/features/needs-you/terminal-request";
+import { numberFormat } from "@/lib/number-format";
 import { pluralForm } from "@/lib/plural";
 import { formatShortTime } from "@/lib/time";
 
@@ -270,7 +271,7 @@ export function sessionDetails(input: SessionDetailsInput): SessionDetails {
 
 /** "76k", "1.2M", or the exact number below one thousand. iOS ignores the compact notation. */
 export function formatTokens(value: number, locale: Locale): string {
-  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  const number = numberFormat(locale, { maximumFractionDigits: 1 });
   if (value < 1_000) return number.format(Math.round(value));
   // From 999,500 the thousands round up to a million.
   if (value < 999_500) {

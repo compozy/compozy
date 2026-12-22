@@ -1,5 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 
+import { numberFormat } from "@/lib/number-format";
 import { pluralForm, type PluralForm } from "@/lib/plural";
 
 interface Options {
@@ -14,16 +15,8 @@ type CountMessage = (inputs: { count: string | number }, options: Options) => st
 /** The complete sentence of a count, for each plural form. */
 export type CountMessages = Readonly<Record<PluralForm, CountMessage>>;
 
-// A formatter is slow to make, and a transcript shows hundreds of counts.
-const formatters = new Map<Locale, Intl.NumberFormat>();
-
 export function formatCount(count: number, locale: Locale): string {
-  let formatter = formatters.get(locale);
-  if (!formatter) {
-    formatter = new Intl.NumberFormat(locale);
-    formatters.set(locale, formatter);
-  }
-  return formatter.format(count);
+  return numberFormat(locale).format(count);
 }
 
 /** "1 file changed", "3 files changed". */

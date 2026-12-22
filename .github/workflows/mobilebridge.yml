@@ -75,10 +75,10 @@ jobs:
 
       - name: Check the bridge import closure
         run: |
-          echo "Compozy packages in the sdk/mobilebridge closure:"
+          echo "CompozyOS packages in the sdk/mobilebridge closure:"
           go list -deps ./sdk/mobilebridge | grep '^github.com/compozy/compozy/' | tee closure.txt
           if grep -v -E '^github.com/compozy/compozy/(sdk/mobilebridge|internal/remoteclient|internal/remoteproto)$' closure.txt; then
-            echo "::error::sdk/mobilebridge imports Compozy packages outside the allowed closure"
+            echo "::error::sdk/mobilebridge imports CompozyOS packages outside the allowed closure"
             exit 1
           fi
 

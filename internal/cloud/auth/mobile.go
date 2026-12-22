@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
@@ -47,10 +46,8 @@ func (s *Service) BeginMobileOAuth(ctx context.Context, request MobileAuthorizeR
 	now := s.now()
 	state, verifier, nonce := Secret(), Secret(), Secret()
 	attempt := store.MobileOAuthAttempt{
-		OAuthAttempt: store.OAuthAttempt{
-			StateHash: hashSecret(state), NonceHash: hashSecret(nonce), Provider: request.Provider,
-			CreatedAt: now, ExpiresAt: now.Add(oauthAttemptTTL),
-		},
+		StateHash: hashSecret(state), NonceHash: hashSecret(nonce), Provider: request.Provider,
+		CreatedAt: now, ExpiresAt: now.Add(oauthAttemptTTL),
 		RedirectURI: request.RedirectURI, CodeChallenge: request.CodeChallenge, Purpose: request.Purpose,
 		ClientState: request.State,
 	}
@@ -128,9 +125,7 @@ func (s *Service) finishMobileOAuth(
 // shows only the code, so an internal cause goes to the log.
 func (s *Service) failMobileOAuth(ctx context.Context, attempt store.MobileOAuthAttempt, cause error) string {
 	if attempt.Purpose == remoteproto.MobilePurposeEnroll {
-		s.cfg.Metrics.Count("cloud_sign_ins_total", observe.Labels{
-			providerField: attempt.Provider, "result": "error", "new_account": "false",
-		})
+		s.countSignIn(attempt.Provider, resultError, false)
 		s.countMobileSignIn(attempt.Provider, false)
 	}
 	cause = s.failOAuth(ctx, attempt.OAuthAttempt, cause)

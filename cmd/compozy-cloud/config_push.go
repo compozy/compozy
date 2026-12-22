@@ -17,7 +17,7 @@ const (
 	envAPNsOrigin  = "COMPOZY_CLOUD_APNS_API_ORIGIN"
 	envFCMKey      = "COMPOZY_CLOUD_FCM_CREDENTIALS" // #nosec G101 -- environment variable name.
 	envFCMOrigin   = "COMPOZY_CLOUD_FCM_API_ORIGIN"
-	envFCMTokenURL = "COMPOZY_CLOUD_FCM_TOKEN_URL"
+	envFCMTokenURL = "COMPOZY_CLOUD_FCM_TOKEN_URL" // #nosec G101 -- environment variable name.
 	errPushPartial = "APNs requires COMPOZY_CLOUD_APNS_KEY, COMPOZY_CLOUD_APNS_KEY_ID, " +
 		"COMPOZY_CLOUD_APNS_TEAM_ID, and COMPOZY_CLOUD_APNS_TOPIC"
 )

@@ -22,17 +22,19 @@ const (
 	billingJobMaxDelay = time.Hour
 )
 
-// Billing job states. A stripe_overlap_cancel job moves pending → canceling → canceled → refunded →
-// done. The canceling state commits before the Stripe call, so a retry after a crash knows that a
-// canceled subscription is its own work. Notice jobs move pending → done. A job whose overlap ended
+// Billing job states. A stripe_overlap_cancel job moves pending → canceling → canceled → refunded or
+// unrefunded → done. The canceling state commits before the Stripe call, so a retry after a crash
+// knows that a canceled subscription is its own work. The refunded and unrefunded states keep the
+// refund result for the owner email. Notice jobs move pending → done. A job whose overlap ended
 // before it ran becomes skipped, and a later overlap of the same pair starts it again.
 const (
-	jobPending   = "pending"
-	jobCanceling = "canceling"
-	jobCanceled  = "canceled"
-	jobRefunded  = "refunded"
-	jobDone      = "done"
-	jobSkipped   = "skipped"
+	jobPending    = "pending"
+	jobCanceling  = "canceling"
+	jobCanceled   = "canceled"
+	jobRefunded   = "refunded"
+	jobUnrefunded = "unrefunded"
+	jobDone       = "done"
+	jobSkipped    = "skipped"
 )
 
 // RunBillingJobs runs every due billing job once. A failed job is retried with backoff until done.

@@ -138,7 +138,7 @@ If this computer has no fresh access list from Compozy Cloud for more than 5 min
 new phone connections and phone requests with `503 access_unconfirmed`, and it closes open phone
 streams. The access list is fresh after a snapshot or a successful control ping. After a daemon
 restart, phones wait until the control link is ready. The phone shows
-**Can't confirm access to {computer}** and tries again.
+**Can't confirm access to \{computer\}** and tries again.
 
 ## Webhook ingress
 
@@ -170,8 +170,8 @@ A browser that receives `device_pending_approval` can poll `GET /remote/v1/brows
 
 Each device in `compozy remote devices list --json` and `GET /api/remote/devices` has a `kind`
 (`desktop`, `cli`, `browser`, or `mobile`) from the security snapshot. `platform` and `model` come
-from the account device list, like `name`. They are empty when the computer cannot reach Compozy
-Cloud. A phone appears here after its first connection to this computer. Use
+from the account device list, like `name`. They are empty when the computer cannot reach
+Compozy Cloud. A phone appears here after its first connection to this computer. Use
 `compozy account devices list` to see every phone of the account.
 
 ```sh
@@ -219,7 +219,7 @@ event, session, project, and request. The phone shows its own words in the langu
 
 The recipients are the phones that this computer admits now: not revoked, approved when approval is
 required, with `sessions:operate`, and with the hosted route on. A phone without a valid push key
-signature shows the generic text "{computer} needs you". With `preview = "none"`, every phone
+signature shows the generic text "\{computer\} needs you". With `preview = "none"`, every phone
 shows "CompozyOS: a session needs you". [`[remote.push]`](/docs/configuration/config-toml#remotepush)
 turns notifications off and sets the preview.
 
@@ -295,6 +295,7 @@ With `--json`, each result has a `stage` and a `preview`:
 | `push_no_recipients` | `409`  | No phone receives notifications from this computer. Sign in on a phone and allow notifications. |
 | `push_disabled`      | `409`  | Push notifications are off. Run `compozy config set remote.push.enabled true`.                  |
 | `push_route_off`     | `409`  | The hosted route is off. Run `compozy remote cloud-route enable`.                               |
+| `access_unconfirmed` | `503`  | This computer could not confirm phone access with Compozy Cloud for 5 minutes. Try again.       |
 | `device_not_found`   | `404`  | The `device_id` is not a phone that this computer knows.                                        |
 | `cloud_unreachable`  | `502`  | This computer cannot reach Compozy Cloud. Try again.                                            |
 

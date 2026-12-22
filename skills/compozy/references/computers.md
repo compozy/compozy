@@ -176,6 +176,7 @@ Run `compozy remote push test [--device <id>] [--json]`, `POST /api/remote/push/
 | `push_no_recipients` | 409    | Ask the operator to sign in on a phone and allow notifications. |
 | `push_disabled`      | 409    | `compozy config set remote.push.enabled true`                   |
 | `push_route_off`     | 409    | `compozy remote cloud-route enable`                             |
+| `access_unconfirmed` | 503    | Retry. Read `control_link` in `compozy remote status --json`.   |
 | `device_not_found`   | 404    | List phones with `compozy remote devices list --json`.          |
 | `cloud_unreachable`  | 502    | Retry later. Check `push.last_error`.                           |
 

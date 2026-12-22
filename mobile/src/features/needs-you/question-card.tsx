@@ -1,4 +1,9 @@
-import { questionCardModel, type ClarifyItem, type QuestionChoice } from "@compozy/client-core";
+import {
+  questionCardModel,
+  type ClarifyItem,
+  type QuestionCardModel,
+  type QuestionChoice,
+} from "@compozy/client-core";
 import * as m from "@compozy/i18n/messages/mobile_needs_you";
 import { useLocale } from "@compozy/i18n/react";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
@@ -39,12 +44,10 @@ export function QuestionCard({
   onAnswer,
   onDraft,
 }: QuestionCardProps) {
-  const locale = useLocale();
   const { phase, item, draft } = entry;
   const card = questionCardModel(item.interaction);
   const batch = item.interaction.questions ?? [];
   const pending = phase.kind === "checking" || phase.kind === "sending" ? phase.choice : null;
-  const settled = phase.kind === "settled";
   const [writing, setWriting] = useState(false);
   // Without choices, the text is the only answer. A text that did not go out stays visible.
   const fieldOpen = writing || !card.allowsChoice || draft !== "";
@@ -55,36 +58,26 @@ export function QuestionCard({
           <Text variant="body" className="min-w-0 flex-1">
             {card.question}
           </Text>
-          {count && (
+          {count ? (
             <View className="pt-0.5">
               <AskCount label={count} />
             </View>
-          )}
+          ) : null}
         </View>
         {card.description && (
           <Text variant="callout" tone="muted">
             {card.description}
           </Text>
         )}
-        {!settled && batch.length > 1 && <Questions items={batch} />}
-        {!settled && card.choices.length > 0 && !card.allowsChoice && (
-          <BulletList labels={card.choices.map(choice => choice.label)} />
-        )}
-        {!settled && card.allowsChoice && (
-          <View className="gap-1.75">
-            {card.choices.map(choice => (
-              <ChoiceRow
-                key={choice.index}
-                choice={choice}
-                loading={pending === questionChoiceId(choice.index)}
-                disabled={pending !== null}
-                onPress={() => onAnswer?.({ choiceIndex: choice.index })}
-              />
-            ))}
-            {card.allowsFreeText && !fieldOpen && (
-              <WriteAnswerRow disabled={pending !== null} onPress={() => setWriting(true)} />
-            )}
-          </View>
+        {phase.kind !== "settled" && (
+          <Answers
+            card={card}
+            batch={batch}
+            pending={pending}
+            fieldOpen={fieldOpen}
+            onAnswer={onAnswer}
+            onWrite={() => setWriting(true)}
+          />
         )}
       </AskBody>
       {phase.kind === "settled" ? (
@@ -105,19 +98,67 @@ export function QuestionCard({
               onSend={() => onAnswer?.({ text: draft })}
             />
           )}
-          {!card.answerableOnPhone && (
-            <Notice
-              icon={Monitor}
-              text={
-                batch.length > 0
-                  ? m.mobile_needs_you_group_on_computer({}, { locale })
-                  : m.mobile_needs_you_choices_on_computer({}, { locale })
-              }
-            />
-          )}
+          {!card.answerableOnPhone && <AnswerOnComputer group={batch.length > 0} />}
         </>
       )}
     </View>
+  );
+}
+
+/** The answers that the agent offers. Without a choice on the phone, they are only to read. */
+function Answers({
+  card,
+  batch,
+  pending,
+  fieldOpen,
+  onAnswer,
+  onWrite,
+}: {
+  card: QuestionCardModel;
+  batch: readonly ClarifyItem[];
+  pending: string | null;
+  fieldOpen: boolean;
+  onAnswer?(answer: QuestionAnswer): void;
+  onWrite(): void;
+}) {
+  return (
+    <>
+      {batch.length > 1 && <Questions items={batch} />}
+      {card.choices.length > 0 && !card.allowsChoice && (
+        <BulletList labels={card.choices.map(choice => choice.label)} />
+      )}
+      {card.allowsChoice && (
+        <View className="gap-1.75">
+          {card.choices.map(choice => (
+            <ChoiceRow
+              key={choice.index}
+              choice={choice}
+              loading={pending === questionChoiceId(choice.index)}
+              disabled={pending !== null}
+              onPress={() => onAnswer?.({ choiceIndex: choice.index })}
+            />
+          ))}
+          {card.allowsFreeText && !fieldOpen && (
+            <WriteAnswerRow disabled={pending !== null} onPress={onWrite} />
+          )}
+        </View>
+      )}
+    </>
+  );
+}
+
+/** The phone cannot answer this question, or this group of questions. */
+function AnswerOnComputer({ group }: { group: boolean }) {
+  const locale = useLocale();
+  return (
+    <Notice
+      icon={Monitor}
+      text={
+        group
+          ? m.mobile_needs_you_group_on_computer({}, { locale })
+          : m.mobile_needs_you_choices_on_computer({}, { locale })
+      }
+    />
   );
 }
 

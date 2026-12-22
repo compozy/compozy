@@ -628,6 +628,10 @@ func TestPhoneChangePatches(t *testing.T) {
 			read: []changes.PatchTarget{{Path: "a.go"}, {Path: "new.go", OldPath: "old.go"}},
 		},
 		{
+			name: "Should add the old path that a phone leaves out of a rename", query: "&path=new.go",
+			phone: true, status: http.StatusOK, read: []changes.PatchTarget{{Path: "new.go", OldPath: "old.go"}},
+		},
+		{
 			name: "Should refuse a file that did not change", query: "&path=a.go&path=notes.txt",
 			phone: true, status: http.StatusConflict,
 		},

@@ -213,7 +213,7 @@ const meta = {
 } satisfies Meta<StoryArgs>;
 
 export default meta;
-type Story = StoryObj<typeof meta>;
+type Story = StoryObj<StoryArgs>;
 
 export const Finished: Story = {};
 

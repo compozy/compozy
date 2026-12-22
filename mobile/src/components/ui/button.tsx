@@ -1,10 +1,16 @@
 import { use, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, View, type PressableProps } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  View,
+  type ActivityIndicatorProps,
+  type PressableProps,
+} from "react-native";
 
 import { cn } from "@/lib/cn";
 import { useThemeColor, type ThemeColorToken } from "@/theme/use-theme-color";
 
-import { NoticeContext } from "./notice";
+import { NoticeContext } from "./notice-context";
 import { Text, type TextTone, type TextVariant } from "./text";
 
 export type ButtonVariant = "primary" | "secondary" | "destructive" | "ghost";
@@ -91,6 +97,29 @@ export interface ButtonProps extends Omit<PressableProps, "children" | "style"> 
   className?: string;
 }
 
+/** The icon before the label, or the spinner in its place. `inPlace` puts it over the label. */
+function Leading({
+  icon,
+  loading,
+  inPlace,
+  color,
+}: {
+  icon: ReactNode;
+  loading: boolean;
+  inPlace: boolean;
+  color: ActivityIndicatorProps["color"];
+}) {
+  if (!loading) return icon;
+  const spinner = <ActivityIndicator testID="button-spinner" size="small" color={color} />;
+  if (!inPlace) return spinner;
+  return (
+    <>
+      <View className="absolute inset-0 items-center justify-center">{spinner}</View>
+      {icon ? <View className="opacity-0">{icon}</View> : null}
+    </>
+  );
+}
+
 /**
  * App button. The touch target is at least 44 pt. Loading and disabled block presses.
  * Long labels wrap, so large Dynamic Type sizes never cut the action text.
@@ -114,7 +143,6 @@ export function Button({
   const blocked = Boolean(disabled) && !loading;
   const inactive = blocked || loading;
   const spinnerInPlace = loading && (size === "sm" || size === "row");
-  const spinner = <ActivityIndicator testID="button-spinner" size="small" color={spinnerColor} />;
   const icon = leading?.({ color: blocked ? "subtle" : style.ink, disabled: blocked });
 
   return (
@@ -133,16 +161,7 @@ export function Button({
         className
       )}
     >
-      {spinnerInPlace && (
-        <View className="absolute inset-0 items-center justify-center">{spinner}</View>
-      )}
-      {spinnerInPlace && icon ? (
-        <View className="opacity-0">{icon}</View>
-      ) : loading && !spinnerInPlace ? (
-        spinner
-      ) : (
-        icon
-      )}
+      <Leading icon={icon} loading={loading} inPlace={spinnerInPlace} color={spinnerColor} />
       <Text
         variant={LABEL[size]}
         weight="medium"

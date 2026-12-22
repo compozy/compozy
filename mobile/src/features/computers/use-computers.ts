@@ -128,20 +128,18 @@ export function useComputers() {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     // Pull to refresh also tries the computers that refused this phone again.
-    await store.reload({ reconnect: true });
-    setRefreshing(false);
+    await store.reload({ reconnect: true }).finally(() => setRefreshing(false));
   }, [store]);
 
   const retry = useCallback(
     async (computerId: string) => {
       setRetryingId(computerId);
-      try {
-        await data.computers.retry(computerId);
-      } catch {
+      await data.computers
+        .retry(computerId)
         // The reload below reports the state of the computer after the attempt.
-      }
-      await store.reload();
-      setRetryingId(null);
+        .catch(() => undefined)
+        .then(() => store.reload())
+        .finally(() => setRetryingId(null));
     },
     [data, store]
   );

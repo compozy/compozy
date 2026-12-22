@@ -53,7 +53,7 @@ func (s *Service) AdminRevokeSession(
 			if err != nil {
 				return false, err
 			}
-			if err := q.SignOutDevicePush(ctx, accountID, device, now); err != nil {
+			if err := q.SignOutDevice(ctx, accountID, device, now); err != nil {
 				return false, err
 			}
 			return true, q.NotifyControlEvent(ctx, store.ControlEvent{

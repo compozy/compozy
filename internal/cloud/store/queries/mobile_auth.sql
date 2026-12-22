@@ -73,11 +73,17 @@ SELECT owner.provider, owner.subject, owner.account_id, sqlc.arg(refresh_token_e
     sqlc.arg(created_at)::timestamptz
 FROM owner
 ON CONFLICT (provider, subject) DO UPDATE SET account_id = excluded.account_id,
-    refresh_token_enc = excluded.refresh_token_enc, created_at = excluded.created_at;
+    refresh_token_enc = excluded.refresh_token_enc, created_at = excluded.created_at, unreadable_since = NULL;
 
 -- name: AccountProviderCredentials :many
 SELECT provider, subject, refresh_token_enc FROM provider_credentials
 WHERE account_id = $1 ORDER BY provider, subject;
+
+-- name: MarkProviderCredentialUnreadable :one
+-- Keeps the time of the first attempt that could not open the credential.
+UPDATE provider_credentials SET unreadable_since = coalesce(unreadable_since, sqlc.arg(as_of)::timestamptz)
+WHERE provider = sqlc.arg(provider) AND subject = sqlc.arg(subject) AND account_id = sqlc.arg(account_id)
+RETURNING unreadable_since;
 
 -- name: DeleteProviderCredential :exec
 DELETE FROM provider_credentials WHERE provider = $1 AND subject = $2 AND account_id = $3;

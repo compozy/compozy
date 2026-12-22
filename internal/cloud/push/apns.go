@@ -83,7 +83,7 @@ func NewAPNs(config APNsConfig) (*APNs, error) {
 		config.Now = time.Now
 	}
 	if config.Client == nil {
-		config.Client = &http.Client{Timeout: sendTimeout, Transport: http.DefaultTransport.(*http.Transport).Clone()}
+		config.Client = &http.Client{Timeout: sendTimeout}
 	}
 	return &APNs{config: config, key: key}, nil
 }
@@ -175,14 +175,16 @@ func (a *APNs) Send(ctx context.Context, message Message) Result {
 }
 
 func (a *APNs) result(response *http.Response) Result {
-	raw, _ := io.ReadAll(io.LimitReader(response.Body, maxProviderBody))
 	if response.StatusCode == http.StatusOK {
 		return Result{Accepted: true, Code: response.Header.Get("apns-id")}
 	}
 	var failure struct {
 		Reason string `json:"reason"`
 	}
-	_ = json.Unmarshal(raw, &failure)
+	if err := json.UnmarshalRead(io.LimitReader(response.Body, maxProviderBody), &failure); err != nil {
+		// The status code alone decides the result of an answer that cannot be read.
+		failure.Reason = ""
+	}
 	code := cmp.Or(failure.Reason, strconv.Itoa(response.StatusCode))
 	switch {
 	case response.StatusCode == http.StatusGone, failure.Reason == apnsBadToken,

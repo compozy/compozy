@@ -111,9 +111,12 @@ A phone can revoke itself and other phones of the account. It does not need admi
 `403 device_kind_not_allowed`. Self-revoke is the phone's sign-out. Every revoke also deletes the
 device's push registration.
 
-A computer reports its `version` and `capabilities` in the handshake of each control link. Compozy
-Cloud issues a phone grant only for a computer that reported `mobile_gate.v1` when it last connected.
+A computer reports its `version` and `capabilities` in the handshake of each control link.
+Compozy Cloud issues a phone grant only for a computer that reported `mobile_gate.v1` when it last connected.
 For other computers, the grant request returns `409 computer_update_required`.
+
+A phone gets a grant only for the hosted route. A grant request for another route returns
+`403 operation_not_allowed_for_device_kind`, and the computer refuses the same grant.
 
 ## Devices, computers, and approvals
 

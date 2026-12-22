@@ -1,6 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_computers";
 
+import { numberFormat } from "@/lib/number-format";
 import { pluralForm } from "@/lib/plural";
 
 import type { ComputerSessions } from "../sessions/list/session-list-model";
@@ -89,7 +90,7 @@ const NEED_YOU: CountWords = {
 
 function countText(words: CountWords, count: number, minimum: boolean, locale: Locale): string {
   const message = minimum ? words.minimum : words[pluralForm(count, locale)];
-  return message({ count: new Intl.NumberFormat(locale).format(count) }, { locale });
+  return message({ count: numberFormat(locale).format(count) }, { locale });
 }
 
 /**

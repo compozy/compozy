@@ -3,7 +3,7 @@
 // match of a language tag and the browser device.
 import { getLocale, localePreferenceKey, setLocalePreference } from "@compozy/i18n";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { getLocales } from "expo-localization";
+import { getLocales, type Locale } from "expo-localization";
 import { AppState } from "react-native";
 
 import { createMemoryStore } from "@/data/key-value-store";
@@ -14,7 +14,7 @@ import { LanguageSheet } from "../language-sheet";
 jest.mock("expo-localization", () => ({ getLocales: jest.fn() }));
 
 const phoneLanguage = (languageTag: string) =>
-  jest.mocked(getLocales).mockReturnValue([{ languageTag }] as ReturnType<typeof getLocales>);
+  jest.mocked(getLocales).mockReturnValue([{ languageTag } as Locale]);
 
 let uninstall = () => undefined as void;
 
@@ -45,14 +45,14 @@ describe("app language", () => {
     expect(getLocale()).toBe("pt-BR");
   });
 
-  it("Should follow the phone when its language changes while the app is away", () => {
+  it("Should follow the phone when its language changes while the app is away", async () => {
     const listen = jest.spyOn(AppState, "addEventListener");
     uninstall = applySavedLanguage(createMemoryStore());
     expect(getLocale()).toBe("en");
 
     phoneLanguage("pt-BR");
     const [, onChange] = listen.mock.calls.at(-1)!;
-    act(() => onChange("active"));
+    await act(() => onChange("active"));
     expect(getLocale()).toBe("pt-BR");
   });
 });

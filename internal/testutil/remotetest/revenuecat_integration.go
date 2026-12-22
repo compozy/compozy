@@ -30,9 +30,11 @@ type RevenueCatPurchase struct {
 	Store, Product string
 	Expires        time.Time
 	Grace          time.Time
-	BillingIssue   bool
-	Unsubscribed   bool
-	Sandbox        bool
+	// Purchased starts the current period, and FirstPurchased starts the first one.
+	Purchased, FirstPurchased time.Time
+	BillingIssue              bool
+	Unsubscribed              bool
+	Sandbox                   bool
 	// Transaction is store_transaction_id: a string for Google Play, a number for the App Store.
 	Transaction any
 }
@@ -47,6 +49,7 @@ type RevenueCatFixture struct {
 	reads       map[string]int
 	deletes     []string
 	fail        bool
+	failFor     string
 	onRead      func(appUserID string)
 }
 
@@ -79,6 +82,13 @@ func (f *RevenueCatFixture) Fail(fail bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.fail = fail
+}
+
+// FailFor makes the requests of one App User ID return HTTP 500. An empty ID ends it.
+func (f *RevenueCatFixture) FailFor(appUserID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failFor = appUserID
 }
 
 // SetOnRead runs afterRead when a subscriber was read and before the response is sent.
@@ -127,7 +137,7 @@ func (f *RevenueCatFixture) serve(w http.ResponseWriter, r *http.Request) {
 
 // answer runs with the fixture lock held.
 func (f *RevenueCatFixture) answer(method, id string) (int, map[string]any) {
-	if f.fail {
+	if f.fail || id == f.failFor {
 		return http.StatusInternalServerError, nil
 	}
 	switch method {
@@ -155,6 +165,10 @@ func (f *RevenueCatFixture) subscriber(purchases []RevenueCatPurchase) map[strin
 		sub := map[string]any{
 			"expires_date": purchase.Expires.UTC(), "store": purchase.Store,
 			"is_sandbox": purchase.Sandbox, "ownership_type": "PURCHASED",
+		}
+		if !purchase.Purchased.IsZero() {
+			sub["purchase_date"] = purchase.Purchased.UTC()
+			sub["original_purchase_date"] = purchase.FirstPurchased.UTC()
 		}
 		if purchase.Transaction != nil {
 			sub["store_transaction_id"] = purchase.Transaction

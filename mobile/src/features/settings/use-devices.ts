@@ -37,8 +37,7 @@ export function useDevices() {
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
-    await load();
-    setRefreshing(false);
+    await load().finally(() => setRefreshing(false));
   }, [load]);
 
   const revoke = useCallback(
@@ -54,8 +53,7 @@ export function useDevices() {
         );
       }
       // The list also shows a revoke that worked when its answer got lost.
-      await load();
-      setRevokingId(null);
+      await load().finally(() => setRevokingId(null));
     },
     [account, load]
   );

@@ -126,7 +126,7 @@ export class AgentFacesStore {
         .filter(snapshot => deriveComputerStatus(snapshot) === "online")
         .map(({ computer }) => computer.id)
     );
-    for (const [key, entry] of [...this.entries]) {
+    for (const [key, entry] of this.entries) {
       const { computerId } = entry;
       if (!known.has(computerId)) this.forget(key, entry);
       else if (entry.state === "due") entry.state = "queued";
@@ -181,7 +181,7 @@ export class AgentFacesStore {
 }
 
 function notify({ listeners }: WorkspaceFaces) {
-  for (const listener of [...listeners]) listener();
+  for (const listener of listeners) listener();
 }
 
 function savedFaces(agents: readonly SessionAgentOption[], before: Faces): Faces {

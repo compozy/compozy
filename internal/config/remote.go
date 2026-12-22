@@ -106,12 +106,17 @@ func (r RemoteConfig) Validate() error {
 	if slices.ContainsFunc(r.MaxScopes, func(scope remoteproto.Scope) bool { return !scope.Valid() }) {
 		return ValidationError{Path: "remote.max_scopes", Message: "contains an unknown scope"}
 	}
-	if r.Ingress.PublicURL != "" {
-		u, err := url.Parse(r.Ingress.PublicURL)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" ||
-			u.Fragment != "" {
-			return ValidationError{Path: "remote.ingress.public_url", Message: "must be an HTTPS URL"}
-		}
+	return r.validateIngress()
+}
+
+func (r RemoteConfig) validateIngress() error {
+	if r.Ingress.PublicURL == "" {
+		return nil
+	}
+	u, err := url.Parse(r.Ingress.PublicURL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" ||
+		u.Fragment != "" {
+		return ValidationError{Path: "remote.ingress.public_url", Message: "must be an HTTPS URL"}
 	}
 	return nil
 }

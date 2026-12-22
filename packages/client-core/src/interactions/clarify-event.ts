@@ -107,7 +107,9 @@ export interface ClarifyEventView {
 }
 
 /** A `data-compozy-event` payload is a clarification lifecycle event. */
-export function isClarifyEventData(value: unknown): value is AgentEventPayload {
+export function isClarifyEventData(
+  value: unknown
+): value is AgentEventPayload & { type: typeof CLARIFY_EVENT_TYPE } {
   return isRecord(value) && value.type === CLARIFY_EVENT_TYPE;
 }
 

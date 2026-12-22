@@ -23,6 +23,18 @@ const (
 	mobilePromptRoute    = mobileSessionPath + "/prompt"
 )
 
+// Request fields and query parameters that more than one route names.
+const (
+	fieldText             = "text"
+	fieldMessageID        = "message_id"
+	fieldIdempotencyKey   = "idempotency_key"
+	fieldProcesses        = "processes"
+	fieldName             = "name"
+	fieldExpectedRevision = "expected_revision"
+	fieldScope            = "scope"
+	fieldWithChildren     = "with_children"
+)
+
 // MobileOperation names one admitted operation for mobile remote sessions.
 type MobileOperation struct {
 	Method string // "GET", "POST"
@@ -72,21 +84,21 @@ var mobileSessionOperations = []MobileOperation{
 	{
 		Method: http.MethodPost,
 		Route:  mobileSessionPath + "/clarifications/:request_id/answer",
-		Fields: []string{"choice_index", "text"},
+		Fields: []string{"choice_index", fieldText},
 	},
 	// Steer.
 	{Method: http.MethodPost, Route: mobilePromptRoute, Fields: []string{
 		"message",
 		"messages",
-		"message_id",
-		"idempotency_key",
+		fieldMessageID,
+		fieldIdempotencyKey,
 		"mode",
 		"expected_turn_id",
 		"in_reply_to",
 		"attachments",
 	}},
 	{Method: http.MethodPost, Route: mobileSessionPath + "/prompt/cancel", Fields: []string{}},
-	{Method: http.MethodPost, Route: mobileSessionPath + "/stop", Fields: []string{"processes", "wait"}},
+	{Method: http.MethodPost, Route: mobileSessionPath + "/stop", Fields: []string{fieldProcesses, "wait"}},
 	{Method: http.MethodPost, Route: mobileSessionPath + "/mark-seen", Fields: []string{}},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/prompt/queue"},
 	// Attach (Decision D8): images only, no delete.
@@ -94,7 +106,7 @@ var mobileSessionOperations = []MobileOperation{
 	{Method: http.MethodGet, Route: mobileSessionPath + "/attachments/:attachment_id/bytes"},
 	// Create.
 	{Method: http.MethodGet, Route: "/api/mobile/session-options"},
-	{Method: http.MethodPost, Route: "/api/sessions", Fields: []string{"workspace", "agent_name", "name"}},
+	{Method: http.MethodPost, Route: "/api/sessions", Fields: []string{"workspace", "agent_name", fieldName}},
 	// Workspaces.
 	{Method: http.MethodGet, Route: "/api/workspaces"},
 	{Method: http.MethodGet, Route: mobileWorkspacePath},
@@ -106,6 +118,13 @@ var (
 		http.StatusForbidden,
 		"operation_not_allowed_for_device_kind",
 		"Phones can't use this operation.",
+		nil,
+	}
+	// ErrRouteNotAllowedForDeviceKind refuses a phone on the SSH and direct routes.
+	ErrRouteNotAllowedForDeviceKind = &Failure{
+		http.StatusForbidden,
+		"operation_not_allowed_for_device_kind",
+		"Phones connect only through the hosted route.",
 		nil,
 	}
 	// ErrAttachmentTypeNotAllowedForDeviceKind refuses a phone upload that is not PNG, JPEG, or WebP.
@@ -259,6 +278,15 @@ func snapshotDeviceKind(snapshot remoteproto.SecuritySnapshot, id remoteproto.De
 		}
 	}
 	return remoteproto.DeviceKindMobile
+}
+
+// admitMobileRoute applies the route rule of phones (Business Rule 16) to a device kind. The
+// computer checks it again, so a grant from an older cloud cannot open another route.
+func admitMobileRoute(kind remoteproto.DeviceKind, route remoteproto.RouteKind) error {
+	if kind == remoteproto.DeviceKindMobile && route != remoteproto.RouteCloud {
+		return ErrRouteNotAllowedForDeviceKind
+	}
+	return nil
 }
 
 // accessAge returns the wall-clock age of a confirmation. The monotonic clock stops while a

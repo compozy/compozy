@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/cloud/email"
 	"github.com/compozy/compozy/internal/cloud/store"
@@ -248,6 +249,6 @@ func maskEmail(address string) string {
 	if !ok || local == "" {
 		return ""
 	}
-	first := []rune(local)[0]
+	first, _ := utf8.DecodeRuneInString(local)
 	return string(first) + "•••@" + domain
 }

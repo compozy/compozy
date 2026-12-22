@@ -4,6 +4,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -107,6 +108,16 @@ func TestPushRecipients(t *testing.T) {
 		remoteEqual(t, 1, len(recipients(t, f)))
 		applyPhone(t, f, func(device *remoteproto.SnapshotDevice) { device.Scopes = nil })
 		remoteEqual(t, 0, len(recipients(t, f)))
+	})
+	t.Run("Should notify no phone while the access confirmation is stale", func(t *testing.T) {
+		t.Parallel()
+		// Business Rule 27. The computer refuses a phone request at this time (Business Rule 19).
+		f, key := newPhoneFixture(t, false, remoteproto.RouteCloud)
+		f.clock.Advance(remotehost.MobileFreshness + time.Second)
+		_, err := f.sessions.PushRecipients(t.Context(), f.clock.Now())
+		remoteErrorIs(t, err, remotehost.ErrAccessUnconfirmed)
+		f.sessions.ConfirmAccess()
+		remoteEqual(t, []remotehost.PushRecipient{{DeviceID: phone, PushKey: &key}}, recipients(t, f))
 	})
 	t.Run("Should report the route off when the plan has no hosted route or the lease ended", func(t *testing.T) {
 		t.Parallel()

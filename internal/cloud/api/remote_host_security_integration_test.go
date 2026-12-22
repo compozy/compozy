@@ -124,7 +124,7 @@ func TestCloudRemoteHostSecurity(t *testing.T) {
 		link.expectMintRefused(t, link.grant(t))
 		link.relay.move(link.upstream)
 		link.awaitAdmitted(t, 5*time.Second)
-		link.lab.mint(t, link.tunnel, link.phone)
+		link.mint(t)
 
 		// The link pings on real time. Each window ends only when a ping confirms the access again.
 		for range 2 {
@@ -200,11 +200,15 @@ func newPhoneLink(t *testing.T) *phoneLink {
 	f, _, second, relay := remoteFailoverFixture(t)
 	lab := newRemoteHostLab(t, f, t.TempDir())
 	phone, _ := enrollRemotePhone(t, f, remoteFixtureEmail, "remote-lab-phone")
-	tunnel := lab.start(t, lab.db, remoteScopeFixture(new(atomic.Bool)))
-	return &phoneLink{
-		lab: lab, relay: relay, upstream: second.Server.URL, tunnel: tunnel, phone: phone,
-		session: lab.mint(t, tunnel, phone),
-	}
+	tunnel := lab.startHosted(t, lab.db, remoteScopeFixture(new(atomic.Bool)))
+	link := &phoneLink{lab: lab, relay: relay, upstream: second.Server.URL, tunnel: tunnel, phone: phone}
+	link.session = link.mint(t)
+	return link
+}
+
+func (l *phoneLink) mint(t *testing.T) remoteproto.MintResponse {
+	t.Helper()
+	return mintRemote(t, l.tunnel, l.phone, l.grant(t), l.lab.test.clock.Now())
 }
 
 func (l *phoneLink) cut(t *testing.T) {
@@ -217,7 +221,7 @@ func (l *phoneLink) cut(t *testing.T) {
 
 func (l *phoneLink) grant(t *testing.T) string {
 	t.Helper()
-	return fetchRemoteGrant(t, l.lab.test, l.phone, l.lab.host.Status().ComputerID)
+	return fetchPhoneGrant(t, l.lab.test, l.phone, l.lab.host.Status().ComputerID)
 }
 
 func (l *phoneLink) request(t *testing.T) authReply {

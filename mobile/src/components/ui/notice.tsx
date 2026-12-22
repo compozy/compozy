@@ -1,14 +1,12 @@
 import CircleAlert from "lucide-react-native/icons/circle-alert";
-import { createContext, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { View } from "react-native";
 
 import { cn } from "@/lib/cn";
 
 import { Icon, type IconComponent } from "./icon";
+import { NoticeContext } from "./notice-context";
 import { Text } from "./text";
-
-/** True inside a notice, whose fill hides the plain fill of a secondary button. */
-export const NoticeContext = createContext(false);
 
 export type NoticeTone = "muted" | "destructive";
 

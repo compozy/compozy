@@ -42,7 +42,7 @@ func (s *Service) IssueGrant(
 			if err := admitGrant(computer, tier, route); err != nil {
 				return err
 			}
-			if err := admitMobileGrant(device, computer); err != nil {
+			if err := admitMobileGrant(device, computer, route); err != nil {
 				return err
 			}
 			result, err = s.issueGrant(ctx, q, account, device, principal.JKT, computer.ID, route, false, now)

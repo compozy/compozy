@@ -94,7 +94,7 @@ const GROUP_OF_NAME: Readonly<Record<string, Group>> = {
 
 function groupOf(call: ToolCallView): Group {
   const { name, category, kind } = call;
-  if (/^compozy__subagent_/u.test(name) || category === "subagent" || category === "agent") {
+  if (name.startsWith("compozy__subagent_") || category === "subagent" || category === "agent") {
     return "subagent";
   }
   const named = GROUP_OF_NAME[name];
@@ -155,7 +155,7 @@ function subagentLabels(calls: readonly ToolCallView[], locale: Locale): string[
   const labels: string[] = [];
   const unnamed: ToolCallView[] = [];
   for (const [name, same] of groupBy(calls, call => call.name)) {
-    const words = /^compozy__subagent_/u.test(name) ? toolWords(name) : null;
+    const words = name.startsWith("compozy__subagent_") ? toolWords(name) : null;
     if (!words) {
       unnamed.push(...same);
       continue;

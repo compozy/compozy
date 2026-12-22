@@ -374,6 +374,7 @@ type ProviderCredential struct {
 	AccountID       string
 	RefreshTokenEnc []byte
 	CreatedAt       pgtype.Timestamptz
+	UnreadableSince pgtype.Timestamptz
 }
 
 type PushOutbox struct {

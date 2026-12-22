@@ -2,6 +2,7 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_details";
 
 import type { SessionUsage } from "@/data/session-actions";
+import { numberFormat } from "@/lib/number-format";
 
 import type { ContextReading } from "../composer/context-usage";
 
@@ -18,7 +19,7 @@ function money(amount: number, currency: string | undefined, locale: Locale): st
   const code = currency?.trim().toUpperCase() ?? "";
   // Below one unit, a third digit keeps small amounts readable, as on the desktop.
   const digits = Math.abs(amount) < 1 ? 3 : 2;
-  return new Intl.NumberFormat(locale, {
+  return numberFormat(locale, {
     style: "currency",
     currency: /^[A-Z]{3}$/.test(code) ? code : "USD",
     minimumFractionDigits: digits,
@@ -50,7 +51,7 @@ function costText(
 
 /** What the session spent. A fact that the agent did not report is absent. */
 export function usageFacts(usage: SessionUsage, locale: Locale): UsageFact[] {
-  const number = new Intl.NumberFormat(locale);
+  const number = numberFormat(locale);
   const facts: [UsageFact["id"], string, string | null][] = [
     ["cost", m.mobile_details_total_cost({}, { locale }), costText(usage, locale)],
     [

@@ -66,6 +66,7 @@ export function AppLockScreen({ state, checking = false, onUnlock }: AppLockScre
       className="flex-1 bg-background"
       alwaysBounceVertical={false}
       contentContainerClassName="grow"
+      // react-doctor-disable-next-line react-doctor/rn-scrollview-dynamic-padding -- The safe area sets this padding. It changes with rotation, not while the user scrolls.
       contentContainerStyle={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
       accessibilityViewIsModal
     >

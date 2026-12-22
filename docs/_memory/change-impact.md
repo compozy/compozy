@@ -1,6 +1,7 @@
 ## CompozyOS mobile app (PR #2470) — 2026-12-22
 
 - **Release order.** Deploy the production cloud first, then release the computer, then build the app. The push payload changed.
+  An older cloud sends no device kind. The new computer then counts a desktop as a phone and refuses its new SSH and direct sessions.
   The app needs a new native build for Skia, localization, the notification extension and the permission texts.
 - **User state (SD-013, L-040).** Cloud migration `00016_mobile.sql` is additive and lossless. It adds the Apple provider, phone device data,
   store purchases, push registrations, the push outbox and re-authentication codes. The daemon has no SQLite migration: the push emitter keeps no state.
@@ -13,6 +14,9 @@
   The cloud gives no phone grant to a computer that did not report `mobile_gate.v1`.
 - **Phone boundary.** `mobileOperationGate` limits a phone to the mobile operation set and its request fields. Terminal, file contents, settings,
   ACP options and label definitions stay refused. A phone manages only the default profile. A runtime change never raises the permission mode.
+  Phones connect only through the hosted route. The computer access of a phone ends with its cloud session.
+- **Push and account deletion.** The cloud checks push access again before each send. A test push can return `access_unconfirmed`.
+  Account deletion retries an unreadable Apple credential for 24 hours.
 - **Native tools.** `compozy__remote_push_test` is new and open world. `compozy__remote_status` gets `push`. A phone cannot call native tools.
 - **Extensibility, hooks and config.** The events `remote.push.sent` and `remote.push.failed` are new. `[remote.push]` adds `enabled` (true)
   and `preview` (`full`). An older release refuses a `config.toml` that contains this section. The extension SDK, MCP serve and the marketplace do not change.

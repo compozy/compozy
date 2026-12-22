@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { MenuView, type MenuAction } from "@expo/ui/community/menu";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
 import ListPlus from "lucide-react-native/icons/list-plus";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
@@ -27,11 +27,15 @@ export interface QueuedMessagesProps {
 
 /** The waiting messages above the field. A long list scrolls, and a fade shows that it goes on. */
 export function QueuedMessages({ queued, canSteer, onAction }: QueuedMessagesProps) {
-  const [frame, setFrame] = useState(0);
-  const [content, setContent] = useState(0);
-  const [offset, setOffset] = useState(0);
-  // A fraction of a point can stay below the end of the list.
-  const more = frame > 0 && content - frame - offset > 1;
+  const sizes = useRef({ frame: 0, content: 0, offset: 0 });
+  const [more, setMore] = useState(false);
+  /** A scroll draws the list again only when the fade appears or goes away. */
+  const measure = (change: Partial<typeof sizes.current>) => {
+    sizes.current = { ...sizes.current, ...change };
+    const { frame, content, offset } = sizes.current;
+    // A fraction of a point can stay below the end of the list.
+    setMore(frame > 0 && content - frame - offset > 1);
+  };
   return (
     <View>
       <ScrollView
@@ -39,10 +43,11 @@ export function QueuedMessages({ queued, canSteer, onAction }: QueuedMessagesPro
         keyboardShouldPersistTaps="handled"
         alwaysBounceVertical={false}
         scrollEventThrottle={32}
-        onLayout={event => setFrame(event.nativeEvent.layout.height)}
-        onContentSizeChange={(_width, height) => setContent(height)}
-        onScroll={event => setOffset(event.nativeEvent.contentOffset.y)}
+        onLayout={event => measure({ frame: event.nativeEvent.layout.height })}
+        onContentSizeChange={(_width, height) => measure({ content: height })}
+        onScroll={event => measure({ offset: event.nativeEvent.contentOffset.y })}
       >
+        {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list -- These are only the messages that wait for one turn. The rows have different heights, and max-h-36 clips them. */}
         {queued.map((prompt, index) => (
           <QueuedRow
             key={prompt.id}

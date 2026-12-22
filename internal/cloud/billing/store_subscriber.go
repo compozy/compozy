@@ -38,6 +38,8 @@ type SubscriberEntitlement struct {
 }
 
 type SubscriberSubscription struct {
+	PurchaseDate            *time.Time `json:"purchase_date"`
+	OriginalPurchaseDate    *time.Time `json:"original_purchase_date"`
 	ExpiresDate             *time.Time `json:"expires_date"`
 	GracePeriodExpiresDate  *time.Time `json:"grace_period_expires_date"`
 	BillingIssuesDetectedAt *time.Time `json:"billing_issues_detected_at"`
@@ -52,9 +54,8 @@ type SubscriberSubscription struct {
 }
 
 // transactionIDs returns the store transaction the subscriber reports. Google Play adds a renewal
-// suffix ("GPA.1..5") to the original order ID, so both forms are candidates. For the App Store it
-// is the original transaction ID only until the first renewal. The cloud finds rows with these IDs
-// and never saves an ID that matched no row.
+// suffix ("GPA.1..5") to the original order ID, so both forms are candidates. The cloud finds rows
+// with these IDs. It saves only the ID that originalTransactionID returns.
 func (s SubscriberSubscription) transactionIDs() []string {
 	var id string
 	switch s.StoreTransactionID.Kind() {
@@ -74,11 +75,51 @@ func (s SubscriberSubscription) transactionIDs() []string {
 	return []string{id}
 }
 
-// subscriberRow is one store row a subscriber lists. The row carries no ID, account, or original
-// transaction ID: claimStoreRow resolves those.
+// originalTransactionID returns the original transaction ID when the subscriber shows which one it is,
+// so a purchase has its identity before its webhook arrives. A Google Play order ID always contains it.
+// An App Store ID is the original one only in the first period: RevenueCat never moves
+// original_purchase_date, so it equals purchase_date only there.
+func (s SubscriberSubscription) originalTransactionID() string {
+	ids := s.transactionIDs()
+	if len(ids) == 0 {
+		return ""
+	}
+	switch storeSource(s.Store) {
+	case plan.SourceGooglePlay:
+		return ids[len(ids)-1]
+	case plan.SourceApple:
+		if s.PurchaseDate != nil && s.OriginalPurchaseDate != nil && s.PurchaseDate.Equal(*s.OriginalPurchaseDate) {
+			return ids[0]
+		}
+	}
+	return ""
+}
+
+// startedAt returns when the purchase of originalTransactionID began. A Google Play renewal keeps the date
+// of its first period, so it never looks like a new purchase. The time is zero when it is not known.
+func (s SubscriberSubscription) startedAt() time.Time {
+	start := s.PurchaseDate
+	if len(s.transactionIDs()) > 1 {
+		start = s.OriginalPurchaseDate
+	}
+	if start == nil {
+		return time.Time{}
+	}
+	return *start
+}
+
+// subscriberRow is one store row a subscriber lists. The row carries no ID or account: claimStoreRow
+// resolves those. OriginalID is empty when the subscriber does not show the original transaction.
 type subscriberRow struct {
 	plan.Subscription
 	TransactionIDs []string
+	OriginalID     string
+	StartedAt      time.Time
+}
+
+// startedAfter reports a new purchase: it began when the access of the saved row had already ended.
+func (r subscriberRow) startedAfter(saved plan.Subscription) bool {
+	return !r.StartedAt.Before(saved.CurrentPeriodEnd)
 }
 
 // storeSource maps a RevenueCat store name (webhook APP_STORE or REST app_store) to a Pro source.
@@ -97,9 +138,9 @@ func storeProductInterval(product string) string {
 	base, _, _ := strings.Cut(product, ":")
 	switch base {
 	case StoreProductMonthly:
-		return "month"
+		return intervalMonth
 	case StoreProductAnnual:
-		return "year"
+		return intervalYear
 	default:
 		return ""
 	}
@@ -149,7 +190,10 @@ func storeRows(sub Subscriber, sandboxEntitles bool, now time.Time) []subscriber
 		row.RevenueCatSyncedAt = sub.syncedAt()
 		current, ok := best[source]
 		if !ok || betterStoreRow(row, current.Subscription, now) {
-			best[source] = subscriberRow{Subscription: row, TransactionIDs: item.transactionIDs()}
+			best[source] = subscriberRow{
+				Subscription: row, TransactionIDs: item.transactionIDs(), OriginalID: item.originalTransactionID(),
+				StartedAt: item.startedAt(),
+			}
 		}
 	}
 	rows := make([]subscriberRow, 0, len(best))

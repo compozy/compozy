@@ -113,9 +113,12 @@ Um celular pode revogar a si mesmo e outros celulares da conta, sem ser administ
 como alvo retorna `403 device_kind_not_allowed`. A autorrevogação é a saída da conta no celular. Toda
 revogação também apaga o registro push do dispositivo.
 
-Um computador informa `version` e `capabilities` no handshake de cada vínculo de controle. O Compozy
-Cloud só emite uma concessão para celular quando o computador informou `mobile_gate.v1` na última
+Um computador informa `version` e `capabilities` no handshake de cada vínculo de controle. O
+Compozy Cloud só emite uma concessão para celular quando o computador informou `mobile_gate.v1` na última
 conexão. Para os outros computadores, o pedido de concessão retorna `409 computer_update_required`.
+
+Um celular só recebe concessão para a rota hospedada. O pedido de concessão para outra rota retorna
+`403 operation_not_allowed_for_device_kind`, e o computador recusa a mesma concessão.
 
 ## Dispositivos, computadores e aprovações
 

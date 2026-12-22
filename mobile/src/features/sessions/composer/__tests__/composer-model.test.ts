@@ -120,7 +120,7 @@ describe("queued prompts", () => {
 describe("send modes", () => {
   it("Should offer only what the computer accepts", () => {
     const modes = (stopping: boolean, queueFull: boolean) =>
-      sendModeChoices({ stopping, queueFull }).map(({ mode }) => mode);
+      sendModeChoices({ stopping, queueFull });
     expect(modes(false, false)).toEqual(["queue", "steer", "interrupt"]);
     expect(modes(false, true)).toEqual(["steer", "interrupt"]);
     expect(modes(true, false)).toEqual(["queue"]);
@@ -137,7 +137,7 @@ describe("send modes", () => {
   });
 
   it("Should say the place in the queue, and keep the computer's own reason", () => {
-    const queued = sendFeedback({}, { disposition: "queued", queue_position: 2 });
+    const queued = sendFeedback({ mode: null }, { disposition: "queued", queue_position: 2 });
     expect(sendFeedbackText(queued!, "en").lead).toBe("Queued #2");
     expect(sendFeedbackText(queued!, "pt-BR").lead).toBe("Na fila, posição 2");
     const refused = refusalFeedback(new ComputerApiError({ status: 500, message: "Disk full." }));

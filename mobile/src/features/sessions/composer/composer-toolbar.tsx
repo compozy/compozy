@@ -5,6 +5,7 @@ import Plus from "lucide-react-native/icons/plus";
 import { ActivityIndicator, Pressable, View } from "react-native";
 
 import { Icon, Text } from "@/components/ui";
+import { numberFormat } from "@/lib/number-format";
 import { useThemeColor } from "@/theme/use-theme-color";
 
 export type ImageSource = "camera" | "library";
@@ -39,7 +40,7 @@ export function AttachMenu({ onAttach }: { onAttach(source: ImageSource): void }
 
 export function ContextPercent({ percent }: { percent: number }) {
   const locale = useLocale();
-  const text = new Intl.NumberFormat(locale, { style: "percent" }).format(percent / 100);
+  const text = numberFormat(locale, { style: "percent" }).format(percent / 100);
   return (
     <Text
       variant="caption"

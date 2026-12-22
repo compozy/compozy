@@ -53,16 +53,11 @@ SELECT id FROM (
  SELECT session_id AS id, resolved_at AS changed_at FROM session_pending_interactions
  WHERE resolved_at >= ?1
 )
-GROUP BY id ORDER BY max(changed_at) DESC, id LIMIT ?2
+GROUP BY id ORDER BY max(changed_at) DESC, id
 `
 
-type ListRecentAttentionSessionIDsParams struct {
-	Since    sql.NullString `json:"since"`
-	RowLimit int64          `json:"row_limit"`
-}
-
-func (q *Queries) ListRecentAttentionSessionIDs(ctx context.Context, arg ListRecentAttentionSessionIDsParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listRecentAttentionSessionIDs, arg.Since, arg.RowLimit)
+func (q *Queries) ListRecentAttentionSessionIDs(ctx context.Context, since sql.NullString) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentAttentionSessionIDs, since)
 	if err != nil {
 		return nil, err
 	}

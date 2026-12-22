@@ -10,7 +10,7 @@ import { noticeText, type PaywallNotice } from "./paywall-state";
 import { readPlanAfterStore } from "./paywall-store";
 
 /** Settings → Restore purchases. The result shows in a native alert (US-005). */
-export function useRestorePurchases(onRestored: () => void) {
+export function useRestorePurchases(onRestored: () => void | Promise<void>) {
   const { account, billing, store } = useDataSource();
   const { accountId } = useAccount();
   const [restoring, setRestoring] = useState(false);
@@ -25,7 +25,7 @@ export function useRestorePurchases(onRestored: () => void) {
     }
     const overview = await readPlanAfterStore(billing, account);
     if (!overview) return "offline";
-    onRestored();
+    void onRestored();
     return "restored";
   }, [account, accountId, billing, onRestored, store]);
 
@@ -33,9 +33,12 @@ export function useRestorePurchases(onRestored: () => void) {
     if (inFlight.current) return;
     inFlight.current = true;
     setRestoring(true);
-    const result = await run().catch(() => "restore_failed" as const);
-    inFlight.current = false;
-    setRestoring(false);
+    const result = await run()
+      .catch(() => "restore_failed" as const)
+      .finally(() => {
+        inFlight.current = false;
+        setRestoring(false);
+      });
     const locale = getLocale();
     Alert.alert(
       m.mobile_billing_restore({}, { locale }),

@@ -116,6 +116,41 @@ func TestStoreRows(t *testing.T) {
 		}
 	})
 
+	t.Run("Should read the original transaction only when the subscriber shows it (UT-026)", func(t *testing.T) {
+		t.Parallel()
+		first, renewed := now, now.Add(30*24*time.Hour)
+		for _, tt := range []struct {
+			name, store, raw, want string
+			purchased              *time.Time
+		}{
+			{
+				name: "Should read the first App Store period", store: "app_store", raw: `1000000652379790`,
+				purchased: &first, want: "1000000652379790",
+			},
+			{
+				name: "Should skip an App Store renewal", store: "app_store", raw: `1000000652379791`,
+				purchased: &renewed,
+			},
+			{name: "Should skip an App Store period with no dates", store: "app_store", raw: `1000000652379790`},
+			{
+				name: "Should read the order of a Google Play renewal", store: "play_store", raw: `"GPA.6801-7988..5"`,
+				purchased: &renewed, want: "GPA.6801-7988",
+			},
+			{name: "Should ignore a missing transaction", store: "play_store", purchased: &first},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				item := SubscriberSubscription{
+					Store: tt.store, StoreTransactionID: jsontext.Value(tt.raw),
+					PurchaseDate: tt.purchased, OriginalPurchaseDate: &first,
+				}
+				if got := item.originalTransactionID(); got != tt.want {
+					t.Fatalf("original transaction ID = %q, want %q", got, tt.want)
+				}
+			})
+		}
+	})
+
 	t.Run("Should skip family-shared and unknown products", func(t *testing.T) {
 		t.Parallel()
 		shared := subscriber(SubscriberSubscription{

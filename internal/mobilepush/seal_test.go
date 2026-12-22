@@ -233,7 +233,7 @@ func TestSendTest(t *testing.T) {
 		{name: "Should refuse while push is off", code: "push_disabled",
 			change: func(f *pushFixture) { f.settings.Enabled = false }},
 		{name: "Should refuse while the phone route is off", code: "push_route_off",
-			change: func(f *pushFixture) { f.phones.routeOff(true) }},
+			change: func(f *pushFixture) { f.phones.refuse(mobilepush.ErrRouteOff) }},
 		{name: "Should refuse a phone it does not know", device: "dev_unknown", code: "device_not_found"},
 		{name: "Should report an unreachable cloud", code: "cloud_unreachable", change: func(f *pushFixture) {
 			f.relay.fail(&mobilepush.RelayError{Status: 503})

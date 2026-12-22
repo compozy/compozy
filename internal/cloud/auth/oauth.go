@@ -117,9 +117,9 @@ func (o *OAuth) authorize(issuer, provider, state, verifier, nonce string, fresh
 		client, endpoint, scope = o.google, o.endpoints.GoogleAuthorize, "openid email profile"
 	}
 	query := url.Values{
-		"client_id": {client.ID}, "redirect_uri": {callbackURL(issuer, provider)}, "response_type": {oauthCodeField},
-		"scope": {scope}, oauthStateField: {state}, pkceChallengeField: {challenge(verifier)},
-		"code_challenge_method": {"S256"},
+		clientIDField: {client.ID}, redirectURIField: {callbackURL(issuer, provider)},
+		"response_type": {oauthCodeField}, "scope": {scope}, oauthStateField: {state},
+		pkceChallengeField: {challenge(verifier)}, "code_challenge_method": {"S256"},
 	}
 	if provider == Google {
 		query.Set("nonce", nonce)
@@ -163,14 +163,14 @@ func (o *OAuth) exchange(
 		client, endpoint = o.google, o.endpoints.GoogleToken
 	}
 	form := url.Values{
-		"client_id": {
+		clientIDField: {
 			client.ID,
 		},
-		"client_secret": {client.Secret},
-		"redirect_uri":  {callbackURL(issuer, attempt.Provider)},
-		"grant_type":    {"authorization_code"},
-		oauthCodeField:  {code},
-		"code_verifier": {verifier},
+		clientSecretField: {client.Secret},
+		redirectURIField:  {callbackURL(issuer, attempt.Provider)},
+		"grant_type":      {"authorization_code"},
+		oauthCodeField:    {code},
+		"code_verifier":   {verifier},
 	}
 	var tokens providerTokens
 	if err := o.request(ctx, endpoint, "", form, &tokens); err != nil {

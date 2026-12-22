@@ -72,6 +72,11 @@ function isUnsent({ send, waiting }: OutboxItem): boolean {
   return !waiting && (send.status === "sending" || send.status === "failed");
 }
 
+/** The computer refused the prompt, so its text goes back to the composer. */
+function isRefused({ send, refused }: OutboxItem): boolean {
+  return refused && send.status === "failed";
+}
+
 /**
  * The user's prompts between the tap on send and their place in the transcript. A prompt gets its
  * identity once, so a second delivery of the same prompt never starts a second turn (US-014.EC-1).
@@ -119,9 +124,9 @@ export class PromptOutbox {
 
   /** Gives the refused prompts, with their images, to the composer of a screen that opens. */
   takeRefused(): ComposerDraft[] {
-    const refused = this.items.filter(item => item.refused && item.send.status === "failed");
+    const refused = this.items.filter(isRefused);
     if (refused.length === 0) return [];
-    this.setItems(this.items.filter(item => !refused.includes(item)));
+    this.setItems(this.items.filter(item => !isRefused(item)));
     this.changed();
     return refused.map(({ draft }) => draft);
   }
@@ -130,7 +135,7 @@ export class PromptOutbox {
   private resume() {
     this.foreground?.remove();
     this.foreground = null;
-    for (const messageId of [...this.interrupted]) {
+    for (const messageId of Array.from(this.interrupted)) {
       this.interrupted.delete(messageId);
       const item = this.find(messageId);
       if (!item) continue;

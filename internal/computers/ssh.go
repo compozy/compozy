@@ -173,7 +173,7 @@ func (r *Registry) PublishSSHSetup(owner string, generation int64, status sshset
 	if lifetime.Err() != nil || identity.AccountID != owner || identity.AuthGeneration != generation {
 		return
 	}
-	scope, err := r.activate(lifetime, identity)
+	scope, err := r.activate(lifetime, &identity)
 	if err != nil {
 		return
 	}

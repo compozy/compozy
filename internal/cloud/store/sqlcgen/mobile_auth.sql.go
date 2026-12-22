@@ -245,6 +245,32 @@ func (q *Queries) LockReauthEmailCode(ctx context.Context, deviceID string) (Loc
 	return i, err
 }
 
+const markProviderCredentialUnreadable = `-- name: MarkProviderCredentialUnreadable :one
+UPDATE provider_credentials SET unreadable_since = coalesce(unreadable_since, $1::timestamptz)
+WHERE provider = $2 AND subject = $3 AND account_id = $4
+RETURNING unreadable_since
+`
+
+type MarkProviderCredentialUnreadableParams struct {
+	AsOf      pgtype.Timestamptz
+	Provider  string
+	Subject   string
+	AccountID string
+}
+
+// Keeps the time of the first attempt that could not open the credential.
+func (q *Queries) MarkProviderCredentialUnreadable(ctx context.Context, arg MarkProviderCredentialUnreadableParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, markProviderCredentialUnreadable,
+		arg.AsOf,
+		arg.Provider,
+		arg.Subject,
+		arg.AccountID,
+	)
+	var unreadable_since pgtype.Timestamptz
+	err := row.Scan(&unreadable_since)
+	return unreadable_since, err
+}
+
 const reportComputerControl = `-- name: ReportComputerControl :one
 UPDATE computers c SET reported_version = $1, capabilities = $2::text[]
 FROM computers previous
@@ -320,7 +346,7 @@ SELECT owner.provider, owner.subject, owner.account_id, $1::bytea,
     $2::timestamptz
 FROM owner
 ON CONFLICT (provider, subject) DO UPDATE SET account_id = excluded.account_id,
-    refresh_token_enc = excluded.refresh_token_enc, created_at = excluded.created_at
+    refresh_token_enc = excluded.refresh_token_enc, created_at = excluded.created_at, unreadable_since = NULL
 `
 
 type UpsertProviderCredentialParams struct {

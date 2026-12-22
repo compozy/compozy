@@ -55,19 +55,18 @@ export function useSessionLabels({ computerId, workspaceId, sessionId }: Session
     const next = toggledLabels(catalog, new Set(assigned.label_ids), label);
     setPending(next);
     setFailure(null);
-    try {
-      const saved = await api.changeLabels(
-        { computerId, workspaceId, sessionId },
-        labelChange(catalog, assigned, next)
-      );
-      setRead({ status: "ready", catalog, assigned: saved });
-      void reloadSessions(api, computerId);
-    } catch (cause) {
-      setFailure({ cause });
-      // Another device can have changed the labels, so the next try needs the new revisions.
-      await load();
-    }
-    setPending(null);
+    await api
+      .changeLabels({ computerId, workspaceId, sessionId }, labelChange(catalog, assigned, next))
+      .then(saved => {
+        setRead({ status: "ready", catalog, assigned: saved });
+        void reloadSessions(api, computerId);
+      })
+      .catch((cause: unknown) => {
+        setFailure({ cause });
+        // Another device can have changed the labels, so the next try needs the new revisions.
+        return load();
+      })
+      .finally(() => setPending(null));
   };
 
   const state: SessionLabelsState =

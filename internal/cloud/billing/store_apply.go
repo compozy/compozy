@@ -3,6 +3,7 @@
 package billing
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -26,6 +27,11 @@ type storeHint struct {
 func (h storeHint) names(row plan.Subscription) bool {
 	return h.TransactionID != "" && h.Source == row.Source &&
 		(h.Environment == "" || h.Environment == row.StoreEnvironment)
+}
+
+// outdatedFor reports a late event of an older purchase. It must not replace the key of the current one.
+func (h storeHint) outdatedFor(row plan.Subscription) bool {
+	return row.StoreTransactionID != "" && h.ExpiresAt.Before(row.CurrentPeriodEnd)
 }
 
 // ApplySubscriber writes the store rows of one RevenueCat subscriber for a live account. The
@@ -83,8 +89,10 @@ func lockStorePurchases(ctx context.Context, q *store.Queries, rows []subscriber
 }
 
 // claimStoreRow finds the row that a listed purchase updates and the original transaction ID to
-// save. An empty key keeps the stored one. A purchase of a deleted account re-attaches its orphan
-// tombstone (Decision D5). It returns false when another live account owns the purchase.
+// save. The webhook ID wins over the one the subscriber shows, and an empty key keeps the stored
+// one. The ID the subscriber shows replaces a stored one only for a new purchase. A purchase of a
+// deleted account re-attaches its orphan tombstone (Decision D5). It returns false when another live
+// account owns the purchase.
 func (s *Service) claimStoreRow(
 	ctx context.Context, q *store.Queries, accountID string, listed subscriberRow, hint storeHint,
 	existing []plan.Subscription,
@@ -97,9 +105,10 @@ func (s *Service) claimStoreRow(
 		}
 	}
 	lookup := listed.TransactionIDs
+	var hinted string
 	if hint.names(listed.Subscription) {
-		key = hint.TransactionID
-		lookup = append([]string{key}, lookup...)
+		hinted = hint.TransactionID
+		lookup = append([]string{hinted}, lookup...)
 	}
 	for _, id := range lookup {
 		found, ok, err := q.StoreSubscriptionByTransaction(ctx, id, hashTransaction(id))
@@ -110,6 +119,10 @@ func (s *Service) claimStoreRow(
 		case !ok:
 			continue
 		case found.AccountID == accountID:
+			if id != hinted && !hint.outdatedFor(found) {
+				// No row has the webhook ID, so it replaces the ID that a sync derived before.
+				return found, hinted, true, nil
+			}
 			return found, "", true, nil
 		case found.AccountID != "":
 			return plan.Subscription{}, "", false, nil
@@ -122,13 +135,16 @@ func (s *Service) claimStoreRow(
 		return own, id, true, q.DeleteStoreTombstone(ctx, hashTransaction(id))
 	}
 	if own.ID == "" {
-		return plan.Subscription{ID: newStoreRowID(s.cfg.Now().UnixMilli())}, key, true, nil
+		return plan.Subscription{ID: newStoreRowID(s.cfg.Now().UnixMilli())},
+			cmp.Or(hinted, listed.OriginalID), true, nil
 	}
-	if own.StoreTransactionID != "" && hint.ExpiresAt.Before(own.CurrentPeriodEnd) {
-		// A late event of an older purchase must not replace the key of the current one.
-		key = ""
+	if hint.outdatedFor(own) {
+		hinted = ""
 	}
-	return own, key, true, nil
+	if hinted == "" && (own.StoreTransactionID == "" || listed.startedAfter(own)) {
+		return own, listed.OriginalID, true, nil
+	}
+	return own, hinted, true, nil
 }
 
 // newStoreRowID sorts by creation time, so the older store row shows first (Business Rule 13).

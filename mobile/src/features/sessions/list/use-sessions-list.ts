@@ -17,8 +17,7 @@ export function useSessionsList() {
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.all([refreshComputers(), store.refresh()]);
-    setRefreshing(false);
+    await Promise.all([refreshComputers(), store.refresh()]).finally(() => setRefreshing(false));
   }, [refreshComputers, store]);
 
   return { state: list, loadingMore, refreshing, refresh, loadMore: store.loadMore };

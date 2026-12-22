@@ -172,11 +172,14 @@ export function sessionMatcher(
   const { project, label, provider } = filter;
   const terms = words(search);
   if (project.length + label.length + provider.length + terms.length === 0) return null;
+  const projects = new Set(project);
+  const labels = new Set(label);
+  const providers = new Set(provider);
   return row => {
     const { session_labels, provider: runs } = row.session;
-    if (project.length > 0 && !project.includes(projectKey(row.session) ?? "")) return false;
-    if (provider.length > 0 && !provider.includes(runs ?? "")) return false;
-    if (label.length > 0 && !session_labels?.some(item => label.includes(labelKey(item)))) {
+    if (projects.size > 0 && !projects.has(projectKey(row.session) ?? "")) return false;
+    if (providers.size > 0 && !providers.has(runs ?? "")) return false;
+    if (labels.size > 0 && !session_labels?.some(item => labels.has(labelKey(item)))) {
       return false;
     }
     if (terms.length === 0) return true;
@@ -191,7 +194,8 @@ export function filteredComputers(
   filter: SessionListFilter
 ): readonly ComputerSessions[] {
   if (filter.computer.length === 0) return computers;
-  return computers.filter(({ computer }) => filter.computer.includes(computer.computer.id));
+  const chosen = new Set(filter.computer);
+  return computers.filter(({ computer }) => chosen.has(computer.computer.id));
 }
 
 /**

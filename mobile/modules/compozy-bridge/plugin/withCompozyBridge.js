@@ -46,13 +46,13 @@ function resolveOptions(options = {}) {
     options.redirectURI ||
     process.env.EXPO_PUBLIC_COMPOZY_AUTH_REDIRECT_URI ||
     "https://app.compozy.com/auth/callback";
-  const { protocol, hostname, pathname } = new URL(redirectURI);
-  if (protocol !== "https:") {
+  const link = URL.canParse(redirectURI) ? new URL(redirectURI) : null;
+  if (link?.protocol !== "https:") {
     throw new Error(
       `compozy-bridge: the sign-in redirect must be an https app link: ${redirectURI}`
     );
   }
-  return { cloudOrigin, redirectURI, appLinkHost: hostname, callbackPath: pathname };
+  return { cloudOrigin, redirectURI, appLinkHost: link.hostname, callbackPath: link.pathname };
 }
 
 function addUnique(list, value) {

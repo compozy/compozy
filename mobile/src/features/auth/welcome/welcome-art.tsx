@@ -14,7 +14,7 @@ const SHADE = { from: 486, to: 749, dark: { at: 0.68, opacity: 0.87 } };
 /** The art keeps this height on a small phone and with large text. The screen scrolls then. */
 export const MIN_ART_HEIGHT = 250;
 
-export interface WelcomeStage {
+interface WelcomeStage {
   width: number;
   /** Height of the screen. The native splash centres the symbol in it. */
   screenHeight: number;
@@ -23,7 +23,7 @@ export interface WelcomeStage {
 }
 
 /** The art fits above the headline and never grows. The wave takes the full width of the screen. */
-export function welcomeFrame({ width, artHeight }: WelcomeStage): SceneFrame {
+function welcomeFrame({ width, artHeight }: WelcomeStage): SceneFrame {
   const scale = Math.min(1, width / DESIGN_WIDTH, artHeight / HEADLINE_TOP);
   const top = artHeight - HEADLINE_TOP * scale;
   return { width, scale, top, height: Math.ceil(top + SHADE.to * scale) };

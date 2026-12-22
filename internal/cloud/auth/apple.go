@@ -189,11 +189,11 @@ func (o *OAuth) appleExchange(
 		return appleTokens{}, err
 	}
 	form := url.Values{
-		"client_id": {client}, "client_secret": {secret}, oauthCodeField: {code},
+		clientIDField: {client}, clientSecretField: {secret}, oauthCodeField: {code},
 		"grant_type": {"authorization_code"},
 	}
 	if redirect != "" {
-		form.Set("redirect_uri", redirect)
+		form.Set(redirectURIField, redirect)
 	}
 	status, data, err := o.send(ctx, o.endpoints.AppleToken, "", form)
 	if err != nil {
@@ -222,7 +222,7 @@ func (o *OAuth) appleRevoke(ctx context.Context, client, refreshToken string, no
 		return err
 	}
 	form := url.Values{
-		"client_id": {client}, "client_secret": {secret}, "token": {refreshToken},
+		clientIDField: {client}, clientSecretField: {secret}, "token": {refreshToken},
 		"token_type_hint": {"refresh_token"},
 	}
 	status, _, err := o.send(ctx, o.endpoints.AppleRevoke, "", form)
@@ -270,7 +270,7 @@ func (o *OAuth) appleClientSecret(client string, now time.Time) (string, error) 
 // browser attempt is bound by the __Host-compozy_apple cookie or by the mobile PKCE challenge.
 func (o *OAuth) appleAuthorize(issuer, state, nonce string) string {
 	query := url.Values{
-		"client_id": {o.apple.ServicesID}, "redirect_uri": {callbackURL(issuer, Apple)},
+		clientIDField: {o.apple.ServicesID}, redirectURIField: {callbackURL(issuer, Apple)},
 		"response_type": {"code id_token"}, "response_mode": {"form_post"}, "scope": {"name email"},
 		oauthStateField: {state}, "nonce": {nonce},
 	}

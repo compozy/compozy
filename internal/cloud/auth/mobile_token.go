@@ -59,11 +59,11 @@ func (s *Service) MobileToken(
 const unknownProvider = "unknown"
 
 func (s *Service) countMobileSignIn(provider string, ok bool) {
-	result := "error"
+	result := resultError
 	if ok {
-		result = "ok"
+		result = resultOK
 	}
-	s.cfg.Metrics.Count("mobile_signin_total", observe.Labels{providerField: provider, "result": result})
+	s.cfg.Metrics.Count("mobile_signin_total", observe.Labels{providerField: provider, resultField: result})
 }
 
 // recordMobileSignIn counts one enrollment and logs a success. The log holds no token.
@@ -151,9 +151,7 @@ func (s *Service) enrollMobileDevice(
 		return MobileEnrollment{}, err
 	}
 	return MobileEnrollment{
-		DeviceEnrollResponse: remoteproto.DeviceEnrollResponse{
-			DeviceID: remoteproto.DeviceID(device.ID), DeviceSessionTokens: tokens,
-		},
+		DeviceID: remoteproto.DeviceID(device.ID), DeviceSessionTokens: tokens,
 		AccountID: account.ID,
 		ExpiresAt: now.Add(remoteproto.DeviceAccessTTL).Unix(),
 	}, nil

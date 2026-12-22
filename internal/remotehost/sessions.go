@@ -215,7 +215,11 @@ func (s *Sessions) commitMint(
 	if !ok || s.locallyRevoked[grant.Subject] {
 		return MintResult{}, ErrDeviceRevoked
 	}
-	if err := accessFresh(state.deviceKind(grant.Subject), state.accessConfirmedAt, now); err != nil {
+	kind := state.deviceKind(grant.Subject)
+	if err := accessFresh(kind, state.accessConfirmedAt, now); err != nil {
+		return MintResult{}, err
+	}
+	if err := admitMobileRoute(kind, grant.Route); err != nil {
 		return MintResult{}, err
 	}
 	credential, err := GenerateOpaqueSecret(rand.Reader, "rc_")

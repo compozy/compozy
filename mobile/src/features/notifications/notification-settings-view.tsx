@@ -207,6 +207,7 @@ function ComputersSection({
   }
   // The setup guide on the Computers tab owns the empty account.
   if (computers.computers.length === 0) return null;
+  const muted = new Set(prefs.mutedComputers);
   return (
     <Section title={m.mobile_notifications_computers({}, { locale })}>
       {computers.computers.map((computer, index) => (
@@ -218,7 +219,7 @@ function ComputersSection({
           trailing={
             <SettingsSwitch
               label={m.mobile_notifications_from_computer({ computer: computer.name }, { locale })}
-              value={!prefs.mutedComputers.includes(computer.id)}
+              value={!muted.has(computer.id)}
               disabled={disabled}
               onChange={next => onComputerChange(computer.id, next)}
             />

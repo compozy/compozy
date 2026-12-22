@@ -1,3 +1,5 @@
+import { waitFor } from "@testing-library/react-native";
+
 import { createMemoryStore } from "@/data/key-value-store";
 import { AppLock } from "@/features/lock/app-lock-service";
 
@@ -19,8 +21,6 @@ describe("E2E clock override (E2E-008 support)", () => {
       lock.handleAppState(state);
     };
     lock.start({ restored: false });
-    // The lock reads the capability of the phone first.
-    await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(clock.handleLink("compozy://e2e/clock-skew?ms=300000")).toBe(true);
     // The system can make the app inactive while it delivers the link.
@@ -30,7 +30,8 @@ describe("E2E clock override (E2E-008 support)", () => {
     appState("background");
     real += 3000;
     appState("active");
-    expect(lock.getSnapshot().overlay).toBe("lock");
+    // The lock shows when the phone answers what checks it has.
+    await waitFor(() => expect(lock.getSnapshot().overlay).toBe("lock"));
 
     const production = createE2EClock(() => 0, false);
     expect(production.handleLink("compozy://e2e/clock-skew?ms=300000")).toBe(false);

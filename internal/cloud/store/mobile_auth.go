@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -33,10 +34,8 @@ func (q *Queries) ConsumeMobileOAuthAttempt(
 		StateSha256: state, Provider: provider, AsOf: timestamp(now),
 	})
 	return MobileOAuthAttempt{
-		OAuthAttempt: OAuthAttempt{
-			StateHash: a.StateSha256, EncryptedVerifier: a.PkceVerifierEnc, NonceHash: a.NonceSha256,
-			Provider: a.Provider, FreshSignIn: a.MaxAgeZero, CreatedAt: a.CreatedAt.Time, ExpiresAt: a.ExpiresAt.Time,
-		},
+		StateHash: a.StateSha256, EncryptedVerifier: a.PkceVerifierEnc, NonceHash: a.NonceSha256,
+		Provider: a.Provider, FreshSignIn: a.MaxAgeZero, CreatedAt: a.CreatedAt.Time, ExpiresAt: a.ExpiresAt.Time,
 		RedirectURI: a.MobileRedirectUri, CodeChallenge: a.MobileCodeChallenge, Purpose: a.MobilePurpose,
 		ClientState: a.MobileClientState.String,
 	}, authLookupError(err)
@@ -104,6 +103,10 @@ func (q *Queries) DeleteReauthEmailCode(ctx context.Context, deviceID string) er
 	return q.generated.DeleteReauthEmailCode(ctx, deviceID)
 }
 
+// ErrProviderCredentialUnreadable reports a stored credential that this replica cannot open, for example
+// because it does not have the new encryption key yet.
+var ErrProviderCredentialUnreadable = errors.New("stored provider credential is unreadable")
+
 // ProviderCredential is a sealed provider refresh token kept for revocation at account deletion.
 type ProviderCredential struct {
 	Provider, Subject, AccountID string
@@ -132,6 +135,17 @@ func (q *Queries) AccountProviderCredentials(ctx context.Context, accountID stri
 		})
 	}
 	return credentials, nil
+}
+
+// MarkProviderCredentialUnreadable records that no key opened the credential at now. It returns the time of
+// the first such attempt.
+func (q *Queries) MarkProviderCredentialUnreadable(
+	ctx context.Context, c ProviderCredential, now time.Time,
+) (time.Time, error) {
+	since, err := q.generated.MarkProviderCredentialUnreadable(ctx, sqlcgen.MarkProviderCredentialUnreadableParams{
+		AsOf: timestamp(now), Provider: c.Provider, Subject: c.Subject, AccountID: c.AccountID,
+	})
+	return since.Time, err
 }
 
 func (q *Queries) DeleteProviderCredential(ctx context.Context, c ProviderCredential) error {

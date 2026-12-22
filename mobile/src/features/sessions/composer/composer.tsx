@@ -71,6 +71,10 @@ export interface ComposerProps {
   onStop(): void;
 }
 
+const NO_QUEUED: readonly QueuedPrompt[] = [];
+const NO_CHOICES: readonly PromptSendMode[] = [];
+const NO_COMMANDS: readonly SlashCommand[] = [];
+
 /** The message field with what waits above it, and the controls of the session's turn below it. */
 export function Composer({
   text,
@@ -78,15 +82,15 @@ export function Composer({
   images,
   notice = null,
   feedback = null,
-  queued = [],
+  queued = NO_QUEUED,
   canSteer = false,
   editing = false,
   canSend,
   turnRunning,
   stopping = false,
   workingSince = null,
-  sendChoices = [],
-  commands = [],
+  sendChoices = NO_CHOICES,
+  commands = NO_COMMANDS,
   runtime = null,
   contextPercent = null,
   bottomInset = 0,
@@ -102,9 +106,6 @@ export function Composer({
   onSend,
   onStop,
 }: ComposerProps) {
-  const locale = useLocale();
-  const placeholder = useThemeColor("muted-foreground");
-  const cursor = useThemeColor("brand");
   // The text that the user chooses a send mode for. Another text closes the choices.
   const [choosingFor, setChoosingFor] = useState<string | null>(null);
   const choosing = choosingFor === text && canSend && sendChoices.length > 0;
@@ -140,40 +141,15 @@ export function Composer({
       )}
       {!choosing && matches.length > 0 && <SlashMenu commands={matches} onPick={onPickCommand} />}
       <View className="rounded-composer border border-line bg-card shadow-card">
-        {editing && <ComposerEditing onCancel={onCancelEdit} />}
-        {!editing && quote && <ComposerQuote text={quote} onRemove={onRemoveQuote} />}
-        {!editing && images.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerClassName="gap-3 px-3 pt-2"
-          >
-            {images.map(image => (
-              <ComposerImageChip
-                key={image.id}
-                image={image}
-                onRemove={() => onRemoveImage(image.id)}
-                onRetry={() => onRetryImage(image.id)}
-              />
-            ))}
-          </ScrollView>
+        {editing ? (
+          <ComposerEditing onCancel={onCancelEdit} />
+        ) : (
+          <>
+            {quote && <ComposerQuote text={quote} onRemove={onRemoveQuote} />}
+            <ComposerImages images={images} onRemove={onRemoveImage} onRetry={onRetryImage} />
+          </>
         )}
-        <TextInput
-          className="max-h-48 min-h-11 px-3.5 pb-1.5 pt-3 font-sans text-body text-foreground"
-          value={text}
-          onChangeText={onChangeText}
-          multiline
-          placeholder={
-            commands.length > 0
-              ? m.mobile_composer_message_or_command({}, { locale })
-              : m.mobile_composer_message({}, { locale })
-          }
-          placeholderTextColor={placeholder}
-          selectionColor={cursor}
-          accessibilityLabel={m.mobile_composer_message({}, { locale })}
-          textAlignVertical="top"
-        />
+        <MessageField text={text} hasCommands={commands.length > 0} onChangeText={onChangeText} />
         <View className="flex-row items-center px-1 pb-1">
           {editing ? <View className="w-2.5" /> : <AttachMenu onAttach={onAttach} />}
           <View className="flex-1 flex-row items-center gap-2">
@@ -197,5 +173,67 @@ export function Composer({
         </View>
       </View>
     </View>
+  );
+}
+
+/** The images that go with the message. */
+function ComposerImages({
+  images,
+  onRemove,
+  onRetry,
+}: {
+  images: readonly ComposerImage[];
+  onRemove(id: string): void;
+  onRetry(id: string): void;
+}) {
+  if (images.length === 0) return null;
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      contentContainerClassName="gap-3 px-3 pt-2"
+    >
+      {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list -- MAX_IMAGES limits this row. */}
+      {images.map(image => (
+        <ComposerImageChip
+          key={image.id}
+          image={image}
+          onRemove={() => onRemove(image.id)}
+          onRetry={() => onRetry(image.id)}
+        />
+      ))}
+    </ScrollView>
+  );
+}
+
+function MessageField({
+  text,
+  hasCommands,
+  onChangeText,
+}: {
+  text: string;
+  hasCommands: boolean;
+  onChangeText(text: string): void;
+}) {
+  const locale = useLocale();
+  const placeholder = useThemeColor("muted-foreground");
+  const cursor = useThemeColor("brand");
+  return (
+    <TextInput
+      className="max-h-48 min-h-11 px-3.5 pb-1.5 pt-3 font-sans text-body text-foreground"
+      value={text}
+      onChangeText={onChangeText}
+      multiline
+      placeholder={
+        hasCommands
+          ? m.mobile_composer_message_or_command({}, { locale })
+          : m.mobile_composer_message({}, { locale })
+      }
+      placeholderTextColor={placeholder}
+      selectionColor={cursor}
+      accessibilityLabel={m.mobile_composer_message({}, { locale })}
+      textAlignVertical="top"
+    />
   );
 }

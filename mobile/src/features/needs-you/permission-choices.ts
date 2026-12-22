@@ -28,15 +28,15 @@ export function permissionChoiceLayout(
 ): PermissionChoiceLayout {
   const choices =
     risk === "ordinary" ? offered : offered.filter(({ decision }) => !REMEMBERED.has(decision));
+  const offers = new Map(choices.map(choice => [choice.decision, choice]));
   const row = ROW.flatMap(place => {
-    const match = place
-      .map(decision => choices.find(choice => choice.decision === decision))
-      .find(choice => choice !== undefined);
+    const match = place.map(decision => offers.get(decision)).find(choice => choice !== undefined);
     return match ? [match] : [];
   });
   // An agent can use its own words. The row then takes its first choices, refusals first.
   const known = row.length > 0 ? row : refusalsFirst(choices.slice(0, MAX_ROW));
-  return { row: known, more: choices.filter(choice => !known.includes(choice)) };
+  const shown = new Set(known);
+  return { row: known, more: choices.filter(choice => !shown.has(choice)) };
 }
 
 function refusalsFirst(choices: readonly PermissionChoice[]): PermissionChoice[] {

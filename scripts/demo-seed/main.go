@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/daemon"
@@ -62,14 +63,8 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 		return fmt.Errorf("demo seed: unexpected arguments: %v", flags.Args())
 	}
 
-	if *maxActive <= 0 {
-		return errors.New("demo seed: the recording instance limit must be positive")
-	}
-	if *port < 0 || *port > 65535 || (*live && *port != 0) {
-		return errors.New("demo seed: use --recording-port with an offline seed and a port from 1 to 65535")
-	}
-	if *liveRearmDelay < 0 {
-		return errors.New("demo seed: --live-rearm-delay must not be negative")
+	if err := validateOptions(*maxActive, *port, *live, *liveRearmDelay); err != nil {
+		return err
 	}
 	paths, err := config.ResolveHomePathsFrom(*homeDir)
 	if err != nil {
@@ -115,6 +110,19 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 		return nil
 	}
 	return printResult(stdout, result)
+}
+
+func validateOptions(maxActive, port int, live bool, rearmDelay time.Duration) error {
+	if maxActive <= 0 {
+		return errors.New("demo seed: the recording instance limit must be positive")
+	}
+	if port < 0 || port > 65535 || (live && port != 0) {
+		return errors.New("demo seed: use --recording-port with an offline seed and a port from 1 to 65535")
+	}
+	if rearmDelay < 0 {
+		return errors.New("demo seed: --live-rearm-delay must not be negative")
+	}
+	return nil
 }
 
 func defaultDemoHome() (string, error) {

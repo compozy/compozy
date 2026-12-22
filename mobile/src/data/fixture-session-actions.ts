@@ -62,9 +62,8 @@ function applyLabels(ids: readonly string[], change: SessionLabelChange): string
     add.map(groupOf).filter(group => group !== null && single.has(group))
   );
   if (change.clear_group) cleared.add(change.clear_group);
-  const kept = ids.filter(
-    id => !change.remove?.includes(id) && !add.includes(id) && !cleared.has(groupOf(id))
-  );
+  const changed = new Set([...add, ...(change.remove ?? [])]);
+  const kept = ids.filter(id => !changed.has(id) && !cleared.has(groupOf(id)));
   return [...kept, ...add];
 }
 
@@ -235,10 +234,10 @@ export function createFixtureSessionActions(state: FixtureSessionState): Session
       ) {
         throw refused(409, "session_label_stale");
       }
-      const ids = applyLabels(current.label_ids, change);
+      const ids = new Set(applyLabels(current.label_ids, change));
       labelRevisions.set(session.summary.id, (labelRevisions.get(session.summary.id) ?? 0) + 1);
       update(session, {
-        session_labels: fixtureLabelCatalog.labels.filter(label => ids.includes(label.id)),
+        session_labels: fixtureLabelCatalog.labels.filter(label => ids.has(label.id)),
       });
       return labelsOf(session);
     },

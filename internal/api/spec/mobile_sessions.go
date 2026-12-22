@@ -21,7 +21,7 @@ func mobileSessionOperations() []OperationSpec {
 			},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.MobileSessionOptionsResponse{}},
-				{Status: 400, Description: "Invalid profile selection", Body: contract.ErrorPayload{}},
+				{Status: 400, Description: authoredContextInvalidProfileSelectionDescription, Body: contract.ErrorPayload{}},
 				{Status: 404, Description: specWorkspaceNotFoundDescription, Body: contract.ErrorPayload{}},
 				{Status: 422, Description: "Invalid workspace configuration", Body: contract.ErrorPayload{}},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
@@ -37,7 +37,7 @@ func mobileSessionOperations() []OperationSpec {
 			Transports:  []Transport{TransportHTTP, TransportUDS},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.MobileRuntimeOptionsResponse{}},
-				{Status: 400, Description: "Invalid profile selection", Body: contract.ErrorPayload{}},
+				{Status: 400, Description: authoredContextInvalidProfileSelectionDescription, Body: contract.ErrorPayload{}},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 				{
 					Status:      503,

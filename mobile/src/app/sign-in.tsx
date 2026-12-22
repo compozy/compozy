@@ -5,7 +5,7 @@ import { useIsFocused, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useState } from "react";
 
-import { deletionNotice } from "@/features/account/delete-account-screen";
+import { deletionNotice } from "@/features/account/deletion-notice";
 import { useSession, type SignOutNotice } from "@/features/auth/session-context";
 import { SignInView } from "@/features/auth/sign-in-view";
 import { useSignIn } from "@/features/auth/use-sign-in";

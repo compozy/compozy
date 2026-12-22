@@ -57,9 +57,6 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	workspaceSessions.GET("/:session_id/health", handlers.GetSessionHealth)
 	workspaceSessions.POST("/:session_id/wait", handlers.SessionWait)
 	workspaceSessions.POST("/:session_id/presence", handlers.SessionPresence)
-	workspaceSessions.GET("/:session_id/interactions", handlers.ListSessionInteractions)
-	workspaceSessions.GET("/:session_id/pending-interactions", handlers.ListSessionInteractions)
-	workspaceSessions.GET("/:session_id/interactions/:request_id", handlers.GetSessionInteraction)
 	workspaceSessions.GET("/:session_id/inspect", handlers.InspectSession)
 	registerSessionLifecycleRoutes(workspaceSessions, handlers)
 	workspaceSessions.POST("/:session_id/move", handlers.MoveSession)
@@ -79,6 +76,9 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 }
 
 func registerSessionDecisionRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.GET("/:session_id/interactions", handlers.ListSessionInteractions)
+	sessions.GET("/:session_id/pending-interactions", handlers.ListSessionInteractions)
+	sessions.GET("/:session_id/interactions/:request_id", handlers.GetSessionInteraction)
 	sessions.POST("/:session_id/approve", handlers.approveSession)
 	sessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
 	sessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)

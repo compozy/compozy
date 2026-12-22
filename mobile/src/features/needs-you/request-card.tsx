@@ -1,11 +1,10 @@
-import { QUESTION_INTERACTION_KIND } from "@compozy/client-core";
-
 import { Dock, Surface } from "@/components/ui";
 
 import { CardHeader } from "./card-parts";
 import type { NeedsYouEntry, QuestionAnswer } from "./needs-you-store";
 import { PermissionCard } from "./permission-card";
 import { QuestionCard } from "./question-card";
+import { isQuestion } from "./request-entry";
 
 interface RequestActions {
   onDecide?(decision: string): void;
@@ -17,10 +16,6 @@ export interface RequestCardProps extends RequestActions {
   entry: NeedsYouEntry;
   now?: Date;
   onOpenSession?(): void;
-}
-
-export function isQuestion(entry: NeedsYouEntry): boolean {
-  return entry.item.interaction.kind === QUESTION_INTERACTION_KIND;
 }
 
 /** One pending request of the queue: its session, then a permission (M8) or a question (M9). */

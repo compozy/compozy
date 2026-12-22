@@ -118,6 +118,7 @@ function StatusLayout({
       className="flex-1 bg-background"
       alwaysBounceVertical={false}
       contentContainerClassName="grow"
+      // react-doctor-disable-next-line react-doctor/rn-scrollview-dynamic-padding -- The safe area sets this padding. It changes with rotation, not while the user scrolls.
       contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16 }}
     >
       <View className="w-full max-w-lg flex-1 self-center px-6">

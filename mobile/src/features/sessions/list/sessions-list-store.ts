@@ -194,7 +194,7 @@ export class SessionsListStore {
     if (this.computers.status === "ready") {
       const snapshots = this.computers.snapshots;
       const ids = new Set(snapshots.map(({ computer }) => computer.id));
-      for (const entry of [...this.entries.values()]) {
+      for (const entry of this.entries.values()) {
         if (ids.has(entry.id)) continue;
         this.close(entry);
         this.entries.delete(entry.id);

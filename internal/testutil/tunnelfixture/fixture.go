@@ -191,11 +191,14 @@ func (f *Fixture) record(event Event) {
 	f.events = append(f.events, event)
 }
 
+// descriptorLabel fills the descriptor fields that no test reads.
+const descriptorLabel = "fixture"
+
 func (f *Fixture) serveDescriptor(w http.ResponseWriter, _ *http.Request) {
 	f.record(Event{Kind: EventDescriptor, Method: http.MethodGet, Path: remoteproto.DescriptorPath})
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.MarshalWrite(w, remoteproto.Descriptor{
-		ComputerID: f.ComputerID, Name: "fixture", Version: "fixture", Platform: "fixture",
+		ComputerID: f.ComputerID, Name: descriptorLabel, Version: descriptorLabel, Platform: descriptorLabel,
 		Protocol: remoteproto.CurrentProtocol, TLSRootSHA256: f.Pin,
 	}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

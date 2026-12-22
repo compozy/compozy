@@ -7,7 +7,7 @@ const NO_BREAK_SPACE = "\u00A0";
 const WORD_JOINER = "\u2060";
 
 /** Text layout breaks a line at a space and after "/", "-", or ".". A command must stay whole. */
-export function unbreakable(command: string): string {
+function unbreakable(command: string): string {
   return command.replace(/ /g, NO_BREAK_SPACE).replace(/[/.-]/g, `$&${WORD_JOINER}`);
 }
 

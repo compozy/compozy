@@ -13,17 +13,14 @@ import (
 )
 
 // RecentAttentionSessionIDs lists the sessions whose attention or interactions changed at or after since,
-// newest first.
-func (g *SessionRepo) RecentAttentionSessionIDs(ctx context.Context, since time.Time, limit int) ([]string, error) {
+// newest first. The list has no limit, because the replay must see every transition of its window.
+func (g *SessionRepo) RecentAttentionSessionIDs(ctx context.Context, since time.Time) ([]string, error) {
 	if err := g.checkReady(ctx, "list recent attention sessions"); err != nil {
 		return nil, err
 	}
-	if limit <= 0 {
-		return nil, errors.New("store: recent attention limit must be positive")
-	}
-	ids, err := sqlcgen.New(g.readDB).ListRecentAttentionSessionIDs(ctx, sqlcgen.ListRecentAttentionSessionIDsParams{
-		Since: sql.NullString{String: store.FormatTimestamp(since), Valid: true}, RowLimit: int64(limit),
-	})
+	ids, err := sqlcgen.New(g.readDB).ListRecentAttentionSessionIDs(
+		ctx, sql.NullString{String: store.FormatTimestamp(since), Valid: true},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("store: list recent attention sessions: %w", err)
 	}

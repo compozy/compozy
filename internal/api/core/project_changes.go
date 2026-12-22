@@ -92,10 +92,12 @@ func (h *BaseHandlers) GetSessionChangePatches(c *gin.Context) {
 		targets = append(targets, t)
 	}
 	if MobileRequest(c.Request.Context()) {
-		if err := h.requireListedChanges(c.Request.Context(), root, req, targets); err != nil {
+		listed, err := h.listedChangeTargets(c.Request.Context(), root, req, targets)
+		if err != nil {
 			h.changeError(c, err, root.AbsPath)
 			return
 		}
+		targets = listed
 	}
 	patches, err := h.SessionChanges.Patches(c.Request.Context(), root, req, targets)
 	if err != nil {

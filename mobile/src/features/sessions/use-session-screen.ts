@@ -57,8 +57,7 @@ export function useSessionScreen(
 
   const retry = useCallback(async () => {
     setRetrying(true);
-    await store.connect();
-    setRetrying(false);
+    await store.connect().finally(() => setRetrying(false));
   }, [store]);
 
   return {

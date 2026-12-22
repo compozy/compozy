@@ -46,8 +46,9 @@ const COMMAND_KEYS = [
 
 /** False when the input has a field that the card would hide. */
 function hasOnly(input: Record<string, unknown>, keys: readonly string[]): boolean {
+  const known = new Set(keys);
   return Object.entries(input).every(
-    ([key, value]) => value === null || value === undefined || keys.includes(key)
+    ([key, value]) => value === null || value === undefined || known.has(key)
   );
 }
 

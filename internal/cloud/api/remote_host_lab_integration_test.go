@@ -7,7 +7,11 @@ package api_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"sync/atomic"
@@ -136,12 +140,47 @@ func (l *remoteHostLab) start(t *testing.T, storage remotehost.Store, operator h
 	return remotetest.DialTunnel(t, address, descriptor, l.test.clock.Now)
 }
 
+// startHosted starts the computer with the hosted route on and connects to it as a phone does.
+func (l *remoteHostLab) startHosted(t *testing.T, storage remotehost.Store, operator http.Handler) *remotetest.Tunnel {
+	t.Helper()
+	giveHostedPro(t, l.test, l.owner.account)
+	cfg := config.DefaultRemoteConfig()
+	cfg.Listener = "127.0.0.1:0"
+	cfg.HostedListener = fmt.Sprintf("127.0.0.1:%d", testutil.FreeTCPPort(t))
+	cfg.CloudRoute.Enabled = true
+	l.startHost(t, storage, operator, cfg)
+	testutil.Eventually(t, "computer publishes its hosted hostname", 5*time.Second, func() bool {
+		return l.host.Status().CloudRoute.Hostname != nil
+	})
+	return dialHostedListener(t, l.test, *l.host.Status().CloudRoute.Hostname, cfg.HostedListener)
+}
+
+// holdHostedConnector keeps the hosted route without a connector process. The hosted listener
+// still serves the assigned hostname, so dialHostedListener takes the place of the edge.
+func holdHostedConnector(ctx context.Context, _ string) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func dialHostedListener(t *testing.T, f authFixture, hostname, listener string) *remotetest.Tunnel {
+	t.Helper()
+	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: listener})
+	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		req.Host = hostname
+		proxy.ServeHTTP(w, req)
+	}))
+	t.Cleanup(edge.Close)
+	address := edge.Listener.Addr().String()
+	return remotetest.DialTunnel(t, address, remotetest.TunnelDescriptor(t, address), f.clock.Now)
+}
+
 func (l *remoteHostLab) startHost(
 	t *testing.T, storage remotehost.Store, operator http.Handler, cfg config.RemoteConfig,
 ) {
 	t.Helper()
 	host, err := remotehost.NewHost(t.Context(), storage, l.cloud, l.service, cfg, remotehost.HostOptions{
 		Now: l.test.clock.Now, Operator: operator,
+		Home: l.paths.HomeDir, InstallCloudflared: holdHostedConnector,
 	})
 	if err != nil {
 		t.Fatal(err)

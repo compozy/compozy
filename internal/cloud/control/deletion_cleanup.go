@@ -6,9 +6,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/cloud/store"
 )
+
+// unreadableCredentialGrace bounds the retries of a credential that no replica can open. It starts at the
+// first attempt that cannot open the credential, because earlier deletion steps can take days. It is longer
+// than a rollout that changes the encryption key.
+const unreadableCredentialGrace = 24 * time.Hour
 
 // ProviderRevoker revokes a stored identity-provider credential at account deletion.
 type ProviderRevoker interface {
@@ -56,7 +62,11 @@ func (s *Service) revokeProviderCredentials(ctx context.Context, accountID strin
 			failures = append(failures, fmt.Errorf("revoke %s credential: no revoker configured", credential.Provider))
 			continue
 		}
-		if err := s.config.ProviderRevoker.RevokeProviderCredential(ctx, credential); err != nil {
+		err := s.config.ProviderRevoker.RevokeProviderCredential(ctx, credential)
+		if errors.Is(err, store.ErrProviderCredentialUnreadable) {
+			err = s.giveUpUnreadableCredential(ctx, credential, err)
+		}
+		if err != nil {
 			failures = append(failures, fmt.Errorf("revoke %s credential: %w", credential.Provider, err))
 			continue
 		}
@@ -65,4 +75,22 @@ func (s *Service) revokeProviderCredentials(ctx context.Context, accountID strin
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// giveUpUnreadableCredential returns nil when the grace of an unreadable credential ended, so the caller
+// deletes it. A credential that no key opens must not block the account deletion forever.
+func (s *Service) giveUpUnreadableCredential(
+	ctx context.Context, credential store.ProviderCredential, unreadable error,
+) error {
+	now := s.config.Now()
+	since, err := s.db.MarkProviderCredentialUnreadable(ctx, credential, now)
+	if err != nil {
+		return err
+	}
+	if now.Before(since.Add(unreadableCredentialGrace)) {
+		return unreadable
+	}
+	s.config.Logger.ErrorContext(ctx, "Unreadable provider credential was dropped and not revoked",
+		"provider", credential.Provider, "account_id", credential.AccountID)
+	return nil
 }

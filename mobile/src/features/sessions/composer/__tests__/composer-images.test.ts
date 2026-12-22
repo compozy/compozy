@@ -118,7 +118,11 @@ describe("composer images (UT-055)", () => {
   });
 
   it("Should refuse an image that is too large after the new encoding", async () => {
-    mockEncoded.bytes = jpeg(JFIF, IMAGE_DATA, new Array(MAX_IMAGE_BYTES).fill(0));
+    mockEncoded.bytes = jpeg(
+      JFIF,
+      IMAGE_DATA,
+      Array.from({ length: MAX_IMAGE_BYTES }, () => 0)
+    );
     const upload = jest.fn(async () => ATTACHMENT);
     const composer = createComposer(upload);
     composer.addImages([PICKED]);

@@ -1240,6 +1240,7 @@
     "No phones receive notifications from this computer. (push_no_recipients)": "Nenhum celular recebe notificações deste computador. (push_no_recipients)",
     "Push notifications are off. Run `compozy config set remote.push.enabled true`. (push_disabled)": "As notificações push estão desativadas. Execute `compozy config set remote.push.enabled true`. (push_disabled)",
     "Hosted route is off. Run `compozy remote cloud-route enable`. (push_route_off)": "A rota hospedada está desativada. Execute `compozy remote cloud-route enable`. (push_route_off)",
+    "This computer can't confirm phone access right now. Try again. (access_unconfirmed)": "Este computador não consegue confirmar o acesso de celulares agora. Tente novamente. (access_unconfirmed)",
     "This computer does not know a phone with this ID. (device_not_found)": "Este computador não conhece um celular com este ID. (device_not_found)",
     "Can't reach Compozy Cloud. Try again. (cloud_unreachable)": "Não foi possível acessar o Compozy Cloud. Tente novamente. (cloud_unreachable)",
     "DEVICE\tID\tKIND\tSCOPES\tLAST SEEN": "DISPOSITIVO\tID\tTIPO\tESCOPOS\tÚLTIMO ACESSO",

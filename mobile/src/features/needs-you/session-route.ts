@@ -1,5 +1,5 @@
-import { sessionTitle } from "./card-parts";
 import type { NeedsYouEntry } from "./needs-you-store";
+import { sessionTitle } from "./request-entry";
 
 /** The session screen (M5) of a request. */
 export function sessionRoute(entry: NeedsYouEntry) {
