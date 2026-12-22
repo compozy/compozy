@@ -1688,6 +1688,50 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Stop after completion = %+v", result)
 		}
 	})
+	t.Run("Should clear the tab strip loading state when a link starts a download", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			m := NewService(&ServiceConfig{})
+			op := Actor{Kind: ActorHuman, ID: "operator", IsOperator: true, ProfileID: "p", WorkspaceID: "ws"}
+			events, err := m.CatalogStream(ctx, op, CatalogRequest{WorkspaceID: op.WorkspaceID})
+			requireOK(t, err)
+			<-events
+			tab := m.newLiveTab(op, "tab", OpenRequest{URL: "https://example.test/files"})
+			tab.ready, tab.opening = true, false
+			tab.control = NewSessionControl(fenceDriver{})
+			tab.logs = NewLogBuffers(tab.id, tab.values)
+			tab.media.mainFrameID = "root"
+			m.tabs[tab.id] = tab
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameLoading}, pageEvent{}))
+			for _, id := range []string{"old", "invoice"} {
+				request := pageEvent{RequestID: id, FrameID: "root", Type: resourceDocument}
+				request.Request.URL = "https://example.test/" + id
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: "Network.requestWillBeSent"}, request))
+			}
+			abort := func(id string) {
+				t.Helper()
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkLoadingFailed},
+					pageEvent{RequestID: id, ErrorText: loadAborted}))
+			}
+			abort("old")
+			if !tab.snapshot().Loading {
+				t.Fatal("A previous request stopped the current navigation.")
+			}
+			abort("invoice")
+			if v := tab.snapshot(); v.Loading || v.LoadError != nil || v.URL != "https://example.test/files" {
+				t.Fatalf("Page after the download started = %+v", v)
+			}
+			requireTabUpserts(ctx, t, events, tab.id)
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{}))
+			time.Sleep(catalogMergeWindow)
+			synctest.Wait()
+			if len(events) != 0 {
+				t.Fatal("The frame stop announced the download twice.")
+			}
+		})
+	})
 	t.Run("Should expose only the current main document failure after a link click", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

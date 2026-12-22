@@ -296,16 +296,36 @@ func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 	}
 }
 
+// A download keeps the current URL and title, so the metadata save can
+// skip the catalog update. The tab strip still needs the end of the load.
+func (t *liveTab) publishLoadEnd() {
+	m := t.manager
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.closed && m.tabs[t.id] == t && t.ready {
+		m.publishCatalog(catalogUpsert(t.owner, t.id, t.info.HomeSessionID))
+	}
+}
+
 func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
 	key := sid + "/" + p.RequestID
 	t.mu.Lock()
 	switch e.Method {
-	case frameLoading, frameStopped, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
+	case frameLoading, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		defer t.notifyNavigation()
-	case cdpNetworkLoadingFailed:
-		if key == t.nav.documentRequest {
-			defer t.notifyNavigation()
+	case frameStopped, cdpNetworkLoadingFailed:
+		if e.Method == cdpNetworkLoadingFailed && key != t.nav.documentRequest {
+			break
+		}
+		defer t.notifyNavigation()
+		// Chromium can abort a document request when it becomes a download.
+		if t.info.Loading {
+			t.info.Loading = false
+			defer t.publishLoadEnd()
 		}
 	}
 	defer t.mu.Unlock()
@@ -321,7 +341,6 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	case frameLoading:
 		t.startFrameLocked()
 	case frameStopped:
-		t.info.Loading = false
 		t.queueMetadata()
 	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		t.trackNavigationLocked(e, p)
