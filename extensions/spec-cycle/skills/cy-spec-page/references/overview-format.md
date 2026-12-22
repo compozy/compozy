@@ -302,5 +302,6 @@ Fields: `slice` (an ID of `_slices.md`), `label`, `milestone`.
 The page embeds a fixed set of Lucide icons. Use only these names. The list must match `KnownIcon` in `overview/icons.go`.
 
 <!-- icon-list -->
+
 `arrow-right`, `arrow-up`, `arrow-left-right`, `ban`, `bell`, `bot`, `braces`, `calendar`, `camera`, `check`, `circle-check`, `circle-x`, `clock`, `cloud`, `code`, `cpu`, `database`, `eye`, `eye-off`, `file`, `file-text`, `files`, `flag`, `folder`, `folder-git-2`, `folder-open`, `gauge`, `git-branch`, `git-commit-horizontal`, `git-merge`, `git-pull-request`, `globe`, `hard-drive`, `history`, `inbox`, `info`, `key-round`, `layers`, `link`, `list-checks`, `lock`, `lock-open`, `message-square`, `minus`, `monitor`, `mouse-pointer-2`, `network`, `package`, `pause`, `pencil`, `play`, `plus`, `puzzle`, `redo-2`, `refresh-cw`, `rotate-ccw`, `search`, `server`, `settings-2`, `shield-alert`, `shield-check`, `sparkles`, `terminal`, `timer`, `trash-2`, `triangle-alert`, `undo-2`, `user`, `users`, `weight`, `workflow`, `x`, `zap`
 <!-- /icon-list -->
