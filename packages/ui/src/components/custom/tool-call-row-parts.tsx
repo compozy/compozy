@@ -171,6 +171,41 @@ function isVerb(name: string): boolean {
   return name.length <= VERB_LIMIT && !/[_.:/-]/.test(name);
 }
 
+/** The verb or the tool identifier at the start of the summary. */
+function ToolCallRowName({
+  id,
+  name,
+  wrap,
+  hasObject,
+  labelled,
+}: {
+  id: string;
+  name: React.ReactNode;
+  wrap: boolean;
+  hasObject: boolean;
+  /** The row trigger already carries the name, so assistive technology skips this copy. */
+  labelled: boolean;
+}) {
+  const text = typeof name === "string" ? name : undefined;
+  const whole = !wrap && hasObject && text !== undefined && isVerb(text);
+  return (
+    <span
+      id={id}
+      aria-hidden={labelled && text !== undefined ? true : undefined}
+      data-slot="tool-call-row-tool"
+      className={cn(
+        "min-w-0 text-subtle transition-colors duration-base group-hover/tool-row:text-muted-foreground",
+        wrap ? "max-w-full wrap-anywhere whitespace-normal" : "truncate",
+        whole && "shrink-0",
+        wrap && text !== undefined && "text-balance"
+      )}
+      title={text}
+    >
+      {wrap && text !== undefined ? wrapToolIdentifier(text) : name}
+    </span>
+  );
+}
+
 /** Keep plain names on one line only while the user can expand them to read more. */
 function ToolCallRowSummary({
   toolName,
@@ -183,27 +218,18 @@ function ToolCallRowSummary({
   ToolCallRowLineProps,
   "toolName" | "toolNameId" | "preview" | "previewVariant" | "expandable" | "isExpanded"
 >) {
-  const plain = typeof toolName === "string";
   const expanded = expandable && isExpanded;
-  const wrapName = !expandable || expanded || !plain;
-  const wrapIdentifier = plain && wrapName;
+  const wrapName = !expandable || expanded || typeof toolName !== "string";
 
   return (
     <span className={cn("flex min-w-0 items-start gap-x-1.5", wrapName && "flex-wrap gap-y-0.5")}>
-      <span
+      <ToolCallRowName
         id={toolNameId}
-        aria-hidden={expandable && plain ? true : undefined}
-        data-slot="tool-call-row-tool"
-        className={cn(
-          "min-w-0 text-subtle transition-colors duration-base group-hover/tool-row:text-muted-foreground",
-          wrapName ? "max-w-full wrap-anywhere whitespace-normal" : "truncate",
-          plain && !wrapName && Boolean(preview) && isVerb(toolName) && "shrink-0",
-          wrapIdentifier && "text-balance"
-        )}
-        title={nativeTitle(toolName)}
-      >
-        {wrapIdentifier ? wrapToolIdentifier(toolName) : toolName}
-      </span>
+        name={toolName}
+        wrap={wrapName}
+        hasObject={Boolean(preview)}
+        labelled={expandable}
+      />
       {preview ? (
         <ToolCallRowPreview
           expanded={expanded}
