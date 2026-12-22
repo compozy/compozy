@@ -650,7 +650,8 @@ it("reports operator input only to a daemon that declared input_activity", async
   expect(current.frames).toEqual([]);
 
   const older = await attached();
-  older.guest.emit("before-mouse-event", { preventDefault: vi.fn() }, { type: "mouseWheel" });
+  const drag = { type: "mouseMove", modifiers: ["leftButtonDown"] };
+  older.guest.emit("before-mouse-event", { preventDefault: vi.fn() }, drag);
   older.receive({ ...identity, type: "prepare_unload", request_id: "unload" });
   expect(older.frames).toEqual([]);
 });

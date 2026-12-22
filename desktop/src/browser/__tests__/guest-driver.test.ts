@@ -643,8 +643,13 @@ it("reports the first input and the first text of a document at once, then once 
     { epoch: 2, document: "second", typed: true },
   ]);
 
-  // A shortcut is not text. An AltGr character is.
+  // Scroll alone is no use of the page, as in a streamed page.
   navigate("third");
+  contents.emit("before-mouse-event", event, { type: "mouseWheel" });
+  vi.advanceTimersByTime(1000);
+  expect(reports()).toEqual([]);
+
+  // A shortcut is not text. An AltGr character is.
   contents.emit("before-input-event", event, { type: "keyDown", key: "b", control: true });
   contents.emit("before-input-event", event, {
     type: "keyDown",

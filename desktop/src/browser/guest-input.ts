@@ -136,8 +136,8 @@ export class GuestInput {
         press: press ? { foreground: opensInFront(mouse) } : undefined,
       };
       if (!blocked(press)) {
-        if (press || mouse.type === "mouseWheel" || (mouse.type === "mouseMove" && dragging(mouse)))
-          delivered(delivers);
+        // Scroll is a passive action, as in a streamed page. It does not keep the operator's control.
+        if (press || (mouse.type === "mouseMove" && dragging(mouse))) delivered(delivers);
         return;
       }
       event.preventDefault();
