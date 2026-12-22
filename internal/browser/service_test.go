@@ -317,6 +317,45 @@ func TestBrowserService(t *testing.T) {
 			}
 		},
 	)
+	for _, reason := range []CloseReason{CloseSessionArchived, CloseSessionDeleted} {
+		t.Run("Should emit both private tab hooks without a stored row on "+string(reason), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m, a, _, _ := loginService(t)
+			dir := browserHomes(a)
+			m.cfg.Sessions = dir
+			var events []CloseReason
+			var ids []string
+			m.cfg.ObserveTab = func(_ context.Context, _ Actor, tab *TabSnapshot, event CloseReason) {
+				if tab.HomeSessionID != "root" || tab.Origin == nil || tab.Origin.CreatorID != a.ID {
+					t.Fatal(tab)
+				}
+				ids = append(ids, tab.TabID)
+				events = append(events, event)
+			}
+			tab, err := m.Open(ctx, a, OpenRequest{Ephemeral: true})
+			requireOK(t, err)
+			if reason == CloseSessionArchived {
+				dir.facts["root"] = SessionFact{ID: "root", Archived: true}
+			} else {
+				delete(dir.facts, "root")
+			}
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+			if !slices.Equal(events, []CloseReason{"", reason}) || !slices.Equal(ids, []string{tab.TabID, tab.TabID}) {
+				t.Fatal(ids, events)
+			}
+			db, _, err := m.storage(ctx, a)
+			requireOK(t, err)
+			rows, err := db.ListBrowserTabs(ctx, a.ProfileID)
+			requireOK(t, err)
+			groups, err := db.ListBrowserTabGroups(ctx, a.ProfileID)
+			requireOK(t, err)
+			if len(rows) != 0 || len(groups) != 0 {
+				t.Fatal(rows, groups)
+			}
+		})
+	}
 	t.Run("Should keep the anchor of an opener and the creator of the action after a move", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -514,6 +553,18 @@ func TestBrowserService(t *testing.T) {
 		if page.Total != 151 || page.Awake != 1 {
 			t.Fatal(page.Total, page.Awake)
 		}
+	})
+	t.Run("Should report a missing tab when an update loses its stored row", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		m.dormant["gone"] = dormantTab{
+			profile: op.ProfileID, workspace: op.WorkspaceID,
+			request: OpenRequest{BrowserProfile: profileDefault, origin: creatorOf(op)},
+		}
+		pin := true
+		_, err := m.UpdateTab(ctx, op, "gone", UpdateTabRequest{Pinned: &pin})
+		requireCode(t, err, ErrorCodeTabNotFound)
 	})
 	t.Run("Should recheck the home before reserve, save and publication", func(t *testing.T) {
 		t.Parallel()

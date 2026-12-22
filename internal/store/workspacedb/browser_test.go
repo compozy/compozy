@@ -196,6 +196,50 @@ func TestBrowserStorage(t *testing.T) {
 		}
 	})
 
+	t.Run("Should prune expired groups on a home move and skip cleanup on reorder", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openWorkspaceTestDB(ctx, t, Options{
+			HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir(),
+		})
+		_, err := db.DB().ExecContext(ctx, `INSERT INTO browser_tab_groups
+			(profile_id,home_session_id,creator_key,color,seq) VALUES
+			('a','before','operator',0,0), ('a','expired','operator',0,0), ('a','recent','operator',0,0);
+			INSERT INTO browser_tabs
+			(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at,home_session_id,closed_at)
+			VALUES ('moving','a','default','human','operator','{}',1,1,'before',NULL),
+			('old','a','default','human','operator','{}',1,1,'expired',1),
+			('closed','a','default','human','operator','{}',1,1,'recent',unixepoch('now') * 1000)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := db.GetBrowserTab(ctx, "a", "moving")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row.Position, row.Pinned, row.Muted = 2, true, true
+		if err := db.SaveBrowserPlacements(ctx, "a", []BrowserTab{row}); err != nil {
+			t.Fatal(err)
+		}
+		groups, err := db.ListBrowserTabGroups(ctx, "a")
+		if err != nil || len(groups) != 3 {
+			t.Fatalf("Groups after reorder = %v, error = %v", groups, err)
+		}
+		row, err = db.GetBrowserTab(ctx, "a", "moving")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row.HomeSessionID.String = "after"
+		row.Group = BrowserTabGroup{HomeSessionID: "after", CreatorKey: "operator"}
+		if err := db.SaveBrowserPlacements(ctx, "a", []BrowserTab{row}); err != nil {
+			t.Fatal(err)
+		}
+		groups, err = db.ListBrowserTabGroups(ctx, "a")
+		if err != nil || len(groups) != 2 || groups[0].HomeSessionID != "after" || groups[1].HomeSessionID != "recent" {
+			t.Fatalf("Groups after move = %v, error = %v", groups, err)
+		}
+	})
+
 	t.Run("Should preserve profile ownership on every browser table", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
