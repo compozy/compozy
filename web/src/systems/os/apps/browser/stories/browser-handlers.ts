@@ -1,21 +1,27 @@
 import { HttpResponse, type HttpHandler } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import {
+  browserStatusFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
 
 export const browserHandlers: HttpHandler[] = [
   compozyApiMock.get("/api/browser/engine", () =>
-    HttpResponse.json({
-      active_tabs: 0,
-      desktop_bridge: false,
-      dev_servers: [],
-      engine: {
-        state: "installed",
-        version: "131.0.6778.85",
-        executable_path: "/opt/chromium/chrome",
-        remediation_command: "",
-        bytes_downloaded: 0,
-        bytes_total: 0,
-      },
-    })
+    HttpResponse.json(
+      browserStatusFixture({
+        active_tabs: 0,
+        desktop_bridge: false,
+        dev_servers: [],
+        engine: {
+          state: "installed",
+          version: "131.0.6778.85",
+          executable_path: "/opt/chromium/chrome",
+          remediation_command: "",
+          bytes_downloaded: 0,
+          bytes_total: 0,
+        },
+      })
+    )
   ),
   compozyApiMock.get("/api/workspaces/{workspace_id}/browser-profiles", () =>
     HttpResponse.json({
@@ -29,7 +35,7 @@ export const browserHandlers: HttpHandler[] = [
     HttpResponse.json({ servers: [] })
   ),
   compozyApiMock.get("/api/workspaces/{workspace_id}/browsers", () =>
-    HttpResponse.json({ tabs: [], next_cursor: "" })
+    HttpResponse.json(browserTabPageFixture())
   ),
   compozyApiMock.get("/api/workspaces/{workspace_id}/browser-journal", () =>
     HttpResponse.json({ entries: [], next_cursor: "" })
