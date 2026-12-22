@@ -16,7 +16,6 @@ import {
   desktopPageOnScreen,
   openDesktopPage,
   popupWindowContents,
-  pressInPage,
   primaryModifier,
   showDesktopPage,
   shownPageId,
@@ -258,66 +257,80 @@ test("opens links of an app page in tabs, blocks a page without a click, and com
 });
 
 // E2E-010, the page of the app
-test("keeps CompozyOS shortcuts in an app page and gives the page its own first", async ({
+test("gives a page and a frame of another site their keys before CompozyOS", async ({
   launchDesktop,
 }) => {
+  const showSearch = `<script>onmessage = ({ data }) => { document.title = data; }</script>`;
   const ownSearch = `<script>
     addEventListener("keydown", event => {
       if (event.code !== "KeyK" || !(event.metaKey || event.ctrlKey)) return;
       event.preventDefault();
-      top.document.title = "Own search";
+      top.postMessage("Own search", "*");
     });
   </script>`;
+  const frame = (pathname: string) => {
+    const address = new URL(site.url(pathname));
+    address.hostname = "localhost";
+    return `<iframe src="${address}" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`;
+  };
   site.serve("/orders", browserRowPage(blue, `<p>Orders</p>`));
-  site.serve("/search", browserRowPage(green, `<p>Search</p>`, ownSearch));
-  site.serve(
-    "/embedded",
-    `<iframe src="/search" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`
-  );
+  site.serve("/search", browserRowPage(green, `<p>Search</p>`, showSearch, ownSearch));
+  site.serve("/orders-frame", frame("/orders"));
+  site.serve("/search-frame", frame("/search") + showSearch);
   const desktop = await launchDesktop({ environment: foreground });
   const { browser, product, pages } = await openWorkspacePages(
     desktop,
     "/orders",
-    "/embedded",
+    "/orders-frame",
+    "/search-frame",
     "/search"
   );
-  const [orders = "", embedded = "", search = ""] = pages;
+  const [orders = "", ordersFrame = "", searchFrame = "", search = ""] = pages;
   const palette = product.getByTestId("os-command-palette");
   const osTabs = product.locator('[data-slot="os-tab"]');
   const osTabCount = await osTabs.count();
+  // This click and these keys follow the real focus, also into a frame of another site.
+  const clickIn = (id: string) => product.locator(`[data-browser-guest="${id}"] webview`).click();
 
-  let page = await showDesktopPage(product, browser, orders, "/orders");
-  await clickPage(desktop, page, "p");
-  await pressInPage(desktop, page, "K");
-  await expect(palette).toBeVisible();
-  await product.keyboard.press("Escape");
-  await expect(palette).toHaveCount(0);
+  for (const [id, pathname] of [
+    [orders, "/orders"],
+    [ordersFrame, "/orders-frame"],
+  ] as const) {
+    await showDesktopPage(product, browser, id, pathname);
+    await clickIn(id);
+    await product.keyboard.press("ControlOrMeta+k");
+    await expect(palette).toBeVisible();
+    await product.keyboard.press("Escape");
+    await expect(palette).toHaveCount(0);
+  }
 
-  await clickPage(desktop, page, "p");
-  await pressInPage(desktop, page, "T");
+  await clickIn(ordersFrame);
+  await product.keyboard.press("ControlOrMeta+t");
   await expect(addressOf(browser)).toBeFocused();
   await expect(activeTab(browser)).toHaveCount(0);
-  await expect(stripTabs(browser)).toHaveCount(3);
+  await expect(stripTabs(browser)).toHaveCount(4);
   await expect(osTabs).toHaveCount(osTabCount);
 
-  // The first page has the focus in an iframe, and the second one in the document itself.
-  for (const [id, pathname, target] of [
-    [embedded, "/embedded", "iframe"],
-    [search, "/search", "p"],
+  for (const [id, pathname] of [
+    [searchFrame, "/search-frame"],
+    [search, "/search"],
   ] as const) {
-    page = await showDesktopPage(product, browser, id, pathname);
-    await clickPage(desktop, page, target);
-    await pressInPage(desktop, page, "K");
+    await showDesktopPage(product, browser, id, pathname);
+    await clickIn(id);
+    await product.keyboard.press("ControlOrMeta+k");
     await expect(browserStripTab(browser, id)).toContainText("Own search");
     await expect(palette).toHaveCount(0);
   }
 
-  await pressInPage(desktop, page, "W");
+  await product.keyboard.press("ControlOrMeta+w");
   await expect(browserStripTab(browser, search)).toHaveCount(0);
-  await expect(activeTab(browser)).toHaveCount(1);
-  expect(await shownPageId(browser)).toBe(embedded);
-  page = await desktopPageOnScreen(product, embedded, "/embedded");
-  await pressInPage(desktop, page, "T", [primaryModifier, "shift"]);
+  await expect(browserStripTab(browser, searchFrame).getByRole("tab")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  await desktopPageOnScreen(product, searchFrame, "/search-frame");
+  await clickIn(searchFrame);
+  await product.keyboard.press("ControlOrMeta+Shift+T");
   await expect(browserStripTab(browser, search).getByRole("tab")).toHaveAttribute(
     "aria-selected",
     "true"
@@ -407,17 +420,45 @@ test("opens a link and copies its address from the menu of an app page", async (
   const page = await showDesktopPage(product, browser, home, "/home");
   const menuItems = product.getByRole("menuitem");
 
-  const point = await clickPage(desktop, page, "a", { button: "right" });
-  await expect(menuItems).toHaveText(["Open in new tab", "Copy link address", "Inspect"]);
-  // The shell draws the menu at the point of the right-click.
-  const area = await product.locator(`[data-browser-guest="${home}"]`).boundingBox();
-  await expect
-    .poll(async () => {
-      const menu = await product.getByRole("menu").boundingBox();
-      const { x, y } = menu ?? { x: 0, y: 0 };
-      return Math.max(Math.abs(x - area!.x - point.x), Math.abs(y - area!.y - point.y));
-    })
-    .toBeLessThanOrEqual(12);
+  const guest = product.locator(`[data-browser-guest="${home}"] webview`);
+  const window = await desktop.app.browserWindow(product);
+
+  // The shell draws the menu at the point of the right-click, also when the product has a zoom.
+  for (const level of [1, 0]) {
+    const zoom = await window.evaluate((target: Electron.BrowserWindow, next) => {
+      target.webContents.setZoomLevel(next);
+      return target.webContents.getZoomFactor();
+    }, level);
+    expect(zoom > 1).toBe(level === 1);
+    // The page has the size of its area again.
+    await expect
+      .poll(() =>
+        guest.evaluate(async (node, zoom) => {
+          const view = node as Electron.WebviewTag;
+          const width: number = await view.executeJavaScript("innerWidth");
+          return Math.abs(width * view.getZoomFactor() - view.clientWidth * zoom);
+        }, zoom)
+      )
+      .toBeLessThan(2);
+    const point = await clickPage(desktop, page, "a", { button: "right" });
+    await expect(menuItems).toHaveText(["Open in new tab", "Copy link address", "Inspect"]);
+    await expect
+      .poll(() =>
+        guest.evaluate(
+          (node, at) => {
+            const area = node.getBoundingClientRect();
+            const menu = document.querySelector('[role="menu"]')?.getBoundingClientRect();
+            if (!menu) return Infinity;
+            return Math.max(Math.abs(menu.x - area.x - at.x), Math.abs(menu.y - area.y - at.y));
+          },
+          { x: point.x / zoom, y: point.y / zoom }
+        )
+      )
+      .toBeLessThanOrEqual(12);
+    if (level === 0) break;
+    await product.keyboard.press("Escape");
+    await expect(menuItems).toHaveCount(0);
+  }
   await menuItems.filter({ hasText: "Open in new tab" }).click();
   await expect(stripTabs(browser)).toHaveCount(2);
   await expect(browserStripTab(browser, home).getByRole("tab")).toHaveAttribute(

@@ -99,25 +99,6 @@ export async function popupWindowContents(
   return find();
 }
 
-/** Gives one page the native keyboard, as a click on it does. */
-async function focusPage(desktop: DesktopInstance, contentsId: number): Promise<void> {
-  await expect
-    .poll(() =>
-      desktop.app.evaluate(async ({ webContents }, id) => {
-        const page = webContents.fromId(id);
-        if (!page) throw new Error("The page has no contents.");
-        // Electron gives a guest the focus only through its element.
-        await page.hostWebContents?.executeJavaScript(`(() => {
-          const guests = [...document.querySelectorAll("webview")];
-          guests.find(guest => guest.getWebContentsId() === ${id})?.focus();
-        })()`);
-        if (!page.isFocused()) page.focus();
-        return page.isFocused();
-      }, contentsId)
-    )
-    .toBe(true);
-}
-
 interface ClickOptions {
   button?: "left" | "middle" | "right";
   modifiers?: Modifier[];
@@ -126,7 +107,8 @@ interface ClickOptions {
 
 /**
  * Clicks the center of an element with native input, which the app gets before the page. A click
- * from a script is not a click of the operator. Returns the point in the page.
+ * from a script is not a click of the operator. The event goes to the main frame, and not to a
+ * frame of another site. Returns the point in the area of the page, in pixels without zoom.
  */
 export async function clickPage(
   desktop: DesktopInstance,
@@ -138,10 +120,12 @@ export async function clickPage(
     async ({ webContents }, click) => {
       const page = webContents.fromId(click.contentsId);
       if (!page) throw new Error("The page has no contents.");
-      const point: { x: number; y: number } = await page.executeJavaScript(`(() => {
+      const center: { x: number; y: number } = await page.executeJavaScript(`(() => {
         const box = document.querySelector(${JSON.stringify(click.selector)}).getBoundingClientRect();
-        return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       })()`);
+      const zoom = page.getZoomFactor();
+      const point = { x: Math.round(center.x * zoom), y: Math.round(center.y * zoom) };
       const { button, modifiers } = click;
       page.sendInputEvent({ type: "mouseMove", ...point, modifiers });
       for (let clickCount = 1; clickCount <= click.clickCount; clickCount++) {
@@ -151,24 +135,5 @@ export async function clickPage(
       return point;
     },
     { contentsId, selector, button, modifiers, clickCount }
-  );
-}
-
-/** Presses one key with modifiers in a page that has the native keyboard. */
-export async function pressInPage(
-  desktop: DesktopInstance,
-  contentsId: number,
-  keyCode: string,
-  modifiers: Modifier[] = [primaryModifier]
-): Promise<void> {
-  await focusPage(desktop, contentsId);
-  await desktop.app.evaluate(
-    ({ webContents }, press) => {
-      const page = webContents.fromId(press.contentsId);
-      const { keyCode, modifiers } = press;
-      page?.sendInputEvent({ type: "keyDown", keyCode, modifiers });
-      page?.sendInputEvent({ type: "keyUp", keyCode, modifiers });
-    },
-    { contentsId, keyCode, modifiers }
   );
 }
