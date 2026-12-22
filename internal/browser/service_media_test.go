@@ -104,7 +104,9 @@ func TestBrowserMediaEvents(t *testing.T) {
 				}
 				if expr == "globalThis.compozyMenu.read()" {
 					return json.Unmarshal(
-						[]byte(`{"result":{"value":{"target":"field","x":20,"y":30,"text":"selection"}}}`),
+						[]byte(
+							`{"result":{"value":{"target":"field","x":20,"y":30,"selected":true,"text":"selection"}}}`,
+						),
 						out,
 					)
 				}

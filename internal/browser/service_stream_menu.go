@@ -114,6 +114,7 @@ func (t *liveTab) prepareMenuReport(ctx context.Context, frame inputFrame, r *me
 	}
 	if t.values.Scrub(r.Text) != r.Text {
 		r.Text = ""
+		r.Selected = false
 	}
 	if (r.Target != targetImage && r.Target != "selection") || len(r.LinkURL) > menuTextLimit ||
 		!t.safePageAddress(r.LinkURL) {
@@ -122,7 +123,6 @@ func (t *liveTab) prepareMenuReport(ctx context.Context, frame inputFrame, r *me
 	if len(r.URL) > menuTextLimit || !t.safePageAddress(r.URL) {
 		r.URL = ""
 	}
-	r.Selected = r.Text != ""
 	r.Actions = []string{menuSelectAll}
 	switch r.Target {
 	case "field":
