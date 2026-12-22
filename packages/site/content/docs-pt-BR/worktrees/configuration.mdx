@@ -82,6 +82,8 @@ Isso vale apenas para esses checkouts filhos. As worktrees que você cria, adota
 
 Os dois checkouts precisam estar no mesmo volume. As alterações sem commit e os arquivos não rastreados do chamador nunca chegam ao checkout filho. `copy_list` não se aplica a checkouts filhos. No macOS, um arquivo compartilhado também mantém a data de modificação e os atributos estendidos do arquivo do chamador.
 
+O hook `post-checkout` do Git executa uma vez para cada checkout. Quando há arquivos compartilhados, o hook recebe `GIT_DIR`, como após `git checkout` em uma worktree vinculada. Se o hook executa Git em outro repositório, remova `GIT_DIR` do ambiente antes.
+
 `du` conta o tamanho completo de cada checkout, porque não detecta blocos compartilhados. Para avaliar o uso real, compare o espaço livre do volume.
 
 ### Desative o compartilhamento

@@ -97,6 +97,10 @@ Both checkouts must be on the same volume. The caller's uncommitted changes and 
 reach the child. `copy_list` does not apply to child checkouts. On macOS, a shared file also keeps the
 modification time and extended attributes of the caller's file.
 
+The Git `post-checkout` hook runs once for each checkout. When files are shared, the hook receives
+`GIT_DIR`, as after `git checkout` in a linked worktree. If your hook runs Git in another repository,
+unset `GIT_DIR` first.
+
 `du` counts the full size of each checkout, because it does not detect shared blocks. Compare the free
 space of the volume instead.
 
