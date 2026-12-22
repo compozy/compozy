@@ -9004,6 +9004,7 @@ export type RelayTicketRequest = {
 };
 
 export type RelayTicketResult = {
+  capabilities?: Array<string>;
   protected_origins: Array<string>;
   ticket: string;
 };
