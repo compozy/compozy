@@ -142,15 +142,17 @@ test("shortcuts of CompozyOS", async ({ appPage, runtime, walk }) => {
   await walk.observe("5", "Option+Command+Right shows the next page", appPage, async () => {
     await appPage.keyboard.press("Meta+Alt+ArrowRight");
     await expect(tab(orders)).toHaveAttribute("aria-selected", "true");
+    await browserPageOnScreen(browser, green);
   });
   await focusPage(browser, green);
   await walk.observe("5", "Option+Command+Left shows the previous page", appPage, async () => {
     await appPage.keyboard.press("Meta+Alt+ArrowLeft");
     await expect(tab(field)).toHaveAttribute("aria-selected", "true");
+    await browserPageOnScreen(browser, blue);
   });
-  for (const [key, side, id] of [
-    ["ArrowRight", "the first page", field],
-    ["ArrowLeft", "the last page", orders],
+  for (const [key, side, id, color] of [
+    ["ArrowRight", "the first page", field, blue],
+    ["ArrowLeft", "the last page", orders, green],
   ] as const) {
     await selectPage(browser, field);
     await focusPage(browser, blue);
@@ -159,6 +161,7 @@ test("shortcuts of CompozyOS", async ({ appPage, runtime, walk }) => {
     await walk.observe("5", `Option+Command+${key} on Start shows ${side}`, appPage, async () => {
       await appPage.keyboard.press(`Meta+Alt+${key}`);
       await expect(tab(id)).toHaveAttribute("aria-selected", "true");
+      await browserPageOnScreen(browser, color);
     });
   }
 
@@ -199,13 +202,14 @@ test("all projects", async ({ appPage, runtime, walk }) => {
   await setGlobalScope(appPage, true);
   const browser = await openAppWindow(appPage, "Browser", "browser");
   const start = await windowID(browser);
-  await walk.observe("5", "Browser in All projects opens Start", appPage, async () => {
-    await expect(browser).toHaveAttribute("data-instance-key", "global");
-    await expect(activeTab(browser)).toHaveCount(0);
-  });
   // The strip of Start gives the order of the pages.
   const strip = browser.locator('[data-slot="tab-strip-tab"]');
-  await expect(strip).toHaveCount(owners.size);
+  await walk.observe("5", "Browser in All projects opens Start", appPage, async () => {
+    await expect(browser).toHaveAttribute("data-instance-key", "global");
+    await expect(strip).toHaveCount(owners.size);
+    await expect(activeTab(browser)).toHaveCount(0);
+    await expect(addressField(browser)).toBeVisible();
+  });
   const order = await strip.evaluateAll(tabs => tabs.map(tab => tab.getAttribute("data-tab-id")));
   for (const [key, side, id] of [
     ["ArrowRight", "first", order.at(0)],
