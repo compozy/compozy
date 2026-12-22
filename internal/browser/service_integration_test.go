@@ -17,6 +17,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -680,6 +681,75 @@ func TestBrowserMenuSelection(t *testing.T) {
 }
 
 func TestBrowserInteractions(t *testing.T) {
+	t.Run("Should open one background tab next to the source of each modified link click", func(t *testing.T) {
+		t.Parallel()
+		m, owner, _ := chromiumService(t)
+		op := Actor{
+			Kind:        ActorHuman,
+			ID:          "operator",
+			ProfileID:   owner.ProfileID,
+			WorkspaceID: owner.WorkspaceID,
+			IsOperator:  true,
+		}
+		var requests atomic.Int32
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			switch r.URL.Path {
+			case "/":
+				fmt.Fprint(w, `<!doctype html><style>body{margin:0}a,iframe{display:block;height:60px;border:0}</style>
+					<a href="/normal">Normal</a><a href="/isolated" target="_blank" rel="noopener">No opener</a>
+					<iframe src="/frame"></iframe>`)
+			case "/frame":
+				fmt.Fprint(
+					w,
+					`<!doctype html><body style="margin:0"><a style="display:block;height:60px" href="/inside">Frame</a>`,
+				)
+			case "/normal", "/isolated", "/inside":
+				requests.Add(1)
+				fmt.Fprint(w, "<title>Opened</title>")
+			}
+		}))
+		defer site.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		source, err := m.Open(ctx, op, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		neighbor, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		binding := AttachBinding{op.ProfileID, op.WorkspaceID, source.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, op, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, op, source.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(t.Context())) }()
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		requireOK(
+			t,
+			stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"links","on_screen":true,"focused":true}`)),
+		)
+		requirePageTargets(ctx, t, stream.tab, 2)
+		for index, path := range []string{"/normal", "/isolated", "/inside"} {
+			for _, click := range []struct {
+				button             string
+				modifiers, buttons int
+			}{{"left", 2, 1}, {"left", 4, 1}, {"middle", 0, 4}} {
+				t.Logf("Click %s with %s and modifiers %d", path, click.button, click.modifiers)
+				before := requests.Load()
+				id := clickBackgroundLink(t, stream, 60*index+25, click.button, click.buttons, click.modifiers)
+				child, err := m.Get(t.Context(), op, id)
+				requireOK(t, err)
+				if child.OpenerTabID != source.TabID || child.URL != site.URL+path {
+					t.Fatalf("Unexpected opener %q or URL %q", child.OpenerTabID, child.URL)
+				}
+				requireGroupPositions(t, m, op, source.TabID, id, neighbor.TabID)
+				requireOK(t, m.Close(t.Context(), op, id))
+				requirePageTargets(t.Context(), t, stream.tab, 2)
+				if count := requests.Load() - before; count != 1 {
+					t.Fatalf("Got %d link requests, want one.", count)
+				}
+			}
+		}
+	})
 	t.Run("Should copy selected form text without disclosing a password", func(t *testing.T) {
 		t.Parallel()
 		m, owner, _ := chromiumService(t)
@@ -787,6 +857,8 @@ func TestBrowserInteractions(t *testing.T) {
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/" {
 				fmt.Fprint(w, `<!doctype html><script>window.open("/coupon")</script>`)
+			} else if r.URL.Path == "/coupon" {
+				t.Error("The blocked popup sent a request.")
 			}
 		}))
 		defer site.Close()
@@ -806,22 +878,45 @@ func TestBrowserInteractions(t *testing.T) {
 				return false, nil
 			}
 		}))
-		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
-		for _, mode := range []string{AttachRead, AttachOperate} {
-			binding := AttachBinding{human.ProfileID, human.WorkspaceID, view.TabID, mode}
-			ticket, err := m.MintAttachTicket(ctx, human, binding)
-			requireOK(t, err)
-			window := wire.NewFrameWindow(nil)
-			stream, err := m.Attach(ctx, human, view.TabID, ticket.Token, window)
-			requireOK(t, err)
-			requireBlockedPopups(t, window, view.TabID, site.URL+"/coupon")
-			requireOK(t, stream.Close(ctx))
-		}
-		page, err := m.List(ctx, agent, ListRequest{})
+		requirePopupReplay(ctx, t, m, agent, view.TabID, site.URL+"/coupon")
+	})
+	t.Run("Should finish loading and waking a page with two popups and an iframe popup", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, agent, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/":
+				fmt.Fprint(w, `<!doctype html><script>
+					window.childrenOpened = [window.open("/one"), window.open("/two")];
+				</script><iframe src="/frame"></iframe>`)
+			case "/frame":
+				fmt.Fprint(w, `<!doctype html><script>parent.childrenOpened.push(window.open("/three"))</script>`)
+			case "/one", "/two", "/three":
+				t.Errorf("A blocked popup requested %s.", r.URL.Path)
+			}
+		}))
+		defer site.Close()
+		view, err := m.Open(ctx, agent, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
 		requireOK(t, err)
-		if page.Total != 1 {
-			t.Fatal("A blocked popup opened a tab.")
+		for load := range 2 {
+			if load == 1 {
+				requireOK(t, m.Sleep(ctx, agent, view.TabID))
+				requireSleepingPage(t, m, agent, view.TabID)
+				_, err = m.Get(ctx, agent, view.TabID)
+				requireOK(t, err)
+			}
+			tab, err := m.lookup(ctx, agent, view.TabID)
+			requireOK(t, err)
+			requireOK(t, tab.until(ctx, func() (bool, error) {
+				var closed bool
+				err := tab.read(ctx, `document.readyState === "complete" && window.childrenOpened.length === 3 &&
+					window.childrenOpened.every(child => !child || child.closed)`, &closed)
+				return closed, err
+			}))
 		}
+		requirePopupReplay(ctx, t, m, agent, view.TabID, site.URL+"/one", site.URL+"/two", site.URL+"/three")
 	})
 	t.Run("Should register the original login popup and preserve its opener", func(t *testing.T) {
 		t.Parallel()
@@ -1058,6 +1153,80 @@ func TestBrowserInteractions(t *testing.T) {
 			requireCode(t, err, ErrorCodeStaleRef)
 		},
 	)
+}
+
+func clickBackgroundLink(t *testing.T, stream *Stream, y int, button string, buttons, modifiers int) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for _, action := range []string{cdpMousePressed, cdpMouseReleased} {
+		data, err := json.Marshal(map[string]any{
+			fieldType: inputMouse, "action": action, "button": button, "buttons": buttons,
+			"clickCount": 1, fieldModifiers: modifiers, "x": 30, "y": y,
+		})
+		requireOK(t, err)
+		requireOK(t, stream.Handle(ctx, data))
+		buttons = 0
+	}
+	var id string
+	requireOK(t, stream.tab.until(ctx, func() (bool, error) {
+		messages, err := stream.window.Flush(time.Now())
+		for _, event := range messages {
+			var msg struct {
+				Type       string
+				TabID      string `json:"tab_id"`
+				ClientID   string `json:"client_id"`
+				Foreground *bool
+			}
+			if json.Unmarshal(event.Data, &msg) != nil || msg.Type != "popup" {
+				continue
+			}
+			if msg.ClientID != "links" || msg.TabID == "" || msg.Foreground == nil || *msg.Foreground {
+				t.Fatalf("Unexpected background tab notice: %+v", msg)
+			}
+			id = msg.TabID
+			return true, nil
+		}
+		return false, err
+	}))
+	return id
+}
+
+func requirePageTargets(ctx context.Context, t *testing.T, tab *liveTab, want int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var got int
+	err := tab.until(ctx, func() (bool, error) {
+		var result struct{ TargetInfos []struct{} }
+		filter := map[string]any{"filter": []map[string]string{{"type": "page"}}}
+		err := tab.driver.Call(ctx, "", 0, "Target.getTargets", filter, &result)
+		got = len(result.TargetInfos)
+		return got == want, err
+	})
+	if err != nil {
+		t.Fatalf("Got %d Chromium pages, want %d: %v", got, want, err)
+	}
+}
+
+func requirePopupReplay(ctx context.Context, t *testing.T, m *Manager, agent Actor, id string, urls ...string) {
+	t.Helper()
+	human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+	for _, mode := range []string{AttachRead, AttachOperate} {
+		binding := AttachBinding{human.ProfileID, human.WorkspaceID, id, mode}
+		ticket, err := m.MintAttachTicket(ctx, human, binding)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		stream, err := m.Attach(ctx, human, id, ticket.Token, window)
+		requireOK(t, err)
+		requireBlockedPopups(t, window, id, urls...)
+		requireOK(t, stream.Close(ctx))
+	}
+	page, err := m.List(ctx, agent, ListRequest{})
+	requireOK(t, err)
+	if page.Total != 1 {
+		t.Fatal("A blocked popup opened a tab.")
+	}
 }
 
 type stalledServicePage struct {

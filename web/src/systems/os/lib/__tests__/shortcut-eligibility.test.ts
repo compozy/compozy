@@ -150,6 +150,18 @@ describe("shortcut eligibility", () => {
     expect(eligible("text", false, { code: "KeyZ", meta: true })).toBe(true);
   });
 
+  it("Should leave editing chords to a web page and offer it the format chords first", () => {
+    for (const apple of [true, false]) {
+      const primary = apple ? { meta: true } : { ctrl: true };
+      for (const code of ["KeyA", "KeyC", "KeyV", "KeyX", "KeyZ", "ArrowLeft"]) {
+        expect(eligible("page", apple, { code, ...primary })).toBe(false);
+      }
+      expect(eligible("page", apple, { code: "KeyB", ...primary })).toBe(true);
+      expect(eligible("page", apple, { code: "KeyK", ...primary })).toBe(true);
+      expect(eligible("page", apple, { code: "Slash", shift: true })).toBe(false);
+    }
+  });
+
   it("Should reserve the logical Ctrl+W on AZERTY and keep physical KeyK for the palette", () => {
     expect(eligible("terminal", true, { key: "w", code: "KeyZ", ctrl: true })).toBe(false);
     expect(eligible("terminal", true, { key: "z", code: "KeyW", ctrl: true })).toBe(true);

@@ -1364,6 +1364,78 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Unexpected popup = %+v", list)
 		}
 	})
+	t.Run(
+		"Should release a paused popup only after blocking scripts and requests and requesting closure",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, fail := range []string{"", "Fetch.enable", "Emulation.setScriptExecutionDisabled"} {
+				var calls []string
+				page := mockPage{
+					call: func(_ context.Context, sid string, _ uint64, method string, params, _ any) error {
+						calls = append(calls, sid+"/"+method)
+						if method == "Emulation.setScriptExecutionDisabled" {
+							flags, _ := params.(map[string]bool)
+							if !flags["value"] {
+								t.Error("The popup can execute scripts.")
+							}
+						}
+						if method == fail {
+							return errors.New("CDP unavailable")
+						}
+						return nil
+					},
+				}
+				tab := &liveTab{driver: page, control: NewSessionControl(fenceDriver{}), hub: &StreamHub{}}
+				tab.info.Runtime = RuntimeHeadless
+				tab.media.life = t.Context()
+				tab.frames = map[string]string{"frame": "embedded"}
+				requireOK(t, tab.handle(t.Context(), &ServiceConfig{}, CDPEvent{
+					SessionID: "frame",
+					Method:    "Page.windowOpen",
+					Params:    []byte(`{"url":"https://example.org/coupon"}`),
+				}))
+				requireOK(t, tab.handle(t.Context(), &ServiceConfig{}, CDPEvent{
+					Method: targetAttached, Params: []byte(`{"sessionId":"child","waitingForDebugger":true,
+					"targetInfo":{"type":"page","targetId":"popup"}}`),
+				}))
+				tab.workers.Wait()
+				want := []string{"child/Fetch.enable"}
+				if fail != "Fetch.enable" {
+					want = append(want, "child/Emulation.setScriptExecutionDisabled")
+				}
+				want = append(want, "/Target.closeTarget")
+				if fail == "" {
+					want = append(want, "child/Runtime.runIfWaitingForDebugger")
+				}
+				if !slices.Equal(calls, want) {
+					t.Fatalf("Failed command %q, popup calls = %v, want %v", fail, calls, want)
+				}
+				if !slices.Equal(tab.media.blockedPopups, []string{"https://example.org/coupon"}) {
+					t.Fatal("The iframe did not report the blocked window.")
+				}
+			}
+		},
+	)
+	t.Run("Should close a popup probe when its first request precedes the resume reply", func(t *testing.T) {
+		t.Parallel()
+		opener := &liveTab{}
+		opener.media.life = t.Context()
+		p := &popupPage{opener: opener, sid: "child", target: "popup", waiting: true}
+		var calls []string
+		p.PageDriver = mockPage{call: func(ctx context.Context, sid string, _ uint64, method string, _, _ any) error {
+			calls = append(calls, sid+"/"+method)
+			if method == "Runtime.runIfWaitingForDebugger" {
+				// A GET probe closes the original target before it opens an independent tab.
+				return p.Close(ctx)
+			}
+			return nil
+		}}
+		requireOK(t, p.runIfWaiting(t.Context()))
+		opener.workers.Wait()
+		if !slices.Equal(calls, []string{"child/Runtime.runIfWaitingForDebugger", "/Target.closeTarget"}) {
+			t.Fatalf("Unexpected probe commands = %v", calls)
+		}
+	})
 	t.Run("Should preserve the operator close in the agent error, monitor and sign-in", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -1635,6 +1707,50 @@ func TestBrowserService(t *testing.T) {
 		if result.TabID != tab.id || len(page.recordedMethods()) != len(calls) {
 			t.Fatalf("Stop after completion = %+v", result)
 		}
+	})
+	t.Run("Should clear the tab strip loading state when a link starts a download", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			m := NewService(&ServiceConfig{})
+			op := Actor{Kind: ActorHuman, ID: "operator", IsOperator: true, ProfileID: "p", WorkspaceID: "ws"}
+			events, err := m.CatalogStream(ctx, op, CatalogRequest{WorkspaceID: op.WorkspaceID})
+			requireOK(t, err)
+			<-events
+			tab := m.newLiveTab(op, "tab", OpenRequest{URL: "https://example.test/files"})
+			tab.ready, tab.opening = true, false
+			tab.control = NewSessionControl(fenceDriver{})
+			tab.logs = NewLogBuffers(tab.id, tab.values)
+			tab.media.mainFrameID = "root"
+			m.tabs[tab.id] = tab
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameLoading}, pageEvent{}))
+			for _, id := range []string{"old", "invoice"} {
+				request := pageEvent{RequestID: id, FrameID: "root", Type: resourceDocument}
+				request.Request.URL = "https://example.test/" + id
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: "Network.requestWillBeSent"}, request))
+			}
+			abort := func(id string) {
+				t.Helper()
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkLoadingFailed},
+					pageEvent{RequestID: id, ErrorText: loadAborted}))
+			}
+			abort("old")
+			if !tab.snapshot().Loading {
+				t.Fatal("A previous request stopped the current navigation.")
+			}
+			abort("invoice")
+			if v := tab.snapshot(); v.Loading || v.LoadError != nil || v.URL != "https://example.test/files" {
+				t.Fatalf("Page after the download started = %+v", v)
+			}
+			requireTabUpserts(ctx, t, events, tab.id)
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{}))
+			time.Sleep(catalogMergeWindow)
+			synctest.Wait()
+			if len(events) != 0 {
+				t.Fatal("The frame stop announced the download twice.")
+			}
+		})
 	})
 	t.Run("Should expose only the current main document failure after a link click", func(t *testing.T) {
 		t.Parallel()

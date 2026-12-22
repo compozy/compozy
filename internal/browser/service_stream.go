@@ -23,6 +23,7 @@ type Stream struct {
 	guard           NavGuard
 	remote          bool
 	cursor          string
+	lastShortcutID  string // Serialized by viewer.input.
 	cursorMoves     chan cursorPoint
 	stopCursor      func()
 	latest          atomic.Pointer[castFrame]
@@ -139,6 +140,7 @@ const (
 type streamInput struct {
 	inputSession string
 	menu         *menuRequest
+	ShortcutID   string `json:"shortcut_id"`
 	WindowsKey   int    `json:"windowsVirtualKeyCode"`
 	Revision     uint64 `json:"revision"`
 	Generation   uint64 `json:"generation"`
@@ -293,8 +295,7 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 			}
 			t.control.mu.Unlock()
 		}
-		t.control.streamGesture(s.viewer, epoch, kind, &msg)
-		err := t.dispatchInput(ctx, msg.inputSession, epoch, method, p)
+		err := s.dispatchStreamInput(ctx, epoch, kind, method, p, &msg)
 		if errors.Is(err, errInputOpenedDialog) {
 			return nil
 		}
@@ -304,6 +305,9 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 	case inputSelectMenu:
 		return t.selectMenu(ctx, epoch, msg.menuSelection)
 	case inputMouse, inputWheel:
+		if kind == inputMouse && msg.Button == mouseButtonLeft && msg.Action != cdpMouseMoved {
+			msg.Modifiers = t.clickModifiers(msg.Modifiers)
+		}
 		return call(cdpDispatchMouseEvent, msg.mouseParams(kind))
 	case fieldKey:
 		return call(

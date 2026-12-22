@@ -1,7 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { notifyUser } from "@/lib/user-feedback";
 import {
@@ -188,11 +188,30 @@ export function useBrowserWindowTabs({
       .catch(reopenFailed);
   }
 
+  const [startRequests, setStartRequests] = useState(0);
+  function newPage(): boolean {
+    if (!home || journal || readOnly) return false;
+    setStartRequests(count => count + 1);
+    select();
+    return true;
+  }
+
+  function stepPage(step: 1 | -1) {
+    if (journal || !order.length) return;
+    const shown = activeTabId ? order.indexOf(activeTabId) : -1;
+    // From Start, the next page is the first one and the previous page is the last one.
+    const from = shown < 0 && step < 0 ? order.length : shown;
+    const next = order[(from + step + order.length) % order.length];
+    if (next !== activeTabId) select(next);
+  }
+
+  const onNewPage = useEffectEvent(newPage);
   const onClosePage = useEffectEvent(closePage);
   const onReopenPage = useEffectEvent(reopenPage);
   useEffect(() => {
     if (journal) return;
     return registerBrowserWindowCommands(windowId, {
+      newPage: () => onNewPage(),
       closePage: () => onClosePage(),
       reopenPage: () => onReopenPage(),
     });
@@ -220,6 +239,8 @@ export function useBrowserWindowTabs({
 
   return {
     home: sessionId,
+    startRequests,
+    stepPage,
     onSelectTab: select,
     onNewTab: openStart,
     onOpenStart: openStart,

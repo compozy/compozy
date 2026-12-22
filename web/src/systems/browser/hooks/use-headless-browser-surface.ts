@@ -1,13 +1,14 @@
 import { getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { useBrowserPageEvents } from "./use-browser-page-events";
 import { useBrowserTabStream } from "./use-browser-tab-stream";
 import { useDisplayScale, type BrowserDisplay } from "./use-display-scale";
 import { browserCanvasSize, browserCursor, installBrowserInput } from "../lib/browser-input";
+import { BrowserPageFirstKeys, BrowserShellContext } from "../lib/browser-shell-keys";
 import { browserKeys } from "../lib/query-keys";
 import {
   browserStreamError,
@@ -112,6 +113,10 @@ export function useHeadlessBrowserSurface({
     redacted,
     onPopup,
   });
+  const [pageFirst] = useState(() => new BrowserPageFirstKeys());
+  useEffect(() => () => pageFirst.clear(), [pageFirst, tabId]);
+  const { match } = useContext(BrowserShellContext);
+  const matchKey = useEffectEvent((event: KeyboardEvent) => match(event));
   function onEvent(event: BrowserWireEvent) {
     switch (event.type) {
       case "control": {
@@ -122,7 +127,9 @@ export function useHeadlessBrowserSurface({
               ? { ...old, control: { owner, epoch, draining, devtools, annotating, login_req_id } }
               : old
           );
-        if (!owner?.startsWith("agent:")) setCursor(undefined);
+        if (event.features) pageFirst.setFeatures(event.features);
+        if (owner?.startsWith("agent:")) pageFirst.clear();
+        else setCursor(undefined);
         break;
       }
       case "viewport":
@@ -146,7 +153,13 @@ export function useHeadlessBrowserSurface({
         else if (typeof event.x === "number" && typeof event.y === "number")
           setCursor({ x: event.x, y: event.y });
         break;
+      case "key_report":
+        pageFirst.report(event.shortcut_id, event.used);
+        break;
       case "navigation":
+        pageFirst.clear();
+        refresh();
+        break;
       case "file_chooser":
       case "dialog":
       case "login_request":
@@ -211,13 +224,16 @@ export function useHeadlessBrowserSurface({
   useEffect(() => {
     const el = canvas.current;
     if (!el || !canInput || !keyboard.current || !paintSignal || paintSignal.aborted) return;
-    const dispose = installBrowserInput(el, { width, height, mode }, send, keyboard.current);
+    const dispose = installBrowserInput(el, { width, height, mode }, send, keyboard.current, {
+      match: event => matchKey(event),
+      pageFirst,
+    });
     paintSignal.addEventListener("abort", dispose, { once: true });
     return () => {
       paintSignal.removeEventListener("abort", dispose);
       if (!paintSignal.aborted) dispose();
     };
-  }, [canInput, width, height, mode, send, paintSignal]);
+  }, [canInput, width, height, mode, send, paintSignal, pageFirst]);
   return {
     stream,
     setSurface,

@@ -61,6 +61,7 @@ func (c *SessionControl) documentChanged(loader string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.page.menu = nil
+	c.cancelShortcutLocked()
 	if loader == "" || loader != c.page.document {
 		c.page.document = loader
 		c.page.typed = false
@@ -69,7 +70,7 @@ func (c *SessionControl) documentChanged(loader string) {
 }
 
 // A child frame can navigate without changing the main document or control epoch.
-func (c *SessionControl) invalidateMenu(e CDPEvent, p pageEvent) {
+func (c *SessionControl) invalidateFrameInput(e CDPEvent, p pageEvent) {
 	switch e.Method {
 	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument, cdpFrameDetached, cdpTargetDetachedFromTarget:
 	default:
@@ -77,6 +78,7 @@ func (c *SessionControl) invalidateMenu(e CDPEvent, p pageEvent) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.cancelShortcutLocked()
 	m := c.page.menu
 	if m == nil {
 		return

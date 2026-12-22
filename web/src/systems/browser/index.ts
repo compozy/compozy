@@ -28,6 +28,11 @@ export { useBrowserVaultPolicies } from "./hooks/use-browser-vault-policies";
 export { usePendingBrowserAnnotations } from "./hooks/use-pending-browser-annotations";
 export { browserAddress } from "./lib/browser-address";
 export { cachedBrowserTab } from "./lib/query-catalog";
+export {
+  BrowserShellContext,
+  type BrowserShell,
+  type BrowserShellKey,
+} from "./lib/browser-shell-keys";
 export { browserLandingTab, nextBrowserTab, orderBrowserTabs } from "./lib/browser-tab-order";
 export { browserWindowHead } from "./lib/browser-window-head";
 export { browserKeys } from "./lib/query-keys";

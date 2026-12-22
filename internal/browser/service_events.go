@@ -14,6 +14,7 @@ type pageEvent struct {
 	SessionID, RequestID, FrameID, Type, Message, DefaultPrompt, ErrorText, URL string
 	Mode, ResourceType, RedirectedRequestID                                     string
 	BackendNodeID                                                               int64
+	WaitingForDebugger                                                          bool
 	TargetInfo                                                                  struct {
 		Type, TargetID, OpenerID, URL string
 		CanAccessOpener               bool
@@ -102,10 +103,8 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 
 func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) error {
 	switch e.Method {
-	case "Page.windowOpen":
-		if e.SessionID == "" && t.snapshot().Runtime == RuntimeHeadless {
-			t.expectPopup(e.Params)
-		}
+	case "Page.windowOpen", "Page.frameRequestedNavigation":
+		t.handleWindowRequest(e)
 		return nil
 	case contextCreated, contextDestroyed, contextsCleared, pageBindingCalled:
 		t.pageEvent(e)
@@ -120,7 +119,7 @@ func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) er
 		isMain := e.SessionID == "" && frame.FrameID != "" && frame.FrameID == t.media.mainFrameID
 		t.mu.Unlock()
 		if !isMain {
-			t.control.invalidateMenu(e, pageEvent{FrameID: frame.FrameID})
+			t.control.invalidateFrameInput(e, pageEvent{FrameID: frame.FrameID})
 			return nil
 		}
 	}
@@ -291,16 +290,36 @@ func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 	}
 }
 
+// A download keeps the current URL and title, so the metadata save can
+// skip the catalog update. The tab strip still needs the end of the load.
+func (t *liveTab) publishLoadEnd() {
+	m := t.manager
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.closed && m.tabs[t.id] == t && t.ready {
+		m.publishCatalog(catalogUpsert(t.owner, t.id, t.info.HomeSessionID))
+	}
+}
+
 func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
 	key := sid + "/" + p.RequestID
 	t.mu.Lock()
 	switch e.Method {
-	case frameLoading, frameStopped, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
+	case frameLoading, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		defer t.notifyNavigation()
-	case cdpNetworkLoadingFailed:
-		if key == t.nav.documentRequest {
-			defer t.notifyNavigation()
+	case frameStopped, cdpNetworkLoadingFailed:
+		if e.Method == cdpNetworkLoadingFailed && key != t.nav.documentRequest {
+			break
+		}
+		defer t.notifyNavigation()
+		// Chromium can abort a document request when it becomes a download.
+		if t.info.Loading {
+			t.info.Loading = false
+			defer t.publishLoadEnd()
 		}
 	}
 	defer t.mu.Unlock()
@@ -316,7 +335,6 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	case frameLoading:
 		t.startFrameLocked()
 	case frameStopped:
-		t.info.Loading = false
 		t.queueMetadata()
 	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		t.trackNavigationLocked(e, p)

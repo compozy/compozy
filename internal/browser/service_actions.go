@@ -368,6 +368,9 @@ func (t *liveTab) actOnTarget(ctx context.Context, a Actor, epoch uint64, r ActR
 
 func (t *liveTab) pointerAction(ctx context.Context, a Actor, epoch uint64, r ActRequest, input actionTarget) error {
 	x, y, call := input.x, input.y, input.call
+	if a.Kind == ActorHuman && r.Action == actionClick {
+		input.modifiers = t.clickModifiers(input.modifiers)
+	}
 	mouse := func(kind, button string, count int) error {
 		return call(
 			cdpDispatchMouseEvent,

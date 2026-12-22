@@ -127,8 +127,8 @@ func TestBrowserMediaEvents(t *testing.T) {
 			Features []string
 		}
 		if len(initial) != 1 || json.Unmarshal(initial[0].Data, &control) != nil || control.Type != opControl ||
-			!slices.Contains(control.Features, eventContextMenu) {
-			t.Fatal("The stream did not advertise page menus.")
+			!slices.Contains(control.Features, eventContextMenu) || !slices.Contains(control.Features, eventKeyReport) {
+			t.Fatal("The stream did not advertise page menus and shortcut reports.")
 		}
 		otherWindow := wire.NewFrameWindow(nil)
 		other := &Viewer{mode: AttachOperate, actor: s.viewer.actor, hub: s.tab.hub, window: otherWindow}
@@ -221,7 +221,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 		pasted = ""
 		stale(s, next)
 		navigateDuringLookup = func() {
-			c.invalidateMenu(CDPEvent{Method: cdpPageFrameNavigated}, pageEvent{FrameID: "child"})
+			c.invalidateFrameInput(CDPEvent{Method: cdpPageFrameNavigated}, pageEvent{FrameID: "child"})
 		}
 		requireOK(t, s.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"right","x":20,"y":30}`)))
 	})
@@ -235,12 +235,12 @@ func TestBrowserMediaEvents(t *testing.T) {
 			URL:    "https://user:pass@example.test/",
 			Text:   strings.Repeat("x", menuTextLimit),
 		}
-		if !s.tab.prepareMenuReport(ctx, menuFrame{frame: "main"}, &report) || report.URL != "" ||
+		if !s.tab.prepareMenuReport(ctx, inputFrame{frame: "main"}, &report) || report.URL != "" ||
 			report.Target != "page" {
 			t.Fatal("An unsafe address reached the client.")
 		}
 		report.Text += "x"
-		if s.tab.prepareMenuReport(ctx, menuFrame{frame: "main"}, &report) {
+		if s.tab.prepareMenuReport(ctx, inputFrame{frame: "main"}, &report) {
 			t.Fatal("An oversized selection reached the client.")
 		}
 		for _, raw := range []string{
@@ -269,7 +269,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 		defer s.tab.control.Close()
 		for _, url := range []string{"one", "two", "three", "four", "missing"} {
 			report := menuReport{URL: "https://e.test/" + url, Target: "image"}
-			if !s.tab.prepareMenuReport(ctx, menuFrame{frame: "main"}, &report) ||
+			if !s.tab.prepareMenuReport(ctx, inputFrame{frame: "main"}, &report) ||
 				slices.Contains(report.Actions, menuSaveImage) != (url == "one") {
 				t.Fatalf("Image %s actions = %v", url, report.Actions)
 			}
@@ -288,7 +288,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 				t,
 				s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":true}`)),
 			)
-			if c.effect(effectPage, nil) != nil {
+			if c.backgroundLink() != nil || c.effect(effectPage, nil) != nil {
 				t.Fatal("An unsolicited page received a cause.")
 			}
 			for _, tc := range []struct {
@@ -296,7 +296,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 				modifiers  int
 				foreground bool
 			}{
-				{"left", 0, true}, {"middle", 0, false}, {"left", 4, false},
+				{"left", 0, true}, {"middle", 0, false}, {"left", 2, false}, {"left", 4, false},
 			} {
 				data, err := json.Marshal(
 					map[string]any{
@@ -308,7 +308,13 @@ func TestBrowserMediaEvents(t *testing.T) {
 				)
 				requireOK(t, err)
 				requireOK(t, s.Handle(ctx, data))
-				first := c.effect(effectPage, nil)
+				first := c.backgroundLink()
+				if tc.foreground {
+					if first != nil {
+						t.Fatal("A background link consumed a foreground click.")
+					}
+					first = c.effect(effectPage, nil)
+				}
 				if first == nil || first.foreground != tc.foreground || first.client != "web" || first.id == "" {
 					t.Fatalf("Page cause = %+v", first)
 				}
@@ -339,7 +345,10 @@ func TestBrowserMediaEvents(t *testing.T) {
 			}
 			requireOK(t, c.Mutate(ctx, agent, func(context.Context, uint64) error { return nil }))
 			requireOK(t, c.Take(ctx, s.viewer.actor))
-			requireOK(t, s.Handle(ctx, click))
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"middle"}`)))
+			if c.backgroundLink() != nil {
+				t.Fatal("A background link used an operator click during an agent action.")
+			}
 			cause := c.effect(effectPage, nil)
 			if cause == nil || cause.actor.Kind != ActorAgent || cause.foreground || c.effect(effectPage, nil) != nil {
 				t.Fatalf("Concurrent causes = %+v", cause)
