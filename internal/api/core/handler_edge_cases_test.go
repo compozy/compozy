@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -2238,6 +2239,101 @@ func dialEventStream(t *testing.T, origin, path string) *websocket.Conn {
 		t.Fatal(err)
 	}
 	return connection
+}
+
+type accountStreamStub struct {
+	core.AccountService
+	subscribe func(string) (account.Subscription, error)
+}
+
+func (s accountStreamStub) Subscribe(after string) (account.Subscription, error) {
+	return s.subscribe(after)
+}
+
+// Invariant: both transports of the account stream resume from the same cursor and send the replay,
+// the live events, and the final eviction event before they end.
+// Owner: shared HTTP/UDS handlers; canonical stream handler edge suite.
+func TestBaseHandlersStreamAccountTransports(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range []struct {
+		name, query, cursor string
+		upgrade             bool
+	}{
+		{name: "Should stream SSE after the sequence parameter", query: "?after_sequence=7", cursor: "7"},
+		{name: "Should stream SSE after the shared cursor", query: "?last_event_id=8&after_sequence=7", cursor: "8"},
+		{name: "Should upgrade after the shared cursor", query: "?last_event_id=8", cursor: "8", upgrade: true},
+		{name: "Should upgrade after the sequence parameter", query: "?after_sequence=7", cursor: "7", upgrade: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			cursors, events, done := make(chan string, 1), make(chan account.Event), make(chan struct{})
+			event := func(id string) account.Event { return account.Event{ID: id, Event: "account_changed"} }
+			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{Account: accountStreamStub{
+				subscribe: func(after string) (account.Subscription, error) {
+					cursors <- after
+					return account.Subscription{
+						Replay: []account.Event{event("9")}, Events: events, Done: done, Close: func() {},
+						Eviction: func() *account.Event { return new(event("11")) },
+					}, nil
+				},
+			}})
+			router := gin.New()
+			router.GET("/account/stream", handlers.StreamAccount)
+			server := httptest.NewServer(router)
+			t.Cleanup(server.Close)
+			go func() {
+				defer close(done)
+				select {
+				case events <- event("10"):
+				case <-t.Context().Done():
+				}
+			}()
+
+			var stream strings.Builder
+			if testCase.upgrade {
+				connection := dialEventStream(t, server.URL, "/account/stream"+testCase.query)
+				for range 3 {
+					_, payload, err := connection.ReadMessage()
+					if err != nil {
+						t.Fatalf("read frame after %q: %v", stream.String(), err)
+					}
+					stream.Write(payload)
+				}
+				if _, payload, err := connection.ReadMessage(); err == nil {
+					t.Fatalf("socket stayed open after eviction: %q", payload)
+				}
+			} else {
+				request, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+					server.URL+"/account/stream"+testCase.query, http.NoBody)
+				if err != nil {
+					t.Fatal(err)
+				}
+				response, err := server.Client().Do(request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = io.Copy(&stream, response.Body)
+				if err := errors.Join(err, response.Body.Close()); err != nil {
+					t.Fatal(err)
+				}
+				if got := response.Header.Get("Content-Type"); !strings.HasPrefix(got, "text/event-stream") {
+					t.Fatalf("content type = %q", got)
+				}
+			}
+			if got := <-cursors; got != testCase.cursor {
+				t.Fatalf("cursor = %q, want %q", got, testCase.cursor)
+			}
+			var ids []string
+			for line := range strings.Lines(stream.String()) {
+				if id, ok := strings.CutPrefix(strings.TrimSpace(line), "id: "); ok {
+					ids = append(ids, id)
+				}
+			}
+			if !slices.Equal(ids, []string{"9", "10", "11"}) {
+				t.Fatalf("event IDs = %v in %q", ids, stream.String())
+			}
+		})
+	}
 }
 
 // Invariant: explicit refresh distinguishes missing branches, unavailable providers and cached facts.

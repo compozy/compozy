@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/runtimemcp"
@@ -23,6 +24,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/vault"
 	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
@@ -142,6 +144,73 @@ func BenchmarkRuntimeExtensionResponse(b *testing.B) {
 	}
 	if err := <-served; !errors.Is(err, io.EOF) {
 		b.Fatalf("responder stopped with %v, want EOF", err)
+	}
+}
+
+// Session lists, facets, and details need the repository of each workspace but none of its resources.
+func BenchmarkRuntimeSessionRepositories(b *testing.B) {
+	_, resolver, home, rows := runtimeRootFixture(b.Context(), b, 1)
+	target := rows[len(rows)-1]
+	for i := range 96 {
+		dir := filepath.Join(target.RootDir, ".compozy", "skills", fmt.Sprintf("skill-%02d", i))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			b.Fatal(err)
+		}
+		body := fmt.Sprintf("---\nname: skill-%02d\ndescription: Benchmark skill\n---\nBody\n", i)
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(body), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	git, err := worktree.NewRealGitRunner(0)
+	if err != nil {
+		b.Fatal(err)
+	}
+	prs := worktree.NewPullRequestService(b.Context(), nil, nil, git, nil)
+	b.Cleanup(prs.Close)
+	adapter := sessionPullRequestAdapter{service: prs, resolver: daemonWorktreeWorkspaceResolver{
+		resolver: resolver, homePaths: home,
+	}}
+	scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+	b.ReportAllocs()
+	for b.Loop() {
+		keys, defaults := adapter.CatalogRepositories(b.Context(), scope, []string{target.ID})
+		if keys[target.ID] != localRepositoryPrefix+target.ID || len(defaults[target.ID]) == 0 {
+			b.Fatalf("keys = %v, defaults = %v", keys, defaults)
+		}
+	}
+}
+
+// One event page of tool calls and results, from the stored rows to the public payloads.
+func BenchmarkRuntimeSessionEventPage(b *testing.B) {
+	output := strings.Repeat("line of tool output\n", 100)
+	rows := make([]store.SessionEvent, 0, 100)
+	for i := range 100 {
+		kind := acp.EventTypeToolCall
+		body := map[string]any{
+			"schema": transcript.CanonicalSchema, "type": kind, "tool_call_id": fmt.Sprintf("call-%d", i/2),
+			"tool_name": "Bash", "tool_input": map[string]any{"command": "go test ./internal/api/core"},
+		}
+		if i%2 == 1 {
+			kind = acp.EventTypeToolResult
+			body["type"], body["tool_result"] = kind, map[string]any{"content": output}
+		}
+		content, err := json.Marshal(body)
+		if err != nil {
+			b.Fatal(err)
+		}
+		rows = append(rows, store.SessionEvent{
+			ID: fmt.Sprintf("evt-%d", i), SessionID: "sess-1", TurnID: "turn-1", Type: kind,
+			Sequence: int64(i + 1), Content: string(content),
+		})
+	}
+	info := &session.Info{ID: "sess-1", Lineage: &store.SessionLineage{RootSessionID: "sess-1"}}
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, event := range core.EnrichDisplayEventPage(b.Context(), nil, "sess-1", rows) {
+			if core.SessionEventPayloadFromEvent(event, info).ID != event.ID {
+				b.Fatal("event payload lost its identifier")
+			}
+		}
 	}
 }
 

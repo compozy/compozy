@@ -70,7 +70,7 @@ func subprocessHealthSnapshot(sess *Session, health subprocess.HealthState) Subp
 	if sess == nil {
 		return snapshot
 	}
-	info := sess.Info()
+	info := sess.identityInfo()
 	if info == nil {
 		return snapshot
 	}

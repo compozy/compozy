@@ -4,9 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 // Exercise warm, file-backed status and full inventory reads on the same durable population.
@@ -120,4 +125,112 @@ func BenchmarkRuntimeCatalogProjection(b *testing.B) {
 			}
 		}
 	})
+}
+
+// Prompt delivery repeats these session reads for each agent event.
+func BenchmarkRuntimePromptEventReads(b *testing.B) {
+	caps := benchmarkSessionCapabilities()
+	commands := make([]store.SessionAdvertisedCommand, 96)
+	for i := range commands {
+		commands[i] = store.SessionAdvertisedCommand{
+			Name: fmt.Sprintf("command-%02d", i), Description: "Run one project command",
+			Input: &store.SessionAdvertisedCommandInput{Hint: "arguments"},
+		}
+	}
+	tools := make([]string, 64)
+	for i := range tools {
+		tools[i] = fmt.Sprintf("compozy__tool_%02d", i)
+	}
+	target := &Session{
+		ID: "session-prompt-reads", AgentName: "coder", Provider: "codex", State: StateActive,
+		ACPSessionID: "acp-prompt-reads", AdvertisedCommands: commands,
+		Lineage: &store.SessionLineage{PermissionPolicy: store.SessionPermissionPolicy{Tools: tools}},
+		ACPCaps: caps, process: NewAgentProcess(AgentProcessOptions{Caps: caps}),
+	}
+	manager := &Manager{}
+	b.Run("Info", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if len(target.Info().AdvertisedCommands) != len(commands) {
+				b.Fatal("snapshot lost commands")
+			}
+		}
+	})
+	b.Run("HookContext", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if hookSessionContext(target).SessionID != target.ID {
+				b.Fatal("hook context lost the session")
+			}
+		}
+	})
+	b.Run("StopCheck", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if manager.discardStoppedPromptEvent(b.Context(), target, "turn", acp.EventTypeAgentMessage) {
+				b.Fatal("active session discarded an event")
+			}
+		}
+	})
+}
+
+// A compaction makes the context read use each usage row for the usage list and for the marker.
+func BenchmarkRuntimeCompactedContextRows(b *testing.B) {
+	const total = 400
+	rows := make([]store.SessionEvent, 0, total)
+	for index := range total {
+		var event acp.AgentEvent
+		switch index {
+		case 100:
+			event = acp.AgentEvent{
+				Type: events.SessionCompactionFired, Raw: []byte(`{"compaction_id":"c1","trigger":"agent"}`),
+			}
+		case 101:
+			event = acp.AgentEvent{Type: acp.EventTypeCompaction, Compaction: &acp.CompactionObservation{
+				CompactionID: "c1", Status: "completed", Terminal: true,
+			}}
+		default:
+			event = acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{
+				ContextUsed: new(int64(index)), ContextSize: new(int64(200000)), TotalTokens: new(int64(100)),
+			}}
+		}
+		event.TurnID, event.Timestamp = fmt.Sprintf("turn-%d", index/10), benchmarkSessionTime
+		content, err := transcript.MarshalAgentEvent(event)
+		if err != nil {
+			b.Fatal(err)
+		}
+		rows = append(rows, store.SessionEvent{
+			Sequence: int64(index + 1), TurnID: event.TurnID, Type: event.Type,
+			Content: content, Timestamp: event.Timestamp,
+		})
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		result, err := contextEventsFromRows(rows)
+		if err != nil || len(result.Usage) != total-2 || len(result.Compactions) != 1 {
+			b.Fatalf("context = %d usage events, %d compactions, %v", len(result.Usage), len(result.Compactions), err)
+		}
+	}
+}
+
+// Each prompt event batch replaces the metadata file of its session.
+func BenchmarkRuntimeSessionMetaWrite(b *testing.B) {
+	meta := store.SessionMeta{
+		ID: "sess-bench", AgentName: "coder", WorkspaceID: "ws-bench", SessionType: "user", State: "active",
+		RuntimeStatus: store.SessionRuntimeReady, CreatedAt: benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
+	}
+	commands := make([]store.SessionAdvertisedCommand, 256)
+	for i := range commands {
+		commands[i] = store.SessionAdvertisedCommand{
+			Name: fmt.Sprintf("command-%03d", i), Description: strings.Repeat("Describe the command. ", 6),
+		}
+	}
+	meta.SetAdvertisedCommands(commands)
+	path := filepath.Join(b.TempDir(), store.SessionMetaName)
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := store.WriteSessionMeta(path, &meta); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

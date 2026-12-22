@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -1820,6 +1821,42 @@ func assertLoopErrorPayloadContains(t *testing.T, payload contract.ErrorPayload,
 	if !strings.Contains(payload.Error, want) {
 		t.Fatalf("error payload = %#v, want error containing %q", payload, want)
 	}
+}
+
+// Invariant: an idle Loop event stream slows its reads to one per second and still delivers a late event.
+func TestStreamLoopRunEventsIdleBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		service := happyLoopService(t)
+		start, reads, delivered := time.Now(), 0, time.Duration(0)
+		service.listLoopRunEventsFn = func(
+			_ context.Context, _, _ string, afterSeq int64, _ store.ReadScope,
+		) ([]contract.LoopRunEventPayload, error) {
+			reads++
+			elapsed := time.Since(start)
+			if afterSeq == 0 && elapsed >= 30*time.Second {
+				delivered = elapsed
+				return []contract.LoopRunEventPayload{{ID: "evt-1", Seq: 1, Kind: "status_changed"}}, nil
+			}
+			if afterSeq == 1 {
+				cancel()
+			}
+			return nil, nil
+		}
+		_, engine := newLoopHandlerFixture(t, "httpapi", service)
+		request := httptest.NewRequestWithContext(
+			ctx, http.MethodGet, "/workspaces/ws-1/loop-runs/run-1/events", http.NoBody,
+		)
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, request)
+		if !strings.Contains(response.Body.String(), "id: 1\n") || delivered > 31*time.Second {
+			t.Fatalf("late event arrived after %s: %q", delivered, response.Body.String())
+		}
+		if reads > 45 {
+			t.Fatalf("event reads = %d in 30 idle seconds, want at most 45", reads)
+		}
+	})
 }
 
 func newLoopHandlerFixture(

@@ -94,7 +94,7 @@ func (s *Session) infoLocked() *Info {
 		ACPSessionID:             s.ACPSessionID,
 		ACPCaps:                  acpCaps,
 		ACPCapsKnown:             acpCapsKnown,
-		AdvertisedCommands:       store.CloneSessionAdvertisedCommands(s.AdvertisedCommands),
+		AdvertisedCommands:       s.advertisedCommandsViewLocked(),
 		Liveness:                 store.CloneSessionLivenessMeta(s.Liveness),
 		SoulSnapshotID:           s.SoulSnapshotID,
 		SoulDigest:               s.SoulDigest,
@@ -117,10 +117,76 @@ func (s *Session) infoLocked() *Info {
 	}
 }
 
+// currentState reads the state without an Info snapshot. Prompt delivery calls it for each event.
+func (s *Session) currentState() State {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.State
+}
+
+// currentAgentName reads the agent name without an Info snapshot.
+func (s *Session) currentAgentName() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.AgentName
+}
+
+// currentACPSessionID reads the provider session without an Info snapshot.
+func (s *Session) currentACPSessionID() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.ACPSessionID
+}
+
+// identityInfo returns only the identity, state, and lineage links of a session. The lineage has no
+// permission policy, and capabilities, commands, liveness, and attention stay zero.
+func (s *Session) identityInfo() *Info {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	links := store.SessionLineage{}
+	if s.Lineage != nil {
+		links = *s.Lineage
+		links.PermissionPolicy = store.SessionPermissionPolicy{}
+	}
+	return &Info{
+		ID:             s.ID,
+		ProfileID:      s.ProfileID,
+		Name:           s.Name,
+		AgentName:      s.AgentName,
+		WorkspaceID:    s.WorkspaceID,
+		Workspace:      s.Workspace,
+		WorktreeID:     s.WorktreeID,
+		Type:           normalizeSessionType(s.Type),
+		Lineage:        store.NormalizeSessionLineage(s.ID, &links),
+		State:          s.State,
+		ACPSessionID:   s.ACPSessionID,
+		SoulSnapshotID: s.SoulSnapshotID,
+		SoulDigest:     s.SoulDigest,
+		CreatedAt:      s.CreatedAt,
+		UpdatedAt:      s.UpdatedAt,
+	}
+}
+
+// summaryInfo returns the snapshot without capabilities and advertised commands.
+func (s *Session) summaryInfo() *Info {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.infoSummaryLocked()
+}
+
 // capsPermissionModeDegraded reads only the degradation bit without cloning ConfigOptions.
 func (p *AgentProcess) capsPermissionModeDegraded() (bool, bool) {
 	if p == nil {
 		return false, false
+	}
+	if native, ok := p.native.(*acp.AgentProcess); ok && native != nil {
+		return native.PermissionModeDegraded(), true
 	}
 	if p.capsSnapshotFn != nil {
 		return p.capsSnapshotFn().PermissionModeDegraded, true
@@ -240,7 +306,7 @@ func (s *Session) hydrateLiveDetails(info *Info) {
 	}
 	busyInput := s.busyInputStateLocked(acpCaps)
 	effectivePerms := reportedPermissionMode(s.EffectivePermissions, acpCaps.PermissionModeDegraded)
-	commands := store.CloneSessionAdvertisedCommands(s.AdvertisedCommands)
+	commands := s.advertisedCommandsViewLocked()
 	s.mu.RUnlock()
 
 	info.ACPCaps = acpCaps
