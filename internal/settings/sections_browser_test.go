@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
@@ -30,6 +31,7 @@ func TestGeneralSettingsBrowser(t *testing.T) {
 		before := read()
 		want := *before.General.Settings.Browser
 		want.DefaultRuntime = "headless"
+		want.HumanControlTimeout = 5 * time.Second
 		want.LinkTarget = "system"
 		want.TerminalOpen = true
 		want.SearchEngine = "custom"
