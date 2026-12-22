@@ -13,6 +13,7 @@ import { UIProvider } from "@compozy/ui";
 import type { OperationResponse } from "@/lib/api-contract";
 import { renderWithTopbar } from "@/test/render-with-topbar";
 import { settingsGeneralSectionFixture } from "@/systems/settings/mocks/fixtures";
+import { browserStatusFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { BrowserSettingsPage } from "../-browser-settings-page";
 import { browserSettingsApi } from "../-browser-settings-api";
 
@@ -61,7 +62,7 @@ const clearPreview: OperationResponse<"browserProfileClearPreview", 200> = {
   deleted: false,
   partial: false,
 };
-const engineStatus: OperationResponse<"browserStatus", 200> = {
+const engineStatus = browserStatusFixture({
   active_tabs: 0,
   desktop_bridge: true,
   dev_servers: [],
@@ -73,7 +74,7 @@ const engineStatus: OperationResponse<"browserStatus", 200> = {
     bytes_downloaded: 0,
     bytes_total: 0,
   },
-};
+});
 const importSources: OperationResponse<"browserImportSources", 200> = {
   sources: [
     {

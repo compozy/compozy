@@ -11,6 +11,7 @@ import { HeadlessBrowserSurface } from "../headless-browser-surface";
 import { BrowserPagePrompts } from "../browser-page-prompts";
 import { useDesktopPage } from "../../hooks/use-desktop-page";
 import { promptFixtures } from "../../mocks/browser-window-fixtures";
+import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 import { BrowserTabDrawer } from "../browser-tab-drawer";
 import userEvent from "@testing-library/user-event";
@@ -28,7 +29,7 @@ import { BrowserWindowSkeleton } from "../browser-window-skeleton";
 import { BrowserViewportState } from "../browser-viewport-state";
 
 beforeEach(() => {
-  vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
+  vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -89,7 +90,7 @@ const app: BrowserWindowAppProps = {
   onOpenVault: vi.fn(),
   onOpenStart: vi.fn(),
 };
-const tab: BrowserTab = {
+const tab = browserTabFixture({
   tab_id: "brw_1",
   browser_profile: "default",
   control: {
@@ -106,7 +107,7 @@ const tab: BrowserTab = {
   url: "https://shop.example",
   vault_tainted: false,
   runtime: "headless",
-};
+});
 it("retains the surface after a failed refresh and removes it when access expires", async () => {
   const client = new QueryClient();
   const queryKey = browserKeys.tab(app, tab.tab_id);
@@ -192,7 +193,7 @@ function WindowTabLabel() {
 it("keeps a protected dormant tab private and inactive in a read-only window", async () => {
   const client = new QueryClient();
   const saved: BrowserTab = { ...tab, state: "dormant", runtime: "auto", vault_tainted: true };
-  vi.mocked(browserApi.list).mockResolvedValue({ tabs: [saved], next_cursor: "" });
+  vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([saved]));
   const get = vi.spyOn(browserApi, "get");
   const view = (focused: boolean) => (
     <QueryClientProvider client={client}>
@@ -217,7 +218,7 @@ it("resumes the focused foreground tab once on a cold restore", async () => {
     state: "dormant",
     origin: { creator_kind: "human", background: false },
   };
-  vi.mocked(browserApi.list).mockResolvedValue({ tabs: [saved], next_cursor: "" });
+  vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([saved]));
   const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...tab, state: "ready" });
   const open = vi.spyOn(browserApi, "open");
   render(
@@ -237,7 +238,7 @@ it("resumes the focused foreground tab once on a cold restore", async () => {
 it.each(["Retry", "refocus"])("keeps a failed resume inactive until %s", async action => {
   const client = new QueryClient();
   const saved: BrowserTab = { ...tab, state: "dormant" };
-  vi.mocked(browserApi.list).mockResolvedValue({ tabs: [saved], next_cursor: "" });
+  vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([saved]));
   const resume = createDeferred<BrowserTab>();
   const get = vi
     .spyOn(browserApi, "get")
@@ -287,8 +288,8 @@ it.each(["Reopen", "tab selection"])(
     };
     vi.mocked(browserApi.list).mockImplementation(async (_scope, filters) =>
       filters?.cursor
-        ? { tabs: [saved], next_cursor: "" }
-        : { tabs: [{ ...tab, tab_id: "brw_0" }], next_cursor: "brw_0" }
+        ? browserTabPageFixture([saved])
+        : browserTabPageFixture([{ ...tab, tab_id: "brw_0" }], { next_cursor: "brw_0" })
     );
     const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...tab, state: "ready" });
     const open = vi.spyOn(browserApi, "open");
@@ -666,10 +667,9 @@ it.each([
 it("explains a streamed tab and confirms the switch before moving any tabs", async () => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
   const change = vi.spyOn(browserApi, "runtime");
-  vi.mocked(browserApi.list).mockResolvedValue({
-    next_cursor: "",
-    tabs: [tab, { ...tab, tab_id: "brw_2" }],
-  });
+  vi.mocked(browserApi.list).mockResolvedValue(
+    browserTabPageFixture([tab, { ...tab, tab_id: "brw_2" }])
+  );
   displayTab({ ...tab, runtime_reason: "desktop_unavailable" });
   await screen.findByText(/desktop app was unavailable/);
   await userEvent.click(screen.getByRole("button", { name: "Use this computer" }));
@@ -1287,10 +1287,13 @@ it("counts dormant tabs from the profile preview before clearing data", async ()
   const pending = createDeferred<typeof clearPreview>();
   const preview = vi.spyOn(browserApi, "previewProfileClear").mockReturnValue(pending.promise);
   const clear = vi.spyOn(browserApi, "clearProfile");
-  vi.mocked(browserApi.list).mockResolvedValue({
-    next_cursor: "",
-    tabs: [tab, { ...tab, tab_id: "brw_2" }, { ...tab, tab_id: "brw_3", browser_profile: "other" }],
-  });
+  vi.mocked(browserApi.list).mockResolvedValue(
+    browserTabPageFixture([
+      tab,
+      { ...tab, tab_id: "brw_2" },
+      { ...tab, tab_id: "brw_3", browser_profile: "other" },
+    ])
+  );
   displayTab(tab);
   await userEvent.click(await screen.findByRole("button", { name: "More" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: "Clear cookies and cache" }));
@@ -1330,7 +1333,7 @@ it.each([
 
 it("shows every profile blocker and the daemon's partial counts after a failed clear", async () => {
   vi.spyOn(browserApi, "previewProfileClear").mockResolvedValue(clearPreview);
-  vi.mocked(browserApi.list).mockResolvedValue({ next_cursor: "", tabs: [tab] });
+  vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([tab]));
   const detail = {
     id: "default",
     affected_tabs: 4,
