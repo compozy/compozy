@@ -29,6 +29,7 @@ rows:
 
 - Frontmatter keys: `title`, `summary`, `lang`. All are required. `summary` is one or two sentences. `lang` is a BCP 47 tag, such as `en` or `pt-BR`.
 - Blocks before the first H1 are the lead of the page. Use one `spec:facts` block and optionally one `spec:strip` block there.
+- After the first H1, put all text in a section. The tool rejects text between a later H1 and its first H2.
 - Each H1 is a group of the table of contents. Each H2 is a section. H3 and deeper are prose headings inside a section.
 - Each H2 has an `{#id source="..."}` attribute. `source` is a space-separated list of paths in the spec directory. Each path has an optional heading anchor, such as `_spec.md#business-rules` or `adrs/adr-001.md`. The tool rejects a missing file or heading, and a path outside the spec directory. When an anchor does not resolve, the error lists the valid anchors of that file. When the file has more than 20, the error lists the 8 nearest.
 - An anchor follows the GitHub rule. Write the heading text in lowercase and keep letters, digits, `_` and `-`, accents included. Change each space to `-` and remove other punctuation. A repeated heading gets `-1`, `-2` and so on. For example, `## Regras de negócio` is `_spec.md#regras-de-negócio`, and its second occurrence is `_spec.md#regras-de-negócio-1`. An explicit heading ID stays as written.
@@ -235,7 +236,7 @@ ADRs in plain words: what the spec chose, why, and what it dropped. Use it in a 
     - { text: Undo and redo until the next message, why: It adds a third state, "rewind pending". }
 ```
 
-Fields: `adr`, `title`, `chosen`, `why`, `dropped` (`text`, `why`).
+Fields: `adr`, `title`, `chosen`, `why`, `dropped` (`text`, `why`). Each `adr` must have a file in `adrs/`.
 
 ### `spec:tabs`
 
