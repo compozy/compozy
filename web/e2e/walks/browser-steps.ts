@@ -178,6 +178,26 @@ export async function expectPicture(browser: Locator): Promise<void> {
   await expect(browser.getByText("Connecting…")).toHaveCount(0);
 }
 
+/**
+ * Watches a page while an alert is open. The page can need 3 seconds to attach. After that, a
+ * connection status on it is a lost stream. A lost stream shows its status only for a moment, so
+ * one check at the end does not find it.
+ */
+export async function expectConnected(
+  browser: Locator,
+  status: RegExp,
+  watchMs: number
+): Promise<void> {
+  const started = Date.now();
+  const seen: number[] = [];
+  while (Date.now() - started < watchMs) {
+    const elapsed = Date.now() - started;
+    if (elapsed > 3_000 && (await browser.getByText(status).count()) > 0) seen.push(elapsed);
+    await browser.page().waitForTimeout(100);
+  }
+  expect(seen, "The times in ms with a connection status on the page").toEqual([]);
+}
+
 /** No question before the close, and no message after it. */
 export async function expectQuiet(page: Page): Promise<void> {
   await expect(page.getByRole("dialog").or(page.getByRole("alertdialog"))).toHaveCount(0);

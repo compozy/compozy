@@ -13,7 +13,14 @@ import { showTab } from "../fixtures/os-shell-wm";
 import type { BrowserRuntime } from "../fixtures/runtime";
 import { settingsOperatorSelectors } from "../fixtures/selectors";
 
-import { browserClient, openProject, selectPage, showPage, stripTabs } from "./browser-steps";
+import {
+  browserClient,
+  expectConnected,
+  openProject,
+  selectPage,
+  showPage,
+  stripTabs,
+} from "./browser-steps";
 import {
   browserSubagentRuntimeOptions,
   startDelegatingAgent,
@@ -57,6 +64,7 @@ test.afterEach(async () => {
 
 const b = (key: string, values?: Record<string, string | number>) =>
   pt(`browser/browser_${key}`, values);
+const connection = new RegExp(`^(?:${b("connecting")}|${b("reconnecting")})$`);
 const button = (scope: Page | Locator, name: string) =>
   scope.getByRole("button", { name, exact: true });
 
@@ -380,15 +388,18 @@ for (const screen of screens) {
       action: "click",
       selector: "#confirm",
     });
-    await walk.observe("open alert · page", "The page shows in 3 s", appPage, async () => {
+    // An alert stops the pictures of its page. The operator must not read this as a lost connection.
+    await walk.observe("open alert · page", "The page stays connected", appPage, async () => {
       expect(toolOutput(answer)).toMatchObject({ dialog_pending: true });
       await selectPage(browser, confirm);
-      await expectInThreeSeconds(() => showsColor(browser, purple));
+      await expectConnected(browser, connection, 12_000);
     });
     await surface(walk, appPage, "waiting dialog", "The tab asks for the answer", async () => {
       await expect(browserStripTab(browser, confirm).getByRole("tab")).toHaveAccessibleName(
         new RegExp(b("need_dialog"))
       );
+      // A click closes the tooltip of the tab. It opens again only when the pointer comes back.
+      await browser.getByRole("combobox", { name: b("address") }).hover();
       await browserStripTab(browser, confirm).hover();
       await expect(appPage.getByText(new RegExp(b("need_dialog"))).last()).toBeVisible();
     });
@@ -407,6 +418,11 @@ for (const screen of screens) {
     });
     await surface(walk, appPage, "answer the alert", "The dialog has its answer", async () => {
       await expect(question).toBeVisible();
+    });
+    await walk.observe("after the answer", "The page shows in 3 s", appPage, async () => {
+      await button(appPage.getByRole("dialog"), "OK").click();
+      await expectInThreeSeconds(() => showsColor(browser, purple));
+      await expect(browser.getByText(connection)).toHaveCount(0);
     });
   });
 

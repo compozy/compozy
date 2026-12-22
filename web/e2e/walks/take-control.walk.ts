@@ -16,6 +16,7 @@ import {
 } from "../fixtures/browser-agent";
 import type { BrowserRuntime, RuntimePaths } from "../fixtures/runtime";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
+import { expectConnected } from "./browser-steps";
 import { browserButton } from "./session-browser";
 import { expect, test as base } from "./walk";
 import { createDeferred } from "@/test/event-recorder";
@@ -622,9 +623,13 @@ for (const kind of ["login", "dialog", "file_chooser", "annotation"] as const) {
       "The operator keeps control past 30 seconds. The refusal names the hold.",
       appPage,
       async () => {
-        const wait = toolOutput<{ matched: boolean; elapsed_ms: number }>(
-          await waitUntilFree(c.peer, id, 31000)
-        );
+        const [free] = await Promise.all([
+          waitUntilFree(c.peer, id, 31000),
+          kind === "dialog"
+            ? expectConnected(c.browser, /^(?:Connecting|Reconnecting)…$/, 25_000)
+            : undefined,
+        ]);
+        const wait = toolOutput<{ matched: boolean; elapsed_ms: number }>(free);
         expect(wait.matched).toBe(false);
         expect(wait.elapsed_ms).toBeGreaterThan(30000);
         const result = await c.peer.call("control", { tab_id: id, action: "take" });
