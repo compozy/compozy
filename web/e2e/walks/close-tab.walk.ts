@@ -1,4 +1,4 @@
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 
 import {
   browserPageOnScreen,
@@ -112,6 +112,12 @@ function closeRequests(page: Page) {
     if (request.method() === "POST" && manyCloses.test(pathname)) requests.push(pathname);
   });
   return requests;
+}
+
+/** The picture of a page is on screen, so the image of the observation proves the page. */
+async function expectPicture(browser: Locator) {
+  await expect(browser.getByLabel("Browser page", { exact: true })).toBeVisible();
+  await expect(browser.getByText("Connecting…")).toHaveCount(0);
 }
 
 const refuse = (route: Route) =>
@@ -231,6 +237,7 @@ test("a page in each state with the shortcut", async ({ appPage, runtime, walk }
     await expect(browserStripTab(browser, tabId)).toHaveCount(0);
     await expect.poll(async () => client.find(tabId)).toBeUndefined();
     await expectQuiet(appPage);
+    await expectPicture(browser);
   };
 
   await selectPage(browser, waited);
@@ -421,6 +428,7 @@ test("the window, the strip and a second client", async ({
         await expect(stripTab(link, cart)).toHaveAttribute("aria-selected", "true");
         await expect(addressField(link)).toHaveValue(site.url("/cart"));
         await expect.poll(async () => (await client.list()).map(tab => tab.tab_id)).toEqual([cart]);
+        await browserPageOnScreen(link, blue);
       }
     );
   } finally {
@@ -473,13 +481,16 @@ test("pop-ups that close", async ({ appPage, runtime, walk }) => {
   await clickBrowserRow(await browserPageOnScreen(browser, blue), 1);
   await walk.observe(
     "18",
-    "A pop-up to an address that the guard denies closes, and Browser says that it blocked it",
+    "A pop-up to an address that the guard denies closes. A mark in the address field names it",
     appPage,
     async () => {
-      await expect(browser.getByText("The browser blocked this popup.")).toBeVisible();
-      await expect(browserStripTab(browser, home)).toHaveCount(1);
+      await browser.getByRole("button", { name: "1 pop-up blocked" }).click();
+      const menu = appPage.getByRole("menu").filter({ hasText: "1 pop-up blocked" });
+      await expect(menu).toContainText(new URL(daemon).host);
+      await expect(stripOrder(browser)).resolves.toEqual([home]);
     }
   );
+  await appPage.keyboard.press("Escape");
   const blocked = async () =>
     (await client.list({ closed: "true" })).find(tab => !known.has(tab.tab_id))?.tab_id;
   await expect.poll(blocked).toBeTruthy();
@@ -754,6 +765,7 @@ test("what a reopen returns", async ({ appPage, runtime, walk }) => {
       await expect(stripTab(browser, stock)).toHaveAttribute("aria-selected", "true");
       await expect(browserStripTab(browser, secret)).toHaveCount(0);
       expect((await client.list({ closed: "true" })).map(tab => tab.tab_id)).not.toContain(secret);
+      await expectPicture(browser);
     }
   );
 });
@@ -904,6 +916,7 @@ test("two groups, a partial failure and a read-only view", async ({ appPage, run
     async () => {
       await expect(name("Checkout reviewer", "1 tab")).toBeVisible();
       expect(await groupColor(browser, "Checkout reviewer")).toBe(color);
+      await expectPicture(browser);
     }
   );
 
@@ -921,16 +934,26 @@ test("two groups, a partial failure and a read-only view", async ({ appPage, run
   await expect(browser).toBeVisible();
   const requests = closeRequests(appPage);
   await stripTab(browser, second[0] ?? "").click();
-  await appPage.keyboard.press(closeKeys);
   await walk.observe(
-    "13 and 43",
-    "A read-only view has no ×, Close group is disabled and the shortcut closes no page",
+    "43",
+    "A read-only view has no × on a page, and Close group is disabled",
     appPage,
     async () => {
       await browserStripTab(browser, second[0] ?? "").hover();
       await expect(browser.getByRole("button", { name: "Close tab" })).toHaveCount(0);
       await name("Contrast reviewer", "2 tabs").click({ button: "right" });
       await expect(appPage.getByRole("menuitem", { name: "Close group" })).toBeDisabled();
+    }
+  );
+  await appPage.keyboard.press("Escape");
+  await stripTab(browser, second[0] ?? "").click();
+  await appPage.keyboard.press(closeKeys);
+  await walk.observe(
+    "13",
+    "In a read-only view, the shortcut sends no close request for a page. It closes the window",
+    appPage,
+    async () => {
+      await expect(browser).toHaveCount(0);
       expect(requests).toEqual([]);
       expect(await client.list()).toHaveLength(3);
     }
@@ -970,8 +993,8 @@ test("the archive of a session", async ({ appPage, runtime, walk }) => {
   await appPage.goto(runtime.url(`/agents/${shopper}/sessions/${shop.sessionId}`), {
     waitUntil: "domcontentloaded",
   });
-  // The Browser is still open beside the session.
-  await expect(stripTab(browser, cart)).toHaveAttribute("aria-selected", "true");
+  // The Browser beside the session still shows the closed page of the link.
+  await selectPage(browser, cart);
 
   await shop.close();
   agent = undefined;
