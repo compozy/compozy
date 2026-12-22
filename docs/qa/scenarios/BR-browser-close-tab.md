@@ -70,9 +70,13 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
 27. Verify that the newest page returns first. Compare the tab ID, address, zoom, viewport, group and position of each page.
 28. Verify that the form text does not return.
 29. Close the last page and its window. Press the shortcut. Verify that the window and the page return.
+    - In a new session, open only a private page. Close it and its window.
+      Press the shortcut once. Verify that the Browser window returns on Start without the private page.
+    - Close the last page and its window in one project. Switch to another project.
+      Press the shortcut once. Verify that the Browser from the first project stays closed.
 30. Close a page and reopen it at once. Wait 10 seconds. Verify that the page stays open.
 31. Close a private page and press the shortcut. Verify that the next persistent page returns.
-32. Press the shortcut when the Browser has no page to return. Verify that nothing changes.
+32. Focus an open Browser that has no page to return. Press the shortcut and verify that nothing changes.
 33. Repeat steps 2, 19 and 26 on a Remote Computer and with a page in the desktop app.
 
 **Tab strip**
