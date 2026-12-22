@@ -36,9 +36,18 @@ func browserTab(row sqlcgen.BrowserTab) BrowserTab {
 		row.CreatorKind = "human"
 	}
 	return BrowserTab{
-		AnchorSessionID: row.AnchorSessionID, HomeSessionID: row.HomeSessionID, OpenerTabID: row.OpenerTabID.String,
-		ClosedAt: row.ClosedAt, ShelvedAt: row.ShelvedAt, CloseReason: row.CloseReason, Revision: row.Revision, Life: row.Life,
-		Position: row.Position, Pinned: row.Pinned != 0, Muted: row.Muted != 0, FaviconURL: row.FaviconUrl,
+		AnchorSessionID:       row.AnchorSessionID,
+		HomeSessionID:         row.HomeSessionID,
+		OpenerTabID:           row.OpenerTabID.String,
+		ClosedAt:              row.ClosedAt,
+		ShelvedAt:             row.ShelvedAt,
+		CloseReason:           row.CloseReason,
+		Revision:              row.Revision,
+		Life:                  row.Life,
+		Position:              row.Position,
+		Pinned:                row.Pinned != 0,
+		Muted:                 row.Muted != 0,
+		FaviconURL:            row.FaviconUrl,
 		UpdatedAt:             row.UpdatedAt,
 		CreatedAt:             row.CreatedAt,
 		Background:            row.Background.Valid && row.Background.Int64 != 0,
@@ -81,8 +90,14 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 				return err
 			}
 			return q.InsertBrowserTab(ctx, sqlcgen.InsertBrowserTabParams{
-				AnchorSessionID: tab.AnchorSessionID, HomeSessionID: tab.HomeSessionID, OpenerTabID: browserOptionalString(tab.OpenerTabID),
-				Position: tab.Position, Pinned: boolInteger(tab.Pinned), Muted: boolInteger(tab.Muted), FaviconUrl: tab.FaviconURL, ShelvedAt: tab.ShelvedAt,
+				AnchorSessionID:       tab.AnchorSessionID,
+				HomeSessionID:         tab.HomeSessionID,
+				OpenerTabID:           browserOptionalString(tab.OpenerTabID),
+				Position:              tab.Position,
+				Pinned:                boolInteger(tab.Pinned),
+				Muted:                 boolInteger(tab.Muted),
+				FaviconUrl:            tab.FaviconURL,
+				ShelvedAt:             tab.ShelvedAt,
 				ID:                    tab.ID,
 				ProfileID:             tab.ProfileID,
 				BrowserProfile:        tab.BrowserProfile,
@@ -151,7 +166,11 @@ func (d *DB) ListOpenBrowserTabs(ctx context.Context, profile string) ([]Browser
 func (d *DB) TaintBrowserTab(ctx context.Context, profile, id, refs string) (bool, error) {
 	err := d.writeOpenBrowserTab(ctx, profile, id, func(ctx context.Context, q *sqlcgen.Queries, tab BrowserTab) error {
 		return browserRevisionResult(q.TaintBrowserTab(ctx, sqlcgen.TaintBrowserTabParams{
-			ID: id, ProfileID: profile, Revision: tab.Revision, TaintedSecretRefsJson: refs, UpdatedAt: time.Now().UnixMilli(),
+			ID:                    id,
+			ProfileID:             profile,
+			Revision:              tab.Revision,
+			TaintedSecretRefsJson: refs,
+			UpdatedAt:             time.Now().UnixMilli(),
 		}))
 	})
 	if errors.Is(err, sql.ErrNoRows) {
