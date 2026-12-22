@@ -377,3 +377,21 @@ func (options *moveGitOptions) configureCommand(cmd *exec.Cmd) {
 		)
 	}
 }
+
+// GitBudgetStreamRunner streams output under a caller budget. RunStreaming always
+// uses the runner default, and Run caps output at 1 MiB.
+type GitBudgetStreamRunner interface {
+	RunStreamingWithTimeout(context.Context, string, time.Duration, GitOutputHandler, ...string) ([]byte, []byte, error)
+}
+
+var _ GitBudgetStreamRunner = (*RealGitRunner)(nil)
+
+func (r *RealGitRunner) RunStreamingWithTimeout(
+	ctx context.Context,
+	dir string,
+	timeout time.Duration,
+	output GitOutputHandler,
+	args ...string,
+) ([]byte, []byte, error) {
+	return r.runCommand(ctx, dir, "", "", output, timeout, nil, args...)
+}

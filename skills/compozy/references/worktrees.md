@@ -58,6 +58,22 @@ Boot reconciliation settles an interrupted record the same way. `git worktree ad
 failure instead leaves a usable `ready` record with `setup_state=failed`.
 `compozy worktree cancel <ref>` applies only while creation is pending.
 
+A child checkout with base `caller_head`, such as an `own` Swarm member, can share the disk blocks of
+unchanged files with the caller's checkout. This works on macOS with APFS, and on Linux with btrfs or
+XFS with reflink (not measured on Linux). Other systems, other bases and all other worktrees use plain
+Git. The content always equals the commit: uncommitted changes and untracked files of the caller are
+not shared. On macOS, a shared file keeps the modification time and extended attributes of the caller's
+file, and the `post-checkout` hook receives `GIT_DIR`, as after `git checkout` in a linked worktree.
+`du` counts the full size because it does not detect shared blocks.
+
+Each such creation logs `worktree child checkout ready` at INFO. `method` is `clone` (with
+`cloned_files` and `git_files`) or `git` (with `reason`): `disabled`, `unsupported_platform`,
+`unsupported_filesystem`, `donor_unavailable`, `sparse_checkout`, `object_format`, `line_endings`,
+`index_version`, `path_collision` (two paths differ only in case or Unicode form) or
+`clone_failed`. A reason is not a failure: Git completed the checkout. Turn sharing off with
+`worktrees.clone_child_checkouts = false` in the user or workspace scope. Creation does not read a
+value from a profile scope.
+
 ## Exit Plan And Actions
 
 Read `compozy worktree exit <ref> -o json` before mutating Git state. The daemon-computed plan is the
@@ -233,7 +249,7 @@ escape-like sequences and Unicode in configured directory names are preserved.
 `[worktrees]` controls new managed placement, per-run branch namespace, bootstrap copy/setup, and
 discovery freshness. Defaults are empty `root` (resolved under `$COMPOZY_HOME/worktrees`), `run/`,
 empty `copy_list`, `setup_command` and `teardown_command`, `10m` setup and teardown timeouts,
-and `30s` discovery TTL. All apply live to
+`30s` discovery TTL and `clone_child_checkouts = true`. All apply live to
 later operations; existing paths and accepted decisions do not move. Read
 `references/configuration.md` in full before changing them. Loop and orchestration policies remain in
 `references/loops.md` and `references/tasks-and-orchestration.md`.

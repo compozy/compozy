@@ -3,12 +3,14 @@ package worktree
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1468,4 +1470,280 @@ func containsCommandPrefix(commands []string, prefix string) bool {
 		}
 	}
 	return false
+}
+
+func TestCloneCheckoutChoice(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"disabled", "unsupported_platform", "unsupported_filesystem", "donor_unavailable", "sparse_checkout", "object_format", "line_endings", "no_donor"} {
+		t.Run("Should preserve plain Git for "+reason, func(t *testing.T) {
+			t.Parallel()
+			if runtime.GOOS != "darwin" && runtime.GOOS != "linux" && reason != "disabled" && reason != "no_donor" &&
+				reason != "unsupported_platform" {
+				t.Skip("platform always uses Git")
+			}
+			settings := config.DefaultWorktreesConfig()
+			if reason == "disabled" {
+				settings.CloneChildCheckouts = false
+			}
+			f := newCreateTestFixture(t, settings)
+			if err := os.WriteFile(
+				filepath.Join(f.commonDir, "HEAD"),
+				[]byte("ref: refs/heads/main\n"),
+				0o600,
+			); err != nil {
+				t.Fatal(err)
+			}
+			previous := f.runner.run
+			f.runner.run = func(call gitInvocation) gitResponse {
+				command := strings.Join(call.args, " ")
+				switch command {
+				case "rev-parse --show-toplevel":
+					if reason == "donor_unavailable" {
+						return gitResponse{err: os.ErrNotExist}
+					}
+					return gitResponse{stdout: []byte(f.workspace.Root)}
+				case "config --bool core.sparseCheckout":
+					value := "false"
+					if reason == "sparse_checkout" {
+						value = "true"
+					}
+					return gitResponse{stdout: []byte(value)}
+				case "rev-parse --show-object-format":
+					value := "sha1"
+					if reason == "object_format" {
+						value = "sha256"
+					}
+					return gitResponse{stdout: []byte(value)}
+				case "config --bool core.autocrlf":
+					value := "false"
+					if reason == "line_endings" {
+						value = "true"
+					}
+					return gitResponse{stdout: []byte(value)}
+				case "config --get core.eol":
+					return gitResponse{}
+				}
+				return previous(call)
+			}
+			f.service.cloneFile = func(string, string) error {
+				if reason == "unsupported_platform" {
+					return errCloneUnsupported
+				}
+				return os.ErrPermission
+			}
+			donor := f.workspace.Root
+			if reason == "no_donor" {
+				donor = ""
+			}
+			item := Worktree{ID: "wt-choice", Path: filepath.Join(f.worktreesRoot, "choice"), Branch: "choice"}
+			if err := f.service.addCheckout(t.Context(), f.workspace, item, donor); err != nil {
+				t.Fatal(err)
+			}
+			commands := invocationCommands(f.runner.invocations())
+			addCount := 0
+			for _, call := range f.runner.invocations() {
+				if len(call.args) >= 2 && call.args[0] == "worktree" && call.args[1] == "add" {
+					addCount++
+				}
+				for _, forbidden := range []string{"read-tree", "reset", "--no-checkout"} {
+					if slices.Contains(call.args, forbidden) {
+						t.Fatalf("unexpected command: %v", call.args)
+					}
+				}
+			}
+			if addCount != 1 {
+				t.Fatalf("worktree add count = %d", addCount)
+			}
+			if !slices.Contains(commands, "worktree add "+item.Path+" choice") {
+				t.Fatalf("commands=%v", commands)
+			}
+			logs := f.logs.String()
+			if reason == "no_donor" {
+				if strings.Contains(logs, "worktree child checkout ready") {
+					t.Fatal(logs)
+				}
+			} else if !strings.Contains(logs, `"reason":"`+reason+`"`) {
+				t.Fatal(logs)
+			}
+		})
+	}
+	t.Run("Should reject an expired budget before invoking a runner", func(t *testing.T) {
+		t.Parallel()
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		ctx, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))
+		defer cancel()
+		_, _, err := f.service.checkoutCommand(ctx, f.workspace.Root, false, "status")
+		if !errors.Is(err, context.DeadlineExceeded) || len(f.runner.invocations()) != 0 {
+			t.Fatalf("err=%v calls=%v", err, f.runner.invocations())
+		}
+	})
+}
+
+type cloneCommandRunner struct {
+	*RealGitRunner
+	before func(context.Context, string, []string) error
+}
+
+func (r *cloneCommandRunner) RunWithTimeout(
+	ctx context.Context,
+	dir string,
+	timeout time.Duration,
+	args ...string,
+) ([]byte, []byte, error) {
+	if r.before != nil {
+		if err := r.before(ctx, dir, args); err != nil {
+			return nil, nil, err
+		}
+	}
+	return r.RealGitRunner.RunWithTimeout(ctx, dir, timeout, args...)
+}
+
+func TestCloneCheckoutErrors(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve an existing probe directory", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		item := Worktree{ID: "existing", Path: filepath.Join(root, "checkout")}
+		probe := filepath.Join(root, ".compozy-clone-probe-"+item.ID)
+		if err := os.Mkdir(probe, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(probe, "preserved")
+		const content = "existing probe content"
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		service := &Service{}
+		if _, err := service.probeClone(item, root); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("probe error = %v, want file exists", err)
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil || string(raw) != content {
+			t.Fatalf("probe content = %q, error = %v", raw, err)
+		}
+	})
+	for _, scenario := range []string{"reset", "budget", "killed_budget", "parent", "index_version"} {
+		t.Run("Should handle clone "+scenario, func(t *testing.T) {
+			t.Parallel()
+			if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+				t.Skip("clone path requires Unix")
+			}
+			f := newMoveFixture(t)
+			settings := config.DefaultWorktreesConfig()
+			if scenario == "budget" {
+				settings.CheckoutTimeout = 2 * time.Second
+			}
+			if scenario == "killed_budget" {
+				settings.CheckoutTimeout = 10 * time.Second
+			}
+			runner := &cloneCommandRunner{RealGitRunner: f.runner}
+			logs := &lockedLogBuffer{}
+			service := f.service(runner, settings, WithLogger(slog.New(slog.NewJSONHandler(logs, nil))))
+			ctx := t.Context()
+			if scenario == "parent" {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
+				defer cancel()
+			}
+			resetErr := errors.New("reset failure")
+			runner.before = func(commandCtx context.Context, dir string, args []string) error {
+				if len(args) > 0 && args[0] == "reset" && scenario == "killed_budget" {
+					<-commandCtx.Done()
+					return errors.New("signal: killed")
+				}
+				if len(args) > 0 && args[0] == "reset" && scenario == "reset" {
+					return resetErr
+				}
+				if slices.Contains(args, "read-tree") && scenario == "index_version" {
+					_, _, err := f.runner.Run(commandCtx, dir, "read-tree", "HEAD")
+					if err != nil {
+						return err
+					}
+					path, _, err := f.runner.Run(commandCtx, dir, "rev-parse", "--git-path", "index")
+					if err != nil {
+						return err
+					}
+					index := strings.TrimSpace(string(path))
+					raw, err := os.ReadFile(index)
+					if err != nil {
+						return err
+					}
+					binary.BigEndian.PutUint32(raw[4:], 3)
+					sealIndex(raw)
+					if err := os.WriteFile(index, raw, 0o600); err != nil {
+						return err
+					}
+					return errCloneTestIndexWritten
+				}
+				return nil
+			}
+			// The wrapper changes the version after read-tree, while retaining command success.
+			service.cloneFile = func(src, dst string) error {
+				if filepath.Base(dst) != "probe" && (scenario == "budget" || scenario == "parent") {
+					if deadline, ok := ctx.Deadline(); ok && scenario == "parent" {
+						timer := time.NewTimer(time.Until(deadline))
+						defer timer.Stop()
+						<-timer.C
+					} else {
+						timer := time.NewTimer(settings.CheckoutTimeout)
+						defer timer.Stop()
+						<-timer.C
+					}
+				}
+				raw, err := os.ReadFile(src)
+				if err != nil {
+					return err
+				}
+				return os.WriteFile(dst, raw, 0o600)
+			}
+			if scenario == "index_version" {
+				service.runner = &cloneVersionRunner{cloneCommandRunner: runner}
+			}
+			_, err := service.Create(
+				ctx,
+				f.ws.ID,
+				CreateOptions{ProfileID: testWorktreeProfileID, Name: "CloneError", DonorPath: f.target},
+			)
+			switch scenario {
+			case "reset":
+				if !errors.Is(err, resetErr) {
+					t.Fatalf("error=%v", err)
+				}
+			case "budget", "killed_budget":
+				if err == nil || !strings.Contains(err.Error(), "worktrees.checkout_timeout") {
+					t.Fatalf("error=%v", err)
+				}
+				if scenario == "killed_budget" &&
+					(!errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "signal: killed")) {
+					t.Fatalf("killed command lost its timeout cause: %v", err)
+				}
+			case "parent":
+				if !errors.Is(err, context.DeadlineExceeded) ||
+					strings.Contains(err.Error(), "worktrees.checkout_timeout") {
+					t.Fatalf("error=%v", err)
+				}
+			case "index_version":
+				if err != nil || !strings.Contains(logs.String(), `"reason":"index_version"`) {
+					t.Fatalf("error=%v logs=%s", err, logs.String())
+				}
+			}
+		})
+	}
+}
+
+var errCloneTestIndexWritten = errors.New("test index written")
+
+type cloneVersionRunner struct{ *cloneCommandRunner }
+
+func (r *cloneVersionRunner) RunWithTimeout(
+	ctx context.Context,
+	dir string,
+	timeout time.Duration,
+	args ...string,
+) ([]byte, []byte, error) {
+	out, stderr, err := r.cloneCommandRunner.RunWithTimeout(ctx, dir, timeout, args...)
+	if errors.Is(err, errCloneTestIndexWritten) {
+		err = nil
+	}
+	return out, stderr, err
 }
