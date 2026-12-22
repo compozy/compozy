@@ -60,7 +60,7 @@ export function alwaysOnThreadOwnerOptions(input: {
       ...detail(session.id).queryKey,
       lineage?.kind ?? "",
       lineage?.parent_session_id ?? "",
-      mains,
+      mains
     ),
     queryFn: async ({ client }) => {
       const owner = await alwaysOnThreadOwner(instances, session, async id => {
