@@ -926,7 +926,8 @@ jobs:
   desktop-browser-macos:
     # On macOS the Chromium of agent pages is an app that can take the keyboard, and
     # the shortcuts of a page use the Command key beside a native menu. The Ubuntu
-    # lane cannot prove either one. Same image as Release.
+    # lane cannot prove either one. Same image as Release. The result is informative
+    # and does not block a merge, because the lane has no complete pass yet.
     name: Desktop Browser (macOS)
     runs-on: macos-15
     timeout-minutes: 45
