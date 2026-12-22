@@ -518,5 +518,13 @@
     "web_routes_check_status_label": "Check status",
     "web_routes_verify_installation": "Verify installation",
     "web_routes_profiles_could_not_load": "Profiles could not load",
+    "web_routes_sleep_and_control": "Sleep and control",
+    "web_routes_unused_tabs_sleep_after": "Unused tabs sleep after",
+    "web_routes_a_sleeping_tab_stays_in_its_place_and": "A sleeping tab stays in its place and loads again when you select it.",
+    "web_routes_finished_agents_tabs_sleep_after": "Finished agents' tabs sleep after",
+    "web_routes_0_puts_them_to_sleep_at_once": "0 puts them to sleep at once.",
+    "web_routes_your_control_ends_after": "Your control ends after",
+    "web_routes_the_agent_can_continue_after_this_time_without": "The agent can continue after this time without your input. Never during a sign-in.",
+    "web_routes_enter_a_value_from_min_to_max_unit": "Enter a value from {min} to {max} {unit}.",
     "web_routes_timezone_default_note": "default"
 }

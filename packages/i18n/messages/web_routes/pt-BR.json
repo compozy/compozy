@@ -518,5 +518,13 @@
     "web_routes_check_status_label": "Verificar status",
     "web_routes_verify_installation": "Verificar instalação",
     "web_routes_profiles_could_not_load": "Não foi possível carregar os perfis",
+    "web_routes_sleep_and_control": "Suspensão e controle",
+    "web_routes_unused_tabs_sleep_after": "Suspender abas sem uso após",
+    "web_routes_a_sleeping_tab_stays_in_its_place_and": "Uma aba suspensa mantém seu lugar e carrega novamente quando você a seleciona.",
+    "web_routes_finished_agents_tabs_sleep_after": "Suspender abas de agentes concluídos após",
+    "web_routes_0_puts_them_to_sleep_at_once": "0 suspende essas abas imediatamente.",
+    "web_routes_your_control_ends_after": "Seu controle termina após",
+    "web_routes_the_agent_can_continue_after_this_time_without": "O agente pode continuar após esse tempo sem sua interação. Nunca durante um login.",
+    "web_routes_enter_a_value_from_min_to_max_unit": "Insira um valor de {min} a {max} {unit}.",
     "web_routes_timezone_default_note": "padrão"
 }

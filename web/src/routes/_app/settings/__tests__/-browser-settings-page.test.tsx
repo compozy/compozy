@@ -43,6 +43,9 @@ const browser = {
   default_appearance: "system",
   journal_retention_days: 30,
   cookie_import_enabled: true,
+  idle_tab_timeout: "30m0s",
+  finished_tab_timeout: "2m0s",
+  human_control_timeout: "30s",
   remote: { enabled: true, max_fps: 15, max_quality: 60, max_width: 1440 },
 };
 const ref = "vault:browser/checkout";
@@ -289,6 +292,7 @@ describe("BrowserSettingsPage", () => {
     renderPage({ disabled: true });
     await screen.findByRole("combobox", { name: "Search engine" });
     const groups = [
+      "Sleep and control",
       "General",
       "New tabs",
       "Profiles and sign-ins",
@@ -325,6 +329,33 @@ describe("BrowserSettingsPage", () => {
           config: {
             terminal: settingsGeneralSectionFixture.config.terminal,
             browser: { search_engine: "custom", cookie_import_enabled: false },
+          },
+        },
+      })
+    );
+  });
+
+  it("Should save changed sleep and control times and reject a time out of range", async () => {
+    const { user, writes } = renderPage();
+    const control = await screen.findByRole("spinbutton", { name: "Your control ends after" });
+    const finished = screen.getByRole("spinbutton", { name: "Finished agents' tabs sleep after" });
+    expect(screen.getByRole("spinbutton", { name: "Unused tabs sleep after" })).toHaveValue(30);
+    fireEvent.change(control, { target: { value: "2" } });
+    expect(screen.getByText("Enter a value from 5 to 3,600 s.")).toBeVisible();
+    const save = screen.getByTestId("settings-page-browser-save");
+    expect(save).toBeDisabled();
+    fireEvent.change(control, { target: { value: "45" } });
+    fireEvent.change(finished, { target: { value: "0" } });
+    await user.click(save);
+    await waitFor(() =>
+      expect(writes[0]).toMatchObject({
+        body: {
+          config: {
+            browser: {
+              idle_tab_timeout: "30m0s",
+              finished_tab_timeout: "0s",
+              human_control_timeout: "45s",
+            },
           },
         },
       })

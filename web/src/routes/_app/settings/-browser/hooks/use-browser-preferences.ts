@@ -10,6 +10,7 @@ import {
   saveBrowserConfig,
   type GeneralSettings,
 } from "../../-browser-settings-api";
+import { timesAreInvalid } from "../lib/browser-times";
 
 const browserBlock = z.object({
   default_runtime: z.string(),
@@ -22,6 +23,9 @@ const browserBlock = z.object({
   default_appearance: z.string(),
   journal_retention_days: z.number(),
   cookie_import_enabled: z.boolean(),
+  idle_tab_timeout: z.string().nullish(),
+  finished_tab_timeout: z.string().nullish(),
+  human_control_timeout: z.string().nullish(),
   remote: z.object({
     enabled: z.boolean(),
     max_fps: z.number(),
@@ -78,8 +82,9 @@ export function inRange(value: number, min: number, max = Number.MAX_SAFE_INTEGE
   return Number.isSafeInteger(value) && value >= min && value <= max;
 }
 
-function invalidPreferences(value: Preferences) {
+function invalidPreferences(value: Preferences, saved: Preferences | undefined) {
   return (
+    timesAreInvalid(value, saved) ||
     (value.search_engine === "custom" && !validSearch(value.custom_search_url ?? "")) ||
     !validViewport(value.default_viewport) ||
     !inRange(value.journal_retention_days, 1) ||
@@ -133,7 +138,7 @@ export function useBrowserPreferences(computerId: string) {
     setDraft(null);
     save.reset();
   };
-  const invalid = !!value && invalidPreferences(value);
+  const invalid = !!value && invalidPreferences(value, parsed.data);
   const state = useSettingsSaveBarState({
     isDirty: !!draft,
     isInvalid: invalid,
@@ -158,7 +163,7 @@ export function useBrowserPreferences(computerId: string) {
   return {
     query,
     cookieImportEnabled: parsed.data?.cookie_import_enabled,
-    fields: value && { value, update, disabled: save.isPending },
+    fields: value && { value, saved: parsed.data, update, disabled: save.isPending },
     saveBar: {
       state,
       onReset: reset,
