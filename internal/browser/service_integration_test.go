@@ -5,9 +5,12 @@ package browser
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -71,6 +74,74 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 }
 
 func TestBrowserPersistence(t *testing.T) {
+	t.Run("Should retain origin, placement, display choices and icon across a Manager restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		dir := browserHomes(a)
+		m.cfg.Sessions = dir
+		first, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		second, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		pin, mute, start := true, true, ""
+		updated, err := m.UpdateTab(
+			ctx,
+			op,
+			second.TabID,
+			UpdateTabRequest{Pinned: &pin, Muted: &mute, AfterTabID: &start},
+		)
+		requireOK(t, err)
+		if updated.Position != 1 || first.Group != second.Group {
+			t.Fatal(updated)
+		}
+		live, err := m.lookup(ctx, op, second.TabID)
+		requireOK(t, err)
+		var buf bytes.Buffer
+		requireOK(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8))))
+		icon := iconPrefix + base64.StdEncoding.EncodeToString(buf.Bytes())
+		live.handlePageMessage(pageMessage{Type: "icon", Text: icon})
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		next := NewService(&ServiceConfig{Database: m.cfg.Database, OpenPage: m.cfg.OpenPage, Sessions: dir})
+		t.Cleanup(func() { requireOK(t, next.Shutdown(context.WithoutCancel(ctx))) })
+		requireOK(t, next.ReconcileBrowserHomes(ctx, dir.scope))
+		db, _, err := next.storage(ctx, op)
+		requireOK(t, err)
+		before, err := db.GetBrowserTab(ctx, a.ProfileID, second.TabID)
+		requireOK(t, err)
+		requireOK(t, next.ReconcileBrowserHomes(ctx, dir.scope))
+		after, err := db.GetBrowserTab(ctx, a.ProfileID, second.TabID)
+		requireOK(t, err)
+		if after.Revision != before.Revision || after.Life != 1 {
+			t.Fatal(before, after)
+		}
+		requireOK(t, next.ReconcileWorkspace(ctx, op, func() (map[string]bool, error) { return nil, nil }, nil))
+		page, err := next.List(ctx, a, ListRequest{Mine: true, State: "asleep"})
+		requireOK(t, err)
+		if page.Total != 2 {
+			t.Fatal(page)
+		}
+		for _, v := range page.Tabs {
+			if v.HomeSessionID != "root" || v.Group != second.Group || v.Origin.CreatorID != a.ID ||
+				v.Origin.SessionID != a.ID {
+				t.Fatal(v)
+			}
+			if v.TabID == first.TabID {
+				if v.Position != 2 || v.Pinned || v.Muted {
+					t.Fatal(v)
+				}
+			} else if v.Position != 1 || !v.Pinned || !v.Muted || v.FaviconURL != icon {
+				t.Fatal(v)
+			}
+		}
+		restored, err := next.Get(ctx, op, second.TabID)
+		requireOK(t, err)
+		if restored.Group != second.Group || restored.Position != 1 || !restored.Pinned || !restored.Muted ||
+			restored.Origin.CreatorID != a.ID {
+			t.Fatal(restored)
+		}
+	})
+
 	t.Run("Should hold window requests until the workspace index is complete", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

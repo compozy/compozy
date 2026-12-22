@@ -212,7 +212,11 @@ func (m *Manager) popupRequest(opener *liveTab, a Actor, r OpenRequest) (Actor, 
 	} else {
 		r.origin = creatorOf(a)
 	}
-	r.placement = tabPlacement{anchor: opener.anchor, home: opener.info.HomeSessionID, opener: opener.id}
+	anchor := opener.anchor
+	if opener.owner.LoopRunID != "" && opener.info.HomeSessionID == "" {
+		anchor = ""
+	}
+	r.placement = tabPlacement{anchor: anchor, home: opener.info.HomeSessionID, opener: opener.id}
 	r.BrowserProfile = opener.profile.BrowserProfile
 	r.Ephemeral = opener.profile.Ephemeral
 	return a, r
