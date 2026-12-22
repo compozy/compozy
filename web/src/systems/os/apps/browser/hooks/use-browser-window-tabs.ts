@@ -127,7 +127,9 @@ export function useBrowserWindowTabs({
 
   function closePage(): boolean {
     if (!home || journal || !activeTabId || readOnly) return false;
-    const page = tabs.find(tab => tab.tab_id === activeTabId);
+    // A linked page can be on screen before the list of its Browser names it.
+    const page =
+      tabs.find(tab => tab.tab_id === activeTabId) ?? cachedBrowserTab(client, scope, activeTabId);
     const last = list.ready && tabs.every(tab => tab.tab_id === activeTabId);
     if (!last) {
       if (page) closeTabs([page]);
@@ -169,22 +171,19 @@ export function useBrowserWindowTabs({
   usePageSeen(scope, home && !journal ? browserHomeKey(home) : null, activeTabId, visible);
 
   const held = useRef<readonly BrowserTab[]>([]);
-  const showNext = useEffectEvent((before: readonly BrowserTab[], closed: readonly string[]) => {
-    if (activeTabId && !leaving.current)
-      select(nextBrowserTab(before, closed, activeTabId)?.tab_id);
-  });
-  useEffect(() => {
-    if (!list.ready) return;
+  // The page on screen can close from anywhere: its agent, another client, its session.
+  const followList = useEffectEvent(() => {
     const before = held.current;
     held.current = tabs;
     // A page this window never listed is a link to a closed page. Its own view says so.
-    if (!before.some(tab => tab.tab_id === activeTabId)) return;
+    if (!activeTabId || !before.some(tab => tab.tab_id === activeTabId)) return;
     const open = new Set(tabs.map(tab => tab.tab_id));
-    if (activeTabId === undefined || open.has(activeTabId)) return;
-    showNext(
-      before,
-      before.flatMap(tab => (open.has(tab.tab_id) ? [] : [tab.tab_id]))
-    );
+    if (open.has(activeTabId) || leaving.current) return;
+    const closed = before.flatMap(tab => (open.has(tab.tab_id) ? [] : [tab.tab_id]));
+    select(nextBrowserTab(before, closed, activeTabId)?.tab_id);
+  });
+  useEffect(() => {
+    if (list.ready) followList();
   }, [activeTabId, list.ready, tabs]);
   useLinkedPageHome({ windowId, scope, home, partition, tabId: journal ? undefined : activeTabId });
 

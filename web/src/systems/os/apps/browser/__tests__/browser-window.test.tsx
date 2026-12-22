@@ -888,6 +888,17 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(harness.reopenWindow).not.toHaveBeenCalled();
   });
 
+  it("closes a linked page that the list of its Browser does not name yet", async () => {
+    const { client, closeTab, current } = await openPages([]);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    act(() => {
+      client.setQueryData(browserKeys.tab(scope, first.tab_id), first);
+    });
+    await act(async () => current().onClose?.());
+    expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), first);
+    expect(harness.close).toHaveBeenCalledExactlyOnceWith("browser");
+  });
+
   it("returns the last closed page to the Browser on screen", async () => {
     const { reopenClosed } = await openPages([first]);
     vi.spyOn(browserApi, "reopenLast").mockResolvedValue(second);
