@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+type PanelStage struct {
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Status   string   `json:"status"`
+	Meta     string   `json:"meta,omitempty"`
+	Detail   string   `json:"detail,omitempty"`
+	Duration string   `json:"duration,omitempty"`
+	Progress *float64 `json:"progress,omitempty"`
+}
+
 type PanelState struct {
 	Word string `json:"word"`
 	Tone string `json:"tone"`
@@ -255,5 +265,3 @@ type ProfileLens struct {
 	ID   ProfileLensID `json:"profile_lens_id"`
 	Name string        `json:"profile_name"`
 }
-
-type ProfileLensID string

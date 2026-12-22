@@ -124,6 +124,7 @@ type LoginListRequest struct {
 }
 type PendingLogin struct {
 	LoginRequestRecord
+	Agent         AgentRef    `json:"agent"`
 	HomeSessionID string      `json:"home_session_id"`
 	Tab           TabSnapshot `json:"tab"`
 }

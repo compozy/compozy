@@ -252,12 +252,14 @@ func (p *browserDesktopPage) Call(
 func (s *browserRelaySession) queueNotice(e desktoprelay.Envelope) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b := s.tabs[e.TabID]
+	b := s.tabs[relayPage{e.TabID, e.DriverGen}]
 	if b == nil || b.generation != e.DriverGen {
 		return
 	}
+	merge := e.Type == relayViewerSize || e.Type == relayAudible ||
+		e.Type == relayDependentWindow || e.Type == "devtools"
 	for i, old := range s.queued {
-		if old.TabID == e.TabID && old.Type == e.Type && old.DriverGen == e.DriverGen {
+		if merge && old.TabID == e.TabID && old.Type == e.Type && old.DriverGen == e.DriverGen {
 			s.queued[i] = e
 			return
 		}
@@ -270,6 +272,7 @@ func (s *browserRelaySession) queueNotice(e desktoprelay.Envelope) {
 }
 
 func (s *browserRelaySession) handleNotices(ctx context.Context) {
+	defer s.opens.Wait()
 	for {
 		select {
 		case <-ctx.Done():
@@ -294,7 +297,9 @@ func (s *browserRelaySession) handleNotices(ctx context.Context) {
 
 func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBinding, e desktoprelay.Envelope) error {
 	switch e.Type {
-	case "viewer_size":
+	case relayInputActivity, relayDependentWindow, relayAudible, relayGesture, relayPageOpen:
+		return s.applyActivity(ctx, b, e)
+	case relayViewerSize:
 		if b.tab.ViewerSize != nil {
 			return b.tab.ViewerSize(ctx, e.Width, e.Height)
 		}

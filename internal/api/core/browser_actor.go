@@ -123,6 +123,7 @@ func (h *BaseHandlers) browserAgentActor(
 	a.Kind = browser.ActorAgent
 	a.ID = run.SessionID
 	a.LoopRunID = run.LoopRunID
+	a.TurnStartedAt = run.StartedAt
 	a.RunID = run.RunID
 	a.RunGeneration = uint64(run.Generation)
 	return a, nil

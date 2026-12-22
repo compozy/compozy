@@ -141,6 +141,11 @@ func promptRunIdentity(session *Session, state *promptTurnDispatchState) (Prompt
 		LoopRunID:   state.loopRunID,
 		Generation:  state.generation,
 	}
+	if state.turnTrace != nil {
+		identity.StartedAt = state.turnTrace.start.UTC()
+	} else if turnID, startedAt, ok := session.activeTurnStart(); ok && turnID == state.turnID {
+		identity.StartedAt = startedAt
+	}
 	if state.managed != nil {
 		identity.LoopRunID = state.managed.submission.Owner.LoopRunID
 	}

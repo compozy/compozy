@@ -193,7 +193,7 @@ func browserArguments(cmd *cobra.Command, spec browserCommandSpec, args []string
 		s := f.Value.String()
 		switch name {
 		case browserSessionFlag:
-			name = "session_id"
+			name = automationSessionIDKey
 		case "after":
 			name = "after_tab_id"
 		}
@@ -234,8 +234,8 @@ func applyBrowserArguments(fields map[string]any, op string, args []string) {
 			fields["tab_ids"] = args
 		}
 	case browserReopenOp:
-		if len(args) == 0 && fields["session_id"] == nil {
-			fields["session_id"] = ""
+		if len(args) == 0 && fields[automationSessionIDKey] == nil {
+			fields[automationSessionIDKey] = ""
 		}
 	case cliRuntimeKey:
 		fields[cliRuntimeKey] = args[1]

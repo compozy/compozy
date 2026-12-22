@@ -4,6 +4,11 @@ package contracts
 
 import "encoding/json"
 
+type PanelFilter struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
 type PanelFinding struct {
 	ID           string `json:"id"`
 	ActorID      string `json:"actor_id"`
@@ -225,14 +230,4 @@ type PanelSpan struct {
 	Owner      string   `json:"owner,omitempty"`
 	Detail     string   `json:"detail,omitempty"`
 	Rounds     *int     `json:"rounds,omitempty"`
-}
-
-type PanelStage struct {
-	ID       string   `json:"id"`
-	Label    string   `json:"label"`
-	Status   string   `json:"status"`
-	Meta     string   `json:"meta,omitempty"`
-	Detail   string   `json:"detail,omitempty"`
-	Duration string   `json:"duration,omitempty"`
-	Progress *float64 `json:"progress,omitempty"`
 }
