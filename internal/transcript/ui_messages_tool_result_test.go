@@ -542,6 +542,16 @@ func TestOmitToolImages(t *testing.T) {
 			`{"data":[{"b64_json":""}]}`,
 		},
 		{
+			"Should keep the line after encoded image bytes",
+			`{"stdout":"` + png + `\nFAILED","wrapped":"` + png[:44] + `\n` + png[44:] + `\nQUI=\nFAILED"}`,
+			`{"stdout":"\nFAILED","wrapped":"\nFAILED"}`,
+		},
+		{
+			"Should empty a data URI with an uppercase media type",
+			`{"stdout":"data:IMAGE/PNG;BASE64,` + data + `"}`,
+			`{"stdout":"data:IMAGE/PNG;BASE64,"}`,
+		},
+		{
 			"Should empty an image in a JSON text copy and keep its markup",
 			`{"content":"{\"content\":[{\"data\":\"` + data + `\",\"mimeType\":\"image/png\"}],\"text\":\"<b>\"}"}`,
 			`{"content":"{\"content\":[{\"data\":\"\",\"mimeType\":\"image/png\"}],\"text\":\"<b>\"}"}`,
@@ -558,7 +568,7 @@ func TestOmitToolImages(t *testing.T) {
 		},
 		{
 			"Should empty image bytes that the encoder wrapped into lines",
-			`{"data":"QUJD\r\n` + data + `\n","mimeType":"image/png"}`,
+			`{"data":"QUJDQUJDQUJDQUJDQUJDQUJD\r\n` + data + `\n","mimeType":"image/png"}`,
 			`{"data":"","mimeType":"image/png"}`,
 		},
 	} {

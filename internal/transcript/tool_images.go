@@ -21,6 +21,8 @@ const (
 	maxImageDataURIHeader = 128
 	// minUndeclaredImageBytes keeps a short token that only looks like the start of an image.
 	minUndeclaredImageBytes = 64
+	// maxBase64Line is the longest line of base64 that MIME allows.
+	maxBase64Line = 76
 	// maxNestedToolJSON bounds how often JSON text inside a JSON string is decoded.
 	maxNestedToolJSON = 4
 )
@@ -177,8 +179,9 @@ func omitTextImages(text string, nested int) (string, bool) {
 	if !mayHoldToolImage(text) {
 		return text, false
 	}
-	if isEncodedImage(text) {
-		return "", true
+	if size := encodedImageLength(text); size > 0 {
+		rest, _ := omitImageDataURIs(text[size:])
+		return rest, true
 	}
 	trimmed := strings.TrimSpace(text)
 	if nested > 0 && (strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[")) {
@@ -197,14 +200,14 @@ func omitImageDataURIs(text string) (string, bool) {
 	var kept strings.Builder
 	rest, changed := text, false
 	for {
-		start := strings.Index(rest, imageDataURIPrefix)
+		start := foldedIndex(rest, imageDataURIPrefix)
 		if start < 0 {
 			break
 		}
 		end := start + len(imageDataURIPrefix)
 		window := rest[start:min(len(rest), start+maxImageDataURIHeader)]
 		size := 0
-		if header, _, ok := strings.Cut(window, ","); ok && strings.HasSuffix(header, ";base64") {
+		if header, _, ok := strings.Cut(window, ","); ok && strings.HasSuffix(strings.ToLower(header), ";base64") {
 			end = start + len(header) + 1
 			size = base64Length(rest[end:])
 		}
@@ -219,25 +222,46 @@ func omitImageDataURIs(text string) (string, bool) {
 	return kept.String(), true
 }
 
-// isEncodedImage finds base64 image bytes that no block declares, such as a b64_json field.
-func isEncodedImage(text string) bool {
-	if len(text) < minUndeclaredImageBytes {
-		return false
+// encodedImageLength returns the length of the base64 image at the start of text, or zero. It finds
+// bytes that no block declares, such as a b64_json field.
+func encodedImageLength(text string) int {
+	size := wrappedBase64Length(text)
+	if size < minUndeclaredImageBytes {
+		return 0
 	}
 	// The longest signature, WebP, needs 14 decoded bytes.
 	head, err := base64.StdEncoding.DecodeString(text[:24])
 	if err != nil {
-		return false
+		return 0
 	}
 	switch http.DetectContentType(head) {
 	case "image/png", "image/jpeg", "image/gif", "image/webp":
-		return isBase64(text)
+		return size
 	default:
-		return false
+		return 0
 	}
 }
 
-// isBase64 reports that the full text is base64. An encoder can wrap a long value into lines.
+// wrappedBase64Length also counts the next lines of a value that an encoder wrapped. Such lines
+// have one length, and only the last one can be shorter. Other text after the value stays.
+func wrappedBase64Length(text string) int {
+	first := base64Length(text)
+	end := first
+	for first <= maxBase64Line && end > 0 && text[end-1] != '=' {
+		start := len(text) - len(strings.TrimLeft(text[end:], "\r\n"))
+		size := base64Length(text[start:])
+		if start == end || size == 0 || size > first {
+			break
+		}
+		end = start + size
+		if size < first {
+			break
+		}
+	}
+	return end
+}
+
+// isBase64 reports that a declared bytes field is base64. Its lines can have any length.
 func isBase64(text string) bool {
 	for text != "" {
 		rest := strings.TrimLeft(text[base64Length(text):], "\r\n")
@@ -266,13 +290,17 @@ func base64Length(text string) int {
 // mayHoldToolImage is the cheap check before a decode. Every supported image shape contains an
 // image signature or the word "image", and a media type can have any letter case.
 func mayHoldToolImage(text string) bool {
-	const word = "image"
-	for i := range len(text) - len(word) + 1 {
-		if (text[i] == 'i' || text[i] == 'I') && strings.EqualFold(text[i:i+len(word)], word) {
-			return true
-		}
-	}
-	return slices.ContainsFunc(imageSignatures, func(signature string) bool {
+	return foldedIndex(text, "image") >= 0 || slices.ContainsFunc(imageSignatures, func(signature string) bool {
 		return strings.Contains(text, signature)
 	})
+}
+
+// foldedIndex is strings.Index for a lowercase ASCII word in any letter case.
+func foldedIndex(text, word string) int {
+	for i := range len(text) - len(word) + 1 {
+		if text[i]|0x20 == word[0] && strings.EqualFold(text[i:i+len(word)], word) {
+			return i
+		}
+	}
+	return -1
 }
