@@ -98,7 +98,7 @@ function gateFixture() {
   const peer = relayPeer();
   vi.mocked(session.fromPartition).mockReturnValue(f.session);
   const connect = vi.mocked(openBrowserTransport);
-  connect.mockReset().mockResolvedValue({ stream: peer.stream, origins: [] });
+  connect.mockReset().mockResolvedValue({ stream: peer.stream, origins: [], capabilities: [] });
   installWebviewGate(f.browserWindow, origin, join("preloads", "product.cjs"));
   onTestFinished(() => {
     f.product.emit("destroyed");

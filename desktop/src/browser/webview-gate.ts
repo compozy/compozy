@@ -3,7 +3,7 @@ import type { Duplex } from "node:stream";
 import type { BrowserWindow, WebContents, WebPreferences } from "electron";
 
 import { isProductMainFrame } from "../product/product-bridge-controller";
-import { desktopClientID, openBrowserTransport } from "./uds-transport";
+import { desktopClientID, openBrowserTransport, type DesktopCapability } from "./uds-transport";
 import { validBrowserID, validBrowserZoom } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
 import { showBrowserDownload } from "./native-download";
@@ -93,9 +93,10 @@ const relays = new WeakMap<WebContents, CdpRelay>();
 export function bindBrowserRelay(
   product: WebContents,
   stream: Duplex,
-  origins: readonly string[]
+  origins: readonly string[],
+  capabilities: readonly DesktopCapability[] = []
 ): CdpRelay {
-  const relay = new CdpRelay(stream, product, origins);
+  const relay = new CdpRelay(stream, product, origins, capabilities);
   relays.get(product)?.close();
   relays.set(product, relay);
   stream.once("close", () => {
@@ -142,7 +143,7 @@ export function installWebviewGate(
     if (existing) return existing;
     if (connecting) return connecting;
     connecting = openBrowserTransport(product.id, lifetime.signal)
-      .then(({ stream, origins }) => {
+      .then(({ stream, origins, capabilities }) => {
         try {
           if (
             stream.destroyed ||
@@ -151,7 +152,7 @@ export function installWebviewGate(
           ) {
             throw new Error("The product window is unavailable.");
           }
-          const relay = bindBrowserRelay(product, stream, origins);
+          const relay = bindBrowserRelay(product, stream, origins, capabilities);
           clearTimeout(retry);
           retry = undefined;
           const stable = setTimeout(() => {

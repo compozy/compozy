@@ -11,6 +11,7 @@ export type BrowserShortcutAction =
   | "copy"
   | "paste"
   | "selectAll"
+  | "newTab"
   | "close"
   | "reopen";
 

@@ -13,6 +13,7 @@ import type {
   BrowserWindowAppProps,
 } from "../types";
 import { browserAddress, browserLocation } from "../lib/browser-address";
+import type { BrowserShortcutLabels } from "../lib/browser-shortcut-labels";
 import { browserDesktopBridge } from "../lib/browser-desktop";
 import { browserKeys } from "../lib/query-keys";
 import { useWindowActions } from "./use-browser-window-actions";
@@ -32,6 +33,10 @@ export type BrowserWindowOptions = Omit<BrowserWindowAppProps, "onOpenJournal"> 
   /** Closes pages for good, and shows the next one when the active page is among them. */
   onCloseTabs?: (tabs: readonly BrowserTab[]) => void;
   onReopenLast?: () => void;
+  /** Shows a page in a second window beside this one. */
+  onOpenInSplit?: (tab: BrowserTab) => void;
+  /** The keys of the tab commands, from the shell's effective keymap. */
+  shortcuts?: BrowserShortcutLabels;
   journalKind?: string;
   tabSessions?: BrowserWindowAppProps["sessions"];
   onOpenJournal: (tabId?: string, kind?: string) => void;

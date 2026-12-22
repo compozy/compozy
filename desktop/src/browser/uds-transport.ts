@@ -12,8 +12,13 @@ const limit = 64 * 1024 * 1024;
 const handshakeTimeout = 5000;
 const webSocketGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
+/** The optional relay messages that this app implements. Each side uses those of both lists. */
+const desktopCapabilities = ["input_activity"] as const;
+export type DesktopCapability = (typeof desktopCapabilities)[number];
+
 interface RelayTicket {
   ticket: string;
+  capabilities: DesktopCapability[];
   protected_origins?: string[];
 }
 
@@ -32,7 +37,11 @@ function parseTicket(raw: string): RelayTicket {
     !/^rtkt-[a-zA-Z0-9_-]{1,512}$/u.test(value.ticket)
   )
     throw invalidTransport();
-  if (!("protected_origins" in value)) return { ticket: value.ticket };
+  // A daemon without the list predates the optional messages.
+  const declared: unknown[] =
+    "capabilities" in value && Array.isArray(value.capabilities) ? value.capabilities : [];
+  const capabilities = desktopCapabilities.filter(name => declared.includes(name));
+  if (!("protected_origins" in value)) return { ticket: value.ticket, capabilities };
   const origins = value.protected_origins;
   if (
     !Array.isArray(origins) ||
@@ -41,7 +50,7 @@ function parseTicket(raw: string): RelayTicket {
     )
   )
     throw invalidTransport();
-  return { ticket: value.ticket, protected_origins: origins };
+  return { ticket: value.ticket, capabilities, protected_origins: origins };
 }
 
 function mint(socketPath: string, product: number, signal: AbortSignal): Promise<RelayTicket> {
@@ -53,7 +62,11 @@ function mint(socketPath: string, product: number, signal: AbortSignal): Promise
       path: route + "/ticket",
       agent: false,
       signal,
-      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) },
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(data),
+        "Compozy-Desktop-Capabilities": desktopCapabilities.join(","),
+      },
     });
     const fail = () => {
       req.destroy();
@@ -259,5 +272,9 @@ export async function openBrowserTransport(product: number, closed: AbortSignal)
   const signal = AbortSignal.any([closed, AbortSignal.timeout(handshakeTimeout)]);
   const result = await mint(socketPath, product, signal);
   const stream = await upgrade(socketPath, result.ticket, signal);
-  return { stream, origins: result.protected_origins ?? [] };
+  return {
+    stream,
+    origins: result.protected_origins ?? [],
+    capabilities: result.capabilities,
+  };
 }

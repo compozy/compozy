@@ -3,16 +3,31 @@ import { isBrowserShortcut } from "./renderer-bridge";
 
 type Input = Electron.KeyboardInputEvent | Electron.MouseInputEvent;
 
+// The daemon applies the same rule to streamed input: text counts, other keys do not.
+function typesText(input: Electron.Input): boolean {
+  if (input.isComposing) return true;
+  if (input.control || input.meta) return !input.alt && input.key.toLowerCase() === "v";
+  return input.key.length === 1 || input.key === "Enter" || input.key === "Dead";
+}
+
+function dragging(mouse: Electron.MouseInputEvent): boolean {
+  return mouse.modifiers?.some(name => /button/iu.test(name)) ?? false;
+}
+
 // Keep both halves of a press while a takeover releases the previous writer's keys.
 export class GuestInput {
-  readonly #pending: Input[] = [];
+  readonly #pending: { input: Input; typed: boolean | undefined }[] = [];
+  readonly #delivered: (typed: boolean) => void;
   #replaying = false;
   constructor(
     guest: WebContents,
     locked: () => boolean,
     blocked: (press: boolean) => boolean,
-    shortcut: (key: string, meta: boolean) => void
+    shortcut: (key: string, meta: boolean) => void,
+    /** Input of the operator that goes to the page. */
+    delivered: (typed: boolean) => void
   ) {
+    this.#delivered = delivered;
     guest.on("before-input-event", (event, input) => {
       if (this.#replaying) return;
       if (locked()) {
@@ -32,7 +47,11 @@ export class GuestInput {
         return;
       }
       const modifier = input.key === "Meta" || input.key === "Control";
-      if (!blocked(!modifier && input.type === "keyDown")) return;
+      const press = !modifier && input.type === "keyDown";
+      if (!blocked(press)) {
+        if (press) delivered(typesText(input));
+        return;
+      }
       event.preventDefault();
       if (input.type !== "keyDown" && input.type !== "keyUp") return;
       const modifiers: NonNullable<Electron.KeyboardInputEvent["modifiers"]> = [];
@@ -40,7 +59,10 @@ export class GuestInput {
       if (input.alt) modifiers.push("alt");
       if (input.meta) modifiers.push("meta");
       if (input.shift) modifiers.push("shift");
-      this.#enqueue({ type: input.type, keyCode: input.key, modifiers });
+      this.#enqueue(
+        { type: input.type, keyCode: input.key, modifiers },
+        press ? typesText(input) : undefined
+      );
       if (input.type === "keyDown" && input.key.length === 1 && !input.control && !input.meta) {
         this.#enqueue({ type: "char", keyCode: input.key, modifiers });
       }
@@ -51,14 +73,21 @@ export class GuestInput {
         event.preventDefault();
         return;
       }
-      if (!blocked(mouse.type === "mouseDown")) return;
+      const press = mouse.type === "mouseDown";
+      if (!blocked(press)) {
+        if (press || mouse.type === "mouseWheel" || (mouse.type === "mouseMove" && dragging(mouse)))
+          delivered(false);
+        return;
+      }
       event.preventDefault();
-      if (mouse.type === "mouseDown" || mouse.type === "mouseUp") this.#enqueue({ ...mouse });
+      if (press) this.#enqueue({ ...mouse }, false);
+      else if (mouse.type === "mouseUp") this.#enqueue({ ...mouse });
     });
   }
 
-  #enqueue(input: Input) {
-    if (this.#pending.length < 64) this.#pending.push(input);
+  /** `typed` is set for a press only. */
+  #enqueue(input: Input, typed?: boolean) {
+    if (this.#pending.length < 64) this.#pending.push({ input, typed });
   }
 
   discard() {
@@ -68,7 +97,10 @@ export class GuestInput {
   replay(guest: WebContents) {
     this.#replaying = true;
     try {
-      for (const input of this.#pending.splice(0)) guest.sendInputEvent(input);
+      for (const { input, typed } of this.#pending.splice(0)) {
+        guest.sendInputEvent(input);
+        if (typed !== undefined) this.#delivered(typed);
+      }
     } finally {
       this.#replaying = false;
     }
