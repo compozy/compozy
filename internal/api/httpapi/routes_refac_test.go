@@ -1,19 +1,27 @@
 package httpapi
 
 import (
+	"bufio"
+	"compress/gzip"
+	"context"
 	"encoding/json/v2"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
 	apispec "github.com/compozy/compozy/internal/api/spec"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/gin-gonic/gin"
 )
 
@@ -115,6 +123,117 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 				t.Fatalf("phone %s %s = HTTP %d %s, want 403 for the field %s",
 					refused.method, refused.path, reply.Code, reply.Body, refused.field)
 			}
+		}
+	})
+
+	t.Run("Should compress a transcript only for a phone that accepts gzip", func(t *testing.T) {
+		t.Parallel()
+		text := strings.Repeat("One line of a long answer. ", 200)
+		manager := &stubSessionManager{
+			TranscriptPageFn: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
+				return transcript.Page{Entries: []transcript.Entry{{Message: transcript.UIMessage{
+					ID: "turn-1", Role: transcript.UIRoleAssistant,
+					Parts: []transcript.UIMessagePart{{Type: "text", Text: text}},
+				}}}}, nil
+			},
+		}
+		router := newRemoteOperatorRouter(newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)), false)
+		phone := apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		desktop := apitestutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+		read := func(ctx context.Context, path, encoding string) *httptest.ResponseRecorder {
+			request := httptest.NewRequestWithContext(ctx, http.MethodGet, path, http.NoBody)
+			request.Header.Set("Accept-Encoding", encoding)
+			reply := httptest.NewRecorder()
+			router.ServeHTTP(reply, request)
+			return reply
+		}
+		const path = "/api/workspaces/ws-workspace/sessions/sess-a/transcript"
+		plain := read(phone, path, "")
+		if plain.Code != http.StatusOK || !strings.Contains(plain.Body.String(), text) {
+			t.Fatalf("phone transcript = HTTP %d %s, want the plain page", plain.Code, plain.Body)
+		}
+		for _, reply := range []*httptest.ResponseRecorder{
+			read(desktop, path, "gzip"), read(phone, path, "gzip;q=0"),
+		} {
+			if reply.Header().Get("Content-Encoding") != "" || reply.Body.String() != plain.Body.String() {
+				t.Fatalf("transcript = %v %s, want the plain page", reply.Header(), reply.Body)
+			}
+		}
+		compressed := read(phone, path, "gzip")
+		if compressed.Code != http.StatusOK || compressed.Header().Get("Content-Encoding") != "gzip" ||
+			compressed.Header().Get("Vary") != "Accept-Encoding" || compressed.Body.Len() >= plain.Body.Len()/2 {
+			t.Fatalf("compressed transcript = HTTP %d %v, %d bytes of %d",
+				compressed.Code, compressed.Header(), compressed.Body.Len(), plain.Body.Len())
+		}
+		reader, err := gzip.NewReader(compressed.Body)
+		if err != nil {
+			t.Fatalf("gzip.NewReader() error = %v", err)
+		}
+		decoded, err := io.ReadAll(reader)
+		if err != nil || string(decoded) != plain.Body.String() {
+			t.Fatalf("decoded transcript = %s, error %v, want the plain page", decoded, err)
+		}
+		refused := read(phone, path+"?limit=x", "gzip")
+		if refused.Code != http.StatusBadRequest || refused.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("small refusal = HTTP %d %v, want a plain 400", refused.Code, refused.Header())
+		}
+	})
+
+	t.Run("Should deliver each compressed stream event before the next one", func(t *testing.T) {
+		t.Parallel()
+		router := gin.New()
+		router.Use(mobileCompression(nil))
+		next := make(chan struct{})
+		router.GET("/stream", func(c *gin.Context) {
+			writer, err := core.PrepareSSE(c)
+			if err != nil {
+				t.Errorf("PrepareSSE() error = %v", err)
+				return
+			}
+			for sequence := 1; sequence <= 2; sequence++ {
+				if err := core.WriteSSE(writer, core.SSEMessage{ID: strconv.Itoa(sequence), Data: "x"}); err != nil {
+					t.Errorf("WriteSSE(%d) error = %v", sequence, err)
+					return
+				}
+				select {
+				case <-next:
+				case <-c.Request.Context().Done():
+					return
+				}
+			}
+		})
+		phone := apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		server := httptest.NewUnstartedServer(router)
+		server.Config.BaseContext = func(net.Listener) context.Context { return phone }
+		server.Start()
+		t.Cleanup(server.Close)
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/stream", http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The client of the bridge also lets the transport ask for gzip and decode it.
+		response, err := server.Client().Do(request)
+		if err != nil {
+			t.Fatalf("GET /stream error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := response.Body.Close(); err != nil {
+				t.Errorf("close stream: %v", err)
+			}
+		})
+		if !response.Uncompressed {
+			t.Fatalf("stream headers = %v, want a compressed stream", response.Header)
+		}
+		lines := bufio.NewReader(response.Body)
+		for _, want := range []string{"id: 1\n", "id: 2\n"} {
+			line, err := lines.ReadString('\n')
+			for err == nil && !strings.HasPrefix(line, "id: ") {
+				line, err = lines.ReadString('\n')
+			}
+			if err != nil || line != want {
+				t.Fatalf("stream line = %q, error %v, want %q", line, err, want)
+			}
+			next <- struct{}{}
 		}
 	})
 

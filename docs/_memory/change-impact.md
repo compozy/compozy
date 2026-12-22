@@ -1,3 +1,16 @@
+## Smaller phone responses — 2026-12-22
+
+- **Behavior.** A session list for a phone has an empty `available_commands` and an empty `lineage.permission_policy` in each row, and no
+  `runtime.acp_caps`. The detail read of one session keeps `available_commands`. The app reads none of these fields from the list.
+- **Compression.** The computer compresses JSON and event-stream responses with gzip for a phone that sends `Accept-Encoding: gzip`.
+  The bridge asks for gzip and decodes it, so the app needs a new native build for this part. The events of a stream do not change.
+- **Public surfaces.** No new field, route or query. Desktop, web, CLI, SDK and native tool reads return the same bytes as before.
+- **Compatibility (SD-013).** The fields stay present with their documented types, except the optional `runtime.acp_caps`. An installed app
+  asks for no encoding and gets plain bytes. A new app works with an older computer, which ignores the request header.
+- **User state (L-040), native tools, extensibility, hooks, config and isolation.** Not affected.
+- **Web and docs.** The web client and the site do not change. The official skill updates `computers.md`.
+- **QA.** `ET-mobile-sessions-list` gets step 11. It is not walked.
+
 ## CompozyOS mobile app (PR #2470) — 2026-12-22
 
 - **Release order.** Deploy the production cloud first, then release the computer, then build the app. The push payload changed.

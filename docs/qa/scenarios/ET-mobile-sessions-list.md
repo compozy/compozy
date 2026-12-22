@@ -47,6 +47,11 @@ Walk (E2E-003, US-012):
 10. With a search, a filter, and a scrolled list, change the phone app to Portuguese. The sections,
     states, times, filter names, and tabs change at once. The search, the filter, and the scroll
     stay. No row, chip, or tab clips at the largest text size.
+11. Use a computer with 50 or more sessions whose agents publish slash commands. Open **Sessions**, then
+    open one session and type `/` in the field. The list shows every row, and the field offers the
+    commands of the agent. Start a turn. The new text shows while the agent writes it.
+
+QA impact 2026-12-22: step 11 added for smaller phone responses. Not walked.
 
 QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not walked. The walk
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging
