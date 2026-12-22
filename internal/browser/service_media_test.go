@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -698,6 +699,29 @@ func TestBrowserMediaEvents(t *testing.T) {
 				}
 			}
 		}
+	})
+	t.Run("Should report a missing screenshot file without deleting its artifact row", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return &mediaPage{}, nil
+		}
+		tab, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		shot, err := m.SaveScreenshot(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		requireOK(t, os.Remove(shot.ScreenshotPath))
+
+		_, err = m.GetArtifact(ctx, operator, shot.ArtifactID)
+		requireCode(t, err, ErrorCodeTabNotFound)
+		if err.Error() != missingTab().Error() {
+			t.Fatalf("Unexpected error for a missing screenshot: %v", err)
+		}
+		db, _, err := m.storage(ctx, operator)
+		requireOK(t, err)
+		_, err = db.GetBrowserArtifact(ctx, operator.ProfileID, shot.ArtifactID)
+		requireOK(t, err)
 	})
 	t.Run("Should reject a repeated answer and keep the next dialog open", func(t *testing.T) {
 		t.Parallel()

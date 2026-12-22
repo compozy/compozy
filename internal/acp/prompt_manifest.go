@@ -46,7 +46,7 @@ func EstimateTokens(byteLen int64) int64 {
 // TextSpan measures the exact text selected for delivery.
 func TextSpan(key, text string) DeliveredSpan {
 	bytes := int64(len(text))
-	return DeliveredSpan{Key: key, Kind: "text", Bytes: bytes, Tokens: new(EstimateTokens(bytes))}
+	return DeliveredSpan{Key: key, Kind: textContentType, Bytes: bytes, Tokens: new(EstimateTokens(bytes))}
 }
 
 // OpaqueStartupManifest retains the final prompt when section boundaries are unknown.

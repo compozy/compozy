@@ -1,6 +1,7 @@
 import { toast } from "@compozy/ui";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 import { BrowserNeedsYouCard, type BrowserScope } from "@/systems/browser";
 import { useProfileReadScopeParams } from "@/systems/profiles";
 import { useOpenSessionBrowser } from "@/systems/session/hooks/use-open-session-browser";
@@ -31,6 +32,11 @@ export function AttentionSignIn({
   const enabled = !useProfileReadScopeParams().all_profiles;
   const openBrowser = useOpenSessionBrowser(scope, session.id);
   const agentName = session.name?.trim() || session.agent_name;
+  const { appearance } = useAgentIdentityView(session.agent_name, {
+    computerId: scope.computerId,
+    workspace: session.workspace_id,
+    profile: session.profile_name,
+  });
   const { pending, resolve } = useSessionPendingSignIns({
     scope,
     sessionId: ask.session_id,
@@ -49,6 +55,7 @@ export function AttentionSignIn({
         expiresAt: request?.expiresAt ?? ask.expires_at ?? undefined,
         outcome: "pending",
       }}
+      appearance={appearance}
       countLabel={countLabel}
       readOnly={!enabled || !openBrowser}
       pending={!request || resolve.isPending}

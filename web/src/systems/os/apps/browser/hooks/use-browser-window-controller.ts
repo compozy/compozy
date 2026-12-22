@@ -1,5 +1,3 @@
-import * as m from "@compozy/i18n/messages/shell_apps";
-import { useLocale } from "@compozy/i18n/react";
 import { shallowEqual } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { useState } from "react";
@@ -33,8 +31,8 @@ import { useBrowserConversationActions } from "./use-browser-conversation-action
 import { useBrowserWindowPreferences } from "./use-browser-window-preferences";
 import {
   useBrowserSessions,
-  useHomeSessionTitle,
   useServerSessions,
+  useSessionBrowserTitle,
   useTabSessions,
 } from "./use-browser-window-sessions";
 import { useBrowserWindowKeys } from "./use-browser-window-keys";
@@ -104,7 +102,6 @@ function useTabShortcutLabels() {
 }
 
 export function useBrowserWindowController(windowId: string) {
-  const locale = useLocale();
   const { coordinator } = useOsShell();
   const windowScope = useBrowserWindowScope(windowId);
   const { scope, route, view, search, pending, workspace, aggregate, projectNames } = windowScope;
@@ -128,7 +125,7 @@ export function useBrowserWindowController(windowId: string) {
   });
   const match = useBrowserWindowKeys({ active: focused && visible, onStep: stepPage });
   const shortcuts = useTabShortcutLabels();
-  const sessionTitle = useHomeSessionTitle(scope, browserRouteSession(route));
+  const windowTitle = useSessionBrowserTitle(scope, browserRouteSession(route));
   const [annotationTab, setAnnotationTab] = useState<string>();
   const serverSessions = useServerSessions(scope, view.mode === "start" && !aggregate);
   // Even in All profiles, the tab GET uses the window's concrete destination profile.
@@ -148,9 +145,7 @@ export function useBrowserWindowController(windowId: string) {
     ...conversationActions,
     activeTabId,
     shortcuts,
-    windowTitle: sessionTitle
-      ? m.shell_apps_browser_of_session({ name: sessionTitle }, { locale })
-      : undefined,
+    windowTitle,
     projectNames,
     loadingScope: pending,
     ...preferences,

@@ -116,7 +116,9 @@ func findBrowserPromptOutput(value any, depth int) (browserPromptOutput, bool) {
 				return output, true
 			}
 		}
-		keys := [...]string{"structuredContent", "structured", "raw_output", "rawOutput", "result", "content", "text"}
+		keys := [...]string{
+			"structuredContent", "structured", "raw_output", "rawOutput", "result", "content", textContentType,
+		}
 		for _, key := range keys {
 			if output, ok := findBrowserPromptOutput(v[key], depth-1); ok {
 				return output, true
@@ -127,16 +129,25 @@ func findBrowserPromptOutput(value any, depth int) (browserPromptOutput, bool) {
 }
 
 func browserPageFields(value any) browserPromptPage {
-	record, _ := value.(map[string]any)
-	if text, ok := value.(string); ok && json.Unmarshal([]byte(text), &record) != nil {
-		return browserPromptPage{}
+	var record map[string]any
+	switch v := value.(type) {
+	case map[string]any:
+		record = v
+	case string:
+		if json.Unmarshal([]byte(v), &record) != nil {
+			return browserPromptPage{}
+		}
 	}
-	var page browserPromptPage
-	page.TabID, _ = record["tab_id"].(string)
-	page.Title, _ = record["title"].(string)
-	page.URL, _ = record["url"].(string)
-	page.ArtifactID, _ = record["artifact_id"].(string)
-	page.BrowserProfile, _ = record["browser_profile"].(string)
+	field := func(key string) string {
+		if text, ok := record[key].(string); ok {
+			return text
+		}
+		return ""
+	}
+	page := browserPromptPage{
+		TabID: field("tab_id"), Title: field("title"), URL: field("url"),
+		ArtifactID: field("artifact_id"), BrowserProfile: field("browser_profile"),
+	}
 	if ephemeral, ok := record["ephemeral"].(bool); ok {
 		page.Ephemeral = &ephemeral
 	}

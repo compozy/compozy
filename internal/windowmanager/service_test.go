@@ -45,7 +45,7 @@ func TestCommandTransaction(t *testing.T) {
 			const ws = GlobalDesktopWorkspaceID
 			repo := browserLinkTestRepository{
 				MemoryRepository: NewMemoryRepository(),
-				lookup: browserLookupFunc(func(owner, computer, page, session string) (BrowserHome, bool) {
+				lookup: browserLookupFunc(func(owner, computer, page, _ string) (BrowserHome, bool) {
 					if owner != "workspace-a" || computer != "" {
 						t.Fatalf("unexpected lookup for %s %s %s", owner, computer, page)
 					}

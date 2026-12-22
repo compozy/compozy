@@ -15,7 +15,7 @@ import {
   browserHomeKey,
   browserHomeRoute,
   browserHomeWindows,
-  browserRouteHome,
+  desktopBrowserHome,
   type BrowserHome,
 } from "../lib/browser-window-identity";
 import { browserHomeScope } from "../lib/browser-window-scope";
@@ -77,7 +77,7 @@ export function useOpenDesktopBrowser(): (placement?: OsOpenTarget["placement"])
   const shell = use(OsShellContext);
   const openHome = useOpenBrowserHome();
   return placement => {
-    const home = browserRouteHome({ search: {} }, shell?.projection.get().snapshot?.workspaceId);
+    const home = desktopBrowserHome(shell?.projection.get().snapshot?.workspaceId);
     if (home) void openHome?.(home, { placement });
   };
 }

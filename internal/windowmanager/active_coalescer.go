@@ -11,8 +11,11 @@ import (
 	"time"
 )
 
-// systemActorKind attributes reducer commands the daemon issues on its own.
-const systemActorKind = "system"
+const (
+	// systemActorKind attributes reducer commands the daemon issues on its own.
+	systemActorKind = "system"
+	cliActorKind    = "cli"
+)
 
 const tabActiveQuietPeriod = 2 * time.Second
 

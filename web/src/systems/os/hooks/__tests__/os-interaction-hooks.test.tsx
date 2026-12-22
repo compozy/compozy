@@ -37,6 +37,7 @@ import {
   browserTabFixture,
   browserTabPageFixture,
 } from "@/systems/browser/mocks/browser-wire-fixtures";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { statusKeys } from "@/systems/status";
 import { workspaceKeys } from "@/systems/workspace";
 import { ensureWindowSlotStore, pruneWindowSlotStores } from "../../lib/window-slot-registry";
@@ -705,6 +706,30 @@ describe("usePaletteTabs", () => {
     rerender({ open: true });
     expect(result.current).toEqual([
       expect.objectContaining({ windowId: primary.id, label: "Reopened title" }),
+    ]);
+  });
+
+  it("Should name the Browser of a session as its tab does, with no attention mark of the session", () => {
+    const shell = createShell();
+    const session = {
+      ...primarySessionFixture,
+      name: "Build",
+      badge: "waiting-for-input" as const,
+    };
+    const browser = windowFixture("window:browser", {
+      app: "browser",
+      route: { pathname: "/browser", search: { session: session.id } },
+    });
+    act(() => shell.setRuntimeState({ windows: { [browser.id]: browser } }));
+    const { result } = renderHook(() => usePaletteTabs(true, null, [session]), {
+      wrapper: shell.wrapper,
+    });
+    expect(result.current).toEqual([
+      expect.objectContaining({
+        windowId: browser.id,
+        label: "Browser · Build",
+        needsInput: false,
+      }),
     ]);
   });
 });

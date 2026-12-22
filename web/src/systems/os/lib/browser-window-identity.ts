@@ -9,7 +9,7 @@ import {
 
 import { matchBrowserInstance, resolveAppDescriptorForPath } from "./app-catalog";
 import type { OsOpenTarget, OsWindow, OsWindowRoute } from "./os-types";
-import { sessionWindowRouteComputer } from "./session-window-identity";
+import { sessionWindowInstanceKey, sessionWindowRouteComputer } from "./session-window-identity";
 import { mruWindowInstance } from "./window-instance-lookup";
 
 /** Route search key that names the session whose Browser a window shows. */
@@ -48,6 +48,11 @@ export function browserRouteHome(
     computerId: sessionWindowRouteComputer(route),
     sessionId: browserRouteSession(route),
   };
+}
+
+/** The workspace Browser of the desktop of `partition`: no session, on this computer. */
+export function desktopBrowserHome(partition: string | null | undefined): BrowserHome | null {
+  return browserRouteHome({ search: {} }, partition);
 }
 
 /**
@@ -93,7 +98,7 @@ export function browserHomeRoute(home: BrowserHome, tabId?: string): OsWindowRou
 
 /** Whether a route shows a Browser (its pages or Start), rather than the Journal. */
 export function isBrowserHomeRoute(route: Pick<OsWindowRoute, "pathname">): boolean {
-  return route.pathname === BROWSER_START_PATH || matchBrowserInstance(route.pathname) !== null;
+  return route.pathname === BROWSER_START_PATH || isBrowserPageRoute(route);
 }
 
 /**
@@ -138,9 +143,14 @@ export function browserOpenTarget(
   };
 }
 
+/** Whether a route names a page, rather than Start or the Journal. */
+export function isBrowserPageRoute(route: Pick<OsWindowRoute, "pathname">): boolean {
+  return matchBrowserInstance(route.pathname) !== null;
+}
+
 /** Whether a route names a page and not the session of its Browser. The daemon finds that Browser. */
 export function isBrowserPageLink(route: OsWindowRoute): boolean {
-  return matchBrowserInstance(route.pathname) !== null && browserRouteSession(route) === "";
+  return isBrowserPageRoute(route) && browserRouteSession(route) === "";
 }
 
 /**
@@ -167,6 +177,14 @@ export function browserPageWindow(
     showing[0] ??
     null
   );
+}
+
+/** The lookup key of the session whose Browser a window shows; null for every other window. */
+export function browserWindowSessionKey(win: Pick<OsWindow, "app" | "route">): string | null {
+  const sessionId = browserRouteSession(win.route);
+  return win.app === "browser" && isBrowserHomeRoute(win.route) && sessionId
+    ? sessionWindowInstanceKey(sessionId, sessionWindowRouteComputer(win.route))
+    : null;
 }
 
 /** The windows that show a Browser on the desktop of `partition`. More than one is an old layout. */

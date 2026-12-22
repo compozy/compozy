@@ -100,6 +100,9 @@ func (e *PromptStreamEncoder) emitToolResult(writer FlushWriter, event acp.Agent
 	output := promptAgentEventPayloadFromEvent(event)
 	if result := event.BrowserToolResult(e.tools[toolCallID].ToolIdentity()); len(result) > 0 {
 		output.Raw = result
+	} else if len(event.Raw) == 0 {
+		// The shared payload uses JSON null for missing data. Omit it from the tool result.
+		output.Raw = nil
 	}
 	if err := WriteSSE(writer, SSEMessage{
 		Data: promptToolOutputAvailablePayload{

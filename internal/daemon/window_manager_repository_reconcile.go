@@ -156,7 +156,10 @@ func windowManagerReconciliationAudit(snapshot windowmanager.Snapshot) ([]string
 
 func (r *windowManagerRepository) browserLinks(ws windowmanager.WorkspaceID) windowmanager.BrowserLinks {
 	value, _ := r.liveBrowserLayouts.Load(ws)
-	links, _ := value.(windowmanager.BrowserLinks)
+	links, ok := value.(windowmanager.BrowserLinks)
+	if !ok {
+		return nil
+	}
 	return links
 }
 
