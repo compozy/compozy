@@ -171,7 +171,9 @@ If the flag is true, stop input and ask the operator to resolve the dialog or po
 - **Popup.** An agent click can open a tab in the background without a prompt. A headless tab can return `popup_tab_id` once Browser registers the new tab.
   Use that ID with `compozy__browser_get`. If the ID is absent, use `compozy__browser_list` to find the tab.
 
-For a download from an agent action on a streamed page, the operator must select **Save** in **Downloads**.
+If an agent starts a download, the operator must select **Save** in **Downloads** on either runtime.
+The desktop app keeps the file temporarily and gives the agent no artifact ID.
+Save it before you close the app window or the Incognito tab.
 
 After the operator responds, check the tab and obtain a new snapshot. Do not repeat the original action automatically.
 

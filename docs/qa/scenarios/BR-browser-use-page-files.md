@@ -79,7 +79,11 @@ Check its address and confirm that the source stays selected. Close the new tab 
 40. On macOS, hold Command and click each link.
 41. On Windows and Linux, hold Control and click each link.
 42. Click each link with the middle mouse button.
-43. On macOS, hold Control and click a link. Verify that the page menu opens and the tab count stays unchanged.
+43. Right-click a link on the streamed page. Repeat on **This computer** with the desktop app zoom above 100%.
+    - Verify that the same Browser menu opens at the pointer. Check **Copy link address** against the target URL.
+    - Right-click the link again. Select **Open in new tab**. Verify the URL and confirm the source stays selected.
+    - On macOS, hold Control and click a link. Verify the page menu opens without a new tab.
+    - On **This computer**, open a site that handles the right-click itself. Verify that no second menu appears.
 44. Open an address that calls `window.open` during load. Wait for the page to become ready.
     - Verify that the address field shows the blocked pop-up and that no child tab opened.
     - Select the blocked address from the menu and verify that the page opens.

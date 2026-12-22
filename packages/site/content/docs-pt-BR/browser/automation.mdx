@@ -166,7 +166,9 @@ Se a flag for verdadeira, pare de enviar comandos e peça ao operador que resolv
 - **Pop-up.** Um clique do agente pode abrir uma aba em segundo plano sem confirmação. Uma aba headless pode retornar `popup_tab_id` assim que o Navegador registrar a nova aba.
   Use esse ID com `compozy__browser_get`. Se o ID estiver ausente, use `compozy__browser_list` para localizar a aba.
 
-Se uma ação do agente iniciar um download em uma página transmitida, o operador deve selecionar **Salvar** em **Downloads**.
+Nos dois runtimes, o operador precisa selecionar **Salvar** em **Downloads** quando um agente inicia o download.
+O app de desktop guarda o arquivo temporariamente e não fornece ao agente um ID de artefato.
+Salve o arquivo antes de fechar a janela do app ou a aba anônima.
 
 Depois que o operador responder, confira a aba e obtenha um novo snapshot. Não repita a ação original automaticamente.
 
