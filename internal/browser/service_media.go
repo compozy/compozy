@@ -25,6 +25,7 @@ type MediaConfig struct {
 }
 
 type tabMedia struct {
+	windowOpen       *windowOpen
 	manager          *Manager
 	cfg              MediaConfig
 	life             context.Context
@@ -59,6 +60,7 @@ type mediaChooser struct {
 
 func (t *liveTab) initMedia(life context.Context, cfg *ServiceConfig) {
 	t.media.cfg = cfg.Media
+	t.control.bindPage(t)
 	t.media.life = life
 	t.media.document = 1
 	if cfg.Journal != nil && !t.profile.Ephemeral {
@@ -316,6 +318,9 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 		return true, err
 	}
 	main := e.SessionID == "" && e.Method == cdpPageFrameNavigated && p.Frame.ParentID == ""
+	if main {
+		t.control.documentChanged(p.Frame.LoaderID)
+	}
 	if err := t.annotationEvent(ctx, e, p, main); err != nil {
 		slog.WarnContext(ctx, "Cannot restore browser styles after navigation", fieldTabID, t.id)
 	}

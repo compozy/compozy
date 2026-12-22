@@ -105,6 +105,7 @@ func (t *liveTab) controlTransferred(ctx context.Context, epoch uint64) {
 		slog.WarnContext(ctx, "Cannot send the browser control change.", fieldTabID, t.id, "error", err)
 	}
 	t.resumeFill(ctx, epoch)
+	t.publishActivity(true)
 }
 
 func (s *Stream) SetRemote(remote bool) { s.remote = remote }
@@ -121,6 +122,7 @@ func (s *Stream) Close(ctx context.Context) error {
 	err := s.setCasting(ctx, false)
 	select {
 	case <-s.Replaced():
+		s.viewer.forgetScreen(true)
 		return err
 	default:
 	}
@@ -136,6 +138,8 @@ type streamInput struct {
 	Generation uint64 `json:"generation"`
 	menuSelection
 	DialogAnswer
+	Query, Direction                              string
+	Zoom                                          float64
 	MaxWidth                                      *int `json:"max_width"`
 	MaxQuality                                    *int `json:"max_quality"`
 	MaxFPS                                        *int `json:"max_fps"`
@@ -160,6 +164,9 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if err != nil {
 		return err
 	}
+	if kind == "on_screen" {
+		return s.reportScreen(ctx, raw)
+	}
 	if kind == "display" {
 		return s.handleDisplay(ctx, raw)
 	}
@@ -172,6 +179,15 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	}
 	if err := s.validateFrame(kind, msg); err != nil {
 		return err
+	}
+	if kind == inputWheel || kind == inputPassive {
+		if kind == inputWheel {
+			if s.viewer.mode != AttachOperate {
+				return denied()
+			}
+			msg.Action = inputWheel
+		}
+		return s.passiveAction(ctx, &msg)
 	}
 	err = s.handleInput(ctx, kind, msg)
 	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
@@ -201,9 +217,9 @@ func (msg streamInput) isRelease(kind string) bool {
 func (msg streamInput) passiveInput(kind string) bool {
 	switch kind {
 	case inputMouse:
-		return msg.Action != cdpMousePressed
+		return msg.Action != cdpMousePressed && (msg.Action != cdpMouseMoved || msg.Buttons == 0)
 	case fieldKey:
-		return msg.Action == cdpKeyUp
+		return msg.Action != cdpKeyDown && msg.Action != cdpRawKeyDown
 	default:
 		return false
 	}
@@ -251,6 +267,14 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 		if t.pauseStreamInput(epoch, method, p) {
 			return nil
 		}
+		if method == cdpInsertText || method == cdpDispatchKeyEvent && msg.Text != "" {
+			t.control.mu.Lock()
+			if t.control.state.Epoch == epoch {
+				t.control.page.typed = true
+			}
+			t.control.mu.Unlock()
+		}
+		t.control.streamGesture(s.viewer, epoch, kind, &msg)
 		err := t.dispatchInput(ctx, "", epoch, method, p)
 		if errors.Is(err, errInputOpenedDialog) {
 			return nil
