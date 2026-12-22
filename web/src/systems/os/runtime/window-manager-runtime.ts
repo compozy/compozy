@@ -7,7 +7,11 @@ import {
   openBackgroundWindowCommand,
   openWindowCommand,
 } from "../lib/window-manager-command-builders";
-import { browserOpenTarget } from "../lib/browser-window-identity";
+import {
+  browserOpenTarget,
+  browserPageWindow,
+  isBrowserPageLink,
+} from "../lib/browser-window-identity";
 import { mruWindowInstance, randomOsWindowId } from "../lib/window-instance-lookup";
 import {
   activeTabCandidates,
@@ -20,8 +24,10 @@ import type {
   OsDesktopBounds,
   OsDesktopRuntime,
   OsDesktopRuntimeStore,
+  OsNavigateMode,
   OsOpenTarget,
   OsWallpaper,
+  OsWindowRoute,
   WindowManagerCommandOutcome,
   WindowManagerOpenOutcome,
 } from "../lib/os-types";
@@ -64,7 +70,7 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
     this.semanticOpens = new WindowManagerSemanticOpenCoordinator({
       bindingKey: () => JSON.stringify(this.binding) ?? "unbound",
       getState: () => this.view,
-      navigate: (id, route, mode) => this.navigateWindow(id, route, mode),
+      navigate: (id, route, mode) => this.showRoute(id, route, mode),
       open: target => this.openOrFocusAttempt(target, true),
     });
   }
@@ -216,14 +222,58 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
     };
   }
 
-  openOrFocus = (target: OsOpenTarget): WindowManagerOpenOutcome =>
-    this.semanticOpens.openOrFocus(
-      browserOpenTarget(target, {
-        windows: this.view.windows,
-        focusOrder: this.view.client?.focusOrder ?? [],
-        partition: this.binding?.workspaceId ?? null,
-      })
-    );
+  openOrFocus = (target: OsOpenTarget): WindowManagerOpenOutcome => {
+    const open = browserOpenTarget(target, {
+      windows: this.view.windows,
+      focusOrder: this.view.client?.focusOrder ?? [],
+      partition: this.binding?.workspaceId ?? null,
+    });
+    const outcome = this.semanticOpens.openOrFocus(open);
+    return open.app === "browser" && open.route && isBrowserPageLink(open.route)
+      ? this.landPageLink(open.route, outcome)
+      : outcome;
+  };
+
+  /**
+   * The daemon opens a page link in the Browser of the page, which can be another window than the
+   * one this client asked for. Focusing a window that already shows the page changes no layout, so
+   * the daemon answers it unapplied: the link landed all the same.
+   */
+  private landPageLink(
+    link: OsWindowRoute,
+    outcome: WindowManagerOpenOutcome
+  ): WindowManagerOpenOutcome {
+    if (!outcome.accepted) return outcome;
+    const binding = this.binding;
+    const landing: WindowManagerOpenOutcome = {
+      windowId: outcome.windowId,
+      accepted: true,
+      completion: outcome.completion.then(applied => {
+        landing.windowId = outcome.windowId;
+        if (binding === null || this.binding !== binding) return applied;
+        const state = this.view;
+        const shown = browserPageWindow(state, binding.workspaceId, link, outcome.windowId);
+        if (shown === null) return applied;
+        landing.windowId = shown;
+        return applied || shown === state.focusedId;
+      }),
+    };
+    return landing;
+  }
+
+  /**
+   * Shows a route in a window at once, except a page link: until the daemon answers, this client
+   * cannot know that the page belongs in this window.
+   */
+  private showRoute(
+    id: string,
+    route: OsWindowRoute,
+    mode?: OsNavigateMode
+  ): WindowManagerCommandOutcome {
+    return isBrowserPageLink(route)
+      ? this.dispatch(navigateWindowCommand(id, route, mode))
+      : this.navigateWindow(id, route, mode);
+  }
 
   /**
    * Focus-first launch (ADR-010): resolve the live instance semantically by
@@ -249,7 +299,7 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
       const id = existing.id;
       let outcome: WindowManagerCommandOutcome;
       if (target.route && !sameOsWindowRoute(existing.route, target.route)) {
-        outcome = this.navigateWindow(id, target.route, target.navigateMode);
+        outcome = this.showRoute(id, target.route, target.navigateMode);
       } else {
         outcome = this.focusWindow(id);
       }
