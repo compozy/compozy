@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -127,11 +128,12 @@ func TestBrowserHandlers(t *testing.T) {
 		stub := new(browserHandlerStub)
 		h.Browser = stub
 		router := gin.New()
-		operations := []string{
-			"get", "find", "control", "evaluate", "install", "vault-put", "login-resolve",
+		allowed := []string{"get", "list", "close", "bulk-close", "reopen", "reopen-latest", "update"}
+		operations := append(allowed,
+			"catalog-stream", "login-list", "find", "control", "evaluate", "install", "vault-put", "login-resolve",
 			"profile-import", "runtime", "annotation-start", "relay-ticket",
 			"journal-facets", "recent-visits", "downloads", "download-dismiss",
-		}
+		)
 		for _, op := range operations {
 			router.POST("/workspaces/:workspace_id/browsers/:tab_id/"+op, h.BrowserOperation(op))
 		}
@@ -143,10 +145,10 @@ func TestBrowserHandlers(t *testing.T) {
 				req.Header.Set("Origin", origin)
 				rec := httptest.NewRecorder()
 				router.ServeHTTP(rec, req)
-				if op == "get" {
+				if slices.Contains(allowed, op) {
 					if rec.Code != 200 || !stub.actor.AppAllowed || stub.actor.Kind != browser.ActorApp ||
 						stub.actor.IsOperator {
-						t.Fatalf("app get = %d %+v", rec.Code, stub.actor)
+						t.Fatalf("app %s = %d %+v", op, rec.Code, stub.actor)
 					}
 				} else if rec.Code != 403 || stub.actor.ID != "" ||
 					op == "install" && !strings.Contains(rec.Body.String(), "browser_operator_only") {

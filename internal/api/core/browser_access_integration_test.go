@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"io"
@@ -21,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/gorilla/websocket"
 )
 
@@ -130,26 +132,10 @@ func TestBrowserAccess(t *testing.T) {
 		host := browserHTTP(t, m)
 		socket := browserSocket(t, m)
 		const root = "/api/workspaces/ws/browsers"
+		send := browserTabRequests(t, host, socket, root)
 		request := func(local bool, method, path, body string, out any) {
 			t.Helper()
-			client := &http.Client{Timeout: 5 * time.Second}
-			base := host
-			if local {
-				client = socket
-				base = "http://localhost"
-			}
-			req, err := http.NewRequestWithContext(t.Context(), method, base+root+path, strings.NewReader(body))
-			browserCheck(t, err)
-			req.Header.Set("Content-Type", "application/json")
-			resp, err := client.Do(req)
-			browserCheck(t, err)
-			raw, err := io.ReadAll(resp.Body)
-			browserCheck(t, err)
-			browserCheck(t, resp.Body.Close())
-			if resp.StatusCode != 200 {
-				t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, raw)
-			}
-			browserCheck(t, json.Unmarshal(raw, out))
+			send(local, method, path, body, http.StatusOK, out)
 		}
 		var tab, got browser.TabSnapshot
 		request(false, "POST", "", `{"ephemeral":true}`, &tab)
@@ -192,4 +178,166 @@ func TestBrowserAccess(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should filter before each page and protect reopened tabs on both transports", testBrowserTabLifetimes)
+}
+
+func browserTabRequests(
+	t *testing.T,
+	host string,
+	socket *http.Client,
+	root string,
+) func(bool, string, string, string, int, any) {
+	t.Helper()
+	return func(local bool, method, path, body string, status int, out any) {
+		t.Helper()
+		client := &http.Client{Timeout: 5 * time.Second}
+		base := host
+		if local {
+			client = socket
+			base = "http://localhost"
+		}
+		req, err := http.NewRequestWithContext(t.Context(), method, base+root+path, strings.NewReader(body))
+		browserCheck(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		browserCheck(t, err)
+		raw, err := io.ReadAll(resp.Body)
+		browserCheck(t, err)
+		browserCheck(t, resp.Body.Close())
+		if resp.StatusCode != status {
+			t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, raw)
+		}
+		browserCheck(t, json.Unmarshal(raw, out))
+	}
+}
+
+type browserTabDirectory struct{}
+
+func (browserTabDirectory) Home(_ context.Context, _ browser.SessionScope, id string) (browser.SessionFact, error) {
+	if id == "child" {
+		id = "team"
+	}
+	return browser.SessionFact{ID: id}, nil
+}
+
+func (browserTabDirectory) Describe(
+	_ context.Context,
+	_ browser.SessionScope,
+	ids []string,
+) (map[string]browser.SessionFact, error) {
+	facts := make(map[string]browser.SessionFact, len(ids))
+	for _, id := range ids {
+		facts[id] = browser.SessionFact{ID: id, Name: id}
+	}
+	return facts, nil
+}
+
+func testBrowserTabLifetimes(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, err := workspacedb.Open(ctx, workspacedb.Options{
+		HomeDir: t.TempDir(), WorkspaceID: "ws", WorkspaceRoot: t.TempDir(),
+	})
+	browserCheck(t, err)
+	defer func() { browserCheck(t, db.Close(ctx)) }()
+	m := browser.NewService(&browser.ServiceConfig{
+		OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) {
+			return new(delayedBrowserPage), nil
+		},
+		Database: func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
+		Sessions: browserTabDirectory{},
+	})
+	defer func() { browserCheck(t, m.Shutdown(ctx)) }()
+	send := browserTabRequests(t, browserHTTP(t, m), browserSocket(t, m), "/api/workspaces/ws/")
+	agent := browser.Actor{Kind: browser.ActorAgent, ID: "child", ProfileID: store.DefaultProfileID,
+		WorkspaceID: "ws", RunID: "run", RunGeneration: 1}
+	child, err := m.Open(ctx, agent, browser.OpenRequest{})
+	browserCheck(t, err)
+	for _, local := range []bool{false, true} {
+		var tab browser.TabSnapshot
+		send(local, "POST", "browsers", "{}", 200, &tab)
+		var team browser.TabPage
+		send(
+			local,
+			"GET",
+			"browsers?session_id=child&creator_session_id=child&group=agent%3Achild&state=awake&limit=1",
+			"",
+			200,
+			&team,
+		)
+		if team.Total != 1 || len(team.Tabs) != 1 || team.Tabs[0].TabID != child.TabID ||
+			team.Tabs[0].HomeSessionID != "team" || team.Awake != 1 || team.NextCursor != "" {
+			t.Fatalf("Team filter over local=%v: %+v", local, team)
+		}
+	}
+	var first, second browser.TabPage
+	const mine = "browsers?mine=true&session_id=&limit=1"
+	send(false, "GET", mine, "", 200, &first)
+	if first.Catalog.Epoch == "" || first.Total != 2 || len(first.Tabs) != 1 || first.NextCursor == "" {
+		t.Fatalf("First operator page = %+v", first)
+	}
+	tab := &first.Tabs[0]
+	path := "browsers/" + tab.TabID
+	conditional := fmt.Sprintf("%s?life=%d", path, tab.Life)
+	for _, local := range []bool{true, false} {
+		var result browser.CloseResult
+		send(local, "DELETE", conditional, "", 200, &result)
+		if !result.Closed || result.TabID != tab.TabID {
+			t.Fatalf("Close over local=%v: %+v", local, result)
+		}
+	}
+	send(true, "GET", mine+"&cursor="+first.NextCursor, "", 200, &second)
+	if second.Catalog.Epoch != first.Catalog.Epoch || second.Catalog.Seq <= first.Catalog.Seq ||
+		second.Total != 1 || len(second.Tabs) != 1 || second.Tabs[0].TabID == tab.TabID || second.NextCursor != "" {
+		t.Fatalf("First page = %+v, second page = %+v", first, second)
+	}
+	var closed browser.TabPage
+	send(false, "GET", "browsers?mine=true&closed=true", "", 200, &closed)
+	if len(closed.Tabs) != 1 || closed.Tabs[0].TabID != tab.TabID || closed.Tabs[0].ClosedAt.IsZero() {
+		t.Fatalf("Closed list = %+v", closed)
+	}
+	var back browser.TabSnapshot
+	send(true, "POST", path+"/reopen", "{}", 200, &back)
+	if back.TabID != tab.TabID || back.Life <= tab.Life || back.State != "dormant" {
+		t.Fatalf("Reopened tab = %+v", back)
+	}
+	var retry browser.CloseResult
+	send(false, "DELETE", conditional, "", 200, &retry)
+	if retry.Closed || retry.Tab == nil || retry.Tab.Life != back.Life {
+		t.Fatalf("Stale close = %+v", retry)
+	}
+	var bulk browser.BulkCloseResult
+	body := fmt.Sprintf(`{"tabs":[{"tab_id":%q,"life":%d}]}`, tab.TabID, tab.Life)
+	send(true, "POST", "browser-close", body, 200, &bulk)
+	if len(bulk.Closed) != 0 || len(bulk.Failed) != 1 || bulk.Failed[0].Reason != "reopened" ||
+		bulk.Failed[0].Code != browser.ErrorCodeTabNotFound || bulk.Failed[0].TabID != tab.TabID {
+		t.Fatalf("Stale bulk close = %+v", bulk)
+	}
+	var changed browser.TabSnapshot
+	send(false, "PATCH", path, `{"muted":true,"pinned":true,"after_tab_id":""}`, 200, &changed)
+	if !changed.Pinned || !changed.Muted || changed.Life != back.Life {
+		t.Fatalf("Updated tab = %+v", changed)
+	}
+	for _, invalid := range []string{"{}", `{"session_id":"child"}`, `{"mine":true,"session_id":""}`, `{"group":"operator"}`} {
+		var problem browser.Error
+		send(false, "POST", "browser-close", invalid, 400, &problem)
+		if problem.Code != browser.ErrorCodeInvalidRequest {
+			t.Fatalf("Invalid close %s = %+v", invalid, problem)
+		}
+	}
+	send(false, "POST", "browser-close", `{"group":"agent:child","session_id":"team"}`, 200, &bulk)
+	if len(bulk.Closed) != 1 || bulk.Closed[0] != child.TabID || len(bulk.Failed) != 0 {
+		t.Fatalf("Team close = %+v", bulk)
+	}
+	var missing browser.Error
+	send(true, "GET", "browsers/"+child.TabID, "", 404, &missing)
+	if missing.Reason != browser.CloseByUser ||
+		missing.Message != "The operator closed this tab. Do not open it again unless the task needs it." {
+		t.Fatalf("Closed tab error = %+v", missing)
+	}
+	var latest browser.TabSnapshot
+	send(true, "POST", "browser-reopen", `{"session_id":"team"}`, 200, &latest)
+	if latest.TabID != child.TabID || latest.Group.Color != child.Group.Color {
+		t.Fatalf("Reopened group = %+v", latest)
+	}
 }

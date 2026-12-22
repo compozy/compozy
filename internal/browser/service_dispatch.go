@@ -234,6 +234,9 @@ func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
+		if r.SessionID != nil && a.Kind != ActorHuman {
+			return nil, invalidAction()
+		}
 		candidate := "brw_" + strings.ToLower(rand.Text())
 		tab, err := m.open(ctx, a, candidate, r, false)
 		if err == nil && tab.TabID != candidate {
