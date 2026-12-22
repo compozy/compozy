@@ -5,7 +5,7 @@ title: Keep the composer focused while a subagent opens pages
 persona: Bruno
 journey: J-integrated-browser
 expected: The operator keeps every character in the composer and can find the subagent pages in the parent Browser.
-entry_points: Session composer; compozy__browser_open
+entry_points: Session composer; compozy__browser_open; compozy__window_open
 qa_status: untested
 bug_ids:
 fix_status:
@@ -55,3 +55,13 @@ Browser UX · S3 · S6 · US-001 · US-002 · US-003 · US-004 · E2E-001 · E2E
 7. Start another turn on a different desktop with the parent hidden. Repeat the request and check the active desktop.
 8. Return to the parent and reconnect. Verify that the missed request does not open a window.
 9. Open the session Browser manually. Verify the new pages and close the test tabs.
+
+## Open a Browser link from an agent
+
+1. Start the test daemon with `window_manager.new_window_policy = "beside_focus"`. Close all Browser windows.
+2. Focus the composer. Record the active desktop tab, its window sizes and the focused window.
+3. Have the agent open a page with `compozy__browser_open`. Omit `reveal`.
+4. Have the agent read the current revision with `compozy__window_list`.
+   Have the agent call `compozy__window_open` with that `expected_revision`, `app: "browser"` and the route of that page.
+5. Verify that one new desktop tab contains the Browser. The original tab, window sizes and keyboard focus must stay unchanged.
+6. Close the Browser window. Repeat steps 4–5 with `insert_tiled: true` and `insert_edge: "bottom"`.
