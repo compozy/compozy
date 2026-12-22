@@ -97,11 +97,15 @@ func (e *PromptStreamEncoder) emitToolResult(writer FlushWriter, event acp.Agent
 	if err := e.ensureToolInputAvailable(writer, toolCallID, event, true); err != nil {
 		return err
 	}
+	output := promptAgentEventPayloadFromEvent(event)
+	if result := event.BrowserToolResult(); len(result) > 0 {
+		output.Raw = result
+	}
 	if err := WriteSSE(writer, SSEMessage{
 		Data: promptToolOutputAvailablePayload{
 			Type:             "tool-output-available",
 			ToolCallID:       toolCallID,
-			Output:           promptAgentEventPayloadFromEvent(event),
+			Output:           output,
 			ProviderMetadata: e.toolMetadata(toolCallID),
 		},
 	}); err != nil {

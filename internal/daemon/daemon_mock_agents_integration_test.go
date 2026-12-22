@@ -650,6 +650,123 @@ func TestDaemonE2EMockAgentsRemainIsolated(t *testing.T) {
 	})
 }
 
+func TestDaemonBrowserPromptResults(t *testing.T) {
+	acpmock.RequireDriver(t)
+	t.Run("Should stream the replay page and screenshot before the prompt ends", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+		defer cancel()
+		const agent = "browser-reader"
+		const artifact = "bart_ABCDEFGHIJKLMNOPQRSTUV2345"
+		path := filepath.Join(t.TempDir(), "browser.json")
+		steps := []acpmock.Step{
+			{
+				Kind: acpmock.StepKindToolCall, Title: "compozy__browser_open", ToolCallID: "open", Status: "completed",
+				RawInput: json.RawMessage(`{"url":"https://example.org"}`),
+				RawOutput: json.RawMessage(`{"tab_id":"brw_page","title":"Page Bearer examplecredential",
+					"url":"https://example.org/view","browser_profile":"incognito","ephemeral":true,"owner":"hidden"}`),
+			},
+			{
+				Kind:       acpmock.StepKindToolCall,
+				Title:      "compozy__browser_save_screenshot",
+				ToolCallID: "capture",
+				Status:     "completed",
+				RawInput:   json.RawMessage(`{"tab_id":"brw_page"}`),
+				RawOutput: json.RawMessage(
+					`{"tab_id":"brw_page","artifact_id":"` + artifact + `","screenshot_path":"hidden"}`,
+				),
+			},
+			{Kind: acpmock.StepKindAssistant, Text: "Pages captured."},
+			{Kind: acpmock.StepKindDriverControl, DriverControl: &acpmock.DriverControlStep{
+				Action: acpmock.DriverControlBlockUntilCancel,
+			}},
+		}
+		writeSessionOriginFixture(t, path, acpmock.Fixture{
+			Version: acpmock.FixtureVersion,
+			Agents: []acpmock.AgentFixture{{
+				Name: agent, Provider: "claude", Permissions: "approve-reads", Prompt: "Read pages.",
+				Turns: []acpmock.TurnFixture{{
+					Name: "read", Match: acpmock.TurnMatch{TurnSource: "user", UserText: "read pages"}, Steps: steps,
+				}},
+			}},
+		})
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+			MockAgents: []e2etest.MockAgentSpec{{FixturePath: path, FixtureAgent: agent, AgentName: agent}},
+		})
+		active := createFixtureBackedSession(t, ctx, h, agent, "browser-steps")
+		stream, err := h.PromptSessionHTTPUntil(ctx, active.ID, "read pages", func(event e2etest.SSEEvent) bool {
+			return e2etest.RecordsContainTextDelta([]e2etest.SSEEvent{event}, "Pages captured.")
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		live := make(map[string]map[string]any)
+		for _, event := range stream {
+			if event.Event == "finish" {
+				t.Fatal("the turn ended before the live results")
+			}
+			if event.Event != acp.EventTypeToolResult {
+				continue
+			}
+			var frame struct {
+				ToolCallID string `json:"toolCallId"`
+				Output     struct {
+					Raw map[string]map[string]any `json:"raw"`
+				} `json:"output"`
+			}
+			if err := jsonv2.Unmarshal(event.Data, &frame); err != nil {
+				t.Fatal(err)
+			}
+			if len(frame.Output.Raw) != 1 {
+				t.Fatalf("unexpected live result for %q", frame.ToolCallID)
+			}
+			live[frame.ToolCallID] = frame.Output.Raw["raw_output"]
+		}
+		want := map[string]map[string]any{
+			"open": {
+				"tab_id": "brw_page", "title": "Page Bearer [REDACTED]", "url": "https://example.org/view",
+				"browser_profile": "incognito", "ephemeral": true,
+			},
+			"capture": {"tab_id": "brw_page", "artifact_id": artifact},
+		}
+		if !reflect.DeepEqual(live, want) {
+			t.Fatalf("unexpected live Browser fields: %v", live)
+		}
+		if err := h.StopSession(ctx, active.ID); err != nil {
+			t.Fatal(err)
+		}
+		page, err := h.SessionTranscript(ctx, active.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range page.Entries {
+			for _, part := range entry.Message.Parts {
+				fields, ok := live[part.ToolCallID]
+				if !ok {
+					continue
+				}
+				var replay struct {
+					Raw struct {
+						Output map[string]any `json:"raw_output"`
+					} `json:"raw"`
+				}
+				if err := jsonv2.Unmarshal(part.Output, &replay); err != nil {
+					t.Fatal(err)
+				}
+				for key, value := range fields {
+					if replay.Raw.Output[key] != value {
+						t.Errorf("live %s.%s differs from replay", part.ToolCallID, key)
+					}
+				}
+				delete(live, part.ToolCallID)
+			}
+		}
+		if len(live) != 0 {
+			t.Fatal("missing Browser results in replay")
+		}
+	})
+}
+
 func TestDaemonE2EToolPermissionFixtureEventsSurface(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()
