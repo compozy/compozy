@@ -15,7 +15,8 @@ export const flow = defineFlow({
     agent: { proto: "browser-ux-04-control", state: "agent" },
     blocked: { proto: "browser-ux-04-control", state: "blocked" },
     waiting: { proto: "browser-ux-04-control", state: "you-waiting" },
-    you: { proto: "browser-ux-04-control", state: "you", end: true },
+    you: { proto: "browser-ux-04-control", state: "you" },
+    free: { proto: "browser-ux-04-control", state: "none", end: true },
   },
   edges: [
     ["request", "page", { on: "Open tab" }],
@@ -29,5 +30,6 @@ export const flow = defineFlow({
     ["blocked", "waiting", { on: "Take control" }],
     ["waiting", "agent", { on: "Return to agent, or 30 s without input" }],
     ["waiting", "you", { on: "The agent stops waiting" }],
+    ["you", "free", { on: "Look at your own page" }],
   ],
 });
