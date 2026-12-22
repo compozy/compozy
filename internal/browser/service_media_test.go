@@ -132,6 +132,48 @@ func TestBrowserMediaEvents(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should retain a POST target and open an independent link from that popup", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		view, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		opener, err := m.lookup(ctx, operator, view.TabID)
+		requireOK(t, err)
+		act := func(tab *liveTab) {
+			t.Helper()
+			requireOK(t, tab.control.Mutate(ctx, agent, func(context.Context, uint64) error { return nil }))
+		}
+		act(opener)
+		opener.expectPopup(json.RawMessage(`{"url":"https://example.com/pay"}`))
+		target := pageEvent{SessionID: "child"}
+		target.TargetInfo.Type = targetPage
+		target.TargetInfo.TargetID = "checkout"
+		requireOK(t, opener.attachPopup(ctx, target))
+		paused := CDPEvent{SessionID: "child", Method: cdpFetchRequestPaused, Params: json.RawMessage(
+			`{"requestId":"form","resourceType":"Document","request":{"url":"https://example.com/pay","method":"POST"}}`,
+		)}
+		if !opener.routePopup(paused) {
+			t.Fatal("The form request escaped its original target.")
+		}
+		child := opener.popups["child"]
+		if child == nil || child.tab == nil || child.tab.driver != child || child.tab.owner.Kind != ActorAgent {
+			t.Fatal("A POST lost its original target or the actor of the click.")
+		}
+		act(child.tab)
+		link, err := m.OpenFromPage(ctx, agent, child.tab.id, child.tab.incarnation, OpenRequest{URL: blankURL})
+		requireOK(t, err)
+		independent, err := m.lookup(ctx, agent, link.TabID)
+		requireOK(t, err)
+		if _, dependent := independent.driver.(*popupPage); dependent || link.OpenerTabID != child.tab.id ||
+			link.Group.Key != "agent:"+agent.ID {
+			t.Fatal("A link in a popup did not receive a separate driver and creator.")
+		}
+		_, err = m.OpenFromPage(ctx, agent, child.tab.id, child.tab.incarnation, OpenRequest{URL: blankURL})
+		requireCode(t, err, ErrorCodePermissionDenied)
+		_, err = m.OpenFromPage(ctx, agent, child.tab.id, child.tab.incarnation+1, OpenRequest{URL: blankURL})
+		requireCode(t, err, ErrorCodeTabNotFound)
+	})
 	t.Run("Should bind desktop effects to the original client and document", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

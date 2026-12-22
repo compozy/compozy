@@ -2,11 +2,15 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/browser/wire"
 )
 
 type fenceDriver struct {
@@ -122,6 +126,74 @@ func TestSessionControl(t *testing.T) {
 				t.Fatal("The disconnected client retained control.")
 			}
 		})
+	})
+	t.Run("Should perform passive actions in either runtime without changing the agent epoch", func(t *testing.T) {
+		t.Parallel()
+		for _, runtime := range []RuntimeKind{RuntimeDesktop, RuntimeHeadless} {
+			t.Run(string(runtime), func(t *testing.T) {
+				t.Parallel()
+				ctx := t.Context()
+				m, agent, operator, _ := loginService(t)
+				page := &findTestPage{replies: []FindResult{{Count: 2, ActiveIndex: 1}}}
+				m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+					return mockPage{
+						PageDriver: page,
+						call: func(ctx context.Context, sid string, epoch uint64, method string, in, out any) error {
+							if method == cdpEvaluate && in.(map[string]any)[fieldExpression] == selectedText {
+								return json.Unmarshal([]byte(`{"result":{"value":"text"}}`), out)
+							}
+							return page.Call(ctx, sid, epoch, method, in, out)
+						},
+					}, nil
+				}
+				tab, err := m.Open(ctx, operator, OpenRequest{})
+				requireOK(t, err)
+				live, err := m.lookup(ctx, operator, tab.TabID)
+				requireOK(t, err)
+				live.mu.Lock()
+				live.info.Runtime = runtime
+				live.mu.Unlock()
+				requireOK(t, live.control.Take(ctx, agent))
+				before := live.control.Observe()
+				window := wire.NewFrameWindow(nil)
+				ticket, err := m.MintAttachTicket(
+					ctx,
+					operator,
+					AttachBinding{operator.ProfileID, operator.WorkspaceID, tab.TabID, AttachOperate},
+				)
+				requireOK(t, err)
+				viewer, err := live.hub.Attach(ticket.Token, AttachOperate, window)
+				requireOK(t, err)
+				stream := &Stream{tab: live, viewer: viewer, window: window}
+				for _, raw := range []string{
+					`{"type":"on_screen","client_id":"test","on_screen":true,"focused":true}`,
+					`{"type":"passive_action","action":"find","query":"text"}`,
+					`{"type":"passive_action","action":"zoom","zoom":1.2}`,
+					`{"type":"passive_action","action":"copy"}`,
+					`{"type":"passive_action","action":"wheel","deltaY":10}`,
+				} {
+					requireOK(t, stream.Handle(ctx, []byte(raw)))
+					if live.control.Observe() != before {
+						t.Fatalf("Control changed after %s", raw)
+					}
+				}
+				messages, err := window.Flush(time.Now())
+				requireOK(t, err)
+				var found, copied bool
+				for _, msg := range messages {
+					var event struct {
+						Type, Text string
+						Count      int
+					}
+					requireOK(t, json.Unmarshal(msg.Data, &event))
+					found = found || event.Type == "find_result" && event.Count == 2
+					copied = copied || event.Type == clipboardEvent && event.Text == "text"
+				}
+				if !found || !copied || live.snapshot().Zoom != 1.2 {
+					t.Fatalf("Find = %t, copy = %t, zoom = %f", found, copied, live.snapshot().Zoom)
+				}
+			})
+		}
 	})
 	t.Run("Should merge wheel steps between two agent actions", func(t *testing.T) {
 		t.Parallel()
