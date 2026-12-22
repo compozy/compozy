@@ -35,10 +35,13 @@ It uses MCP `tools/call`; no operator API invocation or synthetic tool response 
 
 - `tool_id` must identify a `compozy__` native tool. `tool_call_id` is required and is
   forwarded as MCP `_meta.toolCallId` and used by both ACP session updates.
-- `raw_input` is a required JSON object; use `{}` for a tool without arguments.
-- The ACP `tool_call` starts in progress, followed by `tool_call_update` with the real
-  result as `rawOutput` (structured content when available, otherwise MCP content).
-  MCP text content is also included. The default title is `tool_id`; `title` can override it.
+- `raw_input` is a required JSON object. Use `{}` for a tool without arguments.
+- Both ACP events identify the hosted tool in `_meta.claudeCode.toolName`.
+  The initial `tool_call` has status `in_progress` and uses `tool_id` as its default title.
+  The fixture can override the initial title with `title`.
+  The final `tool_call_update` omits the title.
+- The driver sends the MCP text and the actual result in `tool_call_update`.
+  It uses structured content for `rawOutput` when available. Otherwise, it uses MCP content.
 - Successful calls finish as `completed`; MCP error results finish as `failed`.
   Transport failures emit a failed update and fail the prompt. Prompt cancellation cancels
   the pending MCP request.
