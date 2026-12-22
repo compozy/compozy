@@ -8,7 +8,7 @@ export const flow = defineFlow({
   start: [
     "desktop-active",
     "desktop-idle",
-    "tab-dormant",
+    "tab-waking",
     "tab-recovering",
     "start-setup",
     "start-installing",
@@ -16,7 +16,7 @@ export const flow = defineFlow({
   nodes: {
     "desktop-active": { proto: "integrated-browser-01-desktop", state: "active" },
     "desktop-idle": { proto: "integrated-browser-01-desktop", state: "idle" },
-    "tab-dormant": { proto: "browser-viewport-state", state: "dormant" },
+    "tab-waking": { proto: "browser-viewport-state", state: "waking" },
     "tab-recovering": { proto: "browser-viewport-state", state: "connecting" },
     "start-setup": { proto: "integrated-browser-02-start", state: "setup" },
     "start-installing": { proto: "integrated-browser-02-start", state: "installing" },
@@ -45,7 +45,7 @@ export const flow = defineFlow({
     ["start-loading", "tab-desktop", { on: "Page loads" }],
     ["start-idle", "tab-failed", { on: "Enter localhost:8080" }],
     ["tab-failed", "tab-desktop", { on: "Retry" }],
-    ["tab-dormant", "tab-desktop", { on: "Tab restored" }],
+    ["tab-waking", "tab-desktop", { on: "The page is ready" }],
     ["tab-recovering", "tab-failed", { on: "All three attempts fail" }],
     ["start-setup", "settings-setup", { on: "Browser settings" }],
     ["settings-setup", "settings-installing", { on: "Install", kind: "overlay" }],
