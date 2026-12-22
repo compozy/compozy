@@ -6,7 +6,7 @@ import {
   ToolbarViewToggleSkeleton,
 } from "../../components/os-window-toolbar-skeleton";
 import type { OsWindowRoute } from "../../lib/os-types";
-import { AgentDetailLoading } from "./agent-detail-location";
+import { AgentDetailLoading } from "./agent-detail-loading";
 import { parseAgentWindowLocation } from "./agent-window-location";
 import { AgentFleetSkeleton } from "@/systems/agent";
 

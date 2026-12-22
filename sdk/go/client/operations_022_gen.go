@@ -22,6 +22,9 @@ func (c *Client) GetWorkspace(ctx context.Context, params GetWorkspaceParams) (*
 	if params.IncludeProfileProviders != nil {
 		query.Set("include_profile_providers", strconv.FormatBool(*params.IncludeProfileProviders))
 	}
+	if params.IncludeSessions != nil {
+		query.Set("include_sessions", strconv.FormatBool(*params.IncludeSessions))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}

@@ -41048,6 +41048,10 @@ export type GetWorkspaceData = {
      */
     include_profile_providers?: boolean;
     /**
+     * Include the workspace sessions. The default is true.
+     */
+    include_sessions?: boolean;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;

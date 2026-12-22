@@ -8,7 +8,7 @@ import {
 import { useSessionListLifecycleActions } from "../hooks/use-session-list-lifecycle-actions";
 import { useHostedSessionDeleteRequests } from "../hooks/use-session-delete-request";
 
-import { OsSessionsDialogHost } from "./sessions-modal";
+import { OsSessionsDialogHost } from "./sessions-dialog-host";
 
 export interface DesktopSessionDialogsProps {
   workspaceId: string | null;
