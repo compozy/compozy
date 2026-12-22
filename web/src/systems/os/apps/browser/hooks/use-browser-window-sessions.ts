@@ -1,3 +1,4 @@
+import { sessionTitleNamesAgent } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
 import { hashKey, useQueries, useQuery } from "@tanstack/react-query";
 import { shallowEqual } from "@xstate/store";
@@ -8,7 +9,6 @@ import { browserQueries, type BrowserScope } from "@/systems/browser";
 import {
   getSessionDisplayTitle,
   sessionScopedDetailOptions,
-  sessionTitleNamesAgent,
   useSessionAgentLabelOf,
   useSessionCatalog,
 } from "@/systems/session";
