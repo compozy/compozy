@@ -1,11 +1,13 @@
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import {
   GLOBAL_DESKTOP_WORKSPACE_ID,
-  itemBindingSearch,
   USER_SCOPE_SELECTOR,
+} from "@/systems/workspace/lib/destination";
+import {
+  itemBindingSearch,
   WINDOW_BINDING_SEARCH_KEY,
   windowDataScope,
-} from "@/systems/workspace";
+} from "@/systems/workspace/lib/window-data-scope";
 
 import { matchBrowserInstance, resolveAppDescriptorForPath } from "./app-catalog";
 import type { OsOpenTarget, OsWindow, OsWindowRoute } from "./os-types";

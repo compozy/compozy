@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -169,11 +168,11 @@ func (t *liveTab) point(ctx context.Context, node NodeRef, epoch uint64) (float6
 	}
 	var prev []float64
 	for range 2 {
-		var box struct{ Model struct{ Content []float64 } }
-		if err := call("DOM.getBoxModel", params, &box); err != nil {
+		box, err := t.nodeBox(ctx, node.CDPSessionID, epoch, node.BackendNodeID)
+		if err != nil {
 			return 0, 0, err
 		}
-		quad := box.Model.Content
+		quad := box.Content
 		if len(quad) != 8 || prev != nil && !slices.Equal(prev, quad) {
 			return 0, 0, staleRef()
 		}
@@ -192,16 +191,8 @@ func (t *liveTab) point(ctx context.Context, node NodeRef, epoch uint64) (float6
 		prev = quad
 	}
 	x, y := (prev[0]+prev[4])/2, (prev[1]+prev[5])/2
-	var hit struct{ BackendNodeID int64 }
-	if err := call(
-		"DOM.getNodeForLocation",
-		map[string]int{"x": int(math.Round(x)), "y": int(math.Round(y))},
-		&hit,
-	); err != nil {
+	if err := t.checkHit(ctx, node, epoch, cursorPoint{x, y}); err != nil {
 		return 0, 0, err
-	}
-	if hit.BackendNodeID != node.BackendNodeID {
-		return 0, 0, staleRef()
 	}
 	return x, y, nil
 }

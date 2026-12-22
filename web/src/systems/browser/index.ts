@@ -1,5 +1,5 @@
 export { browserApi } from "./adapters/browser-api";
-export { BrowserApiError, browserStreamUrl } from "./adapters/browser-http";
+export { BrowserApiError, browserStreamUrl, isMissingTab } from "./adapters/browser-http";
 export { BrowserStartView } from "./components/browser-start-view";
 export { BrowserWindowApp } from "./components/browser-window-app";
 export { BrowserWindowSkeleton } from "./components/browser-window-skeleton";
@@ -27,6 +27,7 @@ export { useBrowserTabs, useBrowserTab } from "./hooks/use-browser-tabs";
 export { useBrowserVaultPolicies } from "./hooks/use-browser-vault-policies";
 export { usePendingBrowserAnnotations } from "./hooks/use-pending-browser-annotations";
 export { browserAddress } from "./lib/browser-address";
+export { AGENTS_BROWSER_PROFILE, browserProfileName } from "./lib/browser-profile-name";
 export { cachedBrowserTab } from "./lib/query-catalog";
 export {
   BrowserShellContext,

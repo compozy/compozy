@@ -54,7 +54,7 @@ func (locale panelLanguage) compactFallbacks(blocks []*contracts.PanelBlock) {
 			continue
 		}
 		switch block.Fallback.Type {
-		case "list", "timeline", "graph":
+		case "list", timelineKind, "graph":
 			block.Fallback = new(panel.Empty(contracts.PanelBlock{
 				Title: block.Title, Text: locale.text("spec_cycle_visualization_unavailable"),
 			}))

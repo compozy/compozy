@@ -1,0 +1,233 @@
+/* delivery */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ink2);
+  margin-bottom: 22px;
+}
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.u {
+  width: 10px;
+  height: 10px;
+  border-radius: 2.5px;
+  display: block;
+  flex: none;
+}
+.ut {
+  background: #8fa8ee;
+}
+.it {
+  background: #3459cf;
+}
+.e2e {
+  background: #e08a2e;
+}
+.road {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.road > li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 316px;
+  gap: 18px;
+  margin: 0;
+  padding: 0 0 26px;
+  position: relative;
+}
+.road > li::after {
+  content: "";
+  position: absolute;
+  left: 21px;
+  top: 36px;
+  bottom: 0;
+  width: 2px;
+  background: var(--line);
+}
+.road > li:last-child::after {
+  display: none;
+}
+.road > li > b {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 36px;
+  padding: 0 5px;
+  border-radius: 18px;
+  border: 2px solid var(--line);
+  background: #fff;
+  font-size: 13.5px;
+  justify-self: start;
+  font-weight: 660;
+  font-variant-numeric: tabular-nums;
+}
+.road .h4 {
+  font-size: 17px;
+  padding-top: 5px;
+}
+.road li > div > p {
+  margin: 2px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+.road li > div > p code {
+  font-size: 13.5px;
+}
+.road > .wave {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  padding: 0 0 18px 62px;
+  font-size: 14px;
+  font-weight: 660;
+  color: var(--blue);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.road > .wave > span {
+  white-space: nowrap;
+}
+.road > .wave small {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink3);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.road > .wave::after {
+  top: -4px;
+  bottom: 0;
+}
+.units {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  align-self: start;
+  font-size: 14.5px;
+  line-height: 1.35;
+}
+.units .sq {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.units strong {
+  font-size: 22px;
+  line-height: 1;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+.road > .stop > b {
+  background: var(--keep);
+  border-color: var(--keep);
+  color: #fff;
+}
+.road > .stop > div {
+  grid-column: 2/-1;
+  background: var(--keep-bg);
+  color: var(--keep);
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-weight: 620;
+  font-size: 16px;
+  line-height: 1.45;
+  justify-self: start;
+}
+/* last check */
+.last {
+  border-radius: 14px;
+  background: var(--warn-bg);
+  padding: 6px 24px;
+  list-style: none;
+  margin: 24px 0 0;
+  counter-reset: l;
+}
+.last li {
+  counter-increment: l;
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  gap: 16px;
+  align-items: center;
+  padding: 18px 0;
+  margin: 0;
+  border-top: 1px solid var(--warn-line);
+  font-size: 16.5px;
+  line-height: 1.5;
+}
+.last li:first-child {
+  border: 0;
+}
+.last li::before {
+  content: counter(l);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--warn);
+  font-weight: 660;
+  font-size: 16px;
+}
+.last .h4 {
+  font-size: 17px;
+}
+.last a {
+  white-space: nowrap;
+  font-size: 15.5px;
+}
+/* source files */
+.tree {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px 22px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.tree > div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tree > div .i {
+  color: var(--blue);
+}
+.tree ul {
+  list-style: none;
+  margin: 8px 0 0 8px;
+  padding: 0;
+  border-inline-start: 2px solid var(--line);
+}
+.tree li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 220px) 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 0 6px 18px;
+  margin: 0;
+  color: var(--ink2);
+}
+.tree code {
+  background: none;
+  color: var(--ink);
+  padding: 0;
+}
+.tree a code {
+  color: var(--blue);
+}
+.tree .i {
+  width: 16px;
+  height: 16px;
+}

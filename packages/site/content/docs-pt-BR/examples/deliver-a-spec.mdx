@@ -49,7 +49,7 @@ sess-3a10
 compozy session prompt sess-3a10 "Use cy-create-spec to write a spec for billing export"
 ```
 
-A skill salva a spec em `.compozy/tasks/billing-export/`, adiciona `_slices.md` e oferece uma revisão por pares opcional após sua aprovação da spec. Em seguida, pergunta se você quer iniciar a entrega imediatamente. Para continuar no chat, consulte [Entrega de uma spec pelo chat](#deliver-a-spec-from-chat). Para iniciar a entrega por conta própria, siga as etapas 2 e 3.
+A skill salva a spec em `.compozy/tasks/billing-export/`, adiciona `_slices.md` e grava `_overview.html`, uma página que explica a spec. Leia essa página antes de aprovar a spec. Consulte [Leia a página da spec](#read-the-spec-page). A skill oferece uma revisão por pares opcional após sua aprovação da spec. Em seguida, pergunta se você quer iniciar a entrega imediatamente. Para continuar no chat, consulte [Entrega de uma spec pelo chat](#deliver-a-spec-from-chat). Para iniciar a entrega por conta própria, siga as etapas 2 e 3.
 
 ### Etapa 2. Inicie o coordenador
 
@@ -151,6 +151,17 @@ compozy session panel read sess-9c4d ext.spec-cycle.spec-cycle --tab overview -o
 
 O resultado inclui a árvore de blocos e uma representação em texto. Use `--tab` para consultar uma única aba. Na aba Activity, o registro de atividades retorna 60 entradas por padrão e no máximo 120.
 
+## Leia a página da spec
+
+Uma spec tem muitos arquivos longos. Antes de aprovar, leia `_overview.html` no diretório da spec. A página explica o problema, o que muda, as regras, as decisões, o que fica de fora e a ordem de entrega, em cerca de 2.000 palavras. Abra a página no app Files ou em um navegador. Ela não precisa de rede.
+
+- O agent escreve `_overview.md` com a skill `cy-spec-page`, no idioma da sua conversa. A ferramenta `ext__spec_cycle__render_overview` confere o texto e grava o HTML. Contagens, slices, testes e a lista de decisões vêm dos arquivos da spec.
+- Os arquivos da spec continuam sendo a referência. A página só ajuda na leitura. Cada seção tem links para o texto da spec que ela explica.
+- **O que confirmar** lista pontos que o agent quer que você confira. Eles são a leitura do agent, não um texto da spec.
+- A página é um arquivo estático. Quando um arquivo da spec muda depois do texto da página, a próxima geração da página adiciona um aviso âmbar com os arquivos alterados. Peça ao agent para atualizar a página e gerá-la de novo.
+
+Para uma spec que já existe, peça a qualquer sessão: `Use cy-spec-page to make the page for .compozy/tasks/billing-export`.
+
 ## Entrega de uma spec pelo chat
 
 Depois que você aprova a spec e o arquivo `_slices.md` e conclui ou dispensa a revisão por pares, `cy-create-spec` faz uma última pergunta. A numeração continua a sequência anterior.
@@ -190,6 +201,7 @@ A entrega só começa com sua aprovação. Se a sessão de autoria não tiver pe
 | Erro ao localizar `spec_conductor`                           | A extensão `spec-cycle` está desativada.            | Ative a extensão e inicie a sessão novamente.             |
 | O botão **Spec Cycle** não aparece na sessão do coordenador. | O coordenador não vinculou a spec.                  | Peça no chat que ele chame `ext__spec_cycle__attach`.     |
 | `Unavailable · Run ownership changed`                        | Outro coordenador assumiu a execução.               | Abra a sessão indicada como responsável em `_run.md`.     |
+| Não existe `_overview.html` no diretório da spec.            | A ferramenta da página não está disponível.         | Ative `spec-cycle` e peça a página com `cy-spec-page`.    |
 
 ## Próximas etapas
 

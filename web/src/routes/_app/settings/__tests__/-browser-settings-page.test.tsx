@@ -1,12 +1,13 @@
 // Suite: Browser settings. The page binds mutations to the selected computer and profile.
 // Boundary: the real route view and Query adapters use a synthetic daemon transport.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import {
   createMemoryHistory,
   createRootRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@compozy/ui";
@@ -88,7 +89,8 @@ const importSources: OperationResponse<"browserImportSources", 200> = {
 };
 
 function renderPage({
-  limit = false,
+  named = 1,
+  agents = false,
   deny = false,
   viewer = false,
   disabled = false,
@@ -97,7 +99,8 @@ function renderPage({
 } = {}) {
   let profiles = [
     profile("default"),
-    ...Array.from({ length: limit ? 24 : 1 }, (_, i) => profile("qa-" + i)),
+    ...(agents ? [{ ...profile("compozy_agents"), name: "Agents" }] : []),
+    ...Array.from({ length: named }, (_, i) => profile("qa-" + i)),
   ];
   let policyReads = 0;
   let policies: OperationResponse<"browserVaultPolicies", 200>["policies"] = [];
@@ -187,7 +190,7 @@ function renderPage({
 
 describe("BrowserSettingsPage", () => {
   it("Should re-verify Chromium and limit the CompozyOS profile to 24 named browser profiles", async () => {
-    const { user, writes } = renderPage({ limit: true });
+    const { user, writes } = renderPage({ named: 24 });
     const verify = await screen.findByRole("button", { name: "Verify installation" });
     expect(screen.getByRole("group", { name: "Chromium" })).toContainElement(verify);
     await user.click(verify);
@@ -197,6 +200,49 @@ describe("BrowserSettingsPage", () => {
     expect(screen.getByRole("button", { name: "Create profile" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Delete default" })).toBeNull();
     expect(screen.getByText("Incognito")).toBeInTheDocument();
+  });
+
+  it.each([
+    { named: 23, full: false },
+    { named: 24, full: true },
+  ])(
+    "Should not count the profile of the agents with $named named profiles",
+    async ({ named, full }) => {
+      const { user, writes } = renderPage({ named, agents: true });
+      expect(await screen.findByText(named + " / 24")).toBeInTheDocument();
+      const create = screen.getByRole("button", { name: "Create profile" });
+      if (full) expect(create).toBeDisabled();
+      else expect(create).toBeEnabled();
+      await user.click(screen.getByRole("button", { name: "Delete Agents" }));
+      await user.click(await screen.findByRole("button", { name: "Delete profile" }));
+      await waitFor(() =>
+        expect(writes[0]).toMatchObject({
+          method: "DELETE",
+          path: profilePath + "/compozy_agents",
+        })
+      );
+    }
+  );
+
+  it("Should translate the name of the agents' profile in its row and as an import destination", async () => {
+    const previous = getLocalePreference();
+    const { user } = renderPage({ agents: true });
+    try {
+      await screen.findByRole("button", { name: "Delete Agents" });
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("button", { name: "Excluir Agentes" })).toBeEnabled();
+      await user.click(
+        screen.getByRole("button", { name: "Importar cookies de outro navegador…" })
+      );
+      await user.click(await screen.findByRole("combobox", { name: "Perfil do navegador" }));
+      expect(await screen.findByRole("option", { name: "Agentes" })).toBeInTheDocument();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should persist a profile and require confirmation before deletion", async () => {

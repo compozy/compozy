@@ -72,25 +72,24 @@ func (t *liveTab) pickMedia(ctx context.Context, r MediaPick) (result MediaSelec
 }
 
 func (t *liveTab) mediaQuad(ctx context.Context, sid string, node int64) ([]float64, error) {
-	var box struct {
-		Model struct{ Border, Content []float64 }
-	}
-	if err := t.driver.Call(
-		ctx,
-		sid,
-		0,
-		"DOM.getBoxModel",
-		map[string]int64{fieldBackendNodeID: node},
-		&box,
-	); err != nil {
+	box, err := t.nodeBox(ctx, sid, 0, node)
+	if err != nil {
 		return nil, err
 	}
-	q := box.Model.Border
+	q := box.Border
 	if len(q) != 8 {
-		q = box.Model.Content
+		q = box.Content
 	}
 	if len(q) != 8 {
 		return nil, staleRef()
+	}
+	offset, err := t.frameOffset(ctx, sid, nil)
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; i < len(q); i += 2 {
+		q[i] += offset.x
+		q[i+1] += offset.y
 	}
 	return q, nil
 }
@@ -227,12 +226,7 @@ func (t *liveTab) marqueeNodes(ctx context.Context, region AnnotationRect) (node
 	}
 	group := "marquee-" + rand.Text()
 	defer func() {
-		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-		defer cancel()
-		err = errors.Join(
-			err,
-			t.driver.Call(clean, "", 0, "Runtime.releaseObjectGroup", map[string]string{fieldObjectGroup: group}, nil),
-		)
+		err = errors.Join(err, t.releaseObjectGroup(ctx, "", group))
 	}()
 	var reply struct{ Result struct{ ObjectID string } }
 	if err := t.driver.Call(
@@ -303,27 +297,43 @@ func (t *liveTab) pickNodes(ctx context.Context, r MediaPick) ([]NodeRef, error)
 		!(*r.X >= 0 && *r.X < float64(v.Width) && *r.Y >= 0 && *r.Y < float64(v.Height)) {
 		return nil, invalidAction()
 	}
-	var hit struct {
-		FrameID       string
-		BackendNodeID int64
-	}
-	args := map[string]any{"x": int(*r.X), "y": int(*r.Y), "includeUserAgentShadowDOM": false}
-	if err := t.driver.Call(ctx, "", 0, "DOM.getNodeForLocation", args, &hit); err != nil {
+	node, err := t.pickPoint(ctx, cursorPoint{*r.X, *r.Y})
+	if err != nil {
 		return nil, err
 	}
-	if hit.BackendNodeID <= 0 {
-		return nil, staleRef()
-	}
-	node := NodeRef{FrameID: hit.FrameID, BackendNodeID: hit.BackendNodeID}
-	t.mu.Lock()
-	for sid, f := range t.frames {
-		if f != "" && f == hit.FrameID {
-			node.CDPSessionID = sid
-			break
-		}
-	}
-	t.mu.Unlock()
 	return []NodeRef{node}, nil
+}
+
+func (t *liveTab) pickPoint(ctx context.Context, point cursorPoint) (NodeRef, error) {
+	var sid string
+	for range 32 {
+		node, err := t.nodeAtPoint(ctx, sid, 0, point)
+		if err != nil {
+			return NodeRef{}, err
+		}
+		child, err := t.childAtNode(ctx, node)
+		if err != nil {
+			return NodeRef{}, err
+		}
+		if child == "" {
+			return node, nil
+		}
+		box, err := t.nodeBox(ctx, sid, 0, node.BackendNodeID)
+		if err != nil {
+			return NodeRef{}, err
+		}
+		q := box.Content
+		if len(q) != 8 {
+			return NodeRef{}, staleRef()
+		}
+		if point.x < q[0] || point.x >= q[4] || point.y < q[1] || point.y >= q[5] {
+			return node, nil
+		}
+		point.x -= q[0]
+		point.y -= q[1]
+		sid = child
+	}
+	return NodeRef{}, staleRef()
 }
 
 func (t *liveTab) pickElement(node NodeRef, fields map[string]any) (element MediaElement, err error) {
