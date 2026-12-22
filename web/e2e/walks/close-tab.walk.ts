@@ -414,16 +414,26 @@ test("the window, the strip and a second client", async ({
         await expect(link.getByRole("button", { name: "Reopen", exact: true })).toBeEnabled();
       }
     );
+    // Both clients show this window. The trace has only the first client, so record the second here.
+    const tickets: unknown[] = [];
+    peer.on("request", request => {
+      const { pathname } = new URL(request.url());
+      if (request.method() === "POST" && pathname.endsWith(`/browsers/${cart}/attach-ticket`)) {
+        tickets.push(request.postDataJSON());
+      }
+    });
     await link.getByRole("button", { name: "Reopen", exact: true }).click();
     await walk.observe(
       "15 · Reopen",
-      "Reopen returns the page with the same id",
+      "Reopen returns the page with the same id, in the client that reopens it",
       peer,
       async () => {
         await expect(stripTab(link, cart)).toHaveAttribute("aria-selected", "true");
         await expect(addressField(link)).toHaveValue(site.url("/cart"));
         await expect.poll(async () => (await client.list()).map(tab => tab.tab_id)).toEqual([cart]);
         await browserPageOnScreen(link, blue);
+        expect(tickets[0]).toEqual({ mode: "operate", takeover: true });
+        expect(JSON.stringify(tickets.slice(1))).not.toContain("takeover");
       }
     );
   } finally {
