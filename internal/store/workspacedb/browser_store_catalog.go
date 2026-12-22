@@ -50,10 +50,25 @@ func (d *DB) CloseBrowserTabLife(
 	life int64,
 	reason string,
 ) (BrowserTab, error) {
+	return d.closeBrowserTab(ctx, profile, id, life, reason, nil)
+}
+
+// CloseOpeningBrowserTab commits both the first row and its close when the driver is still attaching.
+func (d *DB) CloseOpeningBrowserTab(ctx context.Context, tab BrowserTab, reason string) (BrowserTab, error) {
+	return d.closeBrowserTab(ctx, tab.ProfileID, tab.ID, tab.Life, reason, &tab)
+}
+
+func (d *DB) closeBrowserTab(ctx context.Context, profile, id string, life int64, reason string, opening *BrowserTab) (BrowserTab, error) {
 	var result BrowserTab
 	err := store.ExecuteWrite(ctx, d.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
 		current, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: profile, ID: id})
+		if errors.Is(err, sql.ErrNoRows) && opening != nil {
+			if err := insertBrowserTab(ctx, q, *opening, max(time.Now().UnixMilli(), opening.CreatedAt)); err != nil {
+				return err
+			}
+			current, err = q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: profile, ID: id})
+		}
 		if err != nil {
 			return err
 		}

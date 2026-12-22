@@ -167,3 +167,13 @@ func (s *Service) admitBrowserLocked(item *entry) error {
 	}
 	return nil
 }
+
+func (s *Service) browserCloseReason(ctx context.Context, item *entry, mon Monitor) string {
+	source, ok := s.browsers.(interface {
+		BrowserCloseReason(context.Context, string, string, string, time.Time, time.Time) string
+	})
+	if !ok {
+		return ""
+	}
+	return source.BrowserCloseReason(ctx, item.profileID, item.workspaceID, mon.BrowserTabID, mon.CreatedAt, mon.FiredAt)
+}

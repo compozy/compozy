@@ -114,6 +114,7 @@ func (s *Service) markFired(item *entry, outcome Outcome) (Monitor, Record, bool
 	item.state.Status = StatusDelivering
 	item.state.FiredAt = s.now()
 	item.state.Reason = outcome.Reason
+	item.state.CloseReason = outcome.CloseReason
 	item.state.ExitCode = outcome.ExitCode
 	item.state.Targets = outcome.Targets
 	s.logLifecycle("monitor.fired", item.state, outcome.Reason)
