@@ -98,9 +98,8 @@ func (m *Manager) Open(ctx context.Context, a Actor, r OpenRequest) (TabSnapshot
 }
 
 func (m *Manager) prepareAndReserve(
-	ctx context.Context, a Actor, id string, r *OpenRequest, wake *tabRestore,
+	ctx context.Context, a Actor, id string, r *OpenRequest, restore bool,
 ) (tab, existing *liveTab, err error) {
-	restore := wake != nil
 	// Fresh opens have no dormant row to invalidate during authorization and URL checks.
 	if !restore && a.LoopRunID != "" {
 		m.mu.Lock()
@@ -116,8 +115,10 @@ func (m *Manager) prepareAndReserve(
 		return nil, nil, err
 	}
 	tab = m.newLiveTab(a, id, *r)
-	tab.restore = wake
-	existing, err = m.reserve(ctx, tab, r.ReuseExisting, restore)
+	if restore {
+		tab.restore = &tabRestore{from: r.fromPage, done: make(chan struct{})}
+	}
+	existing, err = m.reserve(ctx, tab, r)
 	return tab, existing, err
 }
 
@@ -127,33 +128,29 @@ func (m *Manager) open(
 	id string,
 	r OpenRequest,
 	restore bool,
-) (_ TabSnapshot, err error) {
-	started := time.Now()
-	var wake *tabRestore
-	if restore {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithCancel(ctx)
-		defer cancel()
-		wake = &tabRestore{from: r.fromPage, done: make(chan struct{}), cancel: cancel}
-	}
-	t, existing, err := m.prepareAndReserve(ctx, a, id, &r, wake)
+) (TabSnapshot, error) {
+	t, existing, err := m.prepareAndReserve(ctx, a, id, &r, restore)
 	if err != nil {
 		return TabSnapshot{}, err
 	}
 	if existing != nil {
-		view, err := m.existingView(ctx, a, existing)
-		if err != nil {
-			return TabSnapshot{}, err
-		}
-		return m.labelTab(ctx, a, &view), nil
+		t = existing
+	} else if !restore {
+		return m.openReserved(ctx, t, r)
 	}
+	view, err := m.existingView(ctx, a, t)
+	if err != nil {
+		return TabSnapshot{}, err
+	}
+	return m.labelTab(ctx, a, &view), nil
+}
+
+func (m *Manager) openReserved(ctx context.Context, t *liveTab, r OpenRequest) (_ TabSnapshot, err error) {
+	started := time.Now()
+	a, id, restore := t.owner, t.id, t.restore != nil
 	defer func() {
 		if err != nil && t.opening {
 			err = m.discardOpening(ctx, t, err)
-		}
-		if t.restore != nil {
-			t.restore.err = err
-			close(t.restore.done)
 		}
 	}()
 	if err := m.startReservedTab(ctx, t, r, restore); err != nil {
@@ -188,7 +185,9 @@ func (m *Manager) open(
 	t.activity = time.Now()
 	view := t.viewLocked(ctx, a)
 	m.mu.Unlock()
-	view = m.labelTab(ctx, a, &view)
+	if !restore {
+		view = m.labelTab(ctx, a, &view)
+	}
 	m.opened(ctx, a, &view, r.Reveal, restore)
 	if restore {
 		slog.InfoContext(ctx, "browser.tab.woke", fieldTabID, id, "duration_ms", time.Since(started).Milliseconds())

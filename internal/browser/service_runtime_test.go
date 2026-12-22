@@ -27,6 +27,16 @@ import (
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
+type wakeWaitContext struct {
+	context.Context
+	joined func()
+}
+
+func (c *wakeWaitContext) Done() <-chan struct{} {
+	c.joined()
+	return c.Context.Done()
+}
+
 type unloadTestPage struct {
 	servicePage
 	activity DesktopActivity
@@ -366,6 +376,72 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		if opens.Load() != 2 || after.pageKey() == before.pageKey() || m.currentPage(before) || !m.currentPage(after) {
 			t.Fatal(opens.Load(), after.pageKey(), before.pageKey())
+		}
+	})
+	t.Run("Should keep one wake for four actions after the first caller leaves", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, a, _, _ := loginService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, a, tab.TabID))
+
+		var opens atomic.Int32
+		started, release := make(chan struct{}), make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		m.cfg.OpenPage = func(work context.Context, _ headless.Profile) (PageDriver, error) {
+			if opens.Add(1) == 1 {
+				close(started)
+			}
+			select {
+			case <-work.Done():
+				return nil, work.Err()
+			case <-release:
+				return &servicePage{}, nil
+			}
+		}
+		act := func(call context.Context, result chan<- error) {
+			_, err := m.Execute(call, a, opAct, tab.TabID, []byte(`{"action":"set_appearance","zoom":1.1}`))
+			result <- err
+		}
+		first, leave := context.WithCancel(ctx)
+		defer leave()
+		left := make(chan error, 1)
+		go act(first, left)
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		joined, results := make(chan struct{}, 4), make(chan error, 4)
+		for range 4 {
+			waiter := &wakeWaitContext{Context: ctx, joined: sync.OnceFunc(func() { joined <- struct{}{} })}
+			go act(waiter, results)
+		}
+		for range 4 {
+			select {
+			case <-joined:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+		leave()
+		select {
+		case err := <-left:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		unblock()
+		for range 4 {
+			requireOK(t, <-results)
+		}
+		if opens.Load() != 1 {
+			t.Fatal(opens.Load())
 		}
 	})
 	t.Run("Should cancel the driver open when the operator closes a waking page", func(t *testing.T) {

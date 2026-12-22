@@ -462,6 +462,11 @@ func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
 func (m *Manager) Shutdown(ctx context.Context) error {
 	m.mu.Lock()
 	m.closed = true
+	for _, t := range m.tabs {
+		if t.opening && t.restore != nil {
+			t.restore.cancel()
+		}
+	}
 	m.mu.Unlock()
 	m.cleanup.Wait()
 	err := errors.Join(

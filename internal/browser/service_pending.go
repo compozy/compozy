@@ -30,7 +30,7 @@ func reuseRank(a Actor, home string, v *TabSnapshot) int {
 	return 2
 }
 
-func (m *Manager) reserve(ctx context.Context, t *liveTab, reuse, restore bool) (*liveTab, error) {
+func (m *Manager) reserve(ctx context.Context, t *liveTab, r *OpenRequest) (*liveTab, error) {
 	m.mu.Lock()
 	m.pending[t.pageKey()] = t
 	m.mu.Unlock()
@@ -42,9 +42,11 @@ func (m *Manager) reserve(ctx context.Context, t *liveTab, reuse, restore bool) 
 		return nil, err
 	}
 	defer m.mu.Unlock()
-	existing, err := m.makeRoomLocked(ctx, t, reuse && !fact.Archived, restore)
+	existing, err := m.makeRoomLocked(ctx, t, r.ReuseExisting && !fact.Archived, t.restore != nil)
 	if existing != nil || err != nil {
 		delete(m.pending, t.pageKey())
+	} else if t.restore != nil {
+		m.startRestoreLocked(ctx, t, *r)
 	}
 	return existing, err
 }

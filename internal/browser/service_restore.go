@@ -83,6 +83,19 @@ type tabRestore struct {
 	err    error
 }
 
+// Register the worker before releasing the reservation lock. Each caller can
+// leave independently. Only close, shutdown or the deadline stops the wake.
+func (m *Manager) startRestoreLocked(ctx context.Context, t *liveTab, r OpenRequest) {
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	wake := t.restore
+	wake.cancel = cancel
+	m.cleanup.Go(func() {
+		defer cancel()
+		defer close(wake.done)
+		_, wake.err = m.openReserved(work, t, r)
+	})
+}
+
 func (r *tabRestore) wait(ctx context.Context) error {
 	select {
 	case <-r.done:
