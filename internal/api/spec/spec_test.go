@@ -552,6 +552,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				workspace := operationFor(t, doc, "/api/workspaces/{id}", http.MethodGet)
 				assertParameter(t, workspace, "registration_only", openapi3.ParameterInQuery, false)
 				assertParameter(t, workspace, "include_profile_providers", openapi3.ParameterInQuery, false)
+				assertParameter(t, workspace, "include_sessions", openapi3.ParameterInQuery, false)
 				missing := jsonResponseSchema(t, workspace, http.StatusNotFound)
 				if len(missing.OneOf) != 2 {
 					t.Fatalf("workspace 404 variants = %d, want workspace and profile errors", len(missing.OneOf))
@@ -3702,6 +3703,7 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 	workspace["parameters"] = append(workspace["parameters"].([]any),
 		parameter("registration_only", "boolean"),
 		parameter("include_profile_providers", "boolean"),
+		parameter("include_sessions", "boolean"),
 		parameter("profile", "string"), parameter("all_profiles", "boolean"))
 	workspace404 := workspace["responses"].(map[string]any)["404"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
 	profile404 := paths["/api/profiles/{name}"].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["404"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)

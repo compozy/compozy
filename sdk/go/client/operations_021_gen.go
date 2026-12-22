@@ -430,6 +430,7 @@ type GetWorkspaceParams struct {
 	ID                      string  `url:"id"`
 	RegistrationOnly        *bool   `url:"registration_only"`
 	IncludeProfileProviders *bool   `url:"include_profile_providers"`
+	IncludeSessions         *bool   `url:"include_sessions"`
 	Profile                 *string `url:"profile"`
 	AllProfiles             *bool   `url:"all_profiles"`
 }

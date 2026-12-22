@@ -61821,6 +61821,8 @@ export interface operations {
         registration_only?: boolean;
         /** @description Include providers resolved for the selected profile */
         include_profile_providers?: boolean;
+        /** @description Include the workspace sessions. The default is true. */
+        include_sessions?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

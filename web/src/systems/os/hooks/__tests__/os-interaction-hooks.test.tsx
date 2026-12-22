@@ -59,7 +59,8 @@ import { useDesktopCardDrag } from "../use-desktop-card-drag";
 import { windowManagerStore } from "../../stores/window-manager-store";
 import { osTabDragStore } from "../../stores/os-tab-drag-store";
 import { useOsSplitSeam } from "../use-os-split-seam";
-import { useOsTabDrag, useOsTabDragStart } from "../use-os-tab-drag";
+import { useOsTabDragStart } from "../use-os-tab-drag";
+import { useOsTabDrag, useOsTabDragPreviewTab, useOsTabDropTarget } from "../use-os-tab-drag-view";
 import { TAB_DRAG_EXIT_PX } from "../../lib/drop-edge";
 import { createWindowManagerProjectionAtom } from "../../lib/window-manager-projection";
 import { applySeamPreviewToTab, seamWeightDelta } from "../../lib/seam-preview";
@@ -2972,6 +2973,58 @@ describe("useOsTabDragStart pointer gestures", () => {
     // No reorder leaves once the tab left the bar.
     expect(shell.controller.reorderTab).not.toHaveBeenCalled();
     layer.remove();
+  });
+
+  // Every mounted desktop reads these two, so pointer travel inside one target must not render it.
+  it("Should notify the desk only when the previewed tab or the drop target changes", () => {
+    const { tabs } = renderTabBar();
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return {
+        preview: useOsTabDragPreviewTab("desktop:main"),
+        otherDesktop: useOsTabDragPreviewTab("desktop:other"),
+        target: useOsTabDropTarget("tab:b"),
+        otherTab: useOsTabDropTarget("tab:c"),
+      };
+    });
+    const moveOverContent = (x: number, edge: "left" | "right") =>
+      act(() =>
+        osTabDragStore.trigger.moved({
+          point: { x, y: 200 },
+          zone: {
+            kind: "content",
+            drop: { kind: "window", windowId: "window:b", nodeId: "leaf:window:b", edge },
+          },
+          swapHeld: false,
+        })
+      );
+
+    fireEvent.pointerDown(tabs[0]!, { button: 0, pointerId: 7, clientX: 50, clientY: 15 });
+    moveOverContent(20, "left");
+    expect(result.current).toEqual({
+      preview: "tab:b",
+      otherDesktop: null,
+      target: {
+        kind: "window",
+        tabId: "tab:b",
+        windowId: "window:b",
+        nodeId: "leaf:window:b",
+        edge: "left",
+      },
+      otherTab: null,
+    });
+
+    const settled = renders;
+    for (let x = 21; x <= 60; x += 1) moveOverContent(x, "left");
+    expect(osTabDragStore.getSnapshot().context.pointer).toEqual({ x: 60, y: 200 });
+    expect(renders).toBe(settled);
+
+    moveOverContent(280, "right");
+    expect(renders).toBe(settled + 1);
+    expect(result.current.target).toMatchObject({ edge: "right" });
+    fireEvent.pointerCancel(window, { pointerId: 7 });
+    expect(result.current).toMatchObject({ preview: null, target: null });
   });
 
   it("Should drag a window head by its title, a popover trigger, past the threshold", () => {
