@@ -72,6 +72,9 @@ function parseEvent(data: string): BrowserWireEvent | undefined {
   return event as BrowserWireEvent;
 }
 
+/** The abort reason of a picture that only a new size replaces. The keyboard stays on the page. */
+export const PAGE_RESIZED = "page_resized";
+
 export class BrowserWireClient {
   private socket?: WebSocket;
   private controller?: AbortController;
@@ -80,11 +83,16 @@ export class BrowserWireClient {
   private paused = false;
   private fps?: number;
   private display?: StreamDisplay;
+  private buttonHeld = false;
+  private displayWaits = false;
   private supportsDisplay = false;
   private awaitingControl = false;
   private onScreen = { on_screen: false, focused: false };
   private supportsOnScreen = false;
   private painted = false;
+  private supportsResizeKeys = false;
+  /** The operator saw this document, so its keys do not wait for a picture of the new size. */
+  private keysReady = false;
   private paint = new AbortController();
   private meta?: FrameMeta;
   private viewport?: BrowserFrameViewport;
@@ -103,7 +111,9 @@ export class BrowserWireClient {
     )
       return;
     this.display = next;
-    this.publishDisplay();
+    // A new size ends the picture and its input, so it waits until the operator releases the button.
+    if (this.buttonHeld) this.displayWaits = true;
+    else this.publishDisplay();
   }
   /**
    * Tells the daemon whether this client shows the page, and whether the operator works in it.
@@ -131,7 +141,7 @@ export class BrowserWireClient {
   private sendDisplay() {
     const display = this.display;
     if (display && this.supportsDisplay) {
-      this.invalidatePaint();
+      this.invalidatePaint({ resized: true });
       this.send({
         type: "display",
         dpr: display.dpr,
@@ -141,10 +151,12 @@ export class BrowserWireClient {
       });
     }
   }
-  private invalidatePaint(paused = this.paused) {
-    this.paint.abort();
+  private invalidatePaint({ paused = this.paused, resized = false } = {}) {
+    const keepsKeys = resized && this.supportsResizeKeys;
+    this.paint.abort(keepsKeys ? PAGE_RESIZED : undefined);
     this.paint = new AbortController();
     this.painted = false;
+    if (!keepsKeys) this.keysReady = false;
     this.paused = paused;
     this.watch();
   }
@@ -173,6 +185,8 @@ export class BrowserWireClient {
     this.paint.abort();
     this.paint = new AbortController();
     this.painted = false;
+    this.keysReady = false;
+    this.supportsResizeKeys = false;
     this.meta = undefined;
     this.viewport = undefined;
     this.revision = 0;
@@ -180,10 +194,14 @@ export class BrowserWireClient {
     this.supportsDisplay = false;
     this.supportsOnScreen = false;
     this.awaitingControl = false;
+    this.buttonHeld = false;
+    this.displayWaits = false;
     this.socket?.close();
     this.socket = undefined;
   }
   send(input: BrowserWireInput): boolean {
+    // The button is up, also when the page cannot get this message.
+    if (input.type === "mouse" && !input.buttons) this.releaseButton();
     const socket = this.socket;
     if (!socket || socket.readyState !== WebSocket.OPEN) return false;
     if (this.options.readOnly && !BROWSER_WIRE.read.some(kind => kind === input.type)) return false;
@@ -195,18 +213,32 @@ export class BrowserWireClient {
       ["mouse", "wheel", "text", "key"].includes(input.type) ||
       // A reader gets no frames. The daemon checks its wheel against the page of this moment.
       (input.type === "passive_action" && input.action === "wheel" && !this.options.readOnly);
-    if (pageInput && (!this.painted || this.paused)) return false;
+    const ready = this.painted || (this.keysReady && ["text", "key"].includes(input.type));
+    if (pageInput && (!ready || this.paused)) return false;
     const stamp = pageInput ? this.meta : undefined;
     socket.send(
       JSON.stringify(
         stamp ? { ...input, revision: stamp.revision, generation: stamp.generation } : input
       )
     );
+    // Only a press on the page has a release that is sure to follow.
+    if (input.type === "mouse" && input.action === "mousePressed") this.buttonHeld = true;
     return true;
+  }
+  private releaseButton() {
+    this.buttonHeld = false;
+    if (!this.displayWaits) return;
+    // This release, and the buttons and keys that end with it in the same task, go first.
+    queueMicrotask(() => {
+      if (!this.displayWaits || this.buttonHeld) return;
+      this.displayWaits = false;
+      this.publishDisplay();
+    });
   }
   pause(paused: boolean) {
     if (paused === this.paused) return;
-    this.invalidatePaint(paused);
+    this.invalidatePaint({ paused });
+    this.releaseButton();
     if (paused || !this.awaitingControl) this.send({ type: paused ? "pause" : "resume" });
   }
   setFrameCap(fps: number) {
@@ -327,6 +359,7 @@ export class BrowserWireClient {
               await onFrame(data, paint, viewport);
               if (paint.aborted || signal.aborted) return;
               this.painted = true;
+              this.keysReady = true;
               this.failures = 0;
               onStatus("live");
             }
@@ -334,6 +367,7 @@ export class BrowserWireClient {
           } catch {
             if (!paint.aborted && !signal.aborted) {
               this.painted = false;
+              this.keysReady = false;
               this.watch();
               onStatus(
                 "degraded",
@@ -352,6 +386,7 @@ export class BrowserWireClient {
         const event = parseEvent(data);
         if (!event) return;
         if (event.type === "control") {
+          if (event.features?.includes("resize_keys")) this.supportsResizeKeys = true;
           if (event.features?.includes("display") && !this.supportsDisplay) {
             this.supportsDisplay = true;
             this.sendDisplay();
@@ -374,16 +409,17 @@ export class BrowserWireClient {
           this.viewport = zoom ? { ...page, zoom } : page;
           this.revision = event.revision ?? 0;
           this.scale = event.scale;
-          this.invalidatePaint();
+          this.invalidatePaint({ resized: true });
         }
         if (event.type === "frame_meta") {
           const previous = this.meta;
+          const resized = event.generation === previous?.generation;
           if (
             (this.revision > 0 && event.revision !== this.revision) ||
             (this.scale !== undefined && event.scale !== this.scale) ||
             (previous && event.generation < previous.generation)
           ) {
-            this.invalidatePaint();
+            this.invalidatePaint({ resized });
             this.paint.abort();
             return;
           }
@@ -394,7 +430,7 @@ export class BrowserWireClient {
                 event.generation !== previous.generation ||
                 event.scale !== previous.scale))
           )
-            this.invalidatePaint();
+            this.invalidatePaint({ resized });
           this.meta = event;
           return;
         }

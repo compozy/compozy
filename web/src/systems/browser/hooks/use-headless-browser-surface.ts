@@ -12,6 +12,7 @@ import { BrowserPageFirstKeys, BrowserShellContext } from "../lib/browser-shell-
 import { browserKeys } from "../lib/query-keys";
 import {
   browserStreamError,
+  PAGE_RESIZED,
   type BrowserFrameViewport,
   type BrowserWireEvent,
   type BrowserPoint,
@@ -72,6 +73,21 @@ export function acceptsStreamInput(
   );
 }
 
+/** The tab after a control event. A viewer that drives keeps its keys and its held button. */
+function controlledTab(
+  tab: BrowserTab,
+  event: Extract<BrowserWireEvent, { type: "control" }>
+): BrowserTab {
+  const { owner, draining, devtools, epoch, annotating, login_req_id, driving } = event;
+  if (epoch < tab.control.epoch) return tab;
+  const control = { owner, epoch, draining, devtools, annotating, login_req_id };
+  // Without the field, only the next snapshot of the tab tells whether this viewer drives.
+  if (driving === undefined || !tab.viewer) return { ...tab, control };
+  const available = !draining && !devtools && !annotating;
+  const canDrive = driving || owner === "unclaimed" ? available : tab.viewer.can_drive;
+  return { ...tab, control, viewer: { ...tab.viewer, driving, can_drive: canDrive } };
+}
+
 export function useHeadlessBrowserSurface({
   scope,
   tab,
@@ -120,13 +136,22 @@ export function useHeadlessBrowserSurface({
   function onEvent(event: BrowserWireEvent) {
     switch (event.type) {
       case "control": {
-        const { owner, draining, devtools, epoch, annotating, login_req_id } = event;
-        if (typeof owner === "string")
-          client.setQueryData<BrowserTab>(queryKey, old =>
-            old && epoch >= old.control.epoch
-              ? { ...old, control: { owner, epoch, draining, devtools, annotating, login_req_id } }
-              : old
-          );
+        const { owner } = event;
+        if (typeof owner === "string") {
+          const old = client.getQueryData<BrowserTab>(queryKey);
+          const next = old && controlledTab(old, event);
+          client.setQueryData(queryKey, next);
+          const changed =
+            next?.control.epoch !== old?.control.epoch ||
+            next?.viewer?.driving !== old?.viewer?.driving;
+          // A snapshot in progress can be older than this change, so it starts again.
+          if (
+            event.driving !== undefined &&
+            changed &&
+            client.isFetching({ queryKey, exact: true })
+          )
+            refresh();
+        }
         if (event.features) pageFirst.setFeatures(event.features);
         if (owner?.startsWith("agent:")) pageFirst.clear();
         else setCursor(undefined);
@@ -213,27 +238,29 @@ export function useHeadlessBrowserSurface({
   });
   const viewport = painted?.viewport ?? tab.viewport;
   const paintSignal = painted?.signal;
-  const canInput =
+  const canType =
     !paused &&
     acceptsStreamInput(tab, interactive, readOnly) &&
     stream.state === "live" &&
     !!paintSignal &&
-    !paintSignal.aborted;
+    (!paintSignal.aborted || paintSignal.reason === PAGE_RESIZED);
+  const canInput = canType && !paintSignal?.aborted;
   const { send } = stream;
   const { width, height, mode } = viewport;
   useEffect(() => {
     const el = canvas.current;
-    if (!el || !canInput || !keyboard.current || !paintSignal || paintSignal.aborted) return;
+    if (!el || !canType || !keyboard.current || !paintSignal || paintSignal.aborted) return;
     const dispose = installBrowserInput(el, { width, height, mode }, send, keyboard.current, {
       match: event => matchKey(event),
       pageFirst,
     });
-    paintSignal.addEventListener("abort", dispose, { once: true });
+    const pictureEnds = () => dispose({ keepKeyboard: paintSignal.reason === PAGE_RESIZED });
+    paintSignal.addEventListener("abort", pictureEnds, { once: true });
     return () => {
-      paintSignal.removeEventListener("abort", dispose);
-      if (!paintSignal.aborted) dispose();
+      paintSignal.removeEventListener("abort", pictureEnds);
+      dispose();
     };
-  }, [canInput, width, height, mode, send, paintSignal, pageFirst]);
+  }, [canType, width, height, mode, send, paintSignal, pageFirst]);
   return {
     stream,
     setSurface,

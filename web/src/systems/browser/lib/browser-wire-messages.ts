@@ -62,7 +62,8 @@ interface BrowserGestureOwner {
   gesture_id?: string;
 }
 export type BrowserWireEvent =
-  | ({ type: "control"; features?: string[] } & BrowserControl)
+  /** `driving` is about this viewer. An older daemon omits it. */
+  | ({ type: "control"; driving?: boolean; features?: string[] } & BrowserControl)
   | {
       type: "viewport";
       viewport: BrowserViewport;
