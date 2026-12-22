@@ -101,6 +101,15 @@ func overviewDocuments(ctx context.Context, dir string) (map[string][]byte, os.F
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, mode, fmt.Errorf("list ADR documents: %w", err)
 	}
+	if err == nil {
+		info, statErr := os.Stat(filepath.Join(dir, "adrs"))
+		if statErr != nil {
+			return nil, mode, fmt.Errorf("read ADR directory permissions: %w", statErr)
+		}
+		if info.Mode().Perm()&0o011 != 0o011 {
+			mode = 0o600
+		}
+	}
 	for _, entry := range adrs {
 		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
 			names = append(names, filepath.Join("adrs", entry.Name()))

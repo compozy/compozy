@@ -17,25 +17,34 @@ func TestOverviewValidation(t *testing.T) {
 	t.Run("Should validate aliased limits lanes and events as their targets", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
-			kind, body string
-			valid      bool
+			name, kind, body string
+			valid            bool
 		}{
-			{"limits", "- &limit {value: 5, min: 0, max: 10}\n- *limit", true},
-			{"limits", "- &limit {value: 11, min: 0, max: 10}\n- *limit", false},
-			{"limits", "- &limit null\n- *limit", false},
-			{"limits", "- &limit scalar\n- *limit", false},
-			{"timeline", "- &lane {events: &events [{at: 1}]}\n- *lane\n- {events: *events}", true},
-			{"timeline", "- events: [&event {at: 1}, *event]", true},
-			{"timeline", "- events: [&event {text: Missing}, *event]", false},
-			{"timeline", "- &lane null\n- *lane", false},
-			{"timeline", "- events: [&event scalar, *event]", false},
+			{"Should accept a repeated limit", "limits", "- &limit {value: 5, min: 0, max: 10}\n- *limit", true},
+			{
+				"Should reject a repeated limit out of range", "limits",
+				"- &limit {value: 11, min: 0, max: 10}\n- *limit", false,
+			},
+			{"Should reject a null limit", "limits", "- &limit null\n- *limit", false},
+			{"Should reject a scalar limit", "limits", "- &limit scalar\n- *limit", false},
+			{
+				"Should accept a repeated lane and events", "timeline",
+				"- &lane {events: &events [{at: 1}]}\n- *lane\n- {events: *events}", true,
+			},
+			{"Should accept a repeated event", "timeline", "- events: [&event {at: 1}, *event]", true},
+			{"Should reject an event without at", "timeline", "- events: [&event {text: Missing}, *event]", false},
+			{"Should reject a null lane", "timeline", "- &lane null\n- *lane", false},
+			{"Should reject a scalar event", "timeline", "- events: [&event scalar, *event]", false},
+			{"Should reject a merged limit", "limits", "- &limit {value: 5}\n- {<<: *limit, value: 6}", false},
 		} {
-			problems := &OverviewValidationError{}
-			validateOverviewValues(tc.body, 1, problems)
-			validateOverviewComponent(tc.kind, tc.body, 1, problems)
-			if (len(problems.Problems) == 0) != tc.valid {
-				t.Fatalf("%s: %v", tc.body, problems)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				problems := &OverviewValidationError{}
+				validateOverviewValues(tc.body, 1, problems)
+				validateOverviewComponent(tc.kind, tc.body, 1, problems)
+				if (len(problems.Problems) == 0) != tc.valid {
+					t.Fatalf("%s: %v", tc.body, problems)
+				}
+			})
 		}
 	})
 	t.Run("Should read ADRs from literal paths and honor canceled reads", func(t *testing.T) {

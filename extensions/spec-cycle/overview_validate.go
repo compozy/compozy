@@ -84,6 +84,10 @@ func validateOverviewMapping(node *yaml.Node, base int, problems *OverviewValida
 	values := overviewYAMLMapping(node)
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key, value := node.Content[i], node.Content[i+1]
+		if key.Tag == "!!merge" {
+			problems.add(base+key.Line-1, "Write each field. Merge keys are not supported")
+			continue
+		}
 		validateOverviewScalar(key.Value, value, base, problems)
 	}
 	for _, field := range []string{"value", "min", "max"} {

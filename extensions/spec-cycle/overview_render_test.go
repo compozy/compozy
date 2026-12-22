@@ -42,6 +42,29 @@ func overviewFixture(t *testing.T) string {
 	return dir
 }
 
+// openOverviewSources adds the optional documents and lets all users read every source.
+func openOverviewSources(t *testing.T, dir string) {
+	t.Helper()
+	for _, optional := range []string{"_dx.md", "_uiux.md"} {
+		if err := os.WriteFile(filepath.Join(dir, optional), []byte("# Details"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	docs, _, err := overviewDocuments(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs["_overview.md"] = nil
+	for name := range docs {
+		if err := os.Chmod(filepath.Join(dir, name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(filepath.Join(dir, "adrs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // This suite owns validation, source facts, and atomic publication of the approval page.
 func TestOverviewGeneration(t *testing.T) {
 	t.Parallel()
@@ -74,60 +97,50 @@ func TestOverviewGeneration(t *testing.T) {
 			t.Fatalf("publication error = %v", err)
 		}
 	})
-	t.Run("Should intersect every source permission on first publication", func(t *testing.T) {
+	t.Run("Should open the page only to readers of every source", func(t *testing.T) {
 		t.Parallel()
 		for _, restricted := range []string{
 			"_overview.md", "_spec.md", "_user_stories.md", "_tests.md", "_slices.md", "_dx.md", "_uiux.md",
-			"adrs/ADR-001.md",
+			"adrs/ADR-001.md", "adrs",
 		} {
 			t.Run("Should restrict publication using "+restricted, func(t *testing.T) {
 				dir := overviewFixture(t)
-				for _, optional := range []string{"_dx.md", "_uiux.md"} {
-					if err := os.WriteFile(filepath.Join(dir, optional), []byte("# Details"), 0o644); err != nil {
-						t.Fatal(err)
-					}
+				openOverviewSources(t, dir)
+				openMode, closedMode := os.FileMode(0o644), os.FileMode(0o640)
+				if restricted == "adrs" {
+					openMode, closedMode = 0o755, 0o750
 				}
-				docs, _, err := overviewDocuments(t.Context(), dir)
-				if err != nil {
-					t.Fatal(err)
-				}
-				docs["_overview.md"] = nil
-				for name := range docs {
-					if err := os.Chmod(filepath.Join(dir, name), 0o644); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if err := os.Chmod(filepath.Join(dir, restricted), 0o640); err != nil {
-					t.Fatal(err)
-				}
-				result, err := RenderOverview(t.Context(), dir, dir, false)
-				if err != nil {
-					t.Fatal(err)
-				}
-				info, err := os.Stat(result.Path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
-					t.Fatalf("source %s: mode = %o", restricted, info.Mode().Perm())
-				}
-				if err := os.Chmod(result.Path, 0o644); err != nil {
-					t.Fatal(err)
-				}
-				for _, sourceMode := range []os.FileMode{0o600, 0o644} {
-					if err := os.Chmod(filepath.Join(dir, restricted), sourceMode); err != nil {
-						t.Fatal(err)
-					}
-					if _, err := RenderOverview(t.Context(), dir, dir, false); err != nil {
-						t.Fatal(err)
-					}
-					info, err := os.Stat(result.Path)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
-						t.Fatalf("source %s at %o: mode = %o", restricted, sourceMode, info.Mode().Perm())
-					}
+				for _, step := range []struct {
+					name               string
+					sourceMode, expect os.FileMode
+					first              bool
+				}{
+					{name: "Should publish an open page", sourceMode: openMode, expect: 0o644},
+					{name: "Should restrict the replacement", sourceMode: closedMode, expect: 0o600},
+					{name: "Should keep an existing restriction", sourceMode: openMode, expect: 0o600},
+					{name: "Should restrict a first page", sourceMode: closedMode, expect: 0o600, first: true},
+				} {
+					t.Run(step.name, func(t *testing.T) {
+						if step.first {
+							if err := os.Remove(filepath.Join(dir, "_overview.html")); err != nil {
+								t.Fatal(err)
+							}
+						}
+						if err := os.Chmod(filepath.Join(dir, restricted), step.sourceMode); err != nil {
+							t.Fatal(err)
+						}
+						result, err := RenderOverview(t.Context(), dir, dir, false)
+						if err != nil {
+							t.Fatal(err)
+						}
+						info, err := os.Stat(result.Path)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if runtime.GOOS != "windows" && info.Mode().Perm() != step.expect {
+							t.Fatalf("mode = %o, want %o", info.Mode().Perm(), step.expect)
+						}
+					})
 				}
 			})
 		}
@@ -203,19 +216,21 @@ func TestOverviewGeneration(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, literal := range []string{"[]", "null", "~"} {
-			authored := string(summary) + "\n```spec:delivery\n[]\n```\n\n```spec:decisions\n" + literal + "\n```\n"
-			page, err := parseOverview([]byte(authored), docs, facts, ids)
-			if err != nil {
-				t.Fatal(err)
-			}
-			sections := page.Groups[0].Sections
-			blocks := sections[len(sections)-1].Blocks
-			if blocks[len(blocks)-2].Delivery == nil {
-				t.Fatal("delivery component was lost")
-			}
-			if blocks[len(blocks)-1].Decisions == nil {
-				t.Fatal("decisions component was lost")
-			}
+			t.Run("Should retain decisions authored as "+literal, func(t *testing.T) {
+				authored := string(summary) + "\n```spec:delivery\n[]\n```\n\n```spec:decisions\n" + literal + "\n```\n"
+				page, err := parseOverview([]byte(authored), docs, facts, ids)
+				if err != nil {
+					t.Fatal(err)
+				}
+				sections := page.Groups[0].Sections
+				blocks := sections[len(sections)-1].Blocks
+				if blocks[len(blocks)-2].Delivery == nil {
+					t.Fatal("delivery component was lost")
+				}
+				if blocks[len(blocks)-1].Decisions == nil {
+					t.Fatal("decisions component was lost")
+				}
+			})
 		}
 	})
 	t.Run("Should report all problems and preserve the existing page", func(t *testing.T) {

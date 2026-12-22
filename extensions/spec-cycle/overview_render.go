@@ -119,6 +119,10 @@ func writeOverviewPage(ctx context.Context, path string, page *overview.Page, mo
 	} else if !errors.Is(statErr, fs.ErrNotExist) {
 		return fmt.Errorf("read overview permissions: %w", statErr)
 	}
+	// The page and its sources can have different groups, so a partial grant is not portable.
+	if mode&0o044 != 0o044 {
+		mode = 0o600
+	}
 	if err := fileutil.AtomicWriteFile(path, output.Bytes(), mode); err != nil {
 		return fmt.Errorf("write overview: %w", err)
 	}
