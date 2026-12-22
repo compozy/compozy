@@ -48,3 +48,11 @@ When the tool is not available, say so in one sentence and continue with the spe
 - Cite the spec section that supports each page section in `source`.
 - When the spec contradicts itself, do not choose. Put the contradiction in `confirm`.
 - Do not add a promise, a number or a limit that the spec does not state.
+- Copy code samples from the developer experience file with every field that the spec requires. A shortened sample must still work.
+- In `spec:phases`, group steps by the failure result that the spec states for them. Check where the state stops being reversible.
+- In a flow, show each event on the channel that the spec names. For example, a question to the operator can use a separate path from the shared feed.
+- When the spec is a draft, or its review fixes were not reviewed again, say so in `confirm`.
+
+## Delivery
+
+Give each slice in `spec:delivery` a short plain label. Set `milestone` only where a person can use a new result, such as the end of the minimum product.
