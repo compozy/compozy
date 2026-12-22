@@ -47,7 +47,7 @@ type windowManagerRepository struct {
 	// emptyDesktopsSettled caches the workspaces whose durable empty-desktop marker this process
 	// has seen or written; see emptyDesktopsPending.
 	emptyDesktopsSettled sync.Map
-	// Each partition lock protects its unconfirmed direct Browser links across focus commits.
+	// Each partition lock protects the live Browser links for that desktop.
 	liveBrowserLayouts     sync.Map
 	deferredBrowserLayouts sync.Map
 
@@ -255,7 +255,7 @@ func (r *windowManagerRepository) Commit(ctx context.Context, commit *windowmana
 	if len(entries) != len(ops) || entries[0].Deleted {
 		return errors.New("daemon: window-manager snapshot commit returned an invalid result")
 	}
-	r.trackBrowserLinks(ctx, &current, &snapshot)
+	r.trackBrowserLinks(ctx, &current, &snapshot, commit.Event.CommandID)
 	r.emptyDesktopsSettled.Store(commit.WorkspaceID, struct{}{})
 	return nil
 }

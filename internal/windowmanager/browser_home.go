@@ -17,6 +17,10 @@ type BrowserHome struct {
 	SessionID    string
 	LastActivity time.Time
 	Restorable   bool
+	// Closed distinguishes a stored close from a shelved or missing page.
+	Closed  bool
+	Life    int64
+	Missing bool
 	// NextTabID belongs to the saved home, even if the selected page moved.
 	NextTabID string
 	// Only a confirmed archive or deletion of the saved session sets SessionClosed.
@@ -72,6 +76,17 @@ func browserRouteLocation(partition WorkspaceID, route RouteIntent) (browserLoca
 		loc.tab = match[1]
 	}
 	return loc, true
+}
+
+func localBrowserPage(partition WorkspaceID, route RouteIntent) (browserLocation, bool) {
+	loc, valid := browserRouteLocation(partition, route)
+	if !valid || loc.tab == "" || loc.computer != "" || route.Search == nil {
+		return browserLocation{}, false
+	}
+	if partition == GlobalDesktopWorkspaceID {
+		return loc, loc.workspace != string(GlobalDesktopWorkspaceID)
+	}
+	return loc, loc.workspace == browserWorkspace(partition)
 }
 
 func browserWorkspace(id WorkspaceID) string {
