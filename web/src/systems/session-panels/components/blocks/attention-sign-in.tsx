@@ -1,14 +1,10 @@
 import { toast } from "@compozy/ui";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import {
-  BrowserNeedsYouCard,
-  useBrowserLoginRequests,
-  useBrowserTabs,
-  type BrowserScope,
-} from "@/systems/browser";
+import { BrowserNeedsYouCard, type BrowserScope } from "@/systems/browser";
 import { useProfileReadScopeParams } from "@/systems/profiles";
 import { useOpenSessionBrowser } from "@/systems/session/hooks/use-open-session-browser";
+import { useSessionPendingSignIns } from "@/systems/session/hooks/use-session-pending-sign-ins";
 import type { SessionPayload, SessionPendingInteraction } from "@/systems/session/types";
 
 /**
@@ -33,34 +29,36 @@ export function AttentionSignIn({
     profile: session.profile_name,
   };
   const enabled = !useProfileReadScopeParams().all_profiles;
-  const openBrowser = useOpenSessionBrowser(scope);
-  const { tabs } = useBrowserTabs(scope, enabled);
-  const { requests, resolve } = useBrowserLoginRequests(
+  const openBrowser = useOpenSessionBrowser(scope, session.id);
+  const agentName = session.name?.trim() || session.agent_name;
+  const { pending, resolve } = useSessionPendingSignIns({
     scope,
-    enabled ? tabs.filter(tab => tab.control.login_req_id === ask.provider_request_id) : []
-  );
-  const request = requests.find(item => item.request_id === ask.provider_request_id);
+    sessionId: ask.session_id,
+    agentName,
+    enabled,
+  });
+  const request = pending.find(item => item.id === ask.provider_request_id);
   return (
     <BrowserNeedsYouCard
       request={{
         id: ask.provider_request_id,
         sessionId: ask.session_id,
-        agentName: session.name?.trim() || session.agent_name,
+        agentName,
         url: request?.url ?? "",
         reason: request?.reason || ask.description || ask.title || "",
-        expiresAt: request?.deadline_at ?? ask.expires_at ?? undefined,
+        expiresAt: request?.expiresAt ?? ask.expires_at ?? undefined,
         outcome: "pending",
       }}
       countLabel={countLabel}
       readOnly={!enabled || !openBrowser}
       pending={!request || resolve.isPending}
       onOpenTab={() => {
-        if (request) openBrowser?.(request.tab_id);
+        if (request) openBrowser?.(request.tabId);
       }}
       onDecline={() => {
         if (!request) return;
         resolve.mutate(
-          { tabId: request.tab_id, requestId: request.request_id, outcome: "canceled" },
+          { tabId: request.tabId, requestId: request.id, outcome: "canceled" },
           { onSuccess: onResolved, onError: error => toast.error(error.message) }
         );
       }}
