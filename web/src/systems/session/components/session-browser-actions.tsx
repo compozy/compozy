@@ -8,21 +8,25 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@compozy/ui";
-import { Globe, ServerIcon } from "@compozy/ui/icons";
+import { ServerIcon } from "@compozy/ui/icons";
 import {
   useSessionBrowserActions,
   type SessionBrowserProps,
 } from "../hooks/use-session-browser-actions";
+import { useSessionBrowserSummary } from "../hooks/use-session-browser-summary";
+import { SessionBrowserButton } from "./session-browser-button";
 
 export type { SessionBrowserProps };
 
-export function SessionBrowserActions(props: SessionBrowserProps & { windowId: string }) {
+export function SessionBrowserActions(
+  props: SessionBrowserProps & { windowId: string; agentName: string }
+) {
   const locale = useLocale();
 
   const actions = useSessionBrowserActions(props);
+  const summary = useSessionBrowserSummary(props);
   if (!actions) return null;
   const {
-    label,
     split,
     toggleSplit,
     canOperate,
@@ -35,17 +39,7 @@ export function SessionBrowserActions(props: SessionBrowserProps & { windowId: s
   } = actions;
   return (
     <>
-      <Button
-        size="icon-sm"
-        type="button"
-        variant="quiet"
-        aria-label={label}
-        title={label}
-        aria-pressed={split}
-        onClick={toggleSplit}
-      >
-        <Globe />
-      </Button>
+      <SessionBrowserButton summary={summary} open={split} onToggle={toggleSplit} />
       {canOperate && single ? (
         <Button
           type="button"
