@@ -928,7 +928,7 @@ func TestBrowserInteractions(t *testing.T) {
 		}
 		requirePopupReplay(ctx, t, m, agent, view.TabID, site.URL+"/one", site.URL+"/two", site.URL+"/three")
 	})
-	t.Run("Should register the original login popup and preserve its opener", func(t *testing.T) {
+	t.Run("Should preserve the login popup and its opener only when a window shows the agent page", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
@@ -942,7 +942,7 @@ func TestBrowserInteractions(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, `<title>Home</title><script>onmessage=e=>document.title=e.data</script>
-				<button onclick="window.open('/login')">Log in</button>`)
+				<button onclick="window.login = window.open('/login')">Log in</button>`)
 		}))
 		defer site.Close()
 		view, err := m.Open(ctx, a, OpenRequest{URL: site.URL, Ephemeral: true})
@@ -951,7 +951,27 @@ func TestBrowserInteractions(t *testing.T) {
 		requireOK(t, err)
 		tab, err := m.lookup(ctx, a, view.TabID)
 		requireOK(t, err)
-		action, err := m.Act(ctx, a, view.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		human := Actor{Kind: ActorHuman, ID: "viewer", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+		binding := AttachBinding{a.ProfileID, a.WorkspaceID, view.TabID, AttachRead}
+		ticket, err := m.MintAttachTicket(ctx, human, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, human, view.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":false}`)))
+		click := ActRequest{Action: actionClick, Selector: "button"}
+		blocked, err := m.Act(ctx, a, view.TabID, click)
+		requireOK(t, err)
+		if !blocked.HumanActionRequired || blocked.PopupTabID != "" {
+			t.Fatalf("The agent did not receive the blocked login result: %+v", blocked)
+		}
+		requireOK(t, tab.until(ctx, func() (bool, error) {
+			var closed bool
+			err := tab.read(ctx, "window.login === null || window.login?.closed === true", &closed)
+			return closed, err
+		}))
+		requireBlockedPopups(t, stream.window, view.TabID, site.URL+"/login")
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true}`)))
+		action, err := m.Act(ctx, a, view.TabID, click)
 		requireOK(t, err)
 		var child string
 		requireOK(t, tab.until(ctx, func() (bool, error) {
@@ -968,6 +988,7 @@ func TestBrowserInteractions(t *testing.T) {
 			t.Fatalf("Popup action = %+v, want child %s", action, child)
 		}
 		requireGroupPositions(t, m, a, view.TabID, child, neighbor.TabID)
+		requireOK(t, stream.Close(ctx))
 		requireOK(t, m.Close(ctx, a, view.TabID))
 		_, err = m.Get(ctx, a, child)
 		requireCloseReason(t, err, CloseByAgent)

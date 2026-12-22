@@ -339,7 +339,8 @@ func (t *liveTab) startDependent(p *popupPage, resumed bool) {
 	ctx, cancel := context.WithTimeout(t.media.life, popupTimeout)
 	defer cancel()
 	_, nested := t.driver.(*popupPage)
-	if nested || t.registerPopup(ctx, p) != nil {
+	hidden := p.window.actor().Kind == ActorAgent && !t.control.onScreen()
+	if nested || hidden || t.registerPopup(ctx, p) != nil {
 		t.resolvePopup(p, "")
 		p.tab = nil
 		clean, stop := context.WithTimeout(context.WithoutCancel(ctx), popupTimeout)
