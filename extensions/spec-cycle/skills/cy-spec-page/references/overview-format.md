@@ -86,19 +86,21 @@ Fields: `before` and `after` (column headings, optional, the page language gives
 
 ### `spec:change`
 
-The same object before and after, as two windows with items. Use it to show the visible result of the change. Do not use it for an abstract rule.
+The same conversation or list before and after, as two windows. Each item is one turn: `text` is the message of the person, and `icon` with `detail` is the result line below it. An item with `tone: good` and no `detail` draws a cut line, such as "the conversation continues here". Use it to show the visible result of the change. Do not use it for an abstract rule or for a list of files: write files in prose or in `spec:steps` screen lines.
 
 ```spec:change
 before:
   heading: Before
   title: Faster session list
   items:
-    - { icon: message-square, text: Add dark mode, detail: Changed 1 file, tone: bad }
+    - { text: Fix the pagination, icon: bot, detail: Changed 3 files }
+    - { text: Add dark mode, icon: bot, detail: Changed 1 file, tone: bad }
 after:
   heading: After the rewind
   title: Faster session list
   items:
-    - { icon: check, text: web/src/tokens.css, detail: As it was, tone: good }
+    - { text: Fix the pagination, icon: bot, detail: Changed 3 files }
+    - { text: The conversation continues here, tone: good }
 ```
 
 Fields per side: `heading`, `title`, `items` (`icon`, `text`, `detail`, `tone`).

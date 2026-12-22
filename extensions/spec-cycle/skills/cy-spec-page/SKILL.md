@@ -27,7 +27,7 @@ When the tool is not available, say so in one sentence and continue with the spe
 ## Selection
 
 - Write for a person who knows the product but did not read the spec. Explain what changes for that person and why, in plain words.
-- Target about 2,000 words for a normal spec. A small spec needs fewer. Do not go above 3,000.
+- Target about 2,000 authored words for a normal spec. A small spec needs fewer. Do not go above 3,000. The facts that the tool adds do not count.
 - Use a component only when it shows the idea better than a paragraph. Use one component for one idea. A section with prose only is good.
 - Show the change with a real example from the spec: a real flow, real file names, real limits.
 - Keep a technical detail only when it changes the decision, the risk, or what the person sees. Omit table names, migration numbers, lock order, function names, internal packages, test IDs and error codes that do not change the decision.
