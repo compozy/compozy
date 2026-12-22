@@ -129,11 +129,11 @@ func TestBrowserHandlers(t *testing.T) {
 		h.Browser = stub
 		router := gin.New()
 		allowed := []string{"get", "list", "close", "bulk-close", "reopen", "reopen-latest", "update"}
-		operations := append(allowed,
+		operations := slices.Concat(allowed, []string{
 			"catalog-stream", "login-list", "find", "control", "evaluate", "install", "vault-put", "login-resolve",
 			"profile-import", "runtime", "annotation-start", "relay-ticket",
 			"journal-facets", "recent-visits", "downloads", "download-dismiss",
-		)
+		})
 		for _, op := range operations {
 			router.POST("/workspaces/:workspace_id/browsers/:tab_id/"+op, h.BrowserOperation(op))
 		}
