@@ -398,7 +398,7 @@ func TestAcquire(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(partial, modulesDir), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := first.install(t.Context(), first.unit.store, first.baseline, 0); err != nil {
+		if err := first.install(t.Context(), first.unit.store, first.baseline, 0); err != nil {
 			t.Fatalf("install() error = %v", err)
 		}
 		// The process ended after the rename and before the state write.
