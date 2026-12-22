@@ -25,11 +25,20 @@ func (s SessionScope) systemActor() Actor {
 
 // ReconcileBrowserHomes runs before any saved layout is read. A directory
 // failure leaves only the affected rows unchanged for the next boot.
-func (m *Manager) ReconcileBrowserHomes(ctx context.Context, s SessionScope) error {
+func (m *Manager) ReconcileBrowserHomes(ctx context.Context, s SessionScope) (map[string]bool, error) {
 	m.placements.Lock()
 	defer m.placements.Unlock()
-	_, err := m.reconcileHomes(ctx, s, false)
-	return err
+	tabs, err := m.reconcileHomes(ctx, s, false)
+	if tabs == nil && err != nil {
+		return nil, err
+	}
+	unresolved := make(map[string]bool)
+	for i := range tabs {
+		if tabs[i].unresolved {
+			unresolved[tabs[i].row.ID] = true
+		}
+	}
+	return unresolved, err
 }
 
 func (m *Manager) refreshSessionTabs(ctx context.Context, s SessionScope) error {

@@ -98,7 +98,8 @@ func TestBrowserPersistence(t *testing.T) {
 		}
 		dir.unreadable = "restricted"
 		dir.fail = errors.New("cannot resolve session")
-		if !errors.Is(m.ReconcileBrowserHomes(ctx, dir.scope), dir.fail) {
+		unresolved, err := m.ReconcileBrowserHomes(ctx, dir.scope)
+		if !errors.Is(err, dir.fail) || len(unresolved) != 1 || !unresolved[dir.unreadable] {
 			t.Fatal("Missing partial boot error.")
 		}
 		good, err := db.GetBrowserTab(ctx, a.ProfileID, a.ID)
@@ -120,8 +121,8 @@ func TestBrowserPersistence(t *testing.T) {
 			}
 			hooks++
 		}
-		requireOK(t, m.ReconcileBrowserHomes(ctx, dir.scope))
-		requireOK(t, m.ReconcileBrowserHomes(ctx, dir.scope))
+		requireResolvedHomes(t, m, dir.scope)
+		requireResolvedHomes(t, m, dir.scope)
 		if hooks != 1 || len(journal.operations) != 1 {
 			t.Fatal(hooks, journal.operations)
 		}
@@ -162,12 +163,12 @@ func TestBrowserPersistence(t *testing.T) {
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
 		next := NewService(&ServiceConfig{Database: m.cfg.Database, OpenPage: m.cfg.OpenPage, Sessions: dir})
 		t.Cleanup(func() { requireOK(t, next.Shutdown(context.WithoutCancel(ctx))) })
-		requireOK(t, next.ReconcileBrowserHomes(ctx, dir.scope))
+		requireResolvedHomes(t, next, dir.scope)
 		db, _, err := next.storage(ctx, op)
 		requireOK(t, err)
 		before, err := db.GetBrowserTab(ctx, a.ProfileID, second.TabID)
 		requireOK(t, err)
-		requireOK(t, next.ReconcileBrowserHomes(ctx, dir.scope))
+		requireResolvedHomes(t, next, dir.scope)
 		after, err := db.GetBrowserTab(ctx, a.ProfileID, second.TabID)
 		requireOK(t, err)
 		if after.Revision != before.Revision || after.Life != 1 {
@@ -1015,4 +1016,13 @@ func TestBrowserDelayedFence(t *testing.T) {
 			requireOK(t, err)
 		})
 	})
+}
+
+func requireResolvedHomes(t *testing.T, m *Manager, s SessionScope) {
+	t.Helper()
+	unresolved, err := m.ReconcileBrowserHomes(t.Context(), s)
+	requireOK(t, err)
+	if len(unresolved) != 0 {
+		t.Fatal(unresolved)
+	}
 }
