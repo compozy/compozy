@@ -103,7 +103,7 @@ func (m *Manager) savePending(ctx context.Context, t *liveTab, save tabSave) err
 			if create && !t.profile.Ephemeral {
 				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				defer cancel()
-				return errors.Join(readErr, m.markClosed(cleanup, t.owner, t.id))
+				return errors.Join(readErr, m.closePending(cleanup, t))
 			}
 			return readErr
 		}
@@ -195,4 +195,13 @@ func catalogUpsert(a Actor, id, home string) CatalogEvent {
 		TabID:         id,
 		HomeSessionID: home,
 	}
+}
+
+func (m *Manager) closePending(ctx context.Context, t *liveTab) error {
+	db, _, err := m.storage(ctx, t.owner)
+	if err != nil {
+		return err
+	}
+	_, err = db.CloseBrowserTabLife(ctx, t.owner.ProfileID, t.id, t.info.Life, string(CloseCrashed))
+	return err
 }
