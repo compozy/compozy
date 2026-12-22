@@ -45,10 +45,11 @@ export function BrowserAddressSuggestions({
           onSelect={() => onChoose(item)}
         >
           <SuggestionIcon item={item} />
-          <span className="min-w-0 truncate">{item.title}</span>
+          {/* The spaces separate the parts in the accessible name. A flex row does not draw them. */}
+          <span className="min-w-0 truncate">{item.title}</span>{" "}
           <span className="min-w-0 flex-1 truncate text-meta text-muted-foreground">
             {item.detail}
-          </span>
+          </span>{" "}
           {item.kind === "tab" && (
             <span className="shrink-0 text-meta text-muted-foreground">
               {m.browser_switch_to_tab({}, { locale })}
