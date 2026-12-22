@@ -29,9 +29,7 @@ func (s *Service) cloneEntries(
 	for range 4 {
 		group.Go(func() {
 			for workers.Err() == nil {
-				i := int(
-					next.Add(1) - 1,
-				) // #nosec G115 -- The counter is bounded by the index length plus four workers.
+				i := int(next.Add(1) - 1) // #nosec G115 -- bounded by the index length plus four.
 				if i >= len(entries) {
 					return
 				}
