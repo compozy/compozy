@@ -5,7 +5,7 @@ title: Use CompozyOS and page shortcuts while a page has the focus
 persona: Marina
 journey: J-integrated-browser
 expected: Tab, window and desktop shortcuts work from a page. Other shortcuts go to the page first and to CompozyOS only when the page does not use them. Editing keys always reach the page. Command+R never reloads CompozyOS.
-entry_points: Browser window, streamed page, Browser Start, Settings › Shortcuts, keyboard
+entry_points: Browser window, This computer, streamed page, Browser Start, Settings › Shortcuts, keyboard
 qa_status: untested
 bug_ids:
 fix_status:
@@ -18,8 +18,9 @@ overlaps: BR-browser-close-tab
 
 Browser UX · S10 · US-020 · UT-023, E2E-010
 
-Use a streamed page. Use Control in place of Command on Windows and Linux. Some web browsers keep
-Control+T, Control+W and Control+Tab for themselves. Verify that such a key does nothing new.
+Run the scenario on a streamed page and on **This computer** in the current desktop app.
+Use Control in place of Command on Windows and Linux. Some web browsers keep Control+T, Control+W and Control+Tab for themselves.
+Verify that such a key does nothing new.
 
 **Shortcuts of CompozyOS**
 
@@ -38,9 +39,10 @@ Control+T, Control+W and Control+Tab for themselves. Verify that such a key does
 
 7. Open a page that does not use Command+K. Click it and press Command+K. Verify that the command palette opens one time.
 8. Open a page with its own Command+K. Click it and press Command+K. Verify that only the page reacts.
-9. Repeat step 8 with the focus in an iframe that uses Command+K.
+9. Repeat steps 7 and 8 with focus in an iframe from another site.
+   Verify that the palette opens once only when the frame does not use Command+K.
 10. Press Command+K and navigate the page at once. Verify that no command runs on the new page.
-11. Show the same page in a second client. The second client says that the page is in another window.
+11. Show the same streamed page in a second client. Check for **This page is in another window**.
     Press Command+K in the first one. Verify that the palette opens only there.
 
 **Editing keys**
