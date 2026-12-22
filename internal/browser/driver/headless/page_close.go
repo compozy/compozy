@@ -27,8 +27,8 @@ func WithCloseTrace(ctx context.Context, trace func(sid, method string, start bo
 }
 
 func traceCloseCommand(ctx context.Context, id, method string, call func(context.Context) error) error {
-	trace, _ := ctx.Value(closeTraceKey{}).(func(string, string, bool, error))
-	if trace == nil {
+	trace, ok := ctx.Value(closeTraceKey{}).(func(string, string, bool, error))
+	if !ok || trace == nil {
 		return call(ctx)
 	}
 	trace(id, method, true, nil)

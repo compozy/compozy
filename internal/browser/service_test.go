@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -1605,6 +1606,69 @@ func TestBrowserService(t *testing.T) {
 			requireOK(t, tab.stopPage(t.Context()))
 			if !closed || time.Since(started) > time.Second {
 				t.Fatal("Tab shutdown did not wait for a bounded release and close.")
+			}
+		})
+	})
+	t.Run("Should join a paused child close before the opener stops the shared driver", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			m := NewService(&ServiceConfig{})
+			op := Actor{Kind: ActorHuman, ID: "operator", IsOperator: true, ProfileID: "p", WorkspaceID: "ws"}
+			publish := func(id string, driver PageDriver) *liveTab {
+				tab := m.newLiveTab(op, id, OpenRequest{Runtime: RuntimeHeadless, BrowserProfile: profileIncognito})
+				tab.driver, tab.control = driver, NewSessionControl(driver)
+				tab.media.life, tab.cancel = context.WithCancel(ctx)
+				tab.watchDone = tab.media.life.Done()
+				tab.ready, tab.opening = true, false
+				m.tabs[id] = tab
+				return tab
+			}
+			base := &servicePage{}
+			resume, reply := make(chan struct{}), make(chan struct{})
+			page := mockPage{PageDriver: base, call: func(
+				work context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				if method == "Fetch.enable" {
+					close(resume)
+				}
+				if method == "Target.closeTarget" {
+					<-reply
+					if base.isClosed() {
+						t.Error("The shared driver closed before the child received its close reply.")
+					}
+				}
+				return base.Call(work, sid, epoch, method, params, result)
+			}}
+			opener := publish("root", page)
+			p := &popupPage{PageDriver: page, opener: opener, sid: "child", target: "popup", waiting: true}
+			p.tab = publish("child", p)
+			// The child is visible, but its resume worker has not released the debugger yet.
+			resumed := make(chan error, 1)
+			opener.workers.Go(func() {
+				<-resume
+				resumed <- p.resume(opener.media.life, false)
+			})
+			// Hold the child's stop after it leaves the ready set until the opener also stops.
+			p.tab.workers.Go(func() { <-opener.media.life.Done() })
+			childDone, openerDone := make(chan error, 1), make(chan error, 1)
+			go func() { childDone <- m.closeTab(ctx, p.tab, CloseByUser) }()
+			synctest.Wait()
+			go func() { openerDone <- m.closeTab(ctx, opener, CloseByUser) }()
+			synctest.Wait()
+			if len(childDone) != 1 || len(resumed) != 1 || len(openerDone) != 0 || base.isClosed() {
+				t.Error("The opener did not wait for the paused child's close command.")
+			}
+			close(reply)
+			requireOK(t, <-childDone)
+			requireOK(t, <-openerDone)
+			if !errors.Is(<-resumed, os.ErrClosed) || !base.isClosed() {
+				t.Fatal("The child resumed after close or the driver did not stop.")
+			}
+			want := []string{"Fetch.enable", "Emulation.setScriptExecutionDisabled",
+				"Runtime.runIfWaitingForDebugger", "Target.closeTarget"}
+			if calls := base.recordedMethods(); !slices.Equal(calls, want) {
+				t.Fatalf("Unexpected popup cleanup commands: %v", calls)
 			}
 		})
 	})
