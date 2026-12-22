@@ -78,9 +78,16 @@ func (m *Manager) Wait(ctx context.Context, a Actor, id string, r WaitRequest) (
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer cancel()
-	err = t.until(ctx, func() (bool, error) {
-		return t.matchesPage(ctx, a, r)
+	work, finish := m.pageCallContext(ctx, t)
+	err = t.until(work, func() (bool, error) {
+		if err := work.Err(); err != nil {
+			return false, err
+		}
+		return t.matchesPage(work, a, r)
 	})
+	if closed := finish(); closed != nil {
+		return WaitResult{}, closed
+	}
 	return WaitResult{
 		Condition: targetPage,
 		TabID:     id,

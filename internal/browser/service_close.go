@@ -206,6 +206,7 @@ func (m *Manager) commitCloseLocked(
 	}
 	delete(m.dormant, id)
 	m.rememberCloseLocked(a, id, reason)
+	t.closeCallsLocked(reason)
 	m.publishCatalog(CatalogEvent{Kind: catalogRemoved, ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID,
 		TabID: id, HomeSessionID: target.view.HomeSessionID, Reason: reason})
 	m.mu.Unlock()

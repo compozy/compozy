@@ -60,6 +60,7 @@ type Manager struct {
 type liveTab struct {
 	// Manager.mu protects calls and the creator's finish time.
 	calls                   int
+	pageCalls               pageCalls
 	finishedAt              time.Time
 	finishRead              uint64
 	finishPending           bool
