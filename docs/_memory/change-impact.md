@@ -8241,3 +8241,21 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   `extensions/develop.mdx` states this duty for extension authors. A failed annotation read defers the decision to the next supervision pass.
 - **Workspace isolation.** The annotation lookup matches the session's profile and workspace.
 - **Web, docs, skill and QA.** No Web code change. Both site locales, `tasks-and-orchestration.md` and `RT-session-spawn-wake` describe the exemption.
+
+## Copy-on-write checkouts for Swarm members (`swarm-cow-checkouts`) — 2026-12-21
+
+- **User state (SD-013).** No SQLite, workspace file or layout change. The clone source is not stored.
+- **Public surfaces.** One additive live config key: `worktrees.clone_child_checkouts` (boolean, default `true`).
+  It applies to later creations only. CompozyOS never writes the key by itself.
+  An older daemon rejects a config file that contains it. The release note and the Worktree configuration page tell operators to unset it before a downgrade.
+  No CLI verb, route, DTO, event payload or error changes.
+- **Native tools.** `compozy__config_get`, `compozy__config_set` and `compozy__config_unset` accept the key. No tool ID or schema changes.
+- **Extensibility and hooks.** Any extension that creates a child session with base `caller_head` gets the behavior.
+  The host API request and result, manifests and CompozyOS hooks do not change. The Git `post-checkout` hook still runs once.
+- **Observability.** The INFO event `worktree child checkout ready` reports `method` and, for plain Git, `reason`.
+- **Workspace isolation.** The source is always the caller's own checkout in the same workspace and repository.
+  Each accepted file matches the commit. Uncommitted changes and untracked files do not reach the child. Later writes stay in one checkout.
+- **Other worktrees and computers.** Operator, `new_worktree`, Loop and subagent worktrees keep plain Git.
+  Each computer decides alone. The session move protocol does not change.
+- **Web, docs, skill and QA.** No Web change. Both site locales and the official `worktrees.md`, `configuration.md` and `swarm.md` references describe the behavior.
+  `ET-swarm`, `MS-worktree-config-bootstrap` and `RT-worktree-reconcile-branch-safety` contain the walk. Linux reflink was not measured.

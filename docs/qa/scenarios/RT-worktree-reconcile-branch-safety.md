@@ -6,7 +6,7 @@ persona: Théo
 journey: J-worktree-management
 expected: Removing a checkout outside Compozy creates a missing tombstone without deleting sessions, runs, events, or branches; restore accepts only the recorded Git identity, normal removal preserves branches, and automatic reclamation deletes only a Compozy-created run-namespace branch whose ref still equals its recorded head.
 entry_points: compozy worktree list --refresh|adopt|inspect|remove|dismiss -o json; HTTP/UDS list|adopt|inspect|remove|dismiss routes; worktree.missing|removed|branch_reclaimed events; Workspace menu nest Resolve
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -98,3 +98,18 @@ Use literal root names containing `%`, `%20` and decomposed Unicode as well. Int
 staging with the original checkout intact: an unavailable session inventory must leave a retryable
 ready checkout, not a permanently removing row. Repeat post-Git-cleanup recovery and collection
 under each literal root; staging must not create a decoded or Unicode-normalized sibling root.
+
+## Interrupted shared child checkout
+
+QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): not walked. No result is recorded. The status is reset to
+`untested` for this section only. Earlier evidence stays valid for the earlier legs.
+
+Use macOS with APFS, an isolated lab and a repository with at least 25,000 tracked files.
+
+1. Record `git worktree list --porcelain`, the branches and the lead's `git status --porcelain`.
+2. Add an `own` Swarm member. While the new checkout shows `locked initializing`, kill the lab daemon process.
+   Verify that a partial checkout exists on disk. If the add completed first, repeat with a new name.
+3. Restart the lab daemon. Expect the partial checkout, its Git registration and its new branch to be gone.
+   Expect the record to be `failed`. Expect the lead's checkout, status and other worktrees to be unchanged.
+4. Add the member with a new name and a new `request_id`. Expect a complete checkout with an empty Git status.
+   A retry with the original `request_id` is outside this walk. Issue #2430 tracks that refusal.

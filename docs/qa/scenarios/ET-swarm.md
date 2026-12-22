@@ -445,3 +445,30 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
 7. Open the upgraded copy with a schema 16 binary. Expect a schema version error.
 8. Reopen the copy with a compatible binary. Verify the latest message, capture and notice state remain intact.
 9. Inspect the pre-upgrade copy in isolation. Verify the capture opens and the later message is absent.
+
+## Share unchanged files with member working copies
+
+QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): not walked. No result is recorded.
+
+Use macOS with APFS, an isolated lab and a Git repository with at least 25,000 tracked files. Keep the
+repository and the worktrees root on the same volume. Do not use `du` to measure sharing, because it
+does not detect shared blocks.
+
+1. Leave `worktrees.clone_child_checkouts` unset. In the lead's checkout, edit one tracked file and create one
+   untracked file. Do not commit them.
+2. Record the volume's free space. Start a swarm and add four `own` members. Let one member add an `own` helper.
+   Record each add time and the free space after the last add.
+3. Expect one `worktree child checkout ready` event per checkout with `method=clone`. Expect a much smaller drop in
+   free space than five full checkouts. Expect no `.compozy-clone-probe-*` directory next to the checkouts.
+4. In each checkout, expect an empty `git status --porcelain` and the committed content of the edited file.
+   Expect the untracked file to be absent. Verify that `uncommitted_in_caller` reports the lead's changes.
+   Verify that the lead's edit and untracked file are unchanged.
+5. Edit and commit one file in one member. Verify that the file does not change in the lead or in another member.
+   Merge the branch into the lead's checkout and retire the member. Expect the working copy to be removed.
+6. Set the key to `false` in the workspace. Repeat steps 2 to 4 with a new swarm. Expect `method=git` and
+   `reason=disabled`, the same content, and a drop in free space close to five full checkouts.
+   Record the times next to the first set, with the machine load. Unset the key.
+7. Follow the interrupted add in `RT-worktree-reconcile-branch-safety`. Then add the member with a new name and a new
+   `request_id`. Expect a complete checkout.
+8. Finish the swarm. Move the lead session to a second computer, start a swarm there and add an `own` member.
+   Expect a complete checkout and one event in that computer's log. The method depends on that computer.

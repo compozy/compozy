@@ -5,8 +5,8 @@ title: Configure future worktree creation without moving existing checkouts
 persona: Dora
 journey: J-worktree-management
 expected: Worktree defaults, parent-workspace overlays, personal-profile and workspace-profile destination layers, copy and setup bootstrap, timeouts, discovery caching, and the default task mode apply live only to future operations; invalid values name the exact config key, adoption skips bootstrap, setup failure leaves a truthful ready-but-flagged worktree, and existing paths never move after a live config edit.
-entry_points: config.toml [worktrees].root|run_branch_namespace|copy_list|setup_command|setup_timeout|teardown_command|teardown_timeout|checkout_timeout|discovery_cache_ttl; [task.orchestration.profile].default_worktree_mode; active `--profile <name>` config context; compozy config show|list|get; compozy config set|unset --scope user|profile|workspace -o json; workspace named-profile config layer
-qa_status: skipped
+entry_points: config.toml [worktrees].root|run_branch_namespace|copy_list|setup_command|setup_timeout|teardown_command|teardown_timeout|checkout_timeout|clone_child_checkouts|discovery_cache_ttl; [task.orchestration.profile].default_worktree_mode; active `--profile <name>` config context; compozy config show|list|get; compozy config set|unset --scope user|profile|workspace -o json; workspace named-profile config layer
+qa_status: untested
 bug_ids: BUG-20260813-default-home-global-config-reclassified; BUG-20260813-worktree-config-paths-not-mutable
 fix_status: fixed
 retest_status: pass
@@ -67,3 +67,20 @@ writes to stdout and stderr: after completion, neither output event exposes eith
 Have teardown create a new unpushed commit and confirm normal removal refuses and retains the
 checkout; explicit force follows the existing removal risk policy. Output and failure events for
 per-run worktrees retain their run attribution.
+
+## Shared child checkout key
+
+QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): not walked. No result is recorded. The status is reset to
+`untested` for this section. The deferred matrix above also remains outstanding.
+
+1. With no config entry, run `compozy config get worktrees.clone_child_checkouts`. Expect `true`.
+2. Add an `own` Swarm member. Expect the log event `worktree child checkout ready` with `method=clone` on APFS.
+3. Run `compozy config set worktrees.clone_child_checkouts false --scope workspace`. Expect a `live` apply record and no
+   restart. Verify that the existing member checkout does not change.
+4. Add another `own` member. Expect `method=git` with `reason=disabled` and a complete checkout.
+5. Repeat the read and write with `compozy__config_get`, `compozy__config_set` and `compozy__config_unset`.
+   Expect the same value and scope as the CLI.
+6. Set the value to `"yes"` in the config file. Expect a rejection that names `clone_child_checkouts`. Correct the file.
+7. Create a worktree with `compozy worktree create`, with the key on and then off. Expect no child checkout event.
+8. Unset the key in every scope. Verify that no config file contains it. With an isolated copy of the home,
+   start the previous release and expect it to load the config. Add the key and expect that release to reject the file.

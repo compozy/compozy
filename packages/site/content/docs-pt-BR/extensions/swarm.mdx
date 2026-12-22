@@ -7,6 +7,8 @@ Em uma sessão que você iniciou, envie `/swarm` seguido do objetivo. Você tamb
 
 Um membro pode usar uma cópia de trabalho separada a partir do commit atual do chamador. O resultado de `ext__swarm__add` informa `uncommitted_in_caller` (arquivos sem commit que permanecem na cópia do chamador) e traz orientações para o chamador em `next`. Omita `runtime` em `ext__swarm__add` para herdar o runtime efetivo do chamador. Use uma cópia de trabalho compartilhada para tarefas somente leitura ou em workspaces sem Git.
 
+No macOS com APFS e no Linux com btrfs ou XFS com reflink, uma cópia de trabalho separada compartilha com o checkout do chamador os blocos de disco dos arquivos inalterados. Nos outros sistemas, o Git grava um checkout completo. O membro sempre começa a partir do commit. As alterações sem commit e os arquivos não rastreados do chamador não são compartilhados. `du` continua contando o tamanho completo de cada cópia. Para desativar o compartilhamento ou verificar o método usado, consulte [Compartilhe arquivos inalterados com checkouts filhos](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts).
+
 ## Acompanhe a transcrição
 
 Por exemplo, envie `/swarm Migrate the billing pages to the new table`. O líder pode planejar um grupo de tarefas, enviar instruções aos membros `invoices` e `receipts` e atribuir uma cópia de trabalho a cada um. A transcrição registra as chamadas das ferramentas e os resultados, incluindo ID da sessão, branch e número das instruções de cada membro.
