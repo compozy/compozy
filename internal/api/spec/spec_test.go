@@ -4175,22 +4175,26 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	}
 }
 
-// Daemon status and update apply expose optional restart fields while a replacement is pending.
+// Daemon status, update status, and update apply expose optional restart fields while a replacement is pending.
 func addRuntimeRestartSchemas(baseline map[string]any) {
 	paths := baseline["paths"].(map[string]any)
 	status := paths["/api/status"].(map[string]any)["get"].(map[string]any)
+	update := paths["/api/settings/update"].(map[string]any)["get"].(map[string]any)
 	apply := paths["/api/settings/update/apply"].(map[string]any)["post"].(map[string]any)
 	for _, key := range []string{"responses", "200", "content", "application/json", "schema", "properties"} {
 		status = status[key].(map[string]any)
+		update = update[key].(map[string]any)
 		apply = apply[key].(map[string]any)
 	}
 	daemon := status["daemon"].(map[string]any)["properties"].(map[string]any)
-	daemon["runtime_restart"] = map[string]any{
-		"type": "object", "nullable": true, "required": []any{"replacement_available"},
-		"properties": map[string]any{
-			"installed_version":     map[string]any{"type": "string"},
-			"replacement_available": map[string]any{"type": "boolean"},
-		},
+	for _, properties := range []map[string]any{daemon, update} {
+		properties["runtime_restart"] = map[string]any{
+			"type": "object", "nullable": true, "required": []any{"replacement_available"},
+			"properties": map[string]any{
+				"installed_version":     map[string]any{"type": "string"},
+				"replacement_available": map[string]any{"type": "boolean"},
+			},
+		}
 	}
 	apply["restart_operation_id"] = map[string]any{"type": "string"}
 }
