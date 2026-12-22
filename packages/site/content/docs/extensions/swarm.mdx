@@ -11,6 +11,13 @@ in the caller's checkout) and `next` guidance for the caller. Omit `runtime` on
 `ext__swarm__add` to inherit the caller's effective runtime. Use a shared
 working copy for read-only assignments or for workspaces without Git.
 
+On macOS with APFS, and on Linux with btrfs or XFS with reflink, a separate working copy shares the
+disk blocks of unchanged files with the caller's checkout. On other systems, Git writes a full
+checkout. The member always starts from the commit: the caller's uncommitted changes and untracked
+files are not shared. `du` still counts the full size of each working copy. To turn sharing off or
+check which method was used, see
+[Share unchanged files with child checkouts](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts).
+
 ## Follow the transcript
 
 For example, send `/swarm Migrate the billing pages to the new table`. A lead

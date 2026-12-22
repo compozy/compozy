@@ -14,6 +14,10 @@ A barra agrupa as abas pela sessão que abriu cada página.
 Por padrão, as páginas dos agentes abrem em segundo plano e mantêm o foco do teclado onde ele está.
 O Navegador do workspace tem sua própria barra de abas e tela inicial.
 
+Selecione **Navegador** no cabeçalho da sessão para mostrar ou ocultar as páginas.
+A contagem inclui as abas suspensas e as que os subagentes abriram.
+O indicador de atividade mostra quando um agente usa uma página. Uma solicitação de login tem prioridade sobre a atividade.
+
 As abas fixadas aparecem antes das suas abas. Selecione o nome do grupo para ocultar ou mostrar as abas do agente.
 Use as setas para percorrer as abas. Pressione Enter para selecionar uma aba ou Shift+F10 para abrir o menu.
 
@@ -41,19 +45,26 @@ Para pesquisar um trecho, selecione o texto e clique nele com o botão direito.
 Em uma imagem compatível, clique com o botão direito e selecione **Salvar imagem**.
 O menu depende do item selecionado e das ações disponíveis na página.
 
-Se um link abrir uma nova aba, um clique simples seleciona a nova aba.
-Para continuar na página original, use Cmd+clique no macOS, Ctrl+clique no Windows ou Linux ou o botão do meio.
-Se um agente clicar no link, a nova aba abre em segundo plano.
+Se o link abrir uma nova aba, um clique simples seleciona essa aba.
+Para abrir o link em segundo plano, use ⌘+clique no macOS ou Ctrl+clique no Windows e no Linux.
+Você também pode clicar no link com o botão do meio.
+No mesmo grupo, a nova aba aparece ao lado da aba de origem. A aba de origem continua selecionada.
+No macOS, Control+clique abre o menu da página.
+
+Se um agente clicar no link, a nova aba abre em segundo plano no grupo dele.
+As novas abas ficam na ordem em que a página as abriu.
+Se a aba de origem estiver fixada, as novas abas aparecem no início da lista de abas não fixadas do grupo.
 
 Cada clique pode abrir uma janela sem confirmação. O Navegador bloqueia janelas extras e as que abrem sem uma ação.
 Se o campo de endereço indicar um pop-up bloqueado, selecione o ícone.
 Confira os endereços e selecione um para abrir a página.
-A lista desaparece quando você visita outra página.
+Ao voltar à página, você pode ver novamente os endereços bloqueados, inclusive os que a página tentou abrir durante o carregamento.
+Nenhum abre sozinho. Visitar outra página limpa a lista.
 Uma janela de login que depende da página de origem mantém essa página ativa. Fechar a aba de origem fecha a janela.
 
 ## Use o menu da aba
 
-Clique com o botão direito na aba para copiar o endereço, duplicar a aba ou selecionar **Fixar**.
+Clique com o botão direito na aba para copiar o endereço ou duplicar a aba. A opção **Fixar** só aparece nas suas próprias abas.
 Quando disponível, selecione **Abrir em divisão** para comparar duas páginas lado a lado.
 **Fechar outras** fecha as demais abas não fixadas do mesmo grupo.
 **Fechar grupo** fecha as abas não fixadas do grupo de um agente.
@@ -181,7 +192,12 @@ Se você confirmar o envio de uma anotação, a sessão de destino manterá o an
 
 ## Compartilhe o controle com um agente
 
-Selecione a aba no grupo do agente.
+Na conversa, selecione **Mostrar aba** em uma etapa do Navegador para ver a página.
+Se a aba estiver fechada, selecione **Reabrir** para recuperá-la.
+Se você não puder recuperar a aba e o endereço estiver disponível, selecione **Abrir em nova aba**.
+Selecione a miniatura de uma captura de tela para ver a imagem inteira.
+
+Você também pode selecionar a aba no grupo do agente.
 A barra de controle indica quem controla a página.
 Selecione **Assumir controle** para interromper as ações do agente. Selecione **Devolver ao agente** ao terminar.
 Você pode rolar a página, pesquisar, mudar o zoom e copiar texto enquanto um agente controla a página.
@@ -194,6 +210,13 @@ Se um agente pedir que você [assuma o login](/docs/browser/automation#login-han
 Conclua a verificação na aba do navegador. Selecione **Concluí o login** ou **Recusar**.
 
 ## Envie comentários visuais
+
+Selecione **Mais → Adicionar captura à conversa**. A imagem e o endereço da página aparecem no campo de composição da sessão.
+No Navegador do workspace, essa ação exige uma sessão na mesma aba do desktop.
+Se várias sessões compartilharem essa aba, a última que você usou recebe a imagem.
+A ação fica indisponível em abas anônimas e em páginas com valores do Vault.
+
+Para marcar elementos específicos, use uma anotação.
 
 1. Selecione **Anotar**. Escolha um elemento ou arraste um retângulo em torno de até 20 elementos.
 2. Desenhe ou apague marcas, visualize uma alteração de estilo ou dite uma nota.

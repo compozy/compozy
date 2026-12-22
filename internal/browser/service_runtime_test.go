@@ -1490,6 +1490,74 @@ func TestServiceRuntime(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should wait for the last driver and restore its cookies in another runtime", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, a, desktop, _ := runtimeService(t)
+		old, release := holdHeadlessStop(t, ctx, m, a)
+		result := openDesktopDuringStop(t, ctx, old)
+		release()
+		requireOK(t, <-result)
+		if len(desktop.pages) != 1 || len(desktop.pages[0].cookies) != 1 ||
+			desktop.pages[0].cookies[0].Name != "latest" {
+			t.Fatal("The desktop did not receive the final cookie checkpoint.")
+		}
+	})
+	t.Run("Should return a runtime conflict while a sibling remains open", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, a, desktop, _ := runtimeService(t)
+		sibling, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		old, release := holdHeadlessStop(t, ctx, m, a)
+		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		requireOK(t, m.Close(ctx, a, sibling.TabID))
+		result := openDesktopDuringStop(t, ctx, old)
+		release()
+		requireOK(t, <-result)
+		if len(desktop.pages) != 1 || len(desktop.pages[0].cookies) != 1 ||
+			desktop.pages[0].cookies[0].Name != "fixture" {
+			t.Fatal("The last live sibling did not save its cookies.")
+		}
+	})
+	t.Run("Should cancel a runtime wait even without cookie storage", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, a, _, _ := runtimeService(t)
+		m.cfg.Runtime.Cipher = nil
+		m.cfg.Runtime.state.cookies.Cipher = nil
+		old, _ := holdHeadlessStop(t, ctx, m, a)
+		call, leave := context.WithCancel(ctx)
+		defer leave()
+		result := openDesktopDuringStop(t, call, old)
+		leave()
+		select {
+		case err := <-result:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("Canceled open = %v", err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	})
+	t.Run("Should report a conflict when an automatic open joins the stopping runtime", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, a, _, _ := runtimeService(t)
+		old, _ := holdHeadlessStop(t, ctx, m, a)
+		result := openDesktopDuringStop(t, ctx, old)
+		joined, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto})
+		requireOK(t, err)
+		if joined.Runtime != RuntimeHeadless {
+			t.Fatalf("Joined runtime = %s", joined.Runtime)
+		}
+		requireCode(t, <-result, ErrorCodeProfileRuntimeConflict)
+	})
 	t.Run("Should keep the new lifetime when the old driver stops late", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -2617,6 +2685,56 @@ func (p *delayedClosePage) Close(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+func holdHeadlessStop(t *testing.T, ctx context.Context, m *Manager, a Actor) (*liveTab, func()) {
+	t.Helper()
+	page := &delayedClosePage{started: make(chan struct{}), release: make(chan struct{})}
+	page.runtime = RuntimeHeadless
+	page.cookies = []Cookie{{Name: "latest", Session: true}}
+	release := sync.OnceFunc(func() { close(page.release) })
+	t.Cleanup(release)
+	open := m.cfg.OpenPage
+	m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
+	tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+	requireOK(t, err)
+	m.cfg.OpenPage = open
+	old, err := m.lookup(ctx, a, tab.TabID)
+	requireOK(t, err)
+	requireOK(t, m.Close(ctx, a, tab.TabID))
+	select {
+	case <-page.started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	return old, release
+}
+
+func openDesktopDuringStop(t *testing.T, ctx context.Context, old *liveTab) <-chan error {
+	t.Helper()
+	waiting := make(chan struct{})
+	signal := sync.OnceFunc(func() { close(waiting) })
+	// Database reads can also consult Done. Only signal after lease registration.
+	call := &wakeWaitContext{Context: ctx, joined: func() {
+		old.lease.mu.Lock()
+		defer old.lease.mu.Unlock()
+		if old.lease.runtimeChanged != nil {
+			signal()
+		}
+	}}
+	result := make(chan error, 1)
+	go func() {
+		_, err := old.manager.Open(call, old.owner, OpenRequest{Runtime: RuntimeDesktop})
+		result <- err
+	}()
+	select {
+	case <-waiting:
+	case err := <-result:
+		t.Fatalf("The open returned before the last driver stopped: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	return result
 }
 
 func holdBrowserPage(t *liveTab, hold string) {

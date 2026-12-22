@@ -11,40 +11,43 @@ import (
 var worktreeNamespacePattern = regexp.MustCompile(`^[a-z0-9._-]+(?:/[a-z0-9._-]+)*/$`)
 
 const (
-	worktreeConfigInvalidCode    = "worktree_config_invalid"
-	positiveWorktreeValueMessage = "must be positive"
-	worktreeRootConfigPath       = "worktrees.root"
-	worktreeNamespaceConfigPath  = "worktrees.run_branch_namespace"
-	worktreeCopyListConfigPath   = "worktrees.copy_list"
-	worktreeSetupCommandPath     = "worktrees.setup_command"
-	worktreeTeardownCommandPath  = "worktrees.teardown_command"
-	worktreeSetupTimeoutPath     = "worktrees.setup_timeout"
-	worktreeTeardownTimeoutPath  = "worktrees.teardown_timeout"
-	worktreeCheckoutTimeoutPath  = "worktrees.checkout_timeout"
-	worktreeDiscoveryTTLPath     = "worktrees.discovery_cache_ttl"
+	worktreeConfigInvalidCode       = "worktree_config_invalid"
+	positiveWorktreeValueMessage    = "must be positive"
+	worktreeRootConfigPath          = "worktrees.root"
+	worktreeNamespaceConfigPath     = "worktrees.run_branch_namespace"
+	worktreeCopyListConfigPath      = "worktrees.copy_list"
+	worktreeSetupCommandPath        = "worktrees.setup_command"
+	worktreeTeardownCommandPath     = "worktrees.teardown_command"
+	worktreeSetupTimeoutPath        = "worktrees.setup_timeout"
+	worktreeTeardownTimeoutPath     = "worktrees.teardown_timeout"
+	worktreeCloneChildCheckoutsPath = "worktrees.clone_child_checkouts"
+	worktreeCheckoutTimeoutPath     = "worktrees.checkout_timeout"
+	worktreeDiscoveryTTLPath        = "worktrees.discovery_cache_ttl"
 )
 
 // WorktreesConfig controls worktree placement, discovery, and bootstrap.
 type WorktreesConfig struct {
-	Root               string        `toml:"root"`
-	RunBranchNamespace string        `toml:"run_branch_namespace"`
-	CopyList           []string      `toml:"copy_list,omitempty"`
-	SetupCommand       string        `toml:"setup_command"`
-	TeardownCommand    string        `toml:"teardown_command"`
-	SetupTimeout       time.Duration `toml:"setup_timeout"`
-	TeardownTimeout    time.Duration `toml:"teardown_timeout"`
-	CheckoutTimeout    time.Duration `toml:"checkout_timeout"`
-	DiscoveryCacheTTL  time.Duration `toml:"discovery_cache_ttl"`
+	CloneChildCheckouts bool          `toml:"clone_child_checkouts"`
+	Root                string        `toml:"root"`
+	RunBranchNamespace  string        `toml:"run_branch_namespace"`
+	CopyList            []string      `toml:"copy_list,omitempty"`
+	SetupCommand        string        `toml:"setup_command"`
+	TeardownCommand     string        `toml:"teardown_command"`
+	SetupTimeout        time.Duration `toml:"setup_timeout"`
+	TeardownTimeout     time.Duration `toml:"teardown_timeout"`
+	CheckoutTimeout     time.Duration `toml:"checkout_timeout"`
+	DiscoveryCacheTTL   time.Duration `toml:"discovery_cache_ttl"`
 }
 
 // DefaultWorktreesConfig returns the built-in worktree defaults.
 func DefaultWorktreesConfig() WorktreesConfig {
 	return WorktreesConfig{
-		RunBranchNamespace: "run/",
-		SetupTimeout:       10 * time.Minute,
-		TeardownTimeout:    10 * time.Minute,
-		CheckoutTimeout:    15 * time.Minute,
-		DiscoveryCacheTTL:  30 * time.Second,
+		RunBranchNamespace:  "run/",
+		CloneChildCheckouts: true,
+		SetupTimeout:        10 * time.Minute,
+		TeardownTimeout:     10 * time.Minute,
+		CheckoutTimeout:     15 * time.Minute,
+		DiscoveryCacheTTL:   30 * time.Second,
 	}
 }
 

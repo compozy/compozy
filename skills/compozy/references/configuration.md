@@ -259,6 +259,12 @@ candidate set is limited to ignored, untracked files matched by those pathspecs.
 merge each field independently. `worktrees.*` applies live to later creation, removal and discovery
 without moving existing paths or changing an accepted creation.
 
+`worktrees.clone_child_checkouts` (boolean, default `true`) lets child checkouts that start from the
+caller's commit, such as `own` Swarm members, share unchanged files with the caller's checkout. It
+applies to later creations only. Set it to `false` for a full Git checkout. An older daemon rejects a
+config file that contains this key: unset it in every scope before a downgrade. Read
+`references/worktrees.md` for supported filesystems and the log event.
+
 Teardown runs after `worktree.pre_remove` approval and before managed checkout removal, with the
 setup environment. Failure or timeout emits a redacted `worktree.teardown_failed` event and removal
 continues; stdout/stderr use `worktree.teardown_output`. Dismiss never executes commands. See

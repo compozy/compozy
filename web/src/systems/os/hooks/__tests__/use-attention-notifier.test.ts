@@ -61,6 +61,15 @@ describe("attentionJumpTargetFor", () => {
       reuseSessionWindow: true,
     });
   });
+
+  it("Should jump from a child's request to its parent and leave the agent to the jump", () => {
+    const delivery = { ...needsYouDelivery("sess-child"), parentSessionId: "sess-parent" };
+    expect(attentionJumpTargetFor(delivery)).toEqual({
+      sessionId: "sess-parent",
+      workspaceId: "ws-alpha",
+      reuseSessionWindow: true,
+    });
+  });
 });
 
 function layoutUpgrade(

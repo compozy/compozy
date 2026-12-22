@@ -391,14 +391,15 @@ type SessionAttachmentUploadResponse struct {
 
 // SessionAttentionEventPayload is a daemon API value.
 type SessionAttentionEventPayload struct {
-	SessionID   string         `json:"session_id"`
-	ProfileID   string         `json:"profile_id"`
-	ProfileName string         `json:"profile_name"`
-	WorkspaceID string         `json:"workspace_id"`
-	From        Badge          `json:"from"`
-	To          Badge          `json:"to"`
-	Class       AttentionClass `json:"class"`
-	At          time.Time      `json:"at"`
+	SessionID       string         `json:"session_id"`
+	SourceSessionID string         `json:"source_session_id,omitempty"`
+	ProfileID       string         `json:"profile_id"`
+	ProfileName     string         `json:"profile_name"`
+	WorkspaceID     string         `json:"workspace_id"`
+	From            Badge          `json:"from"`
+	To              Badge          `json:"to"`
+	Class           AttentionClass `json:"class"`
+	At              time.Time      `json:"at"`
 }
 
 // SessionAttentionSummaryPayload is a daemon API value.

@@ -38,7 +38,7 @@ func (b browserLoginBridge) publish(commit store.SessionAttentionCommit) error {
 }
 
 type browserLoginAttentionPublisher interface {
-	PublishBrowserLoginAttention(context.Context, *session.Info, time.Time)
+	PublishBrowserLoginAttention(context.Context, *session.Info, string, time.Time)
 }
 
 func (b browserLoginBridge) loginParent(ctx context.Context, a browser.Actor) (*session.Info, error) {
@@ -81,7 +81,7 @@ func (b browserLoginBridge) notifyLoginParent(ctx context.Context, a browser.Act
 		b.state.logger.WarnContext(ctx, "Cannot send a Browser sign-in to the parent.", "session_id", a.ID)
 		return
 	}
-	relay.PublishBrowserLoginAttention(ctx, parent, created)
+	relay.PublishBrowserLoginAttention(ctx, parent, a.ID, created)
 }
 
 func (b browserLoginBridge) NotifyLogin(ctx context.Context, a browser.Actor, r browser.LoginRequestRecord) error {

@@ -1,0 +1,76 @@
+package worktree
+
+import (
+	"errors"
+	"os"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+)
+
+func cloneFile(src, dst string) (err error) {
+	source, err := openCloneFile(src)
+	if err != nil {
+		return err
+	}
+	created := false
+	defer func() {
+		err = errors.Join(err, source.Close())
+		if err != nil && created {
+			err = errors.Join(err, os.Remove(dst))
+		}
+	}()
+	target, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	created = true
+	err = unix.IoctlFileClone(int(target.Fd()), int(source.Fd()))
+	err = errors.Join(err, target.Close())
+	return err
+}
+func cloneBlocksChanges(string) bool { return false }
+func readIndexStat(file *os.File) (indexStat, error) {
+	var stat unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &stat); err != nil {
+		return indexStat{}, err
+	}
+	return indexStat{
+		ctimeSec:  uint32(stat.Ctim.Sec),  // #nosec G115 -- Git truncates stat fields to 32 bits.
+		ctimeNsec: uint32(stat.Ctim.Nsec), // #nosec G115 -- Git truncates stat fields to 32 bits.
+		mtimeSec:  uint32(stat.Mtim.Sec),  // #nosec G115 -- Git truncates stat fields to 32 bits.
+		mtimeNsec: uint32(stat.Mtim.Nsec), // #nosec G115 -- Git truncates stat fields to 32 bits.
+		dev:       uint32(stat.Dev),       // #nosec G115 -- Git truncates stat fields to 32 bits.
+		ino:       uint32(stat.Ino),       // #nosec G115 -- Git truncates stat fields to 32 bits.
+		size:      uint32(stat.Size),      // #nosec G115 -- Git truncates stat fields to 32 bits.
+		uid:       stat.Uid, gid: stat.Gid,
+	}, nil
+}
+func cloneUnavailable(err error) bool {
+	return errors.Is(err, unix.EXDEV) || errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) ||
+		errors.Is(err, unix.ENOTTY) || errors.Is(err, unix.ENOSYS)
+}
+
+func openCloneFile(path string) (*os.File, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), path) // #nosec G115 -- Successful open returns a nonnegative descriptor.
+	info, err := file.Stat()
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.Join(errCloneNotRegular, file.Close())
+	}
+	return file, nil
+}
+
+func cloneIdentity(info os.FileInfo) (cloneFileIdentity, bool) {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return cloneFileIdentity{}, false
+	}
+	return cloneFileIdentity{dev: stat.Dev, ino: stat.Ino}, true
+}

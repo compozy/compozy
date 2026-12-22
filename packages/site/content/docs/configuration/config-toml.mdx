@@ -450,6 +450,8 @@ setup_timeout = "10m"
 teardown_command = ""
 teardown_timeout = "10m"
 checkout_timeout = "15m"
+# Lets child checkouts, such as `own` Swarm members, share unchanged files with the caller's checkout.
+clone_child_checkouts = true
 discovery_cache_ttl = "30s"
 
 [tools]
@@ -1748,21 +1750,28 @@ These values belong to the parent workspace. A workspace overlay changes later c
 discovery for that workspace; it does not move existing Worktrees or create a separate Worktree
 config scope.
 
-| Field                  | Type         | Default                   | Valid values                          | Description                                                              |
-| ---------------------- | ------------ | ------------------------- | ------------------------------------- | ------------------------------------------------------------------------ |
-| `root`                 | string       | `$COMPOZY_HOME/worktrees` | Empty or absolute path.               | Central parent for new managed Worktrees, grouped by workspace and name. |
-| `run_branch_namespace` | string       | `run/`                    | Lowercase slash-terminated namespace. | Prefix for per-run branches.                                             |
-| `copy_list`            | string array | empty                     | Non-empty relative Git pathspecs.     | Matching ignored, untracked files copied without overwriting files.      |
-| `setup_command`        | string       | empty                     | Shell command or empty.               | Bootstrap command run inside a new managed Worktree.                     |
-| `teardown_command`     | string       | empty                     | Shell command or empty.               | Cleanup command before removing a managed Worktree.                      |
-| `setup_timeout`        | duration     | `10m`                     | Positive Go duration.                 | Deadline for `setup_command`.                                            |
-| `teardown_timeout`     | duration     | `10m`                     | Positive Go duration.                 | Deadline for `teardown_command`.                                         |
-| `checkout_timeout`     | duration     | `15m`                     | Positive Go duration.                 | Deadline for the `git worktree add` checkout of a new managed Worktree.  |
-| `discovery_cache_ttl`  | duration     | `30s`                     | Positive Go duration.                 | Freshness window for Git discovery and cached local status.              |
+| Field                   | Type         | Default                   | Valid values                          | Description                                                              |
+| ----------------------- | ------------ | ------------------------- | ------------------------------------- | ------------------------------------------------------------------------ |
+| `root`                  | string       | `$COMPOZY_HOME/worktrees` | Empty or absolute path.               | Central parent for new managed Worktrees, grouped by workspace and name. |
+| `run_branch_namespace`  | string       | `run/`                    | Lowercase slash-terminated namespace. | Prefix for per-run branches.                                             |
+| `copy_list`             | string array | empty                     | Non-empty relative Git pathspecs.     | Matching ignored, untracked files copied without overwriting files.      |
+| `setup_command`         | string       | empty                     | Shell command or empty.               | Bootstrap command run inside a new managed Worktree.                     |
+| `teardown_command`      | string       | empty                     | Shell command or empty.               | Cleanup command before removing a managed Worktree.                      |
+| `setup_timeout`         | duration     | `10m`                     | Positive Go duration.                 | Deadline for `setup_command`.                                            |
+| `teardown_timeout`      | duration     | `10m`                     | Positive Go duration.                 | Deadline for `teardown_command`.                                         |
+| `checkout_timeout`      | duration     | `15m`                     | Positive Go duration.                 | Deadline for the `git worktree add` checkout of a new managed Worktree.  |
+| `clone_child_checkouts` | boolean      | `true`                    | `true` or `false`.                    | Lets child checkouts share unchanged files with the caller's checkout.   |
+| `discovery_cache_ttl`   | duration     | `30s`                     | Positive Go duration.                 | Freshness window for Git discovery and cached local status.              |
 
 The section applies live. New creation and later discovery read the active generation; accepted
 creations and existing paths keep their recorded decisions. Adoption does not run the copy or setup
 steps. See [Worktree configuration](/docs/worktrees/configuration) for the full bootstrap flow.
+
+`clone_child_checkouts` applies to child checkouts that start from the caller's commit, such as `own`
+Swarm members. Other Worktrees do not change. An older daemon rejects a config file that contains
+this key, so unset it before a downgrade. See
+[Share unchanged files with child checkouts](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts)
+for supported filesystems, the log event and the downgrade steps.
 
 ## `[tools]`
 
