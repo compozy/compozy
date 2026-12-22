@@ -43,7 +43,7 @@ rows:
 - `tone` is `good`, `bad`, `warn` or absent. `good` means "stays, returns or is allowed". `bad` means "leaves, is lost or is blocked". `warn` means "needs attention". Absent means neutral. Use tone only for these meanings.
 - `icon` is a name from [Icons](#icons). An unknown name is an error.
 - Every cited `US-`, `UT-`, `IT-`, `E2E-` and `ADR-` ID must exist in the spec files.
-- Do not write counts, dependencies, test totals or the list of ADRs and files. The tool reads them from the spec and draws them.
+- Do not write counts, dependencies, test totals or the list of ADRs and files. The tool reads them from the spec and draws them. A story or test marked `(withdrawn)` keeps its ID but does not count.
 
 ## Components
 
@@ -225,7 +225,7 @@ Fields: `title`, `tone`, `steps` (strings), `failure` (outcome). The page shows 
 
 ### `spec:decisions`
 
-ADRs in plain words: what the spec chose, why, and what it dropped. Use it in a decisions section for the ADRs that change what the person approves. The tool adds a compact list of every other ADR, so do not explain each ADR.
+ADRs in plain words: what the spec chose, why, and what it dropped. Use it in a decisions section for the ADRs that change what the person approves. The tool adds a compact list of every other ADR, so do not explain each ADR. When no ADR needs an explanation, write `[]` to show only the list.
 
 ```spec:decisions
 - adr: ADR-002
