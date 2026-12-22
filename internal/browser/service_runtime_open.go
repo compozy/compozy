@@ -18,6 +18,52 @@ const (
 	runtimeSwitched     = "runtime_switch"
 )
 
+// System restores of saved windows act for the operator. A fresh system
+// open follows the same rules as an agent, app or extension.
+func operatorOpen(kind ActorKind, restore bool) bool {
+	return kind == ActorHuman || restore && kind == ActorSystem
+}
+
+// Resolve the profile before reuse and capacity checks. An opener or a
+// sleeping tab already carries its own profile, even when it is default.
+func (m *Manager) selectOpenProfile(
+	ctx context.Context, a Actor, r *OpenRequest, fallback RuntimeKind, restore bool,
+) error {
+	operator := operatorOpen(a.Kind, restore)
+	profile, err := ValidateProfile("", r.BrowserProfile, r.Ephemeral)
+	if err != nil {
+		return err
+	}
+	kind := r.Runtime
+	if kind != "" && kind != RuntimeAuto && kind != RuntimeHeadless && kind != RuntimeDesktop {
+		return invalidAction()
+	}
+	if kind == RuntimeDesktop && (!operator || profile == profileAgents) {
+		return DesktopUnavailable("background_unsupported")
+	}
+	s := m.cfg.Runtime.state
+	if !operator && !restore && r.BrowserProfile == "" && !r.Ephemeral && m.cfg.Runtime.Catalog != nil {
+		s.gate.RLock()
+		defer s.gate.RUnlock()
+		desktop := m.desktopConnected(a.ProfileID) || s.leases.usesDesktop(ProcessKey{a.ProfileID, profileDefault})
+		profile, err = s.profiles.agentProfile(ctx, a, desktop)
+		if err != nil {
+			return err
+		}
+	}
+	if !operator && s.leases.usesDesktop(ProcessKey{a.ProfileID, profile}) {
+		return DesktopUnavailable("background_unsupported")
+	}
+	r.BrowserProfile = profile
+	if kind == "" {
+		r.Runtime = fallback
+		if fallback == RuntimeDesktop && (!operator || profile == profileAgents) {
+			r.Runtime = RuntimeAuto
+		}
+	}
+	return nil
+}
+
 func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) error {
 	wait, err := m.tryOpenRuntime(ctx, t, r)
 	if wait == nil || r.Runtime == RuntimeAuto || r.Runtime == "" {
@@ -99,6 +145,16 @@ func (m *Manager) requestedRuntime(ctx context.Context, t *liveTab, r OpenReques
 		return "", false, invalidAction()
 	}
 	intent := m.desktopRestoreIntent(t)
+	if !operatorOpen(t.owner.Kind, t.restore != nil) || r.BrowserProfile == profileAgents {
+		if intent.relayLost {
+			return "", false, DesktopUnavailable("background_unsupported")
+		}
+		t.info.RuntimeReason = runtimeUnattended
+		if kind == RuntimeHeadless {
+			t.info.RuntimeReason = runtimeRequested
+		}
+		return RuntimeHeadless, false, nil
+	}
 	if intent.relayLost {
 		if cfg.Remote != nil && cfg.Remote(ctx) {
 			return "", false, denied()
@@ -151,7 +207,7 @@ func (m *Manager) openProfilePage(
 			return nil, err
 		}
 		// Only a restore can carry a saved runtime that predates the active lease.
-		if t.restore != nil {
+		if t.restore != nil && operatorOpen(t.owner.Kind, true) && p.BrowserProfile != profileAgents {
 			if active, _, _ := l.State(); active != "" && kind != active {
 				kind = RuntimeAuto
 				auto = true
@@ -159,6 +215,10 @@ func (m *Manager) openProfilePage(
 		}
 		kind, wait, err = l.tryAcquire(t.pageKey(), kind, desktop)
 		if err != nil {
+			if conflict, ok := errors.AsType[*Error](err); ok && conflict.ActiveRuntime == RuntimeDesktop &&
+				!operatorOpen(t.owner.Kind, t.restore != nil) {
+				return nil, DesktopUnavailable("background_unsupported")
+			}
 			return wait, err
 		}
 		t.lease = l
@@ -242,9 +302,6 @@ func (cfg *RuntimeConfig) desktopChoice(ctx context.Context, t *liveTab, reveal,
 	}
 	a := t.owner
 	if restored && !reveal && t.info.Origin != nil && t.info.Origin.Background {
-		return false, runtimeUnattended
-	}
-	if !reveal && a.Kind != ActorHuman {
 		return false, runtimeUnattended
 	}
 	if cfg.Desktop == nil || !cfg.Desktop.Connected(a.ProfileID, "") {

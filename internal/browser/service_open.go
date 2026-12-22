@@ -112,6 +112,9 @@ func (m *Manager) reuseLocked(t *liveTab) *tabMatch {
 
 func (t *liveTab) canReuse(url string, runtime RuntimeKind) bool {
 	requested := t.info.Runtime
+	if t.owner.Kind != ActorHuman && runtime == RuntimeDesktop {
+		return false
+	}
 	return url == t.info.URL && (requested == "" || requested == RuntimeAuto || requested == runtime)
 }
 
@@ -190,7 +193,7 @@ func (m *Manager) prepareAndReserve(
 			m.mu.Unlock()
 		}()
 	}
-	if err := m.prepareOpen(ctx, a, r); err != nil {
+	if err := m.prepareOpen(ctx, a, r, restore); err != nil {
 		return nil, nil, err
 	}
 	tab = m.newLiveTab(a, id, *r)
@@ -288,7 +291,7 @@ func (m *Manager) canPublishLocked(t *liveTab) bool {
 		(t.restore == nil || m.canRestoreLocked(t))
 }
 
-func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) error {
+func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest, restore bool) error {
 	if err := m.authorize(ctx, a); err != nil {
 		return err
 	}
@@ -299,11 +302,6 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) erro
 	if err := m.cfg.Guard.CheckURL(ctx, r.URL, true); err != nil {
 		return err
 	}
-	var err error
-	r.BrowserProfile, err = ValidateProfile("", r.BrowserProfile, r.Ephemeral)
-	if err != nil {
-		return err
-	}
 	cfg := m.liveConfig()
 	if r.zoom == 0 {
 		r.zoom = cfg.DefaultZoom
@@ -312,11 +310,9 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) erro
 		}
 	}
 	r.colorScheme = cmp.Or(r.colorScheme, cfg.DefaultAppearance, systemColorScheme)
-	if r.Runtime == "" {
-		r.Runtime = cfg.DefaultRuntime
-	}
 	media := m.cfg.Media
 	media.DefaultViewport = cfg.DefaultViewport
+	var err error
 	r.Viewport, err = media.initialViewport(r.Viewport)
 	if err != nil {
 		return err
@@ -324,7 +320,7 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) erro
 	if !validSize(r.Viewport) {
 		return invalidAction()
 	}
-	return nil
+	return m.selectOpenProfile(ctx, a, r, cfg.DefaultRuntime, restore)
 }
 
 func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenRequest, restore bool) error {

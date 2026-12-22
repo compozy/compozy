@@ -135,6 +135,7 @@ const (
 
 const (
 	profileDefault   = "default"
+	profileAgents    = "compozy_agents"
 	profileIncognito = "incognito"
 )
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -26,6 +27,7 @@ import (
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	"github.com/compozy/compozy/internal/vault"
@@ -316,8 +318,105 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 	})
 }
 
+type browserProfileDesktop struct {
+	browserDesktop
+	opens int
+}
+
+type browserProfileGuest struct{ loginTestPage }
+
+func (browserProfileGuest) Runtime() browser.RuntimeKind { return browser.RuntimeDesktop }
+
+func (d *browserProfileDesktop) Open(context.Context, browser.DesktopTab) (browser.PageDriver, error) {
+	d.opens++
+	return browserProfileGuest{}, nil
+}
+
 func TestBrowserDesktopTransport(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep agent opens out of the connected desktop profile", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		op := browser.Actor{
+			Kind: browser.ActorHuman, ID: "operator", ProfileID: "alpha", WorkspaceID: "ws", IsOperator: true,
+		}
+		agent := browser.Actor{
+			Kind: browser.ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+			ProfileID: op.ProfileID, WorkspaceID: op.WorkspaceID,
+		}
+		global, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), store.GlobalDatabaseName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := global.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		db, err := workspacedb.Open(ctx, workspacedb.Options{
+			HomeDir: t.TempDir(), WorkspaceID: op.WorkspaceID, WorkspaceRoot: t.TempDir(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		desktop := &browserProfileDesktop{}
+		desktop.sessions = make(map[string]*browserRelaySession)
+		purges := browserPurges{db: global.DB()}
+		conn := struct {
+			io.ReadCloser
+			io.Writer
+		}{io.NopCloser(bytes.NewReader(nil)), io.Discard}
+		if err := desktop.connect(ctx, &browserRelaySession{
+			cfg: browser.DesktopConnection{
+				ProfileID:   op.ProfileID,
+				OperatorID:  op.ID,
+				ClientID:    "desktop",
+				ProductWCID: 17,
+				Pending:     purges.Pending,
+			},
+			socket: &browserRelaySocket{conn: conn, done: make(chan struct{})},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		m := browser.NewService(&browser.ServiceConfig{
+			WorkspaceTabs: 2,
+			Database:      func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
+			Runtime: browser.RuntimeConfig{
+				Catalog: &globaldb.BrowserCatalog{DB: global.DB()},
+				Purges:  purges,
+				Desktop: desktop,
+			},
+			OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return loginTestPage{}, nil },
+		})
+		t.Cleanup(func() {
+			if err := m.Shutdown(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		owner, err := m.Open(ctx, op, browser.OpenRequest{})
+		if err != nil || owner.Runtime != browser.RuntimeDesktop {
+			t.Fatalf("Operator runtime = %s, error = %v", owner.Runtime, err)
+		}
+		_, err = m.Open(ctx, agent, browser.OpenRequest{BrowserProfile: owner.BrowserProfile, Reveal: true})
+		if e, ok := errors.AsType[*browser.Error](err); !ok || e.Code != browser.ErrorCodeDesktopUnavailable ||
+			e.Cause != "background_unsupported" {
+			t.Fatalf("Unexpected agent error: %v", err)
+		}
+		rows, err := db.ListBrowserTabs(ctx, op.ProfileID)
+		if err != nil || len(rows) != 1 || rows[0].ID != owner.TabID {
+			t.Fatalf("Stored tabs = %d, error = %v", len(rows), err)
+		}
+		tab, err := m.Open(ctx, agent, browser.OpenRequest{Reveal: true})
+		if err != nil || tab.Runtime != browser.RuntimeHeadless || tab.BrowserProfile != "compozy_agents" ||
+			desktop.opens != 1 {
+			t.Fatalf("Agent tab = %+v, desktop opens = %d, error = %v", tab, desktop.opens, err)
+		}
+	})
 	t.Run("Should process human input while a desktop popup waits for attachment", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
