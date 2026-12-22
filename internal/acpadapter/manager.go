@@ -135,7 +135,7 @@ func New(options Options) (*Manager, error) {
 	m.autoUpdate.Store(options.AutoUpdate)
 	for _, adapter := range adapters {
 		u := &unit{
-			store:  store{adapter: adapter, dir: filepath.Join(root, adapter.ID)},
+			adapter: adapter, dir: filepath.Join(root, adapter.ID),
 			leases: make(map[string]int), stale: true,
 		}
 		if err := u.open(); err != nil {

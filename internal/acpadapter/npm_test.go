@@ -146,7 +146,7 @@ func TestLaunchEnvironment(t *testing.T) {
 			filepath.Join(project, "packages", "node_modules", ".bin"),
 			filepath.Join(project, "node_modules", ".bin"),
 		}
-		if len(got) < len(want)+1 || !slices.Equal(got[:len(want)], want) || got[len(got)-1] != "/bin" {
+		if len(got) <= len(want) || !slices.Equal(got[:len(want)], want) || got[len(got)-1] != "/bin" {
 			t.Fatalf("PATH = %v, want %v first and /bin last", got, want)
 		}
 	})
