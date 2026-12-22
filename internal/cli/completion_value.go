@@ -34,6 +34,8 @@ const (
 	kindVault
 	kindToolset
 	kindOutput
+	kindBrowserTab
+	kindClosedBrowserTab
 )
 
 type completionCandidate struct {

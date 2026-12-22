@@ -7,26 +7,27 @@ import { themePreferenceStore } from "@/systems/theme";
 import { workspaceKeys, windowDataScope } from "@/systems/workspace";
 import { toast } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { OsWindow } from "../../../lib/os-types";
-import { browserCloseGuard } from "../browser-window-close";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDeferred } from "@/test/event-recorder";
 
 import {
   BrowserApiError,
   browserApi,
   browserKeys,
+  useBrowserHomeTabs,
   type BrowserTab,
   type BrowserWindowOptions,
 } from "@/systems/browser";
+import { useBrowserCloseFailure } from "@/systems/browser/hooks/use-browser-close-failure";
 import {
   browserTabFixture,
   browserTabPageFixture,
 } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { matchBrowserInstance } from "../../../lib/app-catalog";
 import { browserTabTarget, subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
+import { useReopenClosed } from "../../../hooks/use-reopen-closed";
 import { BrowserWindow } from "../browser-window";
 
 const harness = vi.hoisted(() => ({
@@ -35,6 +36,11 @@ const harness = vi.hoisted(() => ({
   close: vi.fn(),
   focus: vi.fn(),
   navigate: vi.fn(),
+  retarget: vi.fn(),
+  activate: vi.fn(),
+  focusedId: "browser",
+  windows: {} as Record<string, unknown>,
+  reopenWindow: vi.fn(),
   filters: {} as Record<string, string>,
   hasProject: true,
   directProject: false,
@@ -106,8 +112,18 @@ vi.mock("@/systems/profiles", async importOriginal => ({
 }));
 vi.mock("../../../hooks/use-os-shell", () => ({
   useOsShell: () => ({
-    manager: { navigateWindow: harness.navigate },
-    coordinator: { userOpen: harness.open, userClose: harness.close, userFocus: harness.focus },
+    manager: {
+      navigateWindow: harness.navigate,
+      retargetWindow: harness.retarget,
+      getState: () => ({ windows: harness.windows, focusedId: harness.focusedId }),
+      reopenWindow: harness.reopenWindow,
+    },
+    coordinator: {
+      userOpen: harness.open,
+      userClose: harness.close,
+      userFocus: harness.focus,
+      userActivateWindow: harness.activate,
+    },
   }),
 }));
 vi.mock("../../../hooks/use-attention-jump", () => ({ useAttentionJump: () => harness.jump }));
@@ -118,6 +134,8 @@ vi.mock("../../../hooks/use-desktop", () => ({
         browser: {
           id: "browser",
           app: "browser",
+          shown: true,
+          desktopId: "desk",
           route: {
             pathname: harness.pathname,
             search: { computer: "remote-a", ...harness.filters },
@@ -129,7 +147,11 @@ vi.mock("../../../hooks/use-desktop", () => ({
           route: { pathname: "/agents/reviewer/sessions/s2", search: { computer: "remote-a" } },
         },
       },
-      client: { focusOrder: ["browser", "local", "review"] },
+      activeDesktopId: "desk",
+      client: {
+        workspaceId: harness.allProjects ? "global" : "ws_a",
+        focusOrder: ["browser", "local", "review"],
+      },
     }),
 }));
 
@@ -173,6 +195,10 @@ function mount(
   return harness.app.mock.calls.at(-1)![0];
 }
 
+beforeEach(() => {
+  vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
+});
+
 afterEach(() => {
   harness.hasProject = true;
   harness.directProject = false;
@@ -180,6 +206,8 @@ afterEach(() => {
   harness.aggregate = false;
   harness.renderTab = false;
   harness.filters = {};
+  harness.windows = {};
+  harness.focusedId = "browser";
   harness.tab = { data: undefined, error: null };
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -248,13 +276,18 @@ describe("Browser window", () => {
     expect(login).not.toHaveBeenCalled();
   });
 
-  it("names the paused driver when its scoped detail arrives after Take control", async () => {
+  it("names the waiting driver when its scoped detail arrives after Take control", async () => {
     harness.renderTab = true;
     const client = new QueryClient();
     const tabKey = browserKeys.tab(scope, page.tab_id);
     const agent = { ...page, control: { ...page.control, owner: "agent:driver" } };
     const control = { ...page.control, owner: "human:operator", epoch: 2 };
-    const human = { ...page, control, viewer: { can_drive: true, can_close: true, driving: true } };
+    const human = {
+      ...page,
+      control,
+      viewer: { can_drive: true, can_close: true, driving: true },
+      use: { waiting: [{ session_id: "driver", label: "" }] },
+    };
     client.setQueryData(tabKey, agent);
     const detail = createDeferred<SessionPayload>();
     const read = vi.spyOn(sessionOwnerApi, "fetchSessionById").mockReturnValue(detail.promise);
@@ -273,7 +306,7 @@ describe("Browser window", () => {
     );
     get.mockResolvedValue(human);
     await userEvent.click(take);
-    await screen.findByText("You are driving. Agent is paused.");
+    await screen.findByText("Agent is waiting.");
     detail.resolve({
       ...primarySessionFixture,
       id: "driver",
@@ -281,14 +314,16 @@ describe("Browser window", () => {
       profile_name: scope.profile,
       name: "Review changes",
     });
-    await screen.findByText("You are driving. Review changes is paused.");
+    await screen.findByText("Review changes is waiting.");
     expect(read).toHaveBeenCalledOnce();
     expect(harness.catalog).not.toHaveBeenCalledWith(true);
     const release = { ...page.control, epoch: 3 };
     get.mockResolvedValue({ ...page, control: release });
     change.mockResolvedValue({ tab_id: page.tab_id, control: release });
-    await userEvent.click(screen.getByRole("button", { name: "Hand back" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "Return to agent" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Return to agent" })).toBeNull()
+    );
     await waitFor(() => expect(harness.app.mock.calls.at(-1)?.[0].tabSessions).toEqual([]));
   });
 
@@ -452,7 +487,7 @@ describe("Browser window", () => {
       { id: "ws_a", name: "Checkout" },
       { id: "ws_b", name: "Docs" },
     ]);
-    harness.navigate.mockReturnValueOnce({ accepted: true, completion: Promise.resolve(true) });
+    harness.retarget.mockReturnValueOnce({ accepted: true, completion: Promise.resolve(true) });
     return (
       <QueryClientProvider client={client}>
         <BrowserWindow windowId="browser" />
@@ -474,11 +509,10 @@ describe("Browser window", () => {
       const view = render(allProjectsTab(client));
       const search = { workspace: scope.workspaceId, computer: scope.computerId };
       await waitFor(() =>
-        expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
-          "browser",
-          { pathname: "/browser/brw_1", search },
-          "replace"
-        )
+        expect(harness.retarget).toHaveBeenCalledExactlyOnceWith("browser", "remote-a:ws_a", {
+          pathname: "/browser/brw_1",
+          search,
+        })
       );
       expect(harness.app).not.toHaveBeenCalled();
       expect(get).not.toHaveBeenCalled();
@@ -508,37 +542,87 @@ describe("Browser window", () => {
     await user.click(screen.getByRole("button", { name: "Project: No project" }));
     await user.click(await screen.findByText("Docs"));
     await screen.findByText(/This tab was not found here/);
-    expect(harness.navigate).not.toHaveBeenCalled();
+    expect(harness.retarget).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Project: Docs" }));
     await user.click(await screen.findByText("Checkout"));
     await waitFor(() =>
-      expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
-        "browser",
-        { pathname: "/browser/brw_1", search: { workspace: "ws_a", computer: "remote-a" } },
-        "replace"
-      )
+      expect(harness.retarget).toHaveBeenCalledExactlyOnceWith("browser", "remote-a:ws_a", {
+        pathname: "/browser/brw_1",
+        search: { workspace: "ws_a", computer: "remote-a" },
+      })
     );
     expect(list.mock.calls.map(([target]) => target.workspaceId)).toEqual(["ws_b", "ws_a"]);
     expect(get).not.toHaveBeenCalled();
     expect(harness.choose).not.toHaveBeenCalled();
   });
 
-  it("focuses the existing Journal in the same workspace and computer", () => {
-    const props = mount("/browser/journal");
-    props.onOpenJournal();
-    expect(harness.focus).toHaveBeenCalledExactlyOnceWith("browser");
-    expect(harness.open).not.toHaveBeenCalled();
+  describe("a link that does not name the page's Browser", () => {
+    const search = { workspace: "ws_a", computer: "remote-a", session: "s1" };
+    const linked = { pathname: "/browser/brw_1", search };
+
+    function mountLink() {
+      const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+      mount("/browser/brw_1", client);
+      act(() => {
+        client.setQueryData(browserKeys.tab(scope, page.tab_id), {
+          ...page,
+          home_session_id: "s1",
+        });
+      });
+    }
+
+    it("corrects the window in place and writes no history entry", async () => {
+      mountLink();
+      await waitFor(() =>
+        expect(harness.retarget).toHaveBeenCalledExactlyOnceWith(
+          "browser",
+          "remote-a:ws_a:session:s1",
+          linked
+        )
+      );
+      expect(harness.open).not.toHaveBeenCalled();
+      expect(harness.activate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { focusedId: "browser", activated: [["owner"]] },
+      { focusedId: "local", activated: [] },
+    ])(
+      "shows the page in the Browser's own window when $focusedId has the focus",
+      async ({ focusedId, activated }) => {
+        harness.focusedId = focusedId;
+        harness.windows = {
+          owner: { id: "owner", app: "browser", route: { pathname: "/browser", search } },
+        };
+        const applied = { accepted: true, completion: Promise.resolve(true) };
+        harness.navigate.mockReturnValueOnce(applied).mockReturnValueOnce(applied);
+        mountLink();
+        await waitFor(() => expect(harness.navigate).toHaveBeenCalledTimes(2));
+        await act(async () => {});
+        expect(harness.navigate.mock.calls).toEqual([
+          ["owner", linked, "replace"],
+          [
+            "browser",
+            { pathname: "/browser", search: { workspace: "ws_a", computer: "remote-a" } },
+            "replace",
+          ],
+        ]);
+        expect(harness.activate.mock.calls).toEqual(activated);
+        expect(harness.retarget).not.toHaveBeenCalled();
+      }
+    );
   });
 
-  it("applies a new tab and kind to the existing scoped Journal", () => {
+  it("applies a new tab and kind to the Journal of the workspace", () => {
     harness.filters = { tabId: "brw_1", journalKind: "navigate" };
     const props = mount("/browser/journal");
     expect(props.tabId).toBe("brw_1");
     expect(props.journalKind).toBe("navigate");
     props.onOpenJournal("brw_2", "save_screenshot");
-    expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
-      "browser",
-      {
+    expect(harness.open).toHaveBeenCalledExactlyOnceWith({
+      app: "browser",
+      navigateMode: "replace",
+      route: {
         pathname: "/browser/journal",
         search: {
           computer: "remote-a",
@@ -547,10 +631,7 @@ describe("Browser window", () => {
           journalKind: "save_screenshot",
         },
       },
-      "replace"
-    );
-    expect(harness.focus).toHaveBeenCalledExactlyOnceWith("browser");
-    expect(harness.open).not.toHaveBeenCalled();
+    });
   });
 
   it("resumes only the selected dormant page in the current scope from Start", async () => {
@@ -566,13 +647,15 @@ describe("Browser window", () => {
       expect(client.getQueryData(browserKeys.tab(scope, page.tab_id))).toEqual(page)
     );
     expect(get).toHaveBeenCalledExactlyOnceWith(scope, page.tab_id, expect.any(AbortSignal));
-    expect(harness.open).toHaveBeenLastCalledWith(
-      expect.objectContaining({ instanceKey: page.tab_id })
+    expect(harness.navigate).toHaveBeenLastCalledWith(
+      "browser",
+      expect.objectContaining({ pathname: "/browser/" + page.tab_id }),
+      "replace"
     );
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("Should keep the workspace and computer on linked windows", () => {
+  it("keeps its pages in the window and the workspace and computer on every link", () => {
     const props = mount("/browser/brw_1");
     const search = { workspace: "ws_a", computer: "remote-a" };
     props.onOpenTab("brw_2");
@@ -580,17 +663,15 @@ describe("Browser window", () => {
     props.onOpenStart?.();
     props.onOpenSettings();
     props.onOpenVault();
+    expect(harness.navigate.mock.calls).toEqual([
+      ["browser", { pathname: "/browser/brw_2", search }, "replace"],
+      ["browser", { pathname: "/browser", search }, "replace"],
+    ]);
     expect(harness.open.mock.calls.map(([target]) => target)).toEqual([
-      { app: "browser", instanceKey: "brw_2", route: { pathname: "/browser/brw_2", search } },
       {
         app: "browser",
-        instanceKey: "remote-a:ws_a:journal",
+        navigateMode: "replace",
         route: { pathname: "/browser/journal", search },
-      },
-      {
-        app: "browser",
-        instanceKey: "remote-a:ws_a:start",
-        route: { pathname: "/browser", search },
       },
       { app: "settings", route: { pathname: "/settings/browser", search } },
       { app: "vault", route: { pathname: "/vault", search: { ...search, namespace: "browser" } } },
@@ -663,23 +744,6 @@ describe("Browser window", () => {
   });
 });
 
-function browserView(id: string, tabId = "brw_1"): OsWindow {
-  return {
-    id,
-    app: "browser",
-    instanceKey: tabId,
-    desktopId: "desktop",
-    tabId: "split",
-    route: { pathname: "/browser/" + tabId, search: { computer: "remote-a", workspace: "ws_a" } },
-    pinned: false,
-    shown: true,
-    tabActive: true,
-    inSplit: true,
-    nodeId: null,
-    navStack: [],
-  };
-}
-
 const page = browserTabFixture({
   tab_id: "brw_1",
   title: "Checkout",
@@ -701,256 +765,236 @@ function cacheDormantPage(client: QueryClient) {
     origin: { creator_kind: "agent", background: true },
     viewer: { can_close: true, can_drive: false, driving: false },
   };
-  client.setQueryData(browserKeys.tabs(scope), {
-    pages: [{ tabs: [saved], next_cursor: "" }],
+  client.setQueryData(browserKeys.tabList(scope), {
+    pages: [browserTabPageFixture([saved])],
     pageParams: [""],
   });
 }
 
-function closeSetup(windows: OsWindow[]) {
-  const get = vi.spyOn(browserApi, "get").mockResolvedValue(page);
-  const close = vi
-    .spyOn(browserApi, "close")
-    .mockImplementation(async (_scope, id) => ({ closed: true, tab_id: id }));
-  const client = new QueryClient();
-  const closeViewOnly = vi.fn<(windowId: string) => Promise<boolean>>().mockResolvedValue(true);
-  const guard = browserCloseGuard({
-    workspaceId: "global",
-    profile: scope.profile,
-    readOnly: false,
-    client,
-    windows: () => windows,
-    active: () => true,
-    closeViewOnly,
-  });
-  return { get, close, guard, client, closeViewOnly };
+function OpenPages() {
+  const { tabs } = useBrowserHomeTabs(scope, "");
+  return (
+    <ul aria-label="Open pages">
+      {tabs.map(tab => (
+        <li key={tab.tab_id}>{tab.tab_id}</li>
+      ))}
+    </ul>
+  );
 }
 
-describe("Browser window close guard", () => {
-  it("offers to close only the unbound window when owner discovery fails", async () => {
-    const win = browserView("first");
-    const windows = [{ ...win, route: { ...win.route, search: {} } }];
-    const { get, close, guard, closeViewOnly } = closeSetup(windows);
-    vi.spyOn(browserApi, "list").mockRejectedValueOnce(
-      new BrowserApiError("Unavailable", 500, "browser_failed")
-    );
-    const notice = vi.spyOn(toast, "error");
-    await expect(guard(windows, () => true)).resolves.toBe(false);
-    const action = notice.mock.calls[0]?.[1]?.action;
-    expect(action?.label).toBe("Close window only");
-    action?.onClick();
-    expect(closeViewOnly).toHaveBeenCalledExactlyOnceWith("first");
-    expect(get).not.toHaveBeenCalled();
-    expect(close).not.toHaveBeenCalled();
-  });
-  it.each(["switching", "attaching"] as const)(
-    "retains the last window while the page is %s and closes it after a retry",
-    async state => {
-      const windows = [browserView("first")];
-      const { get, close, guard, closeViewOnly } = closeSetup(windows);
-      get.mockResolvedValueOnce({
-        ...page,
-        state,
-        viewer: { can_close: false, can_drive: false, driving: false },
-      });
-      const notice = vi.spyOn(toast, "error");
-      await expect(guard(windows, () => true)).resolves.toBe(false);
-      expect(notice).toHaveBeenCalledOnce();
-      expect(notice.mock.calls[0]?.[1]?.action).toBeUndefined();
-      expect(closeViewOnly).not.toHaveBeenCalled();
-      expect(close).not.toHaveBeenCalled();
-      await expect(guard(windows, () => true)).resolves.toBe(true);
-      expect(close).toHaveBeenCalledExactlyOnceWith(scope, page.tab_id, expect.any(AbortSignal));
-    }
+function CloseFailureBar() {
+  const failure = useBrowserCloseFailure(scope, "", true);
+  return failure ? (
+    <div role="alert">
+      {failure.tabs.map(tab => tab.tab_id).join(", ")}
+      <button type="button" onClick={failure.retry}>
+        Try again
+      </button>
+      <button type="button" onClick={failure.dismiss}>
+        Dismiss
+      </button>
+    </div>
+  ) : null;
+}
+
+async function openPages(tabs: BrowserTab[], bar = false) {
+  harness.pathname = "/browser/brw_1";
+  harness.close.mockResolvedValue(true);
+  const list = vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture(tabs));
+  const closeTab = vi.spyOn(browserApi, "closeTab").mockResolvedValue(undefined);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <BrowserWindow windowId="browser" />
+      <OpenPages />
+      {bar && <CloseFailureBar />}
+    </QueryClientProvider>
   );
+  const pages = () =>
+    within(screen.getByRole("list", { name: "Open pages" }))
+      .queryAllByRole("listitem")
+      .map(item => item.textContent);
+  await waitFor(() => expect(pages()).toEqual(tabs.map(tab => tab.tab_id)));
+  const { result } = renderHook(useReopenClosed, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  return {
+    client,
+    list,
+    closeTab,
+    pages,
+    reopenClosed: (windowId: string | null) => act(() => result.current(windowId)),
+    current: () => harness.app.mock.calls.at(-1)![0],
+  };
+}
 
-  it.each([403, 404])("removes only the window after a %i preflight", async status => {
-    const windows = [browserView("first")];
-    const { get, close, guard } = closeSetup(windows);
-    get.mockRejectedValueOnce(new BrowserApiError("Unavailable", status, "browser_failed"));
-    await expect(guard(windows, () => true)).resolves.toBe(true);
-    expect(close).not.toHaveBeenCalled();
+const home = { workspace: "ws_a", computer: "remote-a" };
+
+describe("Closing Browser pages (UT-026)", () => {
+  // Each test closes pages in its own life, because a client remembers what it closed.
+  let life = 0;
+  let first: BrowserTab;
+  let second: BrowserTab;
+  beforeEach(() => {
+    life += 10;
+    first = { ...page, life, position: 1 };
+    second = { ...page, tab_id: "brw_2", life, position: 2 };
   });
 
-  it.each(["switching", "ready"] as const)(
-    "retains the last window when DELETE returns 404 and the migrated tab is %s",
-    async state => {
-      const windows = [browserView("first")];
-      const { get, close, guard, closeViewOnly } = closeSetup(windows);
-      get
-        .mockResolvedValueOnce({ ...page, state: "ready" })
-        .mockResolvedValueOnce({ ...page, state, runtime: "desktop" })
-        .mockResolvedValue({ ...page, state: "ready", runtime: "desktop" });
-      close.mockRejectedValueOnce(new BrowserApiError("Unavailable", 404, "browser_tab_not_found"));
-      const notice = vi.spyOn(toast, "error");
-      await expect(guard(windows, () => true)).resolves.toBe(false);
-      expect(get).toHaveBeenNthCalledWith(2, scope, page.tab_id, expect.any(AbortSignal));
-      expect(close).toHaveBeenCalledOnce();
-      expect(notice).toHaveBeenCalledOnce();
-      expect(notice.mock.calls[0]?.[1]?.action).toBeUndefined();
-      expect(closeViewOnly).not.toHaveBeenCalled();
-      await expect(guard(windows, () => true)).resolves.toBe(true);
-      expect(close).toHaveBeenCalledTimes(2);
-    }
-  );
+  it("removes a page at once, returns it when the daemon refuses, and closes it on Retry", async () => {
+    const agent = { ...first, control: { ...page.control, owner: "agent:s1" } };
+    const { closeTab, list, client, pages, current } = await openPages([agent, second]);
+    const answer = createDeferred<void>();
+    closeTab.mockReturnValueOnce(answer.promise);
+    const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
 
-  it("closes the window when a second read confirms the tab disappeared before DELETE", async () => {
-    const windows = [browserView("first")];
-    const { get, close, guard } = closeSetup(windows);
-    const missing = new BrowserApiError("Unavailable", 404, "browser_tab_not_found");
-    get.mockResolvedValueOnce(page).mockRejectedValueOnce(missing);
-    close.mockRejectedValueOnce(missing);
-    await expect(guard(windows, () => true)).resolves.toBe(true);
-    expect(get).toHaveBeenCalledTimes(2);
-    expect(close).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    { method: "GET", status: 401 },
-    { method: "GET", status: 500 },
-    { method: "DELETE", status: 401 },
-    { method: "DELETE", status: 500 },
-  ])(
-    "offers to close only the window after $method returns $status",
-    async ({ method, status }) => {
-      const windows = [browserView("first")];
-      const { get, close, guard, closeViewOnly } = closeSetup(windows);
-      const request = method === "GET" ? get : close;
-      request.mockRejectedValueOnce(new BrowserApiError("Unavailable", status, "browser_failed"));
-      const notice = vi.spyOn(toast, "error");
-      await expect(guard(windows, () => true)).resolves.toBe(false);
-      expect(closeViewOnly).not.toHaveBeenCalled();
-      const action = notice.mock.calls[0]?.[1]?.action;
-      expect(action?.label).toBe("Close window only");
-      action?.onClick();
-      expect(closeViewOnly).toHaveBeenCalledExactlyOnceWith("first");
-      expect(close).toHaveBeenCalledTimes(method === "GET" ? 0 : 1);
-    }
-  );
-
-  it.each(["GET", "DELETE"])("keeps the window on a %s conflict", async method => {
-    const windows = [browserView("first")];
-    const { get, close, guard, closeViewOnly } = closeSetup(windows);
-    const request = method === "GET" ? get : close;
-    request.mockRejectedValueOnce(new BrowserApiError("Tab busy", 409, "browser_conflict"));
-    const notice = vi.spyOn(toast, "error");
-    await expect(guard(windows, () => true)).resolves.toBe(false);
-    expect(notice).toHaveBeenCalledOnce();
-    expect(notice.mock.calls[0]?.[1]?.action).toBeUndefined();
-    expect(closeViewOnly).not.toHaveBeenCalled();
-  });
-
-  it("offers a view-only close when offline and rejects a stale action", async () => {
-    const windows = [browserView("first")];
-    const { get, close, guard, closeViewOnly } = closeSetup(windows);
-    get.mockRejectedValue(new TypeError("Failed to fetch"));
-    const notice = vi.spyOn(toast, "error");
-    let current = true;
-    await expect(guard(windows, () => current)).resolves.toBe(false);
-    const action = notice.mock.calls[0]?.[1]?.action;
-    expect(action?.label).toBe("Close window only");
-    expect(closeViewOnly).not.toHaveBeenCalled();
-    action?.onClick();
-    expect(closeViewOnly).toHaveBeenCalledExactlyOnceWith("first");
-    current = false;
-    action?.onClick();
-    expect(closeViewOnly).toHaveBeenCalledOnce();
-    expect(close).not.toHaveBeenCalled();
-  });
-
-  it("closes a split concurrently and dismisses progress only after all pages settle", async () => {
-    const windows = [browserView("first"), browserView("second", "brw_2")];
-    const { get, close, guard } = closeSetup(windows);
-    const slow = createDeferred<BrowserTab>();
-    get.mockReturnValueOnce(slow.promise);
-    const progress = vi.spyOn(toast, "message").mockReturnValue("progress");
-    const dismiss = vi.spyOn(toast, "dismiss");
-    const result = guard(windows, () => true);
-    await waitFor(() =>
-      expect(close).toHaveBeenCalledWith(scope, "brw_2", expect.any(AbortSignal))
+    act(() => current().onCloseTabs?.([agent]));
+    expect(pages()).toEqual(["brw_2"]);
+    expect(harness.navigate).toHaveBeenLastCalledWith(
+      "browser",
+      { pathname: "/browser/brw_2", search: home },
+      "replace"
     );
-    await waitFor(() => expect(progress).toHaveBeenCalledOnce());
-    expect(dismiss).not.toHaveBeenCalled();
-    slow.resolve(page);
-    await expect(result).resolves.toBe(true);
-    expect(close).toHaveBeenCalledTimes(2);
-    expect(dismiss).toHaveBeenCalledWith("progress");
+    expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), agent);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await act(async () => answer.reject(new BrowserApiError("Offline", 500, "browser_failed")));
+    await waitFor(() => expect(pages()).toEqual(["brw_1", "brw_2"]));
+    expect(failure).toHaveBeenCalledOnce();
+
+    act(() => failure.mock.calls[0]?.[1]?.action?.onClick());
+    await waitFor(() => expect(closeTab).toHaveBeenCalledTimes(2));
+    // A list read before the close still names the page. Only its next life shows it again.
+    await act(() => client.refetchQueries({ queryKey: browserKeys.tabs(scope) }));
+    expect(pages()).toEqual(["brw_2"]);
+    expect(failure).toHaveBeenCalledOnce();
+    list.mockResolvedValue(browserTabPageFixture([{ ...agent, life: life + 1 }, second]));
+    await act(() => client.refetchQueries({ queryKey: browserKeys.tabs(scope) }));
+    await waitFor(() => expect(pages()).toEqual(["brw_1", "brw_2"]));
   });
 
-  it("keeps a dormant tab asleep when its window closes, even on explicit deletion", async () => {
-    const windows = [browserView("first")];
-    const { get, close, guard, client } = closeSetup(windows);
-    cacheDormantPage(client);
-    const notice = vi.spyOn(toast, "info");
-    await expect(guard(windows, () => true)).resolves.toBe(true);
-    expect(get).not.toHaveBeenCalled();
-    expect(close).not.toHaveBeenCalled();
-    windows.length = 0;
-    notice.mock.calls[0]?.[1]?.action?.onClick();
-    await waitFor(() =>
-      expect(close).toHaveBeenCalledWith(scope, page.tab_id, expect.any(AbortSignal))
-    );
-    expect(get).not.toHaveBeenCalled();
+  it("shows a failed close in the view of its Browser until a retry or a dismiss", async () => {
+    const { closeTab, pages, current } = await openPages([first, second], true);
+    closeTab.mockRejectedValue(new BrowserApiError("Offline", 500, "browser_failed"));
+    const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
+
+    act(() => current().onCloseTabs?.([second]));
+    expect(await screen.findByRole("alert")).toHaveTextContent("brw_2");
+    expect(pages()).toEqual(["brw_1", "brw_2"]);
+
+    const again = createDeferred<void>();
+    closeTab.mockReturnValueOnce(again.promise);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(closeTab).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(pages()).toEqual(["brw_1"]);
+
+    await act(async () => again.reject(new BrowserApiError("Offline", 500, "browser_failed")));
+    await userEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(pages()).toEqual(["brw_1", "brw_2"]);
+    expect(failure).not.toHaveBeenCalled();
   });
-  it("keeps a second view alive, then closes each distinct page once for a group", async () => {
-    const first = browserView("first");
-    const windows = [first, browserView("second"), browserView("third", "brw_2")];
-    const { get, close, guard } = closeSetup(windows);
-    await expect(guard([first], () => true)).resolves.toBe(true);
-    expect(get).not.toHaveBeenCalled();
-    await expect(guard(windows, () => true)).resolves.toBe(true);
-    expect(close.mock.calls.map(([target, id]) => [target, id])).toEqual([
-      [scope, "brw_1"],
-      [scope, "brw_2"],
+
+  it("reports the last page outside the window that closes with it", async () => {
+    const { closeTab, current } = await openPages([first], true);
+    closeTab.mockRejectedValue(new BrowserApiError("Offline", 500, "browser_failed"));
+    const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
+    await act(async () => current().onClose?.());
+    await waitFor(() => expect(failure).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("goes to the next page of the strip when pages share a position", async () => {
+    const { position } = first;
+    const { current } = await openPages([
+      first,
+      { ...second, tab_id: "brw_3", position },
+      { ...second, position },
     ]);
+    act(() => current().onCloseTabs?.([first]));
+    expect(harness.navigate).toHaveBeenLastCalledWith(
+      "browser",
+      { pathname: "/browser/brw_2", search: home },
+      "replace"
+    );
   });
-  it.each(["agent", "login", "background"])(
-    "keeps a page open for %s until explicit confirmation",
-    async kind => {
-      const windows = [browserView("first")];
-      const { get, close, guard } = closeSetup(windows);
-      get.mockResolvedValue({
-        ...page,
-        origin: { creator_kind: "human", background: kind === "background" },
-        control: {
-          ...page.control,
-          owner: kind === "agent" ? "agent:s1" : "unclaimed",
-          login_req_id: kind === "login" ? "request" : undefined,
-        },
-      });
-      const notice = vi.spyOn(toast, "info");
-      await expect(guard(windows, () => true)).resolves.toBe(true);
-      expect(close).not.toHaveBeenCalled();
-      windows.length = 0;
-      const action = notice.mock.calls[0]?.[1]?.action;
-      expect(action?.label).toBe("Close anyway");
-      action?.onClick();
-      await waitFor(() => expect(close).toHaveBeenCalledOnce());
-      expect(get).toHaveBeenCalledTimes(2);
-    }
-  );
-  it("retains the window on a failed delete and admits a retry", async () => {
-    const windows = [browserView("first")];
-    const { close, guard } = closeSetup(windows);
-    close.mockRejectedValueOnce(new Error("Offline"));
-    await expect(guard(windows, () => true)).resolves.toBe(false);
-    await expect(guard(windows, () => true)).resolves.toBe(true);
-    expect(close).toHaveBeenCalledTimes(2);
-  });
-  it("never deletes a view-only page or a stale window target", async () => {
-    const windows = [browserView("first")];
-    const { get, close, guard } = closeSetup(windows);
-    get.mockResolvedValueOnce({
-      ...page,
-      viewer: { can_close: false, can_drive: false, driving: false },
+
+  it("closes a sleeping page in the moment after its selection", async () => {
+    const asleep: BrowserTab = { ...second, state: "dormant" };
+    const { closeTab, pages, current } = await openPages([first, asleep]);
+    const wake = createDeferred<BrowserTab>();
+    const get = vi.spyOn(browserApi, "get").mockReturnValue(wake.promise);
+    act(() => {
+      current().onOpenTab(asleep.tab_id);
+      current().onCloseTabs?.([asleep]);
     });
-    await expect(guard(windows, () => true)).resolves.toBe(true);
-    const current = vi
-      .fn()
-      .mockReturnValueOnce(true)
-      .mockReturnValueOnce(true)
-      .mockReturnValue(false);
-    await expect(guard(windows, current)).resolves.toBe(false);
-    expect(close).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledOnce();
+    expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), asleep);
+    expect(pages()).toEqual(["brw_1"]);
+    await act(async () => wake.resolve({ ...asleep, state: "ready" }));
+    expect(pages()).toEqual(["brw_1"]);
+  });
+
+  it("closes the window with its last page and returns both on Reopen", async () => {
+    const { closeTab, reopenClosed, current } = await openPages([first]);
+    const reopenLast = vi
+      .spyOn(browserApi, "reopenLast")
+      .mockResolvedValue({ ...first, life: life + 1 });
+    await act(async () => current().onClose?.());
+    expect(closeTab).toHaveBeenCalledOnce();
+    expect(harness.close).toHaveBeenCalledExactlyOnceWith("browser");
+    expect(harness.navigate).not.toHaveBeenCalled();
+
+    reopenClosed(null);
+    await waitFor(() =>
+      expect(harness.open).toHaveBeenCalledExactlyOnceWith({
+        app: "browser",
+        route: { pathname: "/browser/brw_1", search: home },
+      })
+    );
+    expect(reopenLast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "");
+    expect(harness.reopenWindow).not.toHaveBeenCalled();
+  });
+
+  it("closes a linked page that the list of its Browser does not name yet", async () => {
+    const { client, closeTab, current } = await openPages([]);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    act(() => {
+      client.setQueryData(browserKeys.tab(scope, first.tab_id), first);
+    });
+    await act(async () => current().onClose?.());
+    expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), first);
+    expect(harness.close).toHaveBeenCalledExactlyOnceWith("browser");
+  });
+
+  it("returns the last closed page to the Browser on screen", async () => {
+    const { reopenClosed } = await openPages([first]);
+    vi.spyOn(browserApi, "reopenLast").mockResolvedValue(second);
+    reopenClosed("browser");
+    await waitFor(() =>
+      expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+        "browser",
+        { pathname: "/browser/brw_2", search: home },
+        "replace"
+      )
+    );
+    expect(harness.reopenWindow).not.toHaveBeenCalled();
+  });
+
+  it("shows the next page when the daemon closes the one on screen", async () => {
+    const { client, list } = await openPages([first, second]);
+    list.mockResolvedValue(browserTabPageFixture([second]));
+    await act(() => client.refetchQueries({ queryKey: browserKeys.tabs(scope) }));
+    await waitFor(() =>
+      expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+        "browser",
+        { pathname: "/browser/brw_2", search: home },
+        "replace"
+      )
+    );
+    expect(harness.close).not.toHaveBeenCalled();
   });
 });

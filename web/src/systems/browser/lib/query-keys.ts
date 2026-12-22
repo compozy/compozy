@@ -26,7 +26,12 @@ export const browserKeys = {
     [...root(s), "thumbnail", id, width] as const,
   artifact: (s: BrowserScope, id: string) => [...root(s), "artifact", id] as const,
   engine: (s: BrowserProfileScope) => [...profileRoot(s), "engine"] as const,
+  /** Every list and count of a workspace. */
   tabs,
+  /** One list: a single Browser when `home` is set (empty = the workspace Browser), else all. */
+  tabList: (s: BrowserScope, home?: string) => [...tabs(s), "list", home ?? null] as const,
+  /** The tabs of one Browser that can still return. */
+  closedTabs: (s: BrowserScope, home: string) => [...tabs(s), "closed", home] as const,
   counts: (s: BrowserScope) => [...tabs(s), "counts"] as const,
   tab: (s: BrowserScope, id: string) => [...root(s), "tab", id] as const,
   profiles: (s: BrowserProfileScope) => [...profileRoot(s), "profiles"] as const,
@@ -35,7 +40,12 @@ export const browserKeys = {
   importSources: (s: BrowserProfileScope) => [...profileRoot(s), "import-sources"] as const,
   policies: (s: BrowserProfileScope) => [...profileRoot(s), "policies"] as const,
   servers: (s: BrowserScope) => [...root(s), "servers"] as const,
+  /** Every sign-in request of a workspace, alone or listed. */
+  logins: (s: BrowserScope) => [...root(s), "login"] as const,
   login: (s: BrowserScope, tab: string, id: string) => [...root(s), "login", tab, id] as const,
+  /** Without a session, the pending requests of every session. */
+  pendingLogins: (s: BrowserScope, session?: string) =>
+    [...root(s), "login", "pending", ...(session === undefined ? [] : [session])] as const,
   journal: (s: BrowserScope, filters: BrowserJournalFilters) =>
     [...root(s), "journal", filters] as const,
   logs: (s: BrowserScope, tab: string, filters: BrowserLogFilters) =>

@@ -222,6 +222,349 @@ func browserHomes(a Actor) *browserHomeFixture {
 
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should close the victim during its final cookie export without a second export", func(t *testing.T) {
+		t.Parallel()
+		m, op, _, _ := runtimeService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m.cfg.WorkspaceTabs = 1
+		victim, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, op, victim.TabID)
+		requireOK(t, err)
+		driver := live.driver.(*runtimeTestPage)
+		exports := 0
+		driver.onExport = func(work context.Context) {
+			exports++
+			if exports != 1 {
+				return
+			}
+			requireOK(t, m.Close(work, op, victim.TabID))
+			_, err := m.Open(work, op, OpenRequest{})
+			requireCode(t, err, ErrorCodeTabLimitReached)
+		}
+		successor, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		page, err := m.List(ctx, op, ListRequest{})
+		requireOK(t, err)
+		if exports != 1 || !driver.isClosed() || page.Total != 1 || page.Tabs[0].TabID != successor.TabID {
+			t.Fatal(exports, driver.isClosed(), page)
+		}
+	})
+
+	for _, order := range [][]string{
+		{"finish", "archive", "move", "resume", "unarchive", "delete"},
+		{"archive", "finish", "unarchive", "resume", "move", "delete"},
+		{"move", "finish", "archive", "unarchive", "resume", "delete"},
+	} {
+		t.Run("Should reconcile active, sleeping and closed tabs after "+strings.Join(order, "-"), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m, a, op, _ := loginService(t)
+			dir := browserHomes(a)
+			m.cfg.Sessions = dir
+			active, err := m.Open(ctx, a, OpenRequest{})
+			requireOK(t, err)
+			sleeping, err := m.Open(ctx, a, OpenRequest{})
+			requireOK(t, err)
+			requireOK(t, m.Sleep(ctx, a, sleeping.TabID))
+			closed, err := m.Open(ctx, a, OpenRequest{})
+			requireOK(t, err)
+			requireOK(t, m.Close(ctx, op, closed.TabID))
+			db, _, err := m.storage(ctx, a)
+			requireOK(t, err)
+			for _, event := range order {
+				home := dir.homes[a.ID]
+				switch event {
+				case "finish", "resume":
+					dir.facts[a.ID] = SessionFact{ID: a.ID, Finished: event == "finish"}
+				case "archive", "unarchive":
+					dir.facts[home] = SessionFact{ID: home, Archived: event == "archive"}
+				case "move":
+					dir.homes[a.ID] = "next"
+				case "delete":
+					delete(dir.facts, home)
+				}
+				requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+				requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+				if event == "archive" {
+					for _, id := range []string{active.TabID, sleeping.TabID, closed.TabID} {
+						_, err = m.Get(ctx, op, id)
+						requireCode(t, err, ErrorCodeTabNotFound)
+					}
+				}
+				if event == "move" || event == "unarchive" {
+					page, err := m.List(ctx, op, ListRequest{})
+					requireOK(t, err)
+					if page.Total != 2 || page.Tabs[0].HomeSessionID != dir.homes[a.ID] ||
+						page.Tabs[1].HomeSessionID != dir.homes[a.ID] {
+						t.Fatal(event, page)
+					}
+					requireSleepingPage(t, m, op, sleeping.TabID)
+				}
+			}
+			rows, err := db.ListBrowserTabs(ctx, a.ProfileID)
+			requireOK(t, err)
+			if len(rows) != 3 {
+				t.Fatal(rows)
+			}
+			for i := range rows {
+				reason := CloseSessionDeleted
+				if rows[i].ID == closed.TabID {
+					reason = CloseByUser
+				}
+				if !rows[i].Closed || rows[i].CloseReason != string(reason) || rows[i].HomeSessionID.String != "next" {
+					t.Fatal(rows[i])
+				}
+			}
+		})
+	}
+
+	t.Run("Should count opening pages and keep the workspace limit during twenty concurrent opens", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := loginService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		start := make(chan struct{})
+		result := make(chan error, 20)
+		for range 20 {
+			go func() {
+				<-start
+				_, err := m.Open(ctx, a, OpenRequest{})
+				result <- err
+			}()
+		}
+		close(start)
+		opened := 0
+		for range 20 {
+			err := <-result
+			if err == nil {
+				opened++
+			} else {
+				requireCode(t, err, ErrorCodeTabLimitReached)
+			}
+		}
+		page, err := m.List(ctx, a, ListRequest{})
+		requireOK(t, err)
+		if opened < 16 || page.Total != opened || page.Awake != 16 {
+			t.Fatal(opened, page.Total, page.Awake)
+		}
+	})
+	t.Run("Should evict the least recently used agent page before an older operator page", func(t *testing.T) {
+		t.Parallel()
+		m, a, op, _ := loginService(t)
+		ctx := t.Context()
+		m.cfg.WorkspaceTabs = 3
+		user, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		first, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		second, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		m.mu.Lock()
+		m.tabs[user.TabID].activity = time.Unix(1, 0)
+		m.tabs[first.TabID].activity = time.Unix(3, 0)
+		m.tabs[second.TabID].activity = time.Unix(2, 0)
+		m.mu.Unlock()
+		_, err = m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		requireSleepingPage(t, m, op, second.TabID)
+		status, err := m.engineResult(ctx, op, opStatus)
+		requireOK(t, err)
+		if status.Limit != 3 || status.Awake != 3 || status.Asleep != 1 || status.ActiveTabs != 3 {
+			t.Fatal(status)
+		}
+	})
+	t.Run("Should keep the daemon limit error within the caller profile and workspace", func(t *testing.T) {
+		t.Parallel()
+		m, a, op, _ := loginService(t)
+		ctx := t.Context()
+		m.cfg.MaxTabs = 4
+		own, err := m.Open(ctx, a, OpenRequest{Ephemeral: true})
+		requireOK(t, err)
+		otherProfile, otherWorkspace := op, op
+		otherProfile.ProfileID = "foreign-profile"
+		otherWorkspace.WorkspaceID = "foreign-workspace"
+		var foreign []string
+		for _, other := range []Actor{op, otherProfile, otherWorkspace} {
+			tab, err := m.Open(ctx, other, OpenRequest{Ephemeral: other == op})
+			requireOK(t, err)
+			foreign = append(foreign, tab.TabID)
+		}
+		for _, scope := range []string{"daemon", "workspace"} {
+			if scope == "workspace" {
+				m.cfg.WorkspaceTabs = 2
+			}
+			_, err = m.Open(ctx, a, OpenRequest{})
+			requireCode(t, err, ErrorCodeTabLimitReached)
+			e, ok := errors.AsType[*Error](err)
+			if !ok || e.Scope != scope || !slices.Equal(e.OwnTabIDs, []string{own.TabID}) {
+				t.Fatal(err)
+			}
+			if scope == "daemon" && (e.Awake != nil || e.Limit != 4) ||
+				scope == "workspace" && (e.Awake == nil || *e.Awake != 2 || e.Limit != 2) {
+				t.Fatal(e)
+			}
+			data, err := json.Marshal(e)
+			requireOK(t, err)
+			for _, id := range foreign {
+				if bytes.Contains(data, []byte(id)) {
+					t.Fatal(string(data))
+				}
+			}
+		}
+	})
+	for _, outcome := range []string{"close", "cancel", "stop error", "success"} {
+		t.Run("Should hold the slot during a slow unload with "+outcome, func(t *testing.T) {
+			t.Parallel()
+			ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+			defer stop()
+			m, op, _, _ := runtimeService(t)
+			launch := m.cfg.OpenPage
+			m.cfg.WorkspaceTabs = 1
+			driver := newSleepDriver()
+			if outcome == "stop error" {
+				driver.err = errors.New("target stop failed")
+			}
+			m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return driver, nil }
+			victim, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless})
+			requireOK(t, err)
+			m.cfg.OpenPage = launch
+			next, cancel := context.WithCancel(ctx)
+			defer cancel()
+			result := make(chan error, 1)
+			go func() { _, err := m.Open(next, op, OpenRequest{}); result <- err }()
+			unblock := sync.OnceFunc(func() { close(driver.release) })
+			defer unblock()
+			select {
+			case <-driver.started:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			switch outcome {
+			case "close":
+				requireOK(t, m.Close(ctx, op, victim.TabID))
+			case "cancel":
+				cancel()
+			}
+			_, err = m.Open(ctx, op, OpenRequest{})
+			requireCode(t, err, ErrorCodeTabLimitReached)
+			unblock()
+			err = <-result
+			switch outcome {
+			case "stop error":
+				requireCode(t, err, ErrorCodeTabLimitReached)
+				requireSleepingPage(t, m, op, victim.TabID)
+				_, err = m.Open(ctx, op, OpenRequest{})
+				requireCode(t, err, ErrorCodeTabLimitReached)
+				close(driver.ended)
+				_, err = m.Open(ctx, op, OpenRequest{})
+				requireOK(t, err)
+			case "cancel":
+				if !errors.Is(err, context.Canceled) {
+					t.Fatal(err)
+				}
+				_, err = m.Open(ctx, op, OpenRequest{})
+				requireOK(t, err)
+			default:
+				requireOK(t, err)
+			}
+			page, err := m.List(ctx, op, ListRequest{})
+			requireOK(t, err)
+			if page.Awake != 1 || outcome == "close" && page.Total != 1 || outcome != "close" && page.Total != 2 {
+				t.Fatal(page)
+			}
+		})
+	}
+	for _, failure := range []string{"cookie", "row"} {
+		t.Run("Should retain the active driver after a failed "+failure+" save", func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			m, op, _, _ := runtimeService(t)
+			m.cfg.WorkspaceTabs = 1
+			victim, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless})
+			requireOK(t, err)
+			live, err := m.lookup(ctx, op, victim.TabID)
+			requireOK(t, err)
+			driver := live.driver.(*runtimeTestPage)
+			database := m.cfg.Database
+			defer func() { driver.exportErr = nil; driver.onExport = nil; m.cfg.Database = database }()
+			started, release := make(chan struct{}), make(chan struct{})
+			driver.onExport = func(ctx context.Context) {
+				close(started)
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+			}
+			if failure == "cookie" {
+				driver.exportErr = errors.New("cannot export cookies")
+			} else {
+				m.cfg.Database = func(context.Context, string) (*workspacedb.DB, error) { return nil, errors.New("cannot update row") }
+			}
+			result := make(chan error, 1)
+			go func() { _, err := m.Open(ctx, op, OpenRequest{}); result <- err }()
+			select {
+			case <-started:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			_, err = m.Open(ctx, op, OpenRequest{})
+			requireCode(t, err, ErrorCodeTabLimitReached)
+			close(release)
+			requireCode(t, <-result, ErrorCodeTabLimitReached)
+			if driver.isClosed() || !m.currentPage(live) {
+				t.Fatal("The failed save stopped the driver.")
+			}
+			driver.onExport = nil
+			driver.exportErr = nil
+			m.cfg.Database = database
+			_, err = m.Open(ctx, op, OpenRequest{})
+			requireOK(t, err)
+			requireSleepingPage(t, m, op, victim.TabID)
+		})
+	}
+	t.Run("Should leave no private record after idle time, an archived open and a restart", func(t *testing.T) {
+		t.Parallel()
+		m, a, op, _ := loginService(t)
+		ctx := t.Context()
+		dir := browserHomes(a)
+		m.cfg.Sessions = dir
+		tab, err := m.Open(ctx, a, OpenRequest{Ephemeral: true})
+		requireOK(t, err)
+		requireOK(t, m.Sweep(ctx, tab.LastActivityAt.Add(time.Hour)))
+		_, err = m.Get(ctx, a, tab.TabID)
+		requireCode(t, err, ErrorCodeTabNotFound)
+		dir.beforeReturn = func() {
+			dir.beforeReturn = nil
+			dir.facts["root"] = SessionFact{ID: "root", Archived: true}
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+		}
+		_, err = m.Open(ctx, a, OpenRequest{Ephemeral: true})
+		requireCode(t, err, ErrorCodeTabNotFound)
+		dir.facts["root"] = SessionFact{ID: "root"}
+		requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		rows, err := db.ListBrowserTabs(ctx, a.ProfileID)
+		requireOK(t, err)
+		groups, err := db.ListBrowserTabGroups(ctx, a.ProfileID)
+		requireOK(t, err)
+		if len(rows) != 0 || len(groups) != 0 {
+			t.Fatal(rows, groups)
+		}
+		next := NewService(&ServiceConfig{Database: m.cfg.Database, OpenPage: m.cfg.OpenPage, Sessions: dir})
+		defer func() { requireOK(t, next.Shutdown(ctx)) }()
+		requireOK(t, next.ReconcileWorkspace(ctx, op, func() (map[string]bool, error) { return nil, nil }, nil))
+		page, err := next.List(ctx, op, ListRequest{Closed: true})
+		requireOK(t, err)
+		if page.Total != 0 {
+			t.Fatal(page)
+		}
+	})
+
 	t.Run(
 		"Should label extension, app and Loop groups without exposing a different creator to mine",
 		func(t *testing.T) {
@@ -1571,7 +1914,7 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Dormant profile preview = %+v, restorable = %v", preview, ids)
 		}
 	})
-	t.Run("Should list and retire background tabs without starting a browser after restart", func(t *testing.T) {
+	t.Run("Should retain background tabs after restart until the operator closes them", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		m, agent, operator, _ := loginService(t)
@@ -1604,12 +1947,15 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
 		_, err = m.Get(ctx, operator, first.TabID)
 		requireCloseReason(t, err, CloseByUser)
-		_, err = m.Get(ctx, operator, second.TabID)
-		requireCloseReason(t, err, CloseIdle)
+		page, err = m.List(ctx, operator, ListRequest{State: "asleep"})
+		requireOK(t, err)
+		if len(page.Tabs) != 1 || page.Tabs[0].TabID != second.TabID {
+			t.Fatalf("Saved rows after idle time = %+v", page)
+		}
 		ids, err := m.RestorableTabs(ctx, agent, nil)
 		requireOK(t, err)
-		if len(ids) != 0 {
-			t.Fatalf("Retired rows = %v", ids)
+		if len(ids) != 1 || !ids[second.TabID] {
+			t.Fatalf("Restorable rows = %v", ids)
 		}
 	})
 	t.Run("Should retire only stopped Loop tabs during restart and record each close once", func(t *testing.T) {
@@ -1665,6 +2011,7 @@ func TestBrowserService(t *testing.T) {
 		window.Pause(true)
 		stream, err := m.Attach(ctx, operator, tab.TabID, ticket.Token, window)
 		requireOK(t, err)
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"viewer","on_screen":true}`)))
 		_, active, err := stream.CaptureDelay(ctx)
 		requireOK(t, err)
 		now := time.Now().Add(time.Hour)
@@ -1677,10 +2024,9 @@ func TestBrowserService(t *testing.T) {
 		}
 		requireOK(t, stream.Close(ctx))
 		requireOK(t, m.Sweep(ctx, now))
-		_, err = m.Get(ctx, operator, tab.TabID)
-		requireCloseReason(t, err, CloseIdle)
+		requireSleepingPage(t, m, operator, tab.TabID)
 	})
-	t.Run("Should expire an idle tab despite metadata reads", func(t *testing.T) {
+	t.Run("Should put an idle page to sleep despite metadata reads", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		m, agent, _, _ := loginService(t)
@@ -1695,9 +2041,15 @@ func TestBrowserService(t *testing.T) {
 		m.cfg.Journal = j
 		requireOK(t, m.Sweep(ctx, tab.LastActivityAt.Add(time.Minute)))
 		requireOK(t, m.Sweep(ctx, tab.LastActivityAt.Add(time.Hour)))
-		_, err = m.Get(ctx, agent, tab.TabID)
-		requireCloseReason(t, err, CloseIdle)
-		j.requireClose(t, &tab, ActorSystem, CloseIdle)
+		requireSleepingPage(t, m, agent, tab.TabID)
+		if len(j.operations) != 0 {
+			t.Fatal(j.operations)
+		}
+		woke, err := m.Get(ctx, agent, tab.TabID)
+		requireOK(t, err)
+		if woke.State != tabReady || woke.Life != tab.Life {
+			t.Fatal(woke)
+		}
 	})
 	t.Run("Should close only the finished Loop tabs and record the saved page once", func(t *testing.T) {
 		t.Parallel()
@@ -2086,14 +2438,18 @@ func TestBrowserService(t *testing.T) {
 			return map[string]bool{local.TabID: true}, nil
 		}, nil))
 		requireOK(t, m.Sweep(ctx, later))
+		page, err = m.List(ctx, a, ListRequest{State: "asleep"})
+		requireOK(t, err)
+		if page.Total != 2 || len(j.operations) != 0 {
+			t.Fatalf("Complete layout = %+v, journal = %+v", page, j.operations)
+		}
 		_, err = m.Get(ctx, a, global.TabID)
-		requireCloseReason(t, err, CloseIdle)
-		j.requireClose(t, &global, ActorSystem, CloseIdle)
+		requireOK(t, err)
 		_, err = m.Get(ctx, a, local.TabID)
 		requireOK(t, err)
 	})
 
-	t.Run("Should return a retryable conflict during a concurrent restore", func(t *testing.T) {
+	t.Run("Should join one restore across concurrent tab reads and viewer tickets", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := loginService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -2136,11 +2492,21 @@ func TestBrowserService(t *testing.T) {
 		}
 		ticketDone := make(chan error, 1)
 		go func() { _, err := m.MintAttachTicket(ctx, a, binding); ticketDone <- err }()
-		_, err = m.Get(ctx, a, tab.TabID)
+		join, cancelJoin := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancelJoin()
+		if _, err := m.Get(join, a, tab.TabID); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("A read did not wait for the active restore: %v", err)
+		}
+		reads := make(chan error, 5)
+		for range cap(reads) {
+			go func() { _, err := m.Get(ctx, a, tab.TabID); reads <- err }()
+		}
 		close(release)
 		requireOK(t, <-done)
 		requireOK(t, <-ticketDone)
-		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		for range cap(reads) {
+			requireOK(t, <-reads)
+		}
 		restored, err := m.Get(ctx, a, tab.TabID)
 		requireOK(t, err)
 		if restored.TabID != tab.TabID {
@@ -2425,4 +2791,43 @@ func testPageICO(dimensions []byte, images ...[]byte) []byte {
 		data = append(data, img...)
 	}
 	return data
+}
+
+func requireSleepingPage(t *testing.T, m *Manager, a Actor, id string) {
+	t.Helper()
+	page, err := m.List(t.Context(), a, ListRequest{State: "asleep"})
+	requireOK(t, err)
+	for i := range page.Tabs {
+		if page.Tabs[i].TabID == id && page.Tabs[i].Control.Owner == Unclaimed {
+			return
+		}
+	}
+	t.Fatalf("Tab %s is not asleep. List = %+v", id, page)
+}
+
+type sleepDriver struct {
+	runtimeTestPage
+	started, release, ended chan struct{}
+	err                     error
+}
+
+func newSleepDriver() *sleepDriver {
+	return &sleepDriver{
+		runtime: RuntimeHeadless,
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		ended:   make(chan struct{}),
+	}
+}
+
+func (p *sleepDriver) ProcessDone() <-chan struct{} { return p.ended }
+
+func (p *sleepDriver) Close(ctx context.Context) error {
+	close(p.started)
+	select {
+	case <-p.release:
+		return p.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

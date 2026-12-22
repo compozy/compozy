@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/browser";
 import { toast } from "@compozy/ui";
 import { useBrowserLoginRequests } from "../hooks/use-browser-login-requests";
 import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
+import { agentLabel, agentUsedTab, waitingAgents } from "../lib/browser-agent-use";
 import type { BrowserTab } from "../types";
 import { BrowserControlStrip } from "./browser-control-strip";
 
@@ -34,7 +35,9 @@ export function BrowserControlBanner({ app, tab, view, onTake }: ControlProps) {
     return (
       <BrowserControlStrip
         state="login"
-        agent={requester?.title ?? m.browser_agent({}, { locale })}
+        agent={
+          requester?.title || agentLabel(tab, request.session_id) || m.browser_agent({}, { locale })
+        }
         host={URL.canParse(request.url) ? new URL(request.url).host : undefined}
         detail={request.reason}
         pending={login.resolve.isPending || app.stale}
@@ -86,17 +89,18 @@ function DriverActions({ tab, view, onTake }: DriverProps) {
     return (
       <BrowserControlStrip
         state="agent"
-        agent={view.agentName}
+        agent={agentLabel(tab, tab.control.owner.slice("agent:".length)) || view.agentName}
         detail={view.chrome.loading ? m.browser_loading_the_page({}, { locale }) : undefined}
         pending={pending}
         onAction={onTake}
       />
     );
-  if (view.pausedAgent)
+  if (view.driving && (view.pausedAgent || agentUsedTab(tab)))
     return (
       <BrowserControlStrip
-        state="paused"
-        agent={view.pausedAgent}
+        state="you"
+        agent={view.pausedAgent ?? view.agentName}
+        waiting={waitingAgents(tab, view.agentName)}
         pending={pending}
         onAction={() => view.control.mutate("release")}
       />

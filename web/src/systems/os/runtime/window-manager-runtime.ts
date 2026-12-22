@@ -4,8 +4,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   focusWindowCommand,
   navigateWindowCommand,
+  openBackgroundWindowCommand,
   openWindowCommand,
 } from "../lib/window-manager-command-builders";
+import { browserOpenTarget } from "../lib/browser-window-identity";
 import { mruWindowInstance, randomOsWindowId } from "../lib/window-instance-lookup";
 import {
   activeTabCandidates,
@@ -14,6 +16,7 @@ import {
   type ShownWindow,
 } from "../lib/window-manager-navigation";
 import type {
+  OsBackgroundOpen,
   OsDesktopBounds,
   OsDesktopRuntime,
   OsDesktopRuntimeStore,
@@ -214,7 +217,13 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
   }
 
   openOrFocus = (target: OsOpenTarget): WindowManagerOpenOutcome =>
-    this.semanticOpens.openOrFocus(target);
+    this.semanticOpens.openOrFocus(
+      browserOpenTarget(target, {
+        windows: this.view.windows,
+        focusOrder: this.view.client?.focusOrder ?? [],
+        partition: this.binding?.workspaceId ?? null,
+      })
+    );
 
   /**
    * Focus-first launch (ADR-010): resolve the live instance semantically by
@@ -269,6 +278,10 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
     this.publish();
     return this.recoverOpenOrFocus(target, id, outcome, recoverTopologyConflict);
   }
+
+  /** Opens beside another window for an agent; the focus and the active tab stay as they are. */
+  openInBackground = (target: OsBackgroundOpen): WindowManagerCommandOutcome =>
+    this.dispatch(openBackgroundWindowCommand(target, randomOsWindowId()));
 
   private switchDisplacesInstance(
     snapshot: WindowManagerSnapshot | null,

@@ -9,9 +9,12 @@ import type {
   BrowserLogFilters,
   BrowserThumbnailWidth,
 } from "../types";
+import { keepNewerTabPages } from "./query-catalog";
 import { browserKeys as keys } from "./query-keys";
 
-const recoveryInterval = 30_000;
+/** Rereads lists only while their catalog stream is down (`useBrowserCatalogStream`). */
+export const BROWSER_RECOVERY_INTERVAL_MS = 30_000;
+const recoveryInterval = BROWSER_RECOVERY_INTERVAL_MS;
 export function browserFeatureUnavailable(error: unknown) {
   return error instanceof BrowserApiError && error.status === 501;
 }
@@ -80,25 +83,34 @@ export const browserQueries = {
     queryOptions({
       queryKey: keys.counts(scope),
       queryFn: ({ signal }) => api.list(scope, { limit: 1 }, signal),
-      refetchInterval: recoveryInterval,
+      structuralSharing: keepNewerTabPages,
       retry: false,
       enabled: active(scope),
     }),
-  tabs: (scope: BrowserScope) =>
+  tabs: (scope: BrowserScope, home?: string) =>
     infiniteQueryOptions({
-      queryKey: keys.tabs(scope),
+      queryKey: keys.tabList(scope, home),
       queryFn: ({ signal, pageParam }) =>
-        api.list(scope, { cursor: pageParam, limit: 100 }, signal),
+        api.list(scope, { cursor: pageParam, limit: 100, session_id: home }, signal),
       initialPageParam: "",
       getNextPageParam: page => page.next_cursor || undefined,
-      refetchInterval: recoveryInterval,
+      structuralSharing: keepNewerTabPages,
       enabled: active(scope),
+    }),
+  closedTabs: (scope: BrowserScope, home: string) =>
+    queryOptions({
+      queryKey: keys.closedTabs(scope, home),
+      queryFn: ({ signal }) =>
+        api.list(scope, { closed: true, limit: 5, session_id: home }, signal),
+      structuralSharing: keepNewerTabPages,
+      // The aggregate has no list of closed tabs.
+      enabled: active(scope) && scope.workspaceId !== "global",
+      retry: false,
     }),
   tab: (scope: BrowserScope, id: string) =>
     queryOptions({
       queryKey: keys.tab(scope, id),
       queryFn: ({ signal }) => api.get(scope, id, signal),
-      refetchInterval: recoveryInterval,
       enabled: active(scope) && Boolean(id),
       retry: false,
     }),
@@ -139,7 +151,13 @@ export const browserQueries = {
       queryKey: keys.login(scope, tab, id),
       queryFn: ({ signal }) => api.getLogin(scope, tab, id, signal),
       enabled: active(scope) && Boolean(tab && id),
-      refetchInterval: q => (q.state.data?.status === "pending" ? recoveryInterval : false),
+    }),
+  pendingLogins: (scope: BrowserScope, sessionId: string) =>
+    queryOptions({
+      queryKey: keys.pendingLogins(scope, sessionId),
+      queryFn: ({ signal }) => api.pendingLogins(scope, sessionId, signal),
+      enabled: active(scope) && Boolean(sessionId),
+      retry: false,
     }),
   journal: (scope: BrowserScope, filters: BrowserJournalFilters = {}) =>
     infiniteQueryOptions({

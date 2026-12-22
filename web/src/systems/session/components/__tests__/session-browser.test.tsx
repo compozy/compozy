@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   browserApi,
@@ -15,18 +15,25 @@ import {
   browserTabPageFixture,
 } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
+import {
+  SESSION_BROWSER_BUTTON_STATES,
+  type SessionBrowserButtonFixture,
+} from "../../mocks/session-browser-fixtures";
+import { pageImageTarget, type PageImageSource } from "../../lib/session-page-image-target";
 import { SessionBrowserActions } from "../session-browser-actions";
 import { SessionBrowserAnnotationRail } from "../session-browser-annotation-chip";
+import { SessionBrowserButton } from "../session-browser-button";
 import { SessionBrowserNeedsYouBanner } from "../session-browser-needs-you-banner";
 
 const scope = { workspaceId: "ws_project", profile: "work", computerId: "local" };
 const sessionId = "sess-one";
-const props = { scope, sessionId, readOnly: false };
+const props = { scope, sessionId, readOnly: false, agentName: "Atlas" };
 const tab = browserTabFixture({
   tab_id: "brw_test",
   title: "Preview",
   url: "http://localhost:5173",
   browser_profile: "default",
+  home_session_id: sessionId,
   control: {
     annotating: false,
     devtools: false,
@@ -35,12 +42,12 @@ const tab = browserTabFixture({
     owner: "human",
     login_req_id: "login-one",
   },
-  pending_dialog: null,
-  pending_file_choosers: [],
-  runtime: "headless",
-  vault_tainted: false,
-  viewport: { mode: "fill", width: 800, height: 600 },
 });
+const browserRoute = (pathname: string) => ({
+  pathname,
+  search: { workspace: scope.workspaceId, session: sessionId },
+});
+const browserKey = "ws_project:session:sess-one";
 const login: BrowserLoginRequest = {
   request_id: "login-one",
   tab_id: tab.tab_id,
@@ -61,7 +68,11 @@ function renderInShell(view: ReactNode, windows: Record<string, unknown> = {}) {
   const userOpen = vi.fn().mockResolvedValue("browser-window");
   const userClose = vi.fn().mockResolvedValue(true);
   const shell = {
-    projection: createAtom({ windows }),
+    projection: createAtom({
+      windows,
+      activeDesktopId: "desk",
+      client: { workspaceId: scope.workspaceId, focusOrder: [] },
+    }),
     coordinator: { userOpen, userClose },
   } as unknown as OsShellHandle;
   render(
@@ -69,9 +80,12 @@ function renderInShell(view: ReactNode, windows: Record<string, unknown> = {}) {
       <OsShellContext value={shell}>{view}</OsShellContext>
     </QueryClientProvider>
   );
-  return { user: userEvent.setup(), userOpen, userClose };
+  return { user: userEvent.setup(), userOpen, userClose, client };
 }
 
+beforeEach(() => {
+  vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
+});
 afterEach(() => {
   vi.restoreAllMocks();
   pendingBrowserAnnotationsStore.clear(sessionId, scope);
@@ -113,30 +127,35 @@ describe("Session Browser controls", () => {
         { session_id: sessionId, url: tab.url, label: "Vite" },
       ],
     });
+    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
     const open = vi.spyOn(browserApi, "open").mockResolvedValue(tab);
     const { user, userOpen } = renderInShell(<SessionBrowserActions {...props} windowId="main" />);
-    await user.click(screen.getByRole("button", { name: "Open Browser split" }));
-    expect(userOpen).toHaveBeenCalledWith(
-      expect.objectContaining({
+    await user.click(screen.getByRole("button", { name: "Browser", pressed: false }));
+    await waitFor(() =>
+      expect(userOpen).toHaveBeenCalledWith({
         app: "browser",
+        instanceKey: browserKey,
         placement: "split",
-        route: { pathname: "/browser", search: { workspace: scope.workspaceId } },
+        route: browserRoute("/browser"),
       })
     );
     await user.click(await screen.findByRole("button", { name: `Open ${tab.url} in Browser` }));
-    expect(open).toHaveBeenCalledWith(scope, expect.objectContaining({ url: tab.url }));
+    expect(open).toHaveBeenCalledWith(
+      scope,
+      expect.objectContaining({ url: tab.url, session_id: sessionId })
+    );
     await waitFor(() =>
       expect(userOpen).toHaveBeenCalledWith(
         expect.objectContaining({
           placement: "split",
-          instanceKey: tab.tab_id,
-          route: { pathname: "/browser/brw_test", search: { workspace: scope.workspaceId } },
+          instanceKey: browserKey,
+          route: browserRoute("/browser/brw_test"),
         })
       )
     );
   });
 
-  it("closes only the matching split window and keeps the browser tab alive", async () => {
+  it("closes only the window of the session's Browser and keeps its pages alive", async () => {
     const { user, userClose } = renderInShell(
       <SessionBrowserActions {...props} windowId="main" readOnly />,
       {
@@ -148,38 +167,146 @@ describe("Session Browser controls", () => {
         },
         foreign: {
           id: "other",
-          tabId: "group",
+          app: "browser",
+          shown: true,
+          desktopId: "desk",
           route: { pathname: "/browser", search: { workspace: "ws_other" } },
         },
         peer: {
           id: "preview",
-          tabId: "group",
-          route: { pathname: "/browser/brw_test", search: { workspace: scope.workspaceId } },
+          app: "browser",
+          shown: true,
+          desktopId: "desk",
+          route: browserRoute("/browser/brw_test"),
         },
       }
     );
-    await user.click(screen.getByRole("button", { name: "Close Browser split" }));
+    await user.click(screen.getByRole("button", { name: "Browser", pressed: true }));
     expect(userClose).toHaveBeenCalledWith("preview");
   });
 
-  it.each([
-    ["Mark resolved", "completed"],
-    ["Cancel", "canceled"],
-  ] as const)("opens a scoped login and sends %s", async (label, outcome) => {
+  // UT-025
+  it.each<[keyof typeof SESSION_BROWSER_BUTTON_STATES, string, string, string | null]>([
+    ["empty", "Browser", "", null],
+    ["one", "Browser, 1 tab", "1", null],
+    ["count", "Browser, 5 tabs", "5", null],
+    ["unknown", "Browser", "", null],
+    [
+      "activity",
+      "Browser, 5 tabs, Checkout reviewer and Accessibility pass are browsing, A tab plays sound",
+      "5",
+      "running",
+    ],
+    [
+      "attention",
+      "Browser, 5 tabs, Checkout reviewer needs you to sign in, Accessibility pass is browsing, A tab plays sound",
+      "5",
+      "attention",
+    ],
+    ["sound", "Browser, 5 tabs, A tab plays sound", "5", "sound"],
+    ["many", "Browser, 117 tabs", "99+", null],
+    ["unavailable", "Browser, Tabs could not load", "–", null],
+  ])("shows the %s state of the Browser button with one mark", (state, name, text, mark) => {
+    const { summary }: SessionBrowserButtonFixture = SESSION_BROWSER_BUTTON_STATES[state];
+    render(<SessionBrowserButton summary={summary} open={false} onToggle={vi.fn()} />);
+    const button = screen.getByRole("button", { name });
+    expect(button.textContent).toBe(text);
+    const marks = [...button.querySelectorAll("[data-state], [data-mark]")].map(
+      node => node.getAttribute("data-state") ?? node.getAttribute("data-mark")
+    );
+    expect(marks).toEqual(mark ? [mark] : []);
+  });
+
+  it("shows a dash instead of an old number when the tabs cannot load", async () => {
+    vi.spyOn(browserApi, "servers").mockResolvedValue({ servers: [] });
+    vi.spyOn(browserApi, "list").mockRejectedValue(new Error("offline"));
+    renderInShell(<SessionBrowserActions {...props} windowId="main" />);
+    expect(
+      await screen.findByRole("button", { name: "Browser, Tabs could not load" })
+    ).toHaveTextContent("–");
+  });
+
+  it("opens the page of a sign-in request and declines it", async () => {
     vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([tab]));
     vi.spyOn(browserApi, "getLogin").mockResolvedValue(login);
     const resolve = vi
       .spyOn(browserApi, "resolveLogin")
-      .mockResolvedValue({ ...login, status: outcome });
-    const { user, userOpen } = renderInShell(
-      <SessionBrowserNeedsYouBanner {...props} agentName="Atlas" />
-    );
-    expect(await screen.findByText(login.reason)).toBeVisible();
+      .mockResolvedValue({ ...login, status: "canceled" });
+    const { user, userOpen } = renderInShell(<SessionBrowserNeedsYouBanner {...props} />);
+    expect(await screen.findByText(/Complete the CAPTCHA/)).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("Atlas needs human verification");
     await user.click(screen.getByRole("button", { name: "Open tab" }));
-    expect(userOpen).toHaveBeenCalledWith(expect.objectContaining({ instanceKey: tab.tab_id }));
-    await user.click(screen.getByRole("button", { name: label }));
-    expect(resolve).toHaveBeenCalledWith(scope, tab.tab_id, login.request_id, { outcome });
-    await waitFor(() => expect(screen.queryByText(login.reason)).toBeNull());
+    await waitFor(() =>
+      expect(userOpen).toHaveBeenCalledWith(
+        expect.objectContaining({
+          instanceKey: browserKey,
+          route: browserRoute("/browser/brw_test"),
+        })
+      )
+    );
+    await user.click(screen.getByRole("button", { name: "Decline" }));
+    expect(resolve).toHaveBeenCalledWith(scope, tab.tab_id, login.request_id, {
+      outcome: "canceled",
+    });
+    expect(screen.queryByText(/Complete the CAPTCHA/)).toBeNull();
+  });
+
+  it("returns a declined request when the daemon refuses the answer", async () => {
+    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([tab]));
+    vi.spyOn(browserApi, "getLogin").mockResolvedValue(login);
+    vi.spyOn(browserApi, "resolveLogin").mockRejectedValue(new Error("offline"));
+    const { user } = renderInShell(<SessionBrowserNeedsYouBanner {...props} />);
+    await user.click(await screen.findByRole("button", { name: "Decline" }));
+    expect(await screen.findByRole("button", { name: "Decline" })).toBeEnabled();
+  });
+
+  it.each([
+    ["timed_out", "The request expired. Atlas continued without this page."],
+    ["completed", "You signed in from another window. Atlas continues."],
+  ])("keeps a request that ended as %s until the operator dismisses it", async (status, text) => {
+    const list = vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([tab]));
+    const getLogin = vi.spyOn(browserApi, "getLogin").mockResolvedValue(login);
+    const { user, client } = renderInShell(<SessionBrowserNeedsYouBanner {...props} />);
+    await screen.findByRole("button", { name: "Decline" });
+    const released = { ...tab, control: { ...tab.control, login_req_id: undefined } };
+    list.mockResolvedValue(browserTabPageFixture([released]));
+    getLogin.mockResolvedValue({ ...login, status });
+    await client.invalidateQueries();
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open tab" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(text)).toBeNull();
+  });
+
+  // UT-031
+  it.each<[string, Partial<PageImageSource>, string[], string | null]>([
+    [
+      "a session Browser to its own session",
+      { homeSessionId: "sess-one" },
+      ["sess-two"],
+      "sess-one",
+    ],
+    ["the workspace Browser to the session in its split", {}, ["sess-two", "sess-one"], "sess-two"],
+    ["nothing when the workspace Browser has no session beside it", {}, [], null],
+    [
+      "nothing for a private tab",
+      { homeSessionId: "sess-one", ephemeral: true },
+      ["sess-one"],
+      null,
+    ],
+    [
+      "nothing for a page with vault values",
+      { homeSessionId: "sess-one", vaultTainted: true },
+      ["sess-one"],
+      null,
+    ],
+  ])("sends a page image of %s", (_name, page, split, target) => {
+    expect(
+      pageImageTarget(
+        { homeSessionId: null, ephemeral: false, vaultTainted: false, ...page },
+        split
+      )
+    ).toBe(target);
   });
 
   it("excludes another session's login and settled requests", async () => {
@@ -202,10 +329,10 @@ describe("Session Browser controls", () => {
         return { ...request, session_id: "other", reason: "Another session" };
       return request;
     });
-    renderInShell(<SessionBrowserNeedsYouBanner {...props} agentName="Atlas" />);
-    expect(await screen.findByText(login.reason)).toBeVisible();
-    expect(screen.queryByText("Already resolved")).toBeNull();
-    expect(screen.queryByText("Another session")).toBeNull();
+    renderInShell(<SessionBrowserNeedsYouBanner {...props} />);
+    expect(await screen.findByText(/Complete the CAPTCHA/)).toBeVisible();
+    expect(screen.queryByText(/Already resolved/)).toBeNull();
+    expect(screen.queryByText(/Another session/)).toBeNull();
     expect(screen.getAllByRole("button", { name: "Open tab" })).toHaveLength(1);
   });
 });

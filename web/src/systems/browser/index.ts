@@ -6,14 +6,36 @@ export { BrowserWindowSkeleton } from "./components/browser-window-skeleton";
 export { useBrowserDevServers } from "./hooks/use-browser-dev-servers";
 export { useBrowserEngine } from "./hooks/use-browser-engine";
 export { useBrowserJournal, useBrowserLogs } from "./hooks/use-browser-journal";
-export { useBrowserLoginRequests } from "./hooks/use-browser-login-requests";
+export {
+  useBrowserLoginRequests,
+  useBrowserPendingLogins,
+} from "./hooks/use-browser-login-requests";
 export { useBrowserProfiles, useBrowserImportSources } from "./hooks/use-browser-profiles";
+export {
+  subscribeBrowserReveals,
+  useBrowserCatalogStream,
+  type BrowserReveal,
+} from "./hooks/use-browser-catalog-stream";
+export {
+  useBrowserHomeSummary,
+  useBrowserHomeTabs,
+  useBrowserRecentlyClosed,
+  useBrowserUnseen,
+} from "./hooks/use-browser-home";
+export { reopenLastBrowserTab, useBrowserTabCommands } from "./hooks/use-browser-tab-commands";
 export { useBrowserTabs, useBrowserTab } from "./hooks/use-browser-tabs";
 export { useBrowserVaultPolicies } from "./hooks/use-browser-vault-policies";
 export { usePendingBrowserAnnotations } from "./hooks/use-pending-browser-annotations";
 export { browserAddress } from "./lib/browser-address";
+export { cachedBrowserTab } from "./lib/query-catalog";
+export { browserLandingTab, nextBrowserTab, orderBrowserTabs } from "./lib/browser-tab-order";
 export { browserKeys } from "./lib/query-keys";
-export { browserQueries } from "./lib/query-options";
+export { BROWSER_RECOVERY_INTERVAL_MS, browserQueries } from "./lib/query-options";
+export {
+  browserTabHidden,
+  browserTabKey,
+  browserTabViewStore,
+} from "./stores/browser-tab-view-store";
 export { pendingBrowserAnnotationsStore } from "./stores/pending-browser-annotations-store";
 export {
   type BrowserScope,
@@ -21,6 +43,8 @@ export {
   type BrowserStatus,
   type BrowserInstalling,
   type BrowserTab,
+  type BrowserAgentRef,
+  type BrowserHomeId,
   type BrowserViewport,
   type BrowserControl,
   type BrowserProfile,
@@ -80,6 +104,12 @@ export {
   BrowserNeedsYouCard,
   type BrowserNeedsYouCardProps,
 } from "./components/browser-needs-you-card";
+export {
+  browserSignInOutcome,
+  browserSignInTitle,
+  type BrowserSignInOutcome,
+  type BrowserSignInRequest,
+} from "./lib/browser-sign-in";
 export { BrowserTabDrawer } from "./components/browser-tab-drawer";
 export {
   BrowserWorkspaceJournal,

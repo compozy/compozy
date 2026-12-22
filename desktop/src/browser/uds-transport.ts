@@ -5,7 +5,8 @@ import { Duplex } from "node:stream";
 
 import { resolveDesktopPaths } from "../home";
 
-const desktopClientID = randomUUID();
+/** Identifies this app process to the daemon relay. */
+export const desktopClientID = randomUUID();
 const route = "/api/browser/desktop-relay";
 const limit = 64 * 1024 * 1024;
 const handshakeTimeout = 5000;

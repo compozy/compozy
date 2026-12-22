@@ -44,12 +44,6 @@ type Viewer struct {
 	closed   bool
 }
 
-func (t *liveTab) newHub() *StreamHub {
-	h := NewStreamHub(t.owner.ProfileID, t.owner.WorkspaceID, t.id, t.manager.tickets, t.control)
-	h.incarnation = t.incarnation
-	return h
-}
-
 func NewStreamHub(profileID, workspaceID, tabID string, tickets *AttachTickets, c *SessionControl) *StreamHub {
 	return &StreamHub{
 		profileID:   profileID,

@@ -32,9 +32,6 @@ type CookieImportReport struct {
 	SkippedHosts  []string `json:"skipped_hosts"`
 }
 
-type WindowReconciler interface {
-	ReconcileBrowserWindows(ctx context.Context, profileID, workspaceID string, openTabIDs []string) error
-}
 type AttentionNotifier interface {
 	NotifyLogin(ctx context.Context, actor Actor, request LoginRequestRecord) error
 }
@@ -100,7 +97,6 @@ type OpenRequest struct {
 	// Only restoration supplies previous display settings.
 	fromPage       uint64
 	placement      tabPlacement
-	forViewer      bool
 	origin         TabOrigin
 	zoom           float64
 	colorScheme    string

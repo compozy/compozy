@@ -393,6 +393,7 @@ export {
   buildSessionTree,
   childSessionSignalState,
   collectThreadSessions,
+  sessionTreeRootId,
 } from "./lib/session-hierarchy";
 export { visibleSessionOrder, type VisibleSessionOrderOptions } from "./lib/session-folders";
 export {

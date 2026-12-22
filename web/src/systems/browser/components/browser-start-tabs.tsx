@@ -48,8 +48,7 @@ export interface StartTab extends BrowserPageTab {
 interface Actions {
   onOpenTab: (id: string) => void;
   onJournal: (tabId?: string, kind?: string) => void;
-  onClose: (ids: string[]) => Promise<void>;
-  closing?: boolean;
+  onClose: (ids: string[]) => void;
 }
 
 /** The tabs of this Browser, in the groups of the strip. A close acts at once. `children` reports its result. */
@@ -63,7 +62,7 @@ export function BrowserStartTabs({
   const { order, lists } = browserTabLayout(tabs, locale);
   const closable = order.filter(tab => tab.canClose);
   const idle = closable.filter(tab => tab.asleep);
-  const close = (items: StartTab[]) => void actions.onClose(items.map(tab => tab.id));
+  const close = (items: StartTab[]) => actions.onClose(items.map(tab => tab.id));
   return (
     <>
       {tabs.length > 1 && closable.length > 0 && (
@@ -72,21 +71,11 @@ export function BrowserStartTabs({
             {m.browser_count_open_tabs({ count: tabs.length }, { locale })}
           </h2>
           {idle.length > 0 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={actions.closing}
-              onClick={() => close(idle)}
-            >
+            <Button size="sm" variant="ghost" onClick={() => close(idle)}>
               {m.browser_close_idle_tabs({}, { locale })}
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={actions.closing}
-            onClick={() => close(closable)}
-          >
+          <Button size="sm" variant="ghost" onClick={() => close(closable)}>
             {m.browser_close_all({}, { locale })}
           </Button>
         </div>
@@ -148,13 +137,13 @@ function VirtualSections({
   );
 }
 
-function TabRow({ tab, onOpenTab, onJournal, onClose, closing }: Actions & { tab: StartTab }) {
+function TabRow({ tab, onOpenTab, onJournal, onClose }: Actions & { tab: StartTab }) {
   const locale = useLocale();
 
   const detailId = useId();
   const mark = browserTabMark([tab]);
   const open = () => onOpenTab(tab.id);
-  const close = () => void onClose([tab.id]);
+  const close = () => onClose([tab.id]);
   const nodes: MenuTreeNode[] = [
     { kind: "item", id: "open", label: m.browser_open({}, { locale }), onSelect: open },
     {
@@ -186,7 +175,6 @@ function TabRow({ tab, onOpenTab, onJournal, onClose, closing }: Actions & { tab
         kind: "item",
         id: "close",
         label: m.browser_close_tab({}, { locale }),
-        disabled: closing,
         onSelect: close,
       }
     );
@@ -239,7 +227,6 @@ function TabRow({ tab, onOpenTab, onJournal, onClose, closing }: Actions & { tab
                       variant="ghost"
                       className="opacity-0 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 [@media(hover:none)]:opacity-100"
                       aria-label={m.browser_close_tab({}, { locale })}
-                      disabled={closing}
                       onClick={close}
                     >
                       <X />

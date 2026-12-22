@@ -68,10 +68,10 @@ function TabStrip({
   children,
   ...props
 }: TabStripProps) {
-  const { list, tabStop, listProps } = useTabStrip({ stops, activeStop, onEmptied });
+  const { list, context, tabIds, listProps } = useTabStrip({ stops, activeStop, onEmptied });
   useHiddenEdges(list);
   return (
-    <TabStripContext value={{ tabStop }}>
+    <TabStripContext value={context}>
       <div
         data-slot="tab-strip"
         className={cn(
@@ -80,10 +80,12 @@ function TabStrip({
         )}
         {...props}
       >
+        {/* A tab list can own only tabs, and the row also holds group names and buttons. */}
+        {tabIds ? (
+          <div role="tablist" aria-label={label} aria-owns={tabIds} className="sr-only" />
+        ) : null}
         <div
           ref={list}
-          role="tablist"
-          aria-label={label}
           data-slot="tab-strip-list"
           className={cn(
             "no-scrollbar flex h-full min-w-0 scroll-px-8 items-center gap-1 overflow-x-auto",
@@ -255,7 +257,7 @@ export interface TabStripTabProps extends Omit<
 > {
   value: string;
   title: string;
-  /** The accessible name: the title and every state that the tab shows. */
+  /** The accessible name: the title, the group and every state that the tab shows. */
   label: string;
   icon: React.ReactNode;
   active?: boolean;
@@ -360,7 +362,7 @@ function TabStripTab({
   className,
   ...props
 }: TabStripTabProps) {
-  const { tabStop } = React.use(TabStripContext);
+  const { tabStop, tabId } = React.use(TabStripContext);
   const inGroup = React.use(InGroupContext);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
@@ -405,6 +407,7 @@ function TabStripTab({
       >
         <Tooltip>
           <TooltipTrigger
+            id={tabId(value)}
             delay={TOOLTIP_DELAY}
             render={
               <button

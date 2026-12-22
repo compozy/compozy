@@ -6,6 +6,7 @@ import type {
 
 import { sameAgentWindowContent } from "../apps/agents/agent-window-location";
 import { resolveAppDescriptorForPath } from "./app-catalog";
+import { resolveAppDescriptorForRoute } from "./browser-window-identity";
 import type { OsDesktopRuntimeStore, OsWindow, OsWindowRoute } from "./os-types";
 import { mruWindowInstance } from "./window-instance-lookup";
 import { sameOsWindowRoute } from "./window-manager-route";
@@ -37,7 +38,7 @@ export function routeReplacesWindowContent(
   if (sameWindowContent(win, route)) return false;
   const focused = state.focusedId === null ? undefined : state.windows[state.focusedId];
   if (focused !== undefined && sameOsWindowRoute(focused.route, route)) return false;
-  const resolved = resolveAppDescriptorForPath(route.pathname);
+  const resolved = resolveAppDescriptorForRoute(route, state.client?.workspaceId);
   if (resolved === null) return false;
   const target = mruWindowInstance(state.windows, state.client?.focusOrder ?? [], {
     app: resolved.app.id,

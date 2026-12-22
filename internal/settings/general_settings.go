@@ -19,8 +19,11 @@ type GeneralSettings struct {
 	Redact           compozyconfig.RedactConfig
 	Terminal         compozyconfig.TerminalConfig
 	// PreserveTerminalAppearance keeps the current rendering preferences on older clients.
-	PreserveTerminalAppearance bool
-	Browser                    *compozyconfig.BrowserConfig
+	PreserveTerminalAppearance  bool
+	PreserveIdleTabTimeout      bool
+	PreserveFinishedTabTimeout  bool
+	PreserveHumanControlTimeout bool
+	Browser                     *compozyconfig.BrowserConfig
 	// Desktop is nil when an update leaves the current [desktop] values unchanged.
 	Desktop *compozyconfig.DesktopConfig
 	// Timezone is defaults.timezone; nil leaves it unchanged and "" removes it.
