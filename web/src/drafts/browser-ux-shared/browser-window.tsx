@@ -16,7 +16,7 @@ import { useTabShortcuts } from "./hooks/use-tab-shortcuts";
 import type { Page } from "./model";
 import { BrowserPageContent } from "./page-content";
 import { siteIcon } from "./site-icons";
-import { TabStrip, type TabStripProps } from "./tab-strip";
+import { BrowserUxTabStrip, type TabStripProps } from "./tab-strip";
 
 const ignore = () => undefined;
 
@@ -113,7 +113,7 @@ function BrowserBody({
   const page = browser.active;
   useTabShortcuts(browser);
   useTopbarSlot({
-    context: <TabStrip browser={browser} readOnly={readOnly} {...strip} />,
+    context: <BrowserUxTabStrip browser={browser} readOnly={readOnly} {...strip} />,
     toolbar:
       toolbar ??
       (page && page.site !== "start" ? (

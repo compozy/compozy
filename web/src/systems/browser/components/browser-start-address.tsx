@@ -32,11 +32,7 @@ export function AddressField(
         ref={field}
         value={input}
         onValueChange={onInput}
-        sources={{
-          tabs: props.tabs.map(tab => ({ ...tab, asleep: tab.group === "Dormant" })),
-          servers: props.servers,
-          recent: props.recent,
-        }}
+        sources={{ tabs: props.tabs, servers: props.servers, recent: props.recent }}
         searchUrl={props.searchUrl}
         groupClassName="h-11 rounded-lg bg-elevated"
         disabled={readOnly}

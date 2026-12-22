@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
-import type { BrowserWindowAppProps } from "../../types";
+import type { BrowserTab, BrowserWindowAppProps } from "../../types";
 import { BrowserStartView } from "../browser-start-view";
 import { act, fireEvent, waitFor, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -23,8 +23,8 @@ describe("Browser start", () => {
     render(<BrowserStartPage {...startFixture("idle")} onOpen={onOpen} onOpenTab={onOpenTab} />);
     const field = screen.getByRole("combobox", { name: "Address" });
     expect(field).toHaveFocus();
-    await user.type(field, "checkout");
-    const tab = await screen.findByRole("option", { name: /Checkout/ });
+    await user.type(field, "team sign");
+    const tab = await screen.findByRole("option", { name: /Team sign-in/ });
     expect(field).toHaveAttribute("aria-activedescendant", tab.id);
     await user.keyboard("{ArrowDown}");
     const search = screen.getByRole("option", { name: /Search DuckDuckGo/ });
@@ -33,7 +33,7 @@ describe("Browser start", () => {
     await user.keyboard("{ArrowUp}");
     expect(field).toHaveAttribute("aria-activedescendant", tab.id);
     await user.keyboard("{Enter}");
-    expect(onOpenTab).toHaveBeenCalledWith("tab-1");
+    expect(onOpenTab).toHaveBeenCalledWith("staging");
     await user.clear(field);
     await user.type(field, "javascript:alert(1)");
     await user.keyboard("{Escape}");
@@ -42,49 +42,62 @@ describe("Browser start", () => {
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("alert")).toHaveTextContent("Enter an HTTP or HTTPS address.");
     expect(onOpen).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(field).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Checkout" })).toBeVisible();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Checkout · Northstar" })).toBeVisible();
   });
   it("opens by pointer or keyboard and closes without opening", async () => {
     const user = userEvent.setup(),
       onOpenTab = vi.fn(),
       onClose = vi.fn();
     render(<BrowserStartPage {...startFixture("idle")} onOpenTab={onOpenTab} onClose={onClose} />);
-    const button = screen.getByRole("button", { name: "Order history" });
+    const title = "Order confirmed · Northstar";
+    const button = screen.getByRole("button", { name: title });
+    expect(button).toHaveAccessibleDescription("localhost:5173 · Asleep");
     await user.click(button);
     await user.keyboard("{Enter}");
     expect(onOpenTab).toHaveBeenCalledTimes(2);
-    const row = screen.getByRole("group", { name: "Order history" });
+    const row = screen.getByRole("group", { name: title });
     await user.click(within(row).getByRole("button", { name: "Close tab" }));
-    expect(onClose).toHaveBeenCalledExactlyOnceWith(["tab-2"]);
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(["confirm"]);
     expect(onOpenTab).toHaveBeenCalledTimes(2);
   });
-  it("groups 50 tabs, bounds the rendered rows and confirms agent interruption", async () => {
+  it("shows the groups of the strip and closes idle or all tabs at once", async () => {
     const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<BrowserStartPage {...startFixture("idle")} onClose={onClose} />);
+    expect(screen.getByRole("heading", { name: "7 open tabs" })).toBeVisible();
+    const groups = [
+      "Your tabs, 1 tab",
+      "Review checkout, 1 tab",
+      "Checkout reviewer, 3 tabs",
+      "Accessibility reviewer, 2 tabs",
+    ].map(name => screen.getByRole("group", { name }));
+    for (const [index, group] of groups.slice(1).entries())
+      expect(groups[index]!.compareDocumentPosition(group)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(groups[2]!).getByRole("img", { name: "In use" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close idle tabs" }));
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(["confirm"]);
+    await user.click(screen.getByRole("button", { name: "Close all" }));
+    expect(onClose.mock.lastCall?.[0]).toHaveLength(7);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("bounds the rendered rows of a long list", async () => {
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(760);
     vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
       return this.getAttribute("data-slot") === "virtual-list" ? 360 : 0;
     });
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(52);
-    const { container } = render(<BrowserStartPage {...startFixture("scale")} />);
-    const idle = screen.getByRole("button", { name: "Idle" });
-    expect(idle).toHaveAttribute("aria-expanded", "false");
-    await user.click(idle);
-    expect(await screen.findByRole("button", { name: "Order 3" })).toBeVisible();
-    expect(container.querySelectorAll('[data-slot="virtual-list"]')).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "Tab actions" }).length).toBeLessThan(30);
-    await user.click(screen.getByRole("button", { name: "Close all…" }));
-    expect(await screen.findByText("Close 50 tabs?")).toBeVisible();
-    expect(screen.getByText(/interrupt an agent/)).toBeVisible();
+    render(<BrowserStartPage {...startFixture("scale")} />);
+    expect(await screen.findByRole("button", { name: "Checkout · Northstar" })).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Close tab" }).length).toBeLessThan(30);
   });
   it("opens the typed address ahead of an existing tab on the same host", async () => {
     const user = userEvent.setup();
     const props = startFixture("idle");
     const onOpen = vi.fn(),
       onOpenTab = vi.fn();
-    const tabs = [{ ...props.tabs[2]!, url: "http://localhost:3000/settings" }];
+    const tabs = [
+      { ...props.tabs[0]!, title: "Order history", url: "http://localhost:3000/settings" },
+    ];
     render(<BrowserStartPage {...props} tabs={tabs} onOpen={onOpen} onOpenTab={onOpenTab} />);
     await user.click(screen.getByRole("button", { name: "Order history" }));
     await user.keyboard("{Meta>}l{/Meta}");
@@ -100,31 +113,33 @@ describe("Browser start", () => {
     expect(onOpen).toHaveBeenCalledWith("http://localhost:3000/");
     expect(onOpenTab).toHaveBeenCalledTimes(1);
   });
-  it("offers idle tab cleanup at the limit without guessing the quota", async () => {
-    render(<BrowserStartPage {...startFixture("limit")} />);
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Tab limit reached. Close a tab to open another.");
-    await userEvent.click(within(alert).getByRole("button", { name: "Close idle tabs" }));
-    expect(await screen.findByText("Close 29 tabs?")).toBeVisible();
+  it("names the tab limit and the number of tabs that stayed open", () => {
+    const { rerender } = render(<BrowserStartPage {...startFixture("limit")} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Tab limit reached. Close a tab to open another."
+    );
+    rerender(<BrowserStartPage {...startFixture("close-failed")} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("2 tabs could not close.");
   });
   it("reveals every pending sign-in with the requesting session", async () => {
     const props = startFixture("idle");
     const tabs = Array.from({ length: 5 }, (_, i) => ({
       ...props.tabs[0]!,
+      needsYou: true,
       id: String(i),
       session: "Atlas " + i,
     }));
     render(<BrowserStartPage {...props} tabs={tabs} />);
-    expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(3);
+    expect(screen.getAllByRole("button", { name: "Open tab" })).toHaveLength(3);
     await userEvent.click(screen.getByRole("button", { name: "Show all (5)" }));
     expect(screen.getByText("Atlas 4 needs you to sign in")).toBeVisible();
-    expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(5);
+    expect(screen.getAllByRole("button", { name: "Open tab" })).toHaveLength(5);
   });
   it("keeps read-only rows available without close actions", () => {
     render(<BrowserStartPage {...startFixture("idle", true)} />);
     expect(screen.getByRole("combobox", { name: "Address" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Checkout" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: "Close tab" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Checkout · Northstar" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /^Close/ })).toBeNull();
   });
   it.each([
     ["empty", "Open a page"],
@@ -154,9 +169,6 @@ const tab = browserTabFixture({
     draining: false,
     devtools: false,
   },
-  vault_tainted: false,
-  pending_dialog: null,
-  pending_file_choosers: [],
 });
 function start(state = "installed", tabs = [tab], recentError?: Error, workspaceId = "start-test") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -220,36 +232,22 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("Browser start controller", () => {
-  it.each([
-    { label: "Monitored", monitor_pinned: true, background: false, warning: /browser monitor/ },
-    { label: "Background", monitor_pinned: false, background: true, warning: /background work/ },
-  ])(
-    "confirms before closing an unclaimed $label tab",
-    async ({ label, monitor_pinned, background, warning }) => {
-      const { close } = start("installed", [
-        {
-          ...tab,
-          control: { ...tab.control, owner: "unclaimed" },
-          origin: { creator_kind: "agent", background },
-          monitor_pinned,
-        },
-      ]);
-      const row = await screen.findByRole("group", { name: "Storefront" });
-      expect(row).toHaveTextContent(label);
-      await userEvent.click(within(row).getByRole("button", { name: "Close tab" }));
-      const dialog = await screen.findByRole("dialog", { name: "Close this tab?" });
-      expect(dialog).toHaveTextContent(warning);
-      expect(close).not.toHaveBeenCalled();
-      await userEvent.click(within(dialog).getByRole("button", { name: "Close tab" }));
-      await waitFor(() =>
-        expect(close).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({ workspaceId: "start-test" }),
-          tab.tab_id
-        )
-      );
-    }
-  );
-  it("reopens a dormant tab by ID from its row and address suggestion", async () => {
+  it.each<[string, Partial<BrowserTab>]>([
+    ["an agent uses", { use: { acting: [{ session_id: "one", label: "Build storefront" }] } }],
+    ["a monitor watches", { monitor_pinned: true }],
+    ["runs in the background", { origin: { creator_kind: "agent", background: true } }],
+  ])("closes a tab that %s with no question", async (_name, fields) => {
+    const { close } = start("installed", [{ ...tab, ...fields }]);
+    await userEvent.click(await screen.findByRole("button", { name: "Close tab" }));
+    await waitFor(() =>
+      expect(close).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ workspaceId: "start-test" }),
+        tab.tab_id
+      )
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("reopens an asleep tab by ID from its row and address suggestion", async () => {
     const user = userEvent.setup();
     const get = vi.spyOn(browserApi, "get").mockResolvedValue(tab);
     const { props, open } = start("installed", [
@@ -262,7 +260,7 @@ describe("Browser start controller", () => {
       },
     ]);
     const button = await screen.findByRole("button", { name: "Storefront" });
-    expect(button).toHaveAccessibleDescription("Dormant");
+    expect(button).toHaveAccessibleDescription("localhost:5173 · Asleep");
     await user.click(button);
     expect(props.onOpenTab).toHaveBeenCalledExactlyOnceWith("existing");
     await user.type(screen.getByRole("combobox", { name: "Address" }), "storefront");
@@ -358,7 +356,6 @@ describe("Browser start controller", () => {
     ]);
     const row = await screen.findByRole("group", { name: "Storefront" });
     expect(within(row).queryByRole("button", { name: "Close tab" })).toBeNull();
-    expect(row).not.toHaveTextContent("You are driving");
     const image = row.querySelector("img")!;
     expect(image).toHaveAttribute("width", "16");
     Object.defineProperty(image, "naturalWidth", { value: 16 });
@@ -366,15 +363,31 @@ describe("Browser start controller", () => {
     fireEvent.load(image);
     expect(row.querySelector("img")).toBeNull();
   });
+  it("keeps a tab that the daemon refuses to close, with one message until a later close succeeds", async () => {
+    const { close } = start("installed", [tab, { ...tab, tab_id: "other", title: "Orders" }]);
+    close.mockImplementation(async (_, tab_id) => {
+      if (tab_id === "other") throw new BrowserApiError("Refused", 500, "browser_failed");
+      return { tab_id, closed: true };
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Close all" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 tab could not close.");
+    expect(screen.getByRole("button", { name: "Orders" })).toBeVisible();
+    close.mockClear();
+    close.mockResolvedValue({ tab_id: "other", closed: true });
+    const row = screen.getByRole("group", { name: "Orders" });
+    await userEvent.click(within(row).getByRole("button", { name: "Close tab" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(close).toHaveBeenCalledExactlyOnceWith(expect.anything(), "other");
+  });
   it("refreshes the tab list once after concurrent closes finish", async () => {
     const tabs = Array.from({ length: 6 }, (_, index) => ({ ...tab, tab_id: "open-" + index }));
     const { close, list } = start("installed", tabs);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Close all…" }));
+    await screen.findByRole("heading", { name: "6 open tabs" });
     list.mockResolvedValue(browserTabPageFixture());
     close.mockImplementation(async (_, tab_id) => ({ tab_id, closed: true }));
-    await user.click(await screen.findByRole("button", { name: "Close tabs" }));
-    expect(await screen.findByText(/Open a page, or let an agent/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close all" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "6 open tabs" })).toBeNull());
     expect(close.mock.calls.map(([, id]) => id).sort()).toEqual(tabs.map(t => t.tab_id));
     expect(list).toHaveBeenCalledTimes(2);
   });
