@@ -57,6 +57,7 @@ type NavigationHook struct {
 	Timeout  time.Duration
 }
 type NavigationRequest struct {
+	HomeSessionID                     string
 	Actor                             Actor
 	TabID, FromURL, URL, ResourceType string
 	TopLevel, IsRedirect              bool
@@ -451,10 +452,11 @@ type DevServerInfo struct {
 }
 type AttachBinding struct{ ProfileID, WorkspaceID, TabID, Mode string }
 type AttachTicket struct {
-	Token     string
-	Binding   AttachBinding
-	Actor     Actor
-	ExpiresAt time.Time
-	takeover  bool
+	incarnation uint64
+	Token       string
+	Binding     AttachBinding
+	Actor       Actor
+	ExpiresAt   time.Time
+	takeover    bool
 }
 type RemovalHandle struct{ ID, WorkspaceID string }

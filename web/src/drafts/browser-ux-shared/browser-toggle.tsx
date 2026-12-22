@@ -31,19 +31,34 @@ function join(list: readonly string[]): string {
   return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : (list[0] ?? "");
 }
 
-export function BrowserToggle({ pages, groups, open, unavailable, onToggle }: BrowserToggleProps) {
-  const count = unavailable ? 0 : pages.length;
-  const mark = loudestMark(pages);
-  const sound = pages.some(page => page.sound === "playing");
+/** The sentences of the tooltip and the accessible name, the operator's turn first. */
+function stateLines(
+  pages: readonly Page[],
+  groups: readonly PageGroup[],
+  sound: boolean,
+  unavailable?: boolean
+): string[] {
   const waiting = names(pages, groups, page => Boolean(page.needsYou));
   const acting = names(pages, groups, page => Boolean(page.acting));
-  const lines = [
+  return [
     waiting.length > 0 &&
       `${join(waiting)} ${waiting.length > 1 ? "need" : "needs"} you to sign in`,
     acting.length > 0 && `${join(acting)} ${acting.length > 1 ? "are" : "is"} browsing`,
     sound && "A tab plays sound",
     unavailable && "Tabs could not load",
   ].filter((line): line is string => Boolean(line));
+}
+
+function ToggleMark({ pages, sound }: { pages: readonly Page[]; sound: boolean }) {
+  const mark = loudestMark(pages);
+  if (mark) return <StateGlyph aria-hidden="true" size="sm" state={mark} />;
+  return sound ? <Volume2 aria-hidden="true" className="size-3.5" /> : null;
+}
+
+export function BrowserToggle({ pages, groups, open, unavailable, onToggle }: BrowserToggleProps) {
+  const count = unavailable ? 0 : pages.length;
+  const sound = pages.some(page => page.sound === "playing");
+  const lines = stateLines(pages, groups, sound, unavailable);
   const tabs = count > 0 ? `${count} ${count === 1 ? "tab" : "tabs"}` : "";
   return (
     <Tooltip>
@@ -65,8 +80,7 @@ export function BrowserToggle({ pages, groups, open, unavailable, onToggle }: Br
           <span className="text-micro tabular-nums">{count > MAX_COUNT ? "99+" : count}</span>
         ) : null}
         {unavailable ? <span className="text-micro">–</span> : null}
-        {mark ? <StateGlyph aria-hidden="true" size="sm" state={mark} /> : null}
-        {!mark && sound ? <Volume2 aria-hidden="true" className="size-3.5" /> : null}
+        <ToggleMark pages={pages} sound={sound} />
       </TooltipTrigger>
       <TooltipContent side="bottom" className="block max-w-72 whitespace-normal">
         <p className="font-medium">Browser{tabs ? ` · ${tabs}` : ""}</p>
