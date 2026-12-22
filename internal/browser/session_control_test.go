@@ -308,18 +308,31 @@ func TestSessionControl(t *testing.T) {
 				live.mu.Lock()
 				live.info.Runtime = runtime
 				live.mu.Unlock()
+				mode := AttachOperate
+				if runtime == RuntimeDesktop {
+					mode = AttachRead
+					live.control.mu.Lock()
+					live.control.page.desktopClient = "test"
+					live.control.mu.Unlock()
+				}
 				requireOK(t, live.control.Take(ctx, agent))
 				before := live.control.Observe()
 				window := wire.NewFrameWindow(nil)
 				ticket, err := m.MintAttachTicket(
 					ctx,
 					operator,
-					AttachBinding{operator.ProfileID, operator.WorkspaceID, tab.TabID, AttachOperate},
+					AttachBinding{operator.ProfileID, operator.WorkspaceID, tab.TabID, mode},
 				)
 				requireOK(t, err)
-				viewer, err := live.hub.Attach(ticket.Token, AttachOperate, window)
+				viewer, err := live.hub.Attach(ticket.Token, mode, window)
 				requireOK(t, err)
 				stream := &Stream{tab: live, viewer: viewer, window: window}
+				if runtime == RuntimeDesktop {
+					requireOK(t, stream.Handle(ctx, []byte(`{"type":"pause"}`)))
+					if !window.Paused() {
+						t.Fatal("The desktop read stream did not pause.")
+					}
+				}
 				for _, raw := range []string{
 					`{"type":"on_screen","client_id":"test","on_screen":true,"focused":true}`,
 					`{"type":"passive_action","action":"find","query":"text"}`,
@@ -346,6 +359,12 @@ func TestSessionControl(t *testing.T) {
 				}
 				if !found || !copied || live.snapshot().Zoom != 1.2 {
 					t.Fatalf("Find = %t, copy = %t, zoom = %f", found, copied, live.snapshot().Zoom)
+				}
+				if runtime == RuntimeDesktop {
+					hide := []byte(`{"type":"on_screen","client_id":"test","on_screen":false}`)
+					requireOK(t, stream.Handle(ctx, hide))
+					copyText := []byte(`{"type":"passive_action","action":"copy"}`)
+					requireCode(t, stream.Handle(ctx, copyText), ErrorCodePermissionDenied)
 				}
 			})
 		}
