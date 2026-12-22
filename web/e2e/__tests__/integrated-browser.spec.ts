@@ -361,12 +361,10 @@ test.describe("Browser of a session", () => {
     await expect(appPage.locator("[data-sonner-toast]").filter({ hasText: /tab/i })).toHaveCount(0);
     const refused = await shop.call("snapshot", { tab_id: receipt });
     expect(refused.isError).toBe(true);
-    expect(refused.structuredContent).toMatchObject({
-      error: {
-        code: "browser_tab_not_found",
-        partial_result: { structured: { reason: "closed_by_user" } },
-      },
-    });
+    expect(refused.structuredContent).toMatchObject({ reason: "closed_by_user", retryable: false });
+    expect(JSON.stringify(refused.content)).toContain(
+      "browser_tab_not_found: The operator closed this tab."
+    );
 
     await appPage.keyboard.press("ControlOrMeta+w");
     await expect(browser).toHaveCount(0);
