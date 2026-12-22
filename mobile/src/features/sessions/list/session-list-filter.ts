@@ -6,7 +6,7 @@ import type { FacetMatch, SessionKind, SessionSummary } from "@/data/sessions";
 import { projectName, sessionTitle } from "../session-status";
 import type { ComputerSessions } from "./session-list-model";
 import { projectKey } from "./session-sections";
-import { listParentId, type ListedSession, type SessionMatch } from "./session-threads";
+import { hierarchyParentId, type ListedSession, type SessionMatch } from "./session-threads";
 
 /** One facet for each label group. `label:` alone has the labels outside every group. */
 export type LabelFacet = `label:${string}`;
@@ -133,12 +133,15 @@ export function filteredComputers(
   return computers.filter(({ computer }) => chosen.has(computer.computer.id));
 }
 
-/** The kind of a session, by the rules of the computer. */
+/**
+ * The kind of a session, by the rules of the computer. A continuation can show under a parent, and
+ * it is still a session of its own.
+ */
 function kindOf(session: SessionSummary): SessionKind {
   const { lineage, instance_summary: instance } = session;
   if (lineage?.spawn_role === "subagent") return "subagent";
   if (instance) return "always_on";
-  return listParentId(session) === null ? "root" : "child";
+  return hierarchyParentId(session) === null ? "root" : "child";
 }
 
 export const modelValue = (provider: string, model: string) => `${provider}/${model}`;

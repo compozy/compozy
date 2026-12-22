@@ -33,7 +33,10 @@ export interface SessionThread {
   /** Every descendant at one visual level. */
   children: ListedSession[];
   childSignal: ChildSignal | null;
-  /** A search or a filter found a child, so the thread opens to show it. */
+  /**
+   * The words are in a child, or the root is there only for a child that the filter finds. The thread
+   * then opens. A filter that also keeps the root leaves the thread folded behind its count.
+   */
   revealed: boolean;
 }
 
@@ -96,11 +99,13 @@ export function listedSessions(
  * continuation keeps the place of the session that it continues.
  */
 export function listParentId(session: SessionSummary): string | null {
-  const kind = session.lineage?.kind;
-  const shown = session.tree_parent_session_id?.trim();
-  if (shown) return shown;
-  if (kind === "continue" || kind === "fork") return null;
-  return session.lineage?.parent_session_id?.trim() || null;
+  return session.tree_parent_session_id?.trim() || hierarchyParentId(session);
+}
+
+/** The parent that started a session. A fork and a continuation only name where they come from. */
+export function hierarchyParentId({ lineage }: SessionSummary): string | null {
+  if (lineage?.kind === "continue" || lineage?.kind === "fork") return null;
+  return lineage?.parent_session_id?.trim() || null;
 }
 
 /** The top session of a thread. A parent that is not loaded ends the way up. */

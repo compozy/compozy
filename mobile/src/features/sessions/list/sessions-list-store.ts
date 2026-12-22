@@ -337,8 +337,11 @@ export class SessionsListStore {
     let labelRevision: string | undefined;
     let moreActive = false;
     try {
-      // The label that sorts the pages has another ID on each computer.
-      if (order.labelSort !== null && !entry.labelCatalog) await this.readLabels(entry);
+      // The label that sorts the pages has another ID on each computer. A failed read can mean that
+      // the computer no longer has the group, so the next one asks for the groups again.
+      if (order.labelSort !== null && (!entry.labelCatalog || entry.failed)) {
+        await this.readLabels(entry);
+      }
       const listOrder = listOrderOn(entry.labelCatalog, order);
       const pages: SessionListPage[] = [];
       for (let page = 0; page < entry.pages; page += 1) {
@@ -347,6 +350,7 @@ export class SessionsListStore {
         cursor = result.nextCursor;
         if (!cursor) break;
       }
+      let extra: SessionListPage[] = [];
       if (cursor) {
         // A session that is pinned, needs the user, or works can be past the pages on the screen.
         const [pinned, active] = await Promise.all([
@@ -354,11 +358,11 @@ export class SessionsListStore {
           this.api.list(entry.id, { active: true }),
         ]);
         moreActive = active.nextCursor !== null;
-        // They go first, because the cache keeps only the first rows.
-        keep(pinned);
-        keep(active);
+        extra = [active, pinned];
       }
-      for (const page of pages) keep(page);
+      // The extra rows go first, because the cache keeps only the first ones. The second time gives
+      // their values, which are newer than the pages. A row keeps its first place.
+      for (const page of [...extra, ...pages, ...extra]) keep(page);
       labelRevision = pages.at(-1)?.labelRevision;
       entry.projects = pages.at(-1)?.projects ?? entry.projects;
     } catch (error) {

@@ -88,6 +88,10 @@ interface Group {
 
 const LAST = Number.MAX_SAFE_INTEGER;
 
+/** The ID of the group for a missing value. A real name has a prefix, so "none" is also a name. */
+const NO_VALUE = "none";
+const valueId = (value: string) => `is:${value}`;
+
 const noValue = (value: string, locale: Locale) => m.mobile_list_no_value({ value }, { locale });
 
 /** One key for the same project on every computer. No language changes it. */
@@ -129,7 +133,7 @@ function statusTitle(id: SessionAttentionGroupId, locale: Locale): string {
 function labelGroupsOf({ root }: SessionThread, group: SharedLabelGroup, locale: Locale): Group[] {
   const labels = root.labels.filter(label => label.group === group.key);
   if (labels.length === 0) {
-    return [{ id: "none", title: noValue(group.title, locale), rank: LAST }];
+    return [{ id: NO_VALUE, title: noValue(group.title, locale), rank: LAST }];
   }
   return labels.map(({ key, name, color, archived }) => {
     const place = group.labels.findIndex(label => label.key === key);
@@ -158,9 +162,9 @@ function groupingOf(
       const none = noValue(m.mobile_list_project({}, { locale }), locale);
       return ({ root: { session } }) => {
         const key = projectKey(session);
-        if (key === null) return [{ id: "none", title: none, rank: LAST }];
+        if (key === null) return [{ id: NO_VALUE, title: none, rank: LAST }];
         const title = projectName(session, locale) ?? key;
-        return [{ id: key, title, rank: ranks.get(key) ?? LAST - 1 }];
+        return [{ id: valueId(key), title, rank: ranks.get(key) ?? LAST - 1 }];
       };
     }
     case "profile": {
@@ -168,7 +172,9 @@ function groupingOf(
       return ({ root: { session } }) => {
         const name = session.profile_name;
         return [
-          name ? { id: name, title: name, rank: 0 } : { id: "none", title: none, rank: LAST },
+          name
+            ? { id: valueId(name), title: name, rank: 0 }
+            : { id: NO_VALUE, title: none, rank: LAST },
         ];
       };
     }

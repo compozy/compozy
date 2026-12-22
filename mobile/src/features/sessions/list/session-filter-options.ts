@@ -6,18 +6,25 @@ import { ALL_PROJECTS_ID } from "@/data/session-summary";
 import { SESSION_KINDS, type FacetMatch, type SessionKind } from "@/data/sessions";
 
 import { projectName } from "../session-status";
-import { sharedLabelGroups, ungroupedLabels, type SharedLabel } from "./session-label-groups";
+import {
+  sharedLabelGroups,
+  ungroupedLabels,
+  type SharedLabel,
+  type SharedLabelGroup,
+} from "./session-label-groups";
 import {
   NO_LABEL,
   UNGROUPED,
   anyModel,
   facetChoice,
+  isLabelFacet,
   modelOf,
   modelValue,
   providerName,
   toggleAutomation,
   toggleFilter,
   toggleUnlabeled,
+  usedFacets,
   type FilterFacet,
   type LabelFacet,
   type SessionListFilter,
@@ -129,6 +136,19 @@ function agentOptions(computers: readonly ComputerSessions[], locale: Locale): F
   return [...names].map(name => ({ value: name, name })).sort(byName(locale));
 }
 
+/** The label groups in use that no catalog has now. The key still has the name of the group. */
+function absentLabelGroups(
+  known: readonly SharedLabelGroup[],
+  filter: SessionListFilter
+): SharedLabelGroup[] {
+  const keys = new Set(known.map(({ key }) => key));
+  return usedFacets(filter).flatMap(([facet]) => {
+    if (!isLabelFacet(facet) || facet === UNGROUPED) return [];
+    const key = facet.slice(UNGROUPED.length);
+    return keys.has(key) ? [] : [{ key, title: key.slice(key.indexOf(":") + 1), labels: [] }];
+  });
+}
+
 const labelOption = ({ key, name, color }: SharedLabel): FilterOption => ({
   value: key,
   name,
@@ -160,11 +180,16 @@ export function filterGroups(
     if (all.length < (values.length > 0 ? 1 : minimum)) return [];
     return [{ facet, title, match, negatable: facet !== "computer", options: all }];
   };
-  const labels = sharedLabelGroups(computers, locale).flatMap(({ key, title, labels: own }) => {
-    const facet: LabelFacet = `label:${key}`;
-    const none = { value: NO_LABEL, name: m.mobile_list_no_value({ value: title }, { locale }) };
-    return own.length > 0 ? group(facet, title, [...own.map(labelOption), none], 1) : [];
-  });
+  const labelGroups = sharedLabelGroups(computers, locale);
+  const labels = [...labelGroups, ...absentLabelGroups(labelGroups, filter)].flatMap(
+    ({ key, title, labels: own }) => {
+      const facet: LabelFacet = `label:${key}`;
+      const none = { value: NO_LABEL, name: m.mobile_list_no_value({ value: title }, { locale }) };
+      // Without an active label there is nothing to choose, but a chosen value must stay removable.
+      const offered = own.length > 0 || facetChoice(filter, facet).values.length > 0;
+      return offered ? group(facet, title, [...own.map(labelOption), none], 1) : [];
+    }
+  );
   const ungrouped = ungroupedLabels(computers).map(labelOption);
   const ungroupedTitle =
     labels.length > 0

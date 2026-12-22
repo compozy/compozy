@@ -19,7 +19,7 @@ const ready = (...snapshots: ComputerSnapshot[]) =>
   ({ status: "ready", snapshots, stale: false }) as const;
 
 function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline.computer]) {
-  const computer = { rows, reachable: true };
+  const computer = { rows, reachable: true, catalog: fixtureLabelCatalog };
   const watches: StreamHandlers<void>[] = [];
   const writeCache = jest.fn(async () => undefined);
   const list = jest.fn<ReturnType<List>, Parameters<List>>(async () => {
@@ -29,7 +29,7 @@ function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline
   const api: Partial<SessionsApi> = {
     list,
     writeCache,
-    labelCatalog: async () => fixtureLabelCatalog,
+    labelCatalog: async () => computer.catalog,
     readCache: async () =>
       cached.map(record => ({
         computer: record,
@@ -160,6 +160,25 @@ describe("SessionsListStore", () => {
     stop();
   });
 
+  it("Should keep the newer values of a session that two reads give", async () => {
+    const { store, stop, list } = setup();
+    const [first] = fixtureStudioSessions;
+    const pinned = { ...first!, pinned_at: FIXTURE_NOW.toISOString() };
+    // The user pins the session after the page and before the read of the pinned ones.
+    list.mockImplementation(async (_id, options) => {
+      if (options?.active) return { sessions: [], nextCursor: null };
+      return options?.pinned
+        ? { sessions: [pinned], nextCursor: null }
+        : { sessions: [{ ...first!, pinned_at: null }], nextCursor: "page_2" };
+    });
+    store.setComputers(ready(online));
+    await advance(0);
+
+    const state = store.getSnapshot().list;
+    expect(state.status === "ready" && state.computers[0]!.sessions).toEqual([pinned]);
+    stop();
+  });
+
   it("Should keep every session that works now, and say when there are more", async () => {
     const { store, stop, list } = setup();
     const [first, second] = fixtureStudioSessions;
@@ -214,6 +233,26 @@ describe("SessionsListStore", () => {
     store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:gone" });
     await advance(0);
     expect(list.mock.calls.at(-1)![1]?.order).toEqual({ sort: "created" });
+    stop();
+  });
+
+  it("Should recover when the computer deletes the label group that sorts the list", async () => {
+    const { store, stop, list, computer } = setup();
+    store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:priority" });
+    store.setComputers(ready(online));
+    await advance(0);
+
+    computer.catalog = { ...fixtureLabelCatalog, revision: "labels-2", groups: [], labels: [] };
+    list.mockImplementation(async (_id, options) => {
+      if (options?.order && "labelGroupId" in options.order) {
+        throw new ComputerApiError({ status: 404 });
+      }
+      return { sessions: fixtureStudioSessions, nextCursor: null };
+    });
+    await store.refresh();
+    await store.refresh();
+    expect(list.mock.calls.at(-1)![1]?.order).toEqual({ sort: "created" });
+    expect(rowsOf(store).ses_replay).not.toBe("Can't connect");
     stop();
   });
 

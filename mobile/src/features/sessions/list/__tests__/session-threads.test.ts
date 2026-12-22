@@ -287,6 +287,15 @@ describe("session view", () => {
     ]);
   });
 
+  it("Should keep a project named none apart from the sessions without a project", () => {
+    const named = session("named", { workspace_name: "none" });
+    const lost = session("lost", { workspace_name: null, workspace_path: null });
+    expect(outline(only(named, lost), NO_FILTER, "", DEFAULT_VIEW)).toEqual([
+      ["none 1", "named"],
+      ["No Project 1", "lost"],
+    ]);
+  });
+
   it("Should keep the view after a restart, and drop a value that it does not know", () => {
     const storage = createMemoryStore();
     new SessionViewStore(storage).change({ sort: "name", folds: "collapsed" });
@@ -415,9 +424,12 @@ describe("session filter", () => {
     const sub = child("sub", "root", {
       lineage: { spawn_role: "subagent" } as SessionSummary["lineage"],
     });
+    const part = session("part", {
+      lineage: { parent_session_id: "root" } as SessionSummary["lineage"],
+    });
     const tagged = session("tagged", { session_labels: [fixtureLabels.urgent] });
     const computers = [
-      { ...labeled, sessions: [session("root"), child("part", "root"), sub, tagged] },
+      { ...labeled, sessions: [session("root"), part, sub, tagged] },
     ];
     const ids = (filter: SessionListFilter) => {
       const { rows } = listedSessions(computers, FIXTURE_NOW, "en");
@@ -430,6 +442,12 @@ describe("session filter", () => {
     expect(ids(toggleFilter(NO_FILTER, "type", "root"))).toEqual(["root", "tagged"]);
     expect(ids(toggleFilter(NO_FILTER, "type", "child"))).toEqual(["part"]);
     expect(ids(toggleFilter(NO_FILTER, "type", "subagent"))).toEqual(["sub"]);
+    // A continuation shows under its parent, and the computer counts it as a session of its own.
+    const next = child("next", "root", {
+      lineage: { kind: "continue", parent_session_id: "part" } as SessionSummary["lineage"],
+    });
+    const isRoot = toggleFilter(NO_FILTER, "type", "root");
+    expect(outline(only(session("root"), next), isRoot)).toEqual([["Recent 2", "root > next"]]);
 
     const urgent = toggleFilter(NO_FILTER, "label:single:priority", "urgent");
     expect(ids(urgent)).toEqual(["tagged"]);
@@ -464,6 +482,19 @@ describe("session filter", () => {
       types,
       ["project", "platform", "gone"],
     ]);
+    // A label facet in use stays when its labels are archived, and when its group is gone.
+    const urgent = toggleFilter(NO_FILTER, "label:single:priority", "urgent");
+    const archived = fixtureLabelCatalog.labels.map(label => ({ ...label, archived: true }));
+    const withoutLabels = { ...labeled, labelCatalog: { ...fixtureLabelCatalog, labels: archived } };
+    const entry = { ...withoutLabels, sessions: [session("a")] };
+    expect(facets([entry])).toEqual([types]);
+    expect(facets([entry], urgent)).toEqual([
+      ["label:single:priority", "No Priority", "urgent"],
+      types,
+    ]);
+    const [gone] = filterChips(filterGroups(only(session("a")), urgent, "en"), urgent, "en");
+    expect(gone?.label).toBe("urgent");
+    expect(sessionMatcher(gone!.without, "", "en")).toBeNull();
     // The labels and the projects of the computer count, also without a loaded session.
     const projects = [
       { id: "ws_platform", name: "platform" },
