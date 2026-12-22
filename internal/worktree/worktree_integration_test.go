@@ -4181,8 +4181,8 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 				f.workspace.ID,
 				CreateOptions{ProfileID: testWorktreeProfileID, Name: name, DonorPath: donor},
 			)
-			var exitErr *exec.ExitError
-			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 3 {
+			exitErr, ok := errors.AsType[*exec.ExitError](err)
+			if !ok || exitErr.ExitCode() != 3 {
 				t.Fatalf("hook error = %v, want exit code 3", err)
 			}
 			if listing := f.git(root, "worktree", "list", "--porcelain"); strings.Contains(listing, name) {
@@ -4483,12 +4483,12 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("Should join cancelled workers before rollback", func(t *testing.T) {
+	t.Run("Should join canceled workers before rollback", func(t *testing.T) {
 		t.Parallel()
 		f, _ := newCloneIntegrationFixture(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		checkoutPath := filepath.Join(f.worktreesRoot, "cancelled-clone-checkout")
+		checkoutPath := filepath.Join(f.worktreesRoot, "canceled-clone-checkout")
 		var active atomic.Int64
 		f.service.cloneFile = func(src, dst string) error {
 			if filepath.Base(dst) == "probe" {
@@ -4515,7 +4515,7 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			f.workspace.ID,
 			CreateOptions{
 				ProfileID: testWorktreeProfileID,
-				Name:      "CancelledClone",
+				Name:      "CanceledClone",
 				Path:      checkoutPath,
 				DonorPath: f.workspace.Root,
 			},
@@ -4536,11 +4536,11 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			"--porcelain",
 		); strings.Contains(
 			listing,
-			"cancelledclone",
+			"canceledclone",
 		) {
 			t.Fatal(listing)
 		}
-		if branches := f.git(f.workspace.Root, "branch", "--list", "cancelledclone"); branches != "" {
+		if branches := f.git(f.workspace.Root, "branch", "--list", "canceledclone"); branches != "" {
 			t.Fatal(branches)
 		}
 	})
