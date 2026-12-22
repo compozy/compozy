@@ -60,7 +60,35 @@ func TestBrowserCommands(t *testing.T) {
 			{"tab_id":"brw_e","group":{"order":1},"position":2},
 			{"tab_id":"brw_f","group":{"key":"operator","order":1},"position":9}
 		],"next_cursor":""}`
-		for _, mode := range []OutputFormat{OutputHuman, OutputJSON} {
+		for _, tc := range []struct {
+			mode   OutputFormat
+			limit  string
+			closed bool
+			want   []string
+		}{
+			{OutputHuman, "", false, []string{"brw_d", "brw_f", "brw_c", "brw_b", "brw_e", "brw_a"}},
+			{OutputHuman, "3", false, []string{"brw_d", "brw_f", "brw_c"}},
+			{OutputHuman, "3", true, []string{"brw_e", "brw_b", "brw_a"}},
+			{OutputJSON, "3", false, nil},
+		} {
+			args := []string{"browser", "list", "--workspace", "@user", "--session", "team",
+				"--cursor", "brw_0", "-o", string(tc.mode)}
+			if tc.limit != "" {
+				args = append(args, "--limit", tc.limit)
+			}
+			start, end := first, second
+			if tc.closed {
+				args = append(args, "--closed")
+				start = `{"tabs":[
+					{"tab_id":"brw_a","closed_at":"2026-12-22T12:00:02Z"},
+					{"tab_id":"brw_b","closed_at":"2026-12-22T12:00:03Z"},
+					{"tab_id":"brw_c","closed_at":"2026-12-22T12:00:01Z"}
+				],"next_cursor":"brw_c"}`
+				end = `{"tabs":[
+					{"tab_id":"brw_d","pinned":true,"closed_at":"2026-12-22T12:00:00Z"},
+					{"tab_id":"brw_e","closed_at":"2026-12-22T12:00:03Z"}
+				]}`
+			}
 			calls := 0
 			client := &daemonClient{
 				target: LocalClientTarget("/tmp/compozy.sock"),
@@ -72,27 +100,27 @@ func TestBrowserCommands(t *testing.T) {
 						return newHTTPResponse(http.StatusOK, `[]`), nil
 					case "/api/workspaces/@user/browsers":
 						q := r.URL.Query()
-						if q.Get("session_id") != "team" || q.Get("limit") != "3" {
+						if q.Get("session_id") != "team" || q.Get("limit") != tc.limit ||
+							(q.Get("closed") == "true") != tc.closed {
 							t.Fatal(q)
 						}
 						calls++
 						if calls == 1 && q.Get("cursor") == "brw_0" {
-							return newHTTPResponse(http.StatusOK, first), nil
+							return newHTTPResponse(http.StatusOK, start), nil
 						}
 						if calls == 2 && q.Get("cursor") == "brw_c" {
-							return newHTTPResponse(http.StatusOK, second), nil
+							return newHTTPResponse(http.StatusOK, end), nil
 						}
 					}
 					t.Fatalf("Unexpected request %s", r.URL)
 					return nil, nil
 				})},
 			}
-			out, _, err := executeRootCommand(t, newTestDeps(t, client), "browser", "list", "--workspace", "@user",
-				"--session", "team", "--limit", "3", "--cursor", "brw_0", "-o", string(mode))
+			out, _, err := executeRootCommand(t, newTestDeps(t, client), args...)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode == OutputJSON {
+			if tc.mode == OutputJSON {
 				var page browser.TabPage
 				if json.Unmarshal([]byte(out), &page) != nil || calls != 1 || page.NextCursor != "brw_c" ||
 					len(page.Tabs) != 3 || page.Tabs[0].TabID != "brw_a" || page.Tabs[2].TabID != "brw_c" {
@@ -101,10 +129,10 @@ func TestBrowserCommands(t *testing.T) {
 				continue
 			}
 			lines := strings.Split(strings.TrimSpace(out), "\n")
-			if calls != 2 || len(lines) != 7 {
-				t.Fatal(out)
+			if calls != 2 || len(lines) != len(tc.want)+1 {
+				t.Fatalf("%v made %d requests and printed %q", args, calls, out)
 			}
-			for i, id := range []string{"brw_d", "brw_f", "brw_c", "brw_b", "brw_e", "brw_a"} {
+			for i, id := range tc.want {
 				if !strings.HasPrefix(strings.TrimSpace(lines[i+1]), id) {
 					t.Fatal(out)
 				}
