@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"golang.org/x/text/cases"
@@ -64,8 +65,11 @@ func unacceptedCloneIdentities(
 }
 
 func clonePathsCollide(target string, entries []indexEntry) bool {
-	if _, err := os.Lstat(filepath.Join(target, ".GIT")); errors.Is(err, os.ErrNotExist) {
-		return false
+	// APFS ignores Unicode normalization even on volumes that keep case, so only Linux can skip the check.
+	if runtime.GOOS == "linux" {
+		if _, err := os.Lstat(filepath.Join(target, ".GIT")); errors.Is(err, os.ErrNotExist) {
+			return false
+		}
 	}
 	seen := make(map[string]bool)
 	spellings := make(map[string]string)
