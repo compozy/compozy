@@ -1,5 +1,6 @@
 import { findFrame, type Frame, type FrameTree } from "./frame-tree";
 import { GuestActivity } from "./guest-activity";
+import { GuestFence } from "./guest-fence";
 import type { GuestGestures } from "./guest-gestures";
 import type { BrowserChord } from "./browser-keymap";
 import { GuestInput } from "./guest-input";
@@ -41,9 +42,7 @@ type Emit = (type: string, data?: Record<string, unknown>) => void;
 export class GuestDriver {
   readonly #guest: WebContents;
   readonly #emit: Emit;
-  readonly #pending = new Set<Promise<unknown>>();
-  readonly #keys = new Map<string, Record<string, unknown>>();
-  readonly #buttons = new Map<string, Record<string, unknown>>();
+  readonly #fence: GuestFence;
   #pageBinding: Record<string, unknown> | undefined;
   #pageScript: Record<string, unknown> | undefined;
   readonly #documents = new Map<string, { loader: string; generation: number }>();
@@ -78,6 +77,7 @@ export class GuestDriver {
     this.#guest = guest;
     this.#emit = emit;
     if (reportsInput) this.#activity = new GuestActivity(emit);
+    this.#fence = new GuestFence((method, params) => guest.debugger.sendCommand(method, params));
     guest.debugger.attach("1.3");
     guest.debugger.on("message", (_event, method, params, session) => {
       if (this.#closed) return;
@@ -89,6 +89,8 @@ export class GuestDriver {
         this.#record(params.frame);
         if (!session && !params.frame.parentId) this.#documentChanged(params.frame.loaderId);
       }
+      if (method === "Page.javascriptDialogOpening") this.#fence.dialogOpened();
+      if (method === "Page.javascriptDialogClosed") this.#fence.dialogClosed();
       this.#emit("cdp_event", { method, params, cdp_session_id: session });
     });
     guest.on("devtools-opened", () => {
@@ -98,6 +100,8 @@ export class GuestDriver {
       this.#devTools = true;
       emit("devtools", { open: true });
       if (guest.debugger.isAttached()) guest.debugger.detach();
+      // Chromium closes the page dialog when the debugger detaches, and it reports no event.
+      this.#fence.dialogClosed();
     });
     guest.on("devtools-closed", () => {
       if (!this.#inspecting) return;
@@ -311,27 +315,11 @@ export class GuestDriver {
     this.#draining = true;
     this.#epoch = epoch;
     this.setAgentActive(writer.active === true, writer.human === true);
-    await Promise.allSettled(this.#pending);
+    await this.#fence.settle();
     if (this.#closed) return;
     try {
-      for (const key of this.#keys.values()) {
-        await this.#guest.debugger.sendCommand("Input.dispatchKeyEvent", {
-          ...key,
-          type: "keyUp",
-          modifiers: 0,
-        });
-      }
-      for (const mouse of this.#buttons.values()) {
-        await this.#guest.debugger.sendCommand("Input.dispatchMouseEvent", {
-          ...mouse,
-          type: "mouseReleased",
-          buttons: 0,
-        });
-      }
+      await this.#fence.release();
       if (this.#closed) return;
-      this.#keys.clear();
-      this.#buttons.clear();
-
       this.#emit("fence_drained", { epoch });
       this.#draining = false;
       if (this.#humanActive) this.#input.replay(this.#guest);
@@ -368,13 +356,13 @@ export class GuestDriver {
         if (this.#agentActive && mutation.test(command.method ?? "")) this.#gestures?.agentActed();
       }
       const pending = this.#execute(command);
-      if (command.expected_epoch) this.#pending.add(pending);
+      if (command.expected_epoch) this.#fence.add(pending);
       try {
         const result = await pending;
         this.#guard(command);
         this.#emit("cdp_reply", { request_id, result: result ?? {} });
       } finally {
-        this.#pending.delete(pending);
+        this.#fence.delete(pending);
       }
     } catch {
       // The relay cancels commands only after it accepts the fence. A rejected
@@ -449,6 +437,7 @@ export class GuestDriver {
     // The renderer can switch to Fill before the main frame acknowledges the clear.
     const clearMetrics = !session && method === "Emulation.clearDeviceMetricsOverride";
     if (clearMetrics) this.#lastMetrics = undefined;
+    if (params) this.#fence.record(method, params);
     const result: unknown = await debug.sendCommand(method, params, session);
     // Replay only the daemon's isolated page observer after a debugger detach.
     if (
@@ -467,16 +456,6 @@ export class GuestDriver {
       // Another client can set its own size for the page. The daemon needs the size of this guest.
       this.#size = "";
       this.#reportSize();
-    }
-    if (method === "Input.dispatchKeyEvent" && params) {
-      const key = String(params.code ?? params.key);
-      if (params.type === "keyUp") this.#keys.delete(key);
-      if (params.type === "keyDown" || params.type === "rawKeyDown") this.#keys.set(key, params);
-    }
-    if (method === "Input.dispatchMouseEvent" && params) {
-      const key = String(params.button);
-      if (params.type === "mouseReleased") this.#buttons.delete(key);
-      if (params.type === "mousePressed") this.#buttons.set(key, params);
     }
     return result;
   }
