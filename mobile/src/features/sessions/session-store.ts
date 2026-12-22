@@ -37,6 +37,7 @@ import type { QueuedPrompt } from "./composer/queued-prompts";
 import type { SendFeedback } from "./composer/send-feedback";
 import type { PromptOutbox, PromptOutboxView, SendOptions } from "./prompt-outbox";
 import { sessionOutbox, type SessionOutboxDeps } from "./session-outbox";
+import { shareLoadedEntries } from "./share-equal";
 import type { OutgoingPrompt } from "./transcript/outgoing-message";
 
 export interface SessionSnapshot {
@@ -277,7 +278,9 @@ export class SessionStore {
       const response = await this.deps.api.transcript(this.ref);
       if (!this.running) return;
       this.followMoves(response.entries);
-      this.setPages(reconcileTranscriptTail(this.pages, transcriptPageFromResponse(response)));
+      const entries = shareLoadedEntries(this.pages, response.entries);
+      const tail = transcriptPageFromResponse({ ...response, entries });
+      this.setPages(reconcileTranscriptTail(this.pages, tail));
     } catch (cause) {
       if (!this.running) return;
       this.refused(cause);
@@ -350,10 +353,11 @@ export class SessionStore {
     }
     this.reopenDelay = REOPEN_MIN_MS;
     this.dispatch({ type: "event", moveEvents: entriesSessionMoveEvents(payload.entries) });
+    const entries = shareLoadedEntries(this.pages, payload.entries);
     this.setPages(
       frame.kind === "snapshot"
-        ? applyTranscriptSnapshot(this.pages, frame.snapshot, frame.cursor)
-        : applyTranscriptDelta(this.pages, frame.delta, frame.cursor)
+        ? applyTranscriptSnapshot(this.pages, { ...frame.snapshot, entries }, frame.cursor)
+        : applyTranscriptDelta(this.pages, { ...frame.delta, entries }, frame.cursor)
     );
   }
 

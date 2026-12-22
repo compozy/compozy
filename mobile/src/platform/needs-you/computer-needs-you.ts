@@ -33,6 +33,14 @@ type Schemas = components["schemas"];
 export const WATCH_FALLBACK_MS = 4_000;
 /** One turn can change a session many times in a second. One report covers them. */
 const CHANGE_DELAY_MS = 300;
+/**
+ * The least time between two reports. A computer with agents at work reports changes all the time,
+ * and each report reads the requests of every computer. A change still shows within 5 seconds.
+ */
+export const REPORT_GAP_MS = 2_000;
+/** The wait before a second read of a transcript that did not have the request. It doubles. */
+const DETAILS_RETRY_MS = 1_000;
+const DETAILS_RETRY_MAX_MS = 30_000;
 /** The age at which a load reads the computers of the account again. */
 const COMPUTERS_MAX_AGE_MS = 8_000;
 const SESSION_LIMIT = 100;
@@ -72,6 +80,8 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
   const watchers = new Set<() => void>();
   /** A request never changes, so its transcript is read once. */
   const permissions = new Map<string, PermissionRequest>();
+  /** Requests that the newest transcript page did not have, with the time of their next read. */
+  const missing = new Map<string, { wait: number; readAt: number }>();
   let active: Watch | null = null;
   let endWatch: () => void = () => undefined;
 
@@ -112,6 +122,21 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     }
   }
 
+  /** `permissionOf` for the list. A transcript page is large, so a request without details waits. */
+  async function listedPermission(ref: SessionRef, interaction: PendingInteraction) {
+    const key = needsYouItemKey(ref.computerId, interaction);
+    const last = missing.get(key);
+    if (last && Date.now() < last.readAt) return permissions.get(key) ?? null;
+    const request = await permissionOf(ref, interaction);
+    if (request || interaction.kind !== PERMISSION_INTERACTION_KIND) {
+      missing.delete(key);
+      return request;
+    }
+    const wait = last ? Math.min(last.wait * 2, DETAILS_RETRY_MAX_MS) : DETAILS_RETRY_MS;
+    missing.set(key, { wait, readAt: Date.now() + wait });
+    return null;
+  }
+
   async function waitingSessions(computerId: string): Promise<SessionSummary[]> {
     const rows = new Map<string, SessionSummary>();
     let cursor: string | null = null;
@@ -141,7 +166,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
             workspaceId: session.workspace_id,
             sessionId: interaction.session_id,
           };
-          const request = await permissionOf(ref, interaction);
+          const request = await listedPermission(ref, interaction);
           if (request) requests.set(needsYouItemKey(id, interaction), request);
         })
       );
@@ -196,12 +221,18 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
   }
 
   let changeTimer: ReturnType<typeof setTimeout> | null = null;
+  let reportedAt = Number.NEGATIVE_INFINITY;
 
   function changed() {
-    changeTimer ??= setTimeout(() => {
-      changeTimer = null;
-      for (const watcher of watchers) watcher();
-    }, CHANGE_DELAY_MS);
+    const gap = reportedAt + REPORT_GAP_MS - Date.now();
+    changeTimer ??= setTimeout(
+      () => {
+        changeTimer = null;
+        reportedAt = Date.now();
+        for (const watcher of watchers) watcher();
+      },
+      Math.max(CHANGE_DELAY_MS, gap)
+    );
   }
 
   function startWatch() {
@@ -227,6 +258,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       for (const stream of watch.streams.values()) stream.close();
       watch.streams.clear();
       permissions.clear();
+      missing.clear();
     };
   }
 

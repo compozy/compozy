@@ -17,6 +17,7 @@ import type {
   SessionSummary,
   StreamHandlers,
   TranscriptFrame,
+  TranscriptMessagePart,
 } from "@/data/sessions";
 
 import { createDraftStorage } from "../composer/draft-storage";
@@ -157,6 +158,39 @@ describe("SessionStore transcript (US-013)", () => {
     expect(sessionScreenModel(store.getSnapshot(), "en").state).toMatchObject({
       connection: "live",
     });
+    stop();
+  });
+
+  it("Should keep the unchanged parts of a message when the computer sends it again", async () => {
+    const { store, stop, streams } = setup();
+    await advance(0);
+    const call = (toolCallId: string, state: string, extra = {}) => ({
+      type: "dynamic-tool",
+      toolCallId,
+      toolName: "Bash",
+      input: { command: "make build" },
+      state,
+      ...extra,
+    });
+    const show = (sequence: number, ...parts: TranscriptMessagePart[]) => {
+      const entry = { message: agentMessage("msg_2", parts), sequence, start_sequence: 20 };
+      // Each frame comes from JSON, so it has no object of an earlier frame.
+      streams[0]!.handlers.onEvent(JSON.parse(JSON.stringify(delta(entry))));
+      return store.getSnapshot().entries.at(-1)!.message.parts;
+    };
+    const running = call("tool_2", "input-available", { preliminary: true });
+    const first = show(21, call("tool_1", "output-available"), running, textPart("One"));
+    const next = show(
+      22,
+      call("tool_1", "output-available"),
+      call("tool_2", "output-available"),
+      textPart("One two")
+    );
+
+    expect(next[0]).toBe(first[0]);
+    // A changed part has the new values only, and the last snapshot stays as it was.
+    expect(next.slice(1)).toEqual([call("tool_2", "output-available"), textPart("One two")]);
+    expect(first[1]).toEqual(running);
     stop();
   });
 

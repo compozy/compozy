@@ -59,6 +59,11 @@ export function useSessionScreen(
     setRetrying(true);
     await store.connect().finally(() => setRetrying(false));
   }, [store]);
+  // The rows of the transcript get this function. A new one draws all of them again.
+  const forkAt = useCallback(
+    (messageId: string) => void fork({ computerId, workspaceId, sessionId }, { messageId }),
+    [computerId, fork, sessionId, workspaceId]
+  );
 
   return {
     /** Null while there is no session to act on. */
@@ -98,7 +103,7 @@ export function useSessionScreen(
       },
       composer: composer.props,
       onQuote: composer.onQuote,
-      onFork: canFork ? (messageId: string) => void fork(ref, { messageId }) : undefined,
+      onFork: canFork ? forkAt : undefined,
       forkDisabled: model.interactions.length > 0 || session.queued.length > 0,
     },
   };

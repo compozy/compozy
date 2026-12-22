@@ -9,6 +9,7 @@ import type { SessionRef, StreamHandlers, TranscriptPageData } from "@/data/sess
 import type { ComputerSnapshot } from "@/data/types";
 
 import {
+  REPORT_GAP_MS,
   WATCH_FALLBACK_MS,
   createComputerNeedsYouApi,
   type ComputerNeedsYouDeps,
@@ -185,6 +186,32 @@ describe("createComputerNeedsYouApi", () => {
     expect((await api.deviceNames()).get("dev_mac")).toBe("Maya's MacBook");
   });
 
+  it("Should wait longer before each new read of a transcript without the request", async () => {
+    jest.useFakeTimers();
+    try {
+      const { api, transcript } = setup();
+      transcript.mockResolvedValue({ entries: [] } as unknown as TranscriptPageData);
+      await api.list();
+      await api.list();
+      expect(transcript).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1_000);
+      await api.list();
+      await jest.advanceTimersByTimeAsync(1_000);
+      await api.list();
+      expect(transcript).toHaveBeenCalledTimes(2);
+
+      transcript.mockResolvedValue({
+        entries: fixturePermissionTranscript,
+      } as unknown as TranscriptPageData);
+      await jest.advanceTimersByTimeAsync(1_000);
+      const [studio] = await api.list();
+      const key = needsYouItemKey(online.computer.id, fixturePermission);
+      expect(studio?.permissions?.get(key)?.toolInput).toHaveProperty("command");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   describe("watch", () => {
     beforeEach(() => {
       jest.useFakeTimers();
@@ -219,6 +246,26 @@ describe("createComputerNeedsYouApi", () => {
       expect(streams[1]!.close).toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(WATCH_FALLBACK_MS);
       expect(streams).toHaveLength(2);
+    });
+
+    it("Should space the reports of a busy computer and lose no change", async () => {
+      const { api, streams } = setup();
+      const onChange = jest.fn();
+      const stop = api.watch(onChange);
+      await api.list();
+
+      for (let elapsed = 0; elapsed < 10_000; elapsed += 100) {
+        streams[0]!.handlers.onEvent();
+        await jest.advanceTimersByTimeAsync(100);
+      }
+      const reports = onChange.mock.calls.length;
+      expect(reports).toBeGreaterThanOrEqual(4);
+      expect(reports).toBeLessThanOrEqual(10_000 / REPORT_GAP_MS + 1);
+
+      // The last change has its own report.
+      await jest.advanceTimersByTimeAsync(REPORT_GAP_MS);
+      expect(onChange).toHaveBeenCalledTimes(reports + 1);
+      stop();
     });
   });
 });

@@ -4,7 +4,7 @@ import NativeBridge from "./CompozyBridgeModule";
 import {
   BridgeError,
   bodyToBytes,
-  decodeBase64,
+  computerResponse,
   decodeBridgeResponse,
   decodeUtf8,
   encodeBridgeRequest,
@@ -67,8 +67,7 @@ export function bridgeFetch(computerId: string): typeof fetch {
       if (cause instanceof Error && cause.name === "AbortError") throw cause;
       throw toBridgeError(cause);
     }
-    const response = decodeBridgeResponse(raw);
-    return toResponse(response.status, response.headers, decodeBase64(response.body));
+    return computerResponse(decodeBridgeResponse(raw));
   };
   return bridged as typeof fetch;
 }
