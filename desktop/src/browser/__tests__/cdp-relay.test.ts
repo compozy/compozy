@@ -2,6 +2,7 @@ import { session, dialog } from "electron";
 import { expect, it, onTestFinished, vi } from "vitest";
 
 import { CdpRelay } from "../cdp-relay";
+import type { DesktopCapability } from "../uds-transport";
 import { electronFixture, grant, policy, relayPeer, site } from "./browser-fixture";
 
 vi.mock("electron", () => ({
@@ -22,11 +23,11 @@ const purge = {
   purges: [{ partition: grant.partition, purge_id: "clear" }],
 };
 
-function fixture() {
+function fixture(capabilities: DesktopCapability[] = []) {
   const electron = electronFixture();
   vi.mocked(session.fromPartition).mockReturnValue(electron.session);
   const peer = relayPeer();
-  const relay = new CdpRelay(peer.stream, electron.productContents, []);
+  const relay = new CdpRelay(peer.stream, electron.productContents, [], capabilities);
   onTestFinished(() => relay.close());
   async function authorize(overrides: Record<string, unknown> = {}) {
     const pending = relay.authorize(grant.tab_id, grant.product_wc_id);
@@ -47,8 +48,8 @@ function fixture() {
   return { ...electron, ...peer, relay, authorize };
 }
 
-async function attached() {
-  const f = fixture();
+async function attached(capabilities?: DesktopCapability[]) {
+  const f = fixture(capabilities);
   f.receive(open);
   const approved = await f.authorize();
   expect(f.relay.attach(f.browserWindow, f.contents, approved)).toBe(true);
@@ -483,3 +484,23 @@ it.each(["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"])(
     expect(await f.next()).toMatchObject({ type: "detached", reason: "closed" });
   }
 );
+
+it("reports operator input only to a daemon that declared input_activity", async () => {
+  const current = await attached(["input_activity"]);
+  current.receive({ ...identity, type: "prepare_unload", request_id: "unload" });
+  expect(await current.next()).toEqual({
+    ...identity,
+    type: "input_activity",
+    request_id: "unload",
+    epoch: 1,
+    document: "",
+    typed: false,
+  });
+  current.receive({ ...identity, driver_gen: 2, type: "prepare_unload", request_id: "stale" });
+  expect(current.frames).toEqual([]);
+
+  const older = await attached();
+  older.guest.emit("before-mouse-event", { preventDefault: vi.fn() }, { type: "mouseWheel" });
+  older.receive({ ...identity, type: "prepare_unload", request_id: "unload" });
+  expect(older.frames).toEqual([]);
+});

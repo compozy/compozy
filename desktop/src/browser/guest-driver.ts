@@ -1,3 +1,4 @@
+import { GuestActivity } from "./guest-activity";
 import { GuestInput } from "./guest-input";
 import type { WebContents } from "electron";
 
@@ -27,6 +28,7 @@ interface Frame {
   id: string;
   securityOrigin: string;
   loaderId: string;
+  parentId?: string;
 }
 
 interface FrameTree {
@@ -60,6 +62,7 @@ export class GuestDriver {
   #awaitingFence = false;
   #closed = false;
   readonly #input: GuestInput;
+  readonly #activity: GuestActivity | undefined;
   #toolsRevision = 0;
   #inspecting = false;
   #navigating: string | undefined = "";
@@ -71,9 +74,11 @@ export class GuestDriver {
   #zoom: number | undefined;
   #lastMetrics: Record<string, unknown> | undefined;
 
-  constructor(guest: WebContents, emit: Emit) {
+  /** `reportsInput` is set when the daemon understands `input_activity`. */
+  constructor(guest: WebContents, emit: Emit, reportsInput = false) {
     this.#guest = guest;
     this.#emit = emit;
+    if (reportsInput) this.#activity = new GuestActivity(emit);
     guest.debugger.attach("1.3");
     guest.debugger.on("message", (_event, method, params, session) => {
       if (this.#closed) return;
@@ -81,7 +86,11 @@ export class GuestDriver {
         this.#reportSize();
         return;
       }
-      if (method === "Page.frameNavigated") this.#record(params.frame);
+      if (method === "Page.frameNavigated") {
+        this.#record(params.frame);
+        if (!session && !params.frame.parentId)
+          this.#activity?.documentChanged(params.frame.loaderId);
+      }
       this.#emit("cdp_event", { method, params, cdp_session_id: session });
     });
     guest.on("devtools-opened", () => {
@@ -106,7 +115,8 @@ export class GuestDriver {
       press => this.#draining || (press && this.#humanInput()),
       (key, meta) => {
         if (!this.#closed) emit("shortcut", { key, meta });
-      }
+      },
+      typed => this.#activity?.input(this.#epoch, typed)
     );
     guest.on("did-navigate", () => {
       if (this.#closed || this.#zoom === undefined) return;
@@ -146,6 +156,7 @@ export class GuestDriver {
       if (this.#closed || revision !== this.#toolsRevision) return;
       if (frameTree?.frame) {
         this.#record(frameTree.frame);
+        this.#activity?.documentChanged(frameTree.frame.loaderId);
         this.#emit("cdp_event", {
           method: "Page.frameNavigated",
           params: { frame: frameTree.frame },
@@ -244,6 +255,10 @@ export class GuestDriver {
     const generation = (previous?.generation ?? 0) + 1;
     this.#documents.set(frame.id, { loader: frame.loaderId, generation });
     return generation;
+  }
+
+  prepareUnload(request_id: string | undefined): void {
+    if (!this.#closed) this.#activity?.answer(this.#epoch, request_id);
   }
 
   #humanInput(): boolean {
@@ -451,6 +466,7 @@ export class GuestDriver {
   close(reason: "closed" | "crashed" | "disconnected" = "closed"): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#activity?.close();
     this.#emit("detached", { reason });
     if (!this.#guest.isDestroyed()) {
       if (this.#guest.debugger.isAttached()) this.#guest.debugger.detach();
