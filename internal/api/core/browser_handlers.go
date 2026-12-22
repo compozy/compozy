@@ -59,7 +59,8 @@ func browserError(c *gin.Context, err error) {
 }
 
 func browserInput(c *gin.Context) ([]byte, error) {
-	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch {
+	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut ||
+		c.Request.Method == http.MethodPatch {
 		if c.Request.Body == nil {
 			return nil, nil
 		}

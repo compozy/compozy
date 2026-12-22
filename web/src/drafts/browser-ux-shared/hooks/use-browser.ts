@@ -21,7 +21,10 @@ export function stripOrder(pages: readonly Page[], groups: readonly PageGroup[])
 function neighbour(order: readonly Page[], closing: ReadonlySet<string>, activeId: string): string {
   const at = order.findIndex(page => page.id === activeId);
   const next = order.slice(at + 1).find(page => !closing.has(page.id));
-  const previous = order.slice(0, at).findLast(page => !closing.has(page.id));
+  const previous = order
+    .slice(0, at)
+    .filter(page => !closing.has(page.id))
+    .at(-1);
   return (next ?? previous)?.id ?? "";
 }
 
