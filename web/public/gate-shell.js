@@ -155,7 +155,8 @@
       '[data-slot="os-window-surface"][data-app="browser"][data-shown]'
     );
     const slot = surface?.querySelector("[data-scroll-owner].size-full");
-    const id = /^\/browser\/([^/]+)/.exec(location.pathname)?.[1];
+    const id = /^\/browser\/([^/]+)/.exec(location.pathname)?.[1] ?? window.__gatePage;
+    window.__gatePage = id;
     const r = slot?.getBoundingClientRect();
     return {
       items: outbox.splice(0),

@@ -516,11 +516,11 @@ try {
   }));
   await shot("g3-input");
   await row("G3 baseline", () => typed(500));
-  await row("G3", async () => {
+  const together = async (name: string, id: string) => {
     let working = true;
     let actions = 0;
     const errors: string[] = [];
-    const before = probe.latest("main")!;
+    const before = probe.latest(name)!;
     const agent = (async () => {
       while (working) {
         for (const args of [
@@ -528,7 +528,7 @@ try {
           ["--action", "type", "--selector", "#field", "--text", "agent"],
         ]) {
           try {
-            await browser(["act", main.id, ...args]);
+            await browser(["act", id, ...args]);
             actions++;
           } catch (error) {
             errors.push(String(error).slice(0, 200));
@@ -541,7 +541,7 @@ try {
     working = false;
     await agent;
     await sleep(500);
-    const after = probe.latest("main")!;
+    const after = probe.latest(name)!;
     return {
       operator: operatorResult,
       agent: {
@@ -550,10 +550,14 @@ try {
         errorCount: errors.length,
         clicks: after.clicks - before.clicks,
         typed: after.value.length - before.value.length,
+        // Operator keys in the page are a failure in the other direction.
+        foreign: after.value.replaceAll("agent", "").slice(-80),
       },
     };
-  });
+  };
+  await row("G3", () => together("main", main.id));
   await shot("g3");
+  await row("G3 second", () => together("main", main.id));
   await row("G3 other app in front", async () => {
     const file = join(out, "front.jsonl");
     const other = Bun.spawn([native, "front"], { stdout: openSync(file, "a"), stderr: "ignore" });
@@ -635,6 +639,52 @@ try {
       await record("hidden-" + cycle);
     }
     return { documents: new Set(probe.beats("g5").map(beat => beat.document)).size };
+  });
+
+  await row("G3v", async () => {
+    const page = await open("beside");
+    await shell("go", { path: `/browser/${page.id}?workspace=${workspace}` });
+    await until("shown", async () => (await shell("state")).browserShown > 0, 8_000);
+    const windows: any[] = await cli(["window", "list", "--workspace", workspace]);
+    const pair = ["session", "browser"].map(name =>
+      windows.findLast(
+        entry =>
+          entry.app === name && (name === "session" || JSON.stringify(entry).includes(page.id))
+      )
+    );
+    if (!pair[0] || !pair[1]) throw new Error("windows " + JSON.stringify(windows).slice(0, 700));
+    await cli([
+      "layout",
+      "arrange",
+      "--workspace",
+      workspace,
+      "--desktop",
+      pair[0].desktop_id,
+      "--window",
+      pair[0].id,
+      "--window",
+      pair[1].id,
+      "--arrangement",
+      "horizontal",
+    ]);
+    await sleep(1_500);
+    await shell("go", { path: `/session/${operator}?workspace=${workspace}` });
+    await sleep(1_500);
+    const layout = await shell("focus");
+    await shot("g3v-start");
+    const input = await deliver("beside", page.id, () => shell("focus"));
+    const first = await together("beside", page.id);
+    await shot("g3v-first");
+    const second = await together("beside", page.id);
+    return {
+      shown: layout.browserShown,
+      windows: layout.windows,
+      inComposer: layout.inComposer,
+      rate: await rate("beside", 5_000),
+      input,
+      first,
+      second,
+    };
   });
 
   await row("G4", async () => {
