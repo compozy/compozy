@@ -395,43 +395,47 @@ test("Inspect 15 · read without interrupting the agent", async ({
   await appPage.context().grantPermissions(["clipboard-read", "clipboard-write"], {
     origin: new URL(runtime.url("/")).origin,
   });
+  // A reveal leaves the conversation in focus. Give the shortcut to the Browser window.
+  const tab = browserStripTab(c.browser, c.id);
+  await tab.getByRole("tab").click();
   await take(c);
   const before = (await c.list()).control;
   const overlay = c.browser.locator('[data-slot="browser-control-layer"]');
+  const shield = overlay.getByRole("button", { name: /Show how to take control/ });
   const observe = (step: string, expected: string, check: () => Promise<void>) =>
     walk.observe("Inspect 15" + step, expected, appPage, async () => {
       await check();
       expect((await c.list()).control).toMatchObject({ owner: before.owner, epoch: before.epoch });
     });
-  await overlay.hover();
-  await appPage.mouse.wheel(0, 180);
   await observe("a", "Wheel input scrolls the page without a control change.", async () => {
-    await expect(browserStripTab(c.browser, c.id)).toContainText("Scrolled");
+    await expect(c.browser.getByText("You can scroll, find, zoom and copy.")).toBeVisible();
+    await shield.hover({ timeout: 10_000 });
+    await appPage.mouse.wheel(0, 180);
+    await expect(tab).toContainText("Scrolled");
   });
-  await appPage.keyboard.press("ControlOrMeta+f");
-  const find = c.browser.getByLabel("Find on page", { exact: true });
-  await find.fill("Invoice total");
   await observe("b", "Find reports one match and the agent retains control.", async () => {
+    await appPage.keyboard.press("ControlOrMeta+f");
+    const find = c.browser.getByLabel("Find on page", { exact: true });
+    await expect(find).toBeFocused();
+    await find.fill("Invoice total", { timeout: 10_000 });
     await expect(c.browser.getByRole("status").filter({ hasText: "1/1" })).toBeVisible();
   });
-  await find.press("Escape");
-  await c.browser.getByRole("button", { name: "More", exact: true }).click();
-  await appPage.getByRole("button", { name: "Zoom in", exact: true }).click();
+  await appPage.keyboard.press("Escape");
   await observe("c", "Zoom increases without a transfer.", async () => {
+    await c.browser.getByRole("button", { name: "More", exact: true }).click({ timeout: 10_000 });
+    await appPage.getByRole("button", { name: "Zoom in", exact: true }).click({ timeout: 10_000 });
     await expect(
       appPage.getByRole("menu").getByRole("button", { name: "Reset zoom", exact: true })
     ).toHaveText(/^1[1-9]\d%$/);
   });
   await appPage.keyboard.press("Escape");
-  toolOutput(await c.agent.call("act", { tab_id: c.id, action: "click", selector: "#select" }));
-  // The agent selected the paragraph. A right click asks the page for its selection menu.
-  const shield = overlay.getByRole("button", { name: /Show how to take control/ });
-  await clickBrowserRow(shield, 1, { button: "right" });
-  await appPage.getByRole("menuitem", { name: "Copy", exact: true }).click();
   await observe(
     "d",
     "The clipboard contains the selection and control stays with the agent.",
     async () => {
+      toolOutput(await c.agent.call("act", { tab_id: c.id, action: "click", selector: "#select" }));
+      await clickBrowserRow(shield, 1, { button: "right", timeout: 10_000 });
+      await appPage.getByRole("menuitem", { name: "Copy", exact: true }).click({ timeout: 10_000 });
       await expect
         .poll(() => appPage.evaluate(() => navigator.clipboard.readText()))
         .toBe("Invoice total");
