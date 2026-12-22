@@ -110,6 +110,7 @@ export function BrowserViewportState({
   return (
     <Empty
       className="size-full bg-canvas"
+      titleAs="h2"
       icon={icons[state] ?? Globe}
       title={title ?? titles[state]({}, { locale })}
       description={code ? loadFailureMessages[code]({}, { locale }) : (description ?? fallback)}

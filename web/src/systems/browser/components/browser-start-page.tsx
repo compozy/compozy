@@ -76,6 +76,7 @@ export function BrowserStartPage(props: StartProps) {
   if (props.noProject)
     return (
       <Empty
+        titleAs="h2"
         icon={Globe}
         title={m.browser_choose_a_project_to_use_browser({}, { locale })}
         action={
