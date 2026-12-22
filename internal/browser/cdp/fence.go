@@ -1,10 +1,12 @@
 package cdp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -194,11 +196,14 @@ type Session struct {
 type inputKey struct{ session, kind, name string }
 type release struct {
 	dialog     *inputDialog
-	deferred   bool
+	deferred   uint64  // First release request ID, or zero while the input is still down.
 	Type       string  `json:"type"`
 	Key        string  `json:"key,omitempty"`
 	Code       string  `json:"code,omitempty"`
 	WindowsKey int     `json:"windowsVirtualKeyCode,omitempty"`
+	Modifiers  int     `json:"modifiers,omitempty"`
+	ClickCount int     `json:"clickCount,omitempty"`
+	Buttons    int     `json:"buttons,omitempty"`
 	Button     string  `json:"button,omitempty"`
 	X          float64 `json:"x"`
 	Y          float64 `json:"y"`
@@ -261,18 +266,14 @@ func (s *Session) recordInput(r *request, blocked bool) {
 	p := msg.Params
 	key := inputKey{r.session, r.method, p.Button}
 	if r.method == "Input.dispatchKeyEvent" {
-		key.name = p.Code
-		if key.name == "" {
-			key.name = p.Key
-		}
+		key.name = cmp.Or(p.Code, p.Key)
 	}
 	if blocked {
-		// The pipe saw the dialog before the tab. Only a press already
-		// sent to this session needs a release after the answer.
-		if held, ok := s.held[key]; ok && held.Type == p.Type {
-			held.deferred = true
-			held.X, held.Y = p.X, p.Y
-			s.held[key] = held
+		// Only a press sent to this session needs a release. Keep the
+		// first matching release in its original position.
+		if held, ok := s.held[key]; ok && held.Type == p.Type && held.deferred == 0 {
+			p.deferred = r.id
+			s.held[key] = p
 		}
 		return
 	}
@@ -426,6 +427,7 @@ func (s *Session) stoppedForDialog(stalled []*request) bool {
 func (s *Session) releaseHeld(ctx context.Context, held map[inputKey]release) error {
 	var failure error
 	for key, p := range held {
+		p.Modifiers, p.ClickCount, p.Buttons = 0, 0, 0
 		// The callback takes the tab lock. Never call it under the client lock.
 		if !p.afterDialog(key.kind) {
 			r := &request{ctx: ctx, scope: s, session: key.session, method: key.kind, fenceRelease: &key}
@@ -437,7 +439,8 @@ func (s *Session) releaseHeld(ctx context.Context, held map[inputKey]release) er
 				s.client.mu.Unlock()
 				if !current.afterDialog(key.kind) {
 					// The wire event can precede the tab's cancellation callback.
-					current.deferred = true
+					current.deferred = cmp.Or(current.deferred, r.id)
+					current.Modifiers, current.ClickCount, current.Buttons = 0, 0, 0
 					current.dialog = nil
 					s.client.mu.Lock()
 					if _, ok := s.held[key]; ok {
@@ -461,19 +464,16 @@ func (s *Session) releaseDeferred(ctx context.Context, sid string, epoch uint64)
 	s.client.mu.Lock()
 	due := maps.Clone(s.held)
 	s.client.mu.Unlock()
-	for key, p := range due {
-		if key.session != sid || !p.deferred {
+	keys := slices.SortedFunc(maps.Keys(due), func(a, b inputKey) int {
+		return cmp.Compare(due[a].deferred, due[b].deferred)
+	})
+	for _, key := range keys {
+		p := due[key]
+		if key.session != sid || p.deferred == 0 {
 			continue
 		}
-		r := &request{
-			ctx:          ctx,
-			scope:        s,
-			session:      sid,
-			epoch:        epoch,
-			method:       key.kind,
-			mutation:     true,
-			fenceRelease: &key,
-		}
+		r := &request{ctx: ctx, scope: s, session: sid, epoch: epoch, method: key.kind, mutation: true}
+		r.fenceRelease = &key
 		if err := s.send(r, p, nil); errors.Is(err, ErrInputInterrupted) {
 			return nil
 		} else if err != nil {

@@ -298,7 +298,9 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 	target := actionTarget{node: n, call: func(method string, p any) error {
 		err := t.dispatchInput(ctx, n.CDPSessionID, epoch, method, p)
 		if errors.Is(err, errInputOpenedDialog) {
-			t.deferDialogRelease(n.CDPSessionID, epoch, method, p)
+			if releaseErr := t.deferDialogRelease(n.CDPSessionID, epoch, method, p); releaseErr != nil {
+				return releaseErr
+			}
 		}
 		return err
 	}}
