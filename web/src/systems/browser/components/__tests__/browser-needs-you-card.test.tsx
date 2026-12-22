@@ -36,9 +36,9 @@ describe("BrowserNeedsYouCard", () => {
     expect(
       screen.getByText("Checkout reviewer needs you to sign in to staging.shop.example")
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/It compares the staging checkout with your branch\. Expires in \d+ min\./)
-    ).toBeInTheDocument();
+    expect(screen.getByRole("region")).toHaveTextContent(
+      /It compares the staging checkout with your branch\. Expires in \d+ min\./
+    );
     await userEvent.click(screen.getByRole("button", { name: "Open tab" }));
     expect(onOpenTab).toHaveBeenCalledOnce();
     expect(onDecline).not.toHaveBeenCalled();
