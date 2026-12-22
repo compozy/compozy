@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"testing"
@@ -20,11 +21,21 @@ type loginTestSessions struct {
 	SessionManager
 	wake    monitorWakeManagerStub
 	commits []store.SessionAttentionCommit
-	parents []string
+	browserLoginAttentionPublisher
 }
 
-func (s *loginTestSessions) PublishBrowserLoginAttention(_ context.Context, parent *session.Info, _ time.Time) {
-	s.parents = append(s.parents, parent.ID)
+func (s *loginTestSessions) listen(t *testing.T, a browser.Actor) <-chan session.CatalogEvent {
+	t.Helper()
+	catalog := new(session.Manager)
+	events, cancel, err := catalog.SubscribeSessionCatalogEvents(t.Context(), session.CatalogScope{
+		ReadScope: store.ReadScope{ProfileID: a.ProfileID}, WorkspaceID: a.WorkspaceID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cancel)
+	s.browserLoginAttentionPublisher = catalog
+	return events
 }
 
 type loginTestPage struct{ monitorTestPage }
@@ -296,6 +307,7 @@ func TestBrowserLoginBridge(t *testing.T) {
 				},
 			},
 		}
+		events := sessions.listen(t, a)
 		state := bootState{registry: db, sessions: sessions}
 		var cfg browser.ServiceConfig
 		state.configureLogin(&cfg)
@@ -309,7 +321,7 @@ func TestBrowserLoginBridge(t *testing.T) {
 		if err := cfg.Login.Attention.NotifyLogin(ctx, a, r); err != nil {
 			t.Fatal(err)
 		}
-		if len(sessions.parents) != 0 || len(sessions.commits) != 1 ||
+		if len(events) != 0 || len(sessions.commits) != 1 ||
 			sessions.commits[0].After.PendingClarifyCount != 1 ||
 			sessions.commits[0].Interaction.Payload.Resource != "/browser/brw_login" {
 			t.Fatal("Missing browser attention target.")
@@ -380,6 +392,21 @@ func TestBrowserLoginBridge(t *testing.T) {
 			t.Fatal(err)
 		}
 		sessions := &loginTestSessions{}
+		events := sessions.listen(t, child)
+		requireParentEvent := func() {
+			t.Helper()
+			select {
+			case ev := <-events:
+				if ev.Name != session.CatalogEventNameAttention || ev.SessionID != "parent" ||
+					ev.Attention == nil || ev.Attention.SessionID != "parent" ||
+					ev.Attention.Class != session.AttentionNeedsYou || ev.Attention.To != session.BadgeWaitingForInput ||
+					ev.ProfileID != profile || ev.WorkspaceID != ws || len(events) != 0 {
+					t.Fatalf("parent event = %+v, additional events = %d", ev, len(events))
+				}
+			default:
+				t.Fatal("the sign-in did not reach the parent catalog")
+			}
+		}
 		sessions.wake.statusFn = func(_ context.Context, id string) (*session.Info, error) {
 			info := &session.Info{ID: id, ProfileID: profile, WorkspaceID: ws, State: session.StateActive}
 			switch id {
@@ -415,6 +442,9 @@ func TestBrowserLoginBridge(t *testing.T) {
 			OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return loginTestPage{}, nil },
 		}
 		state.configureLogin(&cfg)
+		remoteCtx, endRemote := context.WithCancel(ctx)
+		defer endRemote()
+		cfg.Runtime.Remote = func(c context.Context) bool { return c == remoteCtx }
 		m := browser.NewService(&cfg)
 		defer func() {
 			if err := m.Shutdown(ctx); err != nil {
@@ -432,17 +462,22 @@ func TestBrowserLoginBridge(t *testing.T) {
 		if _, err := m.RequestLogin(ctx, child, tab.TabID, browser.LoginRequest{Reason: "Duplicate"}); err == nil {
 			t.Fatal("accepted duplicate request")
 		}
-		if len(sessions.parents) != 1 || sessions.parents[0] != "parent" || len(sessions.commits) != 1 ||
+		requireParentEvent()
+		if len(sessions.commits) != 1 ||
 			sessions.commits[0].Before.PendingClarifyCount != 1 || sessions.commits[0].After.PendingClarifyCount != 2 {
-			t.Fatalf("parent notifications = %v, commits = %+v", sessions.parents, sessions.commits)
+			t.Fatalf("child interactions = %+v", sessions.commits)
 		}
 		list := func(a browser.Actor, home string) []browser.PendingLogin {
 			t.Helper()
-			page, err := m.ListPendingLogins(ctx, a, browser.LoginListRequest{SessionID: home})
+			input, err := json.Marshal(browser.LoginListRequest{SessionID: home})
 			if err != nil {
 				t.Fatal(err)
 			}
-			return page.Requests
+			raw, err := m.Execute(ctx, a, "login-list", "", input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return raw.(browser.LoginPage).Requests
 		}
 		for _, a := range []browser.Actor{op, child} {
 			requests := list(a, "parent")
@@ -454,6 +489,17 @@ func TestBrowserLoginBridge(t *testing.T) {
 				requests[0].Tab.HomeSessionID != "" {
 				t.Fatalf("pending requests = %+v", requests)
 			}
+		}
+		device := op
+		device.IsOperator = false
+		device.ID = "viewer"
+		query := browser.LoginListRequest{SessionID: "parent"}
+		if _, err := m.ListPendingLogins(ctx, device, query); err == nil {
+			t.Fatal("a local caller without operator access read the request")
+		}
+		remote, err := m.ListPendingLogins(remoteCtx, device, query)
+		if err != nil || len(remote.Requests) != 1 || remote.Requests[0].ID != r.ID {
+			t.Fatalf("remote request = %+v, %v", remote, err)
 		}
 		other := child
 		other.ID = "other"
@@ -478,14 +524,15 @@ func TestBrowserLoginBridge(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		if len(list(op, "parent")) != 0 || len(sessions.parents) != 1 || len(sessions.commits) != 2 ||
+		if len(list(op, "parent")) != 0 || len(events) != 0 || len(sessions.commits) != 2 ||
 			sessions.commits[1].Interaction.SessionID != child.ID || sessions.commits[1].After.PendingClarifyCount != 1 {
 			t.Fatal("the answer changed the parent or the unrelated question")
 		}
 		next, err := m.RequestLogin(ctx, child, tab.TabID, browser.LoginRequest{Reason: "Second sign-in"})
-		if err != nil || len(sessions.parents) != 2 {
-			t.Fatalf("second sign-in = %+v, %v, notifications = %v", next, err, sessions.parents)
+		if err != nil {
+			t.Fatal(err)
 		}
+		requireParentEvent()
 		if err := m.Close(ctx, op, tab.TabID); err != nil {
 			t.Fatal(err)
 		}
@@ -495,9 +542,9 @@ func TestBrowserLoginBridge(t *testing.T) {
 		}
 		row, err := db.GetBrowserLoginRequest(ctx, profile, next.ID)
 		if err != nil || row.Status != "tab_closed" || row.CloseReason != string(browser.CloseByUser) ||
-			len(list(op, "parent")) != 0 || len(sessions.parents) != 2 || len(sessions.commits) != 4 ||
+			len(list(op, "parent")) != 0 || len(events) != 0 || len(sessions.commits) != 4 ||
 			sessions.commits[3].After.PendingClarifyCount != 1 {
-			t.Fatalf("closed receipt = %+v, %v, notifications = %v", row, err, sessions.parents)
+			t.Fatalf("closed receipt = %+v, %v, extra notifications = %d", row, err, len(events))
 		}
 	})
 	t.Run("Should isolate grants and revoke them on secret deletion", func(t *testing.T) {
