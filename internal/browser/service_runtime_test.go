@@ -1064,6 +1064,56 @@ func TestServiceRuntime(t *testing.T) {
 		_, err = m.Get(ctx, user, second.TabID)
 		requireCloseReason(t, err, CloseProfileCleared)
 	})
+	t.Run(
+		"Should refresh the catalog when a peer appears during reopen and stop if it stays absent",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			m, a, _, _ := runtimeService(t)
+			tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+			requireOK(t, err)
+			db, _, err := m.storage(ctx, a)
+			requireOK(t, err)
+			peer, err := db.GetBrowserTab(ctx, a.ProfileID, tab.TabID)
+			requireOK(t, err)
+			requireOK(t, m.Close(ctx, a, tab.TabID))
+			m.cleanup.Wait()
+
+			// A second tab takes the closed tab's position after the first catalog read.
+			peer.ID = newTabID()
+			d, err := dormantFromRow(a, peer)
+			requireOK(t, err)
+			reads := 0
+			savePeer := false
+			var saveErr error
+			m.cfg.Runtime.Catalog = reopenProfileCatalog{
+				ProfileCatalog: m.cfg.Runtime.Catalog,
+				afterRead: func() {
+					reads++
+					if reads == 1 {
+						m.mu.Lock()
+						m.dormant[peer.ID] = d
+						m.mu.Unlock()
+					}
+					if savePeer {
+						savePeer = false
+						saveErr = db.SaveBrowserTab(ctx, peer, true)
+					}
+				},
+			}
+			_, err = m.Reopen(ctx, a, tab.TabID, ReopenRequest{})
+			requireCode(t, err, ErrorCodeTabNotFound)
+			if reads != 3 {
+				t.Fatalf("Got %d catalog reads for an absent peer, want 3.", reads)
+			}
+			savePeer = true
+			_, err = m.Reopen(ctx, a, tab.TabID, ReopenRequest{})
+			requireOK(t, saveErr)
+			requireOK(t, err)
+			requireGroupPositions(t, m, a, tab.TabID, peer.ID)
+		},
+	)
 	t.Run("Should retire a reopened tab when profile clear starts after the profile read", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

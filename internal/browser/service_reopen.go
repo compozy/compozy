@@ -190,6 +190,7 @@ func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r Reop
 	release := m.closeFenceLocked(a)
 	m.mu.Unlock()
 	defer func() { m.mu.Lock(); release(); m.mu.Unlock() }()
+	peerRetries := 2
 	for {
 		catalog, err := m.closedCatalog(ctx, a, db)
 		if err != nil {
@@ -218,6 +219,11 @@ func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r Reop
 		m.mu.Unlock()
 		peers, err := catalog.peerRows(changes[1:])
 		if err != nil {
+			// A peer can become visible after the catalog read. Refresh its life and position together.
+			if peerRetries > 0 && errors.Is(err, missingTab()) {
+				peerRetries--
+				continue
+			}
 			return TabSnapshot{}, err
 		}
 		if err = db.ReopenBrowserTab(ctx, row, peers); errors.Is(err, workspacedb.ErrBrowserRevision) {
