@@ -77,7 +77,9 @@ export class GuestDriver {
     this.#guest = guest;
     this.#emit = emit;
     if (reportsInput) this.#activity = new GuestActivity(emit);
-    this.#fence = new GuestFence((method, params) => guest.debugger.sendCommand(method, params));
+    this.#fence = new GuestFence((method, params) =>
+      this.#input.command(params.type, () => guest.debugger.sendCommand(method, params))
+    );
     guest.debugger.attach("1.3");
     guest.debugger.on("message", (_event, method, params, session) => {
       if (this.#closed) return;
@@ -440,7 +442,9 @@ export class GuestDriver {
     const clearMetrics = !session && method === "Emulation.clearDeviceMetricsOverride";
     if (clearMetrics) this.#lastMetrics = undefined;
     if (params) this.#fence.record(method, params);
-    const result: unknown = await debug.sendCommand(method, params, session);
+    const result = await this.#input.command(params?.type, () =>
+      debug.sendCommand(method, params, session)
+    );
     // Replay only the daemon's isolated page observer after a debugger detach.
     if (
       !session &&

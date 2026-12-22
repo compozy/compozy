@@ -76,9 +76,17 @@ function dragging(mouse: Electron.MouseInputEvent): boolean {
   return mouse.modifiers?.some(name => /button/iu.test(name)) ?? false;
 }
 
+const commandEvents = new Map<unknown, Electron.MouseInputEvent["type"]>([
+  ["mousePressed", "mouseDown"],
+  ["mouseReleased", "mouseUp"],
+  ["mouseMoved", "mouseMove"],
+]);
+
 // Keep both halves of a press while a takeover releases the previous writer's keys.
 export class GuestInput {
   readonly #pending: { input: Input; delivers: DeliveredInput | undefined }[] = [];
+  /** Mouse events of debugger commands that did not arrive yet. */
+  readonly #commands = new Set<{ type: Electron.MouseInputEvent["type"] }>();
   readonly #host: GuestInputHost;
   #replaying = false;
   constructor(guest: WebContents, host: GuestInputHost) {
@@ -125,7 +133,7 @@ export class GuestInput {
       }
     });
     guest.on("before-mouse-event", (event, mouse) => {
-      if (this.#replaying) return;
+      if (this.#replaying || this.#fromCommand(mouse)) return;
       if (locked()) {
         event.preventDefault();
         return;
@@ -144,6 +152,29 @@ export class GuestInput {
       if (press) this.#enqueue({ ...mouse }, delivers);
       else if (mouse.type === "mouseUp") this.#enqueue({ ...mouse });
     });
+  }
+
+  /**
+   * Electron reports the mouse of a debugger command as input of the operator, without a mark. If
+   * the guest stops that event, Chromium still answers the command with success.
+   */
+  async command(type: unknown, send: () => Promise<unknown>): Promise<unknown> {
+    const event = commandEvents.get(type);
+    if (!event) return send();
+    const command = { type: event };
+    this.#commands.add(command);
+    try {
+      return await send();
+    } finally {
+      this.#commands.delete(command);
+    }
+  }
+
+  /** Each command lets one event of its type through. */
+  #fromCommand({ type }: Electron.MouseInputEvent): boolean {
+    for (const command of this.#commands)
+      if (command.type === type) return this.#commands.delete(command);
+    return false;
   }
 
   /** `delivers` is set for a press only. */

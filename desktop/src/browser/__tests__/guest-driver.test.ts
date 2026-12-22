@@ -321,6 +321,36 @@ it.each([
   });
 });
 
+it("lets the mouse of a command through while the operator's mouse is locked", async () => {
+  const events = { mousePressed: "mouseDown", mouseReleased: "mouseUp", mouseMoved: "mouseMove" };
+  const stopped: string[] = [];
+  const mouse = (type: string, from: string) =>
+    contents.emit("before-mouse-event", { preventDefault: () => stopped.push(from) }, { type });
+  // Electron reports the mouse event of a command before Chromium answers the command.
+  const { driver, contents, emit } = makeGuest(async (_method, params) => {
+    mouse(events[(params as { type: keyof typeof events }).type], "command");
+  });
+  const act = (type: string) =>
+    driver.call({
+      ...command,
+      method: "Input.dispatchMouseEvent",
+      params: { type, button: "left", x: 1, y: 2 },
+      expected_epoch: 2,
+    });
+  await driver.drain(2, { active: true });
+  await act("mouseMoved");
+  await act("mousePressed");
+  mouse("mouseMove", "operator");
+  mouse("mouseDown", "operator");
+  expect(stopped).toEqual(["operator", "operator"]);
+
+  // The fence also ends the press of the agent with a command.
+  await driver.drain(3, { human: true });
+  expect(stopped).toHaveLength(2);
+  expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 3 });
+  expect(emit).not.toHaveBeenCalledWith("human_input", expect.anything());
+});
+
 it("delivers the first free press once after the daemon confirms a human writer", async () => {
   const send = vi.fn().mockResolvedValue(undefined);
   const { driver, contents, emit } = makeGuest(send);

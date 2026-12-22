@@ -87,6 +87,8 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 20. Have the agent press a button that opens an alert as the button goes down. Leave the alert open.
     Select **Take control** and verify that you own the tab. Answer the alert.
     Verify that the page receives one release of the button and that no button stays pressed.
+21. Take control and stop. When the time ends, have the agent press the button on the visible page.
+    Verify that the page registers exactly one press and that the agent keeps control.
 
 ## Check the previous desktop app with the new daemon
 
