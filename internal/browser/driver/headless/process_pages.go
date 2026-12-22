@@ -11,38 +11,100 @@ import (
 	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
+// Chromium can send the attachment before or after the create reply. Match
+// both by target ID, even when multiple drivers create pages concurrently.
 type pageClaims struct {
-	mu      sync.Mutex
-	created map[string]bool
+	mu       sync.Mutex
+	creating int
+	pending  map[string]*pageClaim
 }
 
-func (p *process) createPage(ctx context.Context, params map[string]any) (string, error) {
-	// The pipe can deliver the attachment before the create reply. Only the
-	// process observer waits for this lock. The CDP reader delivers both.
-	p.pages.mu.Lock()
-	defer p.pages.mu.Unlock()
+type pageClaim struct {
+	ready   chan struct{}
+	session string
+	created bool
+}
+
+func (c *pageClaims) begin() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pending == nil {
+		c.pending = make(map[string]*pageClaim)
+	}
+	c.creating++
+}
+
+func (c *pageClaims) finish(id string) *pageClaim {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.creating--
+	var claim *pageClaim
+	if id != "" {
+		claim = c.pending[id]
+		if claim == nil {
+			claim = &pageClaim{ready: make(chan struct{}), created: true}
+			c.pending[id] = claim
+		} else {
+			claim.created = true
+			delete(c.pending, id)
+			close(claim.ready)
+		}
+	}
+	if c.creating == 0 {
+		// Any remaining early attachments have no matching create reply.
+		for target, other := range c.pending {
+			if !other.created {
+				delete(c.pending, target)
+				close(other.ready)
+			}
+		}
+	}
+	return claim
+}
+
+func (c *pageClaims) attach(id, session string) *pageClaim {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if claim := c.pending[id]; claim != nil {
+		if claim.created {
+			claim.session = session
+			delete(c.pending, id)
+			close(claim.ready)
+		}
+		return claim
+	}
+	if c.creating == 0 {
+		return nil
+	}
+	claim := &pageClaim{ready: make(chan struct{}), session: session}
+	c.pending[id] = claim
+	return claim
+}
+
+func (p *process) createPage(ctx context.Context, params map[string]any) (string, string, error) {
+	p.pages.begin()
 	var result struct {
 		ID string `json:"targetId"`
 	}
 	if err := p.client.Call(ctx, "", 0, "Target.createTarget", params, &result); err != nil {
-		return "", err
+		p.pages.finish("")
+		return "", "", err
 	}
-	if result.ID == "" {
-		return "", errors.New("missing Chromium page target")
+	claim := p.pages.finish(result.ID)
+	if claim == nil {
+		return "", "", errors.New("missing Chromium page target")
 	}
-	if p.pages.created == nil {
-		p.pages.created = make(map[string]bool)
+	select {
+	case <-claim.ready:
+		return result.ID, claim.session, nil
+	case <-p.client.Done():
+		return result.ID, "", cdp.ErrDisconnected
+	case <-ctx.Done():
+		p.pages.mu.Lock()
+		delete(p.pages.pending, result.ID)
+		p.pages.mu.Unlock()
+		return result.ID, "", ctx.Err()
 	}
-	p.pages.created[result.ID] = true
-	return result.ID, nil
-}
-
-func (c *pageClaims) take(id string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	created := c.created[id]
-	delete(c.created, id)
-	return created
 }
 
 func (p *process) closeTarget(ctx context.Context, target string) error {
@@ -60,55 +122,96 @@ func (p *process) watchPages(ctx context.Context) error {
 	return nil
 }
 
-func (p *process) observePages(ctx context.Context, events <-chan cdp.Event) {
-	owned := make(map[string]string)
-	slots := make(chan struct{}, 4)
-	disposition := "unknown"
-	for event := range events {
-		if event.Method == "Page.frameRequestedNavigation" {
-			// TargetInfo omits disposition. This hint is for diagnostics only.
-			var nav struct{ Disposition string }
-			if json.Unmarshal(event.Params, &nav) == nil &&
-				(nav.Disposition == "newTab" || nav.Disposition == "newWindow") {
-				disposition = nav.Disposition
-			}
-			continue
+type pageEvent struct {
+	attachment
+	claim               *pageClaim
+	parent, disposition string
+	detached            bool
+}
+
+type pageQueue struct {
+	pending     []pageEvent
+	disposition string
+}
+
+func (q *pageQueue) receive(claims *pageClaims, event cdp.Event) {
+	switch event.Method {
+	case "Page.frameRequestedNavigation":
+		// TargetInfo omits disposition. This hint is for diagnostics only.
+		var nav struct{ Disposition string }
+		if json.Unmarshal(event.Params, &nav) == nil &&
+			(nav.Disposition == "newTab" || nav.Disposition == "newWindow") {
+			q.disposition = nav.Disposition
 		}
-		if a, unclaimed := p.pages.observe(owned, event); unclaimed {
-			hint := disposition
-			disposition = "unknown"
-			slots <- struct{}{}
-			p.workers.Go(func() {
-				defer func() { <-slots }()
-				p.closeUnclaimedPage(ctx, a, hint)
-			})
+	case targetAttachedEvent, targetDetachedEvent:
+		item := pageEvent{parent: event.SessionID, detached: event.Method == targetDetachedEvent}
+		if json.Unmarshal(event.Params, &item.attachment) != nil || item.Session == "" {
+			return
+		}
+		if !item.detached && item.parent == "" {
+			item.disposition, q.disposition = q.disposition, "unknown"
+			item.claim = claims.attach(item.Target.ID, item.Session)
+		}
+		q.pending = append(q.pending, item)
+	}
+}
+
+// A slow CDP command must never stop the process subscriber. Keep only target
+// metadata in pipe order, so an opener always precedes its child.
+func (p *process) observePages(ctx context.Context, events <-chan cdp.Event) {
+	queue := make(chan pageEvent)
+	p.workers.Go(func() { p.assignPages(ctx, queue) })
+	defer close(queue)
+	q := pageQueue{disposition: "unknown"}
+	for events != nil || len(q.pending) != 0 {
+		var send chan<- pageEvent
+		var next pageEvent
+		if len(q.pending) != 0 {
+			send, next = queue, q.pending[0]
+		}
+		select {
+		case send <- next:
+			q.pending[0] = pageEvent{}
+			q.pending = q.pending[1:]
+		case event, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+			q.receive(&p.pages, event)
 		}
 	}
 }
 
-func (c *pageClaims) observe(owned map[string]string, event cdp.Event) (attachment, bool) {
-	var a attachment
-	if event.Method != targetAttachedEvent && event.Method != targetDetachedEvent {
-		return a, false
-	}
-	if json.Unmarshal(event.Params, &a) != nil || a.Session == "" {
-		return a, false
-	}
-	if event.Method == targetDetachedEvent {
-		delete(owned, a.Session)
-		return a, false
-	}
-	if event.SessionID != "" {
-		if _, known := owned[event.SessionID]; known {
-			owned[a.Session] = a.Target.ID
+func (p *process) assignPages(ctx context.Context, queue <-chan pageEvent) {
+	owned := make(map[string]string)
+	slots := make(chan struct{}, 4)
+	for item := range queue {
+		if item.detached {
+			delete(owned, item.Session)
+			continue
 		}
-		return a, false
+		if item.parent != "" {
+			if _, known := owned[item.parent]; known {
+				owned[item.Session] = item.Target.ID
+			}
+			continue
+		}
+		if item.claim != nil {
+			<-item.claim.ready
+		}
+		if item.claim != nil && item.claim.created || hasOpener(owned, item.Target.Opener) {
+			owned[item.Session] = item.Target.ID
+			continue
+		}
+		if item.Target.Type == "page" && item.Target.ID != "" {
+			slots <- struct{}{}
+			p.workers.Go(func() {
+				defer func() { <-slots }()
+				p.closeUnclaimedPage(ctx, item.attachment, item.disposition)
+			})
+		}
 	}
-	if c.take(a.Target.ID) || hasOpener(owned, a.Target.Opener) {
-		owned[a.Session] = a.Target.ID
-		return a, false
-	}
-	return a, a.Target.Type == "page" && a.Target.ID != ""
 }
 
 func hasOpener(owned map[string]string, id string) bool {

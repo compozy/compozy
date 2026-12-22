@@ -56,13 +56,12 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 	defer func() {
 		if err != nil {
 			cancel()
+			if d.sessions != nil {
+				<-d.eventsDone
+			}
 			err = errors.Join(err, d.dispose(ctx))
 		}
 	}()
-	events, err := p.client.SubscribeEvents(life)
-	if err != nil {
-		return nil, err
-	}
 	params := map[string]any{"url": "about:blank"}
 	if ephemeral {
 		var created struct {
@@ -84,15 +83,18 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 		d.contextID = created.ID
 		params["browserContextId"] = d.contextID
 	}
-	d.target, err = p.createPage(boot, params)
+	d.target, d.root, err = p.createPage(boot, params)
 	if err != nil {
 		return nil, err
 	}
-	d.root, err = waitForPage(boot, events, d.target)
+	// The process observer has already matched the paused page. Subscribe
+	// only when the driver can drain the pipe.
+	events, err := p.client.SubscribeEvents(life)
 	if err != nil {
 		return nil, err
 	}
 	d.sessions = map[string]string{d.root: d.target}
+	go d.forward(life, events)
 	if err := d.control.SetAutoAttach(boot, d.root); err != nil {
 		return nil, err
 	}
@@ -102,31 +104,7 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 	if err := d.Call(boot, "", 0, "Runtime.runIfWaitingForDebugger", nil, nil); err != nil {
 		return nil, err
 	}
-	go d.forward(life, events)
 	return d, nil
-}
-
-func waitForPage(ctx context.Context, events <-chan cdp.Event, target string) (string, error) {
-	for {
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case e, ok := <-events:
-			if !ok {
-				return "", cdp.ErrDisconnected
-			}
-			if e.SessionID != "" || e.Method != targetAttachedEvent {
-				continue
-			}
-			var a attachment
-			if err := json.Unmarshal(e.Params, &a); err != nil {
-				return "", err
-			}
-			if a.Target.ID == target && a.Session != "" {
-				return a.Session, nil
-			}
-		}
-	}
 }
 
 func (d *Driver) forward(ctx context.Context, events <-chan cdp.Event) {

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/cdp"
@@ -22,25 +24,34 @@ type command struct {
 
 type step struct{ method, result string }
 
-func scriptedPage(t *testing.T, steps []step) (*Driver, <-chan []command) {
+func pagePipe(t *testing.T) (*process, net.Conn) {
 	t.Helper()
 	a, b := net.Pipe()
 	if err := b.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	client := cdp.New(a)
-	proc := &process{client: client}
+	proc := &process{client: cdp.New(a)}
+	t.Cleanup(func() {
+		if err := errors.Join(proc.client.Close(), b.Close()); err != nil {
+			t.Errorf("close: %v", err)
+		}
+		proc.workers.Wait()
+	})
+	return proc, b
+}
+
+func scriptedPage(t *testing.T, steps []step) (*Driver, <-chan []command) {
+	t.Helper()
+	proc, b := pagePipe(t)
 	d := &Driver{
 		proc:      proc,
-		control:   client.NewSession(),
+		control:   proc.client.NewSession(),
 		root:      "root",
 		sessions:  map[string]string{"root": "page"},
 		documents: map[string]document{},
 	}
 	calls := make(chan []command, 1)
-	finished := make(chan struct{})
-	go func() {
-		defer close(finished)
+	proc.workers.Go(func() {
 		var seen []command
 		defer func() { calls <- seen }()
 		r := bufio.NewReader(b)
@@ -73,12 +84,6 @@ func scriptedPage(t *testing.T, steps []step) (*Driver, <-chan []command) {
 				return
 			}
 		}
-	}()
-	t.Cleanup(func() {
-		if err := errors.Join(client.Close(), b.Close()); err != nil {
-			t.Errorf("close: %v", err)
-		}
-		<-finished
 	})
 	return d, calls
 }
@@ -218,23 +223,24 @@ func TestCookies(t *testing.T) {
 }
 
 func TestDriverEvents(t *testing.T) {
+	t.Run("Should drain CDP events during page creation and four stalled closes", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, testPageObserverBacklog)
+	})
 	t.Run("Should close only the paused page that no driver owns", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		d, calls := scriptedPage(t, []step{
-			{"Target.createTarget", `{"targetId":"one"}`},
-			{"Target.createTarget", `{"targetId":"two"}`},
 			{"Fetch.enable", "{}"},
 			{"Emulation.setScriptExecutionDisabled", "{}"},
 			{"Target.closeTarget", "{}"},
 			{"Runtime.runIfWaitingForDebugger", "{}"},
 		})
-		for range 2 {
-			if _, err := d.proc.createPage(ctx, nil); err != nil {
-				t.Fatal(err)
-			}
-		}
+		d.proc.pages.begin()
+		d.proc.pages.begin()
+		first := d.proc.pages.finish("one")
+		second := d.proc.pages.finish("two")
 		events := make(chan cdp.Event, 4)
 		for _, params := range []string{
 			`{"sessionId":"b","targetInfo":{"type":"page","targetId":"two"}}`,
@@ -247,9 +253,12 @@ func TestDriverEvents(t *testing.T) {
 		close(events)
 		d.proc.observePages(ctx, events)
 		d.proc.workers.Wait()
+		if first.session != "a" || second.session != "b" {
+			t.Fatal("An attachment went to the wrong driver.")
+		}
 		seen := <-calls
-		if len(seen) != 6 || seen[2].Session != "orphan" || seen[3].Session != "orphan" ||
-			seen[4].Session != "" || seen[4].Params["targetId"] != "unclaimed" || seen[5].Session != "orphan" {
+		if len(seen) != 4 || seen[0].Session != "orphan" || seen[1].Session != "orphan" ||
+			seen[2].Session != "" || seen[2].Params["targetId"] != "unclaimed" || seen[3].Session != "orphan" {
 			t.Fatalf("Unexpected target cleanup: %v", seen)
 		}
 	})
@@ -423,6 +432,102 @@ func TestDriverEvents(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func testPageObserverBacklog(t *testing.T) {
+	t.Helper()
+	p, peer := pagePipe(t)
+	ctx := t.Context()
+	if err := p.watchPages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(peer)
+	next := func(method string) command {
+		t.Helper()
+		data, err := reader.ReadBytes(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cmd command
+		if err := json.Unmarshal(data[:len(data)-1], &cmd); err != nil || cmd.Method != method {
+			t.Fatalf("Got %s, want %s. Decode error: %v", cmd.Method, method, err)
+		}
+		return cmd
+	}
+	send := func(data string) {
+		t.Helper()
+		if _, err := peer.Write([]byte(data + "\x00")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	attach := func(id string) {
+		send(
+			fmt.Sprintf(
+				`{"method":"Target.attachedToTarget","params":{"sessionId":%q,"targetInfo":{"type":"page","targetId":%q}}}`,
+				id,
+				id,
+			),
+		)
+	}
+	burst := func() {
+		t.Helper()
+		// More than a full subscriber buffer. Let the reader and observer
+		// drain each batch without advancing the command deadlines.
+		for range 5 {
+			send(strings.Repeat(`{"method":"Network.dataReceived","sessionId":"root"}`+"\x00", 63) +
+				`{"method":"Page.loadEventFired","sessionId":"root"}`)
+			synctest.Wait()
+		}
+		select {
+		case <-p.client.Done():
+			t.Fatal("A pending target command disconnected the browser.")
+		default:
+		}
+	}
+	var driver *Driver
+	created := make(chan error, 1)
+	go func() {
+		var err error
+		driver, err = openDriver(ctx, p, false)
+		created <- err
+	}()
+	create := next("Target.createTarget")
+	attach("root")
+	burst()
+	send(fmt.Sprintf(`{"id":%d,"result":{"targetId":"root"}}`, create.ID))
+	for _, method := range []string{"Target.setAutoAttach", "Page.enable", "Runtime.runIfWaitingForDebugger"} {
+		cmd := next(method)
+		if cmd.Session != "root" {
+			t.Fatalf("Unexpected session for %s: %s", method, cmd.Session)
+		}
+		send(fmt.Sprintf(`{"id":%d,"sessionId":"root","result":{}}`, cmd.ID))
+	}
+	if err := <-created; err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		driver.cancel()
+		<-driver.eventsDone
+	}()
+	for i := range 5 {
+		attach(fmt.Sprintf("orphan-%d", i))
+	}
+	var held [4]command
+	for i := range held {
+		held[i] = next("Target.closeTarget")
+	}
+	burst()
+	for _, cmd := range held {
+		if cmd.Params["targetId"] == "root" {
+			t.Fatal("The observer closed a page before its create reply.")
+		}
+		send(fmt.Sprintf(`{"id":%d,"result":{}}`, cmd.ID))
+	}
+	last := next("Target.closeTarget")
+	if last.Params["targetId"] != "orphan-4" {
+		t.Fatalf("Unexpected deferred close: %v", last.Params)
+	}
+	send(fmt.Sprintf(`{"id":%d,"result":{}}`, last.ID))
 }
 
 func TestPoolAcquire(t *testing.T) {
