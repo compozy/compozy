@@ -23,6 +23,7 @@ func (s *Service) cloneEntries(
 	excluded map[string]bool,
 	raw []byte,
 ) int {
+	createCloneParents(ctx, target, entries)
 	workers, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var next atomic.Int64
@@ -70,9 +71,6 @@ func (s *Service) cloneEntry(
 		return stat, false, nil
 	}
 	dst := filepath.Join(target, filepath.FromSlash(entry.path))
-	if err := os.MkdirAll(filepath.Dir(dst), 0o777); err != nil {
-		return stat, false, err
-	}
 	if err := ctx.Err(); err != nil {
 		return stat, false, err
 	}
@@ -111,7 +109,7 @@ func (s *Service) cloneEntry(
 		mode = modes.executable
 	}
 	if info.Mode().Perm() != mode {
-		if err = file.Chmod(mode); err != nil {
+		if err := file.Chmod(mode); err != nil {
 			return stat, false, err
 		}
 	}
@@ -143,4 +141,21 @@ func hashClone(ctx context.Context, file *os.File, size int64) ([]byte, error) {
 		}
 	}
 	return hash.Sum(nil), nil
+}
+
+func createCloneParents(ctx context.Context, target string, entries []indexEntry) {
+	last := ""
+	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return
+		}
+		parent := filepath.Dir(filepath.Join(target, filepath.FromSlash(entry.path)))
+		if parent == last {
+			continue
+		}
+		if err := os.MkdirAll(parent, 0o777); err != nil {
+			continue
+		}
+		last = parent
+	}
 }

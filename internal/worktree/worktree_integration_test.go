@@ -4035,6 +4035,32 @@ func assertCloneTrees(t *testing.T, f *realGitFixture, left, right string) {
 
 func TestCloneCheckoutIntegration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should use the absolute hook path configured only for the root branch", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		root := f.workspace.Root
+		hooks := t.TempDir()
+		hookLog := filepath.Join(t.TempDir(), "hook-log")
+		writeCloneFixture(t, hooks, "post-checkout",
+			"#!/bin/sh\nprintf '%s\\n' \"$PWD\" >> '"+hookLog+"'\n", 0o755)
+		include := filepath.Join(t.TempDir(), "root-hooks")
+		if err := os.WriteFile(include, []byte("[core]\nhooksPath = "+hooks+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		branch := f.git(root, "symbolic-ref", "--short", "HEAD")
+		f.git(root, "config", "includeIf.onbranch:"+branch+".path", include)
+		plain := createCloneFixture(t, f, "HookPlain", "")
+		cloned := createCloneFixture(t, f, "HookCloned", root)
+		raw, err := os.ReadFile(hookLog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected := plain.Path + "\n" + cloned.Path + "\n"
+		if string(raw) != expected {
+			t.Fatalf("hook log = %q, want %q", raw, expected)
+		}
+	})
+
 	t.Run("Should match Git conversions modes submodules and hooks", func(t *testing.T) {
 		t.Parallel()
 		f, logs := newCloneIntegrationFixture(t)

@@ -60,6 +60,7 @@ func TestCloneCheckoutSharesBlocks(t *testing.T) {
 	})
 	t.Run("Should match Git for case colliding index paths", testCloneCaseCollision)
 	t.Run("Should leave append only files to Git", testCloneAppendFlag)
+	t.Run("Should preserve Git parent directory spelling", testCloneParentSpelling)
 
 }
 
@@ -262,5 +263,62 @@ func waitForRejectedClone(path string) error {
 			return errors.New("rejected clone was not removed")
 		case <-tick.C:
 		}
+	}
+}
+
+func testCloneParentSpelling(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	f, _ := newCloneIntegrationFixture(t)
+	root := f.workspace.Root
+	requireCaseInsensitiveVolume(t, root)
+	f.git(root, "config", "core.ignorecase", "false")
+	blobs := t.TempDir()
+	writeCloneFixture(t, blobs, "content", "content\n", 0o644)
+	blob := f.git(root, "hash-object", "-w", filepath.Join(blobs, "content"))
+	for _, path := range []string{"A/one", "a/two"} {
+		f.git(root, "update-index", "--add", "--cacheinfo", "100644,"+blob+","+path)
+	}
+	f.git(root, "commit", "-m", "parent spelling")
+	f.git(root, "checkout-index", "--all", "--force")
+	plain := createCloneFixture(t, f, "ParentPlain", "")
+	secondDone := make(chan struct{})
+	f.service.cloneFile = func(src, dst string) error {
+		if filepath.Base(dst) == "one" {
+			select {
+			case <-secondDone:
+			case <-time.After(10 * time.Second):
+				t.Error("second clone did not finish")
+				return errors.New("second clone did not finish")
+			}
+		}
+		err := cloneFile(src, dst)
+		if filepath.Base(dst) == "two" {
+			if err != nil {
+				t.Errorf("second clone failed: %v", err)
+			}
+			close(secondDone)
+		}
+		return err
+	}
+	cloned := createCloneFixture(t, f, "ParentCloned", root)
+	want, err := os.ReadDir(plain.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadDir(cloned.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("entry count = %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i].Name() != want[i].Name() {
+			t.Fatalf("name = %q, want %q", got[i].Name(), want[i].Name())
+		}
+	}
+	for _, path := range []string{"A/one", "a/two"} {
+		assertFileContent(t, filepath.Join(cloned.Path, path), "content\n")
 	}
 }

@@ -72,7 +72,7 @@ func validCloneIndexPath(name string) bool {
 		strings.HasPrefix(name, "../") || strings.Contains(name, "\\") {
 		return false
 	}
-	for _, part := range strings.Split(name, "/") {
+	for part := range strings.SplitSeq(name, "/") {
 		if strings.EqualFold(part, ".git") {
 			return false
 		}

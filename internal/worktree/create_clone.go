@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -97,7 +98,7 @@ func (s *Service) addDonorCheckout(parent context.Context, workspace Workspace, 
 		}
 		return fmt.Errorf("worktree: add checkout: %s: %w", detail, err)
 	}
-	attrs := []any{"worktree_id", item.ID, "duration_ms", time.Since(started).Milliseconds()}
+	attrs := []any{logWorktreeIDKey, item.ID, "duration_ms", time.Since(started).Milliseconds()}
 	if result.Cloned > 0 {
 		attrs = append(attrs, "method", "clone", "cloned_files", result.Cloned, "git_files", result.Git)
 	} else {
@@ -160,20 +161,28 @@ func (s *Service) cloneDonorRoot(ctx context.Context, workspace Workspace, donor
 }
 
 func (s *Service) cloneRepositoryReason(ctx context.Context, workspace Workspace) string {
-	sparse := s.cloneConfigValue(ctx, workspace.Root, "--bool", "core.sparseCheckout")
-	if sparse == "true" {
+	if s.cloneConfigBool(ctx, workspace.Root, "core.sparseCheckout") {
 		return "sparse_checkout"
 	}
 	format, _, err := s.checkoutCommand(ctx, workspace.Root, false, cloneRevParseCommand, "--show-object-format")
 	if err != nil || strings.TrimSpace(string(format)) != "sha1" {
 		return "object_format"
 	}
-	autocrlf := s.cloneConfigValue(ctx, workspace.Root, "--bool", "core.autocrlf")
+	autocrlf := s.cloneConfigBool(ctx, workspace.Root, "core.autocrlf")
 	eol := s.cloneConfigValue(ctx, workspace.Root, "--get", "core.eol")
-	if strings.EqualFold(autocrlf, "true") || strings.EqualFold(eol, "crlf") {
+	if autocrlf || strings.EqualFold(eol, "crlf") {
 		return "line_endings"
 	}
 	return ""
+}
+
+func (s *Service) cloneConfigBool(ctx context.Context, root, key string) bool {
+	value := s.cloneConfigValue(ctx, root, "--bool", key)
+	enabled, err := strconv.ParseBool(value)
+	if err != nil {
+		return false
+	}
+	return enabled
 }
 
 func (s *Service) cloneConfigValue(ctx context.Context, root string, args ...string) string {
@@ -187,14 +196,14 @@ func (s *Service) cloneConfigValue(ctx context.Context, root string, args ...str
 
 func (s *Service) probeClone(item Worktree, donor string) (modes cloneModes, err error) {
 	parent := filepath.Dir(item.Path)
-	if err = os.MkdirAll(parent, 0o777); err != nil {
+	if err := os.MkdirAll(parent, 0o777); err != nil {
 		return modes, err
 	}
 	probe := filepath.Join(parent, ".compozy-clone-probe-"+item.ID)
-	if err = os.RemoveAll(probe); err != nil {
+	if err := os.RemoveAll(probe); err != nil {
 		return modes, err
 	}
-	if err = os.Mkdir(probe, 0o777); err != nil {
+	if err := os.Mkdir(probe, 0o777); err != nil {
 		return modes, err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(probe)) }()
@@ -248,7 +257,7 @@ func (s *Service) cloneCheckout(
 	if _, err := run(workspace.Root, worktreeDescriptorName, "unlock", item.Path); err != nil {
 		return result, stderr, err
 	}
-	err := s.runCloneHook(ctx, workspace, item, run)
+	err := runCloneHook(workspace, item, run)
 	return result, stderr, err
 }
 
@@ -321,22 +330,18 @@ func (s *Service) cloneAndRecord(
 	return result, ctx.Err()
 }
 
-func (s *Service) runCloneHook(
-	ctx context.Context, workspace Workspace, item Worktree, run cloneCheckoutCommand,
-) error {
-	hookConfig, _, configErr := s.checkoutCommand(ctx, workspace.Root, false, "config", "--get", "core.hooksPath")
+func runCloneHook(workspace Workspace, item Worktree, run cloneCheckoutCommand) error {
+	rootHooks, err := resolveCloneHooks(workspace.Root, run)
+	if err != nil {
+		return err
+	}
+	childHooks, err := resolveCloneHooks(item.Path, run)
+	if err != nil {
+		return err
+	}
 	args := []string{}
-	configuredHooks := strings.TrimSpace(string(hookConfig))
-	if configErr == nil && configuredHooks != "" && !filepath.IsAbs(configuredHooks) {
-		hooks, err := run(workspace.Root, cloneRevParseCommand, "--git-path", "hooks")
-		if err != nil {
-			return err
-		}
-		hookPath := strings.TrimSpace(string(hooks))
-		if !filepath.IsAbs(hookPath) {
-			hookPath = filepath.Join(workspace.Root, hookPath)
-		}
-		args = append(args, "-c", "core.hooksPath="+hookPath)
+	if rootHooks != childHooks {
+		args = append(args, "-c", "core.hooksPath="+rootHooks)
 	}
 	head, err := run(item.Path, cloneRevParseCommand, removalHeadRef)
 	if err != nil {
@@ -350,6 +355,18 @@ func (s *Service) runCloneHook(
 	return err
 }
 
+func resolveCloneHooks(dir string, run cloneCheckoutCommand) (string, error) {
+	output, err := run(dir, cloneRevParseCommand, "--git-path", "hooks")
+	if err != nil {
+		return "", err
+	}
+	path := strings.TrimSpace(string(output))
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	return filepath.Clean(path), nil
+}
+
 func (s *Service) cloneExclusions(ctx context.Context, dir string) (map[string]bool, error) {
 	excluded := make(map[string]bool)
 	for _, paths := range [][]string{
@@ -361,7 +378,7 @@ func (s *Service) cloneExclusions(ctx context.Context, dir string) (map[string]b
 		if err != nil {
 			return nil, err
 		}
-		for _, path := range strings.Split(string(out), "\x00") {
+		for path := range strings.SplitSeq(string(out), "\x00") {
 			excluded[path] = true
 		}
 	}
@@ -383,7 +400,7 @@ func (s *Service) writeCloneIndex(index string, raw []byte) (err error) {
 		}
 	}()
 	_, writeErr := file.Write(raw)
-	if err = errors.Join(writeErr, file.Close()); err != nil {
+	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return err
 	}
 	return s.renameIndex(lock, index)

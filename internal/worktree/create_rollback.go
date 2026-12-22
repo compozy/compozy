@@ -12,7 +12,10 @@ import (
 )
 
 // logErrorKey names the structured log attribute carrying the primary cause.
-const logErrorKey = "error"
+const (
+	logErrorKey      = "error"
+	logWorktreeIDKey = "worktree_id"
+)
 
 // creationFailedPayload extends the lifecycle payload with the failed phase
 // and the redacted cause recorded on the row.
@@ -185,7 +188,7 @@ func (s *Service) recordCreateFailure(ctx context.Context, item Worktree, cause,
 
 func (s *Service) logCreateFailure(ctx context.Context, item Worktree, cause, rollbackErr, recordErr error) {
 	attrs := []any{
-		"workspace_id", item.WorkspaceID, "worktree_id", item.ID, "phase", string(item.PendingPhase),
+		"workspace_id", item.WorkspaceID, logWorktreeIDKey, item.ID, "phase", string(item.PendingPhase),
 		logErrorKey, diagnostics.RedactAndBound(fmt.Sprint(cause), setupDiagnosticLimit),
 	}
 	if rollbackErr == nil && recordErr == nil {
