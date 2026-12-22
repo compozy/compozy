@@ -204,12 +204,12 @@ func TestBrowserMediaEvents(t *testing.T) {
 			URL:    "https://user:pass@example.test/",
 			Text:   strings.Repeat("x", menuTextLimit),
 		}
-		if !s.tab.prepareMenuReport(ctx, menuFrame{frame: "main"}, &report) || report.URL != "" ||
+		if !s.tab.prepareMenuReport(ctx, inputFrame{frame: "main"}, &report) || report.URL != "" ||
 			report.Target != "page" {
 			t.Fatal("An unsafe address reached the client.")
 		}
 		report.Text += "x"
-		if s.tab.prepareMenuReport(ctx, menuFrame{frame: "main"}, &report) {
+		if s.tab.prepareMenuReport(ctx, inputFrame{frame: "main"}, &report) {
 			t.Fatal("An oversized selection reached the client.")
 		}
 		for _, raw := range []string{
@@ -238,7 +238,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 		defer s.tab.control.Close()
 		for _, url := range []string{"one", "two", "three", "four", "missing"} {
 			report := menuReport{URL: "https://e.test/" + url, Target: "image"}
-			if !s.tab.prepareMenuReport(ctx, menuFrame{frame: "main"}, &report) ||
+			if !s.tab.prepareMenuReport(ctx, inputFrame{frame: "main"}, &report) ||
 				slices.Contains(report.Actions, menuSaveImage) != (url == "one") {
 				t.Fatalf("Image %s actions = %v", url, report.Actions)
 			}
