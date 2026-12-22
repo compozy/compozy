@@ -70,14 +70,30 @@ func parseOverview(data []byte, docs map[string][]byte, facts overview.Facts, id
 		}
 	}
 	body := []byte(strings.Join(lines[offset:], "\n"))
-	root := goldmark.New(goldmark.WithParserOptions(parser.WithAttribute())).Parser().Parse(text.NewReader(body))
+	parseContext := parser.NewContext()
+	root := goldmark.New(goldmark.WithParserOptions(parser.WithAttribute())).Parser().Parse(text.NewReader(body), parser.WithContext(parseContext))
+	if len(parseContext.References()) > 0 {
+		for i, text := range strings.Split(string(body), "\n") {
+			if overviewReferenceDefinition.MatchString(text) {
+				problems.add(offset+i+1, "Use inline links instead of link reference definitions")
+			}
+		}
+	}
 	sectionIDs := make(map[string]bool)
 	var section *overview.Section
 	blocks := &page.Lead
+	cursor := 0
+	appendProse := func(end int) {
+		if end > cursor && len(bytes.TrimSpace(body[cursor:end])) > 0 {
+			*blocks = append(*blocks, overview.Block{Prose: string(body[cursor:end])})
+		}
+	}
 	for node := root.FirstChild(); node != nil; node = node.NextSibling() {
-		start, end := overviewNodeBounds(node, body)
-		line := offset + bytes.Count(body[:start], []byte("\n")) + 1
 		if heading, ok := node.(*ast.Heading); ok && heading.Level <= 2 {
+			start, end := overviewHeadingBounds(heading, body)
+			appendProse(start)
+			cursor = end
+			line := offset + bytes.Count(body[:start], []byte("\n")) + 1
 			title := string(heading.Text(body))
 			if heading.Level == 1 {
 				page.Groups = append(page.Groups, overview.Group{Title: title})
@@ -114,6 +130,10 @@ func parseOverview(data []byte, docs map[string][]byte, facts overview.Facts, id
 			continue
 		}
 		if fence, ok := node.(*ast.FencedCodeBlock); ok && strings.HasPrefix(string(fence.Language(body)), "spec:") {
+			start, end := overviewFenceBounds(fence, body)
+			appendProse(start)
+			cursor = end
+			line := offset + bytes.Count(body[:start], []byte("\n")) + 1
 			kind := strings.TrimPrefix(string(fence.Language(body)), "spec:")
 			var content strings.Builder
 			for i := 0; i < fence.Lines().Len(); i++ {
@@ -124,20 +144,20 @@ func parseOverview(data []byte, docs map[string][]byte, facts overview.Facts, id
 			target := overviewComponent(&block, kind)
 			if target == nil {
 				problems.add(line, "Unknown component: "+kind)
+			} else if strings.TrimSpace(content.String()) == "" {
+				problems.add(line, "Add a value to spec:"+kind)
 			} else {
-				decodeOverviewYAML(content.String(), target, line, "spec:"+kind, problems)
+				decodeOverviewYAML(content.String(), target, line+1, "spec:"+kind, problems)
 				if kind == "delivery" && block.Delivery == nil {
 					block.Delivery = []overview.SliceLabel{}
 				}
-				validateOverviewValues(content.String(), line, problems)
+				validateOverviewValues(content.String(), line+1, problems)
 				*blocks = append(*blocks, block)
 			}
 			continue
 		}
-		if end > start {
-			*blocks = append(*blocks, overview.Block{Prose: string(body[start:end])})
-		}
 	}
+	appendProse(len(body))
 	for _, id := range []string{"problem", "change", "scope", "delivery", "confirm"} {
 		if !sectionIDs[id] {
 			problems.add(1, "Missing required section: "+id)
@@ -157,30 +177,6 @@ func parseOverview(data []byte, docs map[string][]byte, facts overview.Facts, id
 	return page, nil
 }
 
-func overviewNodeBounds(node ast.Node, data []byte) (int, int) {
-	start, end := len(data), 0
-	var visit func(ast.Node)
-	visit = func(n ast.Node) {
-		if n.Type() == ast.TypeBlock {
-			for i := 0; i < n.Lines().Len(); i++ {
-				line := n.Lines().At(i)
-				start = min(start, line.Start)
-				end = max(end, line.Stop)
-			}
-		}
-		for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-			visit(c)
-		}
-	}
-	visit(node)
-	if start > end {
-		return 0, 0
-	}
-	for start > 0 && data[start-1] != '\n' {
-		start--
-	}
-	return start, end
-}
 func overviewAttribute(n ast.Node, name string) string {
 	value, ok := n.AttributeString(name)
 	if !ok {
@@ -218,12 +214,6 @@ func overviewSourceExists(href string, docs map[string][]byte) bool {
 func decodeOverviewYAML(content string, target any, line int, location string, problems *OverviewValidationError) {
 	decoder := yaml.NewDecoder(strings.NewReader(content))
 	decoder.KnownFields(true)
-	defer func() {
-		var extra yaml.Node
-		if err := decoder.Decode(&extra); err != io.EOF {
-			problems.add(line, "Use one YAML document per block")
-		}
-	}()
 	if err := decoder.Decode(target); err != nil {
 		if typed, ok := err.(*yaml.TypeError); ok {
 			for _, message := range typed.Errors {
@@ -240,11 +230,24 @@ func decodeOverviewYAML(content string, target any, line int, location string, p
 				problems.add(actual, message)
 			}
 		} else {
-			problems.add(line, err.Error())
+			message := err.Error()
+			if position := overviewYAMLLine.FindStringSubmatch(message); len(position) == 2 {
+				value, _ := strconv.Atoi(position[1])
+				line += value - 1
+				message = strings.TrimSpace(overviewYAMLLine.ReplaceAllString(message, ""))
+			}
+			problems.add(line, strings.ReplaceAll(message, "yaml:  ", "yaml: "))
 		}
+		return
+	}
+	var extra yaml.Node
+	if err := decoder.Decode(&extra); err != io.EOF {
+		problems.add(line, "Use one YAML document per block")
 	}
 }
 
 var overviewYAMLLine = regexp.MustCompile(`line ([0-9]+):`)
 
 var overviewYAMLUnknown = regexp.MustCompile(`field (.+) not found in type .+`)
+
+var overviewReferenceDefinition = regexp.MustCompile(`^ {0,3}\[[^\]]+\]:`)

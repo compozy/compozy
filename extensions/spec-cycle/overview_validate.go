@@ -1,10 +1,11 @@
 package speccycle
 
 import (
-	"github.com/compozy/compozy/extensions/spec-cycle/overview"
-	"gopkg.in/yaml.v3"
 	"strconv"
 	"strings"
+
+	"github.com/compozy/compozy/extensions/spec-cycle/overview"
+	"gopkg.in/yaml.v3"
 )
 
 func overviewComponent(b *overview.Block, kind string) any {
@@ -65,6 +66,10 @@ func validateOverviewValues(content string, base int, problems *OverviewValidati
 				values[key.Value] = value
 				line := base + value.Line - 1
 				switch key.Value {
+				case "turn":
+					if value.Tag != "!!bool" {
+						problems.add(line, "Use turn true or false")
+					}
 				case "tone":
 					if value.Value != "good" && value.Value != "bad" && value.Value != "warn" {
 						problems.add(line, "Use tone good, bad, or warn")
@@ -90,6 +95,14 @@ func validateOverviewValues(content string, base int, problems *OverviewValidati
 						if err != nil || number < minimum {
 							problems.add(line, "Invalid position: "+key.Value)
 						}
+					}
+				}
+			}
+			for _, field := range []string{"value", "min", "max"} {
+				if label, exists := values[field+"_label"]; exists {
+					number, present := values[field]
+					if !present || number.Tag == "!!null" {
+						problems.add(base+label.Line-1, "Set "+field+" when you use "+field+"_label")
 					}
 				}
 			}

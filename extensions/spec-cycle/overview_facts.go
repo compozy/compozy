@@ -96,20 +96,7 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 		}
 		facts.Files = append(facts.Files, overview.File{Name: name, Href: name, Words: len(strings.Fields(content))})
 		if strings.HasPrefix(name, "adrs/") {
-			adr := overview.ADR{Href: name}
-			for _, line := range strings.Split(content, "\n") {
-				if adr.Title == "" && strings.HasPrefix(line, "# ") {
-					adr.Title = strings.TrimSpace(strings.TrimPrefix(line, "# "))
-				}
-				if strings.Contains(strings.ToLower(line), "status:") {
-					_, adr.Status, _ = strings.Cut(line, ":")
-					adr.Status = strings.Trim(strings.TrimSpace(adr.Status), "*")
-				}
-			}
-			adr.ID = overviewID.FindString(name)
-			if adr.ID == "" {
-				adr.ID = overviewID.FindString(adr.Title)
-			}
+			adr := readOverviewADR(name, content)
 			if adr.ID != "" {
 				all[adr.ID] = true
 			}
