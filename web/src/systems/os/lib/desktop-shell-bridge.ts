@@ -85,7 +85,8 @@ interface DesktopBrowserBridge {
       | "pointer"
       | "pick"
       | "pick_cancelled"
-      | "devtools",
+      | "devtools"
+      | "context_menu",
     listener: (data: Record<string, unknown>) => void
   ): () => void;
   toggleDevTools(tabId: string): Promise<void>;

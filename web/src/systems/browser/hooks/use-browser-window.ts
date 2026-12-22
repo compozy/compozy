@@ -116,6 +116,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
   const menu = useBrowserPageMenu(props, tab, {
     passive,
     openPage,
+    bridge: desktop ? bridge : undefined,
     history: { back, forward, reload },
   });
   return {

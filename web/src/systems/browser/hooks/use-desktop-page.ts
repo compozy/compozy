@@ -19,6 +19,7 @@ import {
   type BrowserDesktopBridge,
 } from "../lib/browser-desktop";
 import type { ElectronBrowserHostProps } from "../components/electron-browser-host";
+import type { BrowserContextMenuEvent } from "../lib/browser-context-menu";
 import type { BrowserPoint } from "../lib/browser-wire-client";
 
 export function useDesktopPickCancellation(
@@ -127,6 +128,11 @@ export function useDesktopPage({
   const pick = useEffectEvent((point: BrowserPoint, sid: unknown) => {
     if (annotationSessionId && annotationSessionId === sid) onPick?.(point);
   });
+  const menu = useEffectEvent((data: Record<string, unknown>) => {
+    if (tab.vault_tainted) return;
+    const client = { x: Number(data.x), y: Number(data.y) };
+    page?.menu?.({ ...(data as BrowserContextMenuEvent), client });
+  });
   const tools = useEffectEvent((open: boolean) => onDevTools?.(open));
   useEffect(() => {
     const listen = (
@@ -137,6 +143,7 @@ export function useDesktopPage({
       listen("popup", data => {
         if (typeof data.url === "string") popup(data.url);
       }),
+      listen("context_menu", data => menu(data)),
       listen("devtools", data => tools(Boolean(data.open))),
       listen("turn", data => {
         setTurn(Boolean(data.active));

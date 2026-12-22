@@ -8,6 +8,8 @@ import { BrowserSession, PartitionGrants, partitionHash } from "./browser-sessio
 import { webviewCrashRecovery } from "./compositor-nudge";
 import { browserKeymap } from "./browser-keymap";
 import { GuestDriver, type Command } from "./guest-driver";
+import { GuestMenu } from "./guest-menu";
+import type { GuestMenuAction } from "./menu-event";
 import { saveBrowserDownload } from "./native-download";
 import { NavigationGuard, type NavigationPolicy } from "./navigation";
 import { browserOpenRequest } from "./renderer-bridge";
@@ -29,6 +31,7 @@ interface Envelope extends Command, NavigationPolicy {
 interface Guest {
   grant: AttachGrant;
   driver: GuestDriver;
+  menu: GuestMenu;
   contents: WebContents;
   window: BrowserWindow;
 }
@@ -189,6 +192,12 @@ export class CdpRelay {
     return guest.contents;
   }
 
+  menuAction(window: BrowserWindow, tab: string, id: string, action: GuestMenuAction): boolean {
+    const guest = this.#guests.get(tab);
+    if (!guest || !this.guestForWindow(window, tab)) return false;
+    return guest.menu.run(id, action);
+  }
+
   async setDisplay(window: BrowserWindow, tab: string, fill: boolean, zoom: number) {
     const guest = this.#guests.get(tab);
     if (!guest || guest.window !== window || guest.contents.isDestroyed())
@@ -209,17 +218,18 @@ export class CdpRelay {
     const { tab_id, driver_gen, partition, attach_nonce, product_wc_id } = grant;
     this.#grants.delete(tab_id);
     const identity = { tab_id, driver_gen, guest_wc_id: contents.id };
+    // The operator's key or right-click counts only while this page has the keyboard.
+    const tellShell = (name: string, data?: Record<string, unknown>) => {
+      if (
+        this.guestForWindow(window, tab_id) === contents &&
+        !window.isDestroyed() &&
+        this.#product.mainFrame.origin === this.#origin &&
+        contents.isFocused()
+      )
+        this.#product.send("browser:" + name, { ...data, tab_id });
+    };
     const emit = (type: string, data?: Record<string, unknown>) => {
-      if (type === "shortcut") {
-        if (
-          this.guestForWindow(window, tab_id) === contents &&
-          !window.isDestroyed() &&
-          this.#product.mainFrame.origin === this.#origin &&
-          contents.isFocused()
-        )
-          this.#product.send("browser:shortcut", { ...data, tab_id });
-        return;
-      }
+      if (type === "shortcut") return tellShell(type, data);
       if (type === "detached") this.#guests.delete(tab_id);
       if (type === "devtools" && !window.isDestroyed()) {
         window.webContents.send("browser:devtools", { tab_id, open: data?.open });
@@ -281,7 +291,13 @@ export class CdpRelay {
         reportsInput: this.#capabilities.has("input_activity"),
         keymap: () => browserKeymap(this.#product),
       });
-      this.#guests.set(tab_id, { driver, grant, contents, window });
+      const menu = new GuestMenu(contents, data => {
+        // Electron gives the point in the product window, and that window has its own zoom.
+        const zoom = this.#product.getZoomFactor();
+        const point = { x: Number(data.x) / zoom, y: Number(data.y) / zoom };
+        tellShell("context_menu", { ...data, ...point });
+      });
+      this.#guests.set(tab_id, { driver, menu, grant, contents, window });
       contents.once("destroyed", () => driver.close("crashed"));
       contents.once("render-process-gone", () => {
         if (this.#guests.get(tab_id)?.driver !== driver) return;
@@ -352,6 +368,8 @@ export class CdpRelay {
     }
     const guest = this.#guests.get(frame.tab_id);
     if (!guest || guest.grant.driver_gen !== frame.driver_gen) return;
+    // An agent has the page now. The operator's menu must not change it.
+    if (frame.active) guest.menu.cancel();
     switch (frame.type) {
       case "cdp_call":
         void guest.driver.call(frame);

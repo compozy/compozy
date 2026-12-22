@@ -1,5 +1,6 @@
 import type { IpcRenderer } from "electron";
 
+import { isGuestMenuAction, validMenuEvent, type GuestMenuAction } from "./menu-event";
 import { validBrowserKeymap, validBrowserPress, type BrowserChord } from "./browser-keymap";
 
 const channels = [
@@ -15,6 +16,7 @@ const channels = [
   "pick",
   "pick_cancelled",
   "devtools",
+  "context_menu",
 ] as const;
 type BrowserEvent = (typeof channels)[number];
 
@@ -107,6 +109,8 @@ function validEvent(
     case "shortcut":
       if (value.code !== undefined) return validBrowserPress(value);
       return isBrowserShortcut(value.key) && typeof value.meta === "boolean";
+    case "context_menu":
+      return validMenuEvent(value);
     case "crash":
       return typeof value.exhausted === "boolean" && Number.isSafeInteger(value.delay);
     case "devtools":
@@ -168,6 +172,12 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
     async toggleDevTools(tab: string): Promise<void> {
       if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");
       await ipc.invoke("browser:toggle-devtools", tab);
+    },
+    /** Does one action of the menu that `context_menu` reported. */
+    async menuAction(tab: string, menu: string, action: GuestMenuAction): Promise<void> {
+      if (!validBrowserID(tab) || !validBrowserID(menu) || !isGuestMenuAction(action))
+        throw new TypeError("Invalid browser menu action.");
+      await ipc.invoke("browser:menu-action", tab, menu, action);
     },
     async pick(tab: string, annotation: string | null): Promise<void> {
       if (!validBrowserID(tab) || (annotation !== null && !validBrowserID(annotation))) {

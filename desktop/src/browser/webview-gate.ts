@@ -4,6 +4,7 @@ import type { BrowserWindow, WebContents, WebPreferences } from "electron";
 
 import { isProductMainFrame } from "../product/product-bridge-controller";
 import { desktopClientID, openBrowserTransport, type DesktopCapability } from "./uds-transport";
+import { isGuestMenuAction } from "./menu-event";
 import { setBrowserKeymap, validBrowserKeymap } from "./browser-keymap";
 import { validBrowserID, validBrowserZoom } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
@@ -233,6 +234,17 @@ export function installWebviewGate(
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserKeymap(keymap))
       throw new Error("Browser keymap denied.");
     setBrowserKeymap(product, keymap);
+  });
+  product.ipc.handle("browser:menu-action", (event, tab: unknown, id: unknown, action: unknown) => {
+    if (
+      !isProductMainFrame(event, { window, origin }) ||
+      !validBrowserID(tab) ||
+      !validBrowserID(id) ||
+      !isGuestMenuAction(action)
+    )
+      throw new Error("Browser menu action denied.");
+    if (!relays.get(product)?.menuAction(window, tab, id, action))
+      throw new Error("The page no longer accepts this menu action.");
   });
   product.ipc.handle("browser:show-download", (event, id: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(id))

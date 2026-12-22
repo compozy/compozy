@@ -1787,6 +1787,34 @@ it("scrolls, copies and opens the menu of a page that an agent drives (UT-028)",
   expect(control).not.toHaveBeenCalled();
 });
 
+it("gives the menu actions of a desktop page to the app and not to the daemon", async () => {
+  const send = vi.fn<BrowserPageStream["send"]>(() => true);
+  shownPage.stream = { send, connected: true, passive: false, menu: false, opener: true };
+  const menuAction = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {}, menuAction } });
+  displayTab({ ...tab, runtime: "desktop" });
+  await screen.findByLabelText("Page");
+  for (const [name, action] of [
+    [/^Copy/, "copy"],
+    [/^Paste/, "paste"],
+  ] as const) {
+    act(() =>
+      shownPage.events?.menu?.({
+        type: "context_menu",
+        menu_id: action,
+        x: 10,
+        y: 10,
+        target: "field",
+        selected: true,
+        actions: ["paste"],
+      })
+    );
+    await userEvent.click(await screen.findByRole("menuitem", { name }));
+    expect(menuAction).toHaveBeenLastCalledWith(tab.tab_id, action, action);
+  }
+  expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "context_action" }));
+});
+
 const clearPreview: Awaited<ReturnType<typeof browserApi.previewProfileClear>> = {
   id: "default",
   affected_tabs: 4,

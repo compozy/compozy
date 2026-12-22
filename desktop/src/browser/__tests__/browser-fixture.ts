@@ -63,6 +63,7 @@ export function electronFixture() {
     mainFrame: { origin },
     isDestroyed: vi.fn(() => false),
     send: vi.fn(),
+    getZoomFactor: vi.fn(() => 1),
     ipc: {
       handle(name: string, invoke: (event: unknown, ...args: unknown[]) => unknown) {
         handlers.set(name, invoke);
@@ -87,6 +88,12 @@ export function electronFixture() {
     openDevTools: vi.fn(),
     closeDevTools: vi.fn(),
     reloadIgnoringCache: vi.fn(),
+    copy: vi.fn(),
+    paste: vi.fn(),
+    selectAll: vi.fn(),
+    copyImageAt: vi.fn(),
+    downloadURL: vi.fn(),
+    inspectElement: vi.fn(),
     sendInputEvent: vi.fn(),
     setZoomFactor: vi.fn(),
     send: vi.fn(),

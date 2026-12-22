@@ -13,7 +13,7 @@ import {
   validateWebviewAttach,
   type AttachGrant,
 } from "../webview-gate";
-import { electronFixture, grant as approved, origin, relayPeer } from "./browser-fixture";
+import { electronFixture, grant as approved, origin, relayPeer, site } from "./browser-fixture";
 
 vi.mock("electron", () => ({
   app: { getPath: vi.fn(() => "") },
@@ -452,6 +452,96 @@ describe("product webview gate", () => {
     const next = (await waiting) as Record<string, string>;
     f.product.mainFrame.origin = "https://other.invalid";
     expect(f.attempt(next).preventDefault).toHaveBeenCalledOnce();
+  });
+});
+
+describe("page menu", () => {
+  const click = {
+    x: 300,
+    y: 150,
+    linkURL: "",
+    srcURL: "",
+    mediaType: "none",
+    hasImageContents: false,
+    isEditable: false,
+    selectionText: "",
+    formControlType: "none",
+  };
+  async function menuGate() {
+    const f = await attachedGate();
+    f.product.send.mockClear();
+    const act = f.handlers.get("browser:menu-action")!;
+    return {
+      ...f,
+      /** Right-clicks the page and returns the menu that the shell gets. */
+      open(params: Partial<typeof click>) {
+        f.guest.emit("context-menu", {}, { ...click, ...params });
+        const [channel, menu] = f.product.send.mock.lastCall ?? [];
+        f.product.send.mockClear();
+        return channel === "browser:context_menu" ? menu : undefined;
+      },
+      act: (menu: { menu_id: string }, action: string, event: unknown = f.event) =>
+        act(event, approved.tab_id, menu.menu_id, action),
+    };
+  }
+
+  it.each([
+    [{ linkURL: site + "/a" }, { target: "link", url: site + "/a", text: "", link_url: "" }],
+    [{ linkURL: "javascript:run()" }, { target: "page", url: "" }],
+    [{ linkURL: "https://user:pass@a.invalid" }, { target: "page", url: "" }],
+    [
+      { mediaType: "image", srcURL: site + "/a.png", linkURL: site + "/a", hasImageContents: true },
+      {
+        target: "image",
+        url: site + "/a.png",
+        link_url: site + "/a",
+        actions: ["copy", "select_all", "inspect", "copy_image", "save_image"],
+      },
+    ],
+    [{ selectionText: "Total" }, { target: "selection", text: "Total", selected: true }],
+    [
+      { isEditable: true, selectionText: "Total" },
+      { target: "field", text: "", selected: true, actions: expect.arrayContaining(["paste"]) },
+    ],
+    [
+      { isEditable: true, selectionText: "secret", formControlType: "input-password" },
+      { target: "field", text: "", selected: false },
+    ],
+  ])("reports the element under a right-click %j", async (params, menu) => {
+    const f = await menuGate();
+    expect(f.open(params)).toMatchObject({ tab_id: approved.tab_id, ...menu });
+  });
+
+  it("gives the point in the zoomed window and does one action at the original point", async () => {
+    const f = await menuGate();
+    f.product.getZoomFactor.mockReturnValue(1.5);
+    const menu = f.open({ mediaType: "image", srcURL: site + "/a.png", hasImageContents: true });
+    expect(menu).toMatchObject({ x: 200, y: 100 });
+    f.act(menu, "copy_image");
+    expect(f.guest.copyImageAt).toHaveBeenCalledExactlyOnceWith(300, 150);
+    expect(() => f.act(menu, "copy_image")).toThrow("no longer");
+  });
+
+  it("does nothing for an old menu, an action it does not have, or a foreign sender", async () => {
+    const f = await menuGate();
+    const page = f.open({});
+    expect(() => f.act(page, "paste")).toThrow("no longer");
+    expect(() => f.act(page, "close")).toThrow("denied");
+    expect(() => f.act(page, "copy", { ...f.event, senderFrame: { origin } })).toThrow("denied");
+
+    const field = f.open({ isEditable: true });
+    expect(() => f.act(page, "select_all")).toThrow("no longer");
+    f.receive({ ...approved, type: "turn", active: true });
+    expect(() => f.act(field, "paste")).toThrow("no longer");
+
+    const left = f.open({ isEditable: true });
+    f.guest.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    expect(() => f.act(left, "paste")).toThrow("no longer");
+    expect(f.guest.paste).not.toHaveBeenCalled();
+    expect(f.guest.selectAll).not.toHaveBeenCalled();
+
+    f.guest.isFocused.mockReturnValue(false);
+    expect(f.open({})).toBeUndefined();
   });
 });
 

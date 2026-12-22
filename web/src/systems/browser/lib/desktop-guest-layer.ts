@@ -290,6 +290,11 @@ export function leaseDesktopGuest(bridge: BrowserDesktopBridge, id: string, slot
   return guest.lease(slot);
 }
 
+/** The native page, which stays in its own stage when its window changes panes. */
+export function desktopGuestElement(id: string) {
+  return document.querySelector<HTMLElement>(`[data-browser-guest="${CSS.escape(id)}"] webview`);
+}
+
 export function retryDesktopGuest(id: string) {
   guests.get(id)?.attach();
 }

@@ -1,7 +1,11 @@
 import type { BrowserPageAction, BrowserPageTarget } from "./browser-menus";
+import type { BrowserPoint } from "./browser-wire-client";
 import type { BrowserContextAction, BrowserWireEvent } from "./browser-wire-messages";
 
 export type BrowserContextMenuEvent = Extract<BrowserWireEvent, { type: "context_menu" }>;
+
+/** A desktop page gives the point in this window too, because the app scales the page itself. */
+export type BrowserPageMenuEvent = BrowserContextMenuEvent & { client?: BrowserPoint };
 
 /** The rows that the daemon does. This client does the others. */
 export const contextActions: Partial<Record<BrowserPageAction, BrowserContextAction>> = {
