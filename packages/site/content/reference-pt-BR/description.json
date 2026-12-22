@@ -1412,5 +1412,14 @@
     "Workspace-identified worktree catalog event stream": "Stream de eventos do catálogo de worktrees identificado pelo workspace",
     "Worktree catalog stream is unavailable": "Stream do catálogo de worktrees indisponível",
     "Approval ID": "ID da aprovação",
-    "Proof from the browser key": "Prova da chave do navegador"
+    "Proof from the browser key": "Prova da chave do navegador",
+    "Creator group": "Grupo do criador",
+    "Creator session": "Sessão do criador",
+    "Home session or an empty string for the workspace Browser": "Sessão de origem ou uma string vazia para o Browser do workspace",
+    "List recently closed tabs": "Lista as abas fechadas recentemente",
+    "Only tabs that the caller created": "Somente as abas criadas pelo solicitante",
+    "Page state": "Estado da página",
+    "Requester home session": "Sessão de origem do solicitante",
+    "Tab lifetime at the time of selection": "Tempo de vida da aba no momento da seleção",
+    "Workspace identifier": "Identificador do workspace"
 }
