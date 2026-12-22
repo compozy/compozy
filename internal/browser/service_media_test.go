@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
@@ -47,6 +48,164 @@ func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method s
 
 func TestBrowserMediaEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should spend each gesture once and prefer an agent cause in the current document", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			s := testInputStream(t, AttachOperate, &mediaPage{})
+			c := s.tab.control
+			defer c.Close()
+			c.bindPage(s.tab)
+			c.documentChanged("first")
+			requireOK(
+				t,
+				s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":true}`)),
+			)
+			if c.effect(effectPage, nil) != nil {
+				t.Fatal("An unsolicited page received a cause.")
+			}
+			for _, tc := range []struct {
+				button     string
+				modifiers  int
+				foreground bool
+			}{
+				{"left", 0, true}, {"middle", 0, false}, {"left", 4, false},
+			} {
+				data, err := json.Marshal(
+					map[string]any{
+						fieldType:      inputMouse,
+						"action":       cdpMousePressed,
+						"button":       tc.button,
+						fieldModifiers: tc.modifiers,
+					},
+				)
+				requireOK(t, err)
+				requireOK(t, s.Handle(ctx, data))
+				first := c.effect(effectPage, nil)
+				if first == nil || first.foreground != tc.foreground || first.client != "web" || first.id == "" {
+					t.Fatalf("Page cause = %+v", first)
+				}
+				if c.effect(effectPage, nil) != nil {
+					t.Fatal("A second page used one gesture.")
+				}
+				for _, effect := range []pageEffect{effectCopy, effectDownload, effectShortcut} {
+					cause := c.effect(effect, nil)
+					if cause == nil || cause.id != first.id || c.effect(effect, nil) != nil {
+						t.Fatalf("Invalid use count for effect %d", effect)
+					}
+				}
+			}
+			click := []byte(`{"type":"mouse","action":"mousePressed","button":"left"}`)
+			requireOK(t, s.Handle(ctx, click))
+			time.Sleep(gestureLifetime)
+			if c.effect(effectPage, nil) != nil {
+				t.Fatal("An expired click opened a page.")
+			}
+			requireOK(t, c.Release(ctx, s.viewer.actor))
+			agent := Actor{
+				Kind:          ActorAgent,
+				ID:            "worker",
+				RunID:         "run",
+				RunGeneration: 1,
+				ProfileID:     s.viewer.actor.ProfileID,
+				WorkspaceID:   s.viewer.actor.WorkspaceID,
+			}
+			requireOK(t, c.Mutate(ctx, agent, func(context.Context, uint64) error { return nil }))
+			requireOK(t, c.Take(ctx, s.viewer.actor))
+			requireOK(t, s.Handle(ctx, click))
+			cause := c.effect(effectPage, nil)
+			if cause == nil || cause.actor.Kind != ActorAgent || cause.foreground || c.effect(effectPage, nil) != nil {
+				t.Fatalf("Concurrent causes = %+v", cause)
+			}
+			time.Sleep(gestureLifetime)
+			requireOK(t, s.Handle(ctx, click))
+			if c.effect(effectDownload, nil) != nil {
+				t.Fatal("A delayed agent download used an operator click.")
+			}
+			c.documentChanged("second")
+			if c.effect(effectCopy, nil) != nil {
+				t.Fatal("A copy crossed the document boundary.")
+			}
+			requireOK(t, s.Handle(ctx, click))
+			if c.effect(effectDownload, nil) == nil {
+				t.Fatal("A new document inherited the agent flag.")
+			}
+		})
+	})
+	t.Run("Should bind desktop effects to the original client and document", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := testInputStream(t, AttachOperate, &mediaPage{})
+		c := s.tab.control
+		defer c.Close()
+		c.page.desktopClient = "desk"
+		c.documentChanged("doc")
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"desk","on_screen":true,"focused":true}`)))
+		e := DesktopActivity{ClientID: "desk", Type: "gesture", GestureID: "g", Document: "doc"}
+		requireOK(t, c.desktopGesture(e))
+		page := DesktopActivity{
+			ClientID:   "desk",
+			Type:       "page_open",
+			GestureID:  "other",
+			Cause:      "operator",
+			Foreground: true,
+		}
+		if c.effect(effectPage, &page) != nil {
+			t.Fatal("The wrong gesture opened a page.")
+		}
+		page.GestureID = e.GestureID
+		if cause := c.effect(effectPage, &page); cause == nil || !cause.foreground {
+			t.Fatal("The original click did not activate its page.")
+		}
+		requireOK(t, c.desktopGesture(e))
+		if c.effect(effectPage, &page) != nil {
+			t.Fatal("A repeated relay frame renewed a gesture.")
+		}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"desk","on_screen":true,"focused":false}`)))
+		if c.effect(effectCopy, nil) != nil {
+			t.Fatal("A background client accepted clipboard content.")
+		}
+		c.documentChanged("new")
+		requireCode(t, c.desktopGesture(e), ErrorCodePermissionDenied)
+	})
+	t.Run("Should send the automatic download decision only to the initiating live socket", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := testInputStream(t, AttachOperate, &mediaPage{})
+		defer s.tab.control.Close()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"one","on_screen":true,"focused":true}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"left"}`)))
+		other := wire.NewFrameWindow(nil)
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		s.tab.hub.viewers[&Viewer{window: other, mode: AttachRead}] = struct{}{}
+		cause := s.tab.control.effect(effectDownload, nil)
+		event := mediaNotice{Type: mediaDownload, Name: "receipt.txt", DownloadID: "file", State: downloadReady}
+		for _, private := range []bool{false, true} {
+			s.tab.profile.Ephemeral = private
+			s.tab.sendDownload(event, cause)
+			for _, window := range []*wire.FrameWindow{s.window, other} {
+				messages, err := window.Flush(time.Now())
+				requireOK(t, err)
+				got := false
+				for _, message := range messages {
+					var data struct {
+						Auto   bool   `json:"auto_save"`
+						Client string `json:"client_id"`
+					}
+					requireOK(t, json.Unmarshal(message.Data, &data))
+					got = got || data.Auto && data.Client == "one"
+				}
+				if got != (window == s.window && !private) {
+					t.Fatalf("Automatic save = %t, private = %t", got, private)
+				}
+			}
+		}
+		replay, err := json.Marshal(event)
+		requireOK(t, err)
+		if strings.Contains(string(replay), "auto_save") {
+			t.Fatal("The recorded event includes an automatic save.")
+		}
+	})
 	t.Run("Should save a screenshot under either owner without claiming or releasing control", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

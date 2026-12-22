@@ -60,7 +60,7 @@ func (t *liveTab) probePopup(p *popupPage) {
 		}
 		if p.decided.CompareAndSwap(false, true) {
 			t.resolvePopup(p, "")
-			t.discardPopup(p)
+			_ = t.discardPopup(p)
 		}
 	})
 }
