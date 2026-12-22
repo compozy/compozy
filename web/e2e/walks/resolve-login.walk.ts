@@ -45,6 +45,7 @@ const auditor = "browser-walk-auditor";
 const teal = "#0f766e";
 const compareReason = "It compares the staging checkout";
 const auditReason = "It reads the price list";
+const actionLimit = 60_000;
 
 let site: BrowserTestSite;
 let secondSite: BrowserTestSite;
@@ -64,6 +65,8 @@ test.beforeEach(async ({ appPage }) => {
     entry.serve("/login", browserRowPage(teal, '<a href="/welcome">Sign in</a>'));
   }
   await appPage.setViewportSize({ width: 1440, height: 900 });
+  // Without a limit, one action that cannot occur uses all the time of its test.
+  appPage.setDefaultTimeout(actionLimit);
 });
 test.afterEach(async () => {
   await Promise.all(agents.map(agent => agent.close()));
@@ -311,30 +314,36 @@ test("parent out of view", async ({ appPage, runtime, walk }) => {
   await expect(appWindow(appPage, "settings")).toBeVisible();
   await expect(parent.window).toBeHidden();
 
-  // A notification stays for 5.5 seconds, so the two requests arrive together.
+  // A notification stays for 5.5 seconds, so the two requests arrive together. The newer one covers
+  // the other. The pointer of the operator shows the two and keeps them on the screen.
   const first = requestSignIn(checkout, checkoutTab, compareReason);
   const second = requestSignIn(prices, pricesTab, auditReason);
+  const toast = toastOf(appPage, "Checkout reviewer");
   await walk.observe(
     "Resolve 8 notifications",
     "Each subagent of the parent has its own notification with its name and its reason.",
     appPage,
     async () => {
-      await expect(toastOf(appPage, "Checkout reviewer")).toContainText(compareReason);
+      await expect(toast).toBeVisible();
+      await expect(toastOf(appPage, "Price auditor")).toBeVisible();
+      await appPage.locator('[data-sonner-toast][data-front="true"]').hover({ timeout: 3_000 });
+      await expect(toast).toContainText(compareReason);
       await expect(toastOf(appPage, "Price auditor")).toContainText(auditReason);
     }
   );
 
-  // Without its notification, the operator uses Needs you. The other steps do not need to stop.
-  const toast = toastOf(appPage, "Checkout reviewer");
-  if (await toast.isVisible()) await toast.getByRole("button").first().click();
-  else await showSession(appPage, runtime, lead, parent.sessionId);
   const card = signInCard(parent.window, "Checkout reviewer", site);
-  await walk.observe(
+  const opened = await walk.observe(
     "Resolve 8 parent conversation",
     "The notification opens the parent conversation with the request of the subagent.",
     appPage,
-    () => expect(card).toBeVisible()
+    async () => {
+      await toast.getByRole("button").first().click({ timeout: 3_000 });
+      await expect(card).toBeVisible();
+    }
   );
+  // The step above has the failure of the notification. The other steps do not need to stop.
+  if (!opened) await showSession(appPage, runtime, lead, parent.sessionId);
   await card.getByRole("button", { name: "Open tab" }).click();
   const browser = sessionBrowser(appPage, workspaceId, parent.sessionId);
   await walk.observe("Resolve 8 page", "The request opens the page of its subagent.", appPage, () =>
@@ -461,6 +470,7 @@ test("second window", async ({ appPage, browser: chromium, runtime, walk }) => {
   await expect(signInCard(parent.window, "Checkout reviewer", site)).toBeVisible();
 
   const peer = await openPeerPage(chromium, runtime);
+  peer.setDefaultTimeout(actionLimit);
   try {
     const peerWindow = await showSession(peer, runtime, lead, parent.sessionId);
     const peerCard = signInCard(peerWindow, "Checkout reviewer", site);
@@ -607,7 +617,8 @@ test("single request", async ({ appPage, runtime, walk }) => {
       await expect(signInCard(restarted, session, site)).toHaveCount(0);
       const { control } = await browserTab(runtime, workspaceId, tabId);
       expect(control.login_req_id ?? "").toBe("");
-      await expect(needsYou).not.toContainText(compareReason);
+      await expect(needsYou).toBeVisible();
+      await expect(needsYou.getByTestId(`os-attention-session-${agent.sessionId}`)).toHaveCount(0);
     }
   );
 });
@@ -655,9 +666,13 @@ test("all projects", async ({ appPage, browser: chromium, runtime, walk }) => {
     }
   );
 
-  // A window of this tab knows its project, so the walk closes it. A new context has no cache.
+  // A window of this tab knows its project, so the walk closes it. A new context has no cache. The
+  // clients of one operator share their windows, so the first client leaves: it knows the tab and
+  // gives its project to the new window.
   await closeAppWindow(appPage, browser);
+  await appPage.goto("about:blank");
   const fresh = await openPeerPage(chromium, runtime);
+  fresh.setDefaultTimeout(actionLimit);
   recordUserRequests(fresh);
   await focusUserScope(fresh);
   await setGlobalScope(fresh, true);
@@ -753,8 +768,12 @@ test("projects and user", async ({ appPage, runtime, walk }) => {
     }
   );
 
+  // All projects has its own windows, so the operator opens the User session from Needs you.
   const user = agents.at(-1);
   if (!user) throw new Error("The walk has no User session.");
+  await openNeedsYou(appPage);
+  await list.getByTestId(`os-attention-session-${user.sessionId}`).click();
+  await expect(user.window).toBeVisible();
   await user.window
     .locator('[data-slot="session-sign-in-list"]')
     .getByRole("button", { name: "Decline" })
