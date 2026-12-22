@@ -33,6 +33,8 @@ type wakeSettlement struct {
 	replayAfter                  int
 	hopRecovered                 bool
 	background                   bool
+	// unsent marks an attempt that the host refused before it recorded a prompt.
+	unsent bool
 }
 
 func reserveWake(
@@ -44,7 +46,7 @@ func reserveWake(
 	}
 	// The operator writes the feed post. Swarm writes the pointer delivered to the session.
 	origin := invocationWakeOrigin
-	if source.role == roleOperator {
+	if source.role == roleOperator || source.selectedByOperator {
 		origin = extensionWakeOrigin
 	}
 	var id int64
@@ -115,6 +117,7 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 		// background status check must neither consume that cancellation nor erase the fence.
 		res, err := tx.ExecContext(ctx, `UPDATE outbox SET state = ?,
 			origin = CASE WHEN ? THEN 'extension' ELSE origin END,
+			attempt = attempt - ?,
 			last_error = CASE WHEN ? = 'admitted' AND ? = '' AND ? = '' AND COALESCE(last_error, '') = ?
 				THEN last_error ELSE NULLIF(?, '') END,
 			disposition = COALESCE(NULLIF(?, ''), disposition),
@@ -124,7 +127,7 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 				strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END
 			WHERE id = ? AND state = ? AND attempt = ? AND idempotency_key = ?
 				AND NOT (? = 'consumed' AND ? = 'canceled' AND COALESCE(last_error, '') = ?)`,
-			result.state, result.background,
+			result.state, result.background, result.unsent,
 			result.state, result.reason, result.turnID, pauseCancelPending, result.reason,
 			result.disposition, result.turnID, result.queueID,
 			result.state, w.id, w.state, w.attempt, w.key,
@@ -140,6 +143,19 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 		return applyWakeSettlement(ctx, tx, w, result)
 	})
 	return updated, err
+}
+
+// recordWakeTurn marks that a queued wake started its turn. The host keeps the queue
+// entry in the receipt, so the entry alone does not tell a waiting wake from a running one.
+func recordWakeTurn(ctx context.Context, db *swarmStore, w wake, turnID string) error {
+	_, err := db.ExecContext(ctx, `UPDATE outbox SET turn_id = ?
+		WHERE id = ? AND state = 'admitted' AND attempt = ? AND idempotency_key = ?
+			AND COALESCE(turn_id, '') = '' AND COALESCE(last_error, '') <> ?`,
+		turnID, w.id, w.attempt, w.key, pauseCancelPending)
+	if err != nil {
+		return fmt.Errorf("swarm %s: record the turn of wake %d: %w", w.swarmID, w.id, err)
+	}
+	return nil
 }
 
 func applyWakeSettlement(ctx context.Context, tx *sql.Tx, w wake, result wakeSettlement) error {
@@ -307,6 +323,9 @@ func wakeOutcomeReason(ctx context.Context, q rowQuery, id int64) (string, error
 	case wakeHeld:
 		return firstNonempty(reason, statePaused), err
 	case promptPending:
+		if daemonUnavailable(reason) {
+			return reason, err
+		}
 		return promptPending, err
 	case promptSending:
 		return wakeUncertain, err

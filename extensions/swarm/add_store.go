@@ -148,7 +148,7 @@ func checkAddName(ctx context.Context, tx *sql.Tx, id string, in addInput) error
 		return err
 	}
 	if memberTaken || groupTaken {
-		return failure("name_taken", "The name has already been used in this swarm.", details{"name": in.Name})
+		return failure("name_taken", "The name has already been used in this swarm.", details{fieldName: in.Name})
 	}
 	if in.Group != "" && !groupExists {
 		return invalid("group", "use a group from the swarm plan")

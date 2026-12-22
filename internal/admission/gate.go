@@ -15,6 +15,9 @@ const (
 	StateDraining State = "draining"
 )
 
+// DrainingCode identifies temporary shutdown and operator drain refusals on public surfaces.
+const DrainingCode = "daemon_draining"
+
 // ErrDraining reports that the daemon is temporarily refusing new work.
 var ErrDraining = errors.New("daemon is draining; new work admission is closed")
 

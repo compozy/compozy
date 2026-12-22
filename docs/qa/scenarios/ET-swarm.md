@@ -433,6 +433,15 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
 9. Check `wakes.failed` and the member's `rate_limit`. After the delay, post a new mention and let the member reply.
 10. Check that a later successful turn clears the current rate limit.
 11. Return the rate-limit event before the catalog identifies its turn. Verify one notice after the catalog catches up.
+12. Mention a member while the isolated daemon drains. Expect `daemon_draining` in `not_woken`.
+    Start the daemon again. Expect one wake without a new post, and no lost wake.
+13. Post a note that mentions nobody, then mention the member. Verify the wake names the first unread message and the message that addresses the member.
+14. Read as that member with `view: "focus"`. Verify the note has `excerpt: true` only when it exceeds 500 bytes. Read it in full with `seq`.
+15. Mention a working member, then let it call `ext__swarm__done` before it reads. Verify `unread_mentions` in the result and in the status roster.
+16. Let a member end its turn without a post. Expect one lead notice for that instruction after about one minute.
+17. Leave the swarm quiet for several stall intervals. Verify the lead receives one notice until a member or the operator acts.
+18. Call `ext__swarm__add` with `runtime: null` and an assignment over 120 characters. Verify a live member and a warning.
+19. Call `ext__swarm__done` from the CLI with `--session` set to a live member. Verify `reported_by: "operator"` on the feed message and the finished assignment.
 
 ## Upgrade a Swarm store with existing turns
 

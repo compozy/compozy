@@ -193,6 +193,16 @@ compozy tool invoke ext__swarm__read --session <lead-id> --input '{"after":0,"li
 compozy tool invoke ext__swarm__post --session <lead-id> --input '{"text":"@invoices use the v2 endpoint","request_id":"op-1"}' -o json
 ```
 
+Each member in the status result reports its last turn, last message number, provider error,
+unread messages and outstanding wake. `unread_mentions` lists the messages that address the member and
+that it has not read, up to the 16 oldest. Pass `{"compact":true}` to omit the objective text and the
+members in state `retired` or `add_failed`. A live member with `failed` activity stays in the list.
+
+A new member starts to read the feed after its brief. To shorten a long feed, participants can pass
+`view: "focus"` to `ext__swarm__read`. Messages that mention, name or are cited to the participant, and
+operator messages, keep their full text. Other messages are cut to 500 bytes with `excerpt: true`.
+Pass `seq` to read one in full.
+
 Status includes member activity, assignment counts, stalled state, outstanding
 and lost wakes, and kept working copies. The counts include earlier attempts,
 even after a member reports completion. Retired members have no current activity.
@@ -203,17 +213,23 @@ the feed, Swarm sends the lead a notice with the feed number. Check the member's
 for a provider limit on the latest turn. The notice includes the retry delay when the provider supplies one.
 
 A wake asks a participant to read the feed. Its message number points to the
-first unread entry from another author when Swarm reserves the wake. Several
+first unread entry from another author when Swarm reserves the wake. If a later
+message is the first to address the participant, the wake names that message too. Several
 mentions can share one wake. A normal read still returns the participant's
 own entries in order. Follow `more` to read the remaining pages.
 
 For `ext__swarm__post` and `ext__swarm__done`, `seq` identifies the saved message.
 A `done` result with `assignment: "finished"` records completion even if the
 lead's wake fails. Check `not_woken` for each affected recipient. A `pending`
-wake awaits delivery. An `uncertain` wake awaits confirmation. A `lost` wake
+wake awaits delivery. An `uncertain` wake awaits confirmation. A `daemon_starting` or
+`daemon_draining` wake waits until the daemon accepts work, so you do not need to post again. A `lost` wake
 means Swarm could not confirm delivery. A recipient in `woken` can still have
 a prompt waiting in the queue. Check the feed for a later report before
 sending a fresh mention.
+
+If `unread_mentions` appears in the result, the author has unread messages that address it.
+A `done` call with `--session <member-id>` records the report as that member.
+The feed message and the status `assignment` then contain `reported_by: "operator"`.
 
 After a restart, Swarm can retry a reserved mention or report with its original key.
 The host restores the sender and hop count. It refuses a different extension instance, message, or stop policy.
@@ -297,9 +313,13 @@ sessions and saved state available. Swarm wakes and notices resume after
 you enable the extension.
 
 When an open swarm stands by without queued wakes or operator questions for
-the configured stall interval, the lead receives one notice. If it remains
-quiet for another interval, status shows `stalled: true`. Participant work
-clears the flag.
+the configured stall interval, the lead receives one notice that names the open
+assignments. If it remains quiet for another interval, status shows
+`stalled: true`. Participant work clears the flag. Swarm repeats the notice only
+after a member or the operator posts, or a member starts a turn.
+
+When a member ends its turn with an open assignment and has not posted since its
+last instruction, the lead receives one notice for that instruction.
 
 ## Set defaults
 
@@ -370,7 +390,7 @@ Pass `captures: [{ path, caption, series }]` to `ext__swarm__post` or
 per series name. Swarm
 keeps a copy and a thumbnail with the message, so removing the working copy
 does not remove the capture. Use the same series name for successive captures
-of the same screen.
+of the same screen. If you omit `series`, Swarm uses the caption, cut to at most 64 bytes.
 
 Captures support PNG, JPEG, WebP and GIF, up to 10 MiB each. A swarm can store
 up to 1 GiB of captures and thumbnails. If the tool returns

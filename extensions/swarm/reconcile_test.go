@@ -470,6 +470,8 @@ func assertReconcileState(t *testing.T, db *swarmStore, id, want string) {
 func TestReconcileStall(t *testing.T) {
 	t.Parallel()
 	t.Run("Should notify once and flag a second quiet interval across restarts", testReconcileStall)
+	t.Run("Should not repeat the reminder until a member makes progress", testStallNoticeProgress)
+	t.Run("Should report a silent member once for each instruction", testSilentMember)
 	t.Run("Should recover an interrupted Antigravity plan once before the first member", testAgyPlanRecovery)
 	t.Run("Should retry the warning lookup before the normal reminder", testAgyPlanLookupRetry)
 	t.Run("Should discard delayed setup reminders after progress", testAgyPlanReminderScope)
@@ -1206,5 +1208,149 @@ func testUnreadReportNotice(t *testing.T) {
 		!strings.Contains(host.prompts[3].Message, fmt.Sprintf("through #%d", last)) ||
 		number(t, c.db, "SELECT read_seq FROM members WHERE name = 'lead'") != first {
 		t.Fatalf("mixed reports = %+v", host.prompts)
+	}
+}
+
+func testStallNoticeProgress(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	applySQL(t, c.db, "UPDATE members SET activity = 'standing_by'")
+	applySQL(t, c.db, "UPDATE swarms SET stall_minutes = 1")
+	at := time.Now()
+	// The passes start the quiet timer, reach the reminder and then the stalled state.
+	stay := func(passes int) int {
+		t.Helper()
+		for range passes {
+			at = at.Add(time.Minute)
+			if err := reconcileNotices(t.Context(), c, id, at, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text = ?", stallNotice)
+	}
+	stalled := func() int {
+		t.Helper()
+		return number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE stalled_since IS NOT NULL")
+	}
+	if got := stay(3); got != 1 || stalled() != 1 || number(t, c.db,
+		"SELECT COUNT(*) FROM provider_notice_events WHERE message LIKE '%Open assignments: api (no post).%'") != 1 {
+		t.Fatalf("first reminder count = %d, stalled = %d, or it does not name the open assignment", got, stalled())
+	}
+	requirePost(t, c, postInput{Text: "Still waiting for CI", RequestID: "waiting"})
+	applySQL(t, c.db, "UPDATE members SET activity = 'working' WHERE name = 'lead'")
+	stay(1)
+	applySQL(t, c.db, "UPDATE members SET activity = 'standing_by' WHERE name = 'lead'")
+	if got := stay(3); got != 1 || stalled() != 1 {
+		t.Fatalf("reminders after a lead turn = %d, stalled = %d, want 1 and 1", got, stalled())
+	}
+	operator := c
+	operator.caller = sdk.ToolCaller{Kind: callerHuman}
+	requirePost(t, memberCall(c, "api"), postInput{Text: "Checkpoint", RequestID: "progress"})
+	if stalled() != 0 {
+		t.Fatal("a member post left the swarm stalled")
+	}
+	if number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events WHERE batched = 0") != 0 {
+		t.Fatal("the reminder stayed pending after a member post")
+	}
+	if got := stay(3); got != 2 {
+		t.Fatalf("reminders after a member post = %d, want 2", got)
+	}
+	requirePost(t, operator, postInput{Text: "The CI outage ended", RequestID: "outage", SwarmID: id})
+	if stalled() != 0 {
+		t.Fatal("an operator post left the swarm stalled")
+	}
+	if got := stay(3); got != 3 {
+		t.Fatalf("reminders after an operator post = %d, want 3", got)
+	}
+}
+
+func testSilentMember(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs")
+	api := memberCall(c, "api")
+	now := time.Now()
+	endTurn := func(turn string) {
+		t.Helper()
+		applySQL(t, c.db, `UPDATE outbox SET state = 'consumed', turn_id = ?
+			WHERE id = (SELECT outstanding_wake_id FROM members WHERE name = 'api')`, turn)
+		applySQL(t, c.db, `UPDATE members SET activity = 'standing_by', outstanding_wake_id = NULL,
+			latest_turn_id = ? WHERE name = 'api'`, turn)
+		applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at)
+			VALUES (?, 'api', ?, ?, ?)`, id, turn, now.UTC().Format(time.RFC3339Nano),
+			now.Add(time.Minute).UTC().Format(time.RFC3339Nano))
+	}
+	instruct := func(request string) {
+		t.Helper()
+		requirePost(t, c, postInput{Text: "@api Continue", RequestID: request})
+		if _, err := read(t.Context(), api, readInput{}); err != nil {
+			t.Fatal(err)
+		}
+		endTurn(request)
+	}
+	reported := func(at time.Time) int {
+		t.Helper()
+		if err := reportSilentMembers(t.Context(), c.db, id, at); err != nil {
+			t.Fatal(err)
+		}
+		return number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events WHERE event_key LIKE 'silent:api:%'")
+	}
+	delivered := func(at time.Time) (sent int) {
+		t.Helper()
+		if err := sendWakeNotice(t.Context(), c, id, at); err != nil {
+			t.Fatal(err)
+		}
+		for _, prompt := range host.prompts {
+			sent += strings.Count(prompt.Message, "ended its turn without a post")
+		}
+		return sent
+	}
+	instruct("first")
+	if got := reported(now.Add(time.Minute)); got != 0 {
+		t.Fatal("the member had no time to post its report")
+	}
+	for range 2 {
+		if got := reported(now.Add(5 * time.Minute)); got != 1 {
+			t.Fatalf("silent notices = %d, want 1", got)
+		}
+	}
+	if got := delivered(now.Add(5 * time.Minute)); got != 1 {
+		t.Fatalf("the lead received %d notices, want 1 without a second delay", got)
+	}
+	instruct("second")
+	requirePost(t, api, postInput{Text: "Waiting for CI", RequestID: "wait"})
+	if got := reported(now.Add(5 * time.Minute)); got != 1 {
+		t.Fatal("a member that posted after the instruction was reported")
+	}
+	instruct("third")
+	if got := reported(now.Add(5 * time.Minute)); got != 2 {
+		t.Fatalf("notices after a new instruction = %d, want 2", got)
+	}
+	requirePost(t, api, postInput{Text: "Late checkpoint", RequestID: "late"})
+	if got := delivered(now.Add(10 * time.Minute)); got != 1 {
+		t.Fatalf("the lead received %d notices after the member reported, want 1", got)
+	}
+	// A member can end the turn of its wake and never read the feed.
+	requirePost(t, c, postInput{Text: "@api Continue", RequestID: "unread"})
+	endTurn("fourth")
+	if got := reported(now.Add(15 * time.Minute)); got != 2 || delivered(now.Add(15*time.Minute)) != 2 {
+		t.Fatalf("notices for an unread instruction = %d, want 2", got)
+	}
+	// Another instruction can join the wake after its turn ended and before Swarm settles it.
+	requirePost(t, c, postInput{Text: "@api Continue", RequestID: "covered"})
+	last := requirePost(t, c, postInput{Text: "@api Use v2", RequestID: "joined"})
+	endTurn("fifth")
+	applySQL(t, c.db, "UPDATE messages SET time = ? WHERE seq = ?",
+		now.Add(2*time.Minute).UTC().Format(time.RFC3339Nano), last.Seq)
+	if got := reported(now.Add(20 * time.Minute)); got != 3 {
+		t.Fatalf("notices for an instruction after the turn = %d, want 3", got)
+	}
+	requirePost(t, api, postInput{Text: "Checkpoint", RequestID: "checkpoint"})
+	requirePost(t, memberCall(c, "docs"), postInput{Text: "@api The schema is ready", RequestID: "handoff"})
+	if _, err := read(t.Context(), api, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	endTurn("sixth")
+	if got := reported(now.Add(20 * time.Minute)); got != 4 {
+		t.Fatalf("notices for a peer handoff = %d, want 4", got)
 	}
 }
