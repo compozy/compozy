@@ -1156,7 +1156,12 @@ async function showFreePage() {
     socket.onmessage?.({ data: new ArrayBuffer(8) });
   });
   await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
-  const receive = (event: object) => act(() => socket.onmessage?.({ data: JSON.stringify(event) }));
+  const receive = (event: object) =>
+    act(async () => {
+      socket.onmessage?.({ data: JSON.stringify(event) });
+      // Query observers render in the next timer task.
+      await new Promise(resolve => setTimeout(resolve));
+    });
   const control = (event: { owner: string; epoch: number; driving?: boolean }) =>
     receive({ type: "control", ...tab.control, ...event });
   const input = () =>
@@ -1170,7 +1175,7 @@ function pressPage(canvas: HTMLElement) {
 it("keeps the first drag and the next keys of the press that takes a free page", async () => {
   const { get, canvas, control, input } = await showFreePage();
   pressPage(canvas);
-  control({ owner: "human:operator", epoch: 2, driving: true });
+  await control({ owner: "human:operator", epoch: 2, driving: true });
   expect(canvas).toHaveAttribute("tabindex", "0");
   fireEvent.pointerMove(canvas, { buttons: 1, clientX: 60, pointerId: 1 });
   fireEvent.pointerUp(canvas, { button: 0, buttons: 0, clientX: 60, pointerId: 1 });
@@ -1178,7 +1183,7 @@ it("keeps the first drag and the next keys of the press that takes a free page",
   expect(input()).toEqual(["mousePressed", "mouseMoved", "mouseReleased", "keyDown"]);
   expect(get).not.toHaveBeenCalled();
   // Another view of the same operator took the page.
-  control({ owner: "human:operator", epoch: 3, driving: false });
+  await control({ owner: "human:operator", epoch: 3, driving: false });
   expect(canvas).toHaveAttribute("tabindex", "-1");
 });
 it("keeps the keyboard on the page during a size change, until the page changes", async () => {
@@ -1189,7 +1194,7 @@ it("keeps the keyboard on the page during a size change, until the page changes"
     fireEvent.keyUp(proxy, { key, code: `Key${key.toUpperCase()}` });
   };
   pressPage(canvas);
-  control({ owner: "human:operator", epoch: 2, driving: true });
+  await control({ owner: "human:operator", epoch: 2, driving: true });
   fireEvent.pointerUp(canvas, { button: 0, buttons: 0, pointerId: 1 });
   // The control strip takes space from the page.
   vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
@@ -1205,14 +1210,14 @@ it("keeps the keyboard on the page during a size change, until the page changes"
   pressPage(canvas);
   const sent = ["mousePressed", "mouseReleased", "keyDown", "keyUp"];
   expect(input()).toEqual(sent);
-  receive({ type: "navigation" });
+  await receive({ type: "navigation" });
   type("b");
   expect(input()).toEqual(sent);
 });
 it("waits for the tab when an older daemon does not name the viewer that drives", async () => {
   const { free, client, canvas, control, input } = await showFreePage();
   pressPage(canvas);
-  control({ owner: "human:operator", epoch: 2 });
+  await control({ owner: "human:operator", epoch: 2 });
   expect(canvas).toHaveAttribute("tabindex", "-1");
   expect(input()).toEqual(["mousePressed", "mouseReleased"]);
   act(() => {
@@ -1238,7 +1243,7 @@ it("reads the tab again when control changes during an older read", async () => 
   act(() => void client.invalidateQueries({ queryKey: key }));
   await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
   pressPage(canvas);
-  control({ owner: "human:operator", epoch: 2, driving: true });
+  await control({ owner: "human:operator", epoch: 2, driving: true });
   await act(async () => older.resolve(free));
   await waitFor(() => expect(client.getQueryData(key)).toEqual(driven));
   expect(get).toHaveBeenCalledTimes(2);
