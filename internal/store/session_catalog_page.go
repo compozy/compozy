@@ -123,10 +123,6 @@ type SessionCatalogPageQuery struct {
 	ExcludeIDs           []string
 	ExcludeSessionTypes  []string
 	ExcludeSpawnRoles    []string
-	// InstanceThreads removes (exclude) or keeps only (only) the sessions of the
-	// threads seeded by InstanceThreadMainIDs; empty includes them.
-	InstanceThreads       SessionInstanceThreads
-	InstanceThreadMainIDs []string
 }
 
 // SessionInstanceThreads selects how a catalog read treats always-on instance threads.
@@ -186,8 +182,8 @@ func (q SessionCatalogPageQuery) Validate() error {
 	if !q.LineageKind.Valid() {
 		return fmt.Errorf("store: unsupported session lineage kind filter %q", q.LineageKind)
 	}
-	if !q.InstanceThreads.Valid() {
-		return fmt.Errorf("store: unsupported instance threads filter %q", q.InstanceThreads)
+	if q.Facets != nil && !q.Facets.InstanceThreads.Valid() {
+		return fmt.Errorf("store: unsupported instance threads filter %q", q.Facets.InstanceThreads)
 	}
 	return q.validateCursor()
 }

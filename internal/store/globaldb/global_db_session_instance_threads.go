@@ -29,16 +29,23 @@ var sessionInstanceThreadMembers = fmt.Sprintf(`WITH RECURSIVE instance_thread(i
 	store.LineageKindFork,
 )
 
+// sessionInstanceThreadCandidatesQuery keeps the candidate ids that are thread members.
+var sessionInstanceThreadCandidatesQuery = fmt.Sprintf(
+	"SELECT CAST(value AS TEXT) FROM json_each(?) WHERE CAST(value AS TEXT) IN (%s)",
+	sessionInstanceThreadMembers,
+)
+
 // appendSessionInstanceThreadFilter applies the catalog's instance_threads mode.
 func appendSessionInstanceThreadFilter(
 	where []string, args []any, query store.SessionCatalogPageQuery,
 ) ([]string, []any, error) {
-	if query.InstanceThreads == store.SessionInstanceThreadsInclude {
+	if query.Facets == nil || query.Facets.InstanceThreads == store.SessionInstanceThreadsInclude {
 		return where, args, nil
 	}
-	mainIDs := nonEmptyIDs(query.InstanceThreadMainIDs)
+	mode := query.Facets.InstanceThreads
+	mainIDs := nonEmptyIDs(query.Facets.InstanceThreadMainIDs)
 	if len(mainIDs) == 0 {
-		if query.InstanceThreads == store.SessionInstanceThreadsOnly {
+		if mode == store.SessionInstanceThreadsOnly {
 			return append(where, "0"), args, nil
 		}
 		return where, args, nil
@@ -48,7 +55,7 @@ func appendSessionInstanceThreadFilter(
 		return nil, nil, fmt.Errorf("store: encode instance thread mains: %w", err)
 	}
 	operator := "IN"
-	if query.InstanceThreads == store.SessionInstanceThreadsExclude {
+	if mode == store.SessionInstanceThreadsExclude {
 		operator = "NOT IN"
 	}
 	where = append(where, "id "+operator+" ("+sessionInstanceThreadMembers+")")
@@ -75,11 +82,8 @@ func (g *SessionRepo) InstanceThreadSessionIDs(
 		return nil, fmt.Errorf("store: encode instance thread candidates: %w", err)
 	}
 	// dynamic-sql: the thread walk is shared with the catalog page filters.
-	rows, err := g.readDB.QueryContext(ctx,
-		"SELECT CAST(value AS TEXT) FROM json_each(?) WHERE CAST(value AS TEXT) IN ("+
-			sessionInstanceThreadMembers+")",
-		string(encodedCandidates), string(encodedMains),
-	)
+	rows, err := g.readDB.QueryContext(ctx, sessionInstanceThreadCandidatesQuery,
+		string(encodedCandidates), string(encodedMains))
 	if err != nil {
 		return nil, fmt.Errorf("store: query instance thread sessions: %w", err)
 	}

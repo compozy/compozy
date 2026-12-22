@@ -348,3 +348,19 @@ func (m *Manager) filterInstanceThreadMatches(
 		return member != only
 	}), nil
 }
+
+// withInstanceThreads carries the thread mode and its seeds on a copy of the
+// list facets, leaving the caller's facets, and so its cursor, untouched.
+func withInstanceThreads(
+	facets *store.SessionListFacets, mode store.SessionInstanceThreads, mainIDs []string,
+) *store.SessionListFacets {
+	if mode == store.SessionInstanceThreadsInclude {
+		return facets
+	}
+	scoped := store.SessionListFacets{}
+	if facets != nil {
+		scoped = *facets
+	}
+	scoped.InstanceThreads, scoped.InstanceThreadMainIDs = mode, mainIDs
+	return &scoped
+}
