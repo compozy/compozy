@@ -12,7 +12,7 @@
 {{- else if .Phases}}{{template "phases" .}}
 {{- else if .Decisions}}{{template "decisions" .}}
 {{- else if .Tabs}}{{template "tabs" .}}
-{{- else if .Callout}}{{with .Callout}}<div class="call {{tone .Tone}}" role="note">{{icon (toneIcon .Tone "info")}}<p>{{with .Title}}<b>{{md .}}</b> {{end}}{{md .Text}}</p></div>{{end}}
+{{- else if .Callout}}{{with .Callout}}<div class="call {{tone .Tone}}" role="note">{{icon (toneIcon .Tone "info")}}<div>{{with .Title}}<p class="ct">{{md .}}</p>{{end}}{{with .Text}}<p>{{md .}}</p>{{end}}</div></div>{{end}}
 {{- else if .Excluded}}<ul class="not">{{range .Excluded}}<li>{{icon (or .Icon "ban")}}<span>{{md .Text}}{{with .Why}}<small>{{md .}}</small>{{end}}</span></li>{{end}}</ul>
 {{- else if .Confirms}}<ol class="last">{{range .Confirms}}<li><div>{{heading $L false "h4"}}{{md .Title}}{{heading $L true ""}}{{md .Text}}</div>{{if .Num}}<a href="#{{.Section}}">{{fmt "spec_overview_see_section" "number" .Num}}</a>{{end}}</li>{{end}}</ol>
 {{- else if .Road}}{{template "road" .}}
@@ -23,7 +23,7 @@
 
 {{define "strip"}}<figure class="strip" style="{{.Columns}}"><div class="sw{{if .Arrow}} arrowed{{end}}">
 {{- with .Arrow}}<div class="arc{{if .Left}} left{{end}}" style="{{.Box}}"><span>{{icon "undo-2"}}<span>{{md .Text}}</span></span></div>{{end -}}
-<ol>{{range .Items}}<li class="{{tone .Tone}}{{if .Cut}} mark{{end}}"><b>{{md .Label}}</b>{{with .Text}}<p>{{md .}}</p>{{end}}{{with .Caption}}<small>{{md .}}</small>{{end}}</li>{{end}}</ol></div>
+<ol{{if not .Marker}} class="seq"{{end}}>{{range .Items}}<li class="{{tone .Tone}}{{if .Cut}} mark{{end}}"><b>{{md .Label}}</b>{{with .Text}}<p>{{md .}}</p>{{end}}{{with .Caption}}<small>{{md .}}</small>{{end}}</li>{{end}}</ol></div>
 {{- with .Marker}}<figcaption class="mk"><i aria-hidden="true"></i><span><span class="sr">{{fmt "spec_overview_marker_after" "number" .After}} </span>{{md .Text}}</span></figcaption>{{end -}}
 </figure>{{end}}
 
@@ -32,7 +32,9 @@
 </tbody></table></figure>{{end}}
 
 {{define "side"}}{{$L := .L}}{{with .V}}<div>{{heading $L false "h4"}}{{md .Heading}}{{heading $L true ""}}<div class="win">{{with .Title}}<header>{{icon "message-square"}}<span>{{md .}}</span></header>{{end}}<ul class="turns">
-{{- range .Items}}{{if and (eq .Tone "good") (not .Detail)}}<li class="cut">{{md .Text}}</li>{{else}}<li class="turn {{tone .Tone}}">{{with .Text}}<div class="me">{{md .}}</div>{{end}}{{if or .Detail .Icon}}<div class="ag">{{icon .Icon}}<span>{{md .Detail}}</span></div>{{end}}</li>{{end}}{{end -}}
+{{- range .Items}}{{$reply := or .Icon "bot"}}{{if .Turn}}<li class="turn {{tone .Tone}}">{{with .Text}}<div class="me">{{md .}}</div>{{end}}{{with .Detail}}<div class="ag">{{icon $reply}}<span>{{md .}}</span></div>{{end}}</li>
+{{- else if and (eq .Tone "good") (not .Detail) (not .Icon)}}<li class="cut">{{md .Text}}</li>
+{{- else}}<li class="row {{tone .Tone}}"><span>{{icon .Icon}}<span>{{md .Text}}</span></span>{{with .Detail}}<em>{{md .}}</em>{{end}}</li>{{end}}{{end -}}
 </ul></div></div>{{end}}{{end}}
 
 {{define "steps"}}{{$L := .Level}}<ol class="steps">{{range .Steps}}<li{{if not .Screen}} class="bare"{{end}}><div>{{heading $L false ""}}{{md .Title}}{{heading $L true ""}}<p>{{md .Text}}</p></div>
@@ -42,7 +44,7 @@
 {{- if .Buttons}}<div class="btns">{{range .Buttons}}<span class="btn {{tone .Tone}}{{if .Main}} main{{end}}">{{md .Label}}</span>{{end}}</div>{{end -}}
 </div></div>{{end}}</li>{{end}}</ol>{{end}}
 
-{{define "decide"}}<ol class="flow">{{range .Questions}}<li class="q {{tone .Stop.Tone}}"><div><span>{{md .Ask}}{{with .Text}}<small>{{md .}}</small>{{end}}</span></div><i>{{answer .StopOn}}</i><div><span>{{with .Stop.Title}}<b>{{md .}}</b> {{end}}{{md .Stop.Text}}</span></div><b>{{answer (other .StopOn)}}</b></li>{{end}}
+{{define "decide"}}<ol class="flow">{{range .Questions}}<li class="q {{tone .Stop.Tone}}"><div><span>{{md .Ask}}{{with .Text}}<small>{{md .}}</small>{{end}}</span></div><i>{{answer .StopOn}}</i><div><span>{{with .Stop.Title}}<b class="ot">{{md .}}</b>{{end}}{{md .Stop.Text}}</span></div><b>{{answer (other .StopOn)}}</b></li>{{end}}
 <li class="goal {{tone .End.Tone}}">{{icon (toneIcon .End.Tone "check")}}<span>{{md .End.Title}}{{with .End.Text}}<small>{{md .}}</small>{{end}}</span></li></ol>{{end}}
 
 {{define "timeline"}}{{$L := .Level}}<div class="tl" style="--cols:{{columns .Timeline}}">{{range .Timeline}}<div class="lane">{{heading $L false "h4"}}{{md .Label}}{{heading $L true ""}}<ol>{{range .Events}}<li class="snap {{tone .Tone}}" style="--at:{{.At}}"><span class="ic {{tone .Tone}}">{{icon (or .Icon "clock")}}</span><span>{{md .Text}}</span></li>{{end}}</ol></div>{{end}}</div>{{end}}
@@ -52,7 +54,7 @@
 {{- if .LogScale}}<figcaption>{{t "spec_overview_log_scale"}}</figcaption>{{end}}</figure>{{end}}
 
 {{define "phases"}}{{$L := .Level}}<figure class="phases">{{range .Phases}}{{$start := .Start}}<div class="phase {{tone .Tone}}">{{with .Title}}<p class="ph">{{md .}}</p>{{end}}<ol start="{{.Start}}">{{range $i, $step := .Steps}}<li><b aria-hidden="true">{{add $start $i}}</b><span>{{md $step}}</span></li>{{end}}</ol>
-{{- with .Failure}}<div class="fate {{tone .Tone}}">{{heading $L false "h4"}}{{icon (toneIcon .Tone "shield-check")}}<span>{{md .Title}}</span>{{heading $L true ""}}{{md .Text}}</div>{{end}}</div>{{end}}</figure>{{end}}
+{{- with .Failure}}<div class="fate {{tone .Tone}}">{{heading $L false "h4"}}{{icon (toneIcon .Tone "shield-check")}}<span>{{t "spec_overview_failed_here"}} {{md .Title}}</span>{{heading $L true ""}}{{md .Text}}</div>{{end}}</div>{{end}}</figure>{{end}}
 
 {{define "decisions"}}{{$L := .Level}}{{range .Explained}}<div class="dec{{if not .Dropped}} solo{{end}}"><div><span class="tag ok">{{icon "check"}}{{t "spec_overview_chosen"}}</span>{{if .Href}} <a class="adr" href="{{.Href}}">{{.ADR}}</a>{{else if .ADR}} <span class="adr">{{.ADR}}</span>{{end}}{{heading $L false ""}}{{md .Title}}{{heading $L true ""}}<p>{{md .Chosen}}</p>{{with .Why}}<p class="why">{{md .}}</p>{{end}}</div>
 {{- if .Dropped}}<div><span class="tag no">{{icon "x"}}{{t "spec_overview_dropped"}}</span>{{range .Dropped}}<div class="alt">{{heading (add $L 1) false ""}}{{md .Text}}{{heading (add $L 1) true ""}}<p>{{md .Why}}</p></div>{{end}}</div>{{end}}</div>{{end}}
@@ -66,7 +68,7 @@
 <p>{{fmt "spec_overview_road_intro" "slices" (n "spec_overview_slices" .Count) "waves" (n "spec_overview_waves" (len .Waves))}} {{if .Known}}{{n "spec_overview_road_total" .Total}}{{else}}{{t "spec_overview_road_partial"}}{{end}}{{with .Unlinked}} {{n "spec_overview_unlinked" .}}{{end}}</p>
 <figure><div class="legend" aria-hidden="true"><span><i class="u ut"></i>{{t "spec_overview_legend_unit"}}</span><span><i class="u it"></i>{{t "spec_overview_legend_integration"}}</span><span><i class="u e2e"></i>{{t "spec_overview_legend_e2e"}}</span></div>
 <ol class="road">{{range .Waves}}<li class="wave"><span>{{fmt "spec_overview_wave" "number" .Num}}</span>{{if gt (len .Slices) 1}}<small>{{n "spec_overview_wave_parallel" (len .Slices)}}</small>{{end}}</li>
-{{- range .Slices}}<li><b>{{.Num}}</b><div>{{heading $L false "h4"}}{{md .Label}}{{heading $L true ""}}<p><code>{{.ID}}</code>{{with .Layer}} · {{.}}{{end}}{{with .DependsOn}} · {{t "spec_overview_after"}} {{range $i, $d := .}}{{if $i}}, {{end}}<code>{{$d}}</code>{{end}}{{end}}</p></div>
+{{- range .Slices}}<li><b>{{.ID}}</b><div>{{heading $L false "h4"}}{{md .Label}}{{heading $L true ""}}{{if or .Layer .DependsOn}}<p>{{.Layer}}{{if and .Layer .DependsOn}} · {{end}}{{with .DependsOn}}{{t "spec_overview_after"}} {{range $i, $d := .}}{{if $i}}, {{end}}<code>{{$d}}</code>{{end}}{{end}}</p>{{end}}</div>
 <div class="units">{{if not .TestsKnown}}<span class="mute">{{t "spec_overview_tests_unknown"}}</span>{{else if eq .Total 0}}<span class="mute">{{t "spec_overview_no_tests"}}</span>{{else}}{{if .Units}}<span class="sq" aria-hidden="true">{{range .Units}}<i class="u {{.}}"></i>{{end}}</span>{{else}}<strong>{{int .Total}}</strong>{{end}}<span class="mute">{{n "spec_overview_tests" .Total}}: {{layers .Tests}}</span>{{end}}</div></li>
 {{- with .Milestone}}<li class="stop"><b>{{icon "check"}}</b><div><span class="sr">{{t "spec_overview_milestone"}}: </span>{{md .}}</div></li>{{end}}{{end}}{{end}}</ol></figure>
 {{- else}}<div class="call at" role="note">{{icon "triangle-alert"}}<p><b>{{t "spec_overview_plan_unknown_title"}}</b> {{t "spec_overview_plan_unknown_text"}}</p></div>{{end}}{{end}}{{end}}

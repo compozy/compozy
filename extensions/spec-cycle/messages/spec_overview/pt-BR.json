@@ -11,6 +11,7 @@
     "spec_overview_decisions_one": "{count} decisão",
     "spec_overview_document_title": "{title} · Spec",
     "spec_overview_dropped": "Descartado",
+    "spec_overview_failed_here": "Falhou aqui?",
     "spec_overview_files_text": "Os detalhes de implementação ficam nestes arquivos da spec.",
     "spec_overview_files_title": "Textos originais",
     "spec_overview_layer_e2e": "{count} de ponta a ponta",
