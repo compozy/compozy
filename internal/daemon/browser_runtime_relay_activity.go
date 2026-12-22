@@ -4,10 +4,20 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"log/slog"
 	"slices"
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
+)
+
+const (
+	relayInputActivity   = "input_activity"
+	relayAudible         = "audible"
+	relayViewerSize      = "viewer_size"
+	relayDependentWindow = "dependent_window"
+	relayGesture         = "gesture"
+	relayPageOpen        = "page_open"
 )
 
 type unloadRequest struct {
@@ -16,7 +26,7 @@ type unloadRequest struct {
 }
 
 func activityCapability(kind string) string {
-	if kind == "audible" {
+	if kind == relayAudible {
 		return "audio_state"
 	}
 	return kind
@@ -27,11 +37,16 @@ func (s *browserRelaySession) applyActivity(
 	b *browserRelayBinding,
 	e desktoprelay.Envelope,
 ) error {
-	if b.tab.Activity == nil {
+	if b.tab.Activity == nil || e.Activity == nil {
 		return nil
 	}
 	event := browser.DesktopActivity{Type: e.Type, Epoch: e.Epoch, Document: e.Document, ClientID: s.cfg.ClientID}
 	event.GestureID, event.Cause, event.URL, event.Foreground = e.GestureID, e.Cause, e.URL, e.Foreground
+	if e.Type == relayPageOpen {
+		event.StartOpen = func(open func(context.Context) error) bool {
+			return s.startPageOpen(ctx, b, open)
+		}
+	}
 	if e.Typed != nil {
 		event.Typed = *e.Typed
 	}
@@ -41,10 +56,9 @@ func (s *browserRelaySession) applyActivity(
 	if e.Audible != nil {
 		event.Audible = *e.Audible
 	}
-	if err := b.tab.Activity(ctx, event); err != nil {
-		return err
-	}
-	if e.Type == "input_activity" && e.RequestID != "" {
+	// An unload reply carries a snapshot, not a new input. Its waiter validates
+	// the client and document even if sleep has already stopped new activity.
+	if e.Type == relayInputActivity && e.RequestID != "" {
 		b.unloadMu.Lock()
 		defer b.unloadMu.Unlock()
 		if req := b.unload; req != nil && req.id == e.RequestID {
@@ -53,8 +67,28 @@ func (s *browserRelaySession) applyActivity(
 			default:
 			}
 		}
+		return nil
 	}
-	return nil
+	return b.tab.Activity(ctx, event)
+}
+
+// The notice loop claims the cause before this worker starts. A slow attach
+// can occupy one worker for the opener without delaying input to other tabs.
+func (s *browserRelaySession) startPageOpen(
+	ctx context.Context,
+	b *browserRelayBinding,
+	open func(context.Context) error,
+) bool {
+	if ctx.Err() != nil || !b.opening.CompareAndSwap(false, true) {
+		return false
+	}
+	s.opens.Go(func() {
+		defer b.opening.Store(false)
+		if err := open(ctx); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "Cannot open a desktop browser page.", "tab_id", b.tab.ID)
+		}
+	})
+	return true
 }
 
 func (p *browserDesktopPage) DesktopClient() string { return p.session.cfg.ClientID }
@@ -71,7 +105,7 @@ func (p *browserDesktopPage) SetMuted(ctx context.Context, muted bool) error {
 }
 
 func (p *browserDesktopPage) LastInput(ctx context.Context) (browser.DesktopActivity, error) {
-	if !p.Supports("input_activity") {
+	if !p.Supports(relayInputActivity) {
 		return browser.DesktopActivity{}, browser.DesktopUnavailable("app_outdated")
 	}
 	b := p.binding
@@ -84,7 +118,7 @@ func (p *browserDesktopPage) LastInput(ctx context.Context) (browser.DesktopActi
 	b.unload = req
 	b.unloadMu.Unlock()
 	defer func() { b.unloadMu.Lock(); b.unload = nil; b.unloadMu.Unlock() }()
-	if err := p.Driver.PrepareUnload(ctx, req.id); err != nil {
+	if err := p.PrepareUnload(ctx, req.id); err != nil {
 		return browser.DesktopActivity{}, err
 	}
 	select {

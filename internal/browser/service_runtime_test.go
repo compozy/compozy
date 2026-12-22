@@ -26,6 +26,18 @@ import (
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
+type unloadTestPage struct {
+	servicePage
+	activity DesktopActivity
+	err      error
+}
+
+func (p *unloadTestPage) DesktopClient() string     { return "desk" }
+func (p *unloadTestPage) Supports(name string) bool { return name == "input_activity" }
+func (p *unloadTestPage) LastInput(context.Context) (DesktopActivity, error) {
+	return p.activity, p.err
+}
+
 type runtimeTestPage struct {
 	servicePage
 	cookies   []Cookie
@@ -2016,6 +2028,33 @@ func TestServiceRuntime(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should require a current desktop answer before unload", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := &unloadTestPage{activity: DesktopActivity{ClientID: "desk", Document: "first", Typed: true}}
+		tab := testInputStream(t, AttachRead, page).tab
+		c := tab.control
+		defer c.Close()
+		c.bindPage(tab)
+		c.documentChanged("first")
+		if err := tab.prepareUnload(ctx); !errors.Is(err, errPageInUse) || !c.sleepHeld() {
+			t.Fatalf("The last typed character did not prevent unload. Got %v", err)
+		}
+		c.documentChanged("second")
+		if err := tab.prepareUnload(ctx); !errors.Is(err, errPageInUse) || c.sleepHeld() {
+			t.Fatalf("A stale answer affected the new document. Got %v", err)
+		}
+		page.activity = DesktopActivity{ClientID: "desk", Document: "second"}
+		requireOK(t, tab.prepareUnload(ctx))
+		page.err = context.DeadlineExceeded
+		if err := tab.prepareUnload(ctx); !errors.Is(err, context.DeadlineExceeded) || !c.sleepHeld() {
+			t.Fatalf("The timeout did not prevent unload. Got %v", err)
+		}
+		c.documentChanged("third")
+		if c.sleepHeld() {
+			t.Fatal("The timeout blocked another document.")
+		}
+	})
 	t.Run("Should hold only the current document and keep the input time bound to its epoch", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

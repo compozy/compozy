@@ -15,32 +15,31 @@ func (m *Manager) Reveal(ctx context.Context, a Actor, event RevealEvent) error 
 	}
 	m.mu.Lock()
 	t := m.tabs[event.TabID]
-	if t == nil || !t.ready || !t.same(a) || m.closed || m.removing[a.WorkspaceID] != "" {
+	if !m.canRevealLocked(t, a) {
 		m.mu.Unlock()
 		return missingTab()
 	}
-	home := t.snapshot().HomeSessionID
+	view := t.snapshot()
+	home, version, anchor := view.HomeSessionID, t.homeVersion, t.anchor
+	loop := t.owner.LoopRunID != "" && view.OpenerTabID == ""
 	m.mu.Unlock()
 	if event.HomeSessionID != "" && home != event.HomeSessionID {
 		return missingTab()
 	}
-	if home != "" && m.cfg.Sessions != nil {
-		scope := SessionScope{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
-		facts, err := m.cfg.Sessions.Describe(ctx, scope, []string{home})
-		if err != nil {
-			return err
-		}
-		if fact, ok := facts[home]; !ok || fact.Archived {
-			return missingTab()
-		}
+	fact, err := m.currentHome(ctx, actorScope(a), anchor, home, true, loop)
+	if err != nil {
+		return err
+	}
+	if fact.Archived || fact.ID != home {
+		return missingTab()
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if m.tabs[t.id] != t || !t.ready || m.closed || m.removing[a.WorkspaceID] != "" ||
-		t.snapshot().HomeSessionID != home {
+	if m.tabs[t.id] != t || !m.canRevealLocked(t, a) ||
+		t.homeVersion != version || t.snapshot().HomeSessionID != home {
 		return missingTab()
 	}
 	age := event.TurnAge
@@ -65,16 +64,14 @@ func (t *liveTab) publishActivity(immediate bool) {
 	if m.tabs[t.id] != t || !t.ready || m.closed {
 		return
 	}
-	event := CatalogEvent{
-		Kind:          "upserted",
-		ProfileID:     t.owner.ProfileID,
-		WorkspaceID:   t.owner.WorkspaceID,
-		TabID:         t.id,
-		HomeSessionID: t.snapshot().HomeSessionID,
-	}
+	event := catalogUpsert(t.owner, t.id, t.snapshot().HomeSessionID)
 	if immediate {
 		m.publishCatalogNow(event)
 	} else {
 		m.publishCatalog(event)
 	}
+}
+
+func (m *Manager) canRevealLocked(t *liveTab, a Actor) bool {
+	return t != nil && t.ready && t.same(a) && !m.closed && m.removing[a.WorkspaceID] == ""
 }

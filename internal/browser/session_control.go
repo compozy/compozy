@@ -228,6 +228,10 @@ func (c *SessionControl) runMutation(
 }
 
 func (c *SessionControl) Take(ctx context.Context, a Actor) error {
+	return c.take(ctx, a, nil)
+}
+
+func (c *SessionControl) take(ctx context.Context, a Actor, viewer *Viewer) error {
 	if err := c.lockAdmission(ctx); err != nil {
 		return err
 	}
@@ -237,7 +241,7 @@ func (c *SessionControl) Take(ctx context.Context, a Actor) error {
 		}
 		defer c.mu.Unlock()
 		if a.Kind == ActorHuman {
-			c.humanInputLocked()
+			c.humanInputLocked(viewer)
 		} else {
 			c.startIdle()
 		}
@@ -247,7 +251,7 @@ func (c *SessionControl) Take(ctx context.Context, a Actor) error {
 		c.mu.Unlock()
 		return denied()
 	}
-	return c.transfer(ctx, a)
+	return c.transferFrom(ctx, a, viewer)
 }
 
 func (c *SessionControl) Release(ctx context.Context, a Actor) error {
@@ -275,6 +279,10 @@ func (c *SessionControl) drainInput(ctx context.Context, epoch uint64) error {
 // transfer consumes the lock. FenceTakeover owns transport cancellation,
 // held-input release and physical target invalidation on deadline or drop.
 func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
+	return c.transferFrom(ctx, to, nil)
+}
+
+func (c *SessionControl) transferFrom(ctx context.Context, to Actor, viewer *Viewer) error {
 	c.stopIdle()
 	epoch := c.state.Epoch + 1
 	c.refs.takeover(epoch)
@@ -314,7 +322,7 @@ func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
 	}
 	c.state.Draining = false
 	if to.Kind == ActorHuman {
-		c.humanInputLocked()
+		c.humanInputLocked(viewer)
 	} else {
 		c.startIdle()
 	}

@@ -79,23 +79,7 @@ func (m *Manager) Wait(ctx context.Context, a Actor, id string, r WaitRequest) (
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer cancel()
 	err = t.until(ctx, func() (bool, error) {
-		if r.NetworkIdle && !t.idle() {
-			return false, nil
-		}
-		if r.Selector != "" || r.Ref != "" {
-			node, err := t.resolve(ctx, a, r.Ref, r.Selector)
-			if err != nil && r.Ref != "" {
-				return false, err
-			}
-			if node.BackendNodeID == 0 {
-				return false, nil
-			}
-		}
-		if r.Text == "" && r.URLIncludes == "" {
-			return true, nil
-		}
-		page, err := t.metadata(ctx)
-		return strings.Contains(page.VisibleText, r.Text) && strings.Contains(page.URL, r.URLIncludes), err
+		return t.matchesPage(ctx, a, r)
 	})
 	return WaitResult{
 		Condition: "page",
@@ -104,6 +88,26 @@ func (m *Manager) Wait(ctx context.Context, a Actor, id string, r WaitRequest) (
 		URL:       t.snapshot().URL,
 		ElapsedMS: time.Since(start).Milliseconds(),
 	}, err
+}
+
+func (t *liveTab) matchesPage(ctx context.Context, a Actor, r WaitRequest) (bool, error) {
+	if r.NetworkIdle && !t.idle() {
+		return false, nil
+	}
+	if r.Selector != "" || r.Ref != "" {
+		node, err := t.resolve(ctx, a, r.Ref, r.Selector)
+		if err != nil && r.Ref != "" {
+			return false, err
+		}
+		if node.BackendNodeID == 0 {
+			return false, nil
+		}
+	}
+	if r.Text == "" && r.URLIncludes == "" {
+		return true, nil
+	}
+	page, err := t.metadata(ctx)
+	return strings.Contains(page.VisibleText, r.Text) && strings.Contains(page.URL, r.URLIncludes), err
 }
 
 func (t *liveTab) resolve(ctx context.Context, a Actor, ref, selector string) (NodeRef, error) {

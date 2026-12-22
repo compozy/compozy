@@ -15,12 +15,37 @@ const (
 	inputFind      = "find"
 	inputZoom      = "zoom"
 	clipboardEvent = "clipboard"
+	fieldContextID = "contextId"
 )
 
 type passiveInput struct {
 	viewer   *Viewer
+	action   string
 	wheel    *streamInput
 	dispatch func(context.Context, uint64) error
+}
+
+func (c *SessionControl) admitsPassiveLocked(v *Viewer, action string) bool {
+	if c.state.LoginReqID != "" && (!c.owns(v.actor) || action != inputWheel && action != inputZoom) {
+		return false
+	}
+	view := c.page.views[v]
+	writer := v.mode == AttachOperate || view.desktop && view.visible
+	return writer && v.actor.Kind == ActorHuman && validActor(v.actor) && c.sameScope(v.actor) &&
+		!c.closed && !c.state.Draining && !c.state.DevTools && !c.state.Annotating
+}
+
+// Only adjacent steps with the same input state can share one dispatch.
+func (p *passiveInput) mergeWheel(next *passiveInput) bool {
+	a, b := p.wheel, next.wheel
+	if p.viewer != next.viewer || a == nil || b == nil || a.Modifiers != b.Modifiers ||
+		a.Revision != b.Revision || a.Generation != b.Generation {
+		return false
+	}
+	a.DeltaX += b.DeltaX
+	a.DeltaY += b.DeltaY
+	a.X, a.Y = b.X, b.Y
+	return true
 }
 
 // Insert after the running action and older passive requests. Only waiting steps
@@ -30,27 +55,17 @@ func (c *SessionControl) passive(ctx context.Context, p *passiveInput) error {
 		return err
 	}
 	v := p.viewer
-	writer := v.mode == AttachOperate && v.actor.Kind == ActorHuman && validActor(v.actor) && c.sameScope(v.actor)
-	if !writer || c.state.Draining || c.state.DevTools || c.state.Annotating || c.state.LoginReqID != "" {
+	if !c.admitsPassiveLocked(v, p.action) {
 		c.mu.Unlock()
 		return denied()
 	}
 	pos := min(len(c.queue), 1)
 	for pos < len(c.queue) && c.queue[pos].passive != nil {
-		pending := c.queue[pos].passive
-		if p.wheel != nil && pending.viewer == v && pending.wheel != nil {
-			old, next := pending.wheel, p.wheel
-			if old.Modifiers != next.Modifiers || old.Revision != next.Revision || old.Generation != next.Generation {
-				c.mu.Unlock()
-				return denied()
-			}
-			old.DeltaX += next.DeltaX
-			old.DeltaY += next.DeltaY
-			old.X, old.Y = next.X, next.Y
-			c.mu.Unlock()
-			return nil
-		}
 		pos++
+	}
+	if pos > 1 && c.queue[pos-1].passive.mergeWheel(p) {
+		c.mu.Unlock()
+		return nil
 	}
 	work, cancel := context.WithCancel(ctx)
 	m := &mutation{ready: make(chan struct{}), cancel: cancel, passive: p}
@@ -81,7 +96,7 @@ func (s *Stream) passiveAction(ctx context.Context, msg *streamInput) error {
 	if closed {
 		return denied()
 	}
-	p := &passiveInput{viewer: v}
+	p := &passiveInput{viewer: v, action: msg.Action}
 	if msg.Action == inputWheel {
 		p.wheel = msg
 	}
@@ -93,7 +108,11 @@ func (s *Stream) passiveAction(ctx context.Context, msg *streamInput) error {
 		v.mu.Lock()
 		closed := v.closed
 		v.mu.Unlock()
-		if closed {
+		c := v.hub.control
+		c.mu.Lock()
+		allowed := c.admitsPassiveLocked(v, p.action)
+		c.mu.Unlock()
+		if closed || !allowed {
 			return denied()
 		}
 		if err := s.validateFrame(inputPassive, *msg); err != nil {
@@ -152,9 +171,30 @@ func (s *Stream) copySelection(ctx context.Context) error {
 	if t.snapshot().VaultTainted || t.loginPinned() {
 		return denied()
 	}
+	t.mu.Lock()
+	frame, document := t.media.mainFrameID, t.media.document
+	t.mu.Unlock()
+	var world struct{ ExecutionContextID int }
+	params := map[string]string{fieldFrameID: frame, fieldWorldName: pageWorld}
+	if err := t.driver.Call(ctx, "", 0, cdpCreateWorld, params, &world); err != nil {
+		return driverError(err)
+	}
+	if world.ExecutionContextID <= 0 {
+		return denied()
+	}
+	var reply evaluateReply
+	req := map[string]any{
+		fieldExpression:    selectedText,
+		fieldContextID:     world.ExecutionContextID,
+		fieldReturnByValue: true,
+		fieldSilent:        true,
+	}
+	if err := t.driver.Call(ctx, "", 0, cdpEvaluate, req, &reply); err != nil {
+		return driverError(err)
+	}
 	var text string
-	if err := t.read(ctx, selectedText, &text); err != nil {
-		return err
+	if reply.ExceptionDetails != nil || json.Unmarshal(reply.Result.Value, &text) != nil {
+		return denied()
 	}
 	if text == "" || len(text) > 8192 || t.values.Scrub(text) != text {
 		return nil
@@ -163,7 +203,10 @@ func (s *Stream) copySelection(ctx context.Context) error {
 	c.mu.Lock()
 	view := c.page.views[s.viewer]
 	c.mu.Unlock()
-	if !view.focused || t.snapshot().VaultTainted || t.loginPinned() {
+	t.mu.Lock()
+	same := t.media.document == document && !t.info.VaultTainted
+	t.mu.Unlock()
+	if !view.focused || !same || t.loginPinned() {
 		return denied()
 	}
 	return s.sendPassive(

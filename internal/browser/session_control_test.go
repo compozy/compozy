@@ -37,13 +37,15 @@ func TestSessionControl(t *testing.T) {
 			s := testInputStream(t, AttachOperate, mockPage{})
 			c := s.tab.control
 			defer c.Close()
+			s.viewer.actor.IsOperator = true
+			s.tab.owner = s.viewer.actor
 			c.bindPage(s.tab)
 			c.page.desktopClient = "desk"
 			s.window.Pause(true)
 			requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","on_screen":true,"client_id":"desk"}`)))
 			requireOK(t, c.Take(ctx, s.viewer.actor))
 			time.Sleep(29 * time.Second)
-			requireOK(t, c.takeInput(ctx, s.viewer.actor))
+			requireOK(t, c.takeInput(ctx, s.viewer.actor, s.viewer))
 			time.Sleep(29 * time.Second)
 			if c.Observe().Owner == Unclaimed {
 				t.Fatal("Input did not renew the lease.")
@@ -80,8 +82,8 @@ func TestSessionControl(t *testing.T) {
 					time.Sleep(31 * time.Second)
 					synctest.Wait()
 					err := c.Take(t.Context(), agent)
-					var detail *Error
-					if !errors.As(err, &detail) || detail.Code != ErrorCodeControlHuman || detail.HeldBy != hold ||
+					detail, ok := errors.AsType[*Error](err)
+					if !ok || detail.Code != ErrorCodeControlHuman || detail.HeldBy != hold ||
 						detail.ReleaseAfterSeconds != 0 {
 						t.Fatalf("Held conflict = %+v", err)
 					}
@@ -126,6 +128,136 @@ func TestSessionControl(t *testing.T) {
 				t.Fatal("The disconnected client retained control.")
 			}
 		})
+	})
+	t.Run("Should reject a desktop client ID without a matching operator ticket", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name   string
+			kind   ActorKind
+			client string
+			remote bool
+		}{
+			{"remote reader", ActorHuman, "desk", true},
+			{"app", ActorApp, "desk", false},
+			{"other local reader", ActorHuman, "other", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := t.Context()
+				s := testInputStream(t, AttachRead, &mediaPage{})
+				s.viewer.actor.Kind = tc.kind
+				s.viewer.actor.IsOperator = tc.kind == ActorHuman
+				s.viewer.actor.AppAllowed = tc.kind == ActorApp
+				s.tab.owner = s.viewer.actor
+				s.SetRemote(tc.remote)
+				c := s.tab.control
+				defer c.Close()
+				c.bindPage(s.tab)
+				c.page.desktopClient = "desk"
+				show := []byte(`{"type":"on_screen","client_id":"` + tc.client + `","on_screen":true,"focused":true}`)
+				err := s.Handle(ctx, show)
+				if tc.client == "desk" {
+					requireCode(t, err, ErrorCodePermissionDenied)
+				} else {
+					requireOK(t, err)
+					requireCode(
+						t,
+						s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"desk","on_screen":true}`)),
+						ErrorCodePermissionDenied,
+					)
+				}
+				requireCode(
+					t,
+					s.Handle(ctx, []byte(`{"type":"passive_action","action":"wheel","deltaY":1}`)),
+					ErrorCodePermissionDenied,
+				)
+				requireCode(
+					t,
+					c.desktopGesture(DesktopActivity{ClientID: "desk", GestureID: "g"}),
+					ErrorCodePermissionDenied,
+				)
+				if c.effect(effectCopy, nil) != nil || c.Observe().Owner != Unclaimed {
+					t.Fatal("A read viewer gained an operator gesture or control.")
+				}
+			})
+		}
+	})
+	t.Run("Should allow passive input only on the local desktop read stream", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := testInputStream(t, AttachRead, &mediaPage{})
+		s.viewer.actor.IsOperator = true
+		s.tab.owner = s.viewer.actor
+		c := s.tab.control
+		defer c.Close()
+		c.bindPage(s.tab)
+		c.page.desktopClient = "desk"
+		s.window.Pause(true)
+		show := []byte(`{"type":"on_screen","client_id":"desk","on_screen":true,"focused":true}`)
+		wheel := []byte(`{"type":"passive_action","action":"wheel","deltaY":10}`)
+		s.viewer.actor.IsOperator = false
+		requireCode(t, s.Handle(ctx, show), ErrorCodePermissionDenied)
+		s.viewer.actor.IsOperator = true
+		requireOK(t, s.Handle(ctx, show))
+		requireOK(t, s.Handle(ctx, wheel))
+		requireCode(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, []byte(`{"type":"wheel","deltaY":10}`)), ErrorCodePermissionDenied)
+		requireOK(t, c.desktopGesture(DesktopActivity{ClientID: "desk", GestureID: "click"}))
+		if c.effect(effectCopy, nil) == nil || c.Observe().Owner != Unclaimed {
+			t.Fatal("A passive action lost the gesture or took control.")
+		}
+		operator := s.viewer.actor
+		operator.ID = operatorGroup
+		requireOK(t, c.Take(ctx, operator))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"desk","on_screen":false}`)))
+		if c.Observe().Owner != Unclaimed {
+			t.Fatal("The hidden desktop kept control.")
+		}
+		requireCode(t, s.Handle(ctx, wheel), ErrorCodePermissionDenied)
+		requireOK(t, s.Handle(ctx, show))
+		requireOK(t, c.Take(ctx, operator))
+		requireOK(t, s.viewer.Disconnect(ctx))
+		if c.Observe().Owner != Unclaimed || c.sleepHeld() {
+			t.Fatal("The disconnected desktop kept control or visibility.")
+		}
+	})
+	t.Run("Should allow only the operator in control to scroll and zoom during sign-in", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		view, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, operator, view.TabID)
+		requireOK(t, err)
+		receipt := LoginReceipt{LoginRequestRecord: LoginRequestRecord{ID: "sign-in"}, Requester: agent}
+		requireOK(t, tab.pinLogin(ctx, receipt))
+		before := tab.control.Observe()
+		stream := func(a Actor) *Stream {
+			w := wire.NewFrameWindow(nil)
+			v := &Viewer{hub: tab.hub, mode: AttachOperate, actor: a, window: w}
+			return &Stream{tab: tab, viewer: v, window: w}
+		}
+		owner := stream(operator)
+		operator.ID = "other"
+		other := stream(operator)
+		for _, msg := range []string{
+			`{"type":"wheel","deltaY":10}`,
+			`{"type":"passive_action","action":"wheel","deltaY":20}`,
+			`{"type":"passive_action","action":"zoom","zoom":1.2}`,
+		} {
+			requireCode(t, other.Handle(ctx, []byte(msg)), ErrorCodePermissionDenied)
+			requireOK(t, owner.Handle(ctx, []byte(msg)))
+		}
+		for _, msg := range []string{
+			`{"type":"passive_action","action":"copy"}`,
+			`{"type":"passive_action","action":"find","query":"private"}`,
+		} {
+			requireCode(t, owner.Handle(ctx, []byte(msg)), ErrorCodePermissionDenied)
+		}
+		if tab.control.Observe() != before || tab.snapshot().Zoom != 1.2 {
+			t.Fatal("The passive action changed control or failed to set the zoom.")
+		}
+		requireOK(t, tab.finishLogin(ctx, "sign-in"))
 	})
 	t.Run("Should perform passive actions in either runtime without changing the agent epoch", func(t *testing.T) {
 		t.Parallel()
@@ -230,10 +362,17 @@ func TestSessionControl(t *testing.T) {
 			for range 3 {
 				requireOK(t, s.Handle(ctx, []byte(`{"type":"passive_action","action":"wheel","deltaY":5}`)))
 			}
+			for _, step := range []string{
+				`{"type":"wheel","deltaY":6,"modifiers":1}`,
+				`{"type":"wheel","deltaY":7,"modifiers":1,"generation":2}`,
+				`{"type":"wheel","deltaY":8}`,
+			} {
+				requireOK(t, s.Handle(ctx, []byte(step)))
+			}
 			close(start)
 			requireOK(t, <-done)
 			requireOK(t, <-done)
-			if !slices.Equal(order, []int{1, 15, 2}) || before != c.Observe() {
+			if !slices.Equal(order, []int{1, 15, 6, 7, 8, 2}) || before != c.Observe() {
 				t.Fatalf("Action order = %v, state = %+v", order, c.Observe())
 			}
 			reader := testInputStream(t, AttachRead, mockPage{})
@@ -292,8 +431,8 @@ func TestSessionControl(t *testing.T) {
 			m.mu.Unlock()
 			c.Close()
 			err = <-done
-			var detail *Error
-			if !errors.As(err, &detail) || detail.Code != ErrorCodeTabNotFound || detail.Reason != CloseByUser {
+			detail, ok := errors.AsType[*Error](err)
+			if !ok || detail.Code != ErrorCodeTabNotFound || detail.Reason != CloseByUser {
 				t.Fatalf("Close error = %v", err)
 			}
 		})
@@ -319,7 +458,7 @@ func TestSessionControl(t *testing.T) {
 		}
 		live, err := m.lookup(ctx, operator, tab.TabID)
 		requireOK(t, err)
-		requireCode(t, live.control.takeInput(ctx, operator), ErrorCodePermissionDenied)
+		requireCode(t, live.control.takeInput(ctx, operator, nil), ErrorCodePermissionDenied)
 		_, err = m.SetControl(ctx, operator, tab.TabID, ControlTake)
 		requireOK(t, err)
 		second := operator
@@ -329,7 +468,7 @@ func TestSessionControl(t *testing.T) {
 		if view.Viewer.CanDrive || view.Viewer.Driving {
 			t.Fatal("Direct input can displace another operator.")
 		}
-		requireCode(t, live.control.takeInput(ctx, second), ErrorCodePermissionDenied)
+		requireCode(t, live.control.takeInput(ctx, second, nil), ErrorCodePermissionDenied)
 	})
 	t.Run("Should keep agent control until the operator explicitly takes the page", func(t *testing.T) {
 		t.Parallel()

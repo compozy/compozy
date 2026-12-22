@@ -60,19 +60,19 @@ func (t *liveTab) probePopup(p *popupPage) {
 		}
 		if p.decided.CompareAndSwap(false, true) {
 			t.resolvePopup(p, "")
-			_ = t.discardPopup(p)
+			t.discardPopup(p)
 		}
 	})
 }
 
-func (t *liveTab) discardPopup(p *popupPage) error {
+func (t *liveTab) discardPopup(p *popupPage) bool {
 	clean, cancel := context.WithTimeout(context.WithoutCancel(t.media.life), 3*time.Second)
 	defer cancel()
 	if err := p.Close(clean); err != nil {
 		slog.WarnContext(clean, "Cannot close the browser target.", fieldTabID, t.id)
-		return err
+		return false
 	}
-	return nil
+	return true
 }
 
 func (t *liveTab) popupRequestPaused(p *popupPage, e CDPEvent) bool {
@@ -84,7 +84,7 @@ func (t *liveTab) popupRequestPaused(p *popupPage, e CDPEvent) bool {
 	var event pageEvent
 	if err := json.Unmarshal(e.Params, &event); err != nil || event.ResourceType != resourceDocument {
 		t.resolvePopup(p, "")
-		t.workers.Go(func() { _ = t.discardPopup(p) })
+		t.workers.Go(func() { t.discardPopup(p) })
 		return true
 	}
 	if event.Request.Method != http.MethodGet {
@@ -95,7 +95,7 @@ func (t *liveTab) popupRequestPaused(p *popupPage, e CDPEvent) bool {
 		return true
 	}
 	t.workers.Go(func() {
-		if err := t.discardPopup(p); err != nil {
+		if !t.discardPopup(p) {
 			t.resolvePopup(p, "")
 			return
 		}

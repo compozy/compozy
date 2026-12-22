@@ -52,6 +52,10 @@ func newDriver(r *Relay, b TabBinding, guest int64) *Driver {
 }
 
 func (d *Driver) Runtime() browser.RuntimeKind { return browser.RuntimeDesktop }
+
+// ProcessDone signals the end of the relay connection shared by this guest and its siblings.
+func (d *Driver) ProcessDone() <-chan struct{} { return d.relay.done }
+
 func (d *Driver) DriverGeneration() uint64 {
 	d.relay.mu.Lock()
 	defer d.relay.mu.Unlock()
@@ -142,7 +146,7 @@ func (d *Driver) PrepareUnload(ctx context.Context, id string) error {
 }
 
 func (d *Driver) SetMuted(ctx context.Context, muted bool) error {
-	return d.send(ctx, Envelope{Type: "set_muted", Muted: &muted})
+	return d.send(ctx, Envelope{Type: "set_muted", Activity: &Activity{Muted: &muted}})
 }
 
 func (d *Driver) send(ctx context.Context, e Envelope) error {

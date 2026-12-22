@@ -122,7 +122,7 @@ func (s *Stream) Close(ctx context.Context) error {
 	err := s.setCasting(ctx, false)
 	select {
 	case <-s.Replaced():
-		s.viewer.forgetScreen()
+		s.viewer.forgetScreen(true)
 		return err
 	default:
 	}
@@ -182,6 +182,9 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	}
 	if kind == inputWheel || kind == inputPassive {
 		if kind == inputWheel {
+			if s.viewer.mode != AttachOperate {
+				return denied()
+			}
 			msg.Action = inputWheel
 		}
 		return s.passiveAction(ctx, &msg)

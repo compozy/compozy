@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
@@ -36,6 +37,7 @@ type browserRelaySession struct {
 	tabs     map[relayPage]*browserRelayBinding
 	notices  chan struct{}
 	queued   []desktoprelay.Envelope
+	opens    sync.WaitGroup
 }
 
 type relayPage struct {
@@ -44,11 +46,12 @@ type relayPage struct {
 }
 
 type browserRelayBinding struct {
+	opening    atomic.Bool
 	unloadMu   sync.Mutex
 	unload     *unloadRequest
 	tab        browser.DesktopTab
 	generation uint64
-	attached   chan struct{}
+	attached   chan error
 	writerMu   sync.Mutex
 	writer     browser.ActorKind
 }
@@ -322,15 +325,29 @@ func (s *browserRelaySession) guard(ctx context.Context, e desktoprelay.Envelope
 
 func (s *browserRelaySession) notify(e desktoprelay.Envelope) {
 	switch e.Type {
-	case "attached":
-		if b := s.binding(e.TabID, e.DriverGen); b != nil {
-			close(b.attached)
+	case "attached", "open_tab_failed":
+		var err error
+		if e.Type == "open_tab_failed" {
+			if !s.backgroundGuests() {
+				return
+			}
+			cause := "attach_failed"
+			if e.Activity != nil && e.Cause == "app_minimized" {
+				cause = e.Cause
+			}
+			err = browser.DesktopUnavailable(cause)
 		}
-	case "input_activity", "dependent_window", "audible", "gesture", "page_open":
+		if b := s.binding(e.TabID, e.DriverGen); b != nil {
+			select {
+			case b.attached <- err:
+			default:
+			}
+		}
+	case relayInputActivity, relayDependentWindow, relayAudible, relayGesture, relayPageOpen:
 		if slices.Contains(s.cfg.Capabilities, activityCapability(e.Type)) {
 			s.queueNotice(e)
 		}
-	case "human_input", "devtools", "detached", "viewer_size", "load_failed", "fence_drained":
+	case "human_input", "devtools", "detached", relayViewerSize, "load_failed", "fence_drained":
 		s.queueNotice(e)
 	}
 }
@@ -365,12 +382,18 @@ func (d *browserDesktop) Open(ctx context.Context, tab browser.DesktopTab) (brow
 		s.mu.Unlock()
 		return nil, relayUnavailable()
 	}
-	b := &browserRelayBinding{tab: tab, generation: tab.Incarnation, attached: make(chan struct{})}
+	b := &browserRelayBinding{tab: tab, generation: tab.Incarnation, attached: make(chan error, 1)}
 	s.tabs[key] = b
 	s.mu.Unlock()
 	driver, err := s.attach(ctx, b)
 	if err != nil {
 		s.forget(b)
+		if detail, ok := errors.AsType[*browser.Error](
+			err,
+		); ok && detail.Code == browser.ErrorCodeDesktopUnavailable &&
+			detail.Cause != "" {
+			return nil, err
+		}
 		return nil, errors.Join(browser.DesktopUnavailable("attach_failed"), err)
 	}
 	p := &browserDesktopPage{Driver: driver, session: s, binding: b}
@@ -387,7 +410,7 @@ func (s *browserRelaySession) forget(b *browserRelayBinding) {
 	}
 }
 
-// The v0.8.14 app can send hidden guest input to the composer. Do not park a guest there.
+// The v0.8.14 app cannot host a page without a window.
 func (s *browserRelaySession) backgroundGuests() bool {
 	return slices.Contains(s.cfg.Capabilities, "background_guest")
 }
@@ -447,7 +470,10 @@ func (s *browserRelaySession) attach(
 		return nil, ctx.Err()
 	case <-s.socket.done:
 		return nil, relayUnavailable()
-	case <-b.attached:
+	case err := <-b.attached:
+		if err != nil {
+			return nil, err
+		}
 		return s.relay.BoundDriver(binding)
 	}
 }
