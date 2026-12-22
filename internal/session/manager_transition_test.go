@@ -1553,21 +1553,12 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 	t.Run("Should resolve a User-scope orphaned clarification only through the User scope", func(t *testing.T) {
 		t.Parallel()
 
-		h, restarted, _, sessionID := newOrphanResolutionHarness(
+		h, restarted, _, sessionID := newScopedOrphanResolutionHarness(
 			t,
 			store.PendingInteractionKindClarify,
 			store.PendingInteractionPayload{Choices: []string{"Fast", "Safe"}},
+			true,
 		)
-		readMeta := restarted.readSessionMeta
-		restarted.readSessionMeta = func(path string) (store.SessionMeta, error) {
-			reader := readMeta
-			if reader == nil {
-				reader = store.ReadSessionMeta
-			}
-			meta, err := reader(path)
-			meta.WorkspaceID = ""
-			return meta, err
-		}
 		ctx := testutil.Context(t)
 		choice := 1
 		answer := toolspkg.ClarifyAnswerRequest{ChoiceIndex: &choice}
@@ -3558,17 +3549,69 @@ func newOrphanResolutionHarness(
 	payload store.PendingInteractionPayload,
 ) (*harness, *Manager, *globaldb.GlobalDB, string) {
 	t.Helper()
+	return newScopedOrphanResolutionHarness(t, kind, payload, false)
+}
+
+// newScopedOrphanResolutionHarness orphans one interaction of a project session, or of a
+// User-scope session (empty workspace in metadata and catalog) when userScope is set.
+func newScopedOrphanResolutionHarness(
+	t *testing.T,
+	kind string,
+	payload store.PendingInteractionPayload,
+	userScope bool,
+) (*harness, *Manager, *globaldb.GlobalDB, string) {
+	t.Helper()
 
 	ctx := testutil.Context(t)
 	h := newHarness(t)
 	cleanupTestManager(t, h.manager)
-	target := createSession(t, h)
-	if err := h.manager.Stop(ctx, target.ID); err != nil {
+	owner := h.manager
+	var restartOpts []Option
+	if userScope {
+		resolved, err := h.resolver.Resolve(ctx, h.workspaceID)
+		if err != nil {
+			t.Fatalf("Resolve() error = %v", err)
+		}
+		resolved.ID, resolved.WorkspaceID, resolved.Scope = "", "", workspacepkg.ScopeUser
+		restartOpts = append(restartOpts, WithWorkspaceResolver(
+			&userLifecycleResolver{WorkspaceResolver: h.resolver, resolved: resolved},
+		))
+		owner = newManagerWithHarness(t, h, restartOpts...)
+		cleanupTestManager(t, owner)
+	}
+	var target *Session
+	if userScope {
+		var err error
+		target, err = owner.Create(ctx, &CreateOpts{Scope: workspacepkg.ScopeUser, AgentName: "coder"})
+		if err != nil {
+			t.Fatalf("Create(User scope) error = %v", err)
+		}
+	} else {
+		target = createSession(t, h)
+	}
+	if err := owner.Stop(ctx, target.ID); err != nil {
 		t.Fatalf("Stop() error = %v", err)
 	}
 	catalog := openManagerInputQueueStore(t)
 	registerManagerInputQueueWorkspace(t, catalog, h)
-	registerManagerInputQueueSession(t, catalog, h, target)
+	if userScope {
+		if err := catalog.RegisterSession(ctx, new(store.SessionInfo{
+			ProfileID:     store.DefaultProfileID,
+			ID:            target.ID,
+			Name:          "User Orphan",
+			AgentName:     "coder",
+			Provider:      "claude",
+			SessionType:   string(SessionTypeUser),
+			State:         string(StateActive),
+			RuntimeStatus: store.SessionRuntimeReady,
+			CreatedAt:     time.Date(2026, 5, 21, 11, 0, 0, 0, time.UTC),
+			UpdatedAt:     time.Date(2026, 5, 21, 11, 0, 0, 0, time.UTC),
+		})); err != nil {
+			t.Fatalf("RegisterSession(User scope) error = %v", err)
+		}
+	} else {
+		registerManagerInputQueueSession(t, catalog, h, target)
+	}
 	if _, err := catalog.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
 		InteractionID:     "interaction-orphan",
 		SessionID:         target.ID,
@@ -3584,8 +3627,7 @@ func newOrphanResolutionHarness(
 	restarted := newManagerWithHarness(
 		t,
 		h,
-		WithSessionCatalog(catalog),
-		WithSessionInputQueueStore(catalog),
+		append(restartOpts, WithSessionCatalog(catalog), WithSessionInputQueueStore(catalog))...,
 	)
 	cleanupTestManager(t, restarted)
 	orphaned, err := restarted.RecoverPendingInteractions(ctx, target.ID)
