@@ -3,9 +3,7 @@ import * as m from "@compozy/i18n/messages/browser";
 import type { TabStripColor } from "@compozy/ui";
 import type { BrowserTab } from "../types";
 import { browserPageTitle } from "./browser-address";
-
-/** The group of the pages that the operator opened. It goes first and shows no label. */
-export const OPERATOR_GROUP = "operator";
+import { browserGroupRank, compareTabPlaces, OPERATOR_GROUP } from "./browser-tab-order";
 
 /** One page of a Browser, as the strip, All tabs and Start draw it. */
 export interface BrowserPageTab {
@@ -85,30 +83,20 @@ function isColor(color: number): color is TabStripColor {
   return Number.isInteger(color) && color >= 1 && color <= 8;
 }
 
-function compareTabs(a: BrowserPageTab, b: BrowserPageTab) {
-  return (
-    Number(b.pinned) - Number(a.pinned) ||
-    a.group.order - b.group.order ||
-    a.position - b.position ||
-    (a.id < b.id ? -1 : Number(a.id > b.id))
-  );
-}
-
 function sections<Tab extends BrowserPageTab>(sorted: Tab[], locale: Locale) {
   const found = new Map<string, BrowserTabSection<Tab> & { order: number }>();
   for (const tab of sorted) {
-    const { key, color, order } = tab.group;
+    const { key, color } = tab.group;
     const section = found.get(key);
     if (section) {
       section.tabs.push(tab);
       continue;
     }
-    const own = key === OPERATOR_GROUP;
     found.set(key, {
       key,
       label: browserGroupName(tab.group, locale),
-      color: own ? undefined : isColor(color) ? color : 1,
-      order: own ? -1 : order,
+      color: key === OPERATOR_GROUP ? undefined : isColor(color) ? color : 1,
+      order: browserGroupRank(tab.group),
       tabs: [tab],
     });
   }
@@ -117,12 +105,12 @@ function sections<Tab extends BrowserPageTab>(sorted: Tab[], locale: Locale) {
     .map(({ key, label, color, tabs }): BrowserTabSection<Tab> => ({ key, label, color, tabs }));
 }
 
-/** Sorts by `pinned`, `group.order`, `position` and `tab_id`, and puts the tabs in their groups. */
+/** Puts the tabs of a Browser in strip order and in their groups. */
 export function browserTabLayout<Tab extends BrowserPageTab>(
   tabs: readonly Tab[],
   locale: Locale = getLocale()
 ): BrowserTabLayout<Tab> {
-  const sorted = [...tabs].sort(compareTabs);
+  const sorted = [...tabs].sort(compareTabPlaces);
   const pinned = sorted.filter(tab => tab.pinned);
   const strip = sections(
     sorted.filter(tab => !tab.pinned),
@@ -176,18 +164,4 @@ export function browserTabSummary(
   ]
     .filter(Boolean)
     .join(", ");
-}
-
-/** The tab that gets the page area after a close: the next one that stays, then the previous one. */
-export function browserTabAfterClose(
-  order: readonly BrowserPageTab[],
-  activeId: string | undefined,
-  closed: readonly string[]
-): string | undefined {
-  if (activeId === undefined || !closed.includes(activeId)) return activeId;
-  const gone = new Set(closed);
-  const at = order.findIndex(tab => tab.id === activeId);
-  if (at < 0) return undefined;
-  const stays = (tab: BrowserPageTab) => !gone.has(tab.id);
-  return (order.slice(at + 1).find(stays) ?? order.slice(0, at).filter(stays).at(-1))?.id;
 }

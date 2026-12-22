@@ -238,7 +238,7 @@ function TabStripGroupName({
           }
         >
           <span className="max-w-22 truncate @max-[1400px]/tab-strip:max-w-16">{name}</span>
-          {folded && count !== undefined ? <span className="tabular-nums">{count}</span> : null}
+          {folded && count !== undefined ? <span className="tabular-nums"> {count}</span> : null}
           {folded ? mark : null}
         </TooltipTrigger>
         {tooltip ? (
@@ -278,7 +278,7 @@ export interface TabStripTabProps extends Omit<
 
 const TAB_INK = {
   default: "text-fg-2",
-  quiet: "text-subtle",
+  quiet: "text-group-quiet",
   strong: "text-fg",
 } as const;
 

@@ -82,9 +82,10 @@ export function useBrowserTabPages(scope: BrowserScope, home?: BrowserHomeId, en
   return { ...query, tabs };
 }
 
-export function useBrowserTabs(scope: BrowserScope, enabled = true) {
+/** The tabs of the workspace, or of one Browser with `home`, and the command that opens one. */
+export function useBrowserTabs(scope: BrowserScope, enabled = true, home?: BrowserHomeId) {
   const client = useQueryClient();
-  const pages = useBrowserTabPages(scope, undefined, enabled);
+  const pages = useBrowserTabPages(scope, home, enabled);
   const creationScope = (owner?: string) =>
     scope.workspaceId === "global" ? { ...scope, workspaceId: owner ?? "@user" } : scope;
   const open = useMutation({

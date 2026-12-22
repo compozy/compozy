@@ -1,24 +1,47 @@
 import type { BrowserTab } from "../types";
 
-/** Strip order: pinned tabs, then each group, then the place in the group, then the tab ID. */
-export function orderBrowserTabs(tabs: readonly BrowserTab[]): BrowserTab[] {
-  return [...tabs].sort(
-    (a, b) =>
-      Number(b.pinned) - Number(a.pinned) ||
-      a.group.order - b.group.order ||
-      a.position - b.position ||
-      (a.tab_id < b.tab_id ? -1 : Number(a.tab_id > b.tab_id))
+/** The group of the pages that the operator opened. It goes first and shows no label. */
+export const OPERATOR_GROUP = "operator";
+
+/** What the place of a page in the strip depends on. */
+export interface BrowserTabPlace {
+  id: string;
+  pinned: boolean;
+  group: BrowserTab["group"];
+  position: number;
+}
+
+/** The operator's own group goes first, also when a daemon gives another group the same order. */
+export function browserGroupRank({ key, order }: BrowserTabPlace["group"]) {
+  return key === OPERATOR_GROUP ? -1 : order;
+}
+
+/** Strip order: pinned tabs, then each group, then the place in the group. */
+export function compareTabPlaces(a: BrowserTabPlace, b: BrowserTabPlace) {
+  return (
+    Number(b.pinned) - Number(a.pinned) ||
+    browserGroupRank(a.group) - browserGroupRank(b.group) ||
+    a.position - b.position ||
+    (a.id < b.id ? -1 : Number(a.id > b.id))
   );
+}
+
+/** The tabs of a Browser in strip order. */
+export function orderBrowserTabs(tabs: readonly BrowserTab[]): BrowserTab[] {
+  return tabs
+    .map(tab => ({ ...tab, id: tab.tab_id, tab }))
+    .sort(compareTabPlaces)
+    .map(({ tab }) => tab);
 }
 
 /** The page to show when `closing` leave the strip: the next one, else the previous one. */
 export function nextBrowserTab(
-  ordered: readonly BrowserTab[],
+  ordered: readonly string[],
   closing: readonly string[],
   activeId: string
-): BrowserTab | undefined {
-  const at = ordered.findIndex(tab => tab.tab_id === activeId);
-  const stays = (tab: BrowserTab) => !closing.includes(tab.tab_id);
+): string | undefined {
+  const at = ordered.indexOf(activeId);
+  const stays = (id: string) => !closing.includes(id);
   return (
     ordered.slice(at + 1).find(stays) ?? ordered.slice(0, Math.max(at, 0)).filter(stays).at(-1)
   );

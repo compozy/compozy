@@ -79,6 +79,7 @@ it.skipIf(process.platform === "win32")(
     const paths: string[] = [];
     const peers = new Set<Duplex>();
     let posted = "";
+    let declared: unknown;
     let relay: Duplex | undefined;
     const server = createServer((req, res) => {
       paths.push(req.method + " " + req.url);
@@ -87,8 +88,13 @@ it.skipIf(process.platform === "win32")(
         posted += chunk;
       });
       req.once("end", () => {
+        declared = req.headers["compozy-desktop-capabilities"];
         res.end(
-          JSON.stringify({ ticket: "rtkt-fixture", protected_origins: ["https://host.invalid"] })
+          JSON.stringify({
+            ticket: "rtkt-fixture",
+            protected_origins: ["https://host.invalid"],
+            capabilities: ["input_activity", "future_message"],
+          })
         );
       });
     });
@@ -123,6 +129,8 @@ it.skipIf(process.platform === "win32")(
         "GET /api/browser/desktop-relay?ticket=rtkt-fixture",
       ]);
       expect(connection.origins).toEqual(["https://host.invalid"]);
+      expect(declared).toBe("input_activity");
+      expect(connection.capabilities).toEqual(["input_activity"]);
     } finally {
       vi.unstubAllEnvs();
       relay?.destroy();

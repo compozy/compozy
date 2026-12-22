@@ -1,10 +1,13 @@
 import { EventEmitter } from "node:events";
 import type { WebContents } from "electron";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 
 import { type Command, GuestDriver } from "../guest-driver";
 
-function makeGuest(sendCommand: (method: string, params: unknown) => Promise<unknown>) {
+function makeGuest(
+  sendCommand: (method: string, params: unknown) => Promise<unknown>,
+  reportsInput = false
+) {
   const contents = Object.assign(new EventEmitter(), {
     debugger: Object.assign(new EventEmitter(), {
       attach: vi.fn(),
@@ -19,7 +22,7 @@ function makeGuest(sendCommand: (method: string, params: unknown) => Promise<unk
     setZoomFactor: vi.fn(),
   });
   const emit = vi.fn();
-  const driver = new GuestDriver(contents as unknown as WebContents, emit);
+  const driver = new GuestDriver(contents as unknown as WebContents, emit, reportsInput);
   return { contents, emit, driver };
 }
 
@@ -546,4 +549,60 @@ it.each([1, 2])("keeps the guest at native DPR %i and reports layout pixels", as
     "Page.getLayoutMetrics",
   ]);
   expect(emit).toHaveBeenLastCalledWith("viewer_size", { width: 960, height: 640 });
+});
+
+it("reports the first input and the first text of a document at once, then once per second", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { driver, contents, emit } = makeGuest(vi.fn().mockResolvedValue({}), true);
+  const event = { preventDefault: vi.fn() };
+  const key = (name: string) =>
+    contents.emit("before-input-event", event, { type: "keyDown", key: name });
+  const navigate = (loaderId: string, parentId?: string) => {
+    const frame = { id: parentId ? "child" : "main", loaderId, parentId };
+    contents.debugger.emit("message", {}, "Page.frameNavigated", { frame });
+  };
+  const reports = () => {
+    const sent = emit.mock.calls.filter(([type]) => type === "input_activity");
+    emit.mockClear();
+    return sent.map(([, data]) => data);
+  };
+  navigate("first");
+
+  // The press that takes control belongs to the epoch that the daemon confirms.
+  key("a");
+  expect(reports()).toEqual([]);
+  await driver.drain(2, { human: true });
+  const typed = { epoch: 2, document: "first", typed: true };
+  expect(reports()).toEqual([typed]);
+
+  key("b");
+  contents.emit("before-mouse-event", event, { type: "mouseMove" });
+  contents.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(reports()).toEqual([]);
+  vi.advanceTimersByTime(1000);
+  expect(reports()).toEqual([typed]);
+  vi.advanceTimersByTime(5000);
+  expect(reports()).toEqual([]);
+
+  // A frame keeps the document. A new document starts without text and reports at once.
+  navigate("frame", "main");
+  key("c");
+  expect(reports()).toEqual([typed]);
+  key("d");
+  navigate("second");
+  key("Tab");
+  key("e");
+  expect(reports()).toEqual([
+    typed,
+    { epoch: 2, document: "second", typed: false },
+    { epoch: 2, document: "second", typed: true },
+  ]);
+
+  // The last input goes before the page detaches.
+  key("f");
+  driver.close();
+  expect(emit.mock.calls.map(([type]) => type)).toEqual(["input_activity", "detached"]);
 });

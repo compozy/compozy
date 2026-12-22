@@ -26,11 +26,12 @@ export function useStartController(props: BrowserWindowAppProps & { visible?: bo
   const key = JSON.stringify([...browserKeys.profile(props), "start-profile"]);
   const [selected, setSelected] = useState(() => storedProfile(key));
   const engine = useBrowserEngine(props);
-  const tabs = useBrowserTabs(props);
+  const home = props.home ?? "";
+  const tabs = useBrowserTabs(props, true, home);
   const { closeTabs } = useBrowserTabCommands(props);
   const closeFailure = useBrowserCloseFailure(
     props,
-    undefined,
+    home,
     props.visible !== false && !props.readOnly
   );
   const profiles = useBrowserProfiles(props, !props.readOnly);
@@ -77,7 +78,7 @@ export function useStartController(props: BrowserWindowAppProps & { visible?: bo
     const request = {
       ownerWorkspaceId,
       url,
-      session_id: props.home || undefined,
+      session_id: home || undefined,
       browser_profile: profile,
       ephemeral: profile === "incognito",
       reuse_existing: true,

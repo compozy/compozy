@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { expect, test } from "../fixtures";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
-import { appWindow } from "../../../../web/e2e/fixtures/os-navigation";
+import { appWindow, openAppWindow } from "../../../../web/e2e/fixtures/os-navigation";
 
 for (const scale of [1, 2])
   test(`a Browser page keeps its native guest and full title at DPR ${scale}`, async ({
@@ -42,8 +42,13 @@ for (const scale of [1, 2])
       await address.fill(url);
       await address.press("Enter");
 
-      const tab = product.getByRole("tab", { name: title, exact: true });
-      await expect(tab).toHaveAttribute("aria-selected", "true");
+      const windowTab = product
+        .locator('[data-slot="os-tab-bar"]')
+        .getByRole("tab", { name: "Browser", exact: true });
+      const head = browser.locator('[data-slot="os-window-head"]');
+      const pageTab = head.getByRole("tab", { name: title, exact: true });
+      await expect(windowTab).toHaveAttribute("aria-selected", "true");
+      await expect(pageTab).toHaveAttribute("aria-selected", "true");
       await expect(product.locator("[data-browser-guest] webview")).toBeVisible();
       const guest = product.locator("[data-browser-guest] webview");
       const metrics = () =>
@@ -66,35 +71,44 @@ for (const scale of [1, 2])
         .getByRole("button", { name: "Loops", exact: true });
       await loops.click({ button: "right" });
       await product.getByTestId("os-dock-app-menu-loops-tab").click();
-      await expect(tab).toHaveAttribute("aria-selected", "false");
+      await expect(windowTab).toHaveAttribute("aria-selected", "false");
       await expect(product.locator("[data-browser-guest]")).toHaveAttribute("inert", "");
-      await tab.click();
-      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await windowTab.click();
+      await expect(windowTab).toHaveAttribute("aria-selected", "true");
+      await expect(pageTab).toHaveAttribute("aria-selected", "true");
       await expect(guest).toBeInViewport();
       expect((await metrics()).values.start).toEqual(initial.values.start);
       await expect(browser.getByRole("heading", { name: title })).toHaveCount(0);
       const toolbar = browser.locator('[data-slot="os-window-toolbar"]');
       const more = toolbar.getByRole("button", { name: "More", exact: true });
-      const close = toolbar.getByRole("button", { name: "Close window" });
+      const close = head.getByRole("button", { name: "Close window" });
       await expect(more).toBeVisible();
       await expect(close).toBeVisible();
-      // Constrain the toolbar to a narrow split without shrinking the native window.
-      await toolbar.evaluate(node => {
-        node.style.width = "566px";
+      // Constrain the Browser to a narrow split without shrinking the native window.
+      await browser.evaluate(node => {
+        node.style.maxWidth = "566px";
       });
+      await expect.poll(async () => (await toolbar.boundingBox())!.width).toBeLessThanOrEqual(566);
       // A trial click can scroll a clipped control into view. Measure first.
-      const bounds = await toolbar.boundingBox();
-      const moreBounds = await more.boundingBox();
-      const closeBounds = await close.boundingBox();
-      expect(moreBounds!.x).toBeGreaterThanOrEqual(bounds!.x);
-      expect(moreBounds!.x + moreBounds!.width).toBeLessThanOrEqual(closeBounds!.x);
-      expect(closeBounds!.x + closeBounds!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);
+      for (const [row, control] of [
+        [toolbar, more],
+        [head, close],
+      ] as const) {
+        const rowBounds = await row.boundingBox();
+        const bounds = await control.boundingBox();
+        expect(rowBounds!.width).toBeLessThanOrEqual(566);
+        expect(bounds!.x).toBeGreaterThanOrEqual(rowBounds!.x);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(rowBounds!.x + rowBounds!.width);
+      }
+      // The strip gives way to the window controls and does not go under them.
+      const pageBounds = await pageTab.boundingBox();
+      expect(pageBounds!.x + pageBounds!.width).toBeLessThanOrEqual((await close.boundingBox())!.x);
       await more.click({ trial: true });
       await close.click({ trial: true });
-      await toolbar.evaluate(node => {
-        node.style.removeProperty("width");
+      await browser.evaluate(node => {
+        node.style.removeProperty("max-width");
       });
-      await tab.hover();
+      await pageTab.hover();
       const tooltip = product
         .locator('[data-slot="tooltip-content"]')
         .getByText(title, { exact: true });
@@ -164,8 +178,19 @@ for (const scale of [1, 2])
       expect(await readFile(join(downloads, "receipt (1).csv"), "utf8")).toBe(
         "item,quantity\napple,1\n"
       );
+      // A closed window keeps its pages. The same guest is there when the Browser opens again.
       await close.click();
-      await expect(tab).toHaveCount(0);
+      await expect(windowTab).toHaveCount(0);
+      await expect(browser).toHaveCount(0);
+      await expect(product.locator("[data-browser-guest]")).toHaveAttribute("inert", "");
+      await openAppWindow(product, "Browser", "browser");
+      await pageTab.click();
+      await expect(pageTab).toHaveAttribute("aria-selected", "true");
+      await expect(guest).toBeInViewport();
+      expect((await metrics()).values.start).toEqual(initial.values.start);
+      // The last page closes its window and releases the guest.
+      await head.getByRole("button", { name: "Close tab", exact: true }).click();
+      await expect(windowTab).toHaveCount(0);
       await expect(guest).toHaveCount(0);
     } finally {
       server.closeAllConnections();

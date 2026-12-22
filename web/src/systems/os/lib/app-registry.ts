@@ -23,12 +23,15 @@ import { SettingsWindowFallback } from "../apps/settings/settings-window-fallbac
 import { TerminalWindowFallback } from "../apps/terminal/terminal-window-fallback";
 import { UsageWindowFallback } from "../apps/usage/usage-window-fallback";
 import { VaultWindowFallback } from "../apps/vault/vault-window-fallback";
+import { browserWindowHead } from "@/systems/browser";
 import { DashboardWindowSkeleton } from "@/systems/dashboard/skeleton";
 
 export interface OsAppDefinition extends OsAppDescriptor {
   /** Warms the app's index caches; loaders and unfocused mounts share it. */
   preload?: (qc: QueryClient, ctx: { workspaceId: string | null }) => Promise<void>;
   Controller: ComponentType<{ windowId: string }>;
+  /** Classes for the window head, when the app shows more than its name there. */
+  headClassName?: string;
   /**
    * The window body while the app's code loads, shaped like the route it is about to render. It is
    * mounted eagerly in the shell and shown before the app's own providers exist, so it stays
@@ -124,6 +127,7 @@ export const OS_APPS: Record<OsAppId, OsAppDefinition> = {
     ...OS_APP_DESCRIPTORS.browser,
     preload: preloadBrowser,
     Controller: lazy(APP_LOADERS.browser),
+    headClassName: browserWindowHead,
     LoadingFallback: BrowserWindowFallback,
   },
   "new-tab": {
