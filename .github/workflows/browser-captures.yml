@@ -1,0 +1,84 @@
+name: Browser captures
+
+# Throwaway: visual evidence for the Browser screens. This branch never merges.
+on:
+  push:
+    branches: [swarm/iy2df/captures]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-captures
+  cancel-in-progress: true
+
+env:
+  TURBO_CACHE: "local:rw"
+  STORYBOOK_DISABLE_TELEMETRY: "1"
+  COMPOZY_CODEGEN_CHECKED: "1"
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: storybook
+            command: bunx storybook build --output-dir ../.captures/storybook --quiet
+          - target: proto
+            command: COMPOZY_PROTO_SCREENS_ONLY=1 bun run proto build && mkdir -p ../.captures && mv dist-proto ../.captures/proto
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-playwright: "false"
+      - name: Build the packages that the web app uses
+        run: bunx turbo run build --filter='compozy-web^...' --filter='!@compozy/ui'
+      - name: Build ${{ matrix.target }}
+        working-directory: web
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: ${{ matrix.command }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: static-${{ matrix.target }}
+          path: .captures/${{ matrix.target }}
+          include-hidden-files: true
+          retention-days: 3
+
+  capture:
+    name: Capture ${{ matrix.group }}
+    needs: build
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: session-ui
+            names: ^session-ui-
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-playwright: "true"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: static-*
+          path: .captures
+      - name: Capture the screens
+        working-directory: web
+        env:
+          NAMES: ${{ matrix.names }}
+        run: node captures/capture.mjs ../.captures ../.captures/out
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: captures-${{ matrix.group }}
+          path: .captures/out
+          include-hidden-files: true
+          retention-days: 7
