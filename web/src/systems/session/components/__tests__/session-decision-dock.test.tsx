@@ -579,13 +579,26 @@ describe("SessionDecisionDock", () => {
     expect(within(status).getByRole("alert")).toBeInTheDocument();
   });
 
-  it("Should dock a User-scope session's pending question, whose workspace id is empty", async () => {
-    renderDock({ workspaceId: "", clarifications: [clarification()] });
+  it("Should dock and answer a User-scope session's question through the @user scope", async () => {
+    // The session window hands a User session's runtime to the dock as `@user`.
+    renderDock({ workspaceId: "@user", clarifications: [clarification()] });
 
     expect(await screen.findByTestId("clarification-dock")).toBeInTheDocument();
     expect(vi.mocked(fetchSessionClarifications).mock.calls[0]?.slice(0, 2)).toEqual([
-      "",
+      "@user",
       SESSION_ID,
+    ]);
+    const user = userEvent.setup();
+    const [first] = await screen.findAllByTestId("clarification-dock-choice");
+    await user.click(first!);
+    await user.click(screen.getByTestId("clarification-dock-submit"));
+
+    await waitFor(() => expect(answerSessionClarification).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(answerSessionClarification).mock.calls[0]?.slice(0, 4)).toEqual([
+      "@user",
+      SESSION_ID,
+      "clarify-1",
+      { choice_index: 0 },
     ]);
   });
 
