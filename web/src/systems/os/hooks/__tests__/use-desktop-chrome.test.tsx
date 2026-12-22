@@ -1057,6 +1057,9 @@ describe("useBrowserTabOpens (UT-021)", () => {
     vi.restoreAllMocks();
   });
 
+  /** Lets an answer reach the hook, so a case that expects no change proves it. */
+  const settle = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
+
   function mount(windows: OsWindow[]) {
     const openInBackground = vi.fn();
     const state = {
@@ -1151,7 +1154,7 @@ describe("useBrowserTabOpens (UT-021)", () => {
     const shown = mount([browserWindow]);
     await shown.receive();
     await waitFor(() => expect(get).toHaveBeenCalledOnce());
-    await act(async () => {});
+    await settle();
     expect(shown.selected(browserWindow)).toBeUndefined();
     expect(shown.openInBackground).not.toHaveBeenCalled();
   });
@@ -1163,7 +1166,8 @@ describe("useBrowserTabOpens (UT-021)", () => {
     await receive();
     unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
-    await act(async () => answer.resolve(opening));
+    answer.resolve(opening);
+    await settle();
     expect(selected(browserWindow)).toBeUndefined();
   });
 });
