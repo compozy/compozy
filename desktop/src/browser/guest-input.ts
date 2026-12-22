@@ -35,8 +35,8 @@ function pressOf({ code, key, alt, control, meta, shift }: Electron.Input): Brow
 
 // An older web shell sends no keymap, and it knows only these keys. Remove in v0.10.0.
 function legacyPress(input: Electron.Input): LegacyBrowserPress | undefined {
-  const key = input.key.toLowerCase();
   if (!(input.meta || input.control) || input.alt || input.isComposing) return undefined;
+  const key = input.key.toLowerCase();
   if ((input.shift && key !== "+") || !isBrowserShortcut(key)) return undefined;
   return { key, meta: input.meta };
 }
