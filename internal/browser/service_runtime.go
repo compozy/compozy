@@ -429,18 +429,6 @@ func (t *liveTab) driverStopped() bool {
 	}
 }
 
-func (m *Manager) prepareTabClose(ctx context.Context, t *liveTab) (func(), error) {
-	release, err := m.holdLastCheckpoint(ctx, t)
-	if err != nil {
-		return nil, err
-	}
-	if err := m.markClosed(ctx, t.owner, t.id); err != nil {
-		release()
-		return nil, err
-	}
-	return release, nil
-}
-
 // Workspace removal can retire the last driver after the workspace store has gone.
 func (m *Manager) holdLastCheckpoint(ctx context.Context, t *liveTab) (func(), error) {
 	s := m.cfg.Runtime.state
