@@ -17,7 +17,13 @@ type pendingLoopOpen struct {
 	reason CloseReason
 }
 
-func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*liveTab, error) {
+type tabMatch struct {
+	page       *liveTab
+	sleepingID string
+	saved      *dormantTab
+}
+
+func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*tabMatch, error) {
 	if reason := m.pendingLoopOpens[t.id].reason; reason != "" {
 		return nil, closedTabError(reason)
 	}
@@ -30,22 +36,10 @@ func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*liveTab, erro
 	if restore && !m.canRestoreLocked(t) {
 		return nil, missingTab()
 	}
-	var best *liveTab
-	bestRank := 3
-	for _, old := range m.tabs {
-		if !old.same(t.owner) {
-			continue
+	if reuse && !restore {
+		if match := m.reuseLocked(t); match != nil {
+			return match, nil
 		}
-		if reuse && m.unloads[old.pageKey()] == nil && old.canReuse(t) {
-			view := old.snapshotForRestore()
-			rank := reuseRank(t.owner, t.info.HomeSessionID, &view)
-			if rank < bestRank || rank == bestRank && old.id < best.id {
-				best, bestRank = old, rank
-			}
-		}
-	}
-	if best != nil {
-		return best, nil
 	}
 	if err := m.capacityLocked(t.owner); err != nil {
 		return nil, err
@@ -55,13 +49,13 @@ func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*liveTab, erro
 }
 
 // A restore can join an existing tab with the same owner. The caller holds Manager.mu.
-func reserveExisting(existing, t *liveTab, restore bool) (*liveTab, error) {
+func reserveExisting(existing, t *liveTab, restore bool) (*tabMatch, error) {
 	if !restore || !existing.same(t.owner) || existing.info.Life != t.info.Life {
 		return nil, denied()
 	}
 	if existing.ready || existing.opening && existing.restore != nil && t.restore != nil &&
 		existing.restore.from == t.restore.from {
-		return existing, nil
+		return &tabMatch{page: existing}, nil
 	}
 	return nil, failure(ErrorCodeProfileRuntimeConflict, "The tab restore is in progress. Try again.")
 }
@@ -78,19 +72,47 @@ func (m *Manager) canRestoreLocked(t *liveTab) bool {
 		d.profile == t.owner.ProfileID
 }
 
-func (t *liveTab) canReuse(candidate *liveTab) bool {
-	if !t.ready || t.profile != candidate.profile {
-		return false
+func (m *Manager) reuseLocked(t *liveTab) *tabMatch {
+	var best tabMatch
+	bestRank := 3
+	// The list is in ID order. A ready page wins a tie only within its rank.
+	for _, id := range m.listedTabsLocked(t.owner) {
+		current := m.tabs[id]
+		if current != nil && current.ready {
+			if m.unloads[current.pageKey()] != nil || current.profile != t.profile {
+				continue
+			}
+			v := current.snapshotForRestore()
+			if !t.canReuse(v.URL, v.Runtime) || v.Control.Owner != Unclaimed && v.Control.Owner != t.owner.OwnerKey() {
+				continue
+			}
+			rank := reuseRank(t.owner, t.info.HomeSessionID, v.HomeSessionID, v.Origin)
+			if rank < bestRank || rank == bestRank && best.page == nil {
+				best, bestRank = tabMatch{page: current}, rank
+			}
+			continue
+		}
+		r := m.dormant[id].request
+		if r.BrowserProfile != t.profile.BrowserProfile || !t.canReuse(r.URL, r.Runtime) {
+			continue
+		}
+		rank := reuseRank(t.owner, t.info.HomeSessionID, r.placement.home, &r.origin)
+		if rank < bestRank {
+			best, bestRank = tabMatch{sleepingID: id}, rank
+		}
 	}
-	current := t.snapshotForRestore()
-	requested := candidate.info.Runtime
-	if requested != "" && requested != RuntimeAuto && requested != current.Runtime {
-		return false
+	if best.sleepingID != "" {
+		saved := m.dormant[best.sleepingID]
+		best.saved = &saved
+	} else if best.page == nil {
+		return nil
 	}
-	if current.URL != candidate.info.URL {
-		return false
-	}
-	return current.Control.Owner == Unclaimed || current.Control.Owner == candidate.owner.OwnerKey()
+	return &best
+}
+
+func (t *liveTab) canReuse(url string, runtime RuntimeKind) bool {
+	requested := t.info.Runtime
+	return url == t.info.URL && (requested == "" || requested == RuntimeAuto || requested == runtime)
 }
 
 func (m *Manager) Open(ctx context.Context, a Actor, r OpenRequest) (TabSnapshot, error) {
@@ -99,7 +121,7 @@ func (m *Manager) Open(ctx context.Context, a Actor, r OpenRequest) (TabSnapshot
 
 func (m *Manager) prepareAndReserve(
 	ctx context.Context, a Actor, id string, r *OpenRequest, restore bool,
-) (tab, existing *liveTab, err error) {
+) (tab *liveTab, existing *tabMatch, err error) {
 	// Fresh opens have no dormant row to invalidate during authorization and URL checks.
 	if !restore && a.LoopRunID != "" {
 		m.mu.Lock()
@@ -133,16 +155,25 @@ func (m *Manager) open(
 	if err != nil {
 		return TabSnapshot{}, err
 	}
-	if existing != nil {
-		t = existing
-	} else if !restore {
+	if existing == nil && !restore {
 		return m.openReserved(ctx, t, r)
 	}
-	view, err := m.existingView(ctx, a, t)
-	if err != nil {
-		return TabSnapshot{}, err
+	var view TabSnapshot
+	if existing != nil && existing.saved != nil {
+		view, err = m.wakeTab(ctx, a, existing.sleepingID, existing.saved)
+	} else {
+		if existing != nil {
+			t = existing.page
+		}
+		view, err = m.existingView(ctx, a, t)
+		if err == nil {
+			view = m.labelTab(ctx, a, &view)
+		}
 	}
-	return m.labelTab(ctx, a, &view), nil
+	if err == nil && !restore && r.Reveal {
+		m.revealOpen(ctx, a, &view)
+	}
+	return view, err
 }
 
 func (m *Manager) openReserved(ctx context.Context, t *liveTab, r OpenRequest) (_ TabSnapshot, err error) {

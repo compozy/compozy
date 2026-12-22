@@ -151,8 +151,12 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 		return TabSnapshot{}, err
 	}
 	m.mu.Unlock()
-	a.LoopRunID = dormant.loopRunID
-	return m.open(ctx, a, id, dormant.request, true)
+	return m.wakeTab(ctx, a, id, &dormant)
+}
+
+func (m *Manager) wakeTab(ctx context.Context, a Actor, id string, d *dormantTab) (TabSnapshot, error) {
+	a.LoopRunID = d.loopRunID
+	return m.open(ctx, a, id, d.request, true)
 }
 
 func (t *liveTab) systemActor() Actor {

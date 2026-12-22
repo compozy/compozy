@@ -20,18 +20,24 @@ func ownsOrigin(a Actor, o *TabOrigin) bool {
 	return a.ID != "" && a.ID == o.CreatorID
 }
 
-func reuseRank(a Actor, home string, v *TabSnapshot) int {
-	if ownsOrigin(a, v.Origin) {
+func reuseRank(a Actor, home, otherHome string, origin *TabOrigin) int {
+	if ownsOrigin(a, origin) {
 		return 0
 	}
-	if v.HomeSessionID == home {
+	if otherHome == home {
 		return 1
 	}
 	return 2
 }
 
-func (m *Manager) reserve(ctx context.Context, t *liveTab, r *OpenRequest) (*liveTab, error) {
-	m.mu.Lock()
+func (m *Manager) reserve(ctx context.Context, t *liveTab, r *OpenRequest) (*tabMatch, error) {
+	if r.ReuseExisting {
+		if err := m.lockIndexed(ctx, t.owner); err != nil {
+			return nil, err
+		}
+	} else {
+		m.mu.Lock()
+	}
 	m.pending[t.pageKey()] = t
 	m.mu.Unlock()
 	fact, err := m.lockPending(ctx, t)
@@ -175,22 +181,18 @@ func (m *Manager) opened(ctx context.Context, a Actor, v *TabSnapshot, reveal, r
 	if m.cfg.ObserveTab != nil {
 		m.cfg.ObserveTab(ctx, a, v, "")
 	}
-	if reveal && a.Kind == ActorAgent {
-		age := time.Duration(0)
-		if !a.TurnStartedAt.IsZero() {
-			age = max(0, time.Since(a.TurnStartedAt))
-		}
-		event := RevealEvent{
-			TabID:         v.TabID,
-			WorkspaceID:   a.WorkspaceID,
-			ProfileID:     a.ProfileID,
-			HomeSessionID: v.HomeSessionID,
-			TurnAge:       age,
-			ExpiresIn:     10 * time.Second,
-		}
-		if err := m.Reveal(ctx, a, event); err != nil {
-			slog.DebugContext(ctx, "Cannot reveal the browser tab.", fieldTabID, v.TabID, "error", err)
-		}
+	if reveal {
+		m.revealOpen(ctx, a, v)
+	}
+}
+
+func (m *Manager) revealOpen(ctx context.Context, a Actor, v *TabSnapshot) {
+	if a.Kind != ActorAgent {
+		return
+	}
+	event := RevealEvent{TabID: v.TabID, HomeSessionID: v.HomeSessionID}
+	if err := m.Reveal(ctx, a, event); err != nil {
+		slog.DebugContext(ctx, "Cannot reveal the browser tab.", fieldTabID, v.TabID, "error", err)
 	}
 }
 
