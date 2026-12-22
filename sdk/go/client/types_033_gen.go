@@ -7,6 +7,52 @@ import (
 	"time"
 )
 
+// StartComputerMoveResponse is a daemon API value.
+type StartComputerMoveResponse struct {
+	MoveID    string `json:"move_id"`
+	Phase     string `json:"phase"`
+	StatusURL string `json:"status_url"`
+}
+
+// StartKind is a daemon API value.
+type StartKind string
+
+// State is a daemon API value.
+type State string
+
+// Status is a daemon API value.
+type Status string
+
+// StatusPayload is a daemon API value.
+type StatusPayload struct {
+	SchemaVersion    string                           `json:"schema_version"`
+	GeneratedAt      time.Time                        `json:"generated_at"`
+	Daemon           DaemonStatusPayload              `json:"daemon"`
+	Sessions         SessionAggregatePayload          `json:"sessions"`
+	SubprocessHealth SubprocessHealthAggregatePayload `json:"subprocess_health"`
+	Health           ObserveHealthPayload             `json:"health"`
+	Automation       AutomationHealthPayload          `json:"automation"`
+	LoopExecutions   LoopExecutionHealthPayload       `json:"loop_executions"`
+	SchedulerPause   SchedulerPauseHealthPayload      `json:"scheduler_pause"`
+	Providers        []ProviderStatusPayload          `json:"providers,omitempty"`
+	MCPServers       []MCPServerStatusPayload         `json:"mcp_servers,omitempty"`
+	Skills           SkillRuntimeStatusPayload        `json:"skills"`
+	Config           ConfigRuntimeStatusPayload       `json:"config"`
+	LogTail          LogTailStatusPayload             `json:"log_tail"`
+	OTel             *OTelStatusPayload               `json:"otel,omitzero"`
+}
+
+// StatusResult is a daemon API value.
+type StatusResult struct {
+	Awake         int             `json:"awake"`
+	Asleep        int             `json:"asleep"`
+	Limit         int             `json:"limit"`
+	Engine        EngineStatus    `json:"engine"`
+	DesktopBridge bool            `json:"desktop_bridge"`
+	ActiveTabs    int             `json:"active_tabs"`
+	DevServers    []DevServerInfo `json:"dev_servers"`
+}
+
 // SteerCapability is a daemon API value.
 type SteerCapability string
 
@@ -289,8 +335,22 @@ type SwitchRuntimeRequest struct {
 	Scope   string      `json:"scope"`
 }
 
+// TabGroup is a daemon API value.
+type TabGroup struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Color int    `json:"color"`
+	Order int    `json:"order"`
+}
+
 // TabID is a daemon API value.
 type TabID string
+
+// TabLife is a daemon API value.
+type TabLife struct {
+	TabID string `json:"tab_id"`
+	Life  int64  `json:"life"`
+}
 
 // TabLoadError is a daemon API value.
 type TabLoadError struct {
@@ -302,19 +362,34 @@ type TabLoadError struct {
 // TabOrigin is a daemon API value.
 type TabOrigin struct {
 	CreatorKind ActorKind `json:"creator_kind"`
+	CreatorID   string    `json:"creator_id,omitempty"`
+	SessionID   string    `json:"session_id,omitempty"`
 	Background  bool      `json:"background"`
 }
 
 // TabPage is a daemon API value.
 type TabPage struct {
-	Total         int           `json:"total,omitempty"`
-	PendingLogins int           `json:"pending_logins,omitempty"`
+	Awake         int           `json:"awake"`
+	AgentsActive  int           `json:"agents_active"`
+	Audible       int           `json:"audible"`
+	Catalog       CatalogCursor `json:"catalog"`
+	Total         int           `json:"total"`
+	PendingLogins int           `json:"pending_logins"`
 	Tabs          []TabSnapshot `json:"tabs"`
 	NextCursor    string        `json:"next_cursor"`
 }
 
 // TabSnapshot is a daemon API value.
 type TabSnapshot struct {
+	HomeSessionID       string        `json:"home_session_id"`
+	Group               TabGroup      `json:"group"`
+	Position            int64         `json:"position"`
+	Pinned              bool          `json:"pinned"`
+	Audible             bool          `json:"audible"`
+	Muted               bool          `json:"muted"`
+	Use                 AgentUse      `json:"use"`
+	Life                int64         `json:"life"`
+	ClosedAt            time.Time     `json:"closed_at,omitzero"`
 	WorkspaceID         string        `json:"workspace_id,omitempty"`
 	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
 	NavigationID        uint64        `json:"navigation_id,omitempty"`
@@ -373,64 +448,3 @@ type TerminalActivityReason string
 type TerminalActivityResponse struct {
 	Activity TerminalActivityPayload `json:"activity"`
 }
-
-// TerminalActivityState is a daemon API value.
-type TerminalActivityState string
-
-// TerminalActorKind is a daemon API value.
-type TerminalActorKind string
-
-// TerminalAnswerInputRequest is a daemon API value.
-type TerminalAnswerInputRequest struct {
-	Input string `json:"input"`
-}
-
-// TerminalApprovalCountPayload is a daemon API value.
-type TerminalApprovalCountPayload struct {
-	WorkspaceID string `json:"workspace_id"`
-	ProfileID   string `json:"profile_id"`
-	Count       int    `json:"count"`
-}
-
-// TerminalAttachMode is a daemon API value.
-type TerminalAttachMode string
-
-// TerminalAttachTicketRequest is a daemon API value.
-type TerminalAttachTicketRequest struct {
-	Mode     TerminalAttachMode `json:"mode"`
-	ClientID string             `json:"client_id,omitempty"`
-}
-
-// TerminalAttachTicketResponse is a daemon API value.
-type TerminalAttachTicketResponse struct {
-	Ticket    string    `json:"ticket"`
-	ExpiresAt time.Time `json:"expires_at"`
-}
-
-// TerminalCapabilitiesPayload is a daemon API value.
-type TerminalCapabilitiesPayload struct {
-	Interactive bool `json:"interactive"`
-}
-
-// TerminalCatalogSnapshot is a daemon API value.
-type TerminalCatalogSnapshot struct {
-	Terminals []TerminalInfoPayload `json:"terminals"`
-}
-
-// TerminalCloseRequest is a daemon API value.
-type TerminalCloseRequest struct {
-	Signal         TerminalSignal       `json:"signal"`
-	IfIdleRevision TerminalIdleRevision `json:"if_idle_revision,omitempty"`
-}
-
-// TerminalCommandActorPayload is a daemon API value.
-type TerminalCommandActorPayload struct {
-	Kind TerminalActorKind `json:"kind"`
-	ID   string            `json:"id"`
-}
-
-// TerminalCommandApproval is a daemon API value.
-type TerminalCommandApproval string
-
-// TerminalCommandDetection is a daemon API value.
-type TerminalCommandDetection string

@@ -9,6 +9,7 @@ import (
 )
 
 type BrowserLoginRequest struct {
+	CloseReason                                                           string
 	ID, ProfileID, TabID, SessionID, RequesterActorKind, RequesterActorID string
 	Reason, ExpectedURLPattern, Status, DeliveryMode, DeliveryState       string
 	CreatedAt, DeadlineAt                                                 int64
@@ -16,6 +17,7 @@ type BrowserLoginRequest struct {
 
 func browserLogin(row sqlcgen.BrowserLoginRequest) BrowserLoginRequest {
 	return BrowserLoginRequest{
+		CloseReason:        row.CloseReason,
 		ID:                 row.ID,
 		ProfileID:          row.ProfileID,
 		TabID:              row.TabID,

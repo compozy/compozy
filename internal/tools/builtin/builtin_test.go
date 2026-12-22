@@ -1541,6 +1541,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 	return []nativeDescriptorExpectation{
 		{id: toolspkg.ToolIDBrowserAct, risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: toolspkg.ToolIDBrowserClose, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDBrowserReopen, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDBrowserControl, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDBrowserEvaluate, risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: toolspkg.ToolIDBrowserGet, risk: toolspkg.RiskRead, readOnly: true},
@@ -4105,6 +4106,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__agent_memory_replace",
 			"compozy__agent_skill_propose",
 			"compozy__browser_close",
+			"compozy__browser_reopen",
 			"compozy__browser_control",
 			"compozy__browser_open",
 			"compozy__browser_request_login",
@@ -4323,6 +4325,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__automation_triggers_update":             false,
 			"compozy__browser_act":                            false,
 			"compozy__browser_close":                          false,
+			"compozy__browser_reopen":                         false,
 			"compozy__browser_control":                        false,
 			"compozy__browser_evaluate":                       false,
 			"compozy__browser_navigate":                       false,

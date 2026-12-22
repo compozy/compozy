@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+// RejectPolicy is a daemon API value.
+type RejectPolicy struct {
+	Route NodeID `json:"route"`
+}
+
+// RelayTicketRequest is a daemon API value.
+type RelayTicketRequest struct {
+	DesktopClientID string `json:"desktop_client_id"`
+	ProductWCID     int64  `json:"product_wc_id"`
+}
+
+// RelayTicketResult is a daemon API value.
+type RelayTicketResult struct {
+	Ticket           string   `json:"ticket"`
+	ProtectedOrigins []string `json:"protected_origins"`
+}
+
+// ReleaseCheckoutDifference is a daemon API value.
+type ReleaseCheckoutDifference struct {
+	Path   string `json:"path"`
+	Change string `json:"change"`
+}
+
 // ReleaseCheckoutIgnored is a daemon API value.
 type ReleaseCheckoutIgnored struct {
 	Entries            []ReleaseCheckoutIgnoredEntry `json:"entries"`
@@ -202,6 +225,11 @@ type RenderExtensionComponentResponse struct {
 	Block     Block  `json:"block"`
 	Nodes     int    `json:"nodes"`
 	Bytes     int    `json:"bytes"`
+}
+
+// ReopenRequest is a daemon API value.
+type ReopenRequest struct {
+	SessionID *string `json:"session_id,omitempty"`
 }
 
 // ReorderSessionFoldersRequest is a daemon API value.
@@ -418,33 +446,3 @@ type RestartActionStatus struct {
 
 // RestartOperationStatus is a daemon API value.
 type RestartOperationStatus string
-
-// RestartProgress is a daemon API value.
-type RestartProgress struct {
-	Phase     RestartProgressPhase `json:"phase"`
-	Stage     string               `json:"stage"`
-	Completed int64                `json:"completed"`
-	Total     int64                `json:"total"`
-	UpdatedAt time.Time            `json:"updated_at"`
-}
-
-// RestartProgressPhase is a daemon API value.
-type RestartProgressPhase string
-
-// ResultContract is a daemon API value.
-type ResultContract struct {
-	FailureField string `json:"failure_field"`
-	MessageField string `json:"message_field,omitempty"`
-}
-
-// ResultPage is a daemon API value.
-type ResultPage struct {
-	DataBase64 string `json:"data_base64"`
-	Offset     int64  `json:"offset"`
-	NextOffset int64  `json:"next_offset"`
-	EOF        bool   `json:"eof"`
-	TotalBytes int64  `json:"total_bytes"`
-}
-
-// ResultTrust is a daemon API value.
-type ResultTrust string

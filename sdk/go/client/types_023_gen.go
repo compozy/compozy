@@ -7,6 +7,36 @@ import (
 	"time"
 )
 
+// RestartProgress is a daemon API value.
+type RestartProgress struct {
+	Phase     RestartProgressPhase `json:"phase"`
+	Stage     string               `json:"stage"`
+	Completed int64                `json:"completed"`
+	Total     int64                `json:"total"`
+	UpdatedAt time.Time            `json:"updated_at"`
+}
+
+// RestartProgressPhase is a daemon API value.
+type RestartProgressPhase string
+
+// ResultContract is a daemon API value.
+type ResultContract struct {
+	FailureField string `json:"failure_field"`
+	MessageField string `json:"message_field,omitempty"`
+}
+
+// ResultPage is a daemon API value.
+type ResultPage struct {
+	DataBase64 string `json:"data_base64"`
+	Offset     int64  `json:"offset"`
+	NextOffset int64  `json:"next_offset"`
+	EOF        bool   `json:"eof"`
+	TotalBytes int64  `json:"total_bytes"`
+}
+
+// ResultTrust is a daemon API value.
+type ResultTrust string
+
 // ResultViewContract is a daemon API value.
 type ResultViewContract struct {
 	Schema json.RawMessage `json:"schema"`
@@ -413,33 +443,3 @@ type RuntimeRule struct {
 	Match   RuntimeMatch `json:"match"`
 	Runtime RuntimeSpec  `json:"runtime"`
 }
-
-// RuntimeSelectionPayload is a daemon API value.
-type RuntimeSelectionPayload struct {
-	Provider        string                    `json:"provider"`
-	Model           string                    `json:"model,omitempty"`
-	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
-	Speed           Speed                     `json:"speed,omitempty"`
-	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
-	SpeedResolution *Resolution               `json:"speed_resolution,omitempty"`
-}
-
-// RuntimeSpec is a daemon API value.
-type RuntimeSpec struct {
-	Provider   string      `json:"provider,omitempty"`
-	Model      string      `json:"model,omitempty"`
-	Reasoning  string      `json:"reasoning,omitempty"`
-	Speed      Speed       `json:"speed,omitempty"`
-	ACPOptions []Selection `json:"acp_options,omitempty"`
-}
-
-// SaveScreenshotResult is a daemon API value.
-type SaveScreenshotResult struct {
-	TabID          string `json:"tab_id"`
-	ArtifactID     string `json:"artifact_id"`
-	ArtifactURL    string `json:"artifact_url"`
-	ScreenshotPath string `json:"screenshot_path"`
-}
-
-// ScheduleMode is a daemon API value.
-type ScheduleMode string

@@ -999,6 +999,11 @@ export type AgentProbeHealthPayload = {
   status: string;
 };
 
+export type AgentRef = {
+  label: string;
+  session_id: string;
+};
+
 export type AgentResponse = {
   agent: AgentPayload;
   warnings?: Array<string>;
@@ -1271,6 +1276,11 @@ export type AgentSpawnRequest = {
 
 export type AgentSpawnResponse = {
   spawn: AgentSpawnPayload;
+};
+
+export type AgentUse = {
+  acting?: Array<AgentRef>;
+  waiting?: Array<AgentRef>;
 };
 
 export type AgentWorkspacePayload = {
@@ -1611,10 +1621,15 @@ export type BrowserCreateProfileRequest = {
 
 export type BrowserError = {
   active_runtime?: string;
+  awake?: number | null;
+  cause?: string;
   clear_result?: BrowserClearedProfile | null;
   code: string;
   effect_may_have_committed?: boolean | null;
+  held_by?: string;
+  limit?: number;
   message: string;
+  own_tab_ids?: Array<string>;
   phase?: string;
   reason?:
     | "closed_by_user"
@@ -1627,8 +1642,10 @@ export type BrowserError = {
     | "profile_cleared"
     | "runtime_switch"
     | "crashed";
+  release_after_seconds?: number;
   remediation_command?: string;
   retryable?: boolean | null;
+  scope?: string;
 };
 
 export type BrowserImportResult = {
@@ -1720,6 +1737,19 @@ export type Budget = {
   wall_clock_sec: number;
 };
 
+export type BulkCloseRequest = {
+  group?: string;
+  mine?: boolean;
+  session_id?: string | null;
+  tab_ids?: Array<string>;
+  tabs?: Array<TabLife>;
+};
+
+export type BulkCloseResult = {
+  closed: Array<string>;
+  failed: Array<CloseFailure>;
+};
+
 export type BusyInputState = {
   default_mode: string;
   steer_capability: "steer_ext" | "concurrent_prompt" | "none";
@@ -1737,6 +1767,11 @@ export type CancelComputerMoveResponse = {
 
 export type CancelWorktreeExitActionRequest = {
   op_id: string;
+};
+
+export type CatalogCursor = {
+  epoch: string;
+  seq: number;
 };
 
 export type CatalogMeta = {
@@ -1966,8 +2001,16 @@ export type ClarifyItemAnswerRequest = {
   text?: string;
 };
 
+export type CloseFailure = {
+  code: string;
+  message: string;
+  reason?: string;
+  tab_id: string;
+};
+
 export type CloseResult = {
   closed: boolean;
+  tab?: TabSnapshot | null;
   tab_id: string;
 };
 
@@ -5495,6 +5538,10 @@ export type LogTailStatusPayload = {
   status: string;
 };
 
+export type LoginPage = {
+  requests: Array<PendingLogin>;
+};
+
 export type LoginRequest = {
   expected_url_pattern: string;
   reason: string;
@@ -5506,6 +5553,17 @@ export type LoginResolution = {
 };
 
 export type LoginResult = {
+  close_reason?:
+    | "closed_by_user"
+    | "closed_by_agent"
+    | "closed_by_page"
+    | "navigation_blocked"
+    | "idle"
+    | "loop_cancelled"
+    | "loop_ended"
+    | "profile_cleared"
+    | "runtime_switch"
+    | "crashed";
   deadline_at: string;
   delivery_mode: string;
   delivery_state: string;
@@ -7447,6 +7505,7 @@ export type OpenRequest = {
   reuse_existing: boolean;
   reveal: boolean;
   runtime: string;
+  session_id?: string | null;
   url: string;
   viewport: Viewport;
 };
@@ -8167,6 +8226,32 @@ export type PendingInteractionPayload = {
   title?: string;
   tool_id?: string;
   turn_id?: string;
+};
+
+export type PendingLogin = {
+  close_reason?:
+    | "closed_by_user"
+    | "closed_by_agent"
+    | "closed_by_page"
+    | "navigation_blocked"
+    | "idle"
+    | "loop_cancelled"
+    | "loop_ended"
+    | "profile_cleared"
+    | "runtime_switch"
+    | "crashed";
+  deadline_at: string;
+  delivery_mode: string;
+  delivery_state: string;
+  expected_url_pattern: string;
+  home_session_id: string;
+  reason: string;
+  request_id: string;
+  session_id: string;
+  status: string;
+  tab: TabSnapshot;
+  tab_id: string;
+  timeout_seconds: number;
 };
 
 export type PermissionDailyRollupPayload = {
@@ -9055,6 +9140,10 @@ export type RenderExtensionComponentResponse = {
   bytes: number;
   component: string;
   nodes: number;
+};
+
+export type ReopenRequest = {
+  session_id?: string | null;
 };
 
 export type ReorderSessionFoldersRequest = {
@@ -11638,6 +11727,9 @@ export type SettingsBrowserPayload = {
   default_runtime: string;
   default_viewport: string;
   default_zoom: number;
+  finished_tab_timeout?: string | null;
+  human_control_timeout?: string | null;
+  idle_tab_timeout?: string | null;
   journal_retention_days: number;
   link_target: string;
   remote: SettingsBrowserRemotePayload;
@@ -13580,9 +13672,12 @@ export type StatusPayload = {
 
 export type StatusResult = {
   active_tabs: number;
+  asleep: number;
+  awake: number;
   desktop_bridge: boolean;
   dev_servers: Array<DevServerInfo>;
   engine: EngineStatus;
+  limit: number;
 };
 
 export type SteerPromptRequest = {
@@ -13787,6 +13882,18 @@ export type SwitchRuntimeRequest = {
   scope: string;
 };
 
+export type TabGroup = {
+  color: number;
+  key: string;
+  label: string;
+  order: number;
+};
+
+export type TabLife = {
+  life: number;
+  tab_id: string;
+};
+
 export type TabLoadError = {
   /**
    * Both browser runtimes report the same network codes. Other failures use load_failed.
@@ -13811,32 +13918,46 @@ export type TabLoadError = {
 
 export type TabOrigin = {
   background: boolean;
+  creator_id?: string;
   creator_kind: "agent" | "human" | "extension" | "app" | "system";
+  session_id?: string;
 };
 
 export type TabPage = {
+  agents_active: number;
+  audible: number;
+  awake: number;
+  catalog: CatalogCursor;
   next_cursor: string;
-  pending_logins?: number;
+  pending_logins: number;
   tabs: Array<TabSnapshot>;
-  total?: number;
+  total: number;
 };
 
 export type TabSnapshot = {
+  audible: boolean;
   browser_profile: string;
   can_go_back?: boolean;
   can_go_forward?: boolean;
+  closed_at?: string;
   color_scheme?: string;
   control: ControlState;
   favicon_url?: string;
+  group: TabGroup;
+  home_session_id: string;
   last_activity_at?: string;
+  life: number;
   load_error?: TabLoadError | null;
   loading?: boolean;
   monitor_pinned?: boolean;
+  muted: boolean;
   navigation_id?: number;
   opener_tab_id?: string;
   origin?: TabOrigin | null;
   pending_dialog: Dialog | null;
   pending_file_choosers: Array<FileChooser>;
+  pinned: boolean;
+  position: number;
   runtime: string;
   runtime_reason?:
     | "requested"
@@ -13852,6 +13973,7 @@ export type TabSnapshot = {
   tab_id: string;
   title: string;
   url: string;
+  use: AgentUse;
   vault_tainted: boolean;
   viewer?: TabViewer | null;
   viewport: Viewport;
@@ -15420,6 +15542,12 @@ export type UpdateSettingsWindowManagerRequest = {
   } | null;
 };
 
+export type UpdateTabRequest = {
+  after_tab_id?: string | null;
+  muted?: boolean | null;
+  pinned?: boolean | null;
+};
+
 export type UpdateTriggerRequest = {
   enabled?: boolean | null;
   endpoint_slug?: string | null;
@@ -15585,6 +15713,7 @@ export type VoiceTranscriptionResponse = {
 };
 
 export type WaitRequest = {
+  control_available?: boolean;
   network_idle: boolean;
   ref: string;
   selector: string;
@@ -15594,6 +15723,7 @@ export type WaitRequest = {
 };
 
 export type WaitResult = {
+  condition: string;
   elapsed_ms: number;
   matched: boolean;
   tab_id: string;
@@ -41153,6 +41283,76 @@ export type BrowserArtifactResponses = {
   200: unknown;
 };
 
+export type BrowserBulkCloseData = {
+  /**
+   * JSON request body
+   */
+  body: BulkCloseRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-close";
+};
+
+export type BrowserBulkCloseErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserBulkCloseError = BrowserBulkCloseErrors[keyof BrowserBulkCloseErrors];
+
+export type BrowserBulkCloseResponses = {
+  /**
+   * OK
+   */
+  200: BulkCloseResult;
+};
+
+export type BrowserBulkCloseResponse = BrowserBulkCloseResponses[keyof BrowserBulkCloseResponses];
+
 export type BrowserJournalListData = {
   body?: never;
   path: {
@@ -41539,6 +41739,77 @@ export type BrowserRecentVisitsResponses = {
 
 export type BrowserRecentVisitsResponse =
   BrowserRecentVisitsResponses[keyof BrowserRecentVisitsResponses];
+
+export type BrowserLoginListData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query: {
+    /**
+     * Requester home session
+     */
+    session_id: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-login-requests";
+};
+
+export type BrowserLoginListErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserLoginListError = BrowserLoginListErrors[keyof BrowserLoginListErrors];
+
+export type BrowserLoginListResponses = {
+  /**
+   * OK
+   */
+  200: LoginPage;
+};
+
+export type BrowserLoginListResponse = BrowserLoginListResponses[keyof BrowserLoginListResponses];
 
 export type BrowserProfilesData = {
   body?: never;
@@ -42048,6 +42319,77 @@ export type BrowserProfileImportResponses = {
 export type BrowserProfileImportResponse =
   BrowserProfileImportResponses[keyof BrowserProfileImportResponses];
 
+export type BrowserReopenLatestData = {
+  /**
+   * JSON request body
+   */
+  body: ReopenRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-reopen";
+};
+
+export type BrowserReopenLatestErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserReopenLatestError = BrowserReopenLatestErrors[keyof BrowserReopenLatestErrors];
+
+export type BrowserReopenLatestResponses = {
+  /**
+   * OK
+   */
+  200: TabSnapshot;
+};
+
+export type BrowserReopenLatestResponse =
+  BrowserReopenLatestResponses[keyof BrowserReopenLatestResponses];
+
 export type BrowserServersData = {
   body?: never;
   path: {
@@ -42336,6 +42678,30 @@ export type BrowserListData = {
   };
   query?: {
     /**
+     * Only tabs that the caller created
+     */
+    mine?: boolean;
+    /**
+     * Home session or an empty string for the workspace Browser
+     */
+    session_id?: string;
+    /**
+     * Creator session
+     */
+    creator_session_id?: string;
+    /**
+     * Creator group
+     */
+    group?: string;
+    /**
+     * Page state
+     */
+    state?: "awake" | "asleep";
+    /**
+     * List recently closed tabs
+     */
+    closed?: boolean;
+    /**
      * Page size
      */
     limit?: number;
@@ -42489,6 +42855,10 @@ export type BrowserCloseData = {
   };
   query?: {
     /**
+     * Tab lifetime at the time of selection
+     */
+    life?: number;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -42616,6 +42986,80 @@ export type BrowserGetResponses = {
 };
 
 export type BrowserGetResponse = BrowserGetResponses[keyof BrowserGetResponses];
+
+export type BrowserUpdateData = {
+  /**
+   * JSON request body
+   */
+  body: UpdateTabRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}";
+};
+
+export type BrowserUpdateErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserUpdateError = BrowserUpdateErrors[keyof BrowserUpdateErrors];
+
+export type BrowserUpdateResponses = {
+  /**
+   * OK
+   */
+  200: TabSnapshot;
+};
+
+export type BrowserUpdateResponse = BrowserUpdateResponses[keyof BrowserUpdateResponses];
 
 export type BrowserActData = {
   /**
@@ -44133,6 +44577,77 @@ export type BrowserPickResponses = {
 };
 
 export type BrowserPickResponse = BrowserPickResponses[keyof BrowserPickResponses];
+
+export type BrowserReopenData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/reopen";
+};
+
+export type BrowserReopenErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserReopenError = BrowserReopenErrors[keyof BrowserReopenErrors];
+
+export type BrowserReopenResponses = {
+  /**
+   * OK
+   */
+  200: TabSnapshot;
+};
+
+export type BrowserReopenResponse = BrowserReopenResponses[keyof BrowserReopenResponses];
 
 export type BrowserRuntimeData = {
   /**

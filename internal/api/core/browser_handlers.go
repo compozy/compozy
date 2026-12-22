@@ -59,7 +59,7 @@ func browserError(c *gin.Context, err error) {
 }
 
 func browserInput(c *gin.Context) ([]byte, error) {
-	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut {
+	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch {
 		if c.Request.Body == nil {
 			return nil, nil
 		}
@@ -67,6 +67,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	}
 	fields := map[string]any{}
 	for _, key := range []string{
+		"mine", "group", "state", "creator_session_id", "closed", "life",
 		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
 		"tab_id", "session_id", "since", "until", "format", "actor_kind", "q", "outcome",
 	} {
@@ -76,9 +77,9 @@ func browserInput(c *gin.Context) ([]byte, error) {
 		}
 		var err error
 		switch key {
-		case limitKey, "after_seq":
+		case limitKey, "after_seq", "life":
 			fields[key], err = strconv.ParseUint(value, 10, 64)
-		case "failed_only":
+		case "failed_only", "closed", "mine":
 			fields[key], err = strconv.ParseBool(value)
 		default:
 			fields[key] = value
@@ -86,6 +87,10 @@ func browserInput(c *gin.Context) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	if c.FullPath() == "/api/browsers/catalog-stream" {
+		fields["workspace_id"] = c.Query("workspace_id")
+		fields["all_workspaces"] = c.Query("all_workspaces") == trueValue
 	}
 	return json.Marshal(fields)
 }

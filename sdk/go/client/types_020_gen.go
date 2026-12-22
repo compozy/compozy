@@ -90,6 +90,23 @@ type PendingInteractionPayload struct {
 	ResolvedBy         string        `json:"resolved_by,omitempty"`
 }
 
+// PendingLogin is a daemon API value.
+type PendingLogin struct {
+	CloseReason        CloseReason `json:"close_reason,omitempty"`
+	ID                 string      `json:"request_id"`
+	TabID              string      `json:"tab_id"`
+	SessionID          string      `json:"session_id"`
+	Status             string      `json:"status"`
+	DeliveryMode       string      `json:"delivery_mode"`
+	DeliveryState      string      `json:"delivery_state"`
+	DeadlineAt         time.Time   `json:"deadline_at"`
+	Reason             string      `json:"reason"`
+	ExpectedURLPattern string      `json:"expected_url_pattern"`
+	TimeoutSeconds     int         `json:"timeout_seconds"`
+	HomeSessionID      string      `json:"home_session_id"`
+	Tab                TabSnapshot `json:"tab"`
+}
+
 // PendingPhase is a daemon API value.
 type PendingPhase string
 
@@ -422,23 +439,4 @@ type ProviderAuthStatusPayload struct {
 	StatusCmd   string                         `json:"status_command,omitempty"`
 	Login       ProviderLoginDescriptorPayload `json:"login"`
 	LastProbeAt *time.Time                     `json:"last_probe_at,omitempty"`
-}
-
-// ProviderErrorDiagnostic is a daemon API value.
-type ProviderErrorDiagnostic struct {
-	Code            string                `json:"code"`
-	Provider        string                `json:"provider"`
-	NextAction      ProviderFailureAction `json:"next_action"`
-	Guidance        string                `json:"guidance"`
-	OccurrenceCount uint64                `json:"occurrence_count"`
-	FirstSeenAt     time.Time             `json:"first_seen_at"`
-	LastSeenAt      time.Time             `json:"last_seen_at"`
-}
-
-// ProviderFailureAction is a daemon API value.
-type ProviderFailureAction string
-
-// ProviderListResponse is a daemon API value.
-type ProviderListResponse struct {
-	Providers []ProviderSummaryPayload `json:"providers"`
 }
