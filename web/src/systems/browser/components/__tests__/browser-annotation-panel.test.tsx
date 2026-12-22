@@ -9,6 +9,7 @@ import { browserApi } from "../../adapters/browser-api";
 import { useBrowserWindow } from "../../hooks/use-browser-window";
 import { browserMarks } from "../../lib/browser-annotations";
 import { pendingBrowserAnnotationsStore as drafts } from "../../stores/pending-browser-annotations-store";
+import { browserTabFixture } from "../../mocks/browser-wire-fixtures";
 import type { BrowserTab, BrowserWindowAppProps } from "../../types";
 import { BrowserAnnotationPanel } from "../browser-annotation-panel";
 
@@ -16,7 +17,7 @@ vi.mock("../../hooks/use-browser-dictation", () => ({
   useBrowserDictation: () => ({ engine: { kind: "none" }, dictation: { phase: "idle" } }),
 }));
 const scope = { workspaceId: "test", computerId: "runner" };
-const tab: BrowserTab = {
+const tab = browserTabFixture({
   browser_profile: "default",
   control: {
     annotating: false,
@@ -33,7 +34,7 @@ const tab: BrowserTab = {
   url: "https://shop.example",
   vault_tainted: false,
   viewport: { mode: "fill", width: 900, height: 600 },
-};
+});
 const annotation = {
   id: "annotation",
   kind: "browser-annotation",
