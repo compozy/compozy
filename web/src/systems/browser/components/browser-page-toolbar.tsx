@@ -14,14 +14,14 @@ interface BrowserPageToolbarProps {
 
 /** The address bar of the page on screen. */
 export function BrowserPageToolbar({ app, tab, view, addressRef }: BrowserPageToolbarProps) {
-  // A window that nobody types in does not read the servers and the visits.
-  const [typed, setTyped] = useState(false);
-  const places = useBrowserPlaces(app, tab, typed && !app.readOnly);
+  // The suggestions close with the focus, so only a focused field reads the servers and the visits.
+  const [focused, setFocused] = useState(false);
+  const places = useBrowserPlaces(app, tab, focused && !app.readOnly);
   return (
     <BrowserChromeBar
       {...view.chrome}
       addressRef={addressRef}
-      onAddressFocus={() => setTyped(true)}
+      onAddressFocusChange={setFocused}
       places={places}
       searchUrl={app.searchUrl}
       onOpenTab={app.onSelectTab ?? app.onOpenTab}

@@ -30,7 +30,7 @@ export function BrowserChromeAddress({
   incognito,
   favicon,
   addressRef,
-  onAddressFocus,
+  onAddressFocusChange,
   places = emptyAddressSources,
   searchUrl,
   popups = noPopups,
@@ -62,11 +62,14 @@ export function BrowserChromeAddress({
       readOnly={locked}
       groupClassName={incognito ? "bg-info-tint" : undefined}
       onFocus={event => {
-        onAddressFocus?.();
+        onAddressFocusChange?.(true);
         setDraft(event.target.value);
         event.target.select();
       }}
-      onBlur={() => setDraft(undefined)}
+      onBlur={() => {
+        onAddressFocusChange?.(false);
+        setDraft(undefined);
+      }}
       onEscape={() => setDraft(url)}
       onNavigate={navigate}
       onOpenTab={onOpenTab}
