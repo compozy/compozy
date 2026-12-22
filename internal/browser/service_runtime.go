@@ -193,9 +193,10 @@ func (m *Manager) prepareDesktopAttach(t *liveTab) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// During a runtime switch the source still holds the reservation.
-	if source := m.tabs[t.id]; source != nil && !source.ready {
+	if source := m.tabs[t.id]; source != nil && !source.ready && (source == t || source.incarnation == t.switchSource) {
 		source.attachingPage = t.incarnation
 		source.attaching = &TabSnapshot{
+			Use:                 &AgentUse{},
 			Life:                t.info.Life,
 			HomeSessionID:       t.info.HomeSessionID,
 			Group:               t.info.Group,

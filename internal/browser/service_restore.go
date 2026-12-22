@@ -53,6 +53,7 @@ func (m *Manager) lockIndexed(ctx context.Context, a Actor) error {
 }
 
 type tabRestore struct {
+	from   uint64
 	viewer bool
 	done   chan struct{}
 	err    error
@@ -91,7 +92,15 @@ func (m *Manager) restoreForViewer(ctx context.Context, a Actor, b AttachBinding
 	m.mu.Unlock()
 	if t != nil {
 		if t.same(a) && t.restore != nil {
-			return t.restore.wait(ctx)
+			if err := t.restore.wait(ctx); err != nil {
+				return err
+			}
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.tabs[b.TabID] != t || !t.ready {
+				return missingTab()
+			}
+			return nil
 		}
 		return nil
 	}
@@ -123,4 +132,17 @@ func (h *StreamHub) hasViewerOrTicket(now time.Time) bool {
 		}
 	}
 	return false
+}
+
+// A candidate for a runtime switch can receive events before the lease
+// transfer. Reject callbacks from any previous guest after that transfer.
+func (m *Manager) currentPage(t *liveTab) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	current := m.tabs[t.id]
+	if m.closed || current == nil || current.closing {
+		return false
+	}
+	return current == t ||
+		current.incarnation == t.switchSource && current.attaching != nil && current.attachingPage == t.incarnation
 }

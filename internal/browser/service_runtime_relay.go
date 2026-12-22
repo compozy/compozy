@@ -114,6 +114,9 @@ func (m *Manager) access(ctx context.Context, owner Actor) error {
 
 func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string, bool) error {
 	return func(ctx context.Context, url, resource string, top bool) error {
+		if !m.currentPage(t) {
+			return missingTab()
+		}
 		if err := m.runtimeAccess(ctx, t.owner); err != nil {
 			return err
 		}
@@ -143,9 +146,21 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 			defer t.control.mu.Unlock()
 			return t.control.owner.Kind
 		},
-		ViewerSize: t.nativeViewerSize,
-		LoadFailed: t.desktopLoadFailed,
+		ViewerSize: func(ctx context.Context, w, h int) error {
+			if !m.currentPage(t) {
+				return nil
+			}
+			return t.nativeViewerSize(ctx, w, h)
+		},
+		LoadFailed: func(raw string, code int) {
+			if m.currentPage(t) {
+				t.desktopLoadFailed(raw, code)
+			}
+		},
 		CapturedDocument: func(loader string) bool {
+			if !m.currentPage(t) {
+				return false
+			}
 			t.mu.Lock()
 			defer t.mu.Unlock()
 			return loader != "" && t.media.capturedLoaderID == loader
@@ -221,7 +236,7 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 // The caller owns the current tab. desktopDetachedLocked releases Manager.mu.
 func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	info, failed := t.restoreState()
-	req := OpenRequest{
+	req := OpenRequest{fromPage: t.incarnation,
 		placement:      placementOf(t.anchor, info),
 		BrowserProfile: info.BrowserProfile,
 		URL:            info.URL,

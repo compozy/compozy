@@ -205,6 +205,54 @@ func runtimeVisitPage(t *testing.T) (*Manager, Actor, *liveTab) {
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should switch the surviving pages after a sibling closes during attach", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		ids := make([]string, 3)
+		for i := range ids {
+			tab, openErr := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+			requireOK(t, openErr)
+			ids[i] = tab.TabID
+		}
+		desktop.onAttach = func(ctx context.Context, _ DesktopTab) {
+			desktop.onAttach = nil
+			// Simulate the close transaction winning while the profile lease is held.
+			closed, closeErr := db.CloseBrowserTabLife(ctx, a.ProfileID, ids[1], 1, string(CloseByUser))
+			requireOK(t, closeErr)
+			if !closed.Closed {
+				t.Fatal(closed)
+			}
+			m.mu.Lock()
+			old := m.tabs[ids[1]]
+			old.closing = true
+			delete(m.tabs, old.id)
+			m.mu.Unlock()
+		}
+		result, err := m.SwitchRuntime(
+			ctx,
+			a,
+			ids[0],
+			SwitchRuntimeRequest{Runtime: RuntimeDesktop, Scope: switchProfileScope},
+		)
+		requireOK(t, err)
+		want := []string{ids[0], ids[2]}
+		slices.Sort(want)
+		if !slices.Equal(result.MigratedTabs, want) {
+			t.Fatal(result.MigratedTabs)
+		}
+		for _, id := range want {
+			tab, getErr := m.Get(ctx, a, id)
+			requireOK(t, getErr)
+			if tab.Runtime != RuntimeDesktop {
+				t.Fatal(tab)
+			}
+		}
+		_, err = m.Get(ctx, a, ids[1])
+		requireCode(t, err, ErrorCodeTabNotFound)
+	})
 	t.Run("Should retain the tab after a failed visit write and omit display changes from history", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
