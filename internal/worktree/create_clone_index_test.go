@@ -62,7 +62,9 @@ func TestCloneIndex(t *testing.T) {
 		if err := os.WriteFile(index, raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		f.git(f.source, "diff-files", "--quiet")
+		if changed := f.git(f.source, "diff-files", "--name-only"); changed != "link" {
+			t.Fatalf("changed paths = %q, want link", changed)
+		}
 		f.git(f.source, "fsck")
 	})
 	t.Run("Should preserve an index lock owned by another writer", func(t *testing.T) {

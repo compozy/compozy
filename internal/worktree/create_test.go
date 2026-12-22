@@ -1540,6 +1540,20 @@ func TestCloneCheckoutChoice(t *testing.T) {
 				t.Fatal(err)
 			}
 			commands := invocationCommands(f.runner.invocations())
+			addCount := 0
+			for _, call := range f.runner.invocations() {
+				if len(call.args) >= 2 && call.args[0] == "worktree" && call.args[1] == "add" {
+					addCount++
+				}
+				for _, forbidden := range []string{"read-tree", "reset", "--no-checkout"} {
+					if slices.Contains(call.args, forbidden) {
+						t.Fatalf("unexpected command: %v", call.args)
+					}
+				}
+			}
+			if addCount != 1 {
+				t.Fatalf("worktree add count = %d", addCount)
+			}
 			if !slices.Contains(commands, "worktree add "+item.Path+" choice") {
 				t.Fatalf("commands=%v", commands)
 			}
@@ -1594,8 +1608,11 @@ func TestCloneCheckoutErrors(t *testing.T) {
 			}
 			f := newMoveFixture(t)
 			settings := config.DefaultWorktreesConfig()
-			if scenario == "budget" || scenario == "killed_budget" {
+			if scenario == "budget" {
 				settings.CheckoutTimeout = 2 * time.Second
+			}
+			if scenario == "killed_budget" {
+				settings.CheckoutTimeout = 10 * time.Second
 			}
 			runner := &cloneCommandRunner{RealGitRunner: f.runner}
 			logs := &lockedLogBuffer{}

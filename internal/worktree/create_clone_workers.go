@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 )
 
+var errCloneNotRegular = errors.New("worktree: clone is not a regular file")
+
 func (s *Service) cloneEntries(
 	ctx context.Context,
 	donor, target string,
@@ -24,7 +26,8 @@ func (s *Service) cloneEntries(
 	workers, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var next atomic.Int64
-	var accepted atomic.Int64
+	accepted := make([]bool, len(entries))
+	collisions := make([]bool, len(entries))
 	var group sync.WaitGroup
 	for range 4 {
 		group.Go(func() {
@@ -38,19 +41,20 @@ func (s *Service) cloneEntries(
 					continue
 				}
 				stat, ok, err := s.cloneEntry(ctx, donor, target, modes, entry)
+				collisions[i] = errors.Is(err, os.ErrExist)
 				if err != nil && cloneUnavailable(err) {
 					cancel()
 					return
 				}
 				if ok {
 					recordIndexStat(raw, entry, stat)
-					accepted.Add(1)
+					accepted[i] = true
 				}
 			}
 		})
 	}
 	group.Wait()
-	return int(accepted.Load()) // #nosec G115 -- Accepted files cannot exceed the index length.
+	return clearCloneCollisions(target, entries, accepted, collisions, raw)
 }
 
 func (s *Service) cloneEntry(
@@ -61,7 +65,7 @@ func (s *Service) cloneEntry(
 ) (stat indexStat, accepted bool, err error) {
 	src := filepath.Join(donor, filepath.FromSlash(entry.path))
 	info, err := os.Lstat(src)
-	if err != nil || !info.Mode().IsRegular() || cloneImmutable(src) {
+	if err != nil || !info.Mode().IsRegular() || cloneBlocksChanges(src) {
 		return stat, false, nil
 	}
 	if (info.Mode()&0o111 != 0) != entry.executable {
@@ -82,7 +86,7 @@ func (s *Service) cloneEntry(
 			err = errors.Join(err, os.Remove(dst))
 		}
 	}()
-	file, err := os.Open(dst)
+	file, err := openCloneFile(dst)
 	if err != nil {
 		return stat, false, err
 	}

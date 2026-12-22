@@ -4129,6 +4129,51 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should reject a symlink when opening a clone", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		source := filepath.Join(root, "source")
+		link := filepath.Join(root, "link")
+		writeCloneFixture(t, root, "source", "committed\n", 0o600)
+		if err := os.Symlink(source, link); err != nil {
+			t.Fatal(err)
+		}
+		file, err := openCloneFile(link)
+		if file != nil {
+			if closeErr := file.Close(); closeErr != nil {
+				t.Error(closeErr)
+			}
+		}
+		if err == nil {
+			t.Fatal("symlink was accepted")
+		}
+		info, err := os.Stat(source)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("source mode changed: %v", err)
+		}
+		assertFileContent(t, source, "committed\n")
+	})
+	t.Run("Should use child branch conversion settings", func(t *testing.T) {
+		t.Parallel()
+		f, logs := newCloneIntegrationFixture(t)
+		root := f.workspace.Root
+		writeCloneFixture(t, root, "line.txt", "line\n", 0o644)
+		f.git(root, "add", "line.txt")
+		f.git(root, "commit", "-m", "line conversion")
+		include := filepath.Join(t.TempDir(), "child-config")
+		if err := os.WriteFile(include, []byte("[core]\nautocrlf = true\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.git(root, "config", "includeIf.onbranch:child*.path", include)
+		plain := createCloneFixture(t, f, "child-plain", "")
+		cloned := createCloneFixture(t, f, "child-cloned", root)
+		assertCloneTrees(t, f, plain.Path, cloned.Path)
+		assertFileContent(t, filepath.Join(cloned.Path, "line.txt"), "line\r\n")
+		if !strings.Contains(logs.String(), `"reason":"line_endings"`) {
+			t.Fatal(logs.String())
+		}
+	})
+
 	t.Run("Should reject changed clone bytes and preserve donor state", func(t *testing.T) {
 		t.Parallel()
 		f, _ := newCloneIntegrationFixture(t)

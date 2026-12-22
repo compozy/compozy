@@ -14,7 +14,10 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 )
 
-const cloneRevParseCommand = "rev-parse"
+const (
+	cloneRevParseCommand = "rev-parse"
+	cloneFailedReason    = "clone_failed"
+)
 
 type fileCloner func(string, string) error
 
@@ -219,7 +222,7 @@ func (s *Service) cloneCheckout(
 	donor string,
 	modes cloneModes,
 ) (cloneCheckoutResult, []byte, error) {
-	result := cloneCheckoutResult{Reason: "clone_failed"}
+	result := cloneCheckoutResult{Reason: cloneFailedReason}
 	var stderr []byte
 	run := func(dir string, args ...string) ([]byte, error) {
 		out, commandStderr, err := s.checkoutCommand(ctx, dir, false, args...)
@@ -229,17 +232,15 @@ func (s *Service) cloneCheckout(
 	if err := registerCloneCheckout(workspace, item, run); err != nil {
 		return result, stderr, err
 	}
-	indexPath, err := run(item.Path, cloneRevParseCommand, "--git-path", "index")
-	if err != nil {
-		return result, stderr, err
-	}
-	index := strings.TrimSpace(string(indexPath))
-	if !filepath.IsAbs(index) {
-		index = filepath.Join(item.Path, index)
-	}
-	result, err = s.cloneAndRecord(ctx, item.Path, donor, modes, index)
-	if err != nil {
-		return result, stderr, err
+	child := workspace
+	child.Root = item.Path
+	result.Reason = s.cloneRepositoryReason(ctx, child)
+	if result.Reason == "" {
+		var err error
+		result, err = s.populateCloneCheckout(ctx, item, donor, modes, run)
+		if err != nil {
+			return result, stderr, err
+		}
 	}
 	if _, err := run(item.Path, "reset", "--quiet", "--hard", "--no-recurse-submodules", removalHeadRef); err != nil {
 		return result, stderr, err
@@ -247,7 +248,7 @@ func (s *Service) cloneCheckout(
 	if _, err := run(workspace.Root, worktreeDescriptorName, "unlock", item.Path); err != nil {
 		return result, stderr, err
 	}
-	err = s.runCloneHook(ctx, workspace, item, run)
+	err := s.runCloneHook(ctx, workspace, item, run)
 	return result, stderr, err
 }
 
@@ -260,19 +261,33 @@ func registerCloneCheckout(workspace Workspace, item Worktree, run cloneCheckout
 	); err != nil {
 		return err
 	}
+	return nil
+}
+
+func (s *Service) populateCloneCheckout(
+	ctx context.Context, item Worktree, donor string, modes cloneModes, run cloneCheckoutCommand,
+) (cloneCheckoutResult, error) {
 	if _, err := run(
 		item.Path, "-c", "index.version=2", "-c", "core.splitIndex=false",
 		"-c", "index.sparse=false", "-c", "index.skipHash=false", "read-tree", removalHeadRef,
 	); err != nil {
-		return err
+		return cloneCheckoutResult{Reason: cloneFailedReason}, err
 	}
-	return nil
+	indexPath, err := run(item.Path, cloneRevParseCommand, "--git-path", "index")
+	if err != nil {
+		return cloneCheckoutResult{Reason: cloneFailedReason}, err
+	}
+	index := strings.TrimSpace(string(indexPath))
+	if !filepath.IsAbs(index) {
+		index = filepath.Join(item.Path, index)
+	}
+	return s.cloneAndRecord(ctx, item.Path, donor, modes, index)
 }
 
 func (s *Service) cloneAndRecord(
 	ctx context.Context, target, donor string, modes cloneModes, index string,
 ) (cloneCheckoutResult, error) {
-	result := cloneCheckoutResult{Reason: "clone_failed"}
+	result := cloneCheckoutResult{Reason: cloneFailedReason}
 	raw, err := os.ReadFile(index)
 	if err != nil {
 		return result, ctx.Err()

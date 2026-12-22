@@ -8,12 +8,12 @@ import (
 )
 
 func cloneFile(src, dst string) (err error) { return unix.Clonefile(src, dst, unix.CLONE_NOFOLLOW) }
-func cloneImmutable(path string) bool {
+func cloneBlocksChanges(path string) bool {
 	var stat unix.Stat_t
 	if err := unix.Lstat(path, &stat); err != nil {
 		return true
 	}
-	return stat.Flags&(unix.UF_IMMUTABLE|unix.SF_IMMUTABLE) != 0
+	return stat.Flags&(unix.UF_IMMUTABLE|unix.SF_IMMUTABLE|unix.UF_APPEND|unix.SF_APPEND|unix.SF_NOUNLINK) != 0
 }
 func readIndexStat(file *os.File) (indexStat, error) {
 	var stat unix.Stat_t
@@ -34,4 +34,20 @@ func readIndexStat(file *os.File) (indexStat, error) {
 func cloneUnavailable(err error) bool {
 	return errors.Is(err, unix.EXDEV) || errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) ||
 		errors.Is(err, unix.ENOTTY) || errors.Is(err, unix.ENOSYS)
+}
+
+func openCloneFile(path string) (*os.File, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), path) // #nosec G115 -- Successful open returns a nonnegative descriptor.
+	info, err := file.Stat()
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.Join(errCloneNotRegular, file.Close())
+	}
+	return file, nil
 }
