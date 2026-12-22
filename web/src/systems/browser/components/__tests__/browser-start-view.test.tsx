@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
-import type { BrowserWindowAppProps } from "../../types";
+import type { BrowserTab, BrowserWindowAppProps } from "../../types";
 import { BrowserStartView } from "../browser-start-view";
 import { act, fireEvent, waitFor, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
