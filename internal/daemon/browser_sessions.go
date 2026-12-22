@@ -145,7 +145,7 @@ func (d browserSessionDirectory) CreatorLabels(
 		return nil, err
 	}
 	labels := make(map[string]string, len(keys))
-	runs, _ := d.state.registry.(extensionLoopRunReader)
+	runs, hasRuns := d.state.registry.(extensionLoopRunReader)
 	apps := make(map[string]bool)
 	var result error
 	for _, key := range keys {
@@ -157,13 +157,13 @@ func (d browserSessionDirectory) CreatorLabels(
 			continue
 		}
 		switch kind {
-		case "extension":
+		case string(browser.ActorExtension):
 			// The Host API uses the authenticated extension name as its actor ID.
 			labels[key] = id
 		case "app":
 			apps[id] = true
 		case "loop":
-			if runs == nil {
+			if !hasRuns {
 				continue
 			}
 			run, err := runs.GetLoopRun(ctx, workspace, looppkg.RunID(id))

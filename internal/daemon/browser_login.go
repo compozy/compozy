@@ -42,7 +42,7 @@ type browserLoginAttentionPublisher interface {
 }
 
 func (b browserLoginBridge) loginParent(ctx context.Context, a browser.Actor) (*session.Info, error) {
-	directory := browserSessionDirectory{b.state}
+	directory := browserSessionDirectory(b)
 	scope := browserSessionScope(a.ProfileID, a.WorkspaceID)
 	home, err := directory.Home(ctx, scope, a.ID)
 	if err != nil || home.ID == "" || home.ID == a.ID {

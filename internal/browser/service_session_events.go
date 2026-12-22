@@ -30,8 +30,8 @@ func (m *Manager) FenceSessionOpens(scope SessionScope) {
 	}
 }
 
-// BrowserLayoutGroup returns the same creator key that the strip uses.
-func BrowserLayoutGroup(row workspacedb.BrowserTab) string {
+// LayoutGroup returns the same creator key that the strip uses.
+func LayoutGroup(row workspacedb.BrowserTab) string {
 	return rowCreator(row)
 }
 

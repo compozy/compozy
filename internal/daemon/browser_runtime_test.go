@@ -559,14 +559,14 @@ type browserSessionRegistry struct {
 	child    store.SessionSubagent
 }
 
-func (r browserSessionRegistry) SessionInstanceID(_ context.Context, id string) (string, error) {
+func (r *browserSessionRegistry) SessionInstanceID(_ context.Context, id string) (string, error) {
 	if id == r.retained {
 		return "", nil
 	}
 	return "", store.ErrSessionNotFound
 }
 
-func (r browserSessionRegistry) GetSubagentByChild(_ context.Context, id string) (store.SessionSubagent, error) {
+func (r *browserSessionRegistry) GetSubagentByChild(_ context.Context, id string) (store.SessionSubagent, error) {
 	if r.child.ChildSessionID == nil || *r.child.ChildSessionID != id {
 		return store.SessionSubagent{}, store.ErrSubagentNotFound
 	}
@@ -605,7 +605,7 @@ func TestBrowserSessionDirectory(t *testing.T) {
 		},
 	}
 	dir := browserSessionDirectory{
-		&bootState{sessions: &fakeSessionManager{infos: infos}, registry: browserSessionRegistry{
+		&bootState{sessions: &fakeSessionManager{infos: infos}, registry: &browserSessionRegistry{
 			retained: "retained",
 			child:    store.SessionSubagent{ChildSessionID: new("user-child"), Status: store.SubagentStatusCompleted},
 		}},
@@ -704,7 +704,7 @@ func TestBrowserSessionBoot(t *testing.T) {
 		Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: parent.ID}}
 	leaf := &session.Info{ID: "leaf", ProfileID: profile, WorkspaceID: ws,
 		Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: child.ID}}
-	state := &bootState{logger: discardLogger(), workspaceResolver: f.resolver, registry: browserSessionRegistry{},
+	state := &bootState{logger: discardLogger(), workspaceResolver: f.resolver, registry: &browserSessionRegistry{},
 		sessions: &fakeSessionManager{infos: []*session.Info{parent, child, leaf}}}
 	state.windowManagers = f.registry
 	pool, err := newTerminalDatabasePool(f.homePaths.HomeDir, state)
@@ -811,14 +811,14 @@ func TestBrowserSessionBoot(t *testing.T) {
 	// anchor cannot make that home authoritative for the layout migration.
 	sessions := state.sessions
 	state.sessions = &fakeSessionManager{infos: []*session.Info{parent, child}}
-	state.registry = browserSessionRegistry{retained: leaf.ID}
+	state.registry = &browserSessionRegistry{retained: leaf.ID}
 	stale := get("brw_moved")
 	boot()
 	if stale != get("brw_moved") || read(statekeys.Snapshot(profile)).Rev != before.Rev {
 		t.Fatal("a failed session read changed the tab or the saved layout")
 	}
 	state.sessions = sessions
-	state.registry = browserSessionRegistry{}
+	state.registry = &browserSessionRegistry{}
 	for _, key := range []string{statekeys.BrowserLayout(profile), statekeys.BrowserLayoutBackup(profile)} {
 		if _, err := f.engine.Get(
 			ctx,
@@ -942,7 +942,7 @@ func TestBrowserSessionBoot(t *testing.T) {
 		view.Life != live.Life {
 		t.Fatalf("reparented live page = %+v, %v", view, err)
 	}
-	state.registry = browserSessionRegistry{retained: "unreadable"}
+	state.registry = &browserSessionRegistry{retained: "unreadable"}
 	save("brw_bad", "unreadable", "", 0)
 	bad := get("brw_bad")
 	boot()

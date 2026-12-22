@@ -163,7 +163,7 @@ func newBrowserLayoutIndex(
 			Restorable:   open,
 		}
 		if open {
-			key := browser.BrowserLayoutGroup(row)
+			key := browser.LayoutGroup(row)
 			listed = append(listed, entry{row.ID, row.Pinned, order[[2]string{home, key}], row.Position})
 		}
 	}
