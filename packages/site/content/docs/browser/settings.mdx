@@ -22,6 +22,9 @@ The upgrade keeps profile names, discards site data and recent addresses, and co
 **Auto** uses the profile's active runtime when available. **Streamed** requests Chromium on the computer that runs the workspace.
 For a different page color scheme, set `default_appearance` in [config.toml](/docs/configuration/config-toml).
 
+The page menu uses your search engine for selected text.
+Choose **Switch to tab** in the address suggestions to open an existing tab without a search.
+
 In **General**, **Open links in** stores your preference for **Browser** or **System browser**.
 Enable **Open terminal links in Browser** to set `BROWSER` in new integrated terminal sessions.
 Programs that use this environment variable can open links in CompozyOS.
@@ -95,8 +98,11 @@ For `finished_tab_timeout`, a managed subagent finishes when its task ends. Othe
 New work in that session cancels the timer. Use `"0s"` to skip the delay.
 
 The tab limits count pages that are awake, opening or unloading.
-A sleeping tab stays in its group and does not count toward these limits. Select the tab to load its page again.
-A tab stays awake while visible or while it has a pending sign-in, a monitor or an active download.
+A sleeping tab keeps its ID, group and mute setting. It does not count toward these limits.
+Listing tabs leaves it asleep. Selecting the tab or requesting its page loads it again.
+A visible tab stays awake. A monitor, pending sign-in, active download or reported audio playback also keeps it awake.
+A dependent pop-up keeps its original tab awake until the pop-up closes.
+
 Incognito tabs and popups that depend on their opener close instead of sleeping when a timeout applies.
 
 You also release control when your client stops showing the tab.
