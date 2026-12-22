@@ -8,6 +8,7 @@ The tab strip groups their pages by the session that opened them.
 Open **Browser** from the dock for workspace pages. Type in the address field to find tabs, development servers and recent addresses.
 
 In a streamed page, right-click a link and select **Open in new tab** to open it in the background.
+Cmd-click on macOS, Ctrl-click on Windows and Linux, and middle-click now open links in a background tab next to the source tab.
 Use the icon in the address field to review blocked pop-ups.
 A download from your click on a persistent streamed page can save directly on your computer without another prompt.
 Downloads from agent actions wait for **Save** in **Downloads**.
@@ -21,6 +22,9 @@ The tab keeps its ID, group and address. Selecting it loads the page again witho
 You can recover eligible tabs among the last 50 closed in each Browser for up to seven days.
 Incognito tabs and tabs from cleared or deleted browser profiles cannot return.
 Restore an archived session before you try to reopen its tabs.
+
+A double click or a triple click now selects text in a streamed page.
+A window that a streamed page opens, such as a sign-in window, now stays open when control of the tab changes during its start.
 
 ## Migration notes
 

@@ -6,10 +6,30 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/url"
+	"runtime"
+	"slices"
 	"time"
 )
 
 const gestureLifetime = 5 * time.Second
+
+// Chromium uses the host OS to choose the modifier that opens a link.
+// A streamed page can receive a click from a different OS.
+func (t *liveTab) clickModifiers(modifiers int) int {
+	const ctrl, meta = 2, 4
+	if modifiers != ctrl && modifiers != meta {
+		return modifiers
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.Runtime != RuntimeHeadless {
+		return modifiers
+	}
+	if runtime.GOOS == "darwin" {
+		return meta
+	}
+	return ctrl
+}
 
 type pageEffect uint8
 
@@ -116,6 +136,16 @@ func (c *SessionControl) effect(effect pageEffect, relay *DesktopActivity) *page
 	return c.effectLocked(effect, relay)
 }
 
+func (c *SessionControl) backgroundLink() *pageCause {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	g := &c.page.gestures
+	if g.agent.recent(time.Now()) || g.operator == nil || g.operator.foreground {
+		return nil
+	}
+	return c.effectLocked(effectPage, nil)
+}
+
 func (c *SessionControl) effectLocked(effect pageEffect, relay *DesktopActivity) *pageCause {
 	g := &c.page.gestures
 	if c.closed || effect == effectDownload && g.agentActed {
@@ -185,20 +215,59 @@ func (t *liveTab) safePageAddress(address string) bool {
 		(address == blankURL || u.Host != "" && (u.Scheme == schemeHTTPS || u.Scheme == schemeHTTP))
 }
 
-func (t *liveTab) popupNotice(cause *pageCause, address, id string) {
-	view := t.snapshot()
-	if view.VaultTainted || view.Control.LoginReqID != "" || !t.safePageAddress(address) {
-		return
+const maxBlockedPopups = 20
+
+// The caller holds t.mu. Check again on replay because the profile can learn
+// a secret after Chromium reports the address.
+func (t *liveTab) popupEventLocked(address, id string) map[string]any {
+	if t.info.VaultTainted || t.loginPinned() || !t.safePageAddress(address) {
+		return nil
 	}
 	event := map[string]any{fieldType: "popup", "opener_tab_id": t.id, fieldURL: address, "blocked": id == ""}
 	if id != "" {
 		event[fieldTabID] = id
 	}
-	if cause != nil && cause.actor.Kind == ActorHuman {
+	return event
+}
+
+func (t *liveTab) popupNotice(open windowOpen, id string) {
+	t.mu.Lock()
+	if id == "" && open.document != t.media.document {
+		t.mu.Unlock()
+		return
+	}
+	event := t.popupEventLocked(open.address, id)
+	if event == nil {
+		t.mu.Unlock()
+		return
+	}
+	if id == "" && open.address != blankURL && len(t.media.blockedPopups) < maxBlockedPopups &&
+		!slices.Contains(t.media.blockedPopups, open.address) {
+		t.media.blockedPopups = append(t.media.blockedPopups, open.address)
+	}
+	t.mu.Unlock()
+	if cause := open.cause; cause != nil && cause.actor.Kind == ActorHuman {
 		event["client_id"] = cause.client
 		event["foreground"] = cause.foreground && id != ""
 	}
 	t.broadcastMedia(event)
+}
+
+func (t *liveTab) replayPopupsLocked(viewer *Viewer) error {
+	for _, address := range t.media.blockedPopups {
+		event := t.popupEventLocked(address, "")
+		if event == nil {
+			continue
+		}
+		raw, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		if err := viewer.window.Control(raw); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (t *liveTab) sendCopy(text string) {
@@ -222,6 +291,9 @@ func (t *liveTab) sendCopy(text string) {
 }
 
 func (t *liveTab) desktopOpen(e DesktopActivity) error {
+	t.mu.Lock()
+	document := t.media.document
+	t.mu.Unlock()
 	c := t.control
 	c.mu.Lock()
 	current := c.page.desktopClient == e.ClientID && (e.Document == "" || e.Document == c.page.document)
@@ -231,14 +303,15 @@ func (t *liveTab) desktopOpen(e DesktopActivity) error {
 	}
 	cause := c.effectLocked(effectPage, &e)
 	c.mu.Unlock()
+	open := windowOpen{document: document, address: e.URL, cause: cause}
 	if cause == nil || !e.StartOpen(func(ctx context.Context) error {
 		work, cancel := context.WithTimeout(ctx, popupTimeout)
 		defer cancel()
 		tab, err := t.openIndependent(work, cause, e.URL)
-		t.popupNotice(cause, e.URL, tab.TabID)
+		t.popupNotice(open, tab.TabID)
 		return err
 	}) {
-		t.popupNotice(cause, e.URL, "")
+		t.popupNotice(open, "")
 	}
 	return nil
 }

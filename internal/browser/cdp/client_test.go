@@ -64,6 +64,48 @@ func async(f func() error) <-chan error {
 }
 
 func TestPipe(t *testing.T) {
+	t.Run(
+		"Should accept a paused request or detach from the guarded child before its release reply",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, event := range []string{
+				`{"method":"Fetch.requestPaused","sessionId":"child","params":{}}`,
+				`{"method":"Target.detachedFromTarget","sessionId":"root","params":{"sessionId":"child"}}`,
+			} {
+				c, p := newPeer(t, MaxFrameSize)
+				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+				t.Cleanup(cancel)
+				events, err := c.SubscribeEvents(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				done := async(func() error { return c.ReleaseForClose(ctx, "child") })
+				release := p.next(t, "Runtime.runIfWaitingForDebugger")
+				p.send(t, `{"method":"Fetch.requestPaused","sessionId":"other"}`)
+				select {
+				case <-events:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				select {
+				case <-done:
+					t.Fatal("An unrelated target released the child.")
+				default:
+				}
+				p.send(t, event)
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+				p.ack(t, release)
+				// No Fetch command should let the held request reach the network.
+				closePage := async(func() error { return c.Call(ctx, "", 0, "Target.closeTarget", nil, nil) })
+				p.ack(t, p.next(t, "Target.closeTarget"))
+				if err := <-closePage; err != nil {
+					t.Fatal(err)
+				}
+			}
+		},
+	)
 	t.Run("Should match replies by ID and session and fan events to both subscribers", func(t *testing.T) {
 		t.Parallel()
 		c, p := newPeer(t, MaxFrameSize)
@@ -102,6 +144,20 @@ func TestPipe(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
+		}
+	})
+	t.Run("Should keep the failed command and code without Chromium page data", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		done := async(func() error { return c.Call(ctx, "child", 0, "Page.enable", nil, nil) })
+		m := p.next(t, "Page.enable")
+		p.send(t, fmt.Sprintf(
+			`{"id":%d,"sessionId":"child","error":{"code":-1,"message":"https://example.org/private"}}`, m.ID))
+		err, ok := errors.AsType[*CommandError](<-done)
+		if !ok || err.Error() != "CDP Page.enable failed with code -1" {
+			t.Fatal("The command error lost the method or code, or exposed page data.")
 		}
 	})
 	t.Run("Should reject large requests and disconnect on oversized events", func(t *testing.T) {

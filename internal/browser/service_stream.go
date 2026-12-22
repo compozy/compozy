@@ -304,6 +304,9 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 	case inputSelectMenu:
 		return t.selectMenu(ctx, epoch, msg.menuSelection)
 	case inputMouse, inputWheel:
+		if kind == inputMouse && msg.Button == mouseButtonLeft && msg.Action != cdpMouseMoved {
+			msg.Modifiers = t.clickModifiers(msg.Modifiers)
+		}
 		return call(cdpDispatchMouseEvent, msg.mouseParams(kind))
 	case fieldKey:
 		return call(

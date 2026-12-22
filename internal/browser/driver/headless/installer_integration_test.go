@@ -54,7 +54,7 @@ func TestInstallerProcess(t *testing.T) {
 				result = fmt.Sprintf(`{"targetId":"target-%d"}`, req.ID)
 				if _, err := fmt.Fprintf(
 					out,
-					`{"method":"Target.attachedToTarget","params":{"sessionId":"page-%d","targetInfo":{"targetId":"target-%d"}}}`+"\x00",
+					`{"method":"Target.attachedToTarget","params":{"sessionId":"page-%d","targetInfo":{"type":"page","targetId":"target-%d"}}}`+"\x00",
 					req.ID,
 					req.ID,
 				); err != nil {

@@ -45,7 +45,7 @@ func (m *Manager) UpdateTab(ctx context.Context, a Actor, id string, r UpdateTab
 				return TabSnapshot{}, err
 			}
 		}
-		if err := m.writePlacements(ctx, a, changes); err != nil {
+		if _, err := m.writePlacements(ctx, a, changes); err != nil {
 			if driver != nil {
 				clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				undo := driver.SetMuted(clean, changes[0].previousMute)
@@ -60,9 +60,7 @@ func (m *Manager) UpdateTab(ctx context.Context, a Actor, id string, r UpdateTab
 			return TabSnapshot{}, err
 		}
 		m.mu.Lock()
-		for i := range changes {
-			m.applyPlacementLocked(a, &changes[i])
-		}
+		m.applyPlacementsLocked(a, changes)
 		view, ok := m.placementViewLocked(ctx, a, id)
 		m.mu.Unlock()
 		if !ok || view.Life != changes[0].view.Life {
@@ -99,29 +97,17 @@ func (m *Manager) planUpdateLocked(ctx context.Context, a Actor, id string, r Up
 	if (a.Kind == ActorApp || a.Kind == ActorExtension) && !ownsOrigin(a, v.Origin) {
 		return nil, denied()
 	}
-	changes := []tabUpdate{{view: &v, previousMute: v.Muted}}
+	target := tabUpdate{view: &v, previousMute: v.Muted}
 	if r.Pinned != nil {
-		changes[0].view.Pinned = *r.Pinned
+		v.Pinned = *r.Pinned
 	}
 	if r.Muted != nil {
-		changes[0].view.Muted = *r.Muted
+		v.Muted = *r.Muted
 	}
 	if r.AfterTabID == nil {
-		return changes, nil
+		return []tabUpdate{target}, nil
 	}
-	var peers []*TabSnapshot
-	for _, key := range m.listedTabsLocked(a) {
-		if key == id {
-			continue
-		}
-		peer, ok := m.placementViewLocked(ctx, a, key)
-		if ok && peer.Group.Key == v.Group.Key && peer.HomeSessionID == v.HomeSessionID {
-			peers = append(peers, &peer)
-		}
-	}
-	slices.SortFunc(peers, func(a, b *TabSnapshot) int {
-		return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(a.TabID, b.TabID))
-	})
+	peers := m.groupPeersLocked(a, &v)
 	index := 0
 	if *r.AfterTabID != "" {
 		index = slices.IndexFunc(peers, func(peer *TabSnapshot) bool { return peer.TabID == *r.AfterTabID }) + 1
@@ -129,7 +115,37 @@ func (m *Manager) planUpdateLocked(ctx context.Context, a Actor, id string, r Up
 			return nil, failure(ErrorCodeInvalidRequest, "Select an open tab in the same group and home.")
 		}
 	}
-	changes[0].view.Position = int64(index + 1)
+	return insertTab(target, peers, index), nil
+}
+
+func (m *Manager) groupPeersLocked(a Actor, v *TabSnapshot) []*TabSnapshot {
+	var peers []*TabSnapshot
+	for _, key := range m.listedTabsLocked(a) {
+		if key == v.TabID {
+			continue
+		}
+		var peer TabSnapshot
+		if t := m.tabs[key]; t != nil && t.ready {
+			t.mu.Lock()
+			peer = t.info
+			t.mu.Unlock()
+		} else {
+			// A page that is waking still occupies its saved position.
+			peer = m.dormant[key].snapshot(key, false)
+		}
+		if peer.Group.Key == v.Group.Key && peer.HomeSessionID == v.HomeSessionID {
+			peers = append(peers, &peer)
+		}
+	}
+	slices.SortFunc(peers, func(a, b *TabSnapshot) int {
+		return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(a.TabID, b.TabID))
+	})
+	return peers
+}
+
+func insertTab(target tabUpdate, peers []*TabSnapshot, index int) []tabUpdate {
+	target.view.Position = int64(index + 1)
+	changes := []tabUpdate{target}
 	for i := range peers {
 		peer := peers[i]
 		pos := int64(i + 1)
@@ -141,10 +157,12 @@ func (m *Manager) planUpdateLocked(ctx context.Context, a Actor, id string, r Up
 			changes = append(changes, tabUpdate{view: peer})
 		}
 	}
-	return changes, nil
+	return changes
 }
 
-func (m *Manager) writePlacements(ctx context.Context, a Actor, changes []tabUpdate) error {
+// Return the exact tab life that left the group. A pending open can retry
+// without that peer, but must stop if the missing row is its own.
+func (m *Manager) writePlacements(ctx context.Context, a Actor, changes []tabUpdate) (TabLife, error) {
 	var rows []workspacedb.BrowserTab
 	var db *workspacedb.DB
 	for i := range changes {
@@ -156,40 +174,52 @@ func (m *Manager) writePlacements(ctx context.Context, a Actor, changes []tabUpd
 			var err error
 			db, _, err = m.storage(ctx, a)
 			if err != nil {
-				return err
+				return TabLife{}, err
 			}
 		}
 		row, err := db.GetBrowserTab(ctx, a.ProfileID, v.TabID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return missingTab()
+			return TabLife{TabID: v.TabID, Life: v.Life}, missingTab()
 		}
 		if err != nil {
-			return err
+			return TabLife{}, err
 		}
 		if row.Closed || row.ShelvedAt.Valid || row.Life != v.Life || row.HomeSessionID.String != v.HomeSessionID {
-			return missingTab()
+			return TabLife{TabID: v.TabID, Life: v.Life}, missingTab()
 		}
 		row.Position, row.Pinned, row.Muted = v.Position, v.Pinned, v.Muted
 		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
-		return nil
+		return TabLife{}, nil
 	}
-	return db.SaveBrowserPlacements(ctx, a.ProfileID, rows)
+	return TabLife{}, db.SaveBrowserPlacements(ctx, a.ProfileID, rows)
 }
 
-func (m *Manager) applyPlacementLocked(a Actor, change *tabUpdate) {
-	v := change.view
-	if t := m.tabs[v.TabID]; t != nil && t.same(a) {
-		t.mu.Lock()
-		if t.info.Life == v.Life {
-			t.info.Position, t.info.Pinned, t.info.Muted = v.Position, v.Pinned, v.Muted
+func (m *Manager) applyPlacementsLocked(a Actor, changes []tabUpdate) {
+	for i := range changes {
+		v := changes[i].view
+		listed := false
+		if t := m.tabs[v.TabID]; t != nil && t.same(a) {
+			t.mu.Lock()
+			if t.info.Life == v.Life {
+				t.info.Position = v.Position
+				if i == 0 {
+					t.info.Pinned, t.info.Muted = v.Pinned, v.Muted
+				}
+				listed = t.ready
+			}
+			t.mu.Unlock()
 		}
-		t.mu.Unlock()
-	}
-	if d, ok := m.dormant[v.TabID]; ok && d.listed(a) && max(1, d.request.placement.life) == v.Life {
-		p := &d.request.placement
-		p.position, p.pinned, p.muted = v.Position, v.Pinned, v.Muted
-		m.dormant[v.TabID] = d
+		if d, ok := m.dormant[v.TabID]; ok && d.listed(a) && max(1, d.request.placement.life) == v.Life {
+			p := &d.request.placement
+			p.position, p.pinned, p.muted = v.Position, v.Pinned, v.Muted
+			m.dormant[v.TabID] = d
+			listed = true
+		}
+		// The caller publishes the target after it becomes visible.
+		if i > 0 && listed {
+			m.publishCatalog(catalogUpsert(a, v.TabID, v.HomeSessionID))
+		}
 	}
 }

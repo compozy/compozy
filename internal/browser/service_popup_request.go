@@ -9,9 +9,11 @@ import (
 )
 
 type windowOpen struct {
-	cause   *pageCause
-	address string
-	result  chan string
+	reported bool
+	document uint64
+	cause    *pageCause
+	address  string
+	result   chan string
 }
 
 func (w windowOpen) actor() Actor {
@@ -21,13 +23,57 @@ func (w windowOpen) actor() Actor {
 	return w.cause.actor
 }
 
+func (t *liveTab) handleWindowRequest(e CDPEvent) {
+	t.mu.Lock()
+	_, frame := t.frames[e.SessionID]
+	headless := t.info.Runtime == RuntimeHeadless
+	t.mu.Unlock()
+	if !headless || e.SessionID != "" && !frame {
+		return
+	}
+	if e.Method == "Page.windowOpen" {
+		t.expectPopup(e.Params)
+		return
+	}
+	t.openModifiedLink(e.Params)
+}
+
+// A modified anchor click navigates from the source frame. Headless Chromium
+// can create a separate target without an opener or a Page.windowOpen event.
+func (t *liveTab) openModifiedLink(raw json.RawMessage) {
+	var event struct{ Reason, Disposition, URL string }
+	if json.Unmarshal(raw, &event) != nil || event.Reason != "anchorClick" ||
+		(event.Disposition != "newTab" && event.Disposition != "newWindow") || !t.safePageAddress(event.URL) {
+		return
+	}
+	cause := t.control.backgroundLink()
+	if cause == nil {
+		return
+	}
+	t.mu.Lock()
+	open := windowOpen{document: t.media.document, cause: cause, address: event.URL, result: make(chan string, 1)}
+	t.popupResult = open.result
+	t.mu.Unlock()
+	t.workers.Go(func() {
+		ctx, cancel := context.WithTimeout(t.media.life, popupTimeout)
+		defer cancel()
+		tab, err := t.openIndependent(ctx, cause, open.address)
+		id := tab.TabID
+		if err != nil {
+			id = ""
+		}
+		open.result <- id
+		t.popupNotice(open, id)
+	})
+}
+
 func (t *liveTab) popupWindow(event pageEvent) windowOpen {
 	t.mu.Lock()
-	open := t.media.windowOpen
+	open, document := t.media.windowOpen, t.media.document
 	t.media.windowOpen = nil
 	t.mu.Unlock()
 	if open == nil {
-		open = &windowOpen{cause: t.control.effect(effectPage, nil)}
+		open = &windowOpen{document: document, cause: t.control.effect(effectPage, nil)}
 	}
 	if open.address == "" {
 		open.address = event.TargetInfo.URL
@@ -37,10 +83,13 @@ func (t *liveTab) popupWindow(event pageEvent) windowOpen {
 
 func (t *liveTab) resolvePopup(p *popupPage, id string) {
 	p.resolved.Do(func() {
+		if p.window.reported {
+			return
+		}
 		if result := p.window.result; result != nil {
 			result <- id
 		}
-		t.popupNotice(p.window.cause, p.window.address, id)
+		t.popupNotice(p.window, id)
 	})
 }
 
@@ -51,7 +100,7 @@ func (t *liveTab) probePopup(p *popupPage) {
 	t.workers.Go(func() {
 		ctx, cancel := context.WithTimeout(t.media.life, popupTimeout)
 		defer cancel()
-		if err := p.Call(ctx, "", 0, "Runtime.runIfWaitingForDebugger", nil, nil); err == nil {
+		if err := p.runIfWaiting(ctx); err == nil {
 			select {
 			case <-ready:
 				return
