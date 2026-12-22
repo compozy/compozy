@@ -108,7 +108,9 @@ func parseOverviewFrontmatter(lines []string, page *overview.Page, problems *Ove
 		problems.add(1, "Add YAML frontmatter")
 	}
 	page.Title, page.Summary, page.Lang = front.Title, front.Summary, front.Lang
-	for _, field := range []struct{ name, value string }{{"title", front.Title}, {summaryKey, front.Summary}, {"lang", front.Lang}} {
+	for _, field := range []struct{ name, value string }{
+		{"title", front.Title}, {summaryKey, front.Summary}, {"lang", front.Lang},
+	} {
 		if strings.TrimSpace(field.value) == "" {
 			problems.add(1, "Missing frontmatter key: "+field.name)
 		}

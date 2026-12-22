@@ -96,7 +96,6 @@ func validateOverviewBlockReferences(
 }
 
 func validateOverviewStripReferences(block overview.Block, root *yaml.Node, report func(*yaml.Node, string)) {
-
 	if strip := block.Strip; strip != nil {
 		count := len(strip.Items)
 		if strip.Marker != nil && (strip.Marker.After < 1 || strip.Marker.After > count) {
