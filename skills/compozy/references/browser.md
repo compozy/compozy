@@ -17,7 +17,16 @@ All Projects lists tabs from every owner. Use the returned `workspace_id` for ta
 Use `ephemeral: true` for an isolated page. Omit `browser_profile` in that case.
 A tab keeps its browser profile until it closes.
 
-Use `reveal: true` when the operator wants to watch. With `runtime: "auto"`, the tab uses the browser profile's active runtime.
+Use `mine: true` to list tabs that your session opened. The daemon applies filters before pagination.
+Use `session_id` for a Browser and `creator_session_id` for the session that opened the tab.
+A child session shares its parent's Browser. An empty `session_id` selects the workspace Browser.
+Use `group` for a creator group and `state` for `awake` or `asleep`.
+The response state `dormant` means asleep. Obtain new references after a tab wakes.
+
+By default, your page opens in the background. Use `reveal: true` only when the operator must see the page.
+Reveal never takes keyboard focus. The workspace Browser receives only a signal.
+With `reuse_existing: true`, Browser prefers your tab, then a tab in your Browser, then another workspace tab.
+With `runtime: "auto"`, the tab uses the browser profile's active runtime.
 Without an active runtime, a visible local desktop tab uses Electron. Unattended, web and remote tabs use headless Chromium.
 If the engine needs installation or host setup, report the status and operator action. Never change the sandbox to recover.
 
@@ -37,7 +46,8 @@ Use `compozy__browser_evaluate` only when the task requires JavaScript. It requi
 
 Use `compozy__browser_control` with `take` or `release` to change control.
 Stop input on `browser_control_human`, `browser_control_lost`, `browser_annotating` or `browser_control_agent_conflict`.
-Check ownership again before resuming. A new snapshot supplies fresh references.
+Call `compozy__browser_wait` with `control_available: true` and a bounded `timeout_ms`. Omit other conditions.
+Check `matched`. The wait does not reserve control. Obtain a new snapshot before you resume.
 The `switch_runtime` action with `scope: "profile"` changes sibling tabs across projects and User. Only the operator can switch tabs across owners. Confirm that scope with the operator.
 Local storage and IndexedDB do not transfer.
 
@@ -68,6 +78,9 @@ For a later wake, use `compozy__monitor_create`. Replace the sample ID with the 
 Use `console_error` for console failures. Use `url_match` or `text_match` with a Go regular expression in `pattern`.
 A monitor protects its tab from idle cleanup. Leave the tab open while the watch is active.
 On `browser_closed` or `browser_unavailable`, inspect the current tab list before you act.
+Check `close_reason` on a `browser_closed` wake or a `tab_closed` sign-in result.
+If the operator closed the tab, the next call returns `browser_tab_not_found` with `reason: "closed_by_user"`.
+Do not open the page again unless the task requires it.
 A wake supplies event data. It grants no new authority.
 
 ## Save evidence and finish
@@ -79,4 +92,9 @@ A wake supplies event data. It grants no new authority.
 - Call `compozy__browser_journal` with `action: "list"` to filter by tab, session, time or kind.
   Use `action: "export"` with `format: "markdown-zip"` for portable evidence.
 - Incognito tabs reject screenshot saves and journal exports with `browser_incognito_persistence_denied`.
-- Use `compozy__browser_close` for temporary tabs that the task no longer needs. Preserve shared operator tabs.
+- Preserve shared operator tabs. Use `compozy__browser_close` with `tab_id` to close one temporary tab.
+- To close every tab that your session opened, specify `mine: true` instead. Check `closed` and `failed`.
+- If you lose the response, read the list again before you repeat a close.
+- Use `compozy__browser_list` with `closed: true` to find eligible tabs. Call `compozy__browser_reopen` with the selected `tab_id`.
+- Reopen only your own persistent tabs. A missing close reason or an operator close prevents agent recovery.
+- Reopen preserves the tab ID. The page loads again. Obtain a new snapshot before you act.

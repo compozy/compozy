@@ -7406,6 +7406,8 @@ func addBrowserAndLoopHookEvents(t *testing.T, baseline map[string]any) {
 		string(hooks.HookBrowserConsoleError),
 		string(hooks.HookBrowserControlTaken),
 		string(hooks.HookBrowserLoginRequested),
+		string(hooks.HookBrowserTabOpened),
+		string(hooks.HookBrowserTabClosed),
 	}
 	loopEvents := []any{
 		string(hooks.HookLoopExecutionEnqueued),

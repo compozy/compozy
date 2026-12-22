@@ -229,7 +229,7 @@ func TestSessionControl(t *testing.T) {
 		requireOK(t, err)
 		tab, err := m.lookup(ctx, operator, view.TabID)
 		requireOK(t, err)
-		receipt := LoginReceipt{LoginRequestRecord: LoginRequestRecord{ID: "sign-in"}, Requester: agent}
+		receipt := LoginReceipt{ID: "sign-in", Requester: agent}
 		requireOK(t, tab.pinLogin(ctx, receipt))
 		before := tab.control.Observe()
 		stream := func(a Actor) *Stream {

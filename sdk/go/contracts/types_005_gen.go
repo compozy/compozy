@@ -182,19 +182,22 @@ type BrowserOpenParams struct {
 }
 
 type BrowserPayload struct {
-	Event        HookEvent `json:"event"`
-	Timestamp    time.Time `json:"timestamp"`
-	WorkspaceID  string    `json:"workspace_id"`
-	ProfileID    string    `json:"profile_id"`
-	TabID        string    `json:"tab_id"`
-	SessionID    string    `json:"session_id,omitempty"`
-	URL          string    `json:"url,omitempty"`
-	Actor        string    `json:"actor,omitempty"`
-	FromURL      string    `json:"from_url,omitempty"`
-	ToURL        string    `json:"to_url,omitempty"`
-	IsRedirect   bool      `json:"is_redirect,omitempty"`
-	TopLevel     bool      `json:"top_level,omitempty"`
-	VaultTainted bool      `json:"vault_tainted,omitempty"`
+	Event         HookEvent         `json:"event"`
+	Timestamp     time.Time         `json:"timestamp"`
+	HomeSessionID string            `json:"home_session_id"`
+	Origin        *BrowserTabOrigin `json:"origin,omitempty"`
+	Reason        string            `json:"reason,omitempty"`
+	WorkspaceID   string            `json:"workspace_id"`
+	ProfileID     string            `json:"profile_id"`
+	TabID         string            `json:"tab_id"`
+	SessionID     string            `json:"session_id,omitempty"`
+	URL           string            `json:"url,omitempty"`
+	Actor         string            `json:"actor,omitempty"`
+	FromURL       string            `json:"from_url,omitempty"`
+	ToURL         string            `json:"to_url,omitempty"`
+	IsRedirect    bool              `json:"is_redirect,omitempty"`
+	TopLevel      bool              `json:"top_level,omitempty"`
+	VaultTainted  bool              `json:"vault_tainted,omitempty"`
 }
 
 type BrowserProfileSummary struct {

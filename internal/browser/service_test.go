@@ -1197,12 +1197,60 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Tab life after two closes and reopens = %d", next.Life)
 		}
 	})
+	t.Run("Should count the last fifty closes in each Browser before filtering by creator", func(t *testing.T) {
+		t.Parallel()
+		agent := Actor{Kind: ActorAgent, ID: "creator"}
+		var catalog closedCatalog
+		for i := range 52 {
+			row := workspacedb.BrowserTab{ID: fmt.Sprintf("tab-%d", i), Closed: true,
+				CreatorKind: string(ActorAgent), CreatorID: agent.ID, CloseReason: string(CloseByAgent)}
+			row.ClosedAt.Int64, row.ClosedAt.Valid = int64(i+1), true
+			if i == 1 {
+				row.HomeSessionID.String, row.HomeSessionID.Valid = "other", true
+			}
+			if i > 2 {
+				row.CreatorID = "teammate"
+			}
+			catalog.rows = append(catalog.rows, row)
+		}
+		catalog.rankByHome()
+		_, err := catalog.selectTab(agent, "tab-0", nil)
+		requireCode(t, err, ErrorCodeTabNotReopenable)
+		for _, id := range []string{"tab-1", "tab-2"} {
+			_, err = catalog.selectTab(agent, id, nil)
+			requireOK(t, err)
+		}
+	})
+	t.Run("Should limit app close and reopen to tabs that the token created", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		app := Actor{Kind: ActorApp, ID: "app", ProfileID: operator.ProfileID,
+			WorkspaceID: operator.WorkspaceID, AppAllowed: true}
+		own, err := m.Open(ctx, app, OpenRequest{})
+		requireOK(t, err)
+		foreign, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		requireCode(t, m.Close(ctx, app, foreign.TabID), ErrorCodeTabNotFound)
+		result, err := m.BulkClose(ctx, app, BulkCloseRequest{SessionID: &own.HomeSessionID})
+		requireOK(t, err)
+		if !slices.Equal(result.Closed, []string{own.TabID}) || len(result.Failed) != 0 {
+			t.Fatalf("App selection = %+v", result)
+		}
+		requireOK(t, m.Close(ctx, operator, foreign.TabID))
+		_, err = m.Reopen(ctx, app, foreign.TabID, ReopenRequest{})
+		requireCode(t, err, ErrorCodeTabNotFound)
+		back, err := m.Reopen(ctx, app, own.TabID, ReopenRequest{})
+		requireOK(t, err)
+		if back.TabID != own.TabID || back.Life <= own.Life {
+			t.Fatalf("App reopen = %+v", back)
+		}
+	})
 	t.Run("Should exclude an ineligible tab before it can return to the list", func(t *testing.T) {
 		t.Parallel()
 		agent := Actor{Kind: ActorAgent, ID: "creator"}
 		c := closedCatalog{
 			cutoff: time.Now().Add(-reopenWindow).UnixMilli(),
-			limit:  map[string]bool{"old": true},
 			profiles: map[string]int64{
 				"default": 0,
 				"cleared": 2,
@@ -1219,7 +1267,6 @@ func TestBrowserService(t *testing.T) {
 			func(r *workspacedb.BrowserTab) { r.HomeSessionID.String, r.HomeSessionID.Valid = "archived", true },
 			func(r *workspacedb.BrowserTab) { r.HomeSessionID.String, r.HomeSessionID.Valid = "deleted", true },
 			func(r *workspacedb.BrowserTab) { r.ClosedAt.Int64 = time.Now().Add(-8 * 24 * time.Hour).UnixMilli() },
-			func(r *workspacedb.BrowserTab) { r.ID = "old" },
 		} {
 			row := base
 			change(&row)

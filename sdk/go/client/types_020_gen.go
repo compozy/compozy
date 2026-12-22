@@ -103,6 +103,7 @@ type PendingLogin struct {
 	Reason             string      `json:"reason"`
 	ExpectedURLPattern string      `json:"expected_url_pattern"`
 	TimeoutSeconds     int         `json:"timeout_seconds"`
+	Agent              AgentRef    `json:"agent"`
 	HomeSessionID      string      `json:"home_session_id"`
 	Tab                TabSnapshot `json:"tab"`
 }

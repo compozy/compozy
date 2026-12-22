@@ -1,23 +1,15 @@
-import { type Locale, getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useId, useState } from "react";
+import { useId } from "react";
 import {
-  Alert,
-  AlertTitle,
   Button,
-  ConfirmDialog,
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
   ListGroup,
   ListingRow,
   MenuTreeItems,
   Pill,
-  StatusDot,
   Tooltip,
   TooltipTrigger,
   TooltipContent,
@@ -25,28 +17,32 @@ import {
   cn,
   useVirtualList,
   type MenuTreeNode,
-  type StatusDotTone,
 } from "@compozy/ui";
-import { ChevronDown, ChevronRight, Ellipsis, X } from "@compozy/ui/icons";
+import { X } from "@compozy/ui/icons";
 import { copyBrowserAddress, browserLocation } from "../lib/browser-address";
+import {
+  browserMarkText,
+  browserTabCount,
+  browserTabLayout,
+  browserTabMark,
+  type BrowserPageTab,
+  type BrowserTabSection,
+} from "../lib/browser-tab-groups";
 import { BrowserSiteIcon } from "./browser-site-icon";
+import { BrowserGroupLabel } from "./browser-tab-group";
+import { BrowserTabMarkGlyph } from "./browser-tab-mark";
 
-const groups = ["Needs you", "Agents driving", "Yours", "Idle", "Dormant"] as const;
-export interface StartTab {
+/** Longer lists render only the rows in view. */
+const VIRTUAL_FROM = 30;
+
+export interface StartTab extends BrowserPageTab {
   project?: string;
-  id: string;
-  title: string;
-  url: string;
-  icon?: string;
-  group: (typeof groups)[number];
-  status: string;
-  tone: StatusDotTone;
+  /** The browser profile, when it is not the default one. */
   profile?: string;
-  canClose: boolean;
-  protection?: "Monitored" | "Background";
-  idle?: boolean;
   private?: boolean;
+  /** The session that opened the page or that asks for the sign-in. */
   session?: string;
+  /** The end of a pending sign-in request. */
   deadline?: string;
 }
 interface Actions {
@@ -56,195 +52,109 @@ interface Actions {
   closing?: boolean;
 }
 
-function closeWarning(tab: StartTab, locale: Locale = getLocale()) {
-  if (tab.protection === "Monitored")
-    return m.browser_closing_this_tab_can_interrupt_a_browser_monitor({}, { locale });
-  if (tab.protection === "Background")
-    return m.browser_closing_this_tab_can_interrupt_background_work({}, { locale });
-  if (tab.group === "Agents driving" || tab.group === "Needs you")
-    return m.browser_this_can_interrupt_an_agent_or_a_pending({}, { locale });
-}
-
-function closeDescription(tabs: StartTab[], locale: Locale = getLocale()) {
-  const warnings = new Set<string>();
-  for (const tab of tabs) {
-    const warning = closeWarning(tab, locale);
-    if (warning) warnings.add(warning);
-  }
-  return (
-    [...warnings].join(" ") || m.browser_you_will_lose_unsaved_changes_in_these_tabs({}, { locale })
-  );
-}
-
+/** The tabs of this Browser, in the groups of the strip. A close acts at once. `children` reports its result. */
 export function BrowserStartTabs({
   tabs,
-  limit,
+  children,
   ...actions
-}: Actions & { tabs: StartTab[]; limit?: boolean }) {
+}: Actions & { tabs: StartTab[]; children?: React.ReactNode }) {
   const locale = useLocale();
 
-  const [selection, setSelection] = useState<StartTab[]>([]);
-  const closable = tabs.filter(t => t.canClose);
-  const idle = closable.filter(t => t.group === "Idle" && t.idle !== false);
-  const confirm = (items: StartTab[]) => {
-    if (items.length === 1 && !closeWarning(items[0]!, locale))
-      void actions.onClose(items.map(t => t.id));
-    else setSelection(items);
-  };
-  const picked = closable.filter(item => selection.some(t => t.id === item.id));
-  const closeIdle = idle.length > 0 && (
-    <Button variant="ghost" size="sm" disabled={actions.closing} onClick={() => confirm(idle)}>
-      {m.browser_close_idle_tabs({}, { locale })}
-    </Button>
-  );
-  const render = (tab: StartTab) => (
-    <TabRow key={tab.id} {...actions} tab={tab} close={() => confirm([tab])} />
-  );
+  const { order, lists } = browserTabLayout(tabs, locale);
+  const closable = order.filter(tab => tab.canClose);
+  const idle = closable.filter(tab => tab.asleep);
+  const close = (items: StartTab[]) => void actions.onClose(items.map(tab => tab.id));
   return (
     <>
-      {limit && (
-        <Alert variant="warning">
-          <AlertTitle>{m.browser_tab_limit_reached_close_a_tab_to_open({}, { locale })}</AlertTitle>
-          {closeIdle}
-        </Alert>
+      {tabs.length > 1 && closable.length > 0 && (
+        <div className="-mb-5 flex items-center gap-1 ps-4">
+          <h2 className="min-w-0 flex-1 truncate text-small-body font-medium text-fg">
+            {m.browser_count_open_tabs({ count: tabs.length }, { locale })}
+          </h2>
+          {idle.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={actions.closing}
+              onClick={() => close(idle)}
+            >
+              {m.browser_close_idle_tabs({}, { locale })}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={actions.closing}
+            onClick={() => close(closable)}
+          >
+            {m.browser_close_all({}, { locale })}
+          </Button>
+        </div>
       )}
-      <ListGroup
-        label={m.browser_open_tabs({}, { locale })}
-        count={tabs.length}
-        actions={
-          <>
-            {closable.length > 1 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => confirm(closable)}
-                disabled={actions.closing}
-              >
-                {closable.length === tabs.length
-                  ? m.browser_close_all({}, { locale })
-                  : m.browser_close_available_tabs({}, { locale })}
-              </Button>
-            )}
-          </>
-        }
-      >
-        {tabs.length > 10 ? (
-          <TabGroups tabs={tabs} render={render} idleAction={!limit && closeIdle} />
-        ) : (
-          tabs.map(render)
-        )}
-      </ListGroup>
-      <ConfirmDialog
-        tone="destructive"
-        open={picked.length > 0}
-        onOpenChange={open => {
-          if (!open) setSelection([]);
-        }}
-        title={
-          picked.length === 1
-            ? m.browser_close_this_tab({}, { locale })
-            : m.browser_close_count_tabs({ count: picked.length }, { locale })
-        }
-        description={closeDescription(picked, locale)}
-        confirmLabel={
-          picked.length === 1
-            ? m.browser_close_tab({}, { locale })
-            : m.browser_close_tabs({}, { locale })
-        }
-        cancelLabel={m.browser_cancel({}, { locale })}
-        isPending={actions.closing}
-        onConfirm={async () => {
-          await actions.onClose(picked.map(t => t.id));
-          setSelection([]);
-        }}
-      />
+      {children}
+      {tabs.length > VIRTUAL_FROM ? (
+        <VirtualSections {...actions} sections={lists} />
+      ) : (
+        lists.map(section => (
+          <ListGroup
+            key={section.key}
+            role="group"
+            aria-label={sectionName(section, locale)}
+            label={<BrowserGroupLabel section={section} />}
+            count={section.tabs.length}
+          >
+            {section.tabs.map(tab => (
+              <TabRow key={tab.id} {...actions} tab={tab} />
+            ))}
+          </ListGroup>
+        ))
+      )}
     </>
   );
 }
 
-type GroupHeading = { group: StartTab["group"]; count: number };
-type GroupRow = StartTab | GroupHeading;
-function rowKey(row: GroupRow) {
-  return "id" in row ? row.id : "group:" + row.group;
+function sectionName(section: BrowserTabSection, locale: ReturnType<typeof useLocale>) {
+  const name = section.label || m.browser_your_tabs({}, { locale });
+  return name + ", " + browserTabCount(section.tabs.length, locale);
 }
 
-function TabGroups({
-  tabs,
-  render,
-  idleAction,
-}: {
-  tabs: StartTab[];
-  render: (tab: StartTab) => React.ReactNode;
-  idleAction: React.ReactNode;
-}) {
-  const locale = useLocale();
+type Entry = StartTab | BrowserTabSection<StartTab>;
+function entryKey(entry: Entry) {
+  return "id" in entry ? entry.id : "group:" + entry.key;
+}
 
-  const [collapsed, setCollapsed] = useState<ReadonlySet<StartTab["group"]>>(
-    () => new Set(["Idle"])
-  );
-  const entries: GroupRow[] = [];
-  for (const group of groups) {
-    const members = tabs.filter(item => item.group === group);
-    if (!members.length) continue;
-    entries.push({ group, count: members.length });
-    if (!collapsed.has(group)) entries.push(...members);
-  }
-  const list = useVirtualList<GroupRow>({ items: entries, getKey: rowKey, estimateSize: () => 52 });
-  function row(entry: GroupRow) {
-    if ("id" in entry) return render(entry);
-    const { group, count } = entry;
-    const folded = collapsed.has(group);
-    return (
-      <ListGroup.Header
-        key={rowKey(entry)}
-        className="h-[52px] flex-nowrap py-1"
-        label={
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-expanded={!folded}
-            onClick={() => {
-              const next = new Set(collapsed);
-              if (!next.delete(group)) next.add(group);
-              setCollapsed(next);
-            }}
-          >
-            {folded ? <ChevronRight /> : <ChevronDown />}
-            {
-              {
-                "Needs you": m.browser_needs_you({}, { locale }),
-                "Agents driving": m.browser_agents_driving({}, { locale }),
-                Yours: m.browser_yours({}, { locale }),
-                Idle: m.browser_idle({}, { locale }),
-                Dormant: m.browser_dormant({}, { locale }),
-              }[group]
-            }
-          </Button>
-        }
-        count={count}
-        actions={group === "Idle" && idleAction}
-      />
-    );
-  }
-  return tabs.length > 30 ? (
-    <VirtualList list={list} className="max-h-96" renderItem={row} />
-  ) : (
-    <>{entries.map(row)}</>
+function VirtualSections({
+  sections,
+  ...actions
+}: Actions & { sections: BrowserTabSection<StartTab>[] }) {
+  const items = sections.flatMap((section): Entry[] => [section, ...section.tabs]);
+  const list = useVirtualList<Entry>({ items, getKey: entryKey, estimateSize: () => 52 });
+  return (
+    <VirtualList
+      list={list}
+      className="max-h-120"
+      renderItem={entry =>
+        "id" in entry ? (
+          <TabRow {...actions} tab={entry} />
+        ) : (
+          <ListGroup.Header
+            className="h-13 flex-nowrap"
+            label={<BrowserGroupLabel section={entry} />}
+            count={entry.tabs.length}
+          />
+        )
+      }
+    />
   );
 }
 
-function TabRow({
-  tab,
-  close,
-  onOpenTab,
-  onJournal,
-  closing,
-}: Actions & { tab: StartTab; close: () => void }) {
+function TabRow({ tab, onOpenTab, onJournal, onClose, closing }: Actions & { tab: StartTab }) {
   const locale = useLocale();
 
-  const statusId = useId();
-  const dormant = tab.group === "Dormant";
+  const detailId = useId();
+  const mark = browserTabMark([tab]);
   const open = () => onOpenTab(tab.id);
+  const close = () => void onClose([tab.id]);
   const nodes: MenuTreeNode[] = [
     { kind: "item", id: "open", label: m.browser_open({}, { locale }), onSelect: open },
     {
@@ -276,7 +186,6 @@ function TabRow({
         kind: "item",
         id: "close",
         label: m.browser_close_tab({}, { locale }),
-        destructive: true,
         disabled: closing,
         onSelect: close,
       }
@@ -286,10 +195,12 @@ function TabRow({
       <ContextMenuTrigger
         role="group"
         aria-label={tab.title}
-        render={<ListingRow className="group/tab relative h-[52px] py-1" />}
+        render={<ListingRow className="group/tab relative h-13 py-1" />}
       >
         <ListingRow.Icon>
-          <BrowserSiteIcon src={tab.icon} />
+          <span className={cn("grid", tab.asleep && "opacity-45 grayscale")}>
+            <BrowserSiteIcon src={tab.icon} />
+          </span>
         </ListingRow.Icon>
         <ListingRow.Main>
           <ListingRow.Name className="@max-md/listing-row:flex-nowrap">
@@ -298,10 +209,10 @@ function TabRow({
                 size="sm"
                 variant="ghost"
                 className="h-auto max-w-full truncate p-0 after:absolute after:inset-0 hover:bg-transparent"
-                aria-describedby={statusId}
+                aria-describedby={detailId}
                 onClick={open}
               >
-                <span className={cn("truncate", dormant && "text-muted-foreground")}>
+                <span className={cn("truncate", tab.asleep && "text-muted-foreground")}>
                   {tab.title}
                 </span>
               </Button>
@@ -309,16 +220,16 @@ function TabRow({
             {tab.project && <Pill size="xs">{tab.project}</Pill>}
             {tab.profile && <Pill size="xs">{tab.profile}</Pill>}
           </ListingRow.Name>
-          <ListingRow.Description className="flex items-center gap-2 text-meta">
-            <span className="truncate">{browserLocation(tab.url).path}</span>
-            <StatusDot tone={tab.tone} size="sm" />
-            <span id={statusId} className={dormant ? "shrink-0 text-muted-foreground" : "truncate"}>
-              {tab.status}
-            </span>
+          <ListingRow.Description id={detailId}>
+            {[browserLocation(tab.url).host, tab.asleep && m.browser_asleep({}, { locale })]
+              .filter(Boolean)
+              .join(" · ")}
           </ListingRow.Description>
         </ListingRow.Main>
-        <ListingRow.Trail className="relative flex gap-1 opacity-0 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:opacity-100">
-          <span className="flex items-center gap-1">
+        <ListingRow.Trail className="relative">
+          {/* One child: a narrow row moves two or more to a second line, and this row has a fixed height. */}
+          <span className="flex items-center gap-2">
+            {mark && <BrowserTabMarkGlyph mark={mark} label={browserMarkText(mark, locale)} />}
             {tab.canClose && (
               <Tooltip>
                 <TooltipTrigger
@@ -326,6 +237,7 @@ function TabRow({
                     <Button
                       size="icon-sm"
                       variant="ghost"
+                      className="opacity-0 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 [@media(hover:none)]:opacity-100"
                       aria-label={m.browser_close_tab({}, { locale })}
                       disabled={closing}
                       onClick={close}
@@ -337,22 +249,6 @@ function TabRow({
                 <TooltipContent>{m.browser_close_tab({}, { locale })}</TooltipContent>
               </Tooltip>
             )}
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={m.browser_tab_actions({}, { locale })}
-                  >
-                    <Ellipsis />
-                  </Button>
-                }
-              />
-              <DropdownMenuContent>
-                <MenuTreeItems host="dropdown" nodes={nodes} />
-              </DropdownMenuContent>
-            </DropdownMenu>
           </span>
         </ListingRow.Trail>
       </ContextMenuTrigger>

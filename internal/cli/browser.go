@@ -8,6 +8,9 @@ import (
 )
 
 const (
+	browserTabPath          = "/api/workspaces/:workspace_id/browsers/:tab_id"
+	browserTabReady         = "ready"
+	browserClosed           = "closed"
 	browserCloseOp          = "close"
 	browserBulkCloseOp      = "bulk-close"
 	browserReopenOp         = "reopen"
@@ -218,7 +221,7 @@ var browserCommands = []browserCommandSpec{
 		"get <tab_id>",
 		"Read tab state, pending dialogs and file choosers.",
 		http.MethodGet,
-		"/api/workspaces/:workspace_id/browsers/:tab_id",
+		browserTabPath,
 		"",
 	},
 	{
@@ -226,7 +229,7 @@ var browserCommands = []browserCommandSpec{
 		"close [tab_id...]",
 		"Close tabs by ID, session, group or creator.",
 		http.MethodDelete,
-		"/api/workspaces/:workspace_id/browsers/:tab_id",
+		browserTabPath,
 		"mine session group",
 	},
 	{
@@ -242,7 +245,7 @@ var browserCommands = []browserCommandSpec{
 		"update <tab_id>",
 		"Pin, mute or move a tab in its group.",
 		http.MethodPatch,
-		"/api/workspaces/:workspace_id/browsers/:tab_id",
+		browserTabPath,
 		"pinned muted after",
 	},
 	{
@@ -404,7 +407,7 @@ func addBrowserFlags(cmd *cobra.Command, fields string) {
 			cmd.Flags().Uint64(flag, 0, hint)
 		case "delta_x", "delta_y", "x", "y", "zoom":
 			cmd.Flags().Float64(flag, 0, hint)
-		case browserMineFlag, "closed", "pinned", "muted", "control_available",
+		case browserMineFlag, browserClosed, "pinned", "muted", "control_available",
 			"confirm",
 			"ephemeral",
 			"reuse_existing",
