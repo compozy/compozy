@@ -90,7 +90,7 @@ func (r *sessionMCPReadModel) SessionMCPSummary(ctx context.Context, id string) 
 		cached.fence != fence &&
 			(!boundVersioned || inputs.policy == "" || bound.policy.isCheckIn())
 	if !found || local == nil || fenceChanged || cached.identity != local || cached.scopeKey != inputs.fingerprint ||
-		!r.state.runtimeMCPInventory.matches(cached.inventory) {
+		!r.state.runtimeMCPInventory.current(ctx, cached.inventory) {
 		var admissionErr error
 		cached, admissionErr, err = r.buildSessionMCPSummary(ctx, scope, inputs, fence, local)
 		recordSummaryProjectionObservation(

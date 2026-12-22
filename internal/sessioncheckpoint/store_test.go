@@ -565,3 +565,244 @@ func TestStore(t *testing.T) {
 		}
 	})
 }
+
+func TestSeed(t *testing.T) {
+	t.Parallel()
+	// Git compares whole seconds, so an object of the present second does not expire.
+	expire := func(t *testing.T, dir string) {
+		t.Helper()
+		packs, err := filepath.Glob(filepath.Join(dir, "objects", "pack", "*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-time.Hour)
+		for _, file := range packs {
+			if err := os.Chtimes(file, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	capture := func(f fixture, root string) (CaptureResult, error) {
+		return f.store.CaptureBaseline(f.t.Context(), root, BaselineRef("session:one", "msg/one"), CaptureOptions{})
+	}
+	t.Run(
+		"Should degrade while another import runs and serve the next capture from the queued seed",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.write("a", "original")
+			f.commit()
+			f.store.seeds.slot <- struct{}{}
+			for range 2 {
+				if result, err := capture(f, f.root); !errors.Is(err, errSeedPending) ||
+					!errors.Is(err, context.DeadlineExceeded) || result.TreeOID != "" {
+					t.Fatalf("capture during an import = %+v, %v", result, err)
+				}
+			}
+			if n := len(f.store.seeds.runs); n != 1 {
+				t.Fatalf("queued imports = %d", n)
+			}
+			<-f.store.seeds.slot
+			f.store.seeds.tasks.Wait()
+			shadow := f.store.shadow(f.root)
+			if !shadow.hasTree(t.Context(), f.git(f.root, "rev-parse", "HEAD:")) {
+				t.Fatal("the queued seed did not import the source tree")
+			}
+			f.capture("")
+		},
+	)
+
+	t.Run("Should back off after a failure and cancel an import on shutdown", func(t *testing.T) {
+		t.Parallel()
+		store := NewStore(t.TempDir())
+		failed := errors.New("import failed")
+		run := store.seeds.start("a", func(context.Context) error { return failed })
+		<-run.done
+		if !errors.Is(run.err, failed) || store.seeds.start("a", func(context.Context) error { return nil }) != nil {
+			t.Fatalf("a failed import restarted at once: %v", run.err)
+		}
+		run = store.seeds.start("b", func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+		if err := store.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if <-run.done; !errors.Is(run.err, context.Canceled) {
+			t.Fatalf("import after shutdown = %v", run.err)
+		}
+		if store.seeds.start("c", func(context.Context) error { return nil }) != nil {
+			t.Fatal("an import started after shutdown")
+		}
+	})
+
+	t.Run("Should share one complete pack between worktrees until both release it", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("a", "original")
+		f.write("dir/b", "stable")
+		f.commit()
+		sibling := filepath.Join(t.TempDir(), "sibling")
+		f.git(f.root, "worktree", "add", "--quiet", "-b", "sibling", sibling)
+		sibling, err := filepath.EvalSymlinks(sibling)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.capture("")
+		if err := os.WriteFile(filepath.Join(sibling, "a"), []byte("sibling"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.git(sibling, "commit", "--quiet", "--all", "-m", "sibling")
+		result, err := capture(f, sibling)
+		if err != nil || result.TreeOID != f.git(sibling, "rev-parse", "HEAD:") {
+			t.Fatalf("sibling capture = %+v, %v", result, err)
+		}
+		first, second := f.store.shadow(f.root).dir, f.store.shadow(sibling).dir
+		record, ok := readSeedRecord(second)
+		if !ok || record.Last != result.TreeOID {
+			t.Fatalf("sibling record = %+v, %t", record, ok)
+		}
+		var packs [2]os.FileInfo
+		for i, dir := range []string{first, second} {
+			if packs[i], err = os.Stat(packFile(dir, record.Pack, ".pack")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !os.SameFile(packs[0], packs[1]) {
+			t.Fatal("the sibling worktree copied the complete pack")
+		}
+		expire(t, first)
+		// Collection of one shadow must not reach the objects of the other.
+		if err := f.store.UnpinRefs(t.Context(), f.root, []string{result.RefName}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.Prune(t.Context(), 0); err != nil {
+			t.Fatal(err)
+		}
+		if left, err := filepath.Glob(filepath.Join(first, "objects", "pack", "*")); err != nil || len(left) != 0 {
+			t.Fatalf("released seed = %v, %v", left, err)
+		}
+		if err := os.Rename(filepath.Join(f.root, ".git"), filepath.Join(f.root, "source-disabled")); err != nil {
+			t.Fatal(err)
+		}
+		if f.git(second, "show", result.RefName+":a") != "sibling" ||
+			f.git(second, "show", result.RefName+":dir/b") != "stable" {
+			t.Fatal("the sibling checkpoint lost objects")
+		}
+	})
+
+	t.Run("Should expire an unused complete pack after an earlier collection", func(t *testing.T) {
+		t.Parallel()
+		// The helper expire makes the files one hour old.
+		const retention = 30 * time.Minute
+		for name, stopped := range map[string]bool{
+			"Should expire it when the retention ends":               false,
+			"Should expire it after a stop between the two removals": true,
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				f := newFixture(t)
+				f.write("a", "original")
+				f.commit()
+				base := f.capture("")
+				dir := f.store.shadow(f.root).dir
+				record, ok := readSeedRecord(dir)
+				if !ok {
+					t.Fatal("the capture has no seed record")
+				}
+				if err := f.store.UnpinRefs(t.Context(), f.root, []string{base.RefName}); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.store.Prune(t.Context(), retention); err != nil {
+					t.Fatal(err)
+				}
+				for _, file := range []string{filepath.Join(dir, gcRecordFile), packFile(dir, record.Pack, ".keep")} {
+					if _, err := os.Stat(file); err != nil {
+						t.Fatalf("first collection: %v", err)
+					}
+				}
+				expire(t, dir)
+				seed, old := filepath.Join(dir, seedRecordFile), time.Now().Add(-time.Hour)
+				if err := os.Chtimes(seed, old, old); err != nil {
+					t.Fatal(err)
+				}
+				if stopped {
+					if err := os.Remove(seed); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := f.store.Prune(t.Context(), retention); err != nil {
+					t.Fatal(err)
+				}
+				left, err := filepath.Glob(filepath.Join(dir, "objects", "pack", "*"))
+				if err != nil || len(left) != 0 {
+					t.Fatalf("unused pack = %v, %v", left, err)
+				}
+			})
+		}
+	})
+
+	t.Run("Should not collect a shadow while an import uses its objects", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("a", "original")
+		f.commit()
+		base := f.capture("")
+		dir := f.store.shadow(f.root).dir
+		if err := f.store.UnpinRefs(t.Context(), f.root, []string{base.RefName}); err != nil {
+			t.Fatal(err)
+		}
+		expire(t, dir)
+		finish := make(chan struct{})
+		run := f.store.seeds.start(dir, func(context.Context) error { <-finish; return nil })
+		if err := f.store.Prune(t.Context(), 0); err != nil {
+			t.Fatal(err)
+		}
+		kept := f.store.shadow(f.root).hasTree(t.Context(), base.TreeOID)
+		close(finish)
+		<-run.done
+		if !kept {
+			t.Fatal("collection removed objects during an import")
+		}
+		if err := f.store.Prune(t.Context(), 0); err != nil {
+			t.Fatal(err)
+		}
+		if f.store.shadow(f.root).hasTree(t.Context(), base.TreeOID) {
+			t.Fatal("collection kept unused objects after the import")
+		}
+	})
+
+	t.Run("Should collect a shadow again only after a change", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("a", "original")
+		f.commit()
+		base := f.capture("")
+		file := filepath.Join(f.store.shadow(f.root).dir, gcRecordFile)
+		stamp := time.Unix(123456789, 0)
+		collect := func() bool {
+			t.Helper()
+			if err := f.store.Prune(t.Context(), 14*24*time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(file, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			return !info.ModTime().Equal(stamp)
+		}
+		if !collect() || collect() {
+			t.Fatal("an unchanged shadow was collected again")
+		}
+		f.write("a", "edited")
+		if f.capture("").TreeOID == base.TreeOID || !collect() || collect() {
+			t.Fatal("a new object did not start one collection")
+		}
+		if err := f.store.UnpinRefs(t.Context(), f.root, []string{base.RefName}); err != nil {
+			t.Fatal(err)
+		}
+		if !collect() {
+			t.Fatal("a released ref did not start a collection")
+		}
+	})
+}

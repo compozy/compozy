@@ -48,7 +48,9 @@ type loginRecoverySessions struct {
 	resumeErr error
 }
 
-func (s *loginRecoverySessions) RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error) {
+func (s *loginRecoverySessions) RecoverCheckpointRewinds(
+	context.Context, func(string) bool,
+) (*session.CheckpointResumeFilter, error) {
 	if s.skip {
 		return nil, errors.New("checkpoint journal unavailable")
 	}

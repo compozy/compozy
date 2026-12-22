@@ -134,6 +134,30 @@ func TestAgentEventToolPayloadPreservesValueSemantics(t *testing.T) {
 		}
 	})
 
+	t.Run("Should share the payload only when a setter stores the present value", func(t *testing.T) {
+		t.Parallel()
+		event := (AgentEvent{Type: EventTypeToolCall}).WithProviderToolMetadata("parent", "Read", "completed").
+			WithRequestID("r1").WithResolvedBy("user").WithTool("Read", nil, false).WithToolKind("read")
+		same := event.WithProviderToolMetadata("parent", "Read", "completed").
+			WithRequestID(" r1 ").WithResolvedBy(" user ").WithToolKind(" read ").
+			WithGoalPromptMeta(nil).WithPromptOrigin(nil).WithDelivery(nil).WithPromptRuntime(nil).WithNativeTask(nil).
+			WithAttachments(nil).WithBrowserAnnotations(nil).WithSkillInvocations(nil).WithMentions(nil)
+		if same.payload != event.payload {
+			t.Fatal("setters copied a payload that did not change")
+		}
+		annotated := event.WithBrowserAnnotations(json.RawMessage(`{"id":"a"}`)).
+			WithPromptRuntime(&PromptRuntime{Model: "m"})
+		cleared := annotated.WithBrowserAnnotations(nil).WithPromptRuntime(nil).
+			WithProviderToolMetadata("", "", "").WithToolDetail("", nil, false, "").WithToolKind("")
+		if cleared.BrowserAnnotations() != nil || cleared.PromptRuntimeSnapshot() != nil || cleared.HasToolPayload() ||
+			cleared.ToolKind() != "" || cleared.ParentToolCallID() != "" || cleared.ToolStatus() != "" {
+			t.Fatal("an empty value did not clear the present one")
+		}
+		if event.ToolKind() != "read" || event.ToolStatus() != "completed" || annotated.PromptRuntimeSnapshot() == nil {
+			t.Fatal("a cleared field changed an earlier event")
+		}
+	})
+
 	t.Run("Should isolate JSON across metadata updates and card replacements", func(t *testing.T) {
 		t.Parallel()
 

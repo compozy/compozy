@@ -13,7 +13,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-const managedGoalPromptPollInterval = 20 * time.Millisecond
+// managedGoalPromptPollInterval bounds the wait for settlements that bypass the managed input lifecycle.
+const managedGoalPromptPollInterval = 250 * time.Millisecond
 
 type loopGoalPromptRuntimeStore interface {
 	goalpkg.TurnStore
@@ -99,6 +100,9 @@ func (b *loopActionSessionBinder) AwaitActionPrompt(
 			looppkg.ErrValidation,
 		)
 	}
+	// Subscribe before the first read so a settlement between the read and the wait still wakes it.
+	settled, unsubscribe := b.promptWaits.subscribe(queueEntryID)
+	defer unsubscribe()
 	ticker := time.NewTicker(managedGoalPromptPollInterval)
 	defer ticker.Stop()
 	for {
@@ -126,6 +130,7 @@ func (b *loopActionSessionBinder) AwaitActionPrompt(
 		select {
 		case <-ctx.Done():
 			return looppkg.ActionPromptResult{}, fmt.Errorf("daemon: await managed Goal prompt: %w", ctx.Err())
+		case <-settled:
 		case <-ticker.C:
 		}
 	}

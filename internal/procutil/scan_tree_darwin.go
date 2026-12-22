@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	"golang.org/x/sys/unix"
@@ -152,6 +153,24 @@ const (
 	darwinDescendantVisiting
 )
 
+// darwinTreeScratch is the working memory of one walk over the process table. The walk clears it
+// before use, so nothing from an earlier table reaches a result.
+type darwinTreeScratch struct {
+	indexByPID map[int]int
+	state      []uint8
+	trail      []int
+}
+
+var darwinTreeScratchPool = sync.Pool{New: func() any {
+	return &darwinTreeScratch{indexByPID: make(map[int]int)}
+}}
+
+func (s *darwinTreeScratch) reset(rows int) {
+	clear(s.indexByPID)
+	s.state = slices.Grow(s.state[:0], rows)[:rows]
+	clear(s.state)
+}
+
 func filterDarwinDescendants(rows []unix.KinfoProc, roots, watched []int) []ScannedProcess {
 	rootSet := make(map[int]struct{}, len(roots))
 	wantSet := make(map[int]struct{}, len(roots)+len(watched))
@@ -166,15 +185,19 @@ func filterDarwinDescendants(rows []unix.KinfoProc, roots, watched []int) []Scan
 			wantSet[pid] = struct{}{}
 		}
 	}
-	indexByPID := make(map[int]int, len(rows))
+	scratch, ok := darwinTreeScratchPool.Get().(*darwinTreeScratch)
+	if !ok {
+		scratch = &darwinTreeScratch{indexByPID: make(map[int]int, len(rows))}
+	}
+	defer darwinTreeScratchPool.Put(scratch)
+	scratch.reset(len(rows))
+	indexByPID, state := scratch.indexByPID, scratch.state
 	for i := range rows {
 		indexByPID[int(rows[i].Proc.P_pid)] = i
 	}
-	state := make([]uint8, len(rows))
-	var trail []int
 	for i := range rows {
 		if state[i] == darwinDescendantUnknown {
-			trail = markDarwinDescendantChain(i, rows, rootSet, indexByPID, state, trail[:0])
+			scratch.trail = markDarwinDescendantChain(i, rows, rootSet, indexByPID, state, scratch.trail[:0])
 		}
 	}
 

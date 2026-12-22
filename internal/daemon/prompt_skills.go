@@ -130,12 +130,17 @@ func (a *skillsCatalogAugmenter) augment(
 		return "", fmt.Errorf("daemon: load current skills catalog for session %q: %w", info.ID, err)
 	}
 
+	keep, report := func(*skillspkg.Skill) bool { return true }, func() {}
+	if filter != nil {
+		keep, report = filter(ctx)
+	}
 	filtered := make([]*skillspkg.Skill, 0, len(skills))
 	for _, skill := range skills {
-		if skill != nil && (filter == nil || filter(ctx, skill)) {
+		if skill != nil && keep(skill) {
 			filtered = append(filtered, skill)
 		}
 	}
+	report()
 	catalog := skillspkg.BuildCurrentCatalogWithinBudget(filtered, startupSkillsSectionBudget)
 	acp.RegisterPromptSection(ctx, acp.PromptSection{
 		Key: "skills", Content: catalog,

@@ -31,16 +31,17 @@ func defaultSessionConfig() SessionConfig {
 
 func DefaultWithHome(homePaths HomePaths) Config {
 	return Config{
-		ProviderUsage: DefaultProviderUsageConfig(),
-		Vault:         VaultConfig{KeyProvider: VaultKeyProviderFile},
-		Daemon:        defaultDaemonConfig(homePaths),
-		HTTP:          HTTPConfig{Host: "localhost", Port: 2123},
-		App:           defaultAppConfig(),
-		WindowManager: DefaultWindowManagerConfig(),
-		Browser:       DefaultBrowserConfig(),
-		Terminal:      DefaultTerminalConfig(),
-		CmdPalette:    DefaultCmdPaletteConfig(),
-		UserScope:     UserScopeConfig{WorkDir: "~"},
+		ProviderUsage:    DefaultProviderUsageConfig(),
+		ProviderAdapters: DefaultProviderAdaptersConfig(),
+		Vault:            VaultConfig{KeyProvider: VaultKeyProviderFile},
+		Daemon:           defaultDaemonConfig(homePaths),
+		HTTP:             HTTPConfig{Host: "localhost", Port: 2123},
+		App:              defaultAppConfig(),
+		WindowManager:    DefaultWindowManagerConfig(),
+		Browser:          DefaultBrowserConfig(),
+		Terminal:         DefaultTerminalConfig(),
+		CmdPalette:       DefaultCmdPaletteConfig(),
+		UserScope:        UserScopeConfig{WorkDir: "~"},
 		Defaults: DefaultsConfig{
 			Agent: DefaultAgentName,
 		},

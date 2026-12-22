@@ -3,15 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Compass } from "@compozy/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 
-import {
-  Button,
-  cn,
-  Empty,
-  PAGE_CONTENT_GUTTER,
-  PageContent,
-  Skeleton,
-  SkeletonRegion,
-} from "@compozy/ui";
+import { Button, cn, Empty, PAGE_CONTENT_GUTTER, PageContent } from "@compozy/ui";
 
 import {
   AgentProfileHome,
@@ -26,6 +18,7 @@ import {
   type AgentProfilePanel,
 } from "@/systems/agent";
 
+import { AgentDetailLoading } from "./agent-detail-loading";
 import { AGENT_PAGE_SCROLL_CLASS } from "./agent-page-frame";
 import { useAgentDetail, type UseAgentDetailResult } from "./use-agent-detail";
 import { useAgentDetailTopbar } from "./use-agent-detail-topbar";
@@ -63,30 +56,6 @@ export function AgentNotFound({
         icon={AlertCircle}
         title={m.shell_apps_agent_not_found({}, { locale })}
       />
-    </div>
-  );
-}
-
-/** The home while the agent loads: the header's shape over the page's two columns. */
-export function AgentDetailLoading() {
-  const locale = useLocale();
-  return (
-    <div className={AGENT_PAGE_SCROLL_CLASS} data-testid="agent-detail-loading">
-      <PageContent className="max-w-6xl">
-        <SkeletonRegion
-          className="flex flex-col gap-6"
-          label={m.shell_apps_loading_agent({}, { locale })}
-        >
-          <div className="flex items-center gap-5">
-            <Skeleton className="size-20 rounded-full" />
-            <div className="flex flex-1 flex-col gap-2">
-              <Skeleton className="h-6 w-48" />
-              <Skeleton className="h-4 w-80" />
-            </div>
-          </div>
-          <Skeleton className="h-64 rounded-lg" />
-        </SkeletonRegion>
-      </PageContent>
     </div>
   );
 }

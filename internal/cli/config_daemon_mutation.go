@@ -39,6 +39,8 @@ func maybeApplyConfigSetViaDaemon(
 		result, err = applyDaemonSkillSourceValue(cmd, deps, client, target, workspaceRef, path, value)
 	case path[0] == compozyconfig.ProviderUsageConfigKey:
 		result, err = applyDaemonProviderUsageValue(cmd, deps, client, path, value)
+	case isProviderAdaptersMutation(path):
+		result, err = applyDaemonProviderAdaptersValue(cmd.Context(), client, path, value)
 	default:
 		cfg, loadErr := deps.loadConfig()
 		if loadErr != nil {
@@ -329,7 +331,7 @@ func supportsDaemonManagedConfigSet(path []string, target compozyconfig.WriteTar
 	}
 	return len(path) >= 2 &&
 		(path[0] == configAttentionKey || path[0] == configShellKey ||
-			path[0] == compozyconfig.ProviderUsageConfigKey)
+			path[0] == compozyconfig.ProviderUsageConfigKey || isProviderAdaptersMutation(path))
 }
 
 func settingsSkillsPayloadFromConfig(cfg compozyconfig.SkillsConfig) contract.SettingsSkillsConfigPayload {

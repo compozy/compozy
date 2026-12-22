@@ -128,18 +128,20 @@ func compactionMarkers(ctx context.Context, read sessionEventsByType) ([]Compact
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	return compactionMarkersFromRows(rows)
+	usage, err := appendUsageEventsFromRows(nil, rows)
+	if err != nil {
+		return nil, err
+	}
+	return compactionMarkersFromRows(rows, usage)
 }
 
-func compactionMarkersFromRows(rows []store.SessionEvent) ([]CompactionEnvelope, error) {
+// compactionMarkersFromRows takes the usage events of the same rows, so their payloads decode once.
+func compactionMarkersFromRows(rows []store.SessionEvent, usage []UsageEventEnvelope) ([]CompactionEnvelope, error) {
 	boundaries, err := firstCompactionBoundaries(rows)
 	if err != nil {
 		return nil, err
 	}
-	observations, err := contextAfterObservations(rows)
-	if err != nil {
-		return nil, err
-	}
+	observations := contextAfterObservations(usage)
 	attributed := make(map[string]CompactionFiredPayload)
 	latest := make(map[string]CompactionEnvelope)
 	for _, row := range rows {
@@ -207,23 +209,16 @@ func readCompactionEventRows(ctx context.Context, read sessionEventsByType) ([]s
 	return rows, nil
 }
 
-func contextAfterObservations(rows []store.SessionEvent) ([]contextusage.ContextAfter, error) {
+func contextAfterObservations(usage []UsageEventEnvelope) []contextusage.ContextAfter {
 	observations := make([]contextusage.ContextAfter, 0)
-	for _, row := range rows {
-		if row.Type != acp.EventTypeUsage && row.Type != acp.EventTypeDone {
-			continue
-		}
-		event, err := transcript.UnmarshalAgentEvent(row.Content)
-		if err != nil {
-			return nil, fmt.Errorf("session: decode usage event %d: %w", row.Sequence, err)
-		}
-		if event.Usage != nil && event.Usage.ContextUsed != nil {
+	for _, event := range usage {
+		if event.Usage.ContextUsed != nil {
 			observations = append(observations, contextusage.ContextAfter{
-				Used: *event.Usage.ContextUsed, Size: event.Usage.ContextSize, Sequence: row.Sequence,
+				Used: *event.Usage.ContextUsed, Size: event.Usage.ContextSize, Sequence: event.Sequence,
 			})
 		}
 	}
-	return observations, nil
+	return observations
 }
 
 func firstContextAfter(

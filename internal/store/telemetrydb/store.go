@@ -34,6 +34,7 @@ type Store struct {
 	background       *store.BackgroundWriter
 	checkpoint       *store.PassiveCheckpointer
 	cleanupBatchSize int64
+	deletions        atomic.Int64
 	closed           atomic.Bool
 }
 
@@ -119,6 +120,10 @@ func (s *Store) Sweep(ctx context.Context, cutoff time.Time) (int64, error) {
 	})
 }
 
+// DeletionGeneration changes after each physical delete of summary rows. Readers that keep
+// counts of the ledger discard them when it changes.
+func (s *Store) DeletionGeneration() int64 { return s.deletions.Load() }
+
 func (s *Store) DeleteScope(ctx context.Context, kind, id string) (int64, error) {
 	return s.deleteBatches(
 		ctx,
@@ -151,6 +156,10 @@ func (s *Store) deleteBatches(
 			deleted, err = run(ctx, sqlcgen.New(tx))
 			return err
 		})
+		if deleted > 0 || err != nil {
+			// A failed submit can still have committed, so it also discards the counts.
+			s.deletions.Add(1)
+		}
 		if err != nil {
 			return total, err
 		}

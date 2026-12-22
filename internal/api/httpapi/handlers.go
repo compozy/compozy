@@ -84,6 +84,7 @@ type handlerConfig struct {
 	computers             core.ComputersService
 	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
+	providerAdapters      core.ProviderAdapterService
 	marketplaceCatalog    core.MarketplaceCatalogService
 	voiceModels           *localmodel.Store
 	agentContext          core.AgentContextService
@@ -181,6 +182,7 @@ func coreHandlerConfig(cfg *handlerConfig, boundHost string) *core.BaseHandlerCo
 	config.SkillExposures = cfg.skillExposureStore
 	config.SkillExposureEvents = cfg.skillExposureEvents
 	config.TelemetryStatus = cfg.telemetryStatus
+	config.ProviderAdapters = cfg.providerAdapters
 	config.Config = coreConfig
 	config.Logger = cfg.logger
 	config.StartedAt = cfg.startedAt

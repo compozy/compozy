@@ -14,6 +14,8 @@ func registrySettingsFeatureOperations() []OperationSpec {
 		updateSettingsAttentionOperationSpec(),
 		getSettingsProviderUsageOperationSpec(),
 		updateSettingsProviderUsageOperationSpec(),
+		getSettingsProviderAdaptersOperationSpec(),
+		updateSettingsProviderAdaptersOperationSpec(),
 		getSettingsShellOperationSpec(),
 		updateSettingsShellOperationSpec(),
 		getSettingsObservabilityOperationSpec(),

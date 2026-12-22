@@ -259,6 +259,17 @@ func TestHooksNotifierDispatchesLifecycleAgentAndStreamEvents(t *testing.T) {
 		if got := agentEvents.eventSessions; len(got) != 1 || got[0] != sess {
 			t.Fatalf("agent event sessions = %#v, want full runtime session", got)
 		}
+
+		// Streamed text has no hook family, but the observer still receives it with its session.
+		notifier.OnAgentEventForSession(testutil.Context(t), sess, acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, SessionID: "acp-session-1", TurnID: "turn-1", Text: "hello",
+		})
+		if !testutil.EqualStringSlices(order, wantOrder) {
+			t.Fatalf("dispatch order after text = %#v, want no extra hook", order)
+		}
+		if got := agentEvents.eventSessions; len(got) != 2 || got[1] != sess {
+			t.Fatalf("agent event sessions after text = %#v, want two", got)
+		}
 	})
 }
 

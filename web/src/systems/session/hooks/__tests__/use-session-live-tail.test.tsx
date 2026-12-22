@@ -2098,10 +2098,19 @@ describe("useSessionLiveTail", () => {
     expect(result.current.transport.degradedAt).toBeNull();
     expect(result.current.transport.lastLiveAt).toBeGreaterThanOrEqual(100_000);
 
+    // A frame on a live stream wakes no transport reader; the drop still names its instant.
+    const liveTransport = result.current.transport;
+    vi.setSystemTime(103_000);
+    act(() =>
+      sources[0]?.emit("transcript_delta", clarifyDeltaFrame(textMessage("m-1", "one more")), "2")
+    );
+    expect(result.current.transport).toBe(liveTransport);
+
     vi.setSystemTime(105_000);
     act(() => sources[0]?.onerror?.(new Event("error")));
     expect(result.current.transport).toMatchObject({
       degradedAt: 105_000,
+      lastLiveAt: 103_000,
       phase: "waiting-reconnect",
       reconnectAttempt: 1,
     });

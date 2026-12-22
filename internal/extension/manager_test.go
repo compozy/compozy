@@ -322,6 +322,11 @@ func testInstalledWorkspaceRuntimeLifecycle(t *testing.T) {
 		slices.Contains(initial.GrantedResourceScopes, resources.ResourceScopeKindUser) {
 		t.Fatalf("workspace runtime = %#v, %v", initial, err)
 	}
+	state, err := manager.toolRuntimeState(key)
+	if err != nil || !state.Enabled || !state.Active || state.Healthy != initial.Status.Healthy ||
+		!slices.Equal(state.ProvidedCapabilities, initial.InitializeResult.AcceptedCapabilities.Provides) {
+		t.Fatalf("workspace tool state = %#v, %v, want the state of %#v", state, err, initial)
+	}
 	for _, id := range []string{store.DefaultProfileID, profileID} {
 		view := ProfileInstanceKey(key.Name, id, workspaceID)
 		tools, err := manager.ProvideToolsForInstance(t.Context(), view)
@@ -350,6 +355,11 @@ func testInstalledWorkspaceRuntimeLifecycle(t *testing.T) {
 			ErrExtensionNotFound,
 		) {
 			t.Fatalf("workspace runtime leaked into %q: %v", other, err)
+		}
+		if _, err := manager.toolRuntimeState(
+			InstanceKey{Name: key.Name, WorkspaceID: other},
+		); !errors.Is(err, ErrExtensionNotFound) {
+			t.Fatalf("workspace tool state leaked into %q: %v", other, err)
 		}
 	}
 	if err := manager.Reload(t.Context()); err != nil {

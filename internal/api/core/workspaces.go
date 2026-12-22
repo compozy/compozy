@@ -116,6 +116,11 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
+	includeSessions, err := parseOptionalBoolPointer(c.Query("include_sessions"))
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
 	var profileProviders *[]contract.SessionProviderOptionPayload
 	var profileProvidersUnavailable bool
 	if includeProfileProviders {
@@ -126,11 +131,13 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 		)
 	}
 
-	readScope := selection.Scope
-	sessions, err := h.Sessions.ListForWorkspace(c.Request.Context(), resolved.ID, readScope)
-	if err != nil {
-		h.respondError(c, http.StatusInternalServerError, err)
-		return
+	var sessionPayloads []contract.SessionPayload
+	if includeSessions == nil || *includeSessions {
+		sessionPayloads, err = h.workspaceDetailSessions(c.Request.Context(), resolved.ID, selection.Scope)
+		if err != nil {
+			h.respondError(c, http.StatusInternalServerError, err)
+			return
+		}
 	}
 
 	agents, err := h.workspaceDetailAgentEntries(c.Request.Context(), &resolved)
@@ -139,14 +146,6 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 		return
 	}
 	profileHints, err := h.workspaceProfileHints(c.Request.Context(), resolved.ProfileDeclarations)
-	if err != nil {
-		h.respondError(c, http.StatusInternalServerError, err)
-		return
-	}
-	sessionPayloads, err := h.decorateSessionOwners(
-		c.Request.Context(),
-		SessionPayloadsForWorkspace(sessions, resolved.ID, readScope),
-	)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return
@@ -162,6 +161,17 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 		ProfileProvidersUnavailable: profileProvidersUnavailable,
 		ProfileHints:                profileHints,
 	})
+}
+
+// workspaceDetailSessions reads and projects every session of the workspace in the read scope.
+func (h *BaseHandlers) workspaceDetailSessions(
+	ctx context.Context, workspaceID string, scope store.ReadScope,
+) ([]contract.SessionPayload, error) {
+	sessions, err := h.Sessions.ListForWorkspace(ctx, workspaceID, scope)
+	if err != nil {
+		return nil, err
+	}
+	return h.decorateSessionOwners(ctx, SessionPayloadsForWorkspace(sessions, workspaceID, scope))
 }
 
 func (h *BaseHandlers) resolveWorkspaceDetail(

@@ -93,7 +93,7 @@ No Linux, apenas a AppImage permite instalar atualizações automáticas do app.
 
 A mesma operação global do computador está disponível por `GET /api/settings/update`, `POST /api/settings/update/apply` e `POST /api/settings/update/cancel` via HTTP e UDS. A aplicação aceita um array `targets` não vazio, como `{"targets":["runtime","app"]}`. O runtime vem primeiro. A lista omite os canais gerenciados ou indisponíveis. O status pode ser `available`, `applying`, `staged`, `blocked`, `failed`, `updated` ou `up-to-date`. O status do app também inclui o ID, a fase e o andamento da operação quando disponíveis.
 
-Uma reinicialização pendente aparece como `daemon.runtime_restart` em `GET /api/status`. Se a versão solicitada do runtime já estiver instalada, a aplicação retorna `restart_operation_id`. Acompanhe o andamento em `GET /api/settings/actions/restart/{operation_id}`. Uma atualização disponível para o app continua disponível após a reinicialização do daemon.
+Uma reinicialização pendente aparece como `daemon.runtime_restart` em `GET /api/status` e como `runtime_restart` em `GET /api/settings/update`. Se a versão solicitada do runtime já estiver instalada, a aplicação retorna `restart_operation_id`. Acompanhe o andamento em `GET /api/settings/actions/restart/{operation_id}`. Uma atualização disponível para o app continua disponível após a reinicialização do daemon.
 
 Se um gerenciador de pacotes controlar o runtime, o CompozyOS informa o comando exato e preserva o binário.
 

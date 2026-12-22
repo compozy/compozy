@@ -65,6 +65,43 @@ func (m *Manager) getForInstance(ctx context.Context, key InstanceKey) (*Extensi
 	}, nil
 }
 
+// toolRuntimeState reads the lifecycle state that tool reconciliation needs from the same instance as
+// GetForInstance, without a copy of its manifest and resources.
+func (m *Manager) toolRuntimeState(key InstanceKey) (ExtensionToolRuntimeState, error) {
+	if m == nil {
+		return ExtensionToolRuntimeState{}, ErrManagerRequired
+	}
+	key = key.Normalize()
+	if err := key.Validate(); err != nil {
+		return ExtensionToolRuntimeState{}, err
+	}
+	sourceKey, _, err := m.readInstanceSource(context.Background(), key)
+	if err != nil {
+		return ExtensionToolRuntimeState{}, err
+	}
+	m.mu.RLock()
+	if ext := m.readInstanceLocked(key, sourceKey); ext != nil {
+		defer m.mu.RUnlock()
+		state := ExtensionToolRuntimeState{Enabled: ext.info.Enabled, Active: ext.active, Healthy: ext.active}
+		if ext.process != nil {
+			state.Healthy = ext.process.HealthState().Healthy
+		}
+		if ext.initialize != nil {
+			state.ProvidedCapabilities = slices.Clone(ext.initialize.AcceptedCapabilities.Provides)
+		}
+		return state, nil
+	}
+	m.mu.RUnlock()
+	if m.registry == nil {
+		return ExtensionToolRuntimeState{}, &ExtensionNotFoundError{Name: key.Name}
+	}
+	info, err := m.registry.Get(key.Name)
+	if err != nil {
+		return ExtensionToolRuntimeState{}, err
+	}
+	return ExtensionToolRuntimeState{Enabled: info.Enabled}, nil
+}
+
 // readInstanceSource retains the owning attachment instead of promoting a
 // package row to an installation in every workspace and profile.
 func (m *Manager) readInstanceSource(ctx context.Context, key InstanceKey) (InstanceKey, bool, error) {
