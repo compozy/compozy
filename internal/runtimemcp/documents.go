@@ -25,7 +25,8 @@ type cachedDocument struct {
 }
 
 // documentCache shares a decoded file between contexts that read the same file revision.
-// Entries are weak: the next garbage collection frees every decoded file that no read holds.
+// Entries are weak. Each reader holds the documents that it loaded until its read ends. After that,
+// an entry serves later reads only until the next garbage collection, which frees the decoded file.
 type documentCache struct {
 	mu      sync.Mutex
 	entries map[string]cachedDocument

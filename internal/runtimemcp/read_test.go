@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -670,6 +671,48 @@ func TestRuntimeContextAndDigests(t *testing.T) {
 			}
 		}
 		runtime.KeepAlive(shared)
+	})
+	t.Run("Should share a decoded file across collections until the last read of it ends", func(t *testing.T) {
+		t.Parallel()
+		c := fixtureContext(t)
+		path := filepath.Join(c.Home, ".claude.json")
+		putFile(t, path, `{"mcpServers":{"a":{"command":"echo"}}}`)
+		written := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(path, written, written); err != nil {
+			t.Fatal(err)
+		}
+		documents := new(documentCache)
+		load := func(r *reader) any {
+			t.Helper()
+			value, ok := r.load(path)
+			if !ok {
+				t.Fatalf("load failed: %s", r.failure)
+			}
+			return value
+		}
+		// Holding a decoded value does not hold the cache entry, so each comparison uses live maps.
+		same := func(a, b any) bool { return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer() }
+		open := func() *reader {
+			return &reader{context: c, documents: documents, paths: map[string]struct{}{}}
+		}
+		func() {
+			decoding, reusing := open(), open()
+			first := load(decoding)
+			runtime.GC()
+			if !same(load(reusing), first) {
+				t.Fatal("a collection ended the sharing during the read that decoded the file")
+			}
+			runtime.KeepAlive(decoding)
+			runtime.GC()
+			if !same(load(open()), first) {
+				t.Fatal("a collection ended the sharing during the read that reused the file")
+			}
+			runtime.KeepAlive(reusing)
+		}()
+		runtime.GC()
+		if _, ok := documents.lookup(path); ok {
+			t.Fatal("a decoded file stayed in memory after every read of it ended")
+		}
 	})
 	t.Run("Should hash values states approvals and sources without hashing unrelated config", func(t *testing.T) {
 		t.Parallel()

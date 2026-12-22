@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"testing"
 	"time"
-	"weak"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/redact"
@@ -355,10 +354,13 @@ func BenchmarkHostedProjectionFleetWithExtension(b *testing.B) {
 func TestEncodeSnapshotSharesOnlyIdenticalSnapshots(t *testing.T) {
 	t.Parallel()
 	service := new(HostedService)
-	encode := func(response HostedProjectionResponse) []byte {
+	encode := func(response HostedProjectionResponse, duringWrite func()) []byte {
 		t.Helper()
-		body, err := service.EncodeSnapshot(response)
-		if err != nil {
+		var body []byte
+		if err := service.EncodeSnapshot(response, func(written []byte) {
+			body = written
+			duringWrite()
+		}); err != nil {
 			t.Fatal(err)
 		}
 		want, err := json.Marshal(response)
@@ -374,22 +376,22 @@ func TestEncodeSnapshotSharesOnlyIdenticalSnapshots(t *testing.T) {
 		return new(hostedProjectionDigestMemo).snapshot(views)
 	}
 	full := snapshot(hostedToolView("compozy__alpha"), hostedToolView("compozy__beta"))
-	// Hold the weak entry as a concurrent reader does, so a collection cannot end the sharing here.
-	held := service.snapshotEncodings.entry(hostedSnapshotKey{
-		first: weak.Make(&full.Tools[0]), count: len(full.Tools), digest: full.Digest,
+	// A second session reads the snapshot after a collection, while the first response is written.
+	var second []byte
+	first := encode(full, func() {
+		runtime.GC()
+		second = encode(full, func() {})
 	})
-	first := encode(full)
-	if second := encode(full); &second[0] != &first[0] {
-		t.Fatal("an identical snapshot was encoded again")
+	if &second[0] != &first[0] {
+		t.Fatal("an identical snapshot was encoded again during a write")
 	}
-	narrow := encode(snapshot(hostedToolView("compozy__alpha")))
+	narrow := encode(snapshot(hostedToolView("compozy__alpha")), func() {})
 	prefix := full
 	prefix.Tools = full.Tools[:1]
-	for name, body := range map[string][]byte{"separate": narrow, "prefix": encode(prefix)} {
+	for name, body := range map[string][]byte{"separate": narrow, "prefix": encode(prefix, func() {})} {
 		if bytes.Contains(body, []byte("compozy__beta")) {
 			t.Fatalf("%s snapshot exposed a tool that it does not contain", name)
 		}
 	}
-	encode(HostedProjectionResponse{Digest: full.Digest})
-	runtime.KeepAlive(held)
+	encode(HostedProjectionResponse{Digest: full.Digest}, func() {})
 }
