@@ -23,7 +23,7 @@
 <ul class="tags">
 {{- with .Page.Facts.Stories}}<li class="tag">{{icon "user"}}{{n "spec_overview_stories" .}}</li>{{end}}
 {{- if .PlanOK}}<li class="tag">{{icon "layers"}}{{n "spec_overview_slices" .Slices}}</li>{{end}}
-{{- with .Tests}}<li class="tag">{{icon "list-checks"}}{{n "spec_overview_tests" .}}</li>{{end}}
+{{- if .TestsOK}}<li class="tag">{{icon "list-checks"}}{{n "spec_overview_tests" .Tests}}</li>{{end}}
 {{- with .ADRs}}<li class="tag">{{icon "git-branch"}}{{n "spec_overview_decisions" .}}</li>{{end -}}
 </ul>
 {{- range .Lead}}{{template "block" .}}{{end}}
