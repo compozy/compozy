@@ -104,14 +104,17 @@ func (m *Manager) sleepBlockedLocked(t *liveTab, now time.Time) bool {
 	if len(m.popupChildrenLocked(t)) > 0 {
 		return true
 	}
+	return t.mediaBusy() || t.hub.hasPendingTicket(now) || t.control.busyForSleep()
+}
+
+func (t *liveTab) mediaBusy() bool {
 	t.mu.Lock()
-	busy := t.info.Audible || t.info.PendingDialog != nil || len(t.info.PendingFileChoosers) > 0 ||
+	defer t.mu.Unlock()
+	return t.info.Audible || t.info.PendingDialog != nil || len(t.info.PendingFileChoosers) > 0 ||
 		t.media.chooser != nil || t.media.transfers != nil || t.media.authRequest != "" || t.media.answering != nil
-	t.mu.Unlock()
-	if busy || t.hub.hasPendingTicket(now) {
-		return true
-	}
-	c := t.control
+}
+
+func (c *SessionControl) busyForSleep() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.sleepHeldLocked() || c.state.Owner != Unclaimed || c.state.Draining || c.state.LoginReqID != "" ||

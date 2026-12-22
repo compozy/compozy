@@ -345,7 +345,9 @@ func TestServiceRuntime(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		if _, err := m.Get(canceledBrowserContext(ctx), a, tab.TabID); !errors.Is(err, context.Canceled) {
+		short, deadline := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer deadline()
+		if _, err := m.Get(short, a, tab.TabID); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatal(err)
 		}
 		results := make(chan error, 5)
@@ -2525,12 +2527,6 @@ func (p *delayedClosePage) Close(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-}
-
-func canceledBrowserContext(ctx context.Context) context.Context {
-	work, cancel := context.WithCancel(ctx)
-	cancel()
-	return work
 }
 
 func holdBrowserPage(t *liveTab, hold string) {

@@ -167,3 +167,11 @@ func (m *Manager) currentPage(t *liveTab) bool {
 	return current == t ||
 		current.incarnation == t.switchSource && current.attaching != nil && current.attachingPage == t.incarnation
 }
+
+func (t *liveTab) newHub() *StreamHub {
+	// A new page of the same tab must never issue a previous snapshot ref.
+	t.control.refs.next = &t.manager.nextRef
+	h := NewStreamHub(t.owner.ProfileID, t.owner.WorkspaceID, t.id, t.manager.tickets, t.control)
+	h.incarnation = t.incarnation
+	return h
+}

@@ -14,24 +14,7 @@ func (m *Manager) refreshFinishTimes(ctx context.Context, now time.Time, only *S
 	if m.cfg.Sessions == nil {
 		return nil
 	}
-	m.mu.Lock()
-	m.finishSeq++
-	seq := m.finishSeq
-	byScope := make(map[SessionScope]map[string][]*liveTab)
-	for _, t := range m.tabs {
-		s := actorScope(t.owner)
-		if !t.ready || only != nil && s != *only || t.info.Origin == nil || t.info.Origin.SessionID == "" {
-			continue
-		}
-		if byScope[s] == nil {
-			byScope[s] = make(map[string][]*liveTab)
-		}
-		t.finishRead = seq
-		t.finishPending = true
-		id := t.info.Origin.SessionID
-		byScope[s][id] = append(byScope[s][id], t)
-	}
-	m.mu.Unlock()
+	seq, byScope := m.finishReaders(only)
 	var issues error
 	for s, pages := range byScope {
 		facts, err := m.cfg.Sessions.Describe(ctx, s, slices.Sorted(maps.Keys(pages)))
@@ -51,6 +34,28 @@ func (m *Manager) refreshFinishTimes(ctx context.Context, now time.Time, only *S
 		m.mu.Unlock()
 	}
 	return issues
+}
+
+func (m *Manager) finishReaders(only *SessionScope) (uint64, map[SessionScope]map[string][]*liveTab) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.finishSeq++
+	seq := m.finishSeq
+	byScope := make(map[SessionScope]map[string][]*liveTab)
+	for _, t := range m.tabs {
+		s := actorScope(t.owner)
+		if !t.ready || only != nil && s != *only || t.info.Origin == nil || t.info.Origin.SessionID == "" {
+			continue
+		}
+		if byScope[s] == nil {
+			byScope[s] = make(map[string][]*liveTab)
+		}
+		t.finishRead = seq
+		t.finishPending = true
+		id := t.info.Origin.SessionID
+		byScope[s][id] = append(byScope[s][id], t)
+	}
+	return seq, byScope
 }
 
 func (t *liveTab) refreshFinished(now time.Time, fact SessionFact) {
