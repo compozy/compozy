@@ -760,6 +760,34 @@ func TestSessionControl(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should release app, extension and system control after the last mutation becomes idle", func(t *testing.T) {
+		t.Parallel()
+		for _, owner := range []Actor{
+			{Kind: ActorApp, ID: "viewer", AppAllowed: true},
+			{Kind: ActorExtension, ID: "docs"},
+			{Kind: ActorSystem, ID: daemonID},
+		} {
+			t.Run(string(owner.Kind), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					c := NewSessionControl(fenceDriver{})
+					defer c.Close()
+					requireOK(t, c.Mutate(t.Context(), owner, func(context.Context, uint64) error {
+						time.Sleep(AgentIdleTimeout)
+						return nil
+					}))
+					time.Sleep(AgentIdleTimeout - time.Second)
+					if c.Observe().Owner != owner.OwnerKey() || !c.busyForSleep() {
+						t.Fatal(c.Observe())
+					}
+					time.Sleep(time.Second)
+					synctest.Wait()
+					if c.Observe().Owner != Unclaimed || c.busyForSleep() {
+						t.Fatal(c.Observe())
+					}
+				})
+			})
+		}
+	})
 	t.Run("Should release only the active agent run on settle stop or idle", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

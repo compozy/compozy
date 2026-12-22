@@ -461,7 +461,7 @@ func (c *SessionControl) startIdle() {
 		}
 		return
 	}
-	if c.owner.Kind != ActorAgent || len(c.queue) != 0 {
+	if c.state.Owner == Unclaimed || len(c.queue) != 0 {
 		return
 	}
 	c.stopIdle()
