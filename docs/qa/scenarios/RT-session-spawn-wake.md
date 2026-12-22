@@ -381,8 +381,9 @@ independently of whether the stop caller or process watcher finalizes it.
 1. Finish a child turn while an accepted peer message or a terminal wake waits in its queue.
 2. Verify the parent receives no early-stop warning. Verify the child processes the queued input.
 3. Have a member complete `ext__swarm__done` and end its turn. Verify the lead receives the completion report.
-4. Verify no extra `needs_attention` wake arrives. Repeat with a failed tool call and no other work.
-5. Verify the failed call does not suppress early-stop supervision.
+4. Verify no extra `needs_attention` wake arrives. Let a terminal monitor that the member registered fire after its report.
+   Then mention the member from another member. Verify each follow-up turn leaves it out of **Needs you**.
+5. Fork, continue and open a side chat from a session, then prompt each one. Verify none reads "Stopped before delivering".
 6. Cancel the only queued child input before dispatch. Verify the parent receives one warning for the original unanswered turn.
 7. Repeat after the warning enters the parent's queue. Add child input before the parent claims the warning.
 8. Verify the warning waits. Cancel the input. Verify the parent receives the same warning once.

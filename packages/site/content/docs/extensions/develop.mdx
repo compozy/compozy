@@ -478,6 +478,11 @@ in its namespace by supplying the current key. Other repair targets return `capa
 
 Set `require_child_eligible: true` to apply the child-session eligibility checks before changing the annotation.
 
+The annotation `kind` also assigns supervision. With the kind `lead`, CompozyOS keeps its early-stop
+alert for a child that ends a turn without a delivery. With any other kind, your extension supervises
+the session: CompozyOS sends no early-stop alert, so report stalled or silent members to the lead.
+Blocked and failed sessions still ask for attention.
+
 Call `sessions/list` with `annotation: { namespace, key? }` to page through your extension's
 annotations within a workspace and profile. Pass `workspace` unless the host binds your
 extension instance to one. Use `archive: "include"` to include archived sessions. Continue with
