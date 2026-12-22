@@ -193,8 +193,9 @@ type Monitor struct {
 
 // Outcome is what a fired monitor observed.
 type Outcome struct {
-	Reason   string
-	ExitCode *int
+	CloseReason string `json:"close_reason,omitempty"`
+	Reason      string
+	ExitCode    *int
 	// Output is untrusted terminal text; empty for timers.
 	Output string
 	// OutputLost marks a wake re-delivered after a restart: the terminal output it carried was not retained.

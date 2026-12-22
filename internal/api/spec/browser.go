@@ -10,22 +10,23 @@ import (
 )
 
 const (
-	browserListID        = "browserList"
-	browserServersID     = "browserServers"
-	browserWorkspacePath = "/api/workspaces/{workspace_id}"
-	browserTabsPath      = browserWorkspacePath + "/browsers"
-	browserTabPath       = browserTabsPath + "/{tab_id}"
-	browserRelayID       = "browserDesktopRelay"
-	browserStreamID      = "browserStream"
-	browserJournalListID = "browserJournalList"
-	browserExportID      = "browserJournalExport"
-	browserPDFID         = "browserPdf"
-	browserUploadsID     = "browserUploads"
-	browserFacetsID      = "browserJournalFacets"
-	browserVisitsID      = "browserRecentVisits"
-	browserDownloadsID   = "browserDownloads"
-	browserDismissID     = "browserDownloadDismiss"
-	browserArtifactID    = "browserArtifact"
+	browserCatalogStreamID = "browserCatalogStream"
+	browserListID          = "browserList"
+	browserServersID       = "browserServers"
+	browserWorkspacePath   = "/api/workspaces/{workspace_id}"
+	browserTabsPath        = browserWorkspacePath + "/browsers"
+	browserTabPath         = browserTabsPath + "/{tab_id}"
+	browserRelayID         = "browserDesktopRelay"
+	browserStreamID        = "browserStream"
+	browserJournalListID   = "browserJournalList"
+	browserExportID        = "browserJournalExport"
+	browserPDFID           = "browserPdf"
+	browserUploadsID       = "browserUploads"
+	browserFacetsID        = "browserJournalFacets"
+	browserVisitsID        = "browserRecentVisits"
+	browserDownloadsID     = "browserDownloads"
+	browserDismissID       = "browserDownloadDismiss"
+	browserArtifactID      = "browserArtifact"
 )
 
 type browserRoute struct {
@@ -96,30 +97,6 @@ func browserOperations() []OperationSpec {
 		result = append(result, spec)
 	}
 	return result
-}
-
-func browserCatalogRoutes() []browserRoute {
-	return []browserRoute{
-		{httpMethodPatch, browserTabPath, "browserUpdate", "Update a tab",
-			AppAccessAllowed, contract.BrowserUpdateRequest{}, contract.BrowserTabSnapshot{}},
-		{httpMethodPost, browserWorkspacePath + "/browser-close", "browserBulkClose", "Close selected tabs",
-			AppAccessAllowed, contract.BrowserBulkCloseRequest{}, contract.BrowserBulkCloseResult{}},
-		{httpMethodPost, browserTabPath + "/reopen", "browserReopen", "Reopen a tab",
-			AppAccessAllowed, nil, contract.BrowserTabSnapshot{}},
-		{httpMethodPost, browserWorkspacePath + "/browser-reopen", "browserReopenLatest", "Reopen the last closed tab",
-			AppAccessAllowed, contract.BrowserReopenRequest{}, contract.BrowserTabSnapshot{}},
-		{
-			httpMethodGet,
-			browserWorkspacePath + "/browser-login-requests",
-			"browserLoginList",
-			"List pending sign-in requests",
-			AppAccessDenied,
-			nil,
-			contract.BrowserLoginPage{},
-		},
-		{httpMethodGet, "/api/browsers/catalog-stream", "browserCatalogStream", "Stream browser catalog changes",
-			AppAccessDenied, nil, contract.BrowserCatalogPayload{}},
-	}
 }
 
 func browserTabRoutes() []browserRoute {
@@ -413,7 +390,7 @@ func browserParameters(path, operationID string) []ParameterSpec {
 		)
 	case "browserClose":
 		params = append(params, intQueryParam("life", "Tab lifetime at the time of selection"))
-	case "browserCatalogStream":
+	case browserCatalogStreamID:
 		params = append(
 			params,
 			queryParam(specWorkspaceIDKey, "Workspace identifier", false),
@@ -422,26 +399,7 @@ func browserParameters(path, operationID string) []ParameterSpec {
 	case "browserLoginList":
 		params = append(params, queryParam(specSessionIDKey, "Requester home session", true))
 	case browserListID:
-		if path == browserTabsPath {
-			params = append(
-				params,
-				boolQueryParam("mine", "Only tabs that the caller created"),
-				queryParam(specSessionIDKey, "Home session or an empty string for the workspace Browser", false),
-				queryParam("creator_session_id", "Creator session", false),
-				queryParam("group", "Creator group", false),
-				enumQueryParam(
-					"state",
-					"Page state",
-					[]string{"awake", "asleep"},
-				),
-				boolQueryParam("closed", "List recently closed tabs"),
-			)
-		}
-		params = append(
-			params,
-			limit,
-			queryParam("cursor", "Next page cursor", false),
-		)
+		params = append(params, browserListParameters(path, limit)...)
 	case "browserLogs":
 		params = append(
 			params,
@@ -458,7 +416,7 @@ func browserParameters(path, operationID string) []ParameterSpec {
 func browserResponses(operationID string, body any) []ResponseSpec {
 	response := ResponseSpec{Status: 200, Description: "OK", Body: body}
 	switch operationID {
-	case "browserCatalogStream":
+	case browserCatalogStreamID:
 		response.ContentType = specContentTypeEventStream
 	case browserStreamID, browserRelayID:
 		response.Status = 101
