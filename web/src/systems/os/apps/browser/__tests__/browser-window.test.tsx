@@ -985,8 +985,8 @@ describe("Closing Browser pages (UT-026)", () => {
     list.mockResolvedValue(browserTabPageFixture([first, second]));
     await act(() => client.refetchQueries({ queryKey: browserKeys.tabs(scope) }));
     await waitFor(() => expect(pages()).toEqual(["brw_1", "brw_2"]));
-    // The window manager shows the new route at once, before the daemon answers.
-    harness.navigate.mockImplementationOnce((_windowId, route) => {
+    // The window shows a new route at once, before the daemon answers.
+    harness.navigate.mockImplementationOnce((_windowId: string, route: { pathname: string }) => {
       harness.pathname = route.pathname;
     });
     await act(async () => answer.resolve(false));
