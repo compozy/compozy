@@ -14,8 +14,7 @@ import { subscribeBrowserTabOpen, type BrowserTabOpen } from "../lib/browser-ope
 import { browserHomeWindow } from "../lib/browser-reveal";
 import { browserHomeKey, browserHomeRoute, type BrowserHome } from "../lib/browser-window-identity";
 import { browserHomeScope } from "../lib/browser-window-scope";
-import { browserWindowsStore } from "../stores/browser-windows-store";
-import { shownPage } from "./use-browser-reveals";
+import { browserWindowsStore, shownPage } from "../stores/browser-windows-store";
 
 function isShown(shell: OsShellHandle, tabId: string) {
   return Object.values(shell.manager.getState().windows).some(
@@ -30,7 +29,8 @@ function showPage(
   { tab_id: tabId, opener_tab_id: openerId }: BrowserTab
 ) {
   const state = shell.manager.getState();
-  const window = browserHomeWindow(home, { state, partition: state.client?.workspaceId ?? null });
+  const context = { state, partition: state.client?.workspaceId ?? null };
+  const window = browserHomeWindow(home, context, openerId);
   if (window) {
     browserWindowsStore.trigger.pageRevealed({
       windowId: window.id,

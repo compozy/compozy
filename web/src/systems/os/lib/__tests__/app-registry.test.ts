@@ -168,6 +168,22 @@ describe("app registry", () => {
     expect(
       browserOpenTarget({ app: "browser", forceNewInstance: true, route: page }, state)
     ).not.toHaveProperty("forceNewInstance");
+
+    // With two windows, a page opens where it shows. Another page goes to the last window used.
+    const beside = { ...open, id: "w2", route: { pathname: "/browser/brw_3", search } };
+    const pair = { ...state, windows: { w1: open, w2: beside }, focusOrder: ["w1", "w2"] };
+    expect(browserOpenTarget({ app: "browser", route: beside.route }, pair)).toEqual({
+      app: "browser",
+      instanceKey,
+      windowId: "w2",
+      route: beside.route,
+    });
+    const other = { pathname: "/browser/brw_4", search };
+    expect(browserOpenTarget({ app: "browser", route: other }, pair)).toEqual({
+      app: "browser",
+      instanceKey,
+      route: other,
+    });
   });
 
   it("Should resolve each terminal path as its own lazy app instance", () => {

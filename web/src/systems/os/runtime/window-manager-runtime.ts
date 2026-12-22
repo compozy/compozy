@@ -300,6 +300,7 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
         : mruWindowInstance(state.windows, state.client?.focusOrder ?? [], {
             app: target.app,
             instanceKey: target.instanceKey ?? null,
+            windowId: target.windowId,
           });
     if (existing) {
       const id = existing.id;
