@@ -12,9 +12,10 @@
 // agent's configured appearance, from the list or the open window's detail read) and keeps the
 // generic mark for a session with no agent (#1709). A session missing from the list reads its
 // detail only once the enabled list has answered or failed (#1709). An untitled agent-started
-// session tab names the agent's catalog display label, not its id (#2066). The session lookup
-// every tab takes keeps its identity while the sessions it holds are unchanged, so a bar
-// re-render keeps unchanged tabs (#1736).
+// session tab names the agent's catalog display label, not its id (#2066). A Browser that nobody
+// opened yet reads "Browser · <session name>" from the list, and takes nothing else from it. The
+// session lookup every tab takes keeps its identity while the sessions it holds are unchanged, so
+// a bar re-render keeps unchanged tabs (#1736).
 // Owning layer: OsTabBar + useOsTabBar over the shell projection. Width rules: lib/tab-width.
 // Boundary OUT: runtime command execution and daemon reducers.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -76,6 +77,8 @@ vi.mock("@/systems/workspace/hooks/use-active-workspace", async importOriginal =
 let sessionRows: SessionPayload[] = [];
 /** The list read's state when a case needs one other than "answered with `sessionRows`". */
 let sessionsList: { data: SessionPayload[] | undefined; isError: boolean } | null = null;
+/** Records each list read: its workspace, and whether it may start a request. */
+const readSessionList = vi.hoisted(() => vi.fn());
 let instanceRows: AgentInstancePayload[] = [];
 let agentCatalog: AgentIdentitySource[] | undefined;
 let queryClient: QueryClient;
@@ -84,7 +87,10 @@ let queryClient: QueryClient;
 // mock would not reach this bar.
 vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session/hooks/use-sessions")>()),
-  useSessions: () => sessionsList ?? { data: sessionRows },
+  useSessions: (workspace: string | null, options?: { enabled?: boolean }) => {
+    readSessionList(workspace, options?.enabled);
+    return sessionsList ?? { data: sessionRows };
+  },
 }));
 
 // The detail read's I/O boundary: an open session the list page misses fetches through it.
@@ -332,6 +338,7 @@ beforeEach(() => {
   instanceRows = [];
   agentCatalog = undefined;
   fetchSessionById.mockReset();
+  readSessionList.mockReset();
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("ResizeObserver", ResizeObserverMock);
 });
@@ -973,6 +980,73 @@ describe("OsTabBar", () => {
     expect(tab("w-unknown").getByText("ghost_agent")).toBeInTheDocument();
     // An operator's untitled session still reads as new, whoever its agent is.
     expect(tab("w-operator").getByText("New session")).toBeInTheDocument();
+  });
+  it("Should name the Browser of a session before its window mounts, with no icon, state or read of the session", () => {
+    const browserWindow = (
+      id: string,
+      search: Record<string, string> = {},
+      pathname = "/browser"
+    ): WindowManagerWindow => ({
+      ...win(id, "browser", `tab:${id}`),
+      route: { pathname, search },
+    });
+    const session = (id: string, fields: Partial<SessionPayload>): SessionPayload => ({
+      ...primarySessionFixture,
+      id,
+      profile_name: "default",
+      badge: "waiting-for-input",
+      ...fields,
+    });
+    sessionRows = [
+      session("sess-build", { name: "Build" }),
+      session("sess-untitled", { name: undefined, agent_name: "maestro", type: "spawned" }),
+    ];
+    agentCatalog = [
+      {
+        name: "maestro",
+        label: "Alice",
+        resolved_appearance: { version: 1, avatar: "icon", icon: "crown", color: "#e0a030" },
+      },
+    ];
+    stripWidth = 2400;
+    const windows = [
+      {
+        ...win("w-session", "session", "tab:w-session"),
+        instanceKey: "sess-build",
+        route: { pathname: "/sessions/sess-build", search: {} },
+      },
+      browserWindow("w-build", { session: "sess-build" }, "/browser/brw_1"),
+      browserWindow("w-untitled", { session: "sess-untitled" }),
+      browserWindow("w-unknown", { session: "sess-unknown" }),
+      browserWindow("w-remote", { session: "sess-build", computer: "studio" }),
+      browserWindow("w-workspace"),
+      browserWindow("w-journal", {}, "/browser/journal"),
+    ];
+    const bar = (ids: string[]): BarOptions => ({
+      tabs: [...TABS, ...ids.map(id => solo(`tab:${id}`, id))],
+      extraWindows: windows.filter(item => ids.includes(item.id)),
+    });
+    runtimeWorkspaceId = "ws-tabs";
+
+    // The list is read only when a window names a session of this computer.
+    const { update } = renderBar(bar(["w-workspace", "w-journal", "w-remote"]));
+    expect(readSessionList).toHaveBeenLastCalledWith("ws-tabs", false);
+    update(bar(["w-build"]));
+    expect(readSessionList).toHaveBeenLastCalledWith("ws-tabs", true);
+    update(bar(windows.map(item => item.id)));
+
+    const tab = (id: string) => screen.getByTestId(`os-tab-tab:${id}`);
+    expect(within(tab("w-build")).getByText("Browser · Build")).toBeInTheDocument();
+    expect(within(tab("w-untitled")).getByText("Browser · Alice")).toBeInTheDocument();
+    for (const id of ["w-unknown", "w-remote", "w-workspace", "w-journal"])
+      expect(within(tab(id)).getByText("Browser")).toBeInTheDocument();
+    // The state and the face of the session stay on the tab of the session.
+    expect(within(tab("w-session")).getByLabelText("Session needs input")).toBeInTheDocument();
+    expect(within(tab("w-build")).queryByLabelText("Session needs input")).toBeNull();
+    expect(
+      tab("w-build").querySelector('[data-slot="agent-avatar"], [data-slot^="kind-icon"]')
+    ).toBeNull();
+    expect(fetchSessionById).not.toHaveBeenCalled();
   });
   it("Should keep the tab session lookup while its sessions are unchanged [#1736]", () => {
     const session = (id: string, name: string): SessionPayload => ({

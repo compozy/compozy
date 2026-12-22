@@ -8,7 +8,7 @@ import {
 } from "@/systems/session";
 
 import type { OsWindow } from "../lib/os-types";
-import { sessionSignal, tabSignal } from "../lib/tab-signal";
+import { tabSignal, windowSessionSignal } from "../lib/tab-signal";
 import { TAB_MAX_WIDTH, tabPresentation } from "../lib/tab-width";
 import {
   ensureWindowSlotStore,
@@ -70,7 +70,7 @@ export function useOsTabPlate({ members, pinned, active, sessionOf, width }: OsT
   const signal = tabSignal([
     slot?.tabSignal ?? null,
     splitSignal,
-    ...members.map(member => sessionSignal(sessionOf(member), locale)),
+    ...members.map(member => windowSessionSignal(member, sessionOf(member), locale)),
   ]);
   const pending = pendingCount(members, sessionOf);
   const label =
