@@ -209,7 +209,7 @@ func (r *Resolver) observeResolveWithSuppressed(
 	start time.Time,
 	workspaceID *string,
 	cacheHit *bool,
-	suppressedMissing bool,
+	suppressed bool,
 	resolved *ResolvedWorkspace,
 	err *error,
 ) {
@@ -225,7 +225,7 @@ func (r *Resolver) observeResolveWithSuppressed(
 	}
 
 	level := slog.LevelWarn
-	if errors.Is(*err, context.Canceled) || suppressedMissing {
+	if errors.Is(*err, context.Canceled) || suppressed {
 		level = slog.LevelDebug
 	}
 	r.logger.Log(context.Background(), level, "workspace.resolve.error",
