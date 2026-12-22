@@ -9,9 +9,9 @@ import {
   browserApi,
   pendingBrowserAnnotationsStore,
   type BrowserLoginRequest,
-  type BrowserTab,
 } from "@/systems/browser";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
+import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import {
   SESSION_BROWSER_BUTTON_STATES,
   type SessionBrowserButtonFixture,
@@ -25,11 +25,7 @@ import { SessionBrowserNeedsYouBanner } from "../session-browser-needs-you-banne
 const scope = { workspaceId: "ws_project", profile: "work", computerId: "local" };
 const sessionId = "sess-one";
 const props = { scope, sessionId, readOnly: false, agentName: "Atlas" };
-const tab: BrowserTab = {
-  tab_id: "brw_test",
-  title: "Preview",
-  url: "http://localhost:5173",
-  browser_profile: "default",
+const tab = browserTabFixture({
   control: {
     annotating: false,
     devtools: false,
@@ -38,12 +34,7 @@ const tab: BrowserTab = {
     owner: "human",
     login_req_id: "login-one",
   },
-  pending_dialog: null,
-  pending_file_choosers: [],
-  runtime: "headless",
-  vault_tainted: false,
-  viewport: { mode: "fill", width: 800, height: 600 },
-};
+});
 const login: BrowserLoginRequest = {
   request_id: "login-one",
   tab_id: tab.tab_id,
@@ -116,7 +107,7 @@ describe("Session Browser controls", () => {
         { session_id: sessionId, url: tab.url, label: "Vite" },
       ],
     });
-    vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
+    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
     const open = vi.spyOn(browserApi, "open").mockResolvedValue(tab);
     const { user, userOpen } = renderInShell(<SessionBrowserActions {...props} windowId="main" />);
     await user.click(screen.getByRole("button", { name: "Browser", pressed: false }));
@@ -141,7 +132,7 @@ describe("Session Browser controls", () => {
   });
 
   it("closes only the matching split window and keeps the browser tab alive", async () => {
-    vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
+    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
     const { user, userClose } = renderInShell(
       <SessionBrowserActions {...props} windowId="main" readOnly />,
       {
@@ -209,7 +200,7 @@ describe("Session Browser controls", () => {
   });
 
   it("opens the page of a sign-in request and declines it", async () => {
-    vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [tab], next_cursor: "" });
+    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([tab]));
     vi.spyOn(browserApi, "getLogin").mockResolvedValue(login);
     const resolve = vi
       .spyOn(browserApi, "resolveLogin")
@@ -227,7 +218,7 @@ describe("Session Browser controls", () => {
   });
 
   it("returns a declined request when the daemon refuses the answer", async () => {
-    vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [tab], next_cursor: "" });
+    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([tab]));
     vi.spyOn(browserApi, "getLogin").mockResolvedValue(login);
     vi.spyOn(browserApi, "resolveLogin").mockRejectedValue(new Error("offline"));
     const { user } = renderInShell(<SessionBrowserNeedsYouBanner {...props} />);
@@ -239,12 +230,12 @@ describe("Session Browser controls", () => {
     ["timed_out", "The request expired. Atlas continued without this page."],
     ["completed", "You signed in from another window. Atlas continues."],
   ])("keeps a request that ended as %s until the operator dismisses it", async (status, text) => {
-    const list = vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [tab], next_cursor: "" });
+    const list = vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([tab]));
     const getLogin = vi.spyOn(browserApi, "getLogin").mockResolvedValue(login);
     const { user, client } = renderInShell(<SessionBrowserNeedsYouBanner {...props} />);
     await screen.findByRole("button", { name: "Decline" });
     const released = { ...tab, control: { ...tab.control, login_req_id: undefined } };
-    list.mockResolvedValue({ tabs: [released], next_cursor: "" });
+    list.mockResolvedValue(browserTabPageFixture([released]));
     getLogin.mockResolvedValue({ ...login, status });
     await client.invalidateQueries();
     expect(await screen.findByText(text)).toBeVisible();
@@ -295,10 +286,7 @@ describe("Session Browser controls", () => {
       tab_id: "brw_done",
       control: { ...tab.control, login_req_id: "login-done" },
     };
-    vi.spyOn(browserApi, "list").mockResolvedValue({
-      tabs: [other, settled, tab],
-      next_cursor: "",
-    });
+    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([other, settled, tab]));
     vi.spyOn(browserApi, "getLogin").mockImplementation(async (_scope, tabId, requestId) => {
       const request = { ...login, tab_id: tabId, request_id: requestId };
       if (tabId === settled.tab_id)

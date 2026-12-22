@@ -47,8 +47,8 @@ export function AttentionSignIn({
         sessionId: ask.session_id,
         agentName: session.name?.trim() || session.agent_name,
         url: request?.url ?? "",
-        reason: request?.reason || ask.description || ask.title,
-        expiresAt: request?.deadline_at ?? ask.expires_at,
+        reason: request?.reason || ask.description || ask.title || "",
+        expiresAt: request?.deadline_at ?? ask.expires_at ?? undefined,
         outcome: "pending",
       }}
       countLabel={countLabel}

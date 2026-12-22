@@ -17,7 +17,7 @@ import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
-import { browserApi, type BrowserLoginRequest, type BrowserTab } from "@/systems/browser";
+import { browserApi, type BrowserLoginRequest } from "@/systems/browser";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import {
   profileScopeParams,
@@ -32,6 +32,10 @@ import {
 } from "@/systems/session/adapters/session-api-errors";
 import { useSession } from "@/systems/session/hooks/use-sessions";
 import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/session/mocks/browser-wire-fixtures";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { sessionQuestionnaireStore } from "@/systems/session/stores/session-questionnaire-store";
 import type {
@@ -683,10 +687,21 @@ describe("attention block [UT-051]", () => {
       delivery_state: "sent",
     } satisfies BrowserLoginRequest;
     const page = createDeferred<BrowserLoginRequest>();
-    vi.spyOn(browserApi, "list").mockResolvedValue({
-      tabs: [{ tab_id: login.tab_id, control: { login_req_id: login.request_id } } as BrowserTab],
-      next_cursor: "",
-    });
+    vi.spyOn(browserApi, "list").mockResolvedValue(
+      browserTabPageFixture([
+        browserTabFixture({
+          tab_id: login.tab_id,
+          control: {
+            annotating: false,
+            devtools: false,
+            draining: false,
+            epoch: 1,
+            owner: "human",
+            login_req_id: login.request_id,
+          },
+        }),
+      ])
+    );
     vi.spyOn(browserApi, "getLogin").mockReturnValue(page.promise);
     const resolve = vi
       .spyOn(browserApi, "resolveLogin")

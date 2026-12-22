@@ -8,12 +8,13 @@ import {
   DEV_SERVER_TERMINAL,
   SSH_STAGING_TERMINAL,
 } from "@/systems/terminal/mocks/terminal-fixtures";
-import { BrowserApiError, browserApi, type BrowserTab } from "@/systems/browser";
+import { BrowserApiError, browserApi } from "@/systems/browser";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { terminalCatalogQuery, terminalScope, type TerminalInfo } from "@/systems/terminal/parts";
 
 import { sessionDetailOptions } from "../../lib/query-options";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
+import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import type { SessionPayload, UIMessage } from "../../types";
 import { SessionToolCallRow } from "../tool-call-card";
 
@@ -187,16 +188,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       title: "Checkout",
       url: "http://localhost:3000/checkout",
     };
-    const openTab = {
-      ...page,
-      browser_profile: "default",
-      control: { annotating: false, devtools: false, draining: false, epoch: 1, owner: "agent" },
-      pending_dialog: null,
-      pending_file_choosers: [],
-      runtime: "headless",
-      vault_tainted: false,
-      viewport: { mode: "fill", width: 800, height: 600 },
-    } as BrowserTab;
+    const openTab = browserTabFixture(page);
 
     function renderStep(
       toolName: string,
@@ -221,7 +213,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       ["compozy__browser_close", "Closed"],
       ["compozy__browser_reopen", "Reopened"],
     ])("names the page of %s after %s and links to it", async (toolName, verb) => {
-      vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [openTab], next_cursor: "" });
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
       const { userOpen } = renderStep(toolName);
       expect(queryToolName()).toHaveTextContent(new RegExp(`^${verb}$`));
       expect(queryPreview()).toHaveTextContent("Checkout localhost:3000");
@@ -236,7 +228,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     });
 
     it("names the address when the page has no title", () => {
-      vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [openTab], next_cursor: "" });
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
       renderStep(
         "compozy__browser_open",
         { tab_id: "brw_image" },
@@ -247,7 +239,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     });
 
     it("opens the address of a closed tab in a new tab", async () => {
-      vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
       const open = vi
         .spyOn(browserApi, "open")
         .mockResolvedValue({ ...openTab, tab_id: "brw_again" });
@@ -274,7 +266,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       );
       const thumbnail = new Blob(["small"], { type: "image/png" });
       const full = new Blob(["full"], { type: "image/png" });
-      vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [openTab], next_cursor: "" });
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
       vi.spyOn(browserApi, "thumbnail").mockResolvedValue(thumbnail);
       const artifact = vi.spyOn(browserApi, "artifact").mockResolvedValue(full);
       renderStep("compozy__browser_save_screenshot", { ...page, artifact_id: "bart_ABC234" });
@@ -291,7 +283,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     });
 
     it("says that an image expired and offers a retry only for a failed read", async () => {
-      vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [openTab], next_cursor: "" });
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
       const thumbnail = vi
         .spyOn(browserApi, "thumbnail")
         .mockRejectedValue(new BrowserApiError("Not found", 404, "browser_tab_not_found"));

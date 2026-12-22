@@ -35,6 +35,7 @@ export function BrowserStepPicture({
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
+    // oxlint-disable-next-line react-doctor/no-create-object-url-without-revoke -- this mounted image owns the URL and revokes it on unmount or image replacement.
     const url = URL.createObjectURL(image);
     node.src = url;
     return () => {

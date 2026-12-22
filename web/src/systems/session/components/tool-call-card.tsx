@@ -2,7 +2,7 @@ import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { browserStepDisplay, browserStepHost, browserToolStep } from "../lib/browser-tool-step";
-import { SessionBrowserToolStep } from "./session-browser-tool-step";
+import { SessionToolCallFrame, SessionToolCallPreview } from "./session-tool-call-preview";
 import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
 import { Suspense, useState, lazy } from "react";
 
@@ -430,17 +430,12 @@ export function SessionToolCallRow({
       }
       preview={
         presentation.preview ? (
-          <span title={presentation.previewTitle}>
+          <SessionToolCallPreview
+            title={presentation.previewTitle}
+            detail={presentation.previewDetail}
+          >
             {presentation.preview}
-            {presentation.previewDetail ? (
-              <>
-                {" "}
-                <span className="text-transcript-meta text-muted-foreground">
-                  {presentation.previewDetail}
-                </span>
-              </>
-            ) : null}
-          </span>
+          </SessionToolCallPreview>
         ) : undefined
       }
       bodyVariant={presentation.bodyVariant}
@@ -483,11 +478,7 @@ export function SessionToolCallRow({
   );
   return (
     <div data-testid="tool-call-row" data-part-index={partIndex}>
-      {presentation.browserStep ? (
-        <SessionBrowserToolStep step={presentation.browserStep}>{row}</SessionBrowserToolStep>
-      ) : (
-        row
-      )}
+      <SessionToolCallFrame browserStep={presentation.browserStep}>{row}</SessionToolCallFrame>
     </div>
   );
 }

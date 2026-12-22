@@ -1,6 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 
-import { BrowserNeedsYouCard, browserSignInTitle } from "@/systems/browser";
+import { BrowserNeedsYouCard } from "@/systems/browser/components/browser-needs-you-card";
+import { browserSignInTitle } from "@/systems/browser/lib/browser-sign-in";
 
 import type { SessionSignIn } from "../hooks/use-session-sign-in-requests";
 
