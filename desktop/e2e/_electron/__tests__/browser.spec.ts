@@ -304,7 +304,8 @@ test.describe("Agent work beside the operator", () => {
       await openAgentConversation(desktop, shopper, reviewer);
     agents.push(subagent);
     const osTabs = product.locator('[data-slot="os-tab"]');
-    const osTabCount = await osTabs.count();
+    // One tab for each conversation. The reload of the app can show one before the other.
+    await expect(osTabs).toHaveCount(2);
     await focusProduct(desktop, product);
     await composer.click();
 
@@ -329,7 +330,7 @@ test.describe("Agent work beside the operator", () => {
 
     await expect(composer).toHaveText(typed);
     await expect(composer).toBeFocused();
-    await expect(osTabs).toHaveCount(osTabCount);
+    await expect(osTabs).toHaveCount(2);
     await expect(browser).toHaveCount(0);
     await expect(product.locator("[data-browser-guest]")).toHaveCount(0);
     const { tabs } = await runtime.requestJSON<{
