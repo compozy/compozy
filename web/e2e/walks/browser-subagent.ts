@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -23,8 +22,6 @@ const fixtureDirectory = mkdtempSync(path.join(os.tmpdir(), "compozy-browser-wal
 const tasks = [1, 2, 3];
 
 const holdText = "hold browser turn";
-const finishFile = (agentName: string, task: number) =>
-  path.join(fixtureDirectory, `${agentName}-${task}.finish`);
 const taskText = (task: number) => `Browser task ${task}`;
 
 function parentFixture(name: string) {
@@ -57,24 +54,14 @@ function workerFixture(name: string) {
     provider: "acpmock",
     permissions: "approve-all",
     prompt: "You work in the Browser of your parent session.",
+    steer_outcome: "injected",
     turns: tasks.map(task => ({
       name: `task-${task}`,
       match: { user_text_contains: taskText(task) },
       steps: [
         { kind: "assistant", text: `${taskText(task)} started.` },
-        {
-          kind: "command_exec",
-          tool_call_id: `task-${task}`,
-          title: "Work in the Browser",
-          command: "sh",
-          args: [
-            "-c",
-            'until [ -e "$1" ]; do sleep 0.2; done',
-            "browser-task",
-            finishFile(name, task),
-          ],
-          expect_exit_code: 0,
-        },
+        // CompozyOS refuses a shell wait. The turn ends when the walk steers it.
+        { kind: "driver_control", driver_control: { action: "wait_for_steer" } },
         { kind: "assistant", text: `${taskText(task)} done.` },
       ],
     })),
@@ -182,8 +169,6 @@ export async function startDelegatingAgent(
     ...browserTools(connection),
     delegate: async (workerName, title) => {
       let task = 1;
-      // A test before this one can have finished the same tasks.
-      await Promise.all(tasks.map(entry => rm(finishFile(workerName, entry), { force: true })));
       const delegation = toolOutput<{ subagent_id: string; child_session_id: string }>(
         await connection.client.callTool(
           {
@@ -208,7 +193,14 @@ export async function startDelegatingAgent(
         name: title,
         ...browserTools(childConnection),
         finish: async () => {
-          await writeFile(finishFile(workerName, task), "");
+          await runtime.requestJSON(`/api/workspaces/${workspaceId}/sessions/${sessionId}/steer`, {
+            method: "POST",
+            body: JSON.stringify({
+              idempotency_key: randomUUID(),
+              message_id: randomUUID(),
+              text: `Finish ${taskText(task)}`,
+            }),
+          });
           await expect
             .poll(async () => rowOf(subagentId))
             .toMatchObject({ status: "completed", child_activity: "idle" });
