@@ -4494,6 +4494,8 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		defer cancel()
 		checkoutPath := filepath.Join(f.worktreesRoot, "canceled-clone-checkout")
 		var active atomic.Int64
+		rollbackStarted := make(chan struct{})
+		signalRollback := sync.OnceFunc(func() { close(rollbackStarted) })
 		f.service.cloneFile = func(src, dst string) error {
 			if filepath.Base(dst) == "probe" {
 				return copyCloneFixture(src, dst)
@@ -4512,6 +4514,11 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 				t.Error(listing)
 			}
 			cancel()
+			// Stay active so a rollback that does not join the workers observes this one.
+			select {
+			case <-rollbackStarted:
+			case <-time.After(500 * time.Millisecond):
+			}
 			return copyCloneFixture(src, dst)
 		}
 		rollbacks := 0
@@ -4523,6 +4530,7 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 					if count := active.Load(); count != 0 {
 						t.Errorf("active workers at rollback = %d, want 0", count)
 					}
+					signalRollback()
 				}
 				return nil
 			},
