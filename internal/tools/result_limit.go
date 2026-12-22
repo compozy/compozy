@@ -337,26 +337,8 @@ func truncateToolResult(
 	if maxBytes < 0 {
 		return result, nil
 	}
-	preview := result.Preview
-	if strings.TrimSpace(preview) == "" {
-		preview = fallbackPreview(result)
-	}
-	if maxBytes == 0 {
-		preview = ""
-	} else if int64(len(preview)) > maxBytes {
-		preview = truncateUTF8ByBytes(preview, int(maxBytes))
-	}
-	result.Content = nil
-	if preview != "" {
-		result.Content = []ToolContent{{Type: resultLimitTextKey, Text: preview}}
-	}
-	result.Structured = nil
-	result.Preview = preview
 	result.Artifacts = append([]ArtifactRef(nil), artifacts...)
 	result.Truncated = true
-	if err := refreshResultEnvelopeBytes(&result); err != nil {
-		return ToolResult{}, err
-	}
 	result.Redactions = appendRedactions(result.Redactions, Redaction{
 		Path:   "$",
 		Reason: ReasonResultBudgetExceeded,
@@ -366,6 +348,36 @@ func truncateToolResult(
 		result.Metadata = make(map[string]json.RawMessage, 1)
 	}
 	result.Metadata["truncated_from_bytes"] = json.RawMessage(strconv.FormatInt(originalBytes, 10))
+	if len(artifacts) > 0 && len(result.Structured) > 0 {
+		limited := result
+		limited.Content = slices.DeleteFunc(slices.Clone(result.Content), func(block ToolContent) bool {
+			kind := strings.TrimSpace(block.Type)
+			return kind == "image" || kind == "audio"
+		})
+		if len(limited.Content) < len(result.Content) {
+			limited.Preview = strings.TrimSpace(result.Preview + "\nUse " +
+				ToolIDToolArtifactRead.String() + " with the artifact URI to read the omitted media.")
+			if err := refreshResultEnvelopeBytes(&limited); err != nil {
+				return ToolResult{}, err
+			}
+			if limited.Bytes <= maxBytes {
+				return limited, nil
+			}
+		}
+	}
+	preview := result.Preview
+	if strings.TrimSpace(preview) == "" {
+		preview = fallbackPreview(result)
+	}
+	if int64(len(preview)) > maxBytes {
+		preview = truncateUTF8ByBytes(preview, int(maxBytes))
+	}
+	result.Content = nil
+	if preview != "" {
+		result.Content = []ToolContent{{Type: resultLimitTextKey, Text: preview}}
+	}
+	result.Structured = nil
+	result.Preview = preview
 	if err := refreshResultEnvelopeBytes(&result); err != nil {
 		return ToolResult{}, err
 	}
@@ -378,7 +390,7 @@ func truncateToolResult(
 			return ToolResult{}, err
 		}
 	}
-	if result.Bytes > maxBytes && maxBytes >= 0 {
+	if result.Bytes > maxBytes {
 		result.Content = nil
 		result.Preview = ""
 		result.Metadata = map[string]json.RawMessage{
