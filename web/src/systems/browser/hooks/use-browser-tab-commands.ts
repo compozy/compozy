@@ -3,6 +3,8 @@ import * as m from "@compozy/i18n/messages/browser";
 import { toast } from "@compozy/ui";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
+import { normalizeComputerId } from "@/lib/computer-scope";
+
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserTabUpdate } from "../adapters/browser-home-api";
 import { refreshBrowserCatalog, writeBrowserTab } from "../lib/query-catalog";
@@ -23,7 +25,24 @@ function tabOwner(scope: BrowserScope, tab: Pick<BrowserTab, "workspace_id">): B
   return { ...scope, workspaceId: tab.workspace_id || scope.workspaceId };
 }
 
-async function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure[]> {
+/** The closes that no answer ended yet, each with its computer. */
+const unanswered = new Map<Promise<unknown>, string>();
+
+/** Which tab closed last is not known while its computer still closes one. */
+async function closesAnswered({ computerId }: BrowserScope) {
+  const computer = normalizeComputerId(computerId);
+  await Promise.all([...unanswered].flatMap(([close, of]) => (of === computer ? [close] : [])));
+}
+
+function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure[]> {
+  const close: Promise<TabFailure[]> = requestClose(scope, tabs).finally(() =>
+    unanswered.delete(close)
+  );
+  unanswered.set(close, normalizeComputerId(scope.computerId));
+  return close;
+}
+
+async function requestClose(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure[]> {
   try {
     const [only] = tabs;
     if (only && tabs.length === 1) {
@@ -40,9 +59,6 @@ async function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabF
     return tabs.map(tab => ({ tab, message }));
   }
 }
-
-/** The closes that the daemon has not answered yet. */
-const pendingCloses = new WeakMap<QueryClient, Promise<unknown>>();
 
 interface CloseOptions {
   /** The window goes with these tabs, so it cannot show that one stayed open. */
@@ -88,7 +104,7 @@ async function closeBrowserTabs(
     tabs: tabs.map(tab => ({ key: browserTabKey(scope, tab.tab_id), life: tab.life })),
   });
   const owners = new Set(tabs.map(tab => tabOwner(scope, tab).workspaceId));
-  const closes = Promise.all(
+  const results = await Promise.all(
     [...owners].map(workspaceId =>
       closeOwned(
         { ...scope, workspaceId },
@@ -96,12 +112,7 @@ async function closeBrowserTabs(
       )
     )
   );
-  const pending = pendingCloses.get(client);
-  pendingCloses.set(
-    client,
-    closes.then(() => pending)
-  );
-  const failures = (await closes).flat();
+  const failures = results.flat();
   const failed = new Set(failures.map(failure => failure.tab.tab_id));
   if (failures.length) {
     const hasView = (failure: TabFailure) => !leaving && failureHasView(scope, failure.tab);
@@ -144,8 +155,7 @@ export async function reopenLastBrowserTab(
   scope: BrowserScope,
   home: BrowserHomeId
 ) {
-  // The page that the operator closed a moment ago is the one to return.
-  await pendingCloses.get(client);
+  await closesAnswered(scope);
   const tab = await browserApi.reopenLast(scope, home);
   return tab && restored(client, scope, tab);
 }

@@ -946,30 +946,22 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(pages()).toEqual(["brw_1"]);
   });
 
-  it("closes the window, then its last page, and returns both on Reopen", async () => {
+  it("closes the window with its last page and returns both on Reopen", async () => {
     const { closeTab, reopenClosed, current } = await openPages([first]);
     const reopenLast = vi
       .spyOn(browserApi, "reopenLast")
       .mockResolvedValue({ ...first, life: life + 1 });
-    const [windowClose, pageClose] = [createDeferred<boolean>(), createDeferred<void>()];
-    harness.close.mockReturnValue(windowClose.promise);
-    closeTab.mockReturnValue(pageClose.promise);
-    await act(async () => {
-      current().onClose?.();
-      current().onClose?.();
-    });
-    // The daemon changes the layout when the page closes, and then refuses the close of the window.
-    expect(harness.close).toHaveBeenCalledExactlyOnceWith("browser");
-    expect(closeTab).not.toHaveBeenCalled();
-    await act(async () => windowClose.resolve(true));
+    const answer = createDeferred<void>();
+    closeTab.mockReturnValueOnce(answer.promise);
+    await act(async () => current().onClose?.());
     expect(closeTab).toHaveBeenCalledOnce();
+    expect(harness.close).toHaveBeenCalledExactlyOnceWith("browser");
     expect(harness.navigate).not.toHaveBeenCalled();
 
-    // Before the daemon answers, the newest closed page is still an older one.
-    reopenClosed(null);
-    await act(async () => {});
+    // The daemon still closes the page, so its newest closed page is an older one.
+    await act(async () => reopenClosed(null));
     expect(reopenLast).not.toHaveBeenCalled();
-    await act(async () => pageClose.resolve());
+    await act(async () => answer.resolve());
     await waitFor(() =>
       expect(harness.open).toHaveBeenCalledExactlyOnceWith({
         app: "browser",
@@ -978,6 +970,28 @@ describe("Closing Browser pages (UT-026)", () => {
     );
     expect(reopenLast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "");
     expect(harness.reopenWindow).not.toHaveBeenCalled();
+  });
+
+  it("closes the window before its last page, and shows a page that arrives when it stays", async () => {
+    const { client, list, closeTab, pages, current } = await openPages([first]);
+    const answer = createDeferred<boolean>();
+    harness.close.mockReturnValueOnce(answer.promise);
+    act(() => current().onClose?.());
+    act(() => current().onClose?.());
+    expect(harness.close).toHaveBeenCalledExactlyOnceWith("browser");
+    // The daemon changes the layout when a page on screen closes, and then refuses the window.
+    expect(closeTab).not.toHaveBeenCalled();
+
+    list.mockResolvedValue(browserTabPageFixture([first, second]));
+    await act(() => client.refetchQueries({ queryKey: browserKeys.tabs(scope) }));
+    await waitFor(() => expect(pages()).toEqual(["brw_1", "brw_2"]));
+    await act(async () => answer.resolve(false));
+    expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), first);
+    expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+      "browser",
+      { pathname: "/browser/brw_2", search: home },
+      "replace"
+    );
   });
 
   it("closes the last page and shows Start when its window cannot close", async () => {

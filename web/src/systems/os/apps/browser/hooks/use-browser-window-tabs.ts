@@ -142,6 +142,17 @@ export function useBrowserWindowTabs({
     commands.closeTabs(closing);
   }
 
+  /** Takes a page out of this window, which shows the next one, or Start. */
+  function dropPage(tabId: string, page: BrowserTab | undefined) {
+    if (page) closeTabs([page]);
+    else if (tabId === activeTabId) select(tabs.find(tab => tab.tab_id !== tabId)?.tab_id);
+  }
+  // A refused window close answers some renders later, for the pages of that moment.
+  const dropPageNow = useRef(dropPage);
+  useEffect(() => {
+    dropPageNow.current = dropPage;
+  });
+
   function closePage(): boolean {
     if (!home || journal || !activeTabId || readOnly) return false;
     if (leaving.current) return true;
@@ -150,23 +161,21 @@ export function useBrowserWindowTabs({
       tabs.find(tab => tab.tab_id === activeTabId) ?? cachedBrowserTab(client, scope, activeTabId);
     const last = list.ready && tabs.every(tab => tab.tab_id === activeTabId);
     if (!last) {
-      if (page) closeTabs([page]);
-      else select(tabs[0]?.tab_id);
+      dropPage(activeTabId, page);
       return true;
     }
-    // The window goes before its last page. The daemon turns a window whose page closed to Start,
-    // and that new layout refuses a close that this client sent for the old one.
+    // The window goes first. The daemon moves a window off a closed page, and that change of the
+    // layout refuses the close of the window.
     leaving.current = true;
     void coordinator.userClose(windowId).then(closed => {
-      leaving.current = false;
       if (!closed) {
-        if (page) closeTabs([page]);
-        else select();
+        leaving.current = false;
+        dropPageNow.current(activeTabId, page);
         return;
       }
       if (!page) return;
-      browserWindowsStore.trigger.browserEmptied({ home });
       commands.closeTabs([page], { leaving: true });
+      browserWindowsStore.trigger.browserEmptied({ home });
     });
     return true;
   }
