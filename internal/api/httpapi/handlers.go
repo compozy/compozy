@@ -182,6 +182,7 @@ func coreHandlerConfig(cfg *handlerConfig, boundHost string) *core.BaseHandlerCo
 	config.SkillExposures = cfg.skillExposureStore
 	config.SkillExposureEvents = cfg.skillExposureEvents
 	config.TelemetryStatus = cfg.telemetryStatus
+	config.ProviderAdapters = cfg.providerAdapters
 	config.Config = coreConfig
 	config.Logger = cfg.logger
 	config.StartedAt = cfg.startedAt
@@ -255,7 +256,6 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Computers:              cfg.computers,
 		MoveCoordinator:        cfg.moveCoordinator,
 		ProviderUsage:          cfg.providerUsage,
-		ProviderAdapters:       cfg.providerAdapters,
 		MarketplaceCatalog:     cfg.marketplaceCatalog,
 		VoiceModels:            cfg.voiceModels,
 		AgentContextService:    cfg.agentContext,

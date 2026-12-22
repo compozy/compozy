@@ -29,7 +29,7 @@ func (m *Manager) Start() error {
 
 func (m *Manager) loop() {
 	// Boot already starts many processes. The first pass waits for them.
-	timer := time.NewTimer(startDelay + rand.N(2*startDelay))
+	timer := time.NewTimer(startDelay + rand.N(2*startDelay)) // #nosec G404 -- start jitter has no security role.
 	defer timer.Stop()
 	ready := false
 	for {
@@ -50,7 +50,7 @@ func (m *Manager) loop() {
 			}
 			next = min(next, m.maintain(m.units[id]))
 		}
-		timer.Reset(max(next, time.Minute) + rand.N(checkJitter))
+		timer.Reset(max(next, time.Minute) + rand.N(checkJitter)) // #nosec G404 -- check jitter has no security role.
 	}
 }
 
@@ -83,7 +83,7 @@ func (m *Manager) maintain(u *unit) time.Duration {
 	}
 	op := m.beginLocked(u, damaged != nil, func(ctx context.Context) error {
 		if damaged != nil {
-			if _, err := m.install(ctx, u.store, active, backgroundNiceness); err != nil {
+			if err := m.install(ctx, u.store, active, backgroundNiceness); err != nil {
 				return m.fail(u, active, err)
 			}
 		}
@@ -184,7 +184,7 @@ func (m *Manager) advance(ctx context.Context, u *unit, found registryAnswer, mi
 		return nil
 	}
 	if _, err := u.receipt(target); err != nil {
-		if _, err := m.install(ctx, u.store, target, backgroundNiceness); err != nil {
+		if err := m.install(ctx, u.store, target, backgroundNiceness); err != nil {
 			return m.rejectAttempt(u, target, err, false)
 		}
 	}

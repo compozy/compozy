@@ -126,7 +126,7 @@ func (m *Manager) firstInstallLocked(u *unit, niceness int) *operation {
 	}
 	return m.beginLocked(u, true, func(ctx context.Context) error {
 		started := time.Now()
-		if _, err := m.install(ctx, u.store, version, niceness); err != nil {
+		if err := m.install(ctx, u.store, version, niceness); err != nil {
 			u.mu.Lock()
 			u.retryAt = m.now().Add(firstInstallBackoff)
 			u.mu.Unlock()

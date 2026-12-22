@@ -16,10 +16,10 @@ import (
 
 // install builds one version in a private directory and publishes it only after
 // each check passes. A crash at any point leaves no version directory.
-func (m *Manager) install(ctx context.Context, s store, version string, niceness int) (r receipt, err error) {
+func (m *Manager) install(ctx context.Context, s store, version string, niceness int) (err error) {
 	staging, err := s.scratch()
 	if err != nil {
-		return receipt{}, err
+		return err
 	}
 	defer func() {
 		if err != nil {
@@ -28,28 +28,29 @@ func (m *Manager) install(ctx context.Context, s store, version string, niceness
 	}()
 	manifest, lock, expected := s.source(version)
 	if err := os.WriteFile(filepath.Join(staging, manifestFile), manifest, 0o600); err != nil {
-		return receipt{}, err
+		return err
 	}
 	if lock != nil {
 		if err := os.WriteFile(filepath.Join(staging, lockFile), lock, 0o600); err != nil {
-			return receipt{}, err
+			return err
 		}
 	}
 	request := installRequest{locked: lock != nil, omitOptional: s.adapter.omitOptional, niceness: niceness}
 	if err := m.npm.install(ctx, staging, request); err != nil {
-		return receipt{}, err
+		return err
 	}
-	if r, err = s.verify(staging, version, expected); err != nil {
-		return receipt{}, err
+	r, err := s.verify(staging, version, expected)
+	if err != nil {
+		return err
 	}
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
-		return receipt{}, err
+		return err
 	}
 	if err := fileutil.AtomicWriteFile(filepath.Join(staging, receiptFile), append(data, '\n'), 0o600); err != nil {
-		return receipt{}, err
+		return err
 	}
-	return r, s.publish(staging, version)
+	return s.publish(staging, version)
 }
 
 // source returns the reproducible input of a version: the baseline of this
