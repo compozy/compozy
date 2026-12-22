@@ -14,6 +14,3 @@ export function formatFileSize(bytes: number, locale = getLocale()): string {
   const rounded = Math.round(value * 10) / 10;
   return `${rounded.toLocaleString(locale, { maximumFractionDigits: 1, useGrouping: false })} ${unit}`;
 }
-
-/** The text read cap (Business Rule 5); the daemon renders the first 1 MiB of larger files. */
-export const FILE_TEXT_LIMIT = 1 << 20;
