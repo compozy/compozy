@@ -45,7 +45,7 @@ func (m *Manager) UpdateTab(ctx context.Context, a Actor, id string, r UpdateTab
 				return TabSnapshot{}, err
 			}
 		}
-		if err := m.writePlacements(ctx, a, changes); err != nil {
+		if _, err := m.writePlacements(ctx, a, changes); err != nil {
 			if driver != nil {
 				clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				undo := driver.SetMuted(clean, changes[0].previousMute)
@@ -160,7 +160,9 @@ func insertTab(target tabUpdate, peers []*TabSnapshot, index int) []tabUpdate {
 	return changes
 }
 
-func (m *Manager) writePlacements(ctx context.Context, a Actor, changes []tabUpdate) error {
+// Return the exact tab life that left the group. A pending open can retry
+// without that peer, but must stop if the missing row is its own.
+func (m *Manager) writePlacements(ctx context.Context, a Actor, changes []tabUpdate) (TabLife, error) {
 	var rows []workspacedb.BrowserTab
 	var db *workspacedb.DB
 	for i := range changes {
@@ -172,26 +174,26 @@ func (m *Manager) writePlacements(ctx context.Context, a Actor, changes []tabUpd
 			var err error
 			db, _, err = m.storage(ctx, a)
 			if err != nil {
-				return err
+				return TabLife{}, err
 			}
 		}
 		row, err := db.GetBrowserTab(ctx, a.ProfileID, v.TabID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return missingTab()
+			return TabLife{TabID: v.TabID, Life: v.Life}, missingTab()
 		}
 		if err != nil {
-			return err
+			return TabLife{}, err
 		}
 		if row.Closed || row.ShelvedAt.Valid || row.Life != v.Life || row.HomeSessionID.String != v.HomeSessionID {
-			return missingTab()
+			return TabLife{TabID: v.TabID, Life: v.Life}, missingTab()
 		}
 		row.Position, row.Pinned, row.Muted = v.Position, v.Pinned, v.Muted
 		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
-		return nil
+		return TabLife{}, nil
 	}
-	return db.SaveBrowserPlacements(ctx, a.ProfileID, rows)
+	return TabLife{}, db.SaveBrowserPlacements(ctx, a.ProfileID, rows)
 }
 
 func (m *Manager) applyPlacementsLocked(a Actor, changes []tabUpdate) {
