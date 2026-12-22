@@ -68,8 +68,8 @@ export function useBrowser(fixture: BrowserFixture, recentlyClosed: readonly Pag
     setClosed([...gone.reverse(), ...closed]);
   }
 
-  function reopen(id = closed[0]?.page.id) {
-    const entry = closed.find(item => item.page.id === id);
+  function reopen(id?: string) {
+    const entry = id ? closed.find(item => item.page.id === id) : closed[0];
     if (!entry) return;
     const next = [...pages];
     next.splice(Math.min(entry.index, next.length), 0, { ...entry.page, acting: false });
