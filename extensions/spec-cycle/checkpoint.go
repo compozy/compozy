@@ -24,13 +24,16 @@ const (
 )
 
 var (
-	partID    = regexp.MustCompile(`^S[0-9]{1,10}$`)
-	sessionID = regexp.MustCompile(`^sess-[a-zA-Z0-9-]{1,80}$`)
+	planDependencyRange = regexp.MustCompile(`S([0-9]+)\s*[-–—]\s*S([0-9]+)`)
+	partID              = regexp.MustCompile(`^S[0-9]{1,10}$`)
+	sessionID           = regexp.MustCompile(`^sess-[a-zA-Z0-9-]{1,80}$`)
 )
 
 type partPlan struct {
 	ID, Layer, Title, Refs string
 	Dependencies           []string
+	Tests                  string
+	TestsKnown             bool
 }
 
 type partRun struct {
@@ -70,7 +73,7 @@ func parsePlan(data string) ([]partPlan, bool) {
 		if !strings.HasPrefix(strings.TrimSpace(line), "|") {
 			continue
 		}
-		fields := splitFields(strings.Trim(strings.TrimSpace(line), "|"))
+		fields := splitPlanFields(strings.Trim(strings.TrimSpace(line), "|"))
 		if len(fields) != 0 && fields[0] == "Slice" {
 			header = fields
 			continue
@@ -87,12 +90,36 @@ func parsePlan(data string) ([]partPlan, bool) {
 			continue
 		}
 		layer, title := column("Layer"), column("Scope")
+		if slices.Index(header, "Layer") < 0 && slices.Index(header, "Scope") < 0 {
+			for i := range plan {
+				if plan[i].ID == id {
+					for j, name := range header {
+						if strings.Contains(strings.ToLower(name), "test") && j < len(fields) {
+							plan[i].Tests += " " + fields[j]
+							plan[i].TestsKnown = true
+						}
+					}
+				}
+			}
+			continue
+		}
 		if seen[id] || layer == "" || title == "" || len(plan) == maxParts {
 			complete = false
 			continue
 		}
 		seen[id] = true
 		part := partPlan{ID: id, Layer: clip(layer), Title: clip(title), Refs: clip(column("Spec refs"))}
+		for j, name := range header {
+			if strings.Contains(strings.ToLower(name), "test") && j < len(fields) {
+				part.Tests += " " + fields[j]
+				part.TestsKnown = true
+			}
+		}
+		if !part.TestsKnown && len(overviewIDs(column("Spec refs"))) > 0 {
+			part.Tests = column("Spec refs")
+			counts := overviewTestCount(overviewIDs(part.Tests))
+			part.TestsKnown = counts.Unit+counts.Integration+counts.EndToEnd > 0
+		}
 		dependencies, valid := parsePlanDependencies(column("Depends on"))
 		part.Dependencies = dependencies
 		complete = complete && valid
@@ -111,6 +138,19 @@ func parsePlan(data string) ([]partPlan, bool) {
 }
 
 func parsePlanDependencies(value string) ([]string, bool) {
+	value = planDependencyRange.ReplaceAllStringFunc(value, func(token string) string {
+		parts := planDependencyRange.FindStringSubmatch(token)
+		first, firstErr := strconv.Atoi(parts[1])
+		last, lastErr := strconv.Atoi(parts[2])
+		if firstErr != nil || lastErr != nil || first < 1 || last < first || last-first >= maxParts {
+			return token
+		}
+		var expanded []string
+		for i := first; i <= last; i++ {
+			expanded = append(expanded, "S"+strconv.Itoa(i))
+		}
+		return strings.Join(expanded, ",")
+	})
 	var dependencies []string
 	seen := make(map[string]bool)
 	valid := true

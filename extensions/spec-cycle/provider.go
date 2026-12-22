@@ -41,7 +41,7 @@ type provider struct {
 
 func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 	ext := sdk.NewExtension(sdk.ExtensionDefinition{
-		Name: Name, Version: "0.7.0", MinCompozyVersion: "0.3.0-beta.1",
+		Name: Name, Version: "0.8.0", MinCompozyVersion: "0.3.0-beta.1",
 		Description: "Spec authoring and agent-led delivery in isolated worktrees.",
 		Resources: sdk.DescribeResources{
 			Skills: []sdk.DescribeResourcePath{{Path: "skills"}},
@@ -89,6 +89,14 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 		),
 	}, p.readTool); err != nil {
 		return nil, fmt.Errorf("register panel read tool: %w", err)
+	}
+	if err := sdk.Tool(ext, "render_overview", sdk.ToolOptions{
+		ID:          "ext__spec_cycle__render_overview",
+		Description: "Validate the spec summary and write its approval page. Return the path, stale sources, and warnings.",
+		Risk:        sdk.RiskMutating,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"spec_dir":{"type":"string","minLength":1},"summary_reviewed":{"type":"boolean"}},"required":["spec_dir"],"additionalProperties":false}`),
+	}, p.renderOverviewTool); err != nil {
+		return nil, fmt.Errorf("register overview tool: %w", err)
 	}
 	onSessionChanged := func(ctx context.Context, ext sdk.ExtensionContext, frame sdk.SessionChangedNotification) error {
 		p.sessionChanged(ctx, ext.Host, &frame)

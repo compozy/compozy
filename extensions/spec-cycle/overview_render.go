@@ -1,0 +1,127 @@
+package speccycle
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+
+	"github.com/compozy/compozy/extensions/spec-cycle/overview"
+	"github.com/compozy/compozy/internal/fileutil"
+	sdk "github.com/compozy/compozy/sdk/go"
+)
+
+type OverviewResult struct {
+	Path     string   `json:"path"`
+	Stale    []string `json:"stale"`
+	Warnings []string `json:"warnings"`
+}
+type overviewInput struct {
+	SpecDir         string `json:"spec_dir"`
+	SummaryReviewed bool   `json:"summary_reviewed,omitempty"`
+}
+type overviewStamp struct {
+	Summary string            `json:"summary"`
+	Sources map[string]string `json:"sources"`
+}
+
+var overviewStampPattern = regexp.MustCompile(`<meta\s+name="spec-cycle-stamp"\s+content="([^"]*)"`)
+
+func (p *provider) renderOverviewTool(ctx context.Context, req sdk.ToolRequest[overviewInput]) (sdk.ToolResult, error) {
+	if req.TrustedWorkspace == nil || req.TrustedWorkspace.ID == "" || req.SessionID == "" {
+		return sdk.EmptyResult(), sdk.NewInvalidParamsError("A workspace session is required", nil)
+	}
+	result, err := RenderOverview(ctx, req.TrustedWorkspace.Root, req.Input.SpecDir, req.Input.SummaryReviewed)
+	if err != nil {
+		return sdk.EmptyResult(), err
+	}
+	return sdk.StructuredResult(result)
+}
+
+// RenderOverview creates the approval page from the authored summary and source documents.
+func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryReviewed bool) (OverviewResult, error) {
+	result := OverviewResult{Stale: []string{}, Warnings: []string{}}
+	_, dir, err := resolveSpecDirectory(ctx, workspaceRoot, specDir)
+	if err != nil {
+		return result, err
+	}
+	_, summaryPath, err := fileutil.ResolveExistingPathWithinRoot(dir, filepath.Join(dir, "_overview.md"))
+	if err != nil {
+		return result, fmt.Errorf("resolve overview: %w", err)
+	}
+	summary, err := os.ReadFile(summaryPath)
+	if err != nil {
+		return result, fmt.Errorf("read overview: %w", err)
+	}
+	docs, err := overviewDocuments(dir)
+	if err != nil {
+		return result, err
+	}
+	facts, ids := collectOverviewFacts(dir, docs)
+	page, err := parseOverview(summary, docs, facts, ids)
+	if err != nil {
+		return result, err
+	}
+	result.Path = filepath.Join(dir, "_overview.html")
+	stamp := overviewStamp{Summary: overviewHash(summary), Sources: make(map[string]string)}
+	for name, data := range docs {
+		stamp.Sources[name] = overviewHash(data)
+	}
+	oldData, _ := os.ReadFile(result.Path)
+	match := overviewStampPattern.FindSubmatch(oldData)
+	var previous overviewStamp
+	if len(match) == 2 {
+		decoded, decodeErr := base64.RawURLEncoding.DecodeString(string(match[1]))
+		if decodeErr == nil {
+			_ = json.Unmarshal(decoded, &previous)
+		}
+	}
+	if !summaryReviewed && previous.Summary == stamp.Summary && previous.Sources != nil {
+		changed := make(map[string]bool)
+		for name, hash := range stamp.Sources {
+			if previous.Sources[name] != hash {
+				changed[name] = true
+			}
+		}
+		for name := range previous.Sources {
+			if _, ok := stamp.Sources[name]; !ok {
+				changed[name] = true
+			}
+		}
+		for name := range changed {
+			result.Stale = append(result.Stale, name)
+		}
+		slices.Sort(result.Stale)
+		stamp = previous
+	}
+	encoded, err := json.Marshal(stamp)
+	if err != nil {
+		return result, fmt.Errorf("encode overview stamp: %w", err)
+	}
+	page.Stamp = base64.RawURLEncoding.EncodeToString(encoded)
+	page.Stale = result.Stale
+	if !facts.PlanOK {
+		result.Warnings = append(result.Warnings, "The slice plan is missing or incomplete")
+	}
+	if _, ok := docs["_tests.md"]; !ok {
+		result.Warnings = append(result.Warnings, "The test document is missing")
+	}
+	var output bytes.Buffer
+	if err := overview.Render(&output, page); err != nil {
+		return result, fmt.Errorf("render overview: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	if err := fileutil.AtomicWriteFile(result.Path, output.Bytes(), 0o600); err != nil {
+		return result, fmt.Errorf("write overview: %w", err)
+	}
+	return result, nil
+}
+func overviewHash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
