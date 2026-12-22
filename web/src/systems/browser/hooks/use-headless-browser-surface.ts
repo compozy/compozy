@@ -10,8 +10,8 @@ import { useDisplayScale, type BrowserDisplay } from "./use-display-scale";
 import { browserCanvasSize, browserCursor, installBrowserInput } from "../lib/browser-input";
 import { BrowserPageFirstKeys, BrowserShellContext } from "../lib/browser-shell-keys";
 import { browserKeys } from "../lib/query-keys";
+import { browserEventError } from "../lib/browser-stream-error";
 import {
-  browserStreamError,
   PAGE_RESIZED,
   type BrowserFrameViewport,
   type BrowserWireEvent,
@@ -202,11 +202,7 @@ export function useHeadlessBrowserSurface({
         onPageEvent(event);
         break;
       case "error":
-        toast.error(
-          event.code === "browser_result_too_large"
-            ? m.browser_select_less_text_to_copy({}, { locale })
-            : browserStreamError(event.message || event.code, locale)
-        );
+        toast.error(browserEventError(event, locale));
         // This client can show a zoom that the daemon refused.
         refresh();
         break;

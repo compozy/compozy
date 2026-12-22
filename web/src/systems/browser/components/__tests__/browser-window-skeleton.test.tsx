@@ -1546,6 +1546,10 @@ it("refreshes only the visible native tab from a paused read viewer and preserve
     expect(client.getQueryState(other)?.isInvalidated).toBe(false);
     expect(client.getQueryData(key)).toEqual(current);
   }
+  const notice = vi.spyOn(toast, "error").mockReturnValue("copy");
+  for (const code of ["browser_media_failed", "browser_result_too_large"])
+    act(() => socket.onmessage?.({ data: JSON.stringify({ type: "error", code }) }));
+  expect(notice).toHaveBeenCalledExactlyOnceWith("Select up to 64 KiB of text to copy.");
   expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ opener: false }));
   act(() =>
     socket.onmessage?.({
