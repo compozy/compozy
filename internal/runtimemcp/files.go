@@ -22,9 +22,11 @@ type reader struct {
 	digestKey []byte
 	context   ReadContext
 	documents *documentCache
-	paths     map[string]struct{}
-	files     []string
-	failure   string
+	// held keeps the shared entries of this read alive, so a concurrent read of another context finds them.
+	held    []*document
+	paths   map[string]struct{}
+	files   []string
+	failure string
 }
 
 func (r *reader) load(path string) (any, bool) {
@@ -32,6 +34,7 @@ func (r *reader) load(path string) (any, bool) {
 	r.paths[path] = struct{}{}
 	if shared, ok := r.documents.lookup(path); ok {
 		r.files = append(r.files, path)
+		r.held = append(r.held, shared)
 		return shared.value, true
 	}
 	data, info, err := readStampedRuntimeFile(path)
@@ -67,7 +70,9 @@ func (r *reader) load(path string) (any, bool) {
 		r.failure = "Couldn't read " + r.label(path) + ": invalid configuration"
 		return nil, false
 	}
-	r.documents.store(path, stamp, &document{value: value})
+	decoded := &document{value: value}
+	r.held = append(r.held, decoded)
+	r.documents.store(path, stamp, decoded)
 	return value, true
 }
 

@@ -69,16 +69,15 @@ func (h *Handlers) hostedMCPProjection(c *gin.Context) {
 	} else {
 		response, err = h.HostedMCP.ProjectionReadOnly(c.Request.Context(), c.Query("bind_id"), peer)
 	}
-	var body []byte
 	if err == nil {
-		body, err = h.HostedMCP.EncodeSnapshot(response)
+		err = h.HostedMCP.EncodeSnapshot(response, func(body []byte) {
+			c.Data(http.StatusOK, "application/json; charset=utf-8", body)
+		})
 	}
 	if err != nil {
 		h.logHostedMCPProjectionFailure(err)
 		respondHostedMCPError(c, err)
-		return
 	}
-	c.Data(http.StatusOK, "application/json; charset=utf-8", body)
 }
 
 // streamHostedMCPProjection pushes projection snapshots when the daemon projection epoch advances

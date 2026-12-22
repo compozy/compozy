@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,6 +30,7 @@ import (
 	"github.com/compozy/compozy/internal/providerusage"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/gin-gonic/gin"
@@ -2178,37 +2180,7 @@ func TestDaemonModelCatalogWiring(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t)
-		homePaths := testHomePaths(t)
-		cfg := testConfig(t, homePaths)
-		provider, err := cfg.ResolveProvider("agy")
-		if err != nil {
-			t.Fatal(err)
-		}
-		modelOption := acp.SessionConfigOption{
-			ID: "model", Category: "model", Kind: acp.SessionConfigOptionKindSelect,
-			CurrentValueID: "gemini-4-argon",
-			Values:         []acp.SessionConfigOptionValue{{Value: "gemini-4-argon", Label: "gemini-4-argon"}},
-		}
-		probe := &recordingAgyACPProbe{
-			options: []acp.SessionConfigOption{modelOption},
-			models:  map[string][]acp.SessionConfigOption{"gemini-4-argon": {modelOption}},
-		}
-		source, err := modelcatalog.NewLiveProviderSource("agy", provider, &modelcatalog.LiveProviderSourcesConfig{
-			HomePaths: homePaths, BaseEnv: []string{"PATH=/bin", "HOME=/tmp/agy-operator"},
-			ACPProbe: probe, WorkingDir: t.TempDir(),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		db, err := openDaemonTestGlobalDBAtPath(ctx, homePaths.DatabaseFile)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if closeErr := db.Close(context.Background()); closeErr != nil {
-				t.Errorf("CloseGlobalDB() error = %v", closeErr)
-			}
-		})
+		db, source, probe := newAgyDiscoveryFixture(t)
 		service, err := modelcatalog.NewService(db, []modelcatalog.Source{source}, modelcatalog.MergeOptions{})
 		if err != nil {
 			t.Fatal(err)
@@ -2299,6 +2271,59 @@ func TestDaemonModelCatalogWiring(t *testing.T) {
 		}
 		if got := probe.callCount(); got != 6 {
 			t.Fatalf("discoveries after a failure = %d, want 6", got)
+		}
+	})
+
+	t.Run("Should share one live discovery when a refresh names no provider", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		db, source, probe := newAgyDiscoveryFixture(t)
+		service, err := modelcatalog.NewService(db, []modelcatalog.Source{source}, modelcatalog.MergeOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fingerprint, err := source.CatalogExecutionFingerprint()
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Date(2026, 5, 7, 12, 0, 0, 0, time.UTC)
+		for index, workspaceID := range []string{"workspace-a", "workspace-b"} {
+			scope := modelcatalog.CatalogExecutionContext{
+				Scope: modelcatalog.ExecutionScopeWorkspace, ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID,
+			}
+			persisted, err := scope.WithCommandFingerprint(fingerprint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// An expired status of another provider makes the refresh visit that provider too.
+			expired := start.Add(-2 * source.TTL())
+			if err := db.ReplaceSourceRows(ctx, persisted, source.ID(), "codex", nil, modelcatalog.SourceStatus{
+				SourceID: source.ID(), SourceKind: source.Kind(), ProviderID: "codex", Priority: source.Priority(),
+				LastRefresh: expired, LastSuccess: expired, NextRefresh: expired.Add(source.TTL()),
+				RefreshState: modelcatalog.RefreshStateSucceeded,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			statuses, err := service.Refresh(ctx, modelcatalog.RefreshOptions{
+				SourceID: source.ID(), ExecutionContext: scope, Now: start.Add(time.Duration(index) * time.Minute),
+			})
+			if err != nil {
+				t.Fatalf("Refresh(%s) error = %v", workspaceID, err)
+			}
+			rowCounts := make(map[string]int, len(statuses))
+			for _, status := range statuses {
+				rowCounts[status.ProviderID] = status.RowCount
+				if !status.LastRefresh.Equal(start) {
+					t.Fatalf("status(%s) = %#v, want the time of the first discovery", workspaceID, status)
+				}
+			}
+			if want := map[string]int{"agy": 1, "codex": 0}; len(statuses) != 2 || !maps.Equal(rowCounts, want) {
+				t.Fatalf("rows by provider(%s) = %v, want %v", workspaceID, rowCounts, want)
+			}
+		}
+		if got := probe.callCount(); got != 1 {
+			t.Fatalf("discoveries for two contexts = %d, want 1", got)
 		}
 	})
 
@@ -2945,6 +2970,47 @@ func catalogModelIDs(models []modelcatalog.Model, providerID string) []string {
 	}
 	slices.Sort(ids)
 	return ids
+}
+
+// newAgyDiscoveryFixture returns one live source whose discoveries the probe counts.
+func newAgyDiscoveryFixture(
+	t *testing.T,
+) (*globaldb.GlobalDB, *modelcatalog.LiveProviderSource, *recordingAgyACPProbe) {
+	t.Helper()
+
+	ctx := testutil.Context(t)
+	homePaths := testHomePaths(t)
+	cfg := testConfig(t, homePaths)
+	provider, err := cfg.ResolveProvider("agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelOption := acp.SessionConfigOption{
+		ID: "model", Category: "model", Kind: acp.SessionConfigOptionKindSelect,
+		CurrentValueID: "gemini-4-argon",
+		Values:         []acp.SessionConfigOptionValue{{Value: "gemini-4-argon", Label: "gemini-4-argon"}},
+	}
+	probe := &recordingAgyACPProbe{
+		options: []acp.SessionConfigOption{modelOption},
+		models:  map[string][]acp.SessionConfigOption{"gemini-4-argon": {modelOption}},
+	}
+	source, err := modelcatalog.NewLiveProviderSource("agy", provider, &modelcatalog.LiveProviderSourcesConfig{
+		HomePaths: homePaths, BaseEnv: []string{"PATH=/bin", "HOME=/tmp/agy-operator"},
+		ACPProbe: probe, WorkingDir: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := openDaemonTestGlobalDBAtPath(ctx, homePaths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := db.Close(context.Background()); closeErr != nil {
+			t.Errorf("CloseGlobalDB() error = %v", closeErr)
+		}
+	})
+	return db, source, probe
 }
 
 // recordingAgyACPProbe isolates the ACP discovery I/O boundary: the catalog may
