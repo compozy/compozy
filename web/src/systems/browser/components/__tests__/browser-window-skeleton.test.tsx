@@ -1654,6 +1654,36 @@ it("lists the newest download first, before and after a save", async () => {
   expect(names()).toEqual(["report.csv", "invoice.csv"]);
 });
 
+it("clears a file that failed here and that the daemon still lists, but not one in progress", async () => {
+  let files = [
+    { filename: "report.csv", download_id: "failing", size: 2048, state: "ready" as const },
+    { filename: "invoice.csv", download_id: "running", size: 20, state: "ready" as const },
+  ];
+  vi.spyOn(browserApi, "downloads").mockImplementation(async () => ({ downloads: files }));
+  vi.spyOn(browserApi, "download").mockImplementation((_, __, id) =>
+    id === "failing" ? Promise.reject(new Error("Interrupted")) : new Promise(() => {})
+  );
+  const dismiss = vi.spyOn(browserApi, "dismissDownload").mockImplementation(async (_, __, id) => {
+    files = files.filter(file => file.download_id !== id);
+    return { ok: true };
+  });
+  const client = new QueryClient();
+  const current = { ...tab, viewer: { can_drive: true, can_close: true, driving: true } };
+  const { result } = renderHook(() => usePageInbox(app, current), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const rows = () => result.current.downloads.items.map(({ id, status }) => [id, status]);
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  act(() => result.current.downloads.items.forEach(result.current.downloads.onSave));
+  await waitFor(() => expect(rows()).toContainEqual(["failing", "failed"]));
+
+  act(() => result.current.downloads.onClear());
+  await waitFor(() => expect(rows()).toEqual([["running", "progress"]]));
+  expect(dismiss.mock.calls.map(([, , id]) => id)).toEqual(["failing"]);
+});
+
 function renderPageInbox(current = tab, onOpenPopup = vi.fn()) {
   const client = new QueryClient();
   vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
