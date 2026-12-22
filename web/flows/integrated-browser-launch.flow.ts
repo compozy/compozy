@@ -16,7 +16,7 @@ export const flow = defineFlow({
   nodes: {
     "desktop-active": { proto: "integrated-browser-01-desktop", state: "active" },
     "desktop-idle": { proto: "integrated-browser-01-desktop", state: "idle" },
-    "tab-dormant": { proto: "browser-viewport-state", state: "dormant" },
+    "tab-dormant": { proto: "browser-viewport-state", state: "waking" },
     "tab-recovering": { proto: "browser-viewport-state", state: "connecting" },
     "start-setup": { proto: "browser-start", state: "setup" },
     "start-installing": { proto: "browser-start", state: "installing" },
