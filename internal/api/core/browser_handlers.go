@@ -88,10 +88,6 @@ func browserInput(c *gin.Context) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if c.FullPath() == "/api/browsers/catalog-stream" {
-		fields["workspace_id"] = c.Query("workspace_id")
-		fields["all_workspaces"] = c.Query("all_workspaces") == trueValue
-	}
 	return json.Marshal(fields)
 }
 
@@ -196,6 +192,10 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		}
 		if op == "vault-delete" {
 			id = c.Query("ref")
+		}
+		if op == "catalog-stream" {
+			h.streamBrowserCatalog(c, actor)
+			return
 		}
 		if op == "artifact" {
 			h.browserArtifact(c, actor)

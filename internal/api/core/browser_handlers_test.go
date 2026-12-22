@@ -519,3 +519,42 @@ func dialProbeSocket(t *testing.T, m *browser.Manager, actor browser.Actor, id, 
 	})
 	return conn
 }
+
+func TestBrowserCatalogFrames(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep an empty previous home and omit the reveal id and page data", func(t *testing.T) {
+		t.Parallel()
+		event := browser.CatalogEvent{
+			Kind: "upserted", ProfileID: "p", WorkspaceID: "ws", TabID: "tab", HomeSessionID: "session",
+			EventID: "id", Cursor: browser.CatalogCursor{Epoch: "epoch", Seq: 1}, HomeChanged: true,
+		}
+		move := browserCatalogMessage(event)
+		event.Reveal = &browser.RevealEvent{TurnAge: 41200 * time.Millisecond, ExpiresIn: 10 * time.Second}
+		reveal := browserCatalogMessage(event)
+		for _, frame := range []SSEMessage{move, reveal} {
+			raw, err := json.Marshal(frame.Data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]any
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if fields["url"] != nil || fields["title"] != nil || fields["tab_id"] != "tab" {
+				t.Fatal(fields)
+			}
+			switch frame.Name {
+			case "browser_catalog_changed":
+				if frame.ID != "id" || fields["previous_home_session_id"] != "" || fields["kind"] != "upserted" {
+					t.Fatal(frame)
+				}
+			case "browser_reveal":
+				if frame.ID != "" || fields["turn_age_ms"] != float64(41200) || fields["expires_in_ms"] != float64(10000) || fields["catalog"] != nil {
+					t.Fatal(frame)
+				}
+			default:
+				t.Fatal(frame)
+			}
+		}
+	})
+}
