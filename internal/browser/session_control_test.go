@@ -67,18 +67,25 @@ func TestSessionControl(t *testing.T) {
 					tab := &liveTab{control: c}
 					c.bindPage(tab)
 					requireOK(t, c.Take(t.Context(), human))
+					mutationCode := ErrorCodeControlHuman
+					tab.mu.Lock()
+					c.mu.Lock()
 					switch hold {
 					case "login":
 						c.state.LoginReqID = "sign-in"
 					case "devtools":
 						c.state.DevTools = true
+						mutationCode = ErrorCodeDevToolsOpen
 					case "annotation":
 						c.state.Annotating = true
+						mutationCode = ErrorCodeAnnotating
 					case "dialog":
 						tab.info.PendingDialog = &Dialog{}
 					case "file_chooser":
 						tab.info.PendingFileChoosers = []FileChooser{{}}
 					}
+					c.mu.Unlock()
+					tab.mu.Unlock()
 					time.Sleep(31 * time.Second)
 					synctest.Wait()
 					err := c.Take(t.Context(), agent)
@@ -87,11 +94,17 @@ func TestSessionControl(t *testing.T) {
 						detail.ReleaseAfterSeconds != 0 {
 						t.Fatalf("Held conflict = %+v", err)
 					}
+					err = c.Mutate(t.Context(), agent, func(context.Context, uint64) error { return nil })
+					requireCode(t, err, mutationCode)
+					tab.mu.Lock()
+					c.mu.Lock()
 					c.state.LoginReqID = ""
 					c.state.DevTools = false
 					c.state.Annotating = false
 					tab.info.PendingDialog = nil
 					tab.info.PendingFileChoosers = nil
+					c.mu.Unlock()
+					tab.mu.Unlock()
 					time.Sleep(time.Second)
 					synctest.Wait()
 					if c.Observe().Owner != Unclaimed {
@@ -108,13 +121,18 @@ func TestSessionControl(t *testing.T) {
 			s := testInputStream(t, AttachOperate, mockPage{})
 			c := s.tab.control
 			defer c.Close()
+			c.mu.Lock()
 			c.page.legacy = true
 			c.page.views = map[*Viewer]clientView{{mode: AttachRead}: {id: "other", visible: true}}
+			c.mu.Unlock()
 			show := []byte(`{"type":"on_screen","client_id":"main","on_screen":true}`)
 			requireOK(t, s.Handle(ctx, show))
 			requireOK(t, c.Take(ctx, s.viewer.actor))
 			time.Sleep(time.Minute)
-			if c.Observe().Owner == Unclaimed || !c.page.typed {
+			c.mu.Lock()
+			typed := c.page.typed
+			c.mu.Unlock()
+			if c.Observe().Owner == Unclaimed || !typed {
 				t.Fatal("The legacy client expired by time or lost its typed hold.")
 			}
 			requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"main","on_screen":false}`)))

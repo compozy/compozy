@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type NodeRef struct {
@@ -26,20 +27,26 @@ type refSlot struct {
 // RefRegistry belongs to exactly one tab. Generations never repeat across
 // actors, so a ref copied from another observer cannot alias a local node.
 type RefRegistry struct {
-	mu                  sync.Mutex
-	epoch, docSeq, next uint64
-	slots               map[string]refSlot
+	mu            sync.Mutex
+	epoch, docSeq uint64
+	next          *atomic.Uint64
+	slots         map[string]refSlot
 }
 
 func NewRefRegistry() *RefRegistry {
-	return &RefRegistry{epoch: 1, slots: make(map[string]refSlot)}
+	return &RefRegistry{epoch: 1, next: new(atomic.Uint64), slots: make(map[string]refSlot)}
 }
 
 func (r *RefRegistry) Begin(actor Actor) SnapshotStamp {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.next++
-	return SnapshotStamp{Epoch: r.epoch, DocSeq: r.docSeq, Generation: r.next, actor: actor.OwnerKey(), registry: r}
+	return SnapshotStamp{
+		Epoch:      r.epoch,
+		DocSeq:     r.docSeq,
+		Generation: r.next.Add(1),
+		actor:      actor.OwnerKey(),
+		registry:   r,
+	}
 }
 
 func staleRef() error { return failure(ErrorCodeStaleRef, "Request a new browser snapshot.") }

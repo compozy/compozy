@@ -47,7 +47,7 @@ function Strip({ fixture, viewer }: { fixture: BrowserTabsFixture; viewer?: bool
 export function BrowserWindowPreview(props: { fixture: BrowserTabsFixture; viewer?: boolean }) {
   return (
     <TopbarSlotProvider>
-      <section className="@container/browser flex h-160 w-full flex-col bg-canvas">
+      <section className="flex h-160 w-full flex-col bg-canvas">
         <Topbar glyph={<Globe />} title="Browser" className={browserWindowHead} />
         <Strip {...props} />
       </section>

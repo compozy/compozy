@@ -421,5 +421,18 @@
     "transcript_tools_field_scope": "Escopo",
     "transcript_tools_field_file": "Arquivo",
     "transcript_tools_field_title": "Título",
-    "transcript_tools_field_delivery": "Entrega"
+    "transcript_tools_field_delivery": "Entrega",
+    "transcript_tools_browser_closing": "Fechando",
+    "transcript_tools_browser_closed": "Fechou",
+    "transcript_tools_browser_reopening": "Reabrindo",
+    "transcript_tools_browser_reopened": "Reabriu",
+    "transcript_tools_browser_capturing": "Capturando",
+    "transcript_tools_browser_captured": "Capturou",
+    "transcript_tools_browser_clicking": "Clicando em",
+    "transcript_tools_browser_clicked": "Clicou em",
+    "transcript_tools_browser_using": "Usando",
+    "transcript_tools_reopening_browser_tab_active": "Reabrindo aba do navegador",
+    "transcript_tools_reopened_browser_tab_past": "Reabriu a aba do navegador",
+    "transcript_tools_reopen_browser_tab_failure": "reabrir aba do navegador",
+    "transcript_tools_reopen_browser_tab_declined": "Reabrir aba do navegador"
 }

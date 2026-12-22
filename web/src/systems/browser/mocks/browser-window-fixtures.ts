@@ -88,7 +88,6 @@ export const downloadStates: Record<string, readonly BrowserDownloadRow[]> = {
 };
 export const stripFixtures = {
   idle: { state: "idle" },
-  dormant: { state: "dormant", detail: "Checkout" },
   agent: { state: "agent", detail: "Loading the page" },
   you: { state: "you" },
   waiting: { state: "you", waiting: ["Atlas"] },
@@ -146,7 +145,7 @@ export const viewportFixtures = {
   gone: { state: "gone", description: goneTabText("profile_cleared", "en") },
   limit: {
     state: "limit",
-    description: tabLimitText({ scope: "daemon", awake: 32, limit: 32 }, "en"),
+    description: tabLimitText({ awake: 32, limit: 32 }, "en"),
     onRetry: noop,
   },
 } as const;

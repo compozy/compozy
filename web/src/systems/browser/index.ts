@@ -29,6 +29,7 @@ export { usePendingBrowserAnnotations } from "./hooks/use-pending-browser-annota
 export { browserAddress } from "./lib/browser-address";
 export { cachedBrowserTab } from "./lib/query-catalog";
 export { browserLandingTab, nextBrowserTab, orderBrowserTabs } from "./lib/browser-tab-order";
+export { browserWindowHead } from "./lib/browser-window-head";
 export { browserKeys } from "./lib/query-keys";
 export { BROWSER_RECOVERY_INTERVAL_MS, browserQueries } from "./lib/query-options";
 export {
@@ -104,6 +105,12 @@ export {
   BrowserNeedsYouCard,
   type BrowserNeedsYouCardProps,
 } from "./components/browser-needs-you-card";
+export {
+  browserSignInOutcome,
+  browserSignInTitle,
+  type BrowserSignInOutcome,
+  type BrowserSignInRequest,
+} from "./lib/browser-sign-in";
 export { BrowserTabDrawer } from "./components/browser-tab-drawer";
 export {
   BrowserWorkspaceJournal,

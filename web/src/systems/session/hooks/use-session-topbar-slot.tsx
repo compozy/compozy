@@ -456,7 +456,7 @@ export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
           </Pill>
         )}
         {canUnarchive && <SessionPrimaryAction {...input} {...actions} showStopAction={false} />}
-        {input.browser && <SessionBrowserActions {...input.browser} />}
+        {input.browser && <SessionBrowserActions {...input.browser} agentName={menu.agent} />}
         {input.panelsControl}
         <SessionActionsMenu key={input.session.id} {...menu} />
       </>

@@ -6,6 +6,7 @@ import { toast } from "@compozy/ui";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserScope, BrowserTab, BrowserViewport, BrowserWindowAppProps } from "../types";
+import { fixedBrowserShortcuts, type BrowserShortcutLabels } from "../lib/browser-shortcut-labels";
 import { browserDesktopBridge } from "../lib/browser-desktop";
 import { browserKeys } from "../lib/query-keys";
 import { useWindowActions } from "./use-browser-window-actions";
@@ -29,6 +30,10 @@ export type BrowserWindowOptions = Omit<BrowserWindowAppProps, "onOpenJournal"> 
   /** Closes pages for good, and shows the next one when the active page is among them. */
   onCloseTabs?: (tabs: readonly BrowserTab[]) => void;
   onReopenLast?: () => void;
+  /** Shows a page in a second window beside this one. */
+  onOpenInSplit?: (tab: BrowserTab) => void;
+  /** The keys of the tab commands, from the shell's effective keymap. */
+  shortcuts?: BrowserShortcutLabels;
   journalKind?: string;
   tabSessions?: BrowserWindowAppProps["sessions"];
   onOpenJournal: (tabId?: string, kind?: string) => void;
@@ -180,6 +185,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       stop,
       navigate,
       more,
+      shortcuts: { ...fixedBrowserShortcuts, ...props.shortcuts },
     },
   };
 }

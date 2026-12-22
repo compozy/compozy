@@ -18,6 +18,7 @@ type LiveConfig struct {
 	WorkspaceTabs       int
 	IdleTimeout         time.Duration
 	Installer           *headless.Installer
+	FinishedTimeout     time.Duration
 }
 
 func (m *Manager) liveConfig() LiveConfig {
@@ -30,6 +31,7 @@ func (m *Manager) liveConfig() LiveConfig {
 		MaxTabs:         m.cfg.MaxTabs,
 		WorkspaceTabs:   m.cfg.WorkspaceTabs,
 		IdleTimeout:     m.cfg.IdleTimeout,
+		FinishedTimeout: 2 * time.Minute,
 		Installer:       m.cfg.Installer,
 	}
 }

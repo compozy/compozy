@@ -3,7 +3,7 @@ import type { Duplex } from "node:stream";
 import type { BrowserWindow, WebContents, WebPreferences } from "electron";
 
 import { isProductMainFrame } from "../product/product-bridge-controller";
-import { openBrowserTransport } from "./uds-transport";
+import { desktopClientID, openBrowserTransport } from "./uds-transport";
 import { validBrowserID, validBrowserZoom } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
 import { showBrowserDownload } from "./native-download";
@@ -181,6 +181,11 @@ export function installWebviewGate(
     if (product.mainFrame.origin === new URL(origin).origin) {
       void connect().catch(reconnect);
     }
+  });
+  product.ipc.handle("browser:client-id", event => {
+    if (!isProductMainFrame(event, { window, origin }))
+      throw new Error("Browser client access denied.");
+    return desktopClientID;
   });
   product.ipc.handle("browser:authorize", async (event, tab: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab))

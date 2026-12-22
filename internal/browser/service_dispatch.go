@@ -99,21 +99,21 @@ func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byt
 	if m.liveConfig().Disabled {
 		return nil, browserDisabled()
 	}
-	if a.Kind == ActorAgent && id != "" && validActor(a) {
-		if err := m.authorize(ctx, a); err != nil {
-			return nil, err
-		}
-		if needsPage(op) {
-			m.mu.Lock()
-			saved := m.dormant[id].listed(a)
-			m.mu.Unlock()
-			if saved {
-				if _, err := m.Get(ctx, a, id); err != nil {
-					return nil, err
-				}
+	if id != "" && validActor(a) && (a.Kind != ActorApp || a.AppAllowed && AllowsApp(op)) {
+		if needsPage(op) && (op != opGet || a.Kind == ActorAgent) {
+			release, err := m.beginPageCall(ctx, a, id)
+			if err != nil {
+				return nil, err
+			}
+			defer release()
+		} else if a.Kind == ActorAgent {
+			if err := m.authorize(ctx, a); err != nil {
+				return nil, err
 			}
 		}
-		defer m.trackUse(a, id, op, raw)()
+		if a.Kind == ActorAgent {
+			defer m.trackUse(a, id, op, raw)()
+		}
 	}
 	switch op {
 	case opOpen,
@@ -388,14 +388,7 @@ func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusR
 	if err == nil && a.WorkspaceID != "" {
 		out.DevServers, err = m.ListDevServers(ctx, a)
 	}
-	profileWide := a.WorkspaceID == "" && a.Kind != ActorApp
-	m.mu.Lock()
-	for _, t := range m.tabs {
-		if t.ready && t.owner.ProfileID == a.ProfileID && (profileWide || t.same(a)) {
-			out.ActiveTabs++
-		}
-	}
-	m.mu.Unlock()
+	m.countPages(a, &out)
 	return out, err
 }
 

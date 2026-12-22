@@ -196,6 +196,21 @@ describe.each(THEMES)("group name contrast floor (%s theme)", theme => {
       ).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
     }
   });
+
+  it.each(GROUP_COLORS)(`Should hold ≥${AA_TEXT_CONTRAST}:1 for a quiet tab in --%s`, color => {
+    const ink = readHex("color-group-quiet", theme);
+    for (const surface of GROUP_SURFACES) {
+      const plain = readHex(surface, theme);
+      const tint = compositeOver(readHex(color, theme), 0.12, plain);
+      for (const background of [plain, tint]) {
+        const ratio = contrastRatio(ink, background);
+        expect(
+          ratio,
+          `--color-group-quiet in --${color} on --${surface} = ${ratio.toFixed(2)}:1`
+        ).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
+      }
+    }
+  });
 });
 
 describe("Appearance text scale reach", () => {

@@ -8,7 +8,8 @@ import (
 )
 
 const (
-	browserTabPath          = "/api/workspaces/:workspace_id/browsers/:tab_id"
+	browserTabsPath         = "/api/workspaces/:workspace_id/browsers"
+	browserTabPath          = browserTabsPath + "/:tab_id"
 	browserTabReady         = "ready"
 	browserClosed           = "closed"
 	browserCloseOp          = "close"
@@ -205,7 +206,7 @@ var browserCommands = []browserCommandSpec{
 		"open [url]",
 		"Open a tab in this project or User. Use ephemeral for a private tab.",
 		http.MethodPost,
-		"/api/workspaces/:workspace_id/browsers",
+		browserTabsPath,
 		"browser_profile ephemeral runtime viewport reveal reuse_existing session",
 	},
 	{
@@ -213,7 +214,7 @@ var browserCommands = []browserCommandSpec{
 		cliListVerb,
 		"List tabs for the selected project or User.",
 		http.MethodGet,
-		"/api/workspaces/:workspace_id/browsers",
+		browserTabsPath,
 		"cursor limit mine session creator_session_id group state closed",
 	},
 	{

@@ -15,19 +15,12 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-export function OsWindowToolbar({
-  controls,
-  onPointerDown,
-}: {
-  controls?: React.ReactNode;
-  onPointerDown?: React.PointerEventHandler<HTMLElement>;
-}) {
+export function OsWindowToolbar() {
   const slot = useTopbarSlotValue();
-  if (!slot?.toolbar && !controls) return null;
+  if (!slot?.toolbar) return null;
   return (
     <div
       data-slot="os-window-toolbar"
-      onPointerDown={onPointerDown}
       className={cn(
         "no-scrollbar flex h-window-toolbar shrink-0 items-center gap-2.5 overflow-x-auto border-b border-line bg-canvas px-3",
         "[&_[data-slot=listing-toolbar]]:w-full [&_[data-slot=listing-toolbar]:not([data-wrap=true])]:flex-nowrap",
@@ -35,8 +28,7 @@ export function OsWindowToolbar({
         "has-[>[data-wrap=true]]:h-auto has-[>[data-wrap=true]]:min-h-window-toolbar has-[>[data-wrap=true]]:max-h-[50%] has-[>[data-wrap=true]]:items-start has-[>[data-wrap=true]]:overflow-y-auto has-[>[data-wrap=true]]:py-2"
       )}
     >
-      {slot?.toolbar}
-      {controls}
+      {slot.toolbar}
     </div>
   );
 }
@@ -118,8 +110,6 @@ export interface OsWindowSurfaceProps extends Omit<React.ComponentProps<"section
   onUnsplit?: () => void;
   /** Starts a drag by the head: the window moves inside its split, or its tab moves. */
   onHeadPointerDown?: (event: React.PointerEvent<HTMLElement>) => void;
-  /** A page with its identity in the tab strip can host window controls in its toolbar. */
-  controlsInToolbar?: boolean;
   headClassName?: string;
   slotStore?: TopbarSlotStore;
   /**
@@ -138,7 +128,6 @@ export function OsWindowSurface({
   onClose,
   onUnsplit,
   onHeadPointerDown,
-  controlsInToolbar = false,
   headClassName,
   slotStore,
   bodyTransitionName,
@@ -150,10 +139,7 @@ export function OsWindowSurface({
   const [scrolled, setScrolled] = React.useState(false);
   const controls =
     onClose || onUnsplit ? (
-      <span
-        className={cn("flex items-center gap-0.5", controlsInToolbar && "shrink-0")}
-        data-slot="os-window-controls"
-      >
+      <span className="flex items-center gap-0.5" data-slot="os-window-controls">
         {onUnsplit ? (
           <OsWindowHeadControl label={m.shell_move_to_new_tab({}, { locale })} onClick={onUnsplit}>
             <ArrowUpRight aria-hidden="true" className="size-3.75" />
@@ -174,28 +160,23 @@ export function OsWindowSurface({
       {...props}
     >
       <TopbarSlotProvider store={slotStore}>
-        {!controlsInToolbar && (
-          <Topbar
-            data-slot="os-window-head"
-            data-scrolled={scrolled ? "" : undefined}
-            onPointerDown={onHeadPointerDown}
-            controls={controls}
-            title={title}
-            glyph={glyph}
-            leading={leading}
-            className={cn(
-              scrolled && "border-line-strong",
-              onHeadPointerDown && "cursor-grab active:cursor-grabbing",
-              !focused &&
-                "[&_[data-slot=topbar-identity]]:opacity-55 [&_[data-slot=topbar-trailing]]:opacity-55",
-              headClassName
-            )}
-          />
-        )}
-        <OsWindowToolbar
-          controls={controlsInToolbar ? controls : undefined}
-          onPointerDown={controlsInToolbar ? onHeadPointerDown : undefined}
+        <Topbar
+          data-slot="os-window-head"
+          data-scrolled={scrolled ? "" : undefined}
+          onPointerDown={onHeadPointerDown}
+          controls={controls}
+          title={title}
+          glyph={glyph}
+          leading={leading}
+          className={cn(
+            scrolled && "border-line-strong",
+            onHeadPointerDown && "cursor-grab active:cursor-grabbing",
+            !focused &&
+              "[&_[data-slot=topbar-identity]]:opacity-55 [&_[data-slot=topbar-trailing]]:opacity-55",
+            headClassName
+          )}
         />
+        <OsWindowToolbar />
         <OsWindowBody onScrolled={setScrolled} transitionName={bodyTransitionName}>
           {children}
         </OsWindowBody>

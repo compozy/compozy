@@ -2,7 +2,6 @@ import { ContextMenu } from "@compozy/ui";
 import type { RefObject } from "react";
 import type { BrowserWindowState } from "../hooks/use-browser-window";
 import { browserClientPoint, pageFrame } from "../lib/browser-input";
-import { fixedBrowserShortcuts } from "../lib/browser-shortcut-labels";
 import type { BrowserTab } from "../types";
 import { BrowserPageMenuContent } from "./browser-page-menu";
 
@@ -40,7 +39,7 @@ export function BrowserPageMenuHost({ tab, view, page, searchUrl }: BrowserPageM
         }}
         className="min-w-56"
         locked={view.locked}
-        shortcuts={fixedBrowserShortcuts}
+        shortcuts={view.chrome.shortcuts}
         searchUrl={searchUrl}
         // The keyboard goes back to the page, and not to the toolbar.
         finalFocus={() => page.current?.querySelector("canvas") ?? false}
