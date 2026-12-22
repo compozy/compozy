@@ -104,6 +104,11 @@ func TestRelay(t *testing.T) {
 			),
 		)
 		must(t, old.Close(t.Context()))
+		select {
+		case <-old.ProcessDone():
+			t.Fatal("Retiring a guest ended the shared relay.")
+		default:
+		}
 		if release := <-s.frames; release.Type != "release" || release.DriverGen != 1 {
 			t.Fatal(release)
 		}
@@ -111,6 +116,9 @@ func TestRelay(t *testing.T) {
 		must(t, err)
 		if current.DriverGeneration() != 2 {
 			t.Fatal("An old release changed the active generation.")
+		}
+		if current.ProcessDone() != old.ProcessDone() {
+			t.Fatal("Sibling drivers do not share the relay lifetime.")
 		}
 		if err := send(
 			t,
@@ -147,6 +155,18 @@ func TestRelay(t *testing.T) {
 				},
 			),
 		)
+	})
+	t.Run("Should signal the end of a closed relay once", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		d := attach(t, r, s)
+		must(t, r.Close())
+		select {
+		case <-d.ProcessDone():
+		default:
+			t.Fatal("The closed relay retained its slots.")
+		}
+		must(t, r.Close())
 	})
 	t.Run("Should reserve event capacity and isolate a stalled subscriber", func(t *testing.T) {
 		t.Parallel()
@@ -250,6 +270,11 @@ func TestRelay(t *testing.T) {
 		must(t, err)
 		if !s.closed || d.DriverGeneration() != 2 {
 			t.Fatal("old connection survived")
+		}
+		select {
+		case <-d.ProcessDone():
+		default:
+			t.Fatal("The replaced relay retained its slots.")
 		}
 		must(t, next.Close())
 	})

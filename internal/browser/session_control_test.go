@@ -129,6 +129,59 @@ func TestSessionControl(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should reject a desktop client ID without a matching operator ticket", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name   string
+			kind   ActorKind
+			client string
+			remote bool
+		}{
+			{"remote reader", ActorHuman, "desk", true},
+			{"app", ActorApp, "desk", false},
+			{"other local reader", ActorHuman, "other", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := t.Context()
+				s := testInputStream(t, AttachRead, &mediaPage{})
+				s.viewer.actor.Kind = tc.kind
+				s.viewer.actor.IsOperator = tc.kind == ActorHuman
+				s.viewer.actor.AppAllowed = tc.kind == ActorApp
+				s.tab.owner = s.viewer.actor
+				s.SetRemote(tc.remote)
+				c := s.tab.control
+				defer c.Close()
+				c.bindPage(s.tab)
+				c.page.desktopClient = "desk"
+				show := []byte(`{"type":"on_screen","client_id":"` + tc.client + `","on_screen":true,"focused":true}`)
+				err := s.Handle(ctx, show)
+				if tc.client == "desk" {
+					requireCode(t, err, ErrorCodePermissionDenied)
+				} else {
+					requireOK(t, err)
+					requireCode(
+						t,
+						s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"desk","on_screen":true}`)),
+						ErrorCodePermissionDenied,
+					)
+				}
+				requireCode(
+					t,
+					s.Handle(ctx, []byte(`{"type":"passive_action","action":"wheel","deltaY":1}`)),
+					ErrorCodePermissionDenied,
+				)
+				requireCode(
+					t,
+					c.desktopGesture(DesktopActivity{ClientID: "desk", GestureID: "g"}),
+					ErrorCodePermissionDenied,
+				)
+				if c.effect(effectCopy, nil) != nil || c.Observe().Owner != Unclaimed {
+					t.Fatal("A read viewer gained an operator gesture or control.")
+				}
+			})
+		}
+	})
 	t.Run("Should allow passive input only on the local desktop read stream", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -142,10 +195,6 @@ func TestSessionControl(t *testing.T) {
 		s.window.Pause(true)
 		show := []byte(`{"type":"on_screen","client_id":"desk","on_screen":true,"focused":true}`)
 		wheel := []byte(`{"type":"passive_action","action":"wheel","deltaY":10}`)
-		s.SetRemote(true)
-		requireCode(t, s.Handle(ctx, show), ErrorCodePermissionDenied)
-		requireCode(t, s.Handle(ctx, wheel), ErrorCodePermissionDenied)
-		s.SetRemote(false)
 		s.viewer.actor.IsOperator = false
 		requireCode(t, s.Handle(ctx, show), ErrorCodePermissionDenied)
 		s.viewer.actor.IsOperator = true

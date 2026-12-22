@@ -73,6 +73,7 @@ type Relay struct {
 	transport               Transport
 	callbacks               Callbacks
 	closed                  bool
+	done                    chan struct{}
 	policy                  Policy
 	purges                  map[string]Purge
 	purgeMu                 sync.Mutex
@@ -117,6 +118,7 @@ func (h *Hub) Connect(
 		profile:   profile,
 		client:    client,
 		transport: t,
+		done:      make(chan struct{}),
 		callbacks: cb,
 		purges: make(
 			map[string]Purge,
@@ -135,13 +137,11 @@ func (h *Hub) Connect(
 	if r.sendTimeout <= 0 {
 		r.sendTimeout = 5 * time.Second
 	}
-	if old != nil {
-		old.invalidate()
-	}
+	closeOld := old != nil && old.invalidate()
 	h.profiles[profile] = r
 	h.mu.Unlock()
-	if old != nil {
-		err := old.transport.Close()
+	if closeOld {
+		err := old.closeTransport()
 		old.retryWG.Wait()
 		if err != nil {
 			return nil, errors.Join(err, r.Close())
@@ -190,7 +190,14 @@ func (r *Relay) disconnect() error {
 		delete(r.hub.profiles, r.profile)
 	}
 	r.hub.mu.Unlock()
-	return r.transport.Close()
+	return r.closeTransport()
+}
+
+// Only the caller that invalidated the relay closes its transport.
+func (r *Relay) closeTransport() error {
+	err := r.transport.Close()
+	close(r.done)
+	return err
 }
 
 // Register accepts only a daemon-owned binding. The desktop cannot choose
