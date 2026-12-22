@@ -40,7 +40,7 @@ func (m *Manager) resolveBrowserLink(
 		return request.Payload, nil
 	}
 	switch request.Actor.Kind {
-	case "web", "cli", "operator", "desktop", "cmd_palette", "":
+	case "web", cliActorKind, "operator", "desktop", "cmd_palette", "":
 		// Keep the operator's activation choice. API clients can omit the kind.
 	default:
 		open.Activate = new(false)

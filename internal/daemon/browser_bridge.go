@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -19,7 +18,6 @@ import (
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store/workspacedb"
-	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -143,34 +141,6 @@ func (s *bootState) browserOrigins() []string {
 		origins = append(origins, "http://"+net.JoinHostPort(host, port))
 	}
 	return origins
-}
-
-// The global desktop owns the layout. Only a local route binding identifies its browser store.
-func browserWindowWorkspace(
-	desktop windowmanager.WorkspaceID,
-	route windowmanager.RouteIntent,
-) windowmanager.WorkspaceID {
-	var computer string
-	if raw, ok := route.Search["computer"]; ok {
-		if json.Unmarshal(raw, &computer) != nil || (computer != "" && computer != "local") {
-			return ""
-		}
-	}
-	if desktop != windowmanager.GlobalDesktopWorkspaceID {
-		return desktop
-	}
-	var ws string
-	if json.Unmarshal(route.Search["workspace"], &ws) != nil {
-		return ""
-	}
-	ws = strings.TrimSpace(ws)
-	if ws == workspaceaccess.UserSelector {
-		return windowmanager.UserDesktopWorkspaceID
-	}
-	if !workspacepkg.IsWorkspaceIdentifier(ws) {
-		return ""
-	}
-	return windowmanager.WorkspaceID(ws)
 }
 
 func (s *bootState) authorizeBrowserProfile(ctx context.Context, a browser.Actor) error {
