@@ -4153,6 +4153,34 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		}
 		assertFileContent(t, source, "committed\n")
 	})
+	t.Run("Should keep donor modes when a clone becomes a symlink", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		root := f.workspace.Root
+		for _, path := range []string{"linked", "private"} {
+			writeCloneFixture(t, root, path, "committed\n", 0o644)
+		}
+		f.git(root, "add", ".")
+		f.git(root, "commit", "-m", "symlink race fixture")
+		plain := createCloneFixture(t, f, "Plain", "")
+		private := filepath.Join(root, "private")
+		if err := os.Chmod(private, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.service.cloneFile = func(src, dst string) error {
+			if filepath.Base(src) == "linked" {
+				return os.Symlink(private, dst)
+			}
+			return copyCloneFixture(src, dst)
+		}
+		cloned := createCloneFixture(t, f, "Symlink", root)
+		assertCloneTrees(t, f, plain.Path, cloned.Path)
+		assertFileContent(t, private, "committed\n")
+		info, err := os.Lstat(private)
+		if err != nil || info.Mode() != 0o600 {
+			t.Fatalf("donor file changed: %v %v", info, err)
+		}
+	})
 	t.Run("Should use child branch conversion settings", func(t *testing.T) {
 		t.Parallel()
 		f, logs := newCloneIntegrationFixture(t)

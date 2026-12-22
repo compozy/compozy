@@ -60,6 +60,6 @@ func cloneIdentity(info os.FileInfo) (cloneFileIdentity, bool) {
 	}
 	return cloneFileIdentity{
 		dev: uint64(stat.Dev), // #nosec G115 -- Preserve the device identity bits for equality comparisons.
-		ino: uint64(stat.Ino),
+		ino: stat.Ino,
 	}, true
 }
