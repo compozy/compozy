@@ -36,6 +36,7 @@ import {
   useServerSessions,
   useTabSessions,
 } from "./use-browser-window-sessions";
+import { useBrowserWindowKeys } from "./use-browser-window-keys";
 import { useBrowserWindowTabs } from "./use-browser-window-tabs";
 
 const START_ROUTE: OsWindowRoute = { pathname: BROWSER_START_PATH, search: {} };
@@ -89,11 +90,12 @@ function useBrowserWindowScope(windowId: string) {
   };
 }
 
-/** The keys that close and return a tab. No key opens one: the shell uses ⌘T for its own tabs. */
+/** The keys that open, close and return a tab. */
 function useTabShortcutLabels() {
   return useDesktop(state => {
     const effective = state.windowManagerConfig?.effectiveShortcuts;
     return {
+      newTab: shortcutActionLabel(effective, "window.tab.new", navigator.platform) ?? undefined,
       close: shortcutActionLabel(effective, "window.close", navigator.platform) ?? undefined,
       reopen: shortcutActionLabel(effective, "window.tab.reopen", navigator.platform) ?? undefined,
     };
@@ -115,7 +117,7 @@ export function useBrowserWindowController(windowId: string) {
     return window !== undefined && window.shown && window.desktopId === state.activeDesktopId;
   });
   const activeTabId = view.mode === "tab" ? view.tabId : undefined;
-  const tabs = useBrowserWindowTabs({
+  const { startRequests, stepPage, ...tabs } = useBrowserWindowTabs({
     windowId,
     route,
     scope,
@@ -123,6 +125,7 @@ export function useBrowserWindowController(windowId: string) {
     visible,
     readOnly: aggregate,
   });
+  const match = useBrowserWindowKeys({ active: focused && visible, onStep: stepPage });
   const shortcuts = useTabShortcutLabels();
   const sessionTitle = useHomeSessionTitle(scope, browserRouteSession(route));
   const [annotationTab, setAnnotationTab] = useState<string>();
@@ -139,6 +142,7 @@ export function useBrowserWindowController(windowId: string) {
     ...scope,
     ...view,
     ...tabs,
+    shell: { match, startRequests },
     activeTabId,
     shortcuts,
     windowTitle: sessionTitle

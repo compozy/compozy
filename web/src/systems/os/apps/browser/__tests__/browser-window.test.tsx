@@ -9,6 +9,7 @@ import { toast, Topbar, TopbarSlotProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   renderHook,
@@ -17,7 +18,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createDeferred } from "@/test/event-recorder";
 
 import {
@@ -33,8 +34,16 @@ import {
   browserTabFixture,
   browserTabPageFixture,
 } from "@/systems/browser/mocks/browser-wire-fixtures";
+import { CmdPaletteRegistryProvider } from "../../../contexts/cmd-palette-registry-context";
+import { browserWindowCommands } from "../../../lib/browser-window-commands";
+import { subscribePaletteCommands } from "../../../lib/raise-palette-command";
+import {
+  paletteRegistryFixture,
+  resolvedPaletteCommand,
+} from "../../../mocks/cmd-palette-fixtures";
 import { matchBrowserInstance } from "../../../lib/app-catalog";
 import { browserTabTarget, subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
+import { useBrowserWindowKeys } from "../hooks/use-browser-window-keys";
 import { useReopenClosed } from "../../../hooks/use-reopen-closed";
 import { BrowserWindow } from "../browser-window";
 
@@ -136,6 +145,7 @@ vi.mock("../../../hooks/use-attention-jump", () => ({ useAttentionJump: () => ha
 vi.mock("../../../hooks/use-desktop", () => ({
   useDesktop: (select: (state: unknown) => unknown) =>
     select({
+      focusedId: harness.focusedId,
       windows: {
         browser: {
           id: "browser",
@@ -1038,6 +1048,116 @@ describe("Closing Browser pages (UT-026)", () => {
       )
     );
     expect(harness.close).not.toHaveBeenCalled();
+  });
+});
+
+describe("Keys of a Browser window (UT-023)", () => {
+  const registry = (bindings: Record<string, string[]>, unavailable: string[] = []) =>
+    paletteRegistryFixture(
+      Object.entries(bindings).map(([id, chords]) =>
+        resolvedPaletteCommand({
+          id,
+          title: id,
+          bindings: chords,
+          available: !unavailable.includes(id),
+        })
+      )
+    );
+  // Other tests close pages of a lower life, and a client remembers them.
+  const live: BrowserTab = { ...page, life: 5000 };
+  const key = (code: string, init: KeyboardEventInit = { metaKey: true }) =>
+    new KeyboardEvent("keydown", { key: code.slice(-1).toLowerCase(), code, ...init });
+
+  it("reads each chord from the keymap of the moment", () => {
+    let keymap = registry(
+      {
+        "window.close": ["meta+KeyW"],
+        "desktop.create": ["meta+shift+KeyN"],
+        "window.tab.jump.1": ["meta+Digit1"],
+        "window.nav.back": ["meta+BracketLeft"],
+        "palette.open": ["meta+KeyK"],
+        "sidebar.toggle": ["meta+KeyB"],
+        "layout.undo": ["meta+KeyZ"],
+        "session.new": ["meta+KeyN"],
+      },
+      ["session.new"]
+    );
+    const { result, rerender } = renderHook(
+      () => useBrowserWindowKeys({ active: true, onStep: vi.fn() }),
+      {
+        wrapper: ({ children }) => (
+          <CmdPaletteRegistryProvider registry={keymap}>{children}</CmdPaletteRegistryProvider>
+        ),
+      }
+    );
+    const kind = (event: KeyboardEvent) => result.current(event)?.kind;
+    expect(kind(key("KeyW"))).toBe("reserved");
+    expect(kind(key("KeyN", { metaKey: true, shiftKey: true }))).toBe("reserved");
+    expect(kind(key("Digit1"))).toBe("reserved");
+    expect(kind(key("BracketLeft"))).toBe("back");
+    expect(kind(key("KeyK"))).toBe("page-first");
+    expect(kind(key("KeyB"))).toBe("page-first");
+    // Undo belongs to the page, and so does a chord whose command cannot run.
+    expect(kind(key("KeyZ"))).toBeUndefined();
+    expect(kind(key("KeyN"))).toBeUndefined();
+
+    const run = vi.fn();
+    onTestFinished(subscribePaletteCommands(run));
+    result.current(key("KeyK"))?.run();
+    expect(run).toHaveBeenCalledExactlyOnceWith("palette.open");
+
+    keymap = registry({ "window.close": ["meta+KeyK"], "palette.open": ["meta+KeyJ"] });
+    rerender();
+    expect(kind(key("KeyK"))).toBe("reserved");
+    expect(kind(key("KeyJ"))).toBe("page-first");
+    expect(kind(key("KeyW"))).toBeUndefined();
+  });
+
+  it("shows the next and the previous page with ⌥⌘ and an arrow, around the ends", async () => {
+    const pages = ["brw_1", "brw_2", "brw_3"].map((tab_id, position) => ({
+      ...live,
+      tab_id,
+      position,
+    }));
+    await openPages(pages);
+    const arrow = (code: string) =>
+      fireEvent.keyDown(document.body, { key: code, code, metaKey: true, altKey: true });
+    const shown = () => harness.navigate.mock.lastCall?.[1].pathname;
+    expect(arrow("ArrowRight")).toBe(false);
+    expect(shown()).toBe("/browser/brw_2");
+    arrow("ArrowLeft");
+    expect(shown()).toBe("/browser/brw_3");
+  });
+
+  it("keeps ⌘R away from CompozyOS on Start and only in the focused window", () => {
+    mount("/browser");
+    const reload = () =>
+      fireEvent.keyDown(document.body, { key: "r", code: "KeyR", metaKey: true });
+    expect(reload()).toBe(false);
+    cleanup();
+    harness.focusedId = "local";
+    mount("/browser");
+    expect(reload()).toBe(true);
+  });
+
+  it("opens a new page as Start of the same Browser and asks for its address", async () => {
+    await openPages([live]);
+    expect(browserWindowCommands("browser")?.newPage()).toBe(true);
+    expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+      "browser",
+      { pathname: "/browser", search: home },
+      "replace"
+    );
+    expect(harness.open).not.toHaveBeenCalled();
+  });
+
+  it("returns the focus to the address when Start is already on screen", async () => {
+    harness.renderTab = true;
+    mount("/browser");
+    const address = await screen.findByRole("combobox", { name: "Address" });
+    act(() => address.blur());
+    act(() => void browserWindowCommands("browser")?.newPage());
+    expect(address).toHaveFocus();
   });
 });
 

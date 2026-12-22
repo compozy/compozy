@@ -48,6 +48,7 @@ import { useDocumentTitleBadge } from "./use-document-title-badge";
 import { useFocusedSessionId } from "./use-focused-session-id";
 import { useOsAttention } from "./use-os-attention";
 import { openPaletteView } from "./use-os-palette-view-stack";
+import { subscribePaletteCommands } from "../lib/raise-palette-command";
 import { subscribePaletteViewRaise } from "../lib/raise-palette-view";
 import type { PaletteViewId } from "../lib/palette-view-registry";
 import { useOsDocumentReducedMotion } from "./use-os-reduced-motion";
@@ -396,6 +397,10 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
     paletteShell.openPaletteView(viewId);
   });
   useEffect(() => subscribePaletteViewRaise(onPaletteViewRaise), []);
+  const onPaletteCommand = useEffectEvent((commandId: string) => {
+    if (!firstRun) void paletteDispatch.runById(commandId);
+  });
+  useEffect(() => subscribePaletteCommands(onPaletteCommand), []);
   // The daemon forwards agent-initiated client operations over the same
   // channel; they enter the same table as ⌘W and the palette row (SI-17).
   const executeClientOp = useEffectEvent(paletteDispatch.executeClientOp);

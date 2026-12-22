@@ -1,6 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { hashKey, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -8,6 +8,7 @@ import { browserApi } from "../adapters/browser-api";
 import type { BrowserScope, BrowserTab, BrowserViewport, BrowserWindowAppProps } from "../types";
 import { fixedBrowserShortcuts, type BrowserShortcutLabels } from "../lib/browser-shortcut-labels";
 import { browserDesktopBridge } from "../lib/browser-desktop";
+import { BrowserShellContext } from "../lib/browser-shell-keys";
 import { browserKeys } from "../lib/query-keys";
 import { useWindowActions } from "./use-browser-window-actions";
 import { useBrowserPageInbox } from "./use-browser-page-events";
@@ -359,11 +360,15 @@ export function useBrowserShortcuts(
         opener.focus({ preventScroll: true });
     };
   }, [panel, app.focused]);
+  const { match } = useContext(BrowserShellContext);
   const shortcut = useEffectEvent((event: KeyboardEvent) => {
+    const bound = match(event);
+    // The shell takes its own tab, window and desktop keys. The page gets the others first.
+    if (bound && bound.kind !== "back") return;
     if (
       event.defaultPrevented ||
       event.isComposing ||
-      event.altKey ||
+      (event.altKey && !bound) ||
       app.focused === false ||
       app.visible === false
     )
@@ -373,7 +378,7 @@ export function useBrowserShortcuts(
       event.target.closest('[role="dialog"],[role="menu"],[role="listbox"]')
     )
       return;
-    const key = event.key.toLowerCase();
+    const key = bound ? "[" : event.key.toLowerCase();
     const chrome = view.chrome;
     if (key === "escape") {
       if (event.target === addressRef.current) return;
@@ -383,11 +388,14 @@ export function useBrowserShortcuts(
       else if (view.drawer) view.setDrawer(false);
       else return;
     } else {
-      if (!(event.metaKey || event.ctrlKey) || (event.shiftKey && key !== "+")) return;
+      if (!bound && (!(event.metaKey || event.ctrlKey) || (event.shiftKey && key !== "+"))) return;
       if (key === "c") {
         // The operator's own selection and fields keep the copy of their browser.
         if (hasOwnCopy(event.target) || !view.passive.active || !view.passive.copy()) return;
-      } else if (!["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"].includes(key)) return;
+      } else if (key === "w") {
+        // A desktop page sends the key alone, which no chord of the keymap can match.
+        if (event.code) return;
+      } else if (!["l", "r", "f", "[", "]", "=", "+", "-", "0"].includes(key)) return;
       if (key === "l") {
         addressRef.current?.focus();
         addressRef.current?.select();

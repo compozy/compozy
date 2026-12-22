@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { BrowserDeviceToolbar } from "../browser-device-toolbar";
 import { BrowserAnnotationOverlay } from "../browser-annotation-overlay";
 import { AgentBrowserCursor } from "../agent-browser-cursor";
@@ -12,6 +12,8 @@ import {
   browserPoint,
   installBrowserInput,
 } from "../../lib/browser-input";
+import type { BrowserWireInput } from "../../lib/browser-wire-client";
+import { BrowserPageFirstKeys, type BrowserShellKey } from "../../lib/browser-shell-keys";
 
 const viewport = { mode: "freeform", width: 640, height: 320 };
 function measurePane(width: number, height: number) {
@@ -385,6 +387,117 @@ describe("BrowserDeviceToolbar", () => {
       dispose();
     }
     expect(send).toHaveBeenCalledTimes(7);
+  });
+  describe("shell keys on the page (UT-023)", () => {
+    const keys = {
+      close: { key: "w", code: "KeyW", metaKey: true },
+      palette: { key: "k", code: "KeyK", metaKey: true },
+      selectAll: { key: "a", code: "KeyA", metaKey: true },
+      paste: { key: "v", code: "KeyV", metaKey: true },
+    };
+    function pageKeys() {
+      const run = vi.fn();
+      const keymap: Record<string, BrowserShellKey["kind"]> = {
+        KeyW: "reserved",
+        KeyK: "page-first",
+      };
+      const send = vi.fn((_input: BrowserWireInput) => true);
+      const pageFirst = new BrowserPageFirstKeys();
+      pageFirst.setFeatures(["key_report"]);
+      const proxy = document.createElement("textarea");
+      document.body.append(proxy);
+      proxy.focus();
+      const match = ({ code }: KeyboardEvent) => {
+        const kind = keymap[code];
+        return kind && { kind, run: () => run(code) };
+      };
+      const install = () =>
+        installBrowserInput(document.createElement("canvas"), viewport, send, proxy, {
+          match,
+          pageFirst,
+        });
+      const dispose = install();
+      onTestFinished(() => {
+        dispose();
+        pageFirst.clear();
+        proxy.remove();
+        vi.useRealTimers();
+      });
+      /** Sends one press and returns the id that its report must have. */
+      const press = (key: (typeof keys)[keyof typeof keys]) => {
+        fireEvent.keyDown(proxy, key);
+        const input = send.mock.lastCall?.[0];
+        return (input?.type === "key" && input.shortcut_id) || "";
+      };
+      return { run, keymap, send, pageFirst, proxy, install, dispose, press };
+    }
+
+    it("leaves tab, window and desktop keys to the shell and editing keys to the page", () => {
+      const { send, proxy } = pageKeys();
+      expect(fireEvent.keyDown(proxy, keys.close)).toBe(true);
+      // The browser turns this one into a paste event with the text.
+      expect(fireEvent.keyDown(proxy, keys.paste)).toBe(true);
+      expect(send).not.toHaveBeenCalled();
+      expect(fireEvent.keyDown(proxy, keys.selectAll)).toBe(false);
+      expect(send).toHaveBeenCalledExactlyOnceWith(
+        expect.not.objectContaining({ shortcut_id: expect.anything() })
+      );
+    });
+    it("runs a page-first command one time, and only when the page did not use the key", () => {
+      const { run, send, pageFirst, proxy, press } = pageKeys();
+      const used = press(keys.palette);
+      expect(send).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: "rawKeyDown", code: "KeyK", text: "" })
+      );
+      pageFirst.report(used, true);
+      pageFirst.report(used, false);
+      expect(run).not.toHaveBeenCalled();
+      const unused = press(keys.palette);
+      expect(unused).not.toBe(used);
+      fireEvent.keyDown(proxy, { ...keys.palette, repeat: true });
+      fireEvent.keyUp(proxy, keys.palette);
+      for (const [input] of send.mock.calls.slice(2))
+        expect(input).not.toHaveProperty("shortcut_id");
+      pageFirst.report(unused, false);
+      pageFirst.report(unused, false);
+      expect(run).toHaveBeenCalledExactlyOnceWith("KeyK");
+    });
+    it("keeps the wait when the first press installs the input again", () => {
+      const { run, pageFirst, install, dispose, press } = pageKeys();
+      const id = press(keys.palette);
+      dispose();
+      onTestFinished(install());
+      pageFirst.report(id, false);
+      expect(run).toHaveBeenCalledOnce();
+    });
+    it("runs nothing for an old, unknown or late report, or after the page lost the keyboard", () => {
+      vi.useFakeTimers();
+      const { run, pageFirst, proxy, press } = pageKeys();
+      const old = press(keys.palette);
+      const late = press(keys.palette);
+      pageFirst.report(old, false);
+      pageFirst.report("another-client", false);
+      vi.advanceTimersByTime(2000);
+      pageFirst.report(late, false);
+      const left = press(keys.palette);
+      proxy.blur();
+      proxy.focus();
+      pageFirst.report(left, false);
+      expect(run).not.toHaveBeenCalled();
+    });
+    it("uses a changed binding at once and gives the chord to the page on an older daemon", () => {
+      const { run, keymap, send, pageFirst, proxy, press } = pageKeys();
+      delete keymap.KeyK;
+      keymap.KeyA = "reserved";
+      expect(press(keys.palette)).toBe("");
+      expect(fireEvent.keyDown(proxy, keys.selectAll)).toBe(true);
+      expect(send).toHaveBeenCalledOnce();
+      keymap.KeyK = "page-first";
+      pageFirst.setFeatures(["display"]);
+      expect(press(keys.palette)).toBe("");
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(run).not.toHaveBeenCalled();
+    });
   });
   it("accepts only local cursor keywords", () => {
     expect(browserCursor("pointer")).toBe("pointer");

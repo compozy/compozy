@@ -5,7 +5,12 @@ import { FolderOpen } from "@compozy/ui/icons";
 import { hashKey } from "@tanstack/react-query";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
-import { BrowserWindowApp, browserQueries, type BrowserScope } from "@/systems/browser";
+import {
+  BrowserShellContext,
+  BrowserWindowApp,
+  browserQueries,
+  type BrowserScope,
+} from "@/systems/browser";
 import { useActiveWorkspace, WorkspaceCommandSelect } from "@/systems/workspace";
 
 import {
@@ -15,7 +20,7 @@ import {
 import { useBrowserWindowController } from "./hooks/use-browser-window-controller";
 
 export function BrowserWindow({ windowId }: { windowId: string }) {
-  const props = useBrowserWindowController(windowId);
+  const { shell, ...props } = useBrowserWindowController(windowId);
   if (props.loadingScope && !props.workspaceId) return <Spinner />;
   if (!props.workspaceId) {
     if (props.mode === "tab" && props.tabId) {
@@ -32,7 +37,9 @@ export function BrowserWindow({ windowId }: { windowId: string }) {
   }
   return (
     <ComputerScopeContext value={props.computerId}>
-      <BrowserWindowApp {...props} />
+      <BrowserShellContext value={shell}>
+        <BrowserWindowApp {...props} />
+      </BrowserShellContext>
     </ComputerScopeContext>
   );
 }

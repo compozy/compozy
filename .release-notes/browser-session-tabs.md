@@ -16,6 +16,9 @@ You can recover eligible tabs among the last 50 closed in each Browser for up to
 Incognito tabs and tabs from cleared or deleted browser profiles cannot return.
 Restore an archived session before you try to reopen its tabs.
 
+Your CompozyOS shortcuts now work while a streamed page has the focus. Cmd+T opens a page in the same
+Browser. Shortcuts such as Cmd+K go to the page first, and to CompozyOS only if the page does not use them.
+
 ## Migration notes
 
 - **Saved windows.** Earlier layouts could have one window per page. The upgrade combines ordinary

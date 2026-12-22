@@ -2,6 +2,8 @@
 export interface BrowserWindowCommands {
   /** Closes the page on screen, and the window with its last page. False when it shows no page. */
   closePage: () => boolean;
+  /** Shows Start with its address in focus. False when this window cannot open a page. */
+  newPage: () => boolean;
   /** Returns the last page closed in this Browser. */
   reopenPage: () => void;
 }
