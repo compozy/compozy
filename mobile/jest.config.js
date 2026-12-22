@@ -3,6 +3,8 @@
 /** @type {import("jest").Config} */
 module.exports = {
   preset: "jest-expo",
+  // Worklets have no native part in Jest, so this resolves their JavaScript implementation.
+  resolver: "react-native-reanimated/jest/resolver",
   roots: ["<rootDir>/src", "<rootDir>/scripts", "<rootDir>/modules"],
   testMatch: ["**/__tests__/**/*.test.ts?(x)"],
   moduleNameMapper: {

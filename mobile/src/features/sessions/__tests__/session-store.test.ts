@@ -537,8 +537,11 @@ describe("SessionStore queue actions", () => {
 
   async function withQueue() {
     const setupResult = setup();
-    setupResult.computer.queue = [ENTRY];
     await advance(0);
+    setupResult.computer.queue = [ENTRY];
+    setupResult.store.refresh();
+    await advance(0);
+    expect(setupResult.store.getSnapshot().queued).toMatchObject([{ entryId: ENTRY.id }]);
     return setupResult;
   }
 

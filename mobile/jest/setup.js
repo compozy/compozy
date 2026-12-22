@@ -1,3 +1,6 @@
+// The React Native preset makes the state a function. The app reads it as a string.
+require("react-native").AppState.currentState = "active";
+
 // Uniwind compiles className and the theme at build time through Metro. Jest has no
 // Metro, so classes are inert and every token has one value: assert behavior and
 // text, never styles.

@@ -85,12 +85,12 @@ describe("sessionDetails", () => {
     });
     const details = read(open, [
       open,
-      session("spawned", { lineage: lineage("spawn"), badge: "failed" }),
+      session("spawned", { name: "Write the docs", lineage: lineage("spawn"), badge: "failed" }),
       session("forked", { lineage: lineage("fork") }),
       session("other"),
     ]);
     expect(details.children.map(({ title, detail }) => [title, detail])).toEqual([
-      ["spawned", "Failed"],
+      ["Write the docs", "Failed"],
     ]);
     expect(details.moreChildren).toBe(2);
   });

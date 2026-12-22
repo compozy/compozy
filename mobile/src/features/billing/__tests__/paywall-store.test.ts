@@ -205,8 +205,9 @@ describe("annual saving", () => {
   it("Should compare a year on both plans with the store prices", () => {
     expect(annualSaving(fixtureProducts)).toBe(33);
     expect(annualSaving(fixtureProducts.slice(0, 1))).toBeNull();
-    expect(
-      annualSaving(fixtureProducts.map(product => ({ ...product, price: 9.99 * 12 })))
-    ).toBeNull();
+    const annualAtFullPrice = fixtureProducts.map(product =>
+      product.period === "annual" ? { ...product, price: 9.99 * 12 } : product
+    );
+    expect(annualSaving(annualAtFullPrice)).toBeNull();
   });
 });

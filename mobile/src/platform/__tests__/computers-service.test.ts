@@ -57,7 +57,11 @@ describe("computer status from the cloud record and the last attempt", () => {
 describe("ComputersService", () => {
   /** Runs `list` like the poller does, and waits for the connections that it starts. */
   function setup(computers: CloudComputer[], connectImpl: (id: string) => Promise<void>) {
-    const connectComputer = jest.fn((id: string) => connectImpl(id));
+    const connectComputer = jest.fn(async (id: string) => {
+      // The bridge is native, so its answer never arrives before `list` returns.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await connectImpl(id);
+    });
     const cloud = { computers };
     const service = new ComputersService({
       cloudFetch: async () => new Response(JSON.stringify(cloud), { status: 200 }),
