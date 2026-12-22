@@ -2715,7 +2715,9 @@ type failedCheckpointBoot struct {
 	interrupted checkpointBootPass
 }
 
-func (m *failedCheckpointBoot) RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error) {
+func (m *failedCheckpointBoot) RecoverCheckpointRewinds(
+	context.Context, func(string) bool,
+) (*session.CheckpointResumeFilter, error) {
 	m.trace = append(m.trace, "checkpoint")
 	m.attempts++
 	if m.attempts <= m.failures {
@@ -8368,6 +8370,27 @@ type databaseUpgradeManager struct {
 	*fakeSessionManager
 	upgraded      []string
 	upgradeErrors map[string]error
+	// readRewind answers a pending rewind read, and rewindReads lists the sessions that recovery opened.
+	readRewind  func(string) (bool, error)
+	rewindReads []string
+}
+
+func (m *databaseUpgradeManager) HasPendingRewind(_ context.Context, id string) (bool, error) {
+	if m.readRewind == nil {
+		return false, nil
+	}
+	return m.readRewind(id)
+}
+
+func (m *databaseUpgradeManager) RecoverCheckpointRewinds(
+	_ context.Context, rewindClear func(string) bool,
+) (*session.CheckpointResumeFilter, error) {
+	for _, info := range m.infos {
+		if !rewindClear(info.ID) {
+			m.rewindReads = append(m.rewindReads, info.ID)
+		}
+	}
+	return session.NewCheckpointResumeFilter(), nil
 }
 
 func (m *databaseUpgradeManager) UpgradeSessionDatabase(_ context.Context, id string) error {
@@ -8781,6 +8804,78 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 		expect("database inside the settle window", []string{"sess-idle"}, nil)
 		expect("settle window is never trusted", []string{"sess-idle"}, nil)
+	})
+
+	// Invariant: rewind recovery leaves a database closed only while the exact files that were read
+	// without a pending receipt are still on disk. Every doubt opens the database.
+	t.Run("Should open a session for rewind recovery unless its current files are proven clear", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			t.Skip("without an inode identity every session takes the full boot checks")
+		}
+		home := t.TempDir()
+		homePaths := compozyconfig.HomePaths{HomeDir: home, SessionsDir: filepath.Join(home, "sessions")}
+		settledAt := time.Now().Add(-time.Hour)
+		writeSessionFile := func(id, name, contents string) {
+			t.Helper()
+			path := filepath.Join(homePaths.SessionsDir, id, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(path, settledAt, settledAt); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ids := []string{"sess-clear", "sess-pending", "sess-raced", "sess-unreadable"}
+		infos := make([]*session.Info, 0, len(ids))
+		for _, id := range ids {
+			writeSessionFile(id, store.SessionMetaName, `{"id":"`+id+`"}`)
+			writeSessionFile(id, store.SessionDatabaseName, "history")
+			infos = append(infos, &session.Info{ID: id, State: session.StateStopped, StopReason: store.StopCompleted})
+		}
+		const walName = store.SessionDatabaseName + "-wal"
+		var racedOnce sync.Once
+		readRewind := func(id string) (bool, error) {
+			switch id {
+			case "sess-pending":
+				return true, nil
+			case "sess-raced":
+				// The receipt commits after the read and before the proof is recorded.
+				racedOnce.Do(func() { writeSessionFile(id, walName, "receipt") })
+			case "sess-unreadable":
+				return false, errors.New("read pending rewind")
+			}
+			return false, nil
+		}
+		boot := func(beforeRecovery func()) []string {
+			t.Helper()
+			manager := &databaseUpgradeManager{
+				fakeSessionManager: &fakeSessionManager{infos: infos}, readRewind: readRewind,
+			}
+			state := &bootState{logger: discardLogger(), sessions: manager}
+			d := &Daemon{homePaths: homePaths}
+			if err := d.bootSessionRepair(t.Context(), state); err != nil {
+				t.Fatalf("bootSessionRepair() error = %v", err)
+			}
+			beforeRecovery()
+			if d.recoverBootCheckpointRewinds(t.Context(), state) == nil {
+				t.Fatal("rewind recovery returned no resume filter")
+			}
+			return manager.rewindReads
+		}
+		unproven := []string{"sess-pending", "sess-raced", "sess-unreadable"}
+		if got := boot(func() {}); !slices.Equal(got, unproven) {
+			t.Fatalf("first boot opened %v, want %v", got, unproven)
+		}
+		if got := boot(func() {}); !slices.Equal(got, unproven) {
+			t.Fatalf("unchanged boot opened %v, want %v", got, unproven)
+		}
+		if got := boot(func() { writeSessionFile("sess-clear", walName, "receipt") }); !slices.Equal(got, ids) {
+			t.Fatalf("boot with a receipt after the proof opened %v, want %v", got, ids)
+		}
 	})
 
 	for _, tc := range []struct {

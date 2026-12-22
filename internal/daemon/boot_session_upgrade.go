@@ -34,6 +34,10 @@ type sessionDatabaseUpgrader interface {
 	UpgradeSessionDatabase(context.Context, string) error
 }
 
+type sessionRewindReader interface {
+	HasPendingRewind(context.Context, string) (bool, error)
+}
+
 type bootSessionUpgradeOutcome int
 
 const (
@@ -124,7 +128,7 @@ func upgradeBootSessionDatabases(
 				return err
 			}
 			if outcome == bootSessionUpgradeOpened {
-				watermarks.recordVerified(info.ID)
+				recordUpgradedBootSession(groupCtx, state, watermarks, info.ID)
 			}
 			outcomes[index] = outcome
 			tracker.advance(1)
@@ -186,4 +190,28 @@ func upgradeBootSessionDatabase(
 		return bootSessionUpgradeRefused, nil
 	}
 	return bootSessionUpgradeSkipped, fmt.Errorf("daemon: upgrade retained session database %q: %w", info.ID, err)
+}
+
+// recordUpgradedBootSession records what this boot proved about a session it opened. The rewind read
+// runs here because the pool still holds the reader of the upgrade; rewind recovery then opens only the
+// sessions without that proof. A failed read is no proof, and recovery reports it.
+func recordUpgradedBootSession(
+	ctx context.Context,
+	state *bootState,
+	watermarks *bootSessionWatermarks,
+	sessionID string,
+) {
+	if watermarks == nil {
+		return
+	}
+	rewindClear := false
+	before, stamped := watermarks.stamp(sessionID)
+	if reader, ok := state.sessions.(sessionRewindReader); ok && stamped {
+		pending, err := reader.HasPendingRewind(ctx, sessionID)
+		rewindClear = err == nil && !pending
+	}
+	watermarks.recordVerified(sessionID)
+	if rewindClear {
+		watermarks.recordRewindClear(sessionID, before)
+	}
 }
