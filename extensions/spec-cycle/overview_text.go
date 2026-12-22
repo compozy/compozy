@@ -2,8 +2,10 @@ package speccycle
 
 import (
 	"bytes"
+	"html"
 
 	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/util"
 )
 
 // overviewInlineText collects text through emphasis, links, and code spans.
@@ -13,7 +15,11 @@ func overviewInlineText(node ast.Node, source []byte) string {
 	visit = func(current ast.Node) {
 		switch value := current.(type) {
 		case *ast.Text:
-			output.Write(value.Value(source))
+			if _, code := value.Parent().(*ast.CodeSpan); code {
+				output.Write(value.Value(source))
+			} else {
+				output.WriteString(overviewNormalText(value.Value(source)))
+			}
 			if value.SoftLineBreak() {
 				output.WriteByte('\n')
 			}
@@ -33,5 +39,20 @@ func overviewInlineText(node ast.Node, source []byte) string {
 		}
 	}
 	visit(node)
+	return output.String()
+}
+
+func overviewNormalText(source []byte) string {
+	var output bytes.Buffer
+	start := 0
+	for i := 0; i+1 < len(source); i++ {
+		if source[i] == '\\' && util.IsPunct(source[i+1]) {
+			output.WriteString(html.UnescapeString(string(source[start:i])))
+			i++
+			output.WriteByte(source[i])
+			start = i + 1
+		}
+	}
+	output.WriteString(html.UnescapeString(string(source[start:])))
 	return output.String()
 }

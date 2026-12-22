@@ -1,6 +1,13 @@
 package speccycle
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+var overviewUnknownTests = regexp.MustCompile(
+	`(?i)\b(?:TBD|TBA|pending|unknown)\b|(?:^|[^[:alnum:]_])\?(?:$|[^[:alnum:]_])`,
+)
 
 // Table separators inside code spans remain part of the cell.
 func splitPlanFields(line string) []string {
@@ -61,7 +68,7 @@ func addPlanTests(part *partPlan, value string) {
 	text := strings.ToLower(strings.TrimSpace(value))
 	known := count.Unit+count.Integration+count.EndToEnd > 0 || text == "none" || text == "n/a" || text == "-" ||
 		text == "—"
-	if text != "" && !known {
+	if (text != "" && !known) || overviewUnknownTests.MatchString(value) {
 		part.TestsUnknown = true
 	}
 	part.TestsKnown = (part.TestsKnown || known) && !part.TestsUnknown

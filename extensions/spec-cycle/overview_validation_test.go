@@ -14,6 +14,117 @@ import (
 
 func TestOverviewValidation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read ADRs from literal paths and honor canceled reads", func(t *testing.T) {
+		t.Parallel()
+		dir := filepath.Join(t.TempDir(), "spec[review]")
+		if err := os.Rename(overviewFixture(t), dir); err != nil {
+			t.Fatal(err)
+		}
+		docs, _, err := overviewDocuments(t.Context(), dir)
+		if err != nil || len(docs["adrs/ADR-001.md"]) == 0 {
+			t.Fatalf("documents = %v, error = %v", docs, err)
+		}
+		if _, _, err := overviewDocuments(t.Context(), t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, _, err := overviewDocuments(ctx, dir); !errors.Is(err, context.Canceled) {
+			t.Fatalf("read error = %v", err)
+		}
+		if _, _, err := prepareOverviewStamp(
+			ctx,
+			filepath.Join(dir, "_overview.html"),
+			nil,
+			docs,
+			false,
+		); !errors.Is(
+			err,
+			context.Canceled,
+		) {
+			t.Fatalf("stamp error = %v", err)
+		}
+		if _, err := RenderOverview(ctx, dir, dir, false); !errors.Is(err, context.Canceled) {
+			t.Fatalf("render error = %v", err)
+		}
+	})
+	t.Run("Should bound range endpoints before expansion", func(t *testing.T) {
+		t.Parallel()
+		for _, token := range []string{
+			"UT-00000000000000000001–UT-00000000000000000003",
+			"UT-001–UT-00000000000000000003", "UT-001–UT-10002",
+		} {
+			if ids := overviewIDs(token); len(ids) != 2 {
+				t.Fatalf("range %q expanded to %d IDs", token, len(ids))
+			}
+		}
+	})
+	t.Run("Should retain partial test IDs with explicit unknown markers", func(t *testing.T) {
+		t.Parallel()
+		for _, marker := range []string{"TBD", "tba", "Pending", "?", "UNKNOWN", "normal description", "normal description?"} {
+			docs := map[string][]byte{
+				"_tests.md":  []byte("UT-001"),
+				"_slices.md": []byte(twoPartPlan + "\n| Slice | Tests |\n| S1 | UT-001, " + marker + " |\n"),
+			}
+			facts, _ := collectOverviewFacts("spec", docs)
+			if facts.Slices[0].Tests.Unit != 1 || facts.Slices[0].TestsKnown != strings.HasPrefix(marker, "normal") {
+				t.Fatalf("marker %q: %+v", marker, facts.Slices[0])
+			}
+		}
+	})
+	t.Run("Should decode normal text without decoding code spans", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ source, title, anchor string }{
+			{"Costs &amp; limits", "Costs & limits", "costs--limits"},
+			{"Costs &#38; limits", "Costs & limits", "costs--limits"},
+			{`Costs \* limits`, "Costs * limits", "costs--limits"},
+			{"`&amp;` limits", "&amp; limits", "amp-limits"},
+			{`Costs \&amp; limits`, "Costs &amp; limits", "costs-amp-limits"},
+		} {
+			adr := readOverviewADR("adrs/ADR-001.md", "# "+tc.source+"\n")
+			anchors := overviewAnchors([]byte("# " + tc.source + "\n"))
+			if adr.Title != tc.title || len(anchors) != 1 || anchors[0] != tc.anchor {
+				t.Fatalf("source %q: title %q, anchors %v", tc.source, adr.Title, anchors)
+			}
+		}
+	})
+	t.Run("Should report malformed timeline events and limits at their lines", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			kind, content string
+			firstLine     int
+		}{
+			{"timeline", "- label: row\n  events:\n    - {text: Missing}\n    - {text: Missing too}", 22},
+			{"limits", "- null\n- scalar", 20},
+		} {
+			problems := &OverviewValidationError{}
+			validateOverviewComponent(tc.kind, tc.content, 20, problems)
+			if len(problems.Problems) != 2 || problems.Problems[0].Line != tc.firstLine ||
+				problems.Problems[1].Line != tc.firstLine+1 {
+				t.Fatalf("%s: %v", tc.kind, problems)
+			}
+		}
+	})
+	t.Run("Should decode YAML limit numbers and reject unsafe magnitudes", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			body  string
+			valid bool
+		}{
+			{"- {value: 1_000, min: 0x10, max: 0x1000}", true},
+			{"- {value: 1e15, min: -1e15, max: 1e15}", true},
+			{"- {value: 1e16}", false}, {"- {value: .inf}", false},
+			{"- {value: 1, min: -1e16, max: 10}", false},
+			{"- {value: 1, min: 0, max: 1e16}", false},
+		} {
+			problems := &OverviewValidationError{}
+			validateOverviewValues(tc.body, 1, problems)
+			validateOverviewComponent("limits", tc.body, 1, problems)
+			if (len(problems.Problems) == 0) != tc.valid {
+				t.Fatalf("%s: %v", tc.body, problems)
+			}
+		}
+	})
 	t.Run("Should preserve inline text in source anchors and ADR facts", func(t *testing.T) {
 		t.Parallel()
 		content := "# ADR-001: **Use** `cache`\n\n## Status\n\nAccepted\n"
@@ -84,7 +195,7 @@ func TestOverviewValidation(t *testing.T) {
 		if err := os.WriteFile(path, append(summary, []byte(prose)...), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		docs, err := overviewDocuments(dir)
+		docs, _, err := overviewDocuments(t.Context(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +224,7 @@ func TestOverviewValidation(t *testing.T) {
 	t.Run("Should reject reference definitions instead of silently losing their scope", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
-		docs, err := overviewDocuments(dir)
+		docs, _, err := overviewDocuments(t.Context(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +241,7 @@ func TestOverviewValidation(t *testing.T) {
 	t.Run("Should locate empty components and report one YAML syntax error", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
-		docs, err := overviewDocuments(dir)
+		docs, _, err := overviewDocuments(t.Context(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -221,7 +332,7 @@ func TestOverviewValidation(t *testing.T) {
 	t.Run("Should reject empty headings misplaced prose and ADRs without files", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
-		docs, err := overviewDocuments(dir)
+		docs, _, err := overviewDocuments(t.Context(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -249,7 +360,7 @@ func TestOverviewValidation(t *testing.T) {
 	t.Run("Should report each reference at its own component line", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
-		docs, err := overviewDocuments(dir)
+		docs, _, err := overviewDocuments(t.Context(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}

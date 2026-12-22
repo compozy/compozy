@@ -136,9 +136,15 @@ func validateOverviewRange(values map[string]*yaml.Node, line int, problems *Ove
 	if !hasMin || !hasMax {
 		return
 	}
-	lo, e1 := strconv.ParseFloat(minimum.Value, 64)
-	hi, e2 := strconv.ParseFloat(maximum.Value, 64)
-	if e1 != nil || e2 != nil || lo > hi {
+	lo, okMin := overviewLimitNumber(minimum)
+	hi, okMax := overviewLimitNumber(maximum)
+	if !okMin {
+		problems.add(line, "Use a finite min with magnitude at most 1e15")
+	}
+	if !okMax {
+		problems.add(line, "Use a finite max with magnitude at most 1e15")
+	}
+	if okMin && okMax && lo > hi {
 		problems.add(line, "Use a valid min and max range")
 	}
 }
@@ -154,11 +160,16 @@ func validateOverviewComponent(kind, content string, base int, problems *Overvie
 	if kind == "tabs" && len(root.Content) > 8 {
 		problems.add(base+root.Line-1, "Use at most 8 tabs")
 	}
-	if kind != "limits" {
+	if kind != "limits" && kind != "timeline" {
 		return
 	}
 	for _, item := range root.Content {
-		if item.Kind == yaml.MappingNode {
+		switch {
+		case kind == "timeline":
+			validateOverviewTimeline(item, base, problems)
+		case item.Kind != yaml.MappingNode:
+			problems.add(base+item.Line-1, "Use a mapping for each limit")
+		default:
 			validateOverviewLimit(item, base, problems)
 		}
 	}
@@ -170,18 +181,37 @@ func validateOverviewLimit(item *yaml.Node, base int, problems *OverviewValidati
 		problems.add(base+item.Line-1, "Set value for each limit")
 		return
 	}
-	var number float64
-	if err := value.Decode(&number); err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
-		problems.add(base+value.Line-1, "Use a finite number for value")
+	number, valid := overviewLimitNumber(value)
+	if !valid {
+		problems.add(base+value.Line-1, "Use a finite number for value with magnitude at most 1e15")
 		return
 	}
 	minimum, maximum := values["min"], values["max"]
 	if minimum == nil || maximum == nil {
 		return
 	}
-	lo, e1 := strconv.ParseFloat(minimum.Value, 64)
-	hi, e2 := strconv.ParseFloat(maximum.Value, 64)
-	if e1 == nil && e2 == nil && (number < lo || number > hi) {
+	lo, okMin := overviewLimitNumber(minimum)
+	hi, okMax := overviewLimitNumber(maximum)
+	if okMin && okMax && (number < lo || number > hi) {
 		problems.add(base+value.Line-1, "Keep value between min and max")
+	}
+}
+
+func overviewLimitNumber(node *yaml.Node) (float64, bool) {
+	var value float64
+	err := node.Decode(&value)
+	return value, err == nil && node.Tag != "!!null" && !math.IsNaN(value) &&
+		!math.IsInf(value, 0) && math.Abs(value) <= 1e15
+}
+
+func validateOverviewTimeline(lane *yaml.Node, base int, problems *OverviewValidationError) {
+	events := overviewYAMLField(lane, "events")
+	if events == nil || events.Kind != yaml.SequenceNode {
+		return
+	}
+	for _, event := range events.Content {
+		if overviewYAMLField(event, "at") == nil {
+			problems.add(base+event.Line-1, "Set at for each timeline event")
+		}
 	}
 }

@@ -116,7 +116,7 @@
                     "handler": "render_overview",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Validate the spec summary and write its approval page. Return the path, stale sources, and warnings.",
                 "display_title": "Render spec overview",
                 "handler": "render_overview",
