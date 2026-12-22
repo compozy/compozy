@@ -7,9 +7,10 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	speccycle "github.com/compozy/compozy/extensions/spec-cycle"
 	"os"
 	"path/filepath"
+
+	speccycle "github.com/compozy/compozy/extensions/spec-cycle"
 )
 
 func main() {

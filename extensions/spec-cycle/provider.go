@@ -94,7 +94,9 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 		ID:          "ext__spec_cycle__render_overview",
 		Description: "Validate the spec summary and write its approval page. Return the path, stale sources, and warnings.",
 		Risk:        sdk.RiskMutating,
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"spec_dir":{"type":"string","minLength":1},"summary_reviewed":{"type":"boolean"}},"required":["spec_dir"],"additionalProperties":false}`),
+		InputSchema: json.RawMessage(
+			`{"type":"object","properties":{"spec_dir":{"type":"string","minLength":1},"summary_reviewed":{"type":"boolean"}},"required":["spec_dir"],"additionalProperties":false}`,
+		),
 	}, p.renderOverviewTool); err != nil {
 		return nil, fmt.Errorf("register overview tool: %w", err)
 	}

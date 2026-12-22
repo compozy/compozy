@@ -39,7 +39,12 @@ func overviewMarkdown() goldmark.Markdown {
 	return goldmark.New(goldmark.WithParserOptions(parser.WithAttribute(), parser.WithAutoHeadingID()))
 }
 
-func parseOverview(data []byte, docs map[string][]byte, facts overview.Facts, ids map[string]bool) (*overview.Page, error) {
+func parseOverview(
+	data []byte,
+	docs map[string][]byte,
+	facts overview.Facts,
+	ids map[string]bool,
+) (*overview.Page, error) {
 	page := &overview.Page{Facts: facts}
 	problems := &OverviewValidationError{}
 	lines := strings.Split(string(data), "\n")
@@ -71,7 +76,9 @@ func parseOverview(data []byte, docs map[string][]byte, facts overview.Facts, id
 	}
 	body := []byte(strings.Join(lines[offset:], "\n"))
 	parseContext := parser.NewContext()
-	root := goldmark.New(goldmark.WithParserOptions(parser.WithAttribute())).Parser().Parse(text.NewReader(body), parser.WithContext(parseContext))
+	root := goldmark.New(goldmark.WithParserOptions(parser.WithAttribute())).
+		Parser().
+		Parse(text.NewReader(body), parser.WithContext(parseContext))
 	if len(parseContext.References()) > 0 {
 		for i, text := range strings.Split(string(body), "\n") {
 			if overviewReferenceDefinition.MatchString(text) {
@@ -225,7 +232,11 @@ func decodeOverviewYAML(content string, target any, line int, location string, p
 				}
 				message = strings.TrimSpace(overviewYAMLLine.ReplaceAllString(message, ""))
 				if unknown := overviewYAMLUnknown.FindStringSubmatch(message); len(unknown) == 2 {
-					message = fmt.Sprintf("Unknown key %q in %s. Quote values that contain commas.", unknown[1], location)
+					message = fmt.Sprintf(
+						"Unknown key %q in %s. Quote values that contain commas.",
+						unknown[1],
+						location,
+					)
 				}
 				problems.add(actual, message)
 			}

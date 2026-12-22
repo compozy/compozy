@@ -15,7 +15,13 @@ import (
 func overviewFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	files := map[string]string{"_spec.md": "# Overview\nUS-001\n", "_user_stories.md": "# Stories\nUS-001\n", "_tests.md": "# Tests\nUT-001–UT-014\nIT-001\nE2E-001\n", "_slices.md": twoPartPlan + "\n| Slice | Tests |\n| --- | --- |\n| S1 | UT-001–UT-014 |\n", "adrs/ADR-001.md": "# ADR-001: Keep files\nStatus: Accepted\n"}
+	files := map[string]string{
+		"_spec.md":         "# Overview\nUS-001\n",
+		"_user_stories.md": "# Stories\nUS-001\n",
+		"_tests.md":        "# Tests\nUT-001–UT-014\nIT-001\nE2E-001\n",
+		"_slices.md":       twoPartPlan + "\n| Slice | Tests |\n| --- | --- |\n| S1 | UT-001–UT-014 |\n",
+		"adrs/ADR-001.md":  "# ADR-001: Keep files\nStatus: Accepted\n",
+	}
 	summary := "---\ntitle: Review\nsummary: Check this change.\nlang: en\n---\n# Understand\n"
 	for _, id := range []string{"problem", "change", "scope", "delivery", "confirm"} {
 		summary += "\n## " + id + " {#" + id + " source=\"_spec.md#overview\"}\n\nRead the source.\n"
@@ -106,7 +112,15 @@ func TestOverviewGeneration(t *testing.T) {
 			t.Fatal(err)
 		}
 		facts, ids := collectOverviewFacts(dir, docs)
-		if !facts.TestsKnown || facts.Stories != 1 || facts.Tests.Unit != 14 || facts.Tests.Integration != 1 || facts.Tests.EndToEnd != 1 || !facts.PlanOK || len(facts.Slices) != 2 || facts.Slices[1].Wave != 2 || facts.Slices[1].TestsKnown || len(facts.ADRs) != 1 || facts.ADRs[0].Status != "Accepted" || !ids["UT-007"] {
+		if !facts.TestsKnown || facts.Stories != 1 || facts.Tests.Unit != 14 || facts.Tests.Integration != 1 ||
+			facts.Tests.EndToEnd != 1 ||
+			!facts.PlanOK ||
+			len(facts.Slices) != 2 ||
+			facts.Slices[1].Wave != 2 ||
+			facts.Slices[1].TestsKnown ||
+			len(facts.ADRs) != 1 ||
+			facts.ADRs[0].Status != "Accepted" ||
+			!ids["UT-007"] {
 			t.Fatalf("facts = %+v", facts)
 		}
 	})
@@ -123,7 +137,10 @@ func TestOverviewGeneration(t *testing.T) {
 	})
 	t.Run("Should infer zero tests only when all tests have a slice", func(t *testing.T) {
 		t.Parallel()
-		docs := map[string][]byte{"_tests.md": []byte("UT-001"), "_slices.md": []byte(twoPartPlan + "\n| Slice | Tests |\n| S1 | UT-001 |\n")}
+		docs := map[string][]byte{
+			"_tests.md":  []byte("UT-001"),
+			"_slices.md": []byte(twoPartPlan + "\n| Slice | Tests |\n| S1 | UT-001 |\n"),
+		}
 		facts, _ := collectOverviewFacts("spec", docs)
 		if !facts.Slices[1].TestsKnown || facts.Slices[1].Tests.Unit != 0 {
 			t.Fatalf("facts = %+v", facts)
@@ -164,7 +181,10 @@ func TestOverviewGeneration(t *testing.T) {
 	})
 	t.Run("Should read ADR status sections and omit the repeated ID from titles", func(t *testing.T) {
 		t.Parallel()
-		adr := readOverviewADR("adrs/adr-002-choice.md", "# ADR-002: Keep the files\n\n## Status\n\nAccepted\n\n## Context\n\nA decision.\n")
+		adr := readOverviewADR(
+			"adrs/adr-002-choice.md",
+			"# ADR-002: Keep the files\n\n## Status\n\nAccepted\n\n## Context\n\nA decision.\n",
+		)
 		if adr.ID != "ADR-002" || adr.Title != "Keep the files" || adr.Status != "Accepted" {
 			t.Fatalf("ADR = %+v", adr)
 		}
@@ -173,7 +193,13 @@ func TestOverviewGeneration(t *testing.T) {
 		t.Parallel()
 		problems := &OverviewValidationError{}
 		var change overview.Change
-		decodeOverviewYAML("before: {items: [{turn: true, text: Prompt, detail: Reply}]}\n", &change, 1, "spec:change", problems)
+		decodeOverviewYAML(
+			"before: {items: [{turn: true, text: Prompt, detail: Reply}]}\n",
+			&change,
+			1,
+			"spec:change",
+			problems,
+		)
 		limitsYAML := "- {label: Size, value: 2048, min: 64, max: 65536, value_label: 2 MB, min_label: 64 KB, max_label: 64 MB}\n"
 		var limits []overview.Limit
 		decodeOverviewYAML(limitsYAML, &limits, 1, "spec:limits", problems)
@@ -321,7 +347,11 @@ func TestOverviewGeneration(t *testing.T) {
 		if err := os.WriteFile(source, []byte("# Overview\nChanged again.\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(summaryPath, []byte(strings.ReplaceAll(string(summary), "Check this change.", "Review this change.")), 0o600); err != nil {
+		if err := os.WriteFile(
+			summaryPath,
+			[]byte(strings.ReplaceAll(string(summary), "Check this change.", "Review this change.")),
+			0o600,
+		); err != nil {
 			t.Fatal(err)
 		}
 		result, err = RenderOverview(ctx, dir, dir, false)

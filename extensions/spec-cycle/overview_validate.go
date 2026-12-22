@@ -126,7 +126,12 @@ func validateOverviewValues(content string, base int, problems *OverviewValidati
 	visit(&root)
 }
 
-func validateOverviewReferences(page *overview.Page, sections map[string]bool, source string, problems *OverviewValidationError) {
+func validateOverviewReferences(
+	page *overview.Page,
+	sections map[string]bool,
+	source string,
+	problems *OverviewValidationError,
+) {
 	lineOf := func(key, value string) int {
 		for i, line := range strings.Split(source, "\n") {
 			if strings.Contains(line, key+":") && strings.Contains(line, value) {
@@ -157,9 +162,13 @@ func validateOverviewReferences(page *overview.Page, sections map[string]bool, s
 		if strip := block.Strip; strip != nil {
 			count := len(strip.Items)
 			if strip.Marker != nil && (strip.Marker.After < 1 || strip.Marker.After > count) {
-				problems.add(lineOf("after", strconv.Itoa(strip.Marker.After)), "Strip marker position exceeds its items")
+				problems.add(
+					lineOf("after", strconv.Itoa(strip.Marker.After)),
+					"Strip marker position exceeds its items",
+				)
 			}
-			if arrow := strip.Arrow; arrow != nil && (arrow.From < 1 || arrow.From > count || arrow.To < 0 || arrow.To > count || (arrow.To == 0 && strip.Marker == nil)) {
+			if arrow := strip.Arrow; arrow != nil &&
+				(arrow.From < 1 || arrow.From > count || arrow.To < 0 || arrow.To > count || (arrow.To == 0 && strip.Marker == nil)) {
 				problems.add(lineOf("from", strconv.Itoa(arrow.From)), "Strip arrow position does not resolve")
 			}
 		}

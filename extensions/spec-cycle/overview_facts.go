@@ -118,10 +118,22 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 		for id := range ids {
 			linked[id] = true
 		}
-		facts.Slices = append(facts.Slices, overview.Slice{ID: part.ID, Label: part.Title, Layer: part.Layer, DependsOn: part.Dependencies, Wave: waves[part.ID], Tests: overviewTestCount(ids), TestsKnown: part.TestsKnown})
+		facts.Slices = append(
+			facts.Slices,
+			overview.Slice{
+				ID:         part.ID,
+				Label:      part.Title,
+				Layer:      part.Layer,
+				DependsOn:  part.Dependencies,
+				Wave:       waves[part.ID],
+				Tests:      overviewTestCount(ids),
+				TestsKnown: part.TestsKnown,
+			},
+		)
 	}
 	for id := range overviewIDs(string(docs["_tests.md"])) {
-		if !linked[id] && (strings.HasPrefix(id, "UT-") || strings.HasPrefix(id, "IT-") || strings.HasPrefix(id, "E2E-")) {
+		if !linked[id] &&
+			(strings.HasPrefix(id, "UT-") || strings.HasPrefix(id, "IT-") || strings.HasPrefix(id, "E2E-")) {
 			facts.Unlinked++
 		}
 	}

@@ -28,15 +28,19 @@ func TestSpecCycleCheckpoints(t *testing.T) {
 			}
 		}
 		plan, complete := parsePlan(twoPartPlan + "\n| Slice | Tests |\n| --- | --- |\n| S1 | UT-001–UT-014 |\n")
-		if !complete || len(plan) != 2 || !plan[0].TestsKnown || strings.TrimSpace(plan[0].Tests) != "UT-001–UT-014" || plan[1].TestsKnown {
+		if !complete || len(plan) != 2 || !plan[0].TestsKnown || strings.TrimSpace(plan[0].Tests) != "UT-001–UT-014" ||
+			plan[1].TestsKnown {
 			t.Fatalf("plan = %+v, complete = %v", plan, complete)
 		}
 	})
 
 	t.Run("Should read tests from the main table and retain pipes in code spans", func(t *testing.T) {
 		t.Parallel()
-		plan, complete := parsePlan("| Slice | Layer | Depends on | Scope | Spec refs | Test IDs |\n| S1 | backend | none | Use `list|read` | US-001 | UT-001 to UT-003 |\n")
-		if !complete || len(plan) != 1 || plan[0].Title != "Use `list|read`" || !plan[0].TestsKnown || overviewTestCount(overviewIDs(plan[0].Tests)).Unit != 3 {
+		plan, complete := parsePlan(
+			"| Slice | Layer | Depends on | Scope | Spec refs | Test IDs |\n| S1 | backend | none | Use `list|read` | US-001 | UT-001 to UT-003 |\n",
+		)
+		if !complete || len(plan) != 1 || plan[0].Title != "Use `list|read`" || !plan[0].TestsKnown ||
+			overviewTestCount(overviewIDs(plan[0].Tests)).Unit != 3 {
 			t.Fatalf("plan = %+v, complete = %v", plan, complete)
 		}
 	})

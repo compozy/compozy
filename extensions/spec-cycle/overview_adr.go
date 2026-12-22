@@ -29,7 +29,11 @@ func readOverviewADR(name, content string) overview.ADR {
 				statusNext = false
 				continue
 			}
-			if prefix, status, ok := strings.Cut(value, ":"); ok && strings.EqualFold(strings.TrimSpace(prefix), "Status") {
+			if prefix, status, ok := strings.Cut(
+				value,
+				":",
+			); ok &&
+				strings.EqualFold(strings.TrimSpace(prefix), "Status") {
 				adr.Status = strings.TrimSpace(status)
 			}
 		}
