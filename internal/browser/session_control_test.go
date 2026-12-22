@@ -37,13 +37,15 @@ func TestSessionControl(t *testing.T) {
 			s := testInputStream(t, AttachOperate, mockPage{})
 			c := s.tab.control
 			defer c.Close()
+			s.viewer.actor.IsOperator = true
+			s.tab.owner = s.viewer.actor
 			c.bindPage(s.tab)
 			c.page.desktopClient = "desk"
 			s.window.Pause(true)
 			requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","on_screen":true,"client_id":"desk"}`)))
 			requireOK(t, c.Take(ctx, s.viewer.actor))
 			time.Sleep(29 * time.Second)
-			requireOK(t, c.takeInput(ctx, s.viewer.actor))
+			requireOK(t, c.takeInput(ctx, s.viewer.actor, s.viewer))
 			time.Sleep(29 * time.Second)
 			if c.Observe().Owner == Unclaimed {
 				t.Fatal("Input did not renew the lease.")
@@ -80,8 +82,8 @@ func TestSessionControl(t *testing.T) {
 					time.Sleep(31 * time.Second)
 					synctest.Wait()
 					err := c.Take(t.Context(), agent)
-					var detail *Error
-					if !errors.As(err, &detail) || detail.Code != ErrorCodeControlHuman || detail.HeldBy != hold ||
+					detail, ok := errors.AsType[*Error](err)
+					if !ok || detail.Code != ErrorCodeControlHuman || detail.HeldBy != hold ||
 						detail.ReleaseAfterSeconds != 0 {
 						t.Fatalf("Held conflict = %+v", err)
 					}
@@ -126,6 +128,49 @@ func TestSessionControl(t *testing.T) {
 				t.Fatal("The disconnected client retained control.")
 			}
 		})
+	})
+	t.Run("Should allow passive input only on the local desktop read stream", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := testInputStream(t, AttachRead, &mediaPage{})
+		s.viewer.actor.IsOperator = true
+		s.tab.owner = s.viewer.actor
+		c := s.tab.control
+		defer c.Close()
+		c.bindPage(s.tab)
+		c.page.desktopClient = "desk"
+		s.window.Pause(true)
+		show := []byte(`{"type":"on_screen","client_id":"desk","on_screen":true,"focused":true}`)
+		wheel := []byte(`{"type":"passive_action","action":"wheel","deltaY":10}`)
+		s.SetRemote(true)
+		requireCode(t, s.Handle(ctx, show), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, wheel), ErrorCodePermissionDenied)
+		s.SetRemote(false)
+		s.viewer.actor.IsOperator = false
+		requireCode(t, s.Handle(ctx, show), ErrorCodePermissionDenied)
+		s.viewer.actor.IsOperator = true
+		requireOK(t, s.Handle(ctx, show))
+		requireOK(t, s.Handle(ctx, wheel))
+		requireCode(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, []byte(`{"type":"wheel","deltaY":10}`)), ErrorCodePermissionDenied)
+		requireOK(t, c.desktopGesture(DesktopActivity{ClientID: "desk", GestureID: "click"}))
+		if c.effect(effectCopy, nil) == nil || c.Observe().Owner != Unclaimed {
+			t.Fatal("A passive action lost the gesture or took control.")
+		}
+		operator := s.viewer.actor
+		operator.ID = operatorGroup
+		requireOK(t, c.Take(ctx, operator))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"desk","on_screen":false}`)))
+		if c.Observe().Owner != Unclaimed {
+			t.Fatal("The hidden desktop kept control.")
+		}
+		requireCode(t, s.Handle(ctx, wheel), ErrorCodePermissionDenied)
+		requireOK(t, s.Handle(ctx, show))
+		requireOK(t, c.Take(ctx, operator))
+		requireOK(t, s.viewer.Disconnect(ctx))
+		if c.Observe().Owner != Unclaimed || c.sleepHeld() {
+			t.Fatal("The disconnected desktop kept control or visibility.")
+		}
 	})
 	t.Run("Should perform passive actions in either runtime without changing the agent epoch", func(t *testing.T) {
 		t.Parallel()
@@ -292,8 +337,8 @@ func TestSessionControl(t *testing.T) {
 			m.mu.Unlock()
 			c.Close()
 			err = <-done
-			var detail *Error
-			if !errors.As(err, &detail) || detail.Code != ErrorCodeTabNotFound || detail.Reason != CloseByUser {
+			detail, ok := errors.AsType[*Error](err)
+			if !ok || detail.Code != ErrorCodeTabNotFound || detail.Reason != CloseByUser {
 				t.Fatalf("Close error = %v", err)
 			}
 		})
@@ -319,7 +364,7 @@ func TestSessionControl(t *testing.T) {
 		}
 		live, err := m.lookup(ctx, operator, tab.TabID)
 		requireOK(t, err)
-		requireCode(t, live.control.takeInput(ctx, operator), ErrorCodePermissionDenied)
+		requireCode(t, live.control.takeInput(ctx, operator, nil), ErrorCodePermissionDenied)
 		_, err = m.SetControl(ctx, operator, tab.TabID, ControlTake)
 		requireOK(t, err)
 		second := operator
@@ -329,7 +374,7 @@ func TestSessionControl(t *testing.T) {
 		if view.Viewer.CanDrive || view.Viewer.Driving {
 			t.Fatal("Direct input can displace another operator.")
 		}
-		requireCode(t, live.control.takeInput(ctx, second), ErrorCodePermissionDenied)
+		requireCode(t, live.control.takeInput(ctx, second, nil), ErrorCodePermissionDenied)
 	})
 	t.Run("Should keep agent control until the operator explicitly takes the page", func(t *testing.T) {
 		t.Parallel()

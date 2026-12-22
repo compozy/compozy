@@ -10,13 +10,22 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 )
 
+const (
+	relayInputActivity   = "input_activity"
+	relayAudible         = "audible"
+	relayViewerSize      = "viewer_size"
+	relayDependentWindow = "dependent_window"
+	relayGesture         = "gesture"
+	relayPageOpen        = "page_open"
+)
+
 type unloadRequest struct {
 	id     string
 	result chan browser.DesktopActivity
 }
 
 func activityCapability(kind string) string {
-	if kind == "audible" {
+	if kind == relayAudible {
 		return "audio_state"
 	}
 	return kind
@@ -27,7 +36,7 @@ func (s *browserRelaySession) applyActivity(
 	b *browserRelayBinding,
 	e desktoprelay.Envelope,
 ) error {
-	if b.tab.Activity == nil {
+	if b.tab.Activity == nil || e.Activity == nil {
 		return nil
 	}
 	event := browser.DesktopActivity{Type: e.Type, Epoch: e.Epoch, Document: e.Document, ClientID: s.cfg.ClientID}
@@ -43,7 +52,7 @@ func (s *browserRelaySession) applyActivity(
 	}
 	// An unload reply carries a snapshot, not a new input. Its waiter validates
 	// the client and document even if sleep has already stopped new activity.
-	if e.Type == "input_activity" && e.RequestID != "" {
+	if e.Type == relayInputActivity && e.RequestID != "" {
 		b.unloadMu.Lock()
 		defer b.unloadMu.Unlock()
 		if req := b.unload; req != nil && req.id == e.RequestID {
@@ -71,7 +80,7 @@ func (p *browserDesktopPage) SetMuted(ctx context.Context, muted bool) error {
 }
 
 func (p *browserDesktopPage) LastInput(ctx context.Context) (browser.DesktopActivity, error) {
-	if !p.Supports("input_activity") {
+	if !p.Supports(relayInputActivity) {
 		return browser.DesktopActivity{}, browser.DesktopUnavailable("app_outdated")
 	}
 	b := p.binding
@@ -84,7 +93,7 @@ func (p *browserDesktopPage) LastInput(ctx context.Context) (browser.DesktopActi
 	b.unload = req
 	b.unloadMu.Unlock()
 	defer func() { b.unloadMu.Lock(); b.unload = nil; b.unloadMu.Unlock() }()
-	if err := p.Driver.PrepareUnload(ctx, req.id); err != nil {
+	if err := p.PrepareUnload(ctx, req.id); err != nil {
 		return browser.DesktopActivity{}, err
 	}
 	select {

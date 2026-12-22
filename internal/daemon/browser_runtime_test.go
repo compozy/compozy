@@ -313,7 +313,12 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		t.Parallel()
 		b := &browserRelayBinding{attached: make(chan error, 1)}
 		s := &browserRelaySession{tabs: map[relayPage]*browserRelayBinding{{"tab", 9}: b}}
-		failed := desktoprelay.Envelope{Type: "open_tab_failed", Cause: "app_minimized", TabID: "tab", DriverGen: 9}
+		failed := desktoprelay.Envelope{
+			Type:      "open_tab_failed",
+			Activity:  &desktoprelay.Activity{Cause: "app_minimized"},
+			TabID:     "tab",
+			DriverGen: 9,
+		}
 		s.notify(failed)
 		s.cfg.Capabilities = []string{"background_guest"}
 		failed.DriverGen = 8
@@ -340,8 +345,8 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		tab := browser.DesktopTab{AgentOpen: true, ProfileID: "alpha", ID: "page", Incarnation: 5,
 			Viewport: browser.Viewport{Mode: "fill", Width: 1650, Height: 1000}}
 		_, err := d.Open(t.Context(), tab)
-		var detail *browser.Error
-		if !errors.As(err, &detail) || detail.Code != browser.ErrorCodeDesktopUnavailable ||
+		detail, ok := errors.AsType[*browser.Error](err)
+		if !ok || detail.Code != browser.ErrorCodeDesktopUnavailable ||
 			detail.Cause != "app_outdated" ||
 			len(s.tabs) != 0 {
 			t.Fatalf("Legacy open = %v, bindings = %d", err, len(s.tabs))

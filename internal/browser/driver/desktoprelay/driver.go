@@ -142,7 +142,7 @@ func (d *Driver) PrepareUnload(ctx context.Context, id string) error {
 }
 
 func (d *Driver) SetMuted(ctx context.Context, muted bool) error {
-	return d.send(ctx, Envelope{Type: "set_muted", Muted: &muted})
+	return d.send(ctx, Envelope{Type: "set_muted", Activity: &Activity{Muted: &muted}})
 }
 
 func (d *Driver) send(ctx context.Context, e Envelope) error {

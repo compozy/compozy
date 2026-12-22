@@ -23,6 +23,13 @@ type passiveInput struct {
 	dispatch func(context.Context, uint64) error
 }
 
+func (c *SessionControl) admitsPassiveLocked(v *Viewer) bool {
+	view := c.page.views[v]
+	writer := v.mode == AttachOperate || view.desktop && view.visible
+	return writer && v.actor.Kind == ActorHuman && validActor(v.actor) && c.sameScope(v.actor) &&
+		!c.closed && !c.state.Draining && !c.state.DevTools && !c.state.Annotating && c.state.LoginReqID == ""
+}
+
 // Insert after the running action and older passive requests. Only waiting steps
 // can merge. Closing ready publishes their accumulated deltas to the consumer.
 func (c *SessionControl) passive(ctx context.Context, p *passiveInput) error {
@@ -30,8 +37,7 @@ func (c *SessionControl) passive(ctx context.Context, p *passiveInput) error {
 		return err
 	}
 	v := p.viewer
-	writer := v.mode == AttachOperate && v.actor.Kind == ActorHuman && validActor(v.actor) && c.sameScope(v.actor)
-	if !writer || c.state.Draining || c.state.DevTools || c.state.Annotating || c.state.LoginReqID != "" {
+	if !c.admitsPassiveLocked(v) {
 		c.mu.Unlock()
 		return denied()
 	}
@@ -93,7 +99,11 @@ func (s *Stream) passiveAction(ctx context.Context, msg *streamInput) error {
 		v.mu.Lock()
 		closed := v.closed
 		v.mu.Unlock()
-		if closed {
+		c := v.hub.control
+		c.mu.Lock()
+		allowed := c.admitsPassiveLocked(v)
+		c.mu.Unlock()
+		if closed || !allowed {
 			return denied()
 		}
 		if err := s.validateFrame(inputPassive, *msg); err != nil {

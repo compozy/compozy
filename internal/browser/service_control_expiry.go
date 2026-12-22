@@ -25,17 +25,22 @@ func (c *SessionControl) signalLocked() {
 	}
 }
 
-func (c *SessionControl) humanInputLocked() {
+func (c *SessionControl) humanInputLocked(viewer *Viewer) {
 	c.page.lastInput = time.Now()
 	c.page.departed = false
 	c.page.client = c.owner.ID
-	if c.page.desktopClient != "" && c.owner.ID == "operator" {
-		c.page.client = c.page.desktopClient
-	}
-	for v, view := range c.page.views {
-		if v.mode == AttachOperate && c.owns(v.actor) {
+	if viewer != nil {
+		if view, ok := c.page.views[viewer]; ok {
 			c.page.client = view.id
-			break
+		}
+	} else if c.page.desktopClient != "" && c.owner.ID == operatorGroup {
+		c.page.client = c.page.desktopClient
+	} else {
+		for v, view := range c.page.views {
+			if v.mode == AttachOperate && c.owns(v.actor) {
+				c.page.client = view.id
+				break
+			}
 		}
 	}
 	if c.page.legacy {

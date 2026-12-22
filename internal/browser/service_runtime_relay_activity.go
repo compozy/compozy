@@ -24,6 +24,7 @@ type desktopInput interface {
 type clientView struct {
 	id               string
 	visible, focused bool
+	desktop          bool
 }
 
 // A SessionControl lives for exactly one page incarnation. Its mutex protects these fields.
@@ -50,7 +51,7 @@ func (c *SessionControl) bindPage(t *liveTab) {
 		c.page.legacy = !guest.Supports("input_activity")
 	}
 	if c.owner.Kind == ActorHuman {
-		c.humanInputLocked()
+		c.humanInputLocked(nil)
 	}
 }
 
@@ -103,14 +104,14 @@ func (t *liveTab) desktopActivity(ctx context.Context, e DesktopActivity) error 
 		if changed {
 			t.publishActivity(false)
 		}
-	case "input_activity", "dependent_window":
+	case "input_activity", dependentWindow:
 		c := t.control
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.page.desktopClient != e.ClientID {
 			return denied()
 		}
-		if e.Type == "dependent_window" {
+		if e.Type == dependentWindow {
 			c.page.dependent = e.Count
 			return nil
 		}

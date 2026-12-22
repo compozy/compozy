@@ -59,7 +59,8 @@ func (c *SessionControl) operatorAction(a Actor, epoch uint64, modifiers int) {
 		return
 	}
 	for v, view := range c.page.views {
-		if v.mode == AttachOperate && v.actor.OwnerKey() == a.OwnerKey() && view.focused {
+		if view.id == c.page.client && view.focused &&
+			(view.desktop || v.mode == AttachOperate && c.owns(v.actor)) {
 			c.operatorGestureLocked(v, rand.Text(), modifiers&(2|4) == 0)
 			return
 		}
@@ -82,7 +83,7 @@ func (c *SessionControl) streamGesture(v *Viewer, epoch uint64, kind string, msg
 
 func (c *SessionControl) operatorGestureLocked(v *Viewer, id string, foreground bool) {
 	view := c.page.views[v]
-	if !view.visible || v.mode != AttachOperate || v.actor.Kind != ActorHuman || id == "" {
+	if !view.visible || !view.desktop && v.mode != AttachOperate || v.actor.Kind != ActorHuman || id == "" {
 		return
 	}
 	g := &c.page.gestures
@@ -99,7 +100,7 @@ func (c *SessionControl) desktopGesture(e DesktopActivity) error {
 		return denied()
 	}
 	for v, view := range c.page.views {
-		if view.id == e.ClientID && view.visible && v.mode == AttachOperate && v.actor.Kind == ActorHuman {
+		if view.id == e.ClientID && view.visible && view.desktop {
 			c.operatorGestureLocked(v, e.GestureID, e.Foreground)
 			return nil
 		}
@@ -129,7 +130,7 @@ func (c *SessionControl) effect(effect pageEffect, relay *DesktopActivity) *page
 			return nil
 		}
 		if relay != nil &&
-			(relay.ClientID != cause.client || relay.GestureID != cause.id || relay.Cause != "operator") {
+			(relay.ClientID != cause.client || relay.GestureID != cause.id || relay.Cause != operatorGroup) {
 			return nil
 		}
 	}

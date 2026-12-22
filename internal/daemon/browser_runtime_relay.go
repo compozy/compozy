@@ -329,7 +329,7 @@ func (s *browserRelaySession) notify(e desktoprelay.Envelope) {
 				return
 			}
 			cause := "attach_failed"
-			if e.Cause == "app_minimized" {
+			if e.Activity != nil && e.Cause == "app_minimized" {
 				cause = e.Cause
 			}
 			err = browser.DesktopUnavailable(cause)
@@ -340,11 +340,11 @@ func (s *browserRelaySession) notify(e desktoprelay.Envelope) {
 			default:
 			}
 		}
-	case "input_activity", "dependent_window", "audible", "gesture", "page_open":
+	case relayInputActivity, relayDependentWindow, relayAudible, relayGesture, relayPageOpen:
 		if slices.Contains(s.cfg.Capabilities, activityCapability(e.Type)) {
 			s.queueNotice(e)
 		}
-	case "human_input", "devtools", "detached", "viewer_size", "load_failed", "fence_drained":
+	case "human_input", "devtools", "detached", relayViewerSize, "load_failed", "fence_drained":
 		s.queueNotice(e)
 	}
 }

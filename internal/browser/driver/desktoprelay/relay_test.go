@@ -115,7 +115,13 @@ func TestRelay(t *testing.T) {
 		if err := send(
 			t,
 			r,
-			Envelope{Type: "input_activity", TabID: "tab", DriverGen: 1, Epoch: 1, Typed: new(true)},
+			Envelope{
+				Type:      "input_activity",
+				TabID:     "tab",
+				DriverGen: 1,
+				Epoch:     1,
+				Activity:  &Activity{Typed: new(true)},
+			},
 		); !errors.Is(
 			err,
 			ErrStaleGuest,
@@ -136,8 +142,7 @@ func TestRelay(t *testing.T) {
 					TabID:     "tab",
 					DriverGen: 2,
 					Epoch:     1,
-					Document:  "doc",
-					Typed:     new(false),
+					Activity:  &Activity{Document: "doc", Typed: new(false)},
 					RequestID: "request",
 				},
 			),

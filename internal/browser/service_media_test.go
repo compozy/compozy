@@ -180,6 +180,9 @@ func TestBrowserMediaEvents(t *testing.T) {
 		s := testInputStream(t, AttachOperate, &mediaPage{})
 		c := s.tab.control
 		defer c.Close()
+		s.viewer.actor.IsOperator = true
+		s.tab.owner = s.viewer.actor
+		c.bindPage(s.tab)
 		c.page.desktopClient = "desk"
 		c.documentChanged("doc")
 		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"desk","on_screen":true,"focused":true}`)))

@@ -24,40 +24,69 @@ func (s *Stream) reportScreen(ctx context.Context, raw []byte) error {
 	if v.closed || v.actor.Kind != ActorHuman {
 		return denied()
 	}
+	view := clientView{id: msg.Client, visible: *msg.Visible, focused: msg.Focused && *msg.Visible}
 	c := v.hub.control
-	c.mu.Lock()
-	if old, ok := c.page.views[v]; ok && old.id != msg.Client {
-		c.mu.Unlock()
-		return denied()
+	leave, err := c.setScreen(v, view, s.remote)
+	if err != nil {
+		return err
 	}
-	if c.page.views == nil {
-		c.page.views = make(map[*Viewer]clientView)
-	}
-	c.page.views[v] = clientView{id: msg.Client, visible: *msg.Visible, focused: msg.Focused && *msg.Visible}
-	owns := v.mode == AttachOperate && c.owns(v.actor)
-	if owns && c.page.client == v.actor.ID {
-		c.page.client = msg.Client
-	}
-	departed := owns && c.page.client == msg.Client && !*msg.Visible
-	if departed {
-		c.page.departed = true
-	}
-	c.mu.Unlock()
-	if departed {
+	if leave {
 		return c.expireHuman(ctx, 0)
 	}
 	return ctx.Err()
 }
 
-func (v *Viewer) forgetScreen() bool {
-	c := v.hub.control
+// A native guest uses a paused read stream. A reported client ID alone
+// cannot authorize that stream to act on behalf of the desktop operator.
+func (c *SessionControl) setScreen(v *Viewer, view clientView, remote bool) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	view, ok := c.page.views[v]
-	delete(c.page.views, v)
-	if v.mode != AttachOperate || !c.owns(v.actor) || ok && view.id != c.page.client {
+	if old, ok := c.page.views[v]; ok && old.id != view.id {
+		return false, denied()
+	}
+	if view.id == c.page.desktopClient {
+		if remote || !v.actor.IsOperator || c.page.tab == nil || !c.page.tab.same(v.actor) {
+			return false, denied()
+		}
+		view.desktop = true
+	}
+	if c.page.views == nil {
+		c.page.views = make(map[*Viewer]clientView)
+	}
+	c.page.views[v] = view
+	if c.page.client == v.actor.ID && v.mode == AttachOperate && c.owns(v.actor) {
+		c.page.client = view.id
+	}
+	return !view.visible && c.leaveScreenLocked(v, view), nil
+}
+
+func (c *SessionControl) leaveScreenLocked(v *Viewer, view clientView) bool {
+	if c.owner.Kind != ActorHuman {
+		return false
+	}
+	if view.desktop {
+		if c.page.client != view.id {
+			return false
+		}
+	} else if v.mode != AttachOperate || !c.owns(v.actor) ||
+		c.page.client != view.id && c.page.client != v.actor.ID {
 		return false
 	}
 	c.page.departed = true
 	return true
+}
+
+func (v *Viewer) forgetScreen(replaced bool) bool {
+	c := v.hub.control
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	view := c.page.views[v]
+	delete(c.page.views, v)
+	if replaced {
+		if c.owns(v.actor) && c.page.client == view.id {
+			c.page.client = v.actor.ID
+		}
+		return false
+	}
+	return c.leaveScreenLocked(v, view)
 }

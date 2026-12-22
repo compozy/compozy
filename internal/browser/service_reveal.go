@@ -15,7 +15,7 @@ func (m *Manager) Reveal(ctx context.Context, a Actor, event RevealEvent) error 
 	}
 	m.mu.Lock()
 	t := m.tabs[event.TabID]
-	if t == nil || !t.ready || !t.same(a) || m.closed || m.removing[a.WorkspaceID] != "" {
+	if !m.canRevealLocked(t, a) {
 		m.mu.Unlock()
 		return missingTab()
 	}
@@ -38,7 +38,7 @@ func (m *Manager) Reveal(ctx context.Context, a Actor, event RevealEvent) error 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if m.tabs[t.id] != t || !t.ready || m.closed || m.removing[a.WorkspaceID] != "" ||
+	if m.tabs[t.id] != t || !m.canRevealLocked(t, a) ||
 		t.homeVersion != version || t.snapshot().HomeSessionID != home {
 		return missingTab()
 	}
@@ -64,16 +64,14 @@ func (t *liveTab) publishActivity(immediate bool) {
 	if m.tabs[t.id] != t || !t.ready || m.closed {
 		return
 	}
-	event := CatalogEvent{
-		Kind:          "upserted",
-		ProfileID:     t.owner.ProfileID,
-		WorkspaceID:   t.owner.WorkspaceID,
-		TabID:         t.id,
-		HomeSessionID: t.snapshot().HomeSessionID,
-	}
+	event := catalogUpsert(t.owner, t.id, t.snapshot().HomeSessionID)
 	if immediate {
 		m.publishCatalogNow(event)
 	} else {
 		m.publishCatalog(event)
 	}
+}
+
+func (m *Manager) canRevealLocked(t *liveTab, a Actor) bool {
+	return t != nil && t.ready && t.same(a) && !m.closed && m.removing[a.WorkspaceID] == ""
 }
