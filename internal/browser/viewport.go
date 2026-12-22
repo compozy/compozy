@@ -238,9 +238,15 @@ func zoomViewport(box Viewport, zoom float64) Viewport {
 	return box
 }
 
+func (t *liveTab) pageViewport() Viewport {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.info.pageViewport()
+}
+
 // Fixed previews retain the configured device size for rotation and restore.
 // Fill already reports page dimensions. Desktop guests apply their own zoom.
-func (info TabSnapshot) pageViewport() Viewport {
+func (info *TabSnapshot) pageViewport() Viewport {
 	if info.Runtime == RuntimeDesktop || info.Viewport.Mode == viewportFill {
 		return info.Viewport
 	}

@@ -39,6 +39,12 @@ type Actor struct {
 	AppAllowed    bool   // true for ActorApp only on explicitly permitted operations
 }
 
+// TurnStartedAt describes reveal timing. It is not part of actor identity.
+func (a Actor) sameIdentity(b Actor) bool {
+	a.TurnStartedAt, b.TurnStartedAt = time.Time{}, time.Time{}
+	return a == b
+}
+
 func (a Actor) OwnerKey() string { return string(a.Kind) + ":" + a.ID }
 
 type CDPEvent struct {

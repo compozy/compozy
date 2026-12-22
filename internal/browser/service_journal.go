@@ -20,10 +20,10 @@ func (t *liveTab) record(ctx context.Context, a Actor, e JournalEntry) error {
 		t.media.journal.recent = false
 		t.mu.Unlock()
 	}
-	return t.recordAt(ctx, a, info, e)
+	return t.recordAt(ctx, a, &info, e)
 }
 
-func (t *liveTab) recordAt(ctx context.Context, a Actor, info TabSnapshot, e JournalEntry) error {
+func (t *liveTab) recordAt(ctx context.Context, a Actor, info *TabSnapshot, e JournalEntry) error {
 	a.LoopRunID = t.owner.LoopRunID
 	return t.manager.recordJournalEntry(ctx, a, info, t.values, e)
 }
@@ -31,10 +31,12 @@ func (t *liveTab) recordAt(ctx context.Context, a Actor, info TabSnapshot, e Jou
 var errCloseUnrecorded = errors.New("browser tab closed without a journal entry")
 
 func (m *Manager) recordClose(
-	ctx context.Context, a Actor, info TabSnapshot, values *RedactedValues, reason CloseReason,
+	ctx context.Context, a Actor, info *TabSnapshot, values *RedactedValues, reason CloseReason,
 ) error {
 	if info.VaultTainted || info.Control.LoginReqID != "" {
-		info.URL, info.Title = "", ""
+		sanitized := *info
+		sanitized.URL, sanitized.Title = "", ""
+		info = &sanitized
 	}
 	entry := journalOperation(opClose, nil)
 	entry.Detail = &JournalDetail{Action: string(reason)}
@@ -56,7 +58,7 @@ func (m *Manager) recordClose(
 }
 
 func (m *Manager) recordJournalEntry(
-	ctx context.Context, a Actor, info TabSnapshot, values *RedactedValues, e JournalEntry,
+	ctx context.Context, a Actor, info *TabSnapshot, values *RedactedValues, e JournalEntry,
 ) error {
 	if e.URL == "" {
 		e.URL = info.URL
@@ -201,7 +203,7 @@ func (t *liveTab) writeInteractions(life context.Context) {
 			return
 		case event := <-t.media.journal.queue:
 			ctx, cancel := context.WithTimeout(life, 2*time.Second)
-			err := t.recordAt(ctx, event.actor, event.info, event.entry)
+			err := t.recordAt(ctx, event.actor, &event.info, event.entry)
 			cancel()
 			if err != nil && life.Err() == nil {
 				slog.WarnContext(life, "Cannot record browser input", fieldTabID, t.id)
