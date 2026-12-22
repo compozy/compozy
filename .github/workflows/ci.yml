@@ -924,8 +924,9 @@ jobs:
           retention-days: 7
 
   desktop-browser-macos:
-    # macOS alone reports a covered window as hidden, so the Ubuntu lane cannot
-    # prove that a Browser page keeps its work there. Same image as Release.
+    # On macOS the Chromium of agent pages is an app that can take the keyboard, and
+    # the shortcuts of a page use the Command key beside a native menu. The Ubuntu
+    # lane cannot prove either one. Same image as Release.
     name: Desktop Browser (macOS)
     runs-on: macos-15
     timeout-minutes: 45
