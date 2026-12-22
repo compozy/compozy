@@ -662,6 +662,11 @@ it("reports the first input and the first text of a document at once, then once 
     { epoch: 2, document: "third", typed: true },
   ]);
 
+  // A menu pastes without a key.
+  navigate("fourth");
+  contents.ipc.emit("browser:paste");
+  expect(reports()).toEqual([{ epoch: 2, document: "fourth", typed: true }]);
+
   // The last input goes before the page detaches.
   key("f");
   driver.close();

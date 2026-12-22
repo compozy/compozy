@@ -124,6 +124,9 @@ export class GuestDriver {
         else this.#shortcuts.cancel();
       },
     });
+    guest.ipc.on("browser:paste", () => {
+      if (!this.#closed) this.#activity?.input(this.#epoch, true);
+    });
     guest.on("did-navigate", () => {
       if (this.#closed || this.#zoom === undefined) return;
       guest.setZoomFactor(this.#zoom);
