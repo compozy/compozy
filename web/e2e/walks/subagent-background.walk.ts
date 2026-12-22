@@ -222,7 +222,7 @@ test("request a page", async ({ appPage, runtime, walk }) => {
 
   toolOutput(await subagent.call("control", { tab_id: cart, action: "take" }));
   await browser.getByRole("button", { name: "Take control", exact: true }).click();
-  await expect(browser.getByRole("status")).toContainText("You have control.");
+  await expect(browser.getByRole("status").filter({ hasText: "You have control." })).toBeVisible();
   // The page counts as used only after the operator works on it.
   await clickBrowserRow(await browserPageOnScreen(browser, green), 0);
   const receipt = await reveal(subagent, "/receipt");
