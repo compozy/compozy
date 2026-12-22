@@ -2174,6 +2174,134 @@ func TestDaemonModelCatalogWiring(t *testing.T) {
 		})
 	})
 
+	t.Run("Should serve the execution contexts of one profile from one live discovery", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		homePaths := testHomePaths(t)
+		cfg := testConfig(t, homePaths)
+		provider, err := cfg.ResolveProvider("agy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		modelOption := acp.SessionConfigOption{
+			ID: "model", Category: "model", Kind: acp.SessionConfigOptionKindSelect,
+			CurrentValueID: "gemini-4-argon",
+			Values:         []acp.SessionConfigOptionValue{{Value: "gemini-4-argon", Label: "gemini-4-argon"}},
+		}
+		probe := &recordingAgyACPProbe{
+			options: []acp.SessionConfigOption{modelOption},
+			models:  map[string][]acp.SessionConfigOption{"gemini-4-argon": {modelOption}},
+		}
+		source, err := modelcatalog.NewLiveProviderSource("agy", provider, &modelcatalog.LiveProviderSourcesConfig{
+			HomePaths: homePaths, BaseEnv: []string{"PATH=/bin", "HOME=/tmp/agy-operator"},
+			ACPProbe: probe, WorkingDir: t.TempDir(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		db, err := openDaemonTestGlobalDBAtPath(ctx, homePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if closeErr := db.Close(context.Background()); closeErr != nil {
+				t.Errorf("CloseGlobalDB() error = %v", closeErr)
+			}
+		})
+		service, err := modelcatalog.NewService(db, []modelcatalog.Source{source}, modelcatalog.MergeOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		scopes := []modelcatalog.CatalogExecutionContext{
+			{Scope: modelcatalog.ExecutionScopeProfile, ProfileID: store.DefaultProfileID},
+		}
+		for _, workspaceID := range []string{"workspace-a", "workspace-b", "workspace-c"} {
+			scopes = append(scopes, modelcatalog.CatalogExecutionContext{
+				Scope:       modelcatalog.ExecutionScopeWorkspace,
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: workspaceID,
+			})
+		}
+		start := time.Date(2026, 5, 7, 12, 0, 0, 0, time.UTC)
+		refresh := func(
+			scope modelcatalog.CatalogExecutionContext, now time.Time, opts modelcatalog.RefreshOptions,
+		) (modelcatalog.SourceStatus, error) {
+			t.Helper()
+			opts.ProviderID, opts.SourceID, opts.ExecutionContext, opts.Now = "agy", source.ID(), scope, now
+			statuses, err := service.Refresh(ctx, opts)
+			status, _ := findSourceStatus(statuses, source.ID())
+			return status, err
+		}
+
+		// Contexts come due at different times inside one freshness window.
+		for index, scope := range scopes {
+			now := start.Add(time.Duration(index) * time.Minute)
+			status, err := refresh(scope, now, modelcatalog.RefreshOptions{})
+			if err != nil {
+				t.Fatalf("Refresh(%v) error = %v", scope, err)
+			}
+			if status.RefreshState != modelcatalog.RefreshStateSucceeded || status.RowCount != 1 ||
+				!status.LastRefresh.Equal(start) || !status.NextRefresh.Equal(start.Add(source.TTL())) {
+				t.Fatalf("status(%v) = %#v, want the first discovery and its expiry", scope, status)
+			}
+			models, err := service.ListModels(ctx, modelcatalog.ListOptions{
+				ProviderID: "agy", View: modelcatalog.CatalogViewAll, ExecutionContext: scope,
+				SkipRefreshIfEmpty: true, Now: now,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := catalogModelIDs(models, "agy"); !slices.Equal(got, []string{"gemini-4-argon"}) {
+				t.Fatalf("models(%v) = %#v, want the discovered model", scope, got)
+			}
+		}
+		if got := probe.callCount(); got != 1 {
+			t.Fatalf("discoveries for %d contexts = %d, want 1", len(scopes), got)
+		}
+
+		// Another profile can use another account, so it never reuses this discovery.
+		otherProfile := modelcatalog.CatalogExecutionContext{
+			Scope: modelcatalog.ExecutionScopeWorkspace, ProfileID: "other-profile", WorkspaceID: "workspace-a",
+		}
+		otherStart := start.Add(time.Minute)
+		status, err := refresh(otherProfile, otherStart, modelcatalog.RefreshOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := probe.callCount(); got != 2 || !status.LastRefresh.Equal(otherStart) {
+			t.Fatalf("other profile discoveries = %d, status = %#v, want its own discovery", got, status)
+		}
+
+		// The window ends one TTL after the discovery, also for the context that reused it last.
+		expired := start.Add(source.TTL())
+		if _, err := refresh(scopes[3], expired, modelcatalog.RefreshOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := probe.callCount(); got != 3 {
+			t.Fatalf("discoveries after the TTL = %d, want 3", got)
+		}
+		if _, err := refresh(scopes[3], expired, modelcatalog.RefreshOptions{Force: true}); err != nil {
+			t.Fatal(err)
+		}
+		if got := probe.callCount(); got != 4 {
+			t.Fatalf("discoveries after a forced refresh = %d, want 4", got)
+		}
+
+		// A failure withdraws the earlier success, so no context reports it afterwards.
+		probe.setErr(errors.New("discovery offline"))
+		if _, err := refresh(scopes[3], expired, modelcatalog.RefreshOptions{Force: true}); err == nil {
+			t.Fatal("forced Refresh() error = nil, want the discovery failure")
+		}
+		status, err = refresh(scopes[0], expired, modelcatalog.RefreshOptions{})
+		if err == nil || status.RefreshState != modelcatalog.RefreshStateFailed {
+			t.Fatalf("Refresh() after failure = %#v, error = %v, want its own failed discovery", status, err)
+		}
+		if got := probe.callCount(); got != 6 {
+			t.Fatalf("discoveries after a failure = %d, want 6", got)
+		}
+	})
+
 	t.Run("Should evaluate parked causes separately across execution contexts", func(t *testing.T) {
 		t.Parallel()
 

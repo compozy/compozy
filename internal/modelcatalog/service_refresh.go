@@ -239,6 +239,16 @@ func (s *CatalogService) refreshSource(
 		if statuses, fresh := freshSourceStatuses(ctx, s.store, source, opts.ProviderID, executionContext, now); fresh {
 			return statuses, refreshOutcomeSuccess, nil
 		}
+		// Another context of this profile may have already run the same discovery.
+		if shared, observedAt, ok := sharedSourceRows(source, executionContext, now); ok {
+			statuses, err := s.persistSourceRows(
+				ctx, source, opts.ProviderID, shared, executionContext, observedAt, false, "",
+			)
+			if err != nil {
+				return nil, refreshOutcomeEmpty, err
+			}
+			return statuses, refreshOutcomeSuccess, nil
+		}
 	}
 
 	rows, err := source.ListModels(ctx, ListOptions{
