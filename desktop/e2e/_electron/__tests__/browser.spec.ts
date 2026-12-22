@@ -7,30 +7,23 @@ import type { Page } from "@playwright/test";
 
 import {
   coverProduct,
-  desktopRuntime,
   focusProduct,
+  openAgentConversation,
   prepareBrowserAgents,
   typeAtFocus,
 } from "../browser-agents";
-import { expect, test, type DesktopInstance } from "../fixtures";
+import { clickPage } from "../browser-guest";
+import { expect, test } from "../fixtures";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
 import {
   browserPageOnScreen,
   browserStripTab,
-  sessionBrowser,
-  startBrowserAgent,
   startBrowserTestSite,
   toolOutput,
   type BrowserAgent,
-  type BrowserAgentSession,
   type BrowserTestSite,
 } from "../../../../web/e2e/fixtures/browser-agent";
-import {
-  appWindow,
-  openAppWindow,
-  sessionWindow,
-} from "../../../../web/e2e/fixtures/os-navigation";
-import { sessionWindowSelectors } from "../../../../web/e2e/fixtures/selectors";
+import { appWindow, openAppWindow } from "../../../../web/e2e/fixtures/os-navigation";
 
 for (const scale of [1, 2])
   test(`a Browser page keeps its native guest and full title at DPR ${scale}`, async ({
@@ -187,12 +180,8 @@ for (const scale of [1, 2])
       await mkdir(downloads, { recursive: true });
       await desktop.app.evaluate(({ app }, folder) => app.setPath("downloads", folder), downloads);
       await writeFile(join(downloads, "receipt.csv"), "original");
-      await guest.evaluate(node =>
-        (node as Electron.WebviewTag).executeJavaScript(
-          "document.getElementById('receipt').click()",
-          true
-        )
-      );
+      const pageId = await guest.evaluate(node => (node as Electron.WebviewTag).getWebContentsId());
+      await clickPage(desktop, pageId, "#receipt");
       await product.getByRole("button", { name: "Downloads, in progress" }).click();
       await expect(
         product.getByRole("progressbar", { name: "Downloading receipt (1).csv" })
@@ -264,52 +253,6 @@ test.describe("Agent work beside the operator", () => {
     await site.close();
   });
 
-  /** A quiet conversation on screen, and the agent that works for it. */
-  async function openConversation(launchDesktop: () => Promise<DesktopInstance>) {
-    const desktop = await launchDesktop();
-    const product = await desktop.product();
-    await completeOnboarding(product);
-    const workspaceId = await ensureProjectWorkspaceID(desktop, product);
-    const runtime = desktopRuntime(desktop, product);
-    const { session: parent } = await runtime.requestJSON<{ session: { id: string } }>(
-      "/api/sessions",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          agent_name: shopper,
-          name: "Review the checkout",
-          workspace: workspaceId,
-        }),
-      }
-    );
-    const child: BrowserAgentSession = { name: "Checkout reviewer", parentSessionId: parent.id };
-    const subagent = await startBrowserAgent(product, runtime, workspaceId, reviewer, child);
-    agents.push(subagent);
-    await product.goto(runtime.url(`/agents/${shopper}/sessions/${parent.id}`), {
-      waitUntil: "domcontentloaded",
-    });
-    const conversation = sessionWindow(product, parent.id);
-    await expect(conversation).toBeVisible();
-    // Without the app, an agent page has another browser profile.
-    await expect
-      .poll(
-        async () =>
-          (await runtime.requestJSON<{ desktop_bridge: boolean }>("/api/browser/engine"))
-            .desktop_bridge
-      )
-      .toBe(true);
-    return {
-      browser: sessionBrowser(product, workspaceId, parent.id),
-      composer: sessionWindowSelectors(conversation, product).composerTextarea,
-      conversation,
-      desktop,
-      product,
-      runtime,
-      subagent,
-      workspaceId,
-    };
-  }
-
   /** Opens a page, types and clicks in it, and reads its last frame. */
   async function orderOnPage(agent: BrowserAgent, product: Page, name: string) {
     site.serve(`/${name}`, greedyPage);
@@ -345,13 +288,13 @@ test.describe("Agent work beside the operator", () => {
   test("keeps the operator's keyboard and screen while a subagent works on three pages", async ({
     launchDesktop,
   }) => {
-    const { browser, composer, conversation, desktop, product, runtime, subagent, workspaceId } =
-      await openConversation(() =>
-        launchDesktop({
-          environment: { COMPOZY_DESKTOP_E2E_FOREGROUND: "1" },
-          prepare: ({ home }) => prepareBrowserAgents(home, shopper, reviewer),
-        })
-      );
+    const desktop = await launchDesktop({
+      environment: { COMPOZY_DESKTOP_E2E_FOREGROUND: "1" },
+      prepare: ({ home }) => prepareBrowserAgents(home, shopper, reviewer),
+    });
+    const { browser, composer, conversation, product, runtime, subagent, workspaceId } =
+      await openAgentConversation(desktop, shopper, reviewer);
+    agents.push(subagent);
     const osTabs = product.locator('[data-slot="os-tab"]');
     const osTabCount = await osTabs.count();
     await focusProduct(desktop, product);
@@ -413,11 +356,15 @@ test.describe("Agent work beside the operator", () => {
   test("lets a subagent work while other windows cover the app and while it is minimized", async ({
     launchDesktop,
   }) => {
-    const { browser, conversation, desktop, product, subagent } = await openConversation(() =>
-      launchDesktop({
-        prepare: ({ home }) => prepareBrowserAgents(home, shopper, reviewer),
-      })
+    const desktop = await launchDesktop({
+      prepare: ({ home }) => prepareBrowserAgents(home, shopper, reviewer),
+    });
+    const { browser, conversation, product, subagent } = await openAgentConversation(
+      desktop,
+      shopper,
+      reviewer
     );
+    agents.push(subagent);
     const cover = await coverProduct(desktop, product);
     await orderOnPage(subagent, product, "cart");
     await cover.remove();

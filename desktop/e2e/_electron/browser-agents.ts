@@ -5,12 +5,17 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page } from "@playwright/test";
 
 import type { DesktopInstance } from "./fixtures";
+import { completeOnboarding, ensureProjectWorkspaceID } from "./helpers";
 import { installMockAgents } from "./mock-agents";
 import {
   browserAgentFixturePath,
   browserFixtureAgent,
+  sessionBrowser,
+  startBrowserAgent,
   type BrowserAgentRuntime,
 } from "../../../web/e2e/fixtures/browser-agent";
+import { sessionWindow } from "../../../web/e2e/fixtures/os-navigation";
+import { sessionWindowSelectors } from "../../../web/e2e/fixtures/selectors";
 import { provisionChromium } from "../../../web/e2e/fixtures/runtime-chromium";
 
 const repositoryRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
@@ -44,6 +49,64 @@ export function desktopRuntime(desktop: DesktopInstance, product: Page): Browser
         throw new Error(`${pathname}: ${response.status} ${(await response.text()).trim()}`);
       return (await response.json()) as T;
     },
+  };
+}
+
+/** Waits until the daemon can host a page in the app. */
+export async function waitForDesktopPages(runtime: BrowserAgentRuntime): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        (await runtime.requestJSON<{ desktop_bridge: boolean }>("/api/browser/engine"))
+          .desktop_bridge
+    )
+    .toBe(true);
+}
+
+/**
+ * Opens a quiet conversation of one agent, and starts the subagent that works for it. The caller
+ * closes the subagent.
+ */
+export async function openAgentConversation(
+  desktop: DesktopInstance,
+  agentName: string,
+  subagentName: string
+) {
+  const product = await desktop.product();
+  await completeOnboarding(product);
+  const workspaceId = await ensureProjectWorkspaceID(desktop, product);
+  const runtime = desktopRuntime(desktop, product);
+  const { session: parent } = await runtime.requestJSON<{ session: { id: string } }>(
+    "/api/sessions",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        agent_name: agentName,
+        name: "Review the checkout",
+        workspace: workspaceId,
+      }),
+    }
+  );
+  const subagent = await startBrowserAgent(product, runtime, workspaceId, subagentName, {
+    name: "Checkout reviewer",
+    parentSessionId: parent.id,
+  });
+  await product.goto(runtime.url(`/agents/${agentName}/sessions/${parent.id}`), {
+    waitUntil: "domcontentloaded",
+  });
+  const conversation = sessionWindow(product, parent.id);
+  await expect(conversation).toBeVisible();
+  // Without the app, an agent page has another browser profile.
+  await waitForDesktopPages(runtime);
+  return {
+    browser: sessionBrowser(product, workspaceId, parent.id),
+    composer: sessionWindowSelectors(conversation, product).composerTextarea,
+    conversation,
+    product,
+    runtime,
+    sessionId: parent.id,
+    subagent,
+    workspaceId,
   };
 }
 
