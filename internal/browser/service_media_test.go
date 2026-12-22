@@ -59,6 +59,9 @@ func TestBrowserMediaEvents(t *testing.T) {
 				return json.Unmarshal([]byte(`{"executionContextId":11}`), out)
 			case cdpEvaluate:
 				expr := params.(map[string]any)[fieldExpression].(string)
+				if strings.HasPrefix(expr, menuFrameAtPoint) {
+					return json.Unmarshal([]byte(`{"result":{"type":"object","subtype":"null"}}`), out)
+				}
 				if expr == "globalThis.compozyMenu.read()" {
 					return json.Unmarshal(
 						[]byte(`{"result":{"value":{"target":"field","x":20,"y":30,"text":"selection"}}}`),
@@ -178,11 +181,12 @@ func TestBrowserMediaEvents(t *testing.T) {
 			URL:    "https://user:pass@example.test/",
 			Text:   strings.Repeat("x", menuTextLimit),
 		}
-		if !s.tab.prepareMenuReport(ctx, &report) || report.URL != "" || report.Target != "page" {
+		if !s.tab.prepareMenuReport(ctx, menuFrame{frame: "main"}, &report) || report.URL != "" ||
+			report.Target != "page" {
 			t.Fatal("An unsafe address reached the client.")
 		}
 		report.Text += "x"
-		if s.tab.prepareMenuReport(ctx, &report) {
+		if s.tab.prepareMenuReport(ctx, menuFrame{frame: "main"}, &report) {
 			t.Fatal("An oversized selection reached the client.")
 		}
 		for _, raw := range []string{
@@ -200,7 +204,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 			if method != "Page.getResourceTree" {
 				t.Fatalf("Unexpected method %s", method)
 			}
-			return json.Unmarshal([]byte(`{"frameTree":{"resources":[
+			return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"main"},"resources":[
 				{"url":"https://e.test/one","type":"Image","mimeType":"image/png","contentSize":8388608},
 				{"url":"https://e.test/two","type":"Image","mimeType":"image/png","contentSize":8388609},
 				{"url":"https://e.test/three","type":"Image","mimeType":"image/png"},
@@ -211,7 +215,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 		defer s.tab.control.Close()
 		for _, url := range []string{"one", "two", "three", "four", "missing"} {
 			report := menuReport{URL: "https://e.test/" + url, Target: "image"}
-			if !s.tab.prepareMenuReport(ctx, &report) ||
+			if !s.tab.prepareMenuReport(ctx, menuFrame{frame: "main"}, &report) ||
 				slices.Contains(report.Actions, menuSaveImage) != (url == "one") {
 				t.Fatalf("Image %s actions = %v", url, report.Actions)
 			}

@@ -30,6 +30,7 @@ type menuReport struct {
 	Y        float64  `json:"y"`
 	Target   string   `json:"target"`
 	URL      string   `json:"url,omitempty"`
+	LinkURL  string   `json:"link_url,omitempty"`
 	Text     string   `json:"text,omitempty"`
 	Selected bool     `json:"selected,omitempty"`
 	Actions  []string `json:"actions"`
@@ -37,11 +38,11 @@ type menuReport struct {
 
 // The page control owns one menu. Keep the selection only in the outgoing message.
 type contextMenu struct {
-	viewer                   *Viewer
-	id, client, frame, image string
-	epoch                    uint64
-	world                    int
-	actions                  []string
+	viewer            *Viewer
+	id, client, image string
+	menuFrame
+	epoch   uint64
+	actions []string
 }
 
 func (c *SessionControl) menuAllowedLocked(v *Viewer) bool {
@@ -66,7 +67,13 @@ func (s *Stream) openContextMenu(ctx context.Context, epoch uint64, input *strea
 		c.mu.Unlock()
 		return denied()
 	}
-	menu := &contextMenu{viewer: v, client: c.page.views[v].id, frame: frame, epoch: epoch, id: rand.Text()}
+	menu := &contextMenu{
+		viewer:    v,
+		client:    c.page.views[v].id,
+		menuFrame: menuFrame{frame: frame},
+		epoch:     epoch,
+		id:        rand.Text(),
+	}
 	c.page.menu = menu
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, gestureLifetime)
@@ -78,7 +85,7 @@ func (s *Stream) openContextMenu(ctx context.Context, epoch uint64, input *strea
 	if err != nil || report == nil {
 		return err
 	}
-	if !t.prepareMenuReport(ctx, report) {
+	if !t.prepareMenuReport(ctx, menu.menuFrame, report) {
 		return nil
 	}
 	t.mu.Lock()
@@ -100,9 +107,16 @@ func (s *Stream) openContextMenu(ctx context.Context, epoch uint64, input *strea
 	return s.sendPassive(report)
 }
 
-func (t *liveTab) prepareMenuReport(ctx context.Context, r *menuReport) bool {
-	if len(r.Text) > menuTextLimit || t.values.Scrub(r.Text) != r.Text {
+func (t *liveTab) prepareMenuReport(ctx context.Context, frame menuFrame, r *menuReport) bool {
+	if len(r.Text) > menuTextLimit {
 		return false
+	}
+	if t.values.Scrub(r.Text) != r.Text {
+		r.Text = ""
+	}
+	if (r.Target != "image" && r.Target != "selection") || len(r.LinkURL) > menuTextLimit ||
+		!t.safePageAddress(r.LinkURL) {
+		r.LinkURL = ""
 	}
 	if len(r.URL) > menuTextLimit || !t.safePageAddress(r.URL) {
 		r.URL = ""
@@ -113,14 +127,14 @@ func (t *liveTab) prepareMenuReport(ctx context.Context, r *menuReport) bool {
 	case "field":
 		r.Actions = append(r.Actions, menuPaste)
 	case "image":
-		if r.URL != "" && t.cachedMenuImage(ctx, r.URL) {
+		if r.URL != "" && t.cachedMenuImage(ctx, frame.session, frame.frame, r.URL) {
 			r.Actions = append(r.Actions, menuSaveImage)
 		}
 	case "link":
 		if r.URL == "" {
-			r.Target = "page"
+			r.Target = targetPage
 		}
-	case "page", "selection":
+	case targetPage, "selection":
 		r.URL = ""
 	default:
 		return false
@@ -212,8 +226,28 @@ func (s *Stream) applyMenuInput(ctx context.Context, req *menuRequest) error {
 			return err
 		}
 		if req.Action == menuPaste {
-			return s.dispatch(ctx, epoch, fieldText, streamInput{Text: *req.Text})
+			return s.dispatch(ctx, epoch, fieldText, streamInput{Text: *req.Text, inputSession: menu.session})
 		}
 		return nil
 	})
+}
+
+// A child frame can navigate without changing the main document or control epoch.
+func (c *SessionControl) invalidateMenu(e CDPEvent, p pageEvent) {
+	switch e.Method {
+	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument, cdpFrameDetached, cdpTargetDetachedFromTarget:
+	default:
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	m := c.page.menu
+	if m == nil {
+		return
+	}
+	targetGone := p.SessionID != "" && p.SessionID == m.session
+	mainVisit := e.Method == cdpPageNavigatedWithinDocument && e.SessionID == ""
+	if len(m.actions) == 0 || p.Frame.ID == m.frame || p.FrameID == m.frame || targetGone || mainVisit {
+		c.page.menu = nil
+	}
 }

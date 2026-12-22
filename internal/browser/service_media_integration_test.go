@@ -49,12 +49,24 @@ func TestBrowserMediaChromium(t *testing.T) {
 				}
 				return
 			}
-			fmt.Fprint(w, `<!doctype html><style>body{margin:0}a,div,img{display:block;height:60px}</style>
-				<a href="/target">Link</a><div>Page menu</div><img src="/photo.png" alt="">
+			if req.URL.Path == "/frame" {
+				fmt.Fprint(w, `<!doctype html><style>body{margin:0}a,div{display:block;height:60px}</style>
+					<a href="/inside">Child link</a><div oncontextmenu="event.preventDefault()">Custom menu</div>`)
+				return
+			}
+			crossSite := strings.Replace("http://"+req.Host, "127.0.0.1", "localhost", 1)
+			fmt.Fprintf(
+				w,
+				`<!doctype html><style>body{margin:0}a,div,img,input{display:block;height:60px;box-sizing:border-box}
+				iframe{display:block;box-sizing:border-box;border:3px solid;height:150px}</style>
+				<a href="/target">Link</a><div>Page menu</div><a href="/album"><img src="/photo.png" alt=""></a>
+				<input value="menu-private-value"><iframe src="/frame"></iframe><iframe src="%s/frame"></iframe>
 				<script>window.cancelled = 0;
 				document.addEventListener("contextmenu", e=>{
 				  if (e.target.tagName === "DIV") { e.preventDefault(); window.cancelled++; }
-				});</script>`)
+				});</script>`,
+				crossSite,
+			)
 		}))
 		defer site.Close()
 		tab, err := m.Open(ctx, agent, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
@@ -76,7 +88,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 		})
 		requireOK(t, err)
 		before := s.tab.control.Observe()
-		read := func() []menuReport {
+		read := func(t *testing.T) []menuReport {
 			t.Helper()
 			messages, err := window.Flush(time.Now())
 			requireOK(t, err)
@@ -89,10 +101,10 @@ func TestBrowserMediaChromium(t *testing.T) {
 			}
 			return menus
 		}
-		if len(read()) != 0 {
+		if len(read(t)) != 0 {
 			t.Fatal("A synthetic event opened the menu.")
 		}
-		press := func(y int) {
+		press := func(t *testing.T, y int) {
 			t.Helper()
 			data := fmt.Sprintf(
 				`{"type":"mouse","action":"mousePressed","x":12,"y":%d,"button":"right","buttons":2}`,
@@ -100,8 +112,8 @@ func TestBrowserMediaChromium(t *testing.T) {
 			)
 			requireOK(t, s.Handle(ctx, []byte(data)))
 		}
-		press(80)
-		if len(read()) != 0 {
+		press(t, 80)
+		if len(read(t)) != 0 {
 			t.Fatal("The page canceled the menu.")
 		}
 		check, err := m.Evaluate(ctx, agent, tab.TabID, EvaluateRequest{Expression: "window.cancelled"})
@@ -109,21 +121,68 @@ func TestBrowserMediaChromium(t *testing.T) {
 		if string(check.Value) != "1" {
 			t.Fatal("The page did not receive the right click.")
 		}
-		press(20)
-		menus := read()
+		press(t, 20)
+		menus := read(t)
 		if len(menus) != 1 || menus[0].Target != "link" || menus[0].URL != site.URL+"/target" ||
-			menus[0].ID == "" || s.tab.control.Observe() != before || before.Owner != agent.OwnerKey() {
+			menus[0].ID == "" || menus[0].LinkURL != "" || s.tab.control.Observe() != before || before.Owner != agent.OwnerKey() {
 			t.Fatalf("Unexpected menu or owner: %+v", menus)
 		}
-		press(140)
-		menus = read()
-		if len(menus) != 1 || menus[0].Target != "image" || menus[0].URL != site.URL+"/photo.png" {
-			t.Fatal("The image did not receive its own menu.")
-		}
-		raw, err := json.Marshal(menuRequest{Type: inputContextAction, ID: menus[0].ID, Action: menuSaveImage})
-		requireOK(t, err)
-		requireOK(t, s.Handle(ctx, raw))
-		expectMenuDownload(t, s, human, before, photo.Bytes())
+		t.Run("Should keep both addresses on a linked image", func(t *testing.T) {
+			press(t, 140)
+			items := read(t)
+			if len(items) != 1 || items[0].Target != "image" || items[0].URL != site.URL+"/photo.png" ||
+				items[0].LinkURL != site.URL+"/album" {
+				t.Fatal("The image or its enclosing link lost its address.")
+			}
+			raw, err := json.Marshal(menuRequest{Type: inputContextAction, ID: items[0].ID, Action: menuSaveImage})
+			requireOK(t, err)
+			requireOK(t, s.Handle(ctx, raw))
+			expectMenuDownload(t, s, human, before, photo.Bytes())
+		})
+		t.Run("Should use the frame under the pointer and respect its canceled event", func(t *testing.T) {
+			for _, frame := range []struct {
+				origin string
+				top    int
+			}{
+				{site.URL, 240}, {strings.Replace(site.URL, "127.0.0.1", "localhost", 1), 390},
+			} {
+				press(t, frame.top+80)
+				if len(read(t)) != 0 {
+					t.Fatal("The frame canceled the menu.")
+				}
+				press(t, frame.top+20)
+				items := read(t)
+				if len(items) != 1 || items[0].Target != "link" || items[0].URL != frame.origin+"/inside" ||
+					items[0].X != 12 || items[0].Y != float64(frame.top+20) {
+					t.Fatalf("Unexpected menu in frame at y=%d: %+v", frame.top, items)
+				}
+			}
+		})
+		t.Run("Should retain the field menu without its sensitive selection", func(t *testing.T) {
+			selectField := func() menuReport {
+				t.Helper()
+				_, err := m.Evaluate(
+					ctx,
+					agent,
+					tab.TabID,
+					EvaluateRequest{Expression: `(()=>{document.querySelector("input").select();return true})()`},
+				)
+				requireOK(t, err)
+				press(t, 206)
+				items := read(t)
+				if len(items) != 1 || items[0].Target != "field" {
+					t.Fatal("Missing field menu.")
+				}
+				return items[0]
+			}
+			if item := selectField(); !item.Selected || item.Text != "menu-private-value" {
+				t.Fatal("Missing initial selection.")
+			}
+			s.tab.values.Register("menu-private-value")
+			if item := selectField(); item.Selected || item.Text != "" {
+				t.Fatal("The menu disclosed a registered value.")
+			}
+		})
 	})
 	t.Run(
 		"Should apply the fill size and density before the first frame on both tabs of a profile",

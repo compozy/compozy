@@ -13,23 +13,39 @@ import (
 // images whose declared size fits, and check the actual size before storage.
 const menuImageLimit = 8 << 20
 
-func (t *liveTab) cachedMenuImage(ctx context.Context, address string) bool {
-	var tree struct {
-		FrameTree struct {
-			Resources []struct {
-				URL, Type, MimeType string
-				ContentSize         float64
-				Failed, Canceled    bool
-			}
-		}
+type menuResourceTree struct {
+	Frame     struct{ ID string }
+	Resources []struct {
+		URL, Type, MimeType string
+		ContentSize         float64
+		Failed, Canceled    bool
 	}
-	if err := t.driver.Call(ctx, "", 0, "Page.getResourceTree", nil, &tree); err != nil {
+	ChildFrames []menuResourceTree
+}
+
+func (t *liveTab) cachedMenuImage(ctx context.Context, session, frame, address string) bool {
+	var tree struct{ FrameTree menuResourceTree }
+	if err := t.driver.Call(ctx, session, 0, "Page.getResourceTree", nil, &tree); err != nil {
 		return false
 	}
-	for _, r := range tree.FrameTree.Resources {
-		if r.URL == address && r.Type == "Image" && strings.HasPrefix(r.MimeType, "image/") &&
-			r.MimeType != "image/svg+xml" &&
-			!r.Failed && !r.Canceled && r.ContentSize > 0 && r.ContentSize <= menuImageLimit {
+	return tree.FrameTree.containsImage(frame, address)
+}
+
+func (tree *menuResourceTree) containsImage(frame, address string) bool {
+	if tree.Frame.ID != frame {
+		for i := range tree.ChildFrames {
+			if tree.ChildFrames[i].containsImage(frame, address) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, r := range tree.Resources {
+		if r.URL != address || r.Type != "Image" || r.Failed || r.Canceled {
+			continue
+		}
+		raster := strings.HasPrefix(r.MimeType, "image/") && r.MimeType != "image/svg+xml"
+		if raster && r.ContentSize > 0 && r.ContentSize <= menuImageLimit {
 			return true
 		}
 	}
@@ -45,7 +61,7 @@ func (s *Stream) saveMenuImage(ctx context.Context, epoch uint64, id string) err
 		c.mu.Unlock()
 		return err
 	}
-	job := mediaTransfer{imageURL: m.image, frame: m.frame}
+	job := mediaTransfer{imageURL: m.image, frame: m.frame, session: m.session, document: m.document}
 	if !t.profile.Ephemeral && !c.page.gestures.agentActed {
 		job.cause = &pageCause{actor: v.actor, viewer: v, client: m.client, id: m.id, at: time.Now()}
 	}
@@ -54,7 +70,9 @@ func (s *Stream) saveMenuImage(ctx context.Context, epoch uint64, id string) err
 		return staleRef()
 	}
 	job.name = t.downloadName("", job.imageURL)
-	job.document = t.frameGeneration(job.frame)
+	if job.document != t.frameGeneration(job.frame) {
+		return staleRef()
+	}
 	job.generation = t.driver.DriverGeneration()
 	if !t.queueTransfer(job) {
 		return denied()
@@ -67,7 +85,7 @@ func (s *Stream) saveMenuImage(ctx context.Context, epoch uint64, id string) err
 func (t *liveTab) transferMenuImage(ctx context.Context, job mediaTransfer) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if !job.valid(t) || t.loginPinned() || !t.cachedMenuImage(ctx, job.imageURL) {
+	if !job.valid(t) || t.loginPinned() || !t.cachedMenuImage(ctx, job.session, job.frame, job.imageURL) {
 		return staleRef()
 	}
 	var body struct {
@@ -75,10 +93,10 @@ func (t *liveTab) transferMenuImage(ctx context.Context, job mediaTransfer) erro
 		Content       string
 	}
 	params := map[string]string{fieldFrameID: job.frame, fieldURL: job.imageURL}
-	if err := t.driver.Call(ctx, "", 0, "Page.getResourceContent", params, &body); err != nil {
+	if err := t.driver.Call(ctx, job.session, 0, "Page.getResourceContent", params, &body); err != nil {
 		return err
 	}
-	if !body.Base64Encoded || len(body.Content) == 0 ||
+	if !body.Base64Encoded || body.Content == "" ||
 		len(body.Content) > base64.StdEncoding.EncodedLen(menuImageLimit) ||
 		!job.valid(t) ||
 		t.loginPinned() {

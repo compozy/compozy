@@ -137,10 +137,11 @@ const (
 )
 
 type streamInput struct {
-	menu       *menuRequest
-	WindowsKey int    `json:"windowsVirtualKeyCode"`
-	Revision   uint64 `json:"revision"`
-	Generation uint64 `json:"generation"`
+	inputSession string
+	menu         *menuRequest
+	WindowsKey   int    `json:"windowsVirtualKeyCode"`
+	Revision     uint64 `json:"revision"`
+	Generation   uint64 `json:"generation"`
 	menuSelection
 	DialogAnswer
 	Query, Direction                              string
@@ -293,7 +294,7 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 			t.control.mu.Unlock()
 		}
 		t.control.streamGesture(s.viewer, epoch, kind, &msg)
-		err := t.dispatchInput(ctx, "", epoch, method, p)
+		err := t.dispatchInput(ctx, msg.inputSession, epoch, method, p)
 		if errors.Is(err, errInputOpenedDialog) {
 			return nil
 		}
