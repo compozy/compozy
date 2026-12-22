@@ -80,6 +80,7 @@ func (t *liveTab) viewLocked(ctx context.Context, a Actor) TabSnapshot {
 		origin := *out.Origin
 		out.Origin = &origin
 	}
+	out.Use = t.useLocked()
 	out.LastActivityAt = t.activity
 	out.MonitorPinned = t.watches.pinned()
 	out.State = "ready"
@@ -132,7 +133,7 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 		if !t.opening {
 			view := t.viewLocked(ctx, a)
 			m.mu.Unlock()
-			return view, nil
+			return m.labelTab(ctx, a, view), nil
 		}
 	}
 	dormant, found := m.dormant[id]

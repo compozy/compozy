@@ -128,7 +128,7 @@ func serverPage(profile string, rows []DevServerInfo, r ListRequest) (map[string
 }
 
 func (m *Manager) aggregateTabs(ctx context.Context, owners []Actor, r ListRequest) (TabPage, error) {
-	out := TabPage{Tabs: []TabSnapshot{}}
+	out := TabPage{Tabs: []TabSnapshot{}, Catalog: m.catalogCursor()}
 	if r.Limit == 0 {
 		r.Limit = 50
 	}
@@ -141,6 +141,9 @@ func (m *Manager) aggregateTabs(ctx context.Context, owners []Actor, r ListReque
 		if err != nil {
 			return TabPage{}, err
 		}
+		out.Awake += page.Awake
+		out.AgentsActive += page.AgentsActive
+		out.Audible += page.Audible
 		out.Total += page.Total
 		out.PendingLogins += page.PendingLogins
 		out.Tabs = append(out.Tabs, page.Tabs...)

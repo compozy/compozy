@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"slices"
-	"sort"
+
 	"sync"
 	"sync/atomic"
 	"time"
@@ -56,6 +56,7 @@ type Manager struct {
 }
 
 type liveTab struct {
+	agents            map[string]*agentActivity
 	incarnation       uint64
 	anchor            string
 	homeVersion       uint64 // Manager.mu protects the pending-open fence.
@@ -232,66 +233,6 @@ func (m *Manager) lookup(ctx context.Context, a Actor, id string) (*liveTab, err
 	return t, nil
 }
 
-func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, error) {
-	if err := m.authorize(ctx, a); err != nil {
-		return TabPage{}, err
-	}
-	if r.Limit < 0 || r.Limit > 100 {
-		return TabPage{}, invalidAction()
-	}
-	if r.Limit == 0 {
-		r.Limit = 50
-	}
-	if err := m.lockIndexed(ctx, a); err != nil {
-		return TabPage{}, err
-	}
-	defer m.mu.Unlock()
-	if m.removing[a.WorkspaceID] != "" {
-		return TabPage{}, denied()
-	}
-	ids, logins := m.listedTabsLocked(a)
-	page := TabPage{Tabs: []TabSnapshot{}, Total: len(ids), PendingLogins: logins}
-	if r.Cursor != "" {
-		ids = ids[sort.Search(len(ids), func(i int) bool { return ids[i] > r.Cursor }):]
-	}
-	for _, id := range ids[:min(len(ids), r.Limit)] {
-		if t := m.tabs[id]; t != nil && t.ready {
-			page.Tabs = append(page.Tabs, t.viewLocked(ctx, a))
-		} else {
-			page.Tabs = append(page.Tabs, m.dormant[id].snapshot(id, m.isLocalOperator(ctx, a)))
-		}
-	}
-	for i := range page.Tabs {
-		page.Tabs[i].WorkspaceID = a.WorkspaceID
-	}
-	if len(ids) > r.Limit {
-		page.NextCursor = ids[r.Limit-1]
-	}
-	return page, nil
-}
-
-func (m *Manager) listedTabsLocked(a Actor) ([]string, int) {
-	var ids []string
-	for id, t := range m.tabs {
-		if t.ready && t.same(a) {
-			ids = append(ids, id)
-		}
-	}
-	for id, d := range m.dormant {
-		if t := m.tabs[id]; (t == nil || t.opening) && d.listed(a) {
-			ids = append(ids, id)
-		}
-	}
-	slices.Sort(ids)
-	var logins int
-	for _, id := range ids {
-		if t := m.tabs[id]; t != nil && t.ready && t.control.Observe().LoginReqID != "" {
-			logins++
-		}
-	}
-	return ids, logins
-}
-
 func (t *liveTab) stop(ctx context.Context) error {
 	if t.lease != nil {
 		defer t.lease.Release(t.pageKey())
@@ -300,6 +241,7 @@ func (t *liveTab) stop(ctx context.Context) error {
 }
 
 func (t *liveTab) stopDriver(ctx context.Context) error {
+	t.stopActivity()
 	if t.cancel != nil {
 		t.cancel()
 		t.workers.Wait()

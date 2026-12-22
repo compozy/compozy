@@ -161,6 +161,9 @@ func (m *Manager) storePendingPlacement(ctx context.Context, t *liveTab, archive
 }
 
 func (m *Manager) opened(ctx context.Context, a Actor, v TabSnapshot, reveal, restore bool) {
+	if a.Kind == ActorAgent && !restore {
+		m.trackUse(a, v.TabID, opOpen, nil)()
+	}
 	m.publishCatalog(catalogUpsert(a, v.TabID, v.HomeSessionID))
 	if restore {
 		return

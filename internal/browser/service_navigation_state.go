@@ -38,6 +38,13 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 		return err
 	}
 	defer t.nav.save.Unlock()
+	// A late event from a retired driver must not overwrite a replacement.
+	m.mu.Lock()
+	current := m.tabs[t.id] == t
+	m.mu.Unlock()
+	if !current {
+		return nil
+	}
 
 	t.mu.Lock()
 	version := t.pageVersionLocked()
@@ -59,6 +66,13 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 
 	if err := m.writeTab(ctx, t, &info, failed, reason); err != nil {
 		return err
+	}
+	if reason != saveNewTab {
+		m.mu.Lock()
+		if m.tabs[t.id] == t && t.ready {
+			m.publishCatalog(catalogUpsert(t.owner, t.id, t.info.HomeSessionID))
+		}
+		m.mu.Unlock()
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
