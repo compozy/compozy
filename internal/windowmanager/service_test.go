@@ -11,13 +11,112 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 )
 
+type browserLinkTestRepository struct {
+	*MemoryRepository
+	lookup BrowserHomeLookup
+}
+
+func (r browserLinkTestRepository) BrowserLinkLookup(context.Context) BrowserHomeLookup {
+	return r.lookup
+}
+
 func TestCommandTransaction(t *testing.T) {
+	for _, tc := range []struct {
+		kind     string
+		navigate bool
+		activate *bool
+		focus    bool
+	}{
+		{kind: "agent", activate: new(true)},
+		{kind: "subagent", navigate: true},
+		{kind: "web", activate: new(false)},
+		{kind: "cmd_palette", focus: true},
+		{focus: true},
+	} {
+		t.Run("Should respect the session page focus policy for actor "+strconv.Quote(tc.kind), func(t *testing.T) {
+			t.Parallel()
+			const ws = GlobalDesktopWorkspaceID
+			repo := browserLinkTestRepository{
+				MemoryRepository: NewMemoryRepository(),
+				lookup: browserLookupFunc(func(owner, computer, page, session string) (BrowserHome, bool) {
+					if owner != "workspace-a" || computer != "" {
+						t.Fatalf("unexpected lookup for %s %s %s", owner, computer, page)
+					}
+					if page == "brw_work" {
+						return BrowserHome{Restorable: true}, true
+					}
+					return BrowserHome{SessionID: "team", Restorable: true}, true
+				}),
+			}
+			manager, err := NewService(repo, NewMemoryWorkspaceResolver(ws, "workspace-a"), nil, DefaultConfig())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := manager.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			client := registerTestClient(t, manager, ws, "operator")
+			page := func(id string) RouteIntent {
+				route := testRoute("/browser/" + id)
+				route.Search["workspace"] = encodeFixture(t, "workspace-a")
+				return route
+			}
+			before := executeTestCommand(t, manager, ws, &client.ClientID, OpenWindowCommand{Window: WindowSpec{
+				ID: "work", App: BrowserAppID, InstanceKey: new("workspace-a"), Route: page("brw_work"),
+			}})
+			request := CommandRequest{
+				WorkspaceID: ws, ClientID: &client.ClientID, ExpectedRevision: before.Snapshot.Revision,
+				Actor: Actor{Kind: tc.kind},
+				Payload: OpenWindowCommand{Activate: tc.activate, Window: WindowSpec{
+					App: BrowserAppID, InstanceKey: new("workspace-a"), Route: page("brw_link"),
+				}},
+			}
+			if tc.navigate {
+				request.Payload = NavigateWindowCommand{WindowID: "work", Route: page("brw_link")}
+			}
+			got, err := manager.Execute(t.Context(), request)
+			if err != nil || !got.Applied || got.Client == nil || len(got.Changes.WindowIDs) != 1 {
+				t.Fatalf("page link = %+v, error = %v", got, err)
+			}
+			linked := got.Snapshot.Windows[got.Changes.WindowIDs[0]]
+			if linked.Route.Pathname != "/browser/brw_link" ||
+				valueOrZero(linked.InstanceKey) != "workspace-a:session:team" ||
+				string(linked.Route.Search["workspace"]) != `"workspace-a"` ||
+				string(linked.Route.Search["session"]) != `"team"` {
+				t.Fatalf("link lost its owner: %+v", linked)
+			}
+			want := before.Snapshot.Windows["work"]
+			if tc.focus {
+				want = linked
+			}
+			if valueOrZero(got.Client.FocusedWindowID) != want.ID ||
+				got.Client.ActiveTab[want.DesktopID] != want.TabID ||
+				got.Snapshot.Desktops[0].ActiveTabID != want.TabID ||
+				got.Snapshot.Windows["work"].Route.Pathname != "/browser/brw_work" {
+				t.Fatalf("unexpected page or focus: %+v", got)
+			}
+			request.ExpectedRevision = got.Snapshot.Revision
+			request.Actor.Kind = "agent"
+			request.Payload = NavigateWindowCommand{WindowID: "work", Route: page("brw_other")}
+			again, err := manager.Execute(t.Context(), request)
+			if err != nil || again.Applied || again.Client == nil ||
+				valueOrZero(again.Client.FocusedWindowID) != want.ID ||
+				len(repo.Commits(ws)) != 2 ||
+				!reflect.DeepEqual(got.Snapshot, again.Snapshot) {
+				t.Fatalf("agent changed an existing Browser: %+v, error = %v", again, err)
+			}
+		})
+	}
+
 	// Invariant: retired public app inputs execute as canonical apps; service transaction suite owns command admission.
 	t.Run("Should reject unregistered apps before execute or preview mutates state", func(t *testing.T) {
 		t.Parallel()

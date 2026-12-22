@@ -50,6 +50,8 @@ type request struct {
 	mutation        bool
 	releaseForClose bool
 	releaseObserved bool
+	lateMetrics     func()
+	stopLate        func() bool
 }
 
 // CommandError excludes Chromium's message because it may contain page data.
@@ -121,6 +123,11 @@ func (c *Client) shutdown(err error) {
 			close(ch)
 		}
 		clear(c.subscribers)
+		for _, r := range c.pending {
+			if r.stopLate != nil {
+				r.stopLate()
+			}
+		}
 		clear(c.pending)
 		c.mu.Unlock()
 		c.closeErr = c.pipe.Close()
@@ -197,8 +204,14 @@ func (c *Client) read() {
 }
 
 func (c *Client) receive(m message) error {
+	var replay func()
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	defer func() {
+		c.mu.Unlock()
+		if replay != nil {
+			replay()
+		}
+	}()
 	if m.ID == 0 {
 		c.observeReleaseLocked(m.Event)
 		for ch := range c.subscribers {
@@ -215,6 +228,12 @@ func (c *Client) receive(m message) error {
 		return nil
 	}
 	delete(c.pending, m.ID)
+	if r.lateMetrics != nil {
+		if r.stopLate() && m.Error == nil {
+			replay = r.lateMetrics
+		}
+		return nil
+	}
 	res := response{result: m.Result}
 	if m.Error != nil {
 		res.err = &CommandError{method: r.method, code: m.Error.Code}
@@ -226,10 +245,11 @@ func (c *Client) receive(m message) error {
 	return nil
 }
 
-// Only a rejected page can finish its debugger release on an event. Keep
-// delivering the event normally. Fetch must hold the request until close.
+// Retire display notifications with their targets. Only a rejected page can
+// finish its debugger release on a Fetch event or detach.
 func (c *Client) observeReleaseLocked(e Event) {
 	sid := e.SessionID
+	release := true
 	switch e.Method {
 	case "Target.detachedFromTarget":
 		var detached struct{ SessionID string }
@@ -237,12 +257,21 @@ func (c *Client) observeReleaseLocked(e Event) {
 			return
 		}
 		sid = detached.SessionID
+	case "Inspector.targetCrashed", "Inspector.detached":
+		release = false
 	case "Fetch.requestPaused":
 	default:
 		return
 	}
-	for _, r := range c.pending {
-		if r.releaseForClose && sid != "" && r.session == sid {
+	for id, r := range c.pending {
+		if r.session != sid {
+			continue
+		}
+		if r.stopLate != nil && e.Method != "Fetch.requestPaused" {
+			r.stopLate()
+			delete(c.pending, id)
+		}
+		if release && r.releaseForClose && sid != "" {
 			r.releaseObserved = true
 			if r.frame == nil {
 				c.finishReleaseLocked(r)
@@ -368,12 +397,7 @@ func (s *Session) send(r *request, params, result any) error {
 	}
 	select {
 	case <-ctx.Done():
-		// A timed out mutation still belongs to the fence until Chromium acknowledges it.
-		if !r.mutation {
-			c.mu.Lock()
-			delete(c.pending, id)
-			c.mu.Unlock()
-		}
+		c.cancelRequest(r)
 		return ctx.Err()
 	case <-c.done:
 		if r.mutation {

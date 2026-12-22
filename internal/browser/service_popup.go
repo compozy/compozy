@@ -257,18 +257,7 @@ func (t *liveTab) detachPopup(child *popupPage) {
 }
 
 func (t *liveTab) retirePopup(reason CloseReason) {
-	m := t.manager
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if !m.closed && m.tabs[t.id] == t && t.ready {
-		m.cleanup.Go(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), popupTimeout)
-			defer cancel()
-			if err := m.closeTab(ctx, t, reason); err != nil && !errors.Is(err, missingTab()) {
-				slog.WarnContext(ctx, "Cannot close the popup.", fieldTabID, t.id)
-			}
-		})
-	}
+	t.retirePopupAt(reason, "")
 }
 
 // Chromium emits windowOpen before target attachment. Only a registered child has a usable tab ID.
@@ -427,13 +416,25 @@ func (p *popupPage) initializeDisplay(ctx context.Context) error {
 			return err
 		}
 		if err := t.resizeMediaLocked(ctx, view.Control.Epoch, box); err != nil {
+			if errors.Is(err, errInputOpenedDialog) {
+				// A popup can run its own script before a viewer reports a size.
+				state.box = box
+				state.deferred.metrics = true
+				state.deferred.theme = state.deferred.theme || view.ColorScheme != systemColorScheme
+				return nil
+			}
 			return err
 		}
 	}
 	if view.ColorScheme == systemColorScheme {
 		return nil
 	}
-	return t.applyTheme(ctx, view.Control.Epoch, view.ColorScheme)
+	err := t.applyTheme(ctx, view.Control.Epoch, view.ColorScheme)
+	if errors.Is(err, errInputOpenedDialog) {
+		state.deferred.theme = true
+		return nil
+	}
+	return err
 }
 
 func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {

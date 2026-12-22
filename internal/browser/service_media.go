@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 const (
@@ -40,6 +42,7 @@ type tabMedia struct {
 	dialogSession, authRequest string
 	inputSession               string
 	inputCancel                context.CancelCauseFunc
+	displayCancel              context.CancelCauseFunc
 	dialogReleases             []dialogRelease
 	download                   *VolatileDownload
 	downloadID, downloadName   string
@@ -242,12 +245,19 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		dialog.DocumentGen = t.media.document
 	}
 	t.media.answering = nil
+	resume := t.pageDialogLocked() && dialog == nil
 	t.info.PendingDialog = dialog
 	t.media.dialogReleases = nil
 	t.media.dialogSession = e.SessionID
 	t.media.authRequest = auth
+	if t.pageDialogLocked() && t.media.displayCancel != nil {
+		t.media.displayCancel(cdp.InterruptDisplay(t.media.life, t.lateDisplayReply))
+	}
 	if dialog != nil && auth == "" && t.media.inputCancel != nil && e.SessionID == t.media.inputSession {
 		t.media.inputCancel(errInputOpenedDialog)
+	}
+	if resume {
+		t.scheduleDisplayReplay(false, false)
 	}
 	t.mu.Unlock()
 	t.broadcastMedia(map[string]any{fieldType: actionDialog, actionDialog: dialog})
@@ -340,7 +350,9 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 			t.clearChooserLocked()
 		}
 	}
+	resume := false
 	if main {
+		resume = t.pageDialogLocked()
 		t.media.document++
 		t.media.windowOpen = nil
 		t.media.blockedPopups = nil
@@ -348,6 +360,9 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 		t.media.answering = nil
 		t.media.dialogReleases = nil
 		t.media.authRequest = ""
+	}
+	if resume {
+		t.scheduleDisplayReplay(false, false)
 	}
 	t.mu.Unlock()
 	return false, nil

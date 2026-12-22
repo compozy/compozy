@@ -22,21 +22,30 @@ export function useBrowserTabStream({
   onFrame,
   onEvent,
   onTabMissing,
+  onReconnect,
   display,
   paused = false,
   visible = false,
+  loading = false,
+  dialogOpen = false,
   enabled = true,
 }: Omit<BrowserWireOptions, "onStatus" | "wake"> & {
   paused?: boolean;
   /** The page is the selected page of a window on screen. */
   visible?: boolean;
+  /** The tab waits for its site. */
+  loading?: boolean;
+  /** A dialog of the page waits for an answer. */
+  dialogOpen?: boolean;
+  /** The stream is back. The events of the time without it are lost. */
+  onReconnect?: () => void;
   enabled?: boolean;
   display?: StreamDisplay;
 }) {
   const [status, setStatus] = useState<{ state: BrowserStreamState; reason?: string }>({
     state: "connecting",
   });
-  const [features, setFeatures] = useState<Omit<BrowserPageStream, "send">>();
+  const [features, setFeatures] = useState<Omit<BrowserPageStream, "send" | "connected">>();
   const client = useRef<BrowserWireClient | null>(null);
   const page = useContext(BrowserPageContext);
   const focused = page?.focused ?? false;
@@ -57,21 +66,33 @@ export function useBrowserTabStream({
     onEvent(message);
   });
   const tabMissing = useEffectEvent(() => onTabMissing?.());
+  const reconnected = useEffectEvent(() => onReconnect?.());
   const report = useEffectEvent((connection: BrowserWireClient) => {
+    connection.setLoading(loading);
+    connection.setDialogOpen(dialogOpen);
     connection.pause(document.hidden || paused);
     connection.setOnScreen(!document.hidden && visible, focused && documentInUse());
   });
   useEffect(() => {
     if (!enabled) return;
+    let started = false;
+    let lost = false;
     const connection = new BrowserWireClient({
       scope: { workspaceId, computerId, profile },
       tabId,
       readOnly,
-      onEvent: message => event(message),
+      onEvent: message => {
+        event(message);
+        if (!lost || message.type !== "control") return;
+        lost = false;
+        reconnected();
+      },
       onTabMissing: () => tabMissing(),
       onFrame: (jpeg, signal, viewport) => frame(jpeg, signal, viewport),
       onStatus: (state, reason) => {
         if (state === "connecting" || state === "reconnecting") setFeatures(undefined);
+        if (started && state !== "live" && state !== "degraded") lost = true;
+        started = true;
         setStatus(previous =>
           previous.state === state && previous.reason === reason ? previous : { state, reason }
         );
@@ -95,16 +116,17 @@ export function useBrowserTabStream({
   }, [workspaceId, computerId, profile, tabId, readOnly, enabled]);
   useEffect(() => {
     if (client.current) report(client.current);
-  }, [focused, paused, visible]);
+  }, [focused, paused, visible, loading, dialogOpen]);
   useEffect(() => {
     if (display) client.current?.setDisplay(display);
   }, [display, workspaceId, computerId, profile, tabId, readOnly, enabled]);
   const send = useCallback((input: BrowserWireInput) => client.current?.send(input) ?? false, []);
+  const connected = status.state !== "elsewhere" && status.state !== "error";
   useEffect(() => {
     if (!enabled || !features || !connect) return;
-    connect({ send, ...features });
+    connect({ send, connected, ...features });
     return () => connect(undefined);
-  }, [connect, enabled, send, features]);
+  }, [connect, connected, enabled, send, features]);
   return {
     ...status,
     send,

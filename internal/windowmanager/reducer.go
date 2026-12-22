@@ -72,7 +72,12 @@ func (r *reducer) reduceLifecycle(s *Snapshot, command Command) (bool, error) {
 	case OpenWindowCommand:
 		return r.openWindow(s, c)
 	case NavigateWindowCommand:
-		return r.navigateWindow(s, c)
+		changed, err := r.navigateWindow(s, c)
+		if err != nil || !c.activateTab {
+			return changed, err
+		}
+		activated, err := r.activateTab(s, ActivateTabCommand{WindowID: c.WindowID})
+		return changed || activated, err
 	case CloseWindowCommand:
 		return r.closeWindow(s, c)
 	case MoveWindowCommand:

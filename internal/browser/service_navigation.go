@@ -186,8 +186,9 @@ func (t *liveTab) navigationResult(
 	before, revision uint64,
 	err error,
 ) (NavigateResult, error) {
-	defer t.finishNavigation(revision, r.Readiness != readinessNone || err != nil)
-	if before != t.blockedCount() {
+	blocked := before != t.blockedCount()
+	defer t.finishNavigation(revision, r.Readiness != readinessNone || err != nil || blocked)
+	if blocked {
 		return result, navigationBlocked()
 	}
 	if err != nil {

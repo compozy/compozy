@@ -35211,6 +35211,12 @@
           },
           "tab_id": {
             "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
           }
         },
         "required": [

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useDocumentVisible } from "@/hooks/use-document-visible";
 import { browserQueries } from "../lib/query-options";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserTab } from "../types";
@@ -42,8 +43,13 @@ export function useSavedTab(app: BrowserWindowOptions, id: string) {
 }
 
 export function useLiveTab(app: BrowserWindowOptions, id: string, resuming: boolean) {
+  const documentVisible = useDocumentVisible();
+  const shown = documentVisible && app.visible !== false;
+  const options = browserQueries.tab(app, id);
   return useQuery({
-    ...browserQueries.tab(app, id),
+    ...options,
+    // A detail GET wakes a sleeping page. Off screen, a change waits until the page shows again.
+    enabled: query => options.enabled !== false && (shown || query.state.data === undefined),
     // Start can already have requested this exact tab before its window mounts.
     refetchOnMount: !resuming,
     retryOnMount: !resuming,

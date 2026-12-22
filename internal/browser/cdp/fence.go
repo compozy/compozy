@@ -10,6 +10,64 @@ import (
 
 var ErrControlLost = errors.New("browser_control_lost")
 
+var ErrDisplayInterrupted = errors.New("browser display update interrupted by a JavaScript dialog")
+
+type displayDialog struct {
+	afterClose func(func()) func() bool
+	replay     func(touch bool)
+}
+
+func (*displayDialog) Error() string { return ErrDisplayInterrupted.Error() }
+func (*displayDialog) Unwrap() error { return ErrDisplayInterrupted }
+
+// InterruptDisplay is the cancellation cause for an open JavaScript dialog.
+// Only the interrupted page can request a replay, and only while it lives.
+func InterruptDisplay(life context.Context, replay func(touch bool)) error {
+	return &displayDialog{
+		afterClose: func(f func()) func() bool { return context.AfterFunc(life, f) },
+		replay:     replay,
+	}
+}
+
+// Ordinary cancellation keeps the mutation in its takeover fence. A dialog
+// can release a metrics call, but Chromium can still apply it to this target.
+func (c *Client) cancelRequest(r *request) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pending[r.id] != r {
+		return
+	}
+	if !r.mutation {
+		delete(c.pending, r.id)
+		return
+	}
+	dialog, ok := errors.AsType[*displayDialog](context.Cause(r.ctx))
+	if !ok || !displayMetrics(r.method) {
+		return
+	}
+	r.scope.complete(r, &response{})
+	id, touch := r.id, r.method == "Emulation.setTouchEmulationEnabled"
+	// Retain only the session and notification, never the command or its caller.
+	late := &request{session: r.session, lateMetrics: func() { dialog.replay(touch) }}
+	c.pending[id] = late
+	late.stopLate = dialog.afterClose(func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		delete(c.pending, id)
+	})
+}
+
+func displayMetrics(method string) bool {
+	switch method {
+	case "Emulation.setDeviceMetricsOverride",
+		"Emulation.clearDeviceMetricsOverride",
+		"Emulation.setTouchEmulationEnabled":
+		return true
+	default:
+		return false
+	}
+}
+
 // The client mutex orders admission, replies and takeover within each page.
 type Session struct {
 	client                  *Client
@@ -37,10 +95,10 @@ func isMutation(method string) bool {
 		"DOM.focus", "DOM.scrollIntoViewIfNeeded", "DOM.setFileInputFiles",
 		"Page.navigate", "Page.navigateToHistoryEntry", "Page.reload",
 		"Page.handleJavaScriptDialog", "Page.setWebLifecycleState",
-		"Emulation.setDeviceMetricsOverride", "Emulation.setEmulatedMedia":
+		"Emulation.setEmulatedMedia":
 		return true
 	default:
-		return strings.HasPrefix(method, "Input.")
+		return displayMetrics(method) || strings.HasPrefix(method, "Input.")
 	}
 }
 

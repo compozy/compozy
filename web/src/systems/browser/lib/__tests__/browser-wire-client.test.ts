@@ -243,6 +243,40 @@ describe("BrowserWireClient", () => {
       unmount();
     }
   );
+  it("tells the window when another window takes the page and when the page returns", async () => {
+    const page = { ask: vi.fn(), download: vi.fn(), connect: vi.fn() };
+    const { result, unmount } = renderHook(
+      () =>
+        useBrowserTabStream({
+          scope: { workspaceId: "one", computerId: "local" },
+          tabId: "tab",
+          readOnly: false,
+          visible: true,
+          onFrame: vi.fn(),
+          onEvent: vi.fn(),
+        }),
+      {
+        wrapper: ({ children }: PropsWithChildren) =>
+          createElement(BrowserPageContext, { value: page }, children),
+      }
+    );
+    const attach = async (index: number) => {
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      act(() => {
+        TestSocket.sockets[index]?.onopen?.();
+        TestSocket.sockets[index]?.receive(onScreenFeatures);
+      });
+    };
+    await attach(0);
+    expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true }));
+    act(() => TestSocket.sockets[0]?.close(1000, "browser_tab_shown_elsewhere"));
+    expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ connected: false }));
+    act(() => result.current.showHere());
+    expect(page.connect).toHaveBeenLastCalledWith(undefined);
+    await attach(1);
+    expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true }));
+    unmount();
+  });
   it("keeps a measured pane paused until the first control, even after a visibility change", async () => {
     const wake = wakeSources();
     const { socket } = await connect({ wake });
@@ -579,6 +613,91 @@ describe("BrowserWireClient", () => {
     expect(onStatus).toHaveBeenCalledWith("reconnecting");
     await vi.advanceTimersByTimeAsync(400);
     expect(TestSocket.sockets).toHaveLength(2);
+  });
+  it("keeps an answered connection while the page loads, then waits for its picture", async () => {
+    const { socket, onStatus } = await connect();
+    socket?.receive(new ArrayBuffer(8));
+    await vi.advanceTimersByTimeAsync(0);
+    socket?.receive(JSON.stringify({ type: "navigation" }));
+    client.setLoading(true);
+    for (let probe = 0; probe < 3; probe++) {
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(socket?.messages.at(-1)).toEqual({ type: "probe" });
+      socket?.receive(new ArrayBuffer(0));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(onStatus).not.toHaveBeenCalledWith("reconnecting");
+
+    client.setLoading(false);
+    await vi.advanceTimersByTimeAsync(10000);
+    socket?.receive(new ArrayBuffer(0));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(onStatus).toHaveBeenLastCalledWith("reconnecting");
+  });
+  it("keeps an answered connection while a dialog is open, and sends the last size after it", async () => {
+    const { socket, onStatus } = await connect();
+    const display = { cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640 };
+    const features = JSON.stringify({ type: "control", features: ["display"] });
+    const sizes = (from?: TestSocket) =>
+      (from?.messages ?? []).flatMap(message =>
+        (message as { type: string }).type === "display"
+          ? [(message as { css_height: number }).css_height]
+          : []
+      );
+    client.setDisplay(display);
+    socket?.receive(features);
+    client.setDialogOpen(true);
+    client.setDisplay({ ...display, cssHeight: 140 });
+    client.setDisplay({ ...display, cssHeight: 120 });
+    expect(sizes(socket)).toEqual([160]);
+
+    socket?.close();
+    await vi.advanceTimersByTimeAsync(400);
+    const next = TestSocket.sockets[1];
+    next?.onopen?.();
+    next?.receive(features);
+    onStatus.mockClear();
+    for (let probe = 0; probe < 3; probe++) {
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(next?.messages.at(-1)).toEqual({ type: "probe" });
+      next?.receive(new ArrayBuffer(0));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(onStatus).not.toHaveBeenCalled();
+    expect(sizes(next)).toEqual([]);
+    client.setDialogOpen(false);
+    expect(sizes(next)).toEqual([120]);
+  });
+  it("connects a lost stream again only when its page is on screen", async () => {
+    const wake = wakeSources();
+    const { socket, onStatus } = await connect({ wake });
+    client.setOnScreen(true, false);
+    client.setOnScreen(false, false);
+    onStatus.mockClear();
+    socket?.close();
+    for (const name of ["focus", "online", "pageshow"]) wake.events.dispatchEvent(new Event(name));
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
+    expect(onStatus.mock.calls).toEqual([["connecting"]]);
+    client.setOnScreen(true, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(TestSocket.sockets).toHaveLength(2);
+
+    // The page leaves the screen before the retry of a loss that the operator saw.
+    TestSocket.sockets[1]?.close();
+    expect(onStatus).toHaveBeenLastCalledWith("reconnecting");
+    client.setOnScreen(false, false);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(TestSocket.sockets).toHaveLength(2);
+    client.setOnScreen(true, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(TestSocket.sockets).toHaveLength(3);
+  });
+  it("reconnects during a load when the probe has no answer", async () => {
+    const { onStatus } = await connect();
+    client.setLoading(true);
+    await vi.advanceTimersByTimeAsync(13000);
+    expect(onStatus).toHaveBeenLastCalledWith("reconnecting");
   });
   it("blocks operator inputs for a read ticket but accepts flow control", async () => {
     const { socket } = await connect({ readOnly: true });

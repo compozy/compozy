@@ -20232,6 +20232,8 @@ export interface components {
       artifact_url: string;
       screenshot_path: string;
       tab_id: string;
+      title?: string;
+      url?: string;
     };
     ScheduleSpec: {
       /** @enum {string} */

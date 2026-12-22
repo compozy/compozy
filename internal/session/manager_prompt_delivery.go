@@ -236,7 +236,7 @@ func (m *Manager) deliverPersistedPromptEvent(
 	if persisted.TurnID != turnID || !isPromptOutputEventType(persisted.Type) {
 		return false, false
 	}
-	event, err := transcript.UnmarshalAgentEvent(persisted.Content)
+	event, err := transcript.UnmarshalPromptEvent(persisted.Content)
 	if err != nil {
 		m.sessionLogger(session).ErrorContext(
 			ctx,

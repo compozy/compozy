@@ -283,7 +283,10 @@ func (t *liveTab) stopPage(ctx context.Context) error {
 	t.pageOnce.Do(func() {
 		t.stopActivity()
 		if t.cancel != nil {
+			// Serialize the final late-reply notification with worker shutdown.
+			t.media.viewport.replay.mu.Lock()
 			t.cancel()
+			t.media.viewport.replay.mu.Unlock()
 			t.workers.Wait()
 		}
 		if t.hub != nil {

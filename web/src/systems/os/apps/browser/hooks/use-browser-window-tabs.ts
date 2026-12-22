@@ -223,8 +223,34 @@ export function useBrowserWindowTabs({
   usePageSeen(scope, home && !journal ? browserHomeKey(home) : null, activeTabId, visible);
 
   const held = useRef<readonly BrowserTab[]>([]);
+  // Off screen the list gets no news, so it can still name a page that closed in the meantime.
+  // `tabId` is the page that the window left with, until the window shows another one.
+  const away = useRef<{ tabId?: string; readAt: number; asked?: boolean } | null>({
+    readAt: list.readAt,
+  });
   // The page on screen can close from anywhere: its agent, another client, its session.
   const followList = useEffectEvent(() => {
+    if (!visible) {
+      const tabId = away.current ? away.current.tabId : activeTabId;
+      away.current = { tabId, readAt: list.readAt };
+      return;
+    }
+    const absence = away.current;
+    if (absence && activeTabId !== absence.tabId) {
+      absence.tabId = undefined;
+      held.current = [];
+    }
+    if (!list.ready) return;
+    if (absence && absence.tabId === undefined) {
+      if (!activeTabId) return;
+      // A fresh cache starts no read, so ask for one. When it fails, the list at hand has to do.
+      if (list.readAt <= absence.readAt && (!absence.asked || list.reading)) {
+        if (!absence.asked && !list.reading) list.retry();
+        absence.asked = true;
+        return;
+      }
+    }
+    away.current = null;
     const before = held.current;
     held.current = tabs;
     // A page this window never listed is a link to a closed page. Its own view says so.
@@ -236,8 +262,8 @@ export function useBrowserWindowTabs({
     select(nextBrowserTab(previous, closed, activeTabId));
   });
   useEffect(() => {
-    if (list.ready) followList();
-  }, [activeTabId, list.ready, tabs]);
+    followList();
+  }, [activeTabId, list.readAt, list.reading, list.ready, tabs, visible]);
   useLinkedPageHome({ windowId, scope, home, partition, tabId: journal ? undefined : activeTabId });
 
   return {

@@ -313,6 +313,7 @@ describe("Browser start controller", () => {
     const { open, props } = start("installed", [], undefined, "global");
     const server = await screen.findByRole("button", { name: ":5173 · Vite" });
     expect(screen.getByText("ws_a")).toBeVisible();
+    expect(server).toHaveAccessibleDescription("ws_a Build storefront");
     await user.click(server);
     await waitFor(() => expect(props.onOpenTab).toHaveBeenCalledWith("new", "ws_a"));
     expect(open).toHaveBeenCalledWith(

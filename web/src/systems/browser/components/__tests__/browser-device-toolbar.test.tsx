@@ -228,6 +228,41 @@ describe("BrowserDeviceToolbar", () => {
       expect.objectContaining({ mode: "preset", preset_id: "iphone-14-pro-max" })
     );
   });
+  it("leaves Fill to the window that shows the page and sends its own size once on Show here", () => {
+    const props = measuredFill();
+    const page = (shown: boolean, width: number, height: number) => (
+      <BrowserDeviceToolbar
+        {...props}
+        zoom={100}
+        driving
+        shown={shown}
+        viewport={{ mode: "fill", width, height }}
+      />
+    );
+    const settle = () =>
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+    const { rerender } = render(page(true, 1280, 640));
+    settle();
+    expect(props.onResize).toHaveBeenCalledOnce();
+    // The other window takes the page before this size arrives, and then changes its own size.
+    for (const width of [1280, 1379, 1280, 800, 1379]) {
+      rerender(page(false, width, 640));
+      settle();
+    }
+    expect(props.onResize).toHaveBeenCalledOnce();
+    rerender(page(true, 1379, 640));
+    settle();
+    expect(props.onResize).toHaveBeenCalledTimes(2);
+    expect(props.onResize).toHaveBeenLastCalledWith(
+      { mode: "fill", width: 800, height: 400 },
+      expect.anything()
+    );
+    rerender(page(true, 800, 400));
+    settle();
+    expect(props.onResize).toHaveBeenCalledTimes(2);
+  });
   it("retries a failed Fill resize but leaves the agent viewport alone", () => {
     const props = measuredFill();
     const { onResize } = props;
@@ -499,6 +534,27 @@ describe("BrowserDeviceToolbar", () => {
       expect(send).toHaveBeenCalledTimes(2);
       expect(run).not.toHaveBeenCalled();
     });
+  });
+  it("moves the focus that the page already has to the keyboard input, and no other focus", () => {
+    const canvas = document.createElement("canvas");
+    canvas.tabIndex = 0;
+    const proxy = document.createElement("textarea");
+    const address = document.createElement("input");
+    document.body.append(canvas, proxy, address);
+    const install = () => installBrowserInput(canvas, viewport, () => true, proxy);
+    let dispose = () => {};
+    onTestFinished(() => {
+      dispose();
+      for (const el of [canvas, proxy, address]) el.remove();
+    });
+    address.focus();
+    dispose = install();
+    expect(address).toHaveFocus();
+    dispose();
+    canvas.focus();
+    expect(canvas).toHaveFocus();
+    dispose = install();
+    expect(proxy).toHaveFocus();
   });
   it("sends the click count of the system with each press and its release", () => {
     const canvas = document.createElement("canvas");

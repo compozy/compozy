@@ -16,7 +16,7 @@ func staticBrowserView(route RouteIntent) bool {
 }
 
 // ReconcileBrowserLayout changes the selected page without closing its Browser.
-func ReconcileBrowserLayout(snapshot Snapshot, lookup BrowserHomeLookup) (Snapshot, bool) {
+func ReconcileBrowserLayout(snapshot Snapshot, lookup BrowserHomeLookup, links BrowserLinks) (Snapshot, bool) {
 	homes := make(browserHomeCache)
 	resolve := func(w Window) (browserLocation, *BrowserHome) {
 		if w.App != BrowserAppID || w.Route.Pathname == browserJournalPath {
@@ -51,5 +51,16 @@ func ReconcileBrowserLayout(snapshot Snapshot, lookup BrowserHomeLookup) (Snapsh
 		w.InstanceKey = new(loc.instanceKey(path))
 		return true
 	}
-	return reconcileWindowBindings(snapshot, keep, repair)
+	// Only a current window can show a live link. History and closed entries
+	// can contain the same window ID and route, but always receive the normal repair.
+	repairCurrent := func(w *Window) bool {
+		if _, linked := links[w.ID]; linked {
+			loc, home := resolve(*w)
+			if links.retain(w.ID, loc, home) {
+				return false
+			}
+		}
+		return repair(w)
+	}
+	return reconcileWindowBindings(snapshot, keep, repairCurrent, repair)
 }

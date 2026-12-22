@@ -412,6 +412,25 @@ it("keeps a background page asleep while its window is hidden and wakes the same
   expect(open).not.toHaveBeenCalled();
 });
 
+it("reads a changed page again only when its window shows, because a read wakes a sleeping page", async () => {
+  const client = new QueryClient();
+  const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...tab, state: "ready" });
+  const view = (visible: boolean) => (
+    <QueryClientProvider client={client}>
+      <BrowserWindowApp {...app} focused={visible} visible={visible} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(true));
+  await screen.findByLabelText("Page");
+  rerender(view(false));
+  get.mockClear();
+  await act(() => client.invalidateQueries({ queryKey: browserKeys.tab(app, tab.tab_id) }));
+  expect(screen.getByLabelText("Page")).toBeInTheDocument();
+  expect(get).not.toHaveBeenCalled();
+  rerender(view(true));
+  await waitFor(() => expect(get).toHaveBeenCalledOnce());
+});
+
 it("routes address, find and close shortcuts only to the focused visible window", async () => {
   const client = new QueryClient();
   const onClose = vi.fn();
@@ -546,7 +565,7 @@ it("follows new console messages beyond the first page and returns to the previo
   await screen.findByText("Event 100");
 });
 
-function displayTab(current: BrowserTab) {
+function displayTab(current: BrowserTab, visible = true) {
   const client = new QueryClient();
   vi.spyOn(browserApi, "get").mockResolvedValue(current);
   return render(
@@ -554,7 +573,7 @@ function displayTab(current: BrowserTab) {
       <TopbarSlotProvider>
         <WindowTabLabel />
         <WindowToolbar />
-        <BrowserWindowApp {...app} windowTitle="Browser · Build" focused visible />
+        <BrowserWindowApp {...app} windowTitle="Browser · Build" focused visible={visible} />
       </TopbarSlotProvider>
     </QueryClientProvider>
   );
@@ -1121,6 +1140,7 @@ async function showFreePage() {
   });
   const get = vi.spyOn(browserApi, "get").mockResolvedValue(free);
   const opened = createDeferred<PageSocket>();
+  const sockets: PageSocket[] = [];
   class PageSocket {
     static OPEN = 1;
     readyState = 1;
@@ -1128,8 +1148,10 @@ async function showFreePage() {
     sent: { type: string; action?: string; css_height?: number }[] = [];
     onopen?: () => void;
     onmessage?: (event: { data: unknown }) => void;
+    onclose?: (event: { reason: string }) => void;
     close = vi.fn();
     constructor() {
+      sockets.push(this);
       opened.resolve(this);
     }
     send(raw: string) {
@@ -1156,12 +1178,17 @@ async function showFreePage() {
     socket.onmessage?.({ data: new ArrayBuffer(8) });
   });
   await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
-  const receive = (event: object) => act(() => socket.onmessage?.({ data: JSON.stringify(event) }));
+  const receive = (event: object) =>
+    act(async () => {
+      socket.onmessage?.({ data: JSON.stringify(event) });
+      // Query observers render in the next timer task.
+      await new Promise(resolve => setTimeout(resolve));
+    });
   const control = (event: { owner: string; epoch: number; driving?: boolean }) =>
     receive({ type: "control", ...tab.control, ...event });
   const input = () =>
     socket.sent.flatMap(({ type, action }) => (type === "mouse" || type === "key" ? [action] : []));
-  return { free, client, get, canvas, socket, receive, control, input };
+  return { free, client, get, canvas, socket, sockets, receive, control, input };
 }
 function pressPage(canvas: HTMLElement) {
   fireEvent.pointerDown(canvas, { button: 0, buttons: 1, pointerType: "mouse", pointerId: 1 });
@@ -1170,7 +1197,7 @@ function pressPage(canvas: HTMLElement) {
 it("keeps the first drag and the next keys of the press that takes a free page", async () => {
   const { get, canvas, control, input } = await showFreePage();
   pressPage(canvas);
-  control({ owner: "human:operator", epoch: 2, driving: true });
+  await control({ owner: "human:operator", epoch: 2, driving: true });
   expect(canvas).toHaveAttribute("tabindex", "0");
   fireEvent.pointerMove(canvas, { buttons: 1, clientX: 60, pointerId: 1 });
   fireEvent.pointerUp(canvas, { button: 0, buttons: 0, clientX: 60, pointerId: 1 });
@@ -1178,7 +1205,7 @@ it("keeps the first drag and the next keys of the press that takes a free page",
   expect(input()).toEqual(["mousePressed", "mouseMoved", "mouseReleased", "keyDown"]);
   expect(get).not.toHaveBeenCalled();
   // Another view of the same operator took the page.
-  control({ owner: "human:operator", epoch: 3, driving: false });
+  await control({ owner: "human:operator", epoch: 3, driving: false });
   expect(canvas).toHaveAttribute("tabindex", "-1");
 });
 it("keeps the keyboard on the page during a size change, until the page changes", async () => {
@@ -1189,7 +1216,7 @@ it("keeps the keyboard on the page during a size change, until the page changes"
     fireEvent.keyUp(proxy, { key, code: `Key${key.toUpperCase()}` });
   };
   pressPage(canvas);
-  control({ owner: "human:operator", epoch: 2, driving: true });
+  await control({ owner: "human:operator", epoch: 2, driving: true });
   fireEvent.pointerUp(canvas, { button: 0, buttons: 0, pointerId: 1 });
   // The control strip takes space from the page.
   vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
@@ -1205,14 +1232,43 @@ it("keeps the keyboard on the page during a size change, until the page changes"
   pressPage(canvas);
   const sent = ["mousePressed", "mouseReleased", "keyDown", "keyUp"];
   expect(input()).toEqual(sent);
-  receive({ type: "navigation" });
+  await receive({ type: "navigation" });
   type("b");
   expect(input()).toEqual(sent);
+});
+it("keeps a page dialog answerable without a picture and finds one that opened during a reconnect", async () => {
+  const { free, get, canvas, sockets } = await showFreePage();
+  get.mockResolvedValue({
+    ...free,
+    control: { ...free.control, owner: "human:operator", epoch: 2 },
+    viewer: { can_close: true, can_drive: true, driving: true },
+    pending_dialog: promptFixtures.dialog,
+  });
+  const answer = vi
+    .spyOn(browserApi, "answerDialog")
+    .mockRejectedValue(new BrowserApiError("Control changed.", 409, "browser_control_lost"));
+  act(() => sockets[0]?.onclose?.({ reason: "" }));
+  expect(screen.queryByRole("button", { name: "OK" })).toBeNull();
+  await waitFor(() => expect(sockets).toHaveLength(2));
+  act(() => {
+    sockets[1]?.onopen?.();
+    sockets[1]?.onmessage?.({
+      data: JSON.stringify({ type: "control", ...free.control, features: ["display"] }),
+    });
+  });
+  // The daemon sends no picture while the dialog is open.
+  await screen.findByRole("button", { name: "OK" });
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+
+  act(() => sockets[1]?.onclose?.({ reason: "" }));
+  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledOnce());
+  expect(answer.mock.calls[0]?.[2]).toMatchObject({ dialog_id: "dialog-1", accept: true });
 });
 it("waits for the tab when an older daemon does not name the viewer that drives", async () => {
   const { free, client, canvas, control, input } = await showFreePage();
   pressPage(canvas);
-  control({ owner: "human:operator", epoch: 2 });
+  await control({ owner: "human:operator", epoch: 2 });
   expect(canvas).toHaveAttribute("tabindex", "-1");
   expect(input()).toEqual(["mousePressed", "mouseReleased"]);
   act(() => {
@@ -1238,7 +1294,7 @@ it("reads the tab again when control changes during an older read", async () => 
   act(() => void client.invalidateQueries({ queryKey: key }));
   await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
   pressPage(canvas);
-  control({ owner: "human:operator", epoch: 2, driving: true });
+  await control({ owner: "human:operator", epoch: 2, driving: true });
   await act(async () => older.resolve(free));
   await waitFor(() => expect(client.getQueryData(key)).toEqual(driven));
   expect(get).toHaveBeenCalledTimes(2);
@@ -1639,7 +1695,7 @@ it("goes to a new page only in the client that clicked, and lists a blocked one"
 });
 
 it.each([true, false])("opens a link once with daemon opener support set to %s", async opener => {
-  shownPage.stream = { send: () => true, passive: true, menu: true, opener };
+  shownPage.stream = { send: () => true, connected: true, passive: true, menu: true, opener };
   const open = vi.spyOn(browserApi, "open").mockResolvedValue({ ...tab, tab_id: "brw_child" });
   displayTab({ ...tab, home_session_id: "team" });
   await screen.findByLabelText("Page");
@@ -1663,9 +1719,36 @@ it.each([true, false])("opens a link once with daemon opener support set to %s",
   else expect(request).not.toHaveProperty("opener_tab_id");
 });
 
+it.each([
+  { state: "has the stream of the page", connected: true, visible: true, sends: true },
+  { state: "lost the page to another window", connected: false, visible: true, sends: false },
+  { state: "is not on screen", connected: true, visible: false, sends: false },
+])("sends its Fill size: $sends, when the window $state", async ({ connected, visible, sends }) => {
+  shownPage.stream = { send: () => true, connected, passive: true, menu: true, opener: true };
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly report: (entries: object[]) => void) {}
+      observe() {
+        this.report([{ contentRect: { width: 1379, height: 640 } }]);
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+  const resize = vi.spyOn(browserApi, "resize").mockReturnValue(new Promise(() => {}));
+  displayTab(tab, visible);
+  await screen.findByLabelText("Page");
+  // Longer than the wait of the toolbar before it sends a size.
+  await act(() => new Promise(resolve => setTimeout(resolve, 250)));
+  expect(resize.mock.calls.map(([, , size]) => size)).toEqual(
+    sends ? [{ mode: "fill", width: 1379, height: 640 }] : []
+  );
+});
+
 it("scrolls, copies and opens the menu of a page that an agent drives (UT-028)", async () => {
   const send = vi.fn<BrowserPageStream["send"]>(() => true);
-  shownPage.stream = { send, passive: true, menu: true, opener: true };
+  shownPage.stream = { send, connected: true, passive: true, menu: true, opener: true };
   const control = vi.spyOn(browserApi, "control");
   displayTab({ ...tab, control: { ...tab.control, owner: "agent:review" } });
   const layer = await screen.findByRole("button", { name: /uses this page/ });

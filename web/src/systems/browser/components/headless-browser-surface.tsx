@@ -32,6 +32,7 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
     closePdf,
     redacted,
     canInput,
+    canAnswer,
     refresh,
     send,
     viewport,
@@ -74,11 +75,11 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
           onClose={closePdf}
         />
       )}
-      {canInput && (
+      {canAnswer && (
         <BrowserPagePrompts
           scope={scope}
           tab={{ ...tab, viewport }}
-          menu={menu}
+          menu={canInput ? menu : undefined}
           send={send}
           onRefresh={refresh}
           onFirstPress={props.onFirstPress}

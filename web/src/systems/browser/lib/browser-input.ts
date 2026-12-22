@@ -349,6 +349,8 @@ export function installBrowserInput(
   };
   const focus = () => proxy.focus({ preventScroll: true });
   el.addEventListener("focus", focus, { signal });
+  // Take control focuses the page before this input exists, and that focus event is over.
+  if (document.activeElement === el) focus();
   // The first press takes control and installs this input again, so only the focus ends the wait.
   const leave = () => {
     shell?.pageFirst.clear();

@@ -380,9 +380,11 @@ func TestSessionControl(t *testing.T) {
 			for range 3 {
 				requireOK(t, s.Handle(ctx, []byte(`{"type":"passive_action","action":"wheel","deltaY":5}`)))
 			}
+			missing := []byte(`{"type":"wheel","deltaY":7,"modifiers":1,"generation":2}`)
+			requireCode(t, s.Handle(ctx, missing), ErrorCodePermissionDenied)
 			for _, step := range []string{
 				`{"type":"wheel","deltaY":6,"modifiers":1}`,
-				`{"type":"wheel","deltaY":7,"modifiers":1,"generation":2}`,
+				`{"type":"wheel","deltaY":7,"modifiers":1,"revision":0,"generation":0}`,
 				`{"type":"wheel","deltaY":8}`,
 			} {
 				requireOK(t, s.Handle(ctx, []byte(step)))

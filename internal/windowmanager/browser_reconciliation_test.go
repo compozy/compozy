@@ -36,7 +36,7 @@ func TestReconcileBrowserViews(t *testing.T) {
 			t.Fatal("static views do not need a page lookup")
 			return BrowserHome{}, false
 		})
-		got, changed := ReconcileBrowserLayout(s, lookup)
+		got, changed := ReconcileBrowserLayout(s, lookup, nil)
 		if changed || !bytes.Equal(before, encodeFixture(t, got)) || !bytes.Equal(before, encodeFixture(t, s)) {
 			t.Fatalf("unexpected route bindings: %+v", got.Windows["w1"])
 		}
@@ -67,7 +67,7 @@ func TestReconcileBrowserViews(t *testing.T) {
 				}
 				return BrowserHome{}, true
 			})
-			got, changed := ReconcileBrowserLayout(s, lookup)
+			got, changed := ReconcileBrowserLayout(s, lookup, nil)
 			if !changed || !bytes.Equal(before, encodeFixture(t, s)) {
 				t.Fatal("reconciliation must update only the returned snapshot")
 			}
@@ -89,7 +89,7 @@ func TestReconcileBrowserViews(t *testing.T) {
 					t.Fatalf("retained browser view = %+v", state.Windows["w2"])
 				}
 			}
-			if _, changed := ReconcileBrowserLayout(got, lookup); changed {
+			if _, changed := ReconcileBrowserLayout(got, lookup, nil); changed {
 				t.Fatal("second reconciliation changed the snapshot")
 			}
 		})
@@ -114,7 +114,7 @@ func TestReconcileBrowserViews(t *testing.T) {
 			}
 			return BrowserHome{Restorable: true}, true
 		})
-		got, changed := ReconcileBrowserLayout(s, lookup)
+		got, changed := ReconcileBrowserLayout(s, lookup, nil)
 		if calls != 1 || changed || !bytes.Equal(before, encodeFixture(t, got)) {
 			t.Fatalf("lookups = %d, retained views = %+v", calls, got.Windows)
 		}
@@ -675,6 +675,43 @@ func TestBrowserLayoutHistory(t *testing.T) {
 
 func TestReconcileBrowserLayout(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain a closed link only in the window that received it", func(t *testing.T) {
+		t.Parallel()
+		const path = "/browser/brw_closed"
+		before := DefaultSnapshot(UserDesktopWorkspaceID)
+		addBrowserView(t, &before, 0, "original", path)
+		before.Desktops[0].ActiveTabID = before.Windows["original"].TabID
+		after := cloneSnapshot(before)
+		addBrowserView(t, &after, 0, "link", path)
+		lookup := browserLookupFunc(func(_, _, tab, _ string) (BrowserHome, bool) {
+			if tab == "brw_next" {
+				return BrowserHome{Restorable: true}, true
+			}
+			return BrowserHome{Closed: true, Life: 1, NextTabID: "brw_next"}, true
+		})
+		links := BrowserLinks(nil).AfterCommit(&before, &after, CommandWindowOpen, lookup)
+		got, changed := ReconcileBrowserLayout(after, lookup, links)
+		if !changed || got.Windows["original"].Route.Pathname != "/browser/brw_next" ||
+			got.Windows["link"].Route.Pathname != path {
+			t.Fatalf("closed link escaped its window: %+v", got.Windows)
+		}
+		for _, command := range []CommandID{CommandLayoutUndo, CommandLayoutRedo, CommandLayoutReplace} {
+			restored := links.AfterCommit(&after, &after, command, lookup)
+			got, changed := ReconcileBrowserLayout(after, lookup, restored)
+			if !changed || got.Windows["link"].Route.Pathname != "/browser/brw_next" {
+				t.Fatalf("%s preserved a live link: %+v", command, got.Windows)
+			}
+		}
+		next := cloneSnapshot(got)
+		w := next.Windows["link"]
+		w.Route = testRoute("/browser")
+		next.Windows[w.ID] = w
+		links = links.AfterCommit(&got, &next, CommandWindowNavigate, lookup)
+		if _, changed := ReconcileBrowserLayout(got, lookup, links); !changed {
+			t.Fatal("navigation left a closed link active")
+		}
+	})
+
 	t.Run("Should distinguish a closed page in history from a change to a current window", func(t *testing.T) {
 		t.Parallel()
 		s := DefaultSnapshot(UserDesktopWorkspaceID)
@@ -684,7 +721,7 @@ func TestReconcileBrowserLayout(t *testing.T) {
 		lookup := browserLookupFunc(func(_, _, _, _ string) (BrowserHome, bool) {
 			return BrowserHome{NextTabID: "brw_next"}, true
 		})
-		got, changed := ReconcileBrowserLayout(s, lookup)
+		got, changed := ReconcileBrowserLayout(s, lookup, nil)
 		if !changed || len(RepairedWindowIDs(s, got)) != 0 ||
 			got.History.Undo[0].Before.Windows["view"].Route.Pathname != "/browser/brw_next" {
 			t.Fatalf("history repair changed the current layout or missed the page: %+v", got)
@@ -735,7 +772,7 @@ func TestReconcileBrowserLayout(t *testing.T) {
 				}
 				return tc.home, true
 			})
-			got, changed := ReconcileBrowserLayout(s, lookup)
+			got, changed := ReconcileBrowserLayout(s, lookup, nil)
 			if !changed || !bytes.Equal(before, encodeFixture(t, s)) {
 				t.Fatal("reconciliation must change only the returned snapshot")
 			}
@@ -762,7 +799,7 @@ func TestReconcileBrowserLayout(t *testing.T) {
 					t.Fatalf("wrong selection: %+v", state)
 				}
 			}
-			if _, changed := ReconcileBrowserLayout(got, lookup); changed {
+			if _, changed := ReconcileBrowserLayout(got, lookup, nil); changed {
 				t.Fatal("reconciliation repeated the change")
 			}
 		})
@@ -788,6 +825,7 @@ func TestReconcileBrowserLayout(t *testing.T) {
 		if got, changed := ReconcileBrowserLayout(
 			s,
 			lookup,
+			nil,
 		); calls != 1 || changed ||
 			!bytes.Equal(before, encodeFixture(t, got)) {
 			t.Fatalf("lookup changed the snapshot: %+v", got)
