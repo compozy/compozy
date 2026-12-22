@@ -54,7 +54,9 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 14. Enter unsaved text. Record the tab ID, runtime, scroll position and `performance.timeOrigin`.
 15. Switch tabs, move the pane into a split, and move it to another window.
 16. Confirm that the recorded values and unsaved text remain unchanged.
-17. Restart the desktop app. Confirm that the restored page uses the desktop runtime and the same browser profile.
+17. Restart the desktop app with the page selected. Expect the page to respond or **Tab unavailable** with **Retry**.
+    If the page is unavailable, select **Retry**. Confirm that the same tab responds.
+    Verify that the restored page uses the desktop runtime and the same browser profile.
 18. Repeat with a remote viewer. Confirm that the remote viewer cannot activate a desktop guest on its own.
    - Restart with a saved desktop tab. Connect the desktop relay before a local viewer opens the tab.
    - Request the tab remotely with browser read access. Expect HTTP 403 and no new desktop guest.
