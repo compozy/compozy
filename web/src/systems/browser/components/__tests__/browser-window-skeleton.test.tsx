@@ -6,6 +6,7 @@ import * as api from "@/lib/api-client";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
+import { readAttachingView } from "../../lib/desktop-wake";
 import { browserQueries } from "../../lib/query-options";
 import { BrowserWindowApp } from "../browser-window-app";
 import { HeadlessBrowserSurface } from "../headless-browser-surface";
@@ -371,6 +372,8 @@ it.each([
   ["selected", "failed"],
   ["restored", "ready"],
   ["restored", "failed"],
+  ["late", "ready"],
+  ["late", "failed"],
 ])("mounts a %s page of the desktop app before its wake is %s", async (start, outcome) => {
   const opens = new Set<(data: Record<string, unknown>) => void>();
   const on = vi.fn<BrowserDesktopBridge["on"]>((event, handler) => {
@@ -388,23 +391,36 @@ it.each([
     .mockResolvedValueOnce({ ...saved, state: "attaching" });
   const client = new QueryClient();
   // The strip starts the wake when the operator selects the page.
-  if (start === "selected") void client.prefetchQuery(browserQueries.tab(app, saved.tab_id));
+  if (start !== "restored") void client.prefetchQuery(browserQueries.tab(app, saved.tab_id));
+  // The app asked for the page before its window mounted, and the shell read the view.
+  if (start === "late") await readAttachingView(client, app, saved.tab_id);
   render(
     <QueryClientProvider client={client}>
       <BrowserWindowApp {...app} focused visible />
     </QueryClientProvider>
   );
-  await waitFor(() => expect(get).toHaveBeenCalledOnce());
   const open = (tab_id: string) =>
     act(() => {
       for (const handler of opens) handler({ tab_id });
     });
-  open("brw_other");
-  expect(get).toHaveBeenCalledOnce();
-  expect(screen.queryByLabelText("Page")).toBeNull();
-
-  open(saved.tab_id);
+  if (start !== "late") {
+    await waitFor(() => expect(get).toHaveBeenCalledOnce());
+    open("brw_other");
+    expect(get).toHaveBeenCalledOnce();
+    expect(screen.queryByLabelText("Page")).toBeNull();
+    open(saved.tab_id);
+  }
   expect(await screen.findByLabelText("Page")).toHaveAttribute("data-interactive", "false");
+  // The daemon lists the page as asleep until its wake ends.
+  await act(async () => {
+    const pages = { pages: [browserTabPageFixture([saved])], pageParams: [""] };
+    const view = client.getQueryState(browserKeys.tab(app, saved.tab_id));
+    const updatedAt = (view?.dataUpdatedAt ?? 0) + 1;
+    client.setQueryData(browserKeys.tabList(app), pages, { updatedAt });
+    // Query observers render in the next timer task.
+    await new Promise(resolve => setTimeout(resolve));
+  });
+  expect(screen.getByLabelText("Page")).toHaveAttribute("data-interactive", "false");
   if (outcome === "ready") {
     wake.resolve({ ...saved, state: "ready" });
     await waitFor(() =>

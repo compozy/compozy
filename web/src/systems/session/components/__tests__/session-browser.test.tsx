@@ -9,6 +9,7 @@ import type { AgentIdentitySource } from "@/systems/agent/lib/agent-identity";
 import { AgentIdentityCatalogContext } from "@/systems/agent/lib/agent-identity-context";
 import {
   browserApi,
+  browserKeys,
   pendingBrowserAnnotationsStore,
   useBrowserLoginRequests,
   type BrowserLoginRequest,
@@ -392,6 +393,24 @@ describe("Session Browser controls", () => {
       outcome: "canceled",
     });
     expect(screen.queryByText(/Complete the CAPTCHA/)).toBeNull();
+  });
+
+  it("opens the window of a sleeping page before the read that wakes it ends", async () => {
+    vi.spyOn(browserApi, "pendingLogins").mockResolvedValue(
+      pendingLoginsFixture({ login, tab, agent: "Atlas" })
+    );
+    // The daemon ends this read only after a window hosts the page.
+    const get = vi.spyOn(browserApi, "get").mockReturnValue(new Promise(() => {}));
+    const { user, userOpen, client } = renderInShell(<SessionBrowserNeedsYouBanner {...props} />);
+    await user.click(await screen.findByRole("button", { name: "Open tab" }));
+    await waitFor(() => expect(get).toHaveBeenCalledOnce());
+    expect(userOpen).not.toHaveBeenCalled();
+    client.setQueryData(browserKeys.tab(scope, tab.tab_id), { ...tab, state: "attaching" });
+    await waitFor(() =>
+      expect(userOpen).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ route: browserRoute("/browser/brw_test") })
+      )
+    );
   });
 
   it("shows the face of the agent that asks, for the session and for its subagent", async () => {

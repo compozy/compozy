@@ -197,7 +197,13 @@ import {
 // The hook under test loads first. Behind another module of its cycle, it binds to the real
 // session system instead of the mock above.
 import { useDesktopChrome } from "../use-desktop-chrome";
-import { browserApi, browserKeys, browserTabKey, browserTabViewStore } from "@/systems/browser";
+import {
+  browserApi,
+  browserKeys,
+  browserQueries,
+  browserTabKey,
+  browserTabViewStore,
+} from "@/systems/browser";
 import { browserTabFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
 import type { OsShellHandle } from "../../contexts/os-shell-context";
 import type { OsDesktopRuntimeStore, OsWindow } from "../../lib/os-types";
@@ -214,10 +220,11 @@ import {
 import { useWindowScopePruning } from "../use-window-scope-pruning";
 import { createDeferred } from "@/test/event-recorder";
 
-function wrapper() {
-  const queryClient = new QueryClient({
+function wrapper(
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  })
+) {
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -1060,7 +1067,7 @@ describe("useBrowserTabOpens (UT-021)", () => {
   /** Lets an answer reach the hook, so a case that expects no change proves it. */
   const settle = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
 
-  function mount(windows: OsWindow[]) {
+  function mount(windows: OsWindow[], client?: QueryClient) {
     const openInBackground = vi.fn();
     const state = {
       windows: Object.fromEntries(windows.map(window => [window.id, window])),
@@ -1074,7 +1081,7 @@ describe("useBrowserTabOpens (UT-021)", () => {
     } as unknown as OsShellHandle;
     const { unmount } = renderHook(
       () => useBrowserTabOpens(shell, { profile: "yankee", enabled: true }),
-      { wrapper: wrapper() }
+      { wrapper: wrapper(client) }
     );
     return {
       openInBackground,
@@ -1133,6 +1140,27 @@ describe("useBrowserTabOpens (UT-021)", () => {
     expect(get).not.toHaveBeenCalled();
     expect(selected(browserWindow)).toBeUndefined();
     expect(openInBackground).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "no window shows it", pathname: "/browser/brw_shown" },
+    { name: "its window did not mount", pathname: "/browser/brw_new" },
+  ])("Should give a page that wakes its view when $name", async ({ pathname }) => {
+    const client = new QueryClient();
+    const page = browserQueries.tab({ workspaceId: "ws_a", profile: "yankee" }, "brw_new");
+    const view = browserTabFixture({ tab_id: "brw_new", state: "attaching" });
+    const wake = createDeferred<typeof view>();
+    vi.spyOn(browserApi, "get").mockReturnValueOnce(wake.promise).mockResolvedValueOnce(view);
+    const read = client.fetchQuery(page);
+    browserWindow = { ...browserWindow, route: { pathname, search: {} } };
+    const { receive, selected, openInBackground } = mount([browserWindow], client);
+    await receive();
+    await waitFor(() => expect(client.getQueryData(page.queryKey)?.state).toBe("attaching"));
+    expect(selected(browserWindow)).toBeUndefined();
+    expect(openInBackground).not.toHaveBeenCalled();
+    wake.resolve({ ...view, state: "ready" });
+    await read;
+    expect(client.getQueryData(page.queryKey)?.state).toBe("ready");
   });
 
   it.each([
