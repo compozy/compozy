@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 const resumeDebugger = "Runtime.runIfWaitingForDebugger"
@@ -24,6 +26,35 @@ func WithCloseTrace(ctx context.Context, trace func(sid, method string, start bo
 	return context.WithValue(ctx, closeTraceKey{}, trace)
 }
 
+func traceCloseCommand(ctx context.Context, id, method string, call func(context.Context) error) error {
+	trace, _ := ctx.Value(closeTraceKey{}).(func(string, string, bool, error))
+	if trace == nil {
+		return call(ctx)
+	}
+	trace(id, method, true, nil)
+	err := call(ctx)
+	trace(id, method, false, err)
+	return err
+}
+
+// ClosePageTarget handles a detach that the driver has not processed yet.
+// Chromium also reports invalid parameters for a target that refuses to close.
+// Confirm absence on the browser connection within the original deadline.
+func ClosePageTarget(ctx context.Context, page pageCaller, id string) error {
+	const closeMethod, infoMethod = "Target.closeTarget", "Target.getTargetInfo"
+	params := map[string]string{"targetId": id}
+	call := func(method string) error {
+		return traceCloseCommand(ctx, id, method, func(work context.Context) error {
+			return page.Call(work, "", 0, method, params, nil)
+		})
+	}
+	err := call(closeMethod)
+	if cdp.IsInvalidParams(err, closeMethod) && cdp.IsInvalidParams(call(infoMethod), infoMethod) {
+		return nil
+	}
+	return err
+}
+
 // ReleaseForClose resumes only a session that this driver owns.
 func (d *Driver) ReleaseForClose(ctx context.Context, sid string) error {
 	session, err := d.session(sid)
@@ -37,18 +68,10 @@ func (d *Driver) ReleaseForClose(ctx context.Context, sid string) error {
 // A failed guard forbids release. Neither a missing reply nor a failed guard
 // may consume the deadline for the browser's close command.
 func ClosePausedPage(ctx context.Context, page pageCaller, sid string, closeTarget func(context.Context) error) error {
-	trace, _ := ctx.Value(closeTraceKey{}).(func(string, string, bool, error))
 	run := func(method string, timeout time.Duration, call func(context.Context) error) error {
 		work, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		if trace != nil {
-			trace(sid, method, true, nil)
-		}
-		err := call(work)
-		if trace != nil {
-			trace(sid, method, false, err)
-		}
-		return err
+		return traceCloseCommand(work, sid, method, call)
 	}
 	guard := func(method string, params any) error {
 		return run(method, time.Second, func(work context.Context) error {
@@ -72,5 +95,7 @@ func ClosePausedPage(ctx context.Context, page pageCaller, sid string, closeTarg
 	if err != nil {
 		slog.DebugContext(ctx, "A rejected browser page did not finish its guarded release.")
 	}
-	return run("Target.closeTarget", 3*time.Second, closeTarget)
+	closeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return closeTarget(closeCtx)
 }

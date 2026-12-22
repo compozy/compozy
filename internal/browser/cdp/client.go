@@ -62,6 +62,13 @@ func (e *CommandError) Error() string {
 	return fmt.Sprintf("CDP %s failed with code %d", e.method, e.code)
 }
 
+// IsInvalidParams matches the command and protocol code without reading page data.
+func IsInvalidParams(err error, method string) bool {
+	const invalidParams = -32602
+	cmd, ok := errors.AsType[*CommandError](err)
+	return ok && cmd.method == method && cmd.code == invalidParams
+}
+
 type response struct {
 	result json.RawMessage
 	err    error

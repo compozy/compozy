@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"net"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -1500,6 +1502,68 @@ func TestBrowserService(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should keep the opener only when a rejected popup has already gone after detach", func(t *testing.T) {
+		t.Parallel()
+		for _, gone := range []bool{true, false} {
+			local, peer := net.Pipe()
+			client := cdp.New(local)
+			t.Cleanup(func() { requireOK(t, errors.Join(client.Close(), peer.Close())) })
+			requireOK(t, peer.SetDeadline(time.Now().Add(5*time.Second)))
+			life, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+			opener := &liveTab{id: "root", opening: true, cancel: cancel, watchDone: life.Done()}
+			opener.media.life = life
+			opener.manager = &Manager{tabs: map[string]*liveTab{opener.id: opener}}
+			page := mockPage{call: func(
+				ctx context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				if method == "Runtime.runIfWaitingForDebugger" {
+					return client.ReleaseForClose(ctx, sid)
+				}
+				return client.Call(ctx, sid, epoch, method, params, result)
+			}}
+			popup := &popupPage{PageDriver: page, opener: opener, sid: "child", target: "popup", waiting: true}
+			requireOK(t, popup.Close(life))
+			reader := bufio.NewReader(peer)
+			for _, method := range []string{"Fetch.enable", "Emulation.setScriptExecutionDisabled",
+				"Runtime.runIfWaitingForDebugger", "Target.closeTarget", "Target.getTargetInfo"} {
+				data, err := reader.ReadBytes(0)
+				requireOK(t, err)
+				var cmd struct {
+					ID                uint64
+					Method, SessionID string
+					Params            struct{ TargetID string }
+				}
+				requireOK(t, json.Unmarshal(data[:len(data)-1], &cmd))
+				if cmd.Method != method {
+					t.Fatalf("Got %s, want %s", cmd.Method, method)
+				}
+				if method == "Runtime.runIfWaitingForDebugger" {
+					// The pipe sees the detach before the driver updates its session map.
+					_, err = peer.Write(
+						[]byte(`{"method":"Target.detachedFromTarget","params":{"sessionId":"child"}}` + "\x00"),
+					)
+					requireOK(t, err)
+					continue
+				}
+				reply := `"result":{}`
+				if method == "Target.closeTarget" || method == "Target.getTargetInfo" {
+					if cmd.SessionID != "" || cmd.Params.TargetID != "popup" {
+						t.Fatal("The close or lookup addressed the wrong target.")
+					}
+					if method == "Target.closeTarget" || gone {
+						reply = `"error":{"code":-32602}`
+					}
+				}
+				_, err = fmt.Fprintf(peer, `{"id":%d,"sessionId":%q,%s}`+"\x00", cmd.ID, cmd.SessionID, reply)
+				requireOK(t, err)
+			}
+			opener.workers.Wait()
+			if opener.driverStopped() == gone {
+				t.Fatalf("Popup gone = %v, opener stopped = %v", gone, opener.driverStopped())
+			}
+		}
+	})
 	t.Run("Should let the opener process events during rejected popup cleanup", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

@@ -108,7 +108,7 @@ func (p *process) createPage(ctx context.Context, params map[string]any) (string
 }
 
 func (p *process) closeTarget(ctx context.Context, target string) error {
-	return p.client.Call(ctx, "", 0, "Target.closeTarget", map[string]string{"targetId": target}, nil)
+	return ClosePageTarget(ctx, p.client, target)
 }
 
 // Each driver receives its own CDP events. Only the process can reject a

@@ -137,11 +137,9 @@ func (p *popupPage) Close(ctx context.Context) error {
 		return nil
 	}
 	p.closed = true
-	waiting := p.waiting
-	p.mu.Unlock()
-	if waiting {
-		// The opener must route Fetch and detach while the child resumes.
-		// stopPage joins this work before it closes the shared driver.
+	if p.waiting {
+		// Register before runIfWaiting can observe closed and exit. That
+		// worker or the attaching event worker still holds the group open.
 		p.opener.workers.Go(func() {
 			err := headless.ClosePausedPage(context.WithoutCancel(ctx), p.targetDriver(), p.sid, p.closeTarget)
 			if err != nil && !errors.Is(err, os.ErrClosed) {
@@ -149,8 +147,10 @@ func (p *popupPage) Close(ctx context.Context) error {
 				p.opener.failEventWorker(p.opener.media.life)
 			}
 		})
+		p.mu.Unlock()
 		return nil
 	}
+	p.mu.Unlock()
 	err := p.closeTarget(ctx)
 	if errors.Is(err, os.ErrClosed) {
 		return nil
@@ -171,7 +171,7 @@ func (p *popupPage) closeTarget(ctx context.Context) error {
 	if page, ok := driver.(*headlessPage); ok {
 		return page.ClosePopup(ctx, p.sid, p.target)
 	}
-	return driver.Call(ctx, "", 0, "Target.closeTarget", map[string]string{"targetId": p.target}, nil)
+	return headless.ClosePageTarget(ctx, driver, p.target)
 }
 
 func (p *popupPage) runIfWaiting(ctx context.Context) error {

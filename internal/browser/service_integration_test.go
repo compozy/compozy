@@ -854,7 +854,7 @@ func TestBrowserInteractions(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		ctx = tracePopupClose(t, ctx)
+		ctx = tracePopupClose(ctx, t)
 		m, agent, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/" {
@@ -886,7 +886,7 @@ func TestBrowserInteractions(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		ctx = tracePopupClose(t, ctx)
+		ctx = tracePopupClose(ctx, t)
 		m, agent, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
@@ -1212,7 +1212,7 @@ func requirePageTargets(ctx context.Context, t *testing.T, tab *liveTab, want in
 	}
 }
 
-func tracePopupClose(t *testing.T, ctx context.Context) context.Context {
+func tracePopupClose(ctx context.Context, t *testing.T) context.Context {
 	t.Helper()
 	started := time.Now()
 	var mu sync.Mutex

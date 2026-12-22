@@ -300,17 +300,17 @@ func (d *Driver) ClosePopup(ctx context.Context, sid, target string) error {
 	if !owned {
 		return os.ErrClosed
 	}
-	err := d.proc.closeTarget(ctx, target)
+	if err := d.proc.closeTarget(ctx, target); err != nil {
+		// A session detach alone does not mean that the target has closed.
+		return err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.closed || d.sessions[sid] != target {
-		return os.ErrClosed
-	}
-	if err == nil {
+	if !d.closed && d.sessions[sid] == target {
 		// Keep routing events until detach, but do not dispose of this target twice.
 		d.sessions[sid] = ""
 	}
-	return err
+	return nil
 }
 
 func (d *Driver) dispose(ctx context.Context) error {
