@@ -191,14 +191,23 @@ class DesktopGuest {
       active.element.inert ||
       !!active.element.closest("[inert]");
     const focused = document.activeElement;
-    if (locked && focused instanceof HTMLElement && stage.contains(focused)) focused.blur();
+    const lostInput = this.#ready && !stage.inert;
+    const ownsFocus = focused instanceof HTMLElement && stage.contains(focused);
     stage.inert = locked;
+    // A hidden webview can retain native keyboard focus after DOM blur.
+    if (locked && ownsFocus) focused.blur();
+    if (locked && (lostInput || ownsFocus)) {
+      void this.#bridge.releaseFocus?.(this.#id).catch(() => {
+        // The window can close before Electron receives the request.
+      });
+    }
     stage.style.pointerEvents = locked ? "none" : "auto";
     if (!active || this.#failure) {
       if (document.fullscreenElement && stage.contains(document.fullscreenElement)) {
         void document.exitFullscreen().catch(() => undefined);
       }
       Object.assign(stage.style, {
+        visibility: "hidden",
         left: "-100000px",
         top: "0px",
         opacity: "0",
@@ -232,6 +241,7 @@ class DesktopGuest {
       bottom = Math.max(bottom, (rect.bottom - clip.bottom) / scaleY);
     }
     Object.assign(stage.style, {
+      visibility: "visible",
       left: rect.left + "px",
       top: rect.top + "px",
       width: width + "px",

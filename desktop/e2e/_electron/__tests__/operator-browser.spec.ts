@@ -9,6 +9,7 @@ import {
   focusProduct,
   openAgentConversation,
   prepareBrowserAgents,
+  typeAtFocus,
   waitForDesktopPages,
 } from "../browser-agents";
 import {
@@ -292,7 +293,16 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   const palette = product.getByTestId("os-command-palette");
   const osTabs = product.locator('[data-slot="os-tab"]');
   // This click and these keys follow the real focus, also into a frame of another site.
-  const clickIn = (id: string) => product.locator(`[data-browser-guest="${id}"] webview`).click();
+  const clickIn = async (id: string) => {
+    const guest = product.locator(`[data-browser-guest="${id}"] webview`);
+    await guest.click();
+    const target = await guest.evaluate(node => (node as Electron.WebviewTag).getWebContentsId());
+    await expect
+      .poll(() =>
+        desktop.app.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.id)
+      )
+      .toBe(target);
+  };
 
   for (const [id, pathname] of [
     [orders, "/orders"],
@@ -300,7 +310,7 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   ] as const) {
     await showDesktopPage(product, browser, id, pathname);
     await clickIn(id);
-    await pressCommand(product, "K");
+    await pressCommand(desktop, "K");
     await expect(palette).toBeVisible();
     await product.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
@@ -308,8 +318,15 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
 
   const osTabCount = await osTabs.count();
   await clickIn(ordersFrame);
-  await pressCommand(product, "T");
+  await pressCommand(desktop, "T");
   await expect(addressOf(browser)).toBeFocused();
+  const shell = await desktop.app.browserWindow(product);
+  const shellId = await shell.evaluate((target: Electron.BrowserWindow) => target.webContents.id);
+  await expect
+    .poll(() => desktop.app.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.id))
+    .toBe(shellId);
+  await typeAtFocus(desktop, "orders");
+  await expect(addressOf(browser)).toHaveValue("orders");
   await expect(activeTab(browser)).toHaveCount(0);
   await expect(stripTabs(browser)).toHaveCount(4);
   await expect(osTabs).toHaveCount(osTabCount);
@@ -320,12 +337,12 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   ] as const) {
     await showDesktopPage(product, browser, id, pathname);
     await clickIn(id);
-    await pressCommand(product, "K");
+    await pressCommand(desktop, "K");
     await expect(browserStripTab(browser, id)).toContainText("Own search");
     await expect(palette).toHaveCount(0);
   }
 
-  await pressCommand(product, "W");
+  await pressCommand(desktop, "W");
   await expect(browserStripTab(browser, search)).toHaveCount(0);
   await expect(browserStripTab(browser, searchFrame).getByRole("tab")).toHaveAttribute(
     "aria-selected",
@@ -333,7 +350,7 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   );
   await desktopPageOnScreen(product, searchFrame, "/search-frame");
   await clickIn(searchFrame);
-  await pressCommand(product, "T", { shift: true });
+  await pressCommand(desktop, "T", { shift: true });
   await expect(browserStripTab(browser, search).getByRole("tab")).toHaveAttribute(
     "aria-selected",
     "true"

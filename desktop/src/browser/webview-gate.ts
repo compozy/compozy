@@ -230,6 +230,12 @@ export function installWebviewGate(
       await relay.setDisplay(window, tab, fill, zoom);
     }
   );
+  product.ipc.handle("browser:release-focus", (event, tab: unknown) => {
+    if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab))
+      throw new Error("Browser focus change denied.");
+    const guest = relays.get(product)?.guestForWindow(window, tab);
+    if (guest?.isFocused() && window.isFocused()) product.focus();
+  });
   product.ipc.handle("browser:keymap", (event, keymap: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserKeymap(keymap))
       throw new Error("Browser keymap denied.");

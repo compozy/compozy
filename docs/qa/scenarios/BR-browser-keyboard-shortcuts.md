@@ -25,7 +25,9 @@ Verify that such a key does nothing new.
 **Shortcuts of CompozyOS**
 
 1. Open two pages in one Browser. Select a text field in the first page.
-2. Press Command+T. Verify that Start shows in the same Browser with the address field in focus, and that no desktop tab opens.
+2. Press Command+T. Verify that Start opens in the same Browser and the desktop tab count stays the same.
+   - Type `orders` without a click. Verify that the address field contains `orders`.
+   - Verify that the previous page received no text.
 3. Press Command+T again on Start. Verify that the address field keeps the focus and its text.
 4. Return to the page and click it. Press Command+W, then Command+Shift+T. Verify that the page closes and returns.
 5. On a Mac, press Option+Command+Right and Option+Command+Left. Verify the next and the previous page, also from Start.

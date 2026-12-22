@@ -19,6 +19,7 @@ export interface BrowserDesktopBridge {
   /** The id this app gives the daemon with its relay ticket. An older app does not tell it. */
   clientId?: () => Promise<string>;
   authorize: (tab: string) => Promise<{ src: string; partition: string }>;
+  releaseFocus?: (tab: string) => Promise<void>;
   setDisplay: (tab: string, fill: boolean, zoom: number) => Promise<void>;
   showDownload: (id: string) => Promise<void>;
   /** Puts a file that waits in the app in the Downloads folder. An older app keeps no file. */

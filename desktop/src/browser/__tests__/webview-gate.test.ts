@@ -330,6 +330,22 @@ describe("product webview gate", () => {
     await expect(save(f.event, left.id)).rejects.toThrow("unavailable");
   });
 
+  it("returns the keyboard only from the focused guest in the active window", async () => {
+    const f = await attachedGate();
+    const release = f.handlers.get("browser:release-focus")!;
+    expect(() => release({ ...f.event, senderFrame: {} }, approved.tab_id)).toThrow("denied");
+    release(f.event, "other");
+    f.window.isFocused.mockReturnValue(false);
+    release(f.event, approved.tab_id);
+    f.window.isFocused.mockReturnValue(true);
+    f.guest.isFocused.mockReturnValue(false);
+    release(f.event, approved.tab_id);
+    expect(f.product.focus).not.toHaveBeenCalled();
+    f.guest.isFocused.mockReturnValue(true);
+    release(f.event, approved.tab_id);
+    expect(f.product.focus).toHaveBeenCalledOnce();
+  });
+
   it("changes page zoom on the bound guest and retains it after navigation", async () => {
     const f = await attachedGate();
     const display = f.handlers.get("browser:display")!;

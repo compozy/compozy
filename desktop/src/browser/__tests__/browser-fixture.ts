@@ -62,6 +62,7 @@ export function electronFixture() {
   const product = Object.assign(new EventEmitter(), {
     id: grant.product_wc_id,
     mainFrame: { origin },
+    focus: vi.fn(),
     isDestroyed: vi.fn(() => false),
     send: vi.fn(),
     getZoomFactor: vi.fn(() => 1),
@@ -75,6 +76,7 @@ export function electronFixture() {
     webContents: product,
     isDestroyed: vi.fn(() => false),
     isVisible: vi.fn(() => true),
+    isFocused: vi.fn(() => true),
   });
   const guest = Object.assign(new EventEmitter(), {
     session,

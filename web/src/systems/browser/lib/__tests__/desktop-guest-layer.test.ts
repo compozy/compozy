@@ -41,6 +41,7 @@ it("removes focus and blocks native input during the agent turn without replacin
   const bridge: BrowserDesktopBridge = {
     authorize: vi.fn().mockResolvedValue({ src: "about:blank", partition: "guest" }),
     pick: vi.fn(),
+    releaseFocus: vi.fn().mockResolvedValue(undefined),
     setDisplay: vi.fn().mockResolvedValue(undefined),
     showDownload: vi.fn(),
     toggleDevTools: vi.fn(),
@@ -71,6 +72,7 @@ it("removes focus and blocks native input during the agent turn without replacin
   expect(guest).toHaveFocus();
   turn({ tab_id: "checkout", active: true });
   expect(guest).not.toHaveFocus();
+  expect(bridge.releaseFocus).toHaveBeenCalledExactlyOnceWith("checkout");
   expect(stage.inert).toBe(true);
   expect(stage.style.pointerEvents).toBe("none");
   turn({ tab_id: "checkout", active: false });

@@ -156,6 +156,10 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
       if (!validAttachReply(result, tab)) throw new Error("Browser authorization failed.");
       return { src: result.src, partition: result.partition };
     },
+    async releaseFocus(tab: string): Promise<void> {
+      if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");
+      await ipc.invoke("browser:release-focus", tab);
+    },
     async setDisplay(tab: string, fill: boolean, zoom: number) {
       if (!validBrowserID(tab) || typeof fill !== "boolean" || !validBrowserZoom(zoom))
         throw new TypeError("Invalid browser viewport.");
