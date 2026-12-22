@@ -35,6 +35,15 @@ jobs:
           fi
           echo "walks=$(printf '%s\n' $names | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
 
+  types:
+    name: Typecheck the walks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-bun
+      - run: bunx turbo run typecheck --filter=./web
+
   walk:
     name: Walk ${{ matrix.walk }}
     needs: list
