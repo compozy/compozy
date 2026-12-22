@@ -1,5 +1,3 @@
-import * as m from "@compozy/i18n/messages/session_actions";
-import { useLocale } from "@compozy/i18n/react";
 import { useSelector } from "@xstate/store-react";
 import { useState } from "react";
 import { toast } from "@compozy/ui";
@@ -36,7 +34,6 @@ export function useSessionBrowserActions({
   homeSessionId = sessionId,
   readOnly,
 }: SessionBrowserProps & { windowId: string }) {
-  const locale = useLocale();
   const { coordinator } = useOsShell();
   const { tabs } = useBrowserHomeTabs(scope, sessionId);
   // The daemon names the home on each tab. Without a tab, the session's own lineage does.
@@ -87,10 +84,6 @@ export function useSessionBrowserActions({
     else openBrowser();
   };
   return {
-    label:
-      shown === null
-        ? m.session_actions_open_browser_split({}, { locale })
-        : m.session_actions_close_browser_split({}, { locale }),
     split: shown !== null,
     /** The page on screen beside the session. */
     shownTabId: revealed ?? (shownWindow ? matchBrowserInstance(shownWindow.route.pathname) : null),

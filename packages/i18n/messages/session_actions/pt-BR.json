@@ -83,8 +83,6 @@
     "session_actions_not_a_nested_user_session": "não é uma sessão aninhada do usuário",
     "session_actions_cant_move_under_it": "não é possível mover para esta sessão",
     "session_actions_no_sessions_value": "Nenhuma sessão {value}",
-    "session_actions_close_browser_split": "Fechar navegador lado a lado",
-    "session_actions_open_browser_split": "Abrir navegador lado a lado",
     "session_actions_changes_moved_for_path": "as alterações em {path} mudaram",
     "session_actions_changes_are_not_loaded": "as alterações não foram carregadas",
     "session_actions_sensitive_contents_stay_hidden": "o conteúdo confidencial permanece oculto",

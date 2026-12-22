@@ -83,8 +83,6 @@
     "session_actions_not_a_nested_user_session": "not a nested user session",
     "session_actions_cant_move_under_it": "can't move under it",
     "session_actions_no_sessions_value": "No sessions {value}",
-    "session_actions_close_browser_split": "Close Browser split",
-    "session_actions_open_browser_split": "Open Browser split",
     "session_actions_changes_moved_for_path": "changes moved for {path}",
     "session_actions_changes_are_not_loaded": "changes are not loaded",
     "session_actions_sensitive_contents_stay_hidden": "sensitive contents stay hidden",
