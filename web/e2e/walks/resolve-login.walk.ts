@@ -45,6 +45,8 @@ const auditor = "browser-walk-auditor";
 const teal = "#0f766e";
 const compareReason = "It compares the staging checkout";
 const auditReason = "It reads the price list";
+/** The reason in Needs you and in a notification. The text of the agent is on the card and the page. */
+const needsYouReason = "Sign in to the browser";
 const actionLimit = 60_000;
 
 let site: BrowserTestSite;
@@ -86,6 +88,8 @@ const signInCard = (window: Locator, agent: string, entry: BrowserTestSite) =>
 const signInNotice = (window: Locator, agent: string) =>
   window.getByRole("region", { name: new RegExp(`^${agent} asked you to sign in`) });
 const doneButton = (browser: Locator) => browser.getByRole("button", { name: "Done signing in" });
+const needsYouRow = (needsYou: Locator, sessionId: string) =>
+  needsYou.getByTestId(`os-attention-session-${sessionId}`);
 const toastOf = (page: Page, name: string) =>
   page.getByTestId("os-attention-toast-needs-you").filter({ hasText: name });
 
@@ -202,12 +206,12 @@ test("two subagents", async ({ appPage, runtime, walk }) => {
   const needsYou = await openNeedsYou(appPage);
   await walk.observe(
     "Resolve 2 Needs you",
-    "Needs you has the name and the reason of each subagent.",
+    "Needs you has one row for each subagent with its name and the reason of the request.",
     appPage,
     async () => {
-      const list = needsYou.getByTestId("os-bell-needs-you");
-      for (const text of ["Checkout reviewer", compareReason, "Price auditor", auditReason]) {
-        await expect(list).toContainText(text);
+      for (const { name, sessionId } of [checkout, prices]) {
+        await expect(needsYouRow(needsYou, sessionId)).toContainText(name);
+        await expect(needsYouRow(needsYou, sessionId)).toContainText(needsYouReason);
       }
     }
   );
@@ -327,8 +331,8 @@ test("parent out of view", async ({ appPage, runtime, walk }) => {
       await expect(toast).toBeVisible();
       await expect(toastOf(appPage, "Price auditor")).toBeVisible();
       await appPage.locator('[data-sonner-toast][data-front="true"]').hover({ timeout: 3_000 });
-      await expect(toast).toContainText(compareReason);
-      await expect(toastOf(appPage, "Price auditor")).toContainText(auditReason);
+      await expect(toast).toContainText(needsYouReason);
+      await expect(toastOf(appPage, "Price auditor")).toContainText(needsYouReason);
     }
   );
 
@@ -518,8 +522,14 @@ test("single request", async ({ appPage, runtime, walk }) => {
   const browser = sessionBrowser(appPage, workspaceId, agent.sessionId);
 
   const needsYou = await openNeedsYou(appPage);
-  await walk.observe("Single 1 reason", "Needs you gives the reason of the request.", appPage, () =>
-    expect(needsYou.getByTestId("os-bell-needs-you")).toContainText(compareReason)
+  await walk.observe(
+    "Single 1 reason",
+    "Needs you gives the name of the session and the reason of the request.",
+    appPage,
+    async () => {
+      await expect(needsYouRow(needsYou, agent.sessionId)).toContainText(session);
+      await expect(needsYouRow(needsYou, agent.sessionId)).toContainText(needsYouReason);
+    }
   );
   await closeNeedsYou(appPage);
   const again = await agent.call("request_login", { tab_id: tabId, reason: auditReason });
@@ -618,7 +628,7 @@ test("single request", async ({ appPage, runtime, walk }) => {
       const { control } = await browserTab(runtime, workspaceId, tabId);
       expect(control.login_req_id ?? "").toBe("");
       await expect(needsYou).toBeVisible();
-      await expect(needsYou.getByTestId(`os-attention-session-${agent.sessionId}`)).toHaveCount(0);
+      await expect(needsYouRow(needsYou, agent.sessionId)).toHaveCount(0);
     }
   );
 });
@@ -772,7 +782,7 @@ test("projects and user", async ({ appPage, runtime, walk }) => {
   const user = agents.at(-1);
   if (!user) throw new Error("The walk has no User session.");
   await openNeedsYou(appPage);
-  await list.getByTestId(`os-attention-session-${user.sessionId}`).click();
+  await needsYouRow(needsYou, user.sessionId).click();
   await expect(user.window).toBeVisible();
   await user.window
     .locator('[data-slot="session-sign-in-list"]')
