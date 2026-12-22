@@ -5,7 +5,12 @@ import (
 	"slices"
 )
 
-const BrowserAppID = "browser"
+const (
+	BrowserAppID         = "browser"
+	browserStartPath     = "/browser"
+	browserJournalPath   = "/browser/journal"
+	browserSessionSearch = "session"
+)
 
 var browserTabRoute = regexp.MustCompile(`^/browser/(brw_[0-9a-z]+)$`)
 
@@ -47,7 +52,7 @@ func ReconcileBrowserWindows(snapshot Snapshot, restorable func(RouteIntent, str
 }
 
 func staticBrowserView(route RouteIntent) bool {
-	return route.Pathname == "/browser" || route.Pathname == "/browser/journal"
+	return route.Pathname == browserStartPath || route.Pathname == browserJournalPath
 }
 
 func unpinBrowserView(route RouteIntent) bool {
