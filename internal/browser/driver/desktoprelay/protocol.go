@@ -169,6 +169,17 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 			return err
 		}
 		return r.send(ctx, response)
+	case "open_tab_failed":
+		r.mu.Lock()
+		_, pending := r.bindings[pageKey{e.TabID, e.DriverGen}]
+		r.mu.Unlock()
+		if !pending {
+			return ErrStaleGuest
+		}
+		if r.callbacks.Notify != nil {
+			r.callbacks.Notify(e)
+		}
+		return nil
 	case "attached":
 		if err := r.attach(e); err != nil {
 			return err

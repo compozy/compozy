@@ -41,9 +41,8 @@ func (s *browserRelaySession) applyActivity(
 	if e.Audible != nil {
 		event.Audible = *e.Audible
 	}
-	if err := b.tab.Activity(ctx, event); err != nil {
-		return err
-	}
+	// An unload reply carries a snapshot, not a new input. Its waiter validates
+	// the client and document even if sleep has already stopped new activity.
 	if e.Type == "input_activity" && e.RequestID != "" {
 		b.unloadMu.Lock()
 		defer b.unloadMu.Unlock()
@@ -53,8 +52,9 @@ func (s *browserRelaySession) applyActivity(
 			default:
 			}
 		}
+		return nil
 	}
-	return nil
+	return b.tab.Activity(ctx, event)
 }
 
 func (p *browserDesktopPage) DesktopClient() string { return p.session.cfg.ClientID }

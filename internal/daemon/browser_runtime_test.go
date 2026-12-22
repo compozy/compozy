@@ -309,6 +309,30 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 
 func TestBrowserDesktopTransport(t *testing.T) {
 	t.Parallel()
+	t.Run("Should honor only a negotiated failure for the pending guest", func(t *testing.T) {
+		t.Parallel()
+		b := &browserRelayBinding{attached: make(chan error, 1)}
+		s := &browserRelaySession{tabs: map[relayPage]*browserRelayBinding{{"tab", 9}: b}}
+		failed := desktoprelay.Envelope{Type: "open_tab_failed", Cause: "app_minimized", TabID: "tab", DriverGen: 9}
+		s.notify(failed)
+		s.cfg.Capabilities = []string{"background_guest"}
+		failed.DriverGen = 8
+		s.notify(failed)
+		if len(b.attached) != 0 {
+			t.Fatal("An old app or retired guest canceled the pending open.")
+		}
+		failed.DriverGen = 9
+		s.notify(failed)
+		select {
+		case err := <-b.attached:
+			detail, ok := errors.AsType[*browser.Error](err)
+			if !ok || detail.Code != browser.ErrorCodeDesktopUnavailable || detail.Cause != "app_minimized" {
+				t.Fatalf("Attachment error = %v", err)
+			}
+		default:
+			t.Fatal("The pending open did not receive the failure.")
+		}
+	})
 	t.Run("Should refuse agent opens on an old app and preserve the old operator frame", func(t *testing.T) {
 		t.Parallel()
 		s := &browserRelaySession{tabs: make(map[relayPage]*browserRelayBinding)}

@@ -19,20 +19,19 @@ func (m *Manager) Reveal(ctx context.Context, a Actor, event RevealEvent) error 
 		m.mu.Unlock()
 		return missingTab()
 	}
-	home := t.snapshot().HomeSessionID
+	view := t.snapshot()
+	home, version, anchor := view.HomeSessionID, t.homeVersion, t.anchor
+	loop := t.owner.LoopRunID != "" && view.OpenerTabID == ""
 	m.mu.Unlock()
 	if event.HomeSessionID != "" && home != event.HomeSessionID {
 		return missingTab()
 	}
-	if home != "" && m.cfg.Sessions != nil {
-		scope := SessionScope{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
-		facts, err := m.cfg.Sessions.Describe(ctx, scope, []string{home})
-		if err != nil {
-			return err
-		}
-		if fact, ok := facts[home]; !ok || fact.Archived {
-			return missingTab()
-		}
+	fact, err := m.currentHome(ctx, actorScope(a), anchor, home, true, loop)
+	if err != nil {
+		return err
+	}
+	if fact.Archived || fact.ID != home {
+		return missingTab()
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -40,7 +39,7 @@ func (m *Manager) Reveal(ctx context.Context, a Actor, event RevealEvent) error 
 		return err
 	}
 	if m.tabs[t.id] != t || !t.ready || m.closed || m.removing[a.WorkspaceID] != "" ||
-		t.snapshot().HomeSessionID != home {
+		t.homeVersion != version || t.snapshot().HomeSessionID != home {
 		return missingTab()
 	}
 	age := event.TurnAge

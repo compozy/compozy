@@ -48,7 +48,7 @@ type browserRelayBinding struct {
 	unload     *unloadRequest
 	tab        browser.DesktopTab
 	generation uint64
-	attached   chan struct{}
+	attached   chan error
 	writerMu   sync.Mutex
 	writer     browser.ActorKind
 }
@@ -322,9 +322,23 @@ func (s *browserRelaySession) guard(ctx context.Context, e desktoprelay.Envelope
 
 func (s *browserRelaySession) notify(e desktoprelay.Envelope) {
 	switch e.Type {
-	case "attached":
+	case "attached", "open_tab_failed":
+		var err error
+		if e.Type == "open_tab_failed" {
+			if !s.backgroundGuests() {
+				return
+			}
+			cause := "attach_failed"
+			if e.Cause == "app_minimized" {
+				cause = e.Cause
+			}
+			err = browser.DesktopUnavailable(cause)
+		}
 		if b := s.binding(e.TabID, e.DriverGen); b != nil {
-			close(b.attached)
+			select {
+			case b.attached <- err:
+			default:
+			}
 		}
 	case "input_activity", "dependent_window", "audible", "gesture", "page_open":
 		if slices.Contains(s.cfg.Capabilities, activityCapability(e.Type)) {
@@ -365,12 +379,18 @@ func (d *browserDesktop) Open(ctx context.Context, tab browser.DesktopTab) (brow
 		s.mu.Unlock()
 		return nil, relayUnavailable()
 	}
-	b := &browserRelayBinding{tab: tab, generation: tab.Incarnation, attached: make(chan struct{})}
+	b := &browserRelayBinding{tab: tab, generation: tab.Incarnation, attached: make(chan error, 1)}
 	s.tabs[key] = b
 	s.mu.Unlock()
 	driver, err := s.attach(ctx, b)
 	if err != nil {
 		s.forget(b)
+		if detail, ok := errors.AsType[*browser.Error](
+			err,
+		); ok && detail.Code == browser.ErrorCodeDesktopUnavailable &&
+			detail.Cause != "" {
+			return nil, err
+		}
 		return nil, errors.Join(browser.DesktopUnavailable("attach_failed"), err)
 	}
 	p := &browserDesktopPage{Driver: driver, session: s, binding: b}
@@ -447,7 +467,10 @@ func (s *browserRelaySession) attach(
 		return nil, ctx.Err()
 	case <-s.socket.done:
 		return nil, relayUnavailable()
-	case <-b.attached:
+	case err := <-b.attached:
+		if err != nil {
+			return nil, err
+		}
 		return s.relay.BoundDriver(binding)
 	}
 }
