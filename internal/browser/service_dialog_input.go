@@ -107,7 +107,7 @@ func (m *tabMedia) queueRelease(r dialogRelease) {
 func (t *liveTab) deferTakeoverRelease(dialog *Dialog, method string, params map[string]any) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.info.PendingDialog != dialog {
+	if t.info.Runtime == RuntimeHeadless || t.info.PendingDialog != dialog {
 		return false
 	}
 	t.media.queueRelease(dialogRelease{method: method, params: params})
@@ -128,16 +128,19 @@ func (t *liveTab) pauseStreamInput(epoch uint64, method string, params map[strin
 	isRelease := method == cdpDispatchKeyEvent && params[fieldType] == cdpKeyUp ||
 		method == cdpDispatchMouseEvent && params[fieldType] == cdpMouseReleased
 	if isRelease {
+		if t.info.Runtime == RuntimeHeadless {
+			return false // CDP records the release against the held input at admission.
+		}
 		t.media.queueRelease(dialogRelease{epoch: epoch, method: method, params: params})
 	}
 	return true
 }
 
 // A compound action stops at the dialog. Keep only its matching release.
-func (t *liveTab) deferDialogRelease(session string, epoch uint64, method string, input any) {
+func (t *liveTab) deferDialogRelease(session string, epoch uint64, method string, input any) error {
 	params, ok := input.(map[string]any)
 	if !ok {
-		return
+		return nil
 	}
 	var release map[string]any
 	switch params[fieldType] {
@@ -148,7 +151,7 @@ func (t *liveTab) deferDialogRelease(session string, epoch uint64, method string
 		delete(release, "commands")
 	case cdpMousePressed, cdpMouseMoved:
 		if params["button"] != mouseButtonLeft {
-			return
+			return nil
 		}
 		release = maps.Clone(params)
 		release[fieldType] = cdpMouseReleased
@@ -156,13 +159,23 @@ func (t *liveTab) deferDialogRelease(session string, epoch uint64, method string
 			release["clickCount"] = 1
 		}
 	default:
-		return
+		return nil
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.info.PendingDialog != nil && t.media.dialogSession == session && t.media.authRequest == "" {
+	pending := t.info.PendingDialog != nil && t.media.dialogSession == session && t.media.authRequest == ""
+	headless := t.info.Runtime == RuntimeHeadless
+	if pending && !headless {
 		t.media.queueRelease(dialogRelease{epoch: epoch, method: method, params: release})
 	}
+	t.mu.Unlock()
+	if pending && headless {
+		ctx, cancel := context.WithTimeout(t.media.life, DrainTimeout)
+		defer cancel()
+		if err := t.driver.Call(ctx, session, epoch, method, release, nil); !errors.Is(err, cdp.ErrDialogPending) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (t *liveTab) answerPageDialog(
@@ -177,7 +190,7 @@ func (t *liveTab) answerPageDialog(
 	}
 	// The close event removes the dialog. Finish the answer and its releases
 	// together even if the caller disconnects after Chromium accepts the answer.
-	if len(releases) > 0 {
+	if len(releases) > 0 || t.snapshot().Runtime == RuntimeHeadless {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(t.media.life, 5*time.Second)
 		defer cancel()
