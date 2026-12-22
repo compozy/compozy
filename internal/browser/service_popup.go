@@ -245,10 +245,18 @@ func (t *liveTab) expectPopup(raw json.RawMessage) {
 		return
 	}
 	open := &windowOpen{address: event.URL, result: make(chan string, 1), cause: t.control.effect(effectPage, nil)}
+	// Chromium can reject a window without attaching a target. A request
+	// without a gesture already has a final decision if it has an address.
+	open.reported = open.cause == nil && open.address != ""
 	t.mu.Lock()
-	defer t.mu.Unlock()
+	open.document = t.media.document
 	t.popupResult = open.result
 	t.media.windowOpen = open
+	t.mu.Unlock()
+	if open.reported {
+		t.popupNotice(*open, "")
+		open.result <- ""
+	}
 }
 
 func (t *liveTab) pendingPopup() chan string {

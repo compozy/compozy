@@ -9,9 +9,11 @@ import (
 )
 
 type windowOpen struct {
-	cause   *pageCause
-	address string
-	result  chan string
+	reported bool
+	document uint64
+	cause    *pageCause
+	address  string
+	result   chan string
 }
 
 func (w windowOpen) actor() Actor {
@@ -23,11 +25,11 @@ func (w windowOpen) actor() Actor {
 
 func (t *liveTab) popupWindow(event pageEvent) windowOpen {
 	t.mu.Lock()
-	open := t.media.windowOpen
+	open, document := t.media.windowOpen, t.media.document
 	t.media.windowOpen = nil
 	t.mu.Unlock()
 	if open == nil {
-		open = &windowOpen{cause: t.control.effect(effectPage, nil)}
+		open = &windowOpen{document: document, cause: t.control.effect(effectPage, nil)}
 	}
 	if open.address == "" {
 		open.address = event.TargetInfo.URL
@@ -37,10 +39,13 @@ func (t *liveTab) popupWindow(event pageEvent) windowOpen {
 
 func (t *liveTab) resolvePopup(p *popupPage, id string) {
 	p.resolved.Do(func() {
+		if p.window.reported {
+			return
+		}
 		if result := p.window.result; result != nil {
 			result <- id
 		}
-		t.popupNotice(p.window.cause, p.window.address, id)
+		t.popupNotice(p.window, id)
 	})
 }
 

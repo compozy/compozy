@@ -34,7 +34,8 @@ type tabMedia struct {
 	viewport         ViewportState
 	pdf              PDFCache
 	annotation       mediaAnnotation
-	// t.mu protects pending input and volatile download state.
+	// t.mu protects pending input and notices for the current document.
+	blockedPopups              []string
 	chooser                    *mediaChooser
 	dialogSession, authRequest string
 	inputSession               string
@@ -79,6 +80,7 @@ func (t *liveTab) closeMedia() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.clearChooserLocked()
+	t.media.blockedPopups = nil
 	if t.media.download != nil {
 		err = errors.Join(err, t.media.download.Close())
 		t.media.download = nil
@@ -340,6 +342,8 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 	}
 	if main {
 		t.media.document++
+		t.media.windowOpen = nil
+		t.media.blockedPopups = nil
 		t.info.PendingDialog = nil
 		t.media.answering = nil
 		t.media.dialogReleases = nil

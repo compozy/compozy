@@ -440,7 +440,7 @@ func (t *liveTab) replayMedia(viewer *Viewer) error {
 			return err
 		}
 	}
-	return nil
+	return t.replayPopupsLocked(viewer)
 }
 
 // A closed private tab revokes outstanding readers without copying the download.
