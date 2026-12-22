@@ -140,7 +140,7 @@ gives the cause:
 | `object_format`          | The repository does not use SHA-1 objects.                         |
 | `line_endings`           | `core.autocrlf` is `true` or `core.eol` is `crlf`.                 |
 | `index_version`          | The new checkout does not use a supported Git index version 2.     |
-| `path_collision`         | Two paths name one file or directory on this volume.               |
+| `path_collision`         | Two paths differ only in case or Unicode form.                     |
 | `clone_failed`           | No file was shared, so Git wrote every file.                       |
 
 These reasons are not errors. The checkout is complete in each case.

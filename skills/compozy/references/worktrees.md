@@ -67,7 +67,7 @@ not shared. `du` counts the full size because it does not detect shared blocks.
 Each such creation logs `worktree child checkout ready` at INFO. `method` is `clone` (with
 `cloned_files` and `git_files`) or `git` (with `reason`): `disabled`, `unsupported_platform`,
 `unsupported_filesystem`, `donor_unavailable`, `sparse_checkout`, `object_format`, `line_endings`,
-`index_version`, `path_collision` (two paths name one file or directory on this volume) or
+`index_version`, `path_collision` (two paths differ only in case or Unicode form) or
 `clone_failed`. A reason is not a failure: Git completed the checkout. Turn sharing off with
 `worktrees.clone_child_checkouts = false`.
 
