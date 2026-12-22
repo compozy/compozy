@@ -49,11 +49,25 @@ export function BrowserAddressCombobox({
 }: BrowserAddressComboboxProps) {
   const locale = useLocale();
   const errorId = useId();
-  const address = useBrowserAddress(
+  const {
+    frame,
+    items,
+    active,
+    listed,
+    message,
+    invalid,
+    choose,
+    correct,
+    select,
+    activeRef,
+    listRef,
+    input: fieldProps,
+    focus,
+    blur,
+  } = useBrowserAddress(
     { value, onValueChange, sources, searchUrl, onNavigate, onOpenTab, blurOnDone, onEscape },
     !inputProps.readOnly && !inputProps.disabled
   );
-  const { listed, message } = address;
   const input = (
     <InputGroupInput
       role="combobox"
@@ -65,16 +79,16 @@ export function BrowserAddressCombobox({
       spellCheck={false}
       placeholder={m.browser_search_or_enter_an_address({}, { locale })}
       {...inputProps}
-      {...address.input}
+      {...fieldProps}
       value={value}
-      aria-invalid={address.invalid || ariaInvalid}
+      aria-invalid={invalid || ariaInvalid}
       aria-describedby={message ? errorId : describedBy}
       onFocus={event => {
-        address.focus();
+        focus();
         onFocus?.(event);
       }}
       onBlur={event => {
-        address.blur();
+        blur();
         onBlur?.(event);
       }}
     />
@@ -85,12 +99,12 @@ export function BrowserAddressCombobox({
       shouldFilter={false}
       vimBindings={false}
       loop
-      value={address.active ?? ""}
-      onValueChange={address.select}
+      value={active ?? ""}
+      onValueChange={select}
       label={m.browser_address({}, { locale })}
       className="h-auto min-w-0 flex-1 overflow-visible bg-transparent p-0"
     >
-      <InputGroup ref={address.frame} className={cn("bg-sunken", groupClassName)}>
+      <InputGroup ref={frame} className={cn("bg-sunken", groupClassName)}>
         {leading}
         {tooltip ? (
           <Tooltip disabled={listed || Boolean(message)}>
@@ -104,7 +118,7 @@ export function BrowserAddressCombobox({
       </InputGroup>
       <Popover open={listed || Boolean(message)}>
         <PopoverContent
-          anchor={address.frame}
+          anchor={frame}
           align="start"
           role="presentation"
           initialFocus={false}
@@ -118,15 +132,15 @@ export function BrowserAddressCombobox({
         >
           {listed && (
             <BrowserAddressSuggestions
-              items={address.items}
-              active={address.active}
-              activeRef={address.activeRef}
-              listRef={address.listRef}
-              onChoose={address.choose}
+              items={items}
+              active={active}
+              activeRef={activeRef}
+              listRef={listRef}
+              onChoose={choose}
             />
           )}
           {!listed && message && (
-            <BrowserAddressError id={errorId} message={message} onEdit={address.correct} />
+            <BrowserAddressError id={errorId} message={message} onEdit={correct} />
           )}
         </PopoverContent>
       </Popover>

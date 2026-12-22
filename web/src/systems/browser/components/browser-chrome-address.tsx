@@ -13,21 +13,37 @@ import { ShieldCheck } from "@compozy/ui/icons";
 import { emptyAddressSources } from "../lib/browser-address-suggestions";
 import { fixedBrowserShortcuts } from "../lib/browser-shortcut-labels";
 import { BrowserAddressCombobox } from "./browser-address-combobox";
-import { BrowserBlockedPopups } from "./browser-blocked-popups";
+import { BrowserBlockedPopups, type BlockedPopup } from "./browser-blocked-popups";
 import type { BrowserChromeBarProps } from "./browser-chrome-bar";
 import { BrowserSiteIcon } from "./browser-site-icon";
 
 const ignore = () => undefined;
+const noPopups: readonly BlockedPopup[] = [];
 
 /** The address of the open page. A draft lives only while the field has the focus. */
-export function BrowserChromeAddress(props: BrowserChromeBarProps) {
+export function BrowserChromeAddress({
+  url,
+  locked,
+  zoom,
+  viewer,
+  incognito,
+  favicon,
+  addressRef,
+  places = emptyAddressSources,
+  searchUrl,
+  popups = noPopups,
+  shortcuts = fixedBrowserShortcuts,
+  navigate,
+  setZoom,
+  onOpenTab = ignore,
+  onOpenPopup,
+}: BrowserChromeBarProps) {
   const locale = useLocale();
 
-  const { url, locked, zoom, shortcuts = fixedBrowserShortcuts } = props;
   const [draft, setDraft] = useState<string>();
   return (
     <BrowserAddressCombobox
-      ref={props.addressRef}
+      ref={addressRef}
       data-browser-address=""
       aria-keyshortcuts="Meta+L Control+L"
       blurOnDone
@@ -39,21 +55,21 @@ export function BrowserChromeAddress(props: BrowserChromeBarProps) {
       }
       value={draft ?? url}
       onValueChange={setDraft}
-      sources={props.places ?? emptyAddressSources}
-      searchUrl={props.searchUrl}
+      sources={places}
+      searchUrl={searchUrl}
       readOnly={locked}
-      groupClassName={props.incognito ? "bg-info-tint" : undefined}
+      groupClassName={incognito ? "bg-info-tint" : undefined}
       onFocus={event => {
         setDraft(event.target.value);
         event.target.select();
       }}
       onBlur={() => setDraft(undefined)}
       onEscape={() => setDraft(url)}
-      onNavigate={props.navigate}
-      onOpenTab={props.onOpenTab ?? ignore}
+      onNavigate={navigate}
+      onOpenTab={onOpenTab}
       leading={
         <InputGroupAddon>
-          {props.incognito ? <ShieldCheck /> : <BrowserSiteIcon src={props.favicon} />}
+          {incognito ? <ShieldCheck /> : <BrowserSiteIcon src={favicon} />}
         </InputGroupAddon>
       }
       trailing={
@@ -67,7 +83,7 @@ export function BrowserChromeAddress(props: BrowserChromeBarProps) {
                       size="xs"
                       aria-label={m.browser_reset_zoom({}, { locale })}
                       disabled={locked}
-                      onClick={() => props.setZoom(100)}
+                      onClick={() => setZoom(100)}
                     />
                   }
                 >
@@ -80,12 +96,8 @@ export function BrowserChromeAddress(props: BrowserChromeBarProps) {
               </Tooltip>
             </InputGroupAddon>
           )}
-          {props.onOpenPopup && (
-            <BrowserBlockedPopups
-              items={props.popups ?? []}
-              disabled={props.viewer}
-              onOpen={props.onOpenPopup}
-            />
+          {onOpenPopup && (
+            <BrowserBlockedPopups items={popups} disabled={viewer} onOpen={onOpenPopup} />
           )}
         </>
       }
