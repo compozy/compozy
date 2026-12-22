@@ -807,6 +807,18 @@ func TestBrowserSessionBoot(t *testing.T) {
 	) {
 		t.Fatalf("unresolved layout = %v", err)
 	}
+	// The previous home is still present on disk. A failed read of its
+	// anchor cannot make that home authoritative for the layout migration.
+	sessions := state.sessions
+	state.sessions = &fakeSessionManager{infos: []*session.Info{parent, child}}
+	state.registry = browserSessionRegistry{retained: leaf.ID}
+	stale := get("brw_moved")
+	boot()
+	if stale != get("brw_moved") || read(statekeys.Snapshot(profile)).Rev != before.Rev {
+		t.Fatal("a failed session read changed the tab or the saved layout")
+	}
+	state.sessions = sessions
+	state.registry = browserSessionRegistry{}
 	for _, key := range []string{statekeys.BrowserLayout(profile), statekeys.BrowserLayoutBackup(profile)} {
 		if _, err := f.engine.Get(
 			ctx,

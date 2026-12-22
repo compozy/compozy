@@ -123,13 +123,9 @@ func (d *Daemon) indexBrowserWorkspace(
 	if err != nil {
 		return nil, err
 	}
-	if err := s.browser.ReconcileBrowserHomes(ctx, scope); err != nil {
-		// A session lookup failure can leave other pages available for this boot.
-		s.logger.WarnContext(ctx, "Cannot resolve all Browser homes", "workspace_id", scope.WorkspaceID,
-			"profile_id", scope.ProfileID, "error", err)
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
+	homeErr := s.browser.ReconcileBrowserHomes(ctx, scope)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	actor := browser.Actor{
 		Kind:        browser.ActorSystem,
@@ -141,12 +137,15 @@ func (d *Daemon) indexBrowserWorkspace(
 	if err != nil {
 		return nil, err
 	}
-	if err := s.browser.ReconcileWorkspace(
+	restoreErr := s.browser.ReconcileWorkspace(
 		ctx,
 		actor,
 		func() (map[string]bool, error) { return nil, nil },
 		s.browserLoopRunLive(ctx, scope.ProfileID, string(loopWorkspace)),
-	); err != nil {
+	)
+	// Keep the readable pages available. A stored home can be stale after a
+	// failed lineage read, so it cannot authorize a permanent layout rewrite.
+	if err := errors.Join(homeErr, restoreErr); err != nil {
 		return nil, err
 	}
 	return s.browserLayoutIndex(ctx, scope.ProfileID, scope.WorkspaceID)
