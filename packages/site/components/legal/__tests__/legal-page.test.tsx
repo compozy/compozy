@@ -103,11 +103,21 @@ describe("LegalPage", () => {
   });
 
   it("renders Refund Policy with the 14-day refund window and account-deletion rules", () => {
-    render(<LegalPage docId="refunds" />);
+    const { unmount } = render(<LegalPage docId="refunds" />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Refund Policy" })).toBeDefined();
     expect(screen.getByText(/full refund on request within 14 days/)).toBeDefined();
     expect(screen.getByText(/An active Pro subscription never blocks you/)).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "reportaproblem.apple.com" }).getAttribute("href")
+    ).toBe("https://reportaproblem.apple.com");
+    unmount();
+
+    render(
+      <LocaleProvider locale="pt-BR">
+        <LegalPage docId="refunds" locale="pt-BR" />
+      </LocaleProvider>
+    );
     expect(
       screen.getByRole("link", { name: "reportaproblem.apple.com" }).getAttribute("href")
     ).toBe("https://reportaproblem.apple.com");
