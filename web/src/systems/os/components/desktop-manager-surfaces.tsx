@@ -7,7 +7,7 @@ import { lazy, Suspense, useState } from "react";
 import { useDesktopManagerSurfaces } from "../hooks/use-desktop-manager-surfaces";
 import { useDesktopOverviewDrag } from "../hooks/use-desktop-overview-drag";
 import { useOsShell } from "../hooks/use-os-shell";
-import { tabSessionIds, useTabSessions } from "../hooks/use-os-tab-bar";
+import { holdsSessionBrowser, tabSessionIds, useTabSessions } from "../hooks/use-os-tab-bar";
 import { windowSessionLookup } from "../lib/window-session";
 import { windowManagerStore } from "../stores/window-manager-store";
 import type { DesktopOverviewItem, DesktopsOverviewState } from "../lib/desktops-overview-model";
@@ -94,11 +94,10 @@ export function DesktopManagerSurfaces({
     needsYou: needsYouDesktopIds.has(desktop.id),
     switchShortcut: switchShortcuts[index] ?? null,
   }));
-  const sessionById = useTabSessions(
-    overviewOpen
-      ? tabSessionIds(desktops.flatMap(desktop => desktop.tabs.flatMap(tab => tab.members)))
-      : []
-  );
+  const windows = overviewOpen
+    ? desktops.flatMap(desktop => desktop.tabs.flatMap(tab => tab.members))
+    : [];
+  const sessionById = useTabSessions(tabSessionIds(windows), holdsSessionBrowser(windows));
   const sessionOf = windowSessionLookup(sessionById);
   const overview = overviewState(
     {

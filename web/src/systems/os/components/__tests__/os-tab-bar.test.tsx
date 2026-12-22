@@ -77,6 +77,8 @@ vi.mock("@/systems/workspace/hooks/use-active-workspace", async importOriginal =
 let sessionRows: SessionPayload[] = [];
 /** The list read's state when a case needs one other than "answered with `sessionRows`". */
 let sessionsList: { data: SessionPayload[] | undefined; isError: boolean } | null = null;
+/** Records each list read: its workspace, and whether it may start a request. */
+const readSessionList = vi.hoisted(() => vi.fn());
 let instanceRows: AgentInstancePayload[] = [];
 let agentCatalog: AgentIdentitySource[] | undefined;
 let queryClient: QueryClient;
@@ -85,7 +87,10 @@ let queryClient: QueryClient;
 // mock would not reach this bar.
 vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session/hooks/use-sessions")>()),
-  useSessions: () => sessionsList ?? { data: sessionRows },
+  useSessions: (workspace: string | null, options?: { enabled?: boolean }) => {
+    readSessionList(workspace, options?.enabled);
+    return sessionsList ?? { data: sessionRows };
+  },
 }));
 
 // The detail read's I/O boundary: an open session the list page misses fetches through it.
@@ -333,6 +338,7 @@ beforeEach(() => {
   instanceRows = [];
   agentCatalog = undefined;
   fetchSessionById.mockReset();
+  readSessionList.mockReset();
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("ResizeObserver", ResizeObserverMock);
 });
@@ -1012,18 +1018,27 @@ describe("OsTabBar", () => {
       browserWindow("w-build", { session: "sess-build" }, "/browser/brw_1"),
       browserWindow("w-untitled", { session: "sess-untitled" }),
       browserWindow("w-unknown", { session: "sess-unknown" }),
+      browserWindow("w-remote", { session: "sess-build", computer: "studio" }),
       browserWindow("w-workspace"),
       browserWindow("w-journal", {}, "/browser/journal"),
     ];
-    renderBar({
-      tabs: [...TABS, ...windows.map(item => solo(`tab:${item.id}`, item.id))],
-      extraWindows: windows,
+    const bar = (ids: string[]): BarOptions => ({
+      tabs: [...TABS, ...ids.map(id => solo(`tab:${id}`, id))],
+      extraWindows: windows.filter(item => ids.includes(item.id)),
     });
+    runtimeWorkspaceId = "ws-tabs";
+
+    // The list is read only when a window names a session of this computer.
+    const { update } = renderBar(bar(["w-workspace", "w-journal", "w-remote"]));
+    expect(readSessionList).toHaveBeenLastCalledWith("ws-tabs", false);
+    update(bar(["w-build"]));
+    expect(readSessionList).toHaveBeenLastCalledWith("ws-tabs", true);
+    update(bar(windows.map(item => item.id)));
 
     const tab = (id: string) => screen.getByTestId(`os-tab-tab:${id}`);
     expect(within(tab("w-build")).getByText("Browser · Build")).toBeInTheDocument();
     expect(within(tab("w-untitled")).getByText("Browser · Alice")).toBeInTheDocument();
-    for (const id of ["w-unknown", "w-workspace", "w-journal"])
+    for (const id of ["w-unknown", "w-remote", "w-workspace", "w-journal"])
       expect(within(tab(id)).getByText("Browser")).toBeInTheDocument();
     // The state and the face of the session stay on the tab of the session.
     expect(within(tab("w-session")).getByLabelText("Session needs input")).toBeInTheDocument();

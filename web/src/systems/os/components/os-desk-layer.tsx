@@ -15,7 +15,7 @@ import {
   type DeskDesktopModel,
   type OsDeskLayerModel,
 } from "../hooks/use-os-desk-layer";
-import { tabSessionIds, useTabSessions } from "../hooks/use-os-tab-bar";
+import { holdsSessionBrowser, tabSessionIds, useTabSessions } from "../hooks/use-os-tab-bar";
 import { useDesktop } from "../hooks/use-desktop";
 import { useOsShell } from "../hooks/use-os-shell";
 import { useOsSplitSeam } from "../hooks/use-os-split-seam";
@@ -308,7 +308,8 @@ export function OsDeskLayer({
   const locale = useLocale();
   const { layerRef, desktops, viewportState } = model;
   const sessionIds = useDesktop(state => tabSessionIds(Object.values(state.windows)), shallowEqual);
-  const sessionById = useTabSessions(sessionIds);
+  const sessionBrowser = useDesktop(state => holdsSessionBrowser(Object.values(state.windows)));
+  const sessionById = useTabSessions(sessionIds, sessionBrowser);
   const sessionOf = windowSessionLookup(sessionById);
   return (
     <div ref={layerRef} data-slot="os-desk-layer" className="absolute inset-0">
