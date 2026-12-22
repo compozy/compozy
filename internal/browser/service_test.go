@@ -479,8 +479,8 @@ func TestBrowserService(t *testing.T) {
 			t.Fatal(page.Total, page.NextCursor)
 		}
 		ids := make(map[string]bool)
-		for _, v := range page.Tabs {
-			ids[v.TabID] = true
+		for i := range page.Tabs {
+			ids[page.Tabs[i].TabID] = true
 		}
 		first, pin := "", true
 		moved, err := m.UpdateTab(ctx, op, "tab-142", UpdateTabRequest{Pinned: &pin, AfterTabID: &first})
@@ -493,7 +493,8 @@ func TestBrowserService(t *testing.T) {
 		for _, cursor := range []string{"tab-049", "tab-099"} {
 			page, err = m.List(ctx, a, ListRequest{Limit: 50, Mine: true, Cursor: cursor})
 			requireOK(t, err)
-			for _, v := range page.Tabs {
+			for i := range page.Tabs {
+				v := &page.Tabs[i]
 				if ids[v.TabID] {
 					t.Fatal("Duplicate tab", v.TabID)
 				}
