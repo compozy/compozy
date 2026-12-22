@@ -1,0 +1,103 @@
+package browser
+
+import (
+	"context"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestBrowserCatalogStream(t *testing.T) {
+	t.Parallel()
+	a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "p", WorkspaceID: "ws", IsOperator: true}
+	change := CatalogEvent{Kind: "upserted", ProfileID: "p", WorkspaceID: "ws", TabID: "tab"}
+	t.Run("Should preserve each move and removal while merging repeated updates", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			m := NewService(&ServiceConfig{})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			events, err := m.CatalogStream(ctx, a, CatalogRequest{WorkspaceID: "ws"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ready := <-events
+			if ready.Kind != "ready" || ready.Cursor != m.catalogCursor() || ready.EventID == "" {
+				t.Fatal(ready)
+			}
+			m.publishCatalog(change)
+			m.publishCatalog(change)
+			time.Sleep(249 * time.Millisecond)
+			if len(events) != 0 {
+				t.Fatal("early update")
+			}
+			time.Sleep(time.Millisecond)
+			synctest.Wait()
+			if got := <-events; got.Cursor.Seq != 1 || got.Kind != change.Kind {
+				t.Fatal(got)
+			}
+			m.publishCatalog(change)
+			m.publishCatalog(change)
+			move := change
+			move.HomeSessionID = "home"
+			m.publishCatalogMove(move)
+			move.PreviousHomeSessionID, move.HomeSessionID = "home", ""
+			m.publishCatalogMove(move)
+			removed := change
+			removed.Kind, removed.Reason = "removed", CloseByUser
+			m.publishCatalog(removed)
+			m.publishReveal(RevealEvent{WorkspaceID: "ws", ProfileID: "p", TabID: "tab", ExpiresIn: 10 * time.Second})
+			for i, kind := range []string{"upserted", "upserted", "upserted", "removed", "browser_reveal"} {
+				got := <-events
+				if got.Kind != kind || got.HomeChanged != (i == 1 || i == 2) || (i == 2 && got.PreviousHomeSessionID != "home") ||
+					(i == 4 && (got.Reveal == nil || got.EventID != "")) || (i != 4 && got.Cursor.Seq != uint64(i+2)) {
+					t.Fatal(i, got)
+				}
+			}
+			cancel()
+			if _, ok := <-events; ok {
+				t.Fatal("subscription survived cancellation")
+			}
+			replay, err := m.CatalogStream(t.Context(), a, CatalogRequest{WorkspaceID: "ws", LastEventID: ready.EventID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for seq := uint64(1); seq <= 5; seq++ {
+				if got := <-replay; got.Cursor.Seq != seq || got.Reveal != nil {
+					t.Fatal(seq, got)
+				}
+			}
+			if got := <-replay; got.Kind != "ready" || got.Cursor.Seq != 5 {
+				t.Fatal(got)
+			}
+		})
+	})
+	t.Run("Should isolate live workspaces and reset expired cursors", func(t *testing.T) {
+		t.Parallel()
+		m := NewService(&ServiceConfig{})
+		events, err := m.CatalogStream(t.Context(), a, CatalogRequest{WorkspaceID: "ws"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ready := <-events
+		foreign := change
+		foreign.WorkspaceID = "other"
+		m.publishCatalogNow(foreign)
+		foreign.ProfileID, foreign.WorkspaceID = "other", "ws"
+		m.publishCatalogNow(foreign)
+		m.publishCatalogNow(change)
+		if got := <-events; got.ProfileID != a.ProfileID || got.WorkspaceID != a.WorkspaceID || got.Cursor.Seq != 3 {
+			t.Fatal(got)
+		}
+		for range catalogRetention {
+			m.publishCatalogNow(change)
+		}
+		replay, err := m.CatalogStream(t.Context(), a, CatalogRequest{WorkspaceID: "ws", LastEventID: ready.EventID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reset, next := <-replay, <-replay; reset.Kind != "reset" || next.Kind != "ready" || next.Cursor != m.catalogCursor() {
+			t.Fatal(reset, next)
+		}
+	})
+}

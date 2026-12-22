@@ -35,6 +35,7 @@ type ServiceConfig struct {
 }
 
 type Manager struct {
+	catalog          catalogStream
 	recentlyClosed   []closedTab
 	cleanup          sync.WaitGroup
 	cfg              ServiceConfig
