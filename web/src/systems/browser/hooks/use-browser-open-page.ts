@@ -21,6 +21,7 @@ export function useBrowserOpenPage(
         ephemeral: tab.browser_profile === "incognito",
         reuse_existing: false,
         reveal: !background,
+        ...(background && { background }),
         runtime: tab.runtime,
         viewport: tab.viewport,
       },

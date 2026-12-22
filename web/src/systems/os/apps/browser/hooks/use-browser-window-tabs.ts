@@ -290,6 +290,14 @@ export function useBrowserWindowTabs({
   });
   const closed = isMissingTab(error);
   const followPopup = useEffectEvent(() => {
+    // The desktop app shows a pop-up before its opener's message comes.
+    const { [windowId]: selection } = browserWindowsStore.getSnapshot().context.selections;
+    if (
+      selection?.openerId &&
+      selection.tabId === activeTabId &&
+      popup.current?.tabId !== activeTabId
+    )
+      popup.current = { tabId: selection.tabId, openerId: selection.openerId };
     const followed = popup.current;
     if (!followed) return;
     if (activeTabId !== followed.tabId) {

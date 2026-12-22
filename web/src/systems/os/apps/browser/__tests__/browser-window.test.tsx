@@ -48,9 +48,10 @@ import {
   resolvedPaletteCommand,
 } from "../../../mocks/cmd-palette-fixtures";
 import { matchBrowserInstance } from "../../../lib/app-catalog";
-import { browserTabTarget, subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
+import { subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
 import { useBrowserWindowKeys } from "../hooks/use-browser-window-keys";
 import { useReopenClosed } from "../../../hooks/use-reopen-closed";
+import { browserWindowsStore } from "../../../stores/browser-windows-store";
 import { BrowserWindow } from "../browser-window";
 
 const harness = vi.hoisted(() => ({
@@ -394,27 +395,30 @@ describe("Browser window", () => {
     "Should reject %s as a tab route and a desktop tab request",
     value => {
       expect(matchBrowserInstance("/browser/" + value)).toBeNull();
-      expect(browserTabTarget(value)).toBeNull();
+      const on = (_event: string, receive: (data: Record<string, unknown>) => void) => {
+        receive({ tab_id: value, workspace_id: "ws_b" });
+        return () => undefined;
+      };
+      vi.stubGlobal("compozyDesktop", { browser: { on } });
+      subscribeBrowserTabOpen(harness.open);
+      expect(harness.open).not.toHaveBeenCalled();
     }
   );
 
   it.each(["compozyDesktop", "compozyShell"])(
-    "Should route valid open_tab messages from %s and unsubscribe",
+    "Should pass valid open_tab messages from %s and unsubscribe",
     bridge => {
       const unsubscribe = vi.fn();
       const on = vi.fn((_event: string, receive: (data: Record<string, unknown>) => void) => {
-        receive({ tab_id: "journal" });
+        receive({ tab_id: 7, workspace_id: "ws_b" });
+        receive({ tab_id: "brw_2" });
         receive({ tab_id: "brw_1", workspace_id: "ws_b" });
         return unsubscribe;
       });
       vi.stubGlobal(bridge, { browser: { on } });
       const stop = subscribeBrowserTabOpen(harness.open);
       expect(on).toHaveBeenCalledExactlyOnceWith("open_tab", expect.any(Function));
-      expect(harness.open).toHaveBeenCalledExactlyOnceWith({
-        app: "browser",
-        instanceKey: "brw_1",
-        route: { pathname: "/browser/brw_1", search: { workspace: "ws_b" } },
-      });
+      expect(harness.open).toHaveBeenCalledExactlyOnceWith({ tabId: "brw_1", workspaceId: "ws_b" });
       stop?.();
       expect(unsubscribe).toHaveBeenCalledOnce();
     }
@@ -1161,6 +1165,25 @@ describe("Closing Browser pages (UT-026)", () => {
       present({ shown: true, pathname: "/browser/brw_9" });
       await readList(first, second, third);
       expect(paths()).toEqual(["/browser/brw_3"]);
+    });
+
+    it("returns to the opener when the desktop app selected the pop-up first", async () => {
+      const { third, popup, readList, present, current } = await followPopup({ direct: true });
+      present({ shown: true, pathname: "/browser/brw_2" });
+      act(() =>
+        browserWindowsStore.trigger.pageRevealed({
+          windowId: "browser",
+          tabId: popup.tab_id,
+          pathname: "/browser/brw_2",
+          openerId: second.tab_id,
+        })
+      );
+      expect(current().activeTabId).toBe(popup.tab_id);
+      await readList(first, second, popup, third);
+      await readList(first, second, third);
+      // The route names the opener still, so the window returns without a new route.
+      await waitFor(() => expect(current().activeTabId).toBe(second.tab_id));
+      expect(paths()).toEqual([]);
     });
 
     it("keeps a direct link to a blocked pop-up", async () => {

@@ -1729,7 +1729,13 @@ it.each([true, false])("opens a link once with daemon opener support set to %s",
   await userEvent.click(await screen.findByRole("menuitem", { name: "Open in new tab" }));
   await waitFor(() => expect(open).toHaveBeenCalledOnce());
   const request = open.mock.calls[0]?.[1];
-  expect(request).toMatchObject({ url, session_id: "team", reveal: false, reuse_existing: false });
+  expect(request).toMatchObject({
+    url,
+    session_id: "team",
+    reveal: false,
+    background: true,
+    reuse_existing: false,
+  });
   if (opener) expect(request?.opener_tab_id).toBe(tab.tab_id);
   else expect(request).not.toHaveProperty("opener_tab_id");
 });
