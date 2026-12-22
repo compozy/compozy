@@ -1186,10 +1186,8 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, m.Close(ctx, a, tab.TabID))
 		m.cleanup.Wait()
 
-		timeout := m.cfg.Runtime.CleanupTimeout
-		m.cfg.Runtime.CleanupTimeout = time.Millisecond
+		// The process can live until idle cleanup, so the clear must not wait for it.
 		result, err := m.ProfileClear(ctx, a, profileDefault, false)
-		m.cfg.Runtime.CleanupTimeout = timeout
 		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 		rows, err := catalog.Visits(ctx, a.ProfileID)
 		requireOK(t, err)

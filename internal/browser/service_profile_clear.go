@@ -45,10 +45,7 @@ func (m *Manager) ProfileClear(ctx context.Context, a Actor, id string, preview 
 	}
 	var err error
 	if len(blockers) > 0 {
-		err = failure(
-			ErrorCodeProfileRuntimeConflict,
-			"Resolve the browser profile blockers before you clear the data.",
-		)
+		err = profileBlocked()
 	} else {
 		err = m.ClearProfile(ctx, a, id)
 	}
@@ -74,6 +71,30 @@ func (m *Manager) ProfileClear(ctx context.Context, a Actor, id string, preview 
 	return result, &detail
 }
 
+func profileBlocked() error {
+	return failure(
+		ErrorCodeProfileRuntimeConflict,
+		"Resolve the browser profile blockers before you clear the data.",
+	)
+}
+
+// The catalog must not change until every page of the profile can close.
+func (m *Manager) prepareProfileClear(ctx context.Context, a Actor, key ProcessKey) error {
+	if _, blockers := m.profileTabs(a, key.BrowserProfile); len(blockers) > 0 {
+		return profileBlocked()
+	}
+	if err := m.waitForProfileCloses(ctx, key); err != nil {
+		return err
+	}
+	// A page can start a sign-in or a monitor during the wait.
+	if _, blockers := m.profileTabs(a, key.BrowserProfile); len(blockers) > 0 {
+		return profileBlocked()
+	}
+	return nil
+}
+
+// The caller holds the runtime gate, so only a close in progress can delay the clear.
+// The process of a failed close can stay until idle cleanup. Report that conflict at once.
 func (m *Manager) waitForProfileCloses(ctx context.Context, key ProcessKey) error {
 	lease := m.cfg.Runtime.state.leases.lookup(key)
 	if lease == nil {
@@ -82,7 +103,10 @@ func (m *Manager) waitForProfileCloses(ctx context.Context, key ProcessKey) erro
 	timer := time.NewTimer(m.cfg.Runtime.CleanupTimeout)
 	defer timer.Stop()
 	for {
-		wait := m.pendingProfileClose(lease)
+		wait, failed := m.pendingProfileClose(lease)
+		if failed {
+			return closePending()
+		}
 		if wait == nil {
 			return nil
 		}
@@ -91,14 +115,21 @@ func (m *Manager) waitForProfileCloses(ctx context.Context, key ProcessKey) erro
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-timer.C:
-			return failure(ErrorCodeProfileRuntimeConflict, "Close the active tabs before you clear this profile.")
+			return closePending()
 		}
 	}
 }
 
+func closePending() error {
+	return failure(
+		ErrorCodeProfileRuntimeConflict,
+		"A closed tab still uses this profile. Wait until its browser process stops, then clear the profile again.",
+	)
+}
+
 // Close removes a tab from the manager before the driver releases its lease.
 // A new incarnation of the same tab cannot account for the old reservation.
-func (m *Manager) pendingProfileClose(lease *ProfileLease) <-chan struct{} {
+func (m *Manager) pendingProfileClose(lease *ProfileLease) (wait <-chan struct{}, failed bool) {
 	lease.mu.Lock()
 	defer lease.mu.Unlock()
 	lease.reapFailedClosesLocked()
@@ -108,15 +139,15 @@ func (m *Manager) pendingProfileClose(lease *ProfileLease) <-chan struct{} {
 		if t := m.tabs[key.id]; t != nil && t.pageKey() == key && t.ready {
 			continue
 		}
-		if done := lease.closing[key]; done != nil {
-			return done
+		if lease.closing[key] != nil {
+			return nil, true
 		}
 		if lease.closeChanged == nil {
 			lease.closeChanged = make(chan struct{})
 		}
-		return lease.closeChanged
+		wait = lease.closeChanged
 	}
-	return nil
+	return wait, false
 }
 
 // A preview must not create the default profile in a new CompozyOS profile.

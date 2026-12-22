@@ -288,13 +288,7 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 	if err != nil {
 		return err
 	}
-	if _, blockers := m.profileTabs(a, id); len(blockers) > 0 {
-		return failure(
-			ErrorCodeProfileRuntimeConflict,
-			"Resolve the browser profile blockers before you clear the data.",
-		)
-	}
-	if err := m.waitForProfileCloses(ctx, p.ProcessKey); err != nil {
+	if err := m.prepareProfileClear(ctx, a, p.ProcessKey); err != nil {
 		return err
 	}
 	// The global transaction retires the generation before any workspace drops a tab.
