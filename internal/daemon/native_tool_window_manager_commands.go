@@ -87,6 +87,7 @@ func (payload windowManagerWindowOpenPayload) command() windowmanager.Command {
 		route = *payload.Route
 	}
 	return windowmanager.OpenWindowCommand{
+		Activate: payload.Activate,
 		Window: windowmanager.WindowSpec{
 			ID:                  windowmanager.WindowID(strings.TrimSpace(payload.WindowID)),
 			App:                 strings.TrimSpace(payload.App),
@@ -98,6 +99,7 @@ func (payload windowManagerWindowOpenPayload) command() windowmanager.Command {
 			InsertEdge:          windowmanager.DropPlacement(strings.TrimSpace(payload.InsertEdge)),
 			Floating:            payload.Floating,
 			StackTargetWindowID: windowManagerOptionalString[windowmanager.WindowID](payload.StackTargetWindowID),
+			BesideWindowID:      windowManagerOptionalString[windowmanager.WindowID](payload.BesideWindowID),
 		},
 		RestoreWindowID: windowManagerOptionalString[windowmanager.WindowID](payload.RestoreWindowID),
 	}

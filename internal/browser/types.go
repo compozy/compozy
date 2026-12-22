@@ -95,6 +95,7 @@ type Viewport struct {
 	Height   int    `json:"height"`
 }
 type OpenRequest struct {
+	SessionID *string `json:"session_id,omitempty"`
 	// Only restoration supplies previous display settings.
 	forViewer      bool
 	origin         TabOrigin
@@ -109,8 +110,14 @@ type OpenRequest struct {
 	Viewport       Viewport    `json:"viewport"`
 }
 type ListRequest struct {
-	Cursor string `json:"cursor"`
-	Limit  int    `json:"limit"`
+	Mine             bool    `json:"mine,omitempty"`
+	SessionID        *string `json:"session_id,omitempty"`
+	CreatorSessionID string  `json:"creator_session_id,omitempty"`
+	Group            string  `json:"group,omitempty"`
+	State            string  `json:"state,omitempty"`
+	Closed           bool    `json:"closed,omitempty"`
+	Cursor           string  `json:"cursor"`
+	Limit            int     `json:"limit"`
 }
 type FileChooser struct {
 	DocumentGen uint64   `json:"document_gen,omitempty"`
@@ -142,10 +149,6 @@ const (
 	CloseCrashed        CloseReason = "crashed"
 )
 
-type TabOrigin struct {
-	CreatorKind ActorKind `json:"creator_kind"`
-	Background  bool      `json:"background"`
-}
 type TabViewer struct {
 	CanDrive bool `json:"can_drive"`
 	Driving  bool `json:"driving"`
@@ -157,6 +160,15 @@ type TabLoadError struct {
 	RetryURL string `json:"retry_url,omitempty"`
 }
 type TabSnapshot struct {
+	HomeSessionID       string        `json:"home_session_id"`
+	Group               TabGroup      `json:"group"`
+	Position            int64         `json:"position"`
+	Pinned              bool          `json:"pinned"`
+	Audible             bool          `json:"audible"`
+	Muted               bool          `json:"muted"`
+	Use                 AgentUse      `json:"use"`
+	Life                int64         `json:"life"`
+	ClosedAt            time.Time     `json:"closed_at,omitzero"`
 	WorkspaceID         string        `json:"workspace_id,omitempty"`
 	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
 	NavigationID        uint64        `json:"navigation_id,omitempty"`
@@ -186,8 +198,12 @@ type TabSnapshot struct {
 	PendingDialog       *Dialog       `json:"pending_dialog"`
 }
 type TabPage struct {
-	Total         int           `json:"total,omitempty"`
-	PendingLogins int           `json:"pending_logins,omitempty"`
+	Awake         int           `json:"awake"`
+	AgentsActive  int           `json:"agents_active"`
+	Audible       int           `json:"audible"`
+	Catalog       CatalogCursor `json:"catalog"`
+	Total         int           `json:"total"`
+	PendingLogins int           `json:"pending_logins"`
 	Tabs          []TabSnapshot `json:"tabs"`
 	NextCursor    string        `json:"next_cursor"`
 }
@@ -270,14 +286,16 @@ type ActResult struct {
 	Epoch               uint64        `json:"epoch"`
 }
 type WaitRequest struct {
-	Selector    string `json:"selector"`
-	Ref         string `json:"ref"`
-	Text        string `json:"text"`
-	URLIncludes string `json:"url_includes"`
-	NetworkIdle bool   `json:"network_idle"`
-	TimeoutMS   int    `json:"timeout_ms"`
+	ControlAvailable bool   `json:"control_available,omitempty"`
+	Selector         string `json:"selector"`
+	Ref              string `json:"ref"`
+	Text             string `json:"text"`
+	URLIncludes      string `json:"url_includes"`
+	NetworkIdle      bool   `json:"network_idle"`
+	TimeoutMS        int    `json:"timeout_ms"`
 }
 type WaitResult struct {
+	Condition string `json:"condition"`
 	TabID     string `json:"tab_id"`
 	URL       string `json:"url"`
 	Matched   bool   `json:"matched"`
@@ -369,13 +387,14 @@ type LoginRequest struct {
 	TimeoutSeconds     int    `json:"timeout_seconds"`
 }
 type LoginRequestRecord struct {
-	ID            string    `json:"request_id"`
-	TabID         string    `json:"tab_id"`
-	SessionID     string    `json:"session_id"`
-	Status        string    `json:"status"`
-	DeliveryMode  string    `json:"delivery_mode"`
-	DeliveryState string    `json:"delivery_state"`
-	DeadlineAt    time.Time `json:"deadline_at"`
+	CloseReason   CloseReason `json:"close_reason,omitempty"`
+	ID            string      `json:"request_id"`
+	TabID         string      `json:"tab_id"`
+	SessionID     string      `json:"session_id"`
+	Status        string      `json:"status"`
+	DeliveryMode  string      `json:"delivery_mode"`
+	DeliveryState string      `json:"delivery_state"`
+	DeadlineAt    time.Time   `json:"deadline_at"`
 	LoginRequest
 }
 type LoginResolution struct {

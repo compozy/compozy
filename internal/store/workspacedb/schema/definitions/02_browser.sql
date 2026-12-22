@@ -39,9 +39,21 @@ CREATE TABLE browser_tabs (
 	updated_at INTEGER NOT NULL,
 	background INTEGER,
 	last_url_failed INTEGER,
-	requested_runtime TEXT
+	requested_runtime TEXT,
+	anchor_session_id TEXT NOT NULL DEFAULT '',
+	home_session_id TEXT,
+	position INTEGER NOT NULL DEFAULT 0,
+	pinned INTEGER NOT NULL DEFAULT 0,
+	muted INTEGER NOT NULL DEFAULT 0,
+	favicon_url TEXT NOT NULL DEFAULT '',
+	shelved_at INTEGER,
+	close_reason TEXT NOT NULL DEFAULT '',
+	revision INTEGER NOT NULL DEFAULT 1,
+	life INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE INDEX idx_browser_tabs_home
+	ON browser_tabs (profile_id, home_session_id, closed_at, position);
 CREATE INDEX idx_browser_tabs_profile_open
 	ON browser_tabs (profile_id, closed_at, updated_at DESC);
 CREATE INDEX idx_browser_tabs_loop_run
@@ -49,6 +61,20 @@ CREATE INDEX idx_browser_tabs_loop_run
 
 CREATE TRIGGER browser_tabs_profile_owner_immutable
 BEFORE UPDATE OF profile_id ON browser_tabs
+WHEN NEW.profile_id <> OLD.profile_id
+BEGIN SELECT RAISE(ABORT, 'profile_owner_immutable'); END;
+
+CREATE TABLE browser_tab_groups (
+	profile_id TEXT NOT NULL,
+	home_session_id TEXT NOT NULL,
+	creator_key TEXT NOT NULL,
+	color INTEGER NOT NULL,
+	seq INTEGER NOT NULL,
+	PRIMARY KEY (profile_id, home_session_id, creator_key)
+);
+
+CREATE TRIGGER browser_tab_groups_profile_owner_immutable
+BEFORE UPDATE OF profile_id ON browser_tab_groups
 WHEN NEW.profile_id <> OLD.profile_id
 BEGIN SELECT RAISE(ABORT, 'profile_owner_immutable'); END;
 
@@ -148,7 +174,8 @@ CREATE TABLE browser_login_requests (
 	created_at INTEGER NOT NULL,
 	deadline_at INTEGER NOT NULL,
 	resolved_at INTEGER,
-	resolved_by_actor_id TEXT
+	resolved_by_actor_id TEXT,
+	close_reason TEXT NOT NULL DEFAULT ''
 );
 
 CREATE UNIQUE INDEX idx_browser_login_one_pending

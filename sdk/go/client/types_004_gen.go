@@ -4,6 +4,25 @@ package client
 
 import "time"
 
+// AgentSoulSectionPayload is a daemon API value.
+type AgentSoulSectionPayload struct {
+	Enabled          bool                     `json:"enabled"`
+	Present          bool                     `json:"present"`
+	Active           bool                     `json:"active"`
+	Valid            bool                     `json:"valid"`
+	ValidationStatus AuthoredValidationStatus `json:"validation_status,omitempty"`
+	SnapshotID       string                   `json:"snapshot_id,omitempty"`
+	Digest           string                   `json:"digest,omitempty"`
+	ConfigDigest     string                   `json:"config_digest,omitempty"`
+	SourcePath       string                   `json:"source_path,omitempty"`
+	Role             string                   `json:"role,omitempty"`
+	Tone             []string                 `json:"tone"`
+	Principles       []string                 `json:"principles"`
+	Truncated        bool                     `json:"truncated,omitempty"`
+	MaxBytes         int64                    `json:"max_bytes,omitempty"`
+	MaxBodyBytes     int64                    `json:"max_body_bytes,omitempty"`
+}
+
 // AgentSoulValidateByPathRequest is a daemon API value.
 type AgentSoulValidateByPathRequest struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
@@ -53,6 +72,12 @@ type AgentSpawnRequest struct {
 // AgentSpawnResponse is a daemon API value.
 type AgentSpawnResponse struct {
 	Spawn AgentSpawnPayload `json:"spawn"`
+}
+
+// AgentUse is a daemon API value.
+type AgentUse struct {
+	Acting  []AgentRef `json:"acting,omitempty"`
+	Waiting []AgentRef `json:"waiting,omitempty"`
 }
 
 // AgentWorkspacePayload is a daemon API value.
@@ -421,29 +446,4 @@ type Badge string
 type BindSessionWorktreeRequest struct {
 	Worktree           string  `json:"worktree"`
 	ExpectedWorktreeID *string `json:"expected_worktree_id,omitempty"`
-}
-
-// BindingsConfig is a daemon API value.
-type BindingsConfig struct {
-	TopCenter    string `json:"top_center"`
-	BottomCenter string `json:"bottom_center"`
-}
-
-// Block is a daemon API value.
-type Block struct {
-	Block  string `json:"block"`
-	Root   Node   `json:"root"`
-	Footer string `json:"footer,omitempty"`
-}
-
-// Blocker is a daemon API value.
-type Blocker struct {
-	Kind         string     `json:"kind"`
-	NodeID       NodeID     `json:"node_id,omitempty"`
-	GateID       NodeID     `json:"gate_id,omitempty"`
-	ItemIndex    int        `json:"item_index,omitzero"`
-	WaitingSince time.Time  `json:"waiting_since"`
-	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
-	Expired      bool       `json:"expired,omitzero"`
-	Unblocker    string     `json:"unblocker"`
 }

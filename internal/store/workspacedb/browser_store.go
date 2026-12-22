@@ -3,6 +3,7 @@ package workspacedb
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -11,6 +12,12 @@ import (
 
 // BrowserTab contains the fields needed to persist and restore a tab.
 type BrowserTab struct {
+	AnchorSessionID, OpenerTabID, FaviconURL, CloseReason  string
+	HomeSessionID                                          sql.NullString
+	ClosedAt, ShelvedAt                                    sql.NullInt64
+	Position, Revision, Life                               int64
+	Pinned, Muted                                          bool
+	Group                                                  BrowserTabGroup
 	CreatedAt, UpdatedAt                                   int64
 	Background                                             bool
 	LastURLFailed                                          bool
@@ -29,6 +36,9 @@ func browserTab(row sqlcgen.BrowserTab) BrowserTab {
 		row.CreatorKind = "human"
 	}
 	return BrowserTab{
+		AnchorSessionID: row.AnchorSessionID, HomeSessionID: row.HomeSessionID, OpenerTabID: row.OpenerTabID.String,
+		ClosedAt: row.ClosedAt, ShelvedAt: row.ShelvedAt, CloseReason: row.CloseReason, Revision: row.Revision, Life: row.Life,
+		Position: row.Position, Pinned: row.Pinned != 0, Muted: row.Muted != 0, FaviconURL: row.FaviconUrl,
 		UpdatedAt:             row.UpdatedAt,
 		CreatedAt:             row.CreatedAt,
 		Background:            row.Background.Valid && row.Background.Int64 != 0,
@@ -67,7 +77,12 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 	return store.ExecuteWrite(ctx, d.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
 		if create {
-			err := q.InsertBrowserTab(ctx, sqlcgen.InsertBrowserTabParams{
+			if err := putBrowserGroup(ctx, q, tab); err != nil {
+				return err
+			}
+			return q.InsertBrowserTab(ctx, sqlcgen.InsertBrowserTabParams{
+				AnchorSessionID: tab.AnchorSessionID, HomeSessionID: tab.HomeSessionID, OpenerTabID: browserOptionalString(tab.OpenerTabID),
+				Position: tab.Position, Pinned: boolInteger(tab.Pinned), Muted: boolInteger(tab.Muted), FaviconUrl: tab.FaviconURL, ShelvedAt: tab.ShelvedAt,
 				ID:                    tab.ID,
 				ProfileID:             tab.ProfileID,
 				BrowserProfile:        tab.BrowserProfile,
@@ -89,29 +104,30 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 				CreatedAt:             now,
 				UpdatedAt:             now,
 			})
-			if err != nil {
-				return err
-			}
-		} else {
-			n, err := q.UpdateBrowserTab(ctx, sqlcgen.UpdateBrowserTabParams{
-				ID:            tab.ID,
-				ProfileID:     tab.ProfileID,
-				LastUrl:       tab.LastURL,
-				LastUrlFailed: failed,
-				Title:         tab.Title,
-				ViewportJson:  tab.ViewportJSON,
-				Zoom:          tab.Zoom,
-				ColorScheme:   tab.ColorScheme,
-				UpdatedAt:     now,
-			})
-			if err != nil {
-				return err
-			}
-			if n != 1 {
-				return sql.ErrNoRows
-			}
 		}
-		return nil
+		current, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: tab.ProfileID, ID: tab.ID})
+		if err != nil {
+			return err
+		}
+		if current.ClosedAt.Valid || current.ShelvedAt.Valid || tab.Life != 0 && current.Life != tab.Life {
+			return sql.ErrNoRows
+		}
+		if tab.Revision != 0 && current.Revision != tab.Revision {
+			return ErrBrowserRevision
+		}
+		n, err := q.UpdateBrowserTab(ctx, sqlcgen.UpdateBrowserTabParams{
+			Revision: current.Revision, FaviconUrl: tab.FaviconURL,
+			ID:            tab.ID,
+			ProfileID:     tab.ProfileID,
+			LastUrl:       tab.LastURL,
+			LastUrlFailed: failed,
+			Title:         tab.Title,
+			ViewportJson:  tab.ViewportJSON,
+			Zoom:          tab.Zoom,
+			ColorScheme:   tab.ColorScheme,
+			UpdatedAt:     now,
+		})
+		return browserRevisionResult(n, err)
 	})
 }
 
@@ -133,16 +149,19 @@ func (d *DB) ListOpenBrowserTabs(ctx context.Context, profile string) ([]Browser
 }
 
 func (d *DB) TaintBrowserTab(ctx context.Context, profile, id, refs string) (bool, error) {
-	n, err := sqlcgen.New(d.db).TaintBrowserTab(ctx, sqlcgen.TaintBrowserTabParams{
-		ID: id, ProfileID: profile, TaintedSecretRefsJson: refs, UpdatedAt: time.Now().UnixMilli(),
+	err := d.writeOpenBrowserTab(ctx, profile, id, func(ctx context.Context, q *sqlcgen.Queries, tab BrowserTab) error {
+		return browserRevisionResult(q.TaintBrowserTab(ctx, sqlcgen.TaintBrowserTabParams{
+			ID: id, ProfileID: profile, Revision: tab.Revision, TaintedSecretRefsJson: refs, UpdatedAt: time.Now().UnixMilli(),
+		}))
 	})
-	return n == 1, err
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (d *DB) CloseBrowserTab(ctx context.Context, profile, id string) error {
-	_, err := sqlcgen.New(d.db).CloseBrowserTab(ctx, sqlcgen.CloseBrowserTabParams{
-		ProfileID: profile, ID: id, ClosedAt: sql.NullInt64{Valid: true, Int64: time.Now().UnixMilli()},
-	})
+	_, err := d.CloseBrowserTabLife(ctx, profile, id, 0, "")
 	return err
 }
 

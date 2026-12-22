@@ -4,6 +4,12 @@ package contracts
 
 import "time"
 
+type AgentSoulValidateRequest struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+	Body        string `json:"body,omitempty"`
+}
+
 type AgentSpawnedPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
@@ -74,6 +80,11 @@ type AgentStoppedPayload struct {
 	Provider        string    `json:"provider,omitempty"`
 	Model           string    `json:"model,omitempty"`
 	Error           string    `json:"error,omitempty"`
+}
+
+type AgentUse struct {
+	Acting  []AgentRef `json:"acting,omitempty"`
+	Waiting []AgentRef `json:"waiting,omitempty"`
 }
 
 type AnnotatedSessionSummary struct {
@@ -221,28 +232,4 @@ type AutomationJobRunsParams struct {
 	ID     string    `json:"id"`
 	Status RunStatus `json:"status,omitempty"`
 	Limit  int       `json:"limit,omitempty"`
-}
-
-type AutomationJobTriggerParams struct {
-	ID      string         `json:"id"`
-	Payload map[string]any `json:"payload,omitempty"`
-}
-
-type AutomationJobUpdateParams struct {
-	ID                  string              `json:"id"`
-	TargetInstanceScope *string             `json:"target_instance_scope,omitempty"`
-	ExpiresAt           *time.Time          `json:"expires_at,omitempty"`
-	ClearExpiresAt      bool                `json:"clear_expires_at,omitempty"`
-	DeliveryMode        *string             `json:"delivery_mode,omitempty"`
-	RequiredReads       *[]RequiredReadSpec `json:"required_reads,omitzero"`
-	RespectQuietWindow  *bool               `json:"respect_quiet_window,omitempty"`
-	Name                *string             `json:"name,omitempty"`
-	Prompt              *string             `json:"prompt,omitempty"`
-	Schedule            *ScheduleSpec       `json:"schedule,omitempty"`
-	Task                *JobTaskConfig      `json:"task,omitempty"`
-	LoopTarget          *LoopTarget         `json:"loop_target,omitempty"`
-	LoopInputCommand    *string             `json:"loop_input_command,omitempty"`
-	Enabled             *bool               `json:"enabled,omitempty"`
-	Retry               *RetryConfig        `json:"retry,omitempty"`
-	FireLimit           *FireLimitConfig    `json:"fire_limit,omitempty"`
 }

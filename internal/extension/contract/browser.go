@@ -14,9 +14,15 @@ type BrowserOpenParams struct {
 }
 
 type BrowserListParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	Cursor      string `json:"cursor,omitempty"`
-	Limit       int    `json:"limit,omitempty"`
+	Mine             bool    `json:"mine,omitempty"`
+	SessionID        *string `json:"session_id,omitempty"`
+	CreatorSessionID string  `json:"creator_session_id,omitempty"`
+	Group            string  `json:"group,omitempty"`
+	State            string  `json:"state,omitempty"`
+	Closed           bool    `json:"closed,omitempty"`
+	WorkspaceID      string  `json:"workspace_id"`
+	Cursor           string  `json:"cursor,omitempty"`
+	Limit            int     `json:"limit,omitempty"`
 }
 
 type BrowserGetParams struct {
@@ -24,9 +30,14 @@ type BrowserGetParams struct {
 	TabID       string `json:"tab_id"`
 }
 
-type BrowserCloseParams struct {
+type BrowserReopenParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	TabID       string `json:"tab_id"`
+}
+type BrowserCloseParams struct {
+	Mine        bool   `json:"mine,omitempty"`
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id,omitempty"`
 }
 
 type BrowserNavigateParams struct {
@@ -75,14 +86,15 @@ type BrowserActParams struct {
 }
 
 type BrowserWaitParams struct {
-	WorkspaceID string  `json:"workspace_id"`
-	TabID       string  `json:"tab_id"`
-	Selector    string  `json:"selector,omitempty"`
-	Ref         string  `json:"ref,omitempty"`
-	Text        *string `json:"text,omitempty"`
-	URLIncludes string  `json:"url_includes,omitempty"`
-	NetworkIdle bool    `json:"network_idle,omitempty"`
-	TimeoutMS   int     `json:"timeout_ms,omitempty"`
+	ControlAvailable bool    `json:"control_available,omitempty"`
+	WorkspaceID      string  `json:"workspace_id"`
+	TabID            string  `json:"tab_id"`
+	Selector         string  `json:"selector,omitempty"`
+	Ref              string  `json:"ref,omitempty"`
+	Text             *string `json:"text,omitempty"`
+	URLIncludes      string  `json:"url_includes,omitempty"`
+	NetworkIdle      bool    `json:"network_idle,omitempty"`
+	TimeoutMS        int     `json:"timeout_ms,omitempty"`
 }
 
 type BrowserLogsParams struct {

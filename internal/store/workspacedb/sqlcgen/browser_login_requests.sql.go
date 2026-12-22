@@ -29,6 +29,32 @@ func (q *Queries) AcknowledgeBrowserLoginRequest(ctx context.Context, arg Acknow
 	return result.RowsAffected()
 }
 
+const closeBrowserLoginsForTab = `-- name: CloseBrowserLoginsForTab :execrows
+UPDATE browser_login_requests
+SET status = 'tab_closed', close_reason = ?1, resolved_at = ?2
+WHERE profile_id = ?3 AND tab_id = ?4 AND status = 'pending'
+`
+
+type CloseBrowserLoginsForTabParams struct {
+	CloseReason string        `json:"close_reason"`
+	ResolvedAt  sql.NullInt64 `json:"resolved_at"`
+	ProfileID   string        `json:"profile_id"`
+	TabID       string        `json:"tab_id"`
+}
+
+func (q *Queries) CloseBrowserLoginsForTab(ctx context.Context, arg CloseBrowserLoginsForTabParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, closeBrowserLoginsForTab,
+		arg.CloseReason,
+		arg.ResolvedAt,
+		arg.ProfileID,
+		arg.TabID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteBrowserLoginRequest = `-- name: DeleteBrowserLoginRequest :execrows
 DELETE FROM browser_login_requests
 WHERE profile_id = ?1 AND id = ?2 AND delivery_state = 'acknowledged'
@@ -48,7 +74,7 @@ func (q *Queries) DeleteBrowserLoginRequest(ctx context.Context, arg DeleteBrows
 }
 
 const getBrowserLoginRequest = `-- name: GetBrowserLoginRequest :one
-SELECT id, tab_id, profile_id, requester_actor_kind, requester_actor_id, session_id, reason, expected_url_pattern, status, delivery_mode, delivery_state, created_at, deadline_at, resolved_at, resolved_by_actor_id FROM browser_login_requests
+SELECT id, tab_id, profile_id, requester_actor_kind, requester_actor_id, session_id, reason, expected_url_pattern, status, delivery_mode, delivery_state, created_at, deadline_at, resolved_at, resolved_by_actor_id, close_reason FROM browser_login_requests
 WHERE profile_id = ?1 AND id = ?2
 `
 
@@ -76,6 +102,7 @@ func (q *Queries) GetBrowserLoginRequest(ctx context.Context, arg GetBrowserLogi
 		&i.DeadlineAt,
 		&i.ResolvedAt,
 		&i.ResolvedByActorID,
+		&i.CloseReason,
 	)
 	return i, err
 }
@@ -122,8 +149,53 @@ func (q *Queries) InsertBrowserLoginRequest(ctx context.Context, arg InsertBrows
 	return err
 }
 
+const listPendingBrowserLogins = `-- name: ListPendingBrowserLogins :many
+SELECT id, tab_id, profile_id, requester_actor_kind, requester_actor_id, session_id, reason, expected_url_pattern, status, delivery_mode, delivery_state, created_at, deadline_at, resolved_at, resolved_by_actor_id, close_reason FROM browser_login_requests
+WHERE profile_id = ?1 AND status = 'pending' ORDER BY created_at, id
+`
+
+func (q *Queries) ListPendingBrowserLogins(ctx context.Context, profileID string) ([]BrowserLoginRequest, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingBrowserLogins, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BrowserLoginRequest{}
+	for rows.Next() {
+		var i BrowserLoginRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.TabID,
+			&i.ProfileID,
+			&i.RequesterActorKind,
+			&i.RequesterActorID,
+			&i.SessionID,
+			&i.Reason,
+			&i.ExpectedUrlPattern,
+			&i.Status,
+			&i.DeliveryMode,
+			&i.DeliveryState,
+			&i.CreatedAt,
+			&i.DeadlineAt,
+			&i.ResolvedAt,
+			&i.ResolvedByActorID,
+			&i.CloseReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnacknowledgedBrowserLoginRequests = `-- name: ListUnacknowledgedBrowserLoginRequests :many
-SELECT id, tab_id, profile_id, requester_actor_kind, requester_actor_id, session_id, reason, expected_url_pattern, status, delivery_mode, delivery_state, created_at, deadline_at, resolved_at, resolved_by_actor_id FROM browser_login_requests
+SELECT id, tab_id, profile_id, requester_actor_kind, requester_actor_id, session_id, reason, expected_url_pattern, status, delivery_mode, delivery_state, created_at, deadline_at, resolved_at, resolved_by_actor_id, close_reason FROM browser_login_requests
 WHERE profile_id = ?1 AND delivery_state != 'acknowledged'
 ORDER BY created_at, id
 `
@@ -153,6 +225,7 @@ func (q *Queries) ListUnacknowledgedBrowserLoginRequests(ctx context.Context, pr
 			&i.DeadlineAt,
 			&i.ResolvedAt,
 			&i.ResolvedByActorID,
+			&i.CloseReason,
 		); err != nil {
 			return nil, err
 		}

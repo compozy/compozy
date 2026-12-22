@@ -37,3 +37,12 @@ WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id)
 -- name: DeleteBrowserLoginRequest :execrows
 DELETE FROM browser_login_requests
 WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id) AND delivery_state = 'acknowledged';
+
+-- name: CloseBrowserLoginsForTab :execrows
+UPDATE browser_login_requests
+SET status = 'tab_closed', close_reason = sqlc.arg(close_reason), resolved_at = sqlc.narg(resolved_at)
+WHERE profile_id = sqlc.arg(profile_id) AND tab_id = sqlc.arg(tab_id) AND status = 'pending';
+
+-- name: ListPendingBrowserLogins :many
+SELECT * FROM browser_login_requests
+WHERE profile_id = sqlc.arg(profile_id) AND status = 'pending' ORDER BY created_at, id;

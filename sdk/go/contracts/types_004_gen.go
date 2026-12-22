@@ -4,6 +4,30 @@ package contracts
 
 import "time"
 
+type AutomationJobTriggerParams struct {
+	ID      string         `json:"id"`
+	Payload map[string]any `json:"payload,omitempty"`
+}
+
+type AutomationJobUpdateParams struct {
+	ID                  string              `json:"id"`
+	TargetInstanceScope *string             `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time          `json:"expires_at,omitempty"`
+	ClearExpiresAt      bool                `json:"clear_expires_at,omitempty"`
+	DeliveryMode        *string             `json:"delivery_mode,omitempty"`
+	RequiredReads       *[]RequiredReadSpec `json:"required_reads,omitzero"`
+	RespectQuietWindow  *bool               `json:"respect_quiet_window,omitempty"`
+	Name                *string             `json:"name,omitempty"`
+	Prompt              *string             `json:"prompt,omitempty"`
+	Schedule            *ScheduleSpec       `json:"schedule,omitempty"`
+	Task                *JobTaskConfig      `json:"task,omitempty"`
+	LoopTarget          *LoopTarget         `json:"loop_target,omitempty"`
+	LoopInputCommand    *string             `json:"loop_input_command,omitempty"`
+	Enabled             *bool               `json:"enabled,omitempty"`
+	Retry               *RetryConfig        `json:"retry,omitempty"`
+	FireLimit           *FireLimitConfig    `json:"fire_limit,omitempty"`
+}
+
 type AutomationJobsParams struct {
 	Scope       Scope  `json:"scope,omitempty"`
 	WorkspaceID string `json:"workspace_id,omitempty"`
@@ -189,40 +213,3 @@ type BackendRef struct {
 }
 
 type Badge string
-
-type BrowserActParams struct {
-	WorkspaceID string          `json:"workspace_id"`
-	TabID       string          `json:"tab_id"`
-	Action      string          `json:"action"`
-	Ref         string          `json:"ref,omitempty"`
-	Selector    string          `json:"selector,omitempty"`
-	X           *float64        `json:"x,omitempty"`
-	Y           *float64        `json:"y,omitempty"`
-	Text        *string         `json:"text,omitempty"`
-	Values      []string        `json:"values,omitempty"`
-	SourceRef   string          `json:"source_ref,omitempty"`
-	TargetRef   string          `json:"target_ref,omitempty"`
-	Key         string          `json:"key,omitempty"`
-	Modifiers   []string        `json:"modifiers,omitempty"`
-	DeltaX      *float64        `json:"delta_x,omitempty"`
-	DeltaY      *float64        `json:"delta_y,omitempty"`
-	Viewport    *Viewport       `json:"viewport,omitempty"`
-	Zoom        *float64        `json:"zoom,omitempty"`
-	ColorScheme string          `json:"color_scheme,omitempty"`
-	Dialog      *DialogResponse `json:"dialog,omitempty"`
-	TimeoutMS   int             `json:"timeout_ms,omitempty"`
-}
-
-type BrowserActResult struct {
-	PopupTabID          string        `json:"popup_tab_id,omitempty"`
-	Outcome             ActionOutcome `json:"outcome,omitempty"`
-	ErrorCode           ErrorCode     `json:"error_code,omitempty"`
-	HumanActionRequired bool          `json:"human_action_required,omitempty"`
-	TabID               string        `json:"tab_id"`
-	Action              string        `json:"action"`
-	URL                 string        `json:"url"`
-	Title               string        `json:"title"`
-	OK                  bool          `json:"ok"`
-	DialogPending       bool          `json:"dialog_pending,omitempty"`
-	Epoch               uint64        `json:"epoch"`
-}

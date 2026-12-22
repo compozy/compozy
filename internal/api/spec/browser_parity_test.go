@@ -80,7 +80,7 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 		for key := range strings.FieldsSeq("status list get snapshot wait logs journal profiles") {
 			want[key] = remoteproto.ScopeBrowserR
 		}
-		for key := range strings.FieldsSeq("open close navigate control save_screenshot act evaluate request_login") {
+		for key := range strings.FieldsSeq("open close reopen navigate control save_screenshot act evaluate request_login") {
 			want[key] = remoteproto.ScopeBrowserW
 		}
 		got := map[string]remoteproto.Scope{}
@@ -106,7 +106,7 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 		for key := range strings.FieldsSeq("list get snapshot logs wait profiles/list journal/list journal/export") {
 			want[key] = "browser.read"
 		}
-		for key := range strings.FieldsSeq("open close navigate save_screenshot act request_login") {
+		for key := range strings.FieldsSeq("open close reopen navigate save_screenshot act request_login") {
 			want[key] = "browser.write"
 		}
 		got := map[string]string{}
@@ -125,10 +125,10 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 	t.Run("Should restrict desktop relay to the local socket and match app permissions", func(t *testing.T) {
 		t.Parallel()
 		allowed := strings.Fields(
-			"Status Open List Get Close Navigate AttachTicket Stream Snapshot SaveScreenshot Artifact Act Wait Logs Profiles ProfilesForProfile Servers Uploads Download Pdf JournalList JournalExport",
+			"Status Open List Get Close Update BulkClose Reopen ReopenLatest Navigate AttachTicket Stream Snapshot SaveScreenshot Artifact Act Wait Logs Profiles ProfilesForProfile Servers Uploads Download Pdf JournalList JournalExport",
 		)
 		denied := strings.Fields(
-			"Find JournalFacets RecentVisits Downloads DownloadDismiss " +
+			"CatalogStream LoginList Find JournalFacets RecentVisits Downloads DownloadDismiss " +
 				"ListAll ServersAll JournalListAll JournalFacetsAll RecentVisitsForProfile " +
 				"ProfileCreateForProfile ProfileDeleteForProfile ProfileClearForProfile ProfileClearPreviewForProfile " +
 				"CookieBatchForProfile ProfileImportForProfile VaultPoliciesForProfile VaultPutForProfile VaultDeleteForProfile " +

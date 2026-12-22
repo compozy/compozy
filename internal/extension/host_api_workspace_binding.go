@@ -30,6 +30,7 @@ var hostAPIWorkspaceBindings = map[extensionprotocol.HostAPIMethod]HostAPIWorksp
 	"browser/list":            HostAPIWorkspaceBindingID,
 	"browser/get":             HostAPIWorkspaceBindingID,
 	"browser/close":           HostAPIWorkspaceBindingID,
+	"browser/reopen":          HostAPIWorkspaceBindingID,
 	"browser/navigate":        HostAPIWorkspaceBindingID,
 	"browser/snapshot":        HostAPIWorkspaceBindingID,
 	"browser/save_screenshot": HostAPIWorkspaceBindingID,

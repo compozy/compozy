@@ -7,6 +7,58 @@ import (
 	"time"
 )
 
+type CmdPaletteView struct {
+	ID      string                `json:"id"`
+	Title   string                `json:"title"`
+	Kind    string                `json:"kind"`
+	Profile string                `json:"profile,omitempty"`
+	Source  *CmdPaletteViewSource `json:"source,omitempty"`
+	Program bool                  `json:"program,omitempty"`
+}
+
+type CmdPaletteViewSource struct {
+	Tool string `json:"tool"`
+}
+
+type CommandFlag struct {
+	Name       string          `json:"name"`
+	Field      string          `json:"field"`
+	Type       CommandFlagType `json:"type"`
+	Repeatable bool            `json:"repeatable"`
+	Required   bool            `json:"required"`
+	Nullable   bool            `json:"nullable"`
+	Enum       []string        `json:"enum,omitempty"`
+	Default    json.RawMessage `json:"default,omitempty"`
+	Minimum    *float64        `json:"minimum,omitempty"`
+	Maximum    *float64        `json:"maximum,omitempty"`
+}
+
+type CommandFlagType string
+
+const (
+	CommandFlagTypeString  CommandFlagType = "string"
+	CommandFlagTypeBoolean CommandFlagType = "boolean"
+	CommandFlagTypeInteger CommandFlagType = "integer"
+	CommandFlagTypeNumber  CommandFlagType = "number"
+)
+
+type CompactionMatcher struct {
+	Trigger string `json:"compaction_trigger,omitempty"`
+}
+
+type ComponentContext struct {
+	SessionID  string           `json:"session_id,omitempty"`
+	Workspace  string           `json:"workspace"`
+	Origin     TranscriptOrigin `json:"origin"`
+	ToolCallID string           `json:"tool_call_id,omitempty"`
+}
+
+type ComponentRenderRequest struct {
+	Component string           `json:"component"`
+	Props     json.RawMessage  `json:"props"`
+	Context   ComponentContext `json:"context"`
+}
+
 type ComponentRenderResponse struct {
 	Block TranscriptBlock `json:"block"`
 }
@@ -195,64 +247,4 @@ type CoordinatorSpawnPatch struct {
 
 type CopyEffect struct {
 	Content string `json:"content"`
-}
-
-type CountedCursorPagePayload struct {
-	NextCursor string `json:"next_cursor,omitempty"`
-	HasMore    bool   `json:"has_more"`
-	Total      int    `json:"total"`
-	Limit      int    `json:"limit"`
-}
-
-type DescribeHookEvent struct {
-	Event   HookEvent `json:"event"`
-	Profile string    `json:"profile,omitempty"`
-}
-
-type DescribeInput struct {
-	ID       string               `json:"id"`
-	Prompt   string               `json:"prompt"`
-	Type     string               `json:"type"`
-	Required bool                 `json:"required"`
-	Binding  DescribeInputBinding `json:"binding"`
-	Default  json.RawMessage      `json:"default,omitempty"`
-}
-
-type DescribeInputBinding struct {
-	Type string `json:"type"`
-	Name string `json:"name"`
-}
-
-type DescribePayload struct {
-	Name                 string                           `json:"name"`
-	Version              string                           `json:"version"`
-	Description          string                           `json:"description,omitempty"`
-	Provides             []string                         `json:"provides"`
-	Permissions          []string                         `json:"permissions"`
-	RequiresEnv          []string                         `json:"requires_env,omitempty"`
-	Inputs               []DescribeInput                  `json:"inputs,omitempty"`
-	Profiles             []DescribeProfile                `json:"profiles,omitempty"`
-	Resources            DescribeResources                `json:"resources"`
-	Subprocess           DescribeSubprocess               `json:"subprocess"`
-	Tools                []ExtensionToolRuntimeDescriptor `json:"tools,omitempty"`
-	HookEvents           []DescribeHookEvent              `json:"hook_events,omitempty"`
-	HeartbeatSourceKinds []HeartbeatSourceKind            `json:"heartbeat_source_kinds,omitempty"`
-	WatchSourceKinds     []string                         `json:"watch_source_kinds,omitempty"`
-	CmdPaletteViews      []string                         `json:"cmd_palette_views,omitempty"`
-	CommandGroups        []ExtensionCommandGroupSpec      `json:"command_groups,omitempty"`
-	SDK                  DescribeSDKInfo                  `json:"sdk"`
-}
-
-type DescribeProfile struct {
-	Name        string                      `json:"name"`
-	Color       string                      `json:"color,omitempty"`
-	Icon        string                      `json:"icon,omitempty"`
-	Emoji       string                      `json:"emoji,omitempty"`
-	Defaults    DescribeProfileDefaults     `json:"defaults,omitzero"`
-	Credentials []DescribeProfileCredential `json:"credentials,omitempty"`
-}
-
-type DescribeProfileCredential struct {
-	Provider string `json:"provider"`
-	Slot     string `json:"slot"`
 }
