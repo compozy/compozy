@@ -97,6 +97,7 @@ function park(window: BrowserWindow, page: Page) {
     parking.contentView.addChildView(page.view);
   }
   page.view.setBounds(size);
+  page.view.webContents.setBackgroundThrottling(false);
 }
 
 export async function openGateView(
@@ -136,7 +137,6 @@ export async function openGateView(
   pages.get(tab)?.view.webContents.close();
   pages.set(tab, page);
   park(window, page);
-  wake();
   view.webContents.on("did-navigate", wake);
   view.webContents.once("destroyed", () => {
     if (!window.isDestroyed()) window.contentView.removeChildView(view);

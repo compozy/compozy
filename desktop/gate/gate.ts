@@ -943,6 +943,9 @@ try {
       await shell("go", { path: `/session/${operator}?workspace=${workspace}` });
       await sleep(2_000);
       await record("hidden-" + cycle);
+      // A page that was shown must still work in the background.
+      steps.push({ label: "work after hidden-" + cycle, ...(await usable("g5", page.id)) });
+      save();
     }
     return { documents: new Set(probe.beats("g5").map(beat => beat.document)).size };
   });
