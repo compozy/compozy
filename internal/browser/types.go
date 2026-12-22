@@ -57,6 +57,7 @@ type NavigationHook struct {
 	Timeout  time.Duration
 }
 type NavigationRequest struct {
+	HomeSessionID                     string
 	Actor                             Actor
 	TabID, FromURL, URL, ResourceType string
 	TopLevel, IsRedirect              bool

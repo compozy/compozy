@@ -15,6 +15,7 @@ import (
 )
 
 type ServiceConfig struct {
+	ObserveTab             func(context.Context, Actor, TabSnapshot, CloseReason)
 	Sessions               SessionDirectory
 	LiveConfig             func() LiveConfig
 	Runtime                RuntimeConfig
@@ -37,6 +38,7 @@ type ServiceConfig struct {
 
 type Manager struct {
 	nextPage         atomic.Uint64
+	catalog          catalogStream
 	recentlyClosed   []closedTab
 	cleanup          sync.WaitGroup
 	cfg              ServiceConfig
