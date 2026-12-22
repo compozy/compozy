@@ -1266,7 +1266,8 @@ func TestTabClientProjection(t *testing.T) {
 			got, err := e.manager.Execute(t.Context(), CommandRequest{
 				WorkspaceID: ws, ClientID: &caller, ExpectedRevision: revision, Payload: command,
 			})
-			if err != nil || got.Applied || got.Client == nil || !clientViewsEqual(repairClientView(before, got.Snapshot), *got.Client) ||
+			if err != nil || got.Applied || got.Client == nil ||
+				!clientViewsEqual(repairClientView(before, got.Snapshot), *got.Client) ||
 				!reflect.DeepEqual(first.Snapshot, got.Snapshot) {
 				t.Fatalf("competing open changed the layout: %+v, error %v", got, err)
 			}
