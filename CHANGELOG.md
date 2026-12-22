@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.15 - 2026-12-22
+
+### Bug Fixes
+
+- Keep Swarm members out of Needs you between messages (#2421)
+- Make Swarm coordination reliable across daemon restarts (#2429)
+- Use the shared session title helper in the browser
+- Return keyboard focus to the desktop when a browser page becomes inactive
+- Route the first browser click to the active frame
+
+### Features
+
+- Share unchanged files with Swarm member checkouts (#2434)
+- Generate a one-page overview for every spec (#2448)
+- Add the CompozyOS mobile app (#2470)
+- Keep agent browser pages in the background, grouped by session (#2439)
+
+### Performance Improvements
+
+- Cut the boot upgrade time of large session histories (#2405)
+- Cut daemon, web and desktop resource use (#2408)
+
+### Refactoring
+
+- Separate CLI response handling from API error parsing
+
+### Testing
+
+- Complete one remote job while the controller is stopped
+- Format the remote automation run assertion
+- Cover the combined hook catalog and display recovery after an alert
+- Follow keyboard input from the cross-site frame to the address field
+- Separate shared desktop sizing from agent control in the browser fixture
+- Wait for pointer delivery before the first browser frame and dock menu clicks
+
 ## 0.8.14 - 2026-12-21
 
 ### Bug Fixes
@@ -2321,6 +2356,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.15]: https://github.com/compozy/compozy/compare/v0.8.14...v0.8.15
 [0.8.14]: https://github.com/compozy/compozy/compare/v0.8.13...v0.8.14
 [0.8.13]: https://github.com/compozy/compozy/compare/v0.8.12...v0.8.13
 [0.8.12]: https://github.com/compozy/compozy/compare/v0.8.11...v0.8.12
