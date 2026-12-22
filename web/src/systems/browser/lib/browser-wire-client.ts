@@ -81,6 +81,7 @@ export class BrowserWireClient {
   private retry?: ReturnType<typeof setTimeout>;
   private failures = 0;
   private paused = false;
+  private loading = false;
   private fps?: number;
   private display?: StreamDisplay;
   private buttonHeld = false;
@@ -241,6 +242,12 @@ export class BrowserWireClient {
     this.releaseButton();
     if (paused || !this.awaitingControl) this.send({ type: paused ? "pause" : "resume" });
   }
+  /** The daemon sends no picture while the page loads. The end of the load starts the wait for it. */
+  setLoading(loading: boolean) {
+    if (loading === this.loading) return;
+    this.loading = loading;
+    this.watch();
+  }
   setFrameCap(fps: number) {
     if (!Number.isFinite(fps)) return;
     this.fps = Math.max(0, Math.min(60, Math.round(fps)));
@@ -363,7 +370,7 @@ export class BrowserWireClient {
               this.failures = 0;
               onStatus("live");
             }
-            if (this.painted) this.watch();
+            if (this.painted || this.loading) this.watch();
           } catch {
             if (!paint.aborted && !signal.aborted) {
               this.painted = false;

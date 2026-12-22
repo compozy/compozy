@@ -25,11 +25,14 @@ export function useBrowserTabStream({
   display,
   paused = false,
   visible = false,
+  loading = false,
   enabled = true,
 }: Omit<BrowserWireOptions, "onStatus" | "wake"> & {
   paused?: boolean;
   /** The page is the selected page of a window on screen. */
   visible?: boolean;
+  /** The tab waits for its site. */
+  loading?: boolean;
   enabled?: boolean;
   display?: StreamDisplay;
 }) {
@@ -58,6 +61,7 @@ export function useBrowserTabStream({
   });
   const tabMissing = useEffectEvent(() => onTabMissing?.());
   const report = useEffectEvent((connection: BrowserWireClient) => {
+    connection.setLoading(loading);
     connection.pause(document.hidden || paused);
     connection.setOnScreen(!document.hidden && visible, focused && documentInUse());
   });
@@ -95,7 +99,7 @@ export function useBrowserTabStream({
   }, [workspaceId, computerId, profile, tabId, readOnly, enabled]);
   useEffect(() => {
     if (client.current) report(client.current);
-  }, [focused, paused, visible]);
+  }, [focused, paused, visible, loading]);
   useEffect(() => {
     if (display) client.current?.setDisplay(display);
   }, [display, workspaceId, computerId, profile, tabId, readOnly, enabled]);
