@@ -1,3 +1,4 @@
+import { primaryShortcutModifier } from "@/systems/os/lib/window-manager-shortcuts";
 import type { BrowserTab, BrowserViewport } from "../types";
 import type { BrowserWireInput } from "./browser-wire-client";
 
@@ -334,25 +335,38 @@ export function installBrowserInput(
   window.addEventListener("blur", release, { signal });
   el.addEventListener("lostpointercapture", releaseButtons, { signal });
   el.addEventListener("pointercancel", releaseButtons, { signal });
+  const isMac = primaryShortcutModifier(navigator.platform) === "meta";
+  // On a Mac, Control with the left button is a secondary click until that button goes up.
+  let secondary = false;
   const mouse = (
     event: MouseEvent,
     action: MouseInput["action"],
     clickCount: number
-  ): MouseInput => ({
-    type: "mouse",
-    action,
-    ...browserPoint(el, event, viewport),
-    modifiers: modifiers(event),
-    button:
-      action === "mouseMoved" && !event.buttons
-        ? "none"
-        : (["left", "middle", "right", "back", "forward"][event.button] ??
-          (event.buttons === 2 ? "right" : "left")),
-    buttons: event.buttons,
-    clickCount,
-  });
+  ): MouseInput => {
+    const input: MouseInput = {
+      type: "mouse",
+      action,
+      ...browserPoint(el, event, viewport),
+      modifiers: modifiers(event),
+      button:
+        action === "mouseMoved" && !event.buttons
+          ? "none"
+          : (["left", "middle", "right", "back", "forward"][event.button] ??
+            (event.buttons === 2 ? "right" : "left")),
+      buttons: event.buttons,
+      clickCount,
+    };
+    if (!secondary || input.button !== "left") return input;
+    return {
+      ...input,
+      button: "right",
+      buttons: event.buttons & 1 ? (event.buttons & ~1) | 2 : event.buttons,
+      modifiers: input.modifiers & ~2,
+    };
+  };
   const press = (event: MouseEvent) => {
     flush();
+    if (event.button === 0) secondary = isMac && event.ctrlKey;
     const input = mouse(event, "mousePressed", Math.max(1, event.detail));
     if (send(input)) buttons.set(event.button, input);
   };
@@ -384,6 +398,7 @@ export function installBrowserInput(
     flush();
     buttons.delete(event.button);
     send(mouse(event, "mouseReleased", held.clickCount));
+    if (event.button === 0) secondary = false;
   };
   el.addEventListener(
     "mousedown",

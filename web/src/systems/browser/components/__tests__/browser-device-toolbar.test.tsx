@@ -420,6 +420,39 @@ describe("BrowserDeviceToolbar", () => {
     ];
     expect(send.mock.calls).toEqual([1, 2, 3, 1, 1].flatMap(press));
   });
+  it.each([
+    ["MacIntel", { ctrlKey: true }, { button: "right", buttons: 2, modifiers: 0 }],
+    ["MacIntel", { metaKey: true }, { button: "left", buttons: 1, modifiers: 4 }],
+    ["Linux x86_64", { ctrlKey: true }, { button: "left", buttons: 1, modifiers: 2 }],
+  ])("sends a left click on %s with %o as %o", (platform, keys, expected) => {
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue(platform);
+    const canvas = document.createElement("canvas");
+    const proxy = document.createElement("textarea");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 640, 320));
+    Object.defineProperty(canvas, "setPointerCapture", { value: vi.fn() });
+    const send = vi.fn((_input: unknown) => true);
+    const dispose = installBrowserInput(canvas, viewport, send, proxy);
+    const mouse = { button: 0, pointerType: "mouse" };
+    try {
+      fireEvent.pointerDown(canvas, { ...mouse, ...keys, buttons: 1 });
+      fireEvent.mouseDown(canvas, { button: 0, ...keys, buttons: 1, detail: 1 });
+      // The operator lifts the key before the button.
+      fireEvent.pointerUp(canvas, mouse);
+      fireEvent.pointerDown(canvas, { ...mouse, buttons: 1 });
+      fireEvent.mouseDown(canvas, { button: 0, buttons: 1, detail: 1 });
+      fireEvent.pointerUp(canvas, mouse);
+    } finally {
+      dispose();
+    }
+    const { button } = expected;
+    const plain = { button: "left", modifiers: 0 };
+    expect(send.mock.calls.map(([input]) => input)).toEqual([
+      expect.objectContaining({ action: "mousePressed", ...expected }),
+      expect.objectContaining({ action: "mouseReleased", button, buttons: 0, modifiers: 0 }),
+      expect.objectContaining({ action: "mousePressed", ...plain, buttons: 1 }),
+      expect.objectContaining({ action: "mouseReleased", ...plain, buttons: 0 }),
+    ]);
+  });
   it("accepts only local cursor keywords", () => {
     expect(browserCursor("pointer")).toBe("pointer");
     expect(browserCursor("url(https://example.org/icon), pointer")).toBe("default");
