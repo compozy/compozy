@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
+	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/browser"
+	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -129,6 +132,63 @@ func (d browserSessionDirectory) Describe(
 		out[id] = fact
 	}
 	return out, nil
+}
+
+// CreatorLabels resolves only the groups on the requested page.
+func (d browserSessionDirectory) CreatorLabels(
+	ctx context.Context,
+	scope browser.SessionScope,
+	keys []string,
+) (map[string]string, error) {
+	workspace, err := normalizeLoopWorkspaceID(scope.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	labels := make(map[string]string, len(keys))
+	runs, _ := d.state.registry.(extensionLoopRunReader)
+	apps := make(map[string]bool)
+	var result error
+	for _, key := range keys {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		kind, id, ok := strings.Cut(key, ":")
+		if !ok || id == "" {
+			continue
+		}
+		switch kind {
+		case "extension":
+			// The Host API uses the authenticated extension name as its actor ID.
+			labels[key] = id
+		case "app":
+			apps[id] = true
+		case "loop":
+			if runs == nil {
+				continue
+			}
+			run, err := runs.GetLoopRun(ctx, workspace, looppkg.RunID(id))
+			switch {
+			case errors.Is(err, looppkg.ErrRunNotFound):
+				continue
+			case err != nil:
+				result = errors.Join(result, err)
+			case run.ProfileID == scope.ProfileID && run.WorkspaceID == workspace:
+				labels[key] = run.LoopName
+			}
+		}
+	}
+	if len(apps) > 0 && d.state.deps.AppTokens != nil {
+		tokens, err := d.state.deps.AppTokens.ListAppTokens(ctx, apptoken.StateActive)
+		if err != nil {
+			return labels, errors.Join(result, err)
+		}
+		for _, token := range tokens {
+			if apps[token.ID] {
+				labels["app:"+token.ID] = token.Name
+			}
+		}
+	}
+	return labels, result
 }
 
 // Session mutations publish while holding lineage locks. The Browser worker reads after publication.

@@ -93,9 +93,11 @@ func TestBrowserControlLifecycle(t *testing.T) {
 	t.Run("Should timestamp browser hooks and identify the owning session", func(t *testing.T) {
 		t.Parallel()
 		actor := browser.Actor{Kind: browser.ActorAgent, ID: "agent", ProfileID: "profile", WorkspaceID: "workspace"}
-		payload := browserPayload(browser.NavigationRequest{Actor: actor, TabID: "tab"}, false)
-		if payload.Timestamp.IsZero() || payload.SessionID != actor.ID || payload.ProfileID != actor.ProfileID ||
-			payload.WorkspaceID != actor.WorkspaceID || payload.TabID != "tab" {
+		payload := browserPayload(browser.NavigationRequest{Actor: actor, TabID: "tab", HomeSessionID: "root"}, false)
+		if payload.Timestamp.IsZero() || payload.HomeSessionID != "root" || payload.SessionID != actor.ID ||
+			payload.ProfileID != actor.ProfileID ||
+			payload.WorkspaceID != actor.WorkspaceID ||
+			payload.TabID != "tab" {
 			t.Fatalf("browser hook payload = %+v", payload)
 		}
 	})
@@ -604,6 +606,31 @@ func TestBrowserSessionDirectory(t *testing.T) {
 			if got, ok := facts[id]; err != nil || !ok || got.ID != "" {
 				t.Fatalf("moved session = %+v, %v", facts, err)
 			}
+		}
+	})
+	t.Run("Should show only the requested creator names in the current scope", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		state := &bootState{registry: openDaemonTestGlobalDB(t)}
+		if err := (&Daemon{now: time.Now}).bootAppTokens(ctx, state); err != nil {
+			t.Fatal(err)
+		}
+		issued, err := state.deps.AppTokens.CreateAppToken(ctx, "Local app", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := "app:" + issued.Token.ID
+		state.registry = &browserRunRegistry{run: looppkg.Run{ID: "run", ProfileID: "owner", LoopName: "Audit"}}
+		directory := browserSessionDirectory{state}
+		keys := []string{key, "app:missing", "extension:helper", "loop:run", "loop:missing"}
+		names, err := directory.CreatorLabels(ctx, browserSessionScope("owner", ""), keys)
+		if err != nil || len(names) != 3 || names[key] != "Local app" || names["extension:helper"] != "helper" ||
+			names["loop:run"] != "Audit" {
+			t.Fatalf("creator labels = %+v, %v", names, err)
+		}
+		names, err = directory.CreatorLabels(ctx, browserSessionScope("foreign", ""), keys)
+		if err != nil || names["loop:run"] != "" {
+			t.Fatalf("foreign run label = %+v, %v", names, err)
 		}
 	})
 	t.Run("Should distinguish deletion from incomplete or cyclic lineage", func(t *testing.T) {

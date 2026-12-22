@@ -137,11 +137,15 @@ func (d *Daemon) indexBrowserWorkspace(
 		ProfileID:   scope.ProfileID,
 		WorkspaceID: scope.WorkspaceID,
 	}
+	loopWorkspace, err := normalizeLoopWorkspaceID(scope.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.browser.ReconcileWorkspace(
 		ctx,
 		actor,
 		func() (map[string]bool, error) { return nil, nil },
-		s.browserLoopRunLive(ctx, scope.ProfileID, scope.WorkspaceID),
+		s.browserLoopRunLive(ctx, scope.ProfileID, string(loopWorkspace)),
 	); err != nil {
 		return nil, err
 	}
