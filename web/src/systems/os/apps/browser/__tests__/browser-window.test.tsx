@@ -60,6 +60,7 @@ const harness = vi.hoisted(() => ({
   retarget: vi.fn(),
   activate: vi.fn(),
   focusedId: "browser",
+  shown: true,
   windows: {} as Record<string, unknown>,
   reopenWindow: vi.fn(),
   filters: {} as Record<string, string>,
@@ -155,7 +156,7 @@ vi.mock("../../../hooks/use-desktop", () => ({
         browser: {
           id: "browser",
           app: "browser",
-          shown: true,
+          shown: harness.shown,
           desktopId: "desk",
           route: {
             pathname: harness.pathname,
@@ -229,6 +230,7 @@ afterEach(() => {
   harness.filters = {};
   harness.windows = {};
   harness.focusedId = "browser";
+  harness.shown = true;
   harness.tab = { data: undefined, error: null };
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -834,13 +836,14 @@ async function openPages(tabs: BrowserTab[], bar = false) {
   const list = vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture(tabs));
   const closeTab = vi.spyOn(browserApi, "closeTab").mockResolvedValue(undefined);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const desktop = () => (
     <QueryClientProvider client={client}>
       <BrowserWindow windowId="browser" />
       <OpenPages />
       {bar && <CloseFailureBar />}
     </QueryClientProvider>
   );
+  const { rerender } = render(desktop());
   const pages = () =>
     within(screen.getByRole("list", { name: "Open pages" }))
       .queryAllByRole("listitem")
@@ -856,6 +859,10 @@ async function openPages(tabs: BrowserTab[], bar = false) {
     list,
     closeTab,
     pages,
+    present: (next: { shown: boolean; pathname?: string }) => {
+      Object.assign(harness, next);
+      rerender(desktop());
+    },
     reopenClosed: (windowId: string | null) => act(() => result.current(windowId)),
     current: () => harness.app.mock.calls.at(-1)![0],
   };
@@ -1070,6 +1077,20 @@ describe("Closing Browser pages (UT-026)", () => {
       )
     );
     expect(harness.close).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "keeps a link to a page that closed", closed: "brw_2", next: [] },
+    { name: "leaves its own page that closed", closed: "brw_1", next: ["/browser/brw_2"] },
+  ])("$name while the window was hidden", async ({ closed, next }) => {
+    const { client, list, pages, present } = await openPages([first, second]);
+    present({ shown: false });
+    const open = [first, second].filter(tab => tab.tab_id !== closed);
+    list.mockResolvedValue(browserTabPageFixture(open));
+    present({ shown: true, pathname: "/browser/" + closed });
+    await waitFor(() => expect(pages()).toEqual(open.map(tab => tab.tab_id)));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(harness.navigate.mock.calls.map(([, route]) => route.pathname)).toEqual(next);
   });
 });
 

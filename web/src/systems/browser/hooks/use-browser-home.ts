@@ -17,11 +17,17 @@ export function useBrowserHomeTabs(
   home: BrowserHomeId,
   { enabled = true }: HomeOptions = {}
 ) {
-  const { tabs, data, error, hasNextPage, refetch } = useBrowserTabPages(scope, home, enabled);
+  const { tabs, data, dataUpdatedAt, error, hasNextPage, refetch } = useBrowserTabPages(
+    scope,
+    home,
+    enabled
+  );
   return {
     tabs,
     /** The list is whole. Before that it can miss tabs. */
     ready: data !== undefined && !hasNextPage,
+    /** When this client last read the list. A list that is not enabled can be old. */
+    readAt: dataUpdatedAt,
     error,
     retry: () => void refetch(),
   };
