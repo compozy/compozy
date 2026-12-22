@@ -157,9 +157,15 @@ describe("Browser catalog stream", () => {
 
   it("keeps the list on screen when an older read answers after it", async () => {
     const { client, result } = await openLists();
+    await waitFor(() =>
+      expect(result.current.first.tabs.map(tab => tab.tab_id)).toEqual(["brw_of_ses_1"])
+    );
     const late = browserTabPageFixture([], { catalog: { epoch: "one", seq: 4 } });
     vi.mocked(browserApi.list).mockResolvedValue(late);
     await act(() => client.refetchQueries({ queryKey: browserKeys.tabs(scope) }));
+    expect(client.getQueryData(browserKeys.tabList(scope, "ses_1"))).toMatchObject({
+      pages: [{ catalog: { epoch: "one", seq: 5 } }],
+    });
     expect(result.current.first.tabs.map(tab => tab.tab_id)).toEqual(["brw_of_ses_1"]);
 
     vi.mocked(browserApi.list).mockResolvedValue({

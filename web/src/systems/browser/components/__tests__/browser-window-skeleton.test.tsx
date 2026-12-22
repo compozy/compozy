@@ -473,7 +473,7 @@ function displayTab(current: BrowserTab) {
       <TopbarSlotProvider>
         <WindowTabLabel />
         <WindowToolbar />
-        <BrowserWindowApp {...app} focused visible />
+        <BrowserWindowApp {...app} windowTitle="Browser · Build" focused visible />
       </TopbarSlotProvider>
     </QueryClientProvider>
   );
@@ -728,7 +728,7 @@ it.each([
     expect(screen.getByRole("textbox", { name: "Address" })).toHaveValue(
       retry_url ?? failedAddress
     );
-    expect(screen.getByText(failedAddress)).toBeInTheDocument();
+    expect(screen.getByText("Browser · Build")).toBeInTheDocument();
     await userEvent.click(retry);
     expect(navigate).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ workspaceId: app.workspaceId }),

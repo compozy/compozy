@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
+import { browserTabViewStore } from "../../stores/browser-tab-view-store";
 import type { BrowserWindowAppProps } from "../../types";
 import { BrowserStartView } from "../browser-start-view";
 import { act, fireEvent, waitFor, render, screen, within } from "@testing-library/react";
@@ -216,6 +217,8 @@ function start(state = "installed", tabs = [tab], recentError?: Error, workspace
 }
 afterEach(() => {
   vi.restoreAllMocks();
+  // A client remembers the tabs it closed. Each case is a new client.
+  browserTabViewStore.trigger.scopeEvicted();
 });
 describe("Browser start controller", () => {
   it.each([

@@ -192,6 +192,9 @@ import {
   settleProfileSwitch,
 } from "@/systems/profiles/stores/profile-view-store";
 
+// The hook under test loads first. Behind another module of its cycle, it binds to the real
+// session system instead of the mock above.
+import { useDesktopChrome } from "../use-desktop-chrome";
 import { browserKeys, browserTabKey, browserTabViewStore } from "@/systems/browser";
 import { browserTabFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
 import type { OsShellHandle } from "../../contexts/os-shell-context";
@@ -199,7 +202,6 @@ import type { OsDesktopRuntimeStore, OsWindow } from "../../lib/os-types";
 import type { WindowManagerSnapshot } from "../../lib/window-manager-types";
 import { browserWindowsStore } from "../../stores/browser-windows-store";
 import { useBrowserReveals } from "../use-browser-reveals";
-import { useDesktopChrome } from "../use-desktop-chrome";
 import { useWindowManagerStream } from "../use-window-manager-stream";
 import { useProfileSwitchWindowSweep } from "../use-profile-switch-window-sweep";
 import {
