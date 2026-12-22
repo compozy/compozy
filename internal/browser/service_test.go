@@ -2812,10 +2812,10 @@ type sleepDriver struct {
 
 func newSleepDriver() *sleepDriver {
 	return &sleepDriver{
-		runtimeTestPage: runtimeTestPage{runtime: RuntimeHeadless},
-		started:         make(chan struct{}),
-		release:         make(chan struct{}),
-		ended:           make(chan struct{}),
+		runtime: RuntimeHeadless,
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		ended:   make(chan struct{}),
 	}
 }
 
