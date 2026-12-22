@@ -5,9 +5,9 @@ interface HeldInput {
   release: Params;
 }
 
-/** Commands that continue during a page dialog: its answer, the display metrics and input. */
+/** Commands that continue during a page dialog: its answer, Stop, the display metrics and input. */
 const duringDialog =
-  /^(Input\.|Page\.handleJavaScriptDialog$|Emulation\.(setDeviceMetricsOverride|clearDeviceMetricsOverride|setTouchEmulationEnabled)$)/u;
+  /^(Input\.|Page\.(handleJavaScriptDialog|stopLoading)$|Emulation\.(setDeviceMetricsOverride|clearDeviceMetricsOverride|setTouchEmulationEnabled)$)/u;
 
 /**
  * Settles the commands and the held input of one writer before the next writer starts.

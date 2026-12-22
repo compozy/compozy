@@ -533,6 +533,7 @@ describe("a takeover while a page dialog is open", () => {
 
   it.each([
     { method: "Page.handleJavaScriptDialog", params: { accept: true } },
+    { method: "Page.stopLoading", params: {} },
     { method: "Emulation.setTouchEmulationEnabled", params: { enabled: false } },
     { method: mouse.method, params: release },
     { method: "Page.captureScreenshot", params: {}, expected_epoch: 0 },
