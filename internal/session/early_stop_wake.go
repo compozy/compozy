@@ -28,6 +28,12 @@ func earlyStopSnapshot(info *Info) (*Info, bool) {
 func (m *Manager) prepareEarlyStopAlarm(
 	ctx context.Context, creator string, info *Info, event *SpawnWakeEvent,
 ) bool {
+	if err := m.checkEarlyStopOwner(ctx, info); err != nil {
+		m.setEarlyStopAlarmPending(info, creator, !errors.Is(err, errSpawnWakeStale))
+		m.releaseSpawnWakeEvent(event.WakeEventID)
+		m.logSpawnWakeSuppressed(ctx, creator, *event, "early_stop_owner", err)
+		return false
+	}
 	if err := m.checkEarlyStopQueue(ctx, info.ID); err != nil {
 		m.setEarlyStopAlarmPending(info, creator, true)
 		m.releaseSpawnWakeEvent(event.WakeEventID)

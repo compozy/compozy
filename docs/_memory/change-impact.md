@@ -8230,3 +8230,14 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **Web and docs.** S3 covers prototypes. S4 uses the metadata for live and settled tool rows, grouped activity and permission receipts.
   Product text uses English and Brazilian Portuguese. Descriptor labels retain their original language.
   S5 owns `packages/site/content/docs/sessions/events.mdx`, session QA scenarios and end-to-end verification.
+
+## Early-stop supervision skips group members and derived sessions — 2026-12-21
+
+- **User state.** No migration. Supervision clears a mark that an earlier daemon left on an exempt active session.
+- **Public surfaces.** No route, DTO, CLI, config, hook or tool ID change. `attention: "ended_early"` keeps its meaning for other children.
+  Swarm members, Swarm helpers, and continued, forked or side sessions settle as `done` or `idle`. Their parent receives no early-stop wake.
+- **Extensibility.** The rule reads the session annotation. It applies to every annotated group member except kind `lead`.
+  The group extension owns member supervision. Swarm keeps its stall, unread-report and failed-wake notices.
+  `extensions/develop.mdx` states this duty for extension authors. A failed annotation read defers the decision to the next supervision pass.
+- **Workspace isolation.** The annotation lookup matches the session's profile and workspace.
+- **Web, docs, skill and QA.** No Web code change. Both site locales, `tasks-and-orchestration.md` and `RT-session-spawn-wake` describe the exemption.
