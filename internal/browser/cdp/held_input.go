@@ -144,7 +144,7 @@ func (s *Session) releaseDeferred(ctx context.Context, sid string, epoch uint64)
 		}
 		r := &request{ctx: ctx, scope: s, session: sid, epoch: epoch, method: key.kind, mutation: true}
 		r.fenceRelease = &key
-		if err := s.send(r, p, nil); errors.Is(err, ErrInputInterrupted) {
+		if err := s.send(r, p, nil); errors.Is(err, ErrInputInterrupted) || errors.Is(err, ErrDialogPending) {
 			return nil
 		} else if err != nil {
 			return err
