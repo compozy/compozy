@@ -405,6 +405,9 @@ async function expectScrolledRows(canvas: Locator) {
     const isLight = (y: number) => (context.getImageData(8, y, 1, 1).data[0] ?? 0) > 128;
     const start = performance.now();
     let scrolledAt: number | undefined;
+    let paints = 0;
+    let lastIsWrong = false;
+    const wrong: number[] = [];
     do {
       const now = await new Promise<number>(resolve => {
         requestAnimationFrame(resolve);
@@ -412,10 +415,18 @@ async function expectScrolledRows(canvas: Locator) {
       const topIsLight = isLight(8);
       if (scrolledAt === undefined && topIsLight) continue;
       scrolledAt ??= now;
-      if (topIsLight || !isLight(context.canvas.height / 4)) {
-        throw new Error("The picture does not show Select amount below the scrolled quote.");
-      }
-      if (now - scrolledAt >= 2_000) return;
+      paints++;
+      lastIsWrong = topIsLight || !isLight(context.canvas.height / 4);
+      if (lastIsWrong) wrong.push(Math.round(now - scrolledAt));
+      if (now - scrolledAt < 2_000) continue;
+      if (wrong.length === 0) return;
+      // The times tell one frame that a scroll displaced from a picture that stays displaced.
+      throw new Error(
+        `${wrong.length} of ${paints} paints do not show Select amount below the scrolled quote, ` +
+          `from ${wrong[0]} to ${wrong.at(-1)} ms after the rows moved ` +
+          `(${Math.round(scrolledAt - start)} ms after the check started). ` +
+          `The last paint is ${lastIsWrong ? "wrong" : "correct"}.`
+      );
     } while (performance.now() - start < 5_000);
     throw new Error("The scrolled rows did not appear for two seconds.");
   });
