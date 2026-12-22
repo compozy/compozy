@@ -35,6 +35,8 @@ rows:
 - Put `spec:excluded` in `scope`, `spec:delivery` in `delivery`, and `spec:confirm` in `confirm`.
 - A component is a fenced block with a `spec:<kind>` info string and a YAML body. Unknown kinds and unknown keys are errors.
 - Text values accept inline Markdown: `**bold**`, `*italic*`, `` `code` `` and links. Raw HTML shows as text.
+- Write links inline, such as `[text](url)`. The tool rejects link reference definitions, such as `[text]: url`, because components split the prose.
+- Prose can contain fenced code blocks with a normal info string, such as `go`. Only `spec:<kind>` fences are components.
 - Quote a YAML value that contains `: `, `#`, `{`, `}`, `[` or `]`, or that starts with `` ` ``, `*` or `-`. Inside `{ ... }` and `[ ... ]`, also quote every value that contains a comma: an unquoted comma starts a new key there. Use block scalars (`|`) for code.
 - `tone` is `good`, `bad`, `warn` or absent. `good` means "stays, returns or is allowed". `bad` means "leaves, is lost or is blocked". `warn` means "needs attention". Absent means neutral. Use tone only for these meanings.
 - `icon` is a name from [Icons](#icons). An unknown name is an error.
