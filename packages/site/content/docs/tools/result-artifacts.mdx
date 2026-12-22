@@ -66,25 +66,28 @@ large result without shell access. Hosted MCP returns the same page envelope as 
 
 ## Hosted MCP clients
 
-A truncated hosted result returns `structuredContent`, carrying a continuation envelope
-instead of the declared payload:
+For each truncated result, the hosted MCP server returns a continuation envelope in `structuredContent`.
 
 ```json
 {
   "truncated": true,
   "truncated_from_bytes": 541203,
-  "preview": "{\"events\":[...",
+  "preview": "Browser snapshot\nUse compozy__tool_artifact_read with the artifact URI to read the omitted media.",
+  "structured": { "title": "Example", "truncated": false },
   "artifacts": [{ "uri": "compozy://tool-artifacts/art_<sha256>", "bytes": 541520 }],
   "read_tool": "compozy__tool_artifact_read"
 }
 ```
 
-Hosted native tools advertise no `outputSchema`. Results retain this envelope and the typed
-`{"error": {...}}` payload of a failed call. Check `truncated` first, then page the artifact with
-`read_tool` as described above. The retained artifact holds the complete canonical result, including
-the original structured payload. A harness that caps tool output size, such as Claude Code's MCP
-output token limit, needs smaller pages: request `limit: 32768` or less so each base64 page stays
-inline.
+If only the media exceeds the byte limit, the optional `structured` field contains the original structured data.
+In this example, `structured.truncated: false` means the page snapshot is complete.
+The outer `truncated: true` means the response omits the media.
+
+To read the complete result, call the tool in `read_tool` with `artifacts[0].uri` as `artifact_uri`.
+If your client limits output size, request `limit: 32768` or less for each page.
+The artifact contains the original structured data and the media.
+
+Hosted native tools omit `outputSchema`. Failed calls can return a typed `{"error": {...}}` payload.
 
 ## HTTP and UDS reads
 

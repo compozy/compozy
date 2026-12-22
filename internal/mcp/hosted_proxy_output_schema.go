@@ -8,17 +8,16 @@ import (
 // hostedDeclaredSchemaPointer locates the declared schema inside the widened advertised schema.
 const hostedDeclaredSchemaPointer = "#/anyOf/0"
 
-// hostedResultEnvelopeSchema accepts the structured continuation emitted when the canonical
-// payload is unavailable, most commonly because the result exceeded the tool result budget.
+// hostedResultEnvelopeSchema covers truncated results and results without an object payload.
 const hostedResultEnvelopeSchema = `{
 	"type":"object",
-	"description":"Returned instead of the declared payload when the full structured result is unavailable. ` +
-	`When truncated is true, read the complete result by calling read_tool with an artifacts[].uri.",
+	"description":"When truncated is true, call read_tool with an artifacts[].uri to read the complete result.",
 	"required":["truncated"],
 	"properties":{
 		"truncated":{"type":"boolean"},
 		"truncated_from_bytes":{"type":"integer","minimum":0},
 		"preview":{"type":"string"},
+		"structured":{"description":"The original structured result if it fits without the media."},
 		"artifacts":{
 			"type":"array",
 			"items":{

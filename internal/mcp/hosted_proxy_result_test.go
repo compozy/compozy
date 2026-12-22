@@ -262,6 +262,52 @@ func TestHostedToolResultContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep the snapshot and its continuation when only media exceeds the limit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		scope := tools.Scope{WorkspaceID: "ws-snapshot"}
+		store, err := tools.OpenFilesystemToolArtifactStore(ctx, t.TempDir(),
+			tools.ToolArtifactRetention{MaxCount: 10, MaxBytes: 1 << 20, MaxAge: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		view := hostedBudgetTestView("fixture", "snapshot")
+		view.Descriptor.OutputSchema = json.RawMessage(`{"type":"object","required":["title","truncated"]}`)
+		snapshot := json.RawMessage(`{"title":"Example","truncated":false}`)
+		limited, err := tools.NewResultProcessor(4<<10, store).Finalize(ctx, scope, view.Descriptor, tools.ToolResult{
+			Structured: snapshot,
+			Preview:    "Browser snapshot",
+			Content: []tools.ToolContent{
+				{Type: "image", Data: json.RawMessage(`"` + strings.Repeat("aW1n", 2048) + `"`), MIMEType: "image/png"},
+			},
+		})
+		if err != nil || len(limited.Artifacts) != 1 {
+			t.Fatalf("Expected one snapshot artifact, got %v, %v", limited.Artifacts, err)
+		}
+
+		server := newHostedProxyTestServer()
+		proxy := &hostedProxyClientStub{callResult: HostedCallResponse{Result: limited}}
+		applyHostedTools(server, proxy, "bind-snapshot", []tools.ToolView{view})
+		client := connectHostedProxyClient(t, server)
+		result, err := client.CallTool(ctx, &sdkmcp.CallToolParams{Name: view.Descriptor.ID.String()})
+		if err != nil || result.IsError {
+			t.Fatalf("Snapshot call failed: %#v, %v", result, err)
+		}
+		raw, err := json.Marshal(result.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var envelope hostedResultEnvelope
+		if err := json.Unmarshal(raw, &envelope); err != nil {
+			t.Fatal(err)
+		}
+		if !envelope.Truncated || envelope.ReadTool != tools.ToolIDToolArtifactRead ||
+			!slices.Equal(envelope.Artifacts, limited.Artifacts) || !equalJSON(t, envelope.Structured, snapshot) {
+			t.Fatalf("Unexpected snapshot continuation: %s", raw)
+		}
+		requireHostedArtifactContinuation(t, store, scope.WorkspaceID, envelope.Artifacts[0], snapshot)
+	})
+
 	t.Run("Should preserve structured continuations for oversized native tool results", func(t *testing.T) {
 		t.Parallel()
 
@@ -342,9 +388,11 @@ func TestHostedToolResultContract(t *testing.T) {
 			if err := json.Unmarshal(structured, &envelope); err != nil {
 				t.Fatalf("json.Unmarshal(%s envelope) error = %v", tool.Name, err)
 			}
-			if !envelope.Truncated || envelope.ReadTool != tools.ToolIDToolArtifactRead ||
-				len(envelope.Artifacts) != 1 || envelope.Artifacts[0] != want.Artifacts[0] ||
-				envelope.TruncatedFromBytes == nil || *envelope.TruncatedFromBytes <= 4<<10 {
+			if !envelope.Truncated || len(envelope.Structured) != 0 || envelope.ReadTool != tools.ToolIDToolArtifactRead ||
+				len(envelope.Artifacts) != 1 ||
+				envelope.Artifacts[0] != want.Artifacts[0] ||
+				envelope.TruncatedFromBytes == nil ||
+				*envelope.TruncatedFromBytes <= 4<<10 {
 				t.Fatalf("%s envelope = %#v, want artifact continuation %#v", tool.Name, envelope, want.Artifacts)
 			}
 			requireHostedArtifactContinuation(t, store, workspaceID, envelope.Artifacts[0], original)
