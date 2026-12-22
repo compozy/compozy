@@ -30,11 +30,16 @@ export function alwaysOnScopeSignal(
 
 /** `alwaysOnScopeSignal` over instances already narrowed (a profile, or every scope in view). */
 export function alwaysOnSignal(instances: readonly AgentInstancePayload[]): AlwaysOnScopeSignal {
-  const counted = instances.filter(instance => COUNTED_STATES.has(instance.state));
+  const counted = alwaysOnCounted(instances);
   const needsYou = counted.filter(instance => instance.needs_attention).length;
   const working = counted.filter(
     instance => !instance.needs_attention && instance.activity === "working"
   ).length;
   const signal = needsYou > 0 ? "needs_you" : working > 0 ? "working" : null;
   return { count: counted.length, signal, needsYou, working };
+}
+
+/** BR-3: the instances a drawer counts and a strip seats; archived ones never show. */
+export function alwaysOnCounted(instances: readonly AgentInstancePayload[]) {
+  return instances.filter(instance => COUNTED_STATES.has(instance.state));
 }

@@ -50,7 +50,7 @@ import { computerFilterParams } from "../../lib/session-list-filter";
 import { SessionLabelSourceNotices } from "../session-labels/session-label-source-notices";
 import { SessionListTogetherLabelSectionsBody } from "./session-list-together-label-sections";
 import { collectTogetherFooterExclusions } from "../../lib/session-list-together-footer";
-import { withAlwaysOnTopDrawer } from "./session-list-always-on-placement";
+import { SessionListAlwaysOnTop } from "./session-list-always-on-placement";
 
 type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout>;
 
@@ -229,14 +229,24 @@ export function SessionListSingleBody(props: SessionListSingleBodyProps) {
     mode: "list",
     computerId: props.view.computerId ?? LOCAL_COMPUTER_ID,
   });
+  // A headerless list's top drawer or strip sits after the Pinned section (US-006 AC-1).
+  const withTop = {
+    ...props,
+    pinnedSection: (
+      <>
+        {props.pinnedSection}
+        <SessionListAlwaysOnTop rows={props} />
+      </>
+    ),
+  };
   const body = props.view.labelView?.groupBy ? (
     <SessionListLabelSectionsBody {...props} />
   ) : props.view.groupBy !== "none" ? (
     <SessionListGroupedBody {...props} />
   ) : props.folders.sections && props.folders.layout && !props.readOnly ? (
-    <SessionListSectionsBody {...withAlwaysOnTopDrawer(props)} />
+    <SessionListSectionsBody {...withTop} />
   ) : (
-    <SessionListFlatBody {...withAlwaysOnTopDrawer(props)} />
+    <SessionListFlatBody {...withTop} />
   );
   if (!labelHealth.active) return body;
   return (

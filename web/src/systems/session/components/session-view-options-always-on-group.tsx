@@ -8,11 +8,8 @@ import {
   SESSION_LIST_ALWAYS_ON_PLACEMENTS,
   type SessionListAlwaysOnPlacement,
 } from "../lib/session-list-preferences";
-import {
-  ChoiceSection,
-  SECTION_DIVIDER,
-  type ChoiceItem,
-} from "./session-view-options-choice-section";
+import { SECTION_DIVIDER } from "../lib/session-menu-choice-class";
+import { ChoiceSection, type ChoiceItem } from "./session-view-options-choice-section";
 
 const ALWAYS_ON_ITEMS: Record<SessionListAlwaysOnPlacement, ChoiceItem> = {
   inline: { label: m.session_sidebar_always_on_inline, icon: List },

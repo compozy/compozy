@@ -354,3 +354,35 @@ always-on agents in one project, open View options → Always-on agents and pick
 Web suites: `session-list.test.tsx` ("Always-on drawer (#2471)"), `use-session-list-groups.test.tsx`
 ("always-on placement reads"), `use-session-sidebar-state.test.ts`, `session-list-filter.test.ts`,
 `always-on-scope.test.ts`. CI owns verification; not walked under the dispatch restriction.
+
+## Always-on placement: Avatar strip (#2471, S3)
+
+The pre-#2352 strip is back as the Avatar strip placement, without the old Global row above every
+group. With ordinary sessions and always-on agents in a project and one User-scope agent, open
+View options → Always-on agents and pick Avatar strip:
+
+1. Each project group shows one avatar row under its header with one avatar per non-archived
+   agent, most urgent first, each with its status dot; the project's rows and total hold only the
+   ordinary sessions. The User group (always first) carries the User-scope agents' strip.
+2. With more agents than the row seats, `+N` opens the crew popover: "N agents in <project>",
+   the state summary, Needs you / Working / Resting / Paused bands, Find an agent from seven
+   agents, and Resume all once two or more were paused by the brake.
+3. Click an avatar: the agent's main session opens; an agent whose main was lost is recreated
+   through ensure-main first. Open an agent's main session or a side chat under it: its avatar (or
+   `+N` when it sits in the overflow, and its crew item) shows the selected plate with
+   `aria-current="page"`.
+4. Right-click an avatar: Mark as seen (dismissible attention only), Check now, Pause/Resume,
+   Open agent, Heartbeat, Archive. On a remote computer Open agent and Heartbeat are absent; on a
+   remote computer without `sessions:operate` a click opens nothing.
+5. Collapse the project group: the strip hides with it.
+6. Type search text, set a Type facet, or add a label filter: no strip renders and matching
+   always-on rows show inline with their hierarchy. Clearing restores the strips.
+7. Group by None (one project in view): one strip sits at the top of the list. Group by Profile:
+   each profile group carries one strip with that profile's agents.
+8. Switch to Brazilian Portuguese: the strip's name, the crew popover's title, bands, search and
+   Resume all read in pt-BR.
+9. Mixed versions: a remote computer whose catalog response lacks the `instance_threads` echo
+   renders its agents Inline under Avatar strip.
+
+Web suites: `always-on-row.test.tsx`, `always-on-signals.test.tsx`, `session-list.test.tsx`
+("Always-on strip (#2471)"). CI owns verification; not walked under the dispatch restriction.

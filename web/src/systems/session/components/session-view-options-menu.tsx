@@ -43,14 +43,14 @@ import {
   type SessionListSort,
 } from "../lib/session-list-preferences";
 import { namedLabelGroupFacets } from "../lib/session-labels-model";
-import { SESSION_MENU_CHOICE_ITEM } from "../lib/session-menu-choice-class";
+import { SECTION_DIVIDER, SESSION_MENU_CHOICE_ITEM } from "../lib/session-menu-choice-class";
 import {
   LabelColumnsSection,
   LabelGroupRadioItems,
   LabelSortSubmenu,
   type SessionViewLabelOptions,
 } from "./session-labels/session-view-label-options";
-import { ChoiceSection, SECTION_DIVIDER } from "./session-view-options-choice-section";
+import { ChoiceSection } from "./session-view-options-choice-section";
 import { AlwaysOnPlacementSection } from "./session-view-options-always-on-group";
 
 export type { SessionViewLabelOptions };

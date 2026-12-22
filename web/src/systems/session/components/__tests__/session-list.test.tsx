@@ -7961,3 +7961,200 @@ describe("Always-on drawer (#2471)", () => {
     expect(setAlwaysOn).toHaveBeenCalledWith("drawer");
   });
 });
+
+// #2471 US-005/US-006: under Avatar strip each project or profile group carries the restored strip
+// of its own agents (User-scope agents in the User group), the group's rows read without instance
+// threads, and a headerless list gets one strip at its top. A suspended placement renders none.
+describe("Always-on strip (#2471)", () => {
+  const WORKSPACES = [{ id: "ws-alpha", name: "Alpha" }];
+  const facet = (all: number) => ({
+    terminal_approvals: 0,
+    instances_needing_attention: 0,
+    all,
+    working: 0,
+    needs_you: 0,
+    finished: 0,
+    idle: all,
+    board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+  });
+  const OWN = {
+    ...primarySessionFixture,
+    id: "own-1",
+    name: "My own work",
+    archived_at: null,
+    state: "active",
+    workspace_id: "ws-alpha",
+    profile_id: "default",
+    profile_name: "default",
+  } as SessionPayload;
+  const AGENTS = [
+    agentInstanceFixture({ id: "alpha-agent", workspace_id: "ws-alpha", label: "Alpha agent" }),
+    agentInstanceFixture({
+      id: "user-agent",
+      workspace_id: "",
+      scope: "@user",
+      label: "User agent",
+    }),
+    agentInstanceFixture({
+      id: "ops-agent",
+      workspace_id: "ws-alpha",
+      label: "Ops agent",
+      profile_id: "prof-ops",
+      profile_name: "ops",
+    }),
+  ];
+  let fetcher: MockInstance<typeof globalThis.fetch>;
+
+  function stripView(overrides: Partial<SessionListViewModel> = {}) {
+    return sessionListViewFixture({
+      ...view,
+      storedGroupBy: "project",
+      groupBy: "project",
+      groupByOptions: ["none", "project", "profile"],
+      groupFilters: { limit: 100, instance_threads: "exclude" },
+      groups: projectSessionGroups(
+        {
+          by_workspace: [
+            { workspace_id: "ws-alpha", facets: facet(1) },
+            { workspace_id: "", facets: facet(1) },
+          ],
+        },
+        { workspaces: WORKSPACES, lens: { profile: "default" } },
+        "en"
+      ),
+      alwaysOn: "strip",
+      alwaysOnPlacement: "strip",
+      placementParams: { instance_threads: "exclude" },
+      ...overrides,
+    });
+  }
+
+  const seatsIn = (groupKey: string) =>
+    within(
+      within(
+        document.querySelector(`section[data-group-key="${groupKey}"]`) as HTMLElement
+      ).getByRole("toolbar", { name: "Always-on agents" })
+    )
+      .getAllByRole("button")
+      .map(seat => seat.dataset.testid);
+
+  beforeEach(() => {
+    mockListAgentInstances.mockResolvedValue(AGENTS);
+    fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL((input as Request).url);
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "content-type": "application/json" },
+        });
+      if (url.pathname.endsWith("/session-folders")) return json({ folders: [] });
+      if (url.pathname === "/api/workspaces") return json({ workspaces: [] });
+      if (url.pathname !== "/api/sessions") return json({ error: "not found" }, 404);
+      const mode = url.searchParams.get("instance_threads");
+      return json({
+        sessions: [OWN],
+        page: { has_more: false, limit: 100 },
+        ...(mode ? { instance_threads: mode } : {}),
+      });
+    });
+  });
+
+  afterEach(() => {
+    fetcher.mockRestore();
+    mockListAgentInstances.mockReset().mockResolvedValue([]);
+  });
+
+  it("Should seat each project's agents under its header and User-scope agents in the User group [US-005 AC-1/AC-4/AC-5]", async () => {
+    renderList({ sessions: [], view: stripView() });
+
+    await screen.findAllByRole("toolbar", { name: "Always-on agents" });
+    expect(seatsIn("user")).toEqual(["always-on-seat-user-agent"]);
+    expect(seatsIn("project:ws-alpha")).toContain("always-on-seat-alpha-agent");
+    expect(seatsIn("project:ws-alpha")).not.toContain("always-on-seat-user-agent");
+    expect(await screen.findAllByText("My own work")).not.toHaveLength(0);
+    // The strip replaces the drawer: no toggle, and the group rows carry no instance thread.
+    expect(screen.queryByRole("button", { name: /^Always-on agents,/ })).not.toBeInTheDocument();
+    const reads = fetcher.mock.calls
+      .map(([input]) => new URL((input as Request).url))
+      .filter(url => url.pathname === "/api/sessions");
+    expect(reads.every(url => url.searchParams.get("instance_threads") === "exclude")).toBe(true);
+  });
+
+  it("Should hide the strip with its collapsed group [US-005 EC-2]", async () => {
+    renderList({
+      sessions: [],
+      view: stripView({ collapsedGroupKeys: new Set(["project:ws-alpha"]) }),
+    });
+
+    await screen.findAllByRole("toolbar", { name: "Always-on agents" });
+    expect(screen.queryByTestId("always-on-seat-alpha-agent")).not.toBeInTheDocument();
+    expect(seatsIn("user")).toEqual(["always-on-seat-user-agent"]);
+  });
+
+  it("UT-051: Should put one strip in each profile group with that profile's agents", async () => {
+    const owners = [
+      { id: "default", name: "default", archived: false },
+      { id: "prof-ops", name: "ops", archived: false },
+    ];
+    const groups = profileSessionGroups(
+      {
+        by_profile: [
+          { profile_id: "default", facets: facet(1) },
+          { profile_id: "prof-ops", facets: facet(1) },
+        ],
+      },
+      { profiles: owners, scope: { kind: "project", workspaceId: "ws-alpha" } }
+    );
+    renderList({
+      sessions: [],
+      view: stripView({ storedGroupBy: "profile", groupBy: "profile", groups }),
+    });
+
+    await waitFor(() =>
+      expect(screen.getAllByRole("toolbar", { name: "Always-on agents" })).toHaveLength(2)
+    );
+    expect(seatsIn("profile:default")).toEqual([
+      "always-on-seat-alpha-agent",
+      "always-on-seat-user-agent",
+    ]);
+    expect(seatsIn("profile:prof-ops")).toEqual(["always-on-seat-ops-agent"]);
+  });
+
+  it("Should put one strip at the top of a flat list [US-006 AC-1]", async () => {
+    renderList({
+      sessions: [OWN],
+      view: stripView({
+        storedGroupBy: "none",
+        groupBy: "none",
+        groupByOptions: ["none"],
+        groups: [],
+        catalog: sessionListCatalogFixture({ sessions: [OWN] }),
+        scope: { kind: "project", workspaceId: "ws-alpha" },
+        lens: { profile: "default" },
+      }),
+    });
+
+    const strip = await screen.findByRole("toolbar", { name: "Always-on agents" });
+    expect(within(strip).queryByTestId("always-on-seat-user-agent")).not.toBeInTheDocument();
+    expect(within(strip).getByTestId("always-on-seat-alpha-agent")).toBeInTheDocument();
+    expect(
+      strip.compareDocumentPosition(screen.getByText("My own work")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("Should render no strip while the placement is suspended by a filter or search [BR-8]", async () => {
+    // A results view renders Inline: the view model reports `inline` with no placement params.
+    renderList({
+      sessions: [],
+      view: stripView({
+        alwaysOnPlacement: "inline",
+        placementParams: {},
+        groupFilters: { limit: 100 },
+      }),
+    });
+
+    expect(await screen.findAllByText("My own work")).not.toHaveLength(0);
+    expect(screen.queryByRole("toolbar", { name: "Always-on agents" })).not.toBeInTheDocument();
+  });
+});

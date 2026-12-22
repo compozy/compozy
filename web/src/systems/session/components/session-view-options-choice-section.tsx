@@ -16,9 +16,6 @@ import { SESSION_MENU_CHOICE_ITEM } from "../lib/session-menu-choice-class";
 /** One radio option of a View options section: its label message and its icon. */
 export type ChoiceItem = { label: typeof m.session_sidebar_created; icon: LucideIcon };
 
-/** Sections read as blocks: the rule is the line token, not the softer one between rows. */
-export const SECTION_DIVIDER = "my-1.5 bg-line";
-
 interface ChoiceSectionProps<T extends string> {
   label: string;
   value: T;

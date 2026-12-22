@@ -4,13 +4,14 @@ import { emptyForScope } from "@/systems/profiles";
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
 import type { WorkspaceFolderPayload } from "../../types";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
-import type { SessionListGroupSpec } from "../../lib/session-list-groups";
+import { sessionListGroupName, type SessionListGroupSpec } from "../../lib/session-list-groups";
 import { sessionListShelfNoun } from "../../lib/session-list-shelf";
 import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
-import {
-  groupAlwaysOnDrawerTarget,
-  useSessionListAlwaysOnDrawer,
-} from "./session-list-always-on-placement";
+import { useSessionListAlwaysOnDrawer } from "../../hooks/use-session-list-always-on-drawer";
+import { groupAlwaysOnDrawerTarget } from "../../lib/always-on-drawer-target";
+import { AlwaysOnScopeRow } from "../always-on/always-on-signals";
+import { SessionListAlwaysOnDrawerBlock } from "./session-list-always-on-placement";
+import { SessionListAlwaysOnDrawerToggle } from "./session-list-always-on-drawer-toggle";
 import { SessionListGroupBody, type GroupRowProps } from "./session-list-group-body";
 import { GroupLoadFailure } from "./session-list-group-note";
 import { SessionListGroupHeader, type SessionListGroupArrange } from "./session-list-group-header";
@@ -40,10 +41,9 @@ export function SessionListGroupSection({
 }) {
   const { view, testIdPrefix } = props;
   const collapsed = view.collapsedGroupKeys.has(group.key);
-  const drawer = useSessionListAlwaysOnDrawer(view, groupAlwaysOnDrawerTarget(group), {
-    currentSessionId: props.currentSessionId,
-    testId: `${testIdPrefix}-group-${group.key}`,
-  });
+  const target = groupAlwaysOnDrawerTarget(group);
+  const drawer = useSessionListAlwaysOnDrawer(view, target, props.currentSessionId);
+  const testId = `${testIdPrefix}-group-${group.key}-always-on-drawer`;
   // A split subgroup sits inside its group's drawer; an offline group reads no rows.
   const shownDrawer = nested || group.offline ? null : drawer;
   return (
@@ -56,13 +56,32 @@ export function SessionListGroupSection({
         testIdPrefix={testIdPrefix}
         arrange={arrange}
         readOnly={readOnly || view.readOnly || group.offline}
-        drawer={shownDrawer?.toggle}
+        drawer={
+          shownDrawer ? <SessionListAlwaysOnDrawerToggle {...shownDrawer} testId={testId} /> : null
+        }
       />
       {collapsed ? null : (
         <SessionListBadgeContext
           value={nested || group.kind === "project" ? undefined : view.badgeOf}
         >
-          {shownDrawer?.block(props)}
+          {shownDrawer?.open ? (
+            <SessionListAlwaysOnDrawerBlock
+              {...props}
+              id={shownDrawer.controlsId}
+              target={target}
+              testId={`${testId}-block`}
+            />
+          ) : null}
+          {nested || group.offline ? null : (
+            <AlwaysOnScopeRow
+              view={view}
+              target={target}
+              onOpenSession={props.onSelectSession}
+              currentSessionId={props.currentSessionId}
+              scopeName={sessionListGroupName(group)}
+              className="ps-2.5 pb-1"
+            />
+          )}
           <SessionListGroupBody
             {...props}
             group={group}

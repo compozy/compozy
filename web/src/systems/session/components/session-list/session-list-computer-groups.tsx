@@ -28,7 +28,7 @@ import {
 import { sessionComputerOf } from "../../lib/session-row-ref";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionPayload } from "../../types";
-import { SessionListAlwaysOnTopDrawer } from "./session-list-always-on-placement";
+import { SessionListAlwaysOnTop } from "./session-list-always-on-placement";
 import { SessionListComputerNote } from "./session-list-computer-note";
 import type { GroupRowProps } from "./session-list-group-body";
 import { SessionListGroupSection } from "./session-list-groups";
@@ -224,7 +224,7 @@ export function SessionListTogetherFlatBody({
     <div className="flex flex-col gap-1" data-testid={`${rows.testIdPrefix}-together-flat`}>
       {sources.map(source =>
         source.read === "ok" ? (
-          <SessionListAlwaysOnTopDrawer
+          <SessionListAlwaysOnTop
             key={source.key}
             computerName={sources.length > 1 ? source.name : undefined}
             rows={{ ...rows, view: togetherSourceView(view, source) }}

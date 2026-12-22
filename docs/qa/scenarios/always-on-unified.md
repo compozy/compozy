@@ -60,3 +60,10 @@ or `shell.sessions.always_on = "drawer"`) moves each project's agents behind a h
 of the project's rows and totals; the Drawer walk lives in `MS-web-stays-on-placement`
 ("Always-on placement: Drawer"). Filters, label filters and search keep listing always-on rows
 inline in every placement, so the `Type: Always-on` check in step 1 is unchanged.
+
+## QA impact 2026-12-22 (#2471 always-on placement, S3)
+
+Step 1's "absent avatar strips" holds for Inline and Drawer only. A window set to Avatar strip shows
+the restored strip under each project header (User-scope agents in the User group's strip, no
+Global row) and at the top of headerless lists; its agents leave the project's rows and totals. The
+Strip walk lives in `MS-web-stays-on-placement` ("Always-on placement: Avatar strip").
