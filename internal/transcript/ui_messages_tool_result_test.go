@@ -522,6 +522,11 @@ func TestOmitToolImages(t *testing.T) {
 			`{"resource":{"blob":"","mimeType":"image/png","uri":"file:///a.png"},"type":"resource"}`,
 		},
 		{
+			"Should empty an image with an uppercase media type",
+			`{"resource":{"blob":"` + data + `","mimeType":"IMAGE/SVG+XML"},"type":"resource"}`,
+			`{"resource":{"blob":"","mimeType":"IMAGE/SVG+XML"},"type":"resource"}`,
+		},
+		{
 			"Should empty Gemini inline data",
 			`{"parts":[{"inlineData":{"data":"` + data + `","mimeType":"image/png"}}]}`,
 			`{"parts":[{"inlineData":{"data":"","mimeType":"image/png"}}]}`,

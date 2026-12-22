@@ -25,9 +25,8 @@ const (
 	maxNestedToolJSON = 4
 )
 
-// toolImageMarkers are the texts that every supported image shape contains at least once. The
-// last four are the encoded signatures of PNG, JPEG, GIF, and WebP.
-var toolImageMarkers = []string{"image", "iVBORw0KGgo", "/9j/", "R0lGOD", "UklGR"}
+// imageSignatures are the encoded signatures of PNG, JPEG, GIF, and WebP.
+var imageSignatures = []string{"iVBORw0KGgo", "/9j/", "R0lGOD", "UklGR"}
 
 // OmitToolImages returns the entries without the bytes of inline images in tool output. Each
 // image block keeps its fields and its media type. The input stays unchanged, because a caller
@@ -264,8 +263,16 @@ func base64Length(text string) int {
 	return len(text)
 }
 
+// mayHoldToolImage is the cheap check before a decode. Every supported image shape contains an
+// image signature or the word "image", and a media type can have any letter case.
 func mayHoldToolImage(text string) bool {
-	return slices.ContainsFunc(toolImageMarkers, func(marker string) bool {
-		return strings.Contains(text, marker)
+	const word = "image"
+	for i := range len(text) - len(word) + 1 {
+		if (text[i] == 'i' || text[i] == 'I') && strings.EqualFold(text[i:i+len(word)], word) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(imageSignatures, func(signature string) bool {
+		return strings.Contains(text, signature)
 	})
 }
