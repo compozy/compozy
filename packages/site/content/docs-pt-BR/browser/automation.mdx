@@ -57,6 +57,43 @@ compozy browser get "$TAB_ID" -o json
 
 As chamadas da CLI com `COMPOZY_SESSION_ID` mantêm a identidade do agente. Comandos exclusivos do operador retornam `browser_operator_only` para essas chamadas.
 
+## Selecione, feche e reabra abas
+
+Use os IDs da sua lista nos exemplos. Cada comando é independente.
+
+```bash
+compozy browser list --session sess-1a90 --state awake --json
+compozy browser list --session= --closed
+compozy browser update "$TAB_ID" --pinned=true --muted=true
+compozy browser update "$TAB_ID" --after=
+compozy browser wait "$TAB_ID" --control-available --timeout-ms 60000
+compozy browser close --group agent:sess-7c1e --session sess-1a90
+compozy browser reopen --session sess-1a90
+```
+
+Sem `--session`, a lista inclui todos os Navegadores do workspace. Use `--session=` para selecionar apenas o Navegador do workspace.
+Uma sessão filha seleciona o Navegador da sessão principal na lista. Use `--creator-session-id` para filtrar pelo agente que abriu a aba.
+Use `--group` com `--session`. Os filtros se aplicam antes da paginação.
+O estado `dormant` no JSON corresponde ao filtro `--state asleep`. Uma operação que precisa da página reativa a aba.
+
+- Dentro de uma sessão de agente, `--mine` seleciona as abas que essa sessão abriu. Fora dela, a CLI retorna o código 2.
+- Para fechar abas, especifique IDs, `--mine` ou a sessão principal. A operação em lote recusa IDs de sessões filhas.
+- Se alguma aba continuar aberta por erro, a CLI mostra cada falha e retorna o código 1.
+- Use `--after=` para mover a aba ao início do grupo. Outra posição exige o ID de uma aba aberta do mesmo grupo.
+- Use `compozy browser reopen "$TAB_ID"` para recuperar uma aba específica. Sem argumentos, o comando recupera a última aba disponível do Navegador do workspace.
+
+## Sincronize a lista por HTTP ou UDS
+
+Abra `GET /api/browsers/catalog-stream` com `workspace_id` ou `all_workspaces=true`. O stream exige acesso de leitura ao Navegador.
+Após cada `ready`, leia todas as páginas da lista. Guarde `catalog.seq` da primeira página.
+Compare sequências apenas no mesmo `epoch`. Releia a lista após um evento com sequência maior.
+Um `reset` invalida o cursor. Aguarde o próximo `ready`. O stream não repete eventos `browser_reveal` após uma reconexão.
+
+Para repetir um fechamento com segurança, use `DELETE /api/workspaces/{workspace_id}/browsers/{tab_id}?life=1`. Substitua `1` pelo valor de `life` da lista.
+Para várias abas, envie pares de `tab_id` e `life` em `tabs` para `POST /api/workspaces/{workspace_id}/browser-close`.
+Uma aba reaberta continua aberta. A resposta individual contém `closed: false`. A resposta em lote inclui `reason: "reopened"` em `failed`.
+Se perder a resposta de outro seletor, releia a lista antes de repetir a solicitação.
+
 ## Ferramentas nativas
 
 Consulte o [registro de ferramentas](/docs/tools) para identificar os parâmetros de entrada e as permissões disponíveis.
@@ -65,7 +102,7 @@ Consulte o [registro de ferramentas](/docs/tools) para identificar os parâmetro
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Inspecionar o mecanismo, os servidores e os perfis do navegador | `compozy__browser_status`, `compozy__browser_profiles`                        |
 | Localizar uma página aberta                                     | `compozy__browser_list`, `compozy__browser_get`                               |
-| Abrir e fechar uma aba                                          | `compozy__browser_open`, `compozy__browser_close`                             |
+| Abrir, fechar ou reabrir uma aba                                | `compozy__browser_open`, `compozy__browser_close`, `compozy__browser_reopen`  |
 | Navegar e interagir                                             | `compozy__browser_navigate`, `compozy__browser_act`                           |
 | Inspecionar uma página ou aguardar uma condição                 | `compozy__browser_snapshot`, `compozy__browser_wait`, `compozy__browser_logs` |
 | Salvar um PNG ou ler o Histórico                                | `compozy__browser_save_screenshot`, `compozy__browser_journal`                |
@@ -73,6 +110,14 @@ Consulte o [registro de ferramentas](/docs/tools) para identificar os parâmetro
 | Avaliar JavaScript com aprovação por padrão                     | `compozy__browser_evaluate`                                                   |
 
 Para enviar arquivos, obtenha o `chooser_id` atual com `compozy__browser_get`. Os caminhos usados pelo agente devem permanecer nas raízes autorizadas do workspace.
+
+Use `mine: true` em `compozy__browser_list` para conferir as abas da sessão atual.
+Em `compozy__browser_close`, informe apenas `tab_id` ou `mine: true`. Confira `failed` antes de repetir a operação em lote.
+Um agente só pode reabrir uma aba própria se o motivo registrado confirmar que o operador não a fechou.
+Após `closed_by_user`, respeite a decisão do operador. Uma aba indisponível para recuperação retorna `browser_tab_not_reopenable` (HTTP 409).
+
+Use `control_available: true` como condição única em `compozy__browser_wait`. A espera não reserva o controle.
+Obtenha outro snapshot após a espera ou a reativação de uma aba. As referências anteriores podem ter expirado.
 
 ## Lide com uma caixa de diálogo ou um pop-up
 
@@ -193,11 +238,13 @@ Use `compozy__monitor_create` para reativar a sessão mais tarde. Substitua o ID
 
 Use `console_error` para erros do console. Use `url_match` ou `text_match` com uma expressão regular de Go em `pattern`. Cada aba aceita quatro monitores ativos. Um monitor impede a limpeza por inatividade. Fechar a aba reativa a sessão com `browser_closed`. Uma reinicialização do daemon pode reativá-la com `browser_unavailable`.
 
+O fechamento pelo operador inclui `close_reason: "closed_by_user"` no resultado do monitor e no login com status `tab_closed`.
+
 ## Hooks do navegador
 
 Use as [declarações de hooks](/docs/hooks/declaration) para registrar `browser.pre_navigate` como proteção síncrona. A proteção é executada uma vez antes de cada solicitação de navegação, inclusive em redirecionamentos, envios de formulários e pop-ups. Ela recebe `tab_id`, `workspace_id`, `profile_id`, `actor`, `from_url`, `to_url` e `is_redirect`. Uma recusa interrompe a solicitação com `browser_navigation_blocked`. Se um hook obrigatório falhar ou exceder o tempo limite, o daemon bloqueará a navegação. Se um hook opcional falhar, o daemon registrará o erro e permitirá a navegação. Mesmo sem hooks, as restrições fixas de esquema e de origem do produto continuam em vigor.
 
-Use `browser.navigated`, `browser.console_error`, `browser.control_taken` e `browser.login_requested` para observar eventos. Esses hooks recebem dados sem os valores do Vault. Eles não podem bloquear a navegação.
+Use `browser.tab_opened`, `browser.tab_closed`, `browser.navigated`, `browser.console_error`, `browser.control_taken` e `browser.login_requested` para observar eventos. Esses hooks recebem dados sem os valores do Vault. Eles não podem bloquear a navegação.
 
 ## API do host de extensões
 
@@ -206,10 +253,15 @@ Declare cada método no manifesto da [extensão](/docs/extensions). O CompozyOS 
 | Área de consentimento | Métodos                                                                                                                                                      |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `browser.read`        | `browser/list`, `browser/get`, `browser/snapshot`, `browser/logs`, `browser/wait`, `browser/profiles/list`, `browser/journal/list`, `browser/journal/export` |
-| `browser.write`       | `browser/open`, `browser/navigate`, `browser/save_screenshot`, `browser/act`, `browser/close`, `browser/request_login`                                       |
+| `browser.write`       | `browser/open`, `browser/navigate`, `browser/save_screenshot`, `browser/act`, `browser/close`, `browser/reopen`, `browser/request_login`                     |
 
 Um método não declarado retorna `capability_denied` (JSON-RPC `-32001`). Extensões não podem avaliar JavaScript, mudar o controle ou o runtime, gerenciar perfis do navegador ou políticas do Vault nem resolver solicitações de login.
+
+Em `browser/list` e `browser/close`, `mine: true` seleciona apenas as abas que a mesma extensão abriu.
 
 ## Acesso de apps
 
 O cliente TypeScript oferece `browserOpen` e `browserSnapshot` com o ID do workspace em `path`. Use o `tab_id` retornado para obter o snapshot. Um token de app pode solicitar uma transmissão somente para leitura. O daemon aplica as permissões do app mesmo que a solicitação HTTP não tenha o cabeçalho `Origin`. Um token de app não pode solicitar login, mudar o controle ou avaliar JavaScript.
+
+Um app só pode atualizar, fechar ou reabrir as próprias abas. A identidade do token determina quais abas pertencem ao app.
+O token não permite consultar o catálogo agregado, o stream do catálogo nem os pedidos de login.
