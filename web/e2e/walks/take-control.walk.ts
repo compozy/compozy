@@ -409,6 +409,15 @@ test("Inspect 15 · read without interrupting the agent", async ({
     });
   await observe("a", "Wheel input scrolls the page without a control change.", async () => {
     await expect(c.browser.getByText("You can scroll, find, zoom and copy.")).toBeVisible();
+    // The control bar reduces the page height. The viewer rejects wheel input until the next paint.
+    await expect
+      .poll(() =>
+        c.canvas.evaluate(element => {
+          const area = element.parentElement?.getBoundingClientRect();
+          return area && Math.abs(element.getBoundingClientRect().height - area.height);
+        })
+      )
+      .toBeLessThan(2);
     await shield.hover({ timeout: 10_000 });
     await appPage.mouse.wheel(0, 180);
     await expect(tab).toContainText("Scrolled");
@@ -542,14 +551,15 @@ for (const kind of ["login", "dialog", "file_chooser", "annotation"] as const) {
         "OK closes the alert. The page reports the last size of the Browser content area.",
         appPage,
         async () => {
-          const size = await c.canvas.evaluate(element => {
+          await marker.getByRole("button", { name: "OK", exact: true }).click({ timeout: 10_000 });
+          await expect(marker).toBeHidden();
+          // The dialog changes the available height. Measure the area of the live page after OK.
+          const canvas = await browserPageOnScreen(c.browser, "#15803d");
+          const size = await canvas.evaluate(element => {
             const area = element.parentElement?.getBoundingClientRect();
             if (!area) throw new Error("The Browser page has no content area.");
             return Math.round(area.width) + "x" + Math.round(area.height);
           });
-          await marker.getByRole("button", { name: "OK", exact: true }).click({ timeout: 10_000 });
-          await expect(marker).toBeHidden();
-          await browserPageOnScreen(c.browser, "#15803d");
           await expect(browserStripTab(c.browser, id)).toContainText("Answered " + size);
         }
       );
