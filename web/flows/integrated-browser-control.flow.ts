@@ -19,7 +19,7 @@ export const flow = defineFlow({
     "session-no-server": { proto: "integrated-browser-07-session", state: "no-server" },
     "session-single": { proto: "integrated-browser-07-session", state: "single" },
     "session-ports": { proto: "integrated-browser-07-session", state: "ports" },
-    "start-idle": { proto: "integrated-browser-02-start", state: "idle" },
+    "start-idle": { proto: "browser-start", state: "idle" },
     "tab-agent": { proto: "integrated-browser-03-tab", state: "agent" },
     "tab-human": { proto: "integrated-browser-03-tab", state: "human" },
     "tab-desktop": { proto: "integrated-browser-03-tab", state: "desktop" },

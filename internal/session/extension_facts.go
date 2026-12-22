@@ -340,7 +340,16 @@ func (m *Manager) forgetExtensionTurn(id string) {
 func (m *Manager) SetExtensionSessionCatalogObserver(observe func(CatalogEvent)) {
 	m.catalogEventsMu.Lock()
 	defer m.catalogEventsMu.Unlock()
-	m.extensionCatalogObserver = observe
+	observers := make([]catalogObserver, 0, len(m.catalogObservers)+1)
+	for _, observer := range m.catalogObservers {
+		if !observer.extension {
+			observers = append(observers, observer)
+		}
+	}
+	if observe != nil {
+		observers = append(observers, catalogObserver{extension: true, notify: observe})
+	}
+	m.catalogObservers = observers
 }
 
 // ExtensionSessionInfo reads a session snapshot with annotation ownership and archive state.
@@ -357,7 +366,13 @@ func (m *Manager) ExtensionSessionInfo(ctx context.Context, id string) (*Info, e
 
 func (m *Manager) deletedExtensionSessionInfo(ctx context.Context, info *Info) *Info {
 	m.catalogEventsMu.Lock()
-	configured := m.extensionCatalogObserver != nil
+	configured := false
+	for _, observer := range m.catalogObservers {
+		if observer.extension {
+			configured = true
+			break
+		}
+	}
 	m.catalogEventsMu.Unlock()
 	if !configured {
 		return info

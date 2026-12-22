@@ -23,6 +23,7 @@ type DesktopNavigationError struct {
 func (*DesktopNavigationError) Error() string { return "Chromium could not load the page." }
 
 type DesktopConnection struct {
+	Capabilities        []string
 	OperatorID          string
 	Restore             func(context.Context)
 	Policy              DesktopPolicy
@@ -35,6 +36,9 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
+	AgentOpen                             bool
+	Viewport                              Viewport
+	Activity                              func(context.Context, DesktopActivity) error
 	Incarnation                           uint64
 	Writer                                func() ActorKind
 	ViewerSize                            func(context.Context, int, int) error
@@ -144,7 +148,7 @@ func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, k
 			}
 		}
 		if !m.desktopConnected(p.ProfileID) {
-			return failure(ErrorCodeDesktopUnavailable, "Connect the desktop before you open this tab.")
+			return DesktopUnavailable("not_connected")
 		}
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()

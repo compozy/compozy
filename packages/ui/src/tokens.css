@@ -136,6 +136,18 @@
   /* Spectrum-only hues — identity/color data, never status signals. */
   --color-spectrum-blue: #4ea7fc;
   --color-spectrum-violet: #c26ad6;
+  /* Group palette — the identity of a set of tabs, never a status: muted, even
+     in lightness and away from the brand, attention, success and destructive
+     hues. A group paints a 12% tint of its color and names itself in an 80%
+     mix with `fg`, which clears AA on that tint and on its hover step. */
+  --color-group-1: #b99ee9;
+  --color-group-2: #67c6cb;
+  --color-group-3: #e391b8;
+  --color-group-4: #b8bd81;
+  --color-group-5: #d89678;
+  --color-group-6: #95a8e4;
+  --color-group-7: #d29bd4;
+  --color-group-8: #99bdd3;
   --color-neutral: #7a7a80;
   --color-neutral-ink: #8a8a90;
   --color-neutral-tint: rgba(150, 150, 155, 0.06);

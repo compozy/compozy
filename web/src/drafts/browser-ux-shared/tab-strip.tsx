@@ -32,7 +32,13 @@ function focusSibling(event: KeyboardEvent<HTMLElement>) {
   next.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
-export function TabStrip({ browser, readOnly, menuOpen, listOpen, dragId }: TabStripProps) {
+export function BrowserUxTabStrip({
+  browser,
+  readOnly,
+  menuOpen,
+  listOpen,
+  dragId,
+}: TabStripProps) {
   const strip = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<string | null>(dragId ?? null);
   const { groups, order, activeId } = browser;

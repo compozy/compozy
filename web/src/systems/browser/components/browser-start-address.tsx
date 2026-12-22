@@ -214,12 +214,14 @@ function AddressSuggestions({
               onSelect={() => onOpenTab(tab.id)}
             >
               <BrowserSiteIcon src={tab.icon} />
-              <span className={cn("truncate", tab.group === "Dormant" && "text-muted-foreground")}>
+              <span className={cn("truncate", tab.asleep && "text-muted-foreground")}>
                 {tab.title}
               </span>
               {tab.project && <span className="truncate text-meta">{tab.project}</span>}
-              {tab.group === "Dormant" && (
-                <span className="shrink-0 text-meta text-muted-foreground">{tab.status}</span>
+              {tab.asleep && (
+                <span className="shrink-0 text-meta text-muted-foreground">
+                  {m.browser_asleep({}, { locale })}
+                </span>
               )}
               <span className="ms-auto truncate text-meta text-subtle">
                 {browserLocation(tab.url).host}

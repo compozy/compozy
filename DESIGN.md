@@ -70,6 +70,14 @@ tokens:
       well-ink: "var(--color-success)"
       spectrum-blue: "#4ea7fc"
       spectrum-violet: "#c26ad6"
+      group-1: "#b99ee9"
+      group-2: "#67c6cb"
+      group-3: "#e391b8"
+      group-4: "#b8bd81"
+      group-5: "#d89678"
+      group-6: "#95a8e4"
+      group-7: "#d29bd4"
+      group-8: "#99bdd3"
       neutral: "#7a7a80"
       neutral-ink: "#8a8a90"
       neutral-tint: "rgba(150, 150, 155, 0.06)"
@@ -199,6 +207,14 @@ tokens:
       well-ink: "#139362"
       spectrum-blue: "#1d7fd8"
       spectrum-violet: "#a347b8"
+      group-1: "#724aab"
+      group-2: "#0f7079"
+      group-3: "#a53c75"
+      group-4: "#656824"
+      group-5: "#914f2f"
+      group-6: "#495da7"
+      group-7: "#8a428e"
+      group-8: "#47687c"
       neutral: "#8a8a90"
       neutral-ink: "#6b6b70"
       neutral-tint: "rgba(110, 110, 120, 0.07)"
@@ -1258,6 +1274,14 @@ creating: redefining an exported name in `web/` or `packages/site/` fails the
   plate with full ink — never a ring, never solid brand.
 - `<Tabs>`: route/content navigation. Line tabs use the foreground underline;
   brand is not the tab indicator.
+- `<TabStrip>`: the flat tabs of pages inside one window head, one level below
+  the tab bar. Only the active tab has a surface (`selected`); a hairline parts
+  two inactive tabs. A `<TabStripGroup>` is one tinted tray in a
+  `--color-group-*` color that holds its name and its tabs. The name has no dot,
+  because a dot reads as a status. Group color is identity: never use it for a
+  state, and never use a signal color for a group. Tabs go from 208px down to
+  112px (144px for the active tab), then the strip scrolls and fades at each
+  edge that hides tabs. A pinned tab shows its icon alone.
 - `<Empty>` and `<RouteState>`: state surfaces, not marketing cards. Use when a
   list, detail pane, or route has no data, is loading, or has failed.
 - `<Metric>` and `<KpiCard>`: numeric summaries. Labels are sentence-case

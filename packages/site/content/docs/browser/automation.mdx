@@ -64,6 +64,43 @@ compozy browser get "$TAB_ID" -o json
 
 CLI calls with `COMPOZY_SESSION_ID` retain the agent's identity. Operator-only commands return `browser_operator_only` for these calls.
 
+## Select, close and reopen tabs
+
+Replace the sample IDs with IDs from your list. Each command is independent.
+
+```bash
+compozy browser list --session sess-1a90 --state awake --json
+compozy browser list --session= --closed
+compozy browser update "$TAB_ID" --pinned=true --muted=true
+compozy browser update "$TAB_ID" --after=
+compozy browser wait "$TAB_ID" --control-available --timeout-ms 60000
+compozy browser close --group agent:sess-7c1e --session sess-1a90
+compozy browser reopen --session sess-1a90
+```
+
+Without `--session`, the list includes every Browser in the workspace. Use `--session=` for the workspace Browser alone.
+A child session selects its parent's Browser for list requests. Use `--creator-session-id` to select the session that opened each tab.
+Use `--group` with `--session`. The daemon applies filters before pagination.
+The JSON state `dormant` matches `--state asleep`. An operation that needs the page wakes the tab.
+
+- In an agent session, `--mine` selects tabs that the session opened. Outside a session, the CLI exits with code 2.
+- To close tabs, specify IDs, `--mine` or the top-level session. Bulk close rejects child session IDs.
+- If any close fails, the CLI prints each failure and exits with code 1.
+- Use `--after=` for the first position. Other positions require an open tab ID from the same group.
+- Use `compozy browser reopen "$TAB_ID"` for one tab. Without arguments, the command restores the latest eligible tab in the workspace Browser.
+
+## Synchronize the list over HTTP or UDS
+
+Open `GET /api/browsers/catalog-stream` with `workspace_id` or `all_workspaces=true`. The stream requires Browser read access.
+After each `ready`, read every list page. Keep `catalog.seq` from the first page.
+Compare sequences only within one `epoch`. Read the list again after an event with a higher sequence.
+A `reset` invalidates the cursor. Wait for the next `ready`. The stream never replays `browser_reveal` after a reconnect.
+
+For a safe retry, use `DELETE /api/workspaces/{workspace_id}/browsers/{tab_id}?life=1`. Replace `1` with the listed `life`.
+For multiple tabs, send `tab_id` and `life` pairs in `tabs` to `POST /api/workspaces/{workspace_id}/browser-close`.
+A reopened tab stays open. A single close returns `closed: false`. A bulk close reports `reason: "reopened"` in `failed`.
+If you lose a response for another selector, read the list again before you retry.
+
 ## Native tools
 
 Use the [tool registry](/docs/tools) to inspect available inputs and permissions.
@@ -72,7 +109,7 @@ Use the [tool registry](/docs/tools) to inspect available inputs and permissions
 | ------------------------------------------------ | ----------------------------------------------------------------------------- |
 | Inspect the engine, servers and browser profiles | `compozy__browser_status`, `compozy__browser_profiles`                        |
 | Find an existing page                            | `compozy__browser_list`, `compozy__browser_get`                               |
-| Open and close a tab                             | `compozy__browser_open`, `compozy__browser_close`                             |
+| Open, close or reopen a tab                      | `compozy__browser_open`, `compozy__browser_close`, `compozy__browser_reopen`  |
 | Navigate and interact                            | `compozy__browser_navigate`, `compozy__browser_act`                           |
 | Inspect a page or wait for a condition           | `compozy__browser_snapshot`, `compozy__browser_wait`, `compozy__browser_logs` |
 | Save a PNG or read the Journal                   | `compozy__browser_save_screenshot`, `compozy__browser_journal`                |
@@ -80,6 +117,14 @@ Use the [tool registry](/docs/tools) to inspect available inputs and permissions
 | Evaluate JavaScript with approval by default     | `compozy__browser_evaluate`                                                   |
 
 For file uploads, obtain the current `chooser_id` with `compozy__browser_get`. Agent paths must stay within authorized workspace roots.
+
+Use `mine: true` with `compozy__browser_list` to review the current session's tabs.
+For `compozy__browser_close`, specify exactly one of `tab_id` or `mine: true`. Check `failed` before you retry a bulk close.
+An agent can reopen its own tab only if the stored reason proves that the operator did not close it.
+Respect an operator close with reason `closed_by_user`. An ineligible tab returns `browser_tab_not_reopenable` (HTTP 409).
+
+Use `control_available: true` as the only condition in `compozy__browser_wait`. The wait does not reserve control.
+Obtain a new snapshot after the wait or after a tab wakes. Previous references can expire.
 
 ## Handle a dialog or popup
 
@@ -208,6 +253,8 @@ Use `console_error` for console errors. Use `url_match` or `text_match` with a G
 Each tab accepts four active monitors. A watch prevents idle cleanup.
 Closing the tab wakes the session with `browser_closed`. A daemon restart can wake it with `browser_unavailable`.
 
+An operator close adds `close_reason: "closed_by_user"` to the monitor result and the `tab_closed` sign-in result.
+
 ## Browser hooks
 
 Use [hook declarations](/docs/hooks/declaration) to register `browser.pre_navigate` as a synchronous guard.
@@ -217,7 +264,7 @@ Denial stops the request with `browser_navigation_blocked`.
 If a required hook fails or times out, the daemon blocks navigation. An optional failure leaves navigation available and records the error.
 Static scheme and product origin restrictions still apply without hooks.
 
-Use `browser.navigated`, `browser.console_error`, `browser.control_taken` and `browser.login_requested` to observe events.
+Use `browser.tab_opened`, `browser.tab_closed`, `browser.navigated`, `browser.console_error`, `browser.control_taken` and `browser.login_requested` to observe events.
 These hooks receive data with Vault values removed. They cannot block navigation.
 
 ## Extension Host API
@@ -227,10 +274,12 @@ Declare each method in the [extension](/docs/extensions) manifest. CompozyOS der
 | Consent area    | Methods                                                                                                                                                      |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `browser.read`  | `browser/list`, `browser/get`, `browser/snapshot`, `browser/logs`, `browser/wait`, `browser/profiles/list`, `browser/journal/list`, `browser/journal/export` |
-| `browser.write` | `browser/open`, `browser/navigate`, `browser/save_screenshot`, `browser/act`, `browser/close`, `browser/request_login`                                       |
+| `browser.write` | `browser/open`, `browser/navigate`, `browser/save_screenshot`, `browser/act`, `browser/close`, `browser/reopen`, `browser/request_login`                     |
 
 An undeclared method returns `capability_denied` (JSON-RPC `-32001`).
 Extensions cannot evaluate JavaScript, change control or runtime, manage browser profiles or Vault policies, or resolve login requests.
+
+For `browser/list` and `browser/close`, `mine: true` selects only tabs that the same extension opened.
 
 ## App access
 
@@ -238,3 +287,6 @@ The TypeScript client exposes `browserOpen` and `browserSnapshot` with the works
 Use the returned `tab_id` for the snapshot. An app token can request a read-only stream.
 The daemon enforces app permissions even when the HTTP request has no `Origin` header.
 An app token cannot request login, change control or evaluate JavaScript.
+
+An app can update, close or reopen only its own tabs. The token identity determines which tabs belong to the app.
+App tokens cannot read the aggregate list, the catalog stream or sign-in requests.
