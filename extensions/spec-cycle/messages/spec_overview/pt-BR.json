@@ -35,7 +35,7 @@
     "spec_overview_plan_unknown_title": "O plano de entrega não está disponível.",
     "spec_overview_road_intro": "{slices} em {waves}. Cada quadrado é um teste automático.",
     "spec_overview_road_no_test_plan": "O documento de testes não existe ou não pôde ser lido. Por isso, o total não é conhecido.",
-    "spec_overview_road_partial": "Algumas entregas não listam os testes, então o total não é conhecido.",
+    "spec_overview_road_partial": "Algumas entregas não listam os testes.",
     "spec_overview_road_total": "São {count} testes no total.",
     "spec_overview_road_total_one": "É {count} teste no total.",
     "spec_overview_see_section": "Ver seção {number}",

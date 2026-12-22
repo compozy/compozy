@@ -157,8 +157,11 @@ func TestRenderUnknownFacts(t *testing.T) {
 		page := samplePage("en")
 		page.Facts.Slices[1] = overview.Slice{ID: "S2", Label: "Restore files", Wave: 2}
 		out := render(t, page)
-		if !strings.Contains(out, "Tests not known") || !strings.Contains(out, "the total is not known") {
+		if !strings.Contains(out, "Tests not known") || !strings.Contains(out, "Some slices do not list their tests.") {
 			t.Error("missing unknown test notice")
+		}
+		if !strings.Contains(out, "3 tests in total.") {
+			t.Error("the road total must still come from the test document")
 		}
 		if strings.Contains(out, "0 tests") {
 			t.Error("unknown tests are shown as zero")
@@ -255,6 +258,20 @@ func TestKnownIcon(t *testing.T) {
 
 func TestRenderDelivery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should count a test shared by two slices once and name the tests without a slice", func(t *testing.T) {
+		t.Parallel()
+		page := samplePage("en")
+		page.Facts.Tests = overview.TestCount{Unit: 4}
+		page.Facts.Unlinked = 1
+		page.Facts.Slices = []overview.Slice{
+			{ID: "S1", Label: "First", Wave: 1, TestsKnown: true, Tests: overview.TestCount{Unit: 2}},
+			{ID: "S2", Label: "Second", Wave: 1, TestsKnown: true, Tests: overview.TestCount{Unit: 2}},
+		}
+		out := render(t, page)
+		if !strings.Contains(out, "4 tests in total.") || !strings.Contains(out, "1 test is not in a slice.") {
+			t.Error("the road total must be the unique count of the test document")
+		}
+	})
 	t.Run("Should group slices by wave and keep the plan order inside a wave", func(t *testing.T) {
 		t.Parallel()
 		page := samplePage("en")

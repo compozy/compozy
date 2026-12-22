@@ -215,13 +215,15 @@
   .last a {
     grid-column: 2;
   }
+  /* The ID stays on one line. The title and then the status go below it. */
   .adrs li {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
     padding: 11px 14px;
   }
-  .adrs li > span {
-    grid-column: 1/-1;
-    grid-row: 2;
+  .adrs small {
+    max-width: none;
+    text-align: left;
   }
   .tree {
     padding: 16px;

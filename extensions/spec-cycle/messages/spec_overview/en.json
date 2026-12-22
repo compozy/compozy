@@ -35,7 +35,7 @@
     "spec_overview_plan_unknown_title": "The delivery plan is not available.",
     "spec_overview_road_intro": "{slices} in {waves}. Each square is one automated test.",
     "spec_overview_road_no_test_plan": "The test document is missing or could not be read, so the total is not known.",
-    "spec_overview_road_partial": "Some slices do not list their tests, so the total is not known.",
+    "spec_overview_road_partial": "Some slices do not list their tests.",
     "spec_overview_road_total": "{count} tests in total.",
     "spec_overview_road_total_one": "{count} test in total.",
     "spec_overview_see_section": "See section {number}",

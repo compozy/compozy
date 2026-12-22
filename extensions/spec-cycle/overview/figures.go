@@ -139,8 +139,8 @@ type roadView struct {
 	Count    int
 	Waves    []waveView
 	Total    int
-	Known    bool
-	PlanRead bool // False when the test document is missing or could not be read.
+	Known    bool // The total is the unique test count of the test document.
+	Partial  bool // Some slices have no readable test list.
 	Unlinked int
 }
 
@@ -163,7 +163,7 @@ func newRoad(facts Facts) *roadView {
 		OK:       facts.PlanOK && len(facts.Slices) > 0,
 		Count:    len(facts.Slices),
 		Known:    facts.TestsKnown,
-		PlanRead: facts.TestsKnown,
+		Total:    facts.Tests.Unit + facts.Tests.Integration + facts.Tests.EndToEnd,
 		Unlinked: facts.Unlinked,
 	}
 	if !road.OK {
@@ -176,13 +176,12 @@ func newRoad(facts Facts) *roadView {
 	for _, slice := range ordered {
 		total := slice.Tests.Unit + slice.Tests.Integration + slice.Tests.EndToEnd
 		v := sliceView{Slice: slice, Total: total}
+		// A test can belong to more than one slice, so the road total comes from the test document
+		// and never from the sum of the slices.
 		if !slice.TestsKnown {
-			road.Known = false
-		} else {
-			road.Total += total
-			if total > 0 && total <= maxSquares {
-				v.Units = squares(slice.Tests)
-			}
+			road.Partial = true
+		} else if total > 0 && total <= maxSquares {
+			v.Units = squares(slice.Tests)
 		}
 		wave := max(slice.Wave, 1)
 		if len(road.Waves) == 0 || road.Waves[len(road.Waves)-1].Num != wave {
