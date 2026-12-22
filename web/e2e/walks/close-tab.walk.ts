@@ -958,6 +958,17 @@ test("two groups, a partial failure and a read-only view", async ({ appPage, run
       expect(await client.list()).toHaveLength(3);
     }
   );
+  await shop.window.getByRole("button", { name: /^Browser, 3 tabs/ }).click();
+  await walk.observe(
+    "13 · pages",
+    "The window opens again with the three pages, and no close request went out",
+    appPage,
+    async () => {
+      await expect(name("Checkout reviewer", "1 tab")).toBeVisible();
+      await expect(name("Contrast reviewer", "2 tabs")).toBeVisible();
+      expect(requests).toEqual([]);
+    }
+  );
 });
 
 test("the archive of a session", async ({ appPage, runtime, walk }) => {
