@@ -105,7 +105,7 @@ func TestAddInputs(t *testing.T) {
 		t.Parallel()
 		p, c, h := newTestSwarm(t)
 		startTestSwarm(t, p, c)
-		h.childErr = sdk.NewRPCError(sdk.HostAPIUnavailableCode, "Daemon starting", details{"code": daemonStarting})
+		h.childErr = hostFailure(daemonStarting, "")
 		_, err := p.add(t.Context(), c, addTestInput("api"))
 		wantCode(t, err, daemonStarting)
 		h.childErr = nil
