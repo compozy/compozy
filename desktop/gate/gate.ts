@@ -737,7 +737,7 @@ try {
   log("workspace", workspace, "worker", worker, "operator", operator);
 
   const launched = Date.now();
-  app = Bun.spawn([executable], {
+  app = Bun.spawn([executable, ...(process.env.GATE_ARGS?.split(" ") ?? [])], {
     env: { ...environment, COMPOZY_GATE_PROBE: probe.origin },
     stdout: openSync(join(out, "app.log"), "a"),
     stderr: openSync(join(out, "app.err"), "a"),
@@ -962,6 +962,7 @@ try {
       );
     await shot("g3v-start");
     const input = await deliver("beside", page.id, () => shell("focus"));
+    const alone = await typed(200);
     const first = await together("beside", page.id);
     await shot("g3v-first");
     const second = await together("beside", page.id);
@@ -971,6 +972,7 @@ try {
       inComposer: start.inComposer,
       rate: await rate("beside", 5_000),
       input,
+      alone,
       first,
       second,
     };
@@ -996,15 +998,19 @@ try {
       );
       await sleep(1_500);
       const state = await shell("state");
+      await shot("g4-" + selector.slice(1));
+      const typing = await typed(20);
       steps.push({
         selector,
         result,
+        // Fewer than 20 keys means that something took the keyboard from the operator.
+        keys: typing.keydowns,
+        exact: typing.exact,
         inComposer: state.inComposer,
         active: state.active,
         windows: state.windows,
         guests: state.guests.length,
       });
-      await shot("g4-" + selector.slice(1));
     };
     await act("#popup");
     await act("#blank");
@@ -1017,6 +1023,8 @@ try {
     const after = await shell("collect");
     const page = brief(probe.latest("hostile"));
     const typing = await typed(200);
+    await act("#select");
+    await act("#print");
     return {
       opened,
       steps,

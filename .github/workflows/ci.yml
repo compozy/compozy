@@ -135,7 +135,8 @@ jobs:
             webview) export COMPOZY_GATE_DIRECT=1 ;;
             webview-unthrottled) export COMPOZY_GATE_DIRECT=1 COMPOZY_GATE_UNTHROTTLED=1 ;;
             view-offset) export COMPOZY_GATE_VIEW=offset COMPOZY_GATE_UNTHROTTLED=1 ;;
-            view-window) export COMPOZY_GATE_VIEW=window COMPOZY_GATE_UNTHROTTLED=1 ;;
+            view-window) export COMPOZY_GATE_VIEW=window ;;
+            view-window-switch) export COMPOZY_GATE_VIEW=window GATE_ARGS=--disable-renderer-backgrounding ;;
           esac
           export GATE_APP="$PWD/.tmp/app/CompozyOS.app/Contents/MacOS/CompozyOS"
           export GATE_RUNTIME="$PWD/.tmp/runtime/compozy" GATE_ACPMOCK="$PWD/.tmp/runtime/acpmock-driver"

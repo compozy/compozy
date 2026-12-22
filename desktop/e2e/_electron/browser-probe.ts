@@ -43,6 +43,7 @@ function probePage(name: string, hostile: boolean): string {
   <div id="band">${"<i></i>".repeat(bandCells)}</div>
   <input id="field" ${hostile ? "autofocus" : ""}><button id="press">Press</button>
   <button id="alert">Alert</button><button id="popup">Popup</button>
+  <button id="print">Print</button><select id="select"><option>One<option>Two</select>
   <a id="blank" target="_blank" href="/page/${name}-blank">Blank</a>
   <p id="count">clicks:0</p><div id="spin"></div>
   <script>
@@ -58,6 +59,7 @@ function probePage(name: string, hostile: boolean): string {
     document.getElementById("press").onclick=()=>{document.getElementById("count").textContent="clicks:"+ ++clicks};
     addEventListener("keydown",event=>{if(event.isTrusted&&event.key==="Enter")enters++});
     document.getElementById("alert").onclick=()=>setTimeout(()=>alert("probe"),0);
+    document.getElementById("print").onclick=()=>setTimeout(()=>print(),0);
     document.getElementById("popup").onclick=()=>window.open("/page/${name}-popup","probe-popup","width=300,height=200");
     ${hostile ? "setInterval(()=>{window.focus();field.focus()},100);" : ""}
     ${name.startsWith("g5") ? "field.value='state-'+Math.random().toString(36).slice(2);" : ""}

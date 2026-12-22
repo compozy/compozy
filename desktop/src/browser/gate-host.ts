@@ -120,19 +120,34 @@ export async function openGateView(
       webSecurity: true,
       webviewTag: false,
       disableHtmlFullscreenWindowResize: true,
-      ...(gate.unthrottled ? { backgroundThrottling: false } : {}),
     },
   });
+  // Electron answers a page dialog with a native box on the owner window, which would show the
+  // hidden window. CDP already reports the dialog and gives the answer.
+  const events = view.webContents as unknown as NodeJS.EventEmitter;
+  events.removeAllListeners("-run-dialog");
+  events.on("-run-dialog", () => time("dialog"));
+  // After the view has a parent, this shows the widget without a visible window. A hidden widget
+  // starts its renderer with a low priority, and the first load is slow on a busy computer.
+  const wake = () => {
+    if (!view.webContents.isDestroyed()) view.webContents.setBackgroundThrottling(false);
+  };
   const page = { view, shown: false };
   pages.get(tab)?.view.webContents.close();
   pages.set(tab, page);
   park(window, page);
+  wake();
+  view.webContents.on("did-navigate", wake);
   view.webContents.once("destroyed", () => {
     if (!window.isDestroyed()) window.contentView.removeChildView(view);
     if (parking && !parking.isDestroyed()) parking.contentView.removeChildView(view);
     if (pages.get(tab) === page) pages.delete(tab);
   });
-  view.webContents.on("did-start-navigation", event => event.isMainFrame && time("navigation"));
+  view.webContents.on("did-start-navigation", event => {
+    if (!event.isMainFrame) return;
+    time("navigation");
+    wake();
+  });
   // A page in a hidden window draws no frame until the first capture makes it visible.
   view.webContents.on("dom-ready", () => {
     time("dom-ready");
