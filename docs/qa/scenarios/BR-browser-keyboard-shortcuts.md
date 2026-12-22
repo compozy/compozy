@@ -28,6 +28,10 @@ Control+T, Control+W and Control+Tab for themselves. Verify that such a key does
 3. Press Command+T again on Start. Verify that the address field keeps the focus and its text.
 4. Return to the page and click it. Press Command+W, then Command+Shift+T. Verify that the page closes and returns.
 5. On a Mac, press Option+Command+Right and Option+Command+Left. Verify the next and the previous page, also from Start.
+   - Open one page in a project and one in **User**. Open Browser from the dock in **All projects**.
+   - On Start, press Option+Command+Right. Verify that the first tab opens in the Browser of its project or **User**.
+   - Return to Start in **All projects**. Press Option+Command+Left. Verify the same behavior for the last tab.
+   - Verify that neither shortcut asks you to select the owner.
 6. Press Command+1 and Control+Tab. Verify that they select desktop tabs, not pages.
 
 **Page first**

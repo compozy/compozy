@@ -201,8 +201,11 @@ export function useBrowserWindowTabs({
     const shown = activeTabId ? order.indexOf(activeTabId) : -1;
     // From Start, the next page is the first one and the previous page is the last one.
     const from = shown < 0 && step < 0 ? order.length : shown;
-    const next = order[(from + step + order.length) % order.length];
-    if (next !== activeTabId) select(next);
+    const next = tabs[(from + step + order.length) % order.length];
+    if (!next || next.tab_id === activeTabId) return;
+    // The Start of All projects steps to a page in the Browser of its project.
+    if (home?.workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID) openTab(next.tab_id, next.workspace_id);
+    else select(next.tab_id);
   }
 
   const onNewPage = useEffectEvent(newPage);

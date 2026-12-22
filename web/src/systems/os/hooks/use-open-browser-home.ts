@@ -8,6 +8,7 @@ import {
   browserTabViewStore,
 } from "@/systems/browser";
 import { useProfileReadScope } from "@/systems/profiles";
+import { GLOBAL_DESKTOP_WORKSPACE_ID } from "@/systems/workspace";
 
 import { OsShellContext } from "../contexts/os-shell-context";
 import {
@@ -59,7 +60,9 @@ export function useOpenBrowserHome(): OpenBrowserHome | null {
   return async (home, { tabId, placement, profile = destination } = {}) => {
     const { windows, client: desk } = shell.projection.get();
     const open = browserHomeWindows(windows, desk?.workspaceId, home).length > 0;
-    const page = tabId ?? (open ? undefined : await landingTabId(client, home, profile));
+    // All projects opens on Start, which lists the pages of each project.
+    const start = open || home.workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID;
+    const page = tabId ?? (start ? undefined : await landingTabId(client, home, profile));
     return shell.coordinator.userOpen({
       app: "browser",
       instanceKey: browserHomeKey(home),

@@ -1,5 +1,22 @@
 package windowmanager
 
+import "slices"
+
+// RepairedWindowIDs excludes history, closed entries and changes to navigation stacks.
+// Reconciliation can remove a current window or change its route and instance.
+func RepairedWindowIDs(before, after Snapshot) []WindowID {
+	var ids []WindowID
+	for id, w := range before.Windows {
+		next, ok := after.Windows[id]
+		if !ok || !routeIntentsEqual(w.Route, next.Route) ||
+			valueOrZero(w.InstanceKey) != valueOrZero(next.InstanceKey) {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
 // ReconcileRegisteredApps removes retired apps and repairs their durable topology without mutating its input.
 func ReconcileRegisteredApps(snapshot Snapshot, registered func(app string) bool) (Snapshot, bool) {
 	return reconcileWindows(snapshot, func(window Window) bool { return registered(window.App) })

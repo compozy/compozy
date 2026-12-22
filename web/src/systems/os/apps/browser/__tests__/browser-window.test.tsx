@@ -1151,6 +1151,32 @@ describe("Keys of a Browser window (UT-023)", () => {
     expect(shown()).toBe("/browser/brw_3");
   });
 
+  it("steps from the Start of All projects to a page in the Browser of its project", async () => {
+    harness.allProjects = true;
+    vi.mocked(browserApi.list).mockResolvedValue(
+      browserTabPageFixture([
+        { ...live, workspace_id: "ws_b" },
+        { ...live, tab_id: "brw_2", position: 1, workspace_id: "@user" },
+      ])
+    );
+    mount("/browser");
+    const step = (code: string) =>
+      fireEvent.keyDown(document.body, { key: code, code, metaKey: true, altKey: true });
+    await waitFor(() => {
+      step("ArrowRight");
+      expect(harness.open).toHaveBeenLastCalledWith({
+        app: "browser",
+        route: { pathname: "/browser/brw_1", search: { workspace: "ws_b", computer: "remote-a" } },
+      });
+    });
+    step("ArrowLeft");
+    expect(harness.open).toHaveBeenLastCalledWith({
+      app: "browser",
+      route: { pathname: "/browser/brw_2", search: { workspace: "@user", computer: "remote-a" } },
+    });
+    expect(harness.navigate).not.toHaveBeenCalled();
+  });
+
   it("keeps ⌘R away from CompozyOS on Start and only in the focused window", () => {
     mount("/browser");
     const reload = () =>

@@ -390,11 +390,28 @@ func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusR
 	return out, err
 }
 
-// Suppress duplicate navigation records while the API owns the navigation.
-func (m *Manager) dispatchRecorded(ctx context.Context, a Actor, op, id string, raw []byte, t *liveTab) (any, error) {
+func (m *Manager) dispatchRecorded(
+	ctx context.Context, a Actor, op, id string, raw []byte, t *liveTab,
+) (out any, err error) {
+	if t != nil && a.Kind == ActorAgent {
+		switch op {
+		case opAct, opNavigate, opEvaluate, opSnapshot, opSaveScreenshot:
+			var finish func() error
+			ctx, finish = m.pageCallContext(ctx, t)
+			defer func() {
+				if closed := finish(); err != nil && closed != nil {
+					out, err = nil, closed
+				}
+			}()
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if t == nil || op != opNavigate {
 		return m.execute(ctx, a, op, id, raw)
 	}
+	// Suppress duplicate navigation records while the API owns the navigation.
 	t.mu.Lock()
 	t.media.navigations++
 	t.mu.Unlock()

@@ -109,6 +109,15 @@ describe("app registry", () => {
     }
   );
 
+  it("Should never name a page in All projects without its owner", () => {
+    const global = { workspaceId: "global", computerId: "local", sessionId: "" };
+    expect(browserHomeRoute(global, "brw_1")).toEqual({ pathname: "/browser", search: {} });
+    expect(browserHomeRoute({ ...global, workspaceId: "@user" }, "brw_1")).toEqual({
+      pathname: "/browser/brw_1",
+      search: { workspace: "@user" },
+    });
+  });
+
   it("Should give each Browser one window and leave its page alone unless the open names one", () => {
     const route = { pathname: "/browser/brw_1", search: { workspace: "ws_a", session: "ses_1" } };
     const open = {

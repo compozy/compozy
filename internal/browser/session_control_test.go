@@ -403,6 +403,52 @@ func TestSessionControl(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should interrupt an idle network wait on close without waiting for another poll", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			m := NewService(&ServiceConfig{})
+			a, owner := agent, human
+			a.ProfileID, a.WorkspaceID = "p", "ws"
+			owner.ProfileID, owner.WorkspaceID = a.ProfileID, a.WorkspaceID
+			tab := m.newLiveTab(a, "tab", OpenRequest{BrowserProfile: profileIncognito})
+			tab.ready, tab.opening = true, false
+			tab.control = NewSessionControl(fenceDriver{})
+			tab.requests["pending"] = LogEntry{}
+			m.tabs[tab.id] = tab
+			req := WaitRequest{NetworkIdle: true, TimeoutMS: 500}
+			_, err := m.Wait(ctx, a, tab.id, req)
+			requireCode(t, err, ErrorCodeTimeout)
+			done := make(chan error, 1)
+			wait := func(call context.Context) {
+				_, err := m.Wait(call, a, tab.id, req)
+				done <- err
+			}
+			call, cancel := context.WithCancel(ctx)
+			defer cancel()
+			go wait(call)
+			synctest.Wait()
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Fatalf("Canceled wait = %v", err)
+			}
+			go wait(ctx)
+			synctest.Wait()
+			start := time.Now()
+			requireOK(t, m.Close(ctx, owner, tab.id))
+			err = <-done
+			if time.Since(start) != 0 {
+				t.Fatal("The wait needed another poll after close.")
+			}
+			_, next := m.Get(ctx, a, tab.id)
+			requireCloseReason(t, err, CloseByUser)
+			requireCloseReason(t, next, CloseByUser)
+			if err.Error() != next.Error() {
+				t.Fatalf("Private wait = %v, next call = %v", err, next)
+			}
+			m.cleanup.Wait()
+		})
+	})
 	t.Run("Should notify both waiters on release and return the close reason or timeout", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
