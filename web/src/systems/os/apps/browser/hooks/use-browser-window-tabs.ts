@@ -83,6 +83,7 @@ export function useBrowserWindowTabs({
     enabled: visible && !journal && home !== null,
   });
   const tabs = orderBrowserTabs(list.tabs);
+  const order = tabs.map(tab => tab.tab_id);
   const commands = useBrowserTabCommands(scope);
   const leaving = useRef(false);
 
@@ -111,6 +112,23 @@ export function useBrowserWindowTabs({
     else void coordinator.userOpen({ app: "browser", route: browserHomeRoute(target, tabId) });
   }
 
+  function openInSplit(tab: BrowserTab) {
+    if (!home) return;
+    const target = {
+      ...home,
+      workspaceId: tab.workspace_id || home.workspaceId,
+      sessionId: tab.home_session_id,
+    };
+    // A page shows in one window at a time, so this window goes to the next one.
+    if (tab.tab_id === activeTabId) select(nextBrowserTab(order, [activeTabId], activeTabId));
+    void coordinator.userOpen({
+      app: "browser",
+      route: browserHomeRoute(target, tab.tab_id),
+      forceNewInstance: true,
+      placement: "split",
+    });
+  }
+
   function openStart() {
     if (!home) return;
     if (journal) void coordinator.userOpen({ app: "browser", route: browserHomeRoute(home) });
@@ -120,8 +138,7 @@ export function useBrowserWindowTabs({
   function closeTabs(closing: readonly BrowserTab[]) {
     if (readOnly || !closing.length) return;
     const ids = closing.map(tab => tab.tab_id);
-    if (activeTabId && ids.includes(activeTabId))
-      select(nextBrowserTab(tabs, ids, activeTabId)?.tab_id);
+    if (activeTabId && ids.includes(activeTabId)) select(nextBrowserTab(order, ids, activeTabId));
     commands.closeTabs(closing);
   }
 
@@ -180,7 +197,8 @@ export function useBrowserWindowTabs({
     const open = new Set(tabs.map(tab => tab.tab_id));
     if (open.has(activeTabId) || leaving.current) return;
     const closed = before.flatMap(tab => (open.has(tab.tab_id) ? [] : [tab.tab_id]));
-    select(nextBrowserTab(before, closed, activeTabId)?.tab_id);
+    const previous = before.map(tab => tab.tab_id);
+    select(nextBrowserTab(previous, closed, activeTabId));
   });
   useEffect(() => {
     if (list.ready) followList();
@@ -193,6 +211,7 @@ export function useBrowserWindowTabs({
     onNewTab: openStart,
     onOpenStart: openStart,
     onOpenTab: openTab,
+    onOpenInSplit: openInSplit,
     onCloseTabs: closeTabs,
     onReopenLast: reopenPage,
     onClose: () => {
