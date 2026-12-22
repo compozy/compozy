@@ -124,7 +124,12 @@ func (d *Daemon) indexBrowserWorkspace(
 		return nil, err
 	}
 	if err := s.browser.ReconcileBrowserHomes(ctx, scope); err != nil {
-		return nil, err
+		// A session lookup failure can leave other pages available for this boot.
+		s.logger.WarnContext(ctx, "Cannot resolve all Browser homes", "workspace_id", scope.WorkspaceID,
+			"profile_id", scope.ProfileID, "error", err)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 	}
 	actor := browser.Actor{
 		Kind:        browser.ActorSystem,

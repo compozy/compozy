@@ -65,7 +65,11 @@ func (o browserLifecycleObserver) OnSessionStopped(ctx context.Context, stopped 
 	}
 	if events, ok := o.controls.(browser.SessionEvents); ok {
 		info := stopped.Info()
-		if err := events.SessionChanged(ctx, browserSessionScope(info.ProfileID, info.WorkspaceID), info.ID); err != nil {
+		if err := events.SessionChanged(
+			ctx,
+			browserSessionScope(info.ProfileID, info.WorkspaceID),
+			info.ID,
+		); err != nil {
 			slog.WarnContext(ctx, "Cannot update browser tabs after session stop", "session_id", info.ID, "error", err)
 		}
 	}

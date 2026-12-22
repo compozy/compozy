@@ -502,6 +502,72 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 		}
 	})
 
+	t.Run("Should migrate the saved remote view without a local store or a network read", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		ws := windowmanager.WorkspaceID(f.workspace.ID)
+		s := daemonWindowManagerSnapshot(ws, 1, "Primary")
+		tab := daemonTestTab("remote")
+		s.Desktops[0].Tabs = append(s.Desktops[0].Tabs, tab)
+		s.Desktops[0].ActiveTabID = tab.ID
+		s.Windows["remote"] = windowmanager.Window{ID: "remote", App: windowmanager.BrowserAppID,
+			DesktopID: s.Desktops[0].ID, TabID: tab.ID,
+			Route: windowmanager.RouteIntent{Pathname: "/browser/brw_remote", Search: windowmanager.RouteSearch{
+				"computer": json.RawMessage(`"remote"`), "session": json.RawMessage(`"team"`)}}}
+		if err := f.repository.Commit(ctx, daemonWindowManagerCommit(s, 0)); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.repository.migrateBrowserLayout(ctx, ws, &browserLayoutLookup{ctx: ctx}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.repository.Load(ctx, ws)
+		view := got.Windows["remote"]
+		if err != nil || view.Route.Pathname != "/browser/brw_remote" || view.InstanceKey == nil ||
+			*view.InstanceKey != "remote:"+string(ws)+":session:team" {
+			t.Fatalf("remote view = %+v, %v", view, err)
+		}
+	})
+	t.Run("Should reconcile Browser views that exist only in history and closed entries", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		ws := windowmanager.WorkspaceID(f.workspace.ID)
+		s := daemonWindowManagerSnapshot(ws, 1, "Primary")
+		tab := daemonTestTab("past")
+		w := windowmanager.Window{
+			ID:        "past",
+			App:       windowmanager.BrowserAppID,
+			DesktopID: s.Desktops[0].ID,
+			TabID:     tab.ID,
+			Route: windowmanager.RouteIntent{
+				Pathname: "/browser/brw_old",
+				Search:   windowmanager.RouteSearch{"session": json.RawMessage(`"archived"`)},
+			},
+		}
+		before := windowmanager.State{
+			Desktops: append([]windowmanager.Desktop(nil), s.Desktops...),
+			Windows:  map[windowmanager.WindowID]windowmanager.Window{"past": w},
+		}
+		before.Desktops[0].Tabs = []windowmanager.Tab{tab}
+		before.Desktops[0].ActiveTabID = tab.ID
+		s.History.Undo = []windowmanager.HistoryEntry{
+			{Before: before, After: windowmanager.State{Desktops: s.Desktops, Windows: s.Windows}},
+		}
+		s.ClosedEntries = []windowmanager.ClosedEntry{
+			{
+				DesktopID: w.DesktopID,
+				Windows:   []windowmanager.Window{w},
+				Tabs:      []windowmanager.ClosedTab{{ID: tab.ID, Root: tab.Root}},
+			},
+		}
+		index := &browserLayoutIndex{closed: func(id string) (bool, error) { return id == "archived", nil }}
+		lookup := &browserLayoutLookup{ctx: ctx, indexes: map[string]*browserLayoutIndex{string(ws): index}}
+		got, changed, err := f.repository.reconcileBrowserWindows(ctx, ws, s, lookup)
+		if err != nil || !changed || len(got.ClosedEntries) != 0 || len(got.History.Undo[0].Before.Windows) != 0 {
+			t.Fatalf("archived view survived in history = %+v, %v", got, err)
+		}
+	})
 	t.Run("Should restore global Browser windows only from their local workspace and profile", func(t *testing.T) {
 		t.Parallel()
 		f := newDaemonWindowManagerFixture(t)

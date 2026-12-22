@@ -593,6 +593,19 @@ func TestBrowserSessionDirectory(t *testing.T) {
 			t.Fatalf("User facts = %+v, %v", facts, err)
 		}
 	})
+	t.Run("Should close only the old view when a session changes scope", func(t *testing.T) {
+		t.Parallel()
+		closed := browserSessionClosed(t.Context(), dir, scope)
+		for _, id := range []string{"foreign", "different"} {
+			if removed, err := closed(id); err != nil || !removed {
+				t.Fatalf("closed(%q) = %v, %v", id, removed, err)
+			}
+			facts, err := dir.Describe(t.Context(), scope, []string{id})
+			if got, ok := facts[id]; err != nil || !ok || got.ID != "" {
+				t.Fatalf("moved session = %+v, %v", facts, err)
+			}
+		}
+	})
 	t.Run("Should distinguish deletion from incomplete or cyclic lineage", func(t *testing.T) {
 		t.Parallel()
 		if _, err := dir.Home(t.Context(), scope, "missing"); !errors.Is(err, browser.ErrSessionUnknown) {
@@ -789,5 +802,24 @@ func TestBrowserSessionBoot(t *testing.T) {
 		if row := get(id); row.HomeSessionID.String != parent.ID || row.Closed != (id == "brw_closed") {
 			t.Fatalf("reparented tab = %+v", row)
 		}
+	}
+
+	state.registry = browserSessionRegistry{retained: "unreadable"}
+	save("brw_bad", "unreadable", "", 0)
+	bad := get("brw_bad")
+	boot()
+	op := browser.Actor{Kind: browser.ActorHuman, ID: "operator", IsOperator: true, WorkspaceID: ws, ProfileID: profile}
+	page, err := state.browser.List(ctx, op, browser.ListRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, v := range page.Tabs {
+		if v.TabID == "brw_first" && v.HomeSessionID == parent.ID {
+			found = true
+		}
+	}
+	if !found || bad != get("brw_bad") {
+		t.Fatalf("partial recovery = %+v, unresolved row = %+v", page, get("brw_bad"))
 	}
 }

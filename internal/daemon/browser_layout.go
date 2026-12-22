@@ -37,7 +37,11 @@ var _ windowmanager.BrowserHomeLookup = (*browserLayoutLookup)(nil)
 func (l *browserLayoutLookup) LookupBrowserHome(
 	workspace, computer, tab, sessionID string,
 ) (windowmanager.BrowserHome, bool) {
-	if computer != "" || l.ctx.Err() != nil {
+	if computer != "" {
+		// Boot cannot wait for a remote computer. Keep its saved view.
+		return windowmanager.BrowserHome{SessionID: sessionID, Restorable: true}, true
+	}
+	if l.ctx.Err() != nil {
 		return windowmanager.BrowserHome{}, false
 	}
 	index, known := l.indexes[workspace]
@@ -120,7 +124,7 @@ func browserSessionClosed(
 			return false, err
 		}
 		if browserSessionScope(info.ProfileID, info.WorkspaceID) != scope {
-			return false, errors.New("browser: layout session outside the requested scope")
+			return true, nil
 		}
 		return info.ArchivedAt != nil, nil
 	}
