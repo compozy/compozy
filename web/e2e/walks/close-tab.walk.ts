@@ -216,9 +216,12 @@ test("a page in each state with the shortcut", async ({ appPage, runtime, walk }
   await shop.window.getByRole("button", { name: /^Browser, 5 tabs/ }).click();
   await expect(stripTabs(browser)).toHaveCount(5);
 
-  const closedByOperator = {
-    isError: true,
-    structuredContent: { code: "browser_tab_not_found", reason: "closed_by_user" },
+  const expectClosedByOperator = (result: Awaited<ReturnType<typeof shop.call>>) => {
+    expect(result).toMatchObject({
+      isError: true,
+      structuredContent: { reason: "closed_by_user" },
+    });
+    expect(JSON.stringify(result.content)).toContain("browser_tab_not_found");
   };
   const closesNow = async (tabId: string) => {
     await expect(browserStripTab(browser, tabId)).toHaveCount(0);
@@ -239,8 +242,7 @@ test("a page in each state with the shortcut", async ({ appPage, runtime, walk }
     "The next call of the agent says that the operator closed the page",
     appPage,
     async () => {
-      const next = await shop.call("wait", { tab_id: waited, text: "In stock" });
-      expect(next).toMatchObject(closedByOperator);
+      expectClosedByOperator(await shop.call("wait", { tab_id: waited, text: "In stock" }));
     }
   );
   await walk.observe(
@@ -248,7 +250,7 @@ test("a page in each state with the shortcut", async ({ appPage, runtime, walk }
     "The call that was open when the page closed ends with the same reason",
     appPage,
     async () => {
-      expect(await wait).toMatchObject(closedByOperator);
+      expectClosedByOperator(await wait);
     }
   );
 
@@ -285,7 +287,7 @@ test("a page in each state with the shortcut", async ({ appPage, runtime, walk }
   await selectPage(browser, loading);
   await addressField(browser).fill(site.url("/slow"));
   await addressField(browser).press("Enter");
-  await expect(stripTab(browser, loading)).toHaveAccessibleName(/Loading page/);
+  await expect(browser.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await stripTab(browser, loading).click();
   await appPage.keyboard.press(closeKeys);
   await walk.observe("6 · loading", "A page that loads closes at once", appPage, () =>
@@ -664,7 +666,8 @@ test("what a reopen returns", async ({ appPage, runtime, walk }) => {
         id: tab.tab_id,
         url: tab.url,
         zoom: tab.zoom,
-        viewport: tab.viewport,
+        // A page that fills the window gets its size from the bars above it.
+        viewport: tab.viewport.mode === "fill" ? "fill" : tab.viewport,
         group: tab.group,
         position: tab.position,
       }
@@ -906,6 +909,8 @@ test("two groups, a partial failure and a read-only view", async ({ appPage, run
   await profiles.switcher.click();
   await profiles.switcherAll.click();
   await expect(profiles.switcher).toHaveAccessibleName("Profile: All profiles");
+  // This view has its own windows, so the operator opens the Browser of the session in it.
+  await shop.window.getByRole("button", { name: /^Browser/ }).click();
   const requests = closeRequests(appPage);
   await stripTab(browser, second[0] ?? "").click();
   await appPage.keyboard.press(closeKeys);
