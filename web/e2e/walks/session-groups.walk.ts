@@ -187,7 +187,7 @@ test("group and recover pages", async ({ appPage, runtime, walk }) => {
   await selectPage(browser, held);
   const before = (await sessionTabs()).find(tab => tab.tab_id === held);
   toolOutput(await two.call("control", { tab_id: held, action: "take" }));
-  await browser.getByRole("button", { name: "Take control" }).click();
+  await browser.getByRole("button", { name: "Take control", exact: true }).click();
   await expect(browser.getByText("You have control.")).toBeVisible();
   await browser.getByRole("button", { name: "Return to agent" }).click();
   await walk.observe(
@@ -318,9 +318,6 @@ test("sleep and restore a group", async ({ appPage, runtime, walk }) => {
   const hidden = await worker.open(site.url("/payment"));
   await parent.window.getByRole("button", { name: /^Browser, 2 tabs/ }).click();
   await selectPage(browser, visible);
-  for (const tab_id of [visible, hidden]) {
-    toolOutput(await worker.call("control", { tab_id, action: "release" }));
-  }
   const before = await client.find(hidden);
   const stateOf = async (tabId: string) => (await client.find(tabId))?.state;
 
