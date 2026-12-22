@@ -145,6 +145,31 @@ describe("app registry", () => {
     });
   });
 
+  it("Should give a Browser a second window only for a page that the operator opens in a split", () => {
+    const search = { session: "ses_1" };
+    const page = { pathname: "/browser/brw_2", search };
+    const instanceKey = "ws_a:session:ses_1";
+    const open = { id: "w1", app: "browser", instanceKey, route: page } as unknown as OsWindow;
+    const state = { windows: { w1: open }, focusOrder: ["w1"], partition: "ws_a" };
+    const split = { app: "browser", forceNewInstance: true, placement: "split" } as const;
+    expect(browserOpenTarget({ ...split, route: page }, state)).toEqual({
+      ...split,
+      instanceKey,
+      route: page,
+    });
+    // A split that names no page, and a page without a new window, focus the open window.
+    const start = { pathname: "/browser", search };
+    expect(browserOpenTarget({ ...split, route: start }, state)).not.toHaveProperty(
+      "forceNewInstance"
+    );
+    expect(
+      browserOpenTarget({ app: "browser", placement: "split", route: page }, state)
+    ).not.toHaveProperty("forceNewInstance");
+    expect(
+      browserOpenTarget({ app: "browser", forceNewInstance: true, route: page }, state)
+    ).not.toHaveProperty("forceNewInstance");
+  });
+
   it("Should resolve each terminal path as its own lazy app instance", () => {
     const resolved = resolveAppForPath("/terminal/term-4aa01f22e6c3");
     expect(resolved?.app.id).toBe("terminal");

@@ -409,6 +409,34 @@ test.describe("Browser of a session", () => {
     await appPage.keyboard.press("ControlOrMeta+Shift+T");
     await expect(receiptTab.getByRole("tab")).toHaveAttribute("aria-selected", "true");
     await expect(browser).toHaveCount(1);
+
+    // A split puts the page in a second window, and the first window shows the next page.
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const [first] = await browserWindows(runtime, workspaceId);
+    if (!first) throw new Error("The Browser has no window");
+    await receiptTab.getByRole("tab").click({ button: "right" });
+    await appPage.getByRole("menuitem", { name: "Open in split", exact: true }).click();
+    await expect(browser).toHaveCount(2);
+    await expect
+      .poll(async () =>
+        (await browserWindows(runtime, workspaceId))
+          .map(({ id, instance_key, route }) => ({
+            first: id === first.id,
+            instance_key,
+            pathname: route.pathname,
+          }))
+          .sort((a, b) => Number(b.first) - Number(a.first))
+      )
+      .toEqual([
+        { first: true, instance_key: first.instance_key, pathname: `/browser/${cart}` },
+        { first: false, instance_key: first.instance_key, pathname: `/browser/${receipt}` },
+      ]);
+    for (const tabId of [cart, receipt]) {
+      const selected = appPage.locator(
+        `[data-tab-id="${tabId}"] [role="tab"][aria-selected="true"]`
+      );
+      await expect(browser.filter({ has: selected })).toBeVisible();
+    }
   });
 
   // E2E-008

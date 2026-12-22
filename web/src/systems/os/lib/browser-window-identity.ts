@@ -119,6 +119,7 @@ export function resolveAppDescriptorForRoute(
 /**
  * Gives each Browser open its window's identity, whichever surface asked for it. A Browser has one
  * window, so asking for another one focuses it, on the page it shows unless the open names one.
+ * Only an operator who opens a page in a split gets a second window, to compare two pages.
  */
 export function browserOpenTarget(
   target: OsOpenTarget,
@@ -136,7 +137,9 @@ export function browserOpenTarget(
     app: "browser",
     instanceKey,
   });
-  if (existing === null) return { ...target, instanceKey, route };
+  const splitsPage =
+    target.forceNewInstance === true && target.placement === "split" && isBrowserPageRoute(route);
+  if (existing === null || splitsPage) return { ...target, instanceKey, route };
   const { forceNewInstance: _new, afterWindowId: _after, route: _route, ...focus } = target;
   return {
     ...focus,
