@@ -218,6 +218,7 @@ export function useHeadlessBrowserSurface({
     display: display && { ...display, theme: resolvedTheme },
     paused,
     visible,
+    loading: tab.loading,
     onFrame: async (jpeg, signal, next) => {
       const el = canvas.current;
       if (!el || redacted || signal.aborted) return;

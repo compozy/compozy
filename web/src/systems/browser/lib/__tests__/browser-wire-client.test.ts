@@ -580,6 +580,32 @@ describe("BrowserWireClient", () => {
     await vi.advanceTimersByTimeAsync(400);
     expect(TestSocket.sockets).toHaveLength(2);
   });
+  it("keeps an answered connection while the page loads, then waits for its picture", async () => {
+    const { socket, onStatus } = await connect();
+    socket?.receive(new ArrayBuffer(8));
+    await vi.advanceTimersByTimeAsync(0);
+    socket?.receive(JSON.stringify({ type: "navigation" }));
+    client.setLoading(true);
+    for (let probe = 0; probe < 3; probe++) {
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(socket?.messages.at(-1)).toEqual({ type: "probe" });
+      socket?.receive(new ArrayBuffer(0));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(onStatus).not.toHaveBeenCalledWith("reconnecting");
+
+    client.setLoading(false);
+    await vi.advanceTimersByTimeAsync(10000);
+    socket?.receive(new ArrayBuffer(0));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(onStatus).toHaveBeenLastCalledWith("reconnecting");
+  });
+  it("reconnects during a load when the probe has no answer", async () => {
+    const { onStatus } = await connect();
+    client.setLoading(true);
+    await vi.advanceTimersByTimeAsync(13000);
+    expect(onStatus).toHaveBeenLastCalledWith("reconnecting");
+  });
   it("blocks operator inputs for a read ticket but accepts flow control", async () => {
     const { socket } = await connect({ readOnly: true });
     expect(browserApi.attachTicket).toHaveBeenCalledWith(
