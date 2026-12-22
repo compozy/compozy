@@ -292,6 +292,62 @@ func testPopupTakeover(t *testing.T, takeChild bool) {
 	}
 }
 
+func testPopupAlert(t *testing.T, interrupt string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), popupTimeout)
+	defer cancel()
+	m, _, operator, _ := loginService(t)
+	box := Viewport{Mode: viewportFreeform, Width: 930, Height: 640}
+	view, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeHeadless, Viewport: box, colorScheme: "dark"})
+	requireOK(t, err)
+	opener, err := m.lookup(ctx, operator, view.TabID)
+	requireOK(t, err)
+	requireOK(t, opener.guard(ctx, "child", targetPage))
+	p := &popupPage{opener: opener, sid: "child", target: "popup", waiting: true, subs: make(map[chan CDPEvent]string)}
+	var sizes []Viewport
+	var themes []string
+	opened := false
+	p.PageDriver = mockPage{PageDriver: opener.driver, call: func(
+		work context.Context, sid string, epoch uint64, method string, params, result any,
+	) error {
+		if method == interrupt && !opened {
+			opened = true
+			setPageAlert(t, p.tab, true)
+			return work.Err()
+		}
+		switch method {
+		case "Emulation.setDeviceMetricsOverride":
+			fields := params.(map[string]any)
+			sizes = append(sizes, Viewport{
+				Mode: viewportFreeform, Width: fields[fieldWidth].(int), Height: fields[fieldHeight].(int),
+			})
+		case "Emulation.setEmulatedMedia":
+			features := params.(map[string]any)["features"].([]map[string]string)
+			themes = append(themes, features[0][fieldValue])
+		}
+		return opener.driver.Call(work, sid, epoch, method, params, result)
+	}}
+	requireOK(t, opener.registerPopup(ctx, p))
+	if interrupt == "" {
+		setPageAlert(t, p.tab, true)
+	}
+	requireOK(t, p.resume(ctx, false))
+	child, err := m.lookup(ctx, operator, p.tab.id)
+	requireOK(t, err)
+	if child != p.tab || !child.pageDialogOpen() || len(child.hub.Viewers()) != 0 {
+		t.Fatal("The popup lost its alert before a viewer attached.")
+	}
+	if len(themes) != 0 || interrupt != "Emulation.setEmulatedMedia" && len(sizes) != 0 {
+		t.Fatalf("Display while the alert was open = %v, %v", sizes, themes)
+	}
+	setPageAlert(t, child, false)
+	requireOK(t, child.waitDisplayReplay(ctx))
+	current, _ := child.media.viewport.Current()
+	if current != box || !slices.Equal(sizes, []Viewport{box}) || !slices.Equal(themes, []string{view.ColorScheme}) {
+		t.Fatalf("Popup display after the alert = %+v, applied sizes = %v, themes = %v", current, sizes, themes)
+	}
+}
+
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
 
@@ -1405,6 +1461,18 @@ func TestBrowserService(t *testing.T) {
 				t.Fatalf("Copy requests = %d, want %d", len(messages), want)
 			}
 		}
+	})
+	t.Run("Should keep a popup when an alert precedes the first resize", func(t *testing.T) {
+		t.Parallel()
+		testPopupAlert(t, "")
+	})
+	t.Run("Should resume the inherited popup size when an alert interrupts the first resize", func(t *testing.T) {
+		t.Parallel()
+		testPopupAlert(t, "Emulation.setDeviceMetricsOverride")
+	})
+	t.Run("Should resume only the popup theme when an alert follows the first resize", func(t *testing.T) {
+		t.Parallel()
+		testPopupAlert(t, "Emulation.setEmulatedMedia")
 	})
 	t.Run("Should keep a ready popup when control changes before the first resize", func(t *testing.T) {
 		t.Parallel()

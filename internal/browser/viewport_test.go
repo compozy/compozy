@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -61,8 +62,303 @@ func requireViewportEvent(t *testing.T, s *Stream, want viewportMessage) {
 	}
 }
 
+func newDialogDisplayStream(t *testing.T, page PageDriver) *Stream {
+	t.Helper()
+	s := testInputStream(t, AttachOperate, &servicePage{})
+	tab := s.tab
+	tab.owner, tab.id, tab.ready = s.viewer.actor, "tab", true
+	tab.info.TabID, tab.info.Runtime, tab.info.Zoom = tab.id, RuntimeHeadless, 1
+	tab.profile.Ephemeral = true
+	tab.manager = NewService(&ServiceConfig{})
+	tab.manager.tabs[tab.id] = tab
+	tab.media.life, tab.cancel = context.WithCancel(t.Context())
+	tab.media.document = 1
+	tab.hub.viewers[s.viewer] = struct{}{}
+	s.viewer.replaced = make(chan struct{})
+	requireOK(t, tab.control.Take(t.Context(), s.viewer.actor))
+	box := Viewport{Mode: viewportFill, Width: 1280, Height: 800}
+	requireOK(t, tab.resizeMedia(t.Context(), tab.control.Observe().Epoch, box))
+	tab.driver = page
+	tab.control.setOnTransfer(tab.controlTransferred)
+	t.Cleanup(func() {
+		tab.cancel()
+		tab.workers.Wait()
+		tab.control.Close()
+	})
+	return s
+}
+
+func setPageAlert(t *testing.T, tab *liveTab, open bool) {
+	t.Helper()
+	event := CDPEvent{Method: "Page.javascriptDialogClosed", Params: json.RawMessage(`{"result":true}`)}
+	if open {
+		event = CDPEvent{Method: "Page.javascriptDialogOpening", Params: json.RawMessage(`{"type":"alert"}`)}
+	}
+	requireOK(t, tab.handle(t.Context(), &tab.manager.cfg, event))
+}
+
 func TestViewport(t *testing.T) {
 	t.Parallel()
+	t.Run("Should apply only the last viewer size after the operator answers an alert", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			page := &servicePage{}
+			s := newDialogDisplayStream(t, page)
+			tab := s.tab
+			requireOK(t, s.setDisplay(ctx, displayRequest{CSSWidth: 900, CSSHeight: 600, DPR: 1}))
+			page.resetMethods()
+			setPageAlert(t, tab, true)
+			start := time.Now()
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"display","css_width":800,"css_height":500,"dpr":1}`)))
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"display","css_width":750,"css_height":450,"dpr":2}`)))
+			zoom := 1.5
+			for _, request := range []ActRequest{
+				{Action: actionResize, Viewport: &Viewport{Mode: viewportPreset, PresetID: "iphone-se"}},
+				{Action: actionSetAppearance, Zoom: &zoom},
+			} {
+				result, err := tab.manager.Act(ctx, s.viewer.actor, tab.id, request)
+				requireOK(t, err)
+				if result.OK || !result.DialogPending || !result.HumanActionRequired {
+					t.Fatalf("Action during an alert = %+v", result)
+				}
+			}
+			dialog := tab.snapshot().PendingDialog
+			answer := fmt.Sprintf(`{"type":"dialog","dialog_id":%q,"document_gen":%d,"accept":true}`,
+				dialog.DialogID, dialog.DocumentGen)
+			requireOK(t, s.Handle(ctx, []byte(answer)))
+			if calls := page.recordedMethods(); !slices.Equal(calls, []string{"Page.handleJavaScriptDialog"}) ||
+				time.Since(start) != 0 || tab.snapshot().Viewport.Width != 900 {
+				t.Fatalf("Commands before the alert closed = %v", calls)
+			}
+			setPageAlert(t, tab, false)
+			synctest.Wait()
+			want := []string{"Page.handleJavaScriptDialog", "Emulation.setDeviceMetricsOverride"}
+			if calls := page.recordedMethods(); !slices.Equal(calls, want) {
+				t.Fatalf("Commands after the alert closed = %v", calls)
+			}
+			if info := tab.snapshot(); info.Viewport.Width != 750 || info.Viewport.Height != 450 || info.Scale != 2 {
+				t.Fatalf("Final display = %+v at %v", info.Viewport, info.Scale)
+			}
+			messages, err := s.window.Flush(time.Now())
+			requireOK(t, err)
+			for _, msg := range messages {
+				if strings.Contains(string(msg.Data), "browser_display_failed") {
+					t.Fatal("A deferred display reported an error.")
+				}
+			}
+		})
+	})
+	t.Run("Should admit the dialog answer and takeover without the outstanding Fill reply", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			local, peer := net.Pipe()
+			client := cdp.New(local)
+			defer func() {
+				requireOK(t, client.Close())
+				requireOK(t, peer.Close())
+			}()
+			requireOK(t, peer.SetDeadline(time.Now().Add(2*time.Second)))
+			reader := bufio.NewReader(peer)
+			read := func(method string, width int) uint64 {
+				t.Helper()
+				data, err := reader.ReadBytes(0)
+				requireOK(t, err)
+				var cmd struct {
+					ID     uint64
+					Method string
+					Params struct{ Width int }
+				}
+				requireOK(t, json.Unmarshal(data[:len(data)-1], &cmd))
+				if cmd.Method != method || cmd.Params.Width != width {
+					t.Fatalf("Unexpected CDP command = %+v", cmd)
+				}
+				return cmd.ID
+			}
+			ack := func(id uint64) {
+				t.Helper()
+				_, err := fmt.Fprintf(peer, `{"id":%d,"result":{}}`+"\x00", id)
+				requireOK(t, err)
+			}
+			const metrics = "Emulation.setDeviceMetricsOverride"
+			agentPage := &servicePage{}
+			s := newDialogDisplayStream(t, mockPage{call: func(
+				work context.Context, session string, epoch uint64, method string, params, out any,
+			) error {
+				if method == metrics || method == "Page.handleJavaScriptDialog" {
+					return client.Call(work, session, epoch, method, params, out)
+				}
+				if err := agentPage.Call(work, session, epoch, method, params, out); err != nil {
+					return err
+				}
+				if method == cdpEvaluate {
+					return json.Unmarshal([]byte(`{"result":{"value":{"title":"Example"}}}`), out)
+				}
+				return nil
+			}})
+			tab := s.tab
+			tab.control.driver = client
+			start := time.Now()
+			resized := make(chan error, 1)
+			go func() {
+				resized <- s.setDisplay(ctx, displayRequest{CSSWidth: 900, CSSHeight: 600, DPR: 2})
+			}()
+			old := read(metrics, 900)
+			setPageAlert(t, tab, true)
+			requireOK(t, <-resized)
+			requireOK(t, tab.control.Release(ctx, s.viewer.actor))
+			agent := Actor{
+				Kind: ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+				WorkspaceID: s.viewer.actor.WorkspaceID, ProfileID: s.viewer.actor.ProfileID,
+			}
+			requireOK(t, tab.control.Take(ctx, agent))
+			// The last request matches the published size. Chromium may already
+			// have applied the canceled command, so it still needs the new one.
+			requireOK(t, s.setDisplay(ctx, displayRequest{CSSWidth: 1280, CSSHeight: 800, DPR: 1}))
+			answered := make(chan error, 1)
+			go func() {
+				_, err := tab.manager.Act(ctx, agent, tab.id, ActRequest{
+					Action: actionDialog, Dialog: &DialogResponse{Accept: true},
+				})
+				answered <- err
+			}()
+			ack(read("Page.handleJavaScriptDialog", 0))
+			requireOK(t, <-answered)
+			setPageAlert(t, tab, false)
+			ack(read(metrics, 1280))
+			synctest.Wait()
+			ack(old)
+			repair := read(metrics, 1280)
+			observed := make(chan error, 2)
+			go func() {
+				_, err := tab.manager.Snapshot(ctx, agent, tab.id, SnapshotRequest{})
+				observed <- err
+			}()
+			go func() {
+				_, err := tab.manager.Act(ctx, agent, tab.id, ActRequest{Action: actionPress, Key: "Enter"})
+				observed <- err
+			}()
+			synctest.Wait()
+			if calls := agentPage.recordedMethods(); len(calls) != 0 {
+				t.Fatalf("Commands during the display repair = %v", calls)
+			}
+			ack(repair)
+			requireOK(t, <-observed)
+			requireOK(t, <-observed)
+			if calls := agentPage.recordedMethods(); !slices.Contains(calls, cdpEvaluate) ||
+				!slices.Contains(calls, cdpDispatchKeyEvent) {
+				t.Fatalf("Commands after the display repair = %v", calls)
+			}
+			synctest.Wait()
+			view, revision := tab.media.viewport.Current()
+			if time.Since(start) != 0 || view.Width != 1280 || revision != 1 || client.DriverGeneration() != 1 {
+				t.Fatalf("Display after the stale reply = %+v at revision %d", view, revision)
+			}
+		})
+	})
+	t.Run("Should discard the sizes of replaced and disconnected viewers during an alert", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			page := &servicePage{}
+			s := newDialogDisplayStream(t, page)
+			tab := s.tab
+			setPageAlert(t, tab, true)
+			start := time.Now()
+			requireOK(t, s.setDisplay(ctx, displayRequest{CSSWidth: 900, CSSHeight: 600, DPR: 2}))
+			replacement := &Viewer{
+				actor: s.viewer.actor, mode: AttachOperate, hub: tab.hub,
+				window: &viewerBuffer{}, replaced: make(chan struct{}),
+			}
+			requireOK(t, replacement.publish(ctx, s.viewer))
+			requireOK(t, s.Close(ctx))
+			next := &Stream{viewer: replacement, tab: tab}
+			requireOK(t, next.setDisplay(ctx, displayRequest{CSSWidth: 700, CSSHeight: 500, DPR: 1}))
+			setPageAlert(t, tab, false)
+			synctest.Wait()
+			if got := tab.snapshot().Viewport; got.Width != 700 || got.Height != 500 {
+				t.Fatalf("Display after replacement = %+v", got)
+			}
+			setPageAlert(t, tab, true)
+			requireOK(t, next.setDisplay(ctx, displayRequest{CSSWidth: 600, CSSHeight: 400, DPR: 2}))
+			requireOK(t, next.Close(ctx))
+			setPageAlert(t, tab, false)
+			synctest.Wait()
+			calls := page.recordedMethods()
+			if time.Since(start) != 0 || !slices.Equal(calls, []string{"Emulation.setDeviceMetricsOverride"}) {
+				t.Fatalf("Commands across viewer changes = %v after %v", calls, time.Since(start))
+			}
+		})
+	})
+	t.Run("Should free the action queue when an alert interrupts a toolbar resize", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			started := make(chan struct{})
+			s := newDialogDisplayStream(t, mockPage{call: func(
+				work context.Context, _ string, _ uint64, method string, _, _ any,
+			) error {
+				if method == "Emulation.setDeviceMetricsOverride" {
+					close(started)
+					<-work.Done()
+					return work.Err()
+				}
+				return nil
+			}})
+			tab := s.tab
+			resized := make(chan ActResult, 1)
+			go func() {
+				result, err := tab.manager.Act(ctx, s.viewer.actor, tab.id, ActRequest{
+					Action: actionResize, Viewport: &Viewport{Mode: viewportFreeform, Width: 700, Height: 500},
+				})
+				if err != nil {
+					t.Error(err)
+				}
+				resized <- result
+			}()
+			<-started
+			start := time.Now()
+			setPageAlert(t, tab, true)
+			answer, err := tab.manager.Act(ctx, s.viewer.actor, tab.id, ActRequest{
+				Action: actionDialog, Dialog: &DialogResponse{Accept: true},
+			})
+			requireOK(t, err)
+			result := <-resized
+			if time.Since(start) != 0 || !answer.OK || result.OK || !result.DialogPending ||
+				!result.HumanActionRequired {
+				t.Fatalf("Interrupted resize = %+v, answer = %+v", result, answer)
+			}
+		})
+	})
+	t.Run("Should close a tab without a reply to a display command", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			started := make(chan struct{})
+			s := newDialogDisplayStream(t, mockPage{PageDriver: &servicePage{}, call: func(
+				work context.Context, _ string, _ uint64, _ string, _, _ any,
+			) error {
+				close(started)
+				<-work.Done()
+				return work.Err()
+			}})
+			done := make(chan error, 1)
+			go func() {
+				done <- s.setDisplay(ctx, displayRequest{CSSWidth: 900, CSSHeight: 600, DPR: 2})
+			}()
+			<-started
+			start := time.Now()
+			requireOK(t, s.tab.manager.Close(ctx, s.viewer.actor, s.tab.id))
+			s.tab.manager.cleanup.Wait()
+			if err := <-done; err == nil || time.Since(start) != 0 {
+				t.Fatalf("Close took %v, display result = %v", time.Since(start), err)
+			}
+			if _, revision := s.tab.media.viewport.Current(); revision != 1 {
+				t.Fatalf("Close published revision %d", revision)
+			}
+		})
+	})
 	t.Run("Should validate the device catalog and boundary dimensions", func(t *testing.T) {
 		t.Parallel()
 		ids := map[string]bool{}
