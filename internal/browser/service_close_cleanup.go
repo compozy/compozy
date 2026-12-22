@@ -32,7 +32,7 @@ func (m *Manager) reportCloseCleanup(ctx context.Context, t *liveTab, phase stri
 	}
 	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	entry := JournalEntry{Kind: "cleanup", Outcome: journalFailed, ErrorCode: "browser_failed",
+	entry := JournalEntry{Kind: "cleanup", Outcome: journalFailed, ErrorCode: browserCloseFailed,
 		Summary: "The tab closed. The daemon could not finish cleanup.", Detail: &JournalDetail{Action: phase}}
 	info := t.snapshot()
 	info.URL, info.Title = "", ""

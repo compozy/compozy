@@ -229,11 +229,12 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 			checkpointErr = err
 		} else if reason != CloseProfileCleared {
 			release, err := m.holdLastCheckpoint(ctx, t)
-			if err != nil {
+			switch {
+			case err != nil:
 				checkpointErr = err
-			} else if len(children) > 0 {
+			case len(children) > 0:
 				release()
-			} else {
+			default:
 				defer release()
 			}
 		}

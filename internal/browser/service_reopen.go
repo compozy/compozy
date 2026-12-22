@@ -164,7 +164,7 @@ func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r Reop
 	if err != nil {
 		return TabSnapshot{}, err
 	}
-	if err = m.lockIndexed(ctx, a); err != nil {
+	if err := m.lockIndexed(ctx, a); err != nil {
 		return TabSnapshot{}, err
 	}
 	if m.closed || m.removing[a.WorkspaceID] != "" {
@@ -281,7 +281,7 @@ func (m *Manager) listClosed(ctx context.Context, a Actor, r ListRequest) (TabPa
 		v.WorkspaceID, v.Viewer = a.WorkspaceID, &TabViewer{}
 		page.Tabs = append(page.Tabs, v)
 	}
-	if err = m.labelTabs(ctx, actorScope(a), page.Tabs); err != nil {
+	if err := m.labelTabs(ctx, actorScope(a), page.Tabs); err != nil {
 		return TabPage{}, err
 	}
 	return page, nil

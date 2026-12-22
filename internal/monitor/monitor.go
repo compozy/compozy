@@ -160,7 +160,6 @@ type Spec struct {
 
 // Monitor is the observable state of one monitor.
 type Monitor struct {
-	CloseReason  string    `json:"close_reason,omitempty"`
 	ID           string    `json:"monitor_id"`
 	SessionID    string    `json:"session_id"`
 	Kind         Kind      `json:"kind"`

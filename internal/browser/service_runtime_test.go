@@ -981,11 +981,13 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, m.CheckpointTab(ctx, a, id))
 		page.cookies = []Cookie{{Name: "login", Session: true}}
 		requireOK(t, m.Close(ctx, a, id))
+		m.cleanup.Wait()
 		id = open()
 		if len(page.cookies) != 1 || page.cookies[0].Name != "login" {
 			t.Fatal("The close lost the recent login.")
 		}
 		requireOK(t, m.Close(ctx, a, id))
+		m.cleanup.Wait()
 		initial = []Cookie{{Name: "newer", Session: true}}
 		id = open()
 		if len(page.cookies) != 1 || page.cookies[0].Name != "newer" {
@@ -993,6 +995,7 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		page.cookies = nil
 		requireOK(t, m.Close(ctx, a, id))
+		m.cleanup.Wait()
 		initial = nil
 		open()
 		if len(page.cookies) != 0 {
@@ -1123,13 +1126,16 @@ func TestServiceRuntime(t *testing.T) {
 		m, a, _, _ := runtimeService(t)
 		page := &delayedClosePage{started: make(chan struct{}), release: make(chan struct{})}
 		page.runtime = RuntimeHeadless
+		page.cookies = []Cookie{{Name: "latest", Session: true}}
 		unblock := sync.OnceFunc(func() { close(page.release) })
 		defer unblock()
-		open := m.cfg.OpenPage
 		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
 		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 		requireOK(t, err)
-		m.cfg.OpenPage = open
+		joined := &runtimeTestPage{runtime: RuntimeHeadless, cookies: page.cookies}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return joined, nil }
+		old, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
 		closed, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
 		requireOK(t, err)
 		if !closed.Closed {
@@ -1158,6 +1164,12 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		current, err := m.Get(ctx, a, tab.TabID)
 		requireOK(t, err)
+		nextPage, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if nextPage.lease != old.lease || nextPage.incarnation == old.incarnation ||
+			len(joined.cookies) != 1 || joined.cookies[0].Name != "latest" {
+			t.Fatal("The new page did not join the same runtime with its current cookies.")
+		}
 		unblock()
 		m.cleanup.Wait()
 		live, err := m.lookup(ctx, a, next.TabID)
