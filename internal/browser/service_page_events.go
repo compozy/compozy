@@ -119,6 +119,7 @@ func (t *liveTab) handlePageMessage(msg pageMessage) bool {
 		t.iconVersion++
 		t.info.FaviconURL = icon
 		t.mu.Unlock()
+		t.savePageIcon(t.media.life)
 	case "icon_url":
 		if len(msg.Text) <= 2048 && t.values.Scrub(msg.Text) == msg.Text {
 			t.queueIcon(msg.Text)
@@ -170,10 +171,14 @@ func (t *liveTab) watchIcons(ctx context.Context) {
 		case req := <-t.iconRequests:
 			icon := t.fetchIcon(ctx, req.location)
 			t.mu.Lock()
-			if t.iconVersion == req.version && !t.info.VaultTainted && t.control.Observe().LoginReqID == "" {
+			valid := t.iconVersion == req.version && !t.info.VaultTainted && t.control.Observe().LoginReqID == ""
+			if valid {
 				t.info.FaviconURL = icon
 			}
 			t.mu.Unlock()
+			if valid {
+				t.savePageIcon(ctx)
+			}
 		}
 	}
 }
@@ -342,3 +347,19 @@ const headlessGestures = `if (window === top) {
     }
   }, true);
 }`
+
+func (t *liveTab) savePageIcon(ctx context.Context) {
+	m := t.manager
+	if m == nil || ctx == nil {
+		return
+	}
+	m.mu.Lock()
+	ready := m.tabs[t.id] == t && t.ready
+	m.mu.Unlock()
+	if !ready {
+		return
+	}
+	if err := m.persist(ctx, t, saveDisplay); err != nil && ctx.Err() == nil {
+		slog.WarnContext(ctx, "Cannot save the browser icon.", fieldTabID, t.id, "error", err)
+	}
+}

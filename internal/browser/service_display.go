@@ -181,7 +181,7 @@ func (t *liveTab) publishDisplay(box, page Viewport, zoom, scale float64) {
 	t.broadcastMedia(event)
 }
 
-func (info TabSnapshot) viewportEvent(revision uint64) map[string]any {
+func (info *TabSnapshot) viewportEvent(revision uint64) map[string]any {
 	page := info.pageViewport()
 	return map[string]any{
 		fieldType:     fieldViewport,
