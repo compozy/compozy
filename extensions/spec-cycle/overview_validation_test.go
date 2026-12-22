@@ -266,13 +266,13 @@ func TestOverviewValidation(t *testing.T) {
 		if !ok || len(validation.Problems) != 2 {
 			t.Fatalf("error = %v", err)
 		}
-		firstIndex := strings.Index(data, "- {section: missing")
-		secondIndex := strings.LastIndex(data, "- {section: missing")
-		if firstIndex < 0 || secondIndex < 0 {
+		beforeFirst, _, foundFirst := strings.Cut(data, "- {section: missing")
+		beforeSecond, _, foundSecond := strings.CutLast(data, "- {section: missing")
+		if !foundFirst || !foundSecond {
 			t.Fatal("missing confirmation entries")
 		}
-		first := strings.Count(data[:firstIndex], "\n") + 1
-		second := strings.Count(data[:secondIndex], "\n") + 1
+		first := strings.Count(beforeFirst, "\n") + 1
+		second := strings.Count(beforeSecond, "\n") + 1
 		if validation.Problems[0].Line != first || validation.Problems[1].Line != second {
 			t.Fatalf("positions = %+v", validation.Problems)
 		}

@@ -142,10 +142,9 @@ func (literalHTML) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 	reg.Register(
 		ast.KindRawHTML,
 		func(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
-			if entering {
-				segments := node.(*ast.RawHTML).Segments
-				for i := range segments.Len() {
-					segment := segments.At(i)
+			if raw, ok := node.(*ast.RawHTML); ok && entering {
+				for i := range raw.Segments.Len() {
+					segment := raw.Segments.At(i)
 					if err := writeAll(w, html.EscapeString(string(segment.Value(source)))); err != nil {
 						return ast.WalkStop, err
 					}
@@ -157,7 +156,10 @@ func (literalHTML) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 	reg.Register(
 		ast.KindHTMLBlock,
 		func(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
-			block := node.(*ast.HTMLBlock)
+			block, ok := node.(*ast.HTMLBlock)
+			if !ok {
+				return ast.WalkContinue, nil
+			}
 			if !entering {
 				closure := ""
 				if block.HasClosure() {
