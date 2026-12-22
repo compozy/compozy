@@ -14,6 +14,8 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 )
 
+const cloneRevParseCommand = "rev-parse"
+
 type fileCloner func(string, string) error
 
 var errCloneUnsupported = errors.New("worktree: file cloning is not supported on this platform")
@@ -73,7 +75,9 @@ func (s *Service) addDonorCheckout(parent context.Context, workspace Workspace, 
 	var err error
 	if reason != "" {
 		result.Reason = reason
-		_, stderr, err = s.checkoutCommand(ctx, workspace.Root, false, "worktree", "add", item.Path, item.Branch)
+		_, stderr, err = s.checkoutCommand(
+			ctx, workspace.Root, false, worktreeDescriptorName, gitWorktreeAddCommand, item.Path, item.Branch,
+		)
 	} else {
 		result, stderr, err = s.cloneCheckout(ctx, workspace, item, donor, modes)
 	}
@@ -114,37 +118,15 @@ func (s *Service) chooseClone(
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		return donor, modes, "unsupported_platform"
 	}
-	query := func(dir string, args ...string) (string, error) {
-		out, _, err := s.checkoutCommand(ctx, dir, false, args...)
-		return strings.TrimSpace(string(out)), err
-	}
-	root, err := query(donor, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return donor, modes, "donor_unavailable"
-	}
-	common, err := query(donor, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return donor, modes, "donor_unavailable"
-	}
-	own, err := query(workspace.Root, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil || filepath.Clean(common) != filepath.Clean(own) {
+	root, available := s.cloneDonorRoot(ctx, workspace, donor)
+	if !available {
 		return donor, modes, "donor_unavailable"
 	}
 	donor = root
-	sparse, _ := query(workspace.Root, "config", "--bool", "core.sparseCheckout")
-	if sparse == "true" {
-		return donor, modes, "sparse_checkout"
+	if reason := s.cloneRepositoryReason(ctx, workspace); reason != "" {
+		return donor, modes, reason
 	}
-	format, err := query(workspace.Root, "rev-parse", "--show-object-format")
-	if err != nil || format != "sha1" {
-		return donor, modes, "object_format"
-	}
-	autocrlf, _ := query(workspace.Root, "config", "--bool", "core.autocrlf")
-	eol, _ := query(workspace.Root, "config", "--get", "core.eol")
-	if strings.EqualFold(autocrlf, "true") || strings.EqualFold(eol, "crlf") {
-		return donor, modes, "line_endings"
-	}
-	modes, err = s.probeClone(item, donor)
+	modes, err := s.probeClone(item, donor)
 	if errors.Is(err, errCloneUnsupported) {
 		return donor, modes, "unsupported_platform"
 	}
@@ -152,6 +134,52 @@ func (s *Service) chooseClone(
 		return donor, modes, "unsupported_filesystem"
 	}
 	return donor, modes, ""
+}
+
+func (s *Service) cloneDonorRoot(ctx context.Context, workspace Workspace, donor string) (string, bool) {
+	query := func(dir string, args ...string) (string, error) {
+		out, _, err := s.checkoutCommand(ctx, dir, false, args...)
+		return strings.TrimSpace(string(out)), err
+	}
+	root, err := query(donor, cloneRevParseCommand, "--show-toplevel")
+	if err != nil {
+		return "", false
+	}
+	common, err := query(donor, cloneRevParseCommand, "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", false
+	}
+	own, err := query(workspace.Root, cloneRevParseCommand, "--path-format=absolute", "--git-common-dir")
+	if err != nil || filepath.Clean(common) != filepath.Clean(own) {
+		return "", false
+	}
+	return root, true
+}
+
+func (s *Service) cloneRepositoryReason(ctx context.Context, workspace Workspace) string {
+	sparse := s.cloneConfigValue(ctx, workspace.Root, "--bool", "core.sparseCheckout")
+	if sparse == "true" {
+		return "sparse_checkout"
+	}
+	format, _, err := s.checkoutCommand(ctx, workspace.Root, false, cloneRevParseCommand, "--show-object-format")
+	if err != nil || strings.TrimSpace(string(format)) != "sha1" {
+		return "object_format"
+	}
+	autocrlf := s.cloneConfigValue(ctx, workspace.Root, "--bool", "core.autocrlf")
+	eol := s.cloneConfigValue(ctx, workspace.Root, "--get", "core.eol")
+	if strings.EqualFold(autocrlf, "true") || strings.EqualFold(eol, "crlf") {
+		return "line_endings"
+	}
+	return ""
+}
+
+func (s *Service) cloneConfigValue(ctx context.Context, root string, args ...string) string {
+	out, _, err := s.checkoutCommand(ctx, root, false, append([]string{"config"}, args...)...)
+	if err != nil {
+		// Unset keys and core.autocrlf=input have no boolean value. Later commands enforce cancellation.
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func (s *Service) probeClone(item Worktree, donor string) (modes cloneModes, err error) {
@@ -179,7 +207,7 @@ func (s *Service) probeClone(item Worktree, donor string) (modes cloneModes, err
 		return modes, err
 	}
 	if info.IsDir() {
-		source = filepath.Join(source, "HEAD")
+		source = filepath.Join(source, removalHeadRef)
 	}
 	return modes, s.cloneFile(source, filepath.Join(probe, "probe"))
 }
@@ -198,19 +226,10 @@ func (s *Service) cloneCheckout(
 		stderr = commandStderr
 		return out, err
 	}
-	if _, err := run(
-		workspace.Root, "worktree", "add", "--no-checkout", "--lock", "--reason",
-		gitAddLockReason, item.Path, item.Branch,
-	); err != nil {
+	if err := registerCloneCheckout(workspace, item, run); err != nil {
 		return result, stderr, err
 	}
-	if _, err := run(
-		item.Path, "-c", "index.version=2", "-c", "core.splitIndex=false",
-		"-c", "index.sparse=false", "-c", "index.skipHash=false", "read-tree", "HEAD",
-	); err != nil {
-		return result, stderr, err
-	}
-	indexPath, err := run(item.Path, "rev-parse", "--git-path", "index")
+	indexPath, err := run(item.Path, cloneRevParseCommand, "--git-path", "index")
 	if err != nil {
 		return result, stderr, err
 	}
@@ -218,45 +237,81 @@ func (s *Service) cloneCheckout(
 	if !filepath.IsAbs(index) {
 		index = filepath.Join(item.Path, index)
 	}
-	raw, readErr := os.ReadFile(index)
-	if readErr == nil {
-		entries, parseErr := parseIndexFiles(raw)
-		result.Git = len(entries)
-		if errors.Is(parseErr, errIndexUnsupported) {
+	result, err = s.cloneAndRecord(ctx, item.Path, donor, modes, index)
+	if err != nil {
+		return result, stderr, err
+	}
+	if _, err := run(item.Path, "reset", "--quiet", "--hard", "--no-recurse-submodules", removalHeadRef); err != nil {
+		return result, stderr, err
+	}
+	if _, err := run(workspace.Root, worktreeDescriptorName, "unlock", item.Path); err != nil {
+		return result, stderr, err
+	}
+	err = s.runCloneHook(ctx, workspace, item, run)
+	return result, stderr, err
+}
+
+type cloneCheckoutCommand func(string, ...string) ([]byte, error)
+
+func registerCloneCheckout(workspace Workspace, item Worktree, run cloneCheckoutCommand) error {
+	if _, err := run(
+		workspace.Root, worktreeDescriptorName, gitWorktreeAddCommand, "--no-checkout", "--lock", "--reason",
+		gitAddLockReason, item.Path, item.Branch,
+	); err != nil {
+		return err
+	}
+	if _, err := run(
+		item.Path, "-c", "index.version=2", "-c", "core.splitIndex=false",
+		"-c", "index.sparse=false", "-c", "index.skipHash=false", "read-tree", removalHeadRef,
+	); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) cloneAndRecord(
+	ctx context.Context, target, donor string, modes cloneModes, index string,
+) (cloneCheckoutResult, error) {
+	result := cloneCheckoutResult{Reason: "clone_failed"}
+	raw, err := os.ReadFile(index)
+	if err != nil {
+		return result, ctx.Err()
+	}
+	entries, err := parseIndexFiles(raw)
+	result.Git = len(entries)
+	if err != nil {
+		if errors.Is(err, errIndexUnsupported) {
 			result.Reason = "index_version"
 		}
-		if parseErr == nil {
-			excluded, excludeErr := s.cloneExclusions(ctx, item.Path)
-			if excludeErr == nil {
-				accepted := s.cloneEntries(ctx, donor, item.Path, modes, entries, excluded, raw)
-				if err := ctx.Err(); err != nil {
-					return result, stderr, err
-				}
-				if accepted > 0 {
-					if err := s.writeCloneIndex(index, raw); err == nil {
-						result.Cloned = accepted
-						result.Git -= accepted
-					}
-				}
-			}
+		return result, ctx.Err()
+	}
+	excluded, err := s.cloneExclusions(ctx, target)
+	if err != nil {
+		return result, ctx.Err()
+	}
+	accepted := s.cloneEntries(ctx, donor, target, modes, entries, excluded, raw)
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	if accepted > 0 {
+		if err := s.writeCloneIndex(index, raw); err == nil {
+			result.Cloned = accepted
+			result.Git -= accepted
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return result, stderr, err
-	}
-	if _, err := run(item.Path, "reset", "--quiet", "--hard", "--no-recurse-submodules", "HEAD"); err != nil {
-		return result, stderr, err
-	}
-	if _, err := run(workspace.Root, "worktree", "unlock", item.Path); err != nil {
-		return result, stderr, err
-	}
+	return result, ctx.Err()
+}
+
+func (s *Service) runCloneHook(
+	ctx context.Context, workspace Workspace, item Worktree, run cloneCheckoutCommand,
+) error {
 	hookConfig, _, configErr := s.checkoutCommand(ctx, workspace.Root, false, "config", "--get", "core.hooksPath")
 	args := []string{}
 	configuredHooks := strings.TrimSpace(string(hookConfig))
 	if configErr == nil && configuredHooks != "" && !filepath.IsAbs(configuredHooks) {
-		hooks, err := run(workspace.Root, "rev-parse", "--git-path", "hooks")
+		hooks, err := run(workspace.Root, cloneRevParseCommand, "--git-path", "hooks")
 		if err != nil {
-			return result, stderr, err
+			return err
 		}
 		hookPath := strings.TrimSpace(string(hooks))
 		if !filepath.IsAbs(hookPath) {
@@ -264,16 +319,16 @@ func (s *Service) cloneCheckout(
 		}
 		args = append(args, "-c", "core.hooksPath="+hookPath)
 	}
-	head, err := run(item.Path, "rev-parse", "HEAD")
+	head, err := run(item.Path, cloneRevParseCommand, removalHeadRef)
 	if err != nil {
-		return result, stderr, err
+		return err
 	}
 	args = append(
 		args, "hook", "run", "--ignore-missing", "post-checkout", "--",
 		strings.Repeat("0", 40), strings.TrimSpace(string(head)), "1",
 	)
 	_, err = run(item.Path, args...)
-	return result, stderr, err
+	return err
 }
 
 func (s *Service) cloneExclusions(ctx context.Context, dir string) (map[string]bool, error) {

@@ -2,7 +2,7 @@ package worktree
 
 import (
 	"bytes"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- Git object identity, not an authentication primitive.
 	"encoding/binary"
 	"errors"
 	"path"
@@ -28,7 +28,7 @@ func parseIndexFiles(raw []byte) ([]indexEntry, error) {
 		return nil, errIndexUnsupported
 	}
 	end := len(raw) - sha1.Size
-	sum := sha1.Sum(raw[:end])
+	sum := sha1.Sum(raw[:end]) // #nosec G401 -- Git requires SHA-1 for this object or index format.
 	if !bytes.Equal(sum[:], raw[end:]) {
 		return nil, errIndexUnsupported
 	}
@@ -48,14 +48,8 @@ func parseIndexFiles(raw []byte) ([]indexEntry, error) {
 			return nil, errIndexUnsupported
 		}
 		name := string(raw[offset+62 : offset+62+length])
-		if name == "" || path.IsAbs(name) || path.Clean(name) != name ||
-			strings.HasPrefix(name, "../") || strings.Contains(name, "\\") {
+		if !validCloneIndexPath(name) {
 			return nil, errIndexUnsupported
-		}
-		for _, part := range strings.Split(name, "/") {
-			if strings.EqualFold(part, ".git") {
-				return nil, errIndexUnsupported
-			}
 		}
 		mode := binary.BigEndian.Uint32(raw[offset+24 : offset+28])
 		if mode == 0o100644 || mode == 0o100755 {
@@ -71,6 +65,20 @@ func parseIndexFiles(raw []byte) ([]indexEntry, error) {
 	return entries, nil
 }
 
+func validCloneIndexPath(name string) bool {
+	if name == "" || path.IsAbs(name) || path.Clean(name) != name ||
+		strings.HasPrefix(name, "../") || strings.Contains(name, "\\") {
+		return false
+	}
+	for _, part := range strings.Split(name, "/") {
+		if strings.EqualFold(part, ".git") {
+			return false
+		}
+	}
+
+	return true
+}
+
 func recordIndexStat(raw []byte, entry indexEntry, stat indexStat) {
 	values := []uint32{stat.ctimeSec, stat.ctimeNsec, stat.mtimeSec, stat.mtimeNsec, stat.dev, stat.ino}
 	for i, v := range values {
@@ -82,6 +90,6 @@ func recordIndexStat(raw []byte, entry indexEntry, stat indexStat) {
 }
 
 func sealIndex(raw []byte) {
-	sum := sha1.Sum(raw[:len(raw)-sha1.Size])
+	sum := sha1.Sum(raw[:len(raw)-sha1.Size]) // #nosec G401 -- Git requires SHA-1 for this object or index format.
 	copy(raw[len(raw)-sha1.Size:], sum[:])
 }

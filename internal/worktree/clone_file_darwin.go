@@ -21,8 +21,14 @@ func readIndexStat(file *os.File) (indexStat, error) {
 		return indexStat{}, err
 	}
 	return indexStat{
-		uint32(stat.Ctim.Sec), uint32(stat.Ctim.Nsec), uint32(stat.Mtim.Sec), uint32(stat.Mtim.Nsec),
-		uint32(stat.Dev), uint32(stat.Ino), stat.Uid, stat.Gid, uint32(stat.Size),
+		ctimeSec:  uint32(stat.Ctim.Sec),  // #nosec G115 -- Git truncates stat fields to 32 bits.
+		ctimeNsec: uint32(stat.Ctim.Nsec), // #nosec G115 -- Git truncates stat fields to 32 bits.
+		mtimeSec:  uint32(stat.Mtim.Sec),  // #nosec G115 -- Git truncates stat fields to 32 bits.
+		mtimeNsec: uint32(stat.Mtim.Nsec), // #nosec G115 -- Git truncates stat fields to 32 bits.
+		dev:       uint32(stat.Dev),       // #nosec G115 -- Git truncates stat fields to 32 bits.
+		ino:       uint32(stat.Ino),       // #nosec G115 -- Git truncates stat fields to 32 bits.
+		size:      uint32(stat.Size),      // #nosec G115 -- Git truncates stat fields to 32 bits.
+		uid:       stat.Uid, gid: stat.Gid,
 	}, nil
 }
 func cloneUnavailable(err error) bool {

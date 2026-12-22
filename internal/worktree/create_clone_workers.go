@@ -1,8 +1,9 @@
 package worktree
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- Git object identity, not an authentication primitive.
 	"errors"
 	"fmt"
 	"io"
@@ -28,7 +29,7 @@ func (s *Service) cloneEntries(
 	for range 4 {
 		group.Go(func() {
 			for workers.Err() == nil {
-				i := int(next.Add(1) - 1)
+				i := int(next.Add(1) - 1) // #nosec G115 -- The counter is bounded by the index length plus four workers.
 				if i >= len(entries) {
 					return
 				}
@@ -37,7 +38,7 @@ func (s *Service) cloneEntries(
 					continue
 				}
 				stat, ok, err := s.cloneEntry(ctx, donor, target, modes, entry)
-				if cloneUnavailable(err) && err != nil {
+				if err != nil && cloneUnavailable(err) {
 					cancel()
 					return
 				}
@@ -49,7 +50,7 @@ func (s *Service) cloneEntries(
 		})
 	}
 	group.Wait()
-	return int(accepted.Load())
+	return int(accepted.Load()) // #nosec G115 -- Accepted files cannot exceed the index length.
 }
 
 func (s *Service) cloneEntry(
@@ -96,29 +97,11 @@ func (s *Service) cloneEntry(
 	if err != nil {
 		return stat, false, err
 	}
-	hash := sha1.New()
-	if _, err = fmt.Fprintf(hash, "blob %d\x00", info.Size()); err != nil {
+	digest, err := hashClone(ctx, file, info.Size())
+	if err != nil {
 		return stat, false, err
 	}
-	buffer := make([]byte, 64<<10)
-	for {
-		if err = ctx.Err(); err != nil {
-			return stat, false, err
-		}
-		n, readErr := file.Read(buffer)
-		if n > 0 {
-			if _, err = hash.Write(buffer[:n]); err != nil {
-				return stat, false, err
-			}
-		}
-		if errors.Is(readErr, io.EOF) {
-			break
-		}
-		if readErr != nil {
-			return stat, false, readErr
-		}
-	}
-	if string(hash.Sum(nil)) != string(entry.objectID[:]) {
+	if !bytes.Equal(digest, entry.objectID[:]) {
 		return stat, false, nil
 	}
 	mode := modes.regular
@@ -132,4 +115,30 @@ func (s *Service) cloneEntry(
 	}
 	stat, err = readIndexStat(file)
 	return stat, err == nil, err
+}
+
+func hashClone(ctx context.Context, file *os.File, size int64) ([]byte, error) {
+	hash := sha1.New() // #nosec G401 -- Git requires SHA-1 for this object or index format.
+	if _, err := fmt.Fprintf(hash, "blob %d\x00", size); err != nil {
+		return nil, err
+	}
+	buffer := make([]byte, 64<<10)
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		n, readErr := file.Read(buffer)
+		if n > 0 {
+			if _, err := hash.Write(buffer[:n]); err != nil {
+				return nil, err
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return nil, readErr
+		}
+	}
+	return hash.Sum(nil), nil
 }
