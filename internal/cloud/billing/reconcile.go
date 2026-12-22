@@ -54,17 +54,8 @@ func (s *Service) ReconcileComplimentary(ctx context.Context) error {
 			if err != nil || !marked {
 				return err
 			}
-			subscriptions, err := q.Subscriptions(ctx, accountID)
-			if err != nil {
-				return err
-			}
-			tier := s.status(subscriptions, now).Plan
-			if tier == plan.Free {
-				if err := q.StartProLapse(ctx, accountID, now); err != nil {
-					return err
-				}
-			}
-			return q.ApplyAccountPlan(ctx, accountID, tier, now, true)
+			// The ended grant was Pro until now. Its row alone no longer shows that.
+			return s.reconcileFrom(ctx, q, accountID, plan.Billing{Plan: plan.Pro})
 		})
 		if err != nil {
 			failures = append(failures, err)

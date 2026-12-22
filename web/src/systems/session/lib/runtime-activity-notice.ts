@@ -1,7 +1,8 @@
+import type { AgentEventPayload } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import { isProviderErrorEvent } from "../lib/provider-error";
 import { steerMarkerView } from "./steer-marker";
-import type { AgentEventPayload, TranscriptMarkerPayload } from "../types";
+import type { TranscriptMarkerPayload } from "../types";
 
 const RUNTIME_EVENT_TYPES = new Set(["runtime_progress", "runtime_warning"]);
 const OPERATIONAL_STATUS_EVENT_TYPES = new Set([

@@ -1,3 +1,4 @@
+import { sessionTitleNamesAgent, type SessionAgentLabelOf } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { use } from "react";
@@ -12,11 +13,7 @@ import {
   type AgentIdentityScope,
 } from "@/systems/agent/lib/agent-identity-context";
 
-import {
-  getSessionDisplayTitle,
-  sessionTitleNamesAgent,
-  type SessionAgentLabelOf,
-} from "../lib/session-display-title";
+import { getSessionDisplayTitle } from "../lib/session-display-title";
 
 type TitledSession = Parameters<typeof getSessionDisplayTitle>[0] & {
   workspace_id?: string | null;

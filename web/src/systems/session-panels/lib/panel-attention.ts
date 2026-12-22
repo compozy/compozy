@@ -1,4 +1,4 @@
-import { pendingInteractions } from "@/systems/session/lib/session-pending-interactions";
+import { pendingInteractions } from "@compozy/client-core";
 import type { SessionPayload, SessionPendingInteraction } from "@/systems/session/types";
 
 import type { PanelBoundSession } from "./panel-bound-session";

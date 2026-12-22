@@ -71,7 +71,9 @@ func (s *Service) authorizeRemoteDeviceMutation(
 		return "", errAdminRequired
 	}
 	caller := remoteproto.DeviceID(owner.DeviceID)
-	scopes, err := q.EffectiveControlScopes(ctx, store.ControlDevice{ID: caller, Admin: owner.Admin}, computer.ID)
+	scopes, err := q.EffectiveControlScopes(
+		ctx, store.ControlDevice{ID: caller, Kind: owner.Kind, Admin: owner.Admin}, computer.ID,
+	)
 	if err != nil {
 		return "", err
 	}

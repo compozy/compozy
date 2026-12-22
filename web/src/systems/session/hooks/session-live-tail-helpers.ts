@@ -51,29 +51,6 @@ function entriesContainEventType(
   return false;
 }
 
-export function numberFromEventID(value: unknown): number | null {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    return null;
-  }
-  const parsed = Number.parseInt(trimmed, 10);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-export function parseSessionStreamPayload<T>(event: MessageEvent): T | null {
-  if (typeof event.data !== "string" || event.data.trim().length === 0) {
-    return null;
-  }
-  try {
-    return JSON.parse(event.data) as T;
-  } catch {
-    return null;
-  }
-}
-
 function terminalFailureText(payload: SessionEventPayload): string | null {
   const failureSummary = payload.failure?.summary?.trim();
   if (failureSummary) {

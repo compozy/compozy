@@ -1,7 +1,7 @@
+import { toolResultIsEmpty } from "@compozy/client-core";
 import { ToolCallRow } from "@compozy/ui";
 
 import type { UIMessage } from "../../types";
-import { toolResultIsEmpty } from "../../lib/message-parts";
 import { formatToolInputText, formatToolResultText } from "../../lib/tool-matched-field";
 import { DetailPayload } from "./detail-payload";
 import { DetailPre } from "./detail-pre";

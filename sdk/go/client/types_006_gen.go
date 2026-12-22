@@ -43,6 +43,8 @@ type ClarifyAnswer struct {
 	InteractionID  string              `json:"interaction_id,omitempty"`
 	RequestID      string              `json:"request_id,omitempty"`
 	ResolvedAnswer string              `json:"resolved_answer,omitempty"`
+	ResolvedBy     string              `json:"resolved_by,omitempty"`
+	ResolvedAt     *time.Time          `json:"resolved_at,omitempty"`
 }
 
 // ClarifyItem is a daemon API value.

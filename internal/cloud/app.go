@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/control"
 	"github.com/compozy/compozy/internal/cloud/email"
 	"github.com/compozy/compozy/internal/cloud/observe"
+	"github.com/compozy/compozy/internal/cloud/push"
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/cloud/web"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -36,6 +37,7 @@ type Config struct {
 	AnnualPrice     string
 	HostedTunnels   *cloudflare.Client
 	Stripe          *billing.Stripe
+	RevenueCat      *billing.RevenueCat
 	Email           *email.Resend
 	UnsubscribeKey  []byte
 	MetricsToken    string
@@ -44,6 +46,7 @@ type Config struct {
 	ExpectedRestore time.Time
 	Revision        string
 	Admin           *admin.AccessConfig
+	Push            PushConfig
 }
 
 type App struct {
@@ -56,6 +59,7 @@ type App struct {
 	Billing         *billing.Service
 	Accounts        *control.Service
 	Metrics         *observe.Metrics
+	Push            *push.Service
 	publisher       *observe.Publisher
 	reporter        *observe.Sentry
 	mailer          *email.Resend
@@ -106,9 +110,15 @@ func Open(ctx context.Context, cfg Config) (*App, error) {
 	if cfg.Auth != nil && cfg.Auth.HostedDomain != "" {
 		domain = cfg.Auth.HostedDomain
 	}
+	var billingMail billing.Mailer
+	if cfg.Email != nil {
+		// A nil *email.Resend in the interface would not compare equal to nil.
+		billingMail = cfg.Email
+	}
 	a.Billing = billing.New(db, billing.Config{
 		Metrics: metrics, Stripe: cfg.Stripe, Issuer: a.Issuer, HostedDomain: domain,
 		MonthlyPrice: cfg.MonthlyPrice, AnnualPrice: cfg.AnnualPrice, Now: a.now,
+		RevenueCat: cfg.RevenueCat, Mailer: billingMail, Logger: a.logger,
 	})
 	if err := a.configureServices(ctx, cfg); err != nil {
 		db.Close()
@@ -134,7 +144,7 @@ func (a *App) configureServices(ctx context.Context, cfg Config) error {
 		Metrics: a.Metrics, Signer: a.Keys.Signer(), Issuer: a.Issuer, Now: a.now,
 		MonthlyPrice: cfg.MonthlyPrice, AnnualPrice: cfg.AnnualPrice,
 		Logger: a.logger, HostedTunnels: cfg.HostedTunnels, Billing: a.Billing,
-		Email: cfg.Email, Unsubscribe: links,
+		StoreCleanup: a.Billing.CleanupStoreForDeletion, Email: cfg.Email, Unsubscribe: links,
 	})
 	a.Accounts = service
 	if err := admin.Register(a.Routes(), a.Store, service, a.Billing, admin.Config{
@@ -147,10 +157,15 @@ func (a *App) configureServices(ctx context.Context, cfg Config) error {
 	}
 	var authenticator api.DeviceAuthenticator
 	if cfg.Auth != nil {
-		if err := a.registerAuth(*cfg.Auth, links); err != nil {
+		authConfig := *cfg.Auth
+		if cfg.Email != nil {
+			authConfig.Mailer = cfg.Email
+		}
+		if err := a.registerAuth(authConfig, links); err != nil {
 			return err
 		}
 		authenticator = a.Auth
+		service.UseProviderRevoker(a.Auth)
 	}
 	if _, err := a.currentSigningKeys(ctx); err != nil {
 		return err
@@ -159,15 +174,16 @@ func (a *App) configureServices(ctx context.Context, cfg Config) error {
 	if cfg.HostedTunnels != nil {
 		a.tunnels = service
 	}
+	a.Push = a.newPush(cfg.Push)
 	a.router.RegisterControl(api.ControlRoutesConfig{
 		Service: service, Hub: a.Control, Authenticator: authenticator,
-		Limiter: a.AccountLimit, Issuer: a.Issuer, Logger: a.logger, Billing: a.Billing,
+		Limiter: a.AccountLimit, Issuer: a.Issuer, Logger: a.logger, Billing: a.Billing, Push: a.Push,
 	})
 	return nil
 }
 
 func (a *App) registerAuth(cfg auth.Config, links *email.UnsubscribeLinks) error {
-	cfg.Metrics = a.Metrics
+	cfg.Metrics, cfg.Logger = a.Metrics, a.logger
 	service, err := auth.New(a.Store, cfg, a.Issuer, a.Keys.Signer(), a.Keys.JWKS(), a.AccountLimit.RetryAfter, a.now)
 	if err != nil {
 		return err
@@ -176,6 +192,7 @@ func (a *App) registerAuth(cfg auth.Config, links *email.UnsubscribeLinks) error
 		return err
 	}
 	api.RegisterAuthRoutes(a.Routes(), service)
+	api.RegisterMobileRoutes(a.Routes(), service, a.Accounts, a.AccountLimit)
 	a.Auth = service
 	return nil
 }
@@ -198,8 +215,14 @@ func (a *App) RunBackground(ctx context.Context) {
 	}
 	group.Go(func() { a.Control.Listen(ctx, a.Store.ConnectDirect, a.logger) })
 	group.Go(func() { a.runRetention(ctx) })
+	if a.Push != nil {
+		group.Go(func() { a.Push.Run(ctx) })
+	}
 	group.Go(func() { a.runBillingReconciliation(ctx) })
 	group.Go(func() { a.runComplimentaryReconciliation(ctx) })
+	group.Go(func() { a.runStoreReconciliation(ctx) })
+	group.Go(func() { a.runStoreLapses(ctx) })
+	group.Go(func() { a.runBillingJobs(ctx) })
 	if a.tunnels != nil {
 		group.Go(func() { a.runHostedTunnelSweep(ctx) })
 	}
@@ -235,6 +258,55 @@ func (a *App) runComplimentaryReconciliation(ctx context.Context) {
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			a.logger.WarnContext(ctx, "Complimentary entitlement reconciliation failed")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// runStoreReconciliation syncs stale store rows and open purchase intents from RevenueCat.
+func (a *App) runStoreReconciliation(ctx context.Context) {
+	ticker := time.NewTicker(billing.StoreReconcileInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := a.Billing.ReconcileStore(ctx); err != nil && ctx.Err() == nil {
+				a.logger.WarnContext(ctx, "Store subscription reconciliation failed")
+				a.reporter.Capture(ctx, "store_reconciliation", observe.Client{})
+			}
+		}
+	}
+}
+
+// runStoreLapses ends Pro at once when a store period ends with no renewal (Business Rule 9).
+func (a *App) runStoreLapses(ctx context.Context) {
+	ticker := time.NewTicker(billing.StoreLapseInterval)
+	defer ticker.Stop()
+	for {
+		if err := a.Billing.ReconcileStoreLapses(ctx); err != nil && ctx.Err() == nil {
+			a.logger.WarnContext(ctx, "Store subscription lapse failed")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// runBillingJobs runs the overlap cancel, refund, and owner email jobs (Business Rule 12).
+func (a *App) runBillingJobs(ctx context.Context) {
+	ticker := time.NewTicker(billing.BillingJobsInterval)
+	defer ticker.Stop()
+	for {
+		if err := a.Billing.RunBillingJobs(ctx); err != nil && ctx.Err() == nil {
+			a.logger.WarnContext(ctx, "Billing job run failed")
 		}
 		select {
 		case <-ctx.Done():

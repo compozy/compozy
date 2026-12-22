@@ -1,0 +1,195 @@
+import { createPromptSend } from "@compozy/client-core";
+
+import { createComputerSessionsApi } from "../computer-sessions";
+import { fixtureLabelCatalog } from "../fixture-session-details";
+
+const REF = { computerId: "cmp_studio", workspaceId: "ws_platform", sessionId: "ses_replay" };
+const SESSION = "/api/workspaces/ws_platform/sessions/ses_replay";
+const [urgent, high] = fixtureLabelCatalog.labels;
+
+const session = {
+  id: REF.sessionId,
+  workspace_id: REF.workspaceId,
+  agent_name: "coder",
+  state: "active",
+  runtime: { status: "ready", selection_revision: 4 },
+};
+
+type Answer = { status?: number; body: unknown };
+
+/** A computer that answers each route with one body, and records what the phone sent. */
+function setup(routes: Record<string, Answer | ((url: URL) => Answer)>) {
+  const answers: Record<string, Answer | ((url: URL) => Answer)> = {
+    "GET /api/workspaces": { body: { workspaces: [{ id: "ws_platform", name: "platform" }] } },
+    [`GET ${SESSION}`]: { body: { session } },
+    ...routes,
+  };
+  const requests: { route: string; url: URL; body: unknown }[] = [];
+  const fetchFor = () => async (path: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(path), "http://computer");
+    const route = `${init?.method ?? "GET"} ${url.pathname}`;
+    requests.push({ route, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const found = answers[route];
+    const answer = typeof found === "function" ? found(url) : found;
+    return new Response(JSON.stringify(answer?.body ?? {}), {
+      status: answer ? (answer.status ?? 200) : 404,
+    });
+  };
+  const unused = () => {
+    throw new Error("The test does not use this call.");
+  };
+  const api = createComputerSessionsApi(
+    { fetchFor, openStream: unused, encodeMultipart: unused, readFile: unused },
+    { read: async () => [], write: async () => undefined }
+  );
+  const sent = (route: string) => requests.filter(request => request.route === route);
+  return { api, answers, sent };
+}
+
+const rootLabels = (ids: string[], catalog = fixtureLabelCatalog.revision) => ({
+  body: { root_id: REF.sessionId, revision: "r2", catalog_revision: catalog, label_ids: ids },
+});
+
+describe("createComputerSessionsApi", () => {
+  it("Should show the new labels in every session answer after a label change", async () => {
+    const { api, answers } = setup({
+      "GET /api/sessions": {
+        body: { sessions: [{ ...session, session_labels: [urgent] }], page: { has_more: false } },
+      },
+      "GET /api/session-labels": { body: fixtureLabelCatalog },
+      [`PATCH ${SESSION}/labels`]: rootLabels([high!.id]),
+      [`POST ${SESSION}/pin`]: { body: { session } },
+      [`GET ${SESSION}/labels`]: rootLabels([]),
+    });
+    await api.list(REF.computerId);
+    expect((await api.get(REF)).session_labels).toEqual([urgent]);
+
+    const change = { expected_revision: "r1", catalog_revision: "labels-1", add: [high!.id] };
+    await expect(api.changeLabels(REF, change)).resolves.toMatchObject({ label_ids: [high!.id] });
+    expect((await api.get(REF)).session_labels).toEqual([high]);
+    expect((await api.setPinned(REF, true)).session_labels).toEqual([high]);
+
+    // The label sheet reads the labels again, and another device can have changed them.
+    await api.labels(REF);
+    expect((await api.get(REF)).session_labels).toEqual([]);
+
+    // A newer catalog that does not load leaves no names, so the old labels must not come back.
+    answers[`PATCH ${SESSION}/labels`] = rootLabels([urgent!.id], "labels-2");
+    answers["GET /api/session-labels"] = { status: 503, body: {} };
+    await expect(api.changeLabels(REF, change)).resolves.toMatchObject({ revision: "r2" });
+    expect((await api.get(REF)).session_labels).toBeUndefined();
+  });
+
+  it("Should send only the runtime fields that a phone can set", async () => {
+    const { api, sent } = setup({
+      [`PUT ${SESSION}/runtime`]: { body: { session } },
+      [`DELETE ${SESSION}/runtime`]: { body: { session } },
+    });
+    const allowed = {
+      provider: "claude",
+      model: "claude-opus-5-6",
+      reasoning_effort: "high" as const,
+      speed: "fast" as const,
+    };
+    // The runtime of a session payload also carries the ACP options.
+    const saved = { ...allowed, acp_options: [{ id: "mode", value_id: "plan" }] };
+    await api.setRuntime(REF, saved, 4);
+    expect(sent(`PUT ${SESSION}/runtime`)[0]!.body).toEqual({
+      expected_revision: 4,
+      runtime: allowed,
+    });
+    await api.clearRuntime(REF, 5);
+    expect(sent(`DELETE ${SESSION}/runtime`)[0]!.url.search).toBe("?expected_revision=5");
+  });
+
+  it("Should map the runtime options of the computer", async () => {
+    const { api } = setup({
+      "GET /api/mobile/runtime-options": {
+        body: {
+          providers: [
+            {
+              id: "claude",
+              display_name: "Claude",
+              models: [
+                {
+                  id: "claude-opus-5-6",
+                  display_name: "Opus 5.6",
+                  reasoning_efforts: ["low", "high"],
+                  speeds: ["normal", "fast"],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    await expect(api.runtimeOptions(REF.computerId)).resolves.toEqual({
+      providers: [
+        {
+          id: "claude",
+          name: "Claude",
+          models: [
+            {
+              id: "claude-opus-5-6",
+              name: "Opus 5.6",
+              efforts: ["low", "high"],
+              defaultEffort: null,
+              speeds: ["normal", "fast"],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("Should read patches in requests that the computer accepts, in the order of the files", async () => {
+    const { api, sent } = setup({
+      [`GET ${SESSION}/changes/patches`]: url => ({
+        body: {
+          revision: "c1",
+          patches: url.searchParams.getAll("path").map(path => ({ path, fingerprint: path })),
+        },
+      }),
+    });
+    const files = [
+      ...Array.from({ length: 21 }, (_, index) => ({ path: `src/file-${index}.ts` })),
+      { path: "docs/new.md", old_path: "docs/old.md" },
+      { path: "a".repeat(2700) },
+    ];
+    const patches = await api.changePatches(REF, "c1", files);
+    expect(patches.map(patch => patch.path)).toEqual(files.map(file => file.path));
+
+    const queries = sent(`GET ${SESSION}/changes/patches`).map(request => request.url.searchParams);
+    expect(queries.map(query => query.getAll("path").length)).toEqual([20, 2, 1]);
+    // Both lists pair by position, so a file that kept its name sends an empty old path.
+    expect(queries.map(query => query.getAll("old_path"))).toEqual([[], ["", "docs/old.md"], []]);
+    expect(queries.every(query => query.get("revision") === "c1")).toBe(true);
+  });
+
+  it("Should unwrap the result of a prompt and of a queued message", async () => {
+    const result = { status: "accepted", message_id: "m1", queue_position: 0 };
+    const input = { id: "q2", status: "queued", text: "Edited" };
+    const { api, sent } = setup({
+      [`POST ${SESSION}/prompt`]: { status: 202, body: { prompt: result } },
+      [`PUT ${SESSION}/prompt/queue/q1`]: { body: { input } },
+      [`POST ${SESSION}/prompt/queue/q2/steer`]: { status: 202, body: { prompt: result } },
+    });
+    const identity = { messageId: "m2", idempotencyKey: "k2" };
+    await expect(
+      api.sendPrompt(
+        REF,
+        createPromptSend({ text: "Go" }, () => "id")
+      )
+    ).resolves.toEqual(result);
+    await expect(api.replaceQueued(REF, "q1", "Edited", identity)).resolves.toEqual(input);
+    await expect(
+      api.steerQueued(REF, "q2", "Edited", identity, { expectedTurnId: "turn_1" })
+    ).resolves.toEqual(result);
+    expect(sent(`POST ${SESSION}/prompt/queue/q2/steer`)[0]!.body).toEqual({
+      text: "Edited",
+      message_id: "m2",
+      idempotency_key: "k2",
+      expected_turn_id: "turn_1",
+    });
+  });
+});

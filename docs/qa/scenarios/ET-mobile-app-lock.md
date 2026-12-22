@@ -1,0 +1,46 @@
+---
+id: ET-mobile-app-lock
+area: ET
+title: Lock the phone app with biometrics and cover the app switcher
+persona: Iris
+journey: J-operate-from-phone
+expected: "App lock is on by default. After more than 5 minutes in the background, the app shows the lock screen before any content, and the app-switcher snapshot is covered. Failed biometrics fall back to the passcode, and a phone without biometrics uses the passcode. Turning app lock off needs a biometric check."
+entry_points: Phone app lock screen; app switcher; Settings → App lock
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps: ET-mobile-needs-you-answers
+---
+
+Preconditions:
+
+- An iPhone on iOS 17.4 or later and an Android phone on API 26 or later, each with a biometric
+  enrolled. Install the release candidate from TestFlight (iOS) and Play internal testing (Android).
+- A Compozy Pro account and a computer on the release under test with the hosted route on
+  (`compozy remote status --json` shows `cloud_route.state: ready`).
+- A source of permission requests and questions, and the other recipes that this walk names: see
+  [Shared walk setup](../journeys/J-operate-from-phone.md#shared-walk-setup).
+
+Walk (E2E-008, US-008, Business Rules 34–36):
+
+1. Sign in on a fresh install. **Settings → App lock** is on.
+2. Open the app switcher. The snapshot is covered, with no transcript or session titles visible.
+3. Background the app for 4 minutes and return: no lock. Background it for 6 minutes and return:
+   the lock screen shows before any content. Pass Face ID or fingerprint: **Sessions** shows.
+4. Fail biometrics three times. The passcode fallback shows.
+5. On a phone with no biometrics enrolled, the device passcode unlocks the app.
+6. Turn **App lock** off. A biometric check confirms the change.
+   In **Settings → Appearance**, select **Dark**, then close and open the app again. The first screen
+   is dark. Sign out: the sign-in screen is still dark. Select **System** again.
+7. On a `development` profile build, open a session, then inspect the app container (Xcode → Devices
+   → Download Container, or `adb shell run-as <package>`). It holds the encrypted session-list
+   snapshot and no transcript text. Sign out. The snapshot is gone.
+
+QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not walked. The walk
+needs a TestFlight build and a Play internal testing build from the release candidate, the staging
+or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
+app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.

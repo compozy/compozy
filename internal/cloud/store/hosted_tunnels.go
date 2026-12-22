@@ -102,3 +102,9 @@ func (q *Queries) HostedTunnelCanSweep(
 func (q *Queries) CountAllocatedHostedTunnels(ctx context.Context) (int64, error) {
 	return q.generated.CountAllocatedHostedTunnels(ctx)
 }
+
+// HostedRouteOn reports whether the computer keeps its hosted route. A computer deletes its tunnel before it
+// turns the hosted route off.
+func (q *Queries) HostedRouteOn(ctx context.Context, id remoteproto.ComputerID) (bool, error) {
+	return q.generated.HostedRouteOn(ctx, string(id))
+}

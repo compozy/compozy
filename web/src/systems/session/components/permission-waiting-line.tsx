@@ -1,9 +1,9 @@
 import * as m from "@compozy/i18n/messages/transcript_cards";
+import type { PermissionRequest } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
 import { StateGlyph, Time } from "@compozy/ui";
 
 import { terminalWaitingLead } from "../lib/permission-receipt-copy";
-import type { PermissionRequest } from "../types";
 
 export interface PermissionWaitingLineProps {
   permission: PermissionRequest;

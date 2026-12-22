@@ -7,6 +7,85 @@ import (
 	"time"
 )
 
+// SessionAttachResponse is a daemon API value.
+type SessionAttachResponse struct {
+	Session SessionPayload       `json:"session"`
+	Attach  SessionAttachPayload `json:"attach"`
+}
+
+// SessionAttachmentPayload is a daemon API value.
+type SessionAttachmentPayload struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	MIMEType  string    `json:"mime_type"`
+	Bytes     int64     `json:"bytes"`
+	SHA256    string    `json:"sha256"`
+	Kind      string    `json:"kind"`
+	Width     int       `json:"width"`
+	Height    int       `json:"height"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// SessionAttachmentUploadResponse is a daemon API value.
+type SessionAttachmentUploadResponse struct {
+	Attachment SessionAttachmentPayload `json:"attachment"`
+}
+
+// SessionAttentionEventPayload is a daemon API value.
+type SessionAttentionEventPayload struct {
+	SessionID       string         `json:"session_id"`
+	SourceSessionID string         `json:"source_session_id,omitempty"`
+	ProfileID       string         `json:"profile_id"`
+	ProfileName     string         `json:"profile_name"`
+	WorkspaceID     string         `json:"workspace_id"`
+	From            Badge          `json:"from"`
+	To              Badge          `json:"to"`
+	Class           AttentionClass `json:"class"`
+	At              time.Time      `json:"at"`
+}
+
+// SessionAttentionSummaryPayload is a daemon API value.
+type SessionAttentionSummaryPayload struct {
+	TerminalApprovals []TerminalApprovalCountPayload     `json:"terminal_approvals,omitempty"`
+	NeedsYou          int                                `json:"needs_you"`
+	Finished          int                                `json:"finished"`
+	ByWorkspace       []WorkspaceAttentionSummaryPayload `json:"by_workspace"`
+}
+
+// SessionBoardCountsPayload is a daemon API value.
+type SessionBoardCountsPayload struct {
+	NeedsYou int `json:"needs_you"`
+	Working  int `json:"working"`
+	Waiting  int `json:"waiting"`
+	InReview int `json:"in_review"`
+	Done     int `json:"done"`
+}
+
+// SessionCatalogEventPayload is a daemon API value.
+type SessionCatalogEventPayload struct {
+	Name                     string `json:"name,omitempty"`
+	NameChanged              bool   `json:"name_changed,omitzero"`
+	ExecutionLocationChanged bool   `json:"execution_location_changed,omitempty"`
+	Kind                     string `json:"kind"`
+	ProfileID                string `json:"profile_id"`
+	ProfileName              string `json:"profile_name"`
+	WorkspaceID              string `json:"workspace_id"`
+	SessionID                string `json:"session_id"`
+	SideSessionID            string `json:"side_session_id,omitempty"`
+}
+
+// SessionCatalogFacetsPayload is a daemon API value.
+type SessionCatalogFacetsPayload struct {
+	InstancesNeedingAttention int                       `json:"instances_needing_attention"`
+	Board                     SessionBoardCountsPayload `json:"board"`
+	All                       int                       `json:"all"`
+	NeedsYou                  int                       `json:"needs_you"`
+	Working                   int                       `json:"working"`
+	Finished                  int                       `json:"finished"`
+	Idle                      int                       `json:"idle"`
+	TerminalApprovals         int                       `json:"terminal_approvals"`
+}
+
 // SessionCatalogFacetsResponse is a daemon API value.
 type SessionCatalogFacetsResponse struct {
 	LabelBuckets         []SessionLabelBucket            `json:"label_buckets,omitempty"`
@@ -353,93 +432,4 @@ type SessionContextPayload struct {
 	ReportedTurnID string                          `json:"reported_turn_id,omitempty"`
 	ReportedAt     *time.Time                      `json:"reported_at,omitempty"`
 	Injected       *SessionContextInjectedPayload  `json:"injected,omitzero"`
-}
-
-// SessionContextRowPayload is a daemon API value.
-type SessionContextRowPayload struct {
-	Key              string    `json:"key"`
-	Label            string    `json:"label"`
-	Kind             string    `json:"kind"`
-	OwnerKind        string    `json:"owner_kind"`
-	Bytes            int64     `json:"bytes"`
-	Tokens           *int64    `json:"tokens,omitzero"`
-	DeliveredTurnID  string    `json:"delivered_turn_id"`
-	DeliverySequence int64     `json:"delivery_sequence"`
-	SentAt           time.Time `json:"sent_at"`
-	LastSeenTurnID   string    `json:"last_seen_turn_id,omitempty"`
-	Unchanged        bool      `json:"unchanged"`
-	Stale            bool      `json:"stale"`
-	Delivery         string    `json:"delivery,omitempty"`
-	HookModified     bool      `json:"hook_modified,omitzero"`
-	Name             string    `json:"name,omitempty"`
-}
-
-// SessionContextSpanPayload is a daemon API value.
-type SessionContextSpanPayload struct {
-	Key          string `json:"key"`
-	Kind         string `json:"kind"`
-	Bytes        int64  `json:"bytes"`
-	Tokens       *int64 `json:"tokens,omitzero"`
-	Unchanged    bool   `json:"unchanged"`
-	StartupDedup bool   `json:"startup_dedup,omitzero"`
-	Delivery     string `json:"delivery,omitempty"`
-	HookModified bool   `json:"hook_modified,omitzero"`
-	Name         string `json:"name,omitempty"`
-}
-
-// SessionContextState is a daemon API value.
-type SessionContextState string
-
-// SessionConversationRewindPayload is a daemon API value.
-type SessionConversationRewindPayload struct {
-	TranscriptEpoch   int64                       `json:"transcript_epoch"`
-	TargetMessageID   string                      `json:"target_message_id"`
-	ArchivedFrom      int64                       `json:"archived_from_sequence"`
-	ArchivedThrough   int64                       `json:"archived_through_sequence"`
-	ArchivedEvents    int64                       `json:"archived_event_count"`
-	Generation        int64                       `json:"generation"`
-	MaxSequence       int64                       `json:"max_sequence"`
-	DraftText         string                      `json:"draft_text"`
-	Replayed          bool                        `json:"replayed"`
-	DiscardedTurns    int64                       `json:"discarded_turns"`
-	DiscardedMessages int64                       `json:"discarded_messages"`
-	StoppedActiveTurn bool                        `json:"stopped_active_turn"`
-	FilesRestored     bool                        `json:"files_restored"`
-	RestorePlanDigest string                      `json:"restore_plan_digest,omitempty"`
-	RestoredFiles     []SessionRewindRestoredFile `json:"restored_files,omitempty"`
-}
-
-// SessionConversationRewindRequest is a daemon API value.
-type SessionConversationRewindRequest struct {
-	MessageID                 string `json:"message_id"`
-	IdempotencyKey            string `json:"idempotency_key"`
-	ExpectedEpoch             *int64 `json:"expected_epoch"`
-	ExpectedGeneration        *int64 `json:"expected_generation"`
-	ExpectedMaxSequence       *int64 `json:"expected_max_sequence"`
-	RestoreFiles              bool   `json:"restore_files,omitempty"`
-	StopIfRunning             bool   `json:"stop_if_running,omitempty"`
-	ExpectedRestorePlanDigest string `json:"expected_restore_plan_digest,omitempty"`
-	ExpectedTurnID            string `json:"expected_turn_id,omitempty"`
-}
-
-// SessionConversationRewindResponse is a daemon API value.
-type SessionConversationRewindResponse struct {
-	Session SessionPayload                   `json:"session"`
-	Rewind  SessionConversationRewindPayload `json:"rewind"`
-}
-
-// SessionDerivationPayload is a daemon API value.
-type SessionDerivationPayload struct {
-	ForkedFromMoved       bool        `json:"forked_from_moved,omitzero"`
-	Kind                  LineageKind `json:"kind"`
-	SourceSessionID       string      `json:"source_session_id"`
-	ReplaceSource         bool        `json:"replace_source,omitempty"`
-	Seed                  string      `json:"seed"`
-	NativeState           string      `json:"native_state,omitempty"`
-	NativeForkError       string      `json:"native_fork_error,omitempty"`
-	FirstPrompt           string      `json:"first_prompt"`
-	InheritedMessageCount *int        `json:"inherited_message_count,omitzero"`
-	ReplayMessageCount    *int        `json:"replay_message_count,omitzero"`
-	ReplayOmittedCount    *int        `json:"replay_omitted_count,omitzero"`
-	CopyOmittedCount      *int        `json:"copy_omitted_count,omitzero"`
 }

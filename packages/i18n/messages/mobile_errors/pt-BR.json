@@ -1,0 +1,11 @@
+{
+    "mobile_errors_try_again": "Tente de novo.",
+    "mobile_errors_computer_no_answer": "O computador não respondeu. Tente de novo.",
+    "mobile_errors_update_computer": "Atualize o CompozyOS no computador e tente de novo.",
+    "mobile_errors_session_gone": "Esta sessão não está mais no computador.",
+    "mobile_errors_labels_changed": "As etiquetas mudaram no computador. Tente de novo.",
+    "mobile_errors_cant_open_store": "Não foi possível abrir a loja",
+    "mobile_errors_open_subscriptions": "Abra suas assinaturas no aplicativo da loja.",
+    "mobile_errors_contact_support": "Falar com o suporte",
+    "mobile_errors_write_to": "Escreva para {email}."
+}

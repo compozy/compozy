@@ -1,3 +1,15 @@
+import {
+  appendSyntheticTranscriptMessage,
+  applyTranscriptDelta,
+  applyTranscriptSnapshot,
+  entriesSessionMoveEvents,
+  numberFromEventID,
+  parseStreamPayload,
+  reconcileTranscriptTail,
+  transcriptFrameCanApply,
+  transcriptPageFromResponse,
+  transcriptStreamCursor,
+} from "@compozy/client-core";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -13,16 +25,7 @@ import {
   recordSessionDebugEvent,
   SESSION_DEBUG_EVENTS,
 } from "../lib/session-observability";
-import {
-  appendSyntheticTranscriptMessage,
-  applyTranscriptDelta,
-  applyTranscriptSnapshot,
-  reconcileTranscriptTail,
-  transcriptFrameMatches,
-  transcriptPageFromResponse,
-  transcriptStreamCursor,
-  type SessionTranscriptData,
-} from "../lib/session-transcript-query";
+import { type SessionTranscriptData } from "../lib/session-transcript-query";
 import {
   applySubagentsSnapshot,
   applySubagentRemoved,
@@ -42,15 +45,10 @@ import type {
   TranscriptDeltaPayload,
   TranscriptSnapshotPayload,
 } from "../types";
-import {
-  applySessionMoveEventsToCache,
-  entriesSessionMoveEvents,
-} from "../lib/session-move-events";
+import { applySessionMoveEventsToCache } from "../lib/session-move-events";
 import {
   entriesContainClarifyEvent,
   entriesContainMCPEvent,
-  numberFromEventID,
-  parseSessionStreamPayload,
   terminalFailureMessage,
 } from "./session-live-tail-helpers";
 import type {
@@ -142,15 +140,6 @@ function replacesLoadedHistory(data: SessionTranscriptData | undefined): boolean
   return head.generation !== undefined && (head.afterSequence ?? 0) > 0;
 }
 
-function transcriptFrameCanApply(
-  data: SessionTranscriptData | undefined,
-  frame: SessionLiveTailFrame
-): boolean {
-  return frame.kind === "snapshot" && frame.payload.reset
-    ? true
-    : transcriptFrameMatches(data, frame.payload);
-}
-
 export function createSessionLiveTailRuntime({
   computerId,
   eventSourceFactory,
@@ -205,7 +194,7 @@ export function createSessionLiveTailRuntime({
     signal: AbortSignal
   ): Promise<SessionLiveTailBatchResult> => {
     const [head] = frames;
-    if (!head || !transcriptFrameCanApply(readTranscript(), head)) {
+    if (!head || !transcriptFrameCanApply(readTranscript(), head.payload)) {
       return { applied: [], stop: "mismatch" };
     }
 
@@ -221,7 +210,7 @@ export function createSessionLiveTailRuntime({
       let data = existing;
       for (const [index, entries] of normalized.entries.entries()) {
         const frame = frames[index]!;
-        if (!transcriptFrameCanApply(data, frame)) {
+        if (!transcriptFrameCanApply(data, frame.payload)) {
           stop = "mismatch";
           break;
         }
@@ -304,7 +293,7 @@ export function createSessionLiveTailRuntime({
 
     const snapshotListener: EventListener = event => {
       const message = event as MessageEvent;
-      const payload = parseSessionStreamPayload<TranscriptSnapshotPayload>(message);
+      const payload = parseStreamPayload<TranscriptSnapshotPayload>(message.data);
       if (!payload) return;
       handlers.frame({
         containsClarification: entriesContainClarifyEvent(payload.entries),
@@ -317,7 +306,7 @@ export function createSessionLiveTailRuntime({
     };
     const deltaListener: EventListener = event => {
       const message = event as MessageEvent;
-      const payload = parseSessionStreamPayload<TranscriptDeltaPayload>(message);
+      const payload = parseStreamPayload<TranscriptDeltaPayload>(message.data);
       if (!payload) return;
       handlers.frame({
         containsClarification: entriesContainClarifyEvent(payload.entries),
@@ -330,7 +319,7 @@ export function createSessionLiveTailRuntime({
     };
     const terminalListener: EventListener = event => {
       const message = event as MessageEvent;
-      const payload = parseSessionStreamPayload<SessionEventPayload>(message);
+      const payload = parseStreamPayload<SessionEventPayload>(message.data);
       const sequence = Math.max(
         payload?.sequence ?? 0,
         numberFromEventID(message.lastEventId) ?? 0
@@ -340,8 +329,8 @@ export function createSessionLiveTailRuntime({
     const goalSnapshotListener: EventListener = () => handlers.goalChanged();
     const commandsChangedListener: EventListener = () => handlers.commandsChanged();
     const degradedListener: EventListener = event => {
-      const payload = parseSessionStreamPayload<SessionConsumerDegradedPayload>(
-        event as MessageEvent
+      const payload = parseStreamPayload<SessionConsumerDegradedPayload>(
+        (event as MessageEvent).data
       );
       // No SSE id on this event: it never advances the resume cursor.
       if (!payload || typeof payload.through_sequence !== "number") return;
@@ -349,17 +338,17 @@ export function createSessionLiveTailRuntime({
     };
 
     const subagentsSnapshotListener: EventListener = event => {
-      const payload = parseSessionStreamPayload<SubagentsSnapshotPayload>(event as MessageEvent);
+      const payload = parseStreamPayload<SubagentsSnapshotPayload>((event as MessageEvent).data);
       if (!payload) return;
       updateSubagentRoster(() => applySubagentsSnapshot(payload));
     };
     const subagentUpdatedListener: EventListener = event => {
-      const payload = parseSessionStreamPayload<SubagentUpdatedPayload>(event as MessageEvent);
+      const payload = parseStreamPayload<SubagentUpdatedPayload>((event as MessageEvent).data);
       if (!payload?.subagent) return;
       updateSubagentRoster(roster => applySubagentUpdated(roster, payload));
     };
     const subagentRemovedListener: EventListener = event => {
-      const payload = parseSessionStreamPayload<SubagentRemovedPayload>(event as MessageEvent);
+      const payload = parseStreamPayload<SubagentRemovedPayload>((event as MessageEvent).data);
       // The stream belongs to one parent; a frame naming another session is not ours.
       if (!payload?.subagent_id || payload.session_id !== sessionId) return;
       const { subagent_id } = payload;

@@ -43,21 +43,26 @@ func (s *Service) OpenLink(ctx context.Context, identity store.ControlComputer) 
 		if err := q.OpenComputerControlLink(ctx, current, link.id, s.config.Now()); err != nil {
 			return err
 		}
+		advance, err := s.reportControl(ctx, q, current, identity)
+		if err != nil {
+			return err
+		}
 		// Hosts reject equal-epoch snapshots. Advance once when an upgraded host
 		// still has the pre-browser snapshot and at least one device gains access.
-		if identity.BrowserScopes && identity.LegacySnapshotEpoch == account.SecurityEpoch {
+		if !advance && identity.BrowserScopes && identity.LegacySnapshotEpoch == account.SecurityEpoch {
 			devices, err := q.ControlSnapshotDevices(ctx, account.ID, current.ID)
 			if err != nil {
 				return err
 			}
 			snapshot := remoteproto.SecuritySnapshot{Devices: devices}
-			if snapshot.HasBrowserScopes() {
-				if _, err := q.AdvanceSecurity(
-					ctx,
-					store.ControlEvent{Type: remoteproto.ControlSnapshot, AccountID: account.ID},
-				); err != nil {
-					return err
-				}
+			advance = snapshot.HasBrowserScopes()
+		}
+		if advance {
+			if _, err := q.AdvanceSecurity(
+				ctx,
+				store.ControlEvent{Type: remoteproto.ControlSnapshot, AccountID: account.ID},
+			); err != nil {
+				return err
 			}
 		}
 		if current.LinkID == "" {

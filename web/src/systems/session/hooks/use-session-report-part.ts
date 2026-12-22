@@ -1,3 +1,4 @@
+import type { SessionReportData } from "@compozy/client-core";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
@@ -13,7 +14,6 @@ import {
 
 import { deriveAwayDigest } from "../lib/session-away";
 import { reportAgent } from "../lib/session-report-identity";
-import type { SessionReportData } from "../types";
 import { useProjectedReport } from "./use-projected-report";
 
 const NO_INSTANCE = { id: "", profile_name: "" };

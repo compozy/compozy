@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { blobatar } from "blobatar";
 import { sad, sleepy, thinking } from "blobatar/expression";
 
-import { AGENT_AVATAR_TONES } from "../../packages/ui/src/lib/agent-avatar-tones";
+import { AGENT_AVATAR_TONES } from "../../packages/client-core/src/identity/agent-avatar-tones";
 import { RUNNER_AGENTS, type RunnerMood } from "../src/boot/page/runner-engine";
 
 const require = createRequire(import.meta.url);

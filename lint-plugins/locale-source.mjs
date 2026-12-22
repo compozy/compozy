@@ -3,14 +3,19 @@ import ts from "typescript";
 export const scopes = [
   "web/src",
   "desktop/src",
+  "mobile/src",
   "packages/ui/src",
   "packages/site/app",
   "packages/site/components",
   "packages/site/lib",
   "sdk/react/src",
 ];
-export const nonProduct =
+const sharedNonProduct =
   /\/(?:__tests__|fixtures|test|tests|mocks|drafts|stories|storybook|generated)\/|\.(?:proto|stories|test|spec|gen|generated|d)\.[tj]sx?$/;
+// The phone keeps sample data beside the real data source, and its gallery in one folder.
+const mobileNonProduct =
+  /^mobile\/src\/(?:gallery\/|(?:.+\/)?(?:fixture-[\w-]+|(?:[\w-]+-)?fixtures|story-[\w-]+)\.tsx?$)/;
+export const nonProduct = new RegExp(`${sharedNonProduct.source}|${mobileNonProduct.source}`);
 
 export function visit(node, inspect) {
   if (inspect(node) !== false)
@@ -70,8 +75,41 @@ export function i18nImports(source) {
   };
 }
 
+// The value of a constant from the closest scope that declares the name.
+function constantValue(node) {
+  for (let scope = node.parent; scope; scope = scope.parent) {
+    if (
+      ts.isFunctionLike(scope) &&
+      scope.parameters.some(p =>
+        p.name
+          .getText()
+          .split(/[^\w$]+/)
+          .includes(node.text)
+      )
+    )
+      return;
+    for (const stmt of scope.statements ?? []) {
+      if (!ts.isVariableStatement(stmt)) continue;
+      const { declarations, flags } = stmt.declarationList;
+      const found = declarations.find(decl =>
+        decl.name
+          .getText()
+          .split(/[^\w$]+/)
+          .includes(node.text)
+      );
+      if (!found) continue;
+      return flags & ts.NodeFlags.Const && ts.isIdentifier(found.name)
+        ? found.initializer
+        : undefined;
+    }
+  }
+}
+
 export function hasLocale(arg) {
+  const value = arg && ts.isIdentifier(arg) ? constantValue(arg) : arg;
   return (
-    arg && ts.isObjectLiteralExpression(arg) && arg.properties.some(p => p.name?.text === "locale")
+    value &&
+    ts.isObjectLiteralExpression(value) &&
+    value.properties.some(p => p.name?.text === "locale")
   );
 }

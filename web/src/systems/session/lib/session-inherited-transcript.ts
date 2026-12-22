@@ -1,3 +1,10 @@
+import {
+  nextTranscriptPageParam,
+  transcriptPageFromResponse,
+  transcriptPageMatchesFence,
+  type TranscriptPageParam,
+  transcriptPageRequest,
+} from "@compozy/client-core";
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -10,13 +17,6 @@ import { sessionKeys } from "./query-keys";
 import { pruneInactiveSessionTranscripts } from "./session-cache-bounds";
 import { sessionOriginKind } from "./session-origin";
 import { SESSION_HEAVY_CACHE_POLICY } from "./session-query-policy";
-import {
-  nextTranscriptPageParam,
-  transcriptPageFromResponse,
-  transcriptPageMatchesFence,
-  transcriptPageRequest,
-  type SessionTranscriptPageParam,
-} from "./session-transcript-query";
 
 /** Inherited entries per page: the tail first, older pages on demand. */
 export const INHERITED_TRANSCRIPT_PAGE_LIMIT = 50;
@@ -208,7 +208,7 @@ export function sessionInheritedTranscriptOptions(
       if (pageParam === undefined) pruneInactiveSessionTranscripts(client, queryKey);
       return transcriptPageFromResponse(response);
     },
-    initialPageParam: undefined as SessionTranscriptPageParam,
+    initialPageParam: undefined as TranscriptPageParam,
     getNextPageParam: nextTranscriptPageParam,
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,

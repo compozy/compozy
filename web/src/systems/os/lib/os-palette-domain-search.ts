@@ -23,7 +23,7 @@ import type { CmdPaletteRankSignals } from "./cmd-palette-types";
 import type { OsAppId, OsWindowRoute } from "./os-types";
 import { rankCandidates } from "./ranking/rank";
 import type { RankingCandidate } from "./ranking/types";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 export interface OsPaletteDomainRow {
   readonly key: string;

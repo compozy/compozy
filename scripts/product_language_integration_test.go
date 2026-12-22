@@ -256,7 +256,7 @@ func TestProductLanguageGuardRetiredIdentity(t *testing.T) {
 			allowed: true, content: "export const FONT_CATALOG = [{ family: \"JetBrains Mono Variable\" }];\nconst fontFamily = \"JetBrains Mono Variable\";\n"},
 		{name: "Should allow negative assertions in the OG suite", as: "packages/site/lib/__tests__/opengraph-image.test.tsx",
 			allowed: true, content: "const RETIRED_HEXES = [\"#E8572A\"];\nexpect(fontFamily).not.toContain(\"Playfair Display\");\n"},
-		{name: "Should allow the identity palette", as: "packages/ui/src/lib/identity-palette.ts", allowed: true,
+		{name: "Should allow the identity palette", as: "packages/client-core/src/identity/identity-palette.ts", allowed: true,
 			content: "export const LEGACY = \"#e8572a\";\n"},
 		{name: "Should allow retired fonts named in prose outside a stack", as: "packages/brand/src/manual/product/x.ts",
 			allowed: true, content: "const rows = [\n  [\"--font-display: logo only\"],\n  [\"OG mono\", \"JetBrains Mono\", \"Geist Mono\"],\n];\n"},

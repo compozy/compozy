@@ -1,3 +1,4 @@
+import type { SessionReportData } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
@@ -33,7 +34,6 @@ import {
   type ReportProposal,
 } from "../../../lib/session-report";
 import type { ReportAgent } from "../../../lib/session-report-identity";
-import type { SessionReportData } from "../../../types";
 import { ReportEventSourceLine, ReportItemSourcesLine } from "./report-event-source";
 import { Notice, ShoulderTap, type ProposalChoice } from "./report-entry";
 

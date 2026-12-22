@@ -46,7 +46,7 @@ func NewStripe(cfg StripeConfig) (*Stripe, error) {
 	}
 	origin, err := url.Parse(cfg.Endpoint)
 	if err != nil || origin.Host == "" || origin.User != nil || origin.Path != "" ||
-		origin.RawQuery != "" || origin.Fragment != "" || (origin.Scheme != "https" && origin.Scheme != "http") {
+		origin.RawQuery != "" || origin.Fragment != "" || (origin.Scheme != schemeHTTPS && origin.Scheme != "http") {
 		return nil, errors.New("invalid Stripe API origin")
 	}
 	return &Stripe{config: cfg, client: &http.Client{
@@ -205,7 +205,7 @@ func (s *Stripe) validRedirect(target, host string) bool {
 	if err != nil || u.User != nil || u.Path == "" {
 		return false
 	}
-	return (u.Scheme == "https" && u.Host == host) || u.Scheme+"://"+u.Host == s.config.Endpoint
+	return (u.Scheme == schemeHTTPS && u.Host == host) || u.Scheme+"://"+u.Host == s.config.Endpoint
 }
 
 func validStripeID(id, prefix string) bool {

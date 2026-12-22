@@ -47,17 +47,18 @@ func (q *Queries) AccountSignInEvent(ctx context.Context, arg AccountSignInEvent
 }
 
 const advanceAccountDeletion = `-- name: AdvanceAccountDeletion :exec
-UPDATE account_deletion_jobs SET step = step + 1, retry_at = $1
-WHERE account_id = $2
+UPDATE account_deletion_jobs SET step = $1::smallint, retry_at = $2
+WHERE account_id = $3
 `
 
 type AdvanceAccountDeletionParams struct {
+	NextStep  int16
 	AsOf      pgtype.Timestamptz
 	AccountID string
 }
 
 func (q *Queries) AdvanceAccountDeletion(ctx context.Context, arg AdvanceAccountDeletionParams) error {
-	_, err := q.db.Exec(ctx, advanceAccountDeletion, arg.AsOf, arg.AccountID)
+	_, err := q.db.Exec(ctx, advanceAccountDeletion, arg.NextStep, arg.AsOf, arg.AccountID)
 	return err
 }
 
@@ -67,7 +68,7 @@ SET retry_at = $1
 FROM accounts AS a
 WHERE job.account_id = $2 AND job.retry_at <= $3
   AND a.id = job.account_id
-RETURNING job.step, job.locale, a.email
+RETURNING job.step, job.locale, job.store_cleanup_done, a.email
 `
 
 type ClaimAccountDeletionParams struct {
@@ -77,15 +78,21 @@ type ClaimAccountDeletionParams struct {
 }
 
 type ClaimAccountDeletionRow struct {
-	Step   int16
-	Locale pgtype.Text
-	Email  string
+	Step             int16
+	Locale           pgtype.Text
+	StoreCleanupDone bool
+	Email            string
 }
 
 func (q *Queries) ClaimAccountDeletion(ctx context.Context, arg ClaimAccountDeletionParams) (ClaimAccountDeletionRow, error) {
 	row := q.db.QueryRow(ctx, claimAccountDeletion, arg.LeaseUntil, arg.AccountID, arg.AsOf)
 	var i ClaimAccountDeletionRow
-	err := row.Scan(&i.Step, &i.Locale, &i.Email)
+	err := row.Scan(
+		&i.Step,
+		&i.Locale,
+		&i.StoreCleanupDone,
+		&i.Email,
+	)
 	return i, err
 }
 
@@ -364,6 +371,15 @@ SELECT pg_advisory_xact_lock(hashtextextended($1::text, 436094))
 
 func (q *Queries) LockMarketingAddress(ctx context.Context, email string) error {
 	_, err := q.db.Exec(ctx, lockMarketingAddress, email)
+	return err
+}
+
+const markAccountStoreCleanupDone = `-- name: MarkAccountStoreCleanupDone :exec
+UPDATE account_deletion_jobs SET store_cleanup_done = true WHERE account_id = $1
+`
+
+func (q *Queries) MarkAccountStoreCleanupDone(ctx context.Context, accountID string) error {
+	_, err := q.db.Exec(ctx, markAccountStoreCleanupDone, accountID)
 	return err
 }
 

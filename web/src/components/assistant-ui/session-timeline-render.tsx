@@ -1,3 +1,9 @@
+import {
+  isAgentEventPayload,
+  isClarifyEventData,
+  isCompactionItemData,
+  isSessionReportData,
+} from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
@@ -55,10 +61,6 @@ import {
   ClarificationDataPart,
   ComponentBlockRow,
   type GoalPromptMeta,
-  isAgentEventPayload,
-  isClarifyEventData,
-  isCompactionItemData,
-  isSessionReportData,
   PermissionDataPart,
   RuntimeActivityNotice,
   SessionCompactionItem,

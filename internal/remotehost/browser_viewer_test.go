@@ -16,7 +16,7 @@ func TestRemoteBrowserScopes(t *testing.T) {
 		"Should intersect renewed grants with the device snapshot and explicit host ceiling [UT-047]",
 		func(t *testing.T) {
 			t.Parallel()
-			full := remoteproto.DefaultScopes(false)
+			full := remoteproto.DefaultScopesFor(remoteproto.DeviceKindDesktop, false)
 			old := remoteproto.HostScopes(false, false)
 			read, write := remoteproto.ScopeBrowserR, remoteproto.ScopeBrowserW
 			for _, tc := range []struct{ grant, allow, ceiling, want []remoteproto.Scope }{

@@ -237,7 +237,9 @@ func (s *supervisor) connect(probes []routeProbe) (*connection, routeProblem) {
 
 func (s *supervisor) dial(probe routeProbe) (*connection, routeProblem) {
 	r := s.scope.registry
-	tunnel, err := dialTunnel(s.ctx, probe.origin, r.routeHTTP(probe.route.Kind), s.computer.TLSRootSHA, r.clock.Now())
+	tunnel, err := dialTunnel(
+		s.ctx, probe.origin, r.routeHTTP(probe.route.Kind), s.computer.ID, s.computer.TLSRootSHA, r.clock.Now,
+	)
 	if err != nil {
 		if !errors.Is(err, ErrPinMismatch) {
 			err = ErrOffline
@@ -261,7 +263,7 @@ func (s *supervisor) mint(ctx context.Context, link *connection) routeProblem {
 		if err != nil {
 			return err
 		}
-		session, err := link.mint(ctx, grant, credentials.Key, r.clock.Now())
+		session, err := link.Mint(ctx, grant, credentials.Key)
 		if err != nil {
 			failure = activeFailure(err)
 			return err
@@ -294,7 +296,7 @@ func (s *supervisor) observe(link *connection) (*connection, routeDrop) {
 		select {
 		case <-s.ctx.Done():
 			return nil, routeDrop{}
-		case <-link.mux.CloseChan():
+		case <-link.CloseChan():
 			return nil, routeDrop{err: ErrOffline, cause: "mux_closed"}
 		case <-health.Chan():
 			if drop := link.check(s.ctx, clock.Now()); drop.err != nil {

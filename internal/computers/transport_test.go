@@ -42,7 +42,12 @@ func TestTunnelTransport(t *testing.T) {
 			ComputerID: probeComputer, TLSRootSHA256: pin, Protocol: remoteproto.CurrentProtocol,
 		}, pair, clock, false, func() bool { return true })
 		link, err := dialTunnel(
-			t.Context(), probeURL(t, host.URL), routeClient(remoteproto.RouteDirect), otherPin, clock.Now(),
+			t.Context(),
+			probeURL(t, host.URL),
+			routeClient(remoteproto.RouteDirect),
+			probeComputer,
+			otherPin,
+			clock.Now,
 		)
 		if link != nil || !errors.Is(err, ErrPinMismatch) {
 			t.Fatalf("wrong root handshake = %v, want %v", err, ErrPinMismatch)

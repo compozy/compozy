@@ -31,6 +31,29 @@ func (s *StubSessionManager) ClearRuntimeSelection(
 	return nil, session.ErrSessionNotFound
 }
 
+func (s *StubSessionManager) SetRestrictedRuntimeSelection(
+	ctx context.Context,
+	id string,
+	selection session.RuntimeSelection,
+	expectedRevision int64,
+) (*session.Info, error) {
+	if s.SetRestrictedRuntimeSelectionFn != nil {
+		return s.SetRestrictedRuntimeSelectionFn(ctx, id, selection, expectedRevision)
+	}
+	return nil, session.ErrSessionNotFound
+}
+
+func (s *StubSessionManager) ClearRestrictedRuntimeSelection(
+	ctx context.Context,
+	id string,
+	expectedRevision int64,
+) (*session.Info, error) {
+	if s.ClearRestrictedRuntimeSelectionFn != nil {
+		return s.ClearRestrictedRuntimeSelectionFn(ctx, id, expectedRevision)
+	}
+	return nil, session.ErrSessionNotFound
+}
+
 func (s *StubSessionManager) RequestCompaction(
 	ctx context.Context,
 	id string,

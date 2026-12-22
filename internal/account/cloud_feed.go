@@ -178,7 +178,7 @@ func (s *Service) applyCloudSummary(
 	}
 	if !sameProfile(summary, next.Profile) {
 		next.Profile = summary
-		if err := s.store.SaveInstallationAccount(ctx, next.AuthGeneration, next); err != nil {
+		if err := s.store.SaveInstallationAccount(ctx, next.AuthGeneration, &next); err != nil {
 			return Installation{}, err
 		}
 		s.installation = next
@@ -190,7 +190,7 @@ func (s *Service) applyCloudSummary(
 		delete(g.pending, checkoutInterest)
 		s.updateFeedLocked(g)
 	}
-	return withVisibleNotices(s.installation, s.clock.Now()), nil
+	return withVisibleNotices(&s.installation, s.clock.Now()), nil
 }
 
 func sameProfile(a, b remoteproto.AccountSummary) bool {

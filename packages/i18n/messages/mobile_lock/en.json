@@ -1,0 +1,17 @@
+{
+    "mobile_lock_title": "CompozyOS is locked",
+    "mobile_lock_prompt_ios": "Use Face ID or Touch ID to unlock.",
+    "mobile_lock_prompt_android": "Use your fingerprint or face to unlock.",
+    "mobile_lock_not_enrolled_ios": "Face ID or Touch ID is not set up on this phone. Use your passcode to unlock.",
+    "mobile_lock_not_enrolled_android": "Fingerprint or face unlock is not set up on this phone. Use your screen lock.",
+    "mobile_lock_too_many_ios": "Too many failed attempts. Use your passcode to unlock.",
+    "mobile_lock_too_many_android": "Too many failed attempts. Use your screen lock to unlock.",
+    "mobile_lock_not_recognized": "Not recognized. Try again.",
+    "mobile_lock_cancel": "Cancel",
+    "mobile_lock_unlock": "Unlock",
+    "mobile_lock_try_again": "Try again",
+    "mobile_lock_use_passcode": "Use passcode",
+    "mobile_lock_use_screen_lock": "Use screen lock",
+    "mobile_lock_unlock_reason": "Unlock CompozyOS",
+    "mobile_lock_turn_off_reason": "Turn off app lock"
+}

@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/projectfiles"
 	"github.com/compozy/compozy/internal/projectfiles/changes"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -605,6 +607,88 @@ func TestProjectChangesDiagnostics(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Invariant: a phone reads patches only for the files that the changes list names. A patch target can
+// name any file of the project, so an unlisted one would return the content of an unchanged file.
+// Owning layer: api/core project changes.
+func TestPhoneChangePatches(t *testing.T) {
+	t.Parallel()
+
+	const patches = "/api/workspaces/workspace/sessions/sess-ok/changes/patches?revision=r"
+	for _, test := range []struct {
+		name, query string
+		phone       bool
+		status      int
+		read        []changes.PatchTarget
+	}{
+		{
+			name: "Should read the patches of listed files", query: "&path=a.go&path=new.go&old_path=&old_path=old.go",
+			phone: true, status: http.StatusOK,
+			read: []changes.PatchTarget{{Path: "a.go"}, {Path: "new.go", OldPath: "old.go"}},
+		},
+		{
+			name: "Should add the old path that a phone leaves out of a rename", query: "&path=new.go",
+			phone: true, status: http.StatusOK, read: []changes.PatchTarget{{Path: "new.go", OldPath: "old.go"}},
+		},
+		{
+			name: "Should refuse a file that did not change", query: "&path=a.go&path=notes.txt",
+			phone: true, status: http.StatusConflict,
+		},
+		{
+			name: "Should refuse an old path that the list does not name", query: "&path=new.go&old_path=notes.txt",
+			phone: true, status: http.StatusConflict,
+		},
+		{
+			name: "Should keep free paths for the desktop", query: "&path=notes.txt",
+			status: http.StatusOK, read: []changes.PatchTarget{{Path: "notes.txt"}},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := &listedChangesEngine{}
+			engine, _ := newSessionFilesHandlerEngine(t, root, workspacefiles.New(nil), source)
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, patches+test.query, http.NoBody)
+			if test.phone {
+				request = request.WithContext(testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions))
+			}
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, request)
+			if response.Code != test.status || !slices.Equal(source.read, test.read) {
+				t.Fatalf("patches = %d %s for %v, want %d for %v",
+					response.Code, response.Body.String(), source.read, test.status, test.read)
+			}
+			if test.status == http.StatusConflict && !strings.Contains(response.Body.String(), "changes_stale") {
+				t.Fatalf("refusal = %s, want changes_stale", response.Body.String())
+			}
+		})
+	}
+}
+
+// listedChangesEngine lists a changed file and a renamed one, and records the patches it reads.
+type listedChangesEngine struct {
+	failedChangesEngine
+	read []changes.PatchTarget
+}
+
+func (*listedChangesEngine) Summary(context.Context, projectfiles.Root, changes.Request) (changes.Summary, error) {
+	return changes.Summary{
+		Revision: "r", Files: []changes.FileChange{{Path: "a.go"}, {Path: "new.go", OldPath: "old.go"}},
+	}, nil
+}
+
+func (e *listedChangesEngine) Patches(
+	_ context.Context,
+	_ projectfiles.Root,
+	_ changes.Request,
+	targets []changes.PatchTarget,
+) ([]changes.Patch, error) {
+	e.read = targets
+	return nil, nil
 }
 
 type failedChangesEngine struct{ cause error }

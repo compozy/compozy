@@ -219,6 +219,7 @@ const (
 	// ToolIDObserveSearch searches redacted observability events.
 	ToolIDObserveSearch       ToolID = "compozy__observe_search"
 	ToolIDRemoteStatus        ToolID = "compozy__remote_status"
+	ToolIDRemotePushTest      ToolID = "compozy__remote_push_test"
 	ToolIDComputerSetupCancel ToolID = "compozy__computer_setup_cancel"
 	ToolIDComputerSetupAnswer ToolID = "compozy__computer_setup_answer"
 	ToolIDComputerSetupStatus ToolID = "compozy__computer_setup_status"

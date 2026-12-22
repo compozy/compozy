@@ -1,3 +1,4 @@
+import type { SessionReportData } from "@compozy/client-core";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -15,7 +16,6 @@ import { PROFILE_SPRITE_URL } from "@/systems/profiles/lib/profile-identity";
 import { reportClock } from "../../../lib/session-away";
 import { reportPayload } from "../../../lib/session-report";
 import type { ReportAgent } from "../../../lib/session-report-identity";
-import type { SessionReportData } from "../../../types";
 
 function briefingParagraphs(body: string): string[] {
   return body

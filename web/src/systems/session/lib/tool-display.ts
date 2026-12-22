@@ -1,4 +1,4 @@
-import type { ToolMetadata } from "../types";
+import { commandPreview, inferShellIntent, type ToolMetadata } from "@compozy/client-core";
 import { toolArguments, toolIdentity } from "./tool-identity";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_tools";
@@ -24,7 +24,6 @@ import {
 import { compactSessionSummary } from "./session-summary";
 import type { SessionToolKind } from "./session-tool-visual-state";
 import { browserStepDisplay } from "./browser-tool-step";
-import { inferShellIntent, commandPreview } from "./tool-shell-intent";
 import {
   getToolCompactSummary,
   getToolIcon,

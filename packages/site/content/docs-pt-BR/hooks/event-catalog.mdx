@@ -426,6 +426,15 @@ A delegação também usa `spawn.pre_create` com `spawn_role: "subagent"` e um o
 
 Essa família permite apenas observação e dispara após a confirmação da alteração. Todo payload inclui `workspace_id`, `revision`, `command_id`, `actor` (`kind`, `id`), `origin` opcional e `changes` com os IDs afetados pelo comando, `tab_ids`, `tab_split`, `tab_unsplit`, `desktop_ids`, `window_ids`, `node_ids` e `client_ids`. Os campos `group_ids`, `stack_grouped` e `stack_ungrouped` permanecem vazios até a remoção na v0.8.0. Prévias do ponteiro, navegação, mudanças de foco e trocas de desktop não disparam hooks do gerenciador de janelas. O comando `compozy hooks list` avisa sobre hooks vinculados a eventos descontinuados ou obsoletos. Consulte [Gerenciamento de janelas](/docs/workspaces/window-management#retired-in-v070).
 
+## Eventos de push remoto
+
+| Evento               | Síncrono      | Payload             | Patch                        | Quando dispara                                                              |
+| -------------------- | ------------- | ------------------- | ---------------------------- | --------------------------------------------------------------------------- |
+| `remote.push.sent`   | Só assíncrono | `RemotePushPayload` | `RemotePushObservationPatch` | Depois que o Compozy Cloud guarda a notificação para pelo menos um celular. |
+| `remote.push.failed` | Só assíncrono | `RemotePushPayload` | `RemotePushObservationPatch` | Depois que este computador desiste de reenviar uma notificação.             |
+
+Essa família permite apenas observação e não tem campos de matcher. O payload tem `event`, `timestamp`, `event_id`, `kind`, `session_id`, `device_count`, `state` e um `reason` opcional. Ele nunca contém o título da sessão nem o texto do pedido. Consulte [Notificações push](/docs/computers/remote-host#push-notifications).
+
 ## Visualizações de resultados de ferramentas nativas
 
 O evento `tool.post_call` indica qual visualização o resultado contém. O campo `result_view` só aparece para ferramentas com visualizações. O campo `tool_result` continua contendo o envelope codificado do resultado da ferramenta. O registro fica em `structured`.

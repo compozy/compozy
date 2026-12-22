@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// AgentSoulRollbackByPathRequest is a daemon API value.
+type AgentSoulRollbackByPathRequest struct {
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	RevisionID     string `json:"revision_id"`
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
 // AgentSoulSectionPayload is a daemon API value.
 type AgentSoulSectionPayload struct {
 	Enabled          bool                     `json:"enabled"`
@@ -437,13 +445,4 @@ type BackendKind string
 type BackoffSpec struct {
 	Base string `json:"base,omitempty"`
 	Max  string `json:"max,omitempty"`
-}
-
-// Badge is a daemon API value.
-type Badge string
-
-// BindSessionWorktreeRequest is a daemon API value.
-type BindSessionWorktreeRequest struct {
-	Worktree           string  `json:"worktree"`
-	ExpectedWorktreeID *string `json:"expected_worktree_id,omitempty"`
 }

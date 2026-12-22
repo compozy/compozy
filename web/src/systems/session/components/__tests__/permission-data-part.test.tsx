@@ -1,3 +1,4 @@
+import type { CompozyPermissionData } from "@compozy/client-core";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -7,7 +8,7 @@ import {
   type SessionTimelinePart,
 } from "@/components/assistant-ui/session-timeline.logic";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
-import type { CompozyPermissionData, SessionInteractionRecord } from "../../types";
+import type { SessionInteractionRecord } from "../../types";
 import { PermissionDataPart } from "../permission-data-part";
 
 const basePermissionData: CompozyPermissionData = {

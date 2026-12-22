@@ -1,0 +1,31 @@
+# E2E-007, Free variant (US-006, US-007): a new Free account starts on the paywall, opens Account,
+# and deletes the account. Each run makes its own account, so it deletes no shared fixture.
+# It is iOS only, because only the simulator can fake a Face ID match.
+appId: ${MAESTRO_APP_ID}
+name: E2E-007 delete a Free account from the paywall
+tags:
+  - ios
+---
+- evalScript: ${output.deleteEmail = "e2e-delete-" + Date.now() + "@" + MAESTRO_FIXTURE_EMAIL.split("@")[1]}
+- runScript:
+    file: ../scripts/biometrics.js
+    env:
+      ACTION: enroll
+- runFlow: ../subflows/fresh-start.yml
+- runFlow:
+    file: ../subflows/sign-in.yml
+    env:
+      FIXTURE_EMAIL: ${output.deleteEmail}
+      SIGNED_IN_TEXT: "Compozy Pro"
+- tapOn: "Account"
+- tapOn: "Delete account"
+- runFlow:
+    file: ../subflows/delete-account.yml
+    env:
+      ACCOUNT_EMAIL: ${output.deleteEmail}
+
+# The deletion holds after a restart.
+- launchApp
+- extendedWaitUntil:
+    visible: "Continue with Google"
+    timeout: 20000

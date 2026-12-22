@@ -142,6 +142,34 @@ browser. A device is not a computer. One installation can be both a device and a
 each with its own name; renaming one does not rename the other.
 
 
+### Phone
+
+A device of kind `mobile`: one sign-in of the CompozyOS app on an iPhone or Android phone, bound to
+one hardware key. Each sign-in on the phone enrolls a new device. Sign-out revokes it. A phone is
+never admin. On a computer it reaches only the mobile operation set under `sessions:operate`: session
+reads, prompts, stop, new sessions, image attachments, and answers to permission requests and
+questions. It reaches a computer only through the hosted route, so the computer must have
+**Hosted route** on in Settings → Computers.
+
+**UI label:** "Phone" for kind `mobile` in device lists, with the model name ("iPhone 17 Pro").
+`mobile` stays the wire value in payloads, CLI JSON, and reference docs. **Say:** "the phone", "the
+CompozyOS app". **Do not say:** "mobile device", "handset", "client", or "pairing" in UI copy. The
+phone does not pair. It signs in. Not to be conflated with a **browser** device on the hosted route.
+
+
+### Needs you
+
+The state of a session that waits on the operator: a pending permission request or agent question,
+a turn that ended early, a return from Later, or a failure. The phone app's "Needs you" tab lists
+the pending permission requests and questions from all online computers, oldest first. A
+**needs-you notification** is the push the phone receives when a request becomes pending. Its text
+is encrypted on the computer for each phone.
+
+**UI label:** "Needs you" for the tab, the session group, and the badge. **Say:** "a session needs
+you", "answer it from your phone". **Do not say:** "alert", "blocker", "inbox", or "action required".
+"Mark as seen" clears one occurrence and never mutes the session (`COPY.md` §6 "Mark as Seen Terms").
+
+
 ### Control surface
 
 A human/agent-operable surface — CLI, HTTP/SSE, UDS, or web UI — over the same daemon-owned state. The term names the class, not any one surface.
@@ -744,6 +772,7 @@ This table mirrors the Surface Aliases table in `COPY.md` §6. The two are one t
 | extension dev overlay | "local development copy" | Menu verb "Unlink local copy". |
 | session status tokens (`waiting-for-input`, `hung`, `unhealthy`, …) | "Needs your answer", "Stuck", "Having trouble", … | Display words only; the token stays on `data-badge`/aria. Color only states that need the user. |
 | permission `approve-edits` / `auto` / `approve-all` | "Accept edits" / "Auto-review" / "Full access" | Labels only; wire values are unchanged, and `deny-all` and `approve-reads` keep their labels. Exception to one-step-deeper: the value is reachable in the site docs, `packages/site/content/docs/sessions/permissions.mdx` (a label → value table), not in the UI. |
+| device kind `mobile` | "Phone" | Device lists show "Phone" and the model name. `mobile` stays in code, payloads, CLI JSON, and reference docs. |
 | agent setup section | "Setup" | Section label on the agent home. No canonical wire noun. |
 | `SOUL.md`, page slug `what-it-does` | "Instructions" | Setup row, page title, editor head, and aria. Exception: reachable at the page URL (`what-it-does`) and `agents/soul.mdx` in the site docs, not in the UI. Never "What it does" or "How it behaves". |
 | `HEARTBEAT.md`, `check_ins`, page slug `check-ins` | "Heartbeat"; one scheduled run is "a heartbeat" | Setup row and page title; copy reads "Next heartbeat", "Recent heartbeats", "Heartbeat is off". Exception: reachable at the page URL (`check-ins`) and `agents/heartbeat.mdx` in the site docs, not in the UI. Code identifiers (`checkIns`, `check-ins-view.tsx`) keep the wire noun. Not the task-lease Heartbeat. |

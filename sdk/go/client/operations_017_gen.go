@@ -4,8 +4,6 @@ package client
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -352,6 +350,38 @@ func (c *Client) GetMarketplaceSections(ctx context.Context, params GetMarketpla
 	return &out, nil
 }
 
+// GetMobileRuntimeOptions List the providers and models a phone can select for a session
+func (c *Client) GetMobileRuntimeOptions(ctx context.Context) (*MobileRuntimeOptionsResponse, error) {
+	path := "/api/mobile/runtime-options"
+	var out MobileRuntimeOptionsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetMobileSessionOptionsParams carries the path, query, and header parameters.
+type GetMobileSessionOptionsParams struct {
+	WorkspaceID *string `url:"workspace_id"`
+}
+
+// GetMobileSessionOptions List the workspaces and agents a phone can pick for a new session
+func (c *Client) GetMobileSessionOptions(ctx context.Context, params GetMobileSessionOptionsParams) (*MobileSessionOptionsResponse, error) {
+	path := "/api/mobile/session-options"
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out MobileSessionOptionsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetObserveOverviewParams carries the path, query, and header parameters.
 type GetObserveOverviewParams struct {
 	AllWorkspaces  *bool   `url:"all_workspaces"`
@@ -408,42 +438,4 @@ func (c *Client) GetOnboardingStatus(ctx context.Context) (*OnboardingStatusResp
 type GetOpenAPIDocumentParams struct {
 	IfNoneMatch    *string `url:"If-None-Match"`
 	AcceptEncoding *string `url:"Accept-Encoding"`
-}
-
-// GetOpenAPIDocument Get the running daemon's OpenAPI document
-func (c *Client) GetOpenAPIDocument(ctx context.Context, params GetOpenAPIDocumentParams) (*json.RawMessage, error) {
-	path := "/api/openapi.json"
-	headers := http.Header{}
-	if params.IfNoneMatch != nil {
-		headers.Set("If-None-Match", *params.IfNoneMatch)
-	}
-	if params.AcceptEncoding != nil {
-		headers.Set("Accept-Encoding", *params.AcceptEncoding)
-	}
-	var out json.RawMessage
-	if err := c.doContent(ctx, "GET", path, headers, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetPeerComputerMoveParams carries the path, query, and header parameters.
-type GetPeerComputerMoveParams struct {
-	MoveID string `url:"move_id"`
-}
-
-// GetPeerComputerMove Computer move peer operation. Required scopes: sessions:operate Experimental: pin the exact SDK version.
-func (c *Client) GetPeerComputerMove(ctx context.Context, params GetPeerComputerMoveParams) (*Journal, error) {
-	path := "/api/session-moves/peer/{move_id}"
-	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
-	var out Journal
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetPeerComputerMoveChainLocationParams carries the path, query, and header parameters.
-type GetPeerComputerMoveChainLocationParams struct {
-	MoveID string `url:"move_id"`
 }

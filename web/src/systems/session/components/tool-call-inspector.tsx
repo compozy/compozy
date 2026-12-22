@@ -1,3 +1,4 @@
+import { isAgentEventPayload } from "@compozy/client-core";
 import { readTerminalEnvelope } from "../lib/session-terminal-tools";
 import { ResultList } from "./tool-renderers/structured-tool-content";
 import { useId, useState, type ReactNode } from "react";
@@ -10,7 +11,6 @@ import type { UIMessage } from "../types";
 import type { SessionTimelineDataPart } from "../lib/session-timeline-parts";
 import type { SessionToolBodyField } from "../lib/tool-matched-field";
 import type { MessagingToolSummary } from "../lib/messaging-tool";
-import { isAgentEventPayload } from "../lib/message-parts";
 import { PermissionDataPart } from "./permission-data-part";
 import { MessagingContent } from "./tool-renderers/messaging-content";
 

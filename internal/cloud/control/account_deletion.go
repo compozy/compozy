@@ -14,19 +14,35 @@ import (
 	"github.com/compozy/compozy/internal/uilocale"
 )
 
+// Deletion steps are persisted. Each value is the released value and never changes.
 const (
-	deletionBilling int16 = iota
-	deletionUnlink
-	deletionTunnels
-	deletionIdentities
-	deletionContact
-	deletionStripeCustomer
-	deletionNotify
-	deletionFinalize
+	deletionBilling                 int16 = 0
+	deletionUnlink                  int16 = 1
+	deletionTunnels                 int16 = 2
+	deletionIdentities              int16 = 3
+	deletionContact                 int16 = 4
+	deletionStripeCustomer          int16 = 5
+	deletionNotify                  int16 = 6
+	deletionFinalize                int16 = 7
+	deletionStoreAndProviderCleanup int16 = 8
 
 	lifecycleRetry  = time.Minute
 	deletionTimeout = 45 * time.Second
 )
+
+// nextDeletionStep returns the step after step. The store and provider cleanup runs between
+// tunnels and identities. A job that passed tunnels before the cleanup step existed runs it as
+// part of finalization (see runExternalDeletionStep).
+func nextDeletionStep(step int16) int16 {
+	switch step {
+	case deletionTunnels:
+		return deletionStoreAndProviderCleanup
+	case deletionStoreAndProviderCleanup:
+		return deletionIdentities
+	default:
+		return step + 1
+	}
+}
 
 func (s *Service) SweepAccountDeletions(ctx context.Context) error {
 	ids, err := s.db.DueAccountDeletions(ctx, s.config.Now())
@@ -64,7 +80,7 @@ func (s *Service) advanceAccountDeletion(ctx context.Context, id string, now tim
 	work, cancel := context.WithTimeout(ctx, deletionTimeout)
 	defer cancel()
 	if err = s.runExternalDeletionStep(work, id, claim); err == nil {
-		err = s.commitDeletionStep(work, id, claim.Step, lease)
+		err = s.commitDeletionStep(work, id, claim, lease)
 	}
 	if err != nil {
 		retryErr := s.db.RetryAccountDeletion(ctx, id, lease, s.config.Now().Add(lifecycleRetry))
@@ -85,17 +101,21 @@ func (s *Service) runExternalDeletionStep(ctx context.Context, id string, claim 
 		return s.config.Billing.RedactDeletingCustomer(ctx, id)
 	case deletionNotify:
 		return s.sendDeletionNotice(ctx, id, claim)
+	case deletionStoreAndProviderCleanup, deletionFinalize:
+		return s.cleanupStoreAndProviders(ctx, id, claim.StoreCleanupDone)
 	default:
 		return nil
 	}
 }
 
-func (s *Service) commitDeletionStep(ctx context.Context, id string, step int16, lease time.Time) error {
+func (s *Service) commitDeletionStep(
+	ctx context.Context, id string, claim store.AccountDeletionClaim, lease time.Time,
+) error {
 	return s.db.Transaction(ctx, func(q *store.Queries) error {
 		if err := q.LockClaimedAccountDeletion(ctx, id, lease); err != nil {
 			return err
 		}
-		switch step {
+		switch claim.Step {
 		case deletionUnlink:
 			if err := s.unlinkDeletingComputers(ctx, q, id); err != nil {
 				return err
@@ -110,7 +130,7 @@ func (s *Service) commitDeletionStep(ctx context.Context, id string, step int16,
 			}
 			return q.FinishAccountDeletion(ctx, id, s.config.Now())
 		}
-		return q.AdvanceAccountDeletion(ctx, id, s.config.Now())
+		return q.AdvanceAccountDeletion(ctx, id, nextDeletionStep(claim.Step), s.config.Now())
 	})
 }
 

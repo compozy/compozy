@@ -1,17 +1,23 @@
+import {
+  AGENT_AVATAR_EXPRESSION,
+  agentAvatarHue,
+  agentAvatarTones,
+  type AgentAvatarAppearance,
+  type AgentAvatarState,
+} from "@compozy/client-core/identity";
 import { idle, sad, sleepy, surprised, thinking } from "blobatar/expression";
 import { blobatarUri } from "blobatar/uri";
 
-import type { AgentAvatarAppearance, AgentAvatarState } from "./agent-avatar";
-import { agentAvatarHue, agentAvatarTones } from "./agent-avatar-tones";
+const EXPRESSION = { idle, sad, sleepy, surprised, thinking };
 
 export const AGENT_AVATAR_POSE: Record<AgentAvatarState, typeof idle> = {
-  working: thinking,
-  "needs-you": surprised,
-  failed: sad,
-  paused: sleepy,
-  idle,
-  starting: idle,
-  unknown: idle,
+  working: EXPRESSION[AGENT_AVATAR_EXPRESSION.working],
+  "needs-you": EXPRESSION[AGENT_AVATAR_EXPRESSION["needs-you"]],
+  failed: EXPRESSION[AGENT_AVATAR_EXPRESSION.failed],
+  paused: EXPRESSION[AGENT_AVATAR_EXPRESSION.paused],
+  idle: EXPRESSION[AGENT_AVATAR_EXPRESSION.idle],
+  starting: EXPRESSION[AGENT_AVATAR_EXPRESSION.starting],
+  unknown: EXPRESSION[AGENT_AVATAR_EXPRESSION.unknown],
 };
 
 const STATIC_BLOBATAR_CACHE_LIMIT = 512;

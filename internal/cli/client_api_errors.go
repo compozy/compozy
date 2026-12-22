@@ -237,17 +237,24 @@ func (e *daemonAPIError) Error() string {
 	if strings.HasPrefix(e.payload.Code, sessionLabelCodePrefix) {
 		return e.payload.Code + ": " + e.payload.Error
 	}
+	if e.payload.Code == scopeNotAllowedForDeviceKindCode {
+		return apiErrorMessage(e.payload.Error, e.status) + " (" + e.payload.Code + ")"
+	}
 	return apiErrorMessage(e.payload.Error, e.status) + checkpointErrorHint(e.payload)
 }
 
 func (e *daemonAPIError) cliExitCode() int {
 	if e == nil || strings.HasPrefix(e.payload.Code, sessionLabelCodePrefix) ||
 		e.payload.Code == account.ErrSignInRequired.Code ||
-		e.payload.Code == contract.SessionToolGrantNotFoundCode {
+		e.payload.Code == contract.SessionToolGrantNotFoundCode ||
+		e.payload.Code == scopeNotAllowedForDeviceKindCode {
 		return 1
 	}
 	return apiStatusExitCode(e.statusCode)
 }
+
+// scopeNotAllowedForDeviceKindCode refuses a scope change that a device kind cannot hold.
+const scopeNotAllowedForDeviceKindCode = "scope_not_allowed_for_device_kind"
 
 func apiErrorMessage(payloadMessage string, status string) string {
 	if message := strings.TrimSpace(payloadMessage); message != "" {

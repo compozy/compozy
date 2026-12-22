@@ -198,6 +198,12 @@ func newHandlerFixtureWithRuntime(
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/wait", handlers.SessionWait)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/prompt/cancel", handlers.CancelSessionPrompt)
 	engine.GET("/workspaces/:workspace_id/sessions/:session_id/interactions", handlers.ListSessionInteractions)
+	engine.GET(
+		"/workspaces/:workspace_id/sessions/:session_id/interactions/:request_id",
+		handlers.GetSessionInteraction,
+	)
+	engine.GET("/mobile/session-options", handlers.GetMobileSessionOptions)
+	engine.GET("/mobile/runtime-options", handlers.GetMobileRuntimeOptions)
 	engine.DELETE("/workspaces/:workspace_id/sessions/:session_id", handlers.DeleteSession)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/stop", handlers.StopSession)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/archive", handlers.ArchiveSession)

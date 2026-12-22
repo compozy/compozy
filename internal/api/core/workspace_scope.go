@@ -273,7 +273,8 @@ func (h *BaseHandlers) routeSessionInProfileOrError(
 // session's own profile is authoritative (#1193). A selected profile (profile=, or the binding of
 // an authenticated agent session) must own the session and all_profiles admits reads only. An
 // operator request that selects nothing acts in the owner profile when actInOwner is set, and
-// otherwise resolves the default profile like every scoped read.
+// otherwise resolves the default profile like every scoped read. A phone manages sessions of the
+// default profile only, so its management operations never act in another owner profile.
 func (h *BaseHandlers) sessionProfileScope(
 	c *gin.Context,
 	ownerProfileID string,
@@ -283,7 +284,7 @@ func (h *BaseHandlers) sessionProfileScope(
 	if err != nil {
 		return profilepkg.ReadScope{}, fmt.Errorf("%w: %v", profilepkg.ErrInvalidInput, err)
 	}
-	if actInOwner && strings.TrimSpace(c.Query("profile")) == "" && !allProfiles &&
+	if actInOwner && !mobileManagement(c) && strings.TrimSpace(c.Query("profile")) == "" && !allProfiles &&
 		!hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
 		if _, err := h.resolveProfileReadCaller(c, ""); err != nil {
 			return profilepkg.ReadScope{}, err

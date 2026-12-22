@@ -134,6 +134,9 @@ func RequireDevice(authenticator DeviceAuthenticator, limiter *AccountLimiter, n
 	}, next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		principal, err := authenticator.AuthenticateDevice(r)
+		if err == nil {
+			err = AdmitMobileOperation(principal.Kind, r.Pattern)
+		}
 		if err != nil {
 			WriteAuthError(w, err)
 			return

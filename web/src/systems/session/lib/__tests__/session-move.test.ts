@@ -9,6 +9,7 @@
 // release adapters (fetch stubbed), `invalidateSessionMoveQueries`,
 // `applySessionMoveEventsToCache` on a real QueryClient.
 // Boundary OUT: rendering (components/__tests__/session-move-views.test.tsx).
+import { entriesSessionMoveEvents } from "@compozy/client-core";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -45,7 +46,7 @@ import {
 } from "../../adapters/session-release-checkout-api";
 import type { SessionPayload } from "../../types";
 import { sessionKeys } from "../query-keys";
-import { applySessionMoveEventsToCache, entriesSessionMoveEvents } from "../session-move-events";
+import { applySessionMoveEventsToCache } from "../session-move-events";
 import { invalidateSessionMoveQueries, sessionMoveKeys } from "../session-move-query-options";
 import { sessionMenuTree, type SessionMenuInput } from "../session-menu-tree";
 import { sessionMoveDialogModel, sessionMoveInitialTarget } from "../session-move-dialog-model";

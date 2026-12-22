@@ -1,0 +1,24 @@
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+
+import { useDataSource } from "@/data/data-source-context";
+
+import { useComputers } from "../../computers/use-computers";
+import { sessionsListStoreFor } from "./sessions-list-store";
+
+/** Loads the sessions of every computer and keeps them fresh while the screen shows. */
+export function useSessionsList() {
+  const data = useDataSource();
+  const { state: computers, refresh: refreshComputers } = useComputers();
+  const store = sessionsListStoreFor(data.sessions);
+  const { list, loadingMore } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => store.setComputers(computers), [store, computers]);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([refreshComputers(), store.refresh()]).finally(() => setRefreshing(false));
+  }, [refreshComputers, store]);
+
+  return { state: list, loadingMore, refreshing, refresh, loadMore: store.loadMore };
+}

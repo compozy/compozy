@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// FindResult is a daemon API value.
+type FindResult struct {
+	Count       int  `json:"count"`
+	ActiveIndex int  `json:"active_index"`
+	Truncated   bool `json:"truncated"`
+}
+
 // FinishedSessionDayPayload is a daemon API value.
 type FinishedSessionDayPayload struct {
 	Date     string `json:"date"`

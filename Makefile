@@ -119,9 +119,10 @@ installer-check:
 .PHONY: demo-seed-desktop demo-live
 
 # Holds running, Waiting and needs-you sessions on the seeded home until Ctrl-C.
+# DEMO_LIVE_FLAGS selects the states, for example "--live-swarm=false --live-rearm-delay=3m".
 demo-live: build web-build
 	@go build -o bin/acpmock-driver ./internal/testutil/acpmock/cmd/acpmock-driver
-	@go run ./scripts/demo-seed --home "$(DEMO_HOME)" --live
+	@go run ./scripts/demo-seed --home "$(DEMO_HOME)" --live $(DEMO_LIVE_FLAGS)
 
 
 demo-seed: build web-build

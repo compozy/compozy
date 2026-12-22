@@ -152,6 +152,8 @@ type ErrorResponse struct {
 	Code    string         `json:"code"`
 	Reason  string         `json:"reason,omitempty"`
 	Details map[string]any `json:"details,omitempty"`
+	// Source names the Pro source of an already_pro billing refusal.
+	Source string `json:"source,omitempty"`
 }
 
 func WriteJSON(w http.ResponseWriter, status int, value any) {

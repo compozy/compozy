@@ -3,9 +3,9 @@
  * `session-checkpoint-rewind-01-thread`. Re-exports preview/picker fixtures
  * from `rewind-preview-fixtures.ts` so callers keep one cohesive fixture module.
  */
+import type { PermissionRequest } from "@compozy/client-core";
 import type { ChangedFileEntry } from "@/components/assistant-ui/session-timeline.logic";
 import type { RemoteSessionRowEntry } from "@/systems/computers/mocks/remote-computers-fixtures-sessions";
-import type { PermissionRequest } from "@/systems/session/types";
 import type { TerminalExecPermission } from "@/systems/terminal/lib/terminal-permission";
 
 import { DISCARDED_PROMPT_TEXT } from "./rewind-preview-fixtures";

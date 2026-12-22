@@ -70,19 +70,75 @@ func (s *SecurityState) ApplyLease(lease EntitlementLease, now time.Time) (Lease
 }
 
 // ApplySnapshot publishes a new epoch only after the owner reconciles sessions and listeners.
+// A snapshot of the applied epoch changes nothing except the device kinds that are missing.
 func (s *SecurityState) ApplySnapshot(
 	snapshot SecuritySnapshot, reconcile func(SecuritySnapshot) error,
 ) (bool, error) {
 	if snapshot.AccountID != s.account || snapshot.SecurityEpoch == 0 {
 		return false, ErrSnapshotInvalid
 	}
-	if snapshot.SecurityEpoch <= s.snapshot.SecurityEpoch {
+	if snapshot.SecurityEpoch < s.snapshot.SecurityEpoch {
 		return false, nil
+	}
+	if snapshot.SecurityEpoch == s.snapshot.SecurityEpoch {
+		next, supplied := supplyDeviceKinds(s.snapshot, snapshot)
+		if !supplied {
+			return false, nil
+		}
+		return s.apply(next, reconcile)
 	}
 	if !validSnapshot(snapshot) {
 		return false, ErrSnapshotInvalid
 	}
-	return s.apply(snapshot, reconcile)
+	return s.apply(keepDeviceKinds(s.snapshot, snapshot), reconcile)
+}
+
+// keepDeviceKinds returns newer with the applied kind of each device that newer lists with no valid
+// kind. A released cloud replica omits the kind, and the kind of an enrolled device never changes.
+// Everything else comes from newer. A device with no known kind stays without one.
+func keepDeviceKinds(applied, newer SecuritySnapshot) SecuritySnapshot {
+	next := cloneSnapshot(newer)
+	for i := range next.Devices {
+		device := &next.Devices[i]
+		if device.Kind.Valid() {
+			continue
+		}
+		index := slices.IndexFunc(applied.Devices, func(known SnapshotDevice) bool {
+			return known.DeviceID == device.DeviceID && known.Kind.Valid()
+		})
+		if index >= 0 {
+			device.Kind = applied.Devices[index].Kind
+		}
+	}
+	return next
+}
+
+// supplyDeviceKinds returns applied with the kinds that a snapshot of the same epoch supplies for
+// devices that have no valid kind. A released computer or cloud drops the kind, and the epoch does
+// not always move when the kind becomes available. The push attestation is dropped with the kind.
+// Devices, keys, scopes, and admin trust stay as applied, so the result never widens access.
+func supplyDeviceKinds(applied, same SecuritySnapshot) (SecuritySnapshot, bool) {
+	if !validSnapshot(same) {
+		return SecuritySnapshot{}, false
+	}
+	next, supplied := cloneSnapshot(applied), false
+	for i := range next.Devices {
+		device := &next.Devices[i]
+		if device.Kind.Valid() {
+			continue
+		}
+		index := slices.IndexFunc(same.Devices, func(candidate SnapshotDevice) bool {
+			return candidate.DeviceID == device.DeviceID && candidate.Kind.Valid()
+		})
+		if index < 0 {
+			continue
+		}
+		device.Kind, supplied = same.Devices[index].Kind, true
+		if device.PushAttestation == "" {
+			device.PushAttestation = same.Devices[index].PushAttestation
+		}
+	}
+	return next, supplied
 }
 
 func (s *SecurityState) ApplyIncremental(

@@ -196,6 +196,8 @@ export type HookEvent =
   | "browser.login_requested"
   | "browser.tab_opened"
   | "browser.tab_closed"
+  | "remote.push.sent"
+  | "remote.push.failed"
   | "agent.instance.proposal.picked"
   | "loop.execution.enqueued"
   | "loop.execution.pre_claim"
@@ -2939,7 +2941,8 @@ export type HookEventFamily =
   | "window_manager"
   | "worktree"
   | "terminal"
-  | "browser";
+  | "browser"
+  | "remote";
 
 export type HookRunOutcome = "applied" | "denied" | "failed" | "skipped" | "dropped" | "rejected";
 
@@ -4789,6 +4792,19 @@ export interface ProviderModelStatusResponse {
   sources: ModelCatalogSourceStatusPayload[];
 }
 
+export type RemotePushObservationPatch = Record<string, never>;
+
+export interface RemotePushPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  event_id: string;
+  kind: string;
+  session_id: string;
+  device_count: number;
+  state: string;
+  reason?: string;
+}
+
 export type ResourceKind = string;
 
 export interface ResourceGetParams {
@@ -5679,6 +5695,7 @@ export type Badge =
 export interface PendingInteractionPayload {
   mode?: string;
   choices_only?: boolean;
+  multiple?: boolean;
   description?: string;
   recommended?: number;
   choice_descriptions?: string[];
@@ -7551,6 +7568,8 @@ export interface HookPayloadByEvent {
   "browser.login_requested": BrowserPayload;
   "browser.tab_opened": BrowserPayload;
   "browser.tab_closed": BrowserPayload;
+  "remote.push.sent": RemotePushPayload;
+  "remote.push.failed": RemotePushPayload;
   "agent.instance.proposal.picked": AgentInstancePayload;
   "loop.execution.enqueued": LoopExecutionEnqueuedPayload;
   "loop.execution.pre_claim": LoopExecutionPreClaimPayload;
@@ -7660,6 +7679,8 @@ export interface HookPatchByEvent {
   "browser.login_requested": BrowserObservationPatch;
   "browser.tab_opened": BrowserObservationPatch;
   "browser.tab_closed": BrowserObservationPatch;
+  "remote.push.sent": RemotePushObservationPatch;
+  "remote.push.failed": RemotePushObservationPatch;
   "agent.instance.proposal.picked": AgentInstanceObservationPatch;
   "loop.execution.enqueued": LoopObservationPatch;
   "loop.execution.pre_claim": LoopExecutionPreClaimPatch;

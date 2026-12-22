@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// ExtensionEnablementPayload is a daemon API value.
+type ExtensionEnablementPayload struct {
+	Profile string `json:"profile"`
+	Enabled bool   `json:"enabled"`
+}
+
 // ExtensionInputStatePayload is a daemon API value.
 type ExtensionInputStatePayload struct {
 	ID     string `json:"id"`
@@ -440,11 +446,4 @@ type FileSearchTotals struct {
 type FindRequest struct {
 	Query     string `json:"query,omitempty"`
 	Direction string `json:"direction,omitempty"`
-}
-
-// FindResult is a daemon API value.
-type FindResult struct {
-	Count       int  `json:"count"`
-	ActiveIndex int  `json:"active_index"`
-	Truncated   bool `json:"truncated"`
 }

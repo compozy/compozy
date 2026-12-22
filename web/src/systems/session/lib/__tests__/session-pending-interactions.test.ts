@@ -13,7 +13,6 @@ import type {
   SessionPendingInteraction,
 } from "../../types";
 import {
-  blockingQuestionPending,
   expiredInteractionsByRequest,
   interactionExpiredByRestart,
   pendingInteractionReason,
@@ -118,26 +117,11 @@ describe("pendingInteractionReason", () => {
   });
 });
 
-// Invariant: a question stops the agent unless it was asked as nonblocking; settled rows never
-// count. The status row hides "working" only while a blocking question waits.
-describe("blockingQuestionPending", () => {
+// Invariant: a question asked as nonblocking never becomes the needs-you reason.
+describe("pendingInteractionReason with optional questions", () => {
   it("Should keep optional questions out of the needs-you reason", () => {
     const optional = interaction({ kind: "clarify", title: "Which branch?", mode: "nonblocking" });
     expect(pendingInteractionReason(sessionWith([optional]))).toBeNull();
-  });
-
-  it("Should report a waiting question as blocking unless the agent asked it as nonblocking", () => {
-    expect(blockingQuestionPending(sessionWith([interaction({ kind: "clarify" })]))).toBe(true);
-    expect(
-      blockingQuestionPending(sessionWith([interaction({ kind: "clarify", mode: "blocking" })]))
-    ).toBe(true);
-    expect(
-      blockingQuestionPending(sessionWith([interaction({ kind: "clarify", mode: "nonblocking" })]))
-    ).toBe(false);
-    expect(
-      blockingQuestionPending(sessionWith([interaction({ kind: "clarify", status: "resolved" })]))
-    ).toBe(false);
-    expect(blockingQuestionPending(sessionWith([interaction({ kind: "permission" })]))).toBe(false);
   });
 });
 

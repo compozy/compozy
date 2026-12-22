@@ -87,6 +87,7 @@ func (p *computerControlLink) authenticate(identity *store.ControlComputer) bool
 	}
 	identity.BrowserScopes = proof.BrowserScopes
 	identity.LegacySnapshotEpoch = proof.LegacySnapshotEpoch
+	identity.ReportedVersion, identity.Capabilities = control.ReportedControl(proof)
 	return true
 }
 

@@ -1,0 +1,60 @@
+# E2E-002 (US-002, US-003, US-010): a Free account buys the annual plan with a StoreKit test
+# purchase, sees the setup guide, and the guide closes when the computer turns on its hosted route.
+# The tag `store` keeps it out of CI. See "Run the purchase flows" in ../README.md.
+appId: ${MAESTRO_APP_ID}
+name: E2E-002 purchase and setup guide
+tags:
+  - store
+---
+- runScript:
+    file: ../scripts/hosted-route.js
+    env:
+      ACTION: disable
+- runFlow: ../subflows/fresh-start.yml
+- runFlow:
+    file: ../subflows/sign-in.yml
+    env:
+      FIXTURE_EMAIL: ${MAESTRO_PURCHASE_EMAIL}
+      SIGNED_IN_TEXT: "Compozy Pro"
+
+# The annual plan is the default choice. Its price comes from the store.
+- extendedWaitUntil:
+    visible: "Annual, .*"
+    timeout: 20000
+- tapOn: "Annual, .*"
+- tapOn: "Subscribe"
+
+# The StoreKit test sheet names its environment. Its button has the label of the paywall button.
+- extendedWaitUntil:
+    visible: ".*(Environment: Xcode|testing purposes only).*"
+    timeout: 20000
+- tapOn:
+    text: "Subscribe"
+    below: ".*(Environment: Xcode|testing purposes only).*"
+- tapOn:
+    text: "OK"
+    optional: true
+
+# The app can wait up to 2 minutes for the cloud.
+- extendedWaitUntil:
+    visible: "You have Pro.*"
+    timeout: 130000
+- tapOn: "Continue"
+
+- tapOn: "Computers"
+- extendedWaitUntil:
+    visible: "Set up your computer"
+    timeout: 20000
+- assertVisible: "Send setup link"
+- runScript:
+    file: ../scripts/hosted-route.js
+    env:
+      ACTION: enable
+- extendedWaitUntil:
+    notVisible: "Set up your computer"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: ".*Online.*"
+    timeout: 45000
+
+- runFlow: ../subflows/sign-out.yml

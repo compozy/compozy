@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -8,18 +9,42 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/gin-gonic/gin"
 )
 
+type runtimeSelectionOperations struct {
+	set   func(context.Context, string, session.RuntimeSelection, int64) (*session.Info, error)
+	clear func(context.Context, string, int64) (*session.Info, error)
+}
+
+// runtimeSelectionManager gives a phone the restricted operations: it cannot send the ACP options
+// of the session, so a plain replacement would drop them.
+func (h *BaseHandlers) runtimeSelectionManager(c *gin.Context) (runtimeSelectionOperations, bool) {
+	if MobileRequest(c.Request.Context()) {
+		if manager, ok := h.Sessions.(SessionRestrictedRuntimeManager); ok {
+			return runtimeSelectionOperations{
+				set:   manager.SetRestrictedRuntimeSelection,
+				clear: manager.ClearRestrictedRuntimeSelection,
+			}, true
+		}
+	} else if manager, ok := h.Sessions.(SessionRuntimeSelectionManager); ok {
+		return runtimeSelectionOperations{
+			set: manager.SetRuntimeSelection, clear: manager.ClearRuntimeSelection,
+		}, true
+	}
+	h.respondError(
+		c,
+		http.StatusServiceUnavailable,
+		errors.New("api: session runtime selection manager is required"),
+	)
+	return runtimeSelectionOperations{}, false
+}
+
 // SetSessionRuntime durably selects the default runtime for future prompts.
 func (h *BaseHandlers) SetSessionRuntime(c *gin.Context) {
-	manager, ok := h.Sessions.(SessionRuntimeSelectionManager)
+	manager, ok := h.runtimeSelectionManager(c)
 	if !ok {
-		h.respondError(
-			c,
-			http.StatusServiceUnavailable,
-			errors.New("api: session runtime selection manager is required"),
-		)
 		return
 	}
 	_, sessionID, _, ok := h.routeSessionInWorkspace(c)
@@ -40,7 +65,7 @@ func (h *BaseHandlers) SetSessionRuntime(c *gin.Context) {
 		return
 	}
 	selection := contract.PromptRuntimeSelectionFromPayload(&req.Runtime)
-	info, err := manager.SetRuntimeSelection(c.Request.Context(), sessionID, *selection, *req.ExpectedRevision)
+	info, err := manager.set(c.Request.Context(), sessionID, *selection, *req.ExpectedRevision)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
@@ -55,13 +80,8 @@ func (h *BaseHandlers) SetSessionRuntime(c *gin.Context) {
 
 // ClearSessionRuntime removes the durable runtime preference for future prompts.
 func (h *BaseHandlers) ClearSessionRuntime(c *gin.Context) {
-	manager, ok := h.Sessions.(SessionRuntimeSelectionManager)
+	manager, ok := h.runtimeSelectionManager(c)
 	if !ok {
-		h.respondError(
-			c,
-			http.StatusServiceUnavailable,
-			errors.New("api: session runtime selection manager is required"),
-		)
 		return
 	}
 	_, sessionID, _, ok := h.routeSessionInWorkspace(c)
@@ -73,7 +93,7 @@ func (h *BaseHandlers) ClearSessionRuntime(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	info, err := manager.ClearRuntimeSelection(c.Request.Context(), sessionID, expectedRevision)
+	info, err := manager.clear(c.Request.Context(), sessionID, expectedRevision)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return

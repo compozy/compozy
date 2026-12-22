@@ -37,10 +37,8 @@ func (q *Queries) AdvanceAuthDeviceActivity(ctx context.Context, arg AdvanceAuth
 
 const authDevicePopulation = `-- name: AuthDevicePopulation :one
 SELECT
-    count(*) FILTER (WHERE kind <> 'browser' OR EXISTS (
-        SELECT 1 FROM device_keys k WHERE k.device_id = d.id AND k.activated_at IS NOT NULL
-    )) AS enrolled,
-    count(*) FILTER (WHERE admin AND revoked_at IS NULL AND EXISTS (
+    count(*) FILTER (WHERE kind IN ('desktop', 'cli')) AS enrolled,
+    count(*) FILTER (WHERE admin AND kind <> 'mobile' AND revoked_at IS NULL AND EXISTS (
         SELECT 1 FROM device_keys k WHERE k.device_id = d.id AND k.state = 'active'
     )) AS admins
 FROM devices d WHERE account_id = $1
@@ -103,8 +101,9 @@ func (q *Queries) FindAuthDeviceKey(ctx context.Context, jkt string) (FindAuthDe
 }
 
 const insertAuthDevice = `-- name: InsertAuthDevice :exec
-INSERT INTO devices (id, account_id, name, kind, installation_id, browser_binding_sha256, admin, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO devices (
+    id, account_id, name, kind, installation_id, browser_binding_sha256, admin, last_seen_at, platform, model
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type InsertAuthDeviceParams struct {
@@ -116,6 +115,8 @@ type InsertAuthDeviceParams struct {
 	BrowserBindingSha256 []byte
 	Admin                bool
 	LastSeenAt           pgtype.Timestamptz
+	Platform             pgtype.Text
+	Model                pgtype.Text
 }
 
 func (q *Queries) InsertAuthDevice(ctx context.Context, arg InsertAuthDeviceParams) error {
@@ -128,6 +129,8 @@ func (q *Queries) InsertAuthDevice(ctx context.Context, arg InsertAuthDevicePara
 		arg.BrowserBindingSha256,
 		arg.Admin,
 		arg.LastSeenAt,
+		arg.Platform,
+		arg.Model,
 	)
 	return err
 }
@@ -195,7 +198,7 @@ func (q *Queries) InsertAuthDeviceSession(ctx context.Context, arg InsertAuthDev
 }
 
 const promoteRecoveredAdmin = `-- name: PromoteRecoveredAdmin :exec
-UPDATE devices SET admin = true WHERE id = $1 AND revoked_at IS NULL
+UPDATE devices SET admin = true WHERE id = $1 AND revoked_at IS NULL AND kind IN ('desktop', 'cli')
 `
 
 func (q *Queries) PromoteRecoveredAdmin(ctx context.Context, id string) error {
@@ -204,7 +207,8 @@ func (q *Queries) PromoteRecoveredAdmin(ctx context.Context, id string) error {
 }
 
 const readAuthDeviceSession = `-- name: ReadAuthDeviceSession :one
-SELECT s.id, s.account_id, s.device_id, s.jkt, s.refresh_token_sha256, s.provider, s.created_at, s.last_used_at, s.rotated_at, s.revoked_at, a.state AS account_state, a.security_epoch, d.admin, d.revoked_at AS device_revoked_at, k.state AS key_state
+SELECT s.id, s.account_id, s.device_id, s.jkt, s.refresh_token_sha256, s.provider, s.created_at, s.last_used_at, s.rotated_at, s.revoked_at, a.state AS account_state, a.security_epoch, d.admin, d.revoked_at AS device_revoked_at, k.state AS key_state,
+    d.kind AS device_kind, d.last_fresh_auth_at
 FROM device_sessions s
 JOIN accounts a ON a.id = s.account_id
 JOIN devices d ON d.id = s.device_id AND d.account_id = s.account_id
@@ -233,6 +237,8 @@ type ReadAuthDeviceSessionRow struct {
 	Admin              bool
 	DeviceRevokedAt    pgtype.Timestamptz
 	KeyState           string
+	DeviceKind         string
+	LastFreshAuthAt    pgtype.Timestamptz
 }
 
 func (q *Queries) ReadAuthDeviceSession(ctx context.Context, arg ReadAuthDeviceSessionParams) (ReadAuthDeviceSessionRow, error) {
@@ -254,6 +260,8 @@ func (q *Queries) ReadAuthDeviceSession(ctx context.Context, arg ReadAuthDeviceS
 		&i.Admin,
 		&i.DeviceRevokedAt,
 		&i.KeyState,
+		&i.DeviceKind,
+		&i.LastFreshAuthAt,
 	)
 	return i, err
 }

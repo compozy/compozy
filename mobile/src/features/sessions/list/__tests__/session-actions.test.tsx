@@ -1,0 +1,336 @@
+// Invariant: a verb shows only when the session can take it, asks before it ends work, and puts the
+// old state back when the computer refuses it (Business Rule 18c). Owning layer: the menu and the
+// verbs of a session.
+import { renderHook } from "@testing-library/react-native";
+import { Alert } from "react-native";
+
+import { ComputerApiError } from "@/data/api-error";
+import type { CompozyDataSource } from "@/data/data-source";
+import { DataSourceProvider } from "@/data/data-source-context";
+import { fixtureLabelCatalog } from "@/data/fixture-session-details";
+import { fixtureSessionSummary, fixtureStudioSessions } from "@/data/fixture-sessions";
+import { fixtureComputersByStatus, minutesAgo } from "@/data/fixtures";
+import type { SessionRef, SessionsApi, SessionSummary } from "@/data/sessions";
+
+import { actionFailureReason } from "../session-action-failure";
+import { sessionChangesStoreFor, withChanges } from "../session-changes-store";
+import { forkSession } from "../session-fork";
+import { labelChange, labelSections, toggledLabels } from "../session-labels-model";
+import { formatReturnTime, laterPresetTime } from "../session-later-times";
+import { sessionMenu, sessionSwipes } from "../session-menu";
+import { sessionNoticeStoreFor } from "../session-notice-store";
+import { sessionKey } from "../session-threads";
+import { useSessionActions } from "../use-session-actions";
+
+const mockLock = { available: true, confirm: jest.fn(async () => true) };
+const mockRouter = { push: jest.fn() };
+let mockKeys = 0;
+
+jest.mock("@/features/lock/app-lock-provider", () => ({ useAppLock: () => mockLock }));
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
+jest.mock("expo-crypto", () => ({ randomUUID: () => `key_${(mockKeys += 1)}` }));
+
+const session = (change: Partial<SessionSummary> = {}) =>
+  fixtureSessionSummary({
+    id: "ses_1",
+    name: "Fix the report",
+    state: "stopped",
+    updated_at: minutesAgo(5),
+    ...change,
+  });
+const child = session({ id: "ses_2", name: "Check the totals", tree_parent_session_id: "ses_1" });
+const ref: SessionRef = {
+  computerId: "cmp_studio",
+  workspaceId: "ws_platform",
+  sessionId: "ses_1",
+};
+const refusal = (status: number, code: string | null = null, message = "The disk is full.") =>
+  new ComputerApiError({ status, code, message });
+
+/** Taps the button with this text in the next alerts, in order. */
+function answer(...texts: string[]) {
+  return jest.spyOn(Alert, "alert").mockImplementation((_title, _text, buttons = []) => {
+    if (buttons.length === 0) return;
+    const text = texts.shift();
+    const button = buttons.find(item => item.text === text);
+    if (!button) throw new Error(`The alert has no button "${text}".`);
+    button.onPress?.();
+  });
+}
+
+async function setup(patch: Partial<SessionsApi> = {}, children: SessionSummary[] = []) {
+  const api = {
+    descendants: jest.fn(async () => children),
+    setPinned: jest.fn(async () => session()),
+    archive: jest.fn(async () => session()),
+    unarchive: jest.fn(async () => session()),
+    remove: jest.fn(async () => undefined),
+    ...patch,
+  };
+  const sessions = api as unknown as SessionsApi;
+  const { result } = await renderHook(() => useSessionActions(), {
+    wrapper: ({ children: content }) => (
+      <DataSourceProvider value={{ sessions } as CompozyDataSource}>{content}</DataSourceProvider>
+    ),
+  });
+  const run = result.current;
+  const notice = () => sessionNoticeStoreFor(sessions).getSnapshot();
+  const changes = () => sessionChangesStoreFor(sessions).getSnapshot();
+  return { api, run, notice, changes };
+}
+
+beforeEach(() => {
+  mockLock.available = true;
+  mockLock.confirm.mockClear().mockResolvedValue(true);
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+describe("sessionMenu", () => {
+  const actions = (item: SessionSummary, live = true) =>
+    sessionMenu(item, live, "en")
+      .flat()
+      .map(({ action }) => action);
+
+  it("Should leave only the verbs of the phone while the computer is offline", () => {
+    const [refund] = fixtureStudioSessions;
+    expect(actions(refund!, false)).toEqual([
+      "open",
+      "copy-title",
+      "copy-branch",
+      "share-pull-request",
+    ]);
+  });
+
+  it("Should offer labels only on a top session", () => {
+    expect(actions(session())).toContain("labels");
+    expect(actions(child)).not.toContain("labels");
+  });
+
+  it("Should offer the way back for a pinned, a Later, and an archived session", () => {
+    expect(actions(session({ pinned_at: minutesAgo(1) }))).toEqual(
+      expect.arrayContaining(["unpin", "later"])
+    );
+    const parked = actions(session({ later: { parked_at: minutesAgo(1), pending_messages: 0 } }));
+    expect(parked).toContain("resume");
+    expect(parked).not.toContain("later");
+    const archived = actions(session({ archived_at: minutesAgo(1) }));
+    expect(archived).toContain("unarchive");
+    expect(archived).not.toContain("fork");
+    expect(archived).not.toContain("archive");
+  });
+
+  it("Should not end a working subagent or an always-on session", () => {
+    const subagent = session({
+      state: "active",
+      turn_running: true,
+      lineage: { spawn_role: "subagent" } as SessionSummary["lineage"],
+    });
+    expect(actions(subagent)).not.toContain("archive");
+    const alwaysOn = session({ instance_summary: {} as SessionSummary["instance_summary"] });
+    expect(actions(alwaysOn)).toEqual(["open", "labels", "pin", "copy-title"]);
+  });
+
+  it("Should say that the archive stops a live session, and offer both on a swipe", () => {
+    const menu = sessionMenu(session({ state: "active" }), true, "en");
+    expect(menu.flat().find(({ action }) => action === "archive")?.label).toBe(
+      "Stop and archive session"
+    );
+    const { leading, trailing } = sessionSwipes(menu);
+    expect(leading.map(({ action }) => action)).toEqual(["pin"]);
+    expect(trailing.map(({ action }) => action)).toEqual(["stop", "archive"]);
+  });
+});
+
+describe("useSessionActions", () => {
+  it("Should show a pin at once and take it back when the computer refuses it", async () => {
+    const alert = answer();
+    let refuse: (cause: unknown) => void = () => undefined;
+    const setPinned = () =>
+      new Promise<SessionSummary>((_resolve, reject) => {
+        refuse = reject;
+      });
+    const { run, changes } = await setup({ setPinned });
+    const done = run("pin", { ref, session: session() });
+    expect(changes().get(sessionKey(ref))?.kind).toBe("pinned");
+
+    refuse(refusal(500));
+    await expect(done).resolves.toBe(false);
+    expect(changes().size).toBe(0);
+    expect(alert).toHaveBeenCalledWith("Couldn't pin the session", "The disk is full.");
+  });
+
+  it("Should keep the reason of the computer, and ask for another try without one", () => {
+    expect(actionFailureReason(refusal(500), "pt-BR")).toBe("The disk is full.");
+    expect(actionFailureReason(refusal(500, null, ""), "pt-BR")).toBe("Tente de novo.");
+  });
+
+  it("Should archive a quiet session without a question, and undo it", async () => {
+    const alert = answer();
+    const { api, run, notice } = await setup();
+    await expect(run("archive", { ref, session: session() })).resolves.toBe(true);
+    expect(alert).not.toHaveBeenCalled();
+    expect(api.archive).toHaveBeenCalledWith(ref, { stop: false, withChildren: false });
+    expect(notice()).toMatchObject({ kind: "archived", count: 1 });
+
+    notice()!.onUndo!();
+    expect(api.unarchive).toHaveBeenCalledWith(ref);
+  });
+
+  it("Should ask before an archive stops work", async () => {
+    const working = session({ state: "active", turn_running: true });
+    answer("Cancel", "Stop and archive");
+    const { api, run } = await setup();
+    await expect(run("archive", { ref, session: working })).resolves.toBe(false);
+    expect(api.archive).not.toHaveBeenCalled();
+
+    await expect(run("archive", { ref, session: working })).resolves.toBe(true);
+    expect(api.archive).toHaveBeenCalledWith(ref, { stop: true, withChildren: false });
+  });
+
+  it("Should ask to stop a session that the phone took for a stopped one", async () => {
+    answer("Stop and archive");
+    const archive = jest
+      .fn(async () => session())
+      .mockRejectedValueOnce(refusal(409, "session_archive_requires_stopped"));
+    const { run, notice } = await setup({ archive });
+    await expect(run("archive", { ref, session: session() })).resolves.toBe(true);
+    expect(archive).toHaveBeenLastCalledWith(ref, { stop: true, withChildren: false });
+    expect(notice()).toMatchObject({ kind: "archived", count: 1 });
+  });
+
+  it("Should archive the child sessions only when the user says so", async () => {
+    answer("Archive this session only", "Also archive 1 child session");
+    const { api, run, notice } = await setup({}, [child]);
+    await run("archive", { ref, session: session() });
+    expect(api.archive).toHaveBeenLastCalledWith(ref, { stop: false, withChildren: false });
+
+    await run("archive", { ref, session: session() });
+    expect(api.archive).toHaveBeenLastCalledWith(ref, { stop: true, withChildren: true });
+    expect(notice()).toMatchObject({ kind: "archived", count: 2 });
+  });
+
+  it("Should delete only after the question and the check of the phone", async () => {
+    const alert = answer("Cancel", "Delete", "Delete", "Delete");
+    const { api, run } = await setup();
+    const target = { ref, session: session() };
+    await expect(run("delete", target)).resolves.toBe(false);
+    expect(mockLock.confirm).not.toHaveBeenCalled();
+
+    mockLock.confirm.mockResolvedValueOnce(false);
+    await expect(run("delete", target)).resolves.toBe(false);
+    mockLock.available = false;
+    const unlocked = await setup();
+    await expect(unlocked.run("delete", target)).resolves.toBe(false);
+    expect(alert).toHaveBeenLastCalledWith(
+      "Couldn't delete the session",
+      "Set a screen lock on this phone to delete a session."
+    );
+    expect(api.remove).not.toHaveBeenCalled();
+    expect(unlocked.api.remove).not.toHaveBeenCalled();
+
+    await expect(run("delete", target)).resolves.toBe(true);
+    expect(mockLock.confirm).toHaveBeenLastCalledWith("Delete this session", { always: true });
+    expect(api.remove).toHaveBeenCalledWith(ref, { withChildren: false });
+  });
+});
+
+describe("withChanges", () => {
+  it("Should take an archived parent off the list and keep it over its child", () => {
+    const entry = {
+      computer: fixtureComputersByStatus.online,
+      sessions: [session(), child],
+      live: true,
+      nextCursor: null,
+    };
+    const at = minutesAgo(0);
+    const [archived] = withChanges([entry], new Map([[sessionKey(ref), { kind: "archived", at }]]));
+    expect(archived!.sessions).toEqual([child]);
+    expect(archived!.ancestors).toEqual([{ ...session(), archived_at: at }]);
+    const [deleted] = withChanges([entry], new Map([[sessionKey(ref), { kind: "deleted" }]]));
+    expect(deleted).toMatchObject({ sessions: [child], ancestors: [] });
+  });
+});
+
+describe("forkSession", () => {
+  it("Should keep the identity of a fork until the computer answers", async () => {
+    const keys: string[] = [];
+    const fork = jest.fn<ReturnType<SessionsApi["fork"]>, Parameters<SessionsApi["fork"]>>(
+      async (_ref, { idempotencyKey }) => {
+        keys.push(idempotencyKey);
+        if (keys.length === 1) throw refusal(0);
+        return { ...ref, sessionId: "ses_fork" };
+      }
+    );
+    const api = { fork } as unknown as SessionsApi;
+    await expect(forkSession(api, ref)).rejects.toThrow();
+    const [again, second] = await Promise.all([forkSession(api, ref), forkSession(api, ref)]);
+    expect(again?.sessionId).toBe("ses_fork");
+    // A second tap during the call does nothing.
+    expect(second).toBeNull();
+    expect(keys[1]).toBe(keys[0]);
+
+    await forkSession(api, ref);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+});
+
+describe("session labels", () => {
+  const named = (name: string) => fixtureLabelCatalog.labels.find(label => label.name === name)!;
+  const urgent = named("Urgent");
+  const high = named("High");
+  const release = named("Release");
+
+  it("Should replace the label of a single group and keep the others", () => {
+    const before = new Set([urgent.id, release.id]);
+    const next = toggledLabels(fixtureLabelCatalog, before, high);
+    expect([...next].sort()).toEqual([high.id, release.id].sort());
+    const assigned = {
+      root_id: "ses_1",
+      revision: "root-3",
+      catalog_revision: fixtureLabelCatalog.revision,
+      label_ids: [...before],
+    };
+    expect(labelChange(fixtureLabelCatalog, assigned, next)).toEqual({
+      expected_revision: "root-3",
+      catalog_revision: fixtureLabelCatalog.revision,
+      add: [high.id],
+      remove: [urgent.id],
+    });
+    expect(toggledLabels(fixtureLabelCatalog, before, urgent)).toEqual(new Set([release.id]));
+  });
+
+  it("Should show an archived label only while the session has it", () => {
+    const labels = fixtureLabelCatalog.labels.map(label =>
+      label === release ? { ...label, archived: true } : label
+    );
+    const titles = (assigned: string[]) =>
+      labelSections({ ...fixtureLabelCatalog, labels }, new Set(assigned), "", "en").map(
+        ({ title }) => title
+      );
+    expect(titles([])).toEqual(["Priority", "Area"]);
+    expect(titles([release.id])).toEqual(["Priority", "Area", "Ungrouped"]);
+  });
+});
+
+describe("laterPresetTime", () => {
+  // Local time, as the user reads it. December 21, 2026 is a Monday.
+  const monday = new Date(2026, 11, 21, 14, 10);
+
+  it.each([
+    ["three-hours", new Date(2026, 11, 21, 17, 30)],
+    ["tomorrow", new Date(2026, 11, 22, 9, 0)],
+    ["monday", new Date(2026, 11, 28, 9, 0)],
+    ["two-weeks", new Date(2027, 0, 4, 9, 0)],
+  ] as const)("Should offer %s as the desktop does", (preset, time) => {
+    expect(laterPresetTime(preset, monday)).toEqual(time);
+  });
+
+  it("Should write the return time as each language does", () => {
+    const at = laterPresetTime("tomorrow", monday);
+    expect(formatReturnTime(at, "en")).toMatch(/^Tue, Dec 22, 9:00\sAM$/);
+    expect(formatReturnTime(at, "pt-BR")).toMatch(/^ter\., 22 de dez\., 0?9:00$/);
+  });
+});

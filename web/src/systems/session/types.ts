@@ -1,3 +1,11 @@
+import type {
+  AgentEventPayload,
+  CompozyPermissionData,
+  SessionCompactionItemData,
+  SessionReportData,
+  ToolMetadata,
+  ToolUseResult,
+} from "@compozy/client-core";
 import type { components } from "@compozy/client";
 import type { UIMessage as AIUIMessage } from "ai";
 
@@ -230,131 +238,6 @@ export type ClarificationPending = ClarificationsResponse["clarifications"][numb
 export type AnswerClarificationBody = OperationRequestBody<"answerSessionClarification">;
 export type AnswerClarificationResult = OperationResponse<"answerSessionClarification", 200>;
 export type ToolArtifactPage = OperationResponse<"readToolArtifact", 200>;
-export type ToolArtifactRef = ToolArtifactPage["artifact"];
-
-export interface ToolUseResult {
-  stdout?: string;
-  stderr?: string;
-  filePath?: string;
-  content?: string;
-  structuredPatch?: unknown[];
-  error?: string;
-  preview?: string;
-  truncated?: boolean;
-  artifacts?: ToolArtifactRef[];
-  rawOutput?: unknown;
-}
-
-export interface TokenUsagePayload {
-  meta?: Record<string, unknown>;
-  sequence?: number;
-  turn_id?: string;
-  input_tokens?: number;
-  output_tokens?: number;
-  total_tokens?: number;
-  thought_tokens?: number;
-  cache_read_tokens?: number;
-  cache_write_tokens?: number;
-  context_used?: number;
-  context_size?: number;
-  cost_amount?: number;
-  cost_currency?: string;
-  timestamp?: string;
-}
-
-export interface RuntimeActivityPayload {
-  turn_id?: string;
-  turn_source?: string;
-  turn_started_at?: string | null;
-  deadline_at?: string | null;
-  last_activity_at?: string | null;
-  last_activity_kind?: string;
-  last_activity_detail?: string;
-  current_tool?: string;
-  tool_call_id?: string;
-  last_progress_at?: string | null;
-  iteration_current?: number;
-  iteration_max?: number;
-  idle_seconds?: number;
-  elapsed_ms: number;
-  elapsed_seconds?: number;
-}
-
-export interface PromptDeliveryPayload {
-  turn_id: string;
-  sent_at: string;
-  estimate: string;
-  /** `null` when the delivery sent no sections (a literal maintenance prompt). */
-  spans: Array<{
-    key: string;
-    kind: string;
-    bytes: number;
-    tokens?: number | null;
-    delivery?: string;
-    name?: string;
-    unchanged?: boolean;
-    startup_dedup?: boolean;
-    hook_modified?: boolean;
-  }> | null;
-}
-
-export interface AgentEventPayload extends ToolMetadata {
-  provider_tool_call_id?: string;
-  original_denial_actor?: string;
-  type: string;
-  session_id?: string;
-  turn_id?: string;
-  message_id?: string;
-  request_id?: string;
-  timestamp?: string;
-  text?: string;
-  title?: string;
-  tool_call_id?: string;
-  stop_reason?: string;
-  action?: string;
-  resource?: string;
-  decision?: string;
-  /** Who settled a permission ask: `operator`, `timeout`, `policy`, `rule`, `repeat_denied`, … */
-  resolved_by?: string;
-  error?: string;
-  failure?: SessionFailurePayload;
-  provider_error?: ProviderErrorDiagnosticPayload | null;
-  usage?: TokenUsagePayload;
-  delivery?: PromptDeliveryPayload;
-  runtime?: RuntimeActivityPayload;
-  marker?: TranscriptMarkerPayload;
-  goal?: GoalPromptMeta;
-  raw?: unknown;
-}
-
-export interface CompozyPermissionData extends AgentEventPayload {
-  request_id: string;
-  raw?: Record<string, unknown>;
-}
-
-/**
- * One observed agent compaction, carried by a `data-compozy-compaction` transcript
- * part (`internal/transcript/projection_compaction.go`). `status` is
- * `in_progress | completed | failed | cancelled` or a vendor value passed through
- * verbatim; the item updates in place under the same `compaction_id`.
- */
-export interface SessionReportData {
-  report_id: string;
-  instance_id: string;
-  kind: string;
-  payload: unknown;
-  created_at: string;
-}
-
-export interface SessionCompactionItemData {
-  kind: "compaction";
-  compaction_id: string;
-  status: string;
-  summary?: string;
-  error?: string;
-  started_at: string;
-  ended_at?: string;
-}
 
 export interface SessionDataParts extends Record<string, unknown> {
   "compozy-event": AgentEventPayload;
@@ -390,20 +273,6 @@ export interface UIMessageDiff {
   removals?: number;
 }
 
-export interface ToolMetadata {
-  canonicalToolId?: string;
-  toolCategory?: string;
-  toolKind?: string;
-  mcpServer?: string;
-  mcpTool?: string;
-  toolTarget?: string;
-  toolVisibility?: string;
-  toolOutcome?: string;
-  parentToolCallId?: string;
-  toolIdentityStrength?: number;
-  toolPresentation?: { source: string; label?: string; preview?: string };
-}
-
 export interface UIMessage extends ToolMetadata {
   id: string;
   role: UIMessageRole;
@@ -418,20 +287,6 @@ export interface UIMessage extends ToolMetadata {
   isStreaming?: boolean;
   diff?: UIMessageDiff;
   timestamp: number;
-}
-
-export interface PermissionRequest {
-  requestId: string;
-  timestamp?: string;
-  /** Stable runtime identity when the permission originated from a CompozyOS native tool. */
-  toolId?: string;
-  toolName: string;
-  toolInput: Record<string, unknown>;
-  action: string;
-  resource: string;
-  supportedDecisions?: string[];
-  turnId?: string;
-  toolCallId?: string;
 }
 
 /*

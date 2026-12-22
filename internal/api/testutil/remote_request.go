@@ -19,6 +19,17 @@ import (
 // RemoteRequestContext admits a device through the same scope checks as the remote router.
 func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Context {
 	t.Helper()
+	return remoteRequestContext(t, remoteproto.DeviceKindDesktop, scopes...)
+}
+
+// MobileRemoteRequestContext admits a phone, so the mobile operation gate applies.
+func MobileRemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Context {
+	t.Helper()
+	return remoteRequestContext(t, remoteproto.DeviceKindMobile, scopes...)
+}
+
+func remoteRequestContext(t *testing.T, kind remoteproto.DeviceKind, scopes ...remoteproto.Scope) context.Context {
+	t.Helper()
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -37,12 +48,19 @@ func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Con
 	const deviceID = "dev_member"
 	_, err = sessions.ApplySnapshot(ctx, remoteproto.SecuritySnapshot{
 		AccountID: identity.AccountID, SecurityEpoch: 7, Linked: true,
-		Devices: []remoteproto.SnapshotDevice{{DeviceID: deviceID, JKTs: []string{jkt}, Scopes: scopes}},
+		Devices: []remoteproto.SnapshotDevice{{
+			DeviceID: deviceID, JKTs: []string{jkt}, Kind: kind, Scopes: scopes,
+		}},
 	})
 	must(err)
+	// Phones connect only through the hosted route.
+	route, listener := remoteproto.RouteSSH, remotehost.ListenerTunnel
+	if kind == remoteproto.DeviceKindMobile {
+		route, listener = remoteproto.RouteCloud, remotehost.ListenerHosted
+	}
 	must(sessions.ApplyLease(ctx, remoteproto.EntitlementLease{
-		ComputerID: identity.ComputerID, AccountID: identity.AccountID, Plan: "free", Sequence: 1,
-		AllowedRoutes: []remoteproto.RouteKind{remoteproto.RouteDirect, remoteproto.RouteSSH},
+		ComputerID: identity.ComputerID, AccountID: identity.AccountID, Plan: "pro", Sequence: 1,
+		AllowedRoutes: []remoteproto.RouteKind{remoteproto.RouteDirect, remoteproto.RouteSSH, remoteproto.RouteCloud},
 		ValidUntil:    now.Add(remoteproto.LeaseTTL).Unix(), SecurityEpoch: 7,
 	}))
 	grant, err := signer.SignGrant(remoteproto.GrantClaims{
@@ -55,7 +73,7 @@ func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Con
 		SecurityEpoch: 7,
 		IssuedAt:      now.Unix(),
 		ExpiresAt:     now.Add(remoteproto.GrantTTL).Unix(),
-		Route:         remoteproto.RouteSSH,
+		Route:         route,
 		Scopes:        scopes,
 	})
 	must(err)
@@ -64,7 +82,7 @@ func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Con
 		url := "https://compozy-remote" + path
 		token, err := remoteproto.BuildDPoP(device, method, url, credential, now)
 		must(err)
-		return remotehost.DPoPProof{Token: token, Method: method, URL: url, Listener: remotehost.ListenerTunnel}
+		return remotehost.DPoPProof{Token: token, Method: method, URL: url, Listener: listener}
 	}
 	mint, err := sessions.Mint(
 		ctx,

@@ -4,6 +4,15 @@ package client
 
 import "time"
 
+// Badge is a daemon API value.
+type Badge string
+
+// BindSessionWorktreeRequest is a daemon API value.
+type BindSessionWorktreeRequest struct {
+	Worktree           string  `json:"worktree"`
+	ExpectedWorktreeID *string `json:"expected_worktree_id,omitempty"`
+}
+
 // BindingsConfig is a daemon API value.
 type BindingsConfig struct {
 	TopCenter    string `json:"top_center"`

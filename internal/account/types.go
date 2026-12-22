@@ -64,7 +64,7 @@ type Grace struct {
 
 type Store interface {
 	ReadInstallationAccount(context.Context) (Installation, error)
-	SaveInstallationAccount(context.Context, int64, Installation) error
+	SaveInstallationAccount(context.Context, int64, *Installation) error
 }
 
 type Cloud interface {

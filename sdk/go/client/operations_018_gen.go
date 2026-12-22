@@ -5,10 +5,49 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// GetOpenAPIDocument Get the running daemon's OpenAPI document
+func (c *Client) GetOpenAPIDocument(ctx context.Context, params GetOpenAPIDocumentParams) (*json.RawMessage, error) {
+	path := "/api/openapi.json"
+	headers := http.Header{}
+	if params.IfNoneMatch != nil {
+		headers.Set("If-None-Match", *params.IfNoneMatch)
+	}
+	if params.AcceptEncoding != nil {
+		headers.Set("Accept-Encoding", *params.AcceptEncoding)
+	}
+	var out json.RawMessage
+	if err := c.doContent(ctx, "GET", path, headers, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetPeerComputerMoveParams carries the path, query, and header parameters.
+type GetPeerComputerMoveParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// GetPeerComputerMove Computer move peer operation. Required scopes: sessions:operate Experimental: pin the exact SDK version.
+func (c *Client) GetPeerComputerMove(ctx context.Context, params GetPeerComputerMoveParams) (*Journal, error) {
+	path := "/api/session-moves/peer/{move_id}"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out Journal
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetPeerComputerMoveChainLocationParams carries the path, query, and header parameters.
+type GetPeerComputerMoveChainLocationParams struct {
+	MoveID string `url:"move_id"`
+}
 
 // GetPeerComputerMoveChainLocation Computer move peer operation. Required scopes: sessions:operate Experimental: pin the exact SDK version.
 func (c *Client) GetPeerComputerMoveChainLocation(ctx context.Context, params GetPeerComputerMoveChainLocationParams) (*ChainLocation, error) {
@@ -390,45 +429,4 @@ type GetSessionByIDParams struct {
 	SkipMcpSummary *bool   `url:"skip_mcp_summary"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
-}
-
-// GetSessionByID Get one session snapshot by id
-func (c *Client) GetSessionByID(ctx context.Context, params GetSessionByIDParams) (*SessionResponse, error) {
-	path := "/api/sessions/{session_id}"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.IncludeHealth != nil {
-		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
-	}
-	if params.SkipMcpSummary != nil {
-		query.Set("skip_mcp_summary", strconv.FormatBool(*params.SkipMcpSummary))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetSessionChangeContentsParams carries the path, query, and header parameters.
-type GetSessionChangeContentsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Scope       *string `url:"scope"`
-	Base        *string `url:"base"`
-	Revision    string  `url:"revision"`
-	Path        string  `url:"path"`
-	OldPath     *string `url:"old_path"`
-	Reveal      *bool   `url:"reveal"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

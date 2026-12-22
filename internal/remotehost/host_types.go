@@ -61,9 +61,12 @@ type Principal struct {
 	Scopes    map[remoteproto.Scope]bool
 	Route     remoteproto.RouteKind
 	Browser   bool
-	session   Session
-	epoch     uint64
-	proof     string
+	// Kind is read from the applied security snapshot on every request. A device missing
+	// from the snapshot, or listed with no kind, is mobile. It is never stored with the session.
+	Kind    remoteproto.DeviceKind
+	session Session
+	epoch   uint64
+	proof   string
 }
 
 type DPoPProof struct {

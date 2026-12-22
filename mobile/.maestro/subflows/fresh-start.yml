@@ -1,0 +1,9 @@
+# Starts the app as on a fresh install. The iOS Keychain outlives the app data, so it goes too.
+appId: ${MAESTRO_APP_ID}
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible: "Continue with Google"
+    timeout: 30000

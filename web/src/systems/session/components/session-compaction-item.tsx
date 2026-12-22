@@ -1,3 +1,4 @@
+import type { SessionCompactionItemData } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
@@ -6,7 +7,6 @@ import type { ReactNode } from "react";
 
 import { Disclosure, Marker, type MarkerTone, Spinner } from "@compozy/ui";
 
-import type { SessionCompactionItemData } from "../types";
 import { MessageMarkdown } from "./message-markdown";
 
 export interface SessionCompactionItemProps {

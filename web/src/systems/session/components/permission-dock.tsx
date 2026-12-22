@@ -1,4 +1,5 @@
 import * as m from "@compozy/i18n/messages/transcript_cards";
+import type { PermissionRequest } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
@@ -10,7 +11,6 @@ import {
 
 import { usePermissionDock } from "../hooks/use-permission-dock";
 import { useSession } from "../hooks/use-sessions";
-import type { PermissionRequest } from "../types";
 import { PermissionDockView } from "./permission-dock-view";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 

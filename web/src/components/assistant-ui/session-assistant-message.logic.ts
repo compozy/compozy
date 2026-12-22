@@ -5,15 +5,16 @@
 // back into one inline rhythm. Each durable message keeps its identity and
 // position.
 
-import { getLocale } from "@compozy/i18n";
-
-import { CLARIFY_EVENT_TYPE, parseClarifyEvent } from "@/systems/session/lib/clarify-event";
 import {
+  CLARIFY_EVENT_TYPE,
   isAgentEventPayload,
   normalizePermissionDecision,
+  parseClarifyEvent,
   permissionCancellationStatus,
   toPermissionRequest,
-} from "@/systems/session/lib/message-parts";
+} from "@compozy/client-core";
+import { getLocale } from "@compozy/i18n";
+
 import { terminalWaitingLead } from "@/systems/session/lib/permission-receipt-copy";
 import {
   sessionSendKey,

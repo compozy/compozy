@@ -1,0 +1,30 @@
+# Holds the live demo states (running turns, one permission request, one question) on the demo
+# computer. Install it with the steps in docs/runbooks/cloud/mobile-e2e-staging.md.
+# E2E-006 counts these two requests and then checks that none waits. So the Swarm walkthrough, which
+# asks a third question, is off, and an answered request comes back after 3 minutes.
+[Unit]
+Description=CompozyOS staging demo computer
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=compozy
+Group=compozy
+WorkingDirectory=/opt/compozy
+EnvironmentFile=/opt/compozy/infra/demo-computer/demo.env
+ExecStart=/opt/compozy/bin/demo-seed --home ${COMPOZY_HOME} --live --live-swarm=false --live-rearm-delay=3m
+# Live mode stops its daemon and restores the home's config, so only it gets the first signal.
+KillMode=mixed
+TimeoutStopSec=60
+Restart=always
+RestartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+Environment=HOME=/var/lib/compozy-demo-user
+StateDirectory=compozy-demo compozy-demo-user
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

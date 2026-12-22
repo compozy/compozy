@@ -6,6 +6,7 @@ import type {
   AccountProvider,
   AccountSessionSource,
   AccountStateFixture,
+  AccountSubscriptionSource,
   AccountTokenFixture,
   ApprovalState,
   DeviceKind,
@@ -63,12 +64,40 @@ function normalizeSource(source: string | null | undefined): AccountSessionSourc
   return "session";
 }
 
+function normalizeSubscriptionSource(
+  source: string | null | undefined
+): AccountSubscriptionSource | null {
+  switch (source) {
+    case "stripe":
+    case "complimentary":
+    case "apple":
+    case "google_play":
+      return source;
+    default:
+      return null;
+  }
+}
+
+/** Brand name of the app store that bills the subscription. Brand names have no translation. */
+export function subscriptionStoreName(
+  source: AccountSubscriptionSource | null | undefined
+): string | null {
+  switch (source) {
+    case "apple":
+      return "App Store";
+    case "google_play":
+      return "Google Play";
+    default:
+      return null;
+  }
+}
+
 function normalizePlan(plan: string | undefined): AccountPlan {
   return plan === "pro" ? "pro" : "free";
 }
 
 function normalizeDeviceKind(kind: string | undefined): DeviceKind {
-  if (kind === "browser" || kind === "cli" || kind === "desktop") return kind;
+  if (kind === "browser" || kind === "cli" || kind === "desktop" || kind === "mobile") return kind;
   return "desktop";
 }
 
@@ -137,12 +166,7 @@ export function toAccountView(
 ): AccountStateFixture {
   const plan = normalizePlan(status.plan);
   const subscription = status.subscription ?? null;
-  const subscriptionSource =
-    subscription?.source === "complimentary"
-      ? "complimentary"
-      : subscription?.source === "stripe"
-        ? "stripe"
-        : null;
+  const subscriptionSource = normalizeSubscriptionSource(subscription?.source);
   const subscriptionInterval =
     subscription?.interval === "year" || subscription?.interval === "month"
       ? subscription.interval
@@ -193,7 +217,7 @@ export const COMPOZY_SUPPORT_MAILTO = "mailto:support@compozy.com";
 const REFUND_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
 export interface AccountDeleteProInfo {
-  source: "stripe" | "complimentary";
+  source: AccountSubscriptionSource;
   interval: "year" | "month" | null;
   currentPeriodEnd: string | null;
   refundEligibleUntil: string | null;
@@ -237,6 +261,18 @@ export function describeDeleteAccountProImpact(
   now: Date = new Date(),
   locale = getLocale()
 ): AccountDeleteProImpact {
+  const store = subscriptionStoreName(subscription.source);
+  if (store) {
+    return {
+      heading: m.account_your_store_subscription_stays_active({ store }, { locale }),
+      periodLine: m.account_cancel_the_store_subscription_to_stop_payments({ store }, { locale }),
+      refundLine: null,
+      refundEligible: false,
+      confirmLabel: m.account_delete_account({}, { locale }),
+      showRefundPolicyLink: false,
+    };
+  }
+
   const heading = m.account_deleting_your_account_also_cancels_pro({}, { locale });
   const confirmLabel = m.account_delete_account_and_cancel_pro({}, { locale });
 
@@ -297,7 +333,7 @@ export function accountDeleteProInfoFromView(
 ): AccountDeleteProInfo | null {
   if (account.plan !== "pro") return null;
   return {
-    source: account.subscriptionSource === "complimentary" ? "complimentary" : "stripe",
+    source: account.subscriptionSource ?? "stripe",
     interval: account.subscriptionInterval ?? null,
     currentPeriodEnd: account.endsAt ?? account.renewsAt,
     refundEligibleUntil: account.refundEligibleUntil ?? null,
@@ -344,6 +380,7 @@ export function toAccountDeviceView(
     id: device.id,
     name: device.name,
     kind: normalizeDeviceKind(device.kind),
+    model: device.model?.trim() || undefined,
     admin: device.admin,
     thisDevice: device.this_device,
     lastSeenAt: device.last_seen_at,

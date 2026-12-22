@@ -1,0 +1,64 @@
+---
+id: ET-mobile-needs-you-answers
+area: ET
+title: Answer permission requests and questions from the phone
+persona: Iris
+journey: J-operate-from-phone
+expected: "The Needs you tab lists pending permission requests and questions from all online computers, oldest first, with a badge count. A permission card shows a title in plain words and the exact command or file change. For another tool it shows the complete input. When the input is missing, it says so and \"Allow once\" is not the main action. It says when a command cannot be undone. Up to three choices show, the rest are under \"More choices\", and every choice stays reachable. In an open session, the request takes the place of the composer and shows its position (\"1/2\") when more wait. An answer needs a biometric check when app lock is on and the last check is older than 1 minute. The first answer wins: a later answer shows \"Already answered on {device name}\", \"…on another device\", \"…on the computer\", or \"…by an agent\" from `resolved_by`, and expired or canceled requests show their copy. A double tap sends one decision."
+entry_points: Phone app Needs you tab and badge; permission card; question card; request dock of the session screen; GET …/interactions/{request_id}
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps: ET-web-session-permission-dock; ET-mobile-push-notifications
+---
+
+Preconditions:
+
+- An iPhone on iOS 17.4 or later and an Android phone on API 26 or later, each with a biometric
+  enrolled. Install the release candidate from TestFlight (iOS) and Play internal testing (Android).
+- A Compozy Pro account and a computer on the release under test with the hosted route on
+  (`compozy remote status --json` shows `cloud_route.state: ready`).
+- A source of permission requests and questions, and the other recipes that this walk names: see
+  [Shared walk setup](../journeys/J-operate-from-phone.md#shared-walk-setup).
+
+Walk (E2E-006, US-017–US-019, US-008.AC-2, Business Rule 24):
+
+1. Use the recipe "Requests on demand" for one permission request and one question. The **Needs
+   you** badge reads 2. The tab lists both, oldest first, with computer and session.
+2. Open the permission card. It shows a title in plain words and the exact command. "Allow once" and
+   the other main choices show, three at most. Tap **More choices**. Every other choice of the agent
+   shows, "Allow for session" included. Wait more than 1 minute, then select **Allow once**. Face ID
+   or fingerprint is asked. The card shows the decision and the session continues.
+3. Answer the question with a choice. Repeat with free text. The badge reads 0.
+   - Request a command that deletes files. The card says that it can't be undone.
+   - Open a session with two pending requests. The request is in the place of the composer and shows
+     "1/2". Answer it. The second one shows. Answer that one. The composer returns with the draft
+     that it had.
+   - Request a command longer than the card. **Show full command** opens all of it.
+   - Request a tool of an MCP server and a notebook edit. Each card shows all the arguments, not only
+     the name of the tool or the path.
+4. Trigger a request and answer it on the desktop first. The phone item leaves the list within 5
+   seconds. Tap the notification of that request, if it still shows: "Already answered on the
+   computer".
+5. Answer the same request from two phones at once. One wins. The other shows "Already answered on
+   {device name}" with the winner's phone name. The computer's
+   `GET …/interactions/{request_id}` returns `resolved_by: "device:<id>"`.
+6. Prompt an agent in another session to answer a request with `compozy__session_approve`: "Already
+   answered by an agent". With a real provider, wait more than 5 minutes: "This request expired."
+   Cancel the turn: "This request was canceled."
+7. Double tap a choice. The computer records one decision.
+8. Stop one computer with pending items. Its items hide and "{computer} is offline. Items there may
+   need you." shows.
+9. Keep a notification for more than 24 hours after its request is resolved, then tap it: "This
+   request is no longer available."
+
+QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not walked. The walk
+needs a TestFlight build and a Play internal testing build from the release candidate, the staging
+or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
+app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
+The UI parity round of the same date replaced the inline transcript cards with the request dock and
+added **More choices**. On 2026-12-22 the card changed to show the complete input of each tool.

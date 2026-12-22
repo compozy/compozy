@@ -10,6 +10,68 @@ import (
 	"strings"
 )
 
+// InvokeSessionCommandParams carries the path, query, and header parameters.
+type InvokeSessionCommandParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Name        string  `url:"name"`
+	Profile     *string `url:"profile"`
+}
+
+// InvokeSessionCommand Invoke one advertised agent command in a session
+func (c *Client) InvokeSessionCommand(ctx context.Context, params InvokeSessionCommandParams, body SessionCommandInvokeRequest) (*SessionCommandInvokeResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionCommandInvokeResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// InvokeSessionPanelActionParams carries the path, query, and header parameters.
+type InvokeSessionPanelActionParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Panel       string  `url:"panel"`
+	Profile     *string `url:"profile"`
+}
+
+// InvokeSessionPanelAction Run a session panel action Experimental: pin the exact SDK version.
+func (c *Client) InvokeSessionPanelAction(ctx context.Context, params InvokeSessionPanelActionParams, body PanelActionRequest) (*PanelActionResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/actions"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{panel}", url.PathEscape(params.Panel))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out PanelActionResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// InvokeToolParams carries the path, query, and header parameters.
+type InvokeToolParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
 // InvokeToolFrame preserves each response payload; select its variant using the event name or HTTP status.
 type InvokeToolFrame struct {
 	Raw        json.RawMessage
@@ -382,63 +444,4 @@ func (c *Client) ListAgentSkillInstallConflicts(ctx context.Context, params List
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListAgentSkillReviewsParams carries the path, query, and header parameters.
-type ListAgentSkillReviewsParams struct {
-	InstanceID *string `url:"instance_id"`
-	Workspace  *string `url:"workspace"`
-	State      *string `url:"state"`
-	Kind       *string `url:"kind"`
-	DecidedVia *string `url:"decided_via"`
-	Cursor     *string `url:"cursor"`
-	Limit      *int    `url:"limit"`
-	Profile    *string `url:"profile"`
-}
-
-// ListAgentSkillReviews List agent skill reviews (experimental)
-func (c *Client) ListAgentSkillReviews(ctx context.Context, params ListAgentSkillReviewsParams) (*AgentSkillReviewsResponse, error) {
-	path := "/api/agent-skill-reviews"
-	query := url.Values{}
-	if params.InstanceID != nil {
-		query.Set("instance_id", *params.InstanceID)
-	}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if params.Kind != nil {
-		query.Set("kind", *params.Kind)
-	}
-	if params.DecidedVia != nil {
-		query.Set("decided_via", *params.DecidedVia)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentSkillReviewsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentSoulHistoryParams carries the path, query, and header parameters.
-type ListAgentSoulHistoryParams struct {
-	Name        string  `url:"name"`
-	WorkspaceID *string `url:"workspace_id"`
-	Limit       *int    `url:"limit"`
-	Cursor      *string `url:"cursor"`
-	Profile     *string `url:"profile"`
 }

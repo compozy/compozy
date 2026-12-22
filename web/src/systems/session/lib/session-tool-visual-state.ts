@@ -1,4 +1,4 @@
-import type { ToolMetadata } from "../types";
+import type { ToolMetadata } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_tools";
 // Tool visual hierarchy (ADR-009): a tool row communicates exactly two axes —

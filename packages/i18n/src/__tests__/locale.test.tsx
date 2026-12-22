@@ -9,6 +9,8 @@ import {
   baseLocale,
   getLocale,
   getLocalePreference,
+  getSystemLocale,
+  installLocaleDevice,
   installLocaleRuntime,
   isLocale,
   isLocalePreference,
@@ -143,6 +145,40 @@ describe("Device language", () => {
     languages.mockReturnValue(["en"]);
     window.dispatchEvent(new Event("languagechange"));
     expect(document.documentElement.lang).toBe("pt-BR");
+  });
+
+  it("Should use English when the device reports no language", () => {
+    vi.spyOn(window.navigator, "languages", "get").mockReturnValue([]);
+    vi.spyOn(window.navigator, "language", "get").mockReturnValue(undefined as unknown as string);
+    expect(getSystemLocale()).toBe("en");
+  });
+
+  it("Should take the choice, the languages and their changes from an installed device", () => {
+    setLocalePreference("en");
+    let stored: string | null = null;
+    let languages = ["pt-BR"];
+    let changed = () => undefined as void;
+    dispose = installLocaleDevice({
+      read: () => stored,
+      write: value => {
+        stored = value;
+      },
+      languages: () => languages,
+      subscribe: listener => {
+        changed = listener;
+        return () => undefined;
+      },
+    });
+    expect(getLocalePreference()).toBe("system");
+    expect(getLocale()).toBe("pt-BR");
+    languages = ["en-US"];
+    changed();
+    expect(getLocale()).toBe("en");
+    setLocalePreference("pt-BR");
+    expect(stored).toBe("pt-BR");
+    expect(getSystemLocale()).toBe("en");
+    // The choice of the phone never reaches the browser storage.
+    expect(localStorage.getItem(localePreferenceKey)).toBe("en");
   });
 
   it("Should keep a selection in memory when the device denies storage", () => {

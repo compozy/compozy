@@ -180,8 +180,14 @@ func assertOperatorTerminalProcessCompleted(t *testing.T, host daemonAccountFixt
 
 func registerOperatorWorkspace(t *testing.T, host daemonAccountFixture, root string) string {
 	t.Helper()
+	return registerNamedWorkspace(t, host, root, "Remote operator project")
+}
+
+// registerNamedWorkspace adds one more workspace to a host, which refuses a repeated name.
+func registerNamedWorkspace(t *testing.T, host daemonAccountFixture, root, name string) string {
+	t.Helper()
 	reply := host.uds(t, http.MethodPost, "/api/workspaces", contract.CreateWorkspaceRequest{
-		RootDir: root, Name: "Remote operator project",
+		RootDir: root, Name: name,
 	})
 	reply.expect(t, http.StatusCreated, "workspace")
 	return authJSON[contract.WorkspaceResponse](t, reply).Workspace.ID

@@ -123,6 +123,18 @@ type SessionRuntimeSelectionManager interface {
 	ClearRuntimeSelection(ctx context.Context, id string, expectedRevision int64) (*session.Info, error)
 }
 
+// SessionRestrictedRuntimeManager selects runtimes for callers that never see or send ACP options.
+// A change keeps the session's options and never drops one that limits its permissions.
+type SessionRestrictedRuntimeManager interface {
+	SetRestrictedRuntimeSelection(
+		ctx context.Context,
+		id string,
+		selection session.RuntimeSelection,
+		expectedRevision int64,
+	) (*session.Info, error)
+	ClearRestrictedRuntimeSelection(ctx context.Context, id string, expectedRevision int64) (*session.Info, error)
+}
+
 // SessionCatalog exposes daemon-owned session catalog operations that must not
 // create a second live session authority.
 type SessionCatalog interface {

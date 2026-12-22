@@ -191,6 +191,9 @@
           "state": {
             "type": "string"
           },
+          "store_subscription_active": {
+            "type": "string"
+          },
           "subscription_cancelled": {
             "type": "boolean"
           }
@@ -217,7 +220,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "model": {
+            "type": "string"
+          },
           "name": {
+            "type": "string"
+          },
+          "platform": {
             "type": "string"
           },
           "this_device": {
@@ -600,6 +609,9 @@
           },
           "interval": {
             "nullable": true,
+            "type": "string"
+          },
+          "manage": {
             "type": "string"
           },
           "refund_eligible_until": {
@@ -7236,6 +7248,14 @@
           "resolved_answer": {
             "type": "string"
           },
+          "resolved_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "resolved_by": {
+            "type": "string"
+          },
           "text": {
             "type": "string"
           }
@@ -12760,6 +12780,9 @@
             ]
           },
           "error": {
+            "type": "string"
+          },
+          "field": {
             "type": "string"
           },
           "provider_error": {
@@ -25884,6 +25907,151 @@
         ],
         "type": "object"
       },
+      "MobileAgentOption": {
+        "properties": {
+          "appearance": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "default": {
+            "type": "boolean"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "default",
+          "display_name",
+          "name"
+        ],
+        "type": "object"
+      },
+      "MobileRuntimeModelOption": {
+        "properties": {
+          "default_reasoning_effort": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reasoning_efforts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "speeds": {
+            "items": {
+              "enum": [
+                "normal",
+                "fast"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "display_name",
+          "id",
+          "reasoning_efforts",
+          "speeds"
+        ],
+        "type": "object"
+      },
+      "MobileRuntimeOptionsResponse": {
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/MobileRuntimeProviderOption"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "providers"
+        ],
+        "type": "object"
+      },
+      "MobileRuntimeProviderOption": {
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/MobileRuntimeModelOption"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "display_name",
+          "id",
+          "models"
+        ],
+        "type": "object"
+      },
+      "MobileSessionOptionsResponse": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/MobileAgentOption"
+            },
+            "type": "array"
+          },
+          "workspaces": {
+            "items": {
+              "$ref": "#/components/schemas/MobileWorkspaceOption"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "agents",
+          "workspaces"
+        ],
+        "type": "object"
+      },
+      "MobileWorkspaceOption": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "ModelCatalogCostPayload": {
         "properties": {
           "cache_read_per_million": {
@@ -29999,6 +30167,9 @@
           "mode": {
             "type": "string"
           },
+          "multiple": {
+            "type": "boolean"
+          },
           "provider_request_id": {
             "type": "string"
           },
@@ -32229,6 +32400,112 @@
         ],
         "type": "object"
       },
+      "PushError": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "PushStatus": {
+        "properties": {
+          "backlog": {
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "last_error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PushError"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "last_event_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "last_platform": {
+            "type": "string"
+          },
+          "last_stage": {
+            "type": "string"
+          },
+          "preview": {
+            "type": "string"
+          },
+          "recipients": {
+            "type": "integer"
+          },
+          "unattested": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "backlog",
+          "enabled",
+          "last_error",
+          "last_event_at",
+          "preview",
+          "recipients",
+          "unattested"
+        ],
+        "type": "object"
+      },
+      "PushTestOutcome": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "preview": {
+            "type": "string"
+          },
+          "preview_reason": {
+            "type": "string"
+          },
+          "provider_code": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "stage"
+        ],
+        "type": "object"
+      },
       "PutLoopAnnotationsRequest": {
         "properties": {
           "annotations": {
@@ -32961,9 +33238,15 @@
           "id": {
             "type": "string"
           },
+          "kind": {
+            "type": "string"
+          },
           "last_seen_at": {
             "format": "date-time",
             "nullable": true,
+            "type": "string"
+          },
+          "model": {
             "type": "string"
           },
           "name": {
@@ -32971,6 +33254,9 @@
           },
           "pending_approval": {
             "type": "boolean"
+          },
+          "platform": {
+            "type": "string"
           },
           "scopes": {
             "items": {
@@ -32982,6 +33268,7 @@
         "required": [
           "admin",
           "id",
+          "kind",
           "last_seen_at",
           "name",
           "pending_approval",
@@ -33066,6 +33353,32 @@
         },
         "type": "object"
       },
+      "RemotePushTestRequest": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RemotePushTestResponse": {
+        "properties": {
+          "event_id": {
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/PushTestOutcome"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "event_id",
+          "results"
+        ],
+        "type": "object"
+      },
       "RemoteStatusResponse": {
         "properties": {
           "cloud_route": {
@@ -33101,6 +33414,19 @@
           },
           "name": {
             "type": "string"
+          },
+          "push": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PushStatus"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "require_device_approval": {
             "type": "boolean"
@@ -36043,6 +36369,14 @@
           "request_id": {
             "type": "string"
           },
+          "resolved_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "resolved_by": {
+            "type": "string"
+          },
           "resolved_decision": {
             "type": "string"
           }
@@ -38116,6 +38450,9 @@
           "error": {
             "type": "string"
           },
+          "field": {
+            "type": "string"
+          },
           "provider_error": {
             "type": "string"
           },
@@ -39520,6 +39857,52 @@
           "pending_skill_reviews_count",
           "state",
           "unread_failures_count"
+        ],
+        "type": "object"
+      },
+      "SessionInteractionOutcomeResponse": {
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "request": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PendingInteractionPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "resolved_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "resolved_by": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "request_id",
+          "status"
         ],
         "type": "object"
       },
@@ -41358,6 +41741,9 @@
             ]
           },
           "error": {
+            "type": "string"
+          },
+          "field": {
             "type": "string"
           },
           "message": {
@@ -44197,6 +44583,8 @@
               "browser.login_requested",
               "browser.tab_opened",
               "browser.tab_closed",
+              "remote.push.sent",
+              "remote.push.failed",
               "agent.instance.proposal.picked",
               "loop.execution.enqueued",
               "loop.execution.pre_claim",
@@ -83144,6 +83532,8 @@
                 "browser.login_requested",
                 "browser.tab_opened",
                 "browser.tab_closed",
+                "remote.push.sent",
+                "remote.push.failed",
                 "agent.instance.proposal.picked",
                 "loop.execution.enqueued",
                 "loop.execution.pre_claim",
@@ -86050,6 +86440,138 @@
           "migration-notices"
         ],
         "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/mobile/runtime-options": {
+      "get": {
+        "operationId": "getMobileRuntimeOptions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileRuntimeOptionsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Model catalog unavailable"
+          }
+        },
+        "summary": "List the providers and models a phone can select for a session",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/mobile/session-options": {
+      "get": {
+        "operationId": "getMobileSessionOptions",
+        "parameters": [
+          {
+            "description": "Registered workspace whose agents to list. Without it the list has the global agents",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileSessionOptionsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid workspace configuration"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "List the workspaces and agents a phone can pick for a new session",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
         "x-compozy-transports": [
           "http",
           "uds"
@@ -90761,6 +91283,132 @@
           }
         },
         "summary": "Link this computer from the local daemon",
+        "tags": [
+          "remote"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/remote/push/test": {
+      "post": {
+        "operationId": "testRemotePush",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemotePushTestRequest"
+              }
+            }
+          },
+          "description": "JSON request body"
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemotePushTestResponse"
+                }
+              }
+            },
+            "description": "Push service result for each phone"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Compozy Cloud is unreachable"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Send a test notification to the phones of this account",
         "tags": [
           "remote"
         ],
@@ -119518,6 +120166,8 @@
                 "browser.login_requested",
                 "browser.tab_opened",
                 "browser.tab_closed",
+                "remote.push.sent",
+                "remote.push.failed",
                 "agent.instance.proposal.picked",
                 "loop.execution.enqueued",
                 "loop.execution.pre_claim",
@@ -131210,6 +131860,117 @@
           }
         },
         "summary": "List pending session interactions",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions/{request_id}": {
+      "get": {
+        "operationId": "getSessionInteraction",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Provider request id or interaction id",
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInteractionOutcomeResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent identity is denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session not found, or interaction_not_found for an unknown request or one settled more than 24 hours ago"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session attention is unavailable"
+          }
+        },
+        "summary": "Get the stored outcome of one session interaction",
         "tags": [
           "sessions"
         ],

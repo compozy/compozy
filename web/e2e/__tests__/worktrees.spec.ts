@@ -10,7 +10,7 @@ import { sessionWindowSelectors, type SessionWindowSelectors } from "../fixtures
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted } from "../fixtures/workspace";
 import { createWorktreeRepo, type WorktreeRepoFixture } from "../fixtures/worktree-repo";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 /**
  * Worktree lifecycle against a real daemon and real git. The API is used only to

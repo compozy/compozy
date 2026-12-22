@@ -7,7 +7,7 @@ import { getLocale } from "@compozy/i18n";
  * while the icon set, emoji set, and suggested swatches are supplied by whoever
  * mounts it.
  */
-import { formatHexColor, parseHexColor } from "./contrast";
+import { formatHexColor, parseHexColor } from "@compozy/client-core/identity";
 
 export type SymbolKind = "icon" | "emoji";
 

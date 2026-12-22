@@ -18,4 +18,12 @@ type AccountComputer struct {
 	SigningJWK     *JWK       `json:"signing_jwk,omitempty"`
 	SigningKID     string     `json:"signing_kid,omitempty"`
 	HostedHostname string     `json:"hosted_hostname,omitempty"`
+
+	// The cloud sets these fields only in the list that a phone reads.
+	LastSeenAt time.Time `json:"last_seen_at,omitzero"`
+	// Capabilities is what the computer reported on its last control link. An empty list means
+	// that the computer cannot take phones yet.
+	Capabilities []string `json:"capabilities,omitzero"`
+	// PhoneAccessAllowed reports whether the device rules of the computer admit the calling phone.
+	PhoneAccessAllowed *bool `json:"phone_access_allowed,omitzero"`
 }

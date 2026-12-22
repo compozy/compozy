@@ -1,4 +1,4 @@
-import type { ToolMetadata } from "../types";
+import type { ToolMetadata } from "@compozy/client-core";
 export type SessionTimelinePart =
   | SessionTimelineTextPart
   | SessionTimelineReasoningPart

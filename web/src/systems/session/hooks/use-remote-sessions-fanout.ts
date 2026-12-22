@@ -1,15 +1,17 @@
+import {
+  COMPUTER_SESSION_PAGE_LIMIT,
+  mergeSessionPages,
+  type ComputerSessionPageInput,
+  type MergedSessionRow,
+} from "@compozy/client-core";
 import { QueryClient, QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext } from "react";
 
 import {
-  COMPUTER_SESSION_PAGE_LIMIT,
   iconKindForPlatform,
-  mergeSessionPages,
   normalizeComputerPlatform,
   useComputers,
   type ComputerPayload,
-  type ComputerSessionPageInput,
-  type MergedSessionRow,
   type ScopedComputerFailureItem,
 } from "@/systems/computers";
 
@@ -94,7 +96,7 @@ function projectRemoteFanout(
       name: row.computerName,
       platform,
       iconKind: iconKindForPlatform(platform),
-      offline: row.offline,
+      offline: row.stale,
     };
     computerBySessionId.set(
       sessionRowKey({ computerId: row.computerId, sessionId: row.session.id }),

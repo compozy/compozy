@@ -348,6 +348,9 @@ type DevServerInfo struct {
 // DeviceID is a daemon API value.
 type DeviceID string
 
+// DeviceKind is a daemon API value.
+type DeviceKind string
+
 // Diagnostic is a daemon API value.
 type Diagnostic struct {
 	Code    string `json:"code"`
@@ -441,10 +444,4 @@ type DoctorPayload struct {
 	Status        string               `json:"status"`
 	Summary       DoctorSummaryPayload `json:"summary"`
 	Items         []DiagnosticItem     `json:"items"`
-}
-
-// DoctorSummaryPayload is a daemon API value.
-type DoctorSummaryPayload struct {
-	Total            int            `json:"total"`
-	CountsBySeverity map[string]int `json:"counts_by_severity"`
 }

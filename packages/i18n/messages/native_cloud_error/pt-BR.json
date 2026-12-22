@@ -31,6 +31,7 @@
     "native_cloud_error_reauth_token_revoked": "O token desta conta foi revogado.",
     "native_cloud_error_billing_invalid_request": "Escolha a cobrança mensal ou anual.",
     "native_cloud_error_already_pro": "Você já tem o Pro.",
+    "native_cloud_error_store_pending": "Há uma compra em andamento no app do CompozyOS. Tente de novo em 15 minutos.",
     "native_cloud_error_cloud_unavailable": "O Compozy Cloud está temporariamente indisponível.",
     "native_cloud_error_billing_unauthorized": "Entre para gerenciar a cobrança.",
     "native_cloud_error_checkout_pending": "Estamos confirmando seu pagamento.",
@@ -39,5 +40,6 @@
     "native_cloud_error_control_invalid_request": "Solicitação inválida.",
     "native_cloud_error_control_unauthorized": "É necessário entrar.",
     "native_cloud_error_account_admin_required": "Esta ação exige um dispositivo autorizado para administração.",
-    "native_cloud_error_admin_resource_changed": "Este recurso mudou. Atualize a conta e confirme novamente."
+    "native_cloud_error_admin_resource_changed": "Este recurso mudou. Atualize a conta e confirme novamente.",
+    "native_cloud_error_apple_token_invalid": "Não foi possível entrar com a Apple. Tente novamente."
 }

@@ -1,11 +1,10 @@
+import type { AlignedDiffLine } from "@compozy/client-core";
 import * as tools from "@compozy/i18n/messages/transcript_tools";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { CopyIconButton, ToolCallRow, DiffCard, type DiffCardLine } from "@compozy/ui";
 import { ChevronsUpDown } from "@compozy/ui/icons";
 import { useState } from "react";
-
-import type { AlignedDiffLine } from "../../lib/tool-diff-stat";
 
 /** Lines a collapsed diff shows before "Show full diff". */
 const COLLAPSED_LINES = 12;

@@ -1,0 +1,63 @@
+import type { Meta, StoryObj } from "@storybook/react-native";
+
+import { FIXTURE_NOW } from "@/data/fixtures";
+import { fixtureRequests } from "@/data/needs-you-fixtures";
+import { TabScreenFrame } from "@/gallery/screen-frames";
+
+import type { RequestLookup } from "./needs-you-store";
+import { RequestScreen } from "./request-screen";
+import { OTHER_DEVICE, answeredBy, storyEntry, waitingCount } from "./story-entries";
+
+const noop = () => undefined;
+
+function outcomeOf(question: boolean, answer: string): RequestLookup {
+  const phase = answeredBy(OTHER_DEVICE, answer);
+  if (phase.kind !== "settled") throw new Error("The story needs an outcome.");
+  return { status: "outcome", state: phase.state, question };
+}
+
+/** The screen that a notification opens for one request. */
+const meta = {
+  title: "Screens/Request",
+  component: RequestScreen,
+  args: {
+    lookup: { status: "found", entry: storyEntry(fixtureRequests.command) },
+    now: FIXTURE_NOW,
+    onRetry: noop,
+    onDecide: noop,
+    onAnswer: noop,
+  },
+  parameters: { gallery: "screen" },
+  decorators: [
+    (Story, { args: { lookup } }) => (
+      <TabScreenFrame
+        title="Request"
+        tab="needs-you"
+        needsYouCount={lookup.status === "found" ? waitingCount([lookup.entry]) : 0}
+      >
+        <Story />
+      </TabScreenFrame>
+    ),
+  ],
+} satisfies Meta<typeof RequestScreen>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Waiting: Story = {};
+
+export const Loading: Story = { args: { lookup: { status: "loading" } } };
+
+export const AlreadyAllowed: Story = { args: { lookup: outcomeOf(false, "allow-once") } };
+
+export const AlreadyAnswered: Story = { args: { lookup: outcomeOf(true, "Above the amount") } };
+
+export const Expired: Story = {
+  args: { lookup: { status: "outcome", state: { kind: "expired" }, question: false } },
+};
+
+export const NoLongerAvailable: Story = {
+  args: { lookup: { status: "outcome", state: { kind: "unavailable" }, question: false } },
+};
+
+export const CannotLoad: Story = { args: { lookup: { status: "unreachable" } } };

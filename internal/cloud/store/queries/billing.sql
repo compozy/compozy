@@ -18,7 +18,7 @@ INSERT INTO subscriptions (
     id, account_id, source, stripe_customer_id, status, price_id, interval, current_period_end,
     cancel_at_period_end, last_payment_at, ends_at, last_invoice_id, refundable_payment, stripe_synced_at, updated_at
 ) VALUES (
-    sqlc.arg(id), sqlc.arg(account_id), 'stripe', sqlc.narg(stripe_customer_id), sqlc.arg(status), sqlc.narg(price_id),
+    sqlc.arg(id), sqlc.arg(account_id)::text, 'stripe', sqlc.narg(stripe_customer_id), sqlc.arg(status), sqlc.narg(price_id),
     sqlc.narg(interval), sqlc.narg(current_period_end), sqlc.arg(cancel_at_period_end), sqlc.narg(last_payment_at),
     sqlc.narg(ends_at), sqlc.narg(last_invoice_id), sqlc.arg(refundable_payment), sqlc.arg(as_of), sqlc.arg(as_of)
 )
@@ -43,7 +43,7 @@ SELECT EXISTS (SELECT 1 FROM subscriptions WHERE id = sqlc.arg(id) AND source = 
   AND (stripe_synced_at IS NULL OR stripe_synced_at <= sqlc.arg(cutoff)::timestamptz));
 
 -- name: ExpiredComplimentaryAccounts :many
-SELECT DISTINCT s.account_id FROM subscriptions s
+SELECT DISTINCT a.id AS account_id FROM subscriptions s
 JOIN accounts a ON a.id = s.account_id
 WHERE s.source = 'complimentary' AND s.ends_at <= sqlc.arg(as_of)::timestamptz AND a.state = 'active'
   AND (a.billing_reconciled_at IS NULL OR s.ends_at > a.billing_reconciled_at);
@@ -58,8 +58,8 @@ WHERE a.id = sqlc.arg(account_id) AND a.state = 'active'
   );
 
 -- name: EndComplimentarySubscriptions :exec
-UPDATE subscriptions SET ends_at = $2, updated_at = $2
-WHERE account_id = $1 AND source = 'complimentary' AND ends_at > $2;
+UPDATE subscriptions SET ends_at = sqlc.arg(ends_at), updated_at = sqlc.arg(ends_at)
+WHERE account_id = sqlc.arg(account_id)::text AND source = 'complimentary' AND ends_at > sqlc.arg(ends_at);
 
 -- name: SetHostedPlanRetention :execrows
 UPDATE tunnels t SET delete_after = sqlc.narg(delete_after)

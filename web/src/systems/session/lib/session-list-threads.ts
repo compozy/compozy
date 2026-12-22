@@ -1,6 +1,7 @@
+import type { SessionAgentLabelOf } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import type { SessionPayload } from "../types";
-import { getSessionDisplayTitle, type SessionAgentLabelOf } from "./session-display-title";
+import { getSessionDisplayTitle } from "./session-display-title";
 import {
   activeChildSessionsFirst,
   buildSessionTree,

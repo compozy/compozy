@@ -1,0 +1,9 @@
+# Workspace of the app E2E flows. Each file in flows/ is one E2E case. Tags select the platform:
+# `ios` flows run on every pull request, `android` flows run each night.
+flows:
+  - "flows/*"
+platform:
+  ios:
+    disableAnimations: true
+  android:
+    disableAnimations: true

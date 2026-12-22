@@ -1,0 +1,84 @@
+import * as m from "@compozy/i18n/messages/mobile_details";
+import { useLocale } from "@compozy/i18n/react";
+import { useMemo } from "react";
+
+import type { SessionRef, SessionSummary } from "@/data/sessions";
+import { useComputers } from "@/features/computers/use-computers";
+import { useNow } from "@/lib/use-now";
+
+import { computerListAccess, staleLabelOf } from "../list/session-list-model";
+import { sessionMenu, type SessionAction } from "../list/session-menu";
+import type { SessionTarget } from "../list/session-sheet-routes";
+import { useSessionActions } from "../list/use-session-actions";
+import { useSessionsList } from "../list/use-sessions-list";
+import type { SessionStore } from "../session-store";
+
+/** After these verbs, the session has no place on the screen. */
+const CLOSES: ReadonlySet<SessionAction> = new Set(["archive", "delete"]);
+
+const NO_SESSIONS: readonly SessionSummary[] = [];
+
+interface OpenSessionInput {
+  session: SessionRef;
+  store: SessionStore;
+  summary: SessionSummary | null;
+  /** Leaves the session after it was archived or deleted. */
+  onClosed(): void;
+}
+
+/**
+ * The verbs of an open session, for its header and its details sheet. The menu and the calls are
+ * the ones of the session list, so a verb has one owner.
+ */
+export function useOpenSessionActions({ session, store, summary, onClosed }: OpenSessionInput) {
+  const { state: computers } = useComputers();
+  const { state: list } = useSessionsList();
+  const run = useSessionActions();
+  const now = useNow();
+  const locale = useLocale();
+  const { computerId, workspaceId, sessionId } = session;
+
+  const snapshot =
+    computers.status === "ready"
+      ? computers.snapshots.find(({ computer }) => computer.id === computerId)
+      : undefined;
+  const computerName = snapshot?.computer.name || m.mobile_details_your_computer({}, { locale });
+  const live = snapshot !== undefined && computerListAccess(snapshot) === "live";
+  /** The words of the session list for a computer that does not answer. Null while it does. */
+  const staleLabel = snapshot ? staleLabelOf({ computer: snapshot, live }, now, locale) : null;
+  const listed =
+    (list.status === "ready" &&
+      list.computers.find(({ computer }) => computer.computer.id === computerId)?.sessions) ||
+    NO_SESSIONS;
+
+  const target = useMemo<SessionTarget | null>(() => {
+    if (!summary) return null;
+    // Only the list read carries the labels.
+    const labels = listed.find(({ id }) => id === sessionId)?.session_labels;
+    return {
+      ref: { computerId, workspaceId, sessionId },
+      session: { ...summary, session_labels: summary.session_labels ?? labels },
+    };
+  }, [summary, listed, computerId, workspaceId, sessionId]);
+
+  const act = async (action: SessionAction) => {
+    if (!target || action === "open") return;
+    const closes = CLOSES.has(action);
+    // The computer then answers "not found", and the screen must not show that as an error.
+    if (closes) store.setLeaving(true);
+    const done = await run(action, target);
+    if (closes && done) return onClosed();
+    if (closes) store.setLeaving(false);
+    store.refresh();
+  };
+
+  return {
+    computerName,
+    live,
+    staleLabel,
+    listed,
+    target,
+    verbs: target ? sessionMenu(target.session, live, locale) : [],
+    onAction: (action: SessionAction) => void act(action),
+  };
+}

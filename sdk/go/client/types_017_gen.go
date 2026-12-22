@@ -52,6 +52,51 @@ type MigrationSummary struct {
 // MissingPolicy is a daemon API value.
 type MissingPolicy string
 
+// MobileAgentOption is a daemon API value.
+type MobileAgentOption struct {
+	Name            string         `json:"name"`
+	DisplayName     string         `json:"display_name"`
+	Appearance      map[string]any `json:"appearance,omitempty"`
+	Provider        string         `json:"provider,omitempty"`
+	Model           string         `json:"model,omitempty"`
+	ReasoningEffort Effort         `json:"reasoning_effort,omitempty"`
+	Default         bool           `json:"default"`
+}
+
+// MobileRuntimeModelOption is a daemon API value.
+type MobileRuntimeModelOption struct {
+	ID                     string   `json:"id"`
+	DisplayName            string   `json:"display_name"`
+	ReasoningEfforts       []Effort `json:"reasoning_efforts"`
+	DefaultReasoningEffort Effort   `json:"default_reasoning_effort,omitempty"`
+	Speeds                 []Speed  `json:"speeds"`
+}
+
+// MobileRuntimeOptionsResponse is a daemon API value.
+type MobileRuntimeOptionsResponse struct {
+	Providers []MobileRuntimeProviderOption `json:"providers"`
+}
+
+// MobileRuntimeProviderOption is a daemon API value.
+type MobileRuntimeProviderOption struct {
+	ID          string                     `json:"id"`
+	DisplayName string                     `json:"display_name"`
+	Models      []MobileRuntimeModelOption `json:"models"`
+}
+
+// MobileSessionOptionsResponse is a daemon API value.
+type MobileSessionOptionsResponse struct {
+	Workspaces []MobileWorkspaceOption `json:"workspaces"`
+	Agents     []MobileAgentOption     `json:"agents"`
+}
+
+// MobileWorkspaceOption is a daemon API value.
+type MobileWorkspaceOption struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+}
+
 // ModelCatalogCostPayload is a daemon API value.
 type ModelCatalogCostPayload struct {
 	InputPerMillion      *float64 `json:"input_per_million,omitempty"`
@@ -392,53 +437,3 @@ type NodeKind string
 
 // NodeState is a daemon API value.
 type NodeState string
-
-// NodeType is a daemon API value.
-type NodeType string
-
-const (
-	NodeTypeCard      NodeType = "card"
-	NodeTypeStack     NodeType = "stack"
-	NodeTypeText      NodeType = "text"
-	NodeTypeMarkdown  NodeType = "markdown"
-	NodeTypeBadge     NodeType = "badge"
-	NodeTypeMetadata  NodeType = "metadata"
-	NodeTypeTable     NodeType = "table"
-	NodeTypeStat      NodeType = "stat"
-	NodeTypeProgress  NodeType = "progress"
-	NodeTypeImage     NodeType = "image"
-	NodeTypeActions   NodeType = "actions"
-	NodeTypeChart     NodeType = "chart"
-	NodeTypeBreakdown NodeType = "breakdown"
-	NodeTypeList      NodeType = "list"
-	NodeTypeTimeline  NodeType = "timeline"
-	NodeTypeGallery   NodeType = "gallery"
-	NodeTypeDraft     NodeType = "draft"
-	NodeTypeSources   NodeType = "sources"
-	NodeTypeChoice    NodeType = "choice"
-)
-
-// NodeUsage is a daemon API value.
-type NodeUsage struct {
-	Tokens int64 `json:"tokens"`
-}
-
-// OTelSignalStatusPayload is a daemon API value.
-type OTelSignalStatusPayload struct {
-	Enabled        bool      `json:"enabled"`
-	LastExportAt   time.Time `json:"last_export_at,omitzero"`
-	LastErrorClass string    `json:"last_error_class,omitempty"`
-	FailedExports  int64     `json:"failed_exports"`
-}
-
-// OTelStatusPayload is a daemon API value.
-type OTelStatusPayload struct {
-	State              string                  `json:"state"`
-	Protocol           string                  `json:"protocol,omitempty"`
-	EndpointHost       string                  `json:"endpoint_host,omitempty"`
-	SampleRatio        float64                 `json:"sample_ratio"`
-	ForwardToProviders bool                    `json:"forward_to_providers"`
-	Traces             OTelSignalStatusPayload `json:"traces"`
-	Metrics            OTelSignalStatusPayload `json:"metrics"`
-	DroppedSpans       int64                   `json:"dropped_spans"`
-}

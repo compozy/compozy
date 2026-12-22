@@ -1,21 +1,19 @@
 // Share the transcript's projection without importing the session window and panel host.
-import { type Locale } from "@compozy/i18n";
 import {
   deriveToolRowStatus,
   hasToolInput,
   isAgentEventPayload,
   resolveToolResult,
-} from "@/systems/session/lib/message-parts";
+  transcriptPageFromResponse,
+} from "@compozy/client-core";
+import { type Locale } from "@compozy/i18n";
 import { isProviderFailureMarker } from "@/systems/session/lib/provider-error";
 import { toThreadMessageLikes } from "@/systems/session/lib/session-thread-repository";
 import type {
   SessionTimelinePart,
   SessionTimelineToolPart,
 } from "@/systems/session/lib/session-timeline-parts";
-import {
-  flattenTranscriptMessages,
-  transcriptPageFromResponse,
-} from "@/systems/session/lib/session-transcript-query";
+import { flattenTranscriptMessages } from "@/systems/session/lib/session-transcript-query";
 import {
   deriveTurnOutcomes,
   type SessionTurnOutcomes,

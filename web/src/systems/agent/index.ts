@@ -367,9 +367,9 @@ export {
 } from "./hooks/use-agent-identity-view";
 export type { AgentIdentityScope } from "./lib/agent-identity-context";
 export { AgentIdentityProvider } from "./components/agent-identity-provider";
+export { agentAvatarAppearance, humanizeAgentSlug } from "@compozy/client-core/identity";
 export {
   agentIdentityOf,
-  humanizeAgentSlug,
   resolveAgentIdentity,
   type AgentIdentity,
   type AgentIdentitySource,
@@ -394,7 +394,6 @@ export {
   agentNextWakeLine,
   agentInstancePausedUnattended,
   GLOBAL_SCOPE,
-  agentAvatarAppearance,
   agentInstanceAvatarState,
   agentInstanceBinding,
   alwaysOnMainInstance,

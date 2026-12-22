@@ -83,6 +83,11 @@ func TestMockAgentInitializeAdvertisesFixtureCapabilities(t *testing.T) {
 			want:    true,
 		},
 		{
+			name:    "Should advertise image input when the fixture enables it",
+			fixture: acpmock.AgentFixture{Name: "with-images", PromptImages: true},
+			want:    true,
+		},
+		{
 			name: "Should advertise missing load support when the fixture disables it",
 			fixture: acpmock.AgentFixture{
 				Name:        "no-load",
@@ -110,6 +115,9 @@ func TestMockAgentInitializeAdvertisesFixtureCapabilities(t *testing.T) {
 					got,
 					tc.fixture.EmbeddedContext,
 				)
+			}
+			if got := response.AgentCapabilities.PromptCapabilities.Image; got != tc.fixture.PromptImages {
+				t.Fatalf("Initialize().PromptCapabilities.Image = %v, want %v", got, tc.fixture.PromptImages)
 			}
 		})
 	}

@@ -7,7 +7,12 @@ import { describe, expect, it } from "vitest";
 import { encode } from "uqr";
 
 import { THEMES, readToken, type Theme } from "../../../__tests__/token-source";
-import { contrastRatio, parseHexColor, relativeLuminance, type Rgb } from "../../../lib/contrast";
+import {
+  contrastRatio,
+  parseHexColor,
+  relativeLuminance,
+  type Rgb,
+} from "@compozy/client-core/identity";
 import { QrCode } from "../qr-code";
 
 // Pairing links carry their artifact in the fragment, which is what the product

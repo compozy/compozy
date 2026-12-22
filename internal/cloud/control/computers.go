@@ -235,7 +235,7 @@ func (s *Service) ListComputers(ctx context.Context, principal DevicePrincipal) 
 	err := s.deviceTransaction(
 		ctx,
 		principal,
-		func(q *store.Queries, account store.ControlAccount, _ store.ControlDevice) error {
+		func(q *store.Queries, account store.ControlAccount, device store.ControlDevice) error {
 			now := s.config.Now()
 			tier, err := s.reconcilePlan(ctx, q, account.ID, now)
 			if err != nil {
@@ -247,7 +247,13 @@ func (s *Service) ListComputers(ctx context.Context, principal DevicePrincipal) 
 			}
 			computers = make([]Computer, 0, len(rows))
 			for _, row := range rows {
-				computers = append(computers, computerView(row, now))
+				view := computerView(row, now)
+				if deviceKind(device) == remoteproto.DeviceKindMobile {
+					if err := addPhoneFields(ctx, q, &view, row, device); err != nil {
+						return err
+					}
+				}
+				computers = append(computers, view)
 			}
 			if tier == plan.Pro {
 				return s.attachHostedRoutes(ctx, q, account.ID, now, computers)

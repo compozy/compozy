@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/cloud/auth"
@@ -24,6 +25,10 @@ const (
 )
 
 func loadCloudAuth(getenv func(string) string, environment, issuer string) (*auth.Config, error) {
+	google, err := loadGoogleEndpoints(getenv, issuer)
+	if err != nil {
+		return nil, err
+	}
 	names := []string{
 		envGoogleID, envGoogleSecret, envGitHubID, envGitHubSecret, envTurnstileSite, envTurnstileKey, envPKCEKey,
 	}
@@ -45,9 +50,19 @@ func loadCloudAuth(getenv func(string) string, environment, issuer string) (*aut
 	if err != nil || len(key) != 32 {
 		return nil, fmt.Errorf("%s must be a base64url-encoded 32-byte key", envPKCEKey)
 	}
+	apple, err := loadApple(getenv)
+	if err != nil {
+		return nil, err
+	}
+	redirects, err := loadMobileRedirects(getenv)
+	if err != nil {
+		return nil, err
+	}
+	options := slices.Concat(google, apple)
 	oauth, err := auth.NewOAuth(
 		auth.OAuthClient{ID: settings[envGoogleID], Secret: settings[envGoogleSecret]},
 		auth.OAuthClient{ID: settings[envGitHubID], Secret: settings[envGitHubSecret]},
+		options...,
 	)
 	if err != nil {
 		return nil, err
@@ -68,5 +83,6 @@ func loadCloudAuth(getenv func(string) string, environment, issuer string) (*aut
 		OAuth: oauth, EncryptionKey: key, Turnstile: botCheck, TurnstileSiteKey: settings[envTurnstileSite],
 		TrustEdge: environment != development, HostedDomain: hostedDomain,
 		MonthlyPriceID: getenv("STRIPE_PRICE_PRO_MONTHLY"), AnnualPriceID: getenv("STRIPE_PRICE_PRO_ANNUAL"),
+		MobileRedirectURIs: redirects,
 	}, nil
 }

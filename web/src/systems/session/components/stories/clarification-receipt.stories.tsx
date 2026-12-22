@@ -1,3 +1,4 @@
+import type { ClarifyEventRequest, ClarifyEventView } from "@compozy/client-core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { CenteredSurface } from "@/storybook/story-layout";
@@ -6,7 +7,6 @@ import {
   exportSpecAnsweredEvent,
   exportSpecCanceledEvent,
 } from "@/systems/session/mocks/session-questionnaire-fixtures";
-import type { ClarifyEventRequest, ClarifyEventView } from "@/systems/session/lib/clarify-event";
 import { ClarificationReceipt } from "@/systems/session/components/clarification-receipt";
 
 const request: ClarifyEventRequest = {

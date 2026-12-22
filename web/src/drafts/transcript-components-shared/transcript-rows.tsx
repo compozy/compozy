@@ -2,6 +2,7 @@
  * Transcript tool rows, folded turns (Decision D1), and provenance-tagged operator turns.
  * Split from `session-transcript-frame.tsx` to keep every source file comfortably under 500 lines.
  */
+import type { ToolUseResult } from "@compozy/client-core";
 import { Clock3, Layers } from "@compozy/ui/icons";
 import { useState, type ReactNode } from "react";
 
@@ -16,7 +17,7 @@ import {
 
 import { ExpandedToolContent } from "@/systems/session/components/tool-renderers/expanded-tool-content";
 import { resolveToolDisplay, type ToolDisplay } from "@/systems/session/lib/tool-display";
-import type { ToolUseResult, UIMessage } from "@/systems/session/types";
+import type { UIMessage } from "@/systems/session/types";
 
 import { ExtensionMark } from "./extension-mark";
 

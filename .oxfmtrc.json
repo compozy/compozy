@@ -39,6 +39,9 @@
         ".compozy/tasks/**",
         "docs/**",
         "packages/launch-video/.agents/**",
-        "packages/launch-video/research/**"
+        "packages/launch-video/research/**",
+        "mobile/src/theme/tokens.generated.css",
+        "mobile/uniwind-types.d.ts",
+        "mobile/.rnstorybook/storybook.requires.ts"
     ]
 }

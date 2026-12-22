@@ -220,4 +220,12 @@ type hookRuntime interface {
 		context.Context,
 		hookspkg.SessionAttentionChangedPayload,
 	) (hookspkg.SessionAttentionChangedPayload, error)
+	DispatchRemotePushSent(
+		context.Context,
+		hookspkg.RemotePushPayload,
+	) (hookspkg.RemotePushPayload, error)
+	DispatchRemotePushFailed(
+		context.Context,
+		hookspkg.RemotePushPayload,
+	) (hookspkg.RemotePushPayload, error)
 }

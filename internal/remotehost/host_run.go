@@ -24,7 +24,9 @@ func (h *Host) start(ctx context.Context, cfg config.RemoteConfig, syncCloud boo
 	}
 	// #nosec G118 -- the run owns cancel until its listeners and workers have joined.
 	lifetime, cancel := context.WithCancel(h.ctx)
-	run := &hostRun{ctx: lifetime, cancel: cancel, authority: keys.ca, syncEndpoint: h.opts.SyncIngress}
+	run := &hostRun{
+		ctx: lifetime, cancel: cancel, authority: keys.ca, syncEndpoint: h.opts.SyncIngress, startedAt: h.opts.Now(),
+	}
 	run.setIngressConfig(cfg)
 	link := &controlLink{
 		cloud: h.cloud, id: identity.ComputerID, key: keys.signing, verifier: verifier,
@@ -173,6 +175,7 @@ func (h *Host) tickExpiry(run *hostRun) {
 	if hasLive {
 		run.sessions.expireLiveRequests()
 	}
+	h.warnUnconfirmedAccess(run)
 	if !leaseExpired {
 		return
 	}
@@ -180,6 +183,15 @@ func (h *Host) tickExpiry(run *hostRun) {
 	if err := run.sessions.expireLease(run.ctx); err != nil {
 		h.opts.Logger.Warn("Remote session expiry failed", "error", err)
 	}
+}
+
+// warnUnconfirmedAccess logs once when phone access becomes unconfirmed.
+func (h *Host) warnUnconfirmedAccess(run *hostRun) {
+	age, unconfirmed := run.sessions.unconfirmedPhoneAccess(run.startedAt)
+	if unconfirmed && !run.accessWarned {
+		h.opts.Logger.Warn("remotehost: mobile access unconfirmed", "snapshot_age", age)
+	}
+	run.accessWarned = unconfirmed
 }
 
 func (r *hostRun) expiryWorkPending() (hasLive bool, leaseExpired bool) {

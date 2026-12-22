@@ -1,0 +1,22 @@
+{
+    "name": "@compozy/client-core",
+    "version": "0.0.0",
+    "private": true,
+    "type": "module",
+    "sideEffects": false,
+    "exports": {
+        ".": "./src/index.ts",
+        "./identity": "./src/identity/index.ts"
+    },
+    "scripts": {
+        "typecheck": "tsrs --noEmit",
+        "test": "vitest run"
+    },
+    "dependencies": {
+        "@compozy/client": "workspace:*",
+        "zod": "4.6.7"
+    },
+    "devDependencies": {
+        "vitest": "5.1.2"
+    }
+}

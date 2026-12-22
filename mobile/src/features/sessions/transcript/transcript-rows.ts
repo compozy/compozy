@@ -1,0 +1,264 @@
+import type { PlanStep } from "./plan-model";
+import type { ToolCallView } from "./tool-call-model";
+import type { ChangedFile } from "./work-summary";
+
+export interface TranscriptAttachment {
+  id: string;
+  name: string;
+  width: number | null;
+  height: number | null;
+  isImage: boolean;
+}
+
+/** What happened to a message that reached a turn in progress. The view gives it its words. */
+export type SteerStatus =
+  | "waits-for-tool"
+  | "waits-for-turn"
+  | "delivered"
+  | "after-tool"
+  | "replaced-turn"
+  | "superseded"
+  | "from-queue";
+
+/** How a message reached a turn that was in progress. */
+export interface SteerNote {
+  status: SteerStatus;
+  /** Its place in the queue, when the computer recorded it. */
+  position: string | null;
+  kind: "steer" | "interrupt" | "queue";
+  /** A later message replaced this one. */
+  superseded: boolean;
+}
+
+export interface UserRow {
+  kind: "user";
+  key: string;
+  messageId: string;
+  text: string;
+  attachments: TranscriptAttachment[];
+  sentAt: number | null;
+  steer: SteerNote | null;
+  /** The card that sent the message for the user. */
+  via: string | null;
+}
+
+export interface TextRow {
+  kind: "text";
+  key: string;
+  text: string;
+}
+
+export interface ThoughtRow {
+  kind: "thought";
+  key: string;
+  text: string;
+  /** The agent thinks now. */
+  active: boolean;
+}
+
+export interface ToolRow {
+  kind: "tool";
+  key: string;
+  tool: ToolCallView;
+}
+
+/** Calls and thoughts that one line sums up. A tap opens them in order. */
+export interface WorkRow {
+  kind: "work";
+  key: string;
+  label: string;
+  /** The calls run now. */
+  live: boolean;
+  items: readonly (ToolRow | ThoughtRow)[];
+}
+
+export interface PlanRow {
+  kind: "plan";
+  key: string;
+  steps: PlanStep[];
+  /** The turn of the plan is in progress. */
+  live: boolean;
+}
+
+export interface ChangesRow {
+  kind: "changes";
+  key: string;
+  files: readonly ChangedFile[];
+}
+
+export interface SubagentView {
+  id: string;
+  title: string;
+  agentName: string;
+  model: string | null;
+  /** Null when the transcript does not say how the agent stands. */
+  state: "working" | "done" | "failed" | "stopped" | null;
+  calls: readonly ToolCallView[];
+}
+
+export interface SubagentsRow {
+  kind: "subagents";
+  key: string;
+  label: string;
+  live: boolean;
+  agents: readonly SubagentView[];
+}
+
+/** The work of a finished turn behind one line: "Worked for 2m 14s · Ran 6 commands". */
+export interface FoldRow {
+  kind: "fold";
+  key: string;
+  label: string;
+  rows: readonly TranscriptRow[];
+}
+
+/** How a turn ended when it did not finish. */
+export interface TurnEndRow {
+  kind: "turn-end";
+  key: string;
+  tone: "warning" | "destructive";
+  text: string;
+}
+
+export interface NoticeRow {
+  kind: "notice";
+  key: string;
+  tone: "error" | "warning" | "info";
+  text: string;
+  /** Equal notices in a row show once, with their number. */
+  count: number;
+  /** Names the event, so only equal neighbors join. */
+  event: string;
+}
+
+/** A line across the transcript for a change of the whole session. */
+export interface DividerRow {
+  kind: "divider";
+  key: string;
+  icon: "move" | "compaction" | "monitor" | "agent" | "origin";
+  tone: "default" | "error";
+  text: string;
+  /** Markdown behind the line, such as the summary of a compaction. */
+  detail: string | null;
+  busy: boolean;
+}
+
+/** A message between this session and another session or an automation. */
+export interface SessionMessageRow {
+  kind: "session-message";
+  key: string;
+  direction: "received" | "sent" | "reply" | "automated";
+  title: string;
+  agentName: string | null;
+  text: string;
+  /** Earlier messages of the same sender, oldest first. */
+  earlier: readonly string[];
+  /** Short facts: "Steered", "Reply requested", "Waiting for reply". */
+  facts: readonly string[];
+  failed: boolean;
+  busy: boolean;
+  /** Same sender, same group. */
+  sender: string;
+}
+
+/** What the user or a rule decided about a request of the agent. */
+export interface ReceiptRow {
+  kind: "receipt";
+  key: string;
+  allowed: boolean;
+  text: string;
+  /** The command or file of the request. */
+  subject: string | null;
+}
+
+/** Questions of the agent with the answers of the user. */
+export interface AnswerRow {
+  kind: "answer";
+  key: string;
+  items: readonly { id: string; question: string; answer: string | null }[];
+}
+
+/** A report that an always-on agent sent to the user. */
+export interface ReportRow {
+  kind: "report";
+  key: string;
+  title: string;
+  text: string;
+  proposals: readonly { title: string; text: string }[];
+}
+
+/** Copy, share, and quote for the answer above. */
+export interface ActionsRow {
+  kind: "actions";
+  key: string;
+  text: string;
+  sentAt: number | null;
+}
+
+/** One row of the transcript list. */
+export type TranscriptRow =
+  | UserRow
+  | TextRow
+  | ThoughtRow
+  | ToolRow
+  | WorkRow
+  | PlanRow
+  | ChangesRow
+  | SubagentsRow
+  | FoldRow
+  | TurnEndRow
+  | NoticeRow
+  | DividerRow
+  | SessionMessageRow
+  | ReceiptRow
+  | AnswerRow
+  | ReportRow
+  | ActionsRow;
+
+/** The rows that the list draws: an open fold puts its rows below its line. */
+export function visibleRows(
+  rows: readonly TranscriptRow[],
+  open: ReadonlySet<string>
+): TranscriptRow[] {
+  return rows.flatMap(row =>
+    row.kind === "fold" && open.has(row.key) ? [row, ...row.rows] : [row]
+  );
+}
+
+/** Work that runs now, so the reader already sees that the agent is busy. */
+export function isLiveRow(row: TranscriptRow): boolean {
+  switch (row.kind) {
+    case "tool":
+      return row.tool.state === "running";
+    case "thought":
+      return row.active;
+    case "work":
+    case "subagents":
+      return row.live;
+    case "divider":
+    case "session-message":
+      return row.busy;
+    default:
+      return false;
+  }
+}
+
+const NEWS: ReadonlySet<TranscriptRow["kind"]> = new Set([
+  "user",
+  "text",
+  "session-message",
+  "answer",
+  "report",
+  "turn-end",
+]);
+
+/** The rows that say something to the reader. Tool calls and markers do not count as unread. */
+export function newsKeys(rows: readonly TranscriptRow[]): string[] {
+  return rows.filter(row => NEWS.has(row.kind)).map(row => row.key);
+}
+
+/** The news after the last row that the reader saw. An older page adds nothing to it. */
+export function unreadCount(rows: readonly TranscriptRow[], seen: ReadonlySet<string>): number {
+  const keys = newsKeys(rows);
+  return keys.length - 1 - keys.findLastIndex(key => seen.has(key));
+}

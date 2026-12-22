@@ -58,13 +58,19 @@ type StubSessionManager struct {
 	AttachSessionFn         func(context.Context, store.SessionAttachRequest) (store.SessionAttach, error)
 	SetRuntimeSelectionFn   func(context.Context, string, session.RuntimeSelection, int64) (*session.Info, error)
 	ClearRuntimeSelectionFn func(context.Context, string, int64) (*session.Info, error)
-	ClearFn                 func(context.Context, string) (*session.Session, error)
-	ContinueFn              func(context.Context, session.ContinueSessionOpts) (session.DeriveResult, error)
-	ForkFn                  func(context.Context, session.ForkSessionOpts) (session.DeriveResult, error)
-	OpenSideFn              func(context.Context, session.OpenSideOpts) (session.DeriveResult, error)
-	ListSidesFn             func(context.Context, string, string, bool) ([]*session.Info, error)
-	DerivePreviewFn         func(context.Context, string, string, string) (session.DerivePreview, error)
-	ListCheckpointsFn       func(
+	// SetRestrictedRuntimeSelectionFn and its Clear variant serve callers that never handle ACP options.
+	SetRestrictedRuntimeSelectionFn func(
+		context.Context, string, session.RuntimeSelection, int64,
+	) (*session.Info, error)
+	ClearRestrictedRuntimeSelectionFn func(context.Context, string, int64) (*session.Info, error)
+
+	ClearFn           func(context.Context, string) (*session.Session, error)
+	ContinueFn        func(context.Context, session.ContinueSessionOpts) (session.DeriveResult, error)
+	ForkFn            func(context.Context, session.ForkSessionOpts) (session.DeriveResult, error)
+	OpenSideFn        func(context.Context, session.OpenSideOpts) (session.DeriveResult, error)
+	ListSidesFn       func(context.Context, string, string, bool) ([]*session.Info, error)
+	DerivePreviewFn   func(context.Context, string, string, string) (session.DerivePreview, error)
+	ListCheckpointsFn func(
 		context.Context, string, session.ListCheckpointsOptions,
 	) (session.CheckpointsResult, error)
 	PreviewRewindFn         func(context.Context, string, session.PreviewRewindOptions) (session.RewindPreview, error)

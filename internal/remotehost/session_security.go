@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
@@ -20,6 +21,8 @@ func (s *Sessions) ApplySnapshot(ctx context.Context, snapshot remoteproto.Secur
 		s.snapshotBlocked = false
 	}
 	if err == nil && !s.snapshotBlocked && s.security.Snapshot().SecurityEpoch == snapshot.SecurityEpoch {
+		// A current snapshot confirms phone access, an equal-epoch reconnect included.
+		s.ConfirmAccess()
 		err = s.applyEntitlement(ctx)
 	}
 	return changed, err
@@ -36,6 +39,7 @@ func (s *Sessions) ApplyIncremental(
 	})
 	if changed {
 		s.snapshotBlocked = false
+		s.ConfirmAccess()
 		err = s.applyEntitlement(ctx)
 	}
 	return changed, request, err
@@ -319,8 +323,45 @@ func (s *Sessions) expireLiveRequests() {
 		if !now.Before(session.ExpiresAt) {
 			return ErrSessionExpired
 		}
-		return s.admission.entitled(session.Route, now)
+		if err := s.admission.entitled(session.Route, now); err != nil {
+			return err
+		}
+		return accessFresh(s.admission.deviceKind(session.DeviceID), s.admission.accessConfirmedAt, now)
 	})
+}
+
+// ConfirmAccess records a successful access confirmation from the control link:
+// a current snapshot, an applied incremental change, or a successful ping.
+func (s *Sessions) ConfirmAccess() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.admission.accessConfirmedAt = s.now().Round(0)
+}
+
+// unconfirmedPhoneAccess returns the age of a stale access confirmation while a phone is
+// linked. since stands in for a confirmation that this run never received.
+func (s *Sessions) unconfirmedPhoneAccess(since time.Time) (time.Duration, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	confirmedAt := s.admission.accessConfirmedAt
+	if confirmedAt.IsZero() {
+		confirmedAt = since
+	}
+	now := s.now()
+	if !accessStale(confirmedAt, now) {
+		return 0, false
+	}
+	linked := slices.ContainsFunc(s.admission.snapshot.Devices, func(device remoteproto.SnapshotDevice) bool {
+		return s.admission.deviceKind(device.DeviceID) == remoteproto.DeviceKindMobile
+	})
+	return accessAge(confirmedAt, now), linked
+}
+
+// AccessConfirmedAt returns the last access confirmation, or zero before the link is ready.
+func (s *Sessions) AccessConfirmedAt() time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.admission.accessConfirmedAt
 }
 
 func (s *Sessions) expireLease(ctx context.Context) error {

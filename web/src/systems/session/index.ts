@@ -1,8 +1,5 @@
 export type {
   ACPCaps,
-  AgentEventPayload,
-  CompozyPermissionData,
-  SessionCompactionItemData,
   AnswerClarificationBody,
   AnswerClarificationResult,
   ApproveSessionParams,
@@ -13,7 +10,6 @@ export type {
   CreateSessionParams,
   FetchSessionEventsParams,
   PermissionDecision,
-  PermissionRequest,
   NormalizedSessionTranscriptResponse,
   SessionEventPayload,
   SessionFailurePayload,
@@ -79,8 +75,6 @@ export type {
   SessionTranscriptResponse,
   TranscriptMarkerPayload,
   SessionDataParts,
-  TokenUsagePayload,
-  ToolUseResult,
   TranscriptMessage,
   TranscriptMessageRole,
   TurnHistoryPayload,
@@ -141,13 +135,6 @@ export type { SessionPromptCapability } from "./lib/session-prompt-capability";
 // Attachment surface — byte URLs, prompt parts, item shaping, cards; ./attachments is the public list.
 export * from "./attachments";
 export { formatMessageTimestamp, formatMessageTimestampFull } from "./lib/format-timestamp";
-export {
-  type ClarifyEventView,
-  type ClarifyStatus,
-  derivePendingClarifyRequestIds,
-  isClarifyEventData,
-} from "@/systems/session/lib/clarify-event";
-export { isAgentEventPayload, isCompactionItemData, resolveToolResult } from "./lib/message-parts";
 export { isProviderErrorEvent } from "./lib/provider-error";
 export * from "./lib/session-display-title";
 export * from "./hooks/use-session-display-title";
@@ -160,7 +147,6 @@ export {
   maskedAttentionNote,
   pendingClarifyCount,
   pendingInteractionReason,
-  pendingInteractions,
   pendingPermissionCount,
   releaseSessionPresence,
   renewSessionPresence,
@@ -339,7 +325,6 @@ export {
   type SessionToolVisualStatus,
 } from "./lib/session-tool-visual-state";
 export { getToolIcon, humanizeToolId, resolveRegisteredToolName } from "./lib/tool-labels";
-export { alignLines, splitLines, type AlignedDiffLine } from "./lib/tool-diff-stat";
 export { ToolDiffBody } from "./components/tool-renderers/tool-diff-body";
 export {
   formatPayloadSize,

@@ -101,6 +101,8 @@ func TestSyncEligibleClassification(t *testing.T) {
 			HookTerminalRecordingStopped:        {},
 			HookTerminalSubscriberEvicted:       {},
 			HookTerminalLimitRejected:           {},
+			HookRemotePushSent:                  {},
+			HookRemotePushFailed:                {},
 		}
 
 		if !HookSessionPreCreate.SyncEligible() {

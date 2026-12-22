@@ -2,7 +2,8 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import type { Unstable_DirectiveFormatter, Unstable_TriggerItem } from "@assistant-ui/react";
 
-import { agentIdentityOf, humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
+import { agentIdentityOf } from "@/systems/agent/lib/agent-identity";
 import { isAgentCommandPrefix } from "@/systems/session/lib/agent-command-syntax";
 import type { AgentPayload } from "@/systems/agent";
 import type {

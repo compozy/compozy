@@ -25,10 +25,31 @@ func TestVerifyGrant(t *testing.T) {
 				t.Errorf("Scope(%q).Valid() = false", scope)
 			}
 			for _, admin := range []bool{false, true} {
-				if !slices.Contains(DefaultScopes(admin), scope) || slices.Contains(HostScopes(admin, false), scope) {
+				if !slices.Contains(DefaultScopesFor(DeviceKindDesktop, admin), scope) ||
+					slices.Contains(HostScopes(admin, false), scope) {
 					t.Errorf("incorrect capability gate for admin=%t, scope=%q", admin, scope)
 				}
 			}
+		}
+	})
+
+	t.Run("Should cap a phone at sessions:operate and keep the released admin scopes (UT-006)", func(t *testing.T) {
+		t.Parallel()
+		phone := []Scope{ScopeSessions}
+		for _, admin := range []bool{false, true} {
+			if got := DefaultScopesFor(DeviceKindMobile, admin); !slices.Equal(got, phone) {
+				t.Errorf("phone scopes with admin=%t = %v, want %v", admin, got, phone)
+			}
+		}
+		desktop := DefaultScopesFor(DeviceKindDesktop, true)
+		if !slices.Equal(desktop, HostScopes(true, true)) || !slices.Contains(desktop, ScopeAdmin) {
+			t.Errorf("admin desktop scopes = %v, want the released admin set", desktop)
+		}
+		if got := CapScopes(DeviceKindMobile, desktop); !slices.Equal(got, phone) {
+			t.Errorf("capped phone scopes = %v, want %v", got, phone)
+		}
+		if DeviceKindMobile.AdminEligible() || !DeviceKindDesktop.AdminEligible() {
+			t.Error("only a phone must be ineligible for admin")
 		}
 	})
 

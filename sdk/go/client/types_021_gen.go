@@ -7,6 +7,49 @@ import (
 	"time"
 )
 
+// ProvenancePayload is a daemon API value.
+type ProvenancePayload struct {
+	Slug                   string                    `json:"slug,omitempty"`
+	Registry               string                    `json:"registry,omitempty"`
+	Version                string                    `json:"version,omitempty"`
+	InstalledAt            *time.Time                `json:"installed_at,omitempty"`
+	InstalledFromExtension string                    `json:"installed_from_extension,omitempty"`
+	PrecedenceTier         string                    `json:"precedence_tier"`
+	ShadowedBy             []SkillShadowEntryPayload `json:"shadowed_by,omitempty"`
+}
+
+// ProviderAdapterErrorPayload is a daemon API value.
+type ProviderAdapterErrorPayload struct {
+	Version string    `json:"version,omitempty"`
+	Message string    `json:"message"`
+	At      time.Time `json:"at"`
+}
+
+// ProviderAdapterPayload is a daemon API value.
+type ProviderAdapterPayload struct {
+	Package          string                       `json:"package"`
+	State            ProviderAdapterState         `json:"state"`
+	InstalledVersion string                       `json:"installed_version,omitempty"`
+	PreviousVersion  string                       `json:"previous_version,omitempty"`
+	AvailableVersion string                       `json:"available_version,omitempty"`
+	BaselineVersion  string                       `json:"baseline_version"`
+	AutoUpdate       bool                         `json:"auto_update"`
+	Held             bool                         `json:"held"`
+	LastCheckAt      *time.Time                   `json:"last_check_at,omitempty"`
+	LastError        *ProviderAdapterErrorPayload `json:"last_error,omitempty"`
+	CanUpdate        bool                         `json:"can_update"`
+	CanRollBack      bool                         `json:"can_roll_back"`
+}
+
+// ProviderAdapterResponse is a daemon API value.
+type ProviderAdapterResponse struct {
+	Provider string                 `json:"provider"`
+	Adapter  ProviderAdapterPayload `json:"adapter"`
+}
+
+// ProviderAdapterState is a daemon API value.
+type ProviderAdapterState string
+
 // ProviderAuthProbeResponse is a daemon API value.
 type ProviderAuthProbeResponse struct {
 	Provider   string                    `json:"provider"`
@@ -303,6 +346,38 @@ type ProviderUsageWindow struct {
 // PullRequestState is a daemon API value.
 type PullRequestState string
 
+// PushError is a daemon API value.
+type PushError struct {
+	Code    string    `json:"code"`
+	Message string    `json:"message"`
+	At      time.Time `json:"at"`
+}
+
+// PushStatus is a daemon API value.
+type PushStatus struct {
+	Enabled      bool       `json:"enabled"`
+	Preview      string     `json:"preview"`
+	Recipients   int        `json:"recipients"`
+	Unattested   int        `json:"unattested"`
+	Backlog      int        `json:"backlog"`
+	LastEventAt  *time.Time `json:"last_event_at"`
+	LastError    *PushError `json:"last_error"`
+	LastStage    string     `json:"last_stage,omitempty"`
+	LastPlatform string     `json:"last_platform,omitempty"`
+}
+
+// PushTestOutcome is a daemon API value.
+type PushTestOutcome struct {
+	DeviceID      DeviceID `json:"device_id"`
+	Name          string   `json:"name,omitempty"`
+	Stage         string   `json:"stage"`
+	Reason        string   `json:"reason,omitempty"`
+	ProviderCode  string   `json:"provider_code,omitempty"`
+	Platform      string   `json:"platform,omitempty"`
+	Preview       string   `json:"preview,omitempty"`
+	PreviewReason string   `json:"preview_reason,omitempty"`
+}
+
 // PutLoopAnnotationsRequest is a daemon API value.
 type PutLoopAnnotationsRequest struct {
 	Annotations []LoopAnnotationPayload `json:"annotations"`
@@ -371,67 +446,4 @@ type QueryHit struct {
 	Query     string    `json:"query"`
 	CommandID CommandID `json:"command_id"`
 	Weight    float64   `json:"weight"`
-}
-
-// QuietWarning is a daemon API value.
-type QuietWarning struct {
-	QuietSince time.Time  `json:"quiet_since"`
-	WarnedAt   time.Time  `json:"warned_at"`
-	StopAt     *time.Time `json:"stop_at"`
-}
-
-// ReadEvidence is a daemon API value.
-type ReadEvidence struct {
-	ReadID      string `json:"read_id"`
-	ToolID      string `json:"tool_id"`
-	CallSeq     int64  `json:"call_seq"`
-	ResourceRef string `json:"resource_ref"`
-	BaselineRef string `json:"baseline_ref,omitempty"`
-	Summary     string `json:"summary"`
-	Complete    bool   `json:"complete"`
-}
-
-// ReasonCode is a daemon API value.
-type ReasonCode string
-
-// ReasoningSource is a daemon API value.
-type ReasoningSource string
-
-// RecapPayload is a daemon API value.
-type RecapPayload struct {
-	Session        SessionPayload            `json:"session"`
-	RecentMarkers  []TranscriptMarkerPayload `json:"recent_markers"`
-	RecentMessages []UIMessage               `json:"recent_messages"`
-	PendingInputs  int                       `json:"pending_inputs"`
-	PendingMarkers int                       `json:"pending_markers"`
-	Snapshot       RecapSnapshotPayload      `json:"snapshot"`
-}
-
-// RecapSnapshotPayload is a daemon API value.
-type RecapSnapshotPayload struct {
-	GeneratedAt      time.Time `json:"generated_at"`
-	EventCursor      int64     `json:"event_cursor"`
-	TranscriptCursor int64     `json:"transcript_cursor"`
-	QueueGeneration  int64     `json:"queue_generation"`
-	Consistency      string    `json:"consistency"`
-}
-
-// RecentVisit is a daemon API value.
-type RecentVisit struct {
-	URL       string    `json:"url"`
-	Title     string    `json:"title"`
-	VisitedAt time.Time `json:"visited_at"`
-}
-
-// RecentVisits is a daemon API value.
-type RecentVisits struct {
-	Visits []RecentVisit `json:"visits"`
-}
-
-// ReconfirmRequest is a daemon API value.
-type ReconfirmRequest struct {
-	Protocol         string   `json:"protocol"`
-	ControllerID     string   `json:"controller_computer_id"`
-	WritersRevision  int64    `json:"writers_revision"`
-	ConfirmedWriters []string `json:"confirmed_writers"`
 }

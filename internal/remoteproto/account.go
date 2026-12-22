@@ -9,6 +9,9 @@ type AccountDevice struct {
 	Admin      bool      `json:"admin"`
 	LastSeenAt time.Time `json:"last_seen_at"`
 	ThisDevice bool      `json:"this_device"`
+	// Platform is "ios" or "android" for a mobile device.
+	Platform string `json:"platform,omitzero"`
+	Model    string `json:"model,omitzero"`
 }
 
 type AccountDevicePatch struct {
@@ -44,7 +47,15 @@ type AccountSubscription struct {
 	CurrentPeriodEnd    *time.Time `json:"current_period_end"`
 	CancelAtPeriodEnd   bool       `json:"cancel_at_period_end"`
 	RefundEligibleUntil *time.Time `json:"refund_eligible_until"`
+	// Manage names where the owner manages the subscription: stripe_portal, store, or none.
+	Manage string `json:"manage,omitzero"`
 }
+
+const (
+	SubscriptionManageStripePortal = "stripe_portal"
+	SubscriptionManageStore        = "store"
+	SubscriptionManageNone         = "none"
+)
 
 type CheckoutRequest struct {
 	Interval string `json:"interval"`
@@ -77,6 +88,8 @@ type AccountDeleteResponse struct {
 	State                 string `json:"state"`
 	SubscriptionCancelled bool   `json:"subscription_cancelled"` //nolint:misspell // Account deletion wire field.
 	Refund                string `json:"refund"`
+	// StoreSubscriptionActive is "apple" or "google_play" while a store keeps billing the owner.
+	StoreSubscriptionActive string `json:"store_subscription_active,omitzero"`
 }
 
 type AccountSummary struct {

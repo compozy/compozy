@@ -11,9 +11,8 @@
  * 7. `remote-computer` — identical card in a session running on linked computer `devbox`
  * 8. `long-content` — long title, 9 labels, 6-row metadata, clamped markdown, 5 actions (overflow menu)
  */
+import type { ToolUseResult } from "@compozy/client-core";
 import { definePrototype, protoHref, type PrototypeProps } from "@protohq/cli";
-
-import type { ToolUseResult } from "@/systems/session/types";
 
 import {
   ComponentBlockFailureNotice,

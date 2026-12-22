@@ -1,11 +1,13 @@
 // Pure per-turn aggregation of the files an assistant turn modified via Edit/Write
 // tool calls, feeding the settled-turn "Changed files" roll-up. The per-call diff
-// math lives in `@/systems/session/lib/tool-diff-stat`; this layer only folds
+// math lives in `@compozy/client-core`; this layer only folds
 // calls into distinct first-touch-ordered entries: same file edited twice within
 // a turn collapses to one entry with summed stats. Only settled, non-error
 // Edit/Write calls count — a failed edit changed nothing.
 
-import { fileDiffStatForTool } from "@/systems/session/lib/tool-diff-stat";
+import { fileDiffStatForTool } from "@compozy/client-core";
+
+import { resolveRegisteredToolName } from "@/systems/session/lib/tool-labels";
 import type { ChangedFileEntry, SessionTimelineToolPart } from "./session-timeline.logic";
 
 export const CHANGED_FILES_VISIBLE_CAP = 8;
@@ -29,7 +31,7 @@ export function aggregateChangedFiles(
     if (tool.toolOutcome && tool.toolOutcome !== "completed" && tool.toolOutcome !== "success") {
       continue;
     }
-    const stat = fileDiffStatForTool(tool.toolName, tool.args);
+    const stat = fileDiffStatForTool(resolveRegisteredToolName(tool.toolName), tool.args);
     if (!stat) continue;
     const existing = byPath.get(stat.path);
     if (existing) {

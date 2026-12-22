@@ -1,3 +1,4 @@
+import { agentAvatarAppearance } from "@compozy/client-core/identity";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
@@ -18,12 +19,7 @@ import {
   PopoverTrigger,
 } from "@compozy/ui";
 
-import {
-  agentAvatarAppearance,
-  agentLimitLine,
-  GLOBAL_SCOPE,
-  type AgentInstanceCapacity,
-} from "../lib/agent-instance";
+import { agentLimitLine, GLOBAL_SCOPE, type AgentInstanceCapacity } from "../lib/agent-instance";
 import type { AgentAppearancePayload, AgentGroupedCatalogItem } from "../types";
 import { AgentMark } from "./agent-mark";
 

@@ -3133,6 +3133,18 @@
     "single_result_reason": "content"
   },
   {
+    "tool_id": "compozy__remote_push_test",
+    "native_name": "remote_push_test",
+    "risk": "open_world",
+    "read_only": false,
+    "destructive": false,
+    "open_world": true,
+    "input_schema_digest": "c3b38d74317dcd7a97d0d7a75191c89db8d54269b0f99ec29019ce38eac96944",
+    "output_schema_digest": "550fb01e9e4dbcae30fddaec47fbcfcfb6ae20f32a311c663e4b4e519319a784",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
     "tool_id": "compozy__remote_status",
     "native_name": "remote_status",
     "risk": "read",
@@ -3140,7 +3152,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
-    "output_schema_digest": "87c9998aafbbeddfcd52e3b6dcc7364408810a5ac65558e961c7c86f44fc6642",
+    "output_schema_digest": "4af8aec834361573d78eb940cd8cb000e86bf912627845fb6f1a1012f1bb7a86",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },

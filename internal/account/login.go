@@ -332,7 +332,7 @@ func (s *Service) commitLogin(
 	if previousID != id {
 		next.SignInNoticesDismissedAt = time.Time{}
 	}
-	if err := s.transitionLocked(s.ctx, next, session); err != nil {
+	if err := s.transitionLocked(s.ctx, &next, session); err != nil {
 		return nil, errors.Join(err, s.restoreRefresh(id, oldRefresh))
 	}
 	s.token = ""

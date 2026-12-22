@@ -38,11 +38,13 @@ func (q *Queries) ControlAccount(ctx context.Context, id string) (ControlAccount
 }
 
 type ControlDevice struct {
-	ID         remoteproto.DeviceID
-	Name       string
-	Kind       string
-	Admin      bool
-	LastSeenAt time.Time
+	ID              remoteproto.DeviceID
+	Name            string
+	Kind            string
+	Platform, Model string
+	Admin           bool
+	LastSeenAt      time.Time
+	FreshAuthAt     time.Time
 }
 
 func (q *Queries) ControlDevice(ctx context.Context, account string, id remoteproto.DeviceID) (ControlDevice, error) {
@@ -67,10 +69,13 @@ func controlDevice(row sqlcgen.ControlDeviceRow) ControlDevice {
 		ID: remoteproto.DeviceID(
 			row.ID,
 		),
-		Name:       row.Name,
-		Kind:       row.Kind,
-		Admin:      row.Admin,
-		LastSeenAt: row.LastSeenAt.Time,
+		Name:        row.Name,
+		Kind:        row.Kind,
+		Platform:    row.Platform.String,
+		Model:       row.Model.String,
+		Admin:       row.Admin,
+		LastSeenAt:  row.LastSeenAt.Time,
+		FreshAuthAt: row.LastFreshAuthAt.Time,
 	}
 }
 
@@ -115,9 +120,12 @@ func (q *Queries) RevokeControlDevice(
 	}); err != nil {
 		return err
 	}
-	return q.generated.ReleaseControlDeviceReservations(ctx, sqlcgen.ReleaseControlDeviceReservationsParams{
+	if err := q.generated.ReleaseControlDeviceReservations(ctx, sqlcgen.ReleaseControlDeviceReservationsParams{
 		AccountID: account, DeviceID: device, ReleasedAt: revokedAt,
-	})
+	}); err != nil {
+		return err
+	}
+	return q.deleteDevicePush(ctx, id, remoteproto.PushReasonDeviceRevoked, at)
 }
 
 func (q *Queries) SetControlDeviceScopes(
@@ -146,7 +154,7 @@ func (q *Queries) EffectiveControlScopes(
 	if err != nil {
 		return nil, err
 	}
-	scopes := remoteproto.HostScopes(device.Admin, host.BrowserScopes)
+	scopes := remoteproto.HostScopesFor(remoteproto.DeviceKind(device.Kind), device.Admin, host.BrowserScopes)
 	for _, row := range rows {
 		scopes = restrictScopes(scopes, row.Scopes)
 	}
@@ -166,9 +174,14 @@ func (q *Queries) ControlSnapshotDevices(
 	if err != nil {
 		return nil, err
 	}
+	attestations, err := q.AccountPushAttestations(ctx, account)
+	if err != nil {
+		return nil, err
+	}
 	devices := make([]remoteproto.SnapshotDevice, 0, len(rows))
 	for _, row := range rows {
-		scopes := remoteproto.HostScopes(row.Admin, host.BrowserScopes)
+		kind := remoteproto.DeviceKind(row.Kind)
+		scopes := remoteproto.HostScopesFor(kind, row.Admin, host.BrowserScopes)
 		if row.HasGlobalScopes {
 			scopes = restrictScopes(scopes, row.GlobalScopes)
 		}
@@ -176,7 +189,8 @@ func (q *Queries) ControlSnapshotDevices(
 			scopes = restrictScopes(scopes, row.LocalScopes)
 		}
 		devices = append(devices, remoteproto.SnapshotDevice{
-			DeviceID: remoteproto.DeviceID(row.ID), JKTs: row.Jkts, Admin: row.Admin, Scopes: scopes,
+			DeviceID: remoteproto.DeviceID(row.ID), JKTs: row.Jkts, Admin: row.Admin && kind.AdminEligible(),
+			Scopes: scopes, Kind: kind, PushAttestation: attestations[remoteproto.DeviceID(row.ID)],
 		})
 	}
 	return devices, nil

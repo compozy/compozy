@@ -22,13 +22,14 @@ var profileOverlayDeniedPaths = [][]string{
 	{browserConfigKey, "sandbox"},
 	{browserConfigKey, "cookie_import_enabled"},
 	{browserConfigKey, "vault_allowed_origins"},
-	{browserConfigKey, "remote"},
+	{browserConfigKey, remoteConfigKey},
 	{browserConfigKey, "max_tabs_daemon"},
 	{browserConfigKey, "max_browser_processes"},
 	toolSurfaceToolsClarifyTimeoutSegments,
 	mcpStdioConfigSegments,
 	mcpStatusProbeTimeoutSegments,
 	sessionSpawnSegments,
+	remotePushSegments,
 }
 
 func applyProfileConfigOverlayFile(path string, dst *Config, source string) error {
@@ -71,6 +72,10 @@ func loadProfileConfigOverlayBytes(contents []byte, source string) (configOverla
 	// An inline table such as session = { spawn = { ... } } passes the path check above.
 	if overlay.Session.Spawn != (sessionSpawnOverlay{}) {
 		denied := profileOverlayPathError(sessionSpawnSegments)
+		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
+	}
+	if overlay.Remote.Push.Enabled != nil || overlay.Remote.Push.Preview != nil {
+		denied := profileOverlayPathError(remotePushSegments)
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
 	}
 	return overlay, nil

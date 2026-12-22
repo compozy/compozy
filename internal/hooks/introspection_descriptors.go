@@ -16,6 +16,7 @@ var hookEventDescriptors = mergeHookEventDescriptors(
 	worktreeHookEventDescriptors(),
 	terminalHookEventDescriptors(),
 	browserHookEventDescriptors(),
+	remotePushHookEventDescriptors(),
 )
 
 func mergeHookEventDescriptors(

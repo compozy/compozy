@@ -147,7 +147,7 @@ func (q *Queries) GetAdminAccount(ctx context.Context, id string) (GetAdminAccou
 
 const insertComplimentaryGrant = `-- name: InsertComplimentaryGrant :exec
 INSERT INTO subscriptions (id, account_id, source, status, ends_at, granted_by, updated_at)
-VALUES ($1, $2, 'complimentary', 'active',
+VALUES ($1, $2::text, 'complimentary', 'active',
         $3, $4, $5)
 `
 
@@ -170,9 +170,10 @@ func (q *Queries) InsertComplimentaryGrant(ctx context.Context, arg InsertCompli
 	return err
 }
 
-const revokeAdminDeviceSession = `-- name: RevokeAdminDeviceSession :execrows
+const revokeAdminDeviceSession = `-- name: RevokeAdminDeviceSession :one
 UPDATE device_sessions SET revoked_at = $1
 WHERE account_id = $2 AND id = $3 AND revoked_at IS NULL
+RETURNING device_id
 `
 
 type RevokeAdminDeviceSessionParams struct {
@@ -181,12 +182,11 @@ type RevokeAdminDeviceSessionParams struct {
 	SessionID string
 }
 
-func (q *Queries) RevokeAdminDeviceSession(ctx context.Context, arg RevokeAdminDeviceSessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeAdminDeviceSession, arg.At, arg.AccountID, arg.SessionID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) RevokeAdminDeviceSession(ctx context.Context, arg RevokeAdminDeviceSessionParams) (string, error) {
+	row := q.db.QueryRow(ctx, revokeAdminDeviceSession, arg.At, arg.AccountID, arg.SessionID)
+	var device_id string
+	err := row.Scan(&device_id)
+	return device_id, err
 }
 
 const searchAdminAccounts = `-- name: SearchAdminAccounts :many

@@ -5,6 +5,12 @@ import ts from "typescript";
 
 import { i18nImports, nonProduct, scopes, visit } from "./locale-source.mjs";
 
+// The folder that "@/" means in each application.
+function sourceRoot(file) {
+  if (file.includes("/packages/site/")) return "packages/site";
+  return file.includes("/mobile/src/") ? "mobile/src" : "web/src";
+}
+
 export function project(inputs, { indexMessages = false } = {}) {
   const paths = inputs
     ? [...inputs.keys()]
@@ -37,7 +43,7 @@ export function project(inputs, { indexMessages = false } = {}) {
     resolveModuleNames(names, file) {
       return names.map(name => {
         const path = name.startsWith("@/")
-          ? join(file.includes("/packages/site/") ? "packages/site" : "web/src", name.slice(2))
+          ? join(sourceRoot(file), name.slice(2))
           : name === "@compozy/ui"
             ? "packages/ui/src/index"
             : name.startsWith(".")

@@ -350,6 +350,7 @@ export type ErrorPayload = {
   };
   diagnostic?: DiagnosticItem | null;
   error: string;
+  field?: string;
   provider_error?: string;
   retryable?: boolean;
   unknown_keys?: Array<string>;

@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// DoctorSummaryPayload is a daemon API value.
+type DoctorSummaryPayload struct {
+	Total            int            `json:"total"`
+	CountsBySeverity map[string]int `json:"counts_by_severity"`
+}
+
 // DownloadInfo is a daemon API value.
 type DownloadInfo struct {
 	DownloadID string `json:"download_id"`
@@ -222,6 +228,7 @@ type ErrorPayload struct {
 	Blockers        []WorkspaceArchiveBlocker `json:"blockers,omitempty"`
 	Error           string                    `json:"error"`
 	Code            string                    `json:"code,omitempty"`
+	Field           string                    `json:"field,omitempty"`
 	CurrentTurnID   string                    `json:"current_turn_id,omitempty"`
 	CurrentRevision string                    `json:"current_revision,omitempty"`
 	Details         map[string]string         `json:"details,omitempty"`
@@ -439,10 +446,4 @@ type ExtensionEnablePreviewPayload struct {
 	AgentConflicts     []string                    `json:"agent_conflicts"`
 	MissingEnv         []string                    `json:"missing_env"`
 	AutomationStarting []string                    `json:"automation_starting"`
-}
-
-// ExtensionEnablementPayload is a daemon API value.
-type ExtensionEnablementPayload struct {
-	Profile string `json:"profile"`
-	Enabled bool   `json:"enabled"`
 }

@@ -60,6 +60,7 @@ func (m *Manager) publishOrphanClarifyCancellation(ctx context.Context, interact
 		Recommended:        question.Recommended,
 		ChoiceDescriptions: question.ChoiceDescriptions,
 		ChoicesOnly:        question.ChoicesOnly,
+		Multiple:           question.Multiple,
 	}
 	if interaction.ExpiresAt != nil {
 		request.Deadline = *interaction.ExpiresAt

@@ -1,18 +1,11 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
-import type { AgentAvatarAppearance, AgentAvatarState } from "@compozy/ui";
+import type { AgentAvatarState } from "@compozy/ui";
 
 import { formatRelativeClock } from "./agent-time";
-import type {
-  AgentAppearancePayload,
-  AgentInstancePauseReason,
-  AgentInstancePayload,
-} from "../types";
+import type { AgentInstancePauseReason, AgentInstancePayload } from "../types";
 
 export const GLOBAL_SCOPE = "@user";
-
-/** What the daemon resolves for an agent that saved no appearance. */
-const DERIVED_APPEARANCE_COLOR = "#7c5cff";
 
 export function agentScopeLabel(scope: string, locale: Locale = getLocale()) {
   return scope === GLOBAL_SCOPE ? m.agent_user({}, { locale }) : scope;
@@ -223,31 +216,4 @@ export function agentLimitLine(
   locale: Locale = getLocale()
 ) {
   return m.agent_active_of_limit_always_on_agents_are_active({ active, limit }, { locale });
-}
-
-/**
- * The wire block as `AgentAvatar` reads it. An agent that saved no appearance resolves to the
- * daemon's one fallback color; dropping it lets the seed pick the hue, so unsaved agents differ.
- */
-export function agentAvatarAppearance(
-  appearance: AgentAppearancePayload | null | undefined,
-  name: string
-): AgentAvatarAppearance {
-  const color = appearance?.color;
-  // Only `none` changes the mark; any other value keeps the plate.
-  const background = appearance?.background === "none" ? { background: "none" as const } : {};
-  if (appearance?.avatar === "icon" && appearance.icon) {
-    return { avatar: "icon", icon: appearance.icon, color, ...background };
-  }
-  if (appearance?.avatar === "emoji" && appearance.emoji) {
-    return { avatar: "emoji", emoji: appearance.emoji, color, ...background };
-  }
-  const seed = appearance?.seed || name;
-  const derived = seed === name && color === DERIVED_APPEARANCE_COLOR;
-  return {
-    avatar: "generated",
-    seed,
-    generation: appearance?.generation,
-    ...(color && !derived ? { color } : {}),
-  };
 }

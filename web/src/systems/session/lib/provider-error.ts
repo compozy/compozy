@@ -1,6 +1,7 @@
+import type { AgentEventPayload } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
-import type { AgentEventPayload, ProviderErrorDiagnosticPayload } from "../types";
+import type { ProviderErrorDiagnosticPayload } from "../types";
 
 export type ProviderErrorCode = "provider_auth_required" | "provider_rate_limited";
 /** Next actions the daemon emits; anything else renders the neutral `inspect` step. */

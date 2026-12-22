@@ -1,8 +1,8 @@
+import type { ToolUseResult } from "@compozy/client-core";
 /**
  * Raw tool call payloads backing the expandable `ToolCallRow` rows in Screen 01 (`tool-cards`).
  * Expanding any tool row reveals its real generic Input/Output payload behind the card.
  */
-import type { ToolUseResult } from "@/systems/session/types";
 
 export const LINEAR_GET_ISSUE_INPUT = {
   id: "COMP-2481",

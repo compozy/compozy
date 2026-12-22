@@ -1,0 +1,14 @@
+# Signs out through Settings → Account and waits for the sign-in screen.
+appId: ${MAESTRO_APP_ID}
+---
+- tapOn: "Settings"
+- tapOn: ".*Signed in with Google.*"
+- tapOn: "Sign out"
+- assertVisible: "Sign out of CompozyOS\\?"
+# The account sheet below the alert has a button with the same label.
+- tapOn:
+    text: "Sign out"
+    rightOf: "Cancel"
+- extendedWaitUntil:
+    visible: "Continue with Google"
+    timeout: 20000

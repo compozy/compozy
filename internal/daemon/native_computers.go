@@ -197,5 +197,5 @@ func (n *daemonNativeTools) accountStatus(
 	_ toolspkg.Scope,
 	_ toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	return structuredResult(core.AccountStatus(n.deps.Account.Status()).CLIStatus(), "Read account status")
+	return structuredResult(core.AccountStatus(new(n.deps.Account.Status())).CLIStatus(), "Read account status")
 }

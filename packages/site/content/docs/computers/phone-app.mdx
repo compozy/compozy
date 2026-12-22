@@ -1,0 +1,245 @@
+---
+title: Phone app
+description: Install the CompozyOS app on an iPhone or Android phone, sign in, and answer your agents away from the desk.
+---
+
+<Callout type="info" title="Coming soon">
+  The CompozyOS phone app is not available in the App Store or Google Play yet. This page describes
+  the app for its release.
+</Callout>
+
+The CompozyOS app lets you work with the agents on your computers from your phone. You can read a
+live transcript, send a prompt, stop a turn, and start a new session. You can also answer
+permission requests and agent questions. A push notification tells you when a session needs you.
+
+The app needs Compozy Pro. The phone reaches a computer only through its hosted route, so the
+computer must have the hosted route on. The app calls this phone access.
+
+The app is in English and Brazilian Portuguese. It follows the language of the
+phone. To change it, open **Settings → Language** in the app.
+
+## Install and sign in
+
+1. Install **CompozyOS** from the App Store or Google Play. The app needs iOS 17.4 or Android 8.0
+   (API 26) or later.
+2. Open the app. Select **Continue with Apple**, **Continue with Google**, or **Continue with
+   GitHub**.
+3. Confirm the sign-in in the provider sheet. The app shows your computers.
+
+Use the same provider and account as on your computers. If the provider email matches an existing
+account, the sign-in links to that account. A new identity creates a new account. You can also use
+**Continue with Apple** on the desktop app, the CLI activation page, and the web sign-in page.
+
+Each sign-in on the phone adds one device of kind **Phone** to your account. The phone is never an
+admin device. Run `compozy account devices list` on a computer to see it:
+
+```sh
+compozy account devices list
+```
+
+```text
+ID                NAME                          KIND     ADMIN  LAST SEEN
+dev_01JF8Z6X2N4Q  Studio MacBook (this device)  desktop  yes    just now
+dev_01JFA3M9K7TR  iPhone 17 Pro                 Phone    no     1 min ago
+```
+
+## Get Compozy Pro in the app
+
+If the account has no Pro, the app shows the plans. Select a monthly or annual plan and confirm the
+purchase in the App Store or Google Play sheet. The app shows **You have Pro** when Compozy Cloud
+confirms the purchase. This can take up to two minutes. The app never repeats a purchase.
+
+- A Pro plan from any source works in the app: compozy.com (Stripe), the App Store, Google Play, or
+  a complimentary grant.
+- **Restore purchases** connects a store subscription that you bought with the same store account.
+- For a store subscription, **Manage subscription** opens the store page. Manage a compozy.com
+  subscription on compozy.com.
+- Without Pro, the app shows only the plans and **Account**, where you can sign out or delete the
+  account.
+
+See [Manage Compozy Pro](/docs/account/billing) for plan sources and refunds.
+
+## Turn on phone access on a computer
+
+On each computer that you want to reach from the phone:
+
+1. Install CompozyOS and sign in with the same account. Use the provider that the app shows.
+2. Open **Settings → Computers**.
+3. Turn on **Hosted route**.
+
+From the CLI, run `compozy remote cloud-route enable` on that computer. See
+[Remote access to this computer](/docs/computers/remote-host#hosted-route).
+
+If no computer has phone access, the app shows the **Set up your computer** guide. The guide closes
+when a computer turns on phone access. **Send setup link** shares the download page and the steps.
+
+## Computer status
+
+The **Computers** tab shows one status for each linked computer. An online computer also shows how
+many sessions work now, how many need you, and the faces of the working agents. **Add a computer**
+shares the setup steps.
+
+| Status                   | Meaning                                                                        | Action                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Online                   | The phone can reach the computer.                                              | Tap the card to see its sessions.                                                     |
+| Offline                  | The computer is not connected. The app shows the last known sessions as stale. | Start the computer or CompozyOS on it.                                                |
+| Phone access off         | The hosted route is off.                                                       | Turn on **Hosted route** in **Settings → Computers**.                                 |
+| Phone access not allowed | The device rules of the computer give phones no session access.                | Run `compozy remote devices scopes <device> --set sessions:operate` on that computer. |
+| Needs Pro                | The computer has no Compozy Pro access.                                        | Get Compozy Pro.                                                                      |
+| Waiting for approval     | The computer requires device approval and the phone is new.                    | Approve the phone on the computer.                                                    |
+| Needs update             | The computer runs a CompozyOS version that does not support the phone app.     | Update CompozyOS on that computer.                                                    |
+
+If a computer loses its link to Compozy Cloud for more than 5 minutes, the app shows **Can't confirm
+access to \{computer\}** and tries again. If the secure connection fails the certificate check, the
+app shows **Can't verify \{computer\}. The connection was blocked.** and sends no session data.
+
+### Approve a new phone
+
+Set `remote.require_device_approval = true` on a computer to approve each new phone before it
+connects. The phone shows **Waiting for approval on \{computer\}**. Approve it in the desktop app or
+from the CLI:
+
+```sh
+compozy remote devices list
+compozy remote devices approve dev_01JFA3M9K7TR
+```
+
+The phone connects without another tap. If you deny the request, the phone shows
+**\{computer\} denied this phone.** A request expires after 10 minutes. The phone then shows
+**Approval expired. Try again.**
+
+## Work with sessions
+
+- **Sessions** lists the sessions of all online computers in three groups: **Needs you**,
+  **Working**, and **Recent**. Use the filter to show one computer.
+- Open a session to read the live transcript. After the app was in the background, the transcript
+  continues from the last event that it received.
+- Type a prompt and send it. If the send fails, retry it. A retry never sends the prompt two times.
+  The app keeps the text of a prompt that you did not send.
+- During a running turn, a prompt waits above the field as **queued**. Touch and hold **Send** to
+  choose **Queue**, **Steer**, or **Interrupt**. The menu of a queued message has **Edit**,
+  **Steer now**, and **Remove**. It shows only the actions that the message accepts.
+- Type `/` to list the commands of the agent.
+- Tap the model below the field to change the provider, the model, the effort, and the speed. The
+  change applies to the next message.
+- Attach a photo from the camera or the photo picker. The app converts the image to JPEG on the
+  phone and removes its location and other photo metadata before it sends the image. Phones can
+  attach images only.
+- **Stop** ends the running turn after you confirm.
+- Tap the title of a session to see its details: model, project, branch, pull request, changes,
+  labels, context, usage, activity, and child sessions. The details show only the facts that the
+  computer has.
+- From the details or the menu in the header, rename, pin, label, or fork a session, move it to
+  Later, archive it, or delete it. A delete asks for confirmation, and then always for Face ID, a
+  fingerprint, or the device passcode. When the computer is offline, these actions are not available.
+- **Changes** opens the changed files of the session and their diffs. You can read them, but not edit
+  them.
+- **New session** starts a session on a computer, project, and agent that you select. The session
+  uses the default settings of the project and the agent. The list shows the agents of the selected
+  project and the global agents.
+
+## Answer requests
+
+The **Needs you** tab lists the pending permission requests and agent questions of all online
+computers, oldest first. A permission card says what the agent wants to do and shows the exact
+command or file change. It shows up to three choices. **More choices** opens the other choices that
+the agent offers. When a command cannot be undone, the card says so. A question card shows the
+question, its choices, and a text field when the agent accepts free text.
+
+In an open session, the request takes the place of the message field until you answer it. When more
+requests wait, the card shows its position, for example **1/2**.
+
+A permission request expires after 5 minutes by default. See
+[Approval timeout](/docs/sessions/permissions#approval-timeout). The phone sends one choice or one
+text reply. If a request has several questions or needs several choices, answer it on the computer.
+
+The first answer wins. If someone answered on another device first, the card shows who answered,
+for example **Already answered on the computer**.
+
+## Notifications
+
+The app asks for permission to send notifications after sign-in. A computer sends a notification
+when a session needs you. You can also turn on a notification when a turn finishes. The computer
+sends finished notifications only for sessions of the default profile. Requests notify you in every
+profile. In **Settings → Notifications**, turn **Needs you** and **Finished** on or off, and mute a
+computer.
+
+A notification shows the computer, the session title, and the request, for example
+**mac-studio · Fix flaky test** and **Wants to run: go test ./...**. Tap it to open the request card,
+also when the app was closed. One session shows one notification. A newer request replaces it. When
+a request is answered on another device, the phone removes its notification if the system wakes the
+app.
+
+The words of the app in a notification follow the language of the app. The session title and the text
+of the request stay in the language of the session.
+
+The computer sets what the text contains with [`[remote.push]`](/docs/configuration/config-toml#remotepush).
+To send a test notification to your phones, run this command on the computer:
+
+```sh
+compozy remote push test
+```
+
+```text
+iPhone 17 Pro (dev_01JFA3M9K7TR)  delivered to Apple
+1 of 1 phones: the push service accepted the test notification.
+```
+
+The phone shows **mac-studio · Test notification**. See
+[Push notifications](/docs/computers/remote-host#push-notifications) for status and errors.
+
+## Appearance
+
+The app follows the light or dark theme of the phone. To keep one theme, select **Light** or **Dark**
+in **Settings → Appearance**. The choice stays on the phone after you sign out.
+
+## Security model
+
+- **The phone signs in with a hardware key.** The app creates a new key in the Secure Enclave or the
+  Android Keystore for each sign-in. The key cannot leave the phone. Every request to a computer
+  carries a proof from this key.
+- **Session traffic is encrypted between the phone and your computer.** The app connects through the
+  hosted route and runs a second encrypted connection to the computer inside it. The app checks the
+  certificate of the computer before it sends session data. Cloudflare carries this traffic. It sees
+  the hostname, the time, and the size of the traffic, but not the content.
+- **Notification text is encrypted for each phone.** The computer encrypts the title and the body
+  for a key that only your phone holds. Compozy Cloud and Apple or Google relay the message. They see
+  the type of the event, the computer name, the push token, the time, and IDs of the event, session,
+  project, and request. They cannot read the encrypted text.
+- **A phone can do less than a computer.** A phone can read sessions and their changes, send prompts
+  and images, stop turns, start and manage sessions, and answer requests. It cannot open a terminal,
+  open other files, change the settings of the computer, run tools, or manage computers and devices.
+- **App lock is on by default.** After 5 minutes in the background, the app asks for Face ID, a
+  fingerprint, or the device passcode. An answer to a permission request asks again when the last
+  check is older than 1 minute.
+- **The app stores little session content on the phone.** It keeps an encrypted copy of the last
+  session list for offline display. It does not store transcripts or changes. Sign-out deletes the
+  list, the keys, and the sign-in tokens.
+
+These protections assume that Compozy Cloud distributes the correct device keys. A compromised cloud
+could add its own device to your account, and that device could reach your computers. To prevent
+this, set `remote.require_device_approval = true` on each computer. A new device then cannot reach
+the computer until you approve it.
+
+A person who holds your unlocked phone and passes app lock can prompt agents and approve commands on
+your computers. If you lose the phone, revoke it.
+
+## Sign out and revoke a phone
+
+- **Settings → Account → Sign out** revokes the phone on the account and deletes its keys and local
+  data. The next sign-in adds a new device.
+- To remove a lost phone, revoke it from an admin device: **Settings → Account → Devices** in the
+  desktop app, or `compozy remote devices revoke <device>` on a linked computer. A phone can also
+  revoke other phones of the account, but not a computer or a browser.
+- A revoked phone loses its connections to a computer within 60 seconds. If the computer lost its
+  link to Compozy Cloud, it stops all phones within 5 minutes of the last access confirmation.
+
+## Delete your account from the phone
+
+Open **Settings → Account → Delete account**. The app asks you to sign in again with your provider.
+For a GitHub account, enter the 6-digit code from the account email. Then type the account email and
+confirm with Face ID, a fingerprint, or the passcode.
+
+Account deletion does not cancel an App Store or Google Play subscription. Cancel it in the store.
+If you sign in later with a new account and restore the purchase, the subscription moves to the new
+account.

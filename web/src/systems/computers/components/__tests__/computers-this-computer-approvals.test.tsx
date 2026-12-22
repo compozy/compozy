@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputersThisComputerSection } from "../computers-this-computer-section";
+import { PhoneAppRow } from "../phone-app-row";
 import { useLocalRemoteControls } from "../../hooks/use-local-remote-controls";
 import { toLocalComputerView } from "../../lib/computer-view";
+import { phoneAppLinks } from "../../lib/phone-app-links";
 import type { AccountStateFixture } from "../../mocks/remote-computers-types";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -203,5 +205,35 @@ describe("This computer → Devices approvals & Hosted route (U1)", () => {
     );
     await expect(screen.findByText("Hosted route ready")).resolves.toBeVisible();
     expect(screen.getByText("studio.compozy.run")).toBeInTheDocument();
+    // The computer accepts phones, but no store has the phone app yet.
+    expect(screen.queryByText("Get the CompozyOS app")).not.toBeInTheDocument();
+  });
+});
+
+describe("Phone app store links", () => {
+  it("links each store only after its listing is published", () => {
+    const { container, rerender } = render(<PhoneAppRow />);
+    expect(container).toBeEmptyDOMElement();
+
+    rerender(
+      <PhoneAppRow
+        links={phoneAppLinks({ appStoreId: null, googlePlayPackage: "com.compozy.app" })}
+      />
+    );
+    const row = screen.getByRole("group", { name: "Get the CompozyOS app" });
+    expect(within(row).getAllByRole("link")).toHaveLength(1);
+    expect(within(row).getByRole("link", { name: "Google Play" })).toHaveAttribute(
+      "href",
+      "https://play.google.com/store/apps/details?id=com.compozy.app"
+    );
+
+    rerender(
+      <PhoneAppRow links={phoneAppLinks({ appStoreId: "1234567890", googlePlayPackage: null })} />
+    );
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "App Store" })).toHaveAttribute(
+      "href",
+      "https://apps.apple.com/app/id1234567890"
+    );
   });
 });

@@ -39,7 +39,7 @@ import {
   settingsUpdateApplyingFixture,
   settingsUpdateBothAvailableFixture,
 } from "@/systems/settings/mocks/settings-update-fixture";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import { createDeferred } from "@/test/event-recorder";
 
 test.use({ runtimeOptions: osShellRuntimeOptions });

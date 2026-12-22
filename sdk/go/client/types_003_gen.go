@@ -4,6 +4,22 @@ package client
 
 import "time"
 
+// AgentMCPServerJSON is a daemon API value.
+type AgentMCPServerJSON struct {
+	ReadOnlyTools   []string                          `json:"read_only_tools,omitempty"`
+	Reference       bool                              `json:"reference,omitzero"`
+	BrokenReference bool                              `json:"broken_reference,omitzero"`
+	SecretHeaders   map[string]string                 `json:"secret_headers,omitempty"`
+	Name            string                            `json:"name"`
+	Transport       string                            `json:"transport,omitempty"`
+	Command         string                            `json:"command,omitempty"`
+	Args            []string                          `json:"args,omitempty"`
+	Env             map[string]string                 `json:"env,omitempty"`
+	SecretEnv       map[string]string                 `json:"secret_env,omitempty"`
+	URL             string                            `json:"url,omitempty"`
+	Auth            *SettingsMCPAuthConfigViewPayload `json:"auth,omitzero"`
+}
+
 // AgentMePayload is a daemon API value.
 type AgentMePayload struct {
 	Self                  AgentIdentityPayload           `json:"self"`
@@ -426,12 +442,4 @@ type AgentSoulRevisionPayload struct {
 	Actor          AuthoredContextActorPayload        `json:"actor"`
 	Origin         *AuthoredContextActorPayload       `json:"origin,omitempty"`
 	CreatedAt      time.Time                          `json:"created_at"`
-}
-
-// AgentSoulRollbackByPathRequest is a daemon API value.
-type AgentSoulRollbackByPathRequest struct {
-	WorkspaceID    string `json:"workspace_id,omitempty"`
-	RevisionID     string `json:"revision_id"`
-	ExpectedDigest string `json:"expected_digest"`
-	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }

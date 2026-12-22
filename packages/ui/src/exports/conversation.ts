@@ -28,13 +28,12 @@ export {
   type RunCardWarningTone,
 } from "../components/custom/run-card";
 export { AgentAvatar, type AgentAvatarProps } from "../components/custom/agent-avatar";
-export {
-  AGENT_AVATAR_STATE_LABEL,
-  agentAvatarStateLabels,
-  type AgentAvatarAppearance,
-  type AgentAvatarBackground,
-  type AgentAvatarState,
-} from "../lib/agent-avatar";
+export { AGENT_AVATAR_STATE_LABEL, agentAvatarStateLabels } from "../lib/agent-avatar";
+export type {
+  AgentAvatarAppearance,
+  AgentAvatarBackground,
+  AgentAvatarState,
+} from "@compozy/client-core/identity";
 export {
   OwnerAvatar,
   type OwnerAvatarProps,

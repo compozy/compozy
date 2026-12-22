@@ -100,6 +100,7 @@ export const DEFAULT_REMOTE_DEVICES: RemoteDevicesResponse = {
     {
       id: "dev_local",
       name: "MacBook Pro",
+      kind: "desktop",
       admin: true,
       pending_approval: false,
       last_seen_at: "2026-11-22T20:44:00Z",

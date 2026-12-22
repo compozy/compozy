@@ -98,6 +98,7 @@ Before the first upgrade from global schema 255 to 256, [back up the complete ho
 | `[goals]`                                                    | Goal defaults and durable session-event relay controls.                                | 20 turns, context ratio 0.8, relay batch 50 every 100 ms                                              |
 | `[[hooks.declarations]]`                                     | Config-defined runtime hooks.                                                          | empty list                                                                                            |
 | `[computers]`                                                | Local agent execution and automatic session placement.                                 | local execution on, Auto off, local weight `50`                                                       |
+| `[remote.push]`                                              | Phone notifications from this computer and the text they contain. Global-only.         | enabled, preview `full`                                                                               |
 
 ## Load And Merge Order
 
@@ -2986,6 +2987,45 @@ These keys apply live from the installation's global `config.toml`.
 | `local_load_balancing_weight` | `50`    | Use `100` for Prefer, `50` for Normal, `25` for Less often, or `0` for Manual only.                                                             |
 
 Manage a linked computer's weight through its controller entry. See [Place new sessions automatically](/docs/computers/controller#place-new-sessions-automatically).
+
+## `[remote.push]`
+
+Controls the notifications that this computer sends to the [CompozyOS phone app](/docs/computers/phone-app).
+The computer encrypts the notification text for each phone. Apple, Google, and Compozy Cloud see a
+generic text and routing data, but not the encrypted text. See
+[Security model](/docs/computers/phone-app#security-model).
+
+```toml
+[remote.push]
+enabled = true      # false: the computer sends no notification to any phone
+preview = "full"    # "full": session title and request; "title": session title only; "none": no text
+```
+
+| Field     | Type   | Default  | Validation                 | Lifecycle |
+| --------- | ------ | -------- | -------------------------- | --------- |
+| `enabled` | bool   | `true`   | —                          | Live      |
+| `preview` | string | `"full"` | `full`, `title`, or `none` | Live      |
+
+- `enabled` turns phone notifications from this computer on or off. With `false`, no event leaves the
+  computer and `compozy remote push test` returns `push_disabled`.
+- `preview` sets what the encrypted text holds. `full` sends the session title and the request.
+  `title` sends the session title only. `none` sends no encrypted text. The phone then shows
+  "CompozyOS: a session needs you", without the computer name.
+
+Both keys are global-only, like the other `remote.*` keys. Set them in the global `config.toml`. A
+change applies without a daemon restart.
+
+```sh
+compozy config set remote.push.preview title
+compozy config set remote.push.preview everything
+```
+
+```text
+Error: remote.push.preview: must be one of full, title, none
+```
+
+Read the result with `compozy remote status --json` (`push.enabled` and `push.preview`). See
+[Push notifications](/docs/computers/remote-host#push-notifications).
 
 ## Related Pages
 

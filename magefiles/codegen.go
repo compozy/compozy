@@ -49,6 +49,9 @@ func Codegen() error {
 	if err := SyncMCPOAuthPageAssets(); err != nil {
 		return err
 	}
+	if err := SyncMobileTheme(); err != nil {
+		return err
+	}
 	return SyncDesignMD()
 }
 
@@ -115,6 +118,9 @@ func CodegenCheck() error {
 		return err
 	}
 	if err := SyncMCPOAuthPageAssetsCheck(); err != nil {
+		return err
+	}
+	if err := SyncMobileThemeCheck(); err != nil {
 		return err
 	}
 	if err := SyncDesignMDCheck(); err != nil {
@@ -191,6 +197,16 @@ func SyncMCPOAuthPageAssets() error {
 // SyncMCPOAuthPageAssetsCheck verifies the MCP OAuth callback page's embedded assets.
 func SyncMCPOAuthPageAssetsCheck() error {
 	return runCommandInDir(context.Background(), ".", "bun", "run", oauthPageSyncScriptPath, "--check")
+}
+
+// SyncMobileTheme regenerates the mobile app's Uniwind theme from the shared tokens.
+func SyncMobileTheme() error {
+	return runCommandInDir(context.Background(), ".", "bun", "run", mobileThemeScriptPath, "--write")
+}
+
+// SyncMobileThemeCheck verifies the mobile app's generated Uniwind theme.
+func SyncMobileThemeCheck() error {
+	return runCommandInDir(context.Background(), ".", "bun", "run", mobileThemeScriptPath, "--check")
 }
 
 // SyncDesignMD refreshes generated DESIGN.md token frontmatter and tables.

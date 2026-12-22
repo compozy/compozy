@@ -148,8 +148,10 @@ func (a *mockAgent) Initialize(
 		ProtocolVersion: acpsdk.ProtocolVersionNumber,
 		Meta:            map[string]any{"steering": map[string]any{"supported": a.agent.SteerOutcome != ""}},
 		AgentCapabilities: acpsdk.AgentCapabilities{
-			LoadSession:         a.agent.SupportsLoadSession(),
-			PromptCapabilities:  acpsdk.PromptCapabilities{EmbeddedContext: a.agent.EmbeddedContext},
+			LoadSession: a.agent.SupportsLoadSession(),
+			PromptCapabilities: acpsdk.PromptCapabilities{
+				EmbeddedContext: a.agent.EmbeddedContext, Image: a.agent.PromptImages,
+			},
 			SessionCapabilities: a.sessionCapabilities(),
 		},
 		AuthMethods: []acpsdk.AuthMethod{},

@@ -30,6 +30,9 @@ type ClarifyAnswer struct {
 	InteractionID  string                       `json:"interaction_id,omitempty"`
 	RequestID      string                       `json:"request_id,omitempty"`
 	ResolvedAnswer string                       `json:"resolved_answer,omitempty"`
+	// ResolvedBy names the actor whose answer won, such as device:<id> or operator.
+	ResolvedBy string     `json:"resolved_by,omitempty"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
 }
 
 // ClarifyAnswerFromDomain projects the broker result onto the public answer endpoint.

@@ -202,6 +202,7 @@ func PendingInteractionPayloadsFromStore(values []store.PendingInteraction) []co
 				Description:        item.Description,
 				Choices:            item.Choices,
 				ChoicesOnly:        item.ChoicesOnly,
+				Multiple:           item.Multiple,
 				Recommended:        item.Recommended,
 				ChoiceDescriptions: item.ChoiceDescriptions,
 			})
@@ -221,6 +222,7 @@ func PendingInteractionPayloadsFromStore(values []store.PendingInteraction) []co
 			Recommended:        value.Payload.Recommended,
 			ChoiceDescriptions: value.Payload.ChoiceDescriptions,
 			ChoicesOnly:        value.Payload.ChoicesOnly,
+			Multiple:           value.Payload.Multiple,
 			Decisions:          append([]string(nil), value.Payload.Decisions...),
 			ToolID:             strings.TrimSpace(value.Payload.ToolID),
 			Status:             strings.TrimSpace(value.Status),

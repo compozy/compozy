@@ -5,7 +5,7 @@ import {
   identityColorsFor,
   identityInkOn,
   identitySurfaceRgb,
-} from "../../lib/identity-palette";
+} from "@compozy/client-core/identity";
 import type { SymbolIconOption } from "../../lib/symbol-palette";
 import { cn } from "../../lib/utils";
 import { Spinner } from "../spinner";

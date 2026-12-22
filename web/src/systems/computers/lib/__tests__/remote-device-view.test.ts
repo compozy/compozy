@@ -1,7 +1,8 @@
 // Suite: This computer → Devices view model (toRemoteDeviceView)
 // Invariant: The account owns device names, so a device's account name wins over the host's
 //            cached name (a rename shows before the host re-reads it); without an account
-//            record, or with a blank account name, the host name is kept.
+//            record, or with a blank account name, the host name is kept. The host owns the
+//            device kind, because it applies the kind to each request.
 // Boundary IN: toRemoteDeviceView.
 // Boundary OUT: The host's live account-device lookup (covered by the Go remote suites).
 
@@ -15,6 +16,7 @@ import { toRemoteDeviceView } from "../remote-device-view";
 const REMOTE_DEVICE: RemoteDevicePayload = {
   id: "dev_local",
   name: "MacBook Pro",
+  kind: "desktop",
   admin: true,
   pending_approval: false,
   last_seen_at: "2026-11-22T20:44:00Z",
@@ -48,5 +50,16 @@ describe("toRemoteDeviceView", () => {
 
     const blank = new Map([[REMOTE_DEVICE.id, accountDevice("   ")]]);
     expect(toRemoteDeviceView(REMOTE_DEVICE, null, blank).name).toBe("MacBook Pro");
+  });
+
+  it("keeps the host kind over the account kind and falls back to the account model", () => {
+    const byId = new Map([
+      [REMOTE_DEVICE.id, { ...accountDevice("Pocket"), model: "iPhone 17 Pro" }],
+    ]);
+
+    const view = toRemoteDeviceView({ ...REMOTE_DEVICE, kind: "mobile" }, null, byId);
+
+    expect(view.kind).toBe("mobile");
+    expect(view.model).toBe("iPhone 17 Pro");
   });
 });

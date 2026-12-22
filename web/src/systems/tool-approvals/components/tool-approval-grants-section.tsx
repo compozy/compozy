@@ -21,7 +21,7 @@ import type { ToolApprovalGrant } from "../types";
 import { ToolApprovalGrantSetDialog } from "./tool-approval-grant-set-dialog";
 import { approvalGrantDecisionLabel, approvalGrantScopeLabel } from "./tool-approval-grant-labels";
 import { ToolApprovalGrantRow } from "./tool-approval-grant-row";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 /** The row reads a slug here; a grant for any agent keeps its words. */
 function terminalAgentLabel(grant: { agentName: string }, locale: Locale) {

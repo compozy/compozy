@@ -7,7 +7,7 @@
 // in an ended turn is stopped, never "running". Pure over the loaded messages;
 // no timestamps are fabricated — `endedAtMs` is the recording event's own.
 
-import { isAgentEventPayload } from "./message-parts";
+import { isAgentEventPayload } from "@compozy/client-core";
 import { pendingToolTurnAtSessionStop, sessionStopCause } from "./session-thread-status";
 
 export type SessionTurnOutcomeKind = "interrupted" | "stopped";

@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+type ResolutionReason string
+
+type ResolutionStatus string
+
 type ResourceGetParams struct {
 	Kind ResourceKind `json:"kind"`
 	ID   string       `json:"id"`
@@ -152,7 +156,3 @@ type Run struct {
 	DeliveryErrorAt *time.Time     `json:"delivery_error_at,omitempty"`
 	Metadata        map[string]any `json:"metadata,omitempty"`
 }
-
-type RunStatus string
-
-type RuntimeKind string

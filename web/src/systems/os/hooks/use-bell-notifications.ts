@@ -1,3 +1,4 @@
+import type { SessionAgentLabelOf } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/shell_commands";
@@ -14,12 +15,7 @@ import {
 } from "@/systems/notifications";
 import { useProfileReadScope } from "@/systems/profiles";
 import { mcpAuthNoticeFailure } from "@/systems/settings";
-import {
-  getSessionDisplayTitle,
-  toSessionBadge,
-  useSessionAgentLabelOf,
-  type SessionAgentLabelOf,
-} from "@/systems/session";
+import { getSessionDisplayTitle, toSessionBadge, useSessionAgentLabelOf } from "@/systems/session";
 import {
   hasBulkClearableNotifications,
   type OsAttentionRow,

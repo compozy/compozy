@@ -61,6 +61,19 @@ func (q *Queries) CountAllocatedHostedTunnels(ctx context.Context) (int64, error
 	return count, err
 }
 
+const hostedRouteOn = `-- name: HostedRouteOn :one
+SELECT EXISTS (
+    SELECT 1 FROM tunnels WHERE computer_id = $1 AND state IN ('reserved', 'provisioning', 'active')
+)::boolean
+`
+
+func (q *Queries) HostedRouteOn(ctx context.Context, computerID string) (bool, error) {
+	row := q.db.QueryRow(ctx, hostedRouteOn, computerID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const hostedTunnelCanSweep = `-- name: HostedTunnelCanSweep :one
 SELECT EXISTS (
     SELECT 1 FROM tunnels t

@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/account";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -16,6 +17,21 @@ export interface AccountDevicesSectionProps {
   onToggleAdmin: (device: AccountDeviceFixture, nextAdmin: boolean) => void;
   onRequestRevoke: (device: AccountDeviceFixture) => void;
   onRequestRename: (device: AccountDeviceFixture) => void;
+}
+
+function accountDeviceKindLabel(device: AccountDeviceFixture, locale: Locale): string {
+  switch (device.kind) {
+    case "desktop":
+      return m.account_desktop({}, { locale });
+    case "browser":
+      return m.account_browser({}, { locale });
+    case "mobile":
+      return device.model
+        ? m.account_phone_model({ model: device.model }, { locale })
+        : m.account_phone({}, { locale });
+    case "cli":
+      return "CLI";
+  }
 }
 
 /**
@@ -108,13 +124,7 @@ export function AccountDevicesSection({
               </ListingRow.Name>
 
               <ListingRow.Meta className="mt-1">
-                <span>
-                  {device.kind === "desktop"
-                    ? m.account_desktop({}, { locale })
-                    : device.kind === "browser"
-                      ? m.account_browser({}, { locale })
-                      : "CLI"}
-                </span>
+                <span>{accountDeviceKindLabel(device, locale)}</span>
                 <ListingRow.MetaDot />
                 <span>
                   {m.account_last_seen({}, { locale })}

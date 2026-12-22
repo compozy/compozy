@@ -1,3 +1,8 @@
+import {
+  deriveDecidedPermissionRequestIds,
+  derivePendingClarifyRequestIds,
+  derivePendingPermissions,
+} from "@compozy/client-core";
 import { useCallback, useId, useMemo } from "react";
 import { useAui } from "@assistant-ui/react";
 import { type Query, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,11 +12,6 @@ import type { SessionPromptDispatchStore } from "@/components/assistant-ui/sessi
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useProfileReadScopeParams } from "@/systems/profiles";
-import { derivePendingClarifyRequestIds } from "../lib/clarify-event";
-import {
-  deriveDecidedPermissionRequestIds,
-  derivePendingPermissions,
-} from "../lib/pending-permissions";
 import { sessionDetailOptions, sessionScopedDetailOptions } from "../lib/query-options";
 import { permissionOccurrenceKey } from "../lib/session-pending-interactions";
 import { isSessionRunning } from "../lib/session-running";

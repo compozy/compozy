@@ -1,0 +1,356 @@
+import type { components } from "@compozy/client";
+import {
+  PROMPT_SEND_HEADERS,
+  numberFromEventID,
+  parseStreamPayload,
+  promptSendBody,
+  sessionStreamQuery,
+  type PromptAttachmentRef,
+} from "@compozy/client-core";
+import { parseAgentAppearance } from "@compozy/client-core/identity";
+
+import { toComputerApiError } from "./api-error";
+import { createComputerSessionActions } from "./computer-session-actions";
+import { createComputerCalls, jsonPost, sessionPath, withQuery } from "./computer-calls";
+import { toSessionSummary } from "./session-summary";
+import type {
+  CachedSessionList,
+  SessionListQuery,
+  SessionOptions,
+  SessionPayload,
+  SessionsApi,
+  StreamHandle,
+  StreamHandlers,
+  TranscriptFrame,
+  TranscriptPageData,
+} from "./sessions";
+
+type Schemas = components["schemas"];
+type SessionLabel = Schemas["SessionLabel"];
+
+interface StreamEvent {
+  id: string;
+  event: string;
+  data: string;
+}
+
+/**
+ * The calls that reach a computer. They match the exports of `compozy-bridge`, so the app passes
+ * `bridgeFetch`, `openBridgeStream`, and `encodeMultipart` without an adapter. Tests pass fakes.
+ */
+export interface ComputerTransport {
+  fetchFor(computerId: string): typeof fetch;
+  /** Opens an event stream. The transport reconnects and resumes by itself after a drop. */
+  openStream(
+    computerId: string,
+    path: string,
+    lastEventId: string | null,
+    onEvent: (event: StreamEvent) => void,
+    handlers: { onError?(error: Error): void; onClose?(): void }
+  ): StreamHandle;
+  encodeMultipart(
+    parts: { name: string; value: Uint8Array; filename?: string; contentType?: string }[]
+  ): { body: Uint8Array; contentType: string };
+  /** Reads a local file of the phone. */
+  readFile(uri: string): Promise<Uint8Array>;
+}
+
+/** The encrypted storage of the list cache. */
+export interface SessionCacheStore {
+  read(): Promise<CachedSessionList[]>;
+  write(lists: CachedSessionList[]): Promise<void>;
+}
+
+const LIST_PAGE_LIMIT = 50;
+const TRANSCRIPT_PAGE_LIMIT = 80;
+const TRANSCRIPT_SNAPSHOT_EVENT = "transcript_snapshot";
+const TRANSCRIPT_DELTA_EVENT = "transcript_delta";
+/** Catalog events that change a list row. Notices of other features do not. */
+const LIST_EVENTS = new Set(["session_catalog_changed", "session_attention_changed"]);
+
+/** A request of a subagent, or of a session that is set aside for later, also needs an answer. */
+const WAITING_FILTER = {
+  badge: "waiting-for-auth,waiting-for-input",
+  subagents: "include",
+  later: "include",
+};
+
+/** What the desktop list shows: child sessions with their parents, and no automation runs. */
+const CATALOG_FILTER = {
+  subagents: "exclude",
+  exclude_automation: "true",
+  include_ancestors: "true",
+};
+
+const labelKey = (computerId: string, sessionId: string) => `${computerId}:${sessionId}`;
+
+function queryParams({ text, workspaceIds, labelIds, providers }: SessionListQuery) {
+  return {
+    ...(text ? { q: text } : {}),
+    ...(workspaceIds?.length ? { workspace_ids: workspaceIds } : {}),
+    ...(labelIds?.length ? { label: labelIds } : {}),
+    ...(providers?.length ? { model: providers.map(provider => `${provider}/*`) } : {}),
+    // A match keeps its parents, whatever their own state.
+    ancestor_scope: "thread",
+  };
+}
+
+function toBase64(bytes: Uint8Array): string {
+  // `String.fromCharCode` takes its bytes as arguments, so a large image goes in blocks.
+  const block = 0x8000;
+  let binary = "";
+  for (let start = 0; start < bytes.length; start += block) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + block));
+  }
+  return btoa(binary);
+}
+
+function transcriptFrame(event: StreamEvent): TranscriptFrame | null {
+  const cursor = numberFromEventID(event.id) ?? 0;
+  if (event.event === TRANSCRIPT_SNAPSHOT_EVENT) {
+    const snapshot = parseStreamPayload<Schemas["TranscriptSnapshotPayload"]>(event.data);
+    return snapshot && { kind: "snapshot", cursor, snapshot };
+  }
+  if (event.event === TRANSCRIPT_DELTA_EVENT) {
+    const delta = parseStreamPayload<Schemas["TranscriptDeltaPayload"]>(event.data);
+    return delta && { kind: "delta", cursor, delta };
+  }
+  return null;
+}
+
+/** Implements the session calls over a transport, with the routes that a phone can use. */
+export function createComputerSessionsApi(
+  transport: ComputerTransport,
+  cache: SessionCacheStore
+): SessionsApi {
+  // Workspace names change rarely. An unknown ID reads them again.
+  const workspaceNames = new Map<string, Map<string, string>>();
+
+  // Only a list read carries labels, so one session takes them from the last list or label change.
+  const labels = new Map<string, SessionLabel[]>();
+
+  const { call, read } = createComputerCalls(transport.fetchFor);
+
+  async function namesFor(
+    computerId: string,
+    sessions: readonly SessionPayload[]
+  ): Promise<ReadonlyMap<string, string>> {
+    const known = workspaceNames.get(computerId);
+    const complete = sessions.every(item => !item.workspace_id || known?.has(item.workspace_id));
+    if (known && complete) return known;
+    try {
+      const { workspaces } = await read<Schemas["WorkspacesResponse"]>(
+        computerId,
+        "/api/workspaces"
+      );
+      const names = new Map(workspaces.map(workspace => [workspace.id, workspace.name]));
+      // A session of a removed project keeps its ID. The empty name stops a read on every refresh.
+      for (const { workspace_id: id } of sessions) if (id && !names.has(id)) names.set(id, "");
+      workspaceNames.set(computerId, names);
+      return names;
+    } catch {
+      // The rows show the folder name until the next read.
+      return known ?? new Map();
+    }
+  }
+
+  async function summarize(computerId: string, session: SessionPayload) {
+    const summary = toSessionSummary(session, await namesFor(computerId, [session]));
+    const session_labels = session.session_labels ?? labels.get(labelKey(computerId, session.id));
+    return session_labels ? { ...summary, session_labels } : summary;
+  }
+
+  function openStream<Event>(
+    computerId: string,
+    path: string,
+    handlers: StreamHandlers<Event>,
+    decode: (event: StreamEvent) => { value: Event } | null
+  ): StreamHandle {
+    return transport.openStream(
+      computerId,
+      path,
+      null,
+      event => {
+        const decoded = decode(event);
+        if (decoded) handlers.onEvent(decoded.value);
+      },
+      {
+        onError: error => handlers.onError(toComputerApiError(error)),
+        onClose: () => handlers.onClose(),
+      }
+    );
+  }
+
+  return {
+    ...createComputerSessionActions(
+      { call, read },
+      {
+        summarize,
+        rememberLabels(ref, next) {
+          const key = labelKey(ref.computerId, ref.sessionId);
+          if (next) labels.set(key, next);
+          else labels.delete(key);
+        },
+      }
+    ),
+
+    async list(computerId, { cursor, limit = LIST_PAGE_LIMIT, waiting, pinned, query } = {}) {
+      const response = await read<Schemas["SessionCatalogResponse"]>(
+        computerId,
+        withQuery("/api/sessions", {
+          all_workspaces: "true",
+          sort: "attention",
+          skip_total: "true",
+          include_labels: "true",
+          ...(waiting ? WAITING_FILTER : CATALOG_FILTER),
+          ...(pinned ? { pinned: "only" } : {}),
+          ...(query ? queryParams(query) : {}),
+          limit: String(limit),
+          ...(cursor ? { cursor } : {}),
+        })
+      );
+      const { sessions, ancestors = [], page } = response;
+      const names = await namesFor(computerId, [...sessions, ...ancestors]);
+      const summaries = (rows: readonly SessionPayload[]) =>
+        rows.map(row => {
+          labels.set(labelKey(computerId, row.id), row.session_labels ?? []);
+          return toSessionSummary(row, names);
+        });
+      return {
+        sessions: summaries(sessions),
+        ancestors: summaries(ancestors),
+        nextCursor: page.has_more ? (page.next_cursor ?? null) : null,
+      };
+    },
+
+    watchList(computerId, handlers) {
+      return openStream(
+        computerId,
+        "/api/sessions/catalog-stream?all_workspaces=true",
+        handlers,
+        event => (LIST_EVENTS.has(event.event) ? { value: undefined } : null)
+      );
+    },
+
+    readCache: () => cache.read(),
+    writeCache: lists => cache.write(lists),
+
+    async get(ref) {
+      const { session } = await read<Schemas["SessionResponse"]>(ref.computerId, sessionPath(ref));
+      return summarize(ref.computerId, session);
+    },
+
+    async markSeen(ref) {
+      await call(ref.computerId, `${sessionPath(ref)}/mark-seen`, { method: "POST" });
+    },
+
+    async stop(ref) {
+      await call(ref.computerId, `${sessionPath(ref)}/stop`, jsonPost({ wait: false }));
+    },
+
+    transcript(ref, { beforeSequence, limit = TRANSCRIPT_PAGE_LIMIT } = {}) {
+      return read<TranscriptPageData>(
+        ref.computerId,
+        withQuery(`${sessionPath(ref)}/transcript`, {
+          limit: String(limit),
+          ...(beforeSequence === undefined ? {} : { before_sequence: String(beforeSequence) }),
+        })
+      );
+    },
+
+    openTranscript(ref, cursor, handlers) {
+      return openStream(
+        ref.computerId,
+        withQuery(`${sessionPath(ref)}/stream`, sessionStreamQuery(cursor)),
+        handlers,
+        event => {
+          const frame = transcriptFrame(event);
+          return frame && { value: frame };
+        }
+      );
+    },
+
+    async sendPrompt(ref, send) {
+      const { prompt } = await read<Schemas["SendPromptResultResponse"]>(
+        ref.computerId,
+        `${sessionPath(ref)}/prompt`,
+        jsonPost(promptSendBody(send), PROMPT_SEND_HEADERS)
+      );
+      return prompt;
+    },
+
+    async queuedPrompts(ref) {
+      const { inputs } = await read<Schemas["SessionInputListResponse"]>(
+        ref.computerId,
+        `${sessionPath(ref)}/prompt/queue`
+      );
+      return inputs.filter(input => input.status === "queued");
+    },
+
+    async cancelTurn(ref) {
+      await call(ref.computerId, `${sessionPath(ref)}/prompt/cancel`, { method: "POST" });
+    },
+
+    async uploadImage(ref, image) {
+      const { body, contentType } = transport.encodeMultipart([
+        {
+          name: "file",
+          value: await transport.readFile(image.uri),
+          filename: image.name,
+          contentType: image.mimeType,
+        },
+      ]);
+      const { attachment } = await read<Schemas["SessionAttachmentUploadResponse"]>(
+        ref.computerId,
+        `${sessionPath(ref)}/attachments`,
+        { method: "POST", headers: { "Content-Type": contentType }, body: body as BodyInit }
+      );
+      return attachmentRef(attachment);
+    },
+
+    async attachmentImage(ref, attachmentId) {
+      const response = await call(
+        ref.computerId,
+        `${sessionPath(ref)}/attachments/${encodeURIComponent(attachmentId)}/bytes`
+      );
+      const type = response.headers.get("content-type")?.split(";", 1)[0] || "image/jpeg";
+      // The image stays in memory. Only the session list goes to the phone's storage (Rule 35).
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      return { uri: `data:${type};base64,${toBase64(bytes)}` };
+    },
+
+    async options(computerId, workspaceId): Promise<SessionOptions> {
+      const response = await read<Schemas["MobileSessionOptionsResponse"]>(
+        computerId,
+        withQuery("/api/mobile/session-options", workspaceId ? { workspace_id: workspaceId } : {})
+      );
+      return {
+        projects: response.workspaces.map(({ id, name }) => ({ id, name })),
+        agents: response.agents.map(agent => ({
+          name: agent.name,
+          displayName: agent.display_name,
+          appearance: parseAgentAppearance(agent.appearance),
+          provider: agent.provider ?? null,
+          model: agent.model ?? null,
+          reasoningEffort: agent.reasoning_effort ?? null,
+          isDefault: agent.default,
+        })),
+      };
+    },
+
+    async create(computerId, input) {
+      const { session } = await read<Schemas["SessionResponse"]>(
+        computerId,
+        "/api/sessions",
+        jsonPost({ workspace: input.workspaceId, agent_name: input.agentName })
+      );
+      return toSessionSummary(session, await namesFor(computerId, [session]));
+    },
+  };
+}
+
+/** The upload answer also has `created_at`, which the prompt body does not accept. */
+function attachmentRef(attachment: Schemas["SessionAttachmentPayload"]): PromptAttachmentRef {
+  const { id, name, kind, mime_type, bytes, sha256, width, height } = attachment;
+  return { id, name, kind, mime_type, bytes, sha256, width, height };
+}

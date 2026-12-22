@@ -21,3 +21,10 @@ trust these headers only on the Worker-to-Container ingress.
 `wrangler.toml` binds separate Container pools to the production and staging
 custom domains. The cloud deploy workflow provisions the Docker image and
 injects the Go service's runtime configuration per environment.
+
+## Fixture sign-in provider
+
+`src/fixture-oidc.ts` is a separate Worker for staging. Mobile E2E runs sign in through it in
+place of Google. `wrangler.fixture-oidc.toml` holds its configuration. The cloud deploy workflow
+does not deploy it. Follow the
+[mobile E2E staging runbook](../../docs/runbooks/cloud/mobile-e2e-staging.md).

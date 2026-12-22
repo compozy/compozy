@@ -46,6 +46,9 @@ func (h *BaseHandlers) UploadSessionAttachment(c *gin.Context) {
 		h.respondError(c, statusForSessionAttachmentError(err), fmt.Errorf("read session attachment upload: %w", err))
 		return
 	}
+	if !admitMobileUpload(c, name, data) {
+		return
+	}
 	manager, ok := h.sessionAttachmentWriter(c)
 	if !ok {
 		return

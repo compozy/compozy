@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/billing"
 	"github.com/compozy/compozy/internal/cloud/control"
 	"github.com/compozy/compozy/internal/cloud/observe"
+	"github.com/compozy/compozy/internal/cloud/push"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
@@ -33,6 +34,7 @@ type ControlRoutesConfig struct {
 	Issuer        string
 	Logger        *slog.Logger
 	Billing       *billing.Service
+	Push          *push.Service
 }
 
 type controlRoutes struct {
@@ -70,10 +72,16 @@ func (r *Router) RegisterControl(cfg ControlRoutesConfig) {
 	r.mux.Handle("PATCH /v1/account", h.device(h.patchAccountEmail))
 	r.mux.Handle("DELETE /v1/account", h.device(h.deleteAccount))
 	r.mux.HandleFunc("POST "+remoteproto.BrowserRedemptionPath, h.browserToken)
+	if cfg.Push != nil {
+		h.registerPush(r.mux)
+	}
 	if cfg.Billing != nil {
 		r.mux.Handle("POST /v1/billing/checkout", h.device(h.billingCheckout))
 		r.mux.Handle("POST /v1/billing/portal", h.device(h.billingPortal))
 		r.mux.HandleFunc("POST /v1/billing/stripe-webhook", h.stripeWebhook)
+		r.mux.Handle("POST /v1/billing/store-purchase-intent", h.device(h.billingStorePurchaseIntent))
+		r.mux.Handle("POST /v1/billing/store-sync", h.device(h.billingStoreSync))
+		r.mux.HandleFunc("POST /v1/billing/revenuecat-webhook", h.revenueCatWebhook)
 	}
 }
 
@@ -114,11 +122,15 @@ func (r *controlRoutes) authenticateDevice(req *http.Request) (control.DevicePri
 	if err != nil {
 		return control.DevicePrincipal{}, err
 	}
+	if err := AdmitMobileOperation(principal.Kind, req.Pattern); err != nil {
+		return control.DevicePrincipal{}, err
+	}
 	return control.DevicePrincipal{
 		AccountID: principal.AccountID,
 		DeviceID:  principal.DeviceID,
 		JKT:       principal.JKT,
 		SessionID: principal.SessionID,
+		Kind:      principal.Kind,
 	}, nil
 }
 

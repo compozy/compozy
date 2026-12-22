@@ -1,9 +1,9 @@
+import type { AgentEventPayload, RuntimeActivityPayload } from "@compozy/client-core";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { SessionDeriveContext } from "../../contexts/session-derive-context-value";
 
-import type { AgentEventPayload, RuntimeActivityPayload } from "../../types";
 import { RuntimeActivityNotice } from "../runtime-activity-notice";
 
 const runtime: RuntimeActivityPayload = {
