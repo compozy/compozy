@@ -103,12 +103,9 @@ func (m *Manager) waitForProfileCloses(ctx context.Context, key ProcessKey) erro
 	timer := time.NewTimer(m.cfg.Runtime.CleanupTimeout)
 	defer timer.Stop()
 	for {
-		wait, failed := m.pendingProfileClose(lease)
-		if failed {
-			return closePending()
-		}
-		if wait == nil {
-			return nil
+		wait, err := m.pendingProfileClose(lease)
+		if err != nil || wait == nil {
+			return err
 		}
 		select {
 		case <-wait:
@@ -129,25 +126,29 @@ func closePending() error {
 
 // Close removes a tab from the manager before the driver releases its lease.
 // A new incarnation of the same tab cannot account for the old reservation.
-func (m *Manager) pendingProfileClose(lease *ProfileLease) (wait <-chan struct{}, failed bool) {
+// A page that is still listed can return to ready without a lease change. Report it, do not wait.
+func (m *Manager) pendingProfileClose(lease *ProfileLease) (wait <-chan struct{}, err error) {
 	lease.mu.Lock()
 	defer lease.mu.Unlock()
 	lease.reapFailedClosesLocked()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for key := range lease.tabs {
-		if t := m.tabs[key.id]; t != nil && t.pageKey() == key && t.ready {
+		if t := m.tabs[key.id]; t != nil && t.pageKey() == key {
+			if !t.ready {
+				return nil, profileBlocked()
+			}
 			continue
 		}
 		if lease.closing[key] != nil {
-			return nil, true
+			return nil, closePending()
 		}
 		if lease.closeChanged == nil {
 			lease.closeChanged = make(chan struct{})
 		}
 		wait = lease.closeChanged
 	}
-	return wait, false
+	return wait, nil
 }
 
 // A preview must not create the default profile in a new CompozyOS profile.
