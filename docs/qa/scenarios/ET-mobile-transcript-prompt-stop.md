@@ -109,6 +109,11 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
 34. Turn the network off and send a prompt. Type another text, then end the app from the app switcher.
     Start the app and open the session. The field has the text of the prompt, then the other text.
     Send a prompt that the computer accepts, end the app, and start it again. The field is empty.
+35. On the computer, let an agent take or read 30 or more screenshots in one session. Open that session
+    on the phone. The transcript opens and older turns load. The same tool calls on the desktop still
+    show their images.
+
+QA impact 2026-12-22: step 35 added for phone reads without the bytes of tool images. Not walked.
 
 QA impact 2026-12-22: steps 33 and 34 added for a prompt that is not sent when the user leaves. Not
 walked.

@@ -68,7 +68,7 @@ func (h *BaseHandlers) SessionTranscript(c *gin.Context) {
 
 func respondSessionTranscript(c *gin.Context, page transcript.Page, epoch int64, limit int) {
 	c.JSON(http.StatusOK, contract.SessionTranscriptResponse{
-		Entries:            transcript.CloneEntries(page.Entries),
+		Entries:            transcript.CloneEntries(transcriptEntriesFor(c.Request.Context(), page.Entries)),
 		Epoch:              epoch,
 		Generation:         page.Generation,
 		MaxSequence:        page.MaxSequence,

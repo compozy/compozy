@@ -130,7 +130,7 @@ func (h *BaseHandlers) SessionHistory(c *gin.Context) {
 	for _, turn := range history {
 		events := make([]contract.SessionEventPayload, 0, len(turn.Events))
 		for _, event := range EnrichDisplayEventPage(c.Request.Context(), h.Sessions, sessionID, turn.Events) {
-			events = append(events, SessionEventPayloadFromEvent(event, info))
+			events = append(events, SessionEventPayloadFromEvent(sessionEventFor(c.Request.Context(), event), info))
 		}
 		payload = append(payload, contract.TurnHistoryPayload{
 			TurnID: turn.TurnID,
