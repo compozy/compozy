@@ -26,10 +26,11 @@ export const SessionListPinnedSectionContext = createContext(false);
 
 /**
  * The shelves that read pins: the active list's Pinned section, and the Pinned shelf that shows
- * nothing else. Both read the active population, so an archived or parked pin is not listed.
+ * nothing else. Both read the active population, so an archived or parked pin is not listed. The
+ * Always-on shelf rides the same read, over the agents instead of the pins (#2471).
  */
 export function sessionListShelfReadsPins(shelf: SessionListShelf): boolean {
-  return shelf === "active" || shelf === "pinned";
+  return shelf === "active" || shelf === "pinned" || shelf === "always_on";
 }
 
 /**
@@ -56,9 +57,13 @@ export function sessionListHasPinnedRows(view: {
 
 /**
  * The Pinned read: the list's own filters over pinned sessions and the subtrees they carry, in the
- * operator's Pinned order (a new pin on top).
+ * operator's Pinned order (a new pin on top). On the Always-on shelf the same read lists the
+ * always-on main sessions in scope, pinned or not, in the list's order (US-007 AC-2).
  */
-export function sessionListPinnedFilters(groupFilters: SessionListFilters): SessionListFilters {
+export function sessionListPinnedFilters(
+  groupFilters: SessionListFilters,
+  shelf?: SessionListShelf
+): SessionListFilters {
   const {
     // Pins and needs-you rows show every agent whatever the placement (#2471).
     instance_threads: _placement,
@@ -70,6 +75,15 @@ export function sessionListPinnedFilters(groupFilters: SessionListFilters): Sess
     label_bucket: _labelBucket,
     ...filters
   } = groupFilters;
+  if (shelf === "always_on") {
+    const { kind_match: _kindMatch, pinned: _pinned, ...agents } = filters;
+    return {
+      ...agents,
+      kind: ["always_on"],
+      exclude_instance_main: false,
+      limit: SESSION_LIST_PINNED_LIMIT,
+    };
+  }
   return {
     ...filters,
     pinned: "only",

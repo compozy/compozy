@@ -12,6 +12,7 @@ import type {
   SessionListViewModel,
 } from "../../hooks/use-session-list-view";
 import { hasActiveLabelFilters } from "../../lib/session-labels-view-state";
+import { sessionListShelfListsAlone } from "../../lib/session-list-shelf";
 
 /** The footer totals and the Later count of a list that shows one or several computers. */
 function aggregateSourcesTotals(
@@ -159,7 +160,7 @@ export function filterMatchesNothing(
   multi: ReturnType<typeof useSessionListComputers> | null,
   scoped: ComputerSessionsSource | null
 ): boolean {
-  if (!view.filtering || view.shelf === "pinned") return false;
+  if (!view.filtering || sessionListShelfListsAlone(view.shelf)) return false;
   return listMatchCount(view, pinnedRead, multi, scoped) === 0;
 }
 

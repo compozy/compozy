@@ -161,7 +161,12 @@ export function SessionListPinnedRows({
   sessionActions,
   testIdPrefix,
   filtering,
-}: SessionListPinnedProps & { pinned: MultiComputerPinnedRead }) {
+  pinnedSection = true,
+}: SessionListPinnedProps & {
+  pinned: MultiComputerPinnedRead;
+  /** False where the rows are not pins (the Always-on shelf): a pinned row keeps its pin mark. */
+  pinnedSection?: boolean;
+}) {
   const locale = useLocale();
 
   const threads = buildSessionListThreads(pinned.sessions, "", undefined, locale);
@@ -233,7 +238,7 @@ export function SessionListPinnedRows({
     </SessionListLocationContext>
   );
   return (
-    <SessionListPinnedSectionContext value>
+    <SessionListPinnedSectionContext value={pinnedSection}>
       {pinned.computerBySessionId ? (
         <SessionListComputerContext value={pinned.computerBySessionId}>
           {listContent}

@@ -153,3 +153,34 @@ both lab ports free). Report: `docs/qa/reports/2026-12-02-pr-2137-pinned-locatio
 QA impact 2026-12-15 (session labels): The Pinned block stays above label sections in manual pin order (never sending `label_view=threads` or `sort=label` on pinned queries), excludes its pinned roots from regular label buckets, and keeps child-only pins without independent label editors while preserving root labels on pinned roots. Owning coverage: IT-011, UT-001, E2E-005 (`session-subagents-navigation.spec.ts`).
 
 QA impact 2026-12-18 (`always-on-unified` S6): Active always-on main sessions are now pinnable in the Session List (`409 session_superseded` carries `current_main_session_id` and triggers catalog invalidation/re-read), and the top of the Active list replaces stacked sections with mutually exclusive `Needs you` | `Pinned` tabs (paginated `board_column=needs_you`, deduplicated against the lower list body while expanded, and suppressing `Needs you` under `Sort by: Attention first`). Automated coverage: `UT-010` (`session-list-shelf.test.ts`, `session-menu-tree.test.ts`) and `IT-006` (`session-list.test.tsx`). Not walked in a live lab on this slice; flagged for integration QA.
+
+## Always-on shelf (#2471, S4)
+
+The toolbar gains a fourth shelf toggle, **Always-on agents** (Bot glyph), after Archived, Later
+and Pinned and mutually exclusive with them. It counts the non-archived always-on agents in the
+list's scope on every computer in view (`99+` past 99, no count at zero or before the instance
+reads answer) and, while off, shows the needs-you dot over the working dot for those agents; the
+control's name carries the count and the signal ("Always-on agents, 3, 1 needs you"). Turning it on
+announces "Always-on agents" in the toolbar's polite live region and lists only the agents' main
+sessions (`kind=always_on`, `exclude_instance_main=false`), flat with no groups, Needs-you tab or
+Pinned count, each with its location line like a pin, in the list's order (no reorder verbs).
+The search filters it like other shelves. The shelf is independent of the always-on placement
+(Inline, Avatar strip, Drawer). With no agents it reads "No always-on agents in {profile} yet." and
+offers Add always-on agent where the list adds agents (one computer). A remote computer whose
+daemon predates `kind=always_on` (before v0.8.6) is never read for the shelf; the shelf names it
+with "{computer} runs an older CompozyOS. Its always-on agents show here after it updates." and
+its agents are left out of the count. Archived agents stay in Archived.
+
+Walk (#2471 S4): with two always-on agents in one project (one needing attention) and an archived
+one, confirm the toggle reads 2 with the needs-you dot; turn it on and confirm only the two mains,
+their location lines in All projects, no group rows and the live announcement; type a search that
+matches one agent; turn on Pinned and confirm the Always-on toggle turns off; empty the scope and
+confirm the empty state and Add always-on agent. With a connected remote computer holding one
+agent, confirm the count includes it and its row names the computer; with an older remote, confirm
+the note and that no `kind=always_on` read reaches it.
+
+Owning coverage: `session-list.test.tsx` ("Always-on shelf (#2471)", UT-060..UT-067),
+`session-list-shelf.test.ts` (UT-062/UT-066 read parameters), `session-list-filter.test.ts`
+(ancestor parameters), `always-on-scope.test.ts` (UT-067 aggregation, UT-039 version gate), and
+`agents.spec.ts` (always-on placement E2E-001: Drawer, reload, shelf). Not walked in a live lab on
+this slice; flagged for the spec's integration QA.

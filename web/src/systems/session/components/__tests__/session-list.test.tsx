@@ -92,6 +92,7 @@ import { SessionListSubagentBranch } from "../session-list/session-list-subagent
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
 import { SessionListThreadCatalog } from "../session-list/session-list-thread-catalog";
 import { listMatchCount } from "../session-list/session-list-computer-counts";
+import { sessionListVisibleCount } from "../session-list/session-list-core-helpers";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { shareCatalogData } from "../../lib/session-catalog-sharing";
 import { formatLaterReturn } from "../../lib/session-later";
@@ -8156,5 +8157,183 @@ describe("Always-on strip (#2471)", () => {
 
     expect(await screen.findAllByText("My own work")).not.toHaveLength(0);
     expect(screen.queryByRole("toolbar", { name: "Always-on agents" })).not.toBeInTheDocument();
+  });
+});
+
+// Invariant (US-007): the Always-on shelf is a fourth toolbar shelf, exclusive with Archive, Later
+// and Pinned; its toggle counts the non-archived agents in scope and carries their loudest signal
+// while off; on, the list shows the agents' main sessions alone, flat, with location lines.
+// Owner: SessionList toolbar and shelf body (the Pinned shelf's suite above).
+describe("Always-on shelf (#2471)", () => {
+  const PROJECT = "ws-alpha";
+  const agents = (patches: Partial<AgentInstancePayload>[]) =>
+    patches.map((patch, index) =>
+      agentInstanceFixture({
+        id: `ainst-${index}`,
+        main_session_id: `sess-main-${index}`,
+        workspace_id: PROJECT,
+        ...patch,
+      })
+    );
+  const main = (id: string, patch: Partial<SessionPayload> = {}) =>
+    ({
+      ...primarySessionFixture,
+      id,
+      name: `Agent ${id}`,
+      archived_at: null,
+      state: "active",
+      workspace_id: PROJECT,
+      instance_id: `ainst-${id}`,
+      ...patch,
+    }) as SessionPayload;
+  const agentRead = (rows: SessionPayload[], extra: Partial<MultiComputerPinnedRead> = {}) => ({
+    sessions: rows,
+    loading: false,
+    failed: false,
+    more: false,
+    retry: vi.fn(),
+    ...extra,
+  });
+  const shelfView = (overrides: Partial<SessionListViewModel> = {}): SessionListViewModel => ({
+    ...view,
+    scope: { kind: "project", workspaceId: PROJECT },
+    ...overrides,
+  });
+
+  afterEach(() => {
+    mockListAgentInstances.mockReset().mockResolvedValue([]);
+  });
+
+  it("UT-060/UT-061/UT-064/UT-065: Should count the agents in scope, signal while off, and switch shelves", async () => {
+    mockListAgentInstances.mockResolvedValue(
+      agents([
+        { needs_attention: true },
+        { activity: "working" },
+        {},
+        { state: "archived" },
+        { workspace_id: "ws-other" },
+      ])
+    );
+    const user = userEvent.setup();
+    const setShelf = vi.fn();
+    const { update } = renderList({ sessions, view: shelfView({ setShelf }) });
+
+    const toggle = await screen.findByRole("button", {
+      name: "Always-on agents, 3, 1 needs you",
+    });
+    expect(toggle).toHaveAttribute("data-testid", "session-sidebar-always-on-shelf");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("session-sidebar-always-on-shelf-count")).toHaveTextContent("3");
+    expect(toggle.querySelector('[data-slot="session-always-on-toggle-needs_you"]')).not.toBeNull();
+    await user.click(toggle);
+    expect(setShelf).toHaveBeenLastCalledWith("always_on");
+
+    // On: the rows carry the signal, Pinned stays off, the toggle announces the shelf.
+    update(sessions, shelfView({ setShelf, shelf: "always_on", pinned: agentRead([]) }));
+    const on = screen.getByTestId("session-sidebar-always-on-shelf");
+    expect(on).toHaveAttribute("aria-pressed", "true");
+    expect(on).toHaveAccessibleName("Always-on agents, 3");
+    expect(on.querySelector('[data-slot^="session-always-on-toggle-"]')).toBeNull();
+    expect(screen.getByTestId("session-sidebar-pinned-shelf")).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+    const announced = () =>
+      [...document.querySelectorAll('[aria-live="polite"]')].map(region => region.textContent);
+    expect(announced()).toContain("Always-on agents");
+
+    // Pinned replaces it; off returns to the active list.
+    await user.click(screen.getByTestId("session-sidebar-pinned-shelf"));
+    expect(setShelf).toHaveBeenLastCalledWith("pinned");
+    await user.click(on);
+    expect(setShelf).toHaveBeenLastCalledWith("active");
+  });
+
+  it("UT-062/UT-066/UT-067: Should list only the agents' main sessions, flat with their place, across computers", async () => {
+    const local = main("local-main", { name: "Triage" });
+    const remote = main("remote-main", {
+      name: "Nightly",
+      workspace_id: "ws_elsewhere",
+      computerId: "cmp_devbox",
+    });
+    const read = agentRead([local, remote], {
+      computerBySessionId: new Map([
+        [
+          sessionRowKey({ computerId: "cmp_devbox", sessionId: "remote-main" }),
+          {
+            id: "cmp_devbox",
+            name: "devbox",
+            platform: "linux_x86_64",
+            iconKind: "server",
+            offline: false,
+          },
+        ],
+      ]),
+      omitted: [{ id: "cmp_old", name: "oldbox" }],
+    });
+    const shelf = shelfView({
+      shelf: "always_on",
+      allProjects: true,
+      pinned: read,
+      badgeOf: session =>
+        workspaceBadgeIdentity(session.workspace_id, new Map([[PROJECT, "alpha"]])),
+      needsYou: { sessions: [sessions[0]!], loading: false, failed: false, more: false },
+    });
+    renderList({ sessions, view: shelf });
+
+    const body = await screen.findByTestId("session-sidebar-always-on-agents");
+    expect(within(body).getByText("Triage")).toBeVisible();
+    expect(within(body).getByText("Nightly")).toBeVisible();
+    expect(await screen.findByTestId("session-row-location-local-main")).toHaveTextContent("alpha");
+    expect(screen.getByTestId("session-sidebar-session-remote-main")).toHaveAccessibleName(
+      /on devbox/
+    );
+    // A computer that predates the shelf says so instead of listing its catalog (UT-039).
+    expect(screen.getByTestId("session-sidebar-always-on-older-cmp_old")).toHaveTextContent(
+      "oldbox runs an older CompozyOS."
+    );
+    // No group rows, no Needs-you tab, no Pinned count read from the agents.
+    expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-tab-needs-you")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-pinned-shelf-count")).not.toBeInTheDocument();
+    // The list's total is the agents it lists.
+    expect(sessionListVisibleCount(shelf, read, [], "", "en")).toBe(2);
+  });
+
+  it("UT-063: Should show no count and offer Add always-on agent on an empty shelf", async () => {
+    mockListAgentInstances.mockResolvedValue([]);
+    renderList({
+      sessions,
+      view: shelfView({
+        shelf: "always_on",
+        pinned: agentRead([]),
+        focusedWorkspaceId: PROJECT,
+        focusedScopeName: "alpha",
+      }),
+    });
+
+    const empty = await screen.findByTestId("session-sidebar-always-on-agents-empty");
+    expect(empty).toHaveTextContent(/No always-on agents/);
+    expect(within(empty).getByRole("button", { name: "Add always-on agent" })).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByTestId("session-sidebar-always-on-shelf")).toHaveAccessibleName(
+        "Always-on agents"
+      )
+    );
+    expect(screen.queryByTestId("session-sidebar-always-on-shelf-count")).not.toBeInTheDocument();
+  });
+
+  it("UT-065: Should name the toggle in Brazilian Portuguese", async () => {
+    const previous = getLocalePreference();
+    setLocalePreference("pt-BR");
+    try {
+      mockListAgentInstances.mockResolvedValue(agents([{ activity: "working" }, {}]));
+      renderList({ sessions, view: shelfView() });
+      expect(
+        await screen.findByRole("button", { name: /^Agentes sempre ativos, 2, / })
+      ).toHaveAttribute("data-testid", "session-sidebar-always-on-shelf");
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 });

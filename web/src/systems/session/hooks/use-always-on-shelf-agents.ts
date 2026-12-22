@@ -1,0 +1,62 @@
+import { useQueries } from "@tanstack/react-query";
+
+import { agentInstancesOptions, useAgentInstancesState } from "@/systems/agent";
+import { profilesListOptions } from "@/systems/profiles";
+
+import {
+  alwaysOnShelfInstances,
+  alwaysOnShelfSignal,
+  computerReadsAlwaysOnShelf,
+} from "../lib/always-on-shelf";
+import type { AlwaysOnScopeSignal } from "../lib/always-on-scope";
+import type { SessionListViewModel } from "./use-session-list-view";
+import type { useSessionListComputers } from "./use-session-list-computers";
+
+type MultiComputerListState = ReturnType<typeof useSessionListComputers>;
+
+/**
+ * The Always-on toggle's count and signal (US-007 AC-1/AC-3, BR-9): the non-archived agents in
+ * the list's scope on every computer it shows, from the instance reads (no catalog read). A remote
+ * computer the shelf leaves out (its daemon predates `kind=always_on`) is not counted either.
+ * `undefined` until this computer's instances answer, so no count shows before it is known.
+ */
+export function useAlwaysOnShelfAgents(
+  view: Pick<SessionListViewModel, "scope">,
+  multi: MultiComputerListState | null
+): AlwaysOnScopeSignal | undefined {
+  const scope = view.scope ?? null;
+  const remoteSources = alwaysOnRemoteSources(multi);
+  const localShown = multi === null || multi.scopedRemoteSource === null;
+  const local = useAgentInstancesState(undefined, localShown);
+  const profiles = useQueries({
+    queries: remoteSources.map(source => profilesListOptions(source.read === "ok", source.key)),
+  });
+  const remote = useQueries({
+    queries: remoteSources.map((source, index) => {
+      const names = profiles[index]?.data?.map(profile => profile.name) ?? [];
+      return {
+        ...agentInstancesOptions("remote-all", names, source.key),
+        enabled: source.read === "ok" && names.length > 0,
+      };
+    }),
+  });
+  if (localShown && !local.settled) return undefined;
+  const perComputer = remoteSources.map((source, index) =>
+    alwaysOnShelfInstances(remote[index]?.data?.instances ?? [], scope, source.matchedWorkspaceIds)
+  );
+  if (localShown) perComputer.push(alwaysOnShelfInstances(local.instances, scope));
+  return alwaysOnShelfSignal(perComputer);
+}
+
+/** The remote computers in view whose catalog the shelf reads. */
+function alwaysOnRemoteSources(multi: MultiComputerListState | null) {
+  if (!multi) return [];
+  const shown = multi.scopedRemoteSource
+    ? [multi.scopedRemoteSource]
+    : multi.multiComputerVisible
+      ? multi.computerSources.sources
+      : [];
+  return shown.filter(
+    source => !source.isLocal && computerReadsAlwaysOnShelf(source.computer.version)
+  );
+}

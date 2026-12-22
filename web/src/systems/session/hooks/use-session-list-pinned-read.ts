@@ -73,7 +73,7 @@ export function useSessionListPinnedRead({
   const useMultiProfile = shown && multiProfileLabel?.enabled === true;
   const read = useSessionCatalog(
     scope,
-    sessionListPinnedFilters(groupFilters),
+    sessionListPinnedFilters(groupFilters, shelf),
     shown && !useMultiProfile,
     {
       computerId,
@@ -90,9 +90,11 @@ export function useSessionListPinnedRead({
     labelSources: multiProfileLabel?.labelSources,
     enabled: useMultiProfile,
     pending,
+    shelf,
   });
+  // Agents keep the list's order: only pins reorder.
   const reorder = useSessionPinnedOrder(
-    allowReorder && !useMultiProfile ? pair : null,
+    allowReorder && !useMultiProfile && shelf !== "always_on" ? pair : null,
     read.sessions
   );
   if (!shown) return undefined;

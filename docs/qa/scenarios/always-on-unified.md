@@ -67,3 +67,9 @@ Step 1's "absent avatar strips" holds for Inline and Drawer only. A window set t
 the restored strip under each project header (User-scope agents in the User group's strip, no
 Global row) and at the top of headerless lists; its agents leave the project's rows and totals. The
 Strip walk lives in `MS-web-stays-on-placement` ("Always-on placement: Avatar strip").
+
+## QA impact 2026-12-22 (#2471 always-on placement, S4)
+
+The toolbar's **Always-on agents** shelf lists every always-on agent's main session in scope,
+flat with location lines, whatever the placement; the walk lives in `ET-web-session-list-pinned`
+("Always-on shelf"). Step 1's inline rows are unchanged on the Active shelf.

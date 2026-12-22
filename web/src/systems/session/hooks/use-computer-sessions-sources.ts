@@ -32,6 +32,7 @@ import {
   resolveProfilesDiscovery,
   sourceWorkspaces,
 } from "../lib/computer-sessions-source-helpers";
+import { computerReadsAlwaysOnShelf } from "../lib/always-on-shelf";
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import {
@@ -148,6 +149,9 @@ export function useComputerSessionsSources(options: {
     hasRemoteComputers
   );
 
+  // A daemon older than `kind=always_on` would answer the Always-on shelf with its whole catalog.
+  const readsShelf = (version: string) =>
+    shelf !== "always_on" || computerReadsAlwaysOnShelf(version);
   const basePopulation: SessionListFilters = {
     ...buildComputerPopulationFilters({ shelf, showAutomation, filterParams, search, worktreeId }),
     ...population,
@@ -183,7 +187,7 @@ export function useComputerSessionsSources(options: {
           focusedRepoKey,
           scope,
           basePopulation,
-          enabled,
+          enabled: enabled && readsShelf(computer.version),
         })
       ),
     },
@@ -201,7 +205,7 @@ export function useComputerSessionsSources(options: {
           focusedRepoKey,
           scope,
           basePopulation,
-          enabled: enabled && !options.disableDenialRecoveryProbe,
+          enabled: enabled && !options.disableDenialRecoveryProbe && readsShelf(computer.version),
           facetsError: remoteFacetsQueries[index]?.error,
           queryClient,
           hasLabelFilter: options.hasLabelFilter,

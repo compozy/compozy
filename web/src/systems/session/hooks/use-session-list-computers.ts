@@ -101,6 +101,7 @@ export function useSessionListComputers(view: SessionListViewModel) {
     sort: view.sort,
     labelView: view.labelView,
     labelSources: multiLabelSources,
+    shelf: view.shelf,
   });
 
   const reconnectScopedComputer = (computerId: string) => {

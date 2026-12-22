@@ -11,8 +11,10 @@ import type { LabelSourcesLookup } from "../lib/session-labels-query-model";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
 import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
+import { computerReadsAlwaysOnShelf } from "../lib/always-on-shelf";
 import { sessionListPinnedFilters } from "../lib/session-list-pinned";
 import { sessionListSortParam, type SessionListSort } from "../lib/session-list-preferences";
+import type { SessionListShelf } from "../lib/session-list-shelf";
 import {
   aggregatePinnedEntries,
   answeredPinnedSources,
@@ -41,6 +43,11 @@ export interface MultiComputerPinnedRead extends SessionListPinnedRead {
   computerBySessionId?: ReadonlyMap<string, SessionRowComputerInfo>;
   /** Per-computer project badge resolver (`P1`). */
   badgeOf?: (session: SessionPayload) => WorkspaceBadgeIdentity;
+  /**
+   * Computers the Always-on shelf leaves out: their daemon predates `kind=always_on`, so reading
+   * them would list their whole catalog (#2471).
+   */
+  omitted?: readonly { id: string; name: string }[];
 }
 
 function appendPinnedCursorState(
@@ -127,8 +134,9 @@ function buildMultiComputerPinnedRead(input: {
   reorder: ReturnType<typeof useSessionPinnedOrder>;
   retryAll: () => void;
   loadMore: () => void;
+  omitted: readonly ComputerSessionsSource[];
 }): MultiComputerPinnedRead {
-  const { aggregated, allProjects, groupFilters, reorder, retryAll, loadMore } = input;
+  const { aggregated, allProjects, groupFilters, reorder, retryAll, loadMore, omitted } = input;
   const badgeOf = allProjects
     ? pinnedBadgeResolver(aggregated.namesByComputer, input.locale)
     : undefined;
@@ -149,6 +157,7 @@ function buildMultiComputerPinnedRead(input: {
     },
     computerBySessionId: aggregated.computerBySessionId,
     badgeOf,
+    omitted: omitted.map(source => ({ id: source.key, name: source.name })),
   };
 }
 
@@ -168,6 +177,8 @@ export function useMultiComputerPinned(options: {
   sort?: SessionListSort;
   labelView?: SessionLabelViewState;
   labelSources?: LabelSourcesLookup;
+  /** The Always-on shelf reads the agents instead of the pins, in the window sort (#2471). */
+  shelf?: SessionListShelf;
 }): MultiComputerPinnedRead | undefined {
   const locale = useLocale();
 
@@ -175,7 +186,6 @@ export function useMultiComputerPinned(options: {
   const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
   const {
     enabled,
-    sources,
     scope,
     localLens,
     groupFilters,
@@ -183,13 +193,23 @@ export function useMultiComputerPinned(options: {
     sort = "last_activity",
     labelView,
     labelSources,
+    shelf,
   } = options;
+  const agents = shelf === "always_on";
+  const omitted = agents
+    ? options.sources.filter(source => !computerReadsAlwaysOnShelf(source.computer.version))
+    : [];
+  const sources =
+    omitted.length > 0
+      ? options.sources.filter(source => !omitted.includes(source))
+      : options.sources;
   const active = enabled && contextClient !== undefined && scope !== null;
   const hasLabelFilters = labelView !== undefined && hasActiveLabelFilters(labelView);
   const denialStore = useUnlabeledCatalogDenialStore(contextClient);
   const labeledGateStore = useLabeledCatalogGateStore(contextClient, hasLabelFilters);
-  const pinnedBase = sessionListPinnedFilters(groupFilters);
-  if (sources.length > 1) pinnedBase.sort = sessionListSortParam(sort, { singlePair: false });
+  const pinnedBase = sessionListPinnedFilters(groupFilters, shelf);
+  if (sources.length > 1 || agents)
+    pinnedBase.sort = sessionListSortParam(sort, { singlePair: false });
   const answered = answeredPinnedSources(sources, active);
 
   const filterKey = JSON.stringify([scope, localLens, pinnedBase, labelView]);
@@ -255,7 +275,7 @@ export function useMultiComputerPinned(options: {
 
   // O6: single-computer scope may reorder pins when one (computer, workspace, profile) pair applies.
   const reorder = useSessionPinnedOrder(
-    pinnedReorderPair(sources, scope, localLens),
+    agents ? null : pinnedReorderPair(sources, scope, localLens),
     aggregated?.sessions
   );
 
@@ -278,5 +298,6 @@ export function useMultiComputerPinned(options: {
     reorder,
     retryAll,
     loadMore,
+    omitted,
   });
 }

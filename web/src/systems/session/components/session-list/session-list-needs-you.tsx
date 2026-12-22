@@ -45,6 +45,7 @@ import {
   SessionListPinnedRows,
   type SessionListPinnedProps,
 } from "./session-list-pinned";
+import { SessionListAlwaysOnShelf } from "./session-list-always-on-shelf";
 import { SessionListThread } from "./session-list-thread";
 import { SessionListThreadCatalog } from "./session-list-thread-catalog";
 
@@ -243,6 +244,15 @@ function SessionListPriorityTabsContent(props: SessionListPriorityTabsProps) {
   const hasNeedsYou = showNeedsYou && readHasVisibleRows(needsYou);
   const hasPinned = readHasVisibleRows(pinned);
 
+  if (shelf && view.shelf === "always_on") {
+    return pinned && !pinned.loading ? (
+      <SessionListAlwaysOnShelf
+        {...props}
+        pinned={pinned}
+        testId={`${testIdPrefix}-always-on-agents`}
+      />
+    ) : null;
+  }
   if (shelf || !hasNeedsYou) {
     return <SessionListPinned {...props} />;
   }

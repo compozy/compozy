@@ -1,0 +1,45 @@
+import type { AgentInstancePayload } from "@/systems/agent";
+import type { DataScope } from "@/systems/workspace";
+
+import { alwaysOnSignal, type AlwaysOnScopeSignal } from "./always-on-scope";
+
+/** The first release whose catalog honors `kind=always_on` (#2237). */
+const ALWAYS_ON_KIND_SINCE = [0, 8, 6] as const;
+
+/**
+ * Whether a computer's catalog can list the Always-on shelf. An older daemon ignores an unknown
+ * `kind` and would return its whole catalog, so it is never read (spec Key Decisions). A version
+ * that is not a release number (unknown, a dev build) is read.
+ */
+export function computerReadsAlwaysOnShelf(version: string | undefined): boolean {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version?.trim() ?? "");
+  if (!match) return true;
+  for (let index = 0; index < ALWAYS_ON_KIND_SINCE.length; index += 1) {
+    const part = Number(match[index + 1]);
+    if (part !== ALWAYS_ON_KIND_SINCE[index]) return part > ALWAYS_ON_KIND_SINCE[index]!;
+  }
+  return true;
+}
+
+/**
+ * One computer's instances inside the list's scope: the focused project (on a remote computer,
+ * the workspaces matched to it), User scope, or every scope under All projects.
+ */
+export function alwaysOnShelfInstances(
+  instances: readonly AgentInstancePayload[],
+  scope: DataScope | null,
+  matchedWorkspaceIds: readonly string[] | null = null
+): AgentInstancePayload[] {
+  if (scope === null) return [];
+  if (scope.kind === "user") return instances.filter(instance => instance.workspace_id === "");
+  if (scope.kind === "all") return [...instances];
+  const ids = matchedWorkspaceIds ?? [scope.workspaceId];
+  return instances.filter(instance => ids.includes(instance.workspace_id));
+}
+
+/** BR-9: the toolbar's count and signal over every computer's agents in scope. */
+export function alwaysOnShelfSignal(
+  perComputer: readonly (readonly AgentInstancePayload[])[]
+): AlwaysOnScopeSignal {
+  return alwaysOnSignal(perComputer.flat());
+}

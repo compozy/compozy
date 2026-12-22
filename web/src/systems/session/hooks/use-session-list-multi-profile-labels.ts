@@ -163,6 +163,7 @@ export function useMultiProfileLabelPinned({
   labelSources,
   enabled,
   pending,
+  shelf,
 }: {
   scope: DataScope | null;
   computerId: ComputerId;
@@ -172,10 +173,12 @@ export function useMultiProfileLabelPinned({
   labelSources: SessionLabelSourcesModel | undefined;
   enabled: boolean;
   pending: boolean;
+  /** The Always-on shelf reads the agents instead of the pins (#2471). */
+  shelf?: SessionListShelf;
 }): SessionListPinnedRead {
   const normalizedComputer = normalizeComputerId(computerId);
   const catalogs = computerProfileCatalogs(labelSources, normalizedComputer);
-  const strippedPinned = sessionListPinnedFilters(stripLabelQueryParams(groupFilters));
+  const strippedPinned = sessionListPinnedFilters(stripLabelQueryParams(groupFilters), shelf);
 
   const specs = catalogs.flatMap(src => {
     if (!labelView || src.status !== "ok") return [];

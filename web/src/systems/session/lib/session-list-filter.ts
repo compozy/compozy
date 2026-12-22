@@ -161,9 +161,11 @@ export function sessionListFacetParams(filters: SessionListFilterState): Session
  * holds its matches). Ancestors never change the total or the cursor.
  */
 export function sessionListAncestorParams(
-  shelf: "active" | "archive" | "later" | "pinned",
+  shelf: "active" | "archive" | "later" | "pinned" | "always_on",
   filtering: boolean
 ): SessionListFilters {
+  // The Always-on shelf lists main sessions flat; a filtered one still reads what holds them.
+  if (shelf === "always_on") return filtering ? { include_ancestors: true } : {};
   if (shelf === "archive" || (filtering && shelf !== "pinned")) {
     return { include_ancestors: true, ancestor_scope: "thread" };
   }

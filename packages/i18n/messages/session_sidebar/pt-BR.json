@@ -251,5 +251,7 @@
     "session_sidebar_always_on_crew_resuming": "Retomando…",
     "session_sidebar_always_on_crew_find": "Encontrar um agente",
     "session_sidebar_always_on_crew_find_placeholder": "Encontrar um agente…",
-    "session_sidebar_always_on_crew_no_match": "Nenhum agente tem esse nome."
+    "session_sidebar_always_on_crew_no_match": "Nenhum agente tem esse nome.",
+    "session_sidebar_matching_always_on_agents": "agentes sempre ativos correspondentes",
+    "session_sidebar_always_on_shelf_older_computer": "usa uma versão antiga do CompozyOS. Seus agentes sempre ativos aparecerão aqui depois da atualização."
 }

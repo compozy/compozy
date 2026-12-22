@@ -132,6 +132,9 @@ describe("session list Filter", () => {
     { shelf: "later", filtering: false, expected: {} },
     // The Pinned shelf lists its pins alone, with no thread around them.
     { shelf: "pinned", filtering: true, expected: {} },
+    // The Always-on shelf lists main sessions flat; a filtered one still reads what holds them.
+    { shelf: "always_on", filtering: false, expected: {} },
+    { shelf: "always_on", filtering: true, expected: { include_ancestors: true } },
   ] as const)(
     "Should read ancestors for the $shelf shelf (filtering: $filtering)",
     ({ shelf, filtering, expected }) => {
