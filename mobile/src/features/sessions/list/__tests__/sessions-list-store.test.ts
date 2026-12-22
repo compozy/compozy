@@ -1,12 +1,14 @@
 import { AppState, type NativeEventSubscription } from "react-native";
 
 import { ComputerApiError } from "@/data/api-error";
+import { fixtureLabelCatalog } from "@/data/fixture-session-details";
 import { fixtureHomeSessions, fixtureStudioSessions } from "@/data/fixture-sessions";
 import { FIXTURE_NOW, fixtureComputersByStatus } from "@/data/fixtures";
 import type { SessionsApi, SessionSummary, StreamHandlers } from "@/data/sessions";
 import type { ComputerSnapshot } from "@/data/types";
 
 import { listedSessions } from "../session-threads";
+import { DEFAULT_VIEW } from "../session-view";
 import { SESSIONS_FALLBACK_POLL_MS, SessionsListStore } from "../sessions-list-store";
 
 type List = SessionsApi["list"];
@@ -27,6 +29,7 @@ function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline
   const api: Partial<SessionsApi> = {
     list,
     writeCache,
+    labelCatalog: async () => fixtureLabelCatalog,
     readCache: async () =>
       cached.map(record => ({
         computer: record,
@@ -154,6 +157,63 @@ describe("SessionsListStore", () => {
     expect(Object.keys(rowsOf(store)).sort()).toEqual([first!.id, pinned.id].sort());
     const state = store.getSnapshot().list;
     expect(state.status === "ready" && state.computers[0]!.nextCursor).toBe("page_2");
+    stop();
+  });
+
+  it("Should keep every session that works now, and say when there are more", async () => {
+    const { store, stop, list } = setup();
+    const [first, second] = fixtureStudioSessions;
+    list.mockImplementation(async (_id, options) => {
+      if (options?.pinned) return { sessions: [], nextCursor: null };
+      const row = options?.active ? second! : first!;
+      return { sessions: [row], nextCursor: "page_2" };
+    });
+    store.setComputers(ready(online));
+    await advance(0);
+
+    expect(Object.keys(rowsOf(store)).sort()).toEqual([first!.id, second!.id].sort());
+    const state = store.getSnapshot().list;
+    expect(state.status === "ready" && state.computers[0]!.moreActive).toBe(true);
+    stop();
+  });
+
+  it("Should read the pages in the chosen order and drop the answer of the old one", async () => {
+    const { store, stop, list } = setup();
+    const orders = () => list.mock.calls.map(([, options]) => options?.order);
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(orders()).toEqual([{ sort: "created" }]);
+
+    // The change arrives while the computer still answers the read by name.
+    const [byName, byActivity] = fixtureStudioSessions;
+    let answer: () => void = () => undefined;
+    list.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          answer = () => resolve({ sessions: [byName!], nextCursor: null });
+        })
+    );
+    list.mockResolvedValue({ sessions: [byActivity!], nextCursor: null });
+    store.setOrder({ ...DEFAULT_VIEW, sort: "name" });
+    store.setOrder({ ...DEFAULT_VIEW, sort: "last_activity" });
+    answer();
+    await advance(0);
+    expect(orders().slice(1)).toEqual([{ sort: "name" }, { sort: "last_activity" }]);
+    expect(Object.keys(rowsOf(store))).toEqual([byActivity!.id]);
+    stop();
+  });
+
+  it("Should sort by a label group with the ID of the computer", async () => {
+    const { store, stop, list } = setup();
+    store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:priority" });
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(list.mock.calls.at(-1)![1]?.order).toEqual({ labelGroupId: "grp_priority" });
+
+    // A computer without the group has nothing to sort by it.
+    store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:gone" });
+    await advance(0);
+    expect(list.mock.calls.at(-1)![1]?.order).toEqual({ sort: "created" });
     stop();
   });
 

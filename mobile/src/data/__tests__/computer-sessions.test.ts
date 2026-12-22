@@ -80,6 +80,44 @@ describe("createComputerSessionsApi", () => {
     expect((await api.get(REF)).session_labels).toBeUndefined();
   });
 
+  it("Should send the order and each facet as the computer reads them", async () => {
+    const { api, sent } = setup({
+      "GET /api/sessions": {
+        body: { sessions: [], page: { has_more: false }, label_catalog_revision: "labels-2" },
+      },
+    });
+    const query = async (options: Parameters<typeof api.list>[1]) => {
+      await api.list(REF.computerId, options);
+      return sent("GET /api/sessions").at(-1)!.url.searchParams;
+    };
+    const filtered = await query({
+      order: { sort: "name" },
+      query: {
+        projects: { match: "is_not", values: ["ws_platform", "ws_docs"] },
+        kinds: { match: "is", values: ["subagent"] },
+        models: { match: "is", values: ["claude/*"] },
+        excludedLabelIds: [urgent!.id],
+        automation: true,
+      },
+    });
+    expect(filtered.get("sort")).toBe("name");
+    expect(filtered.getAll("workspace_ids")).toEqual(["ws_platform", "ws_docs"]);
+    expect(filtered.get("workspace_match")).toBe("is_not");
+    expect(filtered.getAll("kind")).toEqual(["subagent"]);
+    expect(filtered.has("kind_match")).toBe(false);
+    expect(filtered.getAll("model")).toEqual(["claude/*"]);
+    expect(filtered.getAll("exclude_label")).toEqual([urgent!.id]);
+    // The list leaves both out until a facet asks for them.
+    expect(filtered.get("subagents")).toBe("include");
+    expect(filtered.get("exclude_automation")).toBe("false");
+
+    const byLabel = await query({ order: { labelGroupId: "grp_priority" } });
+    expect(byLabel.get("sort")).toBe("label");
+    expect(byLabel.get("label_sort_group")).toBe("grp_priority");
+    expect(byLabel.get("subagents")).toBe("exclude");
+    await expect(api.list(REF.computerId)).resolves.toMatchObject({ labelRevision: "labels-2" });
+  });
+
   it("Should send only the runtime fields that a phone can set", async () => {
     const { api, sent } = setup({
       [`PUT ${SESSION}/runtime`]: { body: { session } },

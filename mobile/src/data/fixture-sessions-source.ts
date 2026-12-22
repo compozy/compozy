@@ -7,6 +7,7 @@ import {
   type LiveSession,
   type QueuedSend,
 } from "./fixture-session-actions";
+import { fixtureLabelCatalog } from "./fixture-session-details";
 import {
   fixtureCommands,
   fixtureHomeSessions,
@@ -64,9 +65,11 @@ function runningTurn(turnId: string, startedAt: number): SessionSummary["activit
  * ran, so its agent reported its commands.
  */
 function toToday(session: SessionSummary, startedAt: number): SessionSummary {
-  const updatedAt = startedAt - (FIXTURE_NOW.getTime() - Date.parse(session.updated_at));
+  const today = (time: string) => startedAt - (FIXTURE_NOW.getTime() - Date.parse(time));
+  const updatedAt = today(session.updated_at);
   return {
     ...session,
+    created_at: new Date(today(session.created_at)).toISOString(),
     updated_at: new Date(updatedAt).toISOString(),
     available_commands: fixtureCommands,
     activity: session.turn_running
@@ -243,8 +246,8 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
         .filter(row => !row.archived_at && !row.later)
         .filter(row => !waiting || row.pending_interactions.length > 0)
         .filter(row => !pinned || row.pinned_at);
-      // One page holds every fixture session, so a search never reads past it.
-      return { sessions: rows, nextCursor: null };
+      // One page holds every fixture session, so the list sorts and filters it on the phone.
+      return { sessions: rows, nextCursor: null, labelRevision: fixtureLabelCatalog.revision };
     },
     watchList(_computerId, handlers) {
       watchers.add(handlers);

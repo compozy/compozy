@@ -1,16 +1,34 @@
-import type { ChildSignal, ListedSession, SessionSection, SessionThread } from "./session-threads";
+import type { SessionSection } from "./session-sections";
+import {
+  activeSignal,
+  type ChildSignal,
+  type ListedSession,
+  type SessionThread,
+} from "./session-threads";
+import { DEFAULT_VIEW, type FoldDepth } from "./session-view";
 
 /** Children that an open thread shows before "Show more", as on the desktop. */
 export const CHILD_LIMIT = 6;
 
-/** What the user folded and unfolded. A thread starts open with its first children. */
+/**
+ * What is open. `depth` decides for every group and thread, also for one that loads later. `open`
+ * keeps the ones that the user folded or unfolded by hand.
+ */
 export interface SessionFolds {
-  folded: ReadonlySet<string>;
+  depth: FoldDepth;
+  open: ReadonlyMap<string, boolean>;
   /** Threads that show every child. */
-  expanded: ReadonlySet<string>;
+  more: ReadonlySet<string>;
 }
 
-export const NO_FOLDS: SessionFolds = { folded: new Set(), expanded: new Set() };
+/** Nothing changed by hand. */
+export const foldsAt = (depth: FoldDepth): SessionFolds => ({
+  depth,
+  open: new Map(),
+  more: new Set(),
+});
+
+export const DEFAULT_FOLDS = foldsAt(DEFAULT_VIEW.folds);
 
 export interface ChildBranch {
   count: number;
@@ -19,12 +37,21 @@ export interface ChildBranch {
   signal: ChildSignal | null;
 }
 
+export interface SectionHeaderItem {
+  kind: "header";
+  key: string;
+  section: SessionSection;
+  /** Null for a header that does not fold. */
+  open: boolean | null;
+}
+
 export type SessionListItem =
-  | { kind: "header"; key: string; title: string; count: number }
+  | SectionHeaderItem
   | {
       kind: "session";
       key: string;
       row: ListedSession;
+      /** Names the thread in its section, for the folds. */
       threadKey: string;
       child: boolean;
       /** Null for a session without children. */
@@ -38,26 +65,41 @@ export type SessionListItem =
       hidden: number;
     };
 
-/** Flattens the sections into the items of one virtualized list. */
+/**
+ * Flattens the sections into the items of one virtualized list. While the user searches, no group
+ * folds, so a fold never hides what the words find.
+ */
 export function sessionListItems(
   sections: readonly SessionSection[],
-  folds: SessionFolds
+  folds: SessionFolds,
+  searching = false
 ): SessionListItem[] {
-  return sections.flatMap(section => [
-    {
-      kind: "header" as const,
-      key: `header:${section.id}`,
-      title: section.title,
-      count: section.count,
-    },
-    ...section.threads.flatMap(thread => threadItems(thread, folds)),
-  ]);
+  return sections.flatMap(section => {
+    const open = searching || (folds.open.get(section.key) ?? folds.depth !== "collapsed");
+    const content = (): SessionListItem[] =>
+      section.sections.length > 0
+        ? sessionListItems(section.sections, folds, searching)
+        : section.threads.flatMap(thread => threadItems(thread, section, folds));
+    if (section.title === null) return content();
+    const header: SectionHeaderItem = {
+      kind: "header",
+      key: `header:${section.key}`,
+      section,
+      open: searching ? null : open,
+    };
+    return open ? [header, ...content()] : [header];
+  });
 }
 
-function threadItems(thread: SessionThread, folds: SessionFolds): SessionListItem[] {
-  const { root, children, childSignal, revealed } = thread;
-  const threadKey = root.key;
-  const open = revealed || !folds.folded.has(threadKey);
+function threadItems(
+  { root, children, childSignal, revealed }: SessionThread,
+  section: SessionSection,
+  folds: SessionFolds
+): SessionListItem[] {
+  // A row keeps its key when it moves to another section. Only a repeated thread needs two keys.
+  const itemKey = (row: ListedSession) => (section.repeats ? `${section.key}/${row.key}` : row.key);
+  const threadKey = itemKey(root);
+  const open = revealed || (folds.open.get(threadKey) ?? folds.depth === "expanded");
   const branch = children.length > 0 ? { count: children.length, open, signal: childSignal } : null;
   const rootItem: SessionListItem = {
     kind: "session",
@@ -69,38 +111,37 @@ function threadItems(thread: SessionThread, folds: SessionFolds): SessionListIte
   };
   if (!branch || !open) return [rootItem];
 
-  const all = revealed || folds.expanded.has(threadKey);
-  const shown = all ? children : children.slice(0, CHILD_LIMIT);
+  const all = revealed || folds.more.has(threadKey);
+  // Each child keeps its place in the order. "Show more" never hides one that is active.
+  const shown = all
+    ? children
+    : children.filter((row, index) => index < CHILD_LIMIT || activeSignal(row) !== null);
   const items: SessionListItem[] = [
     rootItem,
     ...shown.map(row => ({
       kind: "session" as const,
-      key: row.key,
+      key: itemKey(row),
       row,
       threadKey,
       child: true,
       branch: null,
     })),
   ];
-  if (!revealed && children.length > CHILD_LIMIT) {
-    const hidden = children.length - shown.length;
+  const hidden = children.length - shown.length;
+  if (hidden > 0 || (folds.more.has(threadKey) && children.length > CHILD_LIMIT && !revealed)) {
     items.push({ kind: "more", key: `more:${threadKey}`, threadKey, hidden });
   }
   return items;
 }
 
-const toggled = (keys: ReadonlySet<string>, key: string): ReadonlySet<string> => {
-  const next = new Set(keys);
-  if (!next.delete(key)) next.add(key);
-  return next;
-};
-
-export const toggleThread = (folds: SessionFolds, key: string): SessionFolds => ({
+/** Folds an open group or thread, or opens a folded one. */
+export const toggleFold = (folds: SessionFolds, key: string, open: boolean): SessionFolds => ({
   ...folds,
-  folded: toggled(folds.folded, key),
+  open: new Map(folds.open).set(key, !open),
 });
 
-export const toggleMore = (folds: SessionFolds, key: string): SessionFolds => ({
-  ...folds,
-  expanded: toggled(folds.expanded, key),
-});
+export function toggleMore(folds: SessionFolds, key: string): SessionFolds {
+  const more = new Set(folds.more);
+  if (!more.delete(key)) more.add(key);
+  return { ...folds, more };
+}

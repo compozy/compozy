@@ -159,7 +159,8 @@ function detailOf({ session, signal, staleLabel }: ListedSession, locale: Locale
 
 type BelowSignal = NonNullable<ChildBranch["signal"]>;
 
-function belowLabel(below: BelowSignal, locale: Locale): string {
+/** The state that a fold hides, in words. */
+export function belowLabel(below: BelowSignal, locale: Locale): string {
   switch (below) {
     case "attention":
       return m.mobile_list_below_needs_you({}, { locale });

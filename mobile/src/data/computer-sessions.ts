@@ -15,6 +15,8 @@ import { createComputerCalls, jsonPost, sessionPath, withQuery } from "./compute
 import { toSessionSummary } from "./session-summary";
 import type {
   CachedSessionList,
+  FacetQuery,
+  SessionListOrder,
   SessionListQuery,
   SessionOptions,
   SessionPayload,
@@ -82,17 +84,46 @@ const CATALOG_FILTER = {
   include_ancestors: "true",
 };
 
+/** The badges of the sessions that need the user or work now. */
+const ACTIVE_BADGES = "needs-attention,waiting-for-auth,waiting-for-input,failed,running";
+
+type QueryParams = Record<string, string | readonly string[]>;
+
 const labelKey = (computerId: string, sessionId: string) => `${computerId}:${sessionId}`;
 
-function queryParams({ text, workspaceIds, labelIds, providers }: SessionListQuery) {
+function facetParams(name: string, matchName: string, facet: FacetQuery | undefined): QueryParams {
+  if (!facet?.values.length) return {};
+  return {
+    [name]: facet.values,
+    ...(facet.match === "is_not" ? { [matchName]: "is_not" } : {}),
+  };
+}
+
+function queryParams(query: SessionListQuery): QueryParams {
+  const { text, labelIds, excludedLabelIds, withoutLabelGroupIds } = query;
   return {
     ...(text ? { q: text } : {}),
-    ...(workspaceIds?.length ? { workspace_ids: workspaceIds } : {}),
+    ...facetParams("workspace_ids", "workspace_match", query.projects),
+    ...facetParams("kind", "kind_match", query.kinds),
+    ...facetParams("agents", "agents_match", query.agents),
+    ...facetParams("model", "model_match", query.models),
     ...(labelIds?.length ? { label: labelIds } : {}),
-    ...(providers?.length ? { model: providers.map(provider => `${provider}/*`) } : {}),
+    ...(excludedLabelIds?.length ? { exclude_label: excludedLabelIds } : {}),
+    ...(withoutLabelGroupIds?.length ? { without_label_group: withoutLabelGroupIds } : {}),
+    ...(query.unlabeled ? { unlabeled: "true" } : {}),
+    // Words find a subagent by its name, and the type decides about subagents by itself.
+    ...(text || query.kinds?.values.length ? { subagents: "include" } : {}),
+    ...(query.automation ? { exclude_automation: "false" } : {}),
     // A match keeps its parents, whatever their own state.
     ancestor_scope: "thread",
   };
+}
+
+function orderParams(order: SessionListOrder | undefined): QueryParams {
+  if (!order) return { sort: "attention" };
+  return "sort" in order
+    ? { sort: order.sort }
+    : { sort: "label", label_sort_group: order.labelGroupId };
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -194,22 +225,24 @@ export function createComputerSessionsApi(
       }
     ),
 
-    async list(computerId, { cursor, limit = LIST_PAGE_LIMIT, waiting, pinned, query } = {}) {
+    async list(computerId, options = {}) {
+      const { cursor, limit = LIST_PAGE_LIMIT, waiting, pinned, active, order, query } = options;
       const response = await read<Schemas["SessionCatalogResponse"]>(
         computerId,
         withQuery("/api/sessions", {
           all_workspaces: "true",
-          sort: "attention",
+          ...orderParams(order),
           skip_total: "true",
           include_labels: "true",
           ...(waiting ? WAITING_FILTER : CATALOG_FILTER),
           ...(pinned ? { pinned: "only" } : {}),
+          ...(active ? { badge: ACTIVE_BADGES } : {}),
           ...(query ? queryParams(query) : {}),
           limit: String(limit),
           ...(cursor ? { cursor } : {}),
         })
       );
-      const { sessions, ancestors = [], page } = response;
+      const { sessions, ancestors = [], page, label_catalog_revision: labelRevision } = response;
       const names = await namesFor(computerId, [...sessions, ...ancestors]);
       const summaries = (rows: readonly SessionPayload[]) =>
         rows.map(row => {
@@ -220,6 +253,9 @@ export function createComputerSessionsApi(
         sessions: summaries(sessions),
         ancestors: summaries(ancestors),
         nextCursor: page.has_more ? (page.next_cursor ?? null) : null,
+        ...(labelRevision ? { labelRevision } : {}),
+        // A removed project has an empty name.
+        projects: [...names].flatMap(([id, name]) => (name ? [{ id, name }] : [])),
       };
     },
 

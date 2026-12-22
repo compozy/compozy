@@ -26,11 +26,14 @@ export interface ComputerActivity {
   total: number;
   /** The computer has more sessions than the phone loaded. */
   more: boolean;
+  /** More sessions work or need the user than the phone loaded. */
+  moreActive: boolean;
   /** The agents that work now, each one once. */
   workingAgents: WorkingAgent[];
 }
 
-function summarize({ sessions, live, nextCursor }: ComputerSessions): ComputerActivity {
+function summarize(entry: ComputerSessions): ComputerActivity {
+  const { sessions, live, nextCursor, moreActive = false } = entry;
   const agents = new Map<string, WorkingAgent>();
   let working = 0;
   let needsYou = 0;
@@ -48,6 +51,7 @@ function summarize({ sessions, live, nextCursor }: ComputerSessions): ComputerAc
     needsYou,
     total: sessions.length,
     more: nextCursor !== null || (!live && sessions.length >= CACHED_ROWS),
+    moreActive,
     workingAgents: live ? [...agents.values()].slice(0, MAX_FACES) : [],
   };
 }
@@ -98,17 +102,16 @@ function countText(words: CountWords, count: number, minimum: boolean, locale: L
  * nothing happens. Old rows say nothing about the present, so they give only their number.
  */
 export function activityLine(activity: ComputerActivity, locale: Locale): string {
-  const { live, working, needsYou, total, more } = activity;
+  const { live, working, needsYou, total, more, moreActive } = activity;
   if (!live || working + needsYou === 0) {
     if (total === 0) return m.mobile_computers_no_sessions({}, { locale });
     return countText(SESSIONS, total, more, locale);
   }
-  // A page holds needs-you sessions first, then the working ones. A page with nothing else can
-  // continue on the next one, so its last count is a minimum.
-  const open = more && working + needsYou === total;
+  // The phone reads one page of the active sessions, with those that need the user first. When
+  // there are more, the last count of the page is a minimum.
   return [
-    working > 0 && countText(WORKING, working, open, locale),
-    needsYou > 0 && countText(NEED_YOU, needsYou, open && working === 0, locale),
+    working > 0 && countText(WORKING, working, moreActive, locale),
+    needsYou > 0 && countText(NEED_YOU, needsYou, moreActive && working === 0, locale),
   ]
     .filter(Boolean)
     .join(" · ");

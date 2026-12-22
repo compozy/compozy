@@ -14,7 +14,9 @@ import {
 
 const session = (id: string, name = id) =>
   fixtureSessionSummary({ id, name, updated_at: minutesAgo(5) });
-const read = (text: string): SearchRead[] => [{ computerId: "cmp_studio", query: { text } }];
+const read = (text: string): SearchRead[] => [
+  { computerId: "cmp_studio", order: { sort: "name" }, query: { text } },
+];
 
 function setup() {
   const answers: ((page: SessionListPage) => void)[] = [];
@@ -51,7 +53,10 @@ describe("SessionSearchStore", () => {
     await advance(SEARCH_DELAY_MS);
 
     expect(list).toHaveBeenCalledTimes(1);
-    expect(list.mock.calls[0]![1]?.query?.text).toBe("refund");
+    expect(list.mock.calls[0]![1]).toMatchObject({
+      order: { sort: "name" },
+      query: { text: "refund" },
+    });
     answers[0]!({ sessions: [session("old")], nextCursor: null });
     await advance(0);
     expect(found()).toEqual(["old"]);

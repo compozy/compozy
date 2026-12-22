@@ -1,7 +1,8 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_list";
 
-import type { SessionSummary } from "@/data/sessions";
+import type { SessionLabelCatalog } from "@/data/session-actions";
+import type { SessionProjectOption, SessionSummary } from "@/data/sessions";
 import type { ComputerSnapshot } from "@/data/types";
 
 import {
@@ -21,6 +22,12 @@ export interface ComputerSessions {
   /** False until the computer or the cache gives the first rows. */
   loaded?: boolean;
   nextCursor: string | null;
+  /** The label groups of the computer. Absent until the computer or the cache gives them. */
+  labelCatalog?: SessionLabelCatalog | null;
+  /** Every project of the computer, in its order. Absent until the computer answers. */
+  projects?: readonly SessionProjectOption[];
+  /** More sessions need the user or work now than the phone loaded. */
+  moreActive?: boolean;
 }
 
 export type SessionsListState =

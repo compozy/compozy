@@ -1,17 +1,12 @@
-import {
-  OFFLINE_COMPUTER_STATUS,
-  mergeSessionPages,
-  parseTimestamp,
-  sessionAttentionGroup,
-  type SessionAttentionGroupId,
-} from "@compozy/client-core";
+import { OFFLINE_COMPUTER_STATUS, mergeSessionPages } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/mobile_list";
 
 import type { SessionRef, SessionSummary } from "@/data/sessions";
 
-import { needsYouLabel, sessionStatus, type SessionSignal } from "../session-status";
+import { sessionStatus, type SessionSignal } from "../session-status";
+import { rowLabels, type SessionRowLabel } from "./session-label-groups";
 import { staleLabelOf, type ComputerSessions } from "./session-list-model";
+import { sortedChildren, sortedThreads, type ThreadOrder } from "./session-order";
 
 /** One session of the list, with the computer that owns it. */
 export interface ListedSession {
@@ -20,6 +15,8 @@ export interface ListedSession {
   ref: SessionRef;
   session: SessionSummary;
   computerName: string;
+  /** The labels of the thread. The computer keeps them on its top session. */
+  labels: readonly SessionRowLabel[];
   signal: SessionSignal;
   /** Status line of a computer that does not answer. The session is then its last known state. */
   staleLabel: string | null;
@@ -33,40 +30,26 @@ export type ChildSignal = "attention" | "failed" | "running";
 
 export interface SessionThread {
   root: ListedSession;
-  /** Every descendant at one visual level, with the active ones first. */
+  /** Every descendant at one visual level. */
   children: ListedSession[];
   childSignal: ChildSignal | null;
   /** A search or a filter found a child, so the thread opens to show it. */
   revealed: boolean;
 }
 
-export type SessionSectionId = "pinned" | SessionAttentionGroupId;
-
-export interface SessionSection {
-  id: SessionSectionId;
-  title: string;
-  count: number;
-  threads: SessionThread[];
-}
-
-const SECTIONS: readonly SessionSectionId[] = ["pinned", "needs_you", "working", "recent"];
-
-function sectionTitle(id: SessionSectionId, locale: Locale): string {
-  switch (id) {
-    case "pinned":
-      return m.mobile_list_pinned({}, { locale });
-    case "needs_you":
-      return needsYouLabel(locale);
-    case "working":
-      return m.mobile_list_working({}, { locale });
-    case "recent":
-      return m.mobile_list_recent({}, { locale });
-  }
+/** What a search and a filter keep. */
+export interface SessionMatch {
+  /** The filter and the words find the session. */
+  finds(row: ListedSession): boolean;
+  /** The filter alone keeps the session, so it shows under a parent that the words find. */
+  keeps(row: ListedSession): boolean;
+  /** The words are in the session itself, not only in what its whole thread shares. */
+  names(row: ListedSession): boolean;
 }
 
 const CHILD_SIGNAL_RANK: Record<ChildSignal, number> = { attention: 3, failed: 2, running: 1 };
 
-/** Every loaded session of the computers, newest first. */
+/** Every loaded session of the computers. */
 export function listedSessions(
   computers: readonly ComputerSessions[],
   now: Date,
@@ -88,14 +71,22 @@ export function listedSessions(
       };
     })
   );
-  const rows = merged.map(({ session, computerId, computerName }) => ({
-    key: `${computerId}:${session.id}`,
-    ref: { computerId, workspaceId: session.workspace_id, sessionId: session.id },
-    session,
-    computerName,
-    signal: sessionStatus(session, locale),
-    staleLabel: staleLabels.get(computerId) ?? null,
-  }));
+  const entries = new Map(computers.map(entry => [entry.computer.computer.id, entry]));
+  const sessions = new Map(
+    merged.map(({ session, computerId }) => [`${computerId}:${session.id}`, session])
+  );
+  const rows = merged.map(({ session, computerId, computerName }): ListedSession => {
+    const top = topSession(session, id => sessions.get(`${computerId}:${id}`));
+    return {
+      key: `${computerId}:${session.id}`,
+      ref: { computerId, workspaceId: session.workspace_id, sessionId: session.id },
+      session,
+      computerName,
+      labels: rowLabels(top.session_labels, entries.get(computerId) ?? {}),
+      signal: sessionStatus(session, locale),
+      staleLabel: staleLabels.get(computerId) ?? null,
+    };
+  });
   return { rows, context };
 }
 
@@ -109,6 +100,25 @@ export function listParentId(session: SessionSummary): string | null {
   if (shown) return shown;
   if (kind === "continue" || kind === "fork") return null;
   return session.lineage?.parent_session_id?.trim() || null;
+}
+
+/** The top session of a thread. A parent that is not loaded ends the way up. */
+function topSession(
+  session: SessionSummary,
+  find: (id: string) => SessionSummary | undefined
+): SessionSummary {
+  const owner = session.label_root_id && find(session.label_root_id);
+  if (owner) return owner;
+  const seen = new Set<string>();
+  let top = session;
+  while (!seen.has(top.id)) {
+    seen.add(top.id);
+    const parent = listParentId(top);
+    const next = parent ? find(parent) : undefined;
+    if (!next) return top;
+    top = next;
+  }
+  return session;
 }
 
 function parentKeyOf({ ref, session }: ListedSession): string | null {
@@ -169,83 +179,42 @@ function matchingBranch(
   });
 }
 
-function childSignalOf({ signal, staleLabel }: ListedSession): ChildSignal | null {
+/** The state of a session that a fold must not hide. Null when nothing happens in it. */
+export function activeSignal({ signal, staleLabel }: ListedSession): ChildSignal | null {
   if (staleLabel !== null) return null;
   const { glyph } = signal;
   return glyph === "attention" || glyph === "failed" || glyph === "running" ? glyph : null;
 }
 
-function strongestSignal(children: readonly ListedSession[]): ChildSignal | null {
+export function strongestSignal(rows: readonly ListedSession[]): ChildSignal | null {
   let strongest: ChildSignal | null = null;
-  for (const child of children) {
-    const signal = childSignalOf(child);
+  for (const row of rows) {
+    const signal = activeSignal(row);
     if (!signal) continue;
     if (!strongest || CHILD_SIGNAL_RANK[signal] > CHILD_SIGNAL_RANK[strongest]) strongest = signal;
   }
   return strongest;
 }
 
-/** Active work first, so "Show more" never hides it. Each part keeps its order. */
-function activeFirst(children: readonly ListedSession[]): ListedSession[] {
-  return [
-    ...children.filter(child => childSignalOf(child) !== null),
-    ...children.filter(child => childSignalOf(child) === null),
-  ];
-}
-
-const groupOf = ({ session }: ListedSession) => sessionAttentionGroup(session);
-
-/** A thread goes where its most urgent session belongs. A pinned thread keeps its place. */
-function sectionOf({ root, children }: SessionThread): SessionSectionId {
-  if (root.session.pinned_at) return "pinned";
-  const asks = (row: ListedSession) =>
-    groupOf(row) === "needs_you" && row.signal.glyph === "attention";
-  if (groupOf(root) === "needs_you" || children.some(asks)) return "needs_you";
-  const works = (row: ListedSession) => groupOf(row) === "working";
-  return works(root) || children.some(works) ? "working" : "recent";
-}
-
-const latestActivity = ({ root, children }: SessionThread) =>
-  Math.max(...[root, ...children].map(({ session }) => parseTimestamp(session.updated_at)));
-
-/** Groups the sessions into threads and sections. `matches` keeps only what a search found. */
-export function sessionSections(
+/**
+ * Nests the sessions in threads, in the chosen order. `match` keeps only what a search or a filter
+ * found.
+ */
+export function sessionThreads(
   { rows, context }: ReturnType<typeof listedSessions>,
-  matches: ((row: ListedSession) => boolean) | null,
-  locale: Locale
-): SessionSection[] {
-  const { roots, childrenOf } = sessionTree(rows);
-  const buckets = new Map<SessionSectionId, SessionThread[]>();
-  for (const root of roots) {
-    const rootMatches = matches === null || matches(root);
-    const found = rootMatches
-      ? descendants(root, childrenOf)
-      : matchingBranch(root, childrenOf, matches);
+  match: SessionMatch | null,
+  order: ThreadOrder
+): SessionThread[] {
+  const { roots, childrenOf } = sessionTree(sortedChildren(rows, order));
+  const threads = roots.flatMap((root): SessionThread[] => {
+    const rootMatches = match === null || match.finds(root);
+    const children = match
+      ? matchingBranch(root, childrenOf, rootMatches ? match.keeps : match.finds)
+      : descendants(root, childrenOf);
     // A parent that only gives context leaves with its last child.
-    if (found.length === 0 && (!rootMatches || context.has(root.key))) continue;
-    const thread: SessionThread = {
-      root,
-      children: activeFirst(found),
-      childSignal: strongestSignal(found),
-      revealed: !rootMatches,
-    };
-    const section = sectionOf(thread);
-    const bucket = buckets.get(section);
-    if (bucket) bucket.push(thread);
-    else buckets.set(section, [thread]);
-  }
-  return SECTIONS.flatMap(id => {
-    const threads = buckets.get(id);
-    if (!threads) return [];
-    threads.sort((left, right) => latestActivity(right) - latestActivity(left));
-    return [{ id, title: sectionTitle(id, locale), count: sectionCount(id, threads), threads }];
+    if (children.length === 0 && (!rootMatches || context.has(root.key))) return [];
+    const revealed = match !== null && (!rootMatches || children.some(match.names));
+    return [{ root, children, childSignal: strongestSignal(children), revealed }];
   });
-}
-
-/** "Working 3" counts the sessions that work, not the finished children that show with them. */
-function sectionCount(id: SessionSectionId, threads: readonly SessionThread[]): number {
-  if (id === "pinned") return threads.length;
-  return threads
-    .flatMap(({ root, children }) => [root, ...children])
-    .filter(row => groupOf(row) === id).length;
+  return sortedThreads(threads, order);
 }
