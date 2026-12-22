@@ -26,29 +26,17 @@ func (m *Manager) resolveBrowserLink(
 		return request.Payload, nil
 	}
 	route := open.Window.Route
-	loc, valid := browserRouteLocation(snapshot.WorkspaceID, route)
-	if !valid || loc.tab == "" || loc.session != "" || loc.computer != "" || route.Search == nil {
+	loc, valid := localBrowserPage(snapshot.WorkspaceID, route)
+	if !valid {
 		return request.Payload, nil
 	}
 	if snapshot.WorkspaceID == GlobalDesktopWorkspaceID {
-		if loc.workspace == string(GlobalDesktopWorkspaceID) {
-			return request.Payload, nil
-		}
 		if err := m.validateRouteBinding(ctx, route); err != nil {
 			return nil, err
 		}
-	} else if loc.workspace != browserWorkspace(snapshot.WorkspaceID) {
-		return request.Payload, nil
 	}
-	lookup := source.BrowserLinkLookup(ctx)
-	home, known := lookup.LookupBrowserHome(loc.workspace, "", loc.tab, "")
-	if !known || !home.Restorable || home.SessionID == "" {
-		return request.Payload, nil
-	}
-	loc.session = home.SessionID
-	// The first read found the page. Check its session against the same catalog.
-	home, known = lookup.LookupBrowserHome(loc.workspace, "", loc.tab, loc.session)
-	if !known || home.SessionClosed {
+	session, resolved := browserLinkSession(source.BrowserLinkLookup(ctx), loc)
+	if !resolved {
 		return request.Payload, nil
 	}
 	switch request.Actor.Kind {
@@ -57,7 +45,35 @@ func (m *Manager) resolveBrowserLink(
 	default:
 		open.Activate = new(false)
 	}
+	if open.activates() && loc.session == session {
+		return request.Payload, nil
+	}
+	loc.session = session
 	return resolveBrowserLinkTarget(snapshot, client, open, loc)
+}
+
+// Resolve a closed link before Reopen so the page stays in its own Browser.
+// A closed session cannot own a window. Its close reason stays in the workspace.
+func browserLinkSession(lookup BrowserHomeLookup, loc browserLocation) (string, bool) {
+	home, known := lookup.LookupBrowserHome(loc.workspace, "", loc.tab, "")
+	if !known {
+		return "", false
+	}
+	if home.SessionID == "" {
+		return "", home.Closed
+	}
+	if !home.Closed && (!home.Restorable || loc.session != "") {
+		return "", false
+	}
+	// Check the session against the same catalog that supplied the page.
+	session, known := lookup.LookupBrowserHome(loc.workspace, "", loc.tab, home.SessionID)
+	if !known {
+		return "", false
+	}
+	if session.SessionClosed {
+		return "", home.Closed
+	}
+	return home.SessionID, true
 }
 
 func browserLinkOpen(snapshot *Snapshot, payload Command) (OpenWindowCommand, bool) {
@@ -81,12 +97,16 @@ func browserLinkOpen(snapshot *Snapshot, payload Command) (OpenWindowCommand, bo
 func resolveBrowserLinkTarget(
 	snapshot *Snapshot, client *ClientView, open OpenWindowCommand, loc browserLocation,
 ) (Command, error) {
-	session, err := json.Marshal(loc.session)
-	if err != nil {
-		return nil, fmt.Errorf("encode Browser session: %w", err)
-	}
 	route := cloneRouteIntent(open.Window.Route)
-	route.Search[browserSessionSearch] = session
+	if loc.session == "" {
+		delete(route.Search, browserSessionSearch)
+	} else {
+		session, err := json.Marshal(loc.session)
+		if err != nil {
+			return nil, fmt.Errorf("encode Browser session: %w", err)
+		}
+		route.Search[browserSessionSearch] = session
+	}
 	key := loc.instanceKey(route.Pathname)
 	open.Window.Route = route
 	open.Window.InstanceKey = &key

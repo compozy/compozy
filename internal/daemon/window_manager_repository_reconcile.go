@@ -5,15 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"slices"
-	"strings"
 
 	"github.com/compozy/compozy/internal/clientstate"
 	"github.com/compozy/compozy/internal/cmdpalette/corecmds"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/compozy/compozy/internal/windowmanager/statekeys"
-	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func (r *windowManagerRepository) reconcileLoadedSnapshot(
@@ -157,54 +154,20 @@ func windowManagerReconciliationAudit(snapshot windowmanager.Snapshot) ([]string
 	return apps, rewritten
 }
 
-func (r *windowManagerRepository) pendingBrowserLinks(ws windowmanager.WorkspaceID) map[string]bool {
+func (r *windowManagerRepository) browserLinks(ws windowmanager.WorkspaceID) windowmanager.BrowserLinks {
 	value, _ := r.liveBrowserLayouts.Load(ws)
-	links, ok := value.(map[string]bool)
-	if !ok {
-		return nil
-	}
+	links, _ := value.(windowmanager.BrowserLinks)
 	return links
 }
 
-// Only new, unresolved project links need protection. A tab that exists at
-// commit can close before the next load, even if the window never gets focus.
-func (r *windowManagerRepository) trackBrowserLinks(ctx context.Context, before, after *windowmanager.Snapshot) {
-	ws := after.WorkspaceID
-	if r.browserHomes == nil || ws == windowmanager.GlobalDesktopWorkspaceID {
+func (r *windowManagerRepository) trackBrowserLinks(
+	ctx context.Context, before, after *windowmanager.Snapshot, command windowmanager.CommandID,
+) {
+	if r.browserHomes == nil {
 		return
 	}
-	pending := r.pendingBrowserLinks(ws)
-	links := make(map[string]bool)
-	added := false
-	for id, win := range after.Windows {
-		route := win.Route
-		if win.App != windowmanager.BrowserAppID || !strings.HasPrefix(route.Pathname, "/browser/brw_") ||
-			route.Search["workspace"] != nil || browserWindowWorkspace(ws, route) != ws {
-			continue
-		}
-		tabID := path.Base(route.Pathname)
-		if before.Windows[id].Route.Pathname != route.Pathname {
-			added = true
-			links[tabID] = true
-		} else if pending[tabID] {
-			links[tabID] = true
-		}
-	}
-	if added {
-		// The layout is durable. Leave links pending if the catalog is temporarily unavailable.
-		owner := string(ws)
-		if ws == windowmanager.UserDesktopWorkspaceID {
-			owner = workspaceaccess.UserSelector
-		}
-		index, err := r.browserHomes(ctx, r.profileID, owner)
-		if err != nil {
-			r.logger.WarnContext(ctx, "Cannot confirm new Browser windows", "workspace_id", ws, "error", err)
-		} else if index != nil {
-			for id := range index.tabs {
-				delete(links, id)
-			}
-		}
-	}
+	ws := after.WorkspaceID
+	links := r.browserLinks(ws).AfterCommit(before, after, command, r.BrowserLinkLookup(ctx))
 	if len(links) == 0 {
 		r.liveBrowserLayouts.Delete(ws)
 		return
@@ -228,19 +191,15 @@ func (r *windowManagerRepository) reconcileBrowserWindows(
 	if _, deferred := r.deferredBrowserLayouts.Load(workspaceID); deferred {
 		return snapshot, false, nil
 	}
+	var links windowmanager.BrowserLinks
 	if lookup == nil {
 		if r.browserHomes == nil {
 			return snapshot, false, nil
 		}
-		lookup = &browserLayoutLookup{
-			ctx:     ctx,
-			profile: r.profileID,
-			read:    r.browserHomes,
-			indexes: make(map[string]*browserLayoutIndex),
-			pending: r.pendingBrowserLinks(workspaceID),
-		}
+		lookup = r.BrowserLinkLookup(ctx)
+		links = r.browserLinks(workspaceID)
 	}
-	out, changed := windowmanager.ReconcileBrowserLayout(snapshot, lookup)
+	out, changed := windowmanager.ReconcileBrowserLayout(snapshot, lookup, links)
 	return out, changed, ctx.Err()
 }
 

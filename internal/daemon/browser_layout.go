@@ -29,7 +29,6 @@ type browserLayoutLookup struct {
 	profile string
 	read    browserLayoutSource
 	indexes map[string]*browserLayoutIndex
-	pending map[string]bool
 }
 
 var _ windowmanager.BrowserHomeLookup = (*browserLayoutLookup)(nil)
@@ -68,12 +67,8 @@ func (l *browserLayoutLookup) LookupBrowserHome(
 	}
 	home, found := index.tabs[tab]
 	if !found {
-		if l.pending[tab] {
-			return windowmanager.BrowserHome{}, false
-		}
 		home.SessionID = sessionID
-	} else {
-		delete(l.pending, tab)
+		home.Missing = true
 	}
 	if sessionID != "" && index.closed != nil {
 		closed, err := index.closed(sessionID)
@@ -173,6 +168,8 @@ func newBrowserLayoutIndex(
 			SessionID:    home,
 			LastActivity: time.UnixMilli(row.UpdatedAt),
 			Restorable:   open,
+			Closed:       row.Closed,
+			Life:         row.Life,
 		}
 		if open {
 			key := browser.LayoutGroup(row)

@@ -23,12 +23,14 @@ func ReconcileRegisteredApps(snapshot Snapshot, registered func(app string) bool
 }
 
 func reconcileWindows(snapshot Snapshot, keep func(Window) bool) (Snapshot, bool) {
-	return reconcileWindowBindings(snapshot, keep, reconcileAppRoutes)
+	return reconcileWindowBindings(snapshot, keep, reconcileAppRoutes, reconcileAppRoutes)
 }
 
-func reconcileWindowBindings(snapshot Snapshot, keep func(Window) bool, repair func(*Window) bool) (Snapshot, bool) {
+func reconcileWindowBindings(
+	snapshot Snapshot, keep func(Window) bool, repairCurrent, repairStored func(*Window) bool,
+) (Snapshot, bool) {
 	reconciled := cloneSnapshot(snapshot)
-	changed := reconcileAppWindows(reconciled.Windows, keep, repair)
+	changed := reconcileAppWindows(reconciled.Windows, keep, repairCurrent)
 	for _, entries := range [][]HistoryEntry{reconciled.History.Undo, reconciled.History.Redo} {
 		for index := range entries {
 			for _, state := range []*State{&entries[index].Before, &entries[index].After} {
@@ -40,7 +42,7 @@ func reconcileWindowBindings(snapshot Snapshot, keep func(Window) bool, repair f
 						Windows:       state.Windows,
 						ClosedEntries: state.ClosedEntries,
 					},
-					keep, repair,
+					keep, repairStored, repairStored,
 				)
 				if stateChanged {
 					changed = true
@@ -57,7 +59,7 @@ func reconcileWindowBindings(snapshot Snapshot, keep func(Window) bool, repair f
 				changed = true
 				continue
 			}
-			if repair(&window) {
+			if repairStored(&window) {
 				changed = true
 			}
 			windows = append(windows, window)
