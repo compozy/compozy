@@ -1,6 +1,5 @@
 import * as m from "@compozy/i18n/messages/mobile_transcript";
 import { useLocale } from "@compozy/i18n/react";
-import { Image } from "expo-image";
 import ImageOff from "lucide-react-native/icons/image-off";
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -8,12 +7,12 @@ import { Pressable, View } from "react-native";
 import { Icon } from "@/components/ui";
 import type { AttachmentImage } from "@/data/sessions";
 
+import { SessionImage } from "../session-image";
 import { ImageViewer } from "./image-viewer";
 import type { TranscriptAttachment } from "./transcript-model";
 
 const HEIGHT = 160;
 const DEFAULT_RATIO = 4 / 3;
-const FILL = { width: "100%", height: "100%" } as const;
 
 export type LoadAttachment = (attachmentId: string) => Promise<AttachmentImage>;
 
@@ -75,7 +74,7 @@ export function AttachmentThumbnail({ attachment, load, onLongPress }: Attachmen
         onPress={() => setViewing(true)}
         onLongPress={onLongPress}
       >
-        <Image source={image} style={FILL} contentFit="cover" />
+        <SessionImage source={image} contentFit="cover" />
       </Pressable>
       {viewing && <ImageViewer image={image} name={name} onClose={() => setViewing(false)} />}
     </>

@@ -1,6 +1,5 @@
 import * as m from "@compozy/i18n/messages/mobile_composer";
 import { useLocale } from "@compozy/i18n/react";
-import { Image } from "expo-image";
 import RotateCw from "lucide-react-native/icons/rotate-cw";
 import X from "lucide-react-native/icons/x";
 import { ActivityIndicator, Pressable, View } from "react-native";
@@ -8,6 +7,7 @@ import { ActivityIndicator, Pressable, View } from "react-native";
 import { Icon } from "@/components/ui";
 import { useThemeColor } from "@/theme/use-theme-color";
 
+import { SessionImage } from "../session-image";
 import type { ComposerImage } from "./composer-store";
 
 /** An attached image before it is sent, with its upload state. */
@@ -27,9 +27,8 @@ export function ComposerImageChip({
     // The remove control sits on the corner, so the chip keeps space for it.
     <View className="pr-2 pt-2">
       <View className="size-18 overflow-hidden rounded-lg border border-line-soft bg-surface-2">
-        <Image
+        <SessionImage
           source={{ uri: image.uri }}
-          style={{ width: "100%", height: "100%" }}
           contentFit="cover"
           accessibilityLabel={
             uploading
