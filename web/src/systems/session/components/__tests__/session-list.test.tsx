@@ -7861,13 +7861,16 @@ describe("Always-on drawer (#2471)", () => {
   it("UT-026: Should show no toggle for a project without agents, and Inline shows none either", async () => {
     mockListAgentInstances.mockResolvedValue(agents(2, () => ({ workspace_id: "ws-other" })));
     const { update } = renderList({ sessions: [], view: drawerView() });
+    // The toolbar's Always-on shelf toggle is always shown (US-007); only drawer toggles count.
+    const drawerToggles = () =>
+      document.querySelectorAll('[data-testid$="-always-on-drawer"]').length;
     expect(await screen.findByText("My own work")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Always-on agents/ })).not.toBeInTheDocument();
+    expect(drawerToggles()).toBe(0);
 
     mockListAgentInstances.mockResolvedValue(agents(2));
     update([], drawerView({ alwaysOnPlacement: "inline", placementParams: {} }));
     expect(await screen.findByText("My own work")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Always-on agents/ })).not.toBeInTheDocument();
+    expect(drawerToggles()).toBe(0);
   });
 
   it("UT-028: Should show the read-error notice with retry when the open drawer's read fails", async () => {
@@ -8192,14 +8195,13 @@ describe("Always-on strip (#2471)", () => {
       });
 
       expect(await screen.findAllByText("My own work")).not.toHaveLength(0);
-      // No drawer or strip, and none of their reads: the open session's lineage, the profile list.
+      // No drawer or strip, and none of the reads placement adds: the open session's lineage and
+      // any `instance_threads` catalog read. Group catalogs read the profile scope as before.
       expect(screen.queryByRole("toolbar", { name: "Always-on agents" })).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole("button", { name: /^Always-on agents, .*(collapsed|expanded)/ })
-      ).not.toBeInTheDocument();
-      const paths = fetcher.mock.calls.map(([input]) => new URL((input as Request).url).pathname);
-      expect(paths.filter(path => path.startsWith("/api/sessions/"))).toEqual([]);
-      expect(paths.filter(path => path.startsWith("/api/profiles"))).toEqual([]);
+      expect(document.querySelectorAll('[data-testid$="-always-on-drawer"]')).toHaveLength(0);
+      const urls = fetcher.mock.calls.map(([input]) => new URL((input as Request).url));
+      expect(urls.filter(url => url.pathname.startsWith("/api/sessions/"))).toEqual([]);
+      expect(urls.filter(url => url.searchParams.has("instance_threads"))).toEqual([]);
     }
   );
 });
