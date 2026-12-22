@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +22,7 @@ import {
   shownPageId,
 } from "../browser-guest";
 import { expect, test, type DesktopInstance } from "../fixtures";
+import { recordInput, saveInputLog } from "../input-log";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
 import {
   browserRowPage,
@@ -50,13 +51,20 @@ const foreground = { COMPOZY_DESKTOP_E2E_FOREGROUND: "1" };
 
 let site: BrowserTestSite;
 let agents: BrowserAgent[] = [];
+let recorded: { desktop: DesktopInstance; product: Page } | undefined;
 
 test.describe.configure({ timeout: 240_000 });
 test.beforeEach(async () => {
   agents = [];
+  recorded = undefined;
   site = await startBrowserTestSite();
 });
 test.afterEach(async () => {
+  const testInfo = test.info();
+  if (recorded && testInfo.status !== testInfo.expectedStatus)
+    await saveInputLog(recorded.desktop, recorded.product, testInfo).catch((error: unknown) =>
+      console.warn("Cannot save the input of the failed test.", error)
+    );
   await Promise.all(agents.map(agent => agent.close()));
   await site.close();
 });
@@ -66,6 +74,12 @@ const activeTab = (browser: Locator) => browser.getByRole("tab", { selected: tru
 const addressOf = (browser: Locator) => browser.getByRole("combobox", { name: "Address" });
 const clipboardText = (desktop: DesktopInstance) =>
   desktop.app.evaluate(async ({ clipboard }) => (await clipboard.readText()).trim());
+
+/** Keeps the input of the app for the report of a failed test. */
+async function record(desktop: DesktopInstance, product: Page): Promise<void> {
+  await recordInput(desktop);
+  recorded = { desktop, product };
+}
 
 /** The pages of one workspace, in the Browser window of the app. */
 async function openWorkspacePages(
@@ -80,6 +94,7 @@ async function openWorkspacePages(
 }> {
   const product = await desktop.product();
   await completeOnboarding(product);
+  await record(desktop, product);
   const workspaceId = await ensureProjectWorkspaceID(desktop, product);
   const runtime = desktopRuntime(desktop, product);
   await waitForDesktopPages(runtime);
@@ -105,6 +120,7 @@ async function openSessionPage(
   });
   const opened = await openAgentConversation(desktop, shopper, reviewer);
   agents.push(opened.subagent);
+  await record(desktop, opened.product);
   const { browser, conversation, product, runtime, sessionId, workspaceId } = opened;
   const tabId = await openDesktopPage(runtime, site, workspaceId, pathname, sessionId);
   await focusProduct(desktop, product);
@@ -475,11 +491,12 @@ test("opens a link and copies its address from the menu of an app page", async (
       .toBeLessThan(2);
     // Chromium reports the point with the position of the area on the screen. It can have the
     // position before the zoom until the next frame, so the click repeats.
-    await expect(async () => {
+    let failure: unknown;
+    const openAtLink = async () => {
       if (await menuItems.count()) await product.keyboard.press("Escape");
-      await expect(menuItems).toHaveCount(0);
+      await expect(menuItems).toHaveCount(0, { timeout: 3_000 });
       const point = await clickPage(desktop, page, "a", { button: "right" });
-      await expect(menuItems).toHaveText(linkMenu, { timeout: 5_000 });
+      await expect(menuItems).toHaveText(linkMenu, { timeout: 3_000 });
       const distance = await guest.evaluate(
         (node, at) => {
           const area = node.getBoundingClientRect();
@@ -490,7 +507,18 @@ test("opens a link and copies its address from the menu of an app page", async (
         { x: point.x / zoom, y: point.y / zoom }
       );
       expect(distance).toBeLessThanOrEqual(12);
-    }).toPass({ timeout: 20_000 });
+    };
+    await expect(() =>
+      openAtLink().catch((error: unknown) => {
+        failure = error;
+        throw error;
+      })
+    )
+      .toPass({ timeout: 20_000 })
+      // The error of a repeated block that stops during a step does not tell the step.
+      .catch((error: unknown) => {
+        throw failure ?? error;
+      });
     if (level === 0) break;
     await product.keyboard.press("Escape");
     await expect(menuItems).toHaveCount(0);
@@ -545,6 +573,16 @@ test("shares an app page with a web client and keeps the size of the app", async
 
   const web = await chromium.launch({ executablePath: await provisionChromium(repositoryRoot) });
   const client = await web.newPage({ viewport: { width: 1000, height: 640 } });
+  const messages: string[] = [];
+  client.on("websocket", socket => {
+    const keep = (from: string) => (frame: { payload: string | Buffer }) => {
+      const text = typeof frame.payload === "string" ? frame.payload : "";
+      if (/"type":"(mouse|control|viewport|display|frame_meta|error)"/u.test(text))
+        messages.push(`${Date.now()} ${from} ${text.slice(0, 400)}`);
+    };
+    socket.on("framesent", keep("client"));
+    socket.on("framereceived", keep("daemon"));
+  });
   try {
     // A new client shows All projects, so the link names the project of the page.
     const link = `/browser/${shared}?workspace=${encodeURIComponent(workspaceId)}`;
@@ -571,7 +609,8 @@ test("shares an app page with a web client and keeps the size of the app", async
     await expect.poll(clicks).toEqual(["Second"]);
     expect(await size()).toEqual(before);
   } catch (error) {
-    // The images of a failed test show only the windows of the app.
+    // The report of a failed test has only the windows and the input of the app.
+    await writeFile(testInfo.outputPath("web-client.log"), messages.join("\n"));
     await client.screenshot({ path: testInfo.outputPath("web-client.png") }).catch(() => undefined);
     throw error;
   } finally {
