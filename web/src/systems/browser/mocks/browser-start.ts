@@ -54,6 +54,6 @@ export function startFixture(state: string, readOnly = false): StartProps {
     onChoose: noop,
     onRetry: noop,
     onReload: noop,
-    onClose: async () => undefined,
+    onClose: noop,
   };
 }

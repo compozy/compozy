@@ -93,7 +93,9 @@ function DormantTab({
   onReopen: () => void;
 }) {
   const locale = useLocale();
-
+  const title = tab.vault_tainted
+    ? m.browser_browser({}, { locale })
+    : tab.title || m.browser_browser({}, { locale });
   const active = Boolean(app.focused && app.visible !== false && !app.readOnly);
   // An earlier Start or Journal prefetch can already have failed for this selection.
   const wasActive = useRef(active && Boolean(error));
@@ -101,14 +103,7 @@ function DormantTab({
     if (!wasActive.current && active && !pending) onReopen();
     wasActive.current = active;
   }, [active, pending, onReopen]);
-  const title = tab.vault_tainted
-    ? m.browser_browser({}, { locale })
-    : tab.title || m.browser_browser({}, { locale });
-  useTopbarSlot({
-    tabLabel: error
-      ? m.browser_browser({}, { locale })
-      : m.browser_dormant_title({ title }, { locale }),
-  });
+  useTopbarSlot({ tabLabel: app.windowTitle });
   const retry = app.readOnly ? undefined : onReopen;
   if (error)
     return (
@@ -219,6 +214,7 @@ function ClosedTab({
     open.mutate(
       {
         url: tab.url,
+        session_id: tab.home_session_id || undefined,
         browser_profile: tab.browser_profile,
         ephemeral: tab.browser_profile === "incognito",
         reuse_existing: false,

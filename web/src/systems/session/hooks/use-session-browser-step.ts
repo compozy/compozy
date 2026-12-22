@@ -51,6 +51,8 @@ export function useSessionBrowserStep(step: BrowserToolStep) {
         viewport: { mode: "fill", width: 0, height: 0 },
       }),
     onSuccess: result => {
+      // The window of the tab follows from its home, which this answer already names.
+      if ("tab_id" in result) client.setQueryData(browserKeys.tab(scope, result.tab_id), result);
       openBrowser?.("tab_id" in result ? result.tab_id : undefined);
       void client.invalidateQueries({ queryKey: browserKeys.tabs(scope) });
     },

@@ -74,9 +74,9 @@ function truncatedMessage(uri = ARTIFACT_URI_A, preview = "bounded preview"): UI
   });
 }
 
-function artifactRow(workspaceId: string, message: UIMessage, queryClient = createQueryClient()) {
+function artifactRow(workspaceId: string, message: UIMessage) {
   return (
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={createQueryClient()}>
       <SessionRuntimeRenderProvider sessionId="session-artifact-test" workspaceId={workspaceId}>
         <SessionToolCallRow message={message} defaultExpanded />
       </SessionRuntimeRenderProvider>
@@ -191,7 +191,16 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       title: "Checkout",
       url: "http://localhost:3000/checkout",
     };
-    const openTab = browserTabFixture(page);
+    const openTab = browserTabFixture({ ...page, home_session_id: "ses_build" });
+    const browserWindow = (tabId: string) =>
+      expect.objectContaining({
+        app: "browser",
+        instanceKey: "ws-atlas:session:ses_build",
+        route: {
+          pathname: `/browser/${tabId}`,
+          search: { workspace: "ws-atlas", session: "ses_build" },
+        },
+      });
 
     function renderStep(
       toolName: string,
@@ -199,7 +208,10 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       toolInput: Record<string, unknown> = {}
     ) {
       const userOpen = vi.fn().mockResolvedValue("browser-window");
-      const shell = { coordinator: { userOpen } } as unknown as OsShellHandle;
+      const shell = {
+        coordinator: { userOpen },
+        projection: { get: () => ({ windows: {}, client: { workspaceId: "ws-atlas" } }) },
+      } as unknown as OsShellHandle;
       const message = makeToolMessage({
         role: "tool_result",
         toolName,
@@ -221,12 +233,19 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       expect(queryToolName()).toHaveTextContent(new RegExp(`^${verb}$`));
       expect(queryPreview()).toHaveTextContent("Checkout localhost:3000");
       fireEvent.click(await screen.findByRole("button", { name: "Show tab" }));
-      expect(userOpen).toHaveBeenCalledWith(
-        expect.objectContaining({
-          app: "browser",
-          instanceKey: "brw_image",
-          route: { pathname: "/browser/brw_image", search: { workspace: "ws-atlas" } },
-        })
+      await waitFor(() =>
+        expect(userOpen).toHaveBeenCalledExactlyOnceWith(browserWindow("brw_image"))
+      );
+    });
+
+    it("opens the page of a nested artifact in the Browser of its session", async () => {
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
+      const { userOpen } = renderStep("compozy__browser_screenshot", {
+        browser_artifact: { tab_id: "brw_image" },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Show tab" }));
+      await waitFor(() =>
+        expect(userOpen).toHaveBeenCalledExactlyOnceWith(browserWindow("brw_image"))
       );
     });
 
@@ -249,7 +268,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       const { userOpen } = renderStep("compozy__browser_navigate");
       fireEvent.click(await screen.findByRole("button", { name: "Open in new tab" }));
       await waitFor(() =>
-        expect(userOpen).toHaveBeenCalledWith(expect.objectContaining({ instanceKey: "brw_again" }))
+        expect(userOpen).toHaveBeenCalledExactlyOnceWith(browserWindow("brw_again"))
       );
       expect(open).toHaveBeenCalledWith(
         expect.objectContaining({ workspaceId: "ws-atlas" }),
