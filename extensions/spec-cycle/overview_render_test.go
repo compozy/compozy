@@ -34,6 +34,19 @@ func overviewFixture(t *testing.T) string {
 // This suite owns validation, source facts, and atomic publication of the approval page.
 func TestOverviewGeneration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report one absolute YAML line without internal Go types", func(t *testing.T) {
+		t.Parallel()
+		problems := &OverviewValidationError{}
+		var value struct {
+			Title string `yaml:"title"`
+		}
+		decodeOverviewYAML("title: Good\nCLI: wrong\n", &value, 10, "spec:facts", problems)
+		if len(problems.Problems) != 1 || problems.Problems[0].Line != 11 ||
+			strings.Contains(problems.Error(), "type ") || strings.Count(problems.Error(), "line ") != 1 ||
+			!strings.Contains(problems.Error(), `Unknown key "CLI" in spec:facts`) {
+			t.Fatalf("problems = %v", problems)
+		}
+	})
 	t.Run("Should report all problems and preserve the existing page", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
