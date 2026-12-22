@@ -1,20 +1,23 @@
 ---
 title: "compozy browser close"
-description: "Fechar a aba indicada do navegador."
+description: "Fechar abas por ID, sessão, grupo ou criador."
 ---
 
 ## compozy browser close
 
-Fechar a aba indicada do navegador.
+Fechar abas por ID, sessão, grupo ou criador.
 
 ```
-compozy browser close <tab_id> [flags]
+compozy browser close [tab_id...] [flags]
 ```
 
 ### Opções
 
 ```
+      --group string       grupo
   -h, --help               ajuda para close
+      --mine               somente minhas abas
+      --session string     sessão
       --workspace string   ID, nome ou caminho do workspace
 ```
 
@@ -41,5 +44,5 @@ A flag global `-o, --output` aceita estes valores. O formato só é compatível 
 Exemplo:
 
 ```bash
-compozy browser close <tab_id> -o json
+compozy browser close [tab_id...] -o json
 ```

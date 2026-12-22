@@ -5937,7 +5937,9 @@
               "loop_ended",
               "profile_cleared",
               "runtime_switch",
-              "crashed"
+              "crashed",
+              "session_archived",
+              "session_deleted"
             ],
             "type": "string"
           },
@@ -6068,7 +6070,9 @@
               "loop_ended",
               "profile_cleared",
               "runtime_switch",
-              "crashed"
+              "crashed",
+              "session_archived",
+              "session_deleted"
             ],
             "type": "string"
           },
@@ -20069,7 +20073,9 @@
               "loop_ended",
               "profile_cleared",
               "runtime_switch",
-              "crashed"
+              "crashed",
+              "session_archived",
+              "session_deleted"
             ],
             "type": "string"
           },
@@ -30047,7 +30053,9 @@
               "loop_ended",
               "profile_cleared",
               "runtime_switch",
-              "crashed"
+              "crashed",
+              "session_archived",
+              "session_deleted"
             ],
             "type": "string"
           },
@@ -50979,7 +50987,8 @@
               "attaching",
               "switching",
               "closing",
-              "dormant"
+              "dormant",
+              "closed"
             ],
             "type": "string"
           },

@@ -4623,6 +4623,35 @@ func TestNativeResultClassification(t *testing.T) {
 	}
 }
 
+func TestBrowserCatalog(t *testing.T) {
+	t.Parallel()
+	t.Run("Should advertise all Browser tools and the list filters", func(t *testing.T) {
+		t.Parallel()
+		descriptors := browserDescriptors()
+		if len(descriptors) != 17 {
+			t.Fatalf("Browser tool count = %d, want 17", len(descriptors))
+		}
+		for _, d := range descriptors {
+			if d.ID != toolspkg.ToolIDBrowserList {
+				continue
+			}
+			var schema struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			}
+			if err := json.Unmarshal(d.InputSchema, &schema); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"mine", "session_id", "creator_session_id", "group", "closed", "state"} {
+				if schema.Properties[name] == nil {
+					t.Fatalf("Missing browser_list filter %s", name)
+				}
+			}
+			return
+		}
+		t.Fatal("Missing browser_list")
+	})
+}
+
 // UT-015: the generated product catalog describes the live contracts.
 func TestNativeResultCatalog(t *testing.T) {
 	t.Parallel()
