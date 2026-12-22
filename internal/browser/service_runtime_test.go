@@ -1082,9 +1082,9 @@ func TestServiceRuntime(t *testing.T) {
 		"Should refresh the catalog when a peer appears during reopen and stop if it stays absent",
 		func(t *testing.T) {
 			t.Parallel()
+			m, a, _, _ := runtimeService(t)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			m, a, _, _ := runtimeService(t)
 			tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 			requireOK(t, err)
 			db, _, err := m.storage(ctx, a)
@@ -1130,9 +1130,9 @@ func TestServiceRuntime(t *testing.T) {
 	)
 	t.Run("Should retire a reopened tab when profile clear starts after the profile read", func(t *testing.T) {
 		t.Parallel()
+		m, a, _, _ := runtimeService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		m, a, _, _ := runtimeService(t)
 		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 		requireOK(t, err)
 		requireOK(t, m.Close(ctx, a, tab.TabID))
@@ -1169,9 +1169,9 @@ func TestServiceRuntime(t *testing.T) {
 	})
 	t.Run("Should preserve visits after a failed close until the process exits", func(t *testing.T) {
 		t.Parallel()
+		m, a, _, _ := runtimeService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		m, a, _, _ := runtimeService(t)
 		driver := newSleepDriver()
 		driver.err = errors.New("target close failed")
 		close(driver.release)
@@ -1206,9 +1206,9 @@ func TestServiceRuntime(t *testing.T) {
 	})
 	t.Run("Should wait for a detached driver before clearing its live sibling", func(t *testing.T) {
 		t.Parallel()
+		m, a, _, _ := runtimeService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		m, a, _, _ := runtimeService(t)
 		_, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 		requireOK(t, err)
 		old, release := holdHeadlessStop(ctx, t, m, a)
@@ -1939,9 +1939,9 @@ func TestServiceRuntime(t *testing.T) {
 	}
 	t.Run("Should wait for the last driver and restore its cookies in another runtime", func(t *testing.T) {
 		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		m, a, desktop, _ := runtimeService(t)
 		old, release := holdHeadlessStop(ctx, t, m, a)
 		result := openDesktopDuringStop(ctx, t, old)
 		release()
@@ -1953,9 +1953,9 @@ func TestServiceRuntime(t *testing.T) {
 	})
 	t.Run("Should reserve a profile until the process exits after a failed driver close", func(t *testing.T) {
 		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		m, a, desktop, _ := runtimeService(t)
 		driver := newSleepDriver()
 		driver.err = errors.New("target close failed")
 		release := sync.OnceFunc(func() { close(driver.release) })
@@ -1983,9 +1983,9 @@ func TestServiceRuntime(t *testing.T) {
 	})
 	t.Run("Should return a runtime conflict while a sibling remains open", func(t *testing.T) {
 		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		m, a, desktop, _ := runtimeService(t)
 		sibling, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 		requireOK(t, err)
 		old, release := holdHeadlessStop(ctx, t, m, a)
@@ -2002,9 +2002,9 @@ func TestServiceRuntime(t *testing.T) {
 	})
 	t.Run("Should cancel a runtime wait even without cookie storage", func(t *testing.T) {
 		t.Parallel()
+		m, a, _, _ := runtimeService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		m, a, _, _ := runtimeService(t)
 		m.cfg.Runtime.Cipher = nil
 		m.cfg.Runtime.state.cookies.Cipher = nil
 		old, _ := holdHeadlessStop(ctx, t, m, a)
@@ -2023,9 +2023,9 @@ func TestServiceRuntime(t *testing.T) {
 	})
 	t.Run("Should report a conflict when an automatic open joins the stopping runtime", func(t *testing.T) {
 		t.Parallel()
+		m, a, _, _ := runtimeService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		m, a, _, _ := runtimeService(t)
 		old, _ := holdHeadlessStop(ctx, t, m, a)
 		result := openDesktopDuringStop(ctx, t, old)
 		joined, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto})
@@ -2462,9 +2462,9 @@ func TestServiceRuntime(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			m, a, desktop, _ := runtimeService(t)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			m, a, desktop, _ := runtimeService(t)
 			entered, resume, waiting := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			worker := &wakeWaitContext{joined: sync.OnceFunc(func() { close(waiting) })}
 			// The opener is still live at selection. Reserve the child only after
