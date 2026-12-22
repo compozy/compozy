@@ -48,20 +48,24 @@ export interface BrowserTestSite {
 /** Real pages for the daemon's Chromium. The title of each page is its path. */
 export async function startBrowserTestSite(): Promise<BrowserTestSite> {
   const responses = new Map<string, BrowserTestResponse | Promise<BrowserTestResponse>>();
-  const server = createServer(async (request, response) => {
+  const server = createServer((request, response) => {
     const pathname = request.url ?? "/";
     const title = pathname.replace(/[^a-z]/g, "");
-    const content = (await responses.get(pathname)) ?? `<h1>${title}</h1>`;
-    if (typeof content !== "string") {
-      response.writeHead(200, {
-        "content-type": "application/octet-stream",
-        "content-disposition": `attachment; filename="${path.posix.basename(pathname)}"`,
-      });
-      response.end(content.file);
-      return;
-    }
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    response.end(`<!doctype html><title>${title}</title>${content}`);
+    Promise.resolve(responses.get(pathname) ?? `<h1>${title}</h1>`).then(
+      content => {
+        if (typeof content !== "string") {
+          response.writeHead(200, {
+            "content-type": "application/octet-stream",
+            "content-disposition": `attachment; filename="${path.posix.basename(pathname)}"`,
+          });
+          response.end(content.file);
+          return;
+        }
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        response.end(`<!doctype html><title>${title}</title>${content}`);
+      },
+      () => response.destroy()
+    );
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
