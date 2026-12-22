@@ -77,7 +77,7 @@ func TestBrowserMonitors(t *testing.T) {
 		{UntilConsoleError, "", ReasonMatch, BrowserEvent{Condition: UntilConsoleError, Value: "sensitive"}},
 		{UntilURLMatch, "checkout", ReasonMatch, BrowserEvent{Condition: UntilURLMatch, Value: "https://example.org/checkout?token=sensitive"}},
 		{UntilTextMatch, "checkout", ReasonMatch, BrowserEvent{Condition: UntilTextMatch, Value: "checkout sensitive"}},
-		{UntilTextMatch, "checkout", ReasonBrowserClosed, BrowserEvent{Condition: ReasonBrowserClosed}},
+		{UntilTextMatch, "checkout", ReasonBrowserClosed, BrowserEvent{Condition: ReasonBrowserClosed, CloseReason: "closed_by_user"}},
 	} {
 		t.Run("Should wake once without page data on "+tc.event.Condition, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -102,6 +102,8 @@ func TestBrowserMonitors(t *testing.T) {
 				synctest.Wait()
 				got := waker.notifications()
 				if len(got) != 1 || got[0].Monitor.SessionID != "owner" || got[0].Outcome.Reason != tc.reason ||
+					got[0].Outcome.CloseReason != tc.event.CloseReason ||
+					tc.event.CloseReason != "" && !strings.Contains(got[0].Message(), "<close-reason>closed_by_user</close-reason>") ||
 					got[0].Outcome.Output != "" ||
 					strings.Contains(got[0].Message(), "sensitive") ||
 					!strings.Contains(got[0].Message(), spec.BrowserTabID) ||
