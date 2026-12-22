@@ -9,7 +9,6 @@ import {
   focusProduct,
   openAgentConversation,
   prepareBrowserAgents,
-  typeAtFocus,
   waitForDesktopPages,
 } from "../browser-agents";
 import {
@@ -264,7 +263,21 @@ test("opens links of an app page in tabs, blocks a page without a click, and com
 test("gives a page and a frame of another site their keys before CompozyOS", async ({
   launchDesktop,
 }) => {
-  const showSearch = `<script>onmessage = ({ data }) => { document.title = data; }</script>`;
+  const reportInput = `<script>
+    addEventListener("click", () => top.postMessage({ clicked: true }, "*"));
+    addEventListener("keydown", event => {
+      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey)
+        top.postMessage({ typed: event.key }, "*");
+    });
+  </script>`;
+  const observeInput = `<script>
+    let clicks = 0, typed = "";
+    onmessage = ({ data }) => {
+      if (data.clicked) clicks++;
+      if (data.typed) typed += data.typed;
+      if (data === "Own search") document.title = data;
+    };
+  </script>`;
   const ownSearch = `<script>
     addEventListener("keydown", event => {
       if (event.code !== "KeyK" || !(event.metaKey || event.ctrlKey)) return;
@@ -277,10 +290,13 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
     address.hostname = "localhost";
     return `<iframe src="${address}" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`;
   };
-  site.serve("/orders", browserRowPage(blue, `<p>Orders</p>`));
-  site.serve("/search", browserRowPage(green, `<p>Search</p>`, showSearch, ownSearch));
-  site.serve("/orders-frame", frame("/orders"));
-  site.serve("/search-frame", frame("/search") + showSearch);
+  site.serve("/orders", browserRowPage(blue, `<p>Orders</p>`, observeInput, reportInput));
+  site.serve(
+    "/search",
+    browserRowPage(green, `<p>Search</p>`, observeInput, reportInput, ownSearch)
+  );
+  site.serve("/orders-frame", frame("/orders") + observeInput);
+  site.serve("/search-frame", frame("/search") + observeInput);
   const desktop = await launchDesktop({ environment: foreground });
   const { browser, product, pages } = await openWorkspacePages(
     desktop,
@@ -292,16 +308,22 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   const [orders = "", ordersFrame = "", searchFrame = "", search = ""] = pages;
   const palette = product.getByTestId("os-command-palette");
   const osTabs = product.locator('[data-slot="os-tab"]');
-  // This click and these keys follow the real focus, also into a frame of another site.
+  const guestFor = (id: string) => product.locator(`[data-browser-guest="${id}"] webview`);
+  // The native click can reach the cross-site frame after Playwright releases the mouse.
   const clickIn = async (id: string) => {
-    const guest = product.locator(`[data-browser-guest="${id}"] webview`);
+    const guest = guestFor(id);
+    const clicks = () =>
+      guest.evaluate(node => (node as Electron.WebviewTag).executeJavaScript("clicks"));
+    const before: number = await clicks();
     await guest.click();
-    const target = await guest.evaluate(node => (node as Electron.WebviewTag).getWebContentsId());
+    await expect.poll(clicks).toBe(before + 1);
     await expect
       .poll(() =>
-        desktop.app.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.id)
+        guest.evaluate(node =>
+          (node as Electron.WebviewTag).executeJavaScript("document.hasFocus()")
+        )
       )
-      .toBe(target);
+      .toBe(true);
   };
 
   for (const [id, pathname] of [
@@ -310,7 +332,7 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   ] as const) {
     await showDesktopPage(product, browser, id, pathname);
     await clickIn(id);
-    await pressCommand(desktop, "K");
+    await pressCommand(product, "K");
     await expect(palette).toBeVisible();
     await product.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
@@ -318,15 +340,16 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
 
   const osTabCount = await osTabs.count();
   await clickIn(ordersFrame);
-  await pressCommand(desktop, "T");
+  await pressCommand(product, "T");
   await expect(addressOf(browser)).toBeFocused();
-  const shell = await desktop.app.browserWindow(product);
-  const shellId = await shell.evaluate((target: Electron.BrowserWindow) => target.webContents.id);
-  await expect
-    .poll(() => desktop.app.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.id))
-    .toBe(shellId);
-  await typeAtFocus(desktop, "orders");
+  // Chromium routes the keys to the focused frame. Electron can report both host and guest as focused.
+  await product.keyboard.type("orders");
   await expect(addressOf(browser)).toHaveValue("orders");
+  await expect(addressOf(browser)).toBeFocused();
+  const previous = await guestFor(ordersFrame).evaluate(node =>
+    (node as Electron.WebviewTag).executeJavaScript("[document.hasFocus(), typed]")
+  );
+  expect(previous).toEqual([false, ""]);
   await expect(activeTab(browser)).toHaveCount(0);
   await expect(stripTabs(browser)).toHaveCount(4);
   await expect(osTabs).toHaveCount(osTabCount);
@@ -337,12 +360,12 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   ] as const) {
     await showDesktopPage(product, browser, id, pathname);
     await clickIn(id);
-    await pressCommand(desktop, "K");
+    await pressCommand(product, "K");
     await expect(browserStripTab(browser, id)).toContainText("Own search");
     await expect(palette).toHaveCount(0);
   }
 
-  await pressCommand(desktop, "W");
+  await pressCommand(product, "W");
   await expect(browserStripTab(browser, search)).toHaveCount(0);
   await expect(browserStripTab(browser, searchFrame).getByRole("tab")).toHaveAttribute(
     "aria-selected",
@@ -350,7 +373,7 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   );
   await desktopPageOnScreen(product, searchFrame, "/search-frame");
   await clickIn(searchFrame);
-  await pressCommand(desktop, "T", { shift: true });
+  await pressCommand(product, "T", { shift: true });
   await expect(browserStripTab(browser, search).getByRole("tab")).toHaveAttribute(
     "aria-selected",
     "true"
