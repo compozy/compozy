@@ -739,6 +739,19 @@ test("projects and user", async ({ appPage, runtime, walk }) => {
     }
   );
   await closeNeedsYou(appPage);
+  // The dock reads one tab for each request, so three tabs need more than one page.
+  const dock = appPage
+    .locator('[data-slot="os-dock"]:visible, [data-slot="os-dock-tabbar"]:visible')
+    .getByRole("button", { name: /^Browser · / });
+  await walk.observe(
+    "Profiles 1 dock total",
+    "The dock counts the three requests of all owners, and not only the first page of tabs.",
+    appPage,
+    async () => {
+      await expect(dock).toHaveAccessibleName("Browser · 3 tabs · Sign-in required");
+      await expect(dock).toHaveText("3");
+    }
+  );
 
   const user = agents.at(-1);
   if (!user) throw new Error("The walk has no User session.");
@@ -747,6 +760,12 @@ test("projects and user", async ({ appPage, runtime, walk }) => {
     .getByRole("button", { name: "Decline" })
     .click();
   expect((await requests.at(-1)?.answer)?.outcome).toBe("canceled");
+  await walk.observe(
+    "Profiles 2 dock total",
+    "The dock counts the two requests that stay.",
+    appPage,
+    () => expect(dock).toHaveText("2")
+  );
   await openNeedsYou(appPage);
   await walk.observe(
     "Profiles 2 one answer",
