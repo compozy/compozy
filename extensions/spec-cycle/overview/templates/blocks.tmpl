@@ -23,7 +23,7 @@
 
 {{define "strip"}}<figure class="strip" style="{{.Columns}}"><div class="sw{{if .Arrow}} arrowed{{end}}">
 {{- with .Arrow}}<div class="arc{{if .Left}} left{{end}}" style="{{.Box}}"><span>{{icon "undo-2"}}<span>{{md .Text}}</span></span></div>{{end -}}
-<ol{{if not .Marker}} class="seq"{{end}}>{{range .Items}}<li class="{{tone .Tone}}{{if .Cut}} mark{{end}}"><b>{{template "tone" .Tone}}{{icon (toneIcon .Tone "")}}{{md .Label}}</b>{{with .Text}}<p>{{md .}}</p>{{end}}{{with .Caption}}<small>{{md .}}</small>{{end}}</li>{{end}}</ol></div>
+<ol{{if not .Marker}} class="seq"{{end}}>{{range .Items}}{{$mark := icon (toneIcon .Tone "")}}{{$caption := .Caption}}<li class="{{tone .Tone}}{{if .Cut}} mark{{end}}"><b>{{template "tone" .Tone}}{{if not (or .Text .Caption)}}{{$mark}}{{end}}{{md .Label}}</b>{{with .Text}}<p>{{if not $caption}}{{$mark}}{{end}}{{md .}}</p>{{end}}{{with .Caption}}<small>{{$mark}}{{md .}}</small>{{end}}</li>{{end}}</ol></div>
 {{- with .Marker}}<figcaption class="mk"><i aria-hidden="true"></i><span><span class="sr">{{fmt "spec_overview_marker_after" "number" .After}} </span>{{md .Text}}</span></figcaption>{{end -}}
 </figure>{{end}}
 

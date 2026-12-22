@@ -36,6 +36,7 @@ func newStrip(strip *Strip) *stripView {
 	if n == 0 {
 		return nil
 	}
+	//nolint:gosec // Built from a number only.
 	v := &stripView{Columns: template.CSS(fmt.Sprintf("--n:%d", n))}
 	cut := 0
 	if strip.Marker != nil && strip.Marker.After >= 1 && strip.Marker.After < n {

@@ -177,5 +177,5 @@ func heading(level int, closing bool, class string) template.HTML {
 		}
 		return -1
 	}, class)
-	return template.HTML(fmt.Sprintf(`<h%d class="%s">`, level, safe)) //nolint:gosec // Filtered class.
+	return template.HTML(fmt.Sprintf(`<h%d class=%q>`, level, safe)) //nolint:gosec // Filtered class.
 }
