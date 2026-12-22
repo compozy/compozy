@@ -44,6 +44,12 @@ Use `compozy__browser_evaluate` only when the task requires JavaScript. It requi
 
 ## Respect control and login
 
+While you control the page, the operator can scroll, search, zoom and copy text.
+A click shows **Take control** at the pointer. The operator must select it to interrupt your input.
+When no agent controls the page, a click or keystroke gives the operator control.
+The operator can select **Return to agent**. Control also ends after 30 seconds without input by default.
+A pending sign-in, dialog, file chooser, annotation or DevTools session keeps control with the operator.
+
 Use `compozy__browser_control` with `take` or `release` to change control.
 Stop input on `browser_control_human`, `browser_control_lost`, `browser_annotating` or `browser_control_agent_conflict`.
 Call `compozy__browser_wait` with `control_available: true` and a bounded `timeout_ms`. Omit other conditions.

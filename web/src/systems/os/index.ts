@@ -43,6 +43,7 @@ export {
   windowManagerSnapshotOptions,
 } from "./lib/window-manager-query";
 export { desktopShellBridge, isDesktopShell } from "./lib/desktop-shell-bridge";
+export { installDesktopRoutes } from "./lib/install-desktop-routes";
 export { EDITOR_SETTINGS_PATH, reportOpenInEditorResult } from "./lib/open-in-editor-report";
 export { useOpenFileInEditor } from "./hooks/use-open-file-in-editor";
 export type {

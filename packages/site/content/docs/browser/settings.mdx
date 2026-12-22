@@ -6,7 +6,7 @@ description: Choose browser defaults, limit resources and control remote access 
 Open **Settings → Browser** on the computer that runs your tabs. Only operators can change these settings.
 Check the active CompozyOS profile, even under **All profiles**.
 It selects the accounts and Vault origin permissions for every project and User.
-Clearing or deleting a browser profile closes its tabs across these locations, including dormant tabs.
+Clearing or deleting a browser profile closes its tabs across these locations, including sleeping tabs.
 
 After an upgrade from v0.8.12 or v0.8.13, sign in again and review the Vault origins.
 The upgrade keeps profile names, discards site data and recent addresses, and combines authorized origins across projects.
@@ -71,8 +71,10 @@ Profile and workspace configuration can override these `[browser]` keys. Changes
 | ------------------------ | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `enabled`                | `true`         | Enable the integrated browser.                                                                                             |
 | `default_runtime`        | `"auto"`       | Join the active runtime or choose one for the caller. Use `"headless"` to request Chromium.                                |
-| `max_tabs_per_workspace` | `16`           | Accept 1–32 tabs, up to the daemon limit.                                                                                  |
-| `idle_tab_timeout`       | `"30m"`        | Close idle autonomous tabs without viewers, monitors or pending login requests.                                            |
+| `max_tabs_per_workspace` | `16`           | Allow 1–32 tabs in each workspace, up to the daemon limit.                                                                 |
+| `idle_tab_timeout`       | `"30m"`        | Put unused persistent tabs to sleep. Use a duration greater than `0s`.                                                     |
+| `finished_tab_timeout`   | `"2m"`         | Start the delay when the session that opened the tab ends. Use `0s` to `24h`.                                              |
+| `human_control_timeout`  | `"30s"`        | Release operator control after this period without input. Use `5s` to `1h`.                                                |
 | `idle_browser_timeout`   | `"5m"`         | Stop Chromium after the last tab closes.                                                                                   |
 | `default_viewport`       | `"fill"`       | Use `fill`, a preset such as `preset:iphone-se`, or dimensions such as `1280x800`. Each dimension accepts 100–4096 pixels. |
 | `default_zoom`           | `1.0`          | Set a zoom factor from 0.25 to 5.0.                                                                                        |
@@ -82,6 +84,24 @@ Profile and workspace configuration can override these `[browser]` keys. Changes
 | `terminal_open`          | `false`        | Set `BROWSER` in new integrated terminals to the CompozyOS wrapper.                                                        |
 | `link_target`            | `"app"`        | Store the preferred link target, `app` or `system`.                                                                        |
 | `journal_retention_days` | `30`           | Remove old Journal entries and unreferenced browser artifacts after this period.                                           |
+
+### Tab sleep and operator control
+
+Set these three durations in `[browser]` at daemon, profile or workspace scope. Changes apply without a restart.
+If you update Browser settings through the API, omit a duration to keep its value.
+
+The first applicable timeout puts an eligible persistent tab to sleep.
+For `finished_tab_timeout`, a managed subagent finishes when its task ends. Other sessions finish when they stop.
+New work in that session cancels the timer. Use `"0s"` to skip the delay.
+
+The tab limits count pages that are awake, opening or unloading.
+A sleeping tab stays in its group and does not count toward these limits. Select the tab to load its page again.
+A tab stays awake while visible or while it has a pending sign-in, a monitor or an active download.
+Incognito tabs and popups that depend on their opener close instead of sleeping when a timeout applies.
+
+You also release control when your client stops showing the tab.
+A sign-in, dialog, file chooser, annotation or DevTools session keeps control with you until you finish.
+Select **Return to agent** to release control manually.
 
 ## Daemon settings
 
