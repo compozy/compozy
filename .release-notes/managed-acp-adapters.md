@@ -26,6 +26,6 @@ use disk space in `$COMPOZY_HOME/tools/acp`.
 
 ## Migration notes
 
-The upgrade needs no action. Before you go back to an older release, remove the
-`[provider_adapters]` section from `config.toml` if you have one. An older release refuses a file
-with that section.
+The upgrade needs no action. If you restore a pre-upgrade backup to run an older release but keep
+the current `config.toml`, remove its `[provider_adapters]` section first. An older release refuses
+a file with that section.

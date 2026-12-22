@@ -18,10 +18,10 @@ single operations, before and after. They do not show the total CPU or memory of
   project: in one CI run with about 960 sessions, an archive blocked other writes for 7.2 s.
 
 The web app downloads less. The code highlight worker fell from 10.8 MB to 46 KB, and the stylesheet
-from 514 KB to 417 KB. The app also no longer reads every session with the project details. For a
-project with 554 sessions, that response was 4.9 MB and is now about 108 KB. The write-ahead log of
-the main database, which had reached 144 MB on one computer, now shrinks to at most 16 MB after a
-checkpoint.
+from 514 KB to 417 KB. The app also no longer reads every session with the project details. In one
+local measurement of a project with 554 sessions, that response fell from 4.9 MB to about 108 KB.
+The write-ahead log of the main database, which had reached 144 MB on one computer, now shrinks to
+at most 16 MB after a checkpoint.
 
 Some behavior changes with this work:
 
@@ -36,4 +36,6 @@ Some behavior changes with this work:
 
 ## Migration notes
 
-The upgrade adds one index to the main database and changes no stored data.
+The upgrade adds one index to the main database and changes no stored data. An older release refuses
+the upgraded database. There is no in-place downgrade. Restore a complete pre-upgrade backup before
+running an older binary.
