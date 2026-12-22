@@ -257,6 +257,9 @@ func TestReadAndDone(t *testing.T) {
 	t.Run("Should return the sequence of an oversize historical message and continue paging", testReadOversizeMessage)
 	t.Run("Should replace the done report and reopen the assignment on a lead mention", testDoneReport)
 	t.Run("Should take done checkout facts from the Host API", testDoneWorktree)
+	t.Run("Should shorten only messages that do not concern the reader", testFocusedRead)
+	t.Run("Should name unread messages that address the author of a report", testReportUnreadMentions)
+	t.Run("Should record a report from the CLI as the selected member", testSelectedMemberReport)
 }
 
 func testReadOversizeMessage(t *testing.T) {
@@ -309,8 +312,18 @@ func testNonparticipantRead(t *testing.T) {
 	t.Parallel()
 	c, id, _ := messageFixture(t, "api")
 	requirePost(t, c, postInput{Text: "@api hello", RequestID: "notify-api"})
+	other := memberCall(c, "api")
+	applySQL(t, c.db, `INSERT INTO swarms (id, workspace_id, lead_session_id, objective, title, state, request_id,
+		limit_live_members, helpers_enabled, stall_minutes)
+		VALUES ('sw_other', ?, 'sess-other', 'Other', 'Other', 'open', 'other', 4, 1, 5)`, c.workspace)
+	foreign, err := read(t.Context(), other, readInput{SwarmID: "sw_other", Advance: new(true)})
+	if err != nil || foreign.ReadSeq != nil {
+		t.Fatalf("participant read of another swarm = %#v, %v", foreign, err)
+	}
+	_, err = post(t.Context(), other, postInput{SwarmID: "sw_other", Text: "Hello", RequestID: "foreign"})
+	wantCode(t, err, "invalid_input")
 	outside := memberCall(c, "outsider")
-	_, err := read(t.Context(), outside, readInput{})
+	_, err = read(t.Context(), outside, readInput{})
 	wantCode(t, err, "invalid_input")
 	result, err := read(t.Context(), outside, readInput{SwarmID: id, Advance: new(true)})
 	if err != nil || len(result.Messages) != 2 || result.ReadSeq != nil ||
@@ -399,4 +412,102 @@ func testDoneReport(t *testing.T) {
 	if err != nil || report.Assignments.Finished != 0 {
 		t.Fatalf("reopened assignments = %#v, %v", report.Assignments, err)
 	}
+}
+
+func testFocusedRead(t *testing.T) {
+	t.Parallel()
+	c, _, _ := messageFixture(t, "api", "docs")
+	api, docs := memberCall(c, "api"), memberCall(c, "docs")
+	if _, err := read(t.Context(), api, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("detail ", 200)
+	unrelated := "A rapid check of web-api. " + long
+	plain := requirePost(t, docs, postInput{Text: unrelated, RequestID: "plain"})
+	cited := requirePost(t, docs, postInput{Text: long, RequestID: "cited"})
+	named := requirePost(t, docs, postInput{Text: "The api parser fails. " + long, RequestID: "named"})
+	addressed := requirePost(t, c, postInput{
+		Text: fmt.Sprintf("@api Apply #%d. %s", cited.Seq, long), RequestID: "addressed",
+	})
+	page, err := read(t.Context(), api, readInput{View: viewFocus})
+	if err != nil || len(page.Messages) != 4 || *page.ReadSeq != addressed.Seq {
+		t.Fatalf("focused page = %+v, %v", page, err)
+	}
+	for _, message := range page.Messages {
+		short := message.Seq == plain.Seq
+		if message.Excerpt != short || (len(message.Text) <= focusExcerpt) != short {
+			t.Errorf("message #%d (named #%d) excerpt = %t with %d bytes",
+				message.Seq, named.Seq, message.Excerpt, len(message.Text))
+		}
+	}
+	full, err := read(t.Context(), api, readInput{View: viewFocus, Seq: new(plain.Seq)})
+	if err != nil || len(full.Messages) != 1 || full.Messages[0].Excerpt || full.Messages[0].Text != unrelated {
+		t.Fatalf("message by number = %+v, %v", full, err)
+	}
+	empty, err := read(t.Context(), api, readInput{})
+	if err != nil || len(empty.Messages) != 0 || empty.Next == "" {
+		t.Fatalf("empty read = %+v, %v", empty, err)
+	}
+}
+
+func testReportUnreadMentions(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	api := memberCall(c, "api")
+	if _, err := read(t.Context(), api, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	change := requirePost(t, c, postInput{Text: "@api Use v2 instead", RequestID: "change"})
+	note := requirePost(t, api, postInput{Text: "Checkpoint", RequestID: "note"})
+	report, err := done(t.Context(), api, doneInput{Summary: "Finished with v1", RequestID: "report"})
+	if err != nil || !slices.Equal(note.UnreadMentions, []int{change.Seq}) ||
+		!slices.Equal(report.UnreadMentions, []int{change.Seq}) || report.Next == doneNextHint {
+		t.Fatalf("note = %+v, report = %+v, %v", note, report, err)
+	}
+	roster, err := status(t.Context(), c, statusInput{SwarmID: id, Compact: true})
+	if err != nil || roster.Objective != nil || len(roster.Members) != 2 ||
+		!slices.Equal(roster.Members[1].UnreadMentions, []int{change.Seq}) || roster.Members[1].Unread != 1 ||
+		roster.Members[1].LastMessageSeq != int64(report.Seq) {
+		t.Fatalf("member delivery state = %+v, %v", roster.Members, err)
+	}
+	if _, err := read(t.Context(), api, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	report, err = done(t.Context(), api, doneInput{Summary: "Finished with v2", RequestID: "revised"})
+	if err != nil || len(report.UnreadMentions) != 0 || report.Next != doneNextHint {
+		t.Fatalf("report after reading = %+v, %v", report, err)
+	}
+}
+
+func testSelectedMemberReport(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	c.caller, c.subject = sdk.ToolCaller{Kind: callerHuman}, "sess-api"
+	report, err := done(t.Context(), c, doneInput{Summary: "Finished", RequestID: "cli"})
+	if err != nil || number(t, c.db, "SELECT COUNT(*) FROM messages WHERE seq = ? AND author_name = 'api'",
+		report.Seq) != 1 {
+		t.Fatalf("CLI report = %+v, %v", report, err)
+	}
+	page, err := read(t.Context(), c, readInput{Seq: &report.Seq})
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].ReportedBy != roleOperator {
+		t.Fatalf("CLI report in the feed = %+v, %v", page, err)
+	}
+	var origin string
+	overview, err := status(t.Context(), c, statusInput{})
+	for _, member := range overview.Members {
+		if member.Name == "api" && member.Assignment != nil {
+			origin = member.Assignment.ReportedBy
+		}
+	}
+	if err != nil || origin != roleOperator {
+		t.Fatalf("status origin of the CLI report = %q, %v", origin, err)
+	}
+	// The host has no sender session for this call. The human stop policy of a member still applies.
+	if len(host.prompts) != 1 || !host.prompts[0].ExtensionNotice ||
+		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman}) {
+		t.Fatalf("wake for the CLI report = %+v", host.prompts)
+	}
+	c.subject = "sess-lead"
+	_, err = done(t.Context(), c, doneInput{Summary: "Finished", RequestID: "cli-lead"})
+	wantCode(t, err, "forbidden")
 }

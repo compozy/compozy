@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -15,6 +16,7 @@ import (
 func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult, err error) {
 	r.SwarmID = id
 	r.ReadOnly = db.readOnly
+	r.Objective = new("")
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return r, err
@@ -32,7 +34,7 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 			AND text = ?
 			ORDER BY seq DESC LIMIT 1), '')
 		FROM swarms WHERE id = ? AND state <> 'starting'`, spendLimitMessage, id).
-		Scan(&r.Title, &r.State, &r.LeadSessionID, &r.Objective, &r.ObjectiveLine,
+		Scan(&r.Title, &r.State, &r.LeadSessionID, r.Objective, &r.ObjectiveLine,
 			&r.Limits.LiveMembers, &r.Limits.SpendTokens, &r.Limits.Helpers, &r.Stalled, &r.PauseCause,
 			&r.createdAt, &r.finalSummary, &r.stalledSince, &r.lastMessageAt, &r.spendSince)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -92,11 +94,18 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
 			FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
 		COALESCE(m.brief_seq, 0), COALESCE(m.branch, ''), json_extract(report.post_receipt, '$.worktree.ahead'),
+		COALESCE(json_extract(report.post_receipt, '$.reported_by'), ''),
 		COALESCE(latest.seq, 0), COALESCE(substr(latest.text, 1, 120), ''), m.retired_at,
 		COALESCE(m.workspace_mode, '') = 'own',
 		CASE WHEN m.group_name <> '' AND json_valid(m.request_json)
 			THEN json_extract(m.request_json, '$.runtime') END,
-		COALESCE(rate.message, '')
+		COALESCE(rate.message, ''),
+		CASE WHEN m.state = 'live' THEN (SELECT COUNT(*) FROM messages f WHERE f.swarm_id = m.swarm_id
+			AND f.seq > m.read_seq AND f.author_name <> m.name) ELSE 0 END,
+		CASE WHEN m.state = 'live' THEN `+unreadMentionsSQL+` ELSE '[]' END,
+		COALESCE((SELECT CASE WHEN o.state = 'admitted' AND COALESCE(o.queue_entry_id, '') <> ''
+				AND COALESCE(o.turn_id, '') = ''
+			THEN 'queued' ELSE o.state END FROM outbox o WHERE o.id = m.outstanding_wake_id), '')
 		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
 			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
 		LEFT JOIN provider_notice_events rate ON rate.swarm_id = m.swarm_id
@@ -119,14 +128,20 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		var work assignment
 		var runtime string
 		var requested []byte
+		var mentions string
 		var ownsWorktree bool
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
 			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted, &member.AddedBy,
 			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped, &member.blockedText,
-			&member.blockedSeq, &member.blockedAt, &member.pending, &member.providerError,
-			&member.addStartedMS, &member.lastTurnAt,
-			&member.briefSeq, &member.branch, &member.reportedAhead, &member.lastMessageSeq, &member.lastMessage,
-			&member.retiredAt, &ownsWorktree, &requested, &member.RateLimit); err != nil {
+			&member.blockedSeq, &member.blockedAt, &member.pending, &member.ProviderError,
+			&member.addStartedMS, &member.LastTurnAt,
+			&member.briefSeq, &member.branch, &member.reportedAhead, &work.ReportedBy, &member.LastMessageSeq,
+			&member.lastMessage,
+			&member.retiredAt, &ownsWorktree, &requested, &member.RateLimit,
+			&member.Unread, &mentions, &member.Wake); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(mentions), &member.UnreadMentions); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(runtime), &member.Runtime); err != nil {
@@ -183,6 +198,27 @@ func matchesRuntimeLabel(label string, runtime *contracts.PromptRuntimeSelection
 
 func compactRuntimeLabel(label string) string {
 	return strings.NewReplacer(" ", "", "-", "", ".", "").Replace(strings.ToLower(label))
+}
+
+// unreadMentionsSQL lists the oldest unread messages that address the member in row m.
+const unreadMentionsSQL = `(SELECT json_group_array(seq) FROM (SELECT f.seq FROM messages f
+	WHERE f.swarm_id = m.swarm_id AND f.seq > m.read_seq AND f.author_name <> m.name
+		AND f.mentions_json <> '[]' AND EXISTS (SELECT 1 FROM json_each(f.mentions_json) WHERE value = m.name)
+	ORDER BY f.seq LIMIT 16))`
+
+func unreadMentions(ctx context.Context, q rowQuery, a actor) ([]int, error) {
+	if !a.hasRoster() {
+		return nil, nil
+	}
+	var encoded string
+	err := q.QueryRowContext(ctx, "SELECT "+unreadMentionsSQL+" FROM members m WHERE m.swarm_id = ? AND m.name = ?",
+		a.swarmID, a.name).Scan(&encoded)
+	if err != nil {
+		return nil, fmt.Errorf("swarm %s: list unread mentions of %s: %w", a.swarmID, a.name, err)
+	}
+	var mentions []int
+	err = json.Unmarshal([]byte(encoded), &mentions)
+	return mentions, err
 }
 
 func (r *statusResult) countMember(m *memberSummary, work *assignment) {

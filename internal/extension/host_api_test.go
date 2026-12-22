@@ -21,6 +21,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	actorpkg "github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/admission"
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -1184,6 +1185,26 @@ func TestHostAPIHandlerSessionsArchiveRoundTrip(t *testing.T) {
 			rpc, ok := errors.AsType[*subprocess.RPCError](err)
 			var data map[string]any
 			if !ok || json.Unmarshal(rpc.Data, &data) != nil || data["code"] != tc.code {
+				t.Errorf("%v normalized to %v with data %v, want %q", tc.err, err, data, tc.code)
+			}
+		}
+	})
+
+	t.Run("Should add a code to admission refusals without changing their envelope", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			err  error
+			code string
+		}{
+			{admission.ErrStarting, "daemon_starting"},
+			{admission.ErrDraining, "daemon_draining"},
+		} {
+			err := normalizeHostAPIRPCError("sessions/prompt", fmt.Errorf("submit prompt: %w", tc.err))
+			rpc, ok := errors.AsType[*subprocess.RPCError](err)
+			var data map[string]any
+			if !ok || rpc.Code != -32603 || rpc.Message != "Internal error" ||
+				json.Unmarshal(rpc.Data, &data) != nil || data["code"] != tc.code ||
+				data["error"] != "submit prompt: "+tc.err.Error() {
 				t.Errorf("%v normalized to %v with data %v, want %q", tc.err, err, data, tc.code)
 			}
 		}

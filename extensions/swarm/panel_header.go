@@ -24,8 +24,12 @@ func readOnlyPanelText(locale panelLanguage) string {
 }
 
 func panelHeader(r *statusResult, count int, history []contracts.PanelFilter) contracts.PanelBlock {
+	subtitle := r.ObjectiveLine
+	if subtitle == "" && r.Objective != nil {
+		subtitle = *r.Objective
+	}
 	header := contracts.PanelBlock{
-		ID: r.SwarmID, Title: r.Title, Subtitle: firstNonempty(r.ObjectiveLine, r.Objective), Filters: history,
+		ID: r.SwarmID, Title: r.Title, Subtitle: subtitle, Filters: history,
 		State: panelSwarmState(r),
 		Metrics: []contracts.PanelMetric{
 			panelMetric(
@@ -42,8 +46,8 @@ func panelHeader(r *statusResult, count int, history []contracts.PanelFilter) co
 	}
 	activity := r.lastMessageAt
 	for _, member := range r.Members {
-		if panelTime(member.lastTurnAt).After(panelTime(activity)) {
-			activity = member.lastTurnAt
+		if panelTime(member.LastTurnAt).After(panelTime(activity)) {
+			activity = member.LastTurnAt
 		}
 	}
 	header.Blocks = []contracts.PanelBlock{panelUsage(r), panel.Text(contracts.PanelBlock{

@@ -52,8 +52,14 @@ func prepareFirstPrompt(ctx context.Context, c call, m *addIntent) error {
 			m.actor.swarmID, m.Name, seq, firstPrompt, m.promptKey()); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE members SET brief_seq = ?, add_step = ? WHERE swarm_id = ? AND name = ?",
-			seq, addStepBriefed, m.actor.swarmID, m.Name)
+		// The first prompt carries the brief. The feed cursor starts there, so the
+		// member does not page through messages that predate its assignment. A message that
+		// addressed the member while its session started got no wake, so it stays unread.
+		_, err = tx.ExecContext(ctx, `UPDATE members AS m SET brief_seq = ?1, add_step = ?2,
+			read_seq = MAX(m.read_seq, COALESCE((SELECT MIN(f.seq) - 1 FROM messages f
+				WHERE f.swarm_id = m.swarm_id AND f.seq < ?1 AND f.author_name <> m.name
+					AND EXISTS (SELECT 1 FROM json_each(f.mentions_json) WHERE value = m.name)), ?1))
+			WHERE m.swarm_id = ?3 AND m.name = ?4`, seq, addStepBriefed, m.actor.swarmID, m.Name)
 		m.BriefSeq = seq
 		return err
 	})
@@ -81,10 +87,16 @@ func sendFirstPrompt(ctx context.Context, c call, m *addIntent) error {
 	if err := claimFirstPrompt(ctx, c.db, m); err != nil {
 		return err
 	}
-	result, err := c.host.PromptSession(ctx, contracts.SessionsPromptParams{
+	var checkout string
+	if m.Worktree != nil && m.input.Workspace == checkoutOwn {
+		checkout = fmt.Sprintf("Your own working copy: %s (branch %s, created from commit %s).\n",
+			m.Worktree.Path, m.Worktree.Branch, m.Worktree.BaseCommit)
+	}
+	result, err := submitPrompt(ctx, c, contracts.SessionsPromptParams{
 		WorkspaceID: c.workspace, SessionID: m.SessionID, IdempotencyKey: key, MessageID: key,
-		InvocationID: c.invocation, Wait: waitForAdmission, WhenBusy: whenBusyQueue, Message: firstPromptText(m),
-	})
+		InvocationID: c.invocation, Wait: waitForAdmission, WhenBusy: whenBusyQueue,
+		Message: firstPromptText(m, checkout),
+	}, firstPromptText(m, ""))
 	if err != nil {
 		if admitted, lookupErr := recoverFirstPrompt(ctx, c, m); lookupErr != nil || !admitted {
 			return errors.Join(err, lookupErr)
@@ -105,10 +117,10 @@ func claimFirstPrompt(ctx context.Context, db *swarmStore, m *addIntent) error {
 	})
 }
 
-func firstPromptText(m *addIntent) string {
+func firstPromptText(m *addIntent, checkout string) string {
 	// The first turn receives the assignment even when the feed tools are unavailable.
-	return fmt.Sprintf("[swarm %s] Your assignment as %s: %s\nBrief #%d:\n\n%s",
-		m.actor.swarmID, m.Name, m.input.Assignment, m.BriefSeq, m.input.Brief)
+	return fmt.Sprintf("[swarm %s] Your assignment as %s: %s\n%sBrief #%d:\n\n%s",
+		m.actor.swarmID, m.Name, m.input.Assignment, checkout, m.BriefSeq, m.input.Brief)
 }
 
 func recoverFirstPrompt(ctx context.Context, c call, m *addIntent) (bool, error) {

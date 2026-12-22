@@ -113,6 +113,9 @@ func scheduleWakeNotice(ctx context.Context, tx *sql.Tx, id string, due int64) e
 }
 
 func reserveWakeNotice(ctx context.Context, tx *sql.Tx, id, lead string, at int64) (wakeNotice, error) {
+	if err := dropObsoleteSilence(ctx, tx, id, time.UnixMilli(at)); err != nil {
+		return wakeNotice{}, err
+	}
 	events, err := batchNoticeEvents(ctx, tx, id)
 	if err != nil || len(events) == 0 {
 		return wakeNotice{}, err

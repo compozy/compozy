@@ -22,6 +22,7 @@ func TestMessageWakes(t *testing.T) {
 	t.Run("Should coalesce mentions until a read and report retired targets", testCoalescedWakes)
 	t.Run("Should wake the lead from the original member invocation for urgent reports", testReportWakes)
 	t.Run("Should skip the recipient's own pointer without skipping unread feed entries", testWakePointer)
+	t.Run("Should name the message that addresses the recipient", testAddressedPointer)
 	t.Run("Should reserve one wake for concurrent mentions", testConcurrentWakes)
 	t.Run("Should keep queued wakes through working notices and settle terminal prompt states", testWakeStatus)
 	t.Run("Should preserve pause cancellation when a stale status check observes canceled", testPauseCancelFenceRace)
@@ -267,6 +268,10 @@ func TestWakeDelivery(t *testing.T) {
 	t.Run("Should group lost attempts by recipient and keep feed evidence", testLostNoticeCoverage)
 	t.Run("Should relate completion reports to the covered wakes after reassignment", testLostNoticeAcrossCompletion)
 	t.Run("Should lose a wake after three sends with no admission", testWakeLost)
+	t.Run("Should hold wakes while the daemon starts or drains and send them later", testDaemonUnavailableWake)
+	t.Run("Should not wake a member that read the feed during a deferred send", testReadDuringDeferredWake)
+	t.Run("Should repeat the earlier text of a wake reserved before an upgrade", testUpgradedWakeText)
+	t.Run("Should stop reporting a queued wake after its turn starts", testRunningWakeStatus)
 	t.Run("Should record each refusal once and report the reason to the lead", testWakeRefusal)
 	t.Run("Should batch more failures until the notice interval expires", testWakeNoticeThrottle)
 	t.Run(
@@ -2073,5 +2078,158 @@ func testPauseCancelFenceRace(t *testing.T) {
 	if err := c.db.QueryRowContext(ctx, "SELECT COALESCE(last_error, '') FROM outbox WHERE id = ?", sendingWake.id).
 		Scan(&lastError); err != nil || lastError != pauseCancelPending {
 		t.Fatalf("outbox last_error = %q, %v, want %q preserved", lastError, err, pauseCancelPending)
+	}
+}
+
+func testAddressedPointer(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs")
+	api := memberCall(c, "api")
+	if _, err := read(t.Context(), api, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	progress := requirePost(t, memberCall(c, "docs"), postInput{Text: "Progress only", RequestID: "context"})
+	addressed := requirePost(t, c, postInput{Text: "@api Check the parser", RequestID: "check"})
+	want := fmt.Sprintf("New messages from #%d (from: docs). #%d (from: lead) addresses you. Read them",
+		progress.Seq, addressed.Seq)
+	if len(host.prompts) != 1 || !strings.Contains(host.prompts[0].Message, want) {
+		t.Fatalf("pointer = %+v, want %q", host.prompts, want)
+	}
+
+	// A report without a mention addresses the lead. A later mention must not change the retry text.
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{}, hostFailure(daemonDraining, "")
+	}
+	if _, err := done(t.Context(), api, doneInput{Summary: "Parser checked", RequestID: "report"}); err != nil {
+		t.Fatal(err)
+	}
+	requirePost(t, memberCall(c, "docs"), postInput{Text: "@lead Which format?", RequestID: "question"})
+	host.onPrompt = nil
+	if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	report, retry := host.prompts[1], host.prompts[len(host.prompts)-1]
+	if len(host.prompts) < 3 || retry.IdempotencyKey != report.IdempotencyKey || retry.Message != report.Message {
+		t.Fatalf("report retry = %+v, want the text of %+v", retry, report)
+	}
+}
+
+func testDaemonUnavailableWake(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{daemonStarting, daemonDraining} {
+		t.Run("Should defer on "+code, func(t *testing.T) {
+			t.Parallel()
+			c, id, host := messageFixture(t, "api")
+			host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				return contracts.SessionPromptResult{}, hostFailure(code, "")
+			}
+			got := requirePost(t, c, postInput{Text: "@api Work", RequestID: "deferred"})
+			if len(host.prompts) != 1 || !slices.Equal(got.NotWoken, []wakeOutcome{{"api", code}}) {
+				t.Fatalf("post while unavailable = %+v, prompts = %+v", got, host.prompts)
+			}
+			for range maxWakeAttempts {
+				if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'pending' AND attempt = 0") != 1 {
+				t.Fatal("refusals before admission used up the wake attempts")
+			}
+			host.onPrompt = nil
+			if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil {
+				t.Fatal(err)
+			}
+			last := host.prompts[len(host.prompts)-1]
+			if !host.admitted[last.IdempotencyKey] || last.RequireSenderReservation || last.InvocationID != "" ||
+				last.IdempotencyKey != host.prompts[0].IdempotencyKey || last.Message != host.prompts[0].Message ||
+				number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'admitted'") != 1 {
+				t.Fatalf("wake after the daemon opened = %+v, admitted = %v", last, host.admitted)
+			}
+		})
+	}
+}
+
+func testReadDuringDeferredWake(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{}, hostFailure(daemonStarting, "")
+	}
+	requirePost(t, c, postInput{Text: "@api Work", RequestID: "deferred"})
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
+			t.Error(err)
+		}
+		return contracts.SessionPromptResult{}, hostFailure(daemonStarting, "")
+	}
+	if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'consumed'") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL") != 0 {
+		t.Fatal("the deferred wake stayed pending after the member read the feed")
+	}
+}
+
+func testUpgradedWakeText(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs")
+	if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	progress := requirePost(t, memberCall(c, "docs"), postInput{Text: "Progress only", RequestID: "context"})
+	reserved := fmt.Sprintf("[swarm %s] New messages from #%d (from: docs). Read them with ext__swarm__read.",
+		id, progress.Seq)
+	host.onPrompt = func(in contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if in.Message != reserved {
+			return contracts.SessionPromptResult{}, hostFailure(wakeIdentityConflict, "")
+		}
+		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+	}
+	host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		return contracts.SessionPromptStatusResult{State: promptStateUnknown, ReservationRetryable: true}, nil
+	}
+	got := requirePost(t, c, postInput{Text: "@api Check the parser", RequestID: "check"})
+	if !slices.Equal(got.Woken, []string{"api"}) || len(host.prompts) != 2 ||
+		host.prompts[0].IdempotencyKey != host.prompts[1].IdempotencyKey {
+		t.Fatalf("upgraded wake = %+v, prompts = %+v", got, host.prompts)
+	}
+}
+
+func testRunningWakeStatus(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{
+			Disposition: contracts.DispositionQueued, TurnID: "busy", QueueEntryID: "entry",
+		}, nil
+	}
+	requirePost(t, c, postInput{Text: "@api Work", RequestID: "queued"})
+	wakeState := func() string {
+		t.Helper()
+		if err := refreshWakeStatuses(t.Context(), c, id, ""); err != nil {
+			t.Fatal(err)
+		}
+		roster, err := readStatus(t.Context(), c.db, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, member := range roster.Members {
+			if member.Name == "api" {
+				return member.Wake
+			}
+		}
+		return ""
+	}
+	current := contracts.SessionPromptStatusResult{State: promptStateQueued, QueueEntryID: "entry"}
+	host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		return current, nil
+	}
+	if got := wakeState(); got != promptStateQueued {
+		t.Fatalf("waiting wake = %q, want queued", got)
+	}
+	current = contracts.SessionPromptStatusResult{State: turnStateRunning, QueueEntryID: "entry", TurnID: "next"}
+	if got := wakeState(); got != promptAdmitted {
+		t.Fatalf("running wake = %q, want admitted", got)
 	}
 }

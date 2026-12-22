@@ -62,7 +62,7 @@ func (a *swarmAttention) member(m memberSummary, leadSession string, locale pane
 			Since:  since,
 			Text: locale.format(
 				"swarm_add_failed",
-				map[string]any{paramMember: m.Name, "reason": addFailure(m.providerError).Error()},
+				map[string]any{paramMember: m.Name, "reason": addFailure(m.ProviderError).Error()},
 			),
 			Spans: []contracts.PanelSpan{
 				{
@@ -82,7 +82,7 @@ func (a *swarmAttention) member(m memberSummary, leadSession string, locale pane
 				ID:     "failed-" + m.Name,
 				Author: m.Name,
 				Kind:   "failed",
-				Since:  m.lastTurnAt,
+				Since:  m.LastTurnAt,
 				Text:   locale.format("swarm_session_failed", map[string]any{paramMember: m.Name}),
 				Spans: []contracts.PanelSpan{
 					{
