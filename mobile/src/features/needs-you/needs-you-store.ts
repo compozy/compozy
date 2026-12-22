@@ -189,8 +189,8 @@ export class NeedsYouStore {
   };
 
   /** Loads the requests. A second call during a load joins it, so an old list never wins. */
-  load = (): Promise<void> => {
-    this.inFlight ??= this.fetchList().finally(() => {
+  load = (options?: { readMissing?: boolean }): Promise<void> => {
+    this.inFlight ??= this.fetchList(options).finally(() => {
       this.inFlight = null;
     });
     return this.inFlight;
@@ -200,6 +200,13 @@ export class NeedsYouStore {
   reload = async (): Promise<void> => {
     await this.inFlight;
     await this.load();
+  };
+
+  /** The user asks for a new list. It also reads the details that wait for a later read. */
+  refresh = async (): Promise<void> => {
+    // Another load would drop the option, so this one joins none.
+    while (this.inFlight) await this.inFlight;
+    await this.load({ readMissing: true });
   };
 
   /** Removes the answered requests from the queue. The screen calls it when it opens and closes. */
@@ -337,9 +344,9 @@ export class NeedsYouStore {
     return { selfDeviceId, deviceNameOf: id => names.get(id) };
   }
 
-  private async fetchList(): Promise<void> {
+  private async fetchList(options?: { readMissing?: boolean }): Promise<void> {
     try {
-      const computers = await this.deps.api.list();
+      const computers = await this.deps.api.list(options);
       const queue = buildNeedsYouQueue(computers);
       const permissions = new Map(
         computers.map(({ computer, permissions: requests }) => [computer.id, requests])

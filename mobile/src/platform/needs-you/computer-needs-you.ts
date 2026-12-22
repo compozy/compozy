@@ -36,7 +36,8 @@ export const WATCH_FALLBACK_MS = 4_000;
 const CHANGE_DELAY_MS = 300;
 /**
  * The least time between two reports. A computer with agents at work reports changes all the time,
- * and each report reads the requests of every computer. The rest of the 5 seconds is for that read.
+ * and each report reads the requests of every computer. So the phone starts the read for a change
+ * within this time. The read itself is not in it, and a slow network can pass the 5 seconds.
  */
 export const REPORT_GAP_MS = 2_000;
 /** The wait before a second read of a transcript that did not have the request. It doubles. */
@@ -125,11 +126,15 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
 
   /**
    * `permissionOf` for the list. A transcript page is large, so a request without details waits for
-   * its next read, and the watch reports a change when that read is due.
+   * its next read, and the watch reports a change when that read is due. `readNow` does not wait.
    */
-  async function listedPermission(ref: SessionRef, interaction: PendingInteraction) {
+  async function listedPermission(
+    ref: SessionRef,
+    interaction: PendingInteraction,
+    readNow: boolean
+  ) {
     const key = needsYouItemKey(ref.computerId, interaction);
-    if (missing.get(key)?.timer) return permissions.get(key) ?? null;
+    if (!readNow && missing.get(key)?.timer) return permissions.get(key) ?? null;
     const watch = active;
     const request = await permissionOf(ref, interaction);
     if (request || interaction.kind !== PERMISSION_INTERACTION_KIND) return request;
@@ -156,7 +161,10 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     return [...rows.values()];
   }
 
-  async function readComputer({ computer }: ComputerSnapshot): Promise<NeedsYouComputer> {
+  async function readComputer(
+    { computer }: ComputerSnapshot,
+    readMissing: boolean
+  ): Promise<NeedsYouComputer> {
     const { id, name } = computer;
     try {
       const rows = await withinLimit(waitingSessions(id));
@@ -174,7 +182,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
             workspaceId: session.workspace_id,
             sessionId: interaction.session_id,
           };
-          const request = await listedPermission(ref, interaction);
+          const request = await listedPermission(ref, interaction, readMissing);
           if (request) requests.set(needsYouItemKey(id, interaction), request);
         })
       );
@@ -277,12 +285,12 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
   }
 
   return {
-    async list() {
+    async list({ readMissing = false } = {}) {
       const snapshots = await readComputers();
       const read = await Promise.all(
         snapshots.map(snapshot => {
           const access = computerListAccess(snapshot);
-          if (access === "live") return readComputer(snapshot);
+          if (access === "live") return readComputer(snapshot, readMissing);
           // A computer that refuses this phone is not offline, and the Computers tab says why.
           if (access === "none") return null;
           const connecting = deriveComputerStatus(snapshot) === CONNECTING_COMPUTER_STATUS;

@@ -258,6 +258,25 @@ describe("createComputerNeedsYouApi", () => {
       expect(jest.getTimerCount()).toBe(0);
     });
 
+    it("Should read missing details at once when the user refreshes", async () => {
+      const { api, transcript } = setup();
+      const found = { entries: fixturePermissionTranscript } as unknown as TranscriptPageData;
+      transcript.mockResolvedValueOnce({ entries: [] } as unknown as TranscriptPageData);
+      transcript.mockResolvedValue(found);
+      const stop = api.watch(jest.fn());
+      const key = needsYouItemKey(online.computer.id, fixturePermission);
+      await api.list();
+
+      // The wait still runs, so an automatic read leaves the transcript alone.
+      expect((await api.list())[0]?.permissions?.get(key)).toBeUndefined();
+      expect(transcript).toHaveBeenCalledTimes(1);
+
+      const [studio] = await api.list({ readMissing: true });
+      expect(studio?.permissions?.get(key)?.toolInput).toHaveProperty("command");
+      expect(transcript).toHaveBeenCalledTimes(2);
+      stop();
+    });
+
     it("Should space the reports of a busy computer and lose no change", async () => {
       const { api, streams } = setup();
       const onChange = jest.fn();

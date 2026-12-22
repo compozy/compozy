@@ -9,6 +9,7 @@ export interface PacedRuns {
  * Runs `run` for changes that arrive in bursts. The first run waits for `delayMs`, so one burst gives
  * one run. Two runs never overlap, and they start at least `intervalMs` apart. The time counts from
  * the start, so a slow run does not make the next one later still. The last change always gets its run.
+ * A run that first waits for other work uses a part of its interval for that wait.
  */
 export function pacedRuns(
   run: () => Promise<void> | void,

@@ -32,8 +32,9 @@ const FULL_READ_TICKS = 4;
 /** One turn can change a session many times in a second. One read covers them. */
 const CHANGE_DELAY_MS = 300;
 /**
- * The least time between the starts of two reads for changes. Each read asks for the pages and the
- * label catalog. A computer with agents at work reports changes all the time.
+ * The time between the starts of two reads for changes. Each read asks for the pages and the label
+ * catalog. A computer with agents at work reports changes all the time. After a wait for another
+ * read, for example the first one, the next read can start sooner.
  */
 export const CHANGE_INTERVAL_MS = 2_000;
 const CACHE_DELAY_MS = 1_000;
