@@ -675,6 +675,30 @@ func TestBrowserLayoutHistory(t *testing.T) {
 
 func TestReconcileBrowserLayout(t *testing.T) {
 	t.Parallel()
+	t.Run("Should distinguish a closed page in history from a change to a current window", func(t *testing.T) {
+		t.Parallel()
+		s := DefaultSnapshot(UserDesktopWorkspaceID)
+		past := DefaultSnapshot(s.WorkspaceID)
+		addBrowserView(t, &past, 0, "view", "/browser/brw_dead")
+		s.History.Undo = []HistoryEntry{{Before: snapshotState(past), After: snapshotState(s)}}
+		lookup := browserLookupFunc(func(_, _, _, _ string) (BrowserHome, bool) {
+			return BrowserHome{NextTabID: "brw_next"}, true
+		})
+		got, changed := ReconcileBrowserLayout(s, lookup)
+		if !changed || len(RepairedWindowIDs(s, got)) != 0 ||
+			got.History.Undo[0].Before.Windows["view"].Route.Pathname != "/browser/brw_next" {
+			t.Fatalf("history repair changed the current layout or missed the page: %+v", got)
+		}
+
+		current := cloneSnapshot(past)
+		w := current.Windows["view"]
+		w.NavStack = []RouteIntent{testRoute("/browser")}
+		current.Windows[w.ID] = w
+		if ids := RepairedWindowIDs(past, current); len(ids) != 0 {
+			t.Fatalf("navigation stack changed current windows: %v", ids)
+		}
+	})
+
 	for _, tc := range []struct {
 		name string
 		path string
@@ -714,6 +738,9 @@ func TestReconcileBrowserLayout(t *testing.T) {
 			got, changed := ReconcileBrowserLayout(s, lookup)
 			if !changed || !bytes.Equal(before, encodeFixture(t, s)) {
 				t.Fatal("reconciliation must change only the returned snapshot")
+			}
+			if ids := RepairedWindowIDs(s, got); !slices.Equal(ids, []WindowID{"w1"}) {
+				t.Fatalf("current windows that changed = %v", ids)
 			}
 			requireValidSnapshot(t, got)
 			for _, state := range []State{

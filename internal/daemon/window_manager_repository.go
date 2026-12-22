@@ -119,6 +119,15 @@ func (r *windowManagerRepository) Load(
 	ctx context.Context,
 	workspaceID windowmanager.WorkspaceID,
 ) (windowmanager.Snapshot, error) {
+	snapshot, _, err := r.LoadWithRepairs(ctx, workspaceID)
+	return snapshot, err
+}
+
+// LoadWithRepairs reports the current windows that changed in this read's durable write.
+func (r *windowManagerRepository) LoadWithRepairs(
+	ctx context.Context,
+	workspaceID windowmanager.WorkspaceID,
+) (windowmanager.Snapshot, []windowmanager.WindowID, error) {
 	lock := r.lockFor(workspaceID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -129,7 +138,7 @@ func (r *windowManagerRepository) Load(
 	r.writeMu.RLock()
 	defer r.writeMu.RUnlock()
 	if r.sealed {
-		return windowmanager.Snapshot{}, fmt.Errorf(
+		return windowmanager.Snapshot{}, nil, fmt.Errorf(
 			"daemon: load snapshot: %w",
 			windowmanager.ErrSnapshotNotFound,
 		)
@@ -141,7 +150,7 @@ func (r *windowManagerRepository) loadBrowserLayout(
 	ctx context.Context,
 	workspaceID windowmanager.WorkspaceID,
 	lookup windowmanager.BrowserHomeLookup,
-) (windowmanager.Snapshot, error) {
+) (windowmanager.Snapshot, []windowmanager.WindowID, error) {
 	entry, err := r.service.Get(
 		ctx,
 		clientstate.WorkspaceID(workspaceID),
@@ -149,33 +158,35 @@ func (r *windowManagerRepository) loadBrowserLayout(
 		windowManagerSnapshotKey(r.profileID),
 	)
 	if err != nil {
-		return windowmanager.Snapshot{}, mapWindowManagerStoreError("load snapshot", err)
+		return windowmanager.Snapshot{}, nil, mapWindowManagerStoreError("load snapshot", err)
 	}
 	if storedWindowManagerSnapshotVersion(entry.Value) < windowmanager.SnapshotVersion {
-		return r.migrateSnapshot(ctx, workspaceID, entry)
+		snapshot, err := r.migrateSnapshot(ctx, workspaceID, entry)
+		return snapshot, nil, err
 	}
 	snapshot, err := decodeWindowManagerSnapshot(entry.Value, workspaceID)
 	if err != nil {
-		return snapshot, err
+		return snapshot, nil, err
 	}
-	snapshot, err = r.reconcileLoadedSnapshot(ctx, workspaceID, snapshot, entry, lookup)
-	if err != nil {
-		return snapshot, err
-	}
-	// Only a surfaced notice reports its backup count; a load without one skips the domain listing.
+	// Read the notice first. A later read error must not hide a committed repair from subscribers.
 	status, err := r.readMigrationRecord(ctx, workspaceID)
 	if err != nil {
-		return snapshot, err
+		return snapshot, nil, err
 	}
-	snapshot.Migration = nil
+	var notice *windowmanager.MigrationStatus
 	if status.State != "none" && !status.Acknowledged {
 		status, err = r.countSupersededBackups(ctx, workspaceID, status)
 		if err != nil {
-			return snapshot, err
+			return snapshot, nil, err
 		}
-		snapshot.Migration = &status
+		notice = &status
 	}
-	return snapshot, nil
+	snapshot, repaired, err := r.reconcileLoadedSnapshot(ctx, workspaceID, snapshot, entry, lookup)
+	if err != nil {
+		return snapshot, nil, err
+	}
+	snapshot.Migration = notice
+	return snapshot, repaired, nil
 }
 
 func (r *windowManagerRepository) Commit(ctx context.Context, commit *windowmanager.Commit) error {
