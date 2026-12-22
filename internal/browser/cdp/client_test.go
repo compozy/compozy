@@ -297,6 +297,48 @@ func TestFenceTakeover(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should keep a release when the pipe sees the alert before the tab", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			for _, tc := range []struct {
+				method   string
+				down, up release
+			}{
+				{"Input.dispatchKeyEvent", release{Type: "keyDown", Code: "Enter"}, release{Type: "keyUp", Code: "Enter"}},
+				{"Input.dispatchMouseEvent", release{Type: "mousePressed", Button: "left"},
+					release{Type: "mouseReleased", Button: "left", X: 7, Y: 8}},
+			} {
+				c, p := newPeer(t, MaxFrameSize)
+				ctx := t.Context()
+				press := async(func() error { return c.Call(ctx, "page", 1, tc.method, tc.down, nil) })
+				p.ack(t, p.next(t, tc.method))
+				if err := <-press; err != nil {
+					t.Fatal(err)
+				}
+				p.send(t, `{"method":"Page.javascriptDialogOpening","sessionId":"page"}`)
+				synctest.Wait()
+				if err := c.Call(ctx, "page", 1, tc.method, tc.up, nil); err != nil {
+					t.Fatalf("Release during the alert = %v", err)
+				}
+				answer := async(func() error { return c.Call(ctx, "page", 1, "Page.handleJavaScriptDialog", nil, nil) })
+				cmd := p.next(t, "Page.handleJavaScriptDialog")
+				p.send(t, `{"method":"Page.javascriptDialogClosed","sessionId":"page"}`)
+				p.ack(t, cmd)
+				up := p.next(t, tc.method)
+				var got release
+				if err := json.Unmarshal(up.Params, &got); err != nil || up.SessionID != "page" || got != tc.up {
+					t.Fatalf("Release after the answer = %+v in %q, error = %v", got, up.SessionID, err)
+				}
+				p.ack(t, up)
+				if err := <-answer; err != nil {
+					t.Fatal(err)
+				}
+				if err := c.FenceTakeover(ctx, 2); err != nil {
+					t.Fatalf("Takeover after the release = %v", err)
+				}
+			}
+		})
+	})
 	t.Run("Should recover when the press opens a dialog during the emergency release", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

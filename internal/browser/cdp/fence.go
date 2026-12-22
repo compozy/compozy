@@ -17,8 +17,13 @@ var ErrInputInterrupted = errors.New("browser input opened a dialog")
 
 var ErrDialogPending = errors.New("a JavaScript dialog is open")
 
+const (
+	inputPrefix = "Input."
+	keyUp       = "keyUp"
+)
+
 func blocksOnDialog(method string) bool {
-	return method != "Page.handleJavaScriptDialog" && !displayMetrics(method)
+	return method != "Page.handleJavaScriptDialog" && !displayMetrics(method) && !strings.HasPrefix(method, inputPrefix)
 }
 
 // A script can continue after its alert. Suspend its fence entry only while
@@ -37,7 +42,7 @@ func (c *Client) dialogChangedLocked(sid string, open bool) {
 		delete(c.dialogs, sid)
 	}
 	for _, r := range c.pending {
-		if r.session != sid || !r.mutation || !blocksOnDialog(r.method) || strings.HasPrefix(r.method, "Input.") {
+		if r.session != sid || !r.mutation || !blocksOnDialog(r.method) {
 			continue
 		}
 		if open {
@@ -54,7 +59,7 @@ func (c *Client) interruptInputsLocked(sid string) {
 	// An ordinary takeover can cancel the caller before the tab sees the alert.
 	// First identify any interrupted presses, independent of map order.
 	for _, r := range c.pending {
-		if r.session == sid && r.mutation && r.fenceRelease == nil && strings.HasPrefix(r.method, "Input.") &&
+		if r.session == sid && r.mutation && r.fenceRelease == nil && strings.HasPrefix(r.method, inputPrefix) &&
 			(r.scope.fencing || r.ctx.Err() != nil) {
 			r.scope.deferInputLocked(sid, nil)
 			c.retireInputLocked(r)
@@ -122,7 +127,7 @@ func (c *Client) cancelRequest(r *request) {
 		return
 	}
 	cause := context.Cause(r.ctx)
-	if strings.HasPrefix(r.method, "Input.") {
+	if strings.HasPrefix(r.method, inputPrefix) {
 		if dialog, ok := errors.AsType[*inputDialog](cause); ok {
 			r.scope.deferInputLocked(r.session, dialog)
 			c.retireInputLocked(r)
@@ -203,7 +208,7 @@ func (p release) afterDialog(method string) bool {
 		return false
 	}
 	params := map[string]any{"type": p.Type}
-	if p.Type == "keyUp" {
+	if p.Type == keyUp {
 		params["key"], params["code"], params["windowsVirtualKeyCode"] = p.Key, p.Code, p.WindowsKey
 	} else {
 		params["button"], params["x"], params["y"] = p.Button, p.X, p.Y
@@ -220,7 +225,7 @@ func isMutation(method string) bool {
 		"Emulation.setEmulatedMedia":
 		return true
 	default:
-		return displayMetrics(method) || strings.HasPrefix(method, "Input.")
+		return displayMetrics(method) || strings.HasPrefix(method, inputPrefix)
 	}
 }
 
@@ -242,16 +247,16 @@ func (s *Session) startMutation() {
 	s.active++
 }
 
-func (s *Session) submit(r *request) {
-	s.startMutation()
+// recordInput reports whether the release must wait for the dialog answer.
+func (s *Session) recordInput(r *request) bool {
 	if r.method != "Input.dispatchKeyEvent" && r.method != "Input.dispatchMouseEvent" {
-		return
+		return false
 	}
 	var msg struct {
 		Params release `json:"params"`
 	}
 	if err := json.Unmarshal(r.frame[:len(r.frame)-1], &msg); err != nil {
-		return
+		return false
 	}
 	p := msg.Params
 	key := inputKey{r.session, r.method, p.Button}
@@ -263,14 +268,22 @@ func (s *Session) submit(r *request) {
 	}
 	switch p.Type {
 	case "keyDown", "rawKeyDown":
-		p.Type = "keyUp"
+		p.Type = keyUp
 		s.held[key] = p
 	case "mousePressed":
 		p.Type = "mouseReleased"
 		s.held[key] = p
-	case "mouseReleased", "keyUp":
+	case "mouseReleased", keyUp:
+		// The pipe can see the dialog before the tab does. Chromium can
+		// acknowledge a release during that interval without delivering it.
+		if s.client.dialogs[r.session] {
+			p.deferred = true
+			s.held[key] = p
+			return true
+		}
 		delete(s.held, key)
 	}
+	return false
 }
 
 func (s *Session) complete(r *request, res *response) {
