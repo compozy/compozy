@@ -2,17 +2,93 @@ package transcript
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 func TestToUIMessagesToolResultContract(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should project only the canonical Browser page fields for a live prompt", func(t *testing.T) {
+		t.Parallel()
+		const name = "compozy__browser_save_screenshot"
+		event := acp.AgentEvent{
+			Type: acp.EventTypeToolResult, ToolCallID: "capture", Title: name,
+			Raw: json.RawMessage(`{"rawOutput":{
+				"tab_id":"brw_Uppercase","title":"hidden","artifact_id":"bart_leak",
+				"browser_artifact":{"tab_id":"brw_abc123","title":"Photo","url":"https://example.org/compozy_claim_secret",
+					"artifact_id":"bart_Art123","browser_profile":"incognito","ephemeral":true,"screenshot_path":"hidden"}
+			}}`),
+		}
+		for _, identity := range []toolmeta.IdentityInput{
+			{Title: name}, {ToolName: "compozy__session_list"}, {ToolName: "mcp__external__browser_open"},
+			{ToolName: name},
+		} {
+			id := toolmeta.InferCanonicalIdentity(identity)
+			row := mustUIAgentSessionEvent(t, "result", 1, time.Time{}, event.WithToolIdentity(id, nil))
+			live, err := UnmarshalPromptEvent(row.Content)
+			if err != nil || len(live.Raw) != 0 {
+				t.Fatalf("prompt decode restored provider data or failed: %v", err)
+			}
+			if identity.ToolName != name {
+				if live.BrowserToolResult(id) != nil {
+					t.Fatalf("unexpected Browser result for %v", identity)
+				}
+				continue
+			}
+			replay, err := UnmarshalAgentEvent(row.Content)
+			if err != nil || replay.Raw != nil || replay.BrowserToolResult(id) != nil {
+				t.Fatalf("ordinary decode changed: %v", err)
+			}
+			clear(live.BrowserToolResult(id))
+			var got map[string]any
+			if err := json.Unmarshal(live.BrowserToolResult(id), &got); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]any{"raw_output": map[string]any{"browser_artifact": map[string]any{
+				"tab_id": "brw_abc123", "title": "Photo", "url": "https://example.org/compozy_claim_[REDACTED]",
+				"artifact_id": "bart_Art123", "browser_profile": "incognito", "ephemeral": true,
+			}}}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("unexpected Browser projection: %v", got)
+			}
+		}
+	})
+
+	t.Run("Should omit invalid or secret Browser handles from the live result", func(t *testing.T) {
+		t.Parallel()
+		id := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ToolName: "compozy__browser_open"})
+		event := (acp.AgentEvent{Type: acp.EventTypeToolResult}).WithToolIdentity(id, nil)
+		t.Cleanup(diagnostics.RegisterRequiredSecret("bart_RegisteredSensitiveHandle"))
+		t.Cleanup(diagnostics.RegisterRequiredSecret("brw_registeredprivatetab"))
+		for _, raw := range []string{
+			`{"tab_id":"brw_registeredprivatetab","url":"https://example.org"}`,
+			`{"tab_id":"brw_bad/id","artifact_id":"bart_valid"}`,
+			`{"tab_id":"brw_compozy_claim_secret"}`,
+			`{"result":{"metadata":{"tab_id":"brw_private"}}}`,
+			`{"result":{"result":{"result":{"result":{"result":{"result":{"tab_id":"brw_deep"}}}}}}}`,
+		} {
+			if event.WithBrowserToolResult([]byte(raw), "", "").BrowserToolResult(id) != nil {
+				t.Fatal("invalid tab exposed a Browser result")
+			}
+		}
+		for _, handle := range []string{
+			"bart_RegisteredSensitiveHandle", "bart_invalid-id", "bart_", "bart_compozy_claim_secret",
+		} {
+			raw := json.RawMessage(`{"tab_id":"brw_ok","artifact_id":"` + handle + `"}`)
+			got := event.WithBrowserToolResult(raw, "", "").BrowserToolResult(id)
+			if string(got) != `{"raw_output":{"tab_id":"brw_ok"}}` {
+				t.Fatal("the result must retain only the valid tab")
+			}
+		}
+	})
 
 	t.Run("Should replace a provisional tool label with the provider result identity", func(t *testing.T) {
 		t.Parallel()

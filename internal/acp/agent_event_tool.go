@@ -26,6 +26,7 @@ type agentEventPayload struct {
 	providerToolAsync        bool
 	subagentCard             json.RawMessage
 	sessionMessageCard       json.RawMessage
+	browserToolResult        json.RawMessage
 	origin                   *PromptOriginMeta
 	goal                     *GoalPromptMeta
 	delivery                 *DeliveryManifest
@@ -78,6 +79,7 @@ func normalizeAgentEventPayload(payload *agentEventPayload) *agentEventPayload {
 		payload.resolvedBy == "" && !payload.hasProviderToolFacts() &&
 		len(payload.subagentCard) == 0 &&
 		len(payload.sessionMessageCard) == 0 &&
+		len(payload.browserToolResult) == 0 &&
 		!payload.hasTool && !payload.toolPrechecked && !payload.toolResultUpdate && !payload.hasStructuredFacts() {
 		return nil
 	}
