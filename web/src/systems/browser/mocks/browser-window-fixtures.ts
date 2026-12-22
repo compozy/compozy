@@ -1,4 +1,6 @@
 import type { BrowserChromeBarProps } from "../components/browser-chrome-bar";
+import type { AddressSources } from "../lib/browser-address-suggestions";
+import { goneTabText, tabLimitText } from "../lib/browser-page-status";
 import { checkout } from "./browser-fixtures";
 
 const noop = () => {};
@@ -29,6 +31,31 @@ export const windowChrome: BrowserChromeBarProps = {
   onClose: noop,
 };
 
+export const addressFixtures: AddressSources = {
+  tabs: [
+    {
+      id: "brw_contrast",
+      title: "Contrast (Minimum) · WCAG 2.2",
+      url: "https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum",
+      session: "Accessibility reviewer",
+    },
+    {
+      id: "brw_mail",
+      title: "Mailpit",
+      url: "http://localhost:8025/",
+      asleep: true,
+    },
+  ],
+  servers: [{ title: "storefront", url: "http://localhost:5173/", project: "storefront" }],
+  recent: [
+    { title: "Contrast checker", url: "https://webaim.org/resources/contrastchecker/" },
+    { title: "Checkout · Northstar", url: "https://staging.northstar.example/checkout" },
+  ],
+};
+export const popupFixtures = [
+  { id: "pay", url: "https://pay.example/start" },
+  { id: "help", url: "https://help.example/chat" },
+];
 export const downloadFixtures = [
   { id: "receipt", name: "Order receipt.pdf", size: 68493 },
   { id: "items", name: "Items.csv", size: 827 },
@@ -37,7 +64,9 @@ export const stripFixtures = {
   idle: { state: "idle" },
   dormant: { state: "dormant", detail: "Checkout" },
   agent: { state: "agent", detail: "Loading the page" },
-  paused: { state: "paused" },
+  you: { state: "you" },
+  waiting: { state: "you", waiting: ["Atlas"] },
+  passive: { state: "agent", passive: true },
   login: { state: "login", host: "shop.example", detail: "Confirm your email." },
   devtools: { state: "devtools" },
   viewer: { state: "viewer" },
@@ -75,6 +104,26 @@ export const viewportFixtures = {
   },
   protected: { state: "protected" },
   connecting: { state: "connecting" },
+  waking: { state: "waking" },
+  elsewhere: { state: "elsewhere", onRetry: noop },
+  "closed-operator": {
+    state: "closed",
+    title: "You closed this tab",
+    description: "Order confirmed · Northstar, 4 minutes ago.",
+    onRetry: noop,
+  },
+  "closed-agent": {
+    state: "closed",
+    title: "Checkout reviewer closed this tab",
+    description: "Order confirmed · Northstar, 12 minutes ago.",
+    onRetry: noop,
+  },
+  gone: { state: "gone", description: goneTabText("profile_cleared", "en") },
+  limit: {
+    state: "limit",
+    description: tabLimitText({ scope: "daemon", awake: 32, limit: 32 }, "en"),
+    onRetry: noop,
+  },
 } as const;
 export const fixtureAction = noop;
 

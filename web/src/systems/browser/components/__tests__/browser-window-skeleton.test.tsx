@@ -530,7 +530,7 @@ it("focuses the page when Take control succeeds", async () => {
   expect(request).not.toHaveBeenCalled();
   vi.mocked(browserApi.get).mockResolvedValue({ ...tab, control });
   await userEvent.click(take);
-  await screen.findByRole("button", { name: "Hand back" });
+  await screen.findByRole("button", { name: "Return to agent" });
   expect(request).toHaveBeenCalledOnce();
   expect(page).toHaveAttribute("data-interactive", "true");
   expect(page).toHaveFocus();
@@ -560,7 +560,7 @@ it("names the sign-in requester separately from the driver with the annotation p
   await screen.findByText("Test checkout needs you to sign in to shop.example");
 });
 
-it("confirms a streamed takeover before enabling Hand back without a second take", async () => {
+it("confirms a streamed takeover before enabling Return to agent without a second take", async () => {
   const client = new QueryClient();
   const agentTab = {
     ...tab,
@@ -581,20 +581,27 @@ it("confirms a streamed takeover before enabling Hand back without a second take
     </QueryClientProvider>
   );
   await screen.findByRole("button", { name: "Take control" });
-  expect(screen.getByText("Review changes is driving")).toBeInTheDocument();
+  expect(screen.getByText("Review changes uses this page.")).toBeInTheDocument();
   act(() => {
     client.setQueryData(browserKeys.tab(app, tab.tab_id), { ...agentTab, control });
   });
   await screen.findByText("Transferring control…");
-  expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull();
-  snapshot.resolve({ ...agentTab, control, viewer: { ...agentTab.viewer, driving: true } });
-  expect(await screen.findByRole("button", { name: "Hand back" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Return to agent" })).toBeNull();
+  snapshot.resolve({
+    ...agentTab,
+    control,
+    viewer: { ...agentTab.viewer, driving: true },
+    use: { waiting: [{ session_id: "review", label: "" }] },
+  });
+  expect(await screen.findByRole("button", { name: "Return to agent" })).toBeEnabled();
   rerender(
     <QueryClientProvider client={client}>
       <BrowserWindowApp {...app} tabSessions={[]} />
     </QueryClientProvider>
   );
-  expect(screen.getByText("You are driving. Review changes is paused.")).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "You have control. Review changes is waiting."
+  );
   expect(get).toHaveBeenCalledTimes(2);
   expect(take).not.toHaveBeenCalled();
 });
@@ -607,7 +614,7 @@ it("resolves view-only access before mounting the surface", async () => {
   expect(page).toHaveAttribute("data-interactive", "false");
   fireEvent.pointerDown(page);
   expect(request).not.toHaveBeenCalled();
-  expect(screen.getByText("View only")).toBeInTheDocument();
+  expect(screen.getByText("You can view this page only.")).toBeInTheDocument();
 });
 it.each(["human:operator", "unclaimed"])(
   "keeps the native host while DevTools suspends input for %s",
@@ -636,7 +643,7 @@ it("releases an operator tab from More without showing the agent strip", async (
   });
   displayTab(tab);
   await screen.findByLabelText("Page");
-  expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Return to agent" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "More" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: "Release control" }));
   expect(control).toHaveBeenCalledExactlyOnceWith(
