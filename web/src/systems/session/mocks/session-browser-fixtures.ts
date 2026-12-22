@@ -29,6 +29,7 @@ export function pendingLoginsFixture(
 const QUIET: SessionBrowserSummary = {
   count: 5,
   waiting: [],
+  needs: [],
   acting: [],
   audible: false,
   unavailable: false,
@@ -45,6 +46,7 @@ export const SESSION_BROWSER_BUTTON_STATES = {
   one: { summary: { ...QUIET, count: 1 } },
   activity: { summary: { ...QUIET, acting: [REVIEWER, ACCESS], audible: true } },
   attention: { summary: { ...QUIET, acting: [ACCESS], waiting: [REVIEWER], audible: true } },
+  dialog: { summary: { ...QUIET, acting: [ACCESS], needs: ["dialog", "file"] } },
   sound: { summary: { ...QUIET, audible: true } },
   many: { summary: { ...QUIET, count: 117 } },
   open: { summary: QUIET, open: true },

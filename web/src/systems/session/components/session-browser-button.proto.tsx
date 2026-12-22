@@ -18,6 +18,7 @@ export const meta = definePrototype({
     { id: "empty", label: "No pages" },
     { id: "activity", label: "Agents browse" },
     { id: "attention", label: "Needs you" },
+    { id: "dialog", label: "Dialog and file chooser" },
     { id: "sound", label: "Sound" },
     { id: "many", label: "More than 99" },
     { id: "open", label: "Browser open" },

@@ -28,6 +28,7 @@ export { useBrowserVaultPolicies } from "./hooks/use-browser-vault-policies";
 export { usePendingBrowserAnnotations } from "./hooks/use-pending-browser-annotations";
 export { browserAddress } from "./lib/browser-address";
 export { AGENTS_BROWSER_PROFILE, browserProfileName } from "./lib/browser-profile-name";
+export type { BrowserPageNeed } from "./lib/browser-page-need";
 export { cachedBrowserTab } from "./lib/query-catalog";
 export {
   BrowserShellContext,

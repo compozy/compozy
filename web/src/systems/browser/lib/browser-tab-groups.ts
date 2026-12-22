@@ -3,6 +3,12 @@ import * as m from "@compozy/i18n/messages/browser";
 import type { TabStripColor } from "@compozy/ui";
 import type { BrowserTab } from "../types";
 import { browserPageTitle } from "./browser-address";
+import {
+  browserNeedText,
+  browserPageNeed,
+  browserPageNeeds,
+  type BrowserPageNeed,
+} from "./browser-page-need";
 import { browserGroupRank, compareTabPlaces, OPERATOR_GROUP } from "./browser-tab-order";
 
 /** One page of a Browser, as the strip, All tabs and Start draw it. */
@@ -18,8 +24,8 @@ export interface BrowserPageTab {
   loading: boolean;
   /** An agent acts on the page now. */
   acting: boolean;
-  /** The page waits for the operator, for example to sign in. */
-  needsYou: boolean;
+  /** Why the page waits for the operator, for example to sign in. */
+  need?: BrowserPageNeed;
   sound?: "playing" | "muted";
   /** An agent asked to show this page and the operator has not looked at it. */
   unseen: boolean;
@@ -61,7 +67,7 @@ export function browserPageTab(
     asleep: tab.state === "dormant",
     loading: Boolean(tab.loading) || tab.state === "attaching" || tab.state === "switching",
     acting: Boolean(tab.use.acting?.length),
-    needsYou: Boolean(tab.control.login_req_id),
+    need: browserPageNeed(tab),
     sound: tab.muted ? "muted" : tab.audible ? "playing" : undefined,
     unseen,
     canClose: !readOnly && (tab.viewer?.can_close ?? true),
@@ -128,15 +134,21 @@ export type BrowserTabMark = "attention" | "running" | "unseen";
 
 /** The one mark of a tab or a folded group: the operator's turn, then an agent's work, then news. */
 export function browserTabMark(tabs: readonly BrowserPageTab[]): BrowserTabMark | undefined {
-  if (tabs.some(tab => tab.needsYou)) return "attention";
+  if (tabs.some(tab => tab.need)) return "attention";
   if (tabs.some(tab => tab.acting)) return "running";
   return tabs.some(tab => tab.unseen) ? "unseen" : undefined;
 }
 
-export function browserMarkText(mark: BrowserTabMark, locale: Locale = getLocale()) {
-  if (mark === "attention") return m.browser_needs_you({}, { locale });
+/** The mark of `browserTabMark` in words. For the operator's turn, it tells what to do. */
+export function browserMarkText(
+  tabs: readonly BrowserPageTab[],
+  locale: Locale = getLocale()
+): string | undefined {
+  const [need] = browserPageNeeds(tabs.map(tab => tab.need));
+  if (need) return browserNeedText(need, locale);
+  const mark = browserTabMark(tabs);
   if (mark === "running") return m.browser_in_use({}, { locale });
-  return m.browser_not_viewed_yet({}, { locale });
+  return mark && m.browser_not_viewed_yet({}, { locale });
 }
 
 export function browserTabCount(count: number, locale: Locale = getLocale()) {
@@ -154,7 +166,7 @@ export function browserTabSummary(
   return [
     tab.title,
     group && m.browser_opened_by_name({ name: group }, { locale }),
-    tab.needsYou && m.browser_needs_you({}, { locale }),
+    tab.need && browserNeedText(tab.need, locale),
     tab.acting && m.browser_in_use({}, { locale }),
     tab.loading && m.browser_loading_page({}, { locale }),
     tab.asleep && m.browser_asleep({}, { locale }),

@@ -1,4 +1,5 @@
 import type { BrowserTab } from "../types";
+import { browserPageNeed } from "./browser-page-need";
 
 /** The group of the pages that the operator opened. It goes first and shows no label. */
 export const OPERATOR_GROUP = "operator";
@@ -54,7 +55,7 @@ export function browserLandingTab(
 ): BrowserTab | undefined {
   const activity = (tab: BrowserTab) => Date.parse(tab.last_activity_at ?? "") || 0;
   return (
-    tabs.find(tab => tab.control.login_req_id) ??
+    tabs.find(browserPageNeed) ??
     tabs.find(tab => tab.tab_id === lastSeen) ??
     [...tabs].sort((a, b) => activity(b) - activity(a))[0]
   );

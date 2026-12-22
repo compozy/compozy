@@ -43,7 +43,6 @@ function page(
     asleep: false,
     loading: false,
     acting: false,
-    needsYou: false,
     unseen: false,
     canClose: true,
   };
@@ -119,7 +118,7 @@ const background: BrowserPageTab[] = [
   browserPages.contrast,
   { ...browserPages.radio, loading: true },
 ];
-const signIn = { ...browserPages.staging, needsYou: true };
+const signIn = { ...browserPages.staging, need: "sign_in" as const };
 
 export interface BrowserTabsFixture {
   tabs: BrowserPageTab[];

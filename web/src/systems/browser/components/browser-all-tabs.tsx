@@ -193,7 +193,7 @@ export function BrowserAllTabs({
                     asleep={tab.asleep}
                     mark={
                       mark && (
-                        <BrowserTabMarkGlyph mark={mark} label={browserMarkText(mark, locale)} />
+                        <BrowserTabMarkGlyph mark={mark} label={browserMarkText([tab], locale)} />
                       )
                     }
                     onSelect={() => finish(() => onSelect(tab.id))}

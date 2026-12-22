@@ -160,6 +160,8 @@
     "session_work_browser_tabs_many": "{count} abas",
     "session_work_browser_waiting_one": "{names} precisa que você entre",
     "session_work_browser_waiting_many": "{names} precisam que você entre",
+    "session_work_browser_needs_dialog": "Uma aba precisa que você responda a uma caixa de diálogo",
+    "session_work_browser_needs_file": "Uma aba precisa que você escolha um arquivo",
     "session_work_browser_acting_one": "{names} está navegando",
     "session_work_browser_acting_many": "{names} estão navegando",
     "session_work_browser_sound": "Uma aba reproduz som",

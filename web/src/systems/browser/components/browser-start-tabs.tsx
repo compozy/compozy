@@ -217,7 +217,7 @@ function TabRow({ tab, onOpenTab, onJournal, onClose }: Actions & { tab: StartTa
         <ListingRow.Trail className="relative">
           {/* One child: a narrow row moves two or more to a second line, and this row has a fixed height. */}
           <span className="flex items-center gap-2">
-            {mark && <BrowserTabMarkGlyph mark={mark} label={browserMarkText(mark, locale)} />}
+            {mark && <BrowserTabMarkGlyph mark={mark} label={browserMarkText([tab], locale)} />}
             {tab.canClose && (
               <Tooltip>
                 <TooltipTrigger

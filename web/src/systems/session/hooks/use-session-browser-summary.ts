@@ -17,7 +17,7 @@ export function useSessionBrowserSummary({
   shownTabId?: string | null;
 }): SessionBrowserSummary {
   const enabled = !useProfileReadScopeParams().all_profiles;
-  const { count, error, acting } = useBrowserHomeSummary(scope, sessionId, { enabled });
+  const { count, error, acting, needs } = useBrowserHomeSummary(scope, sessionId, { enabled });
   const { tabs } = useBrowserHomeTabs(scope, sessionId, { enabled });
   const { pending } = useSessionPendingSignIns({ scope, sessionId, agentName, enabled });
   const waiting = new Map(pending.map(item => [item.sessionId, item.agentName]));
@@ -26,6 +26,7 @@ export function useSessionBrowserSummary({
   return {
     count: enabled && counted ? (count ?? null) : null,
     waiting: [...waiting.values()],
+    needs: counted ? needs.filter(need => need !== "sign_in") : [],
     acting: acting.flatMap(agent =>
       waiting.has(agent.session_id) ? [] : [agent.label || agentName]
     ),

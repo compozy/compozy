@@ -3,6 +3,7 @@ import { useSelector } from "@xstate/store-react";
 
 import type { BrowserAgentRef, BrowserHomeId, BrowserScope, BrowserTab } from "../types";
 import { normalizeComputerId } from "@/lib/computer-scope";
+import { browserPageNeed, browserPageNeeds } from "../lib/browser-page-need";
 import { browserQueries } from "../lib/query-options";
 import { browserTabKey, browserTabViewStore } from "../stores/browser-tab-view-store";
 import { useBrowserTabPages } from "./use-browser-tabs";
@@ -76,7 +77,7 @@ export function useBrowserHomeSummary(
     count: ready ? tabs.length : undefined,
     error,
     acting: actingAgents(tabs),
-    needsYou: tabs.some(tab => Boolean(tab.control.login_req_id)),
+    needs: browserPageNeeds(tabs.map(browserPageNeed)),
     audible: tabs.some(tab => tab.audible && !tab.muted),
     unseen: tabs.some(tab => unseen[browserTabKey(scope, tab.tab_id)]),
   };
