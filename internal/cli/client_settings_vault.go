@@ -263,6 +263,19 @@ func (c *daemonClient) UpdateSettingsProviderUsage(
 	return response, nil
 }
 
+func (c *daemonClient) UpdateSettingsProviderAdapters(
+	ctx context.Context,
+	request UpdateSettingsProviderAdaptersRequest,
+) (SettingsMutationRecord, error) {
+	var response SettingsMutationRecord
+	if err := c.doJSON(
+		ctx, http.MethodPatch, "/api/settings/provider-adapters", nil, request, &response,
+	); err != nil {
+		return SettingsMutationRecord{}, err
+	}
+	return response, nil
+}
+
 func (c *daemonClient) ReloadSettings(ctx context.Context) (SettingsMutationRecord, error) {
 	var response SettingsMutationRecord
 	if err := c.doJSON(ctx, http.MethodPost, "/api/settings/reload", nil, nil, &response); err != nil {

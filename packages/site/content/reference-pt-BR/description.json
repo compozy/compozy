@@ -983,6 +983,7 @@
     "Removal held by a desktop layout that could not be read; retry finishes it": "A remoção aguarda a leitura de um layout do desktop. Tente novamente para concluí-la",
     "Return the workspace registration without related collections": "Retornar o registro do workspace sem as coleções relacionadas",
     "Include providers resolved for the selected profile": "Incluir providers identificados para o perfil selecionado",
+    "Include the workspace sessions. The default is true.": "Incluir as sessões do workspace. O padrão é true.",
     "Workspace or requested profile not found": "Workspace ou perfil solicitado não encontrado",
     "Invalid workspace update": "Atualização de workspace inválida",
     "Workspace name or id": "Nome ou ID do workspace",
@@ -1421,5 +1422,8 @@
     "Page state": "Estado da página",
     "Requester home session": "Sessão de origem do solicitante",
     "Tab lifetime at the time of selection": "Tempo de vida da aba no momento da seleção",
-    "Workspace identifier": "Identificador do workspace"
+    "Workspace identifier": "Identificador do workspace",
+    "Adapter status after the action": "Status do adapter após a ação",
+    "The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed": "O provider não tem um adapter gerenciado, outra operação do adapter está em andamento ou nenhuma versão anterior está instalada",
+    "npm registry check failed": "Falha na consulta ao registry npm"
 }

@@ -27,7 +27,9 @@ const (
 	maxFailureHealthBytes              = 2048
 	observeHealthStatusOK              = "ok"
 	observeHealthStatusDegraded        = "degraded"
-	sessionDBSizeCacheTTL              = 10 * time.Second
+	// The measurement stats every session database on disk. Clients poll status each 10 seconds, so a shorter
+	// lifetime measures again on every poll. A session start, a stop, and a retention sweep still invalidate it.
+	sessionDBSizeCacheTTL = time.Minute
 )
 
 type sessionDBSizeCacheEntry struct {

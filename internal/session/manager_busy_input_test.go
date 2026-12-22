@@ -7343,7 +7343,7 @@ func TestManagerAgentQueueDelivery(t *testing.T) {
 						event,
 						open,
 					)
-				case <-time.After(3 * promptDeliveryCatchUpInterval):
+				case <-time.After(2 * syntheticPromptWaitMaxInterval):
 				}
 				completion <- nil
 			}

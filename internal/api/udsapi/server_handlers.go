@@ -64,6 +64,7 @@ func udsCoreHandlerConfig(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Account:                      cfg.account,
 		Remote:                       cfg.remote,
 		ProviderUsage:                cfg.providerUsage,
+		ProviderAdapters:             cfg.providerAdapters,
 		MarketplaceCatalog:           cfg.marketplaceCatalog,
 		VoiceModels:                  cfg.voiceModels,
 		AgentContextService:          cfg.agentContext,

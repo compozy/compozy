@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -349,6 +350,77 @@ func TestProviderUsageCLIRequest(t *testing.T) {
 			}](err)
 			if !ok || exit.cliExitCode() != 1 {
 				t.Fatalf("exit contract: %v", err)
+			}
+		}
+	})
+}
+
+func TestProviderAdapterCLI(t *testing.T) {
+	const adapter = `{"package":"pi-acp","state":"update_available","installed_version":"1.0.0",` +
+		`"available_version":"1.1.0","baseline_version":"1.0.0","auto_update":true,"held":false,` +
+		`"can_update":true,"can_roll_back":false}`
+	run := func(t *testing.T, body string, args ...string) (requests []string, stdout string, err error) {
+		t.Helper()
+		client := struct {
+			*profileAwareStubClient
+			ProviderAdapterClient
+		}{newDefaultProfileTestClient(&stubClient{}), &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				requests = append(requests, req.Method+" "+req.URL.EscapedPath())
+				return newHTTPResponse(http.StatusOK, body), nil
+			})},
+		}}
+		stdout, _, err = executeRootCommand(
+			t,
+			newTestDeps(t, client),
+			append([]string{"provider", "adapter"}, args...)...)
+		return requests, stdout, err
+	}
+
+	t.Run("Should route each action and print the same machine shape", func(t *testing.T) {
+		t.Parallel()
+		action := `{"provider":"pi","adapter":` + adapter + `}`
+		for name, tc := range map[string]struct{ body, request string }{
+			"status":   {`{"name":"pi","adapter":` + adapter + `}`, "GET /api/providers/pi"},
+			"check":    {action, "POST /api/providers/pi/adapter/check"},
+			"update":   {action, "POST /api/providers/pi/adapter/update"},
+			"rollback": {action, "POST /api/providers/pi/adapter/rollback"},
+		} {
+			requests, stdout, err := run(t, tc.body, name, "pi", "-o", "json")
+			if err != nil {
+				t.Fatalf("%s error = %v", name, err)
+			}
+			if !slices.Equal(requests, []string{tc.request}) {
+				t.Errorf("%s requests = %v, want %q", name, requests, tc.request)
+			}
+			var record contract.ProviderAdapterResponse
+			if err := json.Unmarshal([]byte(stdout), &record); err != nil {
+				t.Fatalf("%s output = %q: %v", name, stdout, err)
+			}
+			if record.Provider != "pi" || record.Adapter.AvailableVersion != "1.1.0" {
+				t.Errorf("%s output = %+v, want the adapter of pi", name, record)
+			}
+		}
+	})
+
+	t.Run("Should reject a provider without a managed adapter", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := run(t, `{"name":"custom"}`, "status", "custom")
+		if err == nil || !strings.Contains(err.Error(), "does not manage the adapter") {
+			t.Fatalf("status error = %v, want an unmanaged adapter", err)
+		}
+	})
+
+	t.Run("Should translate the labels and the state only", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, stdout, err := run(t, `{"name":"pi","adapter":`+adapter+`}`, "status", "pi")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Versão disponível", "atualização disponível", "1.1.0", "pi-acp"} {
+			if !strings.Contains(stdout, want) {
+				t.Fatalf("status = %q, want %q", stdout, want)
 			}
 		}
 	})

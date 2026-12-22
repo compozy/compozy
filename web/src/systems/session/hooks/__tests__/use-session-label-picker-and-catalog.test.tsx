@@ -174,19 +174,33 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
       const client = new QueryClient();
       const peer = DEFAULT_COMPUTERS_LIST.computers[0]!;
       client.setQueryData(computerRegistryKeys.list(), DEFAULT_COMPUTERS_LIST);
-      class ComputerStream extends EventTarget {
-        static readonly CLOSED = 2;
-        readyState = 0;
-        onerror: ((event: Event) => void) | null = null;
-        onopen: ((event: Event) => void) | null = null;
+      class SetupStream extends EventTarget {
         constructor(readonly url: string) {
           super();
-          streams.push(this);
+          setups.push(this);
         }
         close = vi.fn();
       }
-      const streams: ComputerStream[] = [];
-      vi.stubGlobal("EventSource", ComputerStream);
+      class RegistrySocket {
+        onopen: ((event: Event) => void) | null = null;
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        onclose: ((event: CloseEvent) => void) | null = null;
+        constructor(readonly url: string) {
+          sockets.push(this);
+        }
+        close = vi.fn();
+        frame(type: string, id: string, data: unknown) {
+          this.onmessage?.(
+            new MessageEvent("message", {
+              data: `id: ${id}\nevent: ${type}\ndata: ${JSON.stringify(data)}\n\n`,
+            })
+          );
+        }
+      }
+      const setups: SetupStream[] = [];
+      const sockets: RegistrySocket[] = [];
+      vi.stubGlobal("EventSource", SetupStream);
+      vi.stubGlobal("WebSocket", RegistrySocket);
       let activeReads = 0;
       let archiveReads = 0;
       let localReads = 0;
@@ -225,24 +239,29 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
       });
       const changed = (computer: typeof peer) => {
         act(() => {
-          streams[0]!.dispatchEvent(
-            new MessageEvent("computer.changed", {
-              lastEventId: "1",
-              data: JSON.stringify({
-                data: { computer_id: peer.id, computer },
-              }),
-            })
-          );
+          sockets.at(-1)!.frame("computer.changed", "1", {
+            data: { computer_id: peer.id, computer },
+          });
         });
       };
-      expect(streams).toHaveLength(1);
-      const stream = streams[0]!;
-      const reconnect = () => {
-        stream.onerror?.(new Event("error"));
-        stream.onopen?.(new Event("open"));
+      // The registry stream must not hold one of the browser's HTTP connections.
+      expect(setups).toHaveLength(0);
+      expect(sockets).toHaveLength(1);
+      const reconnect = async () => {
+        vi.useFakeTimers();
+        try {
+          sockets.at(-1)!.onclose?.(new CloseEvent("close", { code: 1006 }));
+          await vi.advanceTimersByTimeAsync(500);
+        } finally {
+          vi.useRealTimers();
+        }
+        expect(sockets).toHaveLength(2);
+        act(() => {
+          sockets[1]!.onopen?.(new Event("open"));
+        });
       };
       act(() => {
-        stream.onopen?.(new Event("open"));
+        sockets[0]!.onopen?.(new Event("open"));
       });
       expect(result.current.registry.isRefetchError).toBe(false);
       expect(client.isFetching({ queryKey: computerRegistryKeys.list() })).toBe(0);
@@ -250,34 +269,27 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
       if (event === "closed stream") {
         const onSetup = vi.fn(() => undefined);
         const stopSetup = openComputersStream({ onComputerSetup: onSetup });
-        const setup = streams[1]!;
-        const frame = new MessageEvent("computer.setup", {
-          lastEventId: "7",
-          data: JSON.stringify({ setup_id: "setup-1" }),
-        });
-        vi.useFakeTimers();
+        const setup = setups[0]!;
+        const data = { setup_id: "setup-1" };
         try {
-          setup.dispatchEvent(frame);
+          setup.dispatchEvent(
+            new MessageEvent("computer.setup", { lastEventId: "7", data: JSON.stringify(data) })
+          );
           expect(onSetup).toHaveBeenCalledTimes(1);
-          setup.readyState = ComputerStream.CLOSED;
-          setup.onerror?.(new Event("error"));
           setup.dispatchEvent(new Event("error"));
-          stream.readyState = ComputerStream.CLOSED;
-          stream.onerror?.(new Event("error"));
-          await vi.advanceTimersByTimeAsync(500);
-          expect(streams).toHaveLength(3);
-          expect(streams[2]!.url).toBe("/api/computers/stream");
+          await reconnect();
+          expect(setups).toHaveLength(1);
+          const { pathname, search } = new URL(sockets[1]!.url);
+          expect(pathname + search).toBe("/api/computers/stream");
+          act(() => {
+            sockets[1]!.frame("computer.setup", "7", data);
+          });
+          expect(onSetup).toHaveBeenCalledTimes(1);
         } finally {
           stopSetup();
-          vi.useRealTimers();
         }
-        act(() => {
-          streams[2]!.onopen?.(new Event("open"));
-          streams[2]!.dispatchEvent(frame);
-        });
-        expect(onSetup).toHaveBeenCalledTimes(1);
       } else if (event === "cursorless reconnect") {
-        act(reconnect);
+        await reconnect();
       } else {
         changed(
           event === "reset after disconnect"
@@ -285,14 +297,15 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
             : peer
         );
         await waitFor(() => expect(result.current.registry.isRefetchError).toBe(true));
-        act(reconnect);
+        await reconnect();
+        expect(new URL(sockets[1]!.url).searchParams.get("last_event_id")).toBe("1");
         expect(client.isFetching({ queryKey: computerRegistryKeys.list() })).toBe(0);
         expect(archiveReads).toBe(1);
         if (event === "computer.changed") {
           changed({ ...peer, version: "0.9.0" });
         } else {
           act(() => {
-            stream.dispatchEvent(new MessageEvent("stream_reset", { lastEventId: "2" }));
+            sockets[1]!.frame("stream_reset", "2", {});
           });
         }
       }

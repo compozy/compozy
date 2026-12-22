@@ -140,6 +140,15 @@ func (a hostAPISessionManagerAdapter) SessionMessageOrigin(
 	return a.promptOrigin.SessionMessageOrigin(ctx, req)
 }
 
+// ExtensionSessionTurn keeps the manager's cached turn read reachable through the adapter.
+// It passes the wrapped manager, so a manager without the cached read uses the event queries.
+func (a hostAPISessionManagerAdapter) ExtensionSessionTurn(
+	ctx context.Context,
+	info *session.Info,
+) (*session.ExtensionSessionTurn, error) {
+	return session.ReadExtensionSessionTurn(ctx, a.SessionManager, info)
+}
+
 func (a hostAPISessionManagerAdapter) PromptAdmissionReplayOrigin(
 	ctx context.Context,
 	workspaceID, sessionID, messageID, idempotencyKey string,

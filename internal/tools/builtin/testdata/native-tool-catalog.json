@@ -3008,6 +3008,36 @@
     "single_result_reason": "minimal"
   },
   {
+    "tool_id": "compozy__provider_adapter_manage",
+    "native_name": "provider_adapter_manage",
+    "toolsets": [
+      "compozy__provider_adapters"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": true,
+    "input_schema_digest": "2f2ae9e9254db16a28096b1047b86fd494850d9994fd510f7298ff627270504c",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__provider_adapter_status",
+    "native_name": "provider_adapter_status",
+    "toolsets": [
+      "compozy__provider_adapters"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "88366578554fd215b3f7aa8df542862e89c170f2cc4971894b4e703b35b87c5c",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
     "tool_id": "compozy__provider_models_curate",
     "native_name": "provider_models_curate",
     "toolsets": [

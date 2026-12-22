@@ -1,26 +1,32 @@
 package builtin
 
-import toolspkg "github.com/compozy/compozy/internal/tools"
+import (
+	"sync"
 
-var loopRequestTools = []toolspkg.Descriptor{
-	nativeLoopDescriptor(toolspkg.ToolIDLoopRequests, "loop_requests", "Loop Requests",
-		"List pending or resolved human requests in the caller workspace.", loopRequestsInputSchema,
-		toolspkg.RiskRead, true, false, []string{loopKey, "requests", descriptorKeywordStatus},
-		[]string{"human requests", "pending loop requests"}),
-	nativeLoopDescriptor(toolspkg.ToolIDLoopRequest, "loop_request", "Loop Request",
-		"Read one human request with its full redacted context.", loopRequestInputSchema,
-		toolspkg.RiskRead, true, false, []string{loopKey, "request", descriptorKeywordStatus},
-		[]string{"inspect loop request", "request context"}),
-	nativeLoopDescriptor(toolspkg.ToolIDLoopRespond, "loop_respond", "Loop Respond",
-		"Admit one validated answer or review decision for a human request.", loopRespondInputSchema,
-		toolspkg.RiskMutating, false, false, []string{loopKey, "request", "respond"},
-		[]string{"answer loop request", "respond to ask", "review loop action"}),
-	nativeLoopDescriptor(toolspkg.ToolIDLoopNodeAmend, "loop_node_amend", "Loop Node Amend",
-		"Append a validated amendment to one parked Loop node output or update quarantined watch events.",
-		loopNodeAmendInputSchema,
-		toolspkg.RiskMutating, false, false, []string{loopKey, "node", "amend"},
-		[]string{"amend loop output", "correct parked node", "update retired watch events"}),
-}
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
+
+var loopRequestTools = sync.OnceValue(func() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
+		nativeLoopDescriptor(toolspkg.ToolIDLoopRequests, "loop_requests", "Loop Requests",
+			"List pending or resolved human requests in the caller workspace.", loopRequestsInputSchema,
+			toolspkg.RiskRead, true, false, []string{loopKey, "requests", descriptorKeywordStatus},
+			[]string{"human requests", "pending loop requests"}),
+		nativeLoopDescriptor(toolspkg.ToolIDLoopRequest, "loop_request", "Loop Request",
+			"Read one human request with its full redacted context.", loopRequestInputSchema,
+			toolspkg.RiskRead, true, false, []string{loopKey, "request", descriptorKeywordStatus},
+			[]string{"inspect loop request", "request context"}),
+		nativeLoopDescriptor(toolspkg.ToolIDLoopRespond, "loop_respond", "Loop Respond",
+			"Admit one validated answer or review decision for a human request.", loopRespondInputSchema,
+			toolspkg.RiskMutating, false, false, []string{loopKey, "request", "respond"},
+			[]string{"answer loop request", "respond to ask", "review loop action"}),
+		nativeLoopDescriptor(toolspkg.ToolIDLoopNodeAmend, "loop_node_amend", "Loop Node Amend",
+			"Append a validated amendment to one parked Loop node output or update quarantined watch events.",
+			loopNodeAmendInputSchema,
+			toolspkg.RiskMutating, false, false, []string{loopKey, "node", "amend"},
+			[]string{"amend loop output", "correct parked node", "update retired watch events"}),
+	}
+})
 
 const loopRequestsInputSchema = `{"type":"object","additionalProperties":false,"properties":{"workspace":{"type":"string"},"run_id":{"type":"string"},"state":{"type":"string","enum":["pending","resolved"]},"cursor":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":200}}}`
 

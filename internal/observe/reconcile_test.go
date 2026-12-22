@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -1079,6 +1081,92 @@ func TestReconciliationReadsOnlyChangedSessions(t *testing.T) {
 		settled, err := store.ReadSessionMeta(metaPath)
 		if err != nil || settled.State != string(session.StateStopped) || settled.StopVerificationFailed {
 			t.Fatalf("reconcile did not settle after orphan exit: %+v, %v", settled, err)
+		}
+	})
+}
+
+// gatedOwnerRegistry holds every catalog owner read until a full set of workers waits in one.
+type gatedOwnerRegistry struct {
+	*globaldb.GlobalDB
+	mu       sync.Mutex
+	inFlight int
+	peak     int
+	full     chan struct{}
+}
+
+func (r *gatedOwnerRegistry) ListSessions(
+	ctx context.Context,
+	query store.SessionListQuery,
+) ([]store.SessionInfo, error) {
+	if query.ID == "" {
+		return r.GlobalDB.ListSessions(ctx, query)
+	}
+	r.mu.Lock()
+	r.inFlight++
+	if r.inFlight > r.peak {
+		r.peak = r.inFlight
+		if r.peak == reconcileLoadWorkers {
+			close(r.full)
+		}
+	}
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.inFlight--
+	}()
+	select {
+	case <-r.full:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return r.GlobalDB.ListSessions(ctx, query)
+}
+
+func TestReconciliationReadsSessionsInParallel(t *testing.T) {
+	t.Parallel()
+
+	// Invariant: independent sessions do not wait for each other's owner check, and one reconcile
+	// never runs more than reconcileLoadWorkers of them at a time.
+	t.Run("Should read sessions with a full and bounded set of workers", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		want := make([]string, 0, reconcileLoadWorkers+3)
+		for index := range cap(want) {
+			id := fmt.Sprintf("sess-parallel-%02d", index)
+			want = append(want, id)
+			if err := store.WriteSessionMeta(
+				store.SessionMetaFile(filepath.Join(h.home.SessionsDir, id)),
+				&store.SessionMeta{
+					ID:            id,
+					ProfileID:     store.DefaultProfileID,
+					Name:          id,
+					AgentName:     "coder",
+					Provider:      "claude",
+					WorkspaceID:   h.workspaceID,
+					State:         "stopped",
+					RuntimeStatus: store.SessionRuntimeUnbound,
+					CreatedAt:     h.now,
+					UpdatedAt:     h.now,
+				},
+			); err != nil {
+				t.Fatalf("WriteSessionMeta(%s) error = %v", id, err)
+			}
+		}
+		registry := &gatedOwnerRegistry{GlobalDB: h.registry, full: make(chan struct{})}
+		h.observer.registry = registry
+		ctx, cancel := context.WithTimeout(testutil.Context(t), 10*time.Second)
+		defer cancel()
+		result, err := h.observer.Reconcile(ctx)
+		if err != nil {
+			t.Fatalf("Reconcile() error = %v, want a full set of workers in flight", err)
+		}
+		if !slices.Equal(result.Indexed, want) {
+			t.Fatalf("Indexed = %v, want %v", result.Indexed, want)
+		}
+		if registry.peak != reconcileLoadWorkers {
+			t.Fatalf("peak owner reads = %d, want %d", registry.peak, reconcileLoadWorkers)
 		}
 	})
 }

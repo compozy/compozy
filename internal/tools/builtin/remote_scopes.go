@@ -57,6 +57,7 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		toolspkg.ToolIDHooksEnable, toolspkg.ToolIDHooksDisable,
 		toolspkg.ToolIDProviderModelsCurate, toolspkg.ToolIDProviderModelsRefresh,
 		toolspkg.ToolIDProviderUsageList, toolspkg.ToolIDProviderUsageRefresh,
+		toolspkg.ToolIDProviderAdapterStatus, toolspkg.ToolIDProviderAdapterManage,
 		toolspkg.ToolIDExtensionsList, toolspkg.ToolIDExtensionsInfo, toolspkg.ToolIDExtensionsInventory,
 		toolspkg.ToolIDExtensionsInstall, toolspkg.ToolIDExtensionsUpdate, toolspkg.ToolIDExtensionsRemove,
 		toolspkg.ToolIDExtensionsEnable, toolspkg.ToolIDExtensionsDisable, toolspkg.ToolIDExtensionsInit,

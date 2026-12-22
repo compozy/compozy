@@ -13,8 +13,19 @@ import (
 	skillspkg "github.com/compozy/compozy/internal/skills"
 )
 
-// SkillInjectionFilter decides whether one resolved skill remains in prompt catalogs.
-type SkillInjectionFilter func(context.Context, *skillspkg.Skill) bool
+// SkillInjectionFilter starts one pass over the skills of a prompt catalog. The first result decides
+// whether a skill remains in the catalog. The second logs the skills that the pass suppressed.
+type SkillInjectionFilter func(context.Context) (keep func(*skillspkg.Skill) bool, report func())
+
+// suppressedSkill describes one skill of a skills.injection.suppressed log line.
+type suppressedSkill struct {
+	Skill  string `json:"skill"`
+	Source string `json:"source"`
+	Reason string `json:"reason"`
+}
+
+// skillSuppressedProviderNative means that the provider already loads the same file itself.
+const skillSuppressedProviderNative = "provider_native"
 
 // HarnessContextResolverOption configures provider-native skill-root resolution.
 type HarnessContextResolverOption func(*HarnessContextResolver)
@@ -123,12 +134,25 @@ func (r *skillInjectionPolicyResolver) newProfile(
 	}
 }
 
-func (p *sessionSkillInjectionProfile) filter(ctx context.Context, skill *skillspkg.Skill) bool {
-	if p == nil || skill == nil || len(p.nativeRoots) == 0 {
-		return true
+func (p *sessionSkillInjectionProfile) filter(ctx context.Context) (func(*skillspkg.Skill) bool, func()) {
+	var suppressed []suppressedSkill
+	keep := func(skill *skillspkg.Skill) bool {
+		if skill == nil || len(p.nativeRoots) == 0 || !p.hasNativeExposure(skill) {
+			return true
+		}
+		suppressed = append(suppressed, suppressedSkill{
+			Skill:  strings.TrimSpace(skill.Meta.Name),
+			Source: strings.TrimSpace(skill.Origin),
+			Reason: skillSuppressedProviderNative,
+		})
+		return false
 	}
-	if !p.hasNativeExposure(skill) {
-		return true
+	return keep, func() { p.logSuppressed(ctx, suppressed) }
+}
+
+func (p *sessionSkillInjectionProfile) logSuppressed(ctx context.Context, suppressed []suppressedSkill) {
+	if len(suppressed) == 0 {
+		return
 	}
 	logger := p.logger
 	if logger == nil {
@@ -137,11 +161,10 @@ func (p *sessionSkillInjectionProfile) filter(ctx context.Context, skill *skills
 	logger.LogAttrs(
 		ctx, slog.LevelInfo, "skills.injection.suppressed",
 		slog.String("session_id", p.sessionID),
-		slog.String("skill", strings.TrimSpace(skill.Meta.Name)),
-		slog.String("source", strings.TrimSpace(skill.Origin)),
 		slog.String("provider", p.provider),
+		slog.Int("count", len(suppressed)),
+		slog.Any("skills", suppressed),
 	)
-	return false
 }
 
 // Check the winning file, not just its name: a native homonym can contain a

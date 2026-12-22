@@ -7,6 +7,54 @@ import (
 	"time"
 )
 
+// SessionCatalogFacetsResponse is a daemon API value.
+type SessionCatalogFacetsResponse struct {
+	LabelBuckets         []SessionLabelBucket            `json:"label_buckets,omitempty"`
+	LabelCatalogRevision string                          `json:"label_catalog_revision,omitempty"`
+	ByProfile            []SessionProfileFacetsPayload   `json:"by_profile"`
+	Facets               SessionCatalogFacetsPayload     `json:"facets"`
+	ByWorkspace          []SessionWorkspaceFacetsPayload `json:"by_workspace"`
+	Later                int                             `json:"later,omitempty"`
+}
+
+// SessionCatalogPagePayload is a daemon API value.
+type SessionCatalogPagePayload struct {
+	Unit       string `json:"unit,omitempty"`
+	NextCursor string `json:"next_cursor,omitempty"`
+	HasMore    bool   `json:"has_more"`
+	Total      *int   `json:"total,omitzero"`
+	Working    *int   `json:"working,omitzero"`
+	NeedsYou   *int   `json:"needs_you,omitzero"`
+	Limit      int    `json:"limit"`
+}
+
+// SessionCatalogResponse is a daemon API value.
+type SessionCatalogResponse struct {
+	LabelBuckets         []SessionLabelBucket      `json:"label_buckets,omitempty"`
+	LabelCatalogRevision string                    `json:"label_catalog_revision,omitempty"`
+	Sessions             []SessionPayload          `json:"sessions"`
+	Page                 SessionCatalogPagePayload `json:"page"`
+	Ancestors            []SessionPayload          `json:"ancestors,omitempty"`
+}
+
+// SessionChangeBasesResponse is a daemon API value.
+type SessionChangeBasesResponse struct {
+	Default    *ChangeBaseRefPayload  `json:"default"`
+	Resolvable bool                   `json:"resolvable"`
+	Refs       []ChangeBaseRefPayload `json:"refs"`
+	Truncated  bool                   `json:"truncated"`
+}
+
+// SessionChangeContentsResponse is a daemon API value.
+type SessionChangeContentsResponse struct {
+	Revision    string             `json:"revision"`
+	Path        string             `json:"path"`
+	OldPath     string             `json:"old_path,omitempty"`
+	Fingerprint string             `json:"fingerprint"`
+	Old         *ChangeSidePayload `json:"old,omitempty"`
+	New         *ChangeSidePayload `json:"new,omitempty"`
+}
+
 // SessionChangePatchesResponse is a daemon API value.
 type SessionChangePatchesResponse struct {
 	Revision string               `json:"revision"`
@@ -394,36 +442,4 @@ type SessionDerivationPayload struct {
 	ReplayMessageCount    *int        `json:"replay_message_count,omitzero"`
 	ReplayOmittedCount    *int        `json:"replay_omitted_count,omitzero"`
 	CopyOmittedCount      *int        `json:"copy_omitted_count,omitzero"`
-}
-
-// SessionDeriveCutPayload is a daemon API value.
-type SessionDeriveCutPayload struct {
-	MessageID   string `json:"message_id"`
-	TurnID      string `json:"turn_id"`
-	TurnSettled bool   `json:"turn_settled"`
-}
-
-// SessionDerivePreviewResponse is a daemon API value.
-type SessionDerivePreviewResponse struct {
-	Branch                  string                   `json:"branch,omitempty"`
-	CodeSource              string                   `json:"code_source,omitempty"`
-	ForkedFromMoved         bool                     `json:"forked_from_moved,omitzero"`
-	UncommittedUnavailable  *bool                    `json:"uncommitted_unavailable,omitzero"`
-	MoveNote                string                   `json:"move_note,omitempty"`
-	MessageCount            int                      `json:"message_count"`
-	SourceMessageCount      int                      `json:"source_message_count"`
-	ReplayBytes             int                      `json:"replay_bytes"`
-	Truncated               bool                     `json:"truncated"`
-	OmittedCount            int                      `json:"omitted_count"`
-	SourceTurnInProgress    bool                     `json:"source_turn_in_progress"`
-	NativeForkPossible      bool                     `json:"native_fork_possible"`
-	NativeForkRefusalReason string                   `json:"native_fork_refusal_reason,omitempty"`
-	Cut                     *SessionDeriveCutPayload `json:"cut,omitzero"`
-	Transcript              SessionTranscriptFences  `json:"transcript"`
-}
-
-// SessionDeriveResponse is a daemon API value.
-type SessionDeriveResponse struct {
-	Session *SessionPayload       `json:"session,omitzero"`
-	Derived SessionDerivedPayload `json:"derived"`
 }

@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -18,7 +20,9 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -147,6 +151,44 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 		err := browserResolutionError(workspacepkg.ErrWorkspaceResolverUnavailable, denied)
 		if !errors.Is(err, workspacepkg.ErrWorkspaceResolverUnavailable) || errors.Is(err, denied) {
 			t.Fatalf("resolver failure = %v", err)
+		}
+	})
+	t.Run("Should apply a direct edit of browser.enabled to the next access check", func(t *testing.T) {
+		t.Parallel()
+		// The snapshot bound outlasts the test, so only a comparison of the files can show the edit.
+		registry, resolver, home, rows := runtimeRootFixture(t.Context(), t, 1, workspacepkg.WithSnapshotTTL(time.Hour))
+		profiles, err := profilepkg.NewManager(
+			profilepkg.WithStore(registry.GlobalDB), profilepkg.WithHomePaths(home),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := rows[len(rows)-1]
+		configDir := filepath.Join(target.RootDir, compozyconfig.DirName)
+		if err := os.MkdirAll(configDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{workspaceResolver: resolver, profiles: profiles}
+		operator := browser.Actor{
+			Kind: browser.ActorHuman, ID: "operator", IsOperator: true,
+			ProfileID: store.DefaultProfileID, WorkspaceID: target.ID,
+		}
+		for _, enabled := range []bool{true, false, true} {
+			body := fmt.Sprintf("[browser]\nenabled = %t\n", enabled)
+			if err := os.WriteFile(
+				filepath.Join(configDir, compozyconfig.ConfigName),
+				[]byte(body),
+				0o600,
+			); err != nil {
+				t.Fatal(err)
+			}
+			accessErr := state.authorizeBrowser(t.Context(), operator)
+			if enabled && accessErr != nil {
+				t.Fatalf("access with the browser enabled = %v", accessErr)
+			}
+			if !enabled && !errors.Is(accessErr, &browser.Error{Code: browser.ErrorCodeDisabled}) {
+				t.Fatalf("access with the browser disabled = %v, want %s", accessErr, browser.ErrorCodeDisabled)
+			}
 		}
 	})
 	t.Run("Should publish new browser defaults and launch options together on settings apply", func(t *testing.T) {

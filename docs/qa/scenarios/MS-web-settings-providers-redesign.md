@@ -39,3 +39,11 @@ QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/
 2. Focus the help button beside the default provider switch. Check its provider-specific name and read why the switch is locked. Press Escape, tap the button, then tap outside. The card stays closed and the provider stays enabled.
 3. In the rejected toggle case from RT-provider-enable-toggle, check that the error is announced and remains readable below the card content. The switch returns to its saved state. Open the provider and repeat in the modal.
 4. Repeat in a right-to-left window. Check that the switch and its loading placeholder move to the trailing edge. Open the default provider and verify that its help and switch stay clear of the title. In Configure, check the spacing between labels and optional markers in Simple and Advanced.
+
+## Automatic adapter updates
+
+1. Open Settings → Providers. Below the provider cards, the Adapters group shows **Update adapters automatically**. It is on by default.
+2. Turn it off. The switch keeps the new state after a reload, and a provider with a newer adapter shows the available update without an install.
+3. Reject the save (for example, with a read-only config file). The switch returns to its saved state and the row shows the reason.
+
+Validation status: the route page tests cover the save and the failure. The rendered application walk is pending.

@@ -62,6 +62,7 @@ var (
 	agentMutableConfigKinds = mergeAgentMutableConfigKinds(map[string]ValueKind{
 		"provider_usage.enabled":                                   ConfigValueBool,
 		"provider_usage.refresh_interval":                          ConfigValueDuration,
+		"provider_adapters.auto_update":                            ConfigValueBool,
 		"subagents.result_max_chars":                               ConfigValueInt,
 		"app.update_check":                                         ConfigValueBool,
 		appUpdateCheckIntervalPath:                                 ConfigValueDuration,

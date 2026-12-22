@@ -3,21 +3,30 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { statusKeys } from "@/systems/status";
+import { fetchStatus, statusKeys } from "@/systems/status";
 import { statusFixture } from "@/systems/status/mocks";
 
-import { getSettingsUpdate } from "../../adapters/settings-api";
+import { getSettingsRestartStatus, getSettingsUpdate } from "../../adapters/settings-api";
 import { settingsKeys } from "../../lib/query-keys";
 import {
   settingsUpdateApplyingFixture,
   settingsUpdateStatusFixture,
 } from "../../mocks/settings-update-fixture";
+import { settingsRestartStore } from "../../stores/settings-restart-store";
+import { resetSettingsRestartStore } from "../../stores/use-settings-restart-store";
 import { RuntimeRestartNoticeHost } from "../runtime-restart-notice-host";
 import { SettingsRestartNotice } from "../settings-restart-notice";
 
 vi.mock("../../adapters/settings-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../../adapters/settings-api")>()),
+  getSettingsRestartStatus: vi.fn(),
   getSettingsUpdate: vi.fn(),
+  listSettingsApplyRecords: vi.fn(async () => ({ entries: [] })),
+}));
+
+vi.mock("@/systems/status/adapters/daemon-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/status/adapters/daemon-api")>()),
+  fetchStatus: vi.fn(),
 }));
 
 describe("SettingsRestartNotice", () => {
@@ -126,20 +135,18 @@ describe("SettingsRestartNotice", () => {
     expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
 
     act(() => {
-      queryClient.setQueryData(statusKeys.current(), {
-        ...statusFixture,
-        daemon: { ...statusFixture.daemon, runtime_restart: { replacement_available: true } },
-      });
+      queryClient.setQueryData(updateKey, settingsUpdateStatusFixture);
     });
     expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
 
+    const displaced = { runtime_restart: { replacement_available: true } };
     act(() => {
-      queryClient.setQueryData(updateKey, settingsUpdateStatusFixture);
+      queryClient.setQueryData(updateKey, { ...settingsUpdateStatusFixture, ...displaced });
     });
     expect(await screen.findByRole("button", { name: "Restart daemon" })).toBeEnabled();
 
     act(() => {
-      queryClient.setQueryData(updateKey, settingsUpdateApplyingFixture);
+      queryClient.setQueryData(updateKey, { ...settingsUpdateApplyingFixture, ...displaced });
     });
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull()
@@ -150,6 +157,7 @@ describe("SettingsRestartNotice", () => {
     act(() => {
       queryClient.setQueryData(updateKey, {
         ...settingsUpdateApplyingFixture,
+        ...displaced,
         operation: { ...active, phase: "restarting", holder: null },
       });
     });
@@ -163,6 +171,102 @@ describe("SettingsRestartNotice", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull()
     );
+  });
+
+  it("Should watch for a displaced executable every 10 s without the full status read", async () => {
+    vi.useFakeTimers();
+    try {
+      const queryClient = new QueryClient();
+      vi.mocked(getSettingsUpdate).mockReset().mockResolvedValue(settingsUpdateStatusFixture);
+      const { unmount } = render(
+        <QueryClientProvider client={queryClient}>
+          <RuntimeRestartNoticeHost />
+        </QueryClientProvider>
+      );
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(getSettingsUpdate).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(getSettingsUpdate).toHaveBeenCalledTimes(2);
+      expect(queryClient.getQueryCache().find({ queryKey: statusKeys.current() })).toBeUndefined();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Should offer the restart only after the live session count is known", async () => {
+    const queryClient = new QueryClient();
+    vi.mocked(fetchStatus).mockImplementation(() => new Promise(() => {}));
+    queryClient.setQueryData(settingsKeys.applyRecords({ limit: 1 }), { entries: [] });
+    queryClient.setQueryData(settingsKeys.updateStatus(), {
+      ...settingsUpdateStatusFixture,
+      runtime_restart: { replacement_available: true },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RuntimeRestartNoticeHost />
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(fetchStatus).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
+
+    act(() => {
+      queryClient.setQueryData(statusKeys.current(), {
+        ...statusFixture,
+        daemon: { ...statusFixture.daemon, active_sessions: 3 },
+      });
+    });
+    expect(await screen.findByRole("button", { name: "Restart daemon" })).toBeEnabled();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Restart may interrupt 3 active sessions."
+    );
+  });
+
+  it("Should not ask for a second restart after the first one succeeds", async () => {
+    const queryClient = new QueryClient();
+    const operation = {
+      operation_id: "restart-done",
+      status: "stopping" as const,
+      old_pid: 1000,
+      old_socket_path: "/tmp/compozy.sock",
+      old_started_at: "2026-04-17T10:00:00Z",
+      active_session_count: 0,
+      started_at: "2026-04-17T10:05:00Z",
+      updated_at: "2026-04-17T10:05:01Z",
+    };
+    vi.mocked(getSettingsRestartStatus).mockResolvedValue(operation);
+    vi.mocked(getSettingsUpdate).mockReset().mockResolvedValue(settingsUpdateStatusFixture);
+    vi.mocked(fetchStatus).mockResolvedValue(statusFixture);
+    queryClient.setQueryData(statusKeys.current(), statusFixture);
+    queryClient.setQueryData(settingsKeys.applyRecords({ limit: 1 }), { entries: [] });
+    queryClient.setQueryData(settingsKeys.updateStatus(), {
+      ...settingsUpdateStatusFixture,
+      runtime_restart: { replacement_available: true },
+    });
+    settingsRestartStore.trigger.restartOperationStarted({ operationId: operation.operation_id });
+    try {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <RuntimeRestartNoticeHost />
+        </QueryClientProvider>
+      );
+      const statusKey = settingsKeys.restartStatus(operation.operation_id);
+      await waitFor(() => expect(queryClient.getQueryData(statusKey)).toEqual(operation));
+      expect(screen.getByRole("status")).toHaveTextContent("Restarting…");
+      expect(getSettingsUpdate).not.toHaveBeenCalled();
+
+      const ready = { ...operation, status: "ready" as const };
+      vi.mocked(getSettingsRestartStatus).mockResolvedValue(ready);
+      act(() => {
+        queryClient.setQueryData(statusKey, ready);
+      });
+      // The poll runs every 10 s, so only the end of the operation can clear the notice in time.
+      await waitFor(() => expect(getSettingsUpdate).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+      expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
+    } finally {
+      resetSettingsRestartStore();
+    }
   });
 });
 

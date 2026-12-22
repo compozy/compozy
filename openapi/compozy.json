@@ -31082,6 +31082,110 @@
         ],
         "type": "object"
       },
+      "ProviderAdapterErrorPayload": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ProviderAdapterPayload": {
+        "properties": {
+          "auto_update": {
+            "type": "boolean"
+          },
+          "available_version": {
+            "type": "string"
+          },
+          "baseline_version": {
+            "type": "string"
+          },
+          "can_roll_back": {
+            "type": "boolean"
+          },
+          "can_update": {
+            "type": "boolean"
+          },
+          "held": {
+            "type": "boolean"
+          },
+          "installed_version": {
+            "type": "string"
+          },
+          "last_check_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "last_error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderAdapterErrorPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "package": {
+            "type": "string"
+          },
+          "previous_version": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "not_installed",
+              "current",
+              "update_available",
+              "installing",
+              "failed",
+              "blocked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "auto_update",
+          "baseline_version",
+          "can_roll_back",
+          "can_update",
+          "held",
+          "package",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ProviderAdapterResponse": {
+        "properties": {
+          "adapter": {
+            "$ref": "#/components/schemas/ProviderAdapterPayload"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "adapter",
+          "provider"
+        ],
+        "type": "object"
+      },
       "ProviderAuthProbeResponse": {
         "properties": {
           "auth_status": {
@@ -31585,6 +31689,19 @@
       },
       "ProviderSummaryPayload": {
         "properties": {
+          "adapter": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderAdapterPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "auth_status": {
             "$ref": "#/components/schemas/ProviderAuthStatusPayload"
           },
@@ -42984,6 +43101,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace",
@@ -43102,6 +43220,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -43190,6 +43309,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -43407,6 +43527,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -43866,6 +43987,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -44172,6 +44294,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -45153,6 +45276,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -45233,6 +45357,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -45382,6 +45507,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -45397,6 +45523,82 @@
           "config",
           "scope",
           "section"
+        ],
+        "type": "object"
+      },
+      "SettingsProviderAdaptersPayload": {
+        "properties": {
+          "auto_update": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "auto_update"
+        ],
+        "type": "object"
+      },
+      "SettingsProviderAdaptersResponse": {
+        "properties": {
+          "available_scopes": {
+            "items": {
+              "enum": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config": {
+            "$ref": "#/components/schemas/SettingsProviderAdaptersPayload"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "user"
+            ],
+            "type": "string"
+          },
+          "section": {
+            "enum": [
+              "general",
+              "persona",
+              "roles",
+              "skills",
+              "automation",
+              "window-manager",
+              "cmd-palette",
+              "attention",
+              "shell",
+              "provider-usage",
+              "provider-adapters",
+              "observability",
+              "hooks-extensions",
+              "marketplace"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "available_scopes",
+          "config",
+          "scope",
+          "section"
+        ],
+        "type": "object"
+      },
+      "SettingsProviderAdaptersUpdateRequest": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/SettingsProviderAdaptersPayload"
+          },
+          "expected_revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "config"
         ],
         "type": "object"
       },
@@ -45957,6 +46159,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -46264,6 +46467,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -46425,6 +46629,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace",
@@ -46539,6 +46744,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -46937,6 +47143,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -47109,6 +47316,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -47682,6 +47890,19 @@
           },
           "runtime": {
             "$ref": "#/components/schemas/SettingsUpdateRuntimePayload"
+          },
+          "runtime_restart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeRestartPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
@@ -48212,6 +48433,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -48338,6 +48560,7 @@
               "attention",
               "shell",
               "provider-usage",
+              "provider-adapters",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -61902,6 +62125,9 @@
       "get": {
         "operationId": "streamAccountSignIn",
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -62012,9 +62238,20 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
+            "in": "query",
+            "name": "last_event_id",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -79301,9 +79538,20 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
+            "in": "query",
+            "name": "last_event_id",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -89386,6 +89634,247 @@
           }
         },
         "summary": "Get one provider and declared auth status",
+        "tags": [
+          "providers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/providers/{provider_id}/adapter/check": {
+      "post": {
+        "operationId": "checkProviderAdapter",
+        "parameters": [
+          {
+            "description": "CompozyOS provider id",
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderAdapterResponse"
+                }
+              }
+            },
+            "description": "Adapter status after the action"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Provider not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "npm registry check failed"
+          }
+        },
+        "summary": "Read the npm registry for a newer adapter release without an install",
+        "tags": [
+          "providers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/providers/{provider_id}/adapter/rollback": {
+      "post": {
+        "operationId": "rollbackProviderAdapter",
+        "parameters": [
+          {
+            "description": "CompozyOS provider id",
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderAdapterResponse"
+                }
+              }
+            },
+            "description": "Adapter status after the action"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Provider not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Use the previous adapter version for new sessions",
+        "tags": [
+          "providers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/providers/{provider_id}/adapter/update": {
+      "post": {
+        "operationId": "updateProviderAdapter",
+        "parameters": [
+          {
+            "description": "CompozyOS provider id",
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderAdapterResponse"
+                }
+              }
+            },
+            "description": "Adapter status after the action"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Provider not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Start an install of the newest adapter release for new sessions",
         "tags": [
           "providers"
         ],
@@ -102673,6 +103162,125 @@
         ]
       }
     },
+    "/api/settings/provider-adapters": {
+      "get": {
+        "operationId": "getSettingsProviderAdapters",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsProviderAdaptersResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Read the managed ACP adapter settings section",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "patch": {
+        "operationId": "updateSettingsProviderAdapters",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsProviderAdaptersUpdateRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsApplyResponse"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid settings payload"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflicting settings change"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Update the managed ACP adapter settings section",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/settings/provider-usage": {
       "get": {
         "operationId": "getSettingsProviderUsage",
@@ -109208,6 +109816,14 @@
             "description": "Include providers resolved for the selected profile",
             "in": "query",
             "name": "include_profile_providers",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include the workspace sessions. The default is true.",
+            "in": "query",
+            "name": "include_sessions",
             "schema": {
               "type": "boolean"
             }

@@ -14,8 +14,18 @@ import (
 func (m *Manager) visitCheckpointSessions(
 	ctx context.Context, blocked *CheckpointResumeFilter, fn func(context.Context, string) error,
 ) error {
+	return m.walkCheckpointSessions(ctx, blocked, nil, fn)
+}
+
+// walkCheckpointSessions serves boot recovery with blocked and a retention pass with sweep.
+func (m *Manager) walkCheckpointSessions(
+	ctx context.Context,
+	blocked *CheckpointResumeFilter,
+	sweep *checkpointSweep,
+	fn func(context.Context, string) error,
+) error {
 	dirs, err := os.ReadDir(m.homePaths.SessionsDir)
-	if blocked == nil && errors.Is(err, os.ErrNotExist) {
+	if sweep != nil && errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
@@ -36,14 +46,18 @@ func (m *Manager) visitCheckpointSessions(
 		if blocked != nil && blocked.blocks(ctx, id) {
 			continue
 		}
-		_, err = os.Stat(store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, id)))
+		sessionDir := filepath.Join(m.homePaths.SessionsDir, id)
+		if sweep.unchanged(id, sessionDir) {
+			continue
+		}
+		_, err = os.Stat(store.SessionDBFile(sessionDir))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err == nil {
 			err = m.visitCheckpointSession(ctx, id, fn)
 		}
-		if err == nil || (blocked == nil && errors.Is(err, ErrSessionNotFound)) {
+		if err == nil || sweep.tolerates(id, err) {
 			continue
 		}
 		// Move and conversation guards can fail before the receipt callback runs.
@@ -85,11 +99,15 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 	defer endSweep()
 	cfg := m.checkpoints.settings.Load()
 	before := m.now().UTC().Add(-cfg.Retention)
-	err := m.visitCheckpointSessions(ctx, nil, func(ctx context.Context, id string) (retErr error) {
+	sweep := &checkpointSweep{
+		owners: owners, known: m.checkpoints.emptySessions, empty: make(map[string]store.SessionFilesStamp),
+	}
+	err := m.walkCheckpointSessions(ctx, nil, sweep, func(ctx context.Context, id string) (retErr error) {
 		if active, ok := m.Get(id); ok && active.CurrentTurnID() != "" {
 			owners.KeepSession(id)
 			return nil
 		}
+		stamp, stamped, stampErr := store.StatSessionFiles(filepath.Join(m.homePaths.SessionsDir, id))
 		var refs []store.SessionCheckpoint
 		err := m.readCheckpoints(ctx, id, func(reader store.CheckpointReader) error {
 			var readErr error
@@ -104,6 +122,9 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 			return err
 		}
 		if len(refs) == 0 {
+			if stamped && stampErr == nil {
+				sweep.recordEmpty(id, stamp)
+			}
 			return nil
 		}
 		for _, row := range refs {
@@ -125,6 +146,7 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 		}
 		return m.releaseCheckpointRefs(ctx, id, released)
 	})
+	m.checkpoints.emptySessions = sweep.empty
 	// Include journal owners even after the source checkpoint or session is gone.
 	if err == nil {
 		err = m.keepRecoveryBaselines(ctx, owners)
