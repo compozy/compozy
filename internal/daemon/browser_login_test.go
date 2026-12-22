@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/workspacedb"
@@ -19,7 +20,18 @@ type loginTestSessions struct {
 	SessionManager
 	wake    monitorWakeManagerStub
 	commits []store.SessionAttentionCommit
+	parents []string
 }
+
+func (s *loginTestSessions) PublishBrowserLoginAttention(_ context.Context, parent *session.Info, _ time.Time) {
+	s.parents = append(s.parents, parent.ID)
+}
+
+type loginTestPage struct{ monitorTestPage }
+
+func (loginTestPage) FenceTakeover(context.Context, uint64) error    { return nil }
+func (loginTestPage) SetAgentTurnActive(context.Context, bool) error { return nil }
+func (loginTestPage) Runtime() browser.RuntimeKind                   { return browser.RuntimeHeadless }
 
 func (s *loginTestSessions) PublishPendingInteractionCommits(commits []store.SessionAttentionCommit, _ func()) bool {
 	s.commits = append(s.commits, commits...)
@@ -273,7 +285,14 @@ func TestBrowserLoginBridge(t *testing.T) {
 			t.Fatal(err)
 		}
 		sessions := &loginTestSessions{
-			wake: monitorWakeManagerStub{status: &session.Info{ID: a.ID, State: session.StateActive}},
+			wake: monitorWakeManagerStub{
+				status: &session.Info{
+					ID:          a.ID,
+					State:       session.StateActive,
+					ProfileID:   a.ProfileID,
+					WorkspaceID: a.WorkspaceID,
+				},
+			},
 		}
 		state := bootState{registry: db, sessions: sessions}
 		var cfg browser.ServiceConfig
@@ -288,7 +307,8 @@ func TestBrowserLoginBridge(t *testing.T) {
 		if err := cfg.Login.Attention.NotifyLogin(ctx, a, r); err != nil {
 			t.Fatal(err)
 		}
-		if len(sessions.commits) != 1 || sessions.commits[0].After.PendingClarifyCount != 1 ||
+		if len(sessions.parents) != 0 || len(sessions.commits) != 1 ||
+			sessions.commits[0].After.PendingClarifyCount != 1 ||
 			sessions.commits[0].Interaction.Payload.Resource != "/browser/brw_login" {
 			t.Fatal("Missing browser attention target.")
 		}
@@ -309,6 +329,156 @@ func TestBrowserLoginBridge(t *testing.T) {
 		}
 		if sessions.wake.calls != 1 || sessions.wake.opts.MessageID != id || sessions.wake.id != a.ID {
 			t.Fatal("The session received an incorrect wake.")
+		}
+	})
+	t.Run("Should relay each child sign-in once even if another question already needs attention", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newDaemonWindowManagerFixture(t)
+		ws := f.workspace.ID
+		const profile = store.DefaultProfileID
+		child := browser.Actor{
+			Kind:          browser.ActorAgent,
+			ID:            "child",
+			WorkspaceID:   ws,
+			ProfileID:     profile,
+			RunID:         "run",
+			RunGeneration: 1,
+		}
+		op := browser.Actor{
+			Kind:        browser.ActorHuman,
+			ID:          "operator",
+			WorkspaceID: ws,
+			ProfileID:   profile,
+			IsOperator:  true,
+		}
+		now := time.Now().UTC()
+		if err := f.database.RegisterSession(ctx, &store.SessionInfo{
+			ID:            child.ID,
+			WorkspaceID:   ws,
+			ProfileID:     profile,
+			AgentName:     "coder",
+			Provider:      "mock",
+			State:         string(session.StateActive),
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.database.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+			SessionID:         child.ID,
+			InteractionID:     "existing",
+			ProviderRequestID: "existing",
+			Kind:              store.PendingInteractionKindClarify,
+			Title:             "Existing question",
+			CreatedAt:         now,
+			Payload:           store.PendingInteractionPayload{Mode: "blocking"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		sessions := &loginTestSessions{}
+		sessions.wake.statusFn = func(_ context.Context, id string) (*session.Info, error) {
+			info := &session.Info{ID: id, ProfileID: profile, WorkspaceID: ws, State: session.StateActive}
+			switch id {
+			case "parent":
+				return info, nil
+			case child.ID:
+				info.Name = "Research"
+				info.PendingClarifyCount = 1
+				info.Lineage = &store.SessionLineage{ParentSessionID: "parent", Kind: store.LineageKindSpawn}
+				return info, nil
+			default:
+				return nil, session.ErrSessionNotFound
+			}
+		}
+		state := &bootState{
+			sessions:          sessions,
+			registry:          f.database,
+			workspaceResolver: f.resolver,
+			logger:            discardLogger(),
+		}
+		pool, err := newTerminalDatabasePool(f.homePaths.HomeDir, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := pool.Close(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		cfg := browser.ServiceConfig{
+			Database: pool.Open,
+			Sessions: browserSessionDirectory{state},
+			OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return loginTestPage{}, nil },
+		}
+		state.configureLogin(&cfg)
+		m := browser.NewService(&cfg)
+		defer func() {
+			if err := m.Shutdown(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		tab, err := m.Open(ctx, op, browser.OpenRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := m.RequestLogin(ctx, child, tab.TabID, browser.LoginRequest{Reason: "Confirm sign-in"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.RequestLogin(ctx, child, tab.TabID, browser.LoginRequest{Reason: "Duplicate"}); err == nil {
+			t.Fatal("accepted duplicate request")
+		}
+		if len(sessions.parents) != 1 || sessions.parents[0] != "parent" || len(sessions.commits) != 1 ||
+			sessions.commits[0].Before.PendingClarifyCount != 1 || sessions.commits[0].After.PendingClarifyCount != 2 {
+			t.Fatalf("parent notifications = %v, commits = %+v", sessions.parents, sessions.commits)
+		}
+		list := func(a browser.Actor, home string) []browser.PendingLogin {
+			t.Helper()
+			page, err := m.ListPendingLogins(ctx, a, browser.LoginListRequest{SessionID: home})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return page.Requests
+		}
+		for _, a := range []browser.Actor{op, child} {
+			requests := list(a, "parent")
+			if len(requests) != 1 || requests[0].ID != r.ID ||
+				requests[0].Agent != (browser.AgentRef{SessionID: child.ID, Label: "Research"}) ||
+				requests[0].Reason != r.Reason ||
+				requests[0].HomeSessionID != "parent" ||
+				requests[0].Tab.TabID != tab.TabID ||
+				requests[0].Tab.HomeSessionID != "" {
+				t.Fatalf("pending requests = %+v", requests)
+			}
+		}
+		other := child
+		other.ID = "other"
+		ext := child
+		ext.Kind = browser.ActorExtension
+		if len(list(other, "parent")) != 0 || len(list(ext, "parent")) != 0 || len(list(op, child.ID)) != 0 ||
+			len(list(op, "")) != 0 {
+			t.Fatal("request escaped its owner or home")
+		}
+		app := child
+		app.Kind = browser.ActorApp
+		app.AppAllowed = true
+		if _, err := m.ListPendingLogins(ctx, app, browser.LoginListRequest{SessionID: "parent"}); err == nil {
+			t.Fatal("app could list pending requests")
+		}
+		if _, err := m.ResolveLogin(
+			ctx,
+			op,
+			tab.TabID,
+			r.ID,
+			browser.LoginResolution{Outcome: "canceled"},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if len(list(op, "parent")) != 0 || len(sessions.parents) != 1 || len(sessions.commits) != 2 ||
+			sessions.commits[1].Interaction.SessionID != child.ID || sessions.commits[1].After.PendingClarifyCount != 1 {
+			t.Fatal("the answer changed the parent or the unrelated question")
 		}
 	})
 	t.Run("Should isolate grants and revoke them on secret deletion", func(t *testing.T) {

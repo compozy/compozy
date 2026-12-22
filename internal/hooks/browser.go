@@ -84,7 +84,7 @@ func matchBrowser(m HookMatcher, p BrowserPayload) bool {
 func (p BrowserPayload) scrub(event HookEvent) BrowserPayload {
 	p.Event = event
 	keepPath := event == HookBrowserPreNavigate && !p.VaultTainted
-	p.URL = scrubURL(p.URL, false)
+	p.URL = scrubURL(p.URL, keepPath)
 	p.FromURL = scrubURL(p.FromURL, keepPath)
 	p.ToURL = scrubURL(p.ToURL, keepPath)
 	return p

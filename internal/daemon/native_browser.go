@@ -48,7 +48,8 @@ func browserToolFailure(err error, phase string, mutating bool) *browser.Error {
 		retry = true
 	case browser.ErrorCodeDisabled, browser.ErrorCodeInvalidRequest, browser.ErrorCodePermissionDenied,
 		browser.ErrorCodeControlAgentConflict, browser.ErrorCodeControlHuman, browser.ErrorCodeLoginRequestPending,
-		browser.ErrorCodeAnnotating, browser.ErrorCodeDevToolsOpen, browser.ErrorCodeTabNotFound, browser.ErrorCodeTabNotReopenable,
+		browser.ErrorCodeAnnotating, browser.ErrorCodeDevToolsOpen, browser.ErrorCodeTabNotFound,
+		browser.ErrorCodeTabNotReopenable,
 		browser.ErrorCodeTabLimitReached, browser.ErrorCodeNoFileChooser,
 		browser.ErrorCodeProfileRuntimeConflict, browser.ErrorCodeSecretOriginMismatch:
 		committed = false

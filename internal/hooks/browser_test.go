@@ -102,7 +102,7 @@ func TestBrowserHooks(t *testing.T) {
 				t.Fatalf("policy = %+v", p)
 			}
 			got, err := h.DispatchBrowserPreNavigate(t.Context(), payload)
-			if err != nil || got.URL != "https://example.org" || calls != 2 {
+			if err != nil || got.URL != "https://example.org/path" || calls != 2 {
 				t.Fatalf("navigation = %+v, calls = %d, error = %v", got, calls, err)
 			}
 		})
@@ -117,12 +117,13 @@ func TestBrowserHooks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			from, to := "https://source.example", "https://target.example:8443"
+			legacy, from, to := "https://example.org", "https://source.example", "https://target.example:8443"
 			if !tainted {
+				legacy += "/path"
 				from += "/a%2Fb"
 				to += "/next"
 			}
-			if got.URL != "https://example.org" || got.FromURL != from || got.ToURL != to ||
+			if got.URL != legacy || got.FromURL != from || got.ToURL != to ||
 				got.Actor != request.Actor || !got.IsRedirect {
 				t.Fatalf("navigation (tainted = %t) = %+v", tainted, got)
 			}
