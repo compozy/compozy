@@ -138,6 +138,37 @@ export function browserOpenTarget(
   };
 }
 
+/** Whether a route names a page and not the session of its Browser. The daemon finds that Browser. */
+export function isBrowserPageLink(route: OsWindowRoute): boolean {
+  return matchBrowserInstance(route.pathname) !== null && browserRouteSession(route) === "";
+}
+
+/**
+ * The window that shows the page of `link`, in whichever Browser of the same project and computer.
+ * With more than one, the focused window comes first, then the one this client asked for.
+ */
+export function browserPageWindow(
+  state: { windows: Readonly<Record<string, OsWindow>>; focusedId: string | null },
+  partition: string | null,
+  link: OsWindowRoute,
+  requestedId: string
+): string | null {
+  const asked = browserRouteHome(link, partition);
+  if (asked === null) return null;
+  const owner = browserHomeKey({ ...asked, sessionId: "" });
+  const showing = Object.values(state.windows).flatMap(({ app, id, route }) => {
+    if (app !== "browser" || route.pathname !== link.pathname) return [];
+    const home = browserRouteHome(route, partition);
+    return home !== null && browserHomeKey({ ...home, sessionId: "" }) === owner ? [id] : [];
+  });
+  return (
+    showing.find(id => id === state.focusedId) ??
+    showing.find(id => id === requestedId) ??
+    showing[0] ??
+    null
+  );
+}
+
 /** The windows that show a Browser on the desktop of `partition`. More than one is an old layout. */
 export function browserHomeWindows(
   windows: Readonly<Record<string, OsWindow>>,
