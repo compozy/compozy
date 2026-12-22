@@ -24,7 +24,7 @@ Integrated Browser · S3 · US-011 · E2E-007
 3. Select **Take control**. Verify the drag stops and the agent receives `browser_control_lost`.
    Check that the control strip names the paused session.
    Verify a second session can read the page but cannot send input.
-4. Select **Hand back**. Confirm the owner becomes unclaimed.
+4. Select **Return to agent**. Confirm the owner becomes unclaimed.
 5. Have the agent obtain fresh references and perform one new action. Verify only that action reaches the page.
 6. Open a free page. Move the pointer, then press once. Only the press can take control.
 7. Repeat with **Take control** while an agent drives. Verify the page receives keyboard focus.
@@ -44,7 +44,7 @@ Integrated Browser · S3 · US-011 · E2E-007
 19. Verify the page stays unfocused. Confirm the field value, scroll position and event counts remain unchanged.
 20. Select **Take control**. Verify the operator owns the tab and the page regains keyboard focus.
 21. Verify the page receives no queued events. Type one character in the field and verify it appears exactly once.
-22. Select **Hand back**. Verify the tab remains unclaimed as the pointer moves.
+22. Select **Return to agent**. Verify the tab remains unclaimed as the pointer moves.
 23. Press the button once. Verify the operator gains control and the page registers exactly one press.
 24. Select **More**, then **Release control**. Verify the tab has no owner and the paused viewer received no image frames.
 25. Record the owner, `can_drive` and `driving`. Switch to another tab and verify the hidden tab's viewer disconnects.
@@ -55,6 +55,6 @@ Integrated Browser · S3 · US-011 · E2E-007
 30. When the agent wins, verify that its next action succeeds without a reload or another control request.
 31. With an empty session cache, delay the driver's session response. Select **Take control** before the response arrives.
 32. Deliver the response. Verify that the paused banner shows the session title without a second request.
-33. Repeat and select **Hand back** before the response arrives. Verify that the paused banner stays hidden.
+33. Repeat and select **Return to agent** before the response arrives. Verify that the paused banner stays hidden.
 
 2026-12-19 · Local scope. The operator took and released control. TestFenceTakeover covered stale input. No concurrent agent drag.
