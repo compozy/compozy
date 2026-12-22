@@ -5,8 +5,7 @@ import { useAgentIdentityView } from "@/systems/agent";
 import { BrowserNeedsYouCard, type BrowserScope } from "@/systems/browser";
 import { useProfileReadScopeParams } from "@/systems/profiles";
 import type { SessionPayload, SessionPendingInteraction } from "@/systems/session";
-import { useOpenSessionBrowser } from "@/systems/session/hooks/use-open-session-browser";
-import { useSessionPendingSignIns } from "@/systems/session/hooks/use-session-pending-sign-ins";
+import { useOpenSessionBrowser, useSessionPendingSignIns } from "@/systems/session/browser";
 
 /**
  * A browser sign-in of a bound session. The daemon publishes it with the clarification kind, but

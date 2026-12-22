@@ -2,12 +2,10 @@ import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/
 import {
   GLOBAL_DESKTOP_WORKSPACE_ID,
   USER_SCOPE_SELECTOR,
-} from "@/systems/workspace/lib/destination";
-import {
   itemBindingSearch,
   WINDOW_BINDING_SEARCH_KEY,
   windowDataScope,
-} from "@/systems/workspace/lib/window-data-scope";
+} from "@/systems/workspace/scope";
 
 import { shownPage } from "../stores/browser-windows-store";
 import { matchBrowserInstance, resolveAppDescriptorForPath } from "./app-catalog";
