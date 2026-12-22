@@ -10,6 +10,7 @@ import { BrowserApiError } from "../../adapters/browser-http";
 import type { BrowserJournalEntry } from "../../types";
 import { journalTitle } from "../browser-journal-rows";
 import { journalFixture } from "../../mocks/browser-journal";
+import { browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import { BrowserJournalPage } from "../browser-journal-page";
 import { JournalCustomRange } from "../browser-journal-time";
 import { BrowserWorkspaceJournal } from "../browser-workspace-journal";
@@ -35,7 +36,7 @@ const row: BrowserJournalEntry = {
 function journal(readOnly = false, artifactId = "", facetError?: Error) {
   journalLayout();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
+  vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
   const counts = {
     tabs: [
       { value: "closed", label: "Checkout · shop.example", count: 47 },
