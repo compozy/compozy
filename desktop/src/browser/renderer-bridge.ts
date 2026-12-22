@@ -1,5 +1,7 @@
 import type { IpcRenderer } from "electron";
 
+import { validBrowserKeymap, validBrowserPress, type BrowserChord } from "./browser-keymap";
+
 const channels = [
   "open_tab",
   "release",
@@ -103,6 +105,7 @@ function validEvent(
     case "popup":
       return typeof value.url === "string" && /^https?:\/\//iu.test(value.url);
     case "shortcut":
+      if (value.code !== undefined) return validBrowserPress(value);
       return isBrowserShortcut(value.key) && typeof value.meta === "boolean";
     case "crash":
       return typeof value.exhausted === "boolean" && Number.isSafeInteger(value.delay);
@@ -152,6 +155,11 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
       if (!validBrowserID(tab) || typeof fill !== "boolean" || !validBrowserZoom(zoom))
         throw new TypeError("Invalid browser viewport.");
       await ipc.invoke("browser:display", tab, fill, zoom);
+    },
+    /** The keys of the web shell, which a page of this window does not get or gets first. */
+    async setKeymap(keymap: BrowserChord[]): Promise<void> {
+      if (!validBrowserKeymap(keymap)) throw new TypeError("Invalid browser keymap.");
+      await ipc.invoke("browser:keymap", keymap);
     },
     async showDownload(id: string): Promise<void> {
       if (!validBrowserID(id)) throw new TypeError("Invalid download.");

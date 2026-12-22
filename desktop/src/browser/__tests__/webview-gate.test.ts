@@ -54,7 +54,7 @@ describe("validateWebviewAttach", () => {
       contextIsolation: true,
       webSecurity: true,
       nodeIntegration: false,
-      nodeIntegrationInSubFrames: false,
+      nodeIntegrationInSubFrames: true,
       webviewTag: false,
     });
     expect(prefs.additionalArguments).toBeUndefined();
@@ -308,6 +308,9 @@ describe("product webview gate", () => {
     expect(() => f.toggle(f.event, "../tab")).toThrow("denied");
     expect(() => f.pick(child, approved.tab_id, "pick")).toThrow("denied");
     expect(() => f.pick(f.event, "../tab", "pick")).toThrow("denied");
+    const keymap = f.handlers.get("browser:keymap")!;
+    expect(() => keymap(child, [])).toThrow("denied");
+    expect(() => keymap(f.event, [{ code: "KeyK" }])).toThrow("denied");
     expect(() => f.pick(f.event, approved.tab_id, "../pick")).toThrow("denied");
     expect(() => f.pick(f.event, approved.tab_id, null)).toThrow("unavailable");
     expect(() => f.toggle(f.event, approved.tab_id)).toThrow("unavailable");
@@ -331,6 +334,27 @@ describe("product webview gate", () => {
     expect(f.connect.mock.calls[0]![1].aborted).toBe(true);
     expect(f.stream.destroyed).toBe(true);
     expect(f.guest.close).toHaveBeenCalledOnce();
+  });
+
+  it("takes the keys of the current product document from a page of this window", async () => {
+    const f = await attachedGate();
+    const chord = { alt: false, control: true, meta: false, shift: false, code: "KeyJ" };
+    f.handlers.get("browser:keymap")!(f.event, [{ ...chord, page: false }]);
+    const press = () => {
+      const event = { preventDefault: vi.fn() };
+      f.guest.emit("before-input-event", event, { type: "keyDown", ...chord, key: "j" });
+      return event.preventDefault.mock.calls.length > 0;
+    };
+    expect(press()).toBe(true);
+    expect(f.product.send).toHaveBeenLastCalledWith("browser:shortcut", {
+      ...chord,
+      key: "j",
+      tab_id: approved.tab_id,
+    });
+    f.product.send.mockClear();
+    f.navigate();
+    press();
+    expect(f.product.send).not.toHaveBeenCalled();
   });
 
   it("rejects foreign senders, replaced nonces and expired grants without connecting twice", async () => {

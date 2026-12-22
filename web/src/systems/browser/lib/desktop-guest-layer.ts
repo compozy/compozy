@@ -65,6 +65,23 @@ class DesktopGuest {
       subscribeToBrowser(bridge, id, "shortcut", data => {
         if (this.#stage.inert || typeof data.key !== "string" || typeof data.meta !== "boolean")
           return;
+        if (typeof data.code === "string") {
+          // The shell's listeners are on the document and on the window.
+          (this.#stage.querySelector("webview") ?? document.body).dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: data.key,
+              code: data.code,
+              altKey: data.alt === true,
+              ctrlKey: data.control === true,
+              metaKey: data.meta,
+              shiftKey: data.shift === true,
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+          return;
+        }
+        // An app without a keymap sends the key alone.
         window.dispatchEvent(
           new KeyboardEvent("keydown", {
             key: data.key,

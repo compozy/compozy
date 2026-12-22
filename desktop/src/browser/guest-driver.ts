@@ -1,5 +1,7 @@
 import { GuestActivity } from "./guest-activity";
+import type { BrowserChord } from "./browser-keymap";
 import { GuestInput } from "./guest-input";
+import { GuestShortcuts } from "./guest-shortcuts";
 import type { WebContents } from "electron";
 
 export interface Command {
@@ -21,6 +23,13 @@ const networkMetadataOnly = {
   maxResourceBufferSize: 0,
   maxPostDataSize: 0,
 };
+
+export interface GuestOptions {
+  /** Set when the daemon understands `input_activity`. */
+  reportsInput?: boolean;
+  /** The keys that the web shell uses now. */
+  keymap?: () => readonly BrowserChord[] | undefined;
+}
 
 type Emit = (type: string, data?: Record<string, unknown>) => void;
 
@@ -63,6 +72,7 @@ export class GuestDriver {
   #closed = false;
   readonly #input: GuestInput;
   readonly #activity: GuestActivity | undefined;
+  readonly #shortcuts: GuestShortcuts;
   #toolsRevision = 0;
   #inspecting = false;
   #navigating: string | undefined = "";
@@ -74,8 +84,7 @@ export class GuestDriver {
   #zoom: number | undefined;
   #lastMetrics: Record<string, unknown> | undefined;
 
-  /** `reportsInput` is set when the daemon understands `input_activity`. */
-  constructor(guest: WebContents, emit: Emit, reportsInput = false) {
+  constructor(guest: WebContents, emit: Emit, { reportsInput, keymap }: GuestOptions = {}) {
     this.#guest = guest;
     this.#emit = emit;
     if (reportsInput) this.#activity = new GuestActivity(emit);
@@ -106,18 +115,25 @@ export class GuestDriver {
       this.#inspecting = false;
       void this.#restoreDebugger(++this.#toolsRevision);
     });
-    this.#input = new GuestInput(
-      guest,
-      () =>
+    const shortcut = (press: object) => {
+      if (!this.#closed) emit("shortcut", { ...press });
+    };
+    this.#shortcuts = new GuestShortcuts(guest, shortcut);
+    this.#input = new GuestInput(guest, {
+      locked: () =>
         this.#closed ||
         this.#agentActive ||
         (this.#draining && !this.#awaitingFence && !this.#humanActive),
-      press => this.#draining || (press && this.#humanInput()),
-      (key, meta) => {
-        if (!this.#closed) emit("shortcut", { key, meta });
+      blocked: press => this.#draining || (press && this.#humanInput()),
+      keymap: () => keymap?.(),
+      shortcut,
+      delivered: (typed, offered) => {
+        this.#activity?.input(this.#epoch, typed);
+        // Later input of the operator ends the wait for an earlier key.
+        if (offered) this.#shortcuts.expect(offered);
+        else this.#shortcuts.cancel();
       },
-      typed => this.#activity?.input(this.#epoch, typed)
-    );
+    });
     guest.on("did-navigate", () => {
       if (this.#closed || this.#zoom === undefined) return;
       guest.setZoomFactor(this.#zoom);
@@ -282,6 +298,7 @@ export class GuestDriver {
   setAgentActive(active: boolean, human = false): void {
     this.#agentActive = active;
     this.#humanActive = human && !active;
+    if (active) this.#shortcuts.cancel();
     if (active && this.#awaitingFence) {
       this.#awaitingFence = false;
       this.#draining = false;
@@ -467,6 +484,7 @@ export class GuestDriver {
     if (this.#closed) return;
     this.#closed = true;
     this.#activity?.close();
+    this.#shortcuts.cancel();
     this.#emit("detached", { reason });
     if (!this.#guest.isDestroyed()) {
       if (this.#guest.debugger.isAttached()) this.#guest.debugger.detach();

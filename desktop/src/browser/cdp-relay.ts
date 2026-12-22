@@ -6,6 +6,7 @@ import { app, dialog, session, type BrowserWindow, type WebContents } from "elec
 
 import { BrowserSession, PartitionGrants, partitionHash } from "./browser-session";
 import { webviewCrashRecovery } from "./compositor-nudge";
+import { browserKeymap } from "./browser-keymap";
 import { GuestDriver, type Command } from "./guest-driver";
 import { saveBrowserDownload } from "./native-download";
 import { NavigationGuard, type NavigationPolicy } from "./navigation";
@@ -216,7 +217,7 @@ export class CdpRelay {
           this.#product.mainFrame.origin === this.#origin &&
           contents.isFocused()
         )
-          this.#product.send("browser:shortcut", { tab_id, key: data?.key, meta: data?.meta });
+          this.#product.send("browser:shortcut", { ...data, tab_id });
         return;
       }
       if (type === "detached") this.#guests.delete(tab_id);
@@ -276,7 +277,10 @@ export class CdpRelay {
           else contents.close();
         }
       );
-      const driver = new GuestDriver(contents, emit, this.#capabilities.has("input_activity"));
+      const driver = new GuestDriver(contents, emit, {
+        reportsInput: this.#capabilities.has("input_activity"),
+        keymap: () => browserKeymap(this.#product),
+      });
       this.#guests.set(tab_id, { driver, grant, contents, window });
       contents.once("destroyed", () => driver.close("crashed"));
       contents.once("render-process-gone", () => {

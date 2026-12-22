@@ -4,6 +4,7 @@ import type { BrowserWindow, WebContents, WebPreferences } from "electron";
 
 import { isProductMainFrame } from "../product/product-bridge-controller";
 import { desktopClientID, openBrowserTransport, type DesktopCapability } from "./uds-transport";
+import { setBrowserKeymap, validBrowserKeymap } from "./browser-keymap";
 import { validBrowserID, validBrowserZoom } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
 import { showBrowserDownload } from "./native-download";
@@ -72,7 +73,9 @@ export function validateWebviewAttach(
     sandbox: true,
     contextIsolation: true,
     nodeIntegration: false,
-    nodeIntegrationInSubFrames: false,
+    // With the sandbox and context isolation, this loads the guest preload in each frame and gives
+    // the page no Node API. A key can go to a frame, so each frame must report it.
+    nodeIntegrationInSubFrames: true,
     nodeIntegrationInWorker: false,
     webSecurity: true,
     webviewTag: false,
@@ -226,6 +229,11 @@ export function installWebviewGate(
       await relay.setDisplay(window, tab, fill, zoom);
     }
   );
+  product.ipc.handle("browser:keymap", (event, keymap: unknown) => {
+    if (!isProductMainFrame(event, { window, origin }) || !validBrowserKeymap(keymap))
+      throw new Error("Browser keymap denied.");
+    setBrowserKeymap(product, keymap);
+  });
   product.ipc.handle("browser:show-download", (event, id: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(id))
       throw new Error("Browser download access denied.");
@@ -315,6 +323,7 @@ export function installWebviewGate(
   product.on("did-start-navigation", event => {
     if (event.isMainFrame && !event.isSameDocument) {
       for (const cancel of picks.values()) cancel();
+      setBrowserKeymap(product, null);
       generation++;
       pending.clear();
       attaching = undefined;
