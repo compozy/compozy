@@ -70,6 +70,29 @@ test.afterEach(async () => {
   await site.close();
 });
 
+/** The letters of a one-line text that are on screen, without the letters under its ellipsis. */
+function visibleLetters(element: Element): number {
+  let box: Element = element;
+  while (getComputedStyle(box).textOverflow !== "ellipsis" && box.parentElement) {
+    box = box.parentElement;
+  }
+  const pen = document.createElement("canvas").getContext("2d");
+  const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+  if (!pen || !text) throw new Error("The title has no text to measure.");
+  pen.font = getComputedStyle(element).font;
+  const cut = box.scrollWidth > box.clientWidth ? pen.measureText("…").width : 0;
+  const end = box.getBoundingClientRect().right - cut;
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const { length } = range.toString();
+  for (let index = 0; index < length; index += 1) {
+    range.setStart(text, index);
+    range.setEnd(text, index + 1);
+    if (range.getBoundingClientRect().right > end + 0.5) return index;
+  }
+  return length;
+}
+
 const address = (browser: Locator) => browser.getByRole("combobox", { name: "Address" });
 
 async function openSession(page: Page, runtime: BrowserRuntime, agent: string, id: string) {
@@ -387,12 +410,12 @@ test.describe("Browser steps", () => {
     await unfoldSteps();
     await walk.observe(
       "13 narrow window",
-      "At 390 px the title stays readable, and the host is absent or has more than one letter.",
+      "At 390 px the title shows 10 letters or more, and the host is absent or has more than one letter.",
       appPage,
       async () => {
         const title = opened.getByText(report, { exact: true }).first();
         await expect(title).toBeVisible();
-        expect((await title.boundingBox())?.width).toBeGreaterThanOrEqual(100);
+        expect(await title.evaluate(visibleLetters)).toBeGreaterThanOrEqual(10);
         const place = opened.getByText(host, { exact: true });
         if (await place.isVisible()) {
           expect((await place.boundingBox())?.width).toBeGreaterThanOrEqual(56);
