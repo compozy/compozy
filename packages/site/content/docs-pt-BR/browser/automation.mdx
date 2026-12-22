@@ -28,6 +28,7 @@ Consulte `dropped_before_seq` para identificar lacunas.
 
 Você pode exportar os [registros do Histórico](/docs/browser#review-the-workspace-journal) depois de fechar uma aba persistente.
 A CLI aceita filtros por aba, sessão, tipo de evento e período.
+Para filtrar por `q`, `actor_kind` ou `outcome`, use a ferramenta ou a API do Histórico.
 Os formatos `markdown-zip` e `json-zip` incluem links relativos para arquivos PNG em `assets/`.
 Abas anônimas não permitem salvar capturas de tela nem exportar o Histórico.
 
@@ -74,13 +75,23 @@ compozy browser reopen --session sess-1a90
 Sem `--session`, a lista inclui todos os Navegadores do workspace. Use `--session=` para selecionar apenas o Navegador do workspace.
 Uma sessão filha seleciona o Navegador da sessão principal na lista. Use `--creator-session-id` para filtrar pelo agente que abriu a aba.
 Use `--group` com `--session`. Os filtros se aplicam antes da paginação.
-O estado `dormant` no JSON corresponde ao filtro `--state asleep`. Uma operação que precisa da página reativa a aba.
+O estado `dormant` no JSON corresponde ao filtro `--state asleep`. Listar as abas mantém a suspensão.
+`compozy browser get "$TAB_ID"` reativa a aba selecionada.
+
+Com `open --reuse-existing`, o Navegador procura primeiro nas abas que você abriu.
+Depois, procura nas outras abas do mesmo Navegador e, por fim, nas demais abas do workspace.
+Em cada conjunto, as abas ativas têm prioridade. Se a aba escolhida estiver suspensa, o Navegador a reativa.
+Adicione `--reveal` para solicitar a exibição da página, mesmo quando o Navegador reutiliza uma aba.
 
 - Dentro de uma sessão de agente, `--mine` seleciona as abas que essa sessão abriu. Fora dela, a CLI retorna o código 2.
 - Para fechar abas, especifique IDs, `--mine` ou a sessão principal. A operação em lote recusa IDs de sessões filhas.
 - Se alguma aba continuar aberta por erro, a CLI mostra cada falha e retorna o código 1.
-- Use `--after=` para mover a aba ao início do grupo. Outra posição exige o ID de uma aba aberta do mesmo grupo.
+- Use `--after=` para mover a aba ao início do grupo. Para outra posição, informe uma aba aberta do mesmo grupo e Navegador.
+- Use `--pinned=false` para desafixar uma aba ou `--muted=false` para permitir o som.
 - Use `compozy browser reopen "$TAB_ID"` para recuperar uma aba específica. Sem argumentos, o comando recupera a última aba disponível do Navegador do workspace.
+
+A reabertura retorna o mesmo `tab_id` com um novo valor de `life` e `state: "dormant"`.
+A próxima solicitação que precisar da página vai carregá-la novamente. Obtenha um novo snapshot antes de agir.
 
 ## Sincronize a lista por HTTP ou UDS
 
@@ -91,8 +102,13 @@ Um `reset` invalida o cursor. Aguarde o próximo `ready`. O stream não repete e
 
 Para repetir um fechamento com segurança, use `DELETE /api/workspaces/{workspace_id}/browsers/{tab_id}?life=1`. Substitua `1` pelo valor de `life` da lista.
 Para várias abas, envie pares de `tab_id` e `life` em `tabs` para `POST /api/workspaces/{workspace_id}/browser-close`.
-Uma aba reaberta continua aberta. A resposta individual contém `closed: false`. A resposta em lote inclui `reason: "reopened"` em `failed`.
-Se perder a resposta de outro seletor, releia a lista antes de repetir a solicitação.
+Se o valor de `life` for anterior à reabertura, a aba continua aberta. A resposta individual contém `closed: false`.
+A resposta em lote inclui `reason: "reopened"` em `failed`.
+Clientes antigos ainda podem fechar uma aba só pelo ID. Sem `life`, a solicitação fecha a aba que usa esse ID no momento.
+Se perder a resposta, releia a lista antes de repetir a solicitação.
+
+Para consultar logins pendentes, `GET /api/workspaces/{workspace_id}/browser-login-requests` exige `session_id`.
+Informe o ID da sessão ou use `?session_id=` para o Navegador do workspace.
 
 ## Ferramentas nativas
 
@@ -125,8 +141,10 @@ Confira `ActResult.human_action_required` após cada chamada de `compozy__browse
 Se a flag for verdadeira, pare de enviar comandos e peça ao operador que resolva a caixa de diálogo ou o pop-up.
 
 - **Caixa de diálogo.** A ação retorna `ok: false` e `dialog_pending: true`. Leia `pending_dialog` com `compozy__browser_get`.
-- **Pop-up.** A ação pode ter sucesso e abrir outra aba. Uma aba headless pode retornar `popup_tab_id` assim que o Navegador registrar a nova aba.
+- **Pop-up.** Um clique do agente pode abrir uma aba em segundo plano sem confirmação. Uma aba headless pode retornar `popup_tab_id` assim que o Navegador registrar a nova aba.
   Use esse ID com `compozy__browser_get`. Se o ID estiver ausente, use `compozy__browser_list` para localizar a aba.
+
+Se uma ação do agente iniciar um download em uma página transmitida, o operador deve selecionar **Salvar** em **Downloads**.
 
 Depois que o operador responder, confira a aba e obtenha um novo snapshot. Não repita a ação original automaticamente.
 
@@ -179,6 +197,9 @@ A ação pode já ter alterado a página. Confira a aba e o Histórico dela ante
 | `browser_disabled`, `permission_denied`, `browser_operator_only`                  | Confira a disponibilidade do Navegador, a sessão ativa e as permissões do operador.                                        |
 | `invalid_request`                                                                 | Compare os dados de entrada com o descritor da ferramenta.                                                                 |
 | `browser_timeout`, `browser_failed`                                               | Inspecione a página e as flags de nova tentativa. O tempo limite pode expirar depois que a ação já surtiu efeito.          |
+
+Se receber `browser_desktop_unavailable`, confira `cause`. Para `app_outdated`, peça ao operador que atualize o app de desktop.
+Outro perfil do navegador tem logins separados. Confirme a troca com o operador.
 
 ## Localize e exporte registros do Histórico
 
@@ -258,6 +279,7 @@ Declare cada método no manifesto da [extensão](/docs/extensions). O CompozyOS 
 Um método não declarado retorna `capability_denied` (JSON-RPC `-32001`). Extensões não podem avaliar JavaScript, mudar o controle ou o runtime, gerenciar perfis do navegador ou políticas do Vault nem resolver solicitações de login.
 
 Em `browser/list` e `browser/close`, `mine: true` seleciona apenas as abas que a mesma extensão abriu.
+Em Go, use `HostAPIBrowserCloseContract` para um `tab_id`. Para `mine: true`, use `HostAPIBrowserCloseMineContract` e confira `closed` e `failed`.
 
 ## Acesso de apps
 
