@@ -273,16 +273,11 @@ func (m *Manager) SaveScreenshot(ctx context.Context, a Actor, id string) (SaveS
 			"Private tabs cannot save screenshots.",
 		)
 	}
-	var out SaveScreenshotResult
-	err = t.control.Mutate(ctx, a, func(ctx context.Context, _ uint64) error {
-		data, err := t.capture(ctx, 0)
-		if err != nil {
-			return err
-		}
-		out, err = m.storeMedia(ctx, a, id, "screenshot", "", "image/png", bytes.NewReader(data))
-		return err
-	})
-	return out, err
+	data, err := t.capture(ctx, 0)
+	if err != nil {
+		return SaveScreenshotResult{}, err
+	}
+	return m.storeMedia(ctx, a, id, "screenshot", "", "image/png", bytes.NewReader(data))
 }
 
 func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (ArtifactHandle, error) {

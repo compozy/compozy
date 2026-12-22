@@ -309,6 +309,33 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 
 func TestBrowserDesktopTransport(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse agent opens on an old app and preserve the old operator frame", func(t *testing.T) {
+		t.Parallel()
+		s := &browserRelaySession{tabs: make(map[relayPage]*browserRelayBinding)}
+		d := &browserDesktop{sessions: map[string]*browserRelaySession{"alpha": s}}
+		tab := browser.DesktopTab{AgentOpen: true, ProfileID: "alpha", ID: "page", Incarnation: 5,
+			Viewport: browser.Viewport{Mode: "fill", Width: 1650, Height: 1000}}
+		_, err := d.Open(t.Context(), tab)
+		var detail *browser.Error
+		if !errors.As(err, &detail) || detail.Code != browser.ErrorCodeDesktopUnavailable ||
+			detail.Cause != "app_outdated" ||
+			len(s.tabs) != 0 {
+			t.Fatalf("Legacy open = %v, bindings = %d", err, len(s.tabs))
+		}
+		tab.AgentOpen = false
+		b := &browserRelayBinding{tab: tab, generation: 5}
+		if frame := s.openTab(b); frame.Width != 0 || frame.Height != 0 {
+			t.Fatal("An old app received a viewport.")
+		}
+		s.cfg.Capabilities = []string{"background_guest"}
+		if frame := s.openTab(b); frame.Width != 1280 || frame.Height != 720 {
+			t.Fatalf("Hidden viewport = %+v", frame)
+		}
+		b.tab.Viewport = browser.Viewport{Mode: "freeform", Width: 390, Height: 844}
+		if frame := s.openTab(b); frame.Width != 390 || frame.Height != 844 {
+			t.Fatalf("Explicit viewport = %+v", frame)
+		}
+	})
 	t.Run("Should send scoped purges and bind the guest to the daemon partition", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -370,6 +397,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		var writer atomic.Pointer[browser.ActorKind]
 		writer.Store(new(browser.ActorAgent))
 		tab := browser.DesktopTab{
+			Incarnation: 101,
 			ID:          "test",
 			ProfileID:   "alpha",
 			WorkspaceID: "team",
@@ -398,7 +426,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		}
 		open := next("open_tab")
 		if open.TabID != tab.ID || open.WorkspaceID != tab.WorkspaceID || open.ProductWCID != 17 ||
-			open.DriverGen == 0 {
+			open.DriverGen != tab.Incarnation || open.Width != 0 || open.Height != 0 {
 			t.Fatal("The relay lost the product binding.")
 		}
 		open.Type = "authorize_tab_req"
@@ -431,6 +459,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		}
 		pending := tab
 		pending.ID = "pending"
+		pending.Incarnation++
 		attach, abort := context.WithCancel(ctx)
 		defer abort()
 		workers.Go(func() { driver, err := desktop.Open(attach, pending); result <- opened{driver, err} })

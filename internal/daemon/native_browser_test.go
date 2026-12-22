@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -117,4 +118,40 @@ func TestNativeBrowser(t *testing.T) {
 			t.Fatalf("missing descriptors: %v", want)
 		}
 	})
+}
+
+type browserWaitNativeService struct {
+	core.BrowserService
+	request browser.WaitRequest
+}
+
+func (s *browserWaitNativeService) Execute(_ context.Context, a browser.Actor, op, id string, raw []byte) (any, error) {
+	if op != "wait" || id != "brw_test" || a.WorkspaceID != "workspace" {
+		return nil, errors.New("incorrect browser wait target")
+	}
+	if err := json.Unmarshal(raw, &s.request); err != nil {
+		return nil, err
+	}
+	return browser.WaitResult{TabID: id, Matched: false, Condition: "control_available"}, nil
+}
+
+func TestBrowserWaitNative(t *testing.T) {
+	t.Parallel()
+	s := new(browserWaitNativeService)
+	n := &daemonNativeTools{deps: &daemonNativeToolsDeps{Browser: func() core.BrowserService { return s }}}
+	scope := toolspkg.Scope{Operator: true, ProfileID: "profile", WorkspaceID: "workspace"}
+	req := toolspkg.CallRequest{ToolID: toolspkg.ToolIDBrowserWait,
+		Input: json.RawMessage(`{"tab_id":"brw_test","control_available":true,"timeout_ms":25}`)}
+	got, err := n.browserCall(t.Context(), scope, req)
+	if err != nil || !s.request.ControlAvailable || s.request.TimeoutMS != 25 {
+		t.Fatalf("Wait call = %+v, error = %v", s.request, err)
+	}
+	var result map[string]any
+	if err := json.Unmarshal(
+		got.Structured,
+		&result,
+	); err != nil || result["matched"] != false ||
+		result["condition"] != "control_available" {
+		t.Fatalf("Wait result = %s, error = %v", got.Structured, err)
+	}
 }

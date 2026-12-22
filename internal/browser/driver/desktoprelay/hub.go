@@ -34,6 +34,13 @@ type TabBinding struct {
 	DriverGen        uint64
 }
 
+type pageKey struct {
+	tab string
+	gen uint64
+}
+
+func (b TabBinding) key() pageKey { return pageKey{b.TabID, b.DriverGen} }
+
 type authorization struct {
 	binding TabBinding
 	nonce   string
@@ -73,8 +80,8 @@ type Relay struct {
 	retries                 map[string]context.CancelFunc
 	retryWG                 sync.WaitGroup
 	retryDelay, sendTimeout time.Duration
-	bindings                map[string]authorization
-	drivers                 map[string]*Driver
+	bindings                map[pageKey]authorization
+	drivers                 map[pageKey]*Driver
 	lastGen                 map[string]uint64
 }
 
@@ -118,8 +125,8 @@ func (h *Hub) Connect(
 		completed:   make(map[string]struct{}),
 		retryDelay:  h.PurgeRetryDelay,
 		sendTimeout: h.PurgeSendTimeout,
-		bindings:    make(map[string]authorization),
-		drivers:     make(map[string]*Driver),
+		bindings:    make(map[pageKey]authorization),
+		drivers:     make(map[pageKey]*Driver),
 		lastGen:     make(map[string]uint64),
 	}
 	if r.retryDelay <= 0 {
@@ -192,10 +199,10 @@ func (r *Relay) Register(b TabBinding) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || b.TabID == "" || b.Partition == "" || b.ProductWCID <= 0 || b.DriverGen <= r.lastGen[b.TabID] ||
-		r.drivers[b.TabID] != nil {
+		r.drivers[b.key()] != nil {
 		return denied()
 	}
-	r.bindings[b.TabID] = authorization{binding: b}
+	r.bindings[b.key()] = authorization{binding: b}
 	r.lastGen[b.TabID] = b.DriverGen
 	return nil
 }
@@ -203,9 +210,9 @@ func (r *Relay) Register(b TabBinding) error {
 // Release revokes a pending nonce or a guest that attached as the caller canceled.
 func (r *Relay) Release(ctx context.Context, b TabBinding) error {
 	r.mu.Lock()
-	if a, ok := r.bindings[b.TabID]; ok && a.binding == b {
-		delete(r.bindings, b.TabID)
-	} else if d := r.drivers[b.TabID]; d != nil && d.binding == b {
+	if a, ok := r.bindings[b.key()]; ok && a.binding == b {
+		delete(r.bindings, b.key())
+	} else if d := r.drivers[b.key()]; d != nil && d.binding == b {
 		d.invalidateLocked()
 	} else {
 		r.mu.Unlock()
@@ -223,8 +230,8 @@ func (r *Relay) retiredLocked(e Envelope) bool {
 	if e.DriverGen != 0 && e.DriverGen != last {
 		return e.DriverGen < last
 	}
-	_, pending := r.bindings[e.TabID]
-	return !pending && r.drivers[e.TabID] == nil
+	_, pending := r.bindings[pageKey{e.TabID, r.lastGen[e.TabID]}]
+	return !pending && r.drivers[pageKey{e.TabID, r.lastGen[e.TabID]}] == nil
 }
 
 func (r *Relay) blocked(partition string) bool {
@@ -242,7 +249,7 @@ func (r *Relay) authorize(e Envelope) (Envelope, error) {
 	if r.retiredLocked(e) {
 		return Envelope{}, ErrStaleGuest
 	}
-	a, ok := r.bindings[e.TabID]
+	a, ok := r.bindings[pageKey{e.TabID, r.lastGen[e.TabID]}]
 	b := a.binding
 	if !ok || r.closed || r.blocked(b.Partition) || e.ProductWCID != b.ProductWCID ||
 		(e.Partition != "" && e.Partition != b.Partition) || (e.DriverGen != 0 && e.DriverGen != b.DriverGen) {
@@ -254,7 +261,7 @@ func (r *Relay) authorize(e Envelope) (Envelope, error) {
 	}
 	a.nonce = hex.EncodeToString(token[:])
 	a.expires = time.Now().Add(30 * time.Second)
-	r.bindings[b.TabID] = a
+	r.bindings[b.key()] = a
 	return Envelope{
 		Type:        "authorize_tab_res",
 		RequestID:   e.RequestID,
@@ -272,7 +279,7 @@ func (r *Relay) attach(e Envelope) error {
 	if r.retiredLocked(e) {
 		return ErrStaleGuest
 	}
-	a, ok := r.bindings[e.TabID]
+	a, ok := r.bindings[pageKey{e.TabID, r.lastGen[e.TabID]}]
 	b := a.binding
 	if r.closed || !ok || e.AttachNonce == "" || a.nonce != e.AttachNonce || !time.Now().Before(a.expires) ||
 		e.DriverGen != b.DriverGen || e.GuestWCID <= 0 || r.blocked(b.Partition) ||
@@ -284,15 +291,25 @@ func (r *Relay) attach(e Envelope) error {
 			return denied()
 		}
 	}
-	delete(r.bindings, e.TabID)
-	r.drivers[e.TabID] = newDriver(r, b, e.GuestWCID)
+	delete(r.bindings, b.key())
+	r.drivers[pageKey{e.TabID, r.lastGen[e.TabID]}] = newDriver(r, b, e.GuestWCID)
 	return nil
+}
+
+func (r *Relay) BoundDriver(b TabBinding) (*Driver, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.drivers[b.key()]
+	if d == nil || d.binding != b || r.lastGen[b.TabID] != b.DriverGen {
+		return nil, ErrStaleGuest
+	}
+	return d, nil
 }
 
 func (r *Relay) Driver(tab string) (*Driver, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	d := r.drivers[tab]
+	d := r.drivers[pageKey{tab, r.lastGen[tab]}]
 	if d == nil {
 		return nil, reject(browser.ErrorCodeDesktopUnavailable)
 	}

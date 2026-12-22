@@ -19572,6 +19572,7 @@ export interface components {
       product_wc_id: number;
     };
     RelayTicketResult: {
+      capabilities?: string[];
       protected_origins: string[];
       ticket: string;
     };

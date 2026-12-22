@@ -698,13 +698,17 @@ func TestBrowserService(t *testing.T) {
 		tab, err := m.lookup(ctx, a, view.TabID)
 		requireOK(t, err)
 		requireOK(t, tab.control.Take(ctx, a))
+		var stream *Stream
 		attach := func(mode string) *wire.FrameWindow {
 			t.Helper()
 			window := wire.NewFrameWindow(nil)
 			ticket, err := m.MintAttachTicket(ctx, a, AttachBinding{a.ProfileID, a.WorkspaceID, tab.id, mode})
 			requireOK(t, err)
-			_, err = tab.hub.Attach(ticket.Token, mode, window)
+			v, err := tab.hub.Attach(ticket.Token, mode, window)
 			requireOK(t, err)
+			if mode == AttachOperate {
+				stream = &Stream{tab: tab, viewer: v, window: window}
+			}
 			return window
 		}
 		driver, watcher := attach(AttachOperate), attach(AttachRead)
@@ -716,7 +720,26 @@ func TestBrowserService(t *testing.T) {
 			requireOK(t, err)
 			tab.pageEvent(CDPEvent{Method: pageBindingCalled, Params: body})
 		}
+		requireOK(
+			t,
+			stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"test","on_screen":true,"focused":true}`)),
+		)
+		send(12)
+		without, err := driver.Flush(time.Now())
+		requireOK(t, err)
+		if len(without) != 0 {
+			t.Fatal("A copy without a gesture reached the operator.")
+		}
+		requireOK(
+			t,
+			stream.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"left","clickCount":1}`)),
+		)
+		requireOK(
+			t,
+			stream.Handle(ctx, []byte(`{"type":"mouse","action":"mouseReleased","button":"left","clickCount":1}`)),
+		)
 		send(11)
+		send(12)
 		send(12)
 		tab.mu.Lock()
 		tab.info.VaultTainted = true

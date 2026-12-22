@@ -26,20 +26,26 @@ type browserDesktop struct {
 var _ browser.DesktopRuntime = (*browserDesktop)(nil)
 
 type browserRelaySession struct {
-	cfg        browser.DesktopConnection
-	policyMu   sync.Mutex
-	policy     desktoprelay.Policy
-	revision   int64
-	relay      *desktoprelay.Relay
-	socket     *browserRelaySocket
-	mu         sync.Mutex
-	tabs       map[string]*browserRelayBinding
+	cfg      browser.DesktopConnection
+	policyMu sync.Mutex
+	policy   desktoprelay.Policy
+	revision int64
+	relay    *desktoprelay.Relay
+	socket   *browserRelaySocket
+	mu       sync.Mutex
+	tabs     map[relayPage]*browserRelayBinding
+	notices  chan struct{}
+	queued   []desktoprelay.Envelope
+}
+
+type relayPage struct {
+	id         string
 	generation uint64
-	notices    chan struct{}
-	queued     []desktoprelay.Envelope
 }
 
 type browserRelayBinding struct {
+	unloadMu   sync.Mutex
+	unload     *unloadRequest
 	tab        browser.DesktopTab
 	generation uint64
 	attached   chan struct{}
@@ -248,7 +254,7 @@ func (d *browserDesktop) Serve(
 	s := &browserRelaySession{
 		cfg:     cfg,
 		socket:  socket,
-		tabs:    make(map[string]*browserRelayBinding),
+		tabs:    make(map[relayPage]*browserRelayBinding),
 		notices: make(chan struct{}, 1),
 	}
 	if err := d.connect(ctx, s); err != nil {
@@ -257,7 +263,7 @@ func (d *browserDesktop) Serve(
 	worker, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	workers.Go(func() { s.handleNotices(worker) })
-	if cfg.Restore != nil {
+	if cfg.Restore != nil && s.backgroundGuests() {
 		workers.Go(func() { cfg.Restore(worker) })
 	}
 	defer func() {
@@ -303,11 +309,7 @@ func (d *browserDesktop) Serve(
 func (s *browserRelaySession) binding(id string, generation uint64) *browserRelayBinding {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b := s.tabs[id]
-	if b == nil || generation != b.generation {
-		return nil
-	}
-	return b
+	return s.tabs[relayPage{id, generation}]
 }
 
 func (s *browserRelaySession) guard(ctx context.Context, e desktoprelay.Envelope) error {
@@ -323,6 +325,10 @@ func (s *browserRelaySession) notify(e desktoprelay.Envelope) {
 	case "attached":
 		if b := s.binding(e.TabID, e.DriverGen); b != nil {
 			close(b.attached)
+		}
+	case "input_activity", "dependent_window", "audible", "gesture", "page_open":
+		if slices.Contains(s.cfg.Capabilities, activityCapability(e.Type)) {
+			s.queueNotice(e)
 		}
 	case "human_input", "devtools", "detached", "viewer_size", "load_failed", "fence_drained":
 		s.queueNotice(e)
@@ -350,19 +356,22 @@ func (d *browserDesktop) Open(ctx context.Context, tab browser.DesktopTab) (brow
 	if closed || s == nil {
 		return nil, relayUnavailable()
 	}
+	if tab.AgentOpen && !s.backgroundGuests() {
+		return nil, browser.DesktopUnavailable("app_outdated")
+	}
 	s.mu.Lock()
-	if s.tabs[tab.ID] != nil {
+	key := relayPage{tab.ID, tab.Incarnation}
+	if key.generation == 0 || s.tabs[key] != nil {
 		s.mu.Unlock()
 		return nil, relayUnavailable()
 	}
-	s.generation++
-	b := &browserRelayBinding{tab: tab, generation: s.generation, attached: make(chan struct{})}
-	s.tabs[tab.ID] = b
+	b := &browserRelayBinding{tab: tab, generation: tab.Incarnation, attached: make(chan struct{})}
+	s.tabs[key] = b
 	s.mu.Unlock()
 	driver, err := s.attach(ctx, b)
 	if err != nil {
 		s.forget(b)
-		return nil, err
+		return nil, errors.Join(browser.DesktopUnavailable("attach_failed"), err)
 	}
 	p := &browserDesktopPage{Driver: driver, session: s, binding: b}
 	p.epoch.Store(1)
@@ -372,12 +381,36 @@ func (d *browserDesktop) Open(ctx context.Context, tab browser.DesktopTab) (brow
 func (s *browserRelaySession) forget(b *browserRelayBinding) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.tabs[b.tab.ID] == b {
-		delete(s.tabs, b.tab.ID)
+	key := relayPage{b.tab.ID, b.generation}
+	if s.tabs[key] == b {
+		delete(s.tabs, key)
 	}
 }
 
-func (s *browserRelaySession) attach(ctx context.Context, b *browserRelayBinding) (*desktoprelay.Driver, error) {
+// The v0.8.14 app can send hidden guest input to the composer. Do not park a guest there.
+func (s *browserRelaySession) backgroundGuests() bool {
+	return slices.Contains(s.cfg.Capabilities, "background_guest")
+}
+
+func (s *browserRelaySession) openTab(b *browserRelayBinding) desktoprelay.Envelope {
+	frame := desktoprelay.Envelope{
+		Type: "open_tab", TabID: b.tab.ID, WorkspaceID: b.tab.WorkspaceID,
+		ProductWCID: s.cfg.ProductWCID, DriverGen: b.generation,
+	}
+	if s.backgroundGuests() {
+		v := b.tab.Viewport
+		frame.Width, frame.Height = v.Width, v.Height
+		if v.Mode == "fill" || v.Width <= 0 || v.Height <= 0 {
+			frame.Width, frame.Height = 1280, 720
+		}
+	}
+	return frame
+}
+
+func (s *browserRelaySession) attach(
+	ctx context.Context,
+	b *browserRelayBinding,
+) (_ *desktoprelay.Driver, attachErr error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -396,15 +429,13 @@ func (s *browserRelaySession) attach(ctx context.Context, b *browserRelayBinding
 	if err := s.relay.Register(binding); err != nil {
 		return nil, err
 	}
-	line, err := json.Marshal(
-		desktoprelay.Envelope{
-			Type:        "open_tab",
-			TabID:       b.tab.ID,
-			WorkspaceID: b.tab.WorkspaceID,
-			ProductWCID: s.cfg.ProductWCID,
-			DriverGen:   b.generation,
-		},
-	)
+	defer func() {
+		if attachErr != nil {
+			s.forget(b)
+			attachErr = errors.Join(attachErr, s.relay.Release(transport, binding), s.refreshPolicy(transport))
+		}
+	}()
+	line, err := json.Marshal(s.openTab(b))
 	if err != nil {
 		return nil, err
 	}
@@ -413,16 +444,10 @@ func (s *browserRelaySession) attach(ctx context.Context, b *browserRelayBinding
 	}
 	select {
 	case <-ctx.Done():
-		s.forget(b)
-		return nil, errors.Join(
-			browser.DesktopUnavailable("attach_failed"),
-			ctx.Err(),
-			s.relay.Release(transport, binding),
-			s.refreshPolicy(transport),
-		)
+		return nil, ctx.Err()
 	case <-s.socket.done:
 		return nil, relayUnavailable()
 	case <-b.attached:
-		return s.relay.Driver(b.tab.ID)
+		return s.relay.BoundDriver(binding)
 	}
 }

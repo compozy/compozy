@@ -14,6 +14,7 @@
         "select_menu",
         "download",
         "clipboard",
+        "find_result",
         "popup",
         "login_request",
         "host_setup",
@@ -25,6 +26,8 @@
         "resume",
         "frame_cap",
         "display",
+        "on_screen",
+        "passive_action",
         "take_control",
         "release_control",
         "mouse",
@@ -37,7 +40,7 @@
         "select_menu",
         "probe"
     ],
-    "read": ["ack", "pause", "resume", "frame_cap", "display", "probe"],
+    "read": ["ack", "pause", "resume", "frame_cap", "display", "on_screen", "probe"],
     "limits": {
         "max_buffered_bytes": 8388608,
         "max_in_flight": 6,

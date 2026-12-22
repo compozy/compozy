@@ -8,16 +8,17 @@ import (
 
 // LiveConfig holds the defaults for new tabs and the current resource limits.
 type LiveConfig struct {
-	Disabled          bool
-	DefaultRuntime    RuntimeKind
-	DefaultViewport   string
-	DefaultZoom       float64
-	DefaultAppearance string
-	MaxTabs           int
-	WorkspaceTabs     int
-	IdleTimeout       time.Duration
-	FinishedTimeout   time.Duration
-	Installer         *headless.Installer
+	HumanControlTimeout time.Duration
+	Disabled            bool
+	DefaultRuntime      RuntimeKind
+	DefaultViewport     string
+	DefaultZoom         float64
+	DefaultAppearance   string
+	MaxTabs             int
+	WorkspaceTabs       int
+	IdleTimeout         time.Duration
+	Installer           *headless.Installer
+	FinishedTimeout     time.Duration
 }
 
 func (m *Manager) liveConfig() LiveConfig {

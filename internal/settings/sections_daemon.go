@@ -225,6 +225,7 @@ func browserSettingUpdates(b compozyconfig.BrowserConfig) []struct {
 		value any
 	}{
 		{path: path("default_runtime"), value: b.DefaultRuntime},
+		{path: path("human_control_timeout"), value: b.HumanControlTimeout.String()},
 		{path: path("link_target"), value: b.LinkTarget},
 		{path: path("terminal_open"), value: b.TerminalOpen},
 		{path: path("search_engine"), value: b.SearchEngine},

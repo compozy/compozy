@@ -32742,6 +32742,12 @@
       },
       "RelayTicketResult": {
         "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "protected_origins": {
             "items": {
               "type": "string"

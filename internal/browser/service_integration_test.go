@@ -651,8 +651,29 @@ func TestBrowserInteractions(t *testing.T) {
 		requireOK(t, err)
 		defer func() { requireOK(t, stream.Close(ctx)) }()
 		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
-		_, err = m.Act(ctx, human, view.TabID, ActRequest{Action: actionClick, Selector: "button"})
-		requireOK(t, err)
+		requireOK(
+			t,
+			stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"copy","on_screen":true,"focused":true}`)),
+		)
+		var point struct{ X, Y float64 }
+		requireOK(t, stream.tab.read(ctx, `(() => {
+		 const r = document.querySelector("button").getBoundingClientRect();
+		 return {x:r.left+r.width/2,y:r.top+r.height/2};
+		})()`, &point))
+		for _, action := range []string{cdpMousePressed, cdpMouseReleased} {
+			raw, encodeErr := json.Marshal(
+				map[string]any{
+					fieldType:    inputMouse,
+					"action":     action,
+					"button":     "left",
+					"clickCount": 1,
+					"x":          point.X,
+					"y":          point.Y,
+				},
+			)
+			requireOK(t, encodeErr)
+			requireOK(t, stream.Handle(ctx, raw))
+		}
 		requireOK(t, stream.tab.until(ctx, func() (bool, error) {
 			messages, err := stream.window.Flush(time.Now())
 			for _, event := range messages {

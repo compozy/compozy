@@ -14,10 +14,13 @@ type pageEvent struct {
 	SessionID, RequestID, FrameID, Type, Message, DefaultPrompt, ErrorText, URL string
 	Mode, ResourceType, RedirectedRequestID                                     string
 	BackendNodeID                                                               int64
-	TargetInfo                                                                  struct{ Type, TargetID, OpenerID string }
-	Frame                                                                       struct{ ID, URL, ParentID string }
-	Request                                                                     struct{ URL, Method string }
-	Response                                                                    struct {
+	TargetInfo                                                                  struct {
+		Type, TargetID, OpenerID, URL string
+		CanAccessOpener               bool
+	}
+	Frame    struct{ ID, URL, ParentID, LoaderID string }
+	Request  struct{ URL, Method string }
+	Response struct {
 		URL             string
 		RemoteIPAddress string
 		Status          int
@@ -100,8 +103,8 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) error {
 	switch e.Method {
 	case "Page.windowOpen":
-		if e.SessionID == "" {
-			t.expectPopup()
+		if e.SessionID == "" && t.snapshot().Runtime == RuntimeHeadless {
+			t.expectPopup(e.Params)
 		}
 		return nil
 	case contextCreated, contextDestroyed, contextsCleared, pageBindingCalled:
