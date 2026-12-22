@@ -82,6 +82,17 @@ func (m *Manager) Sleep(ctx context.Context, a Actor, id string) error {
 	return m.unloadLocked(ctx, t, sleepManual, now)
 }
 
+// The stored close owns the row. A pending unload still owns cleanup and
+// the final cookie checkpoint, even if the close removes the tab first.
+func (m *Manager) cancelPageWorkLocked(t *liveTab, target *closeTarget) {
+	if t.restore != nil {
+		t.restore.cancel()
+	}
+	if m.unloads[t.pageKey()] != nil {
+		target.ready = false
+	}
+}
+
 func (m *Manager) stoppingLocked(t *liveTab) bool {
 	u := m.unloads[t.pageKey()]
 	return u != nil && u.stopping
@@ -135,6 +146,13 @@ func (m *Manager) unloadLocked(ctx context.Context, t *liveTab, cause string, no
 	if release != nil {
 		defer release()
 	}
+	// If a close started during the save, its commit decides whether the
+	// page must stop. A failed close restores the previous ready state.
+	if index := m.indexing[tabScope{t.owner.ProfileID, t.owner.WorkspaceID}]; index != nil && t.closing {
+		m.mu.Unlock()
+		<-index.done
+		m.mu.Lock()
+	}
 	current := m.tabs[t.id] == t
 	canceled := cause != sleepLimit && cause != sleepManual && t.due(now, m.liveConfig()) != cause
 	if current && (err != nil || ctx.Err() != nil || canceled || m.sleepBlockedLocked(t, now)) {
@@ -148,7 +166,11 @@ func (m *Manager) unloadLocked(ctx context.Context, t *liveTab, cause string, no
 	m.mu.Unlock()
 	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
 	m.tickets.InvalidateTab(t.owner.ProfileID, t.owner.WorkspaceID, t.pageKey())
-	m.dropLogin(t)
+	if current {
+		m.dropLogin(t)
+	} else {
+		err = errors.Join(err, m.closeLogin(stop, t, true))
+	}
 	stopErr := t.stop(stop)
 	cancel()
 	m.mu.Lock()

@@ -196,9 +196,7 @@ func (m *Manager) commitCloseLocked(
 			t = current
 			target.ready, target.opening = t.ready, t.opening
 		}
-		if t.restore != nil {
-			t.restore.cancel()
-		}
+		m.cancelPageWorkLocked(t, target)
 		delete(m.pending, t.pageKey())
 		t.closing, t.ready = true, false
 		children = m.popupChildrenLocked(t)

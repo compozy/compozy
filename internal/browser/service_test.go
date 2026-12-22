@@ -223,6 +223,36 @@ func browserHomes(a Actor) *browserHomeFixture {
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should close the victim during its final cookie export without a second export", func(t *testing.T) {
+		t.Parallel()
+		m, op, _, _ := runtimeService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m.cfg.WorkspaceTabs = 1
+		victim, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, op, victim.TabID)
+		requireOK(t, err)
+		driver := live.driver.(*runtimeTestPage)
+		exports := 0
+		driver.onExport = func(work context.Context) {
+			exports++
+			if exports != 1 {
+				return
+			}
+			requireOK(t, m.Close(work, op, victim.TabID))
+			_, err := m.Open(work, op, OpenRequest{})
+			requireCode(t, err, ErrorCodeTabLimitReached)
+		}
+		successor, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		page, err := m.List(ctx, op, ListRequest{})
+		requireOK(t, err)
+		if exports != 1 || !driver.isClosed() || page.Total != 1 || page.Tabs[0].TabID != successor.TabID {
+			t.Fatal(exports, driver.isClosed(), page)
+		}
+	})
+
 	for _, order := range [][]string{
 		{"finish", "archive", "move", "resume", "unarchive", "delete"},
 		{"archive", "finish", "unarchive", "resume", "move", "delete"},
@@ -390,16 +420,17 @@ func TestBrowserService(t *testing.T) {
 			t.Parallel()
 			ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
 			defer stop()
-			m, a, op, _ := loginService(t)
+			m, op, _, _ := runtimeService(t)
+			launch := m.cfg.OpenPage
 			m.cfg.WorkspaceTabs = 1
 			driver := newSleepDriver()
 			if outcome == "stop error" {
 				driver.err = errors.New("target stop failed")
 			}
 			m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return driver, nil }
-			victim, err := m.Open(ctx, a, OpenRequest{})
+			victim, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless})
 			requireOK(t, err)
-			m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return &servicePage{}, nil }
+			m.cfg.OpenPage = launch
 			next, cancel := context.WithCancel(ctx)
 			defer cancel()
 			result := make(chan error, 1)
@@ -2727,13 +2758,18 @@ func requireSleepingPage(t *testing.T, m *Manager, a Actor, id string) {
 }
 
 type sleepDriver struct {
-	servicePage
+	runtimeTestPage
 	started, release, ended chan struct{}
 	err                     error
 }
 
 func newSleepDriver() *sleepDriver {
-	return &sleepDriver{started: make(chan struct{}), release: make(chan struct{}), ended: make(chan struct{})}
+	return &sleepDriver{
+		runtimeTestPage: runtimeTestPage{runtime: RuntimeHeadless},
+		started:         make(chan struct{}),
+		release:         make(chan struct{}),
+		ended:           make(chan struct{}),
+	}
 }
 
 func (p *sleepDriver) ProcessDone() <-chan struct{} { return p.ended }
