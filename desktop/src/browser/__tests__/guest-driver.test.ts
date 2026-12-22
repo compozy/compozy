@@ -601,6 +601,20 @@ it("reports the first input and the first text of a document at once, then once 
     { epoch: 2, document: "second", typed: true },
   ]);
 
+  // A shortcut is not text. An AltGr character is.
+  navigate("third");
+  contents.emit("before-input-event", event, { type: "keyDown", key: "b", control: true });
+  contents.emit("before-input-event", event, {
+    type: "keyDown",
+    key: "@",
+    control: true,
+    alt: true,
+  });
+  expect(reports()).toEqual([
+    { epoch: 2, document: "third", typed: false },
+    { epoch: 2, document: "third", typed: true },
+  ]);
+
   // The last input goes before the page detaches.
   key("f");
   driver.close();

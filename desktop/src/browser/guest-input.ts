@@ -6,6 +6,9 @@ type Input = Electron.KeyboardInputEvent | Electron.MouseInputEvent;
 // The daemon applies the same rule to streamed input: text counts, other keys do not.
 function typesText(input: Electron.Input): boolean {
   if (input.isComposing) return true;
+  // AltGr arrives as Control and Alt together.
+  const altGraph = input.control && input.alt && !input.meta && input.key.length === 1;
+  if (altGraph) return true;
   if (input.control || input.meta) return !input.alt && input.key.toLowerCase() === "v";
   return input.key.length === 1 || input.key === "Enter" || input.key === "Dead";
 }
