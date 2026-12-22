@@ -197,12 +197,12 @@ export function browserRowPage(color: string, ...rows: string[]): string {
 /**
  * Waits until the operator sees the page of this color at its final size and can use it. While an
  * agent has control, the page takes no input and keeps the size that the agent uses. With
- * `fit`, the operator must see the whole page, even if another client sets its size.
+ * `sharedDesktop`, the web client must show the whole page at the aspect ratio of the app.
  */
 export async function browserPageOnScreen(
   browser: Locator,
   color: string,
-  { agentControl = false, fit = agentControl } = {}
+  { agentControl = false, sharedDesktop = false } = {}
 ): Promise<Locator> {
   const canvas = browser.getByLabel("Browser page", { exact: true });
   const rgb = [1, 3, 5].map(index => Number.parseInt(color.slice(index, index + 2), 16));
@@ -230,7 +230,7 @@ export async function browserPageOnScreen(
             expected.rgb.every((part, i) => Math.abs(part - (pixel[i] ?? 0)) < 12)
           );
         },
-        { rgb, agentControl, fit }
+        { rgb, agentControl, fit: agentControl || sharedDesktop }
       )
     )
     .toBe(true);

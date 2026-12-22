@@ -594,7 +594,9 @@ test("shares an app page with a web client and keeps the size of the app", async
     // A new client shows All projects, so the link names the project of the page.
     const link = `/browser/${shared}?workspace=${encodeURIComponent(workspaceId)}`;
     await client.goto(runtime.url(link), { waitUntil: "domcontentloaded" });
-    const picture = await browserPageOnScreen(appWindow(client, "browser"), blue, { fit: true });
+    const picture = await browserPageOnScreen(appWindow(client, "browser"), blue, {
+      sharedDesktop: true,
+    });
     // The picture keeps the shape of the page in the app, also in a window of another shape. Its
     // bitmap has that shape only after a frame of the correct size, and then it accepts a click.
     const [width = 0, height = 0] = before;
