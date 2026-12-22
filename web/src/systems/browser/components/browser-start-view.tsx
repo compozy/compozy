@@ -15,6 +15,7 @@ import { Globe, History, Settings } from "@compozy/ui/icons";
 import { useStartController } from "../hooks/use-browser-start-controller";
 import { browserLocation, browserPageTitle } from "../lib/browser-address";
 import { BrowserApiError } from "../adapters/browser-http";
+import { browserGroupName, browserPageTab } from "../lib/browser-tab-groups";
 import type { BrowserWindowAppProps, BrowserTab, BrowserLoginRequest } from "../types";
 import { BrowserStartPage } from "./browser-start-page";
 import type { StartTab } from "./browser-start-tabs";
@@ -25,20 +26,6 @@ const ProfileChoice = lazy(() =>
   }))
 );
 
-function idleStatus(
-  protection: StartTab["protection"],
-  lastActivity?: string,
-  locale: Locale = getLocale()
-) {
-  if (protection)
-    return protection === "Monitored"
-      ? m.browser_monitored({}, { locale })
-      : m.browser_background({}, { locale });
-  return lastActivity
-    ? m.browser_idle_time({ time: formatRelativeTime(lastActivity, undefined, locale) }, { locale })
-    : m.browser_idle({}, { locale });
-}
-
 function startTab(
   tab: BrowserTab,
   props: BrowserWindowAppProps,
@@ -46,62 +33,19 @@ function startTab(
   request?: BrowserLoginRequest,
   locale: Locale = getLocale()
 ): StartTab {
-  const owner = tab.control.owner;
-  const session = props.sessions?.find(s =>
-    request ? s.id === request.session_id : "agent:" + s.id === owner
-  )?.title;
-  const deadline = request?.deadline_at;
-  const agent = owner.startsWith("agent:");
-  const driving = tab.viewer?.driving ?? owner === "human:operator";
-  const protection: StartTab["protection"] = tab.monitor_pinned
-    ? "Monitored"
-    : tab.origin?.background
-      ? "Background"
-      : undefined;
-  const changing =
-    tab.state === "closing"
-      ? m.browser_closing({}, { locale })
-      : tab.state === "switching"
-        ? m.browser_switching_browser({}, { locale })
-        : tab.state === "attaching"
-          ? m.browser_connecting_label({}, { locale })
-          : undefined;
-  const page = {
-    id: tab.tab_id,
+  const page = browserPageTab(tab, { readOnly: props.readOnly }, locale);
+  const requester = props.sessions?.find(session => session.id === request?.session_id)?.title;
+  return {
+    ...page,
+    needsYou: page.needsYou || Boolean(request),
     project:
       props.workspaceId === "global" && tab.workspace_id
         ? browserOwnerName(tab.workspace_id, props.projectNames, locale)
         : undefined,
-    url: tab.url,
-    title: browserPageTitle(tab.title, tab.url, locale),
-    icon: tab.favicon_url,
     profile,
     private: tab.browser_profile === "incognito",
-    protection,
-    canClose: !props.readOnly && !changing && (tab.viewer?.can_close ?? true),
-  };
-  if (tab.state === "dormant")
-    return { ...page, group: "Dormant", status: m.browser_dormant({}, { locale }), tone: "faint" };
-  const idle = owner === "unclaimed" && !changing && !driving;
-  const login = Boolean(deadline || tab.control.login_req_id);
-  return {
-    ...page,
-    session,
-    deadline,
-    idle: idle && !protection,
-    group: login ? "Needs you" : agent ? "Agents driving" : driving ? "Yours" : "Idle",
-    status:
-      changing ??
-      (login
-        ? m.browser_needs_sign_in({}, { locale })
-        : agent
-          ? m.browser_agent_is_driving_label({}, { locale }) + (session ? " · " + session : "")
-          : driving
-            ? m.browser_you_are_driving({}, { locale })
-            : idle
-              ? idleStatus(protection, tab.last_activity_at, locale)
-              : m.browser_another_person_is_driving_label({}, { locale })),
-    tone: login ? "attn" : agent ? "info" : driving ? "success" : "faint",
+    session: requester || browserGroupName(tab.group, locale) || undefined,
+    deadline: request?.deadline_at,
   };
 }
 
@@ -260,6 +204,7 @@ export function BrowserStartView(
     open,
     close,
     closing,
+    failedCloses,
     status,
     installing,
     queued,
@@ -291,6 +236,8 @@ export function BrowserStartView(
       listError={tabs.isError}
       opening={tabs.open.isPending}
       closing={closing}
+      closeFailures={failedCloses.length}
+      onRetryClose={() => void close(failedCloses)}
       noProject={!props.workspaceId}
       onChoose={props.onChooseProject}
       {...startErrors(controller, locale)}

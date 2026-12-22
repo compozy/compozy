@@ -1,49 +1,25 @@
 import type { StartProps } from "../components/browser-start-page";
 import type { StartTab } from "../components/browser-start-tabs";
-import { checkout, origin, session } from "./browser-fixtures";
+import { origin, session } from "./browser-fixtures";
+import { manyStartTabs, startTabs } from "./browser-tabs";
 
 const noop = () => undefined;
+const stuck = ["story", "stripe"];
 export function startFixture(state: string, readOnly = false): StartProps {
-  const count = state === "scale" ? 50 : state === "limit" ? 32 : state === "idle" ? 3 : 0;
-  const tabs = Array.from({ length: count }, (_, index): StartTab => {
-    const login = index === 0;
-    const agent = index === 1;
-    const yours = index === 2;
-    return {
-      id: "tab-" + index,
-      title: login
-        ? "Team sign-in"
-        : agent
-          ? "Checkout"
-          : yours
-            ? "Order history"
-            : "Order " + index,
-      url: agent ? checkout : origin + "/orders/" + index,
-      status: login
-        ? "Needs sign-in"
-        : agent
-          ? "Atlas is driving · " + session
-          : yours
-            ? "You are driving"
-            : "Idle 4 min",
-      group: login ? "Needs you" : agent ? "Agents driving" : yours ? "Yours" : "Idle",
-      tone: login ? "attn" : agent ? "info" : yours ? "success" : "faint",
-      session: agent ? session : undefined,
-      profile: agent ? "Staging" : undefined,
-      deadline: login ? new Date(Date.now() + 240000).toISOString() : undefined,
-      canClose: !readOnly,
-    };
-  });
-  if (state === "idle")
-    tabs.push({
-      id: "tab-dormant",
-      title: "Deployment preview",
-      url: origin + "/preview",
-      group: "Dormant",
-      status: "Dormant",
-      tone: "faint",
-      canClose: !readOnly,
-    });
+  const listed: StartTab[] =
+    state === "scale"
+      ? manyStartTabs
+      : ["idle", "limit"].includes(state)
+        ? startTabs
+        : state === "close-failed"
+          ? startTabs.filter(tab => stuck.includes(tab.id))
+          : [];
+  const tabs = listed.map((tab): StartTab => ({
+    ...tab,
+    canClose: !readOnly,
+    session: tab.group.label || undefined,
+    deadline: tab.needsYou ? new Date(Date.now() + 240000).toISOString() : undefined,
+  }));
   return {
     tabs,
     readOnly,
@@ -53,16 +29,19 @@ export function startFixture(state: string, readOnly = false): StartProps {
       { id: "work", name: "Work" },
       { id: "incognito", name: "Incognito" },
     ],
-    servers: count
-      ? [{ title: ":6006 · Storybook", url: "http://localhost:6006", detail: session }]
-      : [],
-    recent: count
+    servers:
+      tabs.length || state === "servers"
+        ? [{ title: ":6006 · Storybook", url: "http://localhost:6006", detail: session }]
+        : [],
+    recent: tabs.length
       ? [{ title: "Order confirmation", url: origin + "/confirmation", detail: "12 min ago" }]
       : [],
     loading: state === "loading",
     listError: state === "error",
     noProject: state === "project",
     limit: state === "limit",
+    closeFailures: state === "close-failed" ? stuck.length : 0,
+    onRetryClose: noop,
     error: state === "failed" ? "Chromium could not install." : undefined,
     installing:
       state === "installing" ? { bytes_downloaded: 67108864, bytes_total: 104857600 } : undefined,

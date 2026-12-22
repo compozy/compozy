@@ -203,6 +203,7 @@ function TabStripGroupName({
   const { tabStop } = React.use(TabStripContext);
   return (
     <span
+      {...props}
       data-slot="tab-strip-group-name"
       data-tab-strip-item=""
       className={cn(
@@ -211,7 +212,6 @@ function TabStripGroupName({
         folded && "pe-[3px]",
         className
       )}
-      {...props}
     >
       <GroupTray first />
       <Tooltip>
@@ -322,6 +322,7 @@ function TabStripTab({
 
   return (
     <span
+      {...props}
       data-slot="tab-strip-tab"
       data-tab-strip-item=""
       data-active={active ? "" : undefined}
@@ -335,7 +336,6 @@ function TabStripTab({
         HAIRLINE,
         className
       )}
-      {...props}
     >
       {inGroup ? <GroupTray /> : null}
       <span
