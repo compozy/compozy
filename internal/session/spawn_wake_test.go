@@ -2292,7 +2292,7 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h, db, notifier, _, child := newEarlyStopHarness(t, "", true, nil)
+			h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
 			promptChild(t, h, child)
 			if child.Info().EndedEarlyTurnID == "" {
 				t.Fatal("plain child was not flagged before the session changed owner")
@@ -2331,6 +2331,19 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 				}
 			}
 
+			// A wake that waits in the creator's queue follows the current owner too.
+			_, sent := notifier.calls()
+			if len(sent) != 1 {
+				t.Fatalf("parent wakes = %#v, want one before the session changed owner", sent)
+			}
+			err := h.manager.validateSpawnWake(t.Context(), parent.ID, &acp.PromptSyntheticMeta{
+				Kind: SpawnWakeKindEndedEarly, ChildSessionID: child.ID,
+				Reason: string(sent[0].Reason), WakeEventID: sent[0].WakeEventID,
+			})
+			if (tc.wantMark && err != nil) || (!tc.wantMark && !errors.Is(err, errSpawnWakeStale)) {
+				t.Fatalf("queued wake validation = %v, want current %t", err, tc.wantMark)
+			}
+
 			// The mark an earlier daemon left on the settled session clears without a new turn.
 			if err := h.manager.Supervise(t.Context(), h.manager.now()); err != nil {
 				t.Fatal(err)
@@ -2346,22 +2359,33 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		})
 	}
 
-	// Invariant: a failed ownership read defers the decision instead of dropping the settled turn.
-	for _, member := range []bool{false, true} {
-		t.Run(fmt.Sprintf("Should decide after a failed ownership read with member %t", member), func(t *testing.T) {
+	annotateMember := func(ctx context.Context, h *harness, db *globaldb.GlobalDB, childID string) error {
+		return db.CompareAndSetSessionAnnotation(ctx, store.SessionAnnotationUpdate{
+			SessionID: childID, WorkspaceID: h.workspaceID, ProfileID: store.DefaultProfileID, Namespace: "swarm",
+			Annotation: &store.SessionAnnotation{Namespace: "swarm", Key: "sw_1", Kind: "member", Name: "executor"},
+		})
+	}
+
+	// Invariant: a failed ownership read defers the decision, which then uses the current evidence.
+	for _, tc := range []struct {
+		name      string
+		member    bool
+		delivered bool
+		wantMark  bool
+	}{
+		{name: "Should flag an ordinary child after a failed ownership read", wantMark: true},
+		{name: "Should not flag a group member after a failed ownership read", member: true},
+		{name: "Should not flag a child whose pull request appears after a failed ownership read", delivered: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h, db, notifier, _, child := newEarlyStopHarness(t, "", true, nil)
+			pullRequests := &earlyStopPullRequests{saved: "fix/issue"}
+			h, db, notifier, _, child := newEarlyStopHarness(t, "", true, pullRequests)
 			catalog := &flakyAnnotationCatalog{GlobalDB: db}
 			catalog.unavailable.Store(true)
 			h.manager.sessionCatalog = catalog
-			if member {
-				if err := db.CompareAndSetSessionAnnotation(t.Context(), store.SessionAnnotationUpdate{
-					SessionID: child.ID, WorkspaceID: h.workspaceID, ProfileID: store.DefaultProfileID,
-					Namespace: "swarm",
-					Annotation: &store.SessionAnnotation{
-						Namespace: "swarm", Key: "sw_1", Kind: "member", Name: "executor",
-					},
-				}); err != nil {
+			if tc.member {
+				if err := annotateMember(t.Context(), h, db, child.ID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -2379,19 +2403,48 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 					child.Info().EndedEarlyTurnID, wakes)
 			}
 
+			if tc.delivered {
+				pullRequests.mu.Lock()
+				pullRequests.prBranch = pullRequests.saved
+				pullRequests.mu.Unlock()
+			}
 			catalog.unavailable.Store(false)
 			supervise()
 			supervise()
-			want := 1
-			if member {
-				want = 0
+			wantWakes := 0
+			if tc.wantMark {
+				wantWakes = 1
 			}
 			_, wakes := notifier.calls()
-			if marked := child.Info().EndedEarlyTurnID != ""; marked == member || len(wakes) != want {
-				t.Fatalf("after recovery: mark = %t, wakes = %#v, want %d", marked, wakes, want)
+			if marked := child.Info().EndedEarlyTurnID != ""; marked != tc.wantMark || len(wakes) != wantWakes {
+				t.Fatalf("after recovery: mark = %t, wakes = %#v, want mark %t", marked, wakes, tc.wantMark)
 			}
 		})
 	}
+
+	t.Run("Should not wake the parent when the child joins a group during the decision", func(t *testing.T) {
+		t.Parallel()
+		h, db, notifier, _, child := newEarlyStopHarness(t, "", true, nil)
+		var joined atomic.Bool
+		h.manager.ConfigureBranchSnapshotSaver(func(ctx context.Context, info *Info) error {
+			if info.ID != child.ID || !joined.CompareAndSwap(false, true) {
+				return nil
+			}
+			return annotateMember(ctx, h, db, child.ID)
+		})
+
+		promptChild(t, h, child)
+		if err := h.manager.Supervise(t.Context(), h.manager.now()); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, wakes := notifier.calls(); !joined.Load() || len(wakes) != 0 {
+			t.Fatalf("joined = %t, parent wakes = %#v, want none for a group member", joined.Load(), wakes)
+		}
+		if mark := child.Info().EndedEarlyTurnID; mark != "" {
+			t.Fatalf("ended_early_turn_id = %q, want the mark cleared", mark)
+		}
+	})
 
 	// Invariant: answering the creator's current input delivers a review turn without requiring a PR.
 	name := "Should deliver a watched brief and an unwatched creator follow-up but flag an unanswered turn"

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -26,13 +27,6 @@ const (
 	endedEarlyWriteTimeout       = 2 * time.Second
 	endedEarlyRetryAttempts      = 3
 	endedEarlyRetryDelay         = 50 * time.Millisecond
-)
-
-// Lookup causes that prove the session cannot have a hosted pull request, as opposed
-// to a transient failure that leaves delivery unknown.
-const (
-	endedEarlyLookupUnsupportedRemote = "unsupported_remote"
-	endedEarlyLookupProviderDisabled  = "provider_disabled"
 )
 
 // recordTurnEndedEarly marks a settled child turn that stopped on its own without
@@ -227,6 +221,11 @@ func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Sess
 		}
 		return false
 	}
+	// A pull request can appear while the decision waits. Look it up only when nothing else blocks.
+	if m.checkEarlyStopQueue(ctx, info.ID) == nil && m.deliveredSinceSettlement(ctx, info) {
+		m.updateEarlyStopRetry(ctx, target, "")
+		return false
+	}
 	return m.classifyEarlyStopQueue(ctx, target, pending.TurnID)
 }
 
@@ -388,6 +387,18 @@ func (m *Manager) earlyStopExempt(ctx context.Context, info *Info) (bool, error)
 	return snapshot.Annotation.Subordinate(), nil
 }
 
+// checkEarlyStopOwner guards delivery, because a session can join a group after its mark.
+func (m *Manager) checkEarlyStopOwner(ctx context.Context, info *Info) error {
+	exempt, err := m.earlyStopExempt(ctx, info)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
+	}
+	if exempt {
+		return fmt.Errorf("%w: child owes its parent no delivery", errSpawnWakeStale)
+	}
+	return nil
+}
+
 // endedEarlyCandidate limits the trigger to live sessions with a parent session.
 // Subagents and daemon-internal children report through their own result paths.
 func endedEarlyCandidate(info *Info) bool {
@@ -414,48 +425,6 @@ func supervisionProvesNoOpenWork(state *SupervisionState) bool {
 		}
 	}
 	return true
-}
-
-// sessionHasPullRequest records the branch the turn left checked out, reads the cached
-// pull request, and refreshes the branch once, so a pull request opened during the turn
-// counts as delivery. known is false when a transient failure leaves delivery unproven.
-func (m *Manager) sessionHasPullRequest(ctx context.Context, info *Info) (delivered bool, known bool) {
-	lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endedEarlyPullRequestTimeout)
-	defer cancel()
-	if err := m.saveSessionBranch(lookupCtx, info); err != nil {
-		m.logger.WarnContext(ctx, "session: early-stop branch snapshot failed",
-			"session_id", info.ID, "error", err)
-		return false, false
-	}
-	views, err := m.SessionPullRequests(lookupCtx, []*Info{info})
-	if err == nil && views[info.ID].PullRequest != nil {
-		return true, true
-	}
-	if err == nil && views[info.ID].Branch == "" {
-		return false, true
-	}
-	refreshed, refreshErr := m.RefreshSessionPullRequest(lookupCtx, info)
-	if refreshErr != nil {
-		known = pullRequestLookupConclusive(refreshErr, refreshed.Lookup.Cause)
-		m.logger.WarnContext(ctx, "session: early-stop pull request lookup failed",
-			"session_id", info.ID, "cause", refreshed.Lookup.Cause, "conclusive", known, "error", refreshErr)
-		return false, known
-	}
-	return refreshed.PullRequest != nil, true
-}
-
-// pullRequestLookupConclusive accepts a failure that proves no hosted pull request can
-// exist (no supported remote, no forge provider); timeouts and forge errors stay unknown.
-func pullRequestLookupConclusive(err error, cause string) bool {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return false
-	}
-	switch strings.TrimSpace(cause) {
-	case endedEarlyLookupUnsupportedRemote, endedEarlyLookupProviderDisabled:
-		return true
-	default:
-		return false
-	}
 }
 
 // EndedEarlyAttention reports whether a needs-attention badge is the early-stop case:
