@@ -25,6 +25,7 @@ export const TabStripContext = React.createContext<TabStripContextValue>({
 });
 
 const STOP_SELECTOR = "[data-tab-strip-stop]";
+const ITEM_SELECTOR = "[data-tab-strip-item]";
 /** How long the menu of a closed tab may keep focus before the strip stops waiting for it. */
 const MENU_WAIT_MS = 16;
 const MENU_WAIT_LIMIT = 30;
@@ -46,12 +47,97 @@ function stopElement(list: HTMLElement | null, value: string | undefined): HTMLE
 /** The stop whose item holds `node`: its own button, or a button beside it such as Close. */
 function stopValueOf(node: EventTarget): string | undefined {
   if (!(node instanceof Element)) return undefined;
-  return node.closest("[data-tab-strip-item]")?.querySelector<HTMLElement>(STOP_SELECTOR)?.dataset
+  return node.closest(ITEM_SELECTOR)?.querySelector<HTMLElement>(STOP_SELECTOR)?.dataset
     .tabStripStop;
 }
 
+/** Shows the whole item of a stop, with the buttons beside it. */
 function reveal(element: HTMLElement | undefined) {
-  element?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  element?.closest(ITEM_SELECTOR)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
+
+/** The shortest scroll distance that shows the whole item. It is 0 for an item in view. */
+function distanceToView(list: HTMLElement, item: Element): number {
+  const { scrollLeft, scrollWidth, clientWidth } = list;
+  const view = list.getBoundingClientRect();
+  const box = item.getBoundingClientRect();
+  // An edge that hides items also fades, and the scroll padding is the width of the fade.
+  const fade = Number.parseFloat(getComputedStyle(list).scrollPaddingLeft) || 0;
+  const start = box.left - view.left - (scrollLeft > 1 ? fade : 0);
+  const end = box.right - view.right + (scrollLeft + clientWidth < scrollWidth - 1 ? fade : 0);
+  const inside = start >= -1 && end <= 1;
+  // An item that is wider than the view is in view when it fills the view.
+  const fills = start <= 1 && end >= -1;
+  if (inside || fills) return 0;
+  return Math.abs(start) < Math.abs(end) ? start : end;
+}
+
+/**
+ * Shows the active item when it changes. After that, an active item that is in view stays in view
+ * when other items or the width of the strip change. The strip stays where the operator scrolled
+ * it, and it does not move under a press or a drag.
+ */
+function useActiveInView(
+  list: React.RefObject<HTMLElement | null>,
+  activeStop: string | undefined,
+  activeShown: boolean
+) {
+  const inView = React.useRef(false);
+  const pressed = React.useRef(false);
+
+  const distance = () => {
+    const strip = list.current;
+    const item = stopElement(strip, activeStop)?.closest(ITEM_SELECTOR);
+    // A hidden strip has no width and tells nothing about the item.
+    return strip && item && strip.clientWidth > 0 ? distanceToView(strip, item) : undefined;
+  };
+  const keep = React.useEffectEvent(() => {
+    if (!inView.current || pressed.current) return;
+    const left = distance();
+    if (left) list.current?.scrollBy({ left, behavior: "instant" });
+  });
+  const look = React.useEffectEvent(() => {
+    const left = distance();
+    if (left !== undefined) inView.current = left === 0;
+  });
+
+  // Before paint, so that the active item does not leave the view for one frame.
+  React.useLayoutEffect(() => {
+    keep();
+  });
+
+  React.useEffect(() => {
+    if (!activeShown) return;
+    inView.current = true;
+    // The end of a press shows an item that became active during the press.
+    if (!pressed.current) reveal(stopElement(list.current, activeStop));
+  }, [list, activeStop, activeShown]);
+
+  React.useEffect(() => {
+    const strip = list.current;
+    if (!strip) return;
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const release = () => {
+      if (!pressed.current) return;
+      pressed.current = false;
+      keep();
+    };
+    const press = (event: PointerEvent) => {
+      if (event.button === 0) pressed.current = true;
+    };
+    strip.addEventListener("scroll", () => look(), { signal, passive: true });
+    strip.addEventListener("pointerdown", press, { signal });
+    window.addEventListener("pointerup", release, { signal, capture: true });
+    window.addEventListener("pointercancel", release, { signal, capture: true });
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => keep());
+    observer?.observe(strip);
+    return () => {
+      listeners.abort();
+      observer?.disconnect();
+    };
+  }, [list]);
 }
 
 export interface UseTabStripOptions {
@@ -82,10 +168,7 @@ export function useTabStrip({ stops, activeStop, onEmptied }: UseTabStripOptions
   const tabStop = [roving, activeStop, stops[0]?.value].find(has);
 
   // The host can name the active item before the strip has it.
-  const activeShown = has(activeStop);
-  React.useEffect(() => {
-    if (activeShown) reveal(stopElement(list.current, activeStop));
-  }, [activeStop, activeShown]);
+  useActiveInView(list, activeStop, has(activeStop));
 
   React.useEffect(() => {
     const previous = known.current;
