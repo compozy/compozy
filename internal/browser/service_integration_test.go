@@ -779,6 +779,50 @@ func TestBrowserInteractions(t *testing.T) {
 			t.Fatalf("Dialog answer = %+v", answer)
 		}
 	})
+	t.Run("Should report a popup blocked during load to each subsequent viewer", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, agent, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/" {
+				fmt.Fprint(w, `<!doctype html><script>window.open("/coupon")</script>`)
+			}
+		}))
+		defer site.Close()
+		view, err := m.Open(ctx, agent, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, agent, view.TabID)
+		requireOK(t, err)
+		// Both viewers must arrive after the original event.
+		requireOK(t, tab.until(ctx, func() (bool, error) {
+			select {
+			case id := <-tab.pendingPopup():
+				if id != "" {
+					t.Fatal("An unsolicited window received a tab ID.")
+				}
+				return true, nil
+			default:
+				return false, nil
+			}
+		}))
+		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+		for _, mode := range []string{AttachRead, AttachOperate} {
+			binding := AttachBinding{human.ProfileID, human.WorkspaceID, view.TabID, mode}
+			ticket, err := m.MintAttachTicket(ctx, human, binding)
+			requireOK(t, err)
+			window := wire.NewFrameWindow(nil)
+			stream, err := m.Attach(ctx, human, view.TabID, ticket.Token, window)
+			requireOK(t, err)
+			requireBlockedPopups(t, window, view.TabID, site.URL+"/coupon")
+			requireOK(t, stream.Close(ctx))
+		}
+		page, err := m.List(ctx, agent, ListRequest{})
+		requireOK(t, err)
+		if page.Total != 1 {
+			t.Fatal("A blocked popup opened a tab.")
+		}
+	})
 	t.Run("Should register the original login popup and preserve its opener", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
