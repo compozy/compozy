@@ -3117,3 +3117,38 @@ func TestProviderUsageSettingsApply(t *testing.T) {
 		}
 	})
 }
+
+func TestApplyProviderAdaptersSection(t *testing.T) {
+	t.Parallel()
+	t.Run("Should persist the adapter policy and apply it without a restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := testHomePaths(t)
+		var applied []compozyconfig.ProviderAdaptersConfig
+		svc := testSectionRevisionServiceWithDeps(t, home, Dependencies{
+			RuntimeApplier: runtimeApplierFunc(func(_ context.Context, cfg *compozyconfig.Config) []ApplyFailure {
+				applied = append(applied, cfg.ProviderAdapters)
+				return nil
+			}),
+		})
+		desired := compozyconfig.ProviderAdaptersConfig{AutoUpdate: false}
+		result, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			Section: SectionProviderAdapters, ProviderAdapters: &desired,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !result.Applied || result.RestartRequired || result.Record.Lifecycle != lifecycle.Live ||
+			len(applied) != 1 || applied[0] != desired {
+			t.Fatalf("apply = %#v, runtime %+v", result, applied)
+		}
+		envelope, err := svc.GetSection(ctx, SectionRequest{Section: SectionProviderAdapters})
+		if err != nil || envelope.ProviderAdapters == nil || envelope.ProviderAdapters.Config != desired {
+			t.Fatalf("read = %#v, %v", envelope, err)
+		}
+		persisted, err := compozyconfig.LoadForHome(home)
+		if err != nil || persisted.ProviderAdapters != desired {
+			t.Fatalf("persisted = %#v, %v", persisted.ProviderAdapters, err)
+		}
+	})
+}

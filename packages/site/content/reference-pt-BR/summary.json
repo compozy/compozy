@@ -692,5 +692,10 @@
     "Revoke the current browser session": "Revogar a sessão atual do navegador",
     "Redeem a hosted sign-in code": "Resgatar um código de login da hospedagem",
     "Read the hosted listener status": "Ler o estado do listener hospedado",
-    "Mint a single-use ticket for one stream path": "Criar um ticket de uso único para um caminho de stream"
+    "Mint a single-use ticket for one stream path": "Criar um ticket de uso único para um caminho de stream",
+    "Read the managed ACP adapter settings section": "Consultar as configurações dos adapters ACP gerenciados",
+    "Update the managed ACP adapter settings section": "Atualizar as configurações dos adapters ACP gerenciados",
+    "Read the npm registry for a newer adapter release without an install": "Consultar o registry npm em busca de uma versão mais nova do adapter, sem instalar",
+    "Use the previous adapter version for new sessions": "Usar a versão anterior do adapter nas novas sessões",
+    "Start an install of the newest adapter release for new sessions": "Iniciar a instalação da versão mais nova do adapter para novas sessões"
 }

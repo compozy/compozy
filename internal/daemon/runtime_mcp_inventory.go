@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -27,6 +28,7 @@ type runtimeMCPCacheEntry struct {
 	revision    uint64
 	publication uint64
 	readContext string
+	request     runtimemcp.Request
 	inventory   runtimemcp.Inventory
 	paths       []string
 	stamps      map[string]filesnap.Snapshot
@@ -111,7 +113,7 @@ func (s *runtimeMCPInventory) readInventory(
 	s.mu.Lock()
 	cached, found := s.cache[key]
 	s.mu.Unlock()
-	before, err := captureRuntimeMCPFiles(ctx, cached.paths)
+	before, err := captureRuntimeMCPFiles(ctx, cached.paths, cached.stamps)
 	if err != nil {
 		return runtimeMCPCacheEntry{}, err
 	}
@@ -122,7 +124,7 @@ func (s *runtimeMCPInventory) readInventory(
 	if err != nil {
 		return runtimeMCPCacheEntry{}, err
 	}
-	after, err := captureRuntimeMCPFiles(ctx, paths)
+	after, err := captureRuntimeMCPFiles(ctx, paths, before)
 	if err != nil {
 		return runtimeMCPCacheEntry{}, err
 	}
@@ -132,7 +134,7 @@ func (s *runtimeMCPInventory) readInventory(
 		if err != nil {
 			return runtimeMCPCacheEntry{}, err
 		}
-		after, err = captureRuntimeMCPFiles(ctx, paths)
+		after, err = captureRuntimeMCPFiles(ctx, paths, before)
 		if err != nil {
 			return runtimeMCPCacheEntry{}, err
 		}
@@ -147,6 +149,7 @@ func (s *runtimeMCPInventory) readInventory(
 		revision:    cached.revision,
 		publication: cached.publication,
 		readContext: string(contextData),
+		request:     req,
 		inventory:   inventory,
 		paths:       paths,
 		stamps:      after,
@@ -155,7 +158,9 @@ func (s *runtimeMCPInventory) readInventory(
 	if !sameRuntimeMCPStamps(before, after) {
 		entry.expires = time.Time{}
 	}
-	if err := s.storeInventory(ctx, key, &entry, found, changed); err != nil {
+	// Runtimes rewrite these files for unrelated state. Only a different inventory is a new revision.
+	revised := !found || !reflect.DeepEqual(cached.inventory.Runtimes, inventory.Runtimes)
+	if err := s.storeInventory(ctx, key, &entry, found, changed, revised); err != nil {
 		return runtimeMCPCacheEntry{}, err
 	}
 	return entry, nil
@@ -176,7 +181,7 @@ func retainRuntimeMCPActivationDigests(inventory *runtimemcp.Inventory, previous
 }
 
 func (s *runtimeMCPInventory) storeInventory(
-	ctx context.Context, key string, entry *runtimeMCPCacheEntry, found, changed bool,
+	ctx context.Context, key string, entry *runtimeMCPCacheEntry, found, changed, revised bool,
 ) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -192,9 +197,11 @@ func (s *runtimeMCPInventory) storeInventory(
 	if !exists {
 		s.evict()
 	}
-	if changed {
+	if revised {
 		s.revision++
 		entry.revision = s.revision
+	}
+	if changed || revised {
 		s.publication++
 		entry.publication = s.publication
 	}
@@ -244,7 +251,6 @@ func (s *runtimeMCPInventory) Poll(ctx context.Context) {
 			// Retain the last activation identity if the next read is transiently unreadable.
 			if !current.expires.IsZero() {
 				s.revision++
-				current.revision = s.revision
 			}
 			current.expires = time.Time{}
 			s.publication++
@@ -263,7 +269,7 @@ func runtimeMCPFilesUnchanged(
 			return false, err
 		}
 		if !observed[path] {
-			snapshot, found, err := captureRuntimeMCPFile(ctx, path)
+			snapshot, found, err := recaptureRuntimeMCPFile(ctx, path, entry.stamps[path])
 			if err != nil {
 				return false, err
 			}
@@ -281,6 +287,22 @@ func runtimeMCPFilesUnchanged(
 	return true, ctx.Err()
 }
 
+// current re-reads an observed context after a poll found changed files, then compares revisions.
+func (s *runtimeMCPInventory) current(ctx context.Context, observation runtimeMCPObservation) bool {
+	if s == nil || observation.unknown || observation.key == "" {
+		return s.matches(observation)
+	}
+	s.mu.Lock()
+	entry, found := s.cache[observation.key]
+	s.mu.Unlock()
+	if found && entry.revision == observation.revision && entry.expires.IsZero() {
+		if _, err := s.readInventory(ctx, entry.request, observation.key); err != nil {
+			return false
+		}
+	}
+	return s.matches(observation)
+}
+
 func (s *runtimeMCPInventory) matches(observation runtimeMCPObservation) bool {
 	if observation.unknown {
 		return false
@@ -294,10 +316,12 @@ func (s *runtimeMCPInventory) matches(observation runtimeMCPObservation) bool {
 	return found && entry.revision == observation.revision && !entry.expires.IsZero()
 }
 
-func captureRuntimeMCPFiles(ctx context.Context, paths []string) (map[string]filesnap.Snapshot, error) {
+func captureRuntimeMCPFiles(
+	ctx context.Context, paths []string, known map[string]filesnap.Snapshot,
+) (map[string]filesnap.Snapshot, error) {
 	result := make(map[string]filesnap.Snapshot, len(paths))
 	for _, path := range paths {
-		snapshot, present, err := captureRuntimeMCPFile(ctx, path)
+		snapshot, present, err := recaptureRuntimeMCPFile(ctx, path, known[path])
 		if err != nil {
 			return nil, err
 		}
@@ -306,6 +330,21 @@ func captureRuntimeMCPFiles(ctx context.Context, paths []string) (map[string]fil
 		}
 	}
 	return result, ctx.Err()
+}
+
+// recaptureRuntimeMCPFile accepts matching metadata for a file revision that an earlier capture opened.
+func recaptureRuntimeMCPFile(
+	ctx context.Context, path string, known filesnap.Snapshot,
+) (filesnap.Snapshot, bool, error) {
+	if known == (filesnap.Snapshot{}) || !known.Reusable() || ctx.Err() != nil {
+		return captureRuntimeMCPFile(ctx, path)
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		if info, err := os.Lstat(resolved); err == nil && known.Equal(filesnap.FromInfo(resolved, info)) {
+			return known, true, ctx.Err()
+		}
+	}
+	return captureRuntimeMCPFile(ctx, path)
 }
 
 func captureRuntimeMCPFile(ctx context.Context, path string) (filesnap.Snapshot, bool, error) {

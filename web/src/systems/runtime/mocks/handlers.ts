@@ -164,6 +164,14 @@ function createRuntimeLogStreamResponse(): Response {
 
 export const handlers: HttpHandler[] = [
   compozyApiMock.get("/api/providers", () => HttpResponse.json(runtimeProvidersFixture)),
+  compozyApiMock.get("/api/providers/{provider_id}", ({ params }) => {
+    const provider = runtimeProvidersFixture.providers.find(
+      entry => entry.name === params.provider_id
+    );
+    return provider
+      ? HttpResponse.json(provider)
+      : HttpResponse.json({ error: "Provider not found" }, { status: 404 });
+  }),
   compozyApiMock.get("/api/fs/browse", ({ request }) =>
     HttpResponse.json(directoryBrowseFixtureFor(request))
   ),

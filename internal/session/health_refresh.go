@@ -95,7 +95,7 @@ func sessionAttachableAt(session *Session, now time.Time) bool {
 	if session == nil {
 		return false
 	}
-	info := session.Info()
+	info := session.summaryInfo()
 	if !AttachableForInfo(info, now) {
 		return false
 	}

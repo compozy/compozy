@@ -13,13 +13,16 @@ import (
 
 var ErrInvalidRuntime = errors.New("invalid_runtime")
 
-type Reader struct{ DigestKey []byte }
+type Reader struct {
+	DigestKey []byte
+	documents *documentCache
+}
 
 func NewReader(key []byte) (Reader, error) {
 	if len(key) == 0 {
 		return Reader{}, errors.New("runtime MCP inventory digest key is required")
 	}
-	return Reader{DigestKey: bytes.Clone(key)}, nil
+	return Reader{DigestKey: bytes.Clone(key), documents: new(documentCache)}, nil
 }
 
 var standaloneDigestKey = sync.OnceValue(func() []byte { return []byte(rand.Text()) })
@@ -48,7 +51,7 @@ func (r Reader) List(ctx context.Context, req Request) (Inventory, []string, err
 		if req.Runtime != "" && req.Runtime != d.Runtime {
 			continue
 		}
-		snapshot, files := read(req.Context, d, r.digestKey())
+		snapshot, files := read(req.Context, d, r.digestKey(), r.documents)
 		paths = append(paths, files...)
 		if mode := req.Modes[d.Runtime]; mode != "" {
 			snapshot.RuntimeMCP.Mode = mode

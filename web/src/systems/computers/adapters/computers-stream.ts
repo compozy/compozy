@@ -1,3 +1,4 @@
+import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { createStreamEventSource } from "@/lib/ticketed-event-source";
 import type { ComputerChangePayload } from "../types";
 
@@ -58,9 +59,10 @@ export function openComputerRegistryStream(
   handlers: Pick<ComputersStreamHandlers, "onComputerChanged" | "onReset">
 ): () => void {
   if (typeof EventSource === "undefined") return () => undefined;
+  // This stream lives as long as the page, so a local one stays out of the request pool.
   const source = createStreamEventSource("/api/computers/stream", {
+    transport: isHostedBrowserMode() ? undefined : "websocket",
     resumeWithLastEventId: true,
-    retryClosedEventSource: true,
   });
   let hasCursor = false;
   let interrupted = false;

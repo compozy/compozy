@@ -29,7 +29,8 @@ import { setActiveWorkspaceId, workspaceBadgeIdentity } from "@/systems/workspac
 import { OsShellContext, type OsShellHandle } from "../../contexts/os-shell-context";
 import { WindowManagerRuntime } from "../../runtime/window-manager-runtime";
 import { RoutingCoordinator, type OsRouterPort } from "../../lib/routing-coordinator";
-import { OsSessionsDialogHost, OsSessionsModal } from "../sessions-modal";
+import { OsSessionsDialogHost } from "../sessions-dialog-host";
+import { OsSessionsModal } from "../sessions-modal";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
 const jumpToSession = vi.hoisted(() => vi.fn());
@@ -41,7 +42,12 @@ vi.mock("../../components/os-sessions-derive-host", () => ({
     children,
   }: {
     children: (state: { deriveOpen: boolean }) => ReactNode;
-  }) => children({ deriveOpen: false }),
+  }) =>
+    createElement(
+      "div",
+      { "data-testid": "os-sessions-derive-host" },
+      children({ deriveOpen: false })
+    ),
 }));
 vi.mock("@/systems/session/components/session-delete-dialog", () => ({
   SessionDeleteDialog: ({ open, session }: { open: boolean; session: SessionPayload }) =>
@@ -157,6 +163,49 @@ function renderModal(
   );
 }
 
+function makeLifecycle(deleteOpen: boolean): UseSessionLifecycleActionsResult {
+  return {
+    actions: SESSION_ACTIONS,
+    batchResults: [],
+    deleteDialog: {
+      open: deleteOpen,
+      session: SESSIONS[0]!,
+      sessions: [SESSIONS[0]!],
+      results: undefined,
+      onRetry: vi.fn(),
+      isDeleting: false,
+      processCount: 0,
+      childSessions: undefined,
+      sideChats: false,
+      onOpenChange: vi.fn(),
+      onConfirm: vi.fn(),
+    },
+    processDialog: {
+      open: false,
+      action: "stop",
+      sessionCount: 0,
+      processCount: 0,
+      ports: [],
+      onOpenChange: vi.fn(),
+      onChoose: vi.fn(),
+    },
+    renameDialog: {
+      open: false,
+      session: null,
+      isRenaming: false,
+      onOpenChange: vi.fn(),
+      onConfirm: vi.fn(),
+    },
+    laterDialog: {
+      open: false,
+      sessions: [],
+      isMoving: false,
+      onOpenChange: vi.fn(),
+      onConfirm: vi.fn(),
+    },
+  };
+}
+
 describe("OsSessionsModal", () => {
   afterEach(() => {
     jumpToSession.mockClear();
@@ -164,46 +213,6 @@ describe("OsSessionsModal", () => {
   });
 
   it("keeps the shared delete dialog mounted while closed and reopens it", async () => {
-    const makeLifecycle = (deleteOpen: boolean): UseSessionLifecycleActionsResult => ({
-      actions: SESSION_ACTIONS,
-      batchResults: [],
-      deleteDialog: {
-        open: deleteOpen,
-        session: SESSIONS[0]!,
-        sessions: [SESSIONS[0]!],
-        results: undefined,
-        onRetry: vi.fn(),
-        isDeleting: false,
-        processCount: 0,
-        childSessions: undefined,
-        sideChats: false,
-        onOpenChange: vi.fn(),
-        onConfirm: vi.fn(),
-      },
-      processDialog: {
-        open: false,
-        action: "stop",
-        sessionCount: 0,
-        processCount: 0,
-        ports: [],
-        onOpenChange: vi.fn(),
-        onChoose: vi.fn(),
-      },
-      renameDialog: {
-        open: false,
-        session: null,
-        isRenaming: false,
-        onOpenChange: vi.fn(),
-        onConfirm: vi.fn(),
-      },
-      laterDialog: {
-        open: false,
-        sessions: [],
-        isMoving: false,
-        onOpenChange: vi.fn(),
-        onConfirm: vi.fn(),
-      },
-    });
     const renderHost = (deleteOpen: boolean) => (
       <TestShell value={createShell()}>
         <OsSessionsDialogHost
@@ -228,6 +237,38 @@ describe("OsSessionsModal", () => {
     view.rerender(renderHost(true));
     expect(screen.getByTestId("session-delete-dialog-host")).toBe(dialog);
     expect(dialog).toHaveAttribute("data-open", "true");
+  });
+
+  it("Should mount the catalog on the first open and keep it mounted after a close", async () => {
+    const shell = createShell();
+    const view = listView();
+    const lifecycle = makeLifecycle(false);
+    const renderHost = (open: boolean) => (
+      <TestShell value={shell}>
+        <OsSessionsDialogHost
+          open={open}
+          onOpenChange={vi.fn()}
+          disconnected={false}
+          view={view}
+          currentWorkspaceId="workspace-1"
+          onNewSession={vi.fn()}
+          lifecycle={{
+            ...lifecycle,
+            deleteDialog: { ...lifecycle.deleteDialog, session: null },
+          }}
+        />
+      </TestShell>
+    );
+    const host = render(renderHost(false));
+    expect(screen.queryByTestId("os-sessions-derive-host")).not.toBeInTheDocument();
+
+    host.rerender(renderHost(true));
+    expect(await screen.findByTestId("os-sessions-modal")).toBeInTheDocument();
+    const mounted = screen.getByTestId("os-sessions-derive-host");
+
+    host.rerender(renderHost(false));
+    await waitFor(() => expect(screen.queryByTestId("os-sessions-modal")).not.toBeInTheDocument());
+    expect(screen.getByTestId("os-sessions-derive-host")).toBe(mounted);
   });
 
   it.each([

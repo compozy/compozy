@@ -51,6 +51,7 @@ func openInitializedSQLiteReadPool(
 	})
 	db.SetMaxOpenConns(defaultMaxOpenConns)
 	db.SetMaxIdleConns(defaultMaxIdleConns)
+	db.SetConnMaxIdleTime(defaultConnMaxIdleTime)
 	if err := db.PingContext(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("store: initialize read pool: %w", err), db.Close())
 	}

@@ -32,8 +32,8 @@ export function useSettingsPersona(filter: SettingsPersonaFilter) {
   return useQuery(settingsPersonaOptions(filter));
 }
 
-export function useSettingsUpdate() {
-  return useQuery(settingsUpdateOptions());
+export function useSettingsUpdate(restingInterval?: number) {
+  return useQuery(settingsUpdateOptions(restingInterval));
 }
 
 export function useSettingsApplyRecords(filter: SettingsApplyRecordsFilter = {}) {

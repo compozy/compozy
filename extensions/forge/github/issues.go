@@ -73,7 +73,7 @@ func (p *Provider) pollIssues(
 			"invalid GitHub issue watermark",
 		)
 	}
-	credential, err := p.credentials.resolve(ctx)
+	credential, err := p.sharedCredential(ctx)
 	if err != nil {
 		return compozysdk.HeartbeatSourceResult{}, err
 	}

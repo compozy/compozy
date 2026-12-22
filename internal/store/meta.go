@@ -1,12 +1,14 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/compozy/compozy/internal/fileutil"
@@ -45,6 +47,48 @@ func ReadSessionMeta(path string) (SessionMeta, error) {
 	return meta, nil
 }
 
+// sessionMetaEncoderMaxBytes bounds the buffers that an idle encoder keeps.
+const sessionMetaEncoderMaxBytes = 256 << 10
+
+// sessionMetaEncoder pairs a JSON encoder with its output. The encoder also keeps an indentation
+// buffer of about the same size, so both enter and leave the pool together.
+type sessionMetaEncoder struct {
+	buffer  bytes.Buffer
+	encoder *json.Encoder
+}
+
+var sessionMetaEncoders = sync.Pool{New: func() any { return newSessionMetaEncoder() }}
+
+func newSessionMetaEncoder() *sessionMetaEncoder {
+	encoder := &sessionMetaEncoder{}
+	encoder.encoder = json.NewEncoder(&encoder.buffer)
+	encoder.encoder.SetIndent("", "  ")
+	return encoder
+}
+
+func acquireSessionMetaEncoder() *sessionMetaEncoder {
+	encoder, ok := sessionMetaEncoders.Get().(*sessionMetaEncoder)
+	if !ok {
+		return newSessionMetaEncoder()
+	}
+	return encoder
+}
+
+// encode returns indented JSON with a final newline. The result is valid until release.
+func (e *sessionMetaEncoder) encode(meta *SessionMeta) ([]byte, error) {
+	e.buffer.Reset()
+	if err := e.encoder.Encode(meta); err != nil {
+		return nil, err
+	}
+	return e.buffer.Bytes(), nil
+}
+
+func (e *sessionMetaEncoder) release() {
+	if e.buffer.Cap() <= sessionMetaEncoderMaxBytes {
+		sessionMetaEncoders.Put(e)
+	}
+}
+
 // WriteSessionMeta writes the metadata file atomically via temp file and rename.
 func WriteSessionMeta(path string, meta *SessionMeta) (err error) {
 	cleanPath := strings.TrimSpace(path)
@@ -54,11 +98,13 @@ func WriteSessionMeta(path string, meta *SessionMeta) (err error) {
 	if err := meta.Validate(); err != nil {
 		return err
 	}
-	payload, err := json.MarshalIndent(meta, "", "  ")
+	// The write below borrows the encoder buffer, so the encoder returns to the pool only after it.
+	encoder := acquireSessionMetaEncoder()
+	defer encoder.release()
+	payload, err := encoder.encode(meta)
 	if err != nil {
 		return fmt.Errorf("store: encode session meta %q: %w", cleanPath, err)
 	}
-	payload = append(payload, '\n')
 
 	directory, name, err := fileutil.OpenParentDirectory(cleanPath)
 	if errors.Is(err, os.ErrNotExist) {

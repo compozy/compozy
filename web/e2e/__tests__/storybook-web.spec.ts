@@ -4,7 +4,9 @@
 //   - preview MSW worker guards local APIs and route stories honor cold deep links without
 //     publishing cross-component state during render;
 //   - pinned row location lines truncate project folder, then session folder, then project (#2136);
-//   - OS menubar fits 390 px / 320 px viewports without compressing indicators or clipping controls (#2214).
+//   - OS menubar fits 390 px / 320 px viewports without compressing indicators or clipping controls (#2214);
+//   - Settings shows the managed provider adapter and its automatic update switch in each language
+//     and theme, and keeps a capture of each for the review.
 // Boundary IN: Web Storybook dev server, preview iframe, Service Worker/MSW, and real Chromium layout.
 // Boundary OUT: daemon/API behavior and app shell routes, owned by daemon-backed E2E and unit suites.
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -29,6 +31,33 @@ const PINNED_STORY_ID = "systems-session-components-sessionsidebar-pinned--pinne
 
 const MENUBAR_POPULATED_STORY = "systems-os-components-osmenubar--populated";
 const MENUBAR_LONG_NAMES_STORY = "systems-os-components-osmenubar--narrow-long-names";
+const ADAPTER_STORY_MODULE_PATH =
+  "/src/systems/settings/components/stories/provider-detail-dialog.stories.tsx";
+const ADAPTER_STORY = "systems-settings-components-providerdetaildialog--inspect-managed-adapter";
+const PROVIDERS_PAGE_STORY = "systems-settings-routes-settingsproviders--default";
+const ADAPTER_VIEWS = [
+  {
+    locale: "en",
+    theme: "dark",
+    state: "Update available",
+    actions: ["Update to 1.3.0", "Check for updates", "Roll back to 1.1.0"],
+    autoUpdate: "Update adapters automatically",
+  },
+  {
+    locale: "en",
+    theme: "light",
+    state: "Update available",
+    actions: ["Update to 1.3.0", "Check for updates", "Roll back to 1.1.0"],
+    autoUpdate: "Update adapters automatically",
+  },
+  {
+    locale: "pt-BR",
+    theme: "dark",
+    state: "Atualização disponível",
+    actions: ["Atualizar para 1.3.0", "Verificar atualizações", "Reverter para 1.1.0"],
+    autoUpdate: "Atualizar adaptadores automaticamente",
+  },
+] as const;
 const LONG_PROJECT = "customer-support-workflows-platform";
 const LONG_WORKTREE = "feature/customer-support-workflows";
 
@@ -367,5 +396,55 @@ test.describe("Web Storybook", () => {
         expect(metrics.names.stacked).toBe(true);
       }
     });
+  });
+
+  test.describe("Managed provider adapters", () => {
+    for (const { locale, theme, state, actions, autoUpdate } of ADAPTER_VIEWS) {
+      test(`shows the adapter and its automatic updates in ${locale}, ${theme}`, async ({
+        page,
+      }, testInfo) => {
+        const server = requireStorybook(storybook);
+        const openStory = async (id: string) => {
+          await page.goto(`${storyURL(server.baseURL, id)}&globals=theme:${theme}`, {
+            waitUntil: "domcontentloaded",
+          });
+        };
+        const capture = async (view: string) => {
+          await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+          await page.evaluate(() => document.fonts.ready);
+          // CI uploads every `language-*.png` of this lane.
+          await page.screenshot({
+            animations: "disabled",
+            path: testInfo.outputPath(`language-provider-adapters-${view}-${locale}-${theme}.png`),
+          });
+        };
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.addInitScript(value => {
+          window.localStorage.setItem("compozy.locale", value);
+        }, locale);
+        await waitForStoryModule(server, ADAPTER_STORY_MODULE_PATH, "InspectManagedAdapter");
+
+        await openStory(ADAPTER_STORY);
+        const adapter = page.getByTestId("provider-detail-adapter");
+        await expect(adapter.getByTestId("provider-detail-adapter-state")).toHaveText(state);
+        await expect(adapter.getByText("1.2.0", { exact: true })).toBeVisible();
+        await expect(adapter.getByText("1.3.0", { exact: true })).toBeVisible();
+        for (const name of actions) {
+          const action = adapter.getByRole("button", { name, exact: true });
+          await action.scrollIntoViewIfNeeded();
+          await expect(action).toBeInViewport({ ratio: 1 });
+          await expect(action).toBeEnabled();
+        }
+        await capture("update-available");
+
+        await openStory(PROVIDERS_PAGE_STORY);
+        const automatic = page.getByRole("switch", { name: autoUpdate, exact: true });
+        await expect(automatic).toBeChecked();
+        await expect(automatic).toBeEnabled();
+        await automatic.scrollIntoViewIfNeeded();
+        await expect(automatic).toBeInViewport({ ratio: 1 });
+        await capture("automatic-updates");
+      });
+    }
   });
 });

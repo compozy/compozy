@@ -59,13 +59,9 @@ func appendPendingInteractionReport(
 		return nil
 	}
 	queries := sqlcgen.New(exec)
-	caller, err := queries.GetInstanceCaller(ctx, interaction.SessionID)
+	instanceID, err := queries.GetOriginatingInstanceID(ctx, interaction.SessionID)
 	if err != nil {
 		return fmt.Errorf("store: resolve pending report lineage: %w", err)
-	}
-	instanceID, ok := caller.OriginatingInstanceID.(string)
-	if !ok {
-		return fmt.Errorf("store: invalid pending report lineage")
 	}
 	if instanceID == "" {
 		return nil

@@ -310,6 +310,8 @@ func populateSimpleSectionEnvelope(envelope *SectionEnvelope, cfg *compozyconfig
 	case SectionProviderUsage:
 		section := ProviderUsageSection{Config: cfg.ProviderUsage.Clone()}
 		envelope.ProviderUsage = &section
+	case SectionProviderAdapters:
+		envelope.ProviderAdapters = &ProviderAdaptersSection{Config: cfg.ProviderAdapters}
 	case SectionShell:
 		envelope.Scope = ScopeUser
 		section := buildShellSection(cfg)

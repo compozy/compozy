@@ -530,6 +530,28 @@ Nos IDs que usam o Pi, `runtime_provider` é igual ao ID do provider. O slot de 
 
 Hermes e OpenClaw também perdem o tratamento específico. O CompozyOS deixou de tratá-los como leitores nativos de `.agents/skills`. Assim, ele injeta essas skills nas sessões como faz com outros providers. Também deixou de gerenciar `HERMES_HOME` e `OPENCLAW_STATE_DIR` nos diretórios isolados dos providers, de executar a descoberta de modelos do Hermes em tempo real e de aplicar ao OpenClaw a estratégia de runtime gerenciado pelo provider.
 
+## Adaptadores gerenciados
+
+Claude, Codex, Qwen Code e os providers que usam o harness do Pi precisam de um adaptador ACP do npm. O CompozyOS instala esse adaptador quando o provider mantém o comando `npx` integrado. A sessão inicia a versão instalada diretamente, sem o npm.
+
+- **Instalação.** A primeira inicialização instala a versão testada com a sua versão do CompozyOS. Se a instalação falhar, a sessão inicia com `npx`. As instalações ficam em `$COMPOZY_HOME/tools/acp`.
+- **Atualização.** O daemon consulta o npm a cada seis horas, aproximadamente. Ele instala versões publicadas há pelo menos 24 horas e nunca passa da tag `latest` do npm. A versão só fica ativa depois que o adaptador conclui o handshake `initialize` do ACP. Se o autor voltar a tag `latest`, a próxima verificação acompanha a mudança.
+- **Sessões em execução.** A sessão mantém sua versão até terminar. Só as novas sessões usam a versão alterada.
+- **Recuperação.** Se a versão ativa não iniciar, o CompozyOS inicia a anterior.
+
+Um provider com `command` próprio não tem adaptador gerenciado. O mesmo vale para o comando integrado com versão fixa, argumento extra ou configuração do npm ou do Node antes dele, como `npm_config_registry=…`. O CompozyOS executa esses comandos sem alterações. Um prefixo que só seleciona a conta, como `CLAUDE_CONFIG_DIR=…`, mantém o adaptador gerenciado.
+
+```bash
+compozy provider adapter status claude
+compozy provider adapter check claude
+compozy provider adapter update claude
+compozy provider adapter rollback claude
+```
+
+`update` retorna enquanto a instalação ocorre. Use `status` para consultar o resultado. Depois de `rollback`, as atualizações automáticas esperam uma versão mais nova ou o seu próximo `update`. Configurações → Provedores oferece as mesmas ações e a opção de atualizar os adaptadores automaticamente. Com a opção desligada, o daemon não atualiza nem faz a primeira instalação em segundo plano. A primeira sessão ainda instala o adaptador ao iniciar, e o daemon ainda repara uma versão instalada. A seção [`[provider_adapters]`](/docs/configuration/config-toml#provideradapters) controla a mesma opção.
+
+Agentes usam `compozy__provider_adapter_status` para consultar o estado. Eles usam `compozy__provider_adapter_manage` com a ação `check`, `update` ou `rollback`.
+
 ## Interpretação de comandos
 
 O CompozyOS interpreta as aspas nos comandos dos providers conforme as regras do shell e executa os comandos sem um shell. Aplicam-se as regras abaixo.
@@ -537,7 +559,7 @@ O CompozyOS interpreta as aspas nos comandos dos providers conforme as regras do
 - Argumentos entre aspas permanecem intactos.
 - O sistema não faz expansão de shell.
 - O executável deve estar no `PATH` do processo do daemon.
-- Providers integrados baseados em `npx` podem baixar e executar o pacote do adaptador com as ferramentas locais do Node.
+- Providers integrados baseados em `npx` precisam das ferramentas locais do Node. Consulte [Adaptadores gerenciados](#managed-adapters).
 
 O exemplo abaixo é válido.
 

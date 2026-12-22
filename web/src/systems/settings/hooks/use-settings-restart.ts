@@ -81,6 +81,8 @@ export function useSettingsRestart(options: UseSettingsRestartOptions = {}) {
   useEffect(() => {
     if (operationId !== null && isTerminalRestartStatus(status)) {
       void invalidateSettingsApplyRecords(queryClient);
+      // The update status says whether the runtime still needs a restart.
+      void queryClient.invalidateQueries({ queryKey: settingsKeys.updateStatus() });
     }
   }, [operationId, status, queryClient]);
 
@@ -97,6 +99,8 @@ export function useSettingsRestart(options: UseSettingsRestartOptions = {}) {
     operationId: resolvedOperationId,
     status,
     activeSessionCount,
+    /** False until the runtime has reported its live sessions, so the count above can be a guess. */
+    isActiveSessionCountKnown: daemonStatusQuery.data !== undefined,
     failureReason,
     lastMutation,
     trigger: triggerMutation.mutate,

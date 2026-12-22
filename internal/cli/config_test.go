@@ -1250,6 +1250,44 @@ func TestConfigSetAttentionUsesDaemonSettingsWhenRunning(t *testing.T) {
 	}
 }
 
+func TestConfigSetProviderAdaptersUsesDaemonSettingsWhenRunning(t *testing.T) {
+	t.Parallel()
+	t.Run("Should apply the adapter policy to the running daemon", func(t *testing.T) {
+		t.Parallel()
+		var captured []UpdateSettingsProviderAdaptersRequest
+		client := &stubClient{
+			updateSettingsProviderAdaptersFn: func(
+				_ context.Context,
+				request UpdateSettingsProviderAdaptersRequest,
+			) (SettingsMutationRecord, error) {
+				captured = append(captured, request)
+				return SettingsMutationRecord{
+					Section: "provider-adapters", Scope: contract.SettingsScopeUser,
+					Lifecycle: contract.SettingsApplyLifecycleLive, Applied: true,
+				}, nil
+			},
+		}
+		deps := newDefaultProfileWorkspaceTestDeps(t, client)
+		deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+			return compozydaemon.Info{PID: 42, Port: 2123, StartedAt: fixedTestNow}, nil
+		}
+		deps.processAlive = func(pid int) bool { return pid == 42 }
+		out, _, err := executeRootCommand(
+			t, deps, "config", "set", "provider_adapters.auto_update", "false", "-o", "json",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var record configSetRecord
+		if err := json.Unmarshal([]byte(out), &record); err != nil {
+			t.Fatal(err)
+		}
+		if len(captured) != 1 || captured[0].Config.AutoUpdate || !record.Applied {
+			t.Fatalf("requests = %+v, record = %+v", captured, record)
+		}
+	})
+}
+
 func TestConfigSetProviderUsageUsesDaemonSettingsWhenRunning(t *testing.T) {
 	t.Parallel()
 
