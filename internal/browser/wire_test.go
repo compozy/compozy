@@ -19,9 +19,25 @@ import (
 	"github.com/compozy/compozy/internal/browser/wire"
 )
 
-type viewerBuffer struct{ message string }
+// viewerBuffer accepts concurrent messages, as wire.FrameWindow does.
+type viewerBuffer struct {
+	mu   sync.Mutex
+	last string
+}
 
-func (w *viewerBuffer) Control(data []byte) error         { w.message = string(data); return nil }
+func (w *viewerBuffer) Control(data []byte) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.last = string(data)
+	return nil
+}
+
+func (w *viewerBuffer) message() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.last
+}
+
 func (*viewerBuffer) Pause(bool)                          {}
 func (*viewerBuffer) Probe() error                        { return nil }
 func (*viewerBuffer) Ack(time.Time)                       {}
@@ -355,7 +371,7 @@ func TestStreamHub(t *testing.T) {
 		} {
 			requireCode(t, send(reader, kind), ErrorCodePermissionDenied)
 		}
-		if calls != 0 || c.Observe().Owner != Unclaimed || !strings.Contains(buffer.message, "permission_denied") {
+		if calls != 0 || c.Observe().Owner != Unclaimed || !strings.Contains(buffer.message(), "permission_denied") {
 			t.Fatal("read ticket mutated the tab")
 		}
 		requireOK(t, send(first, "key"))
