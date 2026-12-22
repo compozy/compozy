@@ -164,6 +164,15 @@ for (const scale of [1, 2])
       expect(await readFile(join(downloads, "receipt (1).csv"), "utf8")).toBe(
         "item,quantity\napple,1\n"
       );
+      // The app changes the route in the shell. A reload would destroy the page.
+      const page = new URL(product.url());
+      await desktop.cli(["app", "open", "/settings/general"]);
+      await expect(product.getByTestId("settings-shell")).toBeVisible();
+      await desktop.cli(["app", "open", page.pathname + page.search]);
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await expect(guest).toBeInViewport();
+      expect((await metrics()).values.start).toEqual(initial.values.start);
+
       await close.click();
       await expect(tab).toHaveCount(0);
       await expect(guest).toHaveCount(0);

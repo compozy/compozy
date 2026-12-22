@@ -1684,6 +1684,7 @@ test("E2E-004 E2E-013 E2E-014: running deep links reject hostile paths and launc
 }) => {
   const desktop = await launchDesktop();
   const product = await desktop.product();
+  const loadedAt = await product.evaluate(() => performance.timeOrigin);
   await test.step("E2E-013 E2E-014: running deep links preserve the validation boundary", async () => {
     await desktop.spawnSecondary(["compozyos://open/agents"]);
     await expect(product).toHaveURL(/\/agents(?:\?|$)/u);
@@ -1728,6 +1729,8 @@ test("E2E-004 E2E-013 E2E-014: running deep links reject hostile paths and launc
         BrowserWindow.getAllWindows().some(window => window.isVisible())
       )
     ).toBe(true);
+    // Each link opened in the router of the same document.
+    expect(await product.evaluate(() => performance.timeOrigin)).toBe(loadedAt);
   });
 });
 
