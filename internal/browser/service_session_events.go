@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"slices"
 
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
@@ -17,6 +18,25 @@ func (m *Manager) SessionChanged(ctx context.Context, scope SessionScope, id str
 		return denied()
 	}
 	return m.refreshSessionTabs(ctx, scope)
+}
+
+// SessionNamesChanged updates only tabs that display a changed name. The next
+// list request reads the name without changing the tab's home or activity.
+func (m *Manager) SessionNamesChanged(ctx context.Context, scope SessionScope, renamed map[string]bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	a := scope.systemActor()
+	match := func(ref AgentRef) bool { return renamed[ref.SessionID] }
+	for _, id := range m.listedTabsLocked(a) {
+		v := m.listedTabLocked(ctx, a, id)
+		if v.Origin != nil && renamed[v.Origin.SessionID] ||
+			slices.ContainsFunc(v.Use.Acting, match) || slices.ContainsFunc(v.Use.Waiting, match) {
+			m.publishCatalog(catalogUpsert(a, id, v.HomeSessionID))
+		}
+	}
 }
 
 // FenceSessionOpens invalidates pending reads before the daemon batches session changes.

@@ -11,6 +11,39 @@ func TestBrowserCatalogStream(t *testing.T) {
 	t.Parallel()
 	a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "p", WorkspaceID: "ws", IsOperator: true}
 	change := CatalogEvent{Kind: "upserted", ProfileID: "p", WorkspaceID: "ws", TabID: "tab"}
+	t.Run("Should update only tabs that show a renamed creator or active agent", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			m := NewService(&ServiceConfig{})
+			tab := m.newLiveTab(a, change.TabID, OpenRequest{})
+			tab.ready, tab.opening = true, false
+			tab.control = NewSessionControl(&servicePage{})
+			defer tab.control.Close()
+			tab.agents = map[string]*agentActivity{"worker": {waits: 1}}
+			m.tabs[tab.id] = tab
+			for _, creator := range []string{"author", "other"} {
+				m.dormant[creator] = dormantTab{
+					profile: a.ProfileID, workspace: a.WorkspaceID,
+					request: OpenRequest{
+						origin:    TabOrigin{CreatorKind: ActorAgent, SessionID: creator},
+						placement: tabPlacement{home: "author"},
+					},
+				}
+			}
+			events, err := m.CatalogStream(ctx, a, CatalogRequest{WorkspaceID: a.WorkspaceID})
+			requireOK(t, err)
+			<-events
+			m.SessionNamesChanged(ctx, actorScope(a), map[string]bool{"author": true, "worker": true})
+			time.Sleep(catalogMergeWindow)
+			synctest.Wait()
+			if len(events) != 2 {
+				t.Fatalf("Expected only the creator and waiting agent updates, got %d events", len(events))
+			}
+			requireTabUpserts(ctx, t, events, "author", tab.id)
+		})
+	})
 	t.Run("Should announce only the first input request and the last dismissal on a hidden tab", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
