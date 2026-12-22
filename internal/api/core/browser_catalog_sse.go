@@ -66,7 +66,7 @@ func (h *BaseHandlers) streamBrowserCatalog(c *gin.Context, a browser.Actor) {
 }
 
 func browserCatalogMessage(e browser.CatalogEvent) SSEMessage {
-	if e.Kind == "ready" || e.Kind == "reset" {
+	if e.Kind == browser.CatalogReady || e.Kind == browser.CatalogReset {
 		return SSEMessage{ID: e.EventID, Name: e.Kind, Data: gin.H{"catalog": e.Cursor}}
 	}
 	data := gin.H{

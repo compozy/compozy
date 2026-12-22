@@ -8,6 +8,13 @@ import (
 )
 
 const (
+	browserCloseOp          = "close"
+	browserBulkCloseOp      = "bulk-close"
+	browserReopenOp         = "reopen"
+	browserUpdateOp         = "update"
+	browserSessionFlag      = "session"
+	browserMineFlag         = "mine"
+	browserGroupFlag        = "group"
 	browserProfilesKey      = "profiles"
 	browserProfileCreateOp  = "profile-create"
 	browserProfileClearOp   = "profile-clear"
@@ -196,7 +203,7 @@ var browserCommands = []browserCommandSpec{
 		"Open a tab in this project or User. Use ephemeral for a private tab.",
 		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers",
-		"browser_profile ephemeral runtime viewport reveal reuse_existing",
+		"browser_profile ephemeral runtime viewport reveal reuse_existing session",
 	},
 	{
 		cliListVerb,
@@ -204,7 +211,7 @@ var browserCommands = []browserCommandSpec{
 		"List tabs for the selected project or User.",
 		http.MethodGet,
 		"/api/workspaces/:workspace_id/browsers",
-		"cursor limit",
+		"cursor limit mine session creator_session_id group state closed",
 	},
 	{
 		"get",
@@ -215,12 +222,28 @@ var browserCommands = []browserCommandSpec{
 		"",
 	},
 	{
-		"close",
-		"close <tab_id>",
-		"Close the specified browser tab.",
+		browserCloseOp,
+		"close [tab_id...]",
+		"Close tabs by ID, session, group or creator.",
 		http.MethodDelete,
 		"/api/workspaces/:workspace_id/browsers/:tab_id",
-		"",
+		"mine session group",
+	},
+	{
+		browserReopenOp,
+		"reopen [tab_id]",
+		"Reopen a tab by ID or the last closed tab in a Browser.",
+		http.MethodPost,
+		"/api/workspaces/:workspace_id/browsers/:tab_id/reopen",
+		browserSessionFlag,
+	},
+	{
+		browserUpdateOp,
+		"update <tab_id>",
+		"Pin, mute or move a tab in its group.",
+		http.MethodPatch,
+		"/api/workspaces/:workspace_id/browsers/:tab_id",
+		"pinned muted after",
 	},
 	{
 		browserNavigateOp,
@@ -266,10 +289,10 @@ var browserCommands = []browserCommandSpec{
 	{
 		"wait",
 		"wait <tab_id>",
-		"Wait for an element, text, URL fragment, or an idle network.",
+		"Wait for page content, network activity to stop, or available control.",
 		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/wait",
-		"selector ref text url_includes network_idle timeout_ms",
+		"selector ref text url_includes network_idle control_available timeout_ms",
 	},
 	{
 		"logs",
@@ -349,8 +372,10 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 		args = cobra.RangeArgs(1, 2)
 	case browserUploadsOp:
 		args = cobra.RangeArgs(2, 21)
-	case openCommandKey:
+	case openCommandKey, browserReopenOp:
 		args = cobra.MaximumNArgs(1)
+	case browserCloseOp:
+		args = cobra.ArbitraryArgs
 	}
 	cmd := &cobra.Command{Use: spec.use, Short: spec.short, Args: args}
 	var workspace, out string
@@ -379,7 +404,8 @@ func addBrowserFlags(cmd *cobra.Command, fields string) {
 			cmd.Flags().Uint64(flag, 0, hint)
 		case "delta_x", "delta_y", "x", "y", "zoom":
 			cmd.Flags().Float64(flag, 0, hint)
-		case "confirm",
+		case browserMineFlag, "closed", "pinned", "muted", "control_available",
+			"confirm",
 			"ephemeral",
 			"reuse_existing",
 			"reveal",

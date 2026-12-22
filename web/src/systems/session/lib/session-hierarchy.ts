@@ -52,6 +52,12 @@ export function sessionTreeParentId(session: SessionPayload): string {
   return session.lineage?.parent_session_id ?? "";
 }
 
+/** The topmost session a session is governed under; itself when it has no parent. */
+export function sessionTreeRootId(session: SessionPayload): string {
+  const parentId = sessionTreeParentId(session);
+  return parentId ? session.lineage?.root_session_id || parentId : session.id;
+}
+
 /**
  * The parent a session's row nests under in the session list. A continuation
  * keeps its predecessor's place: the catalog resolves the parent its continue

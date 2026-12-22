@@ -1641,7 +1641,9 @@ export type BrowserError = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   release_after_seconds?: number;
   remediation_command?: string;
   retryable?: boolean | null;
@@ -5563,7 +5565,9 @@ export type LoginResult = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   deadline_at: string;
   delivery_mode: string;
   delivery_state: string;
@@ -8239,7 +8243,9 @@ export type PendingLogin = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   deadline_at: string;
   delivery_mode: string;
   delivery_state: string;
@@ -14045,7 +14051,7 @@ export type TabSnapshot = {
     | "profile_lease"
     | "runtime_switch";
   scale?: number;
-  state?: "ready" | "attaching" | "switching" | "closing" | "dormant";
+  state?: "ready" | "attaching" | "switching" | "closing" | "dormant" | "closed";
   tab_id: string;
   title: string;
   url: string;

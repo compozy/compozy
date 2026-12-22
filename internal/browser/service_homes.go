@@ -12,7 +12,7 @@ import (
 )
 
 type sessionTab struct {
-	unresolved                            bool
+	unresolved, groupChanged              bool
 	row                                   workspacedb.BrowserTab
 	home                                  SessionFact
 	previous                              string
@@ -77,7 +77,11 @@ func (m *Manager) reconcileHomes(ctx context.Context, s SessionScope, live bool)
 		for i := range tabs {
 			tab := &tabs[i]
 			if !tab.unresolved && tab.changed && !tab.private {
-				changed = append(changed, tab.row)
+				row := tab.row
+				if !tab.groupChanged {
+					row.Group = workspacedb.BrowserTabGroup{}
+				}
+				changed = append(changed, row)
 			}
 		}
 		if len(changed) > 0 {
@@ -195,6 +199,7 @@ func (t *sessionTab) applyFact(home SessionFact, b groupLayout) {
 	r := &t.row
 	t.home = home
 	if home.ID != t.previous || !r.HomeSessionID.Valid {
+		t.groupChanged = true
 		r.HomeSessionID = sql.NullString{String: home.ID, Valid: true}
 		t.changed = true
 	}
@@ -224,7 +229,9 @@ func assignHomeGroups(tabs []sessionTab, b groupLayout) {
 		g, ok := b.history[k]
 		listed := !t.deleted && !r.Closed && !t.home.Archived
 		if !ok || listed && (t.wasShelved || t.previous != k.home) {
-			g = b.choose(k)
+			chosen := b.choose(k)
+			t.groupChanged = t.groupChanged || !ok || chosen != g
+			g = chosen
 			b.history[k] = g
 			t.changed = true
 		}
@@ -320,6 +327,10 @@ func (m *Manager) hideHomeLocked(
 	m.publishCatalog(v)
 	if t == nil {
 		return nil
+	}
+	if update.private && m.cfg.ObserveTab != nil {
+		view := t.snapshot()
+		m.cfg.ObserveTab(ctx, a, &view, v.Reason)
 	}
 	t.observe("browser_closed", "", 0)
 	return errors.Join(m.closeLogin(ctx, t, true), t.stop(ctx))

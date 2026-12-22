@@ -1,4 +1,4 @@
-import type { resolveAppDescriptorForPath } from "./app-catalog";
+import type { resolveAppDescriptorForRoute } from "./browser-window-identity";
 import { createdSessionHostWindow, landCreatedSession } from "./created-session-window";
 import type { OsWindowRoute, WindowManagerOpenOutcome } from "./os-types";
 import type { RoutingManager } from "./routing-coordinator-contract";
@@ -8,7 +8,7 @@ import { mruWindowInstance } from "./window-instance-lookup";
 import { sameOsWindowRoute } from "./window-manager-route";
 
 export interface RouteDecisionInput {
-  resolved: NonNullable<ReturnType<typeof resolveAppDescriptorForPath>>;
+  resolved: NonNullable<ReturnType<typeof resolveAppDescriptorForRoute>>;
   route: OsWindowRoute;
   /** The explicit desktop default-view intent may reach a dashboard on another desktop. */
   desktopDefaultView: boolean;

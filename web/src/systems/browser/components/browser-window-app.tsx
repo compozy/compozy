@@ -34,6 +34,8 @@ const closeReasons = (locale: Locale) => ({
   idle: m.browser_this_tab_closed_after_a_period_of_inactivity({}, { locale }),
   loop_cancelled: m.browser_the_loop_stopped({}, { locale }),
   loop_ended: m.browser_this_tab_closed_when_its_loop_finished({}, { locale }),
+  session_archived: m.browser_this_tab_closed_when_its_session_was_archived({}, { locale }),
+  session_deleted: m.browser_this_tab_closed_when_its_session_was_deleted({}, { locale }),
   profile_cleared: m.browser_the_browser_profile_was_cleared({}, { locale }),
   runtime_switch: m.browser_this_tab_moved_to_another_runtime({}, { locale }),
   crashed: m.browser_the_browser_stopped_unexpectedly({}, { locale }),
@@ -91,7 +93,9 @@ function DormantTab({
   onReopen: () => void;
 }) {
   const locale = useLocale();
-
+  const title = tab.vault_tainted
+    ? m.browser_browser({}, { locale })
+    : tab.title || m.browser_browser({}, { locale });
   const active = Boolean(app.focused && app.visible !== false && !app.readOnly);
   // An earlier Start or Journal prefetch can already have failed for this selection.
   const wasActive = useRef(active && Boolean(error));
@@ -99,14 +103,7 @@ function DormantTab({
     if (!wasActive.current && active && !pending) onReopen();
     wasActive.current = active;
   }, [active, pending, onReopen]);
-  const title = tab.vault_tainted
-    ? m.browser_browser({}, { locale })
-    : tab.title || m.browser_browser({}, { locale });
-  useTopbarSlot({
-    tabLabel: error
-      ? m.browser_browser({}, { locale })
-      : m.browser_dormant_title({ title }, { locale }),
-  });
+  useTopbarSlot({ tabLabel: app.windowTitle });
   const retry = app.readOnly ? undefined : onReopen;
   if (error)
     return (
@@ -217,6 +214,7 @@ function ClosedTab({
     open.mutate(
       {
         url: tab.url,
+        session_id: tab.home_session_id || undefined,
         browser_profile: tab.browser_profile,
         ephemeral: tab.browser_profile === "incognito",
         reuse_existing: false,

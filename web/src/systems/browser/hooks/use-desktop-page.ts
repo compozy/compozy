@@ -96,6 +96,7 @@ export function useDesktopPage({
     enabled: visible && documentVisible && !tab.control.draining,
     readOnly: true,
     paused: true,
+    visible,
     onFrame: () => {},
     onTabMissing: refresh,
     onEvent(event) {
