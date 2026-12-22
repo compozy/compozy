@@ -721,6 +721,46 @@ describe("RoutingCoordinator", () => {
     await vi.waitFor(() => expect(store.getState().focusedId).toBe("w-dashboard"));
   });
 
+  it("Should consume each desktop default-view intent that arrives in the open page", async () => {
+    const settings = windowFixture("settings", "/settings/general");
+    const { coordinator, router, store, history } = createCoordinator([settings]);
+    coordinator.completeHydration();
+    vi.mocked(router.replace).mockClear();
+    const openDefaultView = () => {
+      const entry = history.link("/");
+      coordinator.reportRouteMatch(route("/", { _compozy_desktop_default: 1 }), entry);
+    };
+
+    openDefaultView();
+    await store.openOrFocus.mock.results[0]?.value.completion;
+    expect(router.replace).toHaveBeenCalledOnce();
+    expect(router.replace).toHaveBeenLastCalledWith(route("/"));
+    expect(store.getState().focusedId).toBe("w-dashboard");
+
+    // Home already has the focus, so the second link needs no window command.
+    openDefaultView();
+    expect(router.replace).toHaveBeenCalledTimes(2);
+    expect(router.replace).toHaveBeenLastCalledWith(route("/"));
+    expect(store.spies.openOrFocus).toHaveBeenCalledOnce();
+    expect(store.getState().focusedId).toBe("w-dashboard");
+  });
+
+  it("Should release the desktop default-view intent when a loaded page already shows Home", () => {
+    const settings = windowFixture("settings", "/settings/general");
+    const home = windowFixture("dashboard", "/");
+    const { coordinator, router, store } = createCoordinator([settings, home]);
+    coordinator.reportRouteMatch(route("/", { _compozy_desktop_default: 1 }));
+    coordinator.completeHydration();
+    expect(router.replace).toHaveBeenLastCalledWith(route("/"));
+
+    store.setAuthoritativeFocus(settings.id);
+    coordinator.reportAuthoritativeState();
+
+    expect(store.spies.openOrFocus).not.toHaveBeenCalled();
+    expect(store.getState().focusedId).toBe(settings.id);
+    expect(router.replace).toHaveBeenLastCalledWith(settings.route);
+  });
+
   it("Should leave an empty desktop alone when the desktop URL lands while Home lives on another desktop", () => {
     const elsewhere = { ...windowFixture("dashboard", "/"), desktopId: "desktop:other" };
     const focusedHere = windowFixture("vault", "/vault");
