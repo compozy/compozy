@@ -25,7 +25,7 @@ const armShortcutScript = `(({code, modifiers}) => {
   const controller = new AbortController();
   const options = {capture:true, signal:controller.signal};
   const address = location.href;
-  let event;
+  let event, formatting = false;
   function dispose() {
     controller.abort();
     clearTimeout(timer);
@@ -36,11 +36,18 @@ const armShortcutScript = `(({code, modifiers}) => {
   globalThis.navigation?.addEventListener("navigate", dispose, options);
   addEventListener("keydown", e => {
     const mask = +e.altKey + 2*e.ctrlKey + 4*e.metaKey + 8*e.shiftKey;
-    if (!event && e.isTrusted && !e.repeat && e.code === code && mask === modifiers) event = e;
+    if (event || !e.isTrusted || e.repeat || e.code !== code || mask !== modifiers) return;
+    event = e;
+    // Native rich-text formatting does not call preventDefault. Capture the
+    // editing target now, before a page handler can change the focus.
+    const target = e.composedPath()[0];
+    formatting = (mask === 2 || mask === 4) && ["KeyB","KeyI","KeyU"].includes(code) &&
+      target instanceof HTMLElement && target.isContentEditable &&
+      !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement);
   }, options);
   globalThis.compozyShortcut = {dispose, read() {
     dispose();
-    return event && location.href === address ? event.defaultPrevented : null;
+    return event && location.href === address ? event.defaultPrevented || formatting : null;
   }};
   return true;
 })`

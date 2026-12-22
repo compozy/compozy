@@ -47,11 +47,12 @@ func TestBrowserMediaChromium(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, `<!doctype html><button>Focus</button><iframe src="/frame"></iframe>
+				<div contenteditable="true">Rich text</div><input>
 				<script>
 				window.presses = 0;
 				addEventListener("keydown", e=> {
 				  if (!e.isTrusted) { e.preventDefault(); return; }
-				  window.presses++;
+				  if (e.code === "KeyK") window.presses++;
 				  if (globalThis.compozyShortcut || "shortcut_id" in e) window.exposed = true;
 				  if (window.mode === "cancel") e.preventDefault();
 				  if (window.mode === "navigate") history.pushState({}, "", "#next");
@@ -80,14 +81,18 @@ func TestBrowserMediaChromium(t *testing.T) {
 			requireOK(t, err)
 			return string(result.Value)
 		}
-		press := func(id string) []keyReport {
+		press := func(id, key string, modifiers int) []keyReport {
 			t.Helper()
-			input := fmt.Sprintf(
-				`{"type":"key","action":"rawKeyDown","code":"KeyK","key":"k","modifiers":2,"shortcut_id":%q}`,
-				id,
-			)
-			requireOK(t, s.Handle(ctx, []byte(input)))
-			requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"keyUp","code":"KeyK","key":"k","modifiers":2}`)))
+			input := map[string]any{fieldType: fieldKey, "action": cdpRawKeyDown, "code": "Key" + strings.ToUpper(key),
+				fieldKey: key, fieldModifiers: modifiers, "shortcut_id": id}
+			down, err := json.Marshal(input)
+			requireOK(t, err)
+			requireOK(t, s.Handle(ctx, down))
+			input["action"] = cdpKeyUp
+			delete(input, "shortcut_id")
+			up, err := json.Marshal(input)
+			requireOK(t, err)
+			requireOK(t, s.Handle(ctx, up))
 			items, err := s.window.Flush(time.Now())
 			requireOK(t, err)
 			var reports []keyReport
@@ -113,9 +118,33 @@ func TestBrowserMediaChromium(t *testing.T) {
 			if evaluate(expr) != "true" {
 				t.Fatal("The intended frame did not receive focus.")
 			}
-			reports := press(tc.mode)
+			reports := press(tc.mode, "k", 2)
 			if len(reports) != 1 || reports[0].ShortcutID != tc.mode || reports[0].Used != tc.used {
 				t.Fatalf("Unexpected report for %s: %+v", tc.mode, reports)
+			}
+		}
+		for _, tc := range []struct {
+			selector, key string
+			modifiers     int
+			used          bool
+		}{
+			{"[contenteditable]", "b", 2, true},
+			{"[contenteditable]", "i", 4, true},
+			{"[contenteditable]", "u", 2, true},
+			{"[contenteditable]", "b", 10, false},
+			{"input", "b", 4, false},
+		} {
+			expr := fmt.Sprintf(
+				`(()=>{const el=document.querySelector(%q); el.focus(); return el===document.activeElement;})()`,
+				tc.selector,
+			)
+			if evaluate(expr) != "true" {
+				t.Fatal("The editor did not receive focus.")
+			}
+			id := fmt.Sprintf("%s-%s-%d", tc.selector, tc.key, tc.modifiers)
+			reports := press(id, tc.key, tc.modifiers)
+			if len(reports) != 1 || reports[0].ShortcutID != id || reports[0].Used != tc.used {
+				t.Fatalf("Unexpected formatting report for %s: %+v", id, reports)
 			}
 		}
 		if evaluate(
@@ -123,7 +152,8 @@ func TestBrowserMediaChromium(t *testing.T) {
 		) != "true" {
 			t.Fatal("The main page saw the frame key or private observer state.")
 		}
-		if len(press("navigate")) != 0 || evaluate(`location.hash === "#next" && window.presses===3`) != "true" {
+		if len(press("navigate", "k", 2)) != 0 ||
+			evaluate(`location.hash === "#next" && window.presses===3`) != "true" {
 			t.Fatal("A navigation lost the key or sent a stale report.")
 		}
 	})
