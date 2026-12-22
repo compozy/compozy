@@ -843,6 +843,67 @@ test.describe("Browser of a session", () => {
         site.url("/report")
       );
     });
+
+    // E2E-010, the streamed page
+    test("keeps CompozyOS shortcuts in a page and gives the page its own first", async ({
+      appPage,
+      runtime,
+    }) => {
+      const workspaceId = await openProject(appPage, runtime);
+      const ownSearch = `<script>
+        addEventListener("keydown", event => {
+          if (event.code !== "KeyK" || !(event.metaKey || event.ctrlKey)) return;
+          event.preventDefault();
+          top.document.title = "Own search";
+        });
+      </script>`;
+      site.serve("/orders", browserRowPage(blue));
+      site.serve("/search", browserRowPage(green, ownSearch));
+      site.serve(
+        "/embedded",
+        `<iframe src="/search" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`
+      );
+      const orders = await openOperatorPage(runtime, workspaceId, "/orders");
+      const embedded = await openOperatorPage(runtime, workspaceId, "/embedded");
+      const search = await openOperatorPage(runtime, workspaceId, "/search");
+      const browser = await showWorkspacePage(appPage, runtime, orders);
+      const tab = (id: string) => browserStripTab(browser, id).getByRole("tab");
+      const palette = appPage.getByTestId("os-command-palette");
+      const focusPage = async (color: string) => {
+        await (await browserPageOnScreen(browser, color)).click();
+        await expect(browser.getByLabel("Browser keyboard input")).toBeFocused();
+      };
+
+      await focusPage(blue);
+      await appPage.keyboard.press("ControlOrMeta+k");
+      await expect(palette).toBeVisible();
+      await appPage.keyboard.press("Escape");
+      await expect(palette).toHaveCount(0);
+
+      await focusPage(blue);
+      await appPage.keyboard.press("ControlOrMeta+t");
+      await expect(browser.getByRole("combobox", { name: "Address" })).toBeFocused();
+      await expect(activeTab(browser)).toHaveCount(0);
+      await expect(stripTabs(browser)).toHaveCount(3);
+      const { windows } = await windowManagerSnapshot(runtime, workspaceId);
+      expect(Object.values(windows).filter(({ app }) => app === "new-tab")).toEqual([]);
+
+      // The second page has the focus in the document itself, and the first one in an iframe.
+      for (const id of [embedded, search]) {
+        await tab(id).click();
+        await expect(tab(id)).toHaveAttribute("aria-selected", "true");
+        await focusPage(green);
+        await appPage.keyboard.press("ControlOrMeta+k");
+        await expect(browserStripTab(browser, id)).toContainText("Own search");
+        await expect(palette).toHaveCount(0);
+      }
+
+      await appPage.keyboard.press("ControlOrMeta+w");
+      await expect(browserStripTab(browser, search)).toHaveCount(0);
+      await expect(activeTab(browser)).toHaveCount(1);
+      await appPage.keyboard.press("ControlOrMeta+Shift+T");
+      await expect(tab(search)).toHaveAttribute("aria-selected", "true");
+    });
   });
 });
 

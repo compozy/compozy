@@ -41,7 +41,7 @@ type menuReport struct {
 type contextMenu struct {
 	viewer            *Viewer
 	id, client, image string
-	menuFrame
+	inputFrame
 	epoch   uint64
 	actions []string
 }
@@ -86,7 +86,7 @@ func (s *Stream) openContextMenu(ctx context.Context, epoch uint64, input *strea
 	if err != nil || report == nil {
 		return err
 	}
-	if !t.prepareMenuReport(ctx, menu.menuFrame, report) {
+	if !t.prepareMenuReport(ctx, menu.inputFrame, report) {
 		return nil
 	}
 	t.mu.Lock()
@@ -108,7 +108,7 @@ func (s *Stream) openContextMenu(ctx context.Context, epoch uint64, input *strea
 	return s.sendPassive(report)
 }
 
-func (t *liveTab) prepareMenuReport(ctx context.Context, frame menuFrame, r *menuReport) bool {
+func (t *liveTab) prepareMenuReport(ctx context.Context, frame inputFrame, r *menuReport) bool {
 	if len(r.Text) > menuTextLimit {
 		return false
 	}

@@ -233,6 +233,80 @@ describe("needs-you delivery (UT-055)", () => {
   });
 });
 
+// Invariant: a child's Browser sign-in arrives on its parent's edge. The child names the alert and
+// owns its key, dedup and resolution. The parent owns the focus rule and the conversation to open.
+describe("a child's sign-in (US-016 AC-3)", () => {
+  const reviewer = target({ id: "sess-reviewer", title: "Checkout reviewer", reason: "Sign in" });
+  const auditor = target({ id: "sess-auditor", title: "Price auditor", reason: "Read prices" });
+  const relayed = (source: string, overrides: Partial<SessionAttentionEventPayload> = {}) =>
+    edge({ session_id: "sess-parent", source_session_id: source, ...overrides });
+
+  it("Should deliver one alert for each child of a parent that does not wait itself", () => {
+    const world = harness([reviewer, auditor]);
+    world.engine.ingestEdge(relayed("sess-reviewer"));
+    world.engine.ingestEdge(relayed("sess-auditor"));
+    world.engine.ingestEdge(relayed("sess-reviewer"));
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+
+    expect(world.batches).toEqual([
+      [
+        {
+          kind: "needs-you",
+          key: "needs-you:sess-reviewer",
+          target: reviewer,
+          parentSessionId: "sess-parent",
+        },
+        {
+          kind: "needs-you",
+          key: "needs-you:sess-auditor",
+          target: auditor,
+          parentSessionId: "sess-parent",
+        },
+      ],
+    ]);
+    expect(world.batches[0]?.map(delivery => systemNotificationContent(delivery).body)).toEqual([
+      "Checkout reviewer: Sign in",
+      "Price auditor: Read prices",
+    ]);
+  });
+
+  it("Should stay silent only while the parent or the child is on screen", () => {
+    const world = harness([reviewer, auditor]);
+    for (const focusedSessionId of ["sess-parent", "sess-reviewer"]) {
+      world.setContext({ focusedSessionId, appActive: true });
+      world.engine.ingestEdge(relayed("sess-reviewer"));
+      vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+      expect(world.batches).toHaveLength(0);
+    }
+
+    world.setContext({ focusedSessionId: "sess-other" });
+    world.engine.ingestEdge(relayed("sess-auditor"));
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+    expect(world.batches[0]?.map(({ key }) => key)).toEqual(["needs-you:sess-auditor"]);
+  });
+
+  it("Should cancel only the child that has its answer", () => {
+    const world = harness([reviewer, auditor]);
+    world.engine.ingestEdge(relayed("sess-reviewer"));
+    world.engine.ingestEdge(relayed("sess-auditor"));
+    // The parent's own progress says nothing about its children.
+    world.engine.ingestEdge(edge({ session_id: "sess-parent", to: "running", class: "none" }));
+    world.engine.ingestEdge(relayed("sess-reviewer", { to: "running", class: "none" }));
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+
+    expect(world.batches[0]?.map(({ key }) => key)).toEqual(["needs-you:sess-auditor"]);
+    expect(world.resolvedSessionIds).toEqual(["sess-parent", "sess-reviewer"]);
+  });
+
+  it("Should drop a request that expired before its alert", () => {
+    const world = harness([{ ...reviewer, badge: "running" }]);
+    world.engine.ingestEdge(relayed("sess-reviewer"));
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + RESOLVE_GRACE_MS + 500);
+
+    expect(world.batches).toHaveLength(0);
+  });
+});
+
 describe("focus suppression (UT-057)", () => {
   it("Should stay silent for the session already on screen", () => {
     const world = harness();

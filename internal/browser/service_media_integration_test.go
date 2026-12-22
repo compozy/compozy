@@ -35,6 +35,146 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should report a shortcut only after the focused frame handles its trusted key", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, scope, _ := chromiumService(t)
+		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID}
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/frame" {
+				fmt.Fprint(w, `<!doctype html><button>Focus</button>
+					<script>addEventListener("keydown", e=>{ if (e.isTrusted && e.code==="KeyK") e.preventDefault(); });</script>`)
+				return
+			}
+			fmt.Fprint(w, `<!doctype html><button>Focus</button><iframe src="/frame"></iframe>
+				<div contenteditable="true">Rich text</div><input>
+				<script>
+				window.presses = 0;
+				addEventListener("keydown", e=> {
+				  if (!e.isTrusted) { e.preventDefault(); return; }
+				  if (e.code === "KeyK") window.presses++;
+				  if (globalThis.compozyShortcut || "shortcut_id" in e) window.exposed = true;
+				  if (window.mode === "cancel") e.preventDefault();
+				  if (window.mode === "navigate") history.pushState({}, "", "#next");
+				  if (window.mode === "ignore") {
+				    globalThis.compozyShortcut = {read:()=>true};
+				    dispatchEvent(new KeyboardEvent("keydown",{code:"KeyK",ctrlKey:true,cancelable:true}));
+				    delete globalThis.compozyShortcut;
+				  }
+				});
+				</script>`)
+		}))
+		defer site.Close()
+		_, fixture, _, fill, _ := vaultSetup()
+		fixture.policy.ProfileID = human.ProfileID
+		fixture.policy.WorkspaceID = human.WorkspaceID
+		fixture.policy.AllowedOrigins = []string{site.URL}
+		m.cfg.Login.Policy = VaultPolicy{Store: fixture}
+		m.cfg.Login.Reader = fixture
+		tab, err := m.Open(ctx, human, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		binding := AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, human, binding)
+		requireOK(t, err)
+		s, err := m.Attach(ctx, human, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, s.Close(ctx)) }()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","on_screen":true,"focused":true,"client_id":"web"}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		evaluate := func(expr string) string {
+			t.Helper()
+			result, err := m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: expr})
+			requireOK(t, err)
+			return string(result.Value)
+		}
+		press := func(id, key string, modifiers int) []keyReport {
+			t.Helper()
+			input := map[string]any{fieldType: fieldKey, "action": cdpRawKeyDown, "code": "Key" + strings.ToUpper(key),
+				fieldKey: key, fieldModifiers: modifiers, "shortcut_id": id}
+			down, err := json.Marshal(input)
+			requireOK(t, err)
+			requireOK(t, s.Handle(ctx, down))
+			input["action"] = cdpKeyUp
+			delete(input, "shortcut_id")
+			up, err := json.Marshal(input)
+			requireOK(t, err)
+			requireOK(t, s.Handle(ctx, up))
+			items, err := s.window.Flush(time.Now())
+			requireOK(t, err)
+			var reports []keyReport
+			for _, item := range items {
+				var report keyReport
+				if !item.Binary && json.Unmarshal(item.Data, &report) == nil && report.Type == eventKeyReport {
+					reports = append(reports, report)
+				}
+			}
+			return reports
+		}
+		for _, tc := range []struct {
+			mode string
+			used bool
+		}{
+			{"cancel", true},
+			{"ignore", false},
+			{"frame", true},
+		} {
+			expr := fmt.Sprintf(`(()=>{window.mode=%q;
+			  const doc=window.mode==="frame"?document.querySelector("iframe").contentDocument:document;
+			  doc.querySelector("button").focus(); return doc.activeElement.tagName==="BUTTON";})()`, tc.mode)
+			if evaluate(expr) != "true" {
+				t.Fatal("The intended frame did not receive focus.")
+			}
+			reports := press(tc.mode, "k", 2)
+			if len(reports) != 1 || reports[0].ShortcutID != tc.mode || reports[0].Used != tc.used {
+				t.Fatalf("Unexpected report for %s: %+v", tc.mode, reports)
+			}
+		}
+		for _, tc := range []struct {
+			selector, key string
+			modifiers     int
+			used          bool
+		}{
+			{"[contenteditable]", "b", 2, true},
+			{"[contenteditable]", "i", 4, true},
+			{"[contenteditable]", "u", 2, true},
+			{"[contenteditable]", "b", 10, false},
+			{"input", "b", 4, false},
+		} {
+			expr := fmt.Sprintf(
+				`(()=>{const el=document.querySelector(%q); el.focus(); return el===document.activeElement;})()`,
+				tc.selector,
+			)
+			if evaluate(expr) != "true" {
+				t.Fatal("The editor did not receive focus.")
+			}
+			id := fmt.Sprintf("%s-%s-%d", tc.selector, tc.key, tc.modifiers)
+			reports := press(id, tc.key, tc.modifiers)
+			if len(reports) != 1 || reports[0].ShortcutID != id || reports[0].Used != tc.used {
+				t.Fatalf("Unexpected formatting report for %s: %+v", id, reports)
+			}
+		}
+		if evaluate(
+			`(()=>{window.mode="navigate"; document.querySelector("button").focus(); return window.presses===2 && !window.exposed;})()`,
+		) != "true" {
+			t.Fatal("The main page saw the frame key or private observer state.")
+		}
+		if len(press("navigate", "k", 2)) != 0 ||
+			evaluate(`location.hash === "#next" && window.presses===3`) != "true" {
+			t.Fatal("A navigation lost the key or sent a stale report.")
+		}
+		evaluate(`window.mode="ignore"`)
+		fill.Selector = "input"
+		_, err = m.Act(ctx, human, tab.TabID, fill)
+		requireOK(t, err)
+		if !s.tab.snapshot().VaultTainted {
+			t.Fatal("The vault fill did not protect the tab.")
+		}
+		if reports := press("vault", "k", 2); len(reports) != 1 || reports[0].ShortcutID != "vault" || reports[0].Used {
+			t.Fatalf("Unexpected shortcut report after a vault fill: %+v", reports)
+		}
+		_, err = m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: "document.activeElement.value"})
+		requireCode(t, err, ErrorCodeTabTaintedEvaluateDenied)
+	})
 	t.Run("Should show only an uncanceled trusted page menu without taking agent control", func(t *testing.T) {
 		t.Parallel()
 		m, agent, _ := chromiumService(t)

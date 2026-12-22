@@ -50,15 +50,17 @@ type SessionCatalogEventPayload struct {
 }
 
 // SessionAttentionEventPayload is the post-commit attention edge carried by the catalog stream.
+// For a child Browser sign-in, SessionID identifies the parent and SourceSessionID identifies the child.
 type SessionAttentionEventPayload struct {
-	SessionID   string                 `json:"session_id"`
-	ProfileID   string                 `json:"profile_id"`
-	ProfileName string                 `json:"profile_name"`
-	WorkspaceID string                 `json:"workspace_id"`
-	From        session.Badge          `json:"from"`
-	To          session.Badge          `json:"to"`
-	Class       session.AttentionClass `json:"class"`
-	At          time.Time              `json:"at"`
+	SessionID       string                 `json:"session_id"`
+	SourceSessionID string                 `json:"source_session_id,omitempty"`
+	ProfileID       string                 `json:"profile_id"`
+	ProfileName     string                 `json:"profile_name"`
+	WorkspaceID     string                 `json:"workspace_id"`
+	From            session.Badge          `json:"from"`
+	To              session.Badge          `json:"to"`
+	Class           session.AttentionClass `json:"class"`
+	At              time.Time              `json:"at"`
 }
 
 // SessionCatalogFacetsPayload counts the entire eligible scope, independently

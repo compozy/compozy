@@ -323,7 +323,7 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 	if main {
 		t.control.documentChanged(p.Frame.LoaderID)
 	} else {
-		t.control.invalidateMenu(e, p)
+		t.control.invalidateFrameInput(e, p)
 	}
 	if err := t.annotationEvent(ctx, e, p, main); err != nil {
 		slog.WarnContext(ctx, "Cannot restore browser styles after navigation", fieldTabID, t.id)

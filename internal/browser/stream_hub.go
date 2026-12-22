@@ -286,9 +286,13 @@ func (h *StreamHub) sendControl(attaching *Viewer) error {
 		Type string `json:"type"`
 		ControlState
 		Features []string `json:"features"`
-	}{opControl, h.control.Observe(), []string{
-		"display", "frame_meta", "on_screen", inputPassive, eventContextMenu, "opener_tab_id",
-	}})
+	}{
+		Type:         opControl,
+		ControlState: h.control.Observe(),
+		Features: []string{
+			"display", "frame_meta", "on_screen", inputPassive, eventContextMenu, "opener_tab_id", eventKeyReport,
+		},
+	})
 	if err != nil {
 		return err
 	}

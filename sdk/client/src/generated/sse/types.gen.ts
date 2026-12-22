@@ -1223,6 +1223,7 @@ export type SessionAttentionEventPayload = {
   profile_id: string;
   profile_name: string;
   session_id: string;
+  source_session_id?: string;
   to:
     | "running"
     | "idle"

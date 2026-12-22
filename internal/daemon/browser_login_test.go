@@ -457,7 +457,7 @@ func TestBrowserLoginBridge(t *testing.T) {
 			select {
 			case ev := <-events:
 				if ev.Name != session.CatalogEventNameAttention || ev.SessionID != "parent" ||
-					ev.Attention == nil || ev.Attention.SessionID != "parent" ||
+					ev.Attention == nil || ev.Attention.SessionID != "parent" || ev.Attention.SourceSessionID != child.ID ||
 					ev.Attention.Class != session.AttentionNeedsYou || ev.Attention.To != session.BadgeWaitingForInput ||
 					ev.ProfileID != profile || ev.WorkspaceID != ws || len(events) != 0 {
 					t.Fatalf("parent event = %+v, additional events = %d", ev, len(events))

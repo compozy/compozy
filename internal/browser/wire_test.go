@@ -449,6 +449,135 @@ func testInputStream(t *testing.T, mode string, page PageDriver) *Stream {
 
 func TestStreamInput(t *testing.T) {
 	t.Parallel()
+	t.Run("Should send only the marked key result to its focused viewer once", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var sent, observations int
+		var duringKey func()
+		var unavailable, missing bool
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+			switch method {
+			case cdpCreateWorld:
+				observations++
+				if unavailable {
+					return errors.New("no isolated world")
+				}
+				return json.Unmarshal([]byte(`{"executionContextId":11}`), out)
+			case cdpEvaluate:
+				expr := params.(map[string]any)[fieldExpression].(string)
+				switch expr {
+				case focusedChildFrame:
+					return json.Unmarshal([]byte(`{"result":{"type":"object","subtype":"null"}}`), out)
+				case readShortcutScript:
+					if missing {
+						return json.Unmarshal([]byte(`{"result":{"value":null}}`), out)
+					}
+					return json.Unmarshal([]byte(`{"result":{"value":false}}`), out)
+				default:
+					if !strings.HasPrefix(expr, armShortcutScript) || strings.Contains(expr, "id-") {
+						t.Fatal("The isolated listener received the client ID or an unexpected script.")
+					}
+					return json.Unmarshal([]byte(`{"result":{"value":true}}`), out)
+				}
+			case cdpDispatchKeyEvent:
+				sent++
+				p := params.(map[string]any)
+				if p["shortcut_id"] != nil || p["code"] != "KeyK" {
+					t.Fatal("The page received a report ID or lost the key.")
+				}
+				if duringKey != nil {
+					duringKey()
+				}
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		c := s.tab.control
+		defer c.Close()
+		c.bindPage(s.tab)
+		s.tab.info.Runtime = RuntimeHeadless
+		s.tab.media.mainFrameID = "main"
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":true}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		other := wire.NewFrameWindow(nil)
+		s.tab.hub.viewers[&Viewer{mode: AttachRead, actor: s.viewer.actor, window: other, hub: s.tab.hub}] = struct{}{}
+		press := func(id string, action string, wantReport bool) {
+			t.Helper()
+			input := map[string]any{
+				fieldType:      fieldKey,
+				"action":       action,
+				fieldKey:       "k",
+				"code":         "KeyK",
+				fieldModifiers: 2,
+			}
+			if id != "" {
+				input["shortcut_id"] = id
+			}
+			raw, err := json.Marshal(input)
+			requireOK(t, err)
+			before := sent
+			requireOK(t, s.Handle(ctx, raw))
+			if sent != before+1 {
+				t.Fatal("The page did not receive the key exactly once.")
+			}
+			items, err := s.window.Flush(time.Now())
+			requireOK(t, err)
+			if !wantReport {
+				if len(items) != 0 {
+					t.Fatal("An ineligible key produced a report.")
+				}
+				return
+			}
+			var fields map[string]any
+			if len(items) != 1 || json.Unmarshal(items[0].Data, &fields) != nil || len(fields) != 3 ||
+				fields[fieldType] != eventKeyReport || fields["shortcut_id"] != id || fields["used"] != false {
+				t.Fatal("Expected one report with only the input ID and the boolean result.")
+			}
+		}
+		press("", cdpRawKeyDown, false)
+		press("id-up", cdpKeyUp, false)
+		press("id-down", cdpKeyDown, false)
+		press(strings.Repeat("a", 65), cdpRawKeyDown, false)
+		if observations != 0 {
+			t.Fatal("The daemon observed an unmarked or invalid key.")
+		}
+		press("id-once", cdpRawKeyDown, true)
+		press("id-once", cdpRawKeyDown, false)
+		login := LoginReceipt{ID: "sign-in", Requester: s.viewer.actor}
+		requireOK(t, s.tab.pinLogin(ctx, login))
+		press("id-login", cdpRawKeyDown, true)
+		requireOK(t, s.tab.finishLogin(ctx, login.ID))
+		unavailable = true
+		press("id-observer", cdpRawKeyDown, false)
+		unavailable = false
+		missing = true
+		press("id-silent", cdpRawKeyDown, false)
+		missing = false
+		duringKey = func() { c.documentChanged("new") }
+		press("id-navigate", cdpRawKeyDown, false)
+		duringKey = func() {
+			c.invalidateFrameInput(CDPEvent{Method: cdpPageNavigatedWithinDocument}, pageEvent{FrameID: "main"})
+		}
+		press("id-fragment", cdpRawKeyDown, false)
+		duringKey = func() {
+			requireOK(
+				t,
+				s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":false}`)),
+			)
+		}
+		press("id-blur", cdpRawKeyDown, false)
+		duringKey = nil
+		beforeBlurred := observations
+		press("id-unfocused", cdpRawKeyDown, false)
+		if observations != beforeBlurred {
+			t.Fatal("The daemon observed a key from a viewer without focus.")
+		}
+		items, err := other.Flush(time.Now())
+		requireOK(t, err)
+		if len(items) != 0 {
+			t.Fatal("A second viewer received a key report.")
+		}
+	})
 	t.Run("Should clear only the departing stream from the page visibility hold", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -87,30 +87,35 @@ func (c *SessionControl) operatorAction(a Actor, epoch uint64, modifiers int) {
 	}
 }
 
-func (c *SessionControl) streamGesture(v *Viewer, epoch uint64, kind string, msg *streamInput) {
+func (c *SessionControl) streamGesture(v *Viewer, epoch uint64, kind string, msg *streamInput) *pageCause {
 	click := kind == inputMouse && msg.Action == cdpMousePressed
 	key := kind == fieldKey && (msg.Action == cdpKeyDown || msg.Action == cdpRawKeyDown)
 	if !click && !key {
-		return
+		return nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state.Epoch != epoch || c.state.Draining || !c.owns(v.actor) {
-		return
+		return nil
 	}
-	c.operatorGestureLocked(v, rand.Text(), msg.Button != "middle" && msg.Modifiers&(2|4) == 0)
+	g := c.operatorGestureLocked(v, rand.Text(), msg.Button != "middle" && msg.Modifiers&(2|4) == 0)
+	if !c.page.views[v].focused {
+		return nil
+	}
+	return g
 }
 
-func (c *SessionControl) operatorGestureLocked(v *Viewer, id string, foreground bool) {
+func (c *SessionControl) operatorGestureLocked(v *Viewer, id string, foreground bool) *pageCause {
 	view := c.page.views[v]
 	if !view.visible || !view.desktop && v.mode != AttachOperate || v.actor.Kind != ActorHuman || id == "" {
-		return
+		return nil
 	}
 	g := &c.page.gestures
 	if g.operator != nil && g.operator.id == id {
-		return
+		return nil
 	}
 	g.operator = &pageCause{actor: v.actor, viewer: v, client: view.id, id: id, foreground: foreground, at: time.Now()}
+	return g.operator
 }
 
 func (c *SessionControl) desktopGesture(e DesktopActivity) error {

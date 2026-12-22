@@ -136,7 +136,14 @@ export const CMD_PALETTE_WINDOW_OPS: ReadonlyMap<string, PaletteClientOpHandler>
         withFocusedWindow((context, id) => context.manager.tileWindow(id, edge)),
       ] as const
   ),
-  ["window.tab.new", context => context.shell.openNewTab(focusedWindowId(context))],
+  [
+    "window.tab.new",
+    context => {
+      const id = focusedWindowId(context);
+      // A Browser opens a page in its own strip.
+      if (!browserWindowCommands(id)?.newPage()) context.shell.openNewTab(id);
+    },
+  ],
   ["window.split.right", context => context.shell.openSplit("right")],
   ["window.split.down", context => context.shell.openSplit("bottom")],
   ["window.tab.reopen", context => context.shell.reopenClosed(focusedWindowId(context))],
