@@ -195,6 +195,8 @@ export function installWebviewGate(
   product.ipc.handle("browser:authorize", async (event, tab: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab))
       throw new Error("Browser attach denied.");
+    // The main process owns the page. A second grant would load it again.
+    if (gate.view) return new Promise(() => {});
     const start = generation;
     const relay = await connect();
     if (start !== generation || !isProductMainFrame(event, { window, origin })) {

@@ -1,6 +1,6 @@
 import { GuestInput } from "./guest-input";
 import type { WebContents } from "electron";
-import { directInput, gate } from "./gate-host";
+import { directInput, directMethod } from "./gate-host";
 
 export interface Command {
   type: string;
@@ -414,8 +414,7 @@ export class GuestDriver {
     // The renderer can switch to Fill before the main frame acknowledges the clear.
     const clearMetrics = !session && method === "Emulation.clearDeviceMetricsOverride";
     if (clearMetrics) this.#lastMetrics = undefined;
-    if (gate.direct && method.startsWith("Input.") && params)
-      return directInput(this.#guest, method, params);
+    if (directMethod(method) && params) return directInput(this.#guest, method, params);
     const result: unknown = await debug.sendCommand(method, params, session);
     // Replay only the daemon's isolated page observer after a debugger detach.
     if (

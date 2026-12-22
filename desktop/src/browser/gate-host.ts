@@ -4,12 +4,20 @@ import type { CdpRelay } from "./cdp-relay";
 import type { AttachGrant } from "./webview-gate";
 
 export const gate = {
-  /** "detached": no parent while hidden. "window": a never-shown window is the parent. */
+  /**
+   * "window": a never-shown window is the parent while hidden.
+   * "offset": the app window is the parent, and the page is outside its visible area.
+   */
   view: process.env.COMPOZY_GATE_VIEW,
   direct: process.env.COMPOZY_GATE_DIRECT === "1",
   unthrottled: process.env.COMPOZY_GATE_UNTHROTTLED === "1",
   probe: process.env.COMPOZY_GATE_PROBE,
 };
+
+/** Mouse events from CDP reach `before-mouse-event`, where the turn lock drops them. */
+export const directMethod = (method: string) =>
+  method.startsWith("Input.") &&
+  (gate.direct || (!!gate.view && method === "Input.dispatchMouseEvent"));
 
 let sending = false;
 export const gateSending = () => sending;
@@ -75,8 +83,14 @@ interface Page {
 const pages = new Map<string, Page>();
 let parking: BaseWindow | undefined;
 const size = { x: 0, y: 0, width: 1280, height: 720 };
+const outside = { ...size, x: 20_000 };
 
 function park(window: BrowserWindow, page: Page) {
+  if (gate.view === "offset") {
+    if (!window.isDestroyed()) window.contentView.addChildView(page.view);
+    page.view.setBounds(outside);
+    return;
+  }
   if (!window.isDestroyed()) window.contentView.removeChildView(page.view);
   if (gate.view === "window") {
     parking ??= new BaseWindow({ show: false, width: 1280, height: 720, focusable: false });
@@ -92,7 +106,10 @@ export async function openGateView(
   preload: string,
   address: (grant: AttachGrant) => string
 ) {
+  const start = Date.now();
+  const time = (label: string) => console.error("gate:", tab, label, Date.now() - start, "ms");
   const grant = await relay.authorize(tab, window.webContents.id);
+  time("authorized");
   const view = new WebContentsView({
     webPreferences: {
       partition: grant.partition,
@@ -115,6 +132,16 @@ export async function openGateView(
     if (parking && !parking.isDestroyed()) parking.contentView.removeChildView(view);
     if (pages.get(tab) === page) pages.delete(tab);
   });
+  view.webContents.on("did-start-navigation", event => event.isMainFrame && time("navigation"));
+  // A page in a hidden window draws no frame until the first capture makes it visible.
+  view.webContents.on("dom-ready", () => {
+    time("dom-ready");
+    void view.webContents.capturePage({ x: 0, y: 0, width: 1, height: 1 }).then(
+      () => time("first capture"),
+      error => console.error("gate: capture failed", tab, error)
+    );
+  });
+  time("created");
   void view.webContents.loadURL(address(grant)).catch(() => undefined);
   if (!relay.attach(window, view.webContents, grant)) {
     console.error("gate: attach failed", tab);

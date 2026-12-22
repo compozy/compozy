@@ -22,6 +22,8 @@ const driver = need("GATE_ACPMOCK");
 const native = need("GATE_NATIVE");
 const dist = need("GATE_DIST");
 const out = need("GATE_OUT");
+// This variant keeps the web shell that the runtime contains.
+const original = process.env.GATE_VARIANT === "released-shell";
 const rows = new Set((process.env.GATE_ROWS || "G1,G2,G3,G4,G5,G6").split(","));
 mkdirSync(join(out, "shots"), { recursive: true });
 mkdirSync(join(dist, "gate"), { recursive: true });
@@ -101,7 +103,7 @@ const environment: Record<string, string> = {
     Object.entries(process.env).filter((entry): entry is [string, string] => !!entry[1])
   ),
   COMPOZY_HOME: home,
-  COMPOZY_WEB_DIST_DIR: dist,
+  ...(original ? {} : { COMPOZY_WEB_DIST_DIR: dist }),
 };
 async function cli(args: string[], agent = false, ms?: number): Promise<any> {
   const env = agent
@@ -234,7 +236,8 @@ async function row(name: string, work: () => Promise<unknown>) {
     report[name] = { error: String(error).slice(0, 900) };
     await shot("error-" + name.replace(/\W+/g, "-")).catch(() => undefined);
   }
-  log(name, `${Date.now() - start} ms`, JSON.stringify(report[name]).slice(0, 1800));
+  // The log is public. The results stay in the report.
+  log(name, `${Date.now() - start} ms`);
   save();
 }
 
@@ -305,9 +308,9 @@ async function typed(length: number, interval = 0.03) {
   };
 }
 
-/** Reads or changes the window layout of All projects. */
-async function layout(path: string, body?: object): Promise<any> {
-  const reply = await fetch("http://daemon/api/workspaces/global/window-manager" + path, {
+/** Reads or changes the window layout of one workspace. */
+async function layout(scope: string, path: string, body?: object): Promise<any> {
+  const reply = await fetch(`http://daemon/api/workspaces/${scope}/window-manager${path}`, {
     unix: join(home, "daemon.sock"),
     ...(body
       ? {
@@ -320,6 +323,182 @@ async function layout(path: string, body?: object): Promise<any> {
   const text = await reply.text();
   if (!reply.ok) throw new Error(`layout${path} ${reply.status} ${text.slice(0, 400)}`);
   return JSON.parse(text);
+}
+
+/** Puts the operator session and the page side by side. */
+async function split(id: string) {
+  const seen: unknown[] = [];
+  for (const scope of ["global", workspace]) {
+    const read = await layout(scope, "");
+    const snapshot = read.snapshot ?? read;
+    const windows: any[] = Object.values(snapshot.windows ?? {});
+    seen.push({ scope, windows });
+    const page = windows.findLast(
+      entry => entry.app === "browser" && JSON.stringify(entry).includes(id)
+    );
+    const session = windows.findLast(
+      entry => entry.app === "session" && entry.desktop_id === page?.desktop_id
+    );
+    if (!page || !session) continue;
+    return await layout(scope, "/commands", {
+      workspace_id: scope,
+      command_id: "layout.arrange",
+      expected_revision: snapshot.revision,
+      actor: { kind: "user", id: "gate" },
+      origin: "gate",
+      payload: {
+        desktop_id: page.desktop_id,
+        window_ids: [session.id, page.id],
+        arrangement: "horizontal",
+      },
+    });
+  }
+  throw new Error("windows " + JSON.stringify(seen).slice(0, 700));
+}
+
+const press = (keys: string) => osa(`tell application "System Events" to ${keys}`);
+const clipboard = async () => (await run(["pbpaste"])).stdout;
+
+/** Reads the text of the control that has the keyboard, as a person can. */
+async function copyAll() {
+  await run(["bash", "-c", "printf nothing-copied | pbcopy"]);
+  await press(`keystroke "a" using command down`);
+  await press(`keystroke "c" using command down`);
+  await sleep(400);
+  const text = await clipboard();
+  await press("key code 124");
+  return text;
+}
+const promptRequests = () =>
+  readFileSync(join(home, "logs", "compozy.log"), "utf8")
+    .split("\n")
+    .filter(
+      line =>
+        line.includes('"httpapi: request"') &&
+        line.includes('"POST"') &&
+        line.includes("/sessions/:session_id/prompt")
+    ).length;
+
+/** Agent input against the released app with its own web shell. No code of the gate runs in it. */
+async function originalShell() {
+  await row("shell identity", async () => {
+    const other = mkdtempSync("/tmp/cr-");
+    const at = port + 1;
+    writeFileSync(join(other, "config.toml"), `[http]\nhost = "127.0.0.1"\nport = ${at}\n`);
+    const env = { ...environment, COMPOZY_HOME: other };
+    const start = run([need("GATE_RELEASED_RUNTIME"), "daemon", "start"], env, 60_000);
+    const index = async (from: number) => {
+      const reply = await fetch(`http://127.0.0.1:${from}/`, { headers: { Accept: "text/html" } });
+      return { status: reply.status, text: await reply.text() };
+    };
+    const released = await until("released index", () => index(at).catch(() => undefined), 60_000);
+    const used = await index(port);
+    await start;
+    await run([need("GATE_RELEASED_RUNTIME"), "daemon", "stop"], env, 30_000);
+    return {
+      status: [released.status, used.status],
+      same: released.text === used.text,
+      scripts: [released.text, used.text].map(text => /assets\/index-[\w-]+\.js/.exec(text)?.[0]),
+    };
+  });
+  const origin = (
+    await osa(
+      `tell application "System Events" to get position of window 1 of (first process whose unix id is ${app!.pid})`
+    )
+  )
+    .split(",")
+    .map(Number);
+  report.windowOrigin = origin;
+  const click = async (x: number, y: number) =>
+    (await run([native, "click", String(x), String(y)])).stdout.trim();
+
+  await cli(["app", "open", `/browser?workspace=${workspace}`]);
+  await sleep(5_000);
+  await press(`keystroke "l" using command down`);
+  await sleep(500);
+  await type(probe.url("beside"), 0.03);
+  await sleep(500);
+  await shot("address");
+  await press("key code 36");
+  await until("page of the operator", () => probe.beats("beside")[0], 20_000);
+  await sleep(2_000);
+  await shot("page");
+  const listed = await cli(["browser", "list", "--workspace", workspace]);
+  report.listed = listed;
+  const tab = (Array.isArray(listed) ? listed : (listed.tabs ?? listed.items)).find((entry: any) =>
+    String(entry.url).includes("/page/beside")
+  );
+  const id: string = tab.tab_id;
+
+  const deliverAt = async (label: string, x: number, y: number) => {
+    await shot(label + "-start");
+    const clicked = await click(x, y);
+    await sleep(400);
+    await press(`keystroke "a" using command down`);
+    await press("key code 51");
+    const mine = "operator" + (Date.now() % 1e4);
+    await type(mine, 0.03);
+    await sleep(400);
+    const before = await copyAll();
+    await shot(label + "-typed");
+    const page = probe.latest("beside")!;
+    const prompts = promptRequests();
+    const word = "agent" + (Date.now() % 1e5);
+    const results: Record<string, unknown> = {};
+    const act = async (name: string, args: string[]) => {
+      results[name] = await browser(["act", id, ...args]).then(
+        () => "ok",
+        error => String(error).slice(0, 300)
+      );
+      await sleep(900);
+      const beat = probe.latest("beside")!;
+      results[name + " effect"] = {
+        clicks: beat.clicks - page.clicks,
+        typed: beat.value.includes(word),
+        enters: beat.enters - page.enters,
+        prompts: promptRequests() - prompts,
+      };
+    };
+    await act("click", ["--action", "click", "--selector", "#press"]);
+    await act("type", ["--action", "type", "--selector", "#field", "--text", word]);
+    await shot(label + "-agent-typed");
+    const after = await copyAll();
+    await act("enter", ["--action", "press", "--selector", "#field", "--key", "Enter"]);
+    await sleep(1_000);
+    await shot(label + "-enter");
+    const beat = probe.latest("beside")!;
+    return {
+      clicked,
+      // False here makes the rest of this result invalid.
+      composerHadKeyboard: before === mine,
+      composerBefore: before.slice(0, 200),
+      composerAfter: after.slice(0, 200),
+      composerGotAgentText: after.includes(mine) && after.includes(word),
+      results,
+      page: brief(beat),
+      prompts: promptRequests() - prompts,
+      history: JSON.stringify(
+        await cli(["session", "history", operator]).catch(error => String(error))
+      ).slice(0, 1_500),
+      wordInHistory: JSON.stringify(
+        await cli(["session", "history", operator]).catch(error => String(error))
+      ).includes(word),
+      front: await front(),
+    };
+  };
+  for (const round of [1, 2])
+    await row("background tab " + round, async () => {
+      // The first tab of the strip is the session.
+      if (round === 1) await click(origin[0]! + 127, origin[1]! + 72);
+      await sleep(1_500);
+      return deliverAt("background-" + round, origin[0]! + 700, origin[1]! + 606);
+    });
+  for (const round of [1, 2])
+    await row("visible beside " + round, async () => {
+      if (round === 1) await split(id);
+      await sleep(2_500);
+      return deliverAt("beside-" + round, origin[0]! + 280, origin[1]! + 606);
+    });
 }
 
 /** One agent click, type and fill, with the effect on the page and on the shell. */
@@ -510,6 +689,17 @@ try {
   };
   save();
 
+  if (original) {
+    for (const name of ["shell", "background", "visible"]) rows.add(name);
+    await until(
+      "desktop relay",
+      async () => (await browser(["status"]).catch(() => undefined))?.desktop_bridge,
+      60_000
+    );
+    await originalShell();
+    throw new Error("The original shell rows are complete.");
+  }
+
   await row("G6 pages=0", async () => {
     // The shell can report only through a guest, so this row returns its result after G1.
     await sleep(500);
@@ -672,29 +862,7 @@ try {
     const page = await open("beside");
     await shell("go", { path: `/browser/${page.id}?workspace=${workspace}` });
     await until("shown", async () => (await shell("state")).browserShown > 0, 8_000);
-    // The shell starts in All projects, whose layout has the id "global".
-    const read = await layout("");
-    const snapshot = read.snapshot ?? read;
-    const windows: any[] = Object.values(snapshot.windows);
-    const pair = ["session", "browser"].map(name =>
-      windows.findLast(
-        entry =>
-          entry.app === name && (name === "session" || JSON.stringify(entry).includes(page.id))
-      )
-    );
-    if (!pair[0] || !pair[1]) throw new Error("windows " + JSON.stringify(windows).slice(0, 700));
-    const arranged = await layout("/commands", {
-      workspace_id: "global",
-      command_id: "layout.arrange",
-      expected_revision: snapshot.revision,
-      actor: { kind: "user", id: "gate" },
-      origin: "gate",
-      payload: {
-        desktop_id: pair[0].desktop_id,
-        window_ids: [pair[0].id, pair[1].id],
-        arrangement: "horizontal",
-      },
-    });
+    const arranged = await split(page.id);
     await sleep(1_500);
     await shell("go", { path: `/session/${operator}?workspace=${workspace}` });
     await sleep(1_500);

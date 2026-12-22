@@ -5,7 +5,15 @@ let mode = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ""
 setvbuf(stdout, nil, _IOLBF, 0)
 func now() -> Int { Int(Date().timeIntervalSince1970 * 1000) }
 let app = NSApplication.shared
-if mode == "watch" {
+if mode == "click" {
+  let point = CGPoint(x: Double(CommandLine.arguments[2])!, y: Double(CommandLine.arguments[3])!)
+  for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
+      .post(tap: .cghidEventTap)
+    usleep(60_000)
+  }
+  print("{\"trusted\":\(AXIsProcessTrusted())}")
+} else if mode == "watch" {
   app.setActivationPolicy(.prohibited)
   NSWorkspace.shared.notificationCenter.addObserver(
     forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main

@@ -12,7 +12,7 @@ on:
         default: '["G1,G3,G5,G4", "G2,G6"]'
       variants:
         description: JSON list of hosts to measure
-        default: '["released", "webview", "webview-unthrottled", "view", "view-window"]'
+        default: '["view-offset", "view-window"]'
 
 env:
   CGO_ENABLED: 0
@@ -75,6 +75,10 @@ jobs:
           V=github.com/compozy/compozy/internal/version
           go build -trimpath -ldflags "-X $V.Version=0.8.14 -X $V.MinAppVersion=0.3.0" -o .tmp/runtime/compozy ./cmd/compozy
           go build -o .tmp/runtime/acpmock-driver ./internal/testutil/acpmock/cmd/acpmock-driver
+          git fetch --depth 1 origin refs/tags/v0.8.14:refs/tags/v0.8.14
+          git worktree add ../released v0.8.14
+          out="$PWD/.tmp/runtime/compozy-released-source"
+          (cd ../released && go build -trimpath -ldflags "-X $V.Version=0.8.14 -X $V.MinAppVersion=0.3.0" -o "$out" ./cmd/compozy)
       - uses: actions/upload-artifact@v7
         with:
           name: gate-runtime
@@ -110,7 +114,11 @@ jobs:
           tar -xzf .tmp/build/dist.tgz -C .tmp
           cp web/public/gate-shell.js .tmp/dist/gate-shell.js
           swiftc -O desktop/gate/native.swift -o .tmp/native
-          if [ "${{ matrix.variant }}" = released ]; then
+          if [ "${{ matrix.variant }}" = released-shell ]; then
+            gh release download v0.8.14 -p compozy_darwin_arm64.tar.gz -D .tmp/released
+            tar -xzf .tmp/released/compozy_darwin_arm64.tar.gz -C .tmp/released
+          fi
+          if [[ "${{ matrix.variant }}" = released* ]]; then
             gh release download v0.8.14 -p CompozyOS-0.8.14-mac-arm64.zip -D .tmp/app
             ditto -x -k .tmp/app/CompozyOS-0.8.14-mac-arm64.zip .tmp/app
           else
@@ -126,12 +134,16 @@ jobs:
           case "$GATE_VARIANT" in
             webview) export COMPOZY_GATE_DIRECT=1 ;;
             webview-unthrottled) export COMPOZY_GATE_DIRECT=1 COMPOZY_GATE_UNTHROTTLED=1 ;;
-            view) export COMPOZY_GATE_VIEW=detached COMPOZY_GATE_UNTHROTTLED=1 ;;
+            view-offset) export COMPOZY_GATE_VIEW=offset COMPOZY_GATE_UNTHROTTLED=1 ;;
             view-window) export COMPOZY_GATE_VIEW=window COMPOZY_GATE_UNTHROTTLED=1 ;;
           esac
           export GATE_APP="$PWD/.tmp/app/CompozyOS.app/Contents/MacOS/CompozyOS"
           export GATE_RUNTIME="$PWD/.tmp/runtime/compozy" GATE_ACPMOCK="$PWD/.tmp/runtime/acpmock-driver"
           export GATE_NATIVE="$PWD/.tmp/native" GATE_DIST="$PWD/.tmp/dist" GATE_OUT="$PWD/.tmp/out"
+          if [ "$GATE_VARIANT" = released-shell ]; then
+            export GATE_RUNTIME="$PWD/.tmp/runtime/compozy-released-source"
+            export GATE_RELEASED_RUNTIME="$PWD/.tmp/released/compozy"
+          fi
           bun desktop/gate/gate.ts
       - uses: actions/upload-artifact@v7
         if: always()
@@ -139,4 +151,4 @@ jobs:
           name: gate-${{ matrix.variant }}-${{ strategy.job-index }}
           path: .tmp/out
           include-hidden-files: true
-          retention-days: 7
+          retention-days: 1
