@@ -4330,6 +4330,61 @@ describe("WindowManagerRuntime guarded close", () => {
     runtime.stop();
   });
 
+  it.each([
+    ["the same page", false],
+    ["another page", true],
+  ])(
+    "Should decide a close again after the layout moved, with a window that shows %s",
+    async (_label, repurposed) => {
+      const { runtime, snapshot } = setup();
+      const guard = vi.fn<WindowCloseGuard>(async () => true);
+      const settled = vi.fn();
+      runtime.setCloseGuard(guard, settled);
+      const shown = snapshot.windows["app:loops"]!;
+      const moved: WindowManagerSnapshot = {
+        ...snapshot,
+        revision: snapshot.revision + 1,
+        windows: {
+          ...snapshot.windows,
+          "app:loops": repurposed
+            ? { ...shown, route: { pathname: "/loops/other", search: {} } }
+            : shown,
+        },
+      };
+      vi.mocked(fetchWindowManagerSnapshot).mockResolvedValueOnce(moved);
+      vi.mocked(executeWindowManagerCommand)
+        .mockRejectedValueOnce(
+          new WindowManagerApiError("Window layout changed.", 409, {
+            error: "Window layout changed.",
+            code: "revision_conflict",
+            workspaceId: "workspace:test",
+            currentRevision: moved.revision,
+            conflicts: [],
+            diagnostics: [
+              { code: "revision_conflict", path: null, message: "Window layout changed." },
+            ],
+          })
+        )
+        .mockResolvedValue({
+          snapshot: moved,
+          applied: true,
+          changes: EMPTY_CHANGES,
+          diagnostics: [],
+          client: null,
+          deprecations: [],
+          rebasedFrom: null,
+        });
+
+      await expect(runtime.closeWindowScoped("app:loops", "tab")).resolves.toBe(!repurposed);
+      expect(vi.mocked(executeWindowManagerCommand).mock.calls.map(call => call[3])).toEqual(
+        repurposed ? [snapshot.revision] : [snapshot.revision, moved.revision]
+      );
+      expect(guard).toHaveBeenCalledOnce();
+      expect(settled).toHaveBeenCalledExactlyOnceWith(!repurposed);
+      runtime.stop();
+    }
+  );
+
   it("Should take a window off the desk without the guard on a view-only close [#1194]", async () => {
     const { runtime, snapshot } = setup();
     const guard = vi.fn<WindowCloseGuard>(async () => true);
