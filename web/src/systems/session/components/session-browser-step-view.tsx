@@ -48,7 +48,7 @@ export function BrowserStepPicture({
 
 function ImageNotice({ children }: { children: ReactNode }) {
   return (
-    <div className="flex w-44 flex-wrap items-center gap-2 rounded-md border border-dashed border-line px-3 py-2.5 text-meta text-muted-foreground">
+    <div className="flex w-fit max-w-full min-w-44 items-center gap-2 rounded-md border border-dashed border-line px-3 py-2.5 text-meta text-muted-foreground">
       <ImageIcon aria-hidden="true" className="size-4 shrink-0" />
       {children}
     </div>
