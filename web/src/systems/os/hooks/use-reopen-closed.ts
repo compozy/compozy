@@ -41,6 +41,8 @@ export function useReopenClosed() {
             app: "browser",
             route: browserHomeRoute(home, tab.tab_id),
           });
+        // A private page does not return, so the press goes to the last closed window.
+        return manager.reopenWindow().completion;
       })
       .catch(() =>
         notifyUser({

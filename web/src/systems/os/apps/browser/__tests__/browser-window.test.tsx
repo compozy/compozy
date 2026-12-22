@@ -1026,6 +1026,17 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(harness.reopenWindow).not.toHaveBeenCalled();
   });
 
+  it("returns the last closed window when its Browser has no page to return", async () => {
+    const { reopenClosed, current } = await openPages([first]);
+    const reopenLast = vi.spyOn(browserApi, "reopenLast").mockResolvedValue(null);
+    await act(async () => current().onClose?.());
+    expect(harness.reopenWindow).not.toHaveBeenCalled();
+    reopenClosed(null);
+    await waitFor(() => expect(harness.reopenWindow).toHaveBeenCalledOnce());
+    expect(reopenLast).toHaveBeenCalledOnce();
+    expect(harness.open).not.toHaveBeenCalled();
+  });
+
   it.each([
     { place: "project", there: { desktop: "ws_b" }, back: { desktop: "ws_a" } },
     { place: "profile", there: { profile: "home" }, back: { profile: "work" } },
