@@ -155,11 +155,19 @@ func (r WaitRequest) hasPageCondition() bool {
 }
 
 // WaitControl observes a release. It never reserves the next epoch.
-func (m *Manager) WaitControl(ctx context.Context, a Actor, id string, r WaitRequest) (WaitResult, error) {
+func (m *Manager) WaitControl(ctx context.Context, a Actor, id string, r WaitRequest) (result WaitResult, err error) {
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
 		return WaitResult{}, err
 	}
+	// A committed close cancels this wait before viewer cleanup can release control.
+	// Both signals can be ready, so check the original page even after a match.
+	work, finish := m.pageCallContext(ctx, t)
+	defer func() {
+		if closed := finish(); closed != nil {
+			result, err = WaitResult{}, closed
+		}
+	}()
 	if r.TimeoutMS == 0 {
 		r.TimeoutMS = 10000
 	}
@@ -167,7 +175,7 @@ func (m *Manager) WaitControl(ctx context.Context, a Actor, id string, r WaitReq
 	deadline := time.NewTimer(time.Duration(min(r.TimeoutMS, 120000)) * time.Millisecond)
 	defer deadline.Stop()
 	c := t.control
-	result := WaitResult{Condition: "control_available", TabID: id}
+	result = WaitResult{Condition: "control_available", TabID: id}
 	for {
 		c.mu.Lock()
 		ready := !c.state.Draining && !c.state.DevTools && !c.state.Annotating &&
@@ -189,8 +197,8 @@ func (m *Manager) WaitControl(ctx context.Context, a Actor, id string, r WaitReq
 			break
 		}
 		select {
-		case <-ctx.Done():
-			return WaitResult{}, ctx.Err()
+		case <-work.Done():
+			return WaitResult{}, work.Err()
 		case <-changed:
 			continue
 		case <-deadline.C:
