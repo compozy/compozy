@@ -93,9 +93,11 @@ func recordStallNotice(ctx context.Context, tx *sql.Tx, id string, now time.Time
 	}
 	if repeated {
 		// Keep the timer that flags a stalled swarm, but do not wake the lead again.
-		_, err := tx.ExecContext(ctx, "UPDATE swarms SET last_stall_notice_at = ? WHERE id = ?",
-			now.UTC().Format(time.RFC3339Nano), id)
-		return err
+		if _, err := tx.ExecContext(ctx, "UPDATE swarms SET last_stall_notice_at = ? WHERE id = ?",
+			now.UTC().Format(time.RFC3339Nano), id); err != nil {
+			return fmt.Errorf("swarm %s: defer a repeated stall notice: %w", id, err)
+		}
+		return nil
 	}
 	open, err := openAssignments(ctx, tx, id)
 	if err != nil {

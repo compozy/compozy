@@ -36,6 +36,7 @@ func interruptedAdd(ctx context.Context, name string, err error) error {
 	default:
 		return err
 	}
-	return errors.Join(failure(code, fmt.Sprintf("%s Check ext__swarm__status for %s. If it is not live, "+
-		"call ext__swarm__add again with the same request_id.", cause, name), details{fieldName: name}), err)
+	return errors.Join(failure(code, fmt.Sprintf("%s Check ext__swarm__status for %s. "+
+		"If it is adding or absent, call ext__swarm__add again with the same request_id. "+
+		"If it is add_failed, use a new name and a new request_id.", cause, name), details{fieldName: name}), err)
 }

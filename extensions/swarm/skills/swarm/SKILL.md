@@ -45,7 +45,7 @@ Call `ext__swarm__add` once per slice with a unique `request_id` (reuse on retry
   7. Paths the member may extend without a request, such as callers, tests, and generated files of its slice.
 - **Feed position:** A member starts to read after its brief. Cite each earlier message that it needs by `#seq`, including swarm-wide rules.
 - **Merge first:** The working copy starts at your current commit. Do not tell the member to merge first unless your branch changed after `add`.
-- **Interrupted add:** If `add` returns `add_timeout`, `daemon_starting`, or `daemon_draining`, follow the message. Reuse the same `request_id`.
+- **Interrupted add:** If `add` returns `add_timeout`, `daemon_starting`, or `daemon_draining`, read `ext__swarm__status`. If the member is `adding` or absent, repeat `add` with the same `request_id`. If it is `add_failed`, use a new name and a new `request_id`.
 
 ## Run the swarm
 

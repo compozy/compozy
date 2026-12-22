@@ -42,13 +42,17 @@ func openAssignments(ctx context.Context, tx *sql.Tx, id string) (text string, e
 	if err != nil {
 		return "", fmt.Errorf("swarm %s: list open assignments: %w", id, err)
 	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("swarm %s: close open assignments: %w", id, closeErr))
+		}
+	}()
 	var open []string
 	for rows.Next() {
 		var name string
 		var seq int
 		if err := rows.Scan(&name, &seq); err != nil {
-			return "", err
+			return "", fmt.Errorf("swarm %s: scan open assignment: %w", id, err)
 		}
 		last := "no post"
 		if seq > 0 {
@@ -56,13 +60,16 @@ func openAssignments(ctx context.Context, tx *sql.Tx, id string) (text string, e
 		}
 		open = append(open, name+" ("+last+")")
 	}
+	if err := rows.Err(); err != nil {
+		return "", fmt.Errorf("swarm %s: read open assignments: %w", id, err)
+	}
 	if len(open) == 0 {
-		return "", rows.Err()
+		return "", nil
 	}
 	if len(open) > maxOpenAssignments {
 		open = append(open[:maxOpenAssignments], "and more in ext__swarm__status")
 	}
-	return " Open assignments: " + strings.Join(open, ", ") + ".", rows.Err()
+	return " Open assignments: " + strings.Join(open, ", ") + ".", nil
 }
 
 // silentMembersSQL selects each member m that ended its turn after instruction i, still
