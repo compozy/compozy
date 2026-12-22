@@ -67,6 +67,7 @@ func TestSessionControl(t *testing.T) {
 					tab := &liveTab{control: c}
 					c.bindPage(tab)
 					requireOK(t, c.Take(t.Context(), human))
+					mutationCode := ErrorCodeControlHuman
 					tab.mu.Lock()
 					c.mu.Lock()
 					switch hold {
@@ -74,8 +75,10 @@ func TestSessionControl(t *testing.T) {
 						c.state.LoginReqID = "sign-in"
 					case "devtools":
 						c.state.DevTools = true
+						mutationCode = ErrorCodeDevToolsOpen
 					case "annotation":
 						c.state.Annotating = true
+						mutationCode = ErrorCodeAnnotating
 					case "dialog":
 						tab.info.PendingDialog = &Dialog{}
 					case "file_chooser":
@@ -91,6 +94,8 @@ func TestSessionControl(t *testing.T) {
 						detail.ReleaseAfterSeconds != 0 {
 						t.Fatalf("Held conflict = %+v", err)
 					}
+					err = c.Mutate(t.Context(), agent, func(context.Context, uint64) error { return nil })
+					requireCode(t, err, mutationCode)
 					tab.mu.Lock()
 					c.mu.Lock()
 					c.state.LoginReqID = ""
