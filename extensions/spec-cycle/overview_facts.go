@@ -15,7 +15,42 @@ import (
 )
 
 var overviewID = regexp.MustCompile(`\b(?:US|UT|IT|E2E|ADR)-[0-9]+\b`)
-var overviewIDRange = regexp.MustCompile(`\b(UT|IT|E2E)-([0-9]+)\s*(?:[-–—]|to)\s*(UT|IT|E2E)-([0-9]+)\b`)
+var overviewIDRange = regexp.MustCompile(
+	`\b(US|UT|IT|E2E)-([0-9]+)\s*(?:[-–—]|[Tt][Oo])\s*(US|UT|IT|E2E)-([0-9]+)\b`,
+)
+
+var overviewWithdrawnStory = regexp.MustCompile(
+	`(?i)\bUS-[0-9]+(?:\s*(?:[-–—]|to)\s*US-[0-9]+)?\b|\(withdrawn\)`,
+)
+var overviewWithdrawnTest = regexp.MustCompile(
+	`(?i)\b(?:UT|IT|E2E)-[0-9]+(?:\s*(?:[-–—]|to)\s*(?:UT|IT|E2E)-[0-9]+)?\b|\(withdrawn\)`,
+)
+
+// overviewWithdrawnIDs associates each marker with the previous matching ID or range on its line.
+func overviewWithdrawnIDs(content string, pattern *regexp.Regexp) map[string]bool {
+	retired := make(map[string]bool)
+	for line := range strings.SplitSeq(content, "\n") {
+		previous := ""
+		for _, token := range pattern.FindAllString(line, -1) {
+			if !strings.EqualFold(token, "(withdrawn)") {
+				previous = token
+				continue
+			}
+			for id := range overviewIDs(strings.ToUpper(previous)) {
+				retired[id] = true
+			}
+		}
+	}
+	return retired
+}
+
+func overviewActiveIDs(content string, retired map[string]bool) map[string]bool {
+	ids := overviewIDs(content)
+	for id := range retired {
+		delete(ids, id)
+	}
+	return ids
+}
 
 func overviewIDs(text string) map[string]bool {
 	ids := make(map[string]bool)
@@ -98,18 +133,23 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 			facts.ADRs = append(facts.ADRs, adr)
 		}
 	}
-	for id := range overviewIDs(string(docs["_user_stories.md"])) {
+	stories := string(docs["_user_stories.md"])
+	retiredStories := overviewWithdrawnIDs(stories, overviewWithdrawnStory)
+	for id := range overviewActiveIDs(stories, retiredStories) {
 		if strings.HasPrefix(id, "US-") {
 			facts.Stories++
 		}
 	}
-	facts.Tests = overviewTestCount(overviewIDs(string(docs["_tests.md"])))
+	tests := string(docs["_tests.md"])
+	retiredTests := overviewWithdrawnIDs(tests, overviewWithdrawnTest)
+	activeTests := overviewActiveIDs(tests, retiredTests)
+	facts.Tests = overviewTestCount(activeTests)
 	plan, ok := parsePlan(string(docs["_slices.md"]))
 	facts.PlanOK = ok
 	waves := planWaves(plan)
 	linked := make(map[string]bool)
 	for _, part := range plan {
-		ids := overviewIDs(part.Tests)
+		ids := overviewActiveIDs(part.Tests, retiredTests)
 		for id := range ids {
 			linked[id] = true
 		}
@@ -127,7 +167,7 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 			},
 		)
 	}
-	for id := range overviewIDs(string(docs["_tests.md"])) {
+	for id := range activeTests {
 		if !linked[id] &&
 			(strings.HasPrefix(id, "UT-") || strings.HasPrefix(id, "IT-") || strings.HasPrefix(id, "E2E-")) {
 			facts.Unlinked++

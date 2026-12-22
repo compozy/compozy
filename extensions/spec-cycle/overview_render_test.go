@@ -41,7 +41,65 @@ func overviewFixture(t *testing.T) string {
 // This suite owns validation, source facts, and atomic publication of the approval page.
 func TestOverviewGeneration(t *testing.T) {
 	t.Parallel()
-	t.Run("Should retain an empty delivery component for the derived roadmap", func(t *testing.T) {
+	t.Run("Should exclude withdrawn cases but retain reference IDs", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name, stories, tests, slice                                    string
+			storiesCount, unit, integration, endToEnd, unlinked, sliceUnit int
+			retired                                                        []string
+		}{
+			{
+				name:    "nearest matching kind",
+				stories: "US-001 (WITHDRAWN)\nUS-002\n",
+				tests:   "| US-001 | UT-001, UT-003 (withdrawn) |\nUT-002\n",
+				slice:   "UT-001, UT-003", storiesCount: 1, unit: 2, unlinked: 1, sliceUnit: 1,
+				retired: []string{"US-001", "UT-003"},
+			},
+			{
+				name:    "heading with another kind",
+				stories: "US-001\nUS-002\n",
+				tests:   "UT-001\n### UT-003: Title for US-002 (WiThDrAwN)\n",
+				slice:   "UT-001, UT-003", storiesCount: 2, unit: 1, sliceUnit: 1,
+				retired: []string{"UT-003"},
+			},
+			{
+				name:    "full ranges and all test layers",
+				stories: "US-001–US-003 (withdrawn)\nUS-004\n",
+				tests: "UT-001–UT-003 (withdrawn)\nIT-001 to IT-003 (withdrawn)\n" +
+					"E2E-001—E2E-003 (withdrawn)\nUT-004\nIT-004\nE2E-004\n",
+				slice: "UT-001–UT-004, IT-001-IT-003, E2E-001—E2E-003", storiesCount: 1, unit: 1, integration: 1,
+				endToEnd: 1, unlinked: 2, sliceUnit: 1,
+				retired: []string{"US-002", "UT-002", "IT-002", "E2E-002"},
+			},
+			{
+				name:    "source authority and line boundary",
+				stories: "US-001\n(withdrawn)\n",
+				tests:   "UT-001\n(withdrawn)\nUS-001 (withdrawn)\n",
+				slice:   "UT-001 (withdrawn)", storiesCount: 1, unit: 1, sliceUnit: 1,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				docs := map[string][]byte{
+					"_user_stories.md": []byte(tc.stories),
+					"_tests.md":        []byte(tc.tests),
+					"_slices.md":       []byte(twoPartPlan + "\n| Slice | Tests |\n| S1 | " + tc.slice + " |\n"),
+				}
+				facts, all := collectOverviewFacts("spec", docs)
+				if facts.Stories != tc.storiesCount || facts.Tests.Unit != tc.unit ||
+					facts.Tests.Integration != tc.integration || facts.Tests.EndToEnd != tc.endToEnd ||
+					facts.Unlinked != tc.unlinked || facts.Slices[0].Tests.Unit != tc.sliceUnit ||
+					facts.Slices[0].Tests.Integration != 0 || facts.Slices[0].Tests.EndToEnd != 0 {
+					t.Fatalf("facts = %+v", facts)
+				}
+				for _, id := range tc.retired {
+					if !all[id] {
+						t.Fatalf("withdrawn reference %s was lost", id)
+					}
+				}
+			})
+		}
+	})
+	t.Run("Should retain empty delivery and decisions components", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
 		docs, err := overviewDocuments(dir)
@@ -53,15 +111,18 @@ func TestOverviewGeneration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		summary = append(summary, []byte("\n```spec:delivery\n[]\n```\n")...)
+		summary = append(summary, []byte("\n```spec:delivery\n[]\n```\n\n```spec:decisions\n[]\n```\n")...)
 		page, err := parseOverview(summary, docs, facts, ids)
 		if err != nil {
 			t.Fatal(err)
 		}
 		sections := page.Groups[0].Sections
 		blocks := sections[len(sections)-1].Blocks
-		if blocks[len(blocks)-1].Delivery == nil {
+		if blocks[len(blocks)-2].Delivery == nil {
 			t.Fatal("delivery component was lost")
+		}
+		if blocks[len(blocks)-1].Decisions == nil {
+			t.Fatal("decisions component was lost")
 		}
 	})
 	t.Run("Should report all problems and preserve the existing page", func(t *testing.T) {
