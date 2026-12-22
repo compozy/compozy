@@ -2081,6 +2081,10 @@ func (i instanceAPIInputs) InstanceCaller(context.Context, string) (agentinstanc
 	}, nil
 }
 
+func (i instanceAPIInputs) OriginatingInstanceID(context.Context, string) (string, error) {
+	return i.instance.ID, nil
+}
+
 var _ agentinstance.Admission = instanceAPIInputs{}
 var _ agentinstance.MainSessionStarter = instanceAPIInputs{}
 var _ agentinstance.CallerReader = instanceAPIInputs{}

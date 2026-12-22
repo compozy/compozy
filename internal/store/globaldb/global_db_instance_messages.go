@@ -51,11 +51,11 @@ func applyInstancePromptDelivery(
 	}
 	hold, err := sqlcgen.New(exec).GetSessionInputHold(ctx, req.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {
-		caller, callerErr := sqlcgen.New(exec).GetInstanceCaller(ctx, req.SessionID)
-		if callerErr != nil {
-			return callerErr
+		id, originErr := sqlcgen.New(exec).GetOriginatingInstanceID(ctx, req.SessionID)
+		if originErr != nil {
+			return originErr
 		}
-		if id, ok := caller.OriginatingInstanceID.(string); ok && id != "" {
+		if id != "" {
 			receipt.Delivery = inputStatusQueued
 		}
 		return nil

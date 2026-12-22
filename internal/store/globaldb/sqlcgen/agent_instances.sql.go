@@ -598,6 +598,25 @@ func (q *Queries) GetInstanceMainAttempt(ctx context.Context, instanceID sql.Nul
 	return id, err
 }
 
+const getOriginatingInstanceID = `-- name: GetOriginatingInstanceID :one
+WITH RECURSIVE ancestry(id, parent_session_id, instance_id) AS (
+SELECT id, parent_session_id, instance_id FROM sessions WHERE id=?1
+UNION
+SELECT s.id, s.parent_session_id, s.instance_id FROM sessions s JOIN ancestry a ON s.id=a.parent_session_id
+)
+SELECT CAST(COALESCE((SELECT i.id FROM ancestry a JOIN agent_instances i ON i.id=a.instance_id LIMIT 1),'') AS TEXT) AS instance_id
+FROM sessions s WHERE s.id=?1
+`
+
+// The caller row also carries the permission policy, which can be large. Reads that need only the
+// owning instance use this query.
+func (q *Queries) GetOriginatingInstanceID(ctx context.Context, sessionID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getOriginatingInstanceID, sessionID)
+	var instance_id string
+	err := row.Scan(&instance_id)
+	return instance_id, err
+}
+
 const getSessionInputHold = `-- name: GetSessionInputHold :one
 WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind, profile_id) AS (
   SELECT seed.id, seed.instance_id, seed.parent_session_id, seed.lineage_kind, seed.profile_id

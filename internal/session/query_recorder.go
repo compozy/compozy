@@ -53,6 +53,45 @@ func (m *Manager) openQueryRecorder(ctx context.Context, id string) (EventReadCl
 	return nil, nil, errors.New("session: query recorder retry exhausted")
 }
 
+// BorrowEventWindowReader lends the handle that already serves a session: the recorder of a live
+// session, or the pooled reader of a stored one. It returns false when it has no handle to lend, so
+// the caller opens its own. The reader is valid until release.
+func (m *Manager) BorrowEventWindowReader(
+	ctx context.Context, owner store.SessionDBOwner,
+) (reader store.EventWindowReader, release func() error, ok bool) {
+	if active, live := m.Get(owner.SessionID); live {
+		active.mu.RLock()
+		recorder, workspaceID := active.recorder, active.WorkspaceID
+		active.mu.RUnlock()
+		reader, ok = recorder.(store.EventWindowReader)
+		return reader, func() error { return nil }, ok && workspaceID == owner.WorkspaceID
+	}
+	if m.openQueryStore == nil {
+		return nil, nil, false
+	}
+	path := store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, owner.SessionID))
+	stored, err := m.openQueryStore(ctx, owner, path)
+	if err != nil {
+		m.logger.DebugContext(
+			ctx,
+			"session: no pooled event window reader",
+			"session_id",
+			owner.SessionID,
+			"error",
+			err,
+		)
+		return nil, nil, false
+	}
+	release = m.eventStoreCleanup(stored)
+	if reader, ok = stored.(store.EventWindowReader); ok {
+		return reader, release, true
+	}
+	if closeErr := release(); closeErr != nil {
+		m.logger.WarnContext(ctx, "session: close event store", "session_id", owner.SessionID, "error", closeErr)
+	}
+	return nil, nil, false
+}
+
 // UpgradeSessionDatabase lets the daemon migrate retained histories before
 // publishing read-only surfaces. Older schemas, stale rewind baselines, and projection repairs
 // that outlast the reader's open bound open a writer; unknown, ahead, corrupt, or foreign
