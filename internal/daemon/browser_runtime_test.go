@@ -19,6 +19,7 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -500,6 +501,95 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		}
 		if desktop.Connected("alpha", "desktop") {
 			t.Fatal("The relay survived nonce replay.")
+		}
+	})
+}
+
+type browserSessionRegistry struct {
+	Registry
+	retained string
+	child    store.SessionSubagent
+}
+
+func (r browserSessionRegistry) SessionInstanceID(_ context.Context, id string) (string, error) {
+	if id == r.retained {
+		return "", nil
+	}
+	return "", store.ErrSessionNotFound
+}
+
+func (r browserSessionRegistry) GetSubagentByChild(_ context.Context, id string) (store.SessionSubagent, error) {
+	if r.child.ChildSessionID == nil || *r.child.ChildSessionID != id {
+		return store.SessionSubagent{}, store.ErrSubagentNotFound
+	}
+	return r.child, nil
+}
+
+func TestBrowserSessionDirectory(t *testing.T) {
+	t.Parallel()
+	team := func(id, parent string, kind store.LineageKind) *session.Info {
+		return &session.Info{ID: id, Name: id, ProfileID: "profile", WorkspaceID: "project",
+			Lineage: &store.SessionLineage{ParentSessionID: parent, Kind: kind}}
+	}
+	infos := []*session.Info{
+		team("root", "", store.LineageKindRoot),
+		team("side", "root", store.LineageKindSide),
+		team("recovery", "side", store.LineageKindRecovery),
+		team("move", "recovery", store.LineageKindMove),
+		team("fork", "root", store.LineageKindFork),
+		team("continue", "root", store.LineageKindContinue),
+		team("child", "fork", store.LineageKindSpawn),
+		team("cross", "foreign", store.LineageKindProvenance),
+		team("other", "different", store.LineageKindSpawn),
+		team("cycle", "cycle", store.LineageKindSpawn),
+		team("broken", "retained", store.LineageKindSpawn),
+		{ID: "foreign", ProfileID: "profile", WorkspaceID: "other"},
+		{ID: "different", ProfileID: "private", WorkspaceID: "project"},
+		{ID: "user", ProfileID: "profile", State: session.StateStopped},
+		{ID: "user-child", ProfileID: "profile", Lineage: &store.SessionLineage{ParentSessionID: "user", Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole}},
+	}
+	dir := browserSessionDirectory{&bootState{sessions: &fakeSessionManager{infos: infos}, registry: browserSessionRegistry{
+		retained: "retained", child: store.SessionSubagent{ChildSessionID: new("user-child"), Status: store.SubagentStatusCompleted},
+	}}}
+	scope := browser.SessionScope{ProfileID: "profile", WorkspaceID: "project"}
+	for id, want := range map[string]string{
+		"root": "root", "side": "root", "recovery": "root", "move": "root", "fork": "fork", "continue": "continue",
+		"child": "fork", "cross": "cross", "other": "other",
+	} {
+		t.Run("Should resolve the scoped home of "+id, func(t *testing.T) {
+			t.Parallel()
+			got, err := dir.Home(t.Context(), scope, id)
+			if err != nil || got.ID != want || got.Name != want {
+				t.Fatalf("Home(%s) = %+v, %v, want %s", id, got, err, want)
+			}
+		})
+	}
+	t.Run("Should map User sessions and describe only their known facts", func(t *testing.T) {
+		t.Parallel()
+		user := browser.SessionScope{ProfileID: "profile", WorkspaceID: "@user"}
+		home, err := dir.Home(t.Context(), user, "user-child")
+		if err != nil || home.ID != "user" || !home.Finished {
+			t.Fatalf("User home = %+v, %v", home, err)
+		}
+		facts, err := dir.Describe(t.Context(), user, []string{"user", "user-child", "root", "missing", "user"})
+		if err != nil || len(facts) != 2 || !facts["user-child"].Finished || facts["user"] != home {
+			t.Fatalf("User facts = %+v, %v", facts, err)
+		}
+	})
+	t.Run("Should distinguish deletion from incomplete or cyclic lineage", func(t *testing.T) {
+		t.Parallel()
+		if _, err := dir.Home(t.Context(), scope, "missing"); !errors.Is(err, browser.ErrSessionUnknown) {
+			t.Fatalf("Missing session = %v", err)
+		}
+		for _, id := range []string{"cycle", "retained", "broken", "foreign"} {
+			if _, err := dir.Home(t.Context(), scope, id); err == nil || errors.Is(err, browser.ErrSessionUnknown) {
+				t.Fatalf("Home(%s) = %v", id, err)
+			}
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := dir.Describe(ctx, scope, []string{"root"}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Canceled lookup = %v", err)
 		}
 	})
 }

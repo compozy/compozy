@@ -32,6 +32,7 @@ const browserSystemActorID = "daemon"
 type browserRuntime struct {
 	*browser.Manager
 	settings        browserSettings
+	changes         browserSessionChanges
 	cancel          context.CancelFunc
 	stopped         chan struct{}
 	sessionRecovery atomic.Pointer[session.CheckpointResumeFilter]
@@ -48,6 +49,7 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	cfg := s.cfg.Browser
 	// Keep the service registered while disabled so a live enable can admit tabs.
 	b := &browserRuntime{stopped: make(chan struct{})}
+	b.changes.wake = make(chan struct{}, 1)
 	installer := headless.NewInstaller("", "")
 	b.settings.download = installer
 	b.settings.active.Store(b.settings.prepare(cfg))
@@ -65,6 +67,7 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	}
 	options := browser.ServiceConfig{
 		LiveConfig:  b.settings.liveConfig,
+		Sessions:    browserSessionDirectory{s},
 		Pool:        pool,
 		Installer:   installer,
 		Database:    db.Open,
@@ -100,6 +103,10 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 			select {
 			case <-worker.Done():
 				return
+			case <-b.changes.wake:
+				if err := b.changes.drain(worker, mgr); err != nil && worker.Err() == nil {
+					s.logger.WarnContext(worker, "Cannot update browser sessions", "error", err)
+				}
 			case now := <-ticker.C:
 				ticker.Reset(b.settings.sweepInterval())
 				if err := mgr.Sweep(worker, now); err != nil && worker.Err() == nil {
@@ -175,7 +182,15 @@ func collectBrowserWindows(snap windowmanager.Snapshot, desktop windowmanager.Wo
 
 // Reconcile only existing stores after profile recovery. Keep daemon startup independent of Chromium.
 func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
-	if s.browser == nil || s.profiles == nil || s.windowManagers == nil {
+	if s.browser == nil {
+		return
+	}
+	if source, ok := s.sessions.(interface {
+		AddSessionCatalogObserver(func(session.CatalogEvent))
+	}); ok {
+		source.AddSessionCatalogObserver(s.browser.changes.observe)
+	}
+	if s.profiles == nil || s.windowManagers == nil {
 		return
 	}
 	profiles, err := s.profiles.ListIdentities(ctx)
