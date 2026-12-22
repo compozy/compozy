@@ -9,14 +9,19 @@ A project desktop shows only that project's tabs, servers and journal.
 
 ## Open a page
 
-Open **Browser** in a session to see its pages and the pages of its subagents.
-A new page from an agent changes the count on the session button. It does not take keyboard focus.
-The dock opens the workspace Browser. Each Browser has its own tab strip and Start view.
+A top-level session and its subagents share one Browser per workspace.
+The tab strip groups their pages by the session that opened them.
+Agent pages open in the background by default. They leave keyboard focus where it is.
+The workspace Browser has its own tab strip and Start view.
 
 Pinned tabs come first. Your tabs follow them. Select a group name to hide or show that agent's tabs.
 Use the arrow keys to move between tabs. Press Enter to select a tab or Shift+F10 to open its menu.
 
-Enter a URL or search terms in **Search or enter an address**. Select a suggestion or press Enter.
+Type a URL or search terms in **Search or enter an address**.
+Suggestions include open tabs, development servers and recent addresses.
+Choose **Switch to tab** to use an existing tab. Use the arrow keys and Enter to select a suggestion.
+Press Escape to dismiss the suggestions.
+
 The start view also lists pages you can open directly.
 
 - **Needs you** goes first. It lists the pages where an agent needs you to sign in.
@@ -28,23 +33,54 @@ A tab that is not in use can be **Asleep**. Select its row or address suggestion
 Browser omits duplicate addresses from **Recent**. Recent addresses omit query parameters and fragments.
 On a Remote Computer, `localhost` refers to that computer.
 
+## Open a link in a streamed page
+
+Right-click a link and select **Open in new tab** to keep the current page on screen.
+The new tab opens in the background in the same Browser. **Copy link address** copies the URL.
+Right-click selected text to search for it. For a supported image, right-click it and select **Save image**.
+The menu depends on what you select and which actions the page supports.
+
+If a link opens a new tab, a click selects the new tab.
+Use Cmd+click on macOS, Ctrl+click on Windows or Linux, or the middle mouse button to stay on the original page.
+An agent's click opens the new tab in the background.
+
+One click can open one window without confirmation. Browser blocks extra windows and windows that open without an action.
+If the address field shows a blocked pop-up, select the icon. Review the addresses and select one to open it.
+The list clears when you visit another page.
+A sign-in window that depends on the original page keeps that page awake. Closing the original tab closes the window.
+
+## Use the tab menu
+
+Right-click a tab to copy its address, duplicate it or select **Pin**.
+When available, select **Open in split** to compare two pages side by side.
+**Close others** closes the other unpinned tabs in that group. **Close group** closes the unpinned tabs in an agent's group.
+To close a pinned tab, select **Close** on that tab.
+
+Select the speaker on a tab to mute it or restore its sound.
+The tab menu also offers **Mute** or **Unmute** when the sound indicator appears.
+
 ## Close a tab
 
-Point to a row on Start and select **Close tab**. Browser removes the closed tab from the list.
-Its earlier Journal entries remain available.
+On Start, point to a row and select **Close tab**. Earlier Journal entries remain available.
+**Close idle tabs** closes sleeping tabs. **Close all** closes all available tabs in this Browser.
 
-Select **Close idle tabs** to close the tabs that are asleep. **Close all** closes every available tab in this Browser.
-You can also click × on a tab or press Cmd+W. Cmd+W on the last tab closes the window.
-Browser closes the tab immediately, even during a sign-in or an agent action. Closing the tab also ends its monitors.
-If the close fails, the tab returns to its position. Use **Try again** below the address bar.
+Select × on a tab to close it. On the last tab, this returns you to Start.
+Use Cmd+W on macOS or Ctrl+W on Windows and Linux to close the active tab.
+On the last tab, the shortcut also closes the window.
+Closing only the window leaves its tabs open.
+Closing a tab ends its monitors, even during a sign-in or an agent action.
+If the close fails, the tab returns to its position. Select **Try again** below the address bar.
 
 ## Reopen a tab
 
-Press Cmd+Shift+T to reopen the last eligible tab in this Browser. Repeat the shortcut to recover earlier tabs.
-The tab keeps its ID, group, position, address, zoom and viewport.
-The page loads again. Form entries and page history do not return.
+Right-click a tab and select **Reopen closed tab** to recover the last eligible tab in this Browser.
+You can also press Cmd+Shift+T on macOS or Ctrl+Shift+T on Windows and Linux.
+Repeat the shortcut to recover earlier tabs.
 
-Each Browser can reopen up to 50 recent tabs for seven days. Incognito tabs cannot return.
+The tab keeps its ID, group, position, address, zoom and viewport.
+When you select it, the page loads again without form entries or navigation history.
+
+You can recover eligible tabs among the last 50 closed in each Browser for up to seven days. Incognito tabs cannot return.
 Clearing or deleting a browser profile prevents recovery of its tabs.
 You cannot reopen a tab while its home session is archived or after you delete that session.
 
@@ -106,14 +142,19 @@ On **This computer**, Browser saves files to your Downloads folder. Open **Downl
 If a name already exists, Browser adds a suffix, such as `receipt (1).pdf`. The existing file stays unchanged.
 When the download finishes, select **Show in folder** beside the file to locate it.
 
-In a streamed tab, a file that you download saves on the computer that you use.
-A file that an agent downloads waits in **Downloads**. Select **Save** beside it to save a copy.
+On a persistent streamed page, a download from your click saves automatically on your computer without another CompozyOS prompt.
+Only the client that received the click saves the file automatically.
+
+Check **Downloads** for files that wait for **Save**. These include downloads in Incognito and downloads that an agent started.
+Files also wait if an agent already acted on the page or Browser cannot identify who started the download.
+Reconnecting does not save a second copy.
+
 Select **Clear list** to dismiss the entries without saving the files. This leaves copies you already saved on your computer.
 
 ## Read a PDF in a streamed tab
 
 An inline PDF opens in the page area. Select **Download** to keep a copy.
-Press Escape to return to the page.
+Select **Close PDF** to return to the page.
 
 ## Choose a browser profile
 
@@ -136,7 +177,7 @@ If you confirm an annotation transfer, the target session keeps the attachment.
 
 ## Share control with an agent
 
-Select the agent's tab in its group or open **Browser** in the session.
+Select the agent's tab in its group.
 The control bar shows who drives the page.
 Select **Take control** to interrupt agent input. Select **Return to agent** when you finish.
 You can scroll, search, zoom and copy text while an agent controls the page.
@@ -176,9 +217,12 @@ Select **Clear filters** to see all entries again. To export from **All profiles
 With **Auto**, a new tab uses the same runtime as other open tabs in its browser profile.
 Otherwise, Browser can use the local desktop app for a visible tab or stream the page from Chromium.
 
-The infobar can explain why Browser streams a page.
-For example, the tab may share a streamed profile, run in the background or use a Remote Computer.
-Browser also shows a notice if the desktop app was unavailable or could not open the page.
+A notice can explain why Browser streams a page, for example, on a Remote Computer.
+If an agent needs a desktop feature that the app lacks, the daemon can return `browser_desktop_unavailable` with `cause: "app_outdated"`.
+Update the desktop app before you retry.
+An older desktop app or daemon can still ask you to **Allow** or **Block** a pop-up.
+An older app can omit the sound indicator.
+
 If **Use this computer** appears, select it and review the affected tabs before you confirm.
 
 A runtime change can affect every tab in the same browser profile.

@@ -3,14 +3,20 @@ title: Each session shares one Browser with its subagents
 type: feature
 ---
 
-Select **Browser** in a session to see its tabs and those of its subagents. Each agent has a group
-in the tab strip. Open **Browser** from the dock for pages that belong to the workspace.
+A top-level session and its subagents share one Browser in each workspace.
+The tab strip groups their pages by the session that opened them.
+Open **Browser** from the dock for workspace pages. Type in the address field to find tabs, development servers and recent addresses.
+
+In a streamed page, right-click a link and select **Open in new tab** to open it in the background.
+Use the icon in the address field to review blocked pop-ups.
+A download from your click on a persistent streamed page can save directly on your computer without another prompt.
+Downloads from agent actions wait for **Save** in **Downloads**.
 
 **Close tab** now closes the page immediately, even during an agent action or a sign-in.
-Previously, some tabs stayed open or required confirmation. Select **Reopen** to recover a page.
-To reopen the last eligible tab in this Browser, press
-Cmd+Shift+T, or Ctrl+Shift+T on Windows and Linux. The tab keeps its ID, group and address.
-The page loads again without form entries.
+Previously, some tabs stayed open or required confirmation. Closing the window alone leaves the tabs open.
+Right-click a tab and select **Reopen closed tab** to recover the last eligible tab in this Browser.
+You can also press Cmd+Shift+T on macOS or Ctrl+Shift+T on Windows and Linux.
+The tab keeps its ID, group and address. Selecting it loads the page again without form entries.
 
 You can recover eligible tabs among the last 50 closed in each Browser for up to seven days.
 Incognito tabs and tabs from cleared or deleted browser profiles cannot return.
@@ -37,7 +43,11 @@ Browser. Shortcuts such as Cmd+K go to the page first, and to CompozyOS only if 
   focus. It expires after ten seconds. The page stays in the background while you control the
   current page or use the keyboard in Browser. A window you closed during that turn stays closed.
   The workspace Browser receives only a signal.
-  Select **Browser** in the session to view a page that stayed in the background.
+  Select the page in its group to see it.
+- **Desktop apps.** An older desktop app can still ask whether to allow a pop-up or omit the sound indicator.
+  If an agent receives `browser_desktop_unavailable` with `cause: "app_outdated"`, update the desktop app.
 - **API clients.** Tab snapshots keep `origin.background` until v0.10.0. This field does not tell
   you which page is visible. Use `origin.creator_kind` to identify the creator type and
-  `home_session_id` to find the Browser.
+  `home_session_id` to find the Browser. Older clients can still close a tab by ID alone.
+  Send the listed `life` with each close to prevent a retry from closing a reopened tab.
+  Reopen returns the same ID with a new `life` and `state: "dormant"`.
