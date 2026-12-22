@@ -277,30 +277,49 @@ func (h *StreamHub) BroadcastControl() error {
 	return h.sendControl(nil)
 }
 
+// Only one operate stream can attach per owner. Match it under the same
+// lock as the epoch, then release the lock before writing to any window.
+func (h *StreamHub) controlSnapshot(viewers []*Viewer) (ControlState, *Viewer) {
+	c := h.control
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, v := range viewers {
+		if v.mode == AttachOperate && c.owns(v.actor) {
+			return c.state, v
+		}
+	}
+	return c.state, nil
+}
+
 // An agent can claim a released tab without advancing the epoch. Serialize
 // each snapshot with its delivery, including the first message on attach.
 func (h *StreamHub) sendControl(attaching *Viewer) error {
 	h.controlMu.Lock()
 	defer h.controlMu.Unlock()
-	data, err := json.Marshal(struct {
+	viewers := []*Viewer{attaching}
+	if attaching == nil {
+		viewers = h.Viewers()
+	}
+	state, driver := h.controlSnapshot(viewers)
+	event := struct {
 		Type string `json:"type"`
 		ControlState
+		Driving  bool     `json:"driving"`
 		Features []string `json:"features"`
 	}{
 		Type:         opControl,
-		ControlState: h.control.Observe(),
+		ControlState: state,
 		Features: []string{
 			"display", "frame_meta", "on_screen", inputPassive, eventContextMenu, "opener_tab_id", eventKeyReport,
 		},
-	})
-	if err != nil {
-		return err
-	}
-	if attaching != nil {
-		return attaching.window.Control(data)
 	}
 	var first error
-	for _, v := range h.Viewers() {
+	for _, v := range viewers {
+		event.Driving = v == driver
+		data, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
 		if err := v.window.Control(data); err != nil && first == nil {
 			first = err
 		}
