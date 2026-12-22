@@ -10,11 +10,9 @@
 </head>
 <body>
 <div class="page">
-<nav class="toc" aria-label="{{t "spec_overview_contents"}}"><b>{{.Page.Title}}</b><div>
-{{- range .Groups}}<div><p>{{.Title}}</p><ol>{{range .Sections}}<li><a href="#{{.ID}}">{{.Num}}. {{.Title}}</a></li>{{end}}</ol></div>{{end -}}
-{{- if .Files}}<div><ol class="toc-end"><li><a href="#ov-files">{{t "spec_overview_files_title"}}</a></li></ol></div>{{end -}}
-</div></nav>
+<nav class="toc" aria-label="{{t "spec_overview_contents"}}"><b>{{.Page.Title}}</b>{{template "toc" .}}</nav>
 <main>
+<details class="toc-m"><summary>{{t "spec_overview_contents"}}</summary><nav aria-label="{{t "spec_overview_contents"}}">{{template "toc" .}}</nav></details>
 {{- if .Page.Stale}}
 <div class="call at stale" role="note">{{icon "triangle-alert"}}<div><p><b>{{t "spec_overview_stale_title"}}</b> {{t "spec_overview_stale_text"}}</p><ul>{{range .Page.Stale}}<li><code>{{.}}</code></li>{{end}}</ul></div></div>
 {{- end}}
@@ -44,3 +42,8 @@
 </main></div>
 </body></html>
 {{end}}
+
+{{define "toc"}}<div>
+{{- range .Groups}}<div><p>{{.Title}}</p><ol>{{range .Sections}}<li><a href="#{{.ID}}">{{.Num}}. {{.Title}}</a></li>{{end}}</ol></div>{{end -}}
+{{- if .Files}}<div><ol class="toc-end"><li><a href="#ov-files">{{t "spec_overview_files_title"}}</a></li></ol></div>{{end -}}
+</div>{{end}}

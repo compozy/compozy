@@ -21,7 +21,6 @@ type stripView struct {
 
 type stripItemView struct {
 	StripItem
-	Num int
 	Cut bool // The marker follows this item.
 }
 
@@ -45,7 +44,7 @@ func newStrip(strip *Strip) *stripView {
 		v.MarkerPos = cut
 	}
 	for i, item := range strip.Items {
-		v.Items = append(v.Items, stripItemView{StripItem: item, Num: i + 1, Cut: i+1 == cut})
+		v.Items = append(v.Items, stripItemView{StripItem: item, Cut: i+1 == cut})
 	}
 	if a := strip.Arrow; a != nil && a.From >= 1 && a.From <= n {
 		from, fromPx := stripCenter(a.From, n)
@@ -108,7 +107,7 @@ func (b *builder) limits(limits []Limit) ([]limitView, bool) {
 	views := make([]limitView, 0, len(limits))
 	logScale := false
 	for _, limit := range limits {
-		v := limitView{Limit: limit, Value: b.measure(limit.Value, limit.Unit)}
+		v := limitView{Limit: limit, Value: firstNonEmpty(limit.ValueLabel, b.measure(limit.Value, limit.Unit))}
 		if limit.Min != nil && limit.Max != nil && *limit.Max > *limit.Min {
 			low, high, value := *limit.Min, *limit.Max, math.Min(math.Max(limit.Value, *limit.Min), *limit.Max)
 			share := (value - low) / (high - low)
@@ -117,8 +116,8 @@ func (b *builder) limits(limits []Limit) ([]limitView, bool) {
 				share = (math.Log(value) - math.Log(low)) / (math.Log(high) - math.Log(low))
 			}
 			v.Ranged = true
-			v.Low = b.measure(low, limit.Unit)
-			v.High = b.measure(high, limit.Unit)
+			v.Low = firstNonEmpty(limit.MinLabel, b.measure(low, limit.Unit))
+			v.High = firstNonEmpty(limit.MaxLabel, b.measure(high, limit.Unit))
 			//nolint:gosec // Built from a number only.
 			v.Position = template.CSS("--p:" + cssNumber(share*100) + "%")
 		}
@@ -151,7 +150,6 @@ type waveView struct {
 
 type sliceView struct {
 	Slice
-	Num   int
 	Total int
 	Units []string // One class per test, or nil when the slice has too many tests to draw.
 }
@@ -173,9 +171,9 @@ func newRoad(facts Facts) *roadView {
 	// inside each wave.
 	ordered := slices.Clone(facts.Slices)
 	slices.SortStableFunc(ordered, func(a, b Slice) int { return max(a.Wave, 1) - max(b.Wave, 1) })
-	for i, slice := range ordered {
+	for _, slice := range ordered {
 		total := slice.Tests.Unit + slice.Tests.Integration + slice.Tests.EndToEnd
-		v := sliceView{Slice: slice, Num: i + 1, Total: total}
+		v := sliceView{Slice: slice, Total: total}
 		if !slice.TestsKnown {
 			road.Known = false
 		} else {
