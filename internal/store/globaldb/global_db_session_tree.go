@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
@@ -55,7 +54,11 @@ func (g *SessionRepo) ListProjectedSessionDescendants(
 	if err != nil {
 		return nil, err
 	}
-	return archiveTreeDescendants(ctx, tx, &root)
+	members, err := archiveTreeMembers(ctx, tx, &root)
+	if err != nil {
+		return nil, err
+	}
+	return archiveTreeDescendants(ctx, tx, &root, members)
 }
 
 // ArchiveSessionTree archives one session and every hierarchy descendant in one
@@ -68,13 +71,18 @@ func (g *SessionRepo) ArchiveSessionTree(
 	return g.archiveSessionTree(ctx, workspaceID, sessionID, nil)
 }
 
-// archiveSessionTree runs the tree archive transaction; a non-nil recheck runs
-// first inside it and may refuse the archive or narrow the archived members.
+// archiveTreeRecheck may refuse a tree archive or narrow its members inside the transaction.
+type archiveTreeRecheck func(
+	context.Context, *sqlcgen.Queries, *store.SessionInfo, []archiveTreeMember,
+) ([]archiveTreeMember, error)
+
+// archiveSessionTree runs the tree archive transaction. It reads the tree one time,
+// because the archive changes no parent, replacement, or lineage.
 func (g *SessionRepo) archiveSessionTree(
 	ctx context.Context,
 	workspaceID string,
 	sessionID string,
-	recheck func(context.Context, globalSQLExecutor, *store.SessionInfo) (map[string]bool, error),
+	recheck archiveTreeRecheck,
 ) (store.SessionTreeArchive, error) {
 	if err := g.checkReady(ctx, "archive session tree"); err != nil {
 		return store.SessionTreeArchive{}, err
@@ -93,28 +101,23 @@ func (g *SessionRepo) archiveSessionTree(
 		if e != nil {
 			return e
 		}
-		if e := guardSessionReplacement(ctx, sqlcgen.New(exec), root.ID, false); e != nil {
+		q := sqlcgen.New(exec)
+		if e := guardSessionReplacement(ctx, q, root.ID, false); e != nil {
 			return e
 		}
-		var archivable map[string]bool
+		members, e := archiveTreeMembers(ctx, exec, &root)
+		if e != nil {
+			return e
+		}
 		if recheck != nil {
-			if archivable, e = recheck(ctx, exec, &root); e != nil {
+			if members, e = recheck(ctx, q, &root, members); e != nil {
 				return e
 			}
 		}
 		if e := guardIndependentSubagentArchive(ctx, exec, &root, true); e != nil {
 			return e
 		}
-		descendants, e := archiveTreeDescendants(ctx, exec, &root)
-		if e != nil {
-			return e
-		}
-		if archivable != nil {
-			descendants = slices.DeleteFunc(descendants, func(member store.SessionInfo) bool {
-				return !archivable[member.ID]
-			})
-		}
-		ids, e := archiveTreeMemberIDs(ctx, sqlcgen.New(exec), &root, descendants)
+		ids, e := archiveTreeMemberIDs(ctx, q, &root, members)
 		if e != nil {
 			return e
 		}
@@ -123,19 +126,14 @@ func (g *SessionRepo) archiveSessionTree(
 			return e
 		}
 		now := store.FormatTimestamp(g.now())
-		if e := setSessionFamilyArchive(ctx, sqlcgen.New(exec), workspaceID, sessionID, encoded, now, true); e != nil {
+		if e := setSessionFamilyArchive(ctx, q, workspaceID, sessionID, encoded, now, true); e != nil {
 			return e
 		}
 		if result.Root, e = sessionInWorkspace(ctx, exec, workspaceID, sessionID); e != nil {
 			return e
 		}
-		if result.Descendants, e = archiveTreeDescendants(ctx, exec, &root); e != nil {
+		if result.Descendants, e = archiveTreeDescendants(ctx, exec, &root, members); e != nil {
 			return e
-		}
-		if archivable != nil {
-			result.Descendants = slices.DeleteFunc(result.Descendants, func(member store.SessionInfo) bool {
-				return !archivable[member.ID]
-			})
 		}
 		return nil
 	})
@@ -151,26 +149,32 @@ func archiveTreeMemberIDs(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	root *store.SessionInfo,
-	descendants []store.SessionInfo,
+	members []archiveTreeMember,
 ) ([]string, error) {
 	if err := guardInstanceMainArchive(ctx, q, root.ID); err != nil {
 		return nil, err
 	}
-	for i := range descendants {
-		if err := guardInstanceMainArchive(ctx, q, descendants[i].ID); err != nil {
+	for i := range members {
+		if members[i].SessionID == root.ID {
+			continue
+		}
+		if err := guardInstanceMainArchive(ctx, q, members[i].SessionID); err != nil {
 			return nil, err
 		}
 	}
 	if root.State != globalDBSessionStateStopped {
 		return nil, &store.SessionArchiveLiveMemberError{SessionID: root.ID}
 	}
-	ids := make([]string, 1, len(descendants)+1)
+	ids := make([]string, 1, len(members)+1)
 	ids[0] = root.ID
-	for i := range descendants {
-		if descendants[i].State != globalDBSessionStateStopped {
-			return nil, &store.SessionArchiveLiveMemberError{SessionID: descendants[i].ID}
+	for i := range members {
+		if members[i].SessionID == root.ID {
+			continue
 		}
-		ids = append(ids, descendants[i].ID)
+		if members[i].State != globalDBSessionStateStopped {
+			return nil, &store.SessionArchiveLiveMemberError{SessionID: members[i].SessionID}
+		}
+		ids = append(ids, members[i].SessionID)
 	}
 	return ids, nil
 }
@@ -210,30 +214,3 @@ func sessionTreeDescendants(
 }
 
 var _ store.SessionTreeStore = (*SessionRepo)(nil)
-
-func archiveTreeDescendants(
-	ctx context.Context,
-	exec globalSQLExecutor,
-	root *store.SessionInfo,
-) ([]store.SessionInfo, error) {
-	q := sqlcgen.New(exec)
-	rows, err := q.ListArchiveStoppedMembers(ctx, sqlcgen.ListArchiveStoppedMembersParams{
-		ProfileID: root.ProfileID, WorkspaceID: root.WorkspaceID, RootID: root.ID, ExplicitTree: 1,
-	})
-	if err != nil {
-		return nil, err
-	}
-	descendants := make([]store.SessionInfo, 0, len(rows))
-	for _, row := range rows {
-		if row.ID == root.ID {
-			continue
-		}
-		member, err := sessionInWorkspace(ctx, exec, root.WorkspaceID, row.ID)
-		if err != nil {
-			return nil, err
-		}
-		member.TreeParentID = row.TreeParentID
-		descendants = append(descendants, member)
-	}
-	return descendants, nil
-}
