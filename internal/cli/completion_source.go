@@ -179,6 +179,10 @@ func (r *completionRuntime) complete(
 		return nil
 	}
 
+	if kind == kindBrowserTab || kind == kindClosedBrowserTab {
+		return r.browserTabs(ctx, cmd, kind == kindClosedBrowserTab)
+	}
+
 	workspaceRef := ""
 	if kind == kindExtensionComponent && cmd != nil {
 		if flag := cmd.Flag(workspaceFlagName); flag != nil && flag.Changed {

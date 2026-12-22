@@ -19,6 +19,11 @@ func variadicArgSpec(kind completionKind) completionCommandSpec {
 }
 
 var completionCommandTable = map[string]completionCommandSpec{
+	// Browser tab IDs
+	"browser close":  variadicArgSpec(kindBrowserTab),
+	"browser reopen": singleArgSpec(kindClosedBrowserTab),
+	"browser update": singleArgSpec(kindBrowserTab),
+
 	// Session labels
 	"session labels get":          singleArgSpec(kindSession),
 	"session labels update":       singleArgSpec(kindSession),
@@ -280,10 +285,9 @@ var completionCommandFileOptOut = map[string]struct{}{
 }
 
 var completionCommandOptOut = map[string]struct{}{
-	// Browser tabs, login requests and artifacts have no completion source.
+	// Browser commands without positional completion.
 	"browser act":           {},
 	"browser artifact get":  {},
-	"browser close":         {},
 	"browser control":       {},
 	"browser download":      {},
 	"browser evaluate":      {},

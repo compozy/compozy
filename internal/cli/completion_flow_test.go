@@ -3,11 +3,13 @@ package cli
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
@@ -30,6 +32,95 @@ func assertCompletionStderrClean(t *testing.T, stderr string) {
 
 func TestCompletionIntegration(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should complete Browser tab IDs for the selected operation and workspace", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct{ args, want string }{
+			{"update --workspace project brw_", "brw_a\nbrw_b\nbrw_c\n:4\n"},
+			{"close --workspace project brw_a brw_b brw_", "brw_c\n:4\n"},
+			{"reopen --workspace @user brw_", "brw_closed\n:4\n"},
+			{"close --workspace project --session team brw_", ":4\n"},
+			{"close --workspace project --mine brw_", ":4\n"},
+			{"reopen --workspace @user --session team brw_", ":4\n"},
+			{"update --workspace unknown brw_", ":4\n"},
+		} {
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					if r.Method != http.MethodGet {
+						t.Fatalf("unexpected method %s", r.Method)
+					}
+					query := r.URL.Query()
+					switch r.URL.Path {
+					case "/api/workspaces/project":
+						return newHTTPResponse(http.StatusOK, `{"workspace":{"id":"ws_project"}}`), nil
+					case "/api/workspaces/unknown":
+						return newHTTPResponse(http.StatusNotFound, `{"error":"unknown workspace"}`), nil
+					case "/api/workspaces/ws_project/browsers":
+						if query.Has("closed") {
+							t.Fatalf("unexpected closed filter for %s", tc.args)
+						}
+						switch query.Get("cursor") {
+						case "":
+							return newHTTPResponse(
+								http.StatusOK,
+								`{"tabs":[{"tab_id":"brw_a"},{"tab_id":"brw_b"}],"next_cursor":"brw_b"}`,
+							), nil
+						case "brw_b":
+							return newHTTPResponse(
+								http.StatusOK,
+								`{"tabs":[{"tab_id":"brw_c","title":"Private"},{"tab_id":"other"}]}`,
+							), nil
+						}
+					case "/api/workspaces/@user/browsers":
+						if query.Get("closed") == "true" {
+							return newHTTPResponse(http.StatusOK, `{"tabs":[{"tab_id":"brw_closed"}]}`), nil
+						}
+					}
+					t.Fatalf("unexpected request for %s: %s", tc.args, r.URL)
+					return nil, nil
+				})},
+			}
+			args := append([]string{"__complete", "browser"}, strings.Fields(tc.args)...)
+			code, stdout, stderr := executeRootCommandWithExit(t, newTestDeps(t, client), args...)
+			assertCompletionStderrClean(t, stderr)
+			if code != 0 || stdout != tc.want {
+				t.Fatalf("%s: exit = %d, stdout = %q, want %q", tc.args, code, stdout, tc.want)
+			}
+		}
+	})
+
+	t.Run("Should complete Browser tabs with the active agent identity", func(t *testing.T) {
+		t.Parallel()
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/api/sessions/sess-a":
+					return newHTTPResponse(http.StatusOK, `{"session":{
+						"id":"sess-a","profile_id":"default","workspace_id":"ws_a","state":"active","agent_name":"coder"
+					}}`), nil
+				case "/api/workspaces/ws_a/browsers":
+					if r.Header.Get(agentidentity.HeaderSessionID) != "sess-a" ||
+						r.Header.Get(agentidentity.HeaderAgent) != "coder" {
+						t.Fatal("missing agent credentials on Browser completion")
+					}
+					return newHTTPResponse(http.StatusOK, `{"tabs":[{"tab_id":"brw_agent"}]}`), nil
+				default:
+					t.Fatalf("unexpected request: %s", r.URL)
+					return nil, nil
+				}
+			})},
+		}
+		deps := newTestDeps(t, client)
+		deps.getenv = testAgentIdentityEnv("sess-a", "coder")
+		code, stdout, stderr := executeRootCommandWithExit(t, deps, "__complete", "browser", "close", "brw_")
+		assertCompletionStderrClean(t, stderr)
+		if code != 0 || stdout != "brw_agent\n:4\n" {
+			t.Fatalf("agent completion exit = %d, stdout = %q", code, stdout)
+		}
+	})
 
 	t.Run("Should complete renderable component IDs from the selected workspace", func(t *testing.T) {
 		t.Parallel()
