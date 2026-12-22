@@ -142,7 +142,7 @@ func (p *popupPage) Close(ctx context.Context) error {
 	if waiting {
 		// Closing a paused target queues an unload in the same renderer as
 		// window.open. Block requests and scripts before releasing that pause.
-		if err := p.blockExecution(ctx); err != nil {
+		if err := headless.BlockPageExecution(ctx, p.PageDriver, p.sid); err != nil {
 			waiting = false
 			slog.DebugContext(ctx, "Cannot isolate the paused popup.", fieldTabID, p.opener.id)
 		}
@@ -179,15 +179,6 @@ func (p *popupPage) runIfWaiting(ctx context.Context) error {
 	p.waiting = false
 	p.mu.Unlock()
 	return p.PageDriver.Call(ctx, p.sid, 0, "Runtime.runIfWaitingForDebugger", nil, nil)
-}
-
-func (p *popupPage) blockExecution(ctx context.Context) error {
-	// Fetch holds every request until detach. A rejected target has no consumer.
-	patterns := fetchRequestPatterns()
-	if err := p.PageDriver.Call(ctx, p.sid, 0, "Fetch.enable", map[string]any{"patterns": patterns}, nil); err != nil {
-		return err
-	}
-	return p.PageDriver.Call(ctx, p.sid, 0, "Emulation.setScriptExecutionDisabled", map[string]bool{"value": true}, nil)
 }
 
 func (p *popupPage) releaseOnClose() {

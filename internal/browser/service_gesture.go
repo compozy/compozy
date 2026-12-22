@@ -6,11 +6,30 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/url"
+	"runtime"
 	"slices"
 	"time"
 )
 
 const gestureLifetime = 5 * time.Second
+
+// Chromium uses the host OS to choose the modifier that opens a link.
+// A streamed page can receive a click from a different OS.
+func (t *liveTab) clickModifiers(modifiers int) int {
+	const ctrl, meta = 2, 4
+	if modifiers != ctrl && modifiers != meta {
+		return modifiers
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.Runtime != RuntimeHeadless {
+		return modifiers
+	}
+	if runtime.GOOS == "darwin" {
+		return meta
+	}
+	return ctrl
+}
 
 type pageEffect uint8
 
@@ -115,6 +134,16 @@ func (c *SessionControl) effect(effect pageEffect, relay *DesktopActivity) *page
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.effectLocked(effect, relay)
+}
+
+func (c *SessionControl) backgroundLink() *pageCause {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	g := &c.page.gestures
+	if g.agent.recent(time.Now()) || g.operator == nil || g.operator.foreground {
+		return nil
+	}
+	return c.effectLocked(effectPage, nil)
 }
 
 func (c *SessionControl) effectLocked(effect pageEffect, relay *DesktopActivity) *pageCause {

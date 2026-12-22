@@ -35,10 +35,13 @@ type process struct {
 	refs    int
 	idle    time.Time
 	cookies sync.Mutex
+	pages   pageClaims
+	workers sync.WaitGroup
 }
 
 func (p *process) stop() error {
 	err := errors.Join(p.client.Close(), procutil.StopParentOwnedCommand(p.cmd, p.done))
+	p.workers.Wait()
 	if p.temp != "" {
 		err = errors.Join(err, os.RemoveAll(p.temp))
 	}
@@ -121,6 +124,9 @@ func launch(ctx context.Context, path, dir string, disableSandbox bool) (*proces
 	}
 	boot, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	if err := proc.watchPages(context.WithoutCancel(ctx)); err != nil {
+		return nil, errors.Join(err, proc.stop())
+	}
 	// Pause new top-level pages, including popups. Each page attaches its own frames.
 	params := map[string]any{
 		"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true,

@@ -1,16 +1,16 @@
 package browser
 
-import "context"
+import (
+	"context"
 
-func fetchRequestPatterns() []map[string]string {
-	return []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}
-}
+	"github.com/compozy/compozy/internal/browser/driver/headless"
+)
 
 func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 	call := func(method string, params any) error { return t.driver.Call(ctx, sid, 0, method, params, nil) }
 	runtime := t.snapshot().Runtime
 	if runtime != RuntimeDesktop {
-		patterns := fetchRequestPatterns()
+		patterns := headless.FetchRequestPatterns()
 		if kind == targetPage || kind == targetIFrame {
 			patterns = append(
 				patterns,

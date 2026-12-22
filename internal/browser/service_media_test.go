@@ -288,7 +288,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 				t,
 				s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":true}`)),
 			)
-			if c.effect(effectPage, nil) != nil {
+			if c.backgroundLink() != nil || c.effect(effectPage, nil) != nil {
 				t.Fatal("An unsolicited page received a cause.")
 			}
 			for _, tc := range []struct {
@@ -296,7 +296,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 				modifiers  int
 				foreground bool
 			}{
-				{"left", 0, true}, {"middle", 0, false}, {"left", 4, false},
+				{"left", 0, true}, {"middle", 0, false}, {"left", 2, false}, {"left", 4, false},
 			} {
 				data, err := json.Marshal(
 					map[string]any{
@@ -308,7 +308,13 @@ func TestBrowserMediaEvents(t *testing.T) {
 				)
 				requireOK(t, err)
 				requireOK(t, s.Handle(ctx, data))
-				first := c.effect(effectPage, nil)
+				first := c.backgroundLink()
+				if tc.foreground {
+					if first != nil {
+						t.Fatal("A background link consumed a foreground click.")
+					}
+					first = c.effect(effectPage, nil)
+				}
 				if first == nil || first.foreground != tc.foreground || first.client != "web" || first.id == "" {
 					t.Fatalf("Page cause = %+v", first)
 				}
@@ -339,7 +345,10 @@ func TestBrowserMediaEvents(t *testing.T) {
 			}
 			requireOK(t, c.Mutate(ctx, agent, func(context.Context, uint64) error { return nil }))
 			requireOK(t, c.Take(ctx, s.viewer.actor))
-			requireOK(t, s.Handle(ctx, click))
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"middle"}`)))
+			if c.backgroundLink() != nil {
+				t.Fatal("A background link used an operator click during an agent action.")
+			}
 			cause := c.effect(effectPage, nil)
 			if cause == nil || cause.actor.Kind != ActorAgent || cause.foreground || c.effect(effectPage, nil) != nil {
 				t.Fatalf("Concurrent causes = %+v", cause)

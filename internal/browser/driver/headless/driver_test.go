@@ -218,6 +218,41 @@ func TestCookies(t *testing.T) {
 }
 
 func TestDriverEvents(t *testing.T) {
+	t.Run("Should close only the paused page that no driver owns", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		d, calls := scriptedPage(t, []step{
+			{"Target.createTarget", `{"targetId":"one"}`},
+			{"Target.createTarget", `{"targetId":"two"}`},
+			{"Fetch.enable", "{}"},
+			{"Emulation.setScriptExecutionDisabled", "{}"},
+			{"Target.closeTarget", "{}"},
+			{"Runtime.runIfWaitingForDebugger", "{}"},
+		})
+		for range 2 {
+			if _, err := d.proc.createPage(ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		events := make(chan cdp.Event, 4)
+		for _, params := range []string{
+			`{"sessionId":"b","targetInfo":{"type":"page","targetId":"two"}}`,
+			`{"sessionId":"a","targetInfo":{"type":"page","targetId":"one"}}`,
+			`{"sessionId":"popup","targetInfo":{"type":"page","targetId":"child","openerId":"two"}}`,
+			`{"sessionId":"orphan","waitingForDebugger":true,"targetInfo":{"type":"page","targetId":"unclaimed"}}`,
+		} {
+			events <- cdp.Event{Method: targetAttachedEvent, Params: json.RawMessage(params)}
+		}
+		close(events)
+		d.proc.observePages(ctx, events)
+		d.proc.workers.Wait()
+		seen := <-calls
+		if len(seen) != 6 || seen[2].Session != "orphan" || seen[3].Session != "orphan" ||
+			seen[4].Session != "" || seen[4].Params["targetId"] != "unclaimed" || seen[5].Session != "orphan" {
+			t.Fatalf("Unexpected target cleanup: %v", seen)
+		}
+	})
 	t.Run("Should dispose the private context without closing individual targets", func(t *testing.T) {
 		t.Parallel()
 		d, calls := scriptedPage(t, []step{{"Target.disposeBrowserContext", "{}"}})

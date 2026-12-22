@@ -12,7 +12,10 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver"
 )
 
-const targetAttachedEvent = "Target.attachedToTarget"
+const (
+	targetAttachedEvent = "Target.attachedToTarget"
+	targetDetachedEvent = "Target.detachedFromTarget"
+)
 
 type Driver struct {
 	control                 *cdp.Session
@@ -33,10 +36,12 @@ type Driver struct {
 }
 
 type attachment struct {
+	Waiting bool   `json:"waitingForDebugger"`
 	Session string `json:"sessionId"`
 	Target  struct {
 		ID     string `json:"targetId"`
 		Opener string `json:"openerId"`
+		Type   string `json:"type"`
 	} `json:"targetInfo"`
 }
 
@@ -79,15 +84,9 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 		d.contextID = created.ID
 		params["browserContextId"] = d.contextID
 	}
-	var target struct {
-		ID string `json:"targetId"`
-	}
-	if err := p.client.Call(boot, "", 0, "Target.createTarget", params, &target); err != nil {
+	d.target, err = p.createPage(boot, params)
+	if err != nil {
 		return nil, err
-	}
-	d.target = target.ID
-	if d.target == "" {
-		return nil, errors.New("missing Chromium page target")
 	}
 	d.root, err = waitForPage(boot, events, d.target)
 	if err != nil {
@@ -158,19 +157,14 @@ func (d *Driver) route(e cdp.Event) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	_, owned := d.sessions[e.SessionID]
-	if e.Method == targetAttachedEvent || e.Method == "Target.detachedFromTarget" {
+	if e.Method == targetAttachedEvent || e.Method == targetDetachedEvent {
 		var a attachment
 		if err := json.Unmarshal(e.Params, &a); err != nil {
 			return false
 		}
 		if e.SessionID == "" {
 			if e.Method == targetAttachedEvent {
-				for _, target := range d.sessions {
-					if target != "" && target == a.Target.Opener {
-						owned = true
-						break
-					}
-				}
+				owned = hasOpener(d.sessions, a.Target.Opener)
 			} else {
 				_, owned = d.sessions[a.Session]
 			}
@@ -328,7 +322,7 @@ func (d *Driver) ClosePopup(ctx context.Context, sid, target string) error {
 	if !owned {
 		return os.ErrClosed
 	}
-	err := d.closeTarget(ctx, target)
+	err := d.proc.closeTarget(ctx, target)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed || d.sessions[sid] != target {
@@ -358,17 +352,13 @@ func (d *Driver) dispose(ctx context.Context) error {
 	var result error
 	for _, target := range d.sessions {
 		if target != "" && target != d.target {
-			result = errors.Join(result, d.closeTarget(cleanup, target))
+			result = errors.Join(result, d.proc.closeTarget(cleanup, target))
 		}
 	}
 	if d.target != "" {
-		result = errors.Join(result, d.closeTarget(cleanup, d.target))
+		result = errors.Join(result, d.proc.closeTarget(cleanup, d.target))
 	}
 	return result
-}
-
-func (d *Driver) closeTarget(ctx context.Context, target string) error {
-	return d.proc.client.Call(ctx, "", 0, "Target.closeTarget", map[string]string{"targetId": target}, nil)
 }
 
 // ProcessDone reports the end of the Chromium connection after a failed target close.

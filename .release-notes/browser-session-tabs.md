@@ -8,6 +8,7 @@ The tab strip groups their pages by the session that opened them.
 Open **Browser** from the dock for workspace pages. Type in the address field to find tabs, development servers and recent addresses.
 
 In a streamed page, right-click a link and select **Open in new tab** to open it in the background.
+Ctrl-click, Cmd-click and middle-click now open links in a background tab next to the source tab.
 Use the icon in the address field to review blocked pop-ups.
 A download from your click on a persistent streamed page can save directly on your computer without another prompt.
 Downloads from agent actions wait for **Save** in **Downloads**.

@@ -17,6 +17,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -680,6 +681,75 @@ func TestBrowserMenuSelection(t *testing.T) {
 }
 
 func TestBrowserInteractions(t *testing.T) {
+	t.Run("Should open one background tab next to the source of each modified link click", func(t *testing.T) {
+		t.Parallel()
+		m, owner, _ := chromiumService(t)
+		op := Actor{
+			Kind:        ActorHuman,
+			ID:          "operator",
+			ProfileID:   owner.ProfileID,
+			WorkspaceID: owner.WorkspaceID,
+			IsOperator:  true,
+		}
+		var requests atomic.Int32
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			switch r.URL.Path {
+			case "/":
+				fmt.Fprint(w, `<!doctype html><style>body{margin:0}a,iframe{display:block;height:60px;border:0}</style>
+					<a href="/normal">Normal</a><a href="/isolated" target="_blank" rel="noopener">No opener</a>
+					<iframe src="/frame"></iframe>`)
+			case "/frame":
+				fmt.Fprint(
+					w,
+					`<!doctype html><body style="margin:0"><a style="display:block;height:60px" href="/inside">Frame</a>`,
+				)
+			case "/normal", "/isolated", "/inside":
+				requests.Add(1)
+				fmt.Fprint(w, "<title>Opened</title>")
+			}
+		}))
+		defer site.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		source, err := m.Open(ctx, op, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		neighbor, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		binding := AttachBinding{op.ProfileID, op.WorkspaceID, source.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, op, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, op, source.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(t.Context())) }()
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		requireOK(
+			t,
+			stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"links","on_screen":true,"focused":true}`)),
+		)
+		requirePageTargets(ctx, t, stream.tab, 2)
+		for index, path := range []string{"/normal", "/isolated", "/inside"} {
+			for _, click := range []struct {
+				button             string
+				modifiers, buttons int
+			}{{"left", 2, 1}, {"left", 4, 1}, {"middle", 0, 4}} {
+				t.Logf("Click %s with %s and modifiers %d", path, click.button, click.modifiers)
+				before := requests.Load()
+				id := clickBackgroundLink(t, stream, 60*index+25, click.button, click.buttons, click.modifiers)
+				child, err := m.Get(t.Context(), op, id)
+				requireOK(t, err)
+				if child.OpenerTabID != source.TabID || child.URL != site.URL+path {
+					t.Fatalf("Unexpected opener %q or URL %q", child.OpenerTabID, child.URL)
+				}
+				requireGroupPositions(t, m, op, source.TabID, id, neighbor.TabID)
+				requireOK(t, m.Close(t.Context(), op, id))
+				requirePageTargets(t.Context(), t, stream.tab, 2)
+				if count := requests.Load() - before; count != 1 {
+					t.Fatalf("Got %d link requests, want one.", count)
+				}
+			}
+		}
+	})
 	t.Run("Should copy selected form text without disclosing a password", func(t *testing.T) {
 		t.Parallel()
 		m, owner, _ := chromiumService(t)
@@ -1083,6 +1153,60 @@ func TestBrowserInteractions(t *testing.T) {
 			requireCode(t, err, ErrorCodeStaleRef)
 		},
 	)
+}
+
+func clickBackgroundLink(t *testing.T, stream *Stream, y int, button string, buttons, modifiers int) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for _, action := range []string{cdpMousePressed, cdpMouseReleased} {
+		data, err := json.Marshal(map[string]any{
+			fieldType: inputMouse, "action": action, "button": button, "buttons": buttons,
+			"clickCount": 1, fieldModifiers: modifiers, "x": 30, "y": y,
+		})
+		requireOK(t, err)
+		requireOK(t, stream.Handle(ctx, data))
+		buttons = 0
+	}
+	var id string
+	requireOK(t, stream.tab.until(ctx, func() (bool, error) {
+		messages, err := stream.window.Flush(time.Now())
+		for _, event := range messages {
+			var msg struct {
+				Type       string
+				TabID      string `json:"tab_id"`
+				ClientID   string `json:"client_id"`
+				Foreground *bool
+			}
+			if json.Unmarshal(event.Data, &msg) != nil || msg.Type != "popup" {
+				continue
+			}
+			if msg.ClientID != "links" || msg.TabID == "" || msg.Foreground == nil || *msg.Foreground {
+				t.Fatalf("Unexpected background tab notice: %+v", msg)
+			}
+			id = msg.TabID
+			return true, nil
+		}
+		return false, err
+	}))
+	return id
+}
+
+func requirePageTargets(ctx context.Context, t *testing.T, tab *liveTab, want int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var got int
+	err := tab.until(ctx, func() (bool, error) {
+		var result struct{ TargetInfos []struct{} }
+		filter := map[string]any{"filter": []map[string]string{{"type": "page"}}}
+		err := tab.driver.Call(ctx, "", 0, "Target.getTargets", filter, &result)
+		got = len(result.TargetInfos)
+		return got == want, err
+	})
+	if err != nil {
+		t.Fatalf("Got %d Chromium pages, want %d: %v", got, want, err)
+	}
 }
 
 func requirePopupReplay(ctx context.Context, t *testing.T, m *Manager, agent Actor, id string, urls ...string) {

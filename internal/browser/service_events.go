@@ -103,14 +103,8 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 
 func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) error {
 	switch e.Method {
-	case "Page.windowOpen":
-		t.mu.Lock()
-		_, frame := t.frames[e.SessionID]
-		headless := t.info.Runtime == RuntimeHeadless
-		t.mu.Unlock()
-		if headless && (e.SessionID == "" || frame) {
-			t.expectPopup(e.Params)
-		}
+	case "Page.windowOpen", "Page.frameRequestedNavigation":
+		t.handleWindowRequest(e)
 		return nil
 	case contextCreated, contextDestroyed, contextsCleared, pageBindingCalled:
 		t.pageEvent(e)
