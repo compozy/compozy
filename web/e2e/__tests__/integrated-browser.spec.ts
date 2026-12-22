@@ -4,7 +4,7 @@ import { appWindow, sessionWindow } from "../fixtures/os-navigation";
 import { createNamedSession } from "../fixtures/os-shell-helpers";
 import { osShellRuntimeOptions } from "../fixtures/os-shell-wm";
 import type { BrowserRuntime } from "../fixtures/runtime";
-import { settingsOperatorSelectors } from "../fixtures/selectors";
+import { sessionWindowSelectors, settingsOperatorSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
 import type { BrowserLoginRequest, BrowserTab } from "@/systems/browser";
@@ -124,6 +124,95 @@ test.describe("Browser tab window", () => {
     const start = appWindow(appPage, "browser");
     await expect(start.getByRole("combobox", { name: "Address" })).toBeVisible();
     await expect(start.getByText("Checkout", { exact: true })).toHaveCount(0);
+  });
+});
+
+// S5 owns the tab strip and its groups. The daemon suites own what a close and a reopen store.
+test.describe("Browser tab groups", () => {
+  // E2E-004
+  test("collapses a subagent's group, closes one, and returns its last page with the keyboard", async ({
+    appPage,
+    runtime,
+  }) => {
+    await ensureProjectWorkspace(appPage, runtime);
+    const page = (id: string, title: string, label: string, order: number) =>
+      browserTabFixture({
+        tab_id: "brw_" + id,
+        title,
+        url: "https://shop.example/" + id,
+        group: { key: "agent:" + label, label, color: order, order },
+        origin: { creator_kind: "agent", background: true },
+        viewer: { can_drive: true, driving: false, can_close: true },
+        state: "ready",
+      });
+    let open = [
+      page("cart", "Cart", "Checkout reviewer", 1),
+      page("receipt", "Receipt", "Checkout reviewer", 1),
+      page("contrast", "Contrast", "Accessibility reviewer", 2),
+      page("focus", "Focus order", "Accessibility reviewer", 2),
+    ];
+    let closed: typeof open = [];
+    const closeRequests: unknown[] = [];
+    await appPage.route(/\/browsers(?:\?.*)?$/, route => {
+      const wantsClosed = new URL(route.request().url()).searchParams.get("closed") === "true";
+      return route.fulfill({ json: browserTabPageFixture(wantsClosed ? closed : open) });
+    });
+    await appPage.route(/\/browsers\/brw_[a-z]+(?:\?.*)?$/, route => {
+      const tab = open.find(({ tab_id }) => route.request().url().includes(tab_id));
+      return tab ? route.fulfill({ json: tab }) : route.fallback();
+    });
+    await appPage.route(/\/browser-close(?:\?.*)?$/, route => {
+      const body = route.request().postDataJSON() as { tabs: { tab_id: string }[] };
+      closeRequests.push(body);
+      const ids = new Set(body.tabs.map(({ tab_id }) => tab_id));
+      const closed_at = new Date().toISOString();
+      closed = open.filter(({ tab_id }) => ids.has(tab_id)).map(tab => ({ ...tab, closed_at }));
+      open = open.filter(({ tab_id }) => !ids.has(tab_id));
+      return route.fulfill({ json: { closed: [...ids], failed: [] } });
+    });
+    await appPage.route(/\/browser-reopen(?:\?.*)?$/, route => {
+      const last = closed.pop();
+      if (!last) throw new Error("The strip asked for a tab that is not closed.");
+      const tab = { ...last, life: last.life + 1, closed_at: undefined };
+      open = [...open, tab];
+      return route.fulfill({ json: tab });
+    });
+    await appPage.goto(runtime.url("/browser"), { waitUntil: "domcontentloaded" });
+    await completeOnboardingIfPrompted(appPage);
+    const browser = appWindow(appPage, "browser");
+    const strip = browser.locator('[data-slot="tab-strip"]');
+    const groups = strip.getByRole("group");
+    await expect(groups).toHaveCount(2, { timeout: 20_000 });
+
+    const reviewer = strip.getByRole("button", { name: "Checkout reviewer, 2 tabs" });
+    await reviewer.click();
+    await expect(reviewer).toHaveAttribute("aria-expanded", "false");
+    await expect(strip.getByRole("tab")).toHaveCount(2);
+
+    await strip
+      .getByRole("button", { name: "Accessibility reviewer, 2 tabs" })
+      .click({ button: "right" });
+    await appPage.getByRole("menuitem", { name: "Close group" }).click();
+    await expect(groups).toHaveCount(1);
+    await expect(appPage.getByRole("dialog")).toHaveCount(0);
+    expect(closeRequests).toEqual([
+      {
+        tabs: [
+          { tab_id: "brw_contrast", life: 1 },
+          { tab_id: "brw_focus", life: 1 },
+        ],
+      },
+    ]);
+
+    await appPage.keyboard.press("ControlOrMeta+Shift+T");
+    await expect(
+      strip.getByRole("button", { name: "Accessibility reviewer, 1 tab", exact: true })
+    ).toBeVisible();
+    await expect(strip.getByRole("tab", { name: /^Focus order/ })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await expect(reviewer).toHaveAttribute("aria-expanded", "false");
   });
 });
 
@@ -255,8 +344,8 @@ test.describe("Streamed browser scale", () => {
   });
 });
 
-// S6 owns what a session shows of its Browser. The daemon suites own the home of a page and the
-// relay of a sign-in.
+// S6 and S12 own what a session shows of its Browser and what it takes from it. The daemon suites
+// own the home of a page, the relay of a sign-in and the capture.
 test.describe("Browser of a session", () => {
   test.use({ runtimeOptions: osShellRuntimeOptions, viewport: { width: 1440, height: 900 } });
 
@@ -383,5 +472,58 @@ test.describe("Browser of a session", () => {
     ).toHaveAttribute("aria-pressed", "true");
     await expect(conversation.locator('[data-slot="session-sign-in-list"]')).toHaveCount(0);
     expect(answers).toEqual([{ outcome: "completed" }]);
+  });
+
+  // E2E-012
+  test("adds a page image and its address to the conversation", async ({ appPage, runtime }) => {
+    const { tab, open } = await openSessionWithPage(appPage, runtime, home =>
+      browserTabFixture({
+        ...home,
+        tab_id: "brw_cart",
+        title: "Cart",
+        url: "https://shop.example/cart",
+      })
+    );
+    const image = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64"
+    );
+    await appPage.route(/\/browsers\/brw_cart\/screenshot(?:\?.*)?$/, route =>
+      route.fulfill({
+        json: {
+          artifact_id: "cart",
+          artifact_url: "/browser-artifacts/cart",
+          screenshot_path: "cart.png",
+          tab_id: "brw_cart",
+        },
+      })
+    );
+    await appPage.route(/\/browser-artifacts\/cart(?:\?.*)?$/, route =>
+      route.fulfill({ contentType: "image/png", body: image })
+    );
+
+    const conversation = await open();
+    const { composerTextarea, composerAttachmentTile } = sessionWindowSelectors(
+      conversation,
+      appPage
+    );
+    await composerTextarea.fill("Why is the total wrong?");
+    await conversation.getByRole("button", { name: /^Browser, 1 tab/ }).click();
+    const browser = appWindow(appPage, "browser");
+    await expect(browser.getByRole("combobox", { name: "Address" })).toHaveValue(tab().url, {
+      timeout: 20_000,
+    });
+    await browser.getByRole("button", { name: "More", exact: true }).click();
+    await appPage.getByRole("menuitem", { name: "Add screenshot to conversation" }).click();
+
+    await expect(composerAttachmentTile).toHaveAttribute("data-state", "ready", {
+      timeout: 15_000,
+    });
+    await expect(
+      conversation.getByRole("button", { name: "Remove Cart.png", exact: true })
+    ).toBeAttached();
+    await expect(composerTextarea).toContainText("Why is the total wrong?");
+    await expect(composerTextarea).toContainText("https://shop.example/cart");
+    await expect(composerTextarea).toBeFocused();
   });
 });

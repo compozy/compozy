@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   BrowserWireClient,
+  type BrowserWireEvent,
   type BrowserWireOptions,
   type BrowserWireInput,
   type BrowserStreamState,
@@ -34,10 +35,20 @@ export function useBrowserTabStream({
   const [status, setStatus] = useState<{ state: BrowserStreamState; reason?: string }>({
     state: "connecting",
   });
+  const [features, setFeatures] = useState<{ passive: boolean; menu: boolean }>();
   const client = useRef<BrowserWireClient | null>(null);
-  const focused = useContext(BrowserPageContext)?.focused ?? false;
+  const page = useContext(BrowserPageContext);
+  const focused = page?.focused ?? false;
+  const connect = page?.connect;
   const frame = useEffectEvent(onFrame);
-  const event = useEffectEvent(onEvent);
+  const event = useEffectEvent((message: BrowserWireEvent) => {
+    if (message.type === "control" && message.features) {
+      const passive = message.features.includes("passive_action");
+      const menu = message.features.includes("context_menu");
+      setFeatures(old => (old?.passive === passive && old.menu === menu ? old : { passive, menu }));
+    }
+    onEvent(message);
+  });
   const tabMissing = useEffectEvent(() => onTabMissing?.());
   const report = useEffectEvent((connection: BrowserWireClient) => {
     connection.pause(document.hidden || paused);
@@ -80,6 +91,11 @@ export function useBrowserTabStream({
     if (display) client.current?.setDisplay(display);
   }, [display, workspaceId, computerId, profile, tabId, readOnly, enabled]);
   const send = useCallback((input: BrowserWireInput) => client.current?.send(input) ?? false, []);
+  useEffect(() => {
+    if (!features || !connect) return;
+    connect({ send, ...features });
+    return () => connect(undefined);
+  }, [connect, send, features]);
   return {
     ...status,
     send,

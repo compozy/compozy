@@ -75,6 +75,10 @@ export interface BrowserWindowAppProps extends BrowserScope {
   targetSessionId?: string;
   onStartSession?: () => Promise<string>;
   onSendAnnotation?: (item: PendingBrowserAnnotation) => Promise<void> | void;
+  /** Puts an image of the page in a draft. Undefined when no composer can receive it. */
+  addScreenshot?: (tab: BrowserTab) => (() => void) | undefined;
+  /** Puts selected text of the page in a draft. Undefined when no composer can receive it. */
+  addSelection?: (tab: BrowserTab) => ((text: string) => void) | undefined;
   onOpenStart?: () => void;
   initialUrl?: string;
   searchUrl?: string;

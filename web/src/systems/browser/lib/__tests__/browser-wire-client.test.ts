@@ -209,7 +209,7 @@ describe("BrowserWireClient", () => {
     }) => {
       vi.spyOn(document, "hasFocus").mockReturnValue(inUse);
       const documentHidden = vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
-      const page = { notify: vi.fn(), download: vi.fn(), focused: windowFocused };
+      const page = { ask: vi.fn(), download: vi.fn(), focused: windowFocused };
       const { unmount } = renderHook(
         () =>
           useBrowserTabStream({
@@ -398,6 +398,21 @@ describe("BrowserWireClient", () => {
     // These do not name a point of a frame.
     expect(client.send({ type: "passive_action", action: "copy" })).toBe(true);
     expect(socket?.messages.at(-1)).toEqual({ type: "passive_action", action: "copy" });
+  });
+  it("scrolls a page that this client only watches, without a frame to name", async () => {
+    const { socket } = await connect({ readOnly: true });
+    const wheel = {
+      type: "passive_action" as const,
+      action: "wheel" as const,
+      x: 1,
+      y: 2,
+      deltaX: 0,
+      deltaY: 40,
+      modifiers: 0,
+    };
+    expect(client.send(wheel)).toBe(true);
+    expect(socket?.messages.at(-1)).toEqual(wheel);
+    expect(client.send({ type: "text", text: "a" })).toBe(false);
   });
   it("rejects input until the current revision has finished painting", async () => {
     const gate = createDeferred<void>();

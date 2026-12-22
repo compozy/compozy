@@ -41,7 +41,7 @@ Integrated Browser · S2 · US-001 · E2E-001
    - Open a headless tab in the same profile. Confirm that the remote request can use it.
 19. Open a streamed tab in Fill mode. Take control and enter unsaved text.
 20. Open the same tab in a second window as the same operator. Keep both windows visible.
-21. Confirm the second window shows **Shown in another window** and **Show here**. Switch focus twice.
+21. Confirm the second window shows **This page is in another window** and **Show here**. Switch focus twice.
 22. Wait 30 seconds. Confirm no additional ticket requests and no reconnect indicator. The first window still accepts input.
 23. Resize the second window and select **Show here**. Confirm the page fits once and retains the text and control.
 24. Confirm the first window shows the same message and button. Focus it and verify that the stream stays put.

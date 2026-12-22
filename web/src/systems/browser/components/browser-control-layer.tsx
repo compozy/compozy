@@ -1,15 +1,16 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useState, type KeyboardEvent, type ReactNode, type WheelEvent } from "react";
+import { useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import { Button } from "@compozy/ui";
 
 export interface BrowserControlLayerProps {
   agent: string;
   pending?: boolean;
   onTake: () => void;
-  /** Input that the page accepts while the agent has control. */
-  onWheel?: (event: WheelEvent<HTMLButtonElement>) => void;
-  onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  /** The element that receives the wheel of the page. */
+  surface?: Ref<HTMLButtonElement>;
+  /** Asks for the menu of the page. False when the page has none. */
+  onMenu?: (event: MouseEvent<HTMLButtonElement>) => boolean;
   /** The agent's cursor. */
   children?: ReactNode;
   /** The place of the message when the layer mounts. */
@@ -24,8 +25,8 @@ export function BrowserControlLayer({
   agent,
   pending,
   onTake,
-  onWheel,
-  onKeyDown,
+  surface,
+  onMenu,
   children,
   defaultPoint,
 }: BrowserControlLayerProps) {
@@ -35,27 +36,32 @@ export function BrowserControlLayer({
     defaultPoint
   );
   const close = () => setAsked(undefined);
+  function askAtPointer(event: MouseEvent<HTMLButtonElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const keyboard = event.detail === 0 && event.type === "click";
+    setAsked(
+      keyboard
+        ? { x: box.width / 2, y: box.height / 2, keyboard }
+        : { x: event.clientX - box.left, y: event.clientY - box.top }
+    );
+  }
   return (
     <div className="absolute inset-0 z-10 overflow-hidden" data-slot="browser-control-layer">
       <button
+        ref={surface}
         type="button"
         aria-label={m.browser_agent_uses_this_page_show_how({ agent }, { locale })}
         className="absolute inset-0 cursor-not-allowed outline-none focus-visible:shadow-focus-inset"
-        onWheel={onWheel}
         onKeyDown={event => {
-          if (event.key === "Escape" && asked) {
-            event.stopPropagation();
-            close();
-          } else onKeyDown?.(event);
+          if (event.key !== "Escape" || !asked) return;
+          event.stopPropagation();
+          close();
         }}
-        onClick={event => {
-          const box = event.currentTarget.getBoundingClientRect();
-          const keyboard = event.detail === 0;
-          setAsked(
-            keyboard
-              ? { x: box.width / 2, y: box.height / 2, keyboard }
-              : { x: event.clientX - box.left, y: event.clientY - box.top }
-          );
+        onClick={askAtPointer}
+        onContextMenu={event => {
+          event.preventDefault();
+          if (onMenu?.(event)) close();
+          else askAtPointer(event);
         }}
       />
       {children}

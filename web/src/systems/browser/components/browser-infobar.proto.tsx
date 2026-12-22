@@ -8,8 +8,6 @@ export const meta = definePrototype({
   route: "/browser/brw_checkout",
   states: [
     { id: "popup", label: "Popup" },
-    { id: "pdf", label: "Pdf" },
-    { id: "clipboard", label: "Clipboard" },
     { id: "clipboard-refused", label: "The browser refused the clipboard" },
     { id: "close-failed", label: "A tab could not close" },
     { id: "close-failed-many", label: "Tabs could not close" },

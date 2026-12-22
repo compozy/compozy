@@ -1,7 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { toast } from "@compozy/ui";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserTabUpdate } from "../adapters/browser-home-api";
@@ -140,6 +140,15 @@ export async function reopenLastBrowserTab(
   return tab && restored(client, scope, tab);
 }
 
+/** Returns one closed tab, for the view that explains why it is not open. */
+export function useReopenBrowserTab(scope: BrowserScope, tabId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => browserApi.reopenTab(scope, tabId),
+    onSuccess: tab => restored(client, scope, tab),
+  });
+}
+
 /** What an operator can do to tabs. Only a close reports its own failure. */
 export function useBrowserTabCommands({ workspaceId, computerId, profile }: BrowserScope) {
   const client = useQueryClient();
@@ -150,11 +159,12 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
     reopenTab: async (tabId: string) =>
       restored(client, scope, await browserApi.reopenTab(scope, tabId)),
     reopenLast: (home: BrowserHomeId) => reopenLastBrowserTab(client, scope, home),
-    updateTab: async (tabId: string, update: BrowserTabUpdate) => {
-      const tab = await browserApi.updateTab(scope, tabId, update);
-      writeBrowserTab(client, scope, tab);
+    updateTab: async (tab: BrowserTab, update: BrowserTabUpdate) => {
+      const owner = tabOwner(scope, tab);
+      const updated = await browserApi.updateTab(owner, tab.tab_id, update);
+      writeBrowserTab(client, owner, updated);
       void refreshBrowserCatalog(client, scope);
-      return tab;
+      return updated;
     },
   };
 }

@@ -1,4 +1,4 @@
-import type { BrowserViewport } from "../types";
+import type { BrowserTab, BrowserViewport } from "../types";
 import type { BrowserWireInput } from "./browser-wire-client";
 
 type BrowserBox = { width: number; height: number; zoom?: number };
@@ -8,6 +8,14 @@ export function browserPageViewport(viewport: BrowserViewport, zoom = 1): Browse
   if (viewport.mode === "fill" || zoom <= 0 || zoom === 1) return viewport;
   const css = (size: number) => Math.min(4096, Math.max(1, Math.round(size / zoom)));
   return { ...viewport, width: css(viewport.width), height: css(viewport.height) };
+}
+
+/** The page of a tab in its own CSS pixels, with the scale that it shows at. */
+export function pageFrame({ runtime, viewport, zoom }: BrowserTab) {
+  // The app scales a desktop page itself, and its viewport already has the page's size.
+  const scale = runtime === "desktop" ? 1 : zoom || 1;
+  const { width, height } = browserPageViewport(viewport, scale);
+  return { width, height, zoom: scale };
 }
 
 // All offsets and dimensions are local CSS pixels. Only the backing store uses DPR.
@@ -35,7 +43,7 @@ export function browserCanvasSize(box: BrowserBox, viewport: BrowserBox, dpr: nu
 export function browserPoint(
   el: Element,
   point: { clientX: number; clientY: number },
-  viewport: BrowserViewport
+  viewport: BrowserBox
 ) {
   const bounds = el.getBoundingClientRect();
   const box = browserFrameRect(bounds, viewport);
@@ -46,7 +54,21 @@ export function browserPoint(
     y: scale(point.clientY - bounds.top - box.top, box.height, viewport.height),
   };
 }
-function modifiers(e: MouseEvent | KeyboardEvent) {
+
+/** Where a point of the page is in the window. `bounds` is the box that holds the page. */
+export function browserClientPoint(
+  bounds: DOMRect,
+  point: { x: number; y: number },
+  viewport: BrowserBox
+) {
+  const frame = browserFrameRect(bounds, viewport, 1);
+  return {
+    x: bounds.left + frame.left + (point.x * frame.width) / Math.max(1, viewport.width),
+    y: bounds.top + frame.top + (point.y * frame.height) / Math.max(1, viewport.height),
+  };
+}
+
+function modifiers(e: Pick<MouseEvent, "altKey" | "ctrlKey" | "metaKey" | "shiftKey">) {
   return Number(e.altKey) + 2 * Number(e.ctrlKey) + 4 * Number(e.metaKey) + 8 * Number(e.shiftKey);
 }
 const pageCursors = new Set([
@@ -95,6 +117,71 @@ type MouseInput = Extract<BrowserWireInput, { type: "mouse" }>;
 type KeyInput = Extract<BrowserWireInput, { type: "key" }>;
 type WheelInput = Extract<BrowserWireInput, { type: "wheel" }>;
 type Send = (input: BrowserWireInput) => boolean;
+
+/** Adds one event to the wheel steps that wait for the next frame. */
+function wheelStep(
+  el: Element,
+  event: WheelEvent,
+  viewport: BrowserBox,
+  waiting?: WheelInput
+): WheelInput {
+  const frame = browserFrameRect(el.getBoundingClientRect(), viewport);
+  const unit = event.deltaMode === 1 ? 16 : 1;
+  const delta = (amount: number, axis: number, length: number) =>
+    amount * axis * (event.deltaMode === 2 ? 1 : unit / Math.max(1, length));
+  return {
+    type: "wheel",
+    ...browserPoint(el, event, viewport),
+    modifiers: modifiers(event),
+    deltaX: (waiting?.deltaX ?? 0) + delta(event.deltaX, viewport.width, frame.width),
+    deltaY: (waiting?.deltaY ?? 0) + delta(event.deltaY, viewport.height, frame.height),
+  };
+}
+
+/** Scrolls a page without a change of its control. */
+export function installPassiveWheel(el: HTMLElement, viewport: BrowserBox, send: Send) {
+  const controller = new AbortController();
+  let wheel: WheelInput | undefined;
+  let scheduled: number | undefined;
+  const flush = () => {
+    scheduled = undefined;
+    if (wheel) send({ ...wheel, type: "passive_action", action: "wheel" });
+    wheel = undefined;
+  };
+  el.addEventListener(
+    "wheel",
+    event => {
+      event.preventDefault();
+      wheel = wheelStep(el, event, viewport, wheel);
+      scheduled ??= requestAnimationFrame(flush);
+    },
+    { signal: controller.signal, passive: false }
+  );
+  return () => {
+    controller.abort();
+    if (scheduled !== undefined) cancelAnimationFrame(scheduled);
+  };
+}
+
+/** Asks for the page's menu. The daemon does not take control for a right-click. */
+export function sendPageMenuClick(
+  el: Element,
+  event: Pick<MouseEvent, "clientX" | "clientY" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">,
+  viewport: BrowserBox,
+  send: Send
+) {
+  const click = {
+    type: "mouse",
+    button: "right",
+    clickCount: 1,
+    modifiers: modifiers(event),
+    ...browserPoint(el, event, viewport),
+  } as const;
+  return (
+    send({ ...click, action: "mousePressed", buttons: 2 }) &&
+    send({ ...click, action: "mouseReleased", buttons: 0 })
+  );
+}
 
 function installKeyboard(proxy: HTMLTextAreaElement, send: Send, signal: AbortSignal) {
   const pressed = new Map<string, KeyInput>();
@@ -290,17 +377,7 @@ export function installBrowserInput(
     "wheel",
     event => {
       event.preventDefault();
-      const frame = browserFrameRect(el.getBoundingClientRect(), viewport);
-      const unit = event.deltaMode === 1 ? 16 : 1;
-      const delta = (amount: number, axis: number, length: number) =>
-        amount * axis * (event.deltaMode === 2 ? 1 : unit / Math.max(1, length));
-      wheel = {
-        type: "wheel",
-        ...browserPoint(el, event, viewport),
-        modifiers: modifiers(event),
-        deltaX: (wheel?.deltaX ?? 0) + delta(event.deltaX, viewport.width, frame.width),
-        deltaY: (wheel?.deltaY ?? 0) + delta(event.deltaY, viewport.height, frame.height),
-      };
+      wheel = wheelStep(el, event, viewport, wheel);
       schedule();
     },
     { signal, passive: false }

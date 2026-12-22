@@ -14,7 +14,7 @@ interface BrowserPdfPageProps {
 export function BrowserPdfPage({ scope, tabId, document, onClose }: BrowserPdfPageProps) {
   const pdf = useBrowserPdf(scope, tabId, document.id);
   return (
-    <div className="absolute inset-0 z-10">
+    <div className="absolute inset-0 z-20">
       <BrowserPdfView
         name={document.name}
         file={pdf.data}

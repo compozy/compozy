@@ -23,6 +23,7 @@ import {
   Ellipsis,
   History,
   ImageIcon,
+  MessageSquarePlus,
   MousePointerClick,
   RotateCw,
   Smartphone,
@@ -45,6 +46,8 @@ export interface BrowserChromeBarProps {
   incognito?: boolean;
   viewer: boolean;
   locked: boolean;
+  /** An agent has control, but the operator can find, zoom and copy. */
+  passive?: boolean;
   loading: boolean;
   active: boolean;
   drawer: boolean;
@@ -60,9 +63,12 @@ export interface BrowserChromeBarProps {
   reload: () => void;
   stop?: () => void;
   more: (action: string) => void;
+  /** Attaches an image of the page to the conversation. Absent when no composer can receive it. */
+  onAddScreenshot?: () => void;
   setZoom: (value: number) => void;
   setAppearance: (value: string) => void;
   addressRef?: Ref<HTMLInputElement>;
+  onAddressFocus?: () => void;
   /** Suggestions of the address field, without the current tab. */
   places?: AddressSources;
   searchUrl?: string;
@@ -90,7 +96,7 @@ function pageActions(p: BrowserChromeBarProps, locale: Locale = getLocale()) {
       id: "screenshot",
       label: m.browser_screenshot({}, { locale }),
       icon: ImageIcon,
-      disabled: !p.active || p.locked || p.protectedPage || p.incognito,
+      disabled: !p.active || p.viewer || p.protectedPage || p.incognito,
       min: 480,
     },
     {
@@ -125,6 +131,8 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
     if (space < item.min) overflow.push(item);
     else if (item.id !== "journal") visible.push(item);
   }
+  // The conversation action goes after Screenshot, or first when Screenshot is in the bar.
+  const afterScreenshot = overflow.findIndex(item => item.id === "screenshot") + 1;
   return (
     <div ref={row} className="flex h-10 min-w-0 flex-1 items-center gap-1">
       <BrowserHistoryButtons {...props} />
@@ -201,21 +209,34 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
               <DropdownMenuLabel>{props.profile}</DropdownMenuLabel>
             </DropdownMenuGroup>
           )}
-          {overflow.map(item => (
-            <DropdownMenuItem
-              key={item.id}
-              disabled={item.disabled}
-              onClick={() => props.more(item.id)}
-            >
-              <item.icon />
-              {item.label}
+          <BrowserOverflowItems items={overflow.slice(0, afterScreenshot)} more={props.more} />
+          {props.onAddScreenshot && (
+            <DropdownMenuItem disabled={!props.active} onClick={props.onAddScreenshot}>
+              <MessageSquarePlus />
+              {m.browser_add_screenshot_to_conversation({}, { locale })}
             </DropdownMenuItem>
-          ))}
+          )}
+          <BrowserOverflowItems items={overflow.slice(afterScreenshot)} more={props.more} />
           <BrowserChromeMenuItems {...props} />
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
   );
+}
+
+function BrowserOverflowItems({
+  items,
+  more,
+}: {
+  items: ReturnType<typeof pageActions>;
+  more: (action: string) => void;
+}) {
+  return items.map(item => (
+    <DropdownMenuItem key={item.id} disabled={item.disabled} onClick={() => more(item.id)}>
+      <item.icon />
+      {item.label}
+    </DropdownMenuItem>
+  ));
 }
 
 function BrowserHistoryButtons(props: BrowserChromeBarProps) {

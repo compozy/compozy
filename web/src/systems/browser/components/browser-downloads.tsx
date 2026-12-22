@@ -16,21 +16,7 @@ import {
 } from "@compozy/ui";
 import { Download, FolderOpen, X, type LucideIcon } from "@compozy/ui/icons";
 import { formatFileSize } from "@/lib/format-file-size";
-
-export interface BrowserDownloadRow {
-  id: string;
-  name: string;
-  /** Bytes of the complete file. */
-  size?: number;
-  /** A file without a status waits for the operator to save it. */
-  status?: "progress" | "done" | "failed" | "kept";
-  /** Bytes that arrived, while the file downloads. */
-  received?: number;
-  /** The agent that downloaded the file. */
-  agent?: string;
-  /** Why the download failed. */
-  error?: string;
-}
+import type { BrowserDownloadRow } from "../lib/browser-download";
 
 type RowCallback = (item: BrowserDownloadRow) => void;
 
@@ -47,17 +33,18 @@ export interface BrowserDownloadsProps {
   defaultOpen?: boolean;
 }
 
-function percentOf({ received = 0, size }: BrowserDownloadRow) {
-  return size ? Math.min(99, Math.floor((received / size) * 100)) : null;
+/** Null while the part that arrived is not known. */
+function percentOf({ received, size }: BrowserDownloadRow) {
+  return size && received !== undefined ? Math.min(99, Math.floor((received / size) * 100)) : null;
 }
 
 function rowDetail(item: BrowserDownloadRow, locale: Locale) {
-  const { status = "kept", size, received = 0, agent, error } = item;
+  const { status = "kept", size, received, agent, error } = item;
   if (status === "failed") return error || m.browser_download_failed({}, { locale });
   if (status === "progress") {
     const percent = percentOf(item);
     return percent === null || size === undefined
-      ? formatFileSize(received, locale)
+      ? formatFileSize(received ?? size ?? 0, locale)
       : m.browser_percent_of_size(
           { percent: percent.toLocaleString(locale), size: formatFileSize(size, locale) },
           { locale }

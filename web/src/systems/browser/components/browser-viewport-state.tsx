@@ -52,7 +52,7 @@ export interface BrowserViewportStateProps {
 }
 
 const titles = {
-  dormant: m.browser_this_tab_is_dormant,
+  dormant: m.browser_this_tab_is_asleep,
   closed: m.browser_this_tab_closed,
   failed: m.browser_this_page_could_not_load,
   unavailable: m.browser_tab_unavailable,

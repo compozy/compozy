@@ -2,8 +2,13 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ContextMenuContent, ContextMenuItem } from "@compozy/ui";
-import { browserTabLayout, type BrowserPageTab } from "../../lib/browser-tab-groups";
+import {
+  browserPageTab,
+  browserTabLayout,
+  type BrowserPageTab,
+} from "../../lib/browser-tab-groups";
 import { browserPages, browserTabsFixture } from "../../mocks/browser-tabs";
+import { browserTabFixture } from "../../mocks/browser-wire-fixtures";
 import { BrowserAllTabs } from "../browser-all-tabs";
 import { BrowserTabStrip, type BrowserTabStripProps } from "../browser-tab-strip";
 
@@ -135,6 +140,31 @@ describe("Browser tab strip", () => {
     await user.keyboard("{Delete}");
     expect(props.onClose).toHaveBeenCalledExactlyOnceWith(["maps"]);
     expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
+  it("marks the sound of a page, keeps its mute state in sleep, and shows nothing without a report", () => {
+    const sound = { audible: { audible: true }, silent: {}, asleep: { muted: true } } as const;
+    const tabs = Object.entries(sound).map(([name, fields]) =>
+      browserPageTab(
+        browserTabFixture({
+          tab_id: "brw_" + name,
+          title: name,
+          state: name === "asleep" ? "dormant" : "ready",
+          ...fields,
+        })
+      )
+    );
+    const { update } = strip("one", { tabs, activeId: undefined });
+    const names = () =>
+      screen.getAllByRole("tab").map(tab => tab.getAttribute("aria-label")?.split(", "));
+    expect(names()).toEqual([
+      ["asleep", "Asleep", "Muted"],
+      ["audible", "Playing sound"],
+      ["silent"],
+    ]);
+    expect(screen.getAllByRole("button", { name: /^(Mute|Unmute) tab$/ })).toHaveLength(2);
+    update({ tabs: tabs.map(tab => ({ ...tab, asleep: false })), activeId: undefined });
+    expect(names()[0]).toEqual(["asleep", "Muted"]);
   });
 
   it("moves focus to the address field after the last tab, and shows a returned tab again", () => {

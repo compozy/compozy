@@ -194,8 +194,7 @@ type TabView = { tab: Tab; viewer: boolean };
 const dismissNotice = () => visit("tab", "ready");
 
 function PageNotice({ state }: { state: string }) {
-  if (state !== "popup" && state !== "pdf" && state !== "clipboard" && state !== "reconnecting")
-    return null;
+  if (state !== "popup" && state !== "reconnecting") return null;
   return (
     <BrowserInfobar {...noticeFixtures[state]} action={dismissNotice} dismiss={dismissNotice} />
   );

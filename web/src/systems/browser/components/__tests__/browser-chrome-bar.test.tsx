@@ -207,6 +207,40 @@ it("keeps private profile actions out of the menu while preserving narrow toolba
   expect(more).toHaveBeenCalledExactlyOnceWith("device");
 });
 
+it("adds a screenshot to the conversation while an agent has control, and only with a composer", async () => {
+  const user = userEvent.setup();
+  const add = vi.fn();
+  const { rerender } = render(<BrowserChromeBar {...windowChrome} locked onAddScreenshot={add} />);
+  await user.click(screen.getByRole("button", { name: "More" }));
+  const names = (await screen.findAllByRole("menuitem")).map(item => item.textContent);
+  expect(names.indexOf("Add screenshot to conversation")).toBe(names.indexOf("Screenshot") + 1);
+  await user.click(screen.getByRole("menuitem", { name: "Add screenshot to conversation" }));
+  expect(add).toHaveBeenCalledOnce();
+  rerender(<BrowserChromeBar {...windowChrome} />);
+  await user.click(screen.getByRole("button", { name: "More" }));
+  await screen.findByRole("menuitem", { name: "Screenshot" });
+  expect(screen.queryByRole("menuitem", { name: "Add screenshot to conversation" })).toBeNull();
+});
+
+it("keeps find, zoom and the screenshot while an agent has control", async () => {
+  const user = userEvent.setup();
+  const setZoom = vi.fn();
+  const disabled = (name: RegExp) =>
+    screen.getByRole("menuitem", { name }).getAttribute("aria-disabled") === "true";
+  const { rerender } = render(<BrowserChromeBar {...windowChrome} locked setZoom={setZoom} />);
+  await user.click(screen.getByRole("button", { name: "More" }));
+  await screen.findByRole("menu");
+  // An older daemon changes the page only for the owner of its control.
+  expect(disabled(/^Find on page/)).toBe(true);
+  expect(screen.getByRole("button", { name: "Zoom in" })).toBeDisabled();
+  rerender(<BrowserChromeBar {...windowChrome} locked passive setZoom={setZoom} />);
+  expect(disabled(/^Find on page/)).toBe(false);
+  expect(disabled(/^Screenshot/)).toBe(false);
+  expect(disabled(/^Device toolbar/)).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Zoom in" }));
+  expect(setZoom).toHaveBeenCalledOnce();
+});
+
 async function openMenu(content: ReactNode) {
   const { unmount } = render(
     <ContextMenu>
@@ -259,6 +293,30 @@ describe("Browser menus", () => {
       expect(stream.names).toEqual(streamed);
     }
   );
+  it("offers the link around an image or selected text", async () => {
+    const link = "https://shop.example/cart";
+    const action = vi.fn();
+    const { names } = await openMenu(
+      <BrowserPageMenuContent
+        target={{ kind: "selection", text: "Cart", link }}
+        can={streamedPageActions}
+        onAction={action}
+      />
+    );
+    expect(names).toEqual([
+      "Open in new tab",
+      "Copy link address",
+      "Copy",
+      "Search DuckDuckGo",
+      "Add to conversation",
+    ]);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Open in new tab" }));
+    expect(action).toHaveBeenCalledExactlyOnceWith("openLink", {
+      kind: "selection",
+      text: "Cart",
+      link,
+    });
+  });
   it("shows the keys of the keymap, and disables what an agent's control prevents", async () => {
     const action = vi.fn();
     await openMenu(

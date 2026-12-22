@@ -5,9 +5,17 @@ import * as sessionOwnerApi from "@/systems/session/adapters/session-owner-api";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { themePreferenceStore } from "@/systems/theme";
 import { workspaceKeys, windowDataScope } from "@/systems/workspace";
-import { toast } from "@compozy/ui";
+import { toast, Topbar, TopbarSlotProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDeferred } from "@/test/event-recorder";
@@ -996,5 +1004,138 @@ describe("Closing Browser pages (UT-026)", () => {
       )
     );
     expect(harness.close).not.toHaveBeenCalled();
+  });
+});
+
+describe("The tab strip of a Browser window", () => {
+  const search = { workspace: "ws_a", computer: "remote-a" };
+  // A client remembers the tabs that it closed and the groups that it folded.
+  let life = 1000;
+  let group: BrowserTab["group"];
+  const pageTab = (id: string, title: string, fields: Partial<BrowserTab> = {}): BrowserTab => ({
+    ...page,
+    tab_id: id,
+    title,
+    life,
+    ...fields,
+  });
+  beforeEach(() => {
+    life += 10;
+    group = { key: "agent:reviewer-" + life, label: "Checkout reviewer", color: 2, order: 1 };
+  });
+
+  function openWindow(tabs: BrowserTab[], closed: BrowserTab[] = []) {
+    harness.renderTab = true;
+    harness.pathname = "/browser/brw_1";
+    vi.mocked(browserApi.list).mockImplementation(async (_scope, filters) =>
+      browserTabPageFixture(filters?.closed ? closed : tabs)
+    );
+    vi.spyOn(browserApi, "get").mockResolvedValue(tabs[0] ?? page);
+    vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <TopbarSlotProvider>
+          <Topbar title="Browser" />
+          <BrowserWindow windowId="browser" />
+        </TopbarSlotProvider>
+      </QueryClientProvider>
+    );
+    return screen.findByRole("tab", { name: "Checkout" });
+  }
+  const tab = (name: string | RegExp) => screen.getByRole("tab", { name });
+  const inTab = (name: string | RegExp, action: string) =>
+    within(tab(name).closest<HTMLElement>("[data-tab-id]")!).getByRole("button", { name: action });
+  async function choose(target: HTMLElement, action: string) {
+    fireEvent.contextMenu(target);
+    await userEvent.click(await screen.findByRole("menuitem", { name: action }));
+  }
+
+  it("closes a tab with one click or a middle click, and returns the one that stays open", async () => {
+    const orders = pageTab("brw_2", "Orders", { position: 1 });
+    const rates = pageTab("brw_3", "Rates", { position: 2 });
+    const closeTab = vi.spyOn(browserApi, "closeTab").mockResolvedValue(undefined);
+    await openWindow([pageTab("brw_1", "Checkout"), orders, rates]);
+    fireEvent(tab("Rates"), new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(screen.queryByRole("tab", { name: "Rates" })).toBeNull();
+    expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), rates);
+
+    closeTab.mockRejectedValueOnce(new BrowserApiError("Offline", 500, "browser_failed"));
+    await userEvent.click(inTab("Orders", "Close tab"));
+    expect(await screen.findByText(/Orders.*could not close/)).toBeVisible();
+    expect(tab("Orders")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "Orders" })).toBeNull());
+    expect(screen.queryByText(/could not close/)).toBeNull();
+    expect(harness.navigate).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("folds a group in this client and closes it in one request", async () => {
+    const members = ["Payment", "Receipt"].map((title, position) =>
+      pageTab("brw_1" + position, title, { group, position })
+    );
+    const closeTabs = vi.spyOn(browserApi, "closeTabs").mockResolvedValue([]);
+    await openWindow([pageTab("brw_1", "Checkout"), ...members]);
+    const name = screen.getByRole("button", { name: "Checkout reviewer, 2 tabs" });
+    await userEvent.click(name);
+    expect(name).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    await choose(name, "Close group");
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: /Checkout reviewer/ })).toBeNull()
+    );
+    expect(closeTabs).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), members);
+    expect(tab("Checkout")).toBeVisible();
+  });
+
+  it("opens the page on screen in a split and gives this window the next page", async () => {
+    await openWindow([pageTab("brw_1", "Checkout"), pageTab("brw_2", "Orders", { position: 1 })]);
+    await choose(tab("Checkout"), "Open in split");
+    expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+      "browser",
+      { pathname: "/browser/brw_2", search },
+      "replace"
+    );
+    expect(harness.open).toHaveBeenCalledExactlyOnceWith({
+      app: "browser",
+      route: { pathname: "/browser/brw_1", search },
+      forceNewInstance: true,
+      placement: "split",
+    });
+  });
+
+  it("sends a mute to the project of the tab and reports a refusal", async () => {
+    const audible = pageTab("brw_2", "Radio", { position: 1, audible: true, workspace_id: "ws_b" });
+    const refused = vi.spyOn(toast, "error").mockReturnValue("failure");
+    const update = vi
+      .spyOn(browserApi, "updateTab")
+      .mockRejectedValue(new BrowserApiError("Offline", 500, "browser_failed"));
+    await openWindow([pageTab("brw_1", "Checkout"), audible]);
+    await userEvent.click(inTab(/^Radio/, "Mute tab"));
+    expect(update).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ...scope, workspaceId: "ws_b" }),
+      "brw_2",
+      { muted: true }
+    );
+    await waitFor(() => expect(refused).toHaveBeenCalledOnce());
+    expect(harness.navigate).not.toHaveBeenCalled();
+  });
+
+  it("returns a closed page from All tabs and shows it", async () => {
+    const receipt = pageTab("brw_9", "Receipt", { closed_at: "2026-12-22T04:00:00Z" });
+    const reopen = vi.spyOn(browserApi, "reopenTab").mockResolvedValue(receipt);
+    await openWindow([pageTab("brw_1", "Checkout")], [receipt]);
+    await userEvent.click(screen.getByRole("button", { name: "All tabs" }));
+    const recent = await screen.findByRole("region", { name: "Recently closed" });
+    await userEvent.click(within(recent).getByRole("button", { name: /Receipt/ }));
+    await waitFor(() =>
+      expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+        "browser",
+        { pathname: "/browser/brw_9", search },
+        "replace"
+      )
+    );
+    expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "brw_9");
   });
 });

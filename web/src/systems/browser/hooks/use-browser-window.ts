@@ -5,20 +5,18 @@ import { hashKey, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { browserApi } from "../adapters/browser-api";
-import type {
-  BrowserNavigateRequest,
-  BrowserScope,
-  BrowserTab,
-  BrowserViewport,
-  BrowserWindowAppProps,
-} from "../types";
-import { browserAddress, browserLocation } from "../lib/browser-address";
+import type { BrowserScope, BrowserTab, BrowserViewport, BrowserWindowAppProps } from "../types";
+import { fixedBrowserShortcuts, type BrowserShortcutLabels } from "../lib/browser-shortcut-labels";
 import { browserDesktopBridge } from "../lib/browser-desktop";
 import { browserKeys } from "../lib/query-keys";
 import { useWindowActions } from "./use-browser-window-actions";
 import { useBrowserPageInbox } from "./use-browser-page-events";
 import { useBrowserProfiles } from "./use-browser-profiles";
 import { useBrowserAnnotations } from "./use-browser-annotations";
+import { useBrowserNavigation } from "./use-browser-navigation";
+import { useBrowserOpenPage } from "./use-browser-open-page";
+import { useBrowserPageMenu } from "./use-browser-page-menu";
+import { useBrowserPassiveActions } from "./use-browser-passive-actions";
 import { nextBrowserZoom } from "../lib/browser-zoom";
 
 const showError = (error: Error) => {
@@ -32,6 +30,10 @@ export type BrowserWindowOptions = Omit<BrowserWindowAppProps, "onOpenJournal"> 
   /** Closes pages for good, and shows the next one when the active page is among them. */
   onCloseTabs?: (tabs: readonly BrowserTab[]) => void;
   onReopenLast?: () => void;
+  /** Shows a page in a second window beside this one. */
+  onOpenInSplit?: (tab: BrowserTab) => void;
+  /** The keys of the tab commands, from the shell's effective keymap. */
+  shortcuts?: BrowserShortcutLabels;
   journalKind?: string;
   tabSessions?: BrowserWindowAppProps["sessions"];
   onOpenJournal: (tabId?: string, kind?: string) => void;
@@ -68,6 +70,8 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     staleViewer,
     driving,
     agentName,
+    agentControls,
+    blocked,
     locked,
     pausedAgent,
     interactive,
@@ -96,15 +100,23 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     onSettled: refresh,
     onError: showError,
   });
+  const passive = useBrowserPassiveActions(scope, tab, blocked);
   const { more, ...panels } = useWindowActions({
     props,
     tab,
     bridge,
     editor,
     locked,
+    passive: passive.active,
     refresh,
   });
-  const notices = useBrowserPageInbox(props, tab, !locked);
+  const { open, openPage } = useBrowserOpenPage(props, tab);
+  const notices = useBrowserPageInbox(props, tab, { interactive: !locked, open, openPage });
+  const menu = useBrowserPageMenu(props, tab, {
+    passive,
+    openPage,
+    history: { back, forward, reload },
+  });
   return {
     navigationError,
     retryNavigation,
@@ -118,6 +130,9 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     agentName,
     pausedAgent,
     driving,
+    agentControls,
+    passive,
+    menu,
     locked,
     desktop,
     remote,
@@ -126,6 +141,8 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     ...notices,
     pageEvents: {
       ...notices.pageEvents,
+      connect: passive.connect,
+      menu: menu.receive,
       annotationEnded: editor.annotationEnded,
       focused: props.focused,
     },
@@ -148,6 +165,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       protectedPage: tab.vault_tainted,
       viewer: readOnly,
       locked,
+      passive: passive.active,
       loading: nav.isPending || Boolean(tab.loading),
       active: true,
       drawer: panels.drawer,
@@ -155,7 +173,10 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       annotating: Boolean(editor.session),
       devtools: tab.control.devtools,
       zoom,
-      setZoom: (value: number) => display.mutate({ zoom: value / 100 }),
+      // Zoom does not take control. An older daemon changes it only for the owner of the page.
+      setZoom: (value: number) => {
+        if (!passive.zoom(value / 100)) display.mutate({ zoom: value / 100 });
+      },
       appearance,
       setAppearance: (mode: string) => display.mutate({ color_scheme: mode.toLowerCase() }),
       back,
@@ -164,6 +185,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       stop,
       navigate,
       more,
+      shortcuts: { ...fixedBrowserShortcuts, ...props.shortcuts },
     },
   };
 }
@@ -271,6 +293,9 @@ function useBrowserControl(
   }
   return {
     interactive: !locked,
+    blocked,
+    /** An agent has control, and the operator can take it. */
+    agentControls: agent && !blocked,
     onFirstPress: () => (free ? takeControl() : Promise.resolve(driving)),
     takeControl,
     control,
@@ -280,94 +305,6 @@ function useBrowserControl(
     agentName,
     locked,
     pausedAgent,
-  };
-}
-
-function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab, searchUrl: string | undefined) {
-  const locale = useLocale();
-
-  const client = useQueryClient();
-  const id = tab.tab_id;
-  const queryKey = browserKeys.tab(scope, id);
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
-  const nav = useMutation({
-    mutationFn: (options: Partial<BrowserNavigateRequest>) => {
-      abort.current?.abort();
-      abort.current = new AbortController();
-      return browserApi.navigate(
-        scope,
-        id,
-        { url: "", direction: "", readiness: "", timeout_ms: 30000, reload: false, ...options },
-        abort.current.signal
-      );
-    },
-    onSettled: () => void client.invalidateQueries({ queryKey }),
-  });
-  const stop = useMutation({
-    mutationFn: async (request: AbortController | null) => {
-      // A pending navigation can start before the first loading snapshot arrives.
-      const current = tab.loading
-        ? tab
-        : await browserApi.get(scope, id, AbortSignal.timeout(3000));
-      if (request !== abort.current || request?.signal.aborted || !current.loading) return;
-      const generation = current.navigation_id;
-      if (!generation)
-        throw new Error(m.browser_this_browser_cannot_stop_the_current_navigation({}, { locale }));
-      const command: BrowserNavigateRequest = {
-        direction: "stop",
-        navigation_id: generation,
-        url: "",
-        readiness: "",
-        timeout_ms: 3000,
-        reload: false,
-      };
-      await browserApi.navigate(scope, id, command, AbortSignal.timeout(5000));
-      if (request === abort.current) {
-        request?.abort();
-        abort.current = null;
-        nav.reset();
-      }
-    },
-    onSettled: () => void client.invalidateQueries({ queryKey }),
-    onError: showError,
-  });
-  const navigate = (input: string) => {
-    const url = browserAddress(input, searchUrl);
-    if (!url) {
-      toast.error(m.browser_enter_an_http_or_https_address({}, { locale }));
-      return;
-    }
-    nav.mutate({ url });
-  };
-  const historyAction = (direction: "back" | "forward", allowed?: boolean) =>
-    allowed === true || (!tab.state && allowed === undefined)
-      ? () => nav.mutate({ direction })
-      : undefined;
-  // A failed link can leave the previous page active. Only the local operator gets the full URL.
-  const retryUrl = tab.load_error?.retry_url && browserLocation(tab.load_error.retry_url).href;
-  return {
-    address: retryUrl || tab.load_error?.url || tab.url,
-    back: historyAction("back", tab.can_go_back),
-    forward: historyAction("forward", tab.can_go_forward),
-    navigationError:
-      nav.isPending || tab.loading
-        ? undefined
-        : tab.load_error?.code ||
-          (nav.error?.name === "AbortError"
-            ? undefined
-            : nav.error?.message || (nav.data?.url === tab.url ? nav.data.load_error : undefined)),
-    retryNavigation: () => {
-      if (!tab.load_error) return nav.mutate(nav.variables ?? { reload: true });
-      nav.mutate(retryUrl ? { url: retryUrl } : { reload: true });
-    },
-    nav,
-    navigate,
-    reload: () => nav.mutate({ reload: true }),
-    stop:
-      !stop.isPending && (tab.navigation_id || nav.isPending)
-        ? () => stop.mutate(abort.current)
-        : undefined,
   };
 }
 
@@ -385,6 +322,13 @@ function useProfileLabel(scope: BrowserScope, tab: BrowserTab, readOnly: boolean
       ? undefined
       : profiles.profiles.find(item => item.id === tab.browser_profile)?.name;
   return { incognito, profileName };
+}
+function hasOwnCopy(target: EventTarget | null) {
+  const field = 'input,textarea,[contenteditable]:not([contenteditable="false"])';
+  return (
+    (target instanceof Element && Boolean(target.closest(field))) ||
+    Boolean(window.getSelection()?.toString())
+  );
 }
 export function useBrowserShortcuts(
   app: BrowserWindowOptions,
@@ -440,16 +384,21 @@ export function useBrowserShortcuts(
       else return;
     } else {
       if (!(event.metaKey || event.ctrlKey) || (event.shiftKey && key !== "+")) return;
-      if (!["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"].includes(key)) return;
+      if (key === "c") {
+        // The operator's own selection and fields keep the copy of their browser.
+        if (hasOwnCopy(event.target) || !view.passive.active || !view.passive.copy()) return;
+      } else if (!["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"].includes(key)) return;
       if (key === "l") {
         addressRef.current?.focus();
         addressRef.current?.select();
       } else if (key === "w") app.onClose?.();
-      else if (!view.locked) {
-        if (key === "r" && !chrome.loading) chrome.reload();
+      else if (!view.locked || view.passive.active) {
         if (key === "f" && !tab.vault_tainted) view.setFind(true);
-        if (key === "[") chrome.back?.();
-        if (key === "]") chrome.forward?.();
+        if (!view.locked) {
+          if (key === "r" && !chrome.loading) chrome.reload();
+          if (key === "[") chrome.back?.();
+          if (key === "]") chrome.forward?.();
+        }
         if (["=", "+", "-", "0"].includes(key)) {
           const value = nextBrowserZoom(view.zoom, key === "0" ? 0 : key === "-" ? -1 : 1);
           if (value !== undefined) chrome.setZoom(value);

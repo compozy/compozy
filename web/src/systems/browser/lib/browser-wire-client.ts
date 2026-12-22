@@ -193,7 +193,8 @@ export class BrowserWireClient {
     }
     const pageInput =
       ["mouse", "wheel", "text", "key"].includes(input.type) ||
-      (input.type === "passive_action" && input.action === "wheel");
+      // A reader gets no frames. The daemon checks its wheel against the page of this moment.
+      (input.type === "passive_action" && input.action === "wheel" && !this.options.readOnly);
     if (pageInput && (!this.painted || this.paused)) return false;
     const stamp = pageInput ? this.meta : undefined;
     socket.send(

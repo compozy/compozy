@@ -3,6 +3,8 @@ import type { BrowserControl, BrowserTab, BrowserViewport } from "../types";
 export type FrameMeta = { revision: number; generation: number; scale: number };
 export type BrowserFrameViewport = BrowserViewport & { zoom?: number };
 export type BrowserPoint = { x: number; y: number };
+/** Actions that the daemon does for one page menu. */
+export type BrowserContextAction = "paste" | "select_all" | "copy_image" | "save_image" | "inspect";
 export type BrowserWireInput =
   | { type: "ack" | "pause" | "resume" | "probe" | "take_control" | "release_control" }
   | { type: "display"; dpr: number; css_width: number; css_height: number; theme?: string }
@@ -34,6 +36,8 @@ export type BrowserWireInput =
       | { action: "zoom"; zoom: number }
       | { action: "copy" }
     ))
+  /** `menu_id` names the element. The client never sends its address. */
+  | { type: "context_action"; menu_id: string; action: BrowserContextAction; text?: string }
   | { type: "resize"; width: number; height: number }
   | { type: "navigate"; url: string }
   | {
@@ -85,6 +89,8 @@ export type BrowserWireEvent =
       filename: string;
       download_id?: string;
       doc_id?: string;
+      size?: number;
+      /** This client saves the file once, because its operator started the download. */
       auto_save?: boolean;
     } & BrowserGestureOwner)
   | {
@@ -97,5 +103,17 @@ export type BrowserWireEvent =
       foreground?: boolean;
     }
   | ({ type: "clipboard"; text: string } & BrowserGestureOwner)
+  /** A right-click that the page did not cancel. The point is in CSS pixels of the page. */
+  | ({
+      type: "context_menu";
+      menu_id: string;
+      target: "page" | "link" | "image" | "selection" | "field";
+      url?: string;
+      /** The link around an image or a selection. */
+      link_url?: string;
+      text?: string;
+      selected?: boolean;
+      actions: BrowserContextAction[];
+    } & BrowserPoint)
   | { type: "find_result"; count: number; active_index: number; truncated: boolean }
   | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };

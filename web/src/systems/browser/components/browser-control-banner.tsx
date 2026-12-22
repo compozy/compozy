@@ -90,6 +90,7 @@ function DriverActions({ tab, view, onTake }: DriverProps) {
       <BrowserControlStrip
         state="agent"
         agent={agentLabel(tab, tab.control.owner.slice("agent:".length)) || view.agentName}
+        passive={view.passive.active}
         detail={view.chrome.loading ? m.browser_loading_the_page({}, { locale }) : undefined}
         pending={pending}
         onAction={onTake}
