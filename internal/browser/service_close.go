@@ -18,9 +18,9 @@ func (m *Manager) Close(ctx context.Context, a Actor, id string) error {
 }
 
 type closeTarget struct {
-	tab                     *liveTab
-	view                    TabSnapshot
-	ready, opening, private bool
+	tab                                *liveTab
+	view                               TabSnapshot
+	ready, opening, private, unloading bool
 }
 
 func (m *Manager) closeTargetLocked(ctx context.Context, a Actor, id string) (closeTarget, error) {
@@ -256,7 +256,7 @@ func (m *Manager) finishClose(
 		err = m.recordClose(clean, a, &target.view, values, reason)
 	}
 	if target.ready {
-		m.cleanupClosedTab(clean, t)
+		m.cleanupClosedTab(clean, t, target.unloading)
 	}
 	slog.InfoContext(clean, "browser.tab.closed", fieldTabID, id, "reason", reason)
 	return err

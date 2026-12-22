@@ -89,7 +89,7 @@ func (m *Manager) cancelPageWorkLocked(t *liveTab, target *closeTarget) {
 		t.restore.cancel()
 	}
 	if m.unloads[t.pageKey()] != nil {
-		target.ready = false
+		target.unloading = true
 	}
 }
 

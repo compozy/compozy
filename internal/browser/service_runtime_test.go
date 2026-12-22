@@ -1038,7 +1038,15 @@ func TestServiceRuntime(t *testing.T) {
 		t.Parallel()
 		const destination = "https://example.test/private?token=secret#fragment"
 		m, _, _, _ := runtimeService(t)
-		page := &liveTab{info: TabSnapshot{URL: destination, Loading: true}}
+		page := &liveTab{
+			id:          "brw_loading",
+			manager:     m,
+			incarnation: m.nextPage.Add(1),
+			info:        TabSnapshot{URL: destination, Loading: true},
+		}
+		m.mu.Lock()
+		m.tabs[page.id] = page
+		m.mu.Unlock()
 		page.info.URL = page.values.Scrub(destination)
 		page.media.capturedLoaderID = "captured"
 		binding := m.desktopTab(page, ProfileRecord{})
@@ -1074,6 +1082,12 @@ func TestServiceRuntime(t *testing.T) {
 				page.info.LoadError.URL != "https://example.test/private" {
 				t.Fatalf("Navigation error for %d = %+v, want %q", tc.code, page.info.LoadError, tc.want)
 			}
+		}
+		m.mu.Lock()
+		delete(m.tabs, page.id)
+		m.mu.Unlock()
+		if binding.CapturedDocument("captured") {
+			t.Fatal("A retired page still matched the captured document.")
 		}
 	})
 	t.Run("Should distinguish a closed direct link from an unresolved tab after restart", func(t *testing.T) {

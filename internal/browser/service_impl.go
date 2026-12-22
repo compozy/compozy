@@ -64,8 +64,8 @@ type liveTab struct {
 	finishRead              uint64
 	finishPending           bool
 	creatorArchived         bool
-	stopOnce                sync.Once
-	stopErr, driverCloseErr error
+	stopOnce, pageOnce      sync.Once
+	pageErr, driverCloseErr error
 	agents                  map[string]*agentActivity
 	incarnation             uint64
 	switchSource            uint64
@@ -251,35 +251,49 @@ func (m *Manager) lookup(ctx context.Context, a Actor, id string) (*liveTab, err
 }
 
 func (t *liveTab) stop(ctx context.Context) error {
+	return errors.Join(t.stopPage(ctx), t.stopLeasedDriver(ctx))
+}
+
+func (t *liveTab) stopLeasedDriver(ctx context.Context) error {
 	t.stopOnce.Do(func() {
 		if t.lease != nil {
 			defer t.lease.Release(t.pageKey())
 		}
-		t.stopErr = t.stopDriver(ctx)
+		t.driverCloseErr = t.closeDriver(ctx)
 	})
-	return t.stopErr
+	return t.driverCloseErr
 }
 
+// Runtime switches transfer the lease before they stop the old driver.
 func (t *liveTab) stopDriver(ctx context.Context) error {
-	t.stopActivity()
-	if t.cancel != nil {
-		t.cancel()
-		t.workers.Wait()
-	}
-	var err error
-	if t.hub != nil {
-		err = t.hub.Close(ctx)
-	}
-	if t.control != nil {
-		t.control.Close()
-	}
-	err = errors.Join(err, t.closeMedia())
-	if t.driver != nil {
-		t.driverCloseErr = t.driver.Close(ctx)
-		err = errors.Join(err, t.driverCloseErr)
-	}
+	return errors.Join(t.stopPage(ctx), t.closeDriver(ctx))
+}
 
-	return err
+func (t *liveTab) closeDriver(ctx context.Context) error {
+	if t.driver == nil {
+		return nil
+	}
+	return t.driver.Close(ctx)
+}
+
+// Stop producers before revoking private media. Close and sleep can race
+// with each other, but neither may return with a live download reader.
+func (t *liveTab) stopPage(ctx context.Context) error {
+	t.pageOnce.Do(func() {
+		t.stopActivity()
+		if t.cancel != nil {
+			t.cancel()
+			t.workers.Wait()
+		}
+		if t.hub != nil {
+			t.pageErr = t.hub.Close(ctx)
+		}
+		if t.control != nil {
+			t.control.Close()
+		}
+		t.pageErr = errors.Join(t.pageErr, t.closeMedia())
+	})
+	return t.pageErr
 }
 
 func (m *Manager) SetControl(ctx context.Context, a Actor, id string, action ControlAction) (ControlState, error) {
