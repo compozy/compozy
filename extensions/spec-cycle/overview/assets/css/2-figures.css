@@ -59,7 +59,7 @@
   display: inline-block;
   width: 1em;
   height: 1em;
-  margin-right: 6px;
+  margin-inline-end: 6px;
   vertical-align: -0.14em;
 }
 .strip li.no > p .i {
@@ -183,7 +183,7 @@
   table-layout: fixed;
 }
 .shift th {
-  text-align: left;
+  text-align: start;
   font-weight: 660;
   font-size: 16px;
   padding: 12px 20px;
@@ -333,7 +333,7 @@
   max-width: 50%;
   font-style: normal;
   font-weight: 560;
-  text-align: right;
+  text-align: end;
   text-wrap: balance;
   color: var(--ink2);
 }
@@ -403,13 +403,19 @@
 }
 .files .ln {
   display: flex;
+  flex: 1 1 0;
   gap: 8px;
   align-items: center;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
+/* A short status stays on one line. A long detail wraps inside the card. */
 .files > div > span:last-child:not(.ln) {
-  white-space: nowrap;
+  flex: 0 1 auto;
+  max-width: 60%;
   font-weight: 560;
+  text-align: end;
+  text-wrap: balance;
 }
 .files .i {
   width: 15px;
@@ -470,6 +476,6 @@
 }
 .stale ul {
   margin: 8px 0 0;
-  padding-left: 20px;
+  padding-inline-start: 20px;
   font-size: 15.5px;
 }

@@ -90,7 +90,7 @@ func newStrip(strip *Strip) *stripView {
 	//nolint:gosec // Built from numbers only.
 	v := &stripView{Columns: template.CSS(fmt.Sprintf("--n:%d;--fit:%dpx;--tw:%s", n, fit, cssNumber(title)))}
 	cut := 0
-	if strip.Marker != nil && strip.Marker.After >= 1 && strip.Marker.After < n {
+	if strip.Marker != nil && strip.Marker.After >= 1 && strip.Marker.After <= n {
 		cut = strip.Marker.After
 		v.Marker = strip.Marker
 		v.MarkerPos = cut

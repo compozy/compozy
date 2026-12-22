@@ -21,51 +21,63 @@
   color: var(--ink2);
 }
 .rng {
-  position: relative;
-  padding: 30px 0 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "val val"
+    "bar bar"
+    "min max";
+  column-gap: 16px;
   font-size: 14px;
-  line-height: 1;
+  line-height: 1.2;
   color: var(--ink3);
 }
 .rng::before {
   content: "";
-  display: block;
+  grid-area: bar;
+  align-self: center;
   height: 6px;
   border-radius: 3px;
   background: linear-gradient(90deg, var(--blue) var(--p), var(--line) var(--p));
 }
 .rng::after {
   content: "";
-  position: absolute;
-  left: var(--p);
-  top: 33px;
+  grid-area: bar;
+  align-self: center;
+  justify-self: start;
+  margin-left: var(--p);
   width: 18px;
   height: 18px;
+  box-sizing: border-box;
   border-radius: 50%;
   background: var(--blue);
   border: 3px solid #fff;
   box-shadow: 0 0 0 1px var(--blue-line);
-  transform: translate(-50%, -50%);
+  transform: translateX(-50%);
 }
+/* The value label follows the point but stays inside the gauge. A long label wraps. */
 .rng b {
-  position: absolute;
+  grid-area: val;
+  justify-self: start;
+  position: relative;
   left: var(--p);
-  top: 0;
+  max-width: 100%;
+  margin-bottom: 5px;
   transform: translateX(calc(var(--p) * -1));
   color: var(--ink);
   font-size: 16px;
   font-weight: 660;
-  white-space: nowrap;
+  text-wrap: balance;
 }
 .rng small {
-  position: absolute;
-  bottom: 0;
-  left: 0;
+  grid-area: min;
+  margin-top: 2px;
   font-size: 14px;
 }
 .rng small:last-child {
-  left: auto;
-  right: 0;
+  grid-area: max;
+  justify-self: end;
+  text-align: end;
 }
 .val b {
   font-size: 20px;
@@ -217,7 +229,7 @@
 .dec .adr {
   font: 400 13.5px/1.4 var(--mono);
   color: var(--ink2);
-  margin-left: 6px;
+  margin-inline-start: 6px;
 }
 .dec a.adr {
   color: var(--blue);
@@ -275,7 +287,7 @@
 }
 .adrs small {
   max-width: 18em;
-  text-align: right;
+  text-align: end;
   color: var(--ink3);
   font-size: 14px;
 }

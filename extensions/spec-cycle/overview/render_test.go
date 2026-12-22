@@ -264,11 +264,13 @@ func TestKnownIcon(t *testing.T) {
 	})
 	t.Run("Should reject a nil page or catalog", func(t *testing.T) {
 		t.Parallel()
-		if err := overview.Render(&bytes.Buffer{}, messages(), nil); err == nil {
-			t.Fatal("Render with a nil page error = nil")
+		err := overview.Render(&bytes.Buffer{}, messages(), nil)
+		if err == nil || err.Error() != "overview: render: nil page" {
+			t.Fatalf("Render with a nil page error = %v, want overview: render: nil page", err)
 		}
-		if err := overview.Render(&bytes.Buffer{}, nil, &overview.Page{}); err == nil {
-			t.Fatal("Render with nil messages error = nil")
+		err = overview.Render(&bytes.Buffer{}, nil, &overview.Page{})
+		if err == nil || err.Error() != "overview: render: nil messages" {
+			t.Fatalf("Render with nil messages error = %v, want overview: render: nil messages", err)
 		}
 	})
 }
@@ -279,14 +281,20 @@ func TestRenderDelivery(t *testing.T) {
 		t.Parallel()
 		page := samplePage("en")
 		page.Facts.Tests = overview.TestCount{Unit: 4}
-		page.Facts.Unlinked = 1
 		page.Facts.Slices = []overview.Slice{
-			{ID: "S1", Label: "First", Wave: 1, TestsKnown: true, Tests: overview.TestCount{Unit: 2}},
+			{ID: "S1", Label: "First", Wave: 1, TestsKnown: true, Tests: overview.TestCount{Unit: 3}},
 			{ID: "S2", Label: "Second", Wave: 1, TestsKnown: true, Tests: overview.TestCount{Unit: 2}},
 		}
 		out := render(t, page)
-		if !strings.Contains(out, "4 tests in total.") || !strings.Contains(out, "1 test is not in a slice.") {
-			t.Error("the road total must be the unique count of the test document")
+		if !strings.Contains(out, "4 tests in total.") || strings.Contains(out, "5 tests in total.") {
+			t.Error("the road total must be the unique count of the test document, not the slice sum")
+		}
+		if strings.Contains(out, "not in a slice") {
+			t.Error("the road names unlinked tests when there are none")
+		}
+		page.Facts.Unlinked = 1
+		if out := render(t, page); !strings.Contains(out, "1 test is not in a slice.") {
+			t.Error("the road must say how many tests have no slice")
 		}
 	})
 	t.Run("Should group slices by wave and keep the plan order inside a wave", func(t *testing.T) {
@@ -378,6 +386,21 @@ func TestRenderBlocks(t *testing.T) {
 		page.Facts.ADRs = nil
 		if out := render(t, page); strings.Contains(out, `class="adrs"`) || strings.Contains(out, "Decision records") {
 			t.Error("a decisions block without ADRs must render nothing")
+		}
+	})
+	t.Run("Should draw a marker after the last item with its text and arrow", func(t *testing.T) {
+		t.Parallel()
+		page := samplePage("en")
+		page.Lead = []overview.Block{{Strip: &overview.Strip{
+			Items:  []overview.StripItem{{Label: "Before"}, {Label: "After"}},
+			Marker: &overview.StripMarker{After: 2, Text: "The chat continues here"},
+			Arrow:  &overview.StripArrow{From: 1, Text: "Go back"},
+		}}}
+		out := render(t, page)
+		for _, want := range []string{"The chat continues here", "Go back", `class="arc`} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output does not contain %q", want)
+			}
 		}
 	})
 	t.Run("Should show authored limit labels instead of the base numbers", func(t *testing.T) {
