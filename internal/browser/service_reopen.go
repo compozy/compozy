@@ -33,7 +33,6 @@ type closedCatalog struct {
 func (m *Manager) closedCatalog(ctx context.Context, a Actor, db *workspacedb.DB) (closedCatalog, error) {
 	c := closedCatalog{
 		groups: make(groupHistory),
-		limit:  make(map[string]bool),
 		cutoff: time.Now().Add(-reopenWindow).UnixMilli(),
 	}
 	rows, err := db.ListBrowserTabs(ctx, a.ProfileID)
@@ -57,15 +56,7 @@ func (m *Manager) closedCatalog(ctx context.Context, a Actor, db *workspacedb.DB
 			found[home] = true
 		}
 	}
-	slices.SortFunc(c.rows, func(x, y workspacedb.BrowserTab) int {
-		return cmp.Or(cmp.Compare(y.ClosedAt.Int64, x.ClosedAt.Int64), cmp.Compare(y.ID, x.ID))
-	})
-	counts := map[string]int{}
-	for _, row := range c.rows {
-		home := row.HomeSessionID.String
-		counts[home]++
-		c.limit[row.ID] = counts[home] > reopenLimit
-	}
+	c.rankByHome()
 	if catalog := m.cfg.Runtime.Catalog; catalog != nil {
 		profiles, err := catalog.ListBrowserProfiles(ctx, a.ProfileID)
 		if err != nil {
@@ -86,6 +77,21 @@ func (m *Manager) closedCatalog(ctx context.Context, a Actor, db *workspacedb.DB
 		}
 	}
 	return c, nil
+}
+
+func (c *closedCatalog) rankByHome() {
+	c.limit = make(map[string]bool)
+	slices.SortFunc(c.rows, func(x, y workspacedb.BrowserTab) int {
+		return cmp.Or(cmp.Compare(y.ClosedAt.Int64, x.ClosedAt.Int64), cmp.Compare(y.ID, x.ID))
+	})
+	counts := map[string]int{}
+	for _, row := range c.rows {
+		home := row.HomeSessionID.String
+		counts[home]++
+		if counts[home] > reopenLimit {
+			c.limit[row.ID] = true
+		}
+	}
 }
 
 func (c closedCatalog) eligibility(a Actor, r workspacedb.BrowserTab) error {
@@ -142,7 +148,7 @@ func (m *Manager) Reopen(ctx context.Context, a Actor, id string, r ReopenReques
 		return TabSnapshot{}, invalidAction()
 	}
 	if m.cfg.Database == nil {
-		if m.wasClosed(a, id) {
+		if a.Kind != ActorApp && m.wasClosed(a, id) {
 			return TabSnapshot{}, cannotReopen("private tab")
 		}
 		return TabSnapshot{}, missingTab()
@@ -181,7 +187,7 @@ func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r Reop
 		}
 		row, err := catalog.selectTab(a, id, r.SessionID)
 		if err != nil {
-			if errors.Is(err, missingTab()) && id != "" && m.wasClosed(a, id) {
+			if id != "" && a.Kind != ActorApp && errors.Is(err, missingTab()) && m.wasClosed(a, id) {
 				return TabSnapshot{}, cannotReopen("private tab")
 			}
 			return TabSnapshot{}, err
