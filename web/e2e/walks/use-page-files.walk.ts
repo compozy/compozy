@@ -393,7 +393,11 @@ test("Links in the background", async ({ appPage, runtime, walk }) => {
 });
 
 test("Copy of one word", async ({ appPage, runtime, walk }) => {
-  site.serve("/order", browserRowPage(blue, `<p>Order confirmed today</p>`));
+  // The line fills its row, so a click in the middle of the row is on the middle word.
+  site.serve(
+    "/order",
+    browserRowPage(blue, `<p style="line-height:20vh">Order confirmed today</p>`)
+  );
   const workspaceId = await openProject(appPage, runtime);
   const tabId = await browserClient(runtime, workspaceId).open(site.url("/order"));
   const browser = await showPage(appPage, runtime, tabId);
@@ -401,7 +405,15 @@ test("Copy of one word", async ({ appPage, runtime, walk }) => {
     origin: new URL(runtime.url("/")).origin,
   });
 
-  // The word in the middle of the paragraph is at the center of its row.
+  // The first click takes control, and the page accepts no key until the client knows that.
+  const page = await browserPageOnScreen(browser, blue);
+  const driving = appPage.waitForResponse(async response => {
+    if (!new URL(response.url()).pathname.endsWith(`/browsers/${tabId}`)) return false;
+    const tab = (await response.json()) as { viewer?: { driving: boolean } };
+    return tab.viewer?.driving === true;
+  });
+  await clickBrowserRow(page, 3);
+  await driving;
   await clickBrowserRow(await browserPageOnScreen(browser, blue), 0, { clickCount: 2 });
   await appPage.keyboard.press("ControlOrMeta+c");
   await walk.observe(
