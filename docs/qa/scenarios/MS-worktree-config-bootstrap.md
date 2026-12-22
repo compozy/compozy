@@ -70,8 +70,8 @@ per-run worktrees retain their run attribution.
 
 ## Shared child checkout key
 
-QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): not walked. No result is recorded. The status is reset to
-`untested` for this section. The deferred matrix above also remains outstanding.
+QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): steps 1 to 8 passed on 2026-12-21.
+The front matter stays `untested`, because the deferred matrix above remains outstanding.
 
 1. With no config entry, run `compozy config get worktrees.clone_child_checkouts`. Expect `true`.
 2. Add an `own` Swarm member. Expect the log event `worktree child checkout ready` with `method=clone` on APFS.
@@ -84,3 +84,27 @@ QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): not walked. No result is r
 7. Create a worktree with `compozy worktree create`, with the key on and then off. Expect no child checkout event.
 8. Unset the key in every scope. Verify that no config file contains it. With an isolated copy of the home,
    start the previous release and expect it to load the config. Add the key and expect that release to reject the file.
+
+### Result 2026-12-21
+
+The full walk ran at head `2be88ee4d`. One short check ran at head `efafb2ffd`, which adds the check for
+colliding index paths. Setup: macOS 27.2.1, Git 2.56.1, one APFS volume and an isolated lab. The sessions used a
+mock ACP provider, not a live one. The repository had 30,011 index entries: 30,000 regular files, 10 symlinks and
+1 gitlink, with about 1,045 MB of content.
+
+| Step | Head | Result | Evidence |
+| --- | --- | --- | --- |
+| 1 | `2be88ee4d` | pass | The value was `true`. |
+| 2 | `2be88ee4d`, `efafb2ffd` | pass | The event had `method=clone` at both heads. |
+| 3 | `2be88ee4d` | pass | The record had `lifecycle: live`, `applied: true` and `restart_required: false`. The daemon PID and the existing checkouts did not change. |
+| 4 | `2be88ee4d` | pass | The event had `method=git` and `reason=disabled`. The checkout was complete. |
+| 5 | `2be88ee4d` | pass | The native tools gave the same value and the workspace scope. |
+| 6 | `2be88ee4d` | pass | The error for the file named `worktrees.clone_child_checkouts`. |
+| 7 | `2be88ee4d` | pass | Both worktrees were ready and clean. The count of child checkout events stayed at 31. |
+| 8 | `2be88ee4d` | pass | No config file contained the key. Release 0.8.14 started on a copy of the home and reached `ready`. With the key, it refused to start and named `worktrees.clone_child_checkouts` as an unknown key. |
+
+- In step 6, `compozy config set` with the value `yes` also fails. Its error is `parse bool value "yes"` and does not
+  name the key.
+- In step 6, `compozy config reload` returned `applied: true` while the workspace file was invalid. It reported only
+  the user config.
+- In step 8, the copy did not contain the worktrees or the checkpoint store.

@@ -101,8 +101,9 @@ under each literal root; staging must not create a decoded or Unicode-normalized
 
 ## Interrupted shared child checkout
 
-QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): not walked. No result is recorded. The status is reset to
-`untested` for this section only. Earlier evidence stays valid for the earlier legs.
+QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): steps 1 to 4 passed on 2026-12-21.
+The front matter stays `untested`, because this walk did not repeat the other legs. Earlier evidence stays valid for
+those legs.
 
 Use macOS with APFS, an isolated lab and a repository with at least 25,000 tracked files.
 
@@ -113,3 +114,17 @@ Use macOS with APFS, an isolated lab and a repository with at least 25,000 track
    Expect the record to be `failed`. Expect the lead's checkout, status and other worktrees to be unchanged.
 4. Add the member with a new name and a new `request_id`. Expect a complete checkout with an empty Git status.
    A retry with the original `request_id` is outside this walk. Issue #2430 tracks that refusal.
+
+### Result 2026-12-21
+
+This walk ran at head `2be88ee4d`. The later check at `efafb2ffd` did not repeat it. Setup: macOS 27.2.1, Git 2.56.1,
+one APFS volume, an isolated lab and a mock ACP provider. The repository had 30,011 index entries.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 1 | pass | The walk recorded the registrations, the branches and the lead status before each add. |
+| 2 | pass | Two adds were interrupted with `SIGKILL`, and both showed `locked initializing`. After 1.07 s the checkout had directories and one file. After 4.88 s it had 15,432 of 30,001 files. |
+| 3 | pass | Both times, the partial checkout, its registration and its branch were gone after the restart. The record was `failed` in phase `checkout`. The lead status, the other registrations and the other branches did not change. No probe directory remained. |
+| 4 | pass | Both new members had `method=clone`, 29,999 cloned files, one Git file and an empty status. `duration_ms` was 11034 and 7363. The daemon deleted older checkouts at the same time, so do not use these times. |
+
+Existing behavior outside this change: the interrupted member stays in the Swarm roster as `adding` after the restart.
