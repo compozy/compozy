@@ -14,7 +14,7 @@ import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixture
 import { expect } from "./walk";
 
 const execFileAsync = promisify(execFile);
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
 /** The part of a tab that the walks compare. */
 export interface WireTab {

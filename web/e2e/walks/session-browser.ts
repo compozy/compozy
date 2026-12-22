@@ -4,7 +4,9 @@ import { promisify } from "node:util";
 import type { Locator, Page } from "@playwright/test";
 
 import type { BrowserRuntime } from "../fixtures/runtime";
+import { buildLaunchRuntimeEnv } from "../fixtures/runtime-helpers";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
+import { repoRoot } from "./browser-steps";
 
 const execFileAsync = promisify(execFile);
 
@@ -66,11 +68,12 @@ export async function openOperatorTab(
 export async function runCompozy<T>(runtime: BrowserRuntime, ...args: string[]): Promise<T> {
   if (!runtime.paths) throw new Error("A Browser walk requires a launch-mode runtime.");
   const { stdout } = await execFileAsync(runtime.paths.cliShim, args, {
-    env: {
+    // Without this environment, a daemon that starts here serves the Web of its embedded release.
+    env: buildLaunchRuntimeEnv(repoRoot, {
       ...process.env,
       COMPOZY_HOME: runtime.paths.homeDir,
       HOME: runtime.paths.operatorHomeDir,
-    },
+    }),
     maxBuffer: 10 * 1024 * 1024,
     // The process limit, as in the restart suites. It is not a limit of an observation.
     timeout: 90_000,

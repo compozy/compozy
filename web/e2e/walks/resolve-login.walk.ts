@@ -626,6 +626,9 @@ test("single request", async ({ appPage, runtime, walk }) => {
     appPage,
     async () => {
       await expect(signInCard(restarted, session, site)).toHaveCount(0);
+      // The strip proves that the page is in view, so an absent request means that it ended.
+      await expect(browserStripTab(browser, tabId)).toBeVisible();
+      await expect(banner).toHaveCount(0);
       const { control } = await browserTab(runtime, workspaceId, tabId);
       expect(control.login_req_id ?? "").toBe("");
       await expect(needsYou).toBeVisible();
