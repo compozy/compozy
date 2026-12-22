@@ -5,7 +5,7 @@ title: Close a browser page with one action and reopen it
 persona: Marina
 journey: J-integrated-browser
 expected: One action closes a page for good, with no question. A close that fails returns the page and offers Retry. The reopen shortcut returns the same page.
-entry_points: Browser window, Browser Start, keyboard
+entry_points: Browser window, tab strip, Browser Start, keyboard
 qa_status: pending
 bug_ids:
 fix_status:
@@ -16,7 +16,7 @@ last_report:
 overlaps: BR-browser-restore-window
 ---
 
-Integrated Browser · US-009, US-010 · E2E-005
+Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
 
 **Close**
 
@@ -68,3 +68,16 @@ Integrated Browser · US-009, US-010 · E2E-005
 31. Close a private page and press the shortcut. Verify that the next persistent page returns.
 32. Press the shortcut when the Browser has no page to return. Verify that nothing changes.
 33. Repeat steps 2, 19 and 26 on a Remote Computer and with a page in the desktop app.
+
+**Tab strip**
+
+34. Open three pages. Close the active page with **Close tab** (×) in its tab. Verify that the next page shows at once, with no dialog.
+35. Point to a tab that is not active and select its ×. Verify that the page on screen does not change.
+36. Click a tab that is not active with the middle button. Verify that only that page closes.
+37. Pin a page and click it with the middle button. Verify that it stays. Select **Close** in its menu and verify that it closes.
+38. Let two subagents open two pages each. Collapse one group with its name. Verify that it shows its name and its number of tabs, and that it stays collapsed after a reload.
+39. Select **Close group** in the menu of the collapsed group. Verify that its two pages close and that the other tabs stay.
+40. Press Command+Shift+T or Control+Shift+T. Verify that the last page of that group returns to its group, in the same color.
+41. Return 500 for one page of a group and close the group. Verify that only this page returns to the group. Verify the message below the address bar.
+42. Close all pages from the strip. Verify that Start shows and that the address field has the focus.
+43. Open a read-only view. Verify that no tab has × and that **Close group** is disabled.
