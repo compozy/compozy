@@ -10,7 +10,6 @@ import (
 	"maps"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
@@ -46,7 +45,7 @@ type relayPage struct {
 }
 
 type browserRelayBinding struct {
-	opening    atomic.Bool
+	pageOpens  []relayPageRequest // Guarded by browserRelaySession.mu, active request first.
 	unloadMu   sync.Mutex
 	unload     *unloadRequest
 	tab        browser.DesktopTab
