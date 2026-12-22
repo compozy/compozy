@@ -460,7 +460,11 @@ export class GuestDriver {
       params?.worldName === "compozy.page"
     )
       this.#pageScript = params;
-    if (clearMetrics) this.#reportSize();
+    if (clearMetrics) {
+      // Another client can set its own size for the page. The daemon needs the size of this guest.
+      this.#size = "";
+      this.#reportSize();
+    }
     if (method === "Input.dispatchKeyEvent" && params) {
       const key = String(params.code ?? params.key);
       if (params.type === "keyUp") this.#keys.delete(key);

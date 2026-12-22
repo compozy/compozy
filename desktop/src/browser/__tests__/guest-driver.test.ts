@@ -581,6 +581,14 @@ it.each([1, 2])("keeps the guest at native DPR %i and reports layout pixels", as
     "Page.getLayoutMetrics",
   ]);
   expect(emit).toHaveBeenLastCalledWith("viewer_size", { width: 960, height: 640 });
+
+  // A web client that shows the same page gives its own size to the daemon.
+  const reported = Promise.withResolvers<unknown>();
+  emit.mockImplementation((event: string, size: unknown) => {
+    if (event === "viewer_size") reported.resolve(size);
+  });
+  await driver.call({ ...command, method: "Emulation.clearDeviceMetricsOverride", params: {} });
+  expect(await reported.promise).toEqual({ width: 960, height: 640 });
 });
 
 it("reports the first input and the first text of a document at once, then once per second", async () => {
