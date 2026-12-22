@@ -5429,6 +5429,13 @@ func addShellSettingsSchemaFields(t *testing.T, baseline map[string]any) {
 		sessionProperties["computers"] = map[string]any{
 			"type": "string", "nullable": true, "enum": []any{"together", "separate"},
 		}
+		// #2471: the session list's always-on placement.
+		if _, exists := sessionProperties["always_on"]; exists {
+			t.Fatal("approved always-on placement addition: always_on already exists in the historical baseline")
+		}
+		sessionProperties["always_on"] = map[string]any{
+			"type": "string", "nullable": true, "enum": []any{"inline", "strip", "drawer"},
+		}
 	}
 }
 

@@ -277,8 +277,11 @@ func TestSessionCatalogInstanceThreads(t *testing.T) {
 	nest("sess-fork", main.MainSessionID, 1, store.LineageKindFork)
 	nest("sess-fork-child", "sess-fork", 2, store.LineageKindProvenance)
 
-	thread := []string{main.MainSessionID, "sess-child", "sess-child-continued", "sess-subagent"}
-	operator := []string{"sess-fork", "sess-fork-child", "sess-ordinary"}
+	// Membership is the invariant, so pages and expectations compare as sorted sets.
+	thread := slices.Sorted(slices.Values([]string{
+		main.MainSessionID, "sess-child", "sess-child-continued", "sess-subagent",
+	}))
+	operator := slices.Sorted(slices.Values([]string{"sess-fork", "sess-fork-child", "sess-ordinary"}))
 	everything := slices.Sorted(slices.Values(append(slices.Clone(thread), operator...)))
 	ids := func(page *contract.SessionCatalogResponse) []string {
 		out := make([]string, 0, len(page.Sessions))
