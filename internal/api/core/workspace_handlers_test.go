@@ -315,7 +315,10 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 		t.Parallel()
 		fixture, workspace, _, _, _, _, _, _ := setup(t)
 		request := testutil.NewRequest(
-			t, http.MethodGet, "/workspaces/"+workspace.ID+"?registration_only=false&include_sessions=true", http.NoBody,
+			t,
+			http.MethodGet,
+			"/workspaces/"+workspace.ID+"?registration_only=false&include_sessions=true",
+			http.NoBody,
 		).WithContext(testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions))
 		response := httptest.NewRecorder()
 		fixture.Engine.ServeHTTP(response, request)
