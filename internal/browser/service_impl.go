@@ -38,6 +38,7 @@ type ServiceConfig struct {
 
 type Manager struct {
 	nextPage         atomic.Uint64
+	catalog          catalogStream
 	recentlyClosed   []closedTab
 	cleanup          sync.WaitGroup
 	cfg              ServiceConfig
