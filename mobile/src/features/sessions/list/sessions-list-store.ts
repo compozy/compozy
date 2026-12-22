@@ -2,9 +2,11 @@ import { AppState } from "react-native";
 
 import { isSuspended } from "@/data/api-error";
 import { toCachedSummary } from "@/data/session-summary";
+import type { SessionLabelCatalog } from "@/data/session-actions";
 import type {
   CachedSessionList,
   SessionListPage,
+  SessionProjectOption,
   SessionsApi,
   SessionSummary,
   StreamHandle,
@@ -17,6 +19,8 @@ import {
   type ComputerListAccess,
   type SessionsListState,
 } from "./session-list-model";
+import type { ThreadOrder } from "./session-order";
+import { DEFAULT_VIEW, listOrderOn } from "./session-view";
 
 /** US-012.AC-2: a change shows within 5 seconds, also while the change stream is down. */
 export const SESSIONS_FALLBACK_POLL_MS = 4_000;
@@ -42,6 +46,12 @@ interface ComputerEntry {
   /** Pages on the screen. A refresh reads all of them again, so no row is lost between pages. */
   pages: number;
   nextCursor: string | null;
+  labelCatalog: SessionLabelCatalog | null;
+  /** Reads of the label catalog that started. Only the last one can change it. */
+  labelReads: number;
+  projects: readonly SessionProjectOption[];
+  /** More sessions need the user or work now than one page has. */
+  moreActive: boolean;
   /** The computer answered or failed at least once. */
   settled: boolean;
   failed: boolean;
@@ -66,6 +76,7 @@ const FIRST: SessionsListSnapshot = { list: { status: "loading" }, loadingMore: 
 export class SessionsListStore {
   private snapshot = FIRST;
   private computers: ComputersListState = { status: "loading" };
+  private order: ThreadOrder = DEFAULT_VIEW;
   private readonly entries = new Map<string, ComputerEntry>();
   private readonly listeners = new Set<() => void>();
   private cached: Map<string, CachedSessionList> | null = null;
@@ -91,6 +102,16 @@ export class SessionsListStore {
   setComputers = (computers: ComputersListState) => {
     this.computers = computers;
     if (this.stopListening) this.syncComputers();
+  };
+
+  /** Reads the pages in another order. The old rows stay until the first page of it arrives. */
+  setOrder = ({ sort, labelSort }: ThreadOrder) => {
+    if (sort === this.order.sort && labelSort === this.order.labelSort) return;
+    this.order = { sort, labelSort };
+    for (const entry of this.entries.values()) {
+      entry.pages = 1;
+      void this.load(entry);
+    }
   };
 
   /** Reads every online computer again. */
@@ -196,6 +217,7 @@ export class SessionsListStore {
     if (!cached || entry.savedAt) return;
     entry.sessions = cached.sessions;
     entry.savedAt = cached.savedAt;
+    entry.labelCatalog ??= cached.labelCatalog ?? null;
   }
 
   private syncComputers() {
@@ -229,6 +251,10 @@ export class SessionsListStore {
       savedAt: null,
       pages: 1,
       nextCursor: null,
+      labelCatalog: null,
+      labelReads: 0,
+      projects: [],
+      moreActive: false,
       settled: false,
       failed: false,
       loading: null,
@@ -296,7 +322,17 @@ export class SessionsListStore {
     return entry.loading;
   }
 
+  /** A failed read keeps the old catalog. The next page of the list asks for it again. */
+  private async readLabels(entry: ComputerEntry): Promise<void> {
+    entry.labelReads += 1;
+    const read = entry.labelReads;
+    const catalog = await this.api.labelCatalog(entry.id).catch(() => null);
+    // A later read has a newer catalog, also when this one answers last.
+    if (catalog && entry.labelReads === read) entry.labelCatalog = catalog;
+  }
+
   private async read(entry: ComputerEntry): Promise<void> {
+    const { order } = this;
     const rows = new Map<string, SessionSummary>();
     const ancestors = new Map<string, SessionSummary>();
     const keep = (page: SessionListPage) => {
@@ -304,15 +340,37 @@ export class SessionsListStore {
       for (const session of page.ancestors ?? []) ancestors.set(session.id, session);
     };
     let cursor: string | null = null;
+    let moreActive = false;
     try {
+      // The label that sorts the pages has another ID on each computer. A failed read can mean that
+      // the computer no longer has the group, so the next one asks for the groups again.
+      if (order.labelSort !== null && (!entry.labelCatalog || entry.failed)) {
+        await this.readLabels(entry);
+      }
+      const listOrder = listOrderOn(entry.labelCatalog, order);
+      const pages: SessionListPage[] = [];
       for (let page = 0; page < entry.pages; page += 1) {
-        const result = await this.api.list(entry.id, { cursor });
-        keep(result);
+        const result = await this.api.list(entry.id, { cursor, order: listOrder });
+        pages.push(result);
         cursor = result.nextCursor;
         if (!cursor) break;
       }
-      // A pinned session can be older than the pages on the screen.
-      if (cursor) keep(await this.api.list(entry.id, { pinned: true }));
+      let first: SessionListPage[] = [];
+      let last: SessionListPage[] = [];
+      if (cursor) {
+        // A session that is pinned, needs the user, or works can be past the pages on the screen.
+        const [pinned, active] = await Promise.all([
+          this.api.list(entry.id, { pinned: true, order: { sort: "created" } }),
+          this.api.list(entry.id, { active: true }),
+        ]);
+        moreActive = active.nextCursor !== null;
+        // The cache keeps only the first rows, so the pinned ones go first. The answers of these reads
+        // are newer than the pages, so they also go last. A row keeps its first place.
+        first = [pinned, active];
+        last = [active, pinned];
+      }
+      for (const page of [...first, ...pages, ...last]) keep(page);
+      entry.projects = pages.at(-1)?.projects ?? entry.projects;
     } catch (error) {
       if (this.entries.get(entry.id) !== entry || isSuspended(error)) return;
       entry.failed = true;
@@ -322,30 +380,47 @@ export class SessionsListStore {
     }
     // The computer left the account, or the user signed out during the read.
     if (this.entries.get(entry.id) !== entry) return;
+    // The user chose another order during the read. `setOrder` already asked for the next one.
+    if (this.order !== order) return;
     entry.sessions = [...rows.values()];
     entry.ancestors = [...ancestors.values()];
     entry.nextCursor = cursor;
+    entry.moreActive = moreActive;
     entry.savedAt = new Date().toISOString();
     entry.failed = false;
     entry.settled = true;
     this.publish();
     this.saveCache();
+    void this.refreshLabels(entry);
+  }
+
+  /** The list does not tell when the label catalog changes. The rows do not wait for this read. */
+  private async refreshLabels(entry: ComputerEntry): Promise<void> {
+    const before = listOrderOn(entry.labelCatalog, this.order);
+    await this.readLabels(entry);
+    if (this.entries.get(entry.id) !== entry) return;
+    this.publish();
+    this.saveCache();
+    // The group that sorts the pages came, left, or has another ID.
+    const after = listOrderOn(entry.labelCatalog, this.order);
+    if (JSON.stringify(after) !== JSON.stringify(before)) void this.load(entry);
   }
 
   private saveCache() {
     this.cacheTimer ??= setTimeout(() => {
       this.cacheTimer = null;
-      const lists = [...this.entries.values()].flatMap(({ computer, access, sessions, savedAt }) =>
-        savedAt && access !== "none"
-          ? [
-              {
-                computer: computer.computer,
-                sessions: sessions.slice(0, CACHED_ROWS).map(toCachedSummary),
-                savedAt,
-              },
-            ]
-          : []
-      );
+      const lists = [...this.entries.values()].flatMap((entry): CachedSessionList[] => {
+        const { computer, access, sessions, savedAt, labelCatalog } = entry;
+        if (!savedAt || access === "none") return [];
+        return [
+          {
+            computer: computer.computer,
+            sessions: sessions.slice(0, CACHED_ROWS).map(toCachedSummary),
+            ...(labelCatalog ? { labelCatalog } : {}),
+            savedAt,
+          },
+        ];
+      });
       // The cache only serves the next offline launch. A failed write changes nothing now.
       this.api.writeCache(lists).catch(() => undefined);
     }, CACHE_DELAY_MS);
@@ -361,11 +436,19 @@ export class SessionsListStore {
     return {
       status: "ready",
       computers: shown.map(entry => {
-        const { computer, sessions, ancestors, access, failed, savedAt, nextCursor } = entry;
-        const live = access === "live" && !failed;
-        const loaded = savedAt !== null;
-        const cursor = live ? nextCursor : null;
-        return { computer, sessions, ancestors, live, loaded, nextCursor: cursor };
+        const { computer, sessions, ancestors, labelCatalog, projects, access, savedAt } = entry;
+        const live = access === "live" && !entry.failed;
+        return {
+          computer,
+          sessions,
+          ancestors,
+          labelCatalog,
+          projects,
+          live,
+          loaded: savedAt !== null,
+          nextCursor: live ? entry.nextCursor : null,
+          moreActive: live && entry.moreActive,
+        };
       }),
     };
   }

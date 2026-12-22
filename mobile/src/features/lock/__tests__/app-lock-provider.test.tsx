@@ -1,11 +1,17 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { AppState, Text, type AppStateStatus, type NativeEventSubscription } from "react-native";
+import {
+  AppState,
+  Platform,
+  Text,
+  type AppStateStatus,
+  type NativeEventSubscription,
+} from "react-native";
 
 import { DataSourceProvider } from "@/data/data-source-context";
 import { createFixtureDataSource } from "@/data/fixture-data-source";
 import type { BiometricCapability, BiometricResult } from "@/data/types";
 
-import { AppLockProvider } from "../app-lock-provider";
+import { AppLockProvider, ContentModal } from "../app-lock-provider";
 
 const LOCKED = "CompozyOS is locked";
 const listeners = new Set<(status: AppStateStatus) => void>();
@@ -32,6 +38,9 @@ async function renderLock(capability: BiometricCapability, ...results: Biometric
     <DataSourceProvider value={{ ...createFixtureDataSource(), biometrics }}>
       <AppLockProvider active>
         <Text>Sessions</Text>
+        <ContentModal>
+          <Text>Photo</Text>
+        </ContentModal>
       </AppLockProvider>
     </DataSourceProvider>
   );
@@ -84,6 +93,22 @@ describe("AppLockProvider", () => {
     await leaveFor(5);
     expect(await screen.findByText(LOCKED)).toBeOnTheScreen();
     expect(authenticate).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should hide a modal on Android while the cover or the lock screen shows", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    await renderLock("biometric", "success", "cancelled", "success");
+    expect(screen.getByText("Photo")).toBeOnTheScreen();
+
+    await moveTo("background");
+    expect(screen.queryByText("Photo")).toBeNull();
+    now += 5 * 60_000;
+    await moveTo("active");
+    expect(await screen.findByText(LOCKED)).toBeOnTheScreen();
+    expect(screen.queryByText("Photo")).toBeNull();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Unlock" }));
+    expect(screen.getByText("Photo")).toBeOnTheScreen();
   });
 
   it("Should offer the passcode after 3 failed attempts", async () => {

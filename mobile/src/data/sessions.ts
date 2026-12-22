@@ -10,7 +10,7 @@ import type {
 import type { AgentAppearance } from "@compozy/client-core/identity";
 
 import type { ComputerApiError } from "./api-error";
-import type { SessionActionsApi } from "./session-actions";
+import type { SessionActionsApi, SessionLabelCatalog } from "./session-actions";
 import type { SessionSummary } from "./session-summary";
 import type { AccountComputer } from "./types";
 
@@ -38,24 +38,63 @@ export interface SessionListPage {
   /** Parents of the listed sessions that are not on this page. They give the rows their thread. */
   ancestors?: SessionSummary[];
   nextCursor: string | null;
+  /** The projects of the computer, in the order of its project list. */
+  projects?: SessionProjectOption[];
+}
+
+/** The orders of the desktop list, without the manual one, which needs a drag on the desktop. */
+export const SESSION_SORTS = ["created", "name", "last_activity", "attention"] as const;
+
+export type SessionSort = (typeof SESSION_SORTS)[number];
+
+/** The order of the pages. `labelGroupId` sorts by the labels of that group, then the newest. */
+export type SessionListOrder = { sort: SessionSort } | { labelGroupId: string };
+
+/** The kinds of a session, as the computer names them. */
+export const SESSION_KINDS = ["root", "child", "subagent", "always_on"] as const;
+
+export type SessionKind = (typeof SESSION_KINDS)[number];
+
+export type FacetMatch = "is" | "is_not";
+
+/** `is` keeps the sessions with one of the values, and `is_not` drops them. */
+export interface FacetQuery<Value extends string = string> {
+  match: FacetMatch;
+  values: readonly Value[];
 }
 
 /** What a list read selects on the computer. Every given field must match. */
 export interface SessionListQuery {
   /** Part of a title, agent, provider, branch, or pull request number. */
   text?: string;
-  workspaceIds?: readonly string[];
+  /** Workspace IDs. */
+  projects?: FacetQuery;
+  kinds?: FacetQuery<SessionKind>;
+  agents?: FacetQuery;
+  /** `provider/model`, or `provider/*` for each model of a provider. */
+  models?: FacetQuery;
+  /** The labels of one group combine with OR, and the groups with AND. */
   labelIds?: readonly string[];
-  providers?: readonly string[];
+  excludedLabelIds?: readonly string[];
+  /** Groups that the session has no label of. */
+  withoutLabelGroupIds?: readonly string[];
+  /** Only the sessions without a label. */
+  unlabeled?: boolean;
+  /** Adds the sessions that an automation started. */
+  automation?: boolean;
 }
 
 export interface SessionListOptions {
   cursor?: string | null;
   limit?: number;
+  /** Without it, the sessions that need the user come first. */
+  order?: SessionListOrder;
   /** Reads only the sessions with an open permission request or question, subagents included. */
   waiting?: boolean;
   /** Reads only the pinned sessions. */
   pinned?: boolean;
+  /** Reads only the sessions that need the user or work now. */
+  active?: boolean;
   query?: SessionListQuery;
 }
 
@@ -64,6 +103,8 @@ export interface CachedSessionList {
   /** The last record of the account, so the rows also show while the cloud does not answer. */
   computer: AccountComputer;
   sessions: SessionSummary[];
+  /** The label groups, for a list that sorts or groups by one. */
+  labelCatalog?: SessionLabelCatalog;
   /** ISO time of the read. */
   savedAt: string;
 }
@@ -147,8 +188,8 @@ export interface StreamHandle {
  */
 export interface SessionsApi extends SessionActionsApi {
   /**
-   * One page of a computer's sessions: needs-you and working sessions first, then the newest.
-   * Automation runs stay out, as in the desktop list. A text search finds them.
+   * One page of a computer's sessions, in the order of `options.order`. Automation runs and
+   * subagents stay out, as in the desktop list. A text search finds them.
    */
   list(computerId: string, options?: SessionListOptions): Promise<SessionListPage>;
   /** Reports that some session of the computer changed. The event has no data: read the list again. */

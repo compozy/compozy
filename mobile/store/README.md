@@ -58,9 +58,9 @@ The owner completes these items. They are not in this repository.
 
 1. Fill every `{{placeholder}}` in [`review-notes.md`](review-notes.md) in App Store Connect and
    Play Console only. Do not commit credentials.
-2. Update the privacy policy at `/legal/privacy`. On 2026-12-21 it does not name Apple (sign-in,
-   push), Google push (FCM), RevenueCat, or the store purchase records. The store answers in
-   [`privacy/`](privacy/) must match the policy.
+2. Confirm that the live privacy policy at `/legal/privacy` names Apple (sign-in, push), Google push
+   (FCM), RevenueCat, and the store purchase records. The store answers in [`privacy/`](privacy/)
+   must match the policy.
 3. Confirm the export compliance answer. `mobile/app.config.ts` sets
    `ITSAppUsesNonExemptEncryption: false`, so App Store Connect does not ask the questions for each
    build. The app uses TLS, JWE (ECDH-ES + A256GCM) for push payloads, and Secure Enclave or Android

@@ -4,11 +4,14 @@ import { useState } from "react";
 
 import { agentMessage, fixtureTranscript, textPart, userMessage } from "@/data/fixture-transcripts";
 
+import { ComposerImageChip } from "../../composer/composer-image-chip";
+import { OutgoingMessage } from "../outgoing-message";
 import { transcriptRows } from "../transcript-model";
 import { TranscriptPart, type TranscriptView } from "../transcript-part";
 
 // Images draw with native views and gestures that Jest does not have. No message here has one.
 jest.mock("../attachment-thumbnail", () => ({ AttachmentThumbnail: () => null }));
+jest.mock("expo-image", () => ({ Image: "ExpoImage" }));
 
 const ANSWER = "Read `import.go`:\n\n- **Two** files changed.";
 const ROWS = transcriptRows(
@@ -85,5 +88,28 @@ describe("the actions of a message", () => {
 
     await screen.rerender(<Parts onFork={onFork} forkDisabled />);
     expect(screen.getByRole("button", { name: "Fork from here" })).toBeDisabled();
+  });
+});
+
+describe("the photos of a prompt", () => {
+  // Business Rule 35: the phone keeps no session content on disk outside its encrypted store.
+  it("stay out of the image cache on disk", async () => {
+    await render(
+      <>
+        <ComposerImageChip
+          image={{ id: "img_1", uri: "file:///photo-1.jpg", status: "ready" }}
+          onRemove={jest.fn()}
+          onRetry={jest.fn()}
+        />
+        <OutgoingMessage
+          prompt={{ id: "msg_3", text: "", images: ["file:///photo-2.jpg"], status: "sending" }}
+          onRetry={jest.fn()}
+        />
+      </>
+    );
+
+    const photos = screen.getAllByLabelText("Attached image");
+    expect(photos).toHaveLength(2);
+    for (const photo of photos) expect(photo).toHaveProp("cachePolicy", "none");
   });
 });

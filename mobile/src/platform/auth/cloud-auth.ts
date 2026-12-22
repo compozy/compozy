@@ -122,6 +122,12 @@ export function createCloudAuth(deps: CloudAuthDeps): AuthApi {
     // It makes no cloud call, so the app also opens offline (US-001.AC-4).
     async restore() {
       const native = await readNativeSession();
+      // The app can stop between the two parts of a sign-out. Native code deletes the credentials
+      // first, so a start without an account finishes the cleanup before another one signs in.
+      if (native && !native.signedIn) {
+        forget();
+        return null;
+      }
       const accountId = native?.accountId ?? native?.account?.id;
       if (!native?.signedIn || !native.deviceId || !accountId) return null;
       const account = storedAccount(accountId) ?? native.account ?? {};

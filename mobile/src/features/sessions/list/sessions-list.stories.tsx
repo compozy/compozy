@@ -6,6 +6,7 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { SearchField } from "@/components/ui";
+import { fixtureLabelCatalog } from "@/data/fixture-session-details";
 import {
   fixtureHomeSessions,
   fixtureLabels,
@@ -19,14 +20,18 @@ import { FIXTURE_NOW, fixtureComputersByStatus, minutesAgo } from "@/data/fixtur
 import type { SessionSummary } from "@/data/sessions";
 import { TabScreenFrame } from "@/gallery/screen-frames";
 
+import { filterGroups } from "./session-filter-options";
 import {
   NO_FILTER,
-  filterGroups,
+  filteredComputers,
+  matchFilter,
   toggleFilter,
   type SessionListFilter,
 } from "./session-list-filter";
-import { CHILD_LIMIT, NO_FOLDS, toggleThread } from "./session-list-items";
+import { CHILD_LIMIT, DEFAULT_FOLDS, foldsAt, toggleFold } from "./session-list-items";
 import type { ComputerSessions } from "./session-list-model";
+import { viewChoices } from "./session-sections";
+import { DEFAULT_VIEW, type SessionView } from "./session-view";
 import { SessionsHeaderActions } from "./sessions-header-actions";
 import { SessionsList, type SessionsListProps } from "./sessions-list";
 
@@ -38,6 +43,7 @@ const studio: ComputerSessions = {
   live: true,
   loaded: true,
   nextCursor: null,
+  labelCatalog: fixtureLabelCatalog,
 };
 const home: ComputerSessions = {
   computer: fixtureComputersByStatus.offline,
@@ -48,10 +54,11 @@ const home: ComputerSessions = {
 };
 
 const ready = (...computers: ComputerSessions[]) => ({ status: "ready" as const, computers });
-const onComputer = ({ computer }: ComputerSessions): SessionListFilter => ({
-  ...NO_FILTER,
-  computer: [computer.computer.id],
-});
+const onComputer = ({ computer }: ComputerSessions): SessionListFilter =>
+  toggleFilter(NO_FILTER, "computer", computer.computer.id);
+
+/** Needs you, Working, and Recent of every computer. */
+const STATUS_VIEW: SessionView = { ...DEFAULT_VIEW, groupBy: "status", computers: "together" };
 
 /** The fixture sessions with a change to one of them. */
 const studioWith = (id: string, change: Partial<SessionSummary>): ComputerSessions => ({
@@ -77,23 +84,31 @@ const longSession = (id: string, change: Partial<SessionSummary>) =>
     ...change,
   });
 
-/** The filter, the search, and the folds change in the gallery. */
+/** The view, the filter, the search, and the folds change in the gallery. */
 function SessionsScreen(initial: SessionsListProps) {
   const locale = useLocale();
   const { state } = initial;
   const [filter, setFilter] = useState(initial.filter ?? NO_FILTER);
   const [search, setSearch] = useState(initial.search ?? "");
-  const clear = () => setFilter(NO_FILTER);
+  const [view, setView] = useState(initial.view ?? DEFAULT_VIEW);
+  const [folds, setFolds] = useState(initial.folds ?? foldsAt(view.folds));
+  const computers = state.status === "ready" ? state.computers : [];
   return (
     <TabScreenFrame
       title={shell.mobile_shell_sessions({}, { locale })}
       tab="sessions"
       actions={
         <SessionsHeaderActions
-          groups={state.status === "ready" ? filterGroups(state.computers, filter, locale) : []}
+          ready={computers.length > 0}
+          groups={filterGroups(computers, filter, locale)}
           filter={filter}
-          onToggleFilter={(facet, value) => setFilter(toggleFilter(filter, facet, value))}
-          onClearFilter={clear}
+          onFilterChange={setFilter}
+          view={view}
+          choices={viewChoices(filteredComputers(computers, filter), locale)}
+          onViewChange={change => {
+            setView({ ...view, ...change });
+            if (change.folds) setFolds(foldsAt(change.folds));
+          }}
           onNewSession={noop}
         />
       }
@@ -111,8 +126,10 @@ function SessionsScreen(initial: SessionsListProps) {
         {...initial}
         filter={filter}
         search={search}
-        onToggleFilter={(facet, value) => setFilter(toggleFilter(filter, facet, value))}
-        onClearFilter={clear}
+        view={view}
+        folds={folds}
+        onFilterChange={setFilter}
+        onFoldsChange={setFolds}
       />
     </TabScreenFrame>
   );
@@ -138,16 +155,35 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Two computers. The rows of the offline one keep their last known group. */
+/** The default view: the projects of each computer, the newest session first, threads folded. */
 export const TwoComputers: Story = {};
 
 export const OneComputer: Story = { args: { state: ready(studio) } };
+
+/** The sessions that need the user first, from every computer. */
+export const ByStatus: Story = { args: { view: STATUS_VIEW } };
+
+/** A session with two labels of the group shows under each one. */
+export const ByLabel: Story = {
+  args: { state: ready(studio), view: { ...DEFAULT_VIEW, labelGroup: "multiple:area" } },
+};
+
+export const WithoutGroups: Story = {
+  args: { view: { ...DEFAULT_VIEW, groupBy: "none", computers: "together" } },
+};
+
+/** Each folded group keeps its count and its strongest state. */
+export const EveryGroupFolded: Story = {
+  args: { view: { ...DEFAULT_VIEW, folds: "collapsed" } },
+};
+
+export const EveryThreadOpen: Story = { args: { view: { ...DEFAULT_VIEW, folds: "expanded" } } };
 
 export const Pinned: Story = {
   args: { state: ready(studioWith("ses_checkout", { pinned_at: minutesAgo(60) }), home) },
 };
 
-/** The folded parent takes the state of the child, and its section. */
+/** The folded parent takes the state of the child, and its place under "Needs you". */
 export const FoldedChildNeedsYou: Story = {
   args: {
     state: ready(
@@ -157,13 +193,14 @@ export const FoldedChildNeedsYou: Story = {
         pending_interactions: [{ ...fixtureQuestion, session_id: "ses_replay_early" }],
       })
     ),
-    initialFolds: toggleThread(NO_FOLDS, REPLAY),
+    view: STATUS_VIEW,
   },
 };
 
 /** The first six children, then "Show more". */
 export const ManyChildren: Story = {
   args: {
+    folds: toggleFold(DEFAULT_FOLDS, REPLAY, false),
     state: ready({
       ...studio,
       sessions: [
@@ -222,7 +259,20 @@ export const FilteredByOfflineComputer: Story = { args: { filter: onComputer(hom
 
 /** Two facets in use, one chip for each value. */
 export const FilteredByProjectAndLabel: Story = {
-  args: { filter: { ...NO_FILTER, project: ["storefront"], label: ["storefront", "release"] } },
+  args: {
+    filter: toggleFilter(
+      toggleFilter(NO_FILTER, "project", "storefront"),
+      "label:multiple:area",
+      "storefront"
+    ),
+  },
+};
+
+/** The chip says what the filter drops. */
+export const FilteredWithIsNot: Story = {
+  args: {
+    filter: matchFilter(toggleFilter(NO_FILTER, "project", "platform"), "project", "is_not"),
+  },
 };
 
 /** The search finds a child, so its thread opens. */
@@ -234,7 +284,9 @@ export const Searching: Story = { args: { search: "partner", searching: true } }
 export const NoMatch: Story = { args: { search: "invoice archive" } };
 
 export const NoMatchWithFilters: Story = {
-  args: { filter: { ...NO_FILTER, project: ["home-lab"], provider: ["cursor"] } },
+  args: {
+    filter: toggleFilter(toggleFilter(NO_FILTER, "project", "home-lab"), "model", "cursor/*"),
+  },
 };
 
 /** The account says that the computer is online, but its last read failed. */
@@ -242,6 +294,7 @@ export const LastReadFailed: Story = { args: { state: ready({ ...studio, live: f
 
 export const NothingNeedsYou: Story = {
   args: {
+    view: STATUS_VIEW,
     state: ready({
       ...studio,
       sessions: fixtureStudioSessions.filter(session => session.board_column === "done"),
