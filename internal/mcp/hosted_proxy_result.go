@@ -89,7 +89,7 @@ func finishHostedToolResult(
 		return nil, errors.New("mcp: hosted tool result is required")
 	}
 	converted.IsError = isError
-	if converted.StructuredContent == nil && result.Truncated {
+	if result.Truncated {
 		converted.StructuredContent = newHostedResultEnvelope(result)
 	}
 	if result.Trust != "" {
