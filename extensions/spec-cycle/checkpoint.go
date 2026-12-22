@@ -24,13 +24,18 @@ const (
 )
 
 var (
-	partID    = regexp.MustCompile(`^S[0-9]{1,10}$`)
-	sessionID = regexp.MustCompile(`^sess-[a-zA-Z0-9-]{1,80}$`)
+	planDependencyRange = regexp.MustCompile(`S([0-9]+)\s*[-–—]\s*S([0-9]+)`)
+	partID              = regexp.MustCompile(`^S[0-9]{1,10}$`)
+	sessionID           = regexp.MustCompile(`^sess-[a-zA-Z0-9-]{1,80}$`)
 )
 
 type partPlan struct {
 	ID, Layer, Title, Refs string
 	Dependencies           []string
+	Tests                  string
+	TestsKnown             bool
+	TestsPresent           bool
+	TestsUnknown           bool
 }
 
 type partRun struct {
@@ -70,7 +75,7 @@ func parsePlan(data string) ([]partPlan, bool) {
 		if !strings.HasPrefix(strings.TrimSpace(line), "|") {
 			continue
 		}
-		fields := splitFields(strings.Trim(strings.TrimSpace(line), "|"))
+		fields := splitPlanFields(strings.Trim(strings.TrimSpace(line), "|"))
 		if len(fields) != 0 && fields[0] == "Slice" {
 			header = fields
 			continue
@@ -87,30 +92,46 @@ func parsePlan(data string) ([]partPlan, bool) {
 			continue
 		}
 		layer, title := column("Layer"), column("Scope")
+		if slices.Index(header, "Layer") < 0 && slices.Index(header, "Scope") < 0 {
+			mergePlanTestColumns(plan, id, header, fields)
+			continue
+		}
 		if seen[id] || layer == "" || title == "" || len(plan) == maxParts {
 			complete = false
 			continue
 		}
 		seen[id] = true
 		part := partPlan{ID: id, Layer: clip(layer), Title: clip(title), Refs: clip(column("Spec refs"))}
+		readPlanTestColumns(&part, header, fields)
+		if !part.TestsPresent && len(overviewIDs(column("Spec refs"))) > 0 {
+			part.Tests = column("Spec refs")
+			counts := overviewTestCount(overviewIDs(part.Tests))
+			part.TestsKnown = counts.Unit+counts.Integration+counts.EndToEnd > 0
+		}
 		dependencies, valid := parsePlanDependencies(column("Depends on"))
 		part.Dependencies = dependencies
 		complete = complete && valid
 		plan = append(plan, part)
 	}
-	waves := planWaves(plan)
-	for i := range plan {
-		part := &plan[i]
-		part.Dependencies = slices.DeleteFunc(part.Dependencies, func(dep string) bool {
-			bad := !seen[dep] || waves[part.ID] <= waves[dep]
-			complete = complete && !bad
-			return bad
-		})
-	}
-	return plan, complete && len(plan) > 0
+	return plan, validatePlanDependencies(plan, seen, complete)
 }
 
 func parsePlanDependencies(value string) ([]string, bool) {
+	value = planDependencyRange.ReplaceAllStringFunc(value, func(token string) string {
+		parts := planDependencyRange.FindStringSubmatch(token)
+		first, firstErr := strconv.Atoi(parts[1])
+		last, lastErr := strconv.Atoi(parts[2])
+		if len(parts[1]) > 10 || len(parts[2]) > 10 || firstErr != nil || lastErr != nil || first < 1 || last < first ||
+			last-first >= maxParts {
+			return token
+		}
+		var expanded []string
+		for offset := 0; offset < last-first+1; offset++ {
+			i := first + offset
+			expanded = append(expanded, "S"+strconv.Itoa(i))
+		}
+		return strings.Join(expanded, ",")
+	})
 	var dependencies []string
 	seen := make(map[string]bool)
 	valid := true
@@ -315,4 +336,17 @@ func clip(value string) string {
 		}
 	}
 	return value
+}
+
+func validatePlanDependencies(plan []partPlan, seen map[string]bool, complete bool) bool {
+	waves := planWaves(plan)
+	for i := range plan {
+		part := &plan[i]
+		part.Dependencies = slices.DeleteFunc(part.Dependencies, func(dep string) bool {
+			bad := !seen[dep] || waves[part.ID] <= waves[dep]
+			complete = complete && !bad
+			return bad
+		})
+	}
+	return complete && len(plan) > 0
 }

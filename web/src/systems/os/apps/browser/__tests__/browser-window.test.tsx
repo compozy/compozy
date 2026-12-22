@@ -30,6 +30,7 @@ import {
   BrowserApiError,
   browserApi,
   browserKeys,
+  browserQueries,
   useBrowserHomeTabs,
   type BrowserTab,
   type BrowserWindowOptions,
@@ -1088,6 +1089,85 @@ describe("Closing Browser pages (UT-026)", () => {
       )
     );
     expect(harness.close).not.toHaveBeenCalled();
+  });
+
+  describe("with a pop-up of its middle page", () => {
+    const paths = () => harness.navigate.mock.calls.map(([, route]) => route.pathname);
+    const refused = () =>
+      new BrowserApiError(
+        "Tab closed.",
+        404,
+        "browser_tab_not_found",
+        undefined,
+        "navigation_blocked"
+      );
+    async function followPopup({ direct = false } = {}) {
+      const third: BrowserTab = { ...page, tab_id: "brw_3", life, position: 3 };
+      const popup: BrowserTab = { ...page, tab_id: "brw_9", life, position: 2.5 };
+      const view = await openPages([first, second, third]);
+      const readList = async (...tabs: BrowserTab[]) => {
+        view.list.mockResolvedValue(browserTabPageFixture(tabs));
+        await act(() => view.client.refetchQueries({ queryKey: browserKeys.tabs(scope) }));
+        await waitFor(() => expect(view.pages()).toEqual(tabs.map(tab => tab.tab_id)));
+      };
+      const readPage = () =>
+        act(() => view.client.prefetchQuery(browserQueries.tab(scope, popup.tab_id)));
+      view.present({ shown: true, pathname: "/browser/brw_2" });
+      if (!direct) {
+        act(() => view.current().onOpenPopup?.(popup.tab_id, second.tab_id));
+        expect(paths()).toEqual(["/browser/brw_9"]);
+        harness.navigate.mockClear();
+      }
+      view.present({ shown: true, pathname: "/browser/brw_9" });
+      return { ...view, third, popup, readList, readPage };
+    }
+
+    it("returns to the opener when the daemon blocks the pop-up before a list names it", async () => {
+      const { third, readList, readPage } = await followPopup();
+      const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...second, tab_id: "brw_9" });
+      // This list can be older than the pop-up, so it does not prove a close.
+      await readList(first, second, third);
+      await readPage();
+      expect(paths()).toEqual([]);
+      get.mockRejectedValue(refused());
+      await readPage();
+      expect(paths()).toEqual(["/browser/brw_2"]);
+    });
+
+    it.each([
+      { opener: "is open", open: ["brw_1", "brw_2", "brw_3"], next: "/browser/brw_2" },
+      { opener: "closed too", open: ["brw_1", "brw_3"], next: "/browser/brw_3" },
+    ])("follows a listed pop-up that closes itself when its opener $opener", async view => {
+      const { third, popup, readList } = await followPopup();
+      await readList(first, second, popup, third);
+      await readList(...[first, second, third].filter(tab => view.open.includes(tab.tab_id)));
+      expect(paths()).toEqual([view.next]);
+    });
+
+    it("returns to the opener when the operator closes the pop-up", async () => {
+      const { third, popup, readList, closeTab, current } = await followPopup();
+      await readList(first, second, popup, third);
+      await act(async () => current().onClose?.());
+      expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), popup);
+      // The route of this test does not follow, so the shorter list can select the page again.
+      expect(new Set(paths())).toEqual(new Set(["/browser/brw_2"]));
+    });
+
+    it("shows the neighbor when the window showed another page after the opener", async () => {
+      const { third, popup, readList, present } = await followPopup();
+      await readList(first, second, popup, third);
+      present({ shown: true, pathname: "/browser/brw_1" });
+      present({ shown: true, pathname: "/browser/brw_9" });
+      await readList(first, second, third);
+      expect(paths()).toEqual(["/browser/brw_3"]);
+    });
+
+    it("keeps a direct link to a blocked pop-up", async () => {
+      const { readPage } = await followPopup({ direct: true });
+      vi.spyOn(browserApi, "get").mockRejectedValue(refused());
+      await readPage();
+      expect(paths()).toEqual([]);
+    });
   });
 
   it.each([

@@ -1,5 +1,5 @@
 export { browserApi } from "./adapters/browser-api";
-export { BrowserApiError, browserStreamUrl } from "./adapters/browser-http";
+export { BrowserApiError, browserStreamUrl, isMissingTab } from "./adapters/browser-http";
 export { BrowserStartView } from "./components/browser-start-view";
 export { BrowserWindowApp } from "./components/browser-window-app";
 export { BrowserWindowSkeleton } from "./components/browser-window-skeleton";

@@ -9,6 +9,7 @@ import {
   browserTabKey,
   browserTabViewStore,
   cachedBrowserTab,
+  isMissingTab,
   nextBrowserTab,
   orderBrowserTabs,
   useBrowserHomeTabs,
@@ -112,6 +113,21 @@ export function useBrowserWindowTabs({
     else void coordinator.userOpen({ app: "browser", route: browserHomeRoute(target, tabId) });
   }
 
+  // The pop-up that this window followed, until the window shows another page.
+  const popup = useRef<{ tabId: string; openerId: string; shown?: true; left?: true }>(undefined);
+  function openPopup(tabId: string, openerId: string) {
+    popup.current = { tabId, openerId };
+    openTab(tabId);
+  }
+
+  /** The page to show when the page on screen closes: the opener of a pop-up, else its neighbor. */
+  function pageAfter(ordered: readonly string[], closing: readonly string[], tabId: string) {
+    const opener = popup.current?.tabId === tabId ? popup.current.openerId : undefined;
+    return opener && ordered.includes(opener) && !closing.includes(opener)
+      ? opener
+      : nextBrowserTab(ordered, closing, tabId);
+  }
+
   function openInSplit(tab: BrowserTab) {
     if (!home) return;
     const target = {
@@ -138,14 +154,14 @@ export function useBrowserWindowTabs({
   function closeTabs(closing: readonly BrowserTab[]) {
     if (readOnly || !closing.length) return;
     const ids = closing.map(tab => tab.tab_id);
-    if (activeTabId && ids.includes(activeTabId)) select(nextBrowserTab(order, ids, activeTabId));
+    if (activeTabId && ids.includes(activeTabId)) select(pageAfter(order, ids, activeTabId));
     commands.closeTabs(closing);
   }
 
   /** Takes a page out of this window, which shows the next one, or Start. */
   function dropPage(tabId: string, page: BrowserTab | undefined) {
     if (page) closeTabs([page]);
-    else if (tabId === activeTabId) select(tabs.find(tab => tab.tab_id !== tabId)?.tab_id);
+    else if (tabId === activeTabId) select(pageAfter(order, [tabId], tabId));
   }
   // A refused window close answers some renders later, for the pages of that moment.
   const dropPageNow = useRef(dropPage);
@@ -259,11 +275,36 @@ export function useBrowserWindowTabs({
     if (open.has(activeTabId) || leaving.current) return;
     const closed = before.flatMap(tab => (open.has(tab.tab_id) ? [] : [tab.tab_id]));
     const previous = before.map(tab => tab.tab_id);
-    select(nextBrowserTab(previous, closed, activeTabId));
+    select(pageAfter(previous, closed, activeTabId));
   });
   useEffect(() => {
     followList();
   }, [activeTabId, list.readAt, list.reading, list.ready, tabs, visible]);
+
+  // The daemon can block a pop-up some milliseconds after it opens, before a list names it. Then
+  // only the answer of the page itself proves the close: the list can be older than the pop-up.
+  const { error } = useQuery({
+    ...browserQueries.tab(scope, activeTabId ?? ""),
+    enabled: false,
+    subscribed: Boolean(activeTabId),
+  });
+  const closed = isMissingTab(error);
+  const followPopup = useEffectEvent(() => {
+    const followed = popup.current;
+    if (!followed) return;
+    if (activeTabId !== followed.tabId) {
+      // The route can still name the opener for some renders.
+      if (followed.shown) popup.current = undefined;
+      return;
+    }
+    followed.shown = true;
+    if (!closed || followed.left || leaving.current) return;
+    followed.left = true;
+    select(list.ready ? pageAfter(order, [activeTabId], activeTabId) : followed.openerId);
+  });
+  useEffect(() => {
+    followPopup();
+  }, [activeTabId, closed]);
   useLinkedPageHome({ windowId, scope, home, partition, tabId: journal ? undefined : activeTabId });
 
   return {
@@ -274,6 +315,7 @@ export function useBrowserWindowTabs({
     onNewTab: openStart,
     onOpenStart: openStart,
     onOpenTab: openTab,
+    onOpenPopup: openPopup,
     onOpenInSplit: openInSplit,
     onCloseTabs: closeTabs,
     onReopenLast: reopenPage,

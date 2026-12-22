@@ -33,3 +33,11 @@ session now, or not now. Decline review once and confirm the question still appe
 runs on the reported effective runtime, and its ID is reported. Answer `b` and confirm no session starts and the reply names the Web UI path and
 `compozy session new --agent spec_conductor`. Without session-create permission, `a` falls back to `b`.
 Planning flag only; the next QA cycle owns execution.
+
+QA impact 2026-12-22 (spec page): after the inline self-check and before the approval request,
+`cy-create-spec` makes the spec page with `cy-spec-page`. Confirm the reply names the absolute path
+of `_overview.html` with the summary, and that the page exists before the approval question. Change
+one spec file after approval questions start and confirm the page is rendered again. With
+`spec-cycle` tools withheld, confirm the agent says that the page tool is not available and still
+asks for approval. Page content and the tool contract belong to `ET-spec-overview-page`.
+Planning flag only; the next QA cycle owns execution.

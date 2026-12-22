@@ -54,17 +54,21 @@ func TestEmbeddedResources(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should publish four agents two skills and the described panel provider", func(t *testing.T) {
+	t.Run("Should publish four agents three skills and the described panel provider", func(t *testing.T) {
 		t.Parallel()
 		manifest, err := extensionpkg.LoadManifest(".")
 		if err != nil {
 			t.Fatal(err)
 		}
+		tool, exists := manifest.Resources.Tools["render_overview"]
+		if !exists || tool.ConcurrencySafe {
+			t.Fatal("overview publication must be serialized")
+		}
 		definition, err := Describe()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(manifest.Resources.Tools) != len(definition.Tools) || len(definition.Tools) != 2 ||
+		if len(manifest.Resources.Tools) != len(definition.Tools) || len(definition.Tools) != 3 ||
 			len(manifest.Resources.Loops) != 0 || !slices.Equal(manifest.Capabilities.Provides, definition.Provides) {
 			t.Fatalf("manifest does not mirror provider: %+v", manifest.Resources)
 		}
@@ -74,7 +78,7 @@ func TestEmbeddedResources(t *testing.T) {
 		}
 		for dir, want := range map[string][]string{
 			"agents": {"code_implementer", "orchestrator", "reviewer", "spec_conductor"},
-			"skills": {"cy-create-spec", "git-rebase"},
+			"skills": {"cy-create-spec", "cy-spec-page", "git-rebase"},
 		} {
 			entries, err := fs.ReadDir(FS(), dir)
 			if err != nil {

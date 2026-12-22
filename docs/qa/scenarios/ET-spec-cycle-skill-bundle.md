@@ -64,3 +64,10 @@ focused product-artifact evidence; the provider-authored spec journey remains
 pending CI/authorized runtime QA. No daemon lab was started for this fix.
 
 retired — 2026-11-02 spec-cycle simplification: spec-cycle ships 4 agents, 2 skills, 0 Loops and 0 tools. `extensions/spec-cycle/embed_test.go` owns the inventory; RT-upgrade-spec-cycle-hard-cut owns the upgrade.
+
+QA impact 2026-12-22 (spec page): spec-cycle now publishes 3 skills (`cy-create-spec`,
+`cy-spec-page`, `git-rebase`) and 3 tools (`ext__spec_cycle__attach`, `ext__spec_cycle__panel_read`,
+`ext__spec_cycle__render_overview`). A future walk lists exactly these skills, views `cy-spec-page`
+and its `references/overview-format.md`, and confirms that the skill names no path or tool of this
+repository beyond the extension's own. `extensions/spec-cycle/embed_test.go` still owns the
+inventory. Planning flag only.
