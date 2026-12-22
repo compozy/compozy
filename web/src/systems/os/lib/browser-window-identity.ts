@@ -9,7 +9,7 @@ import {
 
 import { matchBrowserInstance, resolveAppDescriptorForPath } from "./app-catalog";
 import type { OsOpenTarget, OsWindow, OsWindowRoute } from "./os-types";
-import { sessionWindowRouteComputer } from "./session-window-identity";
+import { sessionWindowInstanceKey, sessionWindowRouteComputer } from "./session-window-identity";
 import { mruWindowInstance } from "./window-instance-lookup";
 
 /** Route search key that names the session whose Browser a window shows. */
@@ -177,6 +177,14 @@ export function browserPageWindow(
     showing[0] ??
     null
   );
+}
+
+/** The lookup key of the session whose Browser a window shows; null for every other window. */
+export function browserWindowSessionKey(win: Pick<OsWindow, "app" | "route">): string | null {
+  const sessionId = browserRouteSession(win.route);
+  return win.app === "browser" && isBrowserHomeRoute(win.route) && sessionId
+    ? sessionWindowInstanceKey(sessionId, sessionWindowRouteComputer(win.route))
+    : null;
 }
 
 /** The windows that show a Browser on the desktop of `partition`. More than one is an old layout. */

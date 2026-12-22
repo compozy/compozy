@@ -21,7 +21,7 @@ import { useOsShell } from "../hooks/use-os-shell";
 import { useOsSplitSeam } from "../hooks/use-os-split-seam";
 import { useOsTabDragPreviewTab, useOsTabDropTarget } from "../hooks/use-os-tab-drag-view";
 import type { OsWindow } from "../lib/os-types";
-import { sessionWindowLookupKey } from "../lib/session-window-identity";
+import { windowSessionLookup } from "../lib/window-session";
 import type { WindowPaneHosts } from "../lib/window-pane-hosts";
 import type { LayoutTab, TabProjection } from "../lib/window-manager-types";
 import { OsDestinationPrompt } from "./os-destination-prompt";
@@ -309,8 +309,7 @@ export function OsDeskLayer({
   const { layerRef, desktops, viewportState } = model;
   const sessionIds = useDesktop(state => tabSessionIds(Object.values(state.windows)), shallowEqual);
   const sessionById = useTabSessions(sessionIds);
-  const sessionOf = (win: OsWindow) =>
-    win.app === "session" ? sessionById.get(sessionWindowLookupKey(win)) : undefined;
+  const sessionOf = windowSessionLookup(sessionById);
   return (
     <div ref={layerRef} data-slot="os-desk-layer" className="absolute inset-0">
       {desktops.map(desktop => (

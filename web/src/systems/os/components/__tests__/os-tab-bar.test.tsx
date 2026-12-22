@@ -12,9 +12,10 @@
 // agent's configured appearance, from the list or the open window's detail read) and keeps the
 // generic mark for a session with no agent (#1709). A session missing from the list reads its
 // detail only once the enabled list has answered or failed (#1709). An untitled agent-started
-// session tab names the agent's catalog display label, not its id (#2066). The session lookup
-// every tab takes keeps its identity while the sessions it holds are unchanged, so a bar
-// re-render keeps unchanged tabs (#1736).
+// session tab names the agent's catalog display label, not its id (#2066). A Browser that nobody
+// opened yet reads "Browser · <session name>" from the list, and takes nothing else from it. The
+// session lookup every tab takes keeps its identity while the sessions it holds are unchanged, so
+// a bar re-render keeps unchanged tabs (#1736).
 // Owning layer: OsTabBar + useOsTabBar over the shell projection. Width rules: lib/tab-width.
 // Boundary OUT: runtime command execution and daemon reducers.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -973,6 +974,64 @@ describe("OsTabBar", () => {
     expect(tab("w-unknown").getByText("ghost_agent")).toBeInTheDocument();
     // An operator's untitled session still reads as new, whoever its agent is.
     expect(tab("w-operator").getByText("New session")).toBeInTheDocument();
+  });
+  it("Should name the Browser of a session before its window mounts, with no icon, state or read of the session", () => {
+    const browserWindow = (
+      id: string,
+      search: Record<string, string> = {},
+      pathname = "/browser"
+    ): WindowManagerWindow => ({
+      ...win(id, "browser", `tab:${id}`),
+      route: { pathname, search },
+    });
+    const session = (id: string, fields: Partial<SessionPayload>): SessionPayload => ({
+      ...primarySessionFixture,
+      id,
+      profile_name: "default",
+      badge: "waiting-for-input",
+      ...fields,
+    });
+    sessionRows = [
+      session("sess-build", { name: "Build" }),
+      session("sess-untitled", { name: undefined, agent_name: "maestro", type: "spawned" }),
+    ];
+    agentCatalog = [
+      {
+        name: "maestro",
+        label: "Alice",
+        resolved_appearance: { version: 1, avatar: "icon", icon: "crown", color: "#e0a030" },
+      },
+    ];
+    stripWidth = 2400;
+    const windows = [
+      {
+        ...win("w-session", "session", "tab:w-session"),
+        instanceKey: "sess-build",
+        route: { pathname: "/sessions/sess-build", search: {} },
+      },
+      browserWindow("w-build", { session: "sess-build" }, "/browser/brw_1"),
+      browserWindow("w-untitled", { session: "sess-untitled" }),
+      browserWindow("w-unknown", { session: "sess-unknown" }),
+      browserWindow("w-workspace"),
+      browserWindow("w-journal", {}, "/browser/journal"),
+    ];
+    renderBar({
+      tabs: [...TABS, ...windows.map(item => solo(`tab:${item.id}`, item.id))],
+      extraWindows: windows,
+    });
+
+    const tab = (id: string) => screen.getByTestId(`os-tab-tab:${id}`);
+    expect(within(tab("w-build")).getByText("Browser · Build")).toBeInTheDocument();
+    expect(within(tab("w-untitled")).getByText("Browser · Alice")).toBeInTheDocument();
+    for (const id of ["w-unknown", "w-workspace", "w-journal"])
+      expect(within(tab(id)).getByText("Browser")).toBeInTheDocument();
+    // The state and the face of the session stay on the tab of the session.
+    expect(within(tab("w-session")).getByLabelText("Session needs input")).toBeInTheDocument();
+    expect(within(tab("w-build")).queryByLabelText("Session needs input")).toBeNull();
+    expect(
+      tab("w-build").querySelector('[data-slot="agent-avatar"], [data-slot^="kind-icon"]')
+    ).toBeNull();
+    expect(fetchSessionById).not.toHaveBeenCalled();
   });
   it("Should keep the tab session lookup while its sessions are unchanged [#1736]", () => {
     const session = (id: string, name: string): SessionPayload => ({

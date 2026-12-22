@@ -8,12 +8,15 @@ import { browserQueries, type BrowserScope } from "@/systems/browser";
 import {
   getSessionDisplayTitle,
   sessionScopedDetailOptions,
+  sessionTitleNamesAgent,
+  useSessionAgentLabelOf,
   useSessionCatalog,
 } from "@/systems/session";
 import { focusedWorkspaceSelector, USER_SCOPE_SELECTOR, type DataScope } from "@/systems/workspace";
 
 import { useAttentionJump } from "../../../hooks/use-attention-jump";
 import { useDesktop } from "../../../hooks/use-desktop";
+import { browserOfSessionTitle } from "../../../hooks/use-os-window-title";
 import { matchSessionInstance } from "../../../lib/app-catalog";
 import { sessionWindowRouteComputer } from "../../../lib/session-window-identity";
 
@@ -68,6 +71,13 @@ export function useTabSessions(scope: BrowserScope, readOnly: boolean, tabId = "
 
 function useScopedSessions(scope: BrowserScope, ids: Set<string>, paused = "") {
   const locale = useLocale();
+  return useScopedDetails(scope, ids, paused).map(session => ({
+    id: session.id,
+    title: getSessionDisplayTitle(session, undefined, locale),
+  }));
+}
+
+function useScopedDetails(scope: BrowserScope, ids: Set<string>, paused = "") {
   const { workspaceId, profile, computerId } = scope;
   const sessions = paused && !ids.has(paused) ? [...ids, paused] : [...ids];
   const details = useQueries({
@@ -83,7 +93,7 @@ function useScopedSessions(scope: BrowserScope, ids: Set<string>, paused = "") {
     data &&
     !isError &&
     (workspaceId === "global" || (data.workspace_id || USER_SCOPE_SELECTOR) === workspaceId)
-      ? [{ id: data.id, title: getSessionDisplayTitle(data, undefined, locale) }]
+      ? [data]
       : []
   );
 }
@@ -138,7 +148,14 @@ export function useBrowserSessions(
   return { sessions, targetSessionId, onOpenSession };
 }
 
-/** The name of the session that a Browser belongs to, once it is known. */
-export function useHomeSessionTitle(scope: BrowserScope, sessionId: string): string | undefined {
-  return useScopedSessions(scope, new Set(sessionId ? [sessionId] : []))[0]?.title;
+/** The title of a session's Browser, once the session is known. */
+export function useSessionBrowserTitle(scope: BrowserScope, sessionId: string): string | undefined {
+  const locale = useLocale();
+  const session = useScopedDetails(scope, new Set(sessionId ? [sessionId] : []))[0];
+  const agentLabelOf = useSessionAgentLabelOf({
+    workspace: session?.workspace_id,
+    profile: session?.profile_name,
+    enabled: session !== undefined && sessionTitleNamesAgent(session),
+  });
+  return session ? browserOfSessionTitle(session, agentLabelOf, locale) : undefined;
 }
