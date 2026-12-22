@@ -15,7 +15,7 @@ func readOverviewADR(name, content string) overview.ADR {
 	statusNext := false
 	for node := document.FirstChild(); node != nil; node = node.NextSibling() {
 		if heading, ok := node.(*ast.Heading); ok {
-			title := strings.TrimSpace(string(heading.Text(data)))
+			title := strings.TrimSpace(overviewInlineText(heading, data))
 			if heading.Level == 1 && adr.Title == "" {
 				adr.Title = title
 			}
@@ -23,7 +23,7 @@ func readOverviewADR(name, content string) overview.ADR {
 			continue
 		}
 		if paragraph, ok := node.(*ast.Paragraph); ok {
-			value := strings.TrimSpace(string(paragraph.Text(data)))
+			value := strings.TrimSpace(overviewInlineText(paragraph, data))
 			if statusNext {
 				adr.Status = value
 				statusNext = false

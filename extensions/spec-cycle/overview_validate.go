@@ -45,7 +45,7 @@ func overviewComponent(b *overview.Block, kind string) any {
 		return &b.Excluded
 	case "confirm":
 		return &b.Confirm
-	case "delivery":
+	case deliveryTab:
 		b.Delivery = []overview.SliceLabel{}
 		return &b.Delivery
 	}
@@ -58,74 +58,90 @@ func validateOverviewValues(content string, base int, problems *OverviewValidati
 		return
 	}
 	var visit func(*yaml.Node)
-	visit = func(n *yaml.Node) {
-		if n.Kind == yaml.MappingNode {
-			values := make(map[string]*yaml.Node)
-			for i := 0; i+1 < len(n.Content); i += 2 {
-				key, value := n.Content[i], n.Content[i+1]
-				values[key.Value] = value
-				line := base + value.Line - 1
-				switch key.Value {
-				case "turn":
-					if value.Tag != "!!bool" {
-						problems.add(line, "Use turn true or false")
-					}
-				case "tone":
-					if value.Value != "good" && value.Value != "bad" && value.Value != "warn" {
-						problems.add(line, "Use tone good, bad, or warn")
-					}
-				case "stop_on":
-					if value.Value != "yes" && value.Value != "no" {
-						problems.add(line, "Use stop_on yes or no")
-					}
-				case "icon":
-					if !overview.KnownIcon(value.Value) {
-						problems.add(line, "Unknown icon: "+value.Value)
-					}
-				case "at", "after", "from", "to":
-					if key.Value == "after" && value.Tag != "!!int" {
-						break
-					}
-					if key.Value == "at" || key.Value == "from" || key.Value == "to" || value.Tag == "!!int" {
-						number, err := strconv.Atoi(value.Value)
-						minimum := 1
-						if key.Value == "to" {
-							minimum = 0
-						}
-						if err != nil || number < minimum {
-							problems.add(line, "Invalid position: "+key.Value)
-						}
-					}
-				}
-			}
-			for _, field := range []string{"value", "min", "max"} {
-				if label, exists := values[field+"_label"]; exists {
-					number, present := values[field]
-					if !present || number.Tag == "!!null" {
-						problems.add(base+label.Line-1, "Set "+field+" when you use "+field+"_label")
-					}
-				}
-			}
-			minimum, hasMin := values["min"]
-			maximum, hasMax := values["max"]
-			if hasMin != hasMax {
-				problems.add(base+n.Line-1, "Set min and max together")
-			}
-			if hasMin && hasMax {
-				lo, e1 := strconv.ParseFloat(minimum.Value, 64)
-				hi, e2 := strconv.ParseFloat(maximum.Value, 64)
-				if e1 != nil || e2 != nil || lo > hi {
-					problems.add(base+n.Line-1, "Use a valid min and max range")
-				}
-			}
+	visit = func(node *yaml.Node) {
+		if node.Kind == yaml.MappingNode {
+			validateOverviewMapping(node, base, problems)
 		}
-		for _, child := range n.Content {
+		for _, child := range node.Content {
 			visit(child)
 		}
 	}
 	visit(&root)
 }
-
+func overviewYAMLMapping(node *yaml.Node) map[string]*yaml.Node {
+	values := make(map[string]*yaml.Node)
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		values[node.Content[i].Value] = node.Content[i+1]
+	}
+	return values
+}
+func validateOverviewMapping(node *yaml.Node, base int, problems *OverviewValidationError) {
+	values := overviewYAMLMapping(node)
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, value := node.Content[i], node.Content[i+1]
+		validateOverviewScalar(key.Value, value, base, problems)
+	}
+	for _, field := range []string{"value", "min", "max"} {
+		if label, exists := values[field+"_label"]; exists {
+			number, present := values[field]
+			if !present || number.Tag == "!!null" {
+				problems.add(base+label.Line-1, "Set "+field+" when you use "+field+"_label")
+			}
+		}
+	}
+	validateOverviewRange(values, base+node.Line-1, problems)
+}
+func validateOverviewScalar(key string, value *yaml.Node, base int, problems *OverviewValidationError) {
+	line := base + value.Line - 1
+	switch key {
+	case "turn":
+		if value.Tag != "!!bool" {
+			problems.add(line, "Use turn true or false")
+		}
+	case "tone":
+		if value.Value != "good" && value.Value != "bad" && value.Value != "warn" {
+			problems.add(line, "Use tone good, bad, or warn")
+		}
+	case "stop_on":
+		if value.Value != "yes" && value.Value != "no" {
+			problems.add(line, "Use stop_on yes or no")
+		}
+	case "icon":
+		if !overview.KnownIcon(value.Value) {
+			problems.add(line, "Unknown icon: "+value.Value)
+		}
+	case "at", "after", "from", "to":
+		validateOverviewPosition(key, value, line, problems)
+	}
+}
+func validateOverviewPosition(key string, value *yaml.Node, line int, problems *OverviewValidationError) {
+	if key == "after" && value.Tag != "!!int" {
+		return
+	}
+	number, err := strconv.Atoi(value.Value)
+	minimum := 1
+	if key == "to" {
+		minimum = 0
+	}
+	if err != nil || number < minimum {
+		problems.add(line, "Invalid position: "+key)
+	}
+}
+func validateOverviewRange(values map[string]*yaml.Node, line int, problems *OverviewValidationError) {
+	minimum, hasMin := values["min"]
+	maximum, hasMax := values["max"]
+	if hasMin != hasMax {
+		problems.add(line, "Set min and max together")
+	}
+	if !hasMin || !hasMax {
+		return
+	}
+	lo, e1 := strconv.ParseFloat(minimum.Value, 64)
+	hi, e2 := strconv.ParseFloat(maximum.Value, 64)
+	if e1 != nil || e2 != nil || lo > hi {
+		problems.add(line, "Use a valid min and max range")
+	}
+}
 func validateOverviewComponent(kind, content string, base int, problems *OverviewValidationError) {
 	var document yaml.Node
 	if yaml.Unmarshal([]byte(content), &document) != nil || len(document.Content) != 1 {
@@ -142,30 +158,30 @@ func validateOverviewComponent(kind, content string, base int, problems *Overvie
 		return
 	}
 	for _, item := range root.Content {
-		if item.Kind != yaml.MappingNode {
-			continue
+		if item.Kind == yaml.MappingNode {
+			validateOverviewLimit(item, base, problems)
 		}
-		values := make(map[string]*yaml.Node)
-		for i := 0; i+1 < len(item.Content); i += 2 {
-			values[item.Content[i].Value] = item.Content[i+1]
-		}
-		value, exists := values["value"]
-		if !exists || value.Tag == "!!null" {
-			problems.add(base+item.Line-1, "Set value for each limit")
-			continue
-		}
-		var number float64
-		if err := value.Decode(&number); err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
-			problems.add(base+value.Line-1, "Use a finite number for value")
-			continue
-		}
-		minimum, maximum := values["min"], values["max"]
-		if minimum != nil && maximum != nil {
-			lo, e1 := strconv.ParseFloat(minimum.Value, 64)
-			hi, e2 := strconv.ParseFloat(maximum.Value, 64)
-			if e1 == nil && e2 == nil && (number < lo || number > hi) {
-				problems.add(base+value.Line-1, "Keep value between min and max")
-			}
-		}
+	}
+}
+func validateOverviewLimit(item *yaml.Node, base int, problems *OverviewValidationError) {
+	values := overviewYAMLMapping(item)
+	value, exists := values["value"]
+	if !exists || value.Tag == "!!null" {
+		problems.add(base+item.Line-1, "Set value for each limit")
+		return
+	}
+	var number float64
+	if err := value.Decode(&number); err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
+		problems.add(base+value.Line-1, "Use a finite number for value")
+		return
+	}
+	minimum, maximum := values["min"], values["max"]
+	if minimum == nil || maximum == nil {
+		return
+	}
+	lo, e1 := strconv.ParseFloat(minimum.Value, 64)
+	hi, e2 := strconv.ParseFloat(maximum.Value, 64)
+	if e1 == nil && e2 == nil && (number < lo || number > hi) {
+		problems.add(base+value.Line-1, "Keep value between min and max")
 	}
 }

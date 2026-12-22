@@ -93,15 +93,7 @@ func parsePlan(data string) ([]partPlan, bool) {
 		}
 		layer, title := column("Layer"), column("Scope")
 		if slices.Index(header, "Layer") < 0 && slices.Index(header, "Scope") < 0 {
-			for i := range plan {
-				if plan[i].ID == id {
-					for j, name := range header {
-						if strings.Contains(strings.ToLower(name), "test") && j < len(fields) {
-							addPlanTests(&plan[i], fields[j])
-						}
-					}
-				}
-			}
+			mergePlanTestColumns(plan, id, header, fields)
 			continue
 		}
 		if seen[id] || layer == "" || title == "" || len(plan) == maxParts {
@@ -110,11 +102,7 @@ func parsePlan(data string) ([]partPlan, bool) {
 		}
 		seen[id] = true
 		part := partPlan{ID: id, Layer: clip(layer), Title: clip(title), Refs: clip(column("Spec refs"))}
-		for j, name := range header {
-			if strings.Contains(strings.ToLower(name), "test") && j < len(fields) {
-				addPlanTests(&part, fields[j])
-			}
-		}
+		readPlanTestColumns(&part, header, fields)
 		if !part.TestsPresent && len(overviewIDs(column("Spec refs"))) > 0 {
 			part.Tests = column("Spec refs")
 			counts := overviewTestCount(overviewIDs(part.Tests))
@@ -125,16 +113,7 @@ func parsePlan(data string) ([]partPlan, bool) {
 		complete = complete && valid
 		plan = append(plan, part)
 	}
-	waves := planWaves(plan)
-	for i := range plan {
-		part := &plan[i]
-		part.Dependencies = slices.DeleteFunc(part.Dependencies, func(dep string) bool {
-			bad := !seen[dep] || waves[part.ID] <= waves[dep]
-			complete = complete && !bad
-			return bad
-		})
-	}
-	return plan, complete && len(plan) > 0
+	return plan, validatePlanDependencies(plan, seen, complete)
 }
 
 func parsePlanDependencies(value string) ([]string, bool) {
@@ -357,4 +336,17 @@ func clip(value string) string {
 		}
 	}
 	return value
+}
+
+func validatePlanDependencies(plan []partPlan, seen map[string]bool, complete bool) bool {
+	waves := planWaves(plan)
+	for i := range plan {
+		part := &plan[i]
+		part.Dependencies = slices.DeleteFunc(part.Dependencies, func(dep string) bool {
+			bad := !seen[dep] || waves[part.ID] <= waves[dep]
+			complete = complete && !bad
+			return bad
+		})
+	}
+	return complete && len(plan) > 0
 }

@@ -76,8 +76,8 @@ func TestOverviewGeneration(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err := RenderOverview(context.Background(), dir, dir, false)
-		var validation *OverviewValidationError
-		if !errors.As(err, &validation) || len(validation.Problems) < 8 {
+		validation, ok := errors.AsType[*OverviewValidationError](err)
+		if !ok || len(validation.Problems) < 8 {
 			t.Fatalf("validation = %v", err)
 		}
 		for _, problem := range validation.Problems {
@@ -216,7 +216,8 @@ func TestOverviewGeneration(t *testing.T) {
 		if err != nil {
 			t.Skip("mkfifo unavailable")
 		}
-		if output, err := exec.Command(mkfifo, filepath.Join(fifoDir, "_overview.html")).CombinedOutput(); err != nil {
+		if output, err := exec.CommandContext(t.Context(), mkfifo, filepath.Join(fifoDir, "_overview.html")).
+			CombinedOutput(); err != nil {
 			t.Fatalf("mkfifo: %s: %v", output, err)
 		}
 		if _, err := RenderOverview(context.Background(), fifoDir, fifoDir, false); err == nil {
