@@ -167,6 +167,23 @@ func TestRenderUnknownFacts(t *testing.T) {
 			t.Error("unknown tests are shown as zero")
 		}
 	})
+	t.Run("Should show the test cell text of a slice that names no test ID", func(t *testing.T) {
+		t.Parallel()
+		page := samplePage("en")
+		page.Facts.Slices[1] = overview.Slice{
+			ID:        "S2",
+			Label:     "Restore files",
+			Wave:      2,
+			TestsNote: "Integrated QA walk (`RT-rewind`)",
+		}
+		out := render(t, page)
+		if !strings.Contains(out, "Integrated QA walk (<code>RT-rewind</code>)") {
+			t.Error("the slice must show its test cell text")
+		}
+		if strings.Contains(out, "Tests not known") || strings.Contains(out, "Some slices do not list their tests.") {
+			t.Error("a slice with a note is reported as a slice without a test list")
+		}
+	})
 	t.Run("Should not count tests when the test plan could not be read", func(t *testing.T) {
 		t.Parallel()
 		page := samplePage("en")
