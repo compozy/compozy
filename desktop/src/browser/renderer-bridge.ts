@@ -87,6 +87,7 @@ function validEvent(
         !/[/\\]/u.test(value.filename) &&
         (value.state === "progressing" ||
           value.state === "completed" ||
+          value.state === "kept" ||
           value.state === "failed") &&
         Number.isSafeInteger(value.received) &&
         Number(value.received) >= 0 &&
@@ -168,6 +169,11 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
     async showDownload(id: string): Promise<void> {
       if (!validBrowserID(id)) throw new TypeError("Invalid download.");
       await ipc.invoke("browser:show-download", id);
+    },
+    /** Puts a file with the state `kept` in the Downloads folder. */
+    async saveDownload(id: string): Promise<void> {
+      if (!validBrowserID(id)) throw new TypeError("Invalid download.");
+      await ipc.invoke("browser:save-download", id);
     },
     async toggleDevTools(tab: string): Promise<void> {
       if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");

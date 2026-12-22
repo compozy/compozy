@@ -1,4 +1,6 @@
+import { findFrame, type Frame, type FrameTree } from "./frame-tree";
 import { GuestActivity } from "./guest-activity";
+import type { GuestGestures } from "./guest-gestures";
 import type { BrowserChord } from "./browser-keymap";
 import { GuestInput } from "./guest-input";
 import { GuestShortcuts } from "./guest-shortcuts";
@@ -29,30 +31,12 @@ export interface GuestOptions {
   reportsInput?: boolean;
   /** The keys that the web shell uses now. */
   keymap?: () => readonly BrowserChord[] | undefined;
+  gestures?: GuestGestures;
 }
+
+const mutation = /^(Input\.|Page\.navigate|DOM\.(focus|setFileInputFiles)|Runtime\.evaluate)/u;
 
 type Emit = (type: string, data?: Record<string, unknown>) => void;
-
-interface Frame {
-  id: string;
-  securityOrigin: string;
-  loaderId: string;
-  parentId?: string;
-}
-
-interface FrameTree {
-  frame: Frame;
-  childFrames?: FrameTree[];
-}
-
-function findFrame(tree: FrameTree, id: string): Frame | undefined {
-  if (tree.frame.id === id) return tree.frame;
-  for (const child of tree.childFrames ?? []) {
-    const match = findFrame(child, id);
-    if (match) return match;
-  }
-  return undefined;
-}
 
 export class GuestDriver {
   readonly #guest: WebContents;
@@ -72,6 +56,7 @@ export class GuestDriver {
   #closed = false;
   readonly #input: GuestInput;
   readonly #activity: GuestActivity | undefined;
+  readonly #gestures: GuestGestures | undefined;
   readonly #shortcuts: GuestShortcuts;
   #toolsRevision = 0;
   #inspecting = false;
@@ -84,7 +69,12 @@ export class GuestDriver {
   #zoom: number | undefined;
   #lastMetrics: Record<string, unknown> | undefined;
 
-  constructor(guest: WebContents, emit: Emit, { reportsInput, keymap }: GuestOptions = {}) {
+  constructor(
+    guest: WebContents,
+    emit: Emit,
+    { reportsInput, keymap, gestures }: GuestOptions = {}
+  ) {
+    this.#gestures = gestures;
     this.#guest = guest;
     this.#emit = emit;
     if (reportsInput) this.#activity = new GuestActivity(emit);
@@ -97,8 +87,7 @@ export class GuestDriver {
       }
       if (method === "Page.frameNavigated") {
         this.#record(params.frame);
-        if (!session && !params.frame.parentId)
-          this.#activity?.documentChanged(params.frame.loaderId);
+        if (!session && !params.frame.parentId) this.#documentChanged(params.frame.loaderId);
       }
       this.#emit("cdp_event", { method, params, cdp_session_id: session });
     });
@@ -127,8 +116,9 @@ export class GuestDriver {
       blocked: press => this.#draining || (press && this.#humanInput()),
       keymap: () => keymap?.(),
       shortcut,
-      delivered: (typed, offered) => {
+      delivered: ({ typed, press, offered }) => {
         this.#activity?.input(this.#epoch, typed);
+        if (press) gestures?.operatorPressed(press.foreground);
         // Later input of the operator ends the wait for an earlier key.
         if (offered) this.#shortcuts.expect(offered);
         else this.#shortcuts.cancel();
@@ -172,7 +162,7 @@ export class GuestDriver {
       if (this.#closed || revision !== this.#toolsRevision) return;
       if (frameTree?.frame) {
         this.#record(frameTree.frame);
-        this.#activity?.documentChanged(frameTree.frame.loaderId);
+        this.#documentChanged(frameTree.frame.loaderId);
         this.#emit("cdp_event", {
           method: "Page.frameNavigated",
           params: { frame: frameTree.frame },
@@ -265,6 +255,11 @@ export class GuestDriver {
     });
   }
 
+  #documentChanged(loader: string) {
+    this.#activity?.documentChanged(loader);
+    this.#gestures?.documentChanged(loader);
+  }
+
   #record(frame: Frame) {
     const previous = this.#documents.get(frame.id);
     if (previous && previous.loader === frame.loaderId) return previous.generation;
@@ -345,8 +340,6 @@ export class GuestDriver {
   #guard(command: Command): void {
     const method = command.method ?? "";
     const epoch = command.expected_epoch ?? 0;
-    const mutation =
-      /^(Input\.|Page\.navigate|DOM\.(focus|setFileInputFiles)|Runtime\.evaluate)/u.test(method);
     if (
       this.#closed ||
       this.#devTools ||
@@ -356,7 +349,7 @@ export class GuestDriver {
       method.startsWith("Browser.") ||
       method === "Target.attachToBrowserTarget" ||
       !Number.isSafeInteger(epoch) ||
-      (mutation && !epoch) ||
+      (mutation.test(method) && !epoch) ||
       (epoch && (this.#draining || epoch < this.#epoch))
     ) {
       throw new Error("Browser command rejected.");
@@ -369,6 +362,7 @@ export class GuestDriver {
       this.#guard(command);
       if (command.expected_epoch) {
         this.#epoch = command.expected_epoch;
+        if (this.#agentActive && mutation.test(command.method ?? "")) this.#gestures?.agentActed();
       }
       const pending = this.#execute(command);
       if (command.expected_epoch) this.#pending.add(pending);

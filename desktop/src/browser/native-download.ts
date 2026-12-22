@@ -1,10 +1,77 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, unlinkSync } from "node:fs";
+import {
+  closeSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  rmSync,
+  unlinkSync,
+} from "node:fs";
+import { copyFile } from "node:fs/promises";
 import { basename, extname, join, win32 } from "node:path";
 import { app, shell, type DownloadItem, type WebContents } from "electron";
 
 // Only the product window that received the opaque ID can reveal a completed file.
 const completed = new WeakMap<WebContents, Map<string, string>>();
+
+const completedLimit = 128;
+
+interface KeptFile {
+  path: string;
+  name: string;
+  saved: (path: string) => void;
+}
+
+/** Files that wait for the operator, in a private folder that goes away with the window. */
+const keptFiles = new WeakMap<WebContents, { folder: string; files: Map<string, KeptFile> }>();
+
+function remove(path: string) {
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch {
+    // The system removes its temporary folder later.
+  }
+}
+
+function keptStore(product: WebContents) {
+  let store = keptFiles.get(product);
+  if (!store) {
+    const folder = mkdtempSync(join(app.getPath("temp"), "compozy-downloads-"));
+    store = { folder, files: new Map() };
+    keptFiles.set(product, store);
+    product.once("destroyed", () => remove(folder));
+  }
+  return store;
+}
+
+/** Moves a file that waits into the Downloads folder. */
+export async function saveKeptDownload(product: WebContents, id: string) {
+  const files = keptFiles.get(product)?.files;
+  const kept = files?.get(id);
+  if (!files || !kept) throw new Error("This download is unavailable.");
+  // A second request must not save the file again.
+  files.delete(id);
+  let target: ReturnType<typeof reserveDownload> | undefined;
+  try {
+    target = reserveDownload(kept.name);
+    await copyFile(kept.path, target.path);
+  } catch (error) {
+    files.set(id, kept);
+    if (target) remove(target.path);
+    throw error;
+  }
+  remove(kept.path);
+  kept.saved(target.path);
+}
+
+function rememberFile(product: WebContents, id: string, path: string) {
+  const files = completed.get(product) ?? new Map<string, string>();
+  if (files.size >= completedLimit) files.delete(files.keys().next().value!);
+  files.set(id, path);
+  completed.set(product, files);
+}
 
 export function showBrowserDownload(product: WebContents, id: string) {
   const path = completed.get(product)?.get(id);
@@ -57,22 +124,30 @@ function reserveDownload(name: string) {
   throw new Error("Could not reserve a download name.");
 }
 
+interface DownloadTarget {
+  product: WebContents;
+  origin: string;
+  tabId: string;
+  /** The operator did not cause this file, so it waits until the operator saves it. */
+  keep: boolean;
+  /** The private page of a file. A file that waits goes away with it. */
+  privatePage?: WebContents;
+}
+
 export function saveBrowserDownload(
   item: DownloadItem,
-  product: WebContents,
-  origin: string,
-  tabId: string
+  { product, origin, tabId, keep, privatePage }: DownloadTarget
 ): boolean {
   if (product.isDestroyed() || product.mainFrame.origin !== origin) return false;
   const id = randomUUID();
   const name = downloadName(item.getFilename());
-  let file: ReturnType<typeof reserveDownload> | undefined;
-  const notify = (state: "progressing" | "completed" | "failed") => {
+  let file: Pick<ReturnType<typeof reserveDownload>, "path" | "discard"> | undefined;
+  const notify = (state: "progressing" | "completed" | "kept" | "failed") => {
     if (product.isDestroyed() || product.mainFrame.origin !== origin) return;
     product.send("browser:download", {
       tab_id: tabId,
       download_id: id,
-      filename: file ? basename(file.path) : name,
+      filename: file && !keep ? basename(file.path) : name,
       state,
       received: Math.max(0, item.getReceivedBytes()),
       total: Math.max(0, item.getTotalBytes()),
@@ -87,7 +162,10 @@ export function saveBrowserDownload(
     }
   };
   try {
-    file = reserveDownload(name);
+    if (keep) {
+      const path = join(keptStore(product).folder, id);
+      file = { path, discard: () => remove(path) };
+    } else file = reserveDownload(name);
     item.setSavePath(file.path);
   } catch {
     fail();
@@ -111,11 +189,30 @@ export function saveBrowserDownload(
   item.once("done", (_event, state) => {
     item.off("updated", updated);
     if (state !== "completed") return fail();
-    const files = completed.get(product) ?? new Map<string, string>();
-    if (files.size >= 128) files.delete(files.keys().next().value!);
-    files.set(id, path);
-    completed.set(product, files);
-    notify("completed");
+    if (!keep) {
+      rememberFile(product, id, path);
+      return notify("completed");
+    }
+    const saved = (target: string) => {
+      rememberFile(product, id, target);
+      if (product.isDestroyed() || product.mainFrame.origin !== origin) return;
+      const size = lstatSync(target, { throwIfNoEntry: false })?.size ?? 0;
+      product.send("browser:download", {
+        tab_id: tabId,
+        download_id: id,
+        filename: basename(target),
+        state: "completed",
+        received: size,
+        total: size,
+      });
+    };
+    if (product.isDestroyed() || privatePage?.isDestroyed()) return remove(path);
+    const { files } = keptStore(product);
+    files.set(id, { path, name, saved });
+    privatePage?.once("destroyed", () => {
+      if (files.delete(id)) remove(path);
+    });
+    notify("kept");
   });
   notify("progressing");
   return true;

@@ -8,7 +8,7 @@ import { isGuestMenuAction } from "./menu-event";
 import { setBrowserKeymap, validBrowserKeymap } from "./browser-keymap";
 import { validBrowserID, validBrowserZoom } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
-import { showBrowserDownload } from "./native-download";
+import { saveKeptDownload, showBrowserDownload } from "./native-download";
 import { partitionHash } from "./browser-session";
 
 export interface AttachGrant {
@@ -250,6 +250,11 @@ export function installWebviewGate(
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(id))
       throw new Error("Browser download access denied.");
     showBrowserDownload(product, id);
+  });
+  product.ipc.handle("browser:save-download", (event, id: unknown) => {
+    if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(id))
+      throw new Error("Browser download access denied.");
+    return saveKeptDownload(product, id);
   });
   product.ipc.handle("browser:toggle-devtools", (event, tab: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab)) {

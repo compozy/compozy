@@ -71,6 +71,8 @@ interface DesktopBrowserBridge {
   /** Absent on older desktop apps, which take a fixed set of keys. */
   setKeymap?(keymap: DesktopBrowserChord[]): Promise<void>;
   showDownload(id: string): Promise<void>;
+  /** Absent on older desktop apps, which keep no file for the operator. */
+  saveDownload?(id: string): Promise<void>;
   pick(tabId: string, annotationId: string | null): Promise<void>;
   on(
     event:

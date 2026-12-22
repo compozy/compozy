@@ -21,6 +21,8 @@ export interface BrowserDesktopBridge {
   authorize: (tab: string) => Promise<{ src: string; partition: string }>;
   setDisplay: (tab: string, fill: boolean, zoom: number) => Promise<void>;
   showDownload: (id: string) => Promise<void>;
+  /** Puts a file that waits in the app in the Downloads folder. An older app keeps no file. */
+  saveDownload?: (id: string) => Promise<void>;
   toggleDevTools: (tab: string) => Promise<void>;
   /** Does one row of the page's menu. An older app reports no menu. */
   menuAction?: (tab: string, menu: string, action: BrowserContextAction | "copy") => Promise<void>;

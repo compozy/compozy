@@ -5,6 +5,7 @@ import type { Duplex } from "node:stream";
 import { app, dialog, session, type BrowserWindow, type WebContents } from "electron";
 
 import { BrowserSession, PartitionGrants, partitionHash } from "./browser-session";
+import { GuestEffects } from "./guest-effects";
 import { webviewCrashRecovery } from "./compositor-nudge";
 import { browserKeymap } from "./browser-keymap";
 import { GuestDriver, type Command } from "./guest-driver";
@@ -24,6 +25,7 @@ interface Envelope extends Command, NavigationPolicy {
   allow?: boolean;
   active?: boolean;
   human?: boolean;
+  muted?: boolean;
   desktop_input_seq?: number;
   purges?: { purge_id: string; partition: string }[];
 }
@@ -32,6 +34,7 @@ interface Guest {
   grant: AttachGrant;
   driver: GuestDriver;
   menu: GuestMenu;
+  effects: GuestEffects;
   contents: WebContents;
   window: BrowserWindow;
 }
@@ -195,7 +198,9 @@ export class CdpRelay {
   menuAction(window: BrowserWindow, tab: string, id: string, action: GuestMenuAction): boolean {
     const guest = this.#guests.get(tab);
     if (!guest || !this.guestForWindow(window, tab)) return false;
-    return guest.menu.run(id, action);
+    const done = guest.menu.run(id, action);
+    if (done && action === "save_image") guest.effects.gestures.approveDownload();
+    return done;
   }
 
   async setDisplay(window: BrowserWindow, tab: string, fill: boolean, zoom: number) {
@@ -236,6 +241,15 @@ export class CdpRelay {
       }
       this.#send({ type, ...identity, ...data });
     };
+    const isPrivate = partitionHash(partition) === null;
+    const effects = new GuestEffects(contents, {
+      capabilities: this.#capabilities,
+      emit,
+      isPrivate,
+      ask: url => {
+        if (!window.isDestroyed()) window.webContents.send("browser:popup", { tab_id, url });
+      },
+    });
     try {
       partitionSession(partition).attach(
         contents,
@@ -262,10 +276,18 @@ export class CdpRelay {
               reply.allow === true
             );
           },
-          download: item => saveBrowserDownload(item, this.#product, this.#origin, tab_id),
-          popup: url => {
-            if (!window.isDestroyed()) window.webContents.send("browser:popup", { tab_id, url });
-          },
+          download: item =>
+            saveBrowserDownload(item, {
+              product: this.#product,
+              origin: this.#origin,
+              tabId: tab_id,
+              keep: effects.keepsDownload(),
+              privatePage: isPrivate ? contents : undefined,
+            }),
+          open: effects.open,
+          dependent: effects.dependent,
+          dependents: effects.dependents,
+          pressed: effects.pressed,
           prompt: async message => {
             if (window.isDestroyed() || !window.isVisible()) return false;
             const answer = await dialog.showMessageBox(window, {
@@ -290,6 +312,7 @@ export class CdpRelay {
       const driver = new GuestDriver(contents, emit, {
         reportsInput: this.#capabilities.has("input_activity"),
         keymap: () => browserKeymap(this.#product),
+        gestures: effects.gestures,
       });
       const menu = new GuestMenu(contents, data => {
         // Electron gives the point in the product window, and that window has its own zoom.
@@ -297,7 +320,7 @@ export class CdpRelay {
         const point = { x: Number(data.x) / zoom, y: Number(data.y) / zoom };
         tellShell("context_menu", { ...data, ...point });
       });
-      this.#guests.set(tab_id, { driver, menu, grant, contents, window });
+      this.#guests.set(tab_id, { driver, menu, effects, grant, contents, window });
       contents.once("destroyed", () => driver.close("crashed"));
       contents.once("render-process-gone", () => {
         if (this.#guests.get(tab_id)?.driver !== driver) return;
@@ -385,6 +408,9 @@ export class CdpRelay {
         break;
       case "release":
         guest.driver.close();
+        break;
+      case "set_muted":
+        guest.contents.setAudioMuted(frame.muted === true);
         break;
       case "reload_tainted_guest":
         guest.contents.reloadIgnoringCache();

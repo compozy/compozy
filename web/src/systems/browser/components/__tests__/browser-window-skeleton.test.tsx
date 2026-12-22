@@ -30,6 +30,7 @@ import type { BrowserPageStream } from "../../hooks/use-browser-passive-actions"
 import { browserClientId } from "../../lib/browser-client-id";
 import type { BrowserWireEvent } from "../../lib/browser-wire-client";
 import { browserDownloadsStore } from "../../stores/browser-downloads-store";
+import { browserTabKey } from "../../stores/browser-tab-view-store";
 import { BrowserInfobar } from "../browser-infobar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browserDesktopBridge, type BrowserDesktopBridge } from "../../lib/browser-desktop";
@@ -1582,6 +1583,37 @@ it("keeps a replayed download when the daemon does not implement the list", asyn
   await waitFor(() => expect(result.current.downloads.items).toEqual([]));
   expect(list).toHaveBeenCalledOnce();
   expect(dismiss).not.toHaveBeenCalled();
+});
+
+it("asks the desktop app for a file that waits in the app", async () => {
+  const saveDownload = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("full"))
+    .mockResolvedValue(undefined);
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {}, saveDownload } });
+  vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+  const daemon = vi.spyOn(browserApi, "download");
+  const failed = vi.spyOn(toast, "error").mockReturnValue("failed");
+  const client = new QueryClient();
+  const current: BrowserTab = { ...tab, runtime: "desktop" };
+  const { result } = renderHook(() => usePageInbox(app, current), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const row = { id: "kept", name: "invoice.csv", status: "kept" as const };
+  act(() =>
+    browserDownloadsStore.trigger.fileChanged({ key: browserTabKey(app, tab.tab_id), row })
+  );
+  act(() => result.current.downloads.onSave(row));
+  await waitFor(() =>
+    expect(failed).toHaveBeenCalledExactlyOnceWith("Could not save invoice.csv to Downloads.")
+  );
+  // The file still waits, so the operator can try again.
+  expect(result.current.downloads.items).toEqual([row]);
+  act(() => result.current.downloads.onSave(row));
+  await waitFor(() => expect(saveDownload).toHaveBeenCalledTimes(2));
+  expect(daemon).not.toHaveBeenCalled();
 });
 
 it("lists the newest download first, before and after a save", async () => {

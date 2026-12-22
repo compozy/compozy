@@ -36,6 +36,11 @@ describe("product browser IPC", () => {
     await expect(bridge.showDownload("/file")).rejects.toThrow();
     await bridge.showDownload("d1");
     expect(invoke).toHaveBeenCalledExactlyOnceWith("browser:show-download", "d1");
+    receive({}, { ...notice, state: "kept" });
+    expect(listener).toHaveBeenLastCalledWith({ ...notice, state: "kept" });
+    await expect(bridge.saveDownload("/file")).rejects.toThrow();
+    await bridge.saveDownload("d1");
+    expect(invoke).toHaveBeenLastCalledWith("browser:save-download", "d1");
   });
 
   it("gives a valid keymap to the app and passes on only complete key presses", async () => {

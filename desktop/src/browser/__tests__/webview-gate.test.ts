@@ -1,11 +1,11 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { app, session, shell, type WebPreferences } from "electron";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { openBrowserTransport } from "../uds-transport";
+import { openBrowserTransport, type DesktopCapability } from "../uds-transport";
 import {
   attachURL,
   bindBrowserRelay,
@@ -93,12 +93,12 @@ it.each([{ partition: "persist:other" }, { tab_id: "" }, { driver_gen: 0 }, { dr
   }
 );
 
-function gateFixture() {
+function gateFixture(capabilities: DesktopCapability[] = []) {
   const f = electronFixture();
   const peer = relayPeer();
   vi.mocked(session.fromPartition).mockReturnValue(f.session);
   const connect = vi.mocked(openBrowserTransport);
-  connect.mockReset().mockResolvedValue({ stream: peer.stream, origins: [], capabilities: [] });
+  connect.mockReset().mockResolvedValue({ stream: peer.stream, origins: [], capabilities });
   installWebviewGate(f.browserWindow, origin, join("preloads", "product.cjs"));
   onTestFinished(() => {
     f.product.emit("destroyed");
@@ -149,8 +149,8 @@ function gateFixture() {
   };
 }
 
-async function attachedGate() {
-  const f = gateFixture();
+async function attachedGate(capabilities?: DesktopCapability[]) {
+  const f = gateFixture(capabilities);
   f.product.emit("did-finish-load");
   const params = await f.authorize();
   expect(f.connect).toHaveBeenCalledOnce();
@@ -270,6 +270,64 @@ describe("product webview gate", () => {
     expect(first.item.listenerCount("updated")).toBe(0);
     expect(second.item.listenerCount("updated")).toBe(0);
     expect(third.item.listenerCount("updated")).toBe(0);
+  });
+
+  it("keeps a file that the operator did not cause until the operator saves it", async () => {
+    const f = await attachedGate(["gesture"]);
+    const folder = mkdtempSync(join(tmpdir(), "browser-downloads-"));
+    onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+    vi.mocked(app.getPath).mockReturnValue(folder);
+    onTestFinished(() => {
+      vi.mocked(app.getPath).mockReturnValue("");
+    });
+    const files = () => readdirSync(folder).filter(name => name.endsWith(".csv"));
+    const download = () => {
+      let path = "";
+      const item = Object.assign(new EventEmitter(), {
+        getFilename: () => "report.csv",
+        setSavePath: (target: string) => (path = target),
+        getReceivedBytes: () => 4,
+        getTotalBytes: () => 4,
+      });
+      f.partition.emit("will-download", { preventDefault: vi.fn() }, item, f.contents);
+      writeFileSync(path, "data");
+      item.emit("done", {}, "completed");
+      const notice = f.product.send.mock.lastCall?.[1] as { download_id: string; state: string };
+      return { path, id: notice.download_id, state: notice.state };
+    };
+    const save = f.handlers.get("browser:save-download")!;
+    const show = f.handlers.get("browser:show-download")!;
+
+    const kept = download();
+    expect(kept.state).toBe("kept");
+    expect(files()).toEqual([]);
+    expect(() => show(f.event, kept.id)).toThrow("unavailable");
+    expect(() => save({ ...f.event, senderFrame: {} }, kept.id)).toThrow("denied");
+    await save(f.event, kept.id);
+    expect(f.product.send).toHaveBeenLastCalledWith(
+      "browser:download",
+      expect.objectContaining({ download_id: kept.id, filename: "report.csv", state: "completed" })
+    );
+    expect(readFileSync(join(folder, "report.csv"), "utf8")).toBe("data");
+    expect(existsSync(kept.path)).toBe(false);
+    show(f.event, kept.id);
+    expect(shell.showItemInFolder).toHaveBeenLastCalledWith(join(folder, "report.csv"));
+    await expect(save(f.event, kept.id)).rejects.toThrow("unavailable");
+
+    // The menu of the app is a direct request, also in a private page.
+    const click = { mediaType: "image", srcURL: site + "/a.png", linkURL: "", selectionText: "" };
+    f.guest.emit("context-menu", {}, { ...click, x: 1, y: 1 });
+    const menu = f.product.send.mock.lastCall?.[1] as { menu_id: string };
+    f.handlers.get("browser:menu-action")!(f.event, approved.tab_id, menu.menu_id, "save_image");
+    expect(download().state).toBe("completed");
+    expect(files()).toHaveLength(2);
+
+    // This page is private, so its file goes away with it.
+    const left = download();
+    expect(existsSync(left.path)).toBe(true);
+    f.guest.close();
+    expect(existsSync(left.path)).toBe(false);
+    await expect(save(f.event, left.id)).rejects.toThrow("unavailable");
   });
 
   it("changes page zoom on the bound guest and retains it after navigation", async () => {

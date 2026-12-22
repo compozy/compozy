@@ -41,6 +41,15 @@ function legacyPress(input: Electron.Input): LegacyBrowserPress | undefined {
   return { key, meta: input.meta };
 }
 
+/** Input of the operator that went to the page. */
+export interface DeliveredInput {
+  typed: boolean;
+  /** Set for a press. A link opens in the background with Control, Command or the middle button. */
+  press?: { foreground: boolean };
+  /** A key that the page gets before the shell. */
+  offered?: BrowserPress;
+}
+
 interface GuestInputHost {
   locked: () => boolean;
   blocked: (press: boolean) => boolean;
@@ -48,8 +57,19 @@ interface GuestInputHost {
   keymap: () => readonly BrowserChord[] | undefined;
   /** A key that the shell takes before the page. */
   shortcut: (press: BrowserPress | LegacyBrowserPress) => void;
-  /** Input of the operator that goes to the page. `offered` is a key that the page gets first. */
-  delivered: (typed: boolean, offered?: BrowserPress) => void;
+  delivered: (input: DeliveredInput) => void;
+}
+
+// A held key or a modifier alone does not ask the page for anything.
+function causes({ isAutoRepeat, key }: Electron.Input): boolean {
+  return !isAutoRepeat && !["Alt", "AltGraph", "Shift"].includes(key);
+}
+
+function opensInFront({ button, modifiers = [] }: Electron.MouseInputEvent): boolean {
+  return (
+    button !== "middle" &&
+    !modifiers.some(name => /^(?:control|ctrl|meta|cmd|command)$/iu.test(name))
+  );
 }
 
 function dragging(mouse: Electron.MouseInputEvent): boolean {
@@ -58,7 +78,7 @@ function dragging(mouse: Electron.MouseInputEvent): boolean {
 
 // Keep both halves of a press while a takeover releases the previous writer's keys.
 export class GuestInput {
-  readonly #pending: { input: Input; typed: boolean | undefined; offered?: BrowserPress }[] = [];
+  readonly #pending: { input: Input; delivers?: DeliveredInput }[] = [];
   readonly #host: GuestInputHost;
   #replaying = false;
   constructor(guest: WebContents, host: GuestInputHost) {
@@ -81,8 +101,15 @@ export class GuestInput {
       const modifier = input.key === "Meta" || input.key === "Control";
       const press = !modifier && input.type === "keyDown";
       const offered = chord && press && !input.isAutoRepeat ? pressOf(input) : undefined;
+      const delivers = press
+        ? {
+            typed: typesText(input),
+            press: causes(input) ? { foreground: !input.control && !input.meta } : undefined,
+            offered,
+          }
+        : undefined;
       if (!blocked(press)) {
-        if (press) delivered(typesText(input), offered);
+        if (delivers) delivered(delivers);
         return;
       }
       event.preventDefault();
@@ -92,11 +119,7 @@ export class GuestInput {
       if (input.alt) modifiers.push("alt");
       if (input.meta) modifiers.push("meta");
       if (input.shift) modifiers.push("shift");
-      this.#enqueue(
-        { type: input.type, keyCode: input.key, modifiers },
-        press ? typesText(input) : undefined,
-        offered
-      );
+      this.#enqueue({ type: input.type, keyCode: input.key, modifiers }, delivers);
       if (input.type === "keyDown" && sendsCharacter(input)) {
         this.#enqueue({ type: "char", keyCode: input.key, modifiers });
       }
@@ -108,20 +131,24 @@ export class GuestInput {
         return;
       }
       const press = mouse.type === "mouseDown";
+      const delivers = {
+        typed: false,
+        press: press ? { foreground: opensInFront(mouse) } : undefined,
+      };
       if (!blocked(press)) {
         if (press || mouse.type === "mouseWheel" || (mouse.type === "mouseMove" && dragging(mouse)))
-          delivered(false);
+          delivered(delivers);
         return;
       }
       event.preventDefault();
-      if (press) this.#enqueue({ ...mouse }, false);
+      if (press) this.#enqueue({ ...mouse }, delivers);
       else if (mouse.type === "mouseUp") this.#enqueue({ ...mouse });
     });
   }
 
-  /** `typed` is set for a press only. */
-  #enqueue(input: Input, typed?: boolean, offered?: BrowserPress) {
-    if (this.#pending.length < 64) this.#pending.push({ input, typed, offered });
+  /** `delivers` is set for a press only. */
+  #enqueue(input: Input, delivers?: DeliveredInput) {
+    if (this.#pending.length < 64) this.#pending.push({ input, delivers });
   }
 
   discard() {
@@ -131,9 +158,10 @@ export class GuestInput {
   replay(guest: WebContents) {
     this.#replaying = true;
     try {
-      for (const { input, typed, offered } of this.#pending.splice(0)) {
+      for (const { input, delivers } of this.#pending.splice(0)) {
+        // The page can answer the input at once, and then its cause must exist.
+        if (delivers) this.#host.delivered(delivers);
         guest.sendInputEvent(input);
-        if (typed !== undefined) this.#host.delivered(typed, offered);
       }
     } finally {
       this.#replaying = false;
