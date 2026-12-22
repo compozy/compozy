@@ -10,7 +10,9 @@ import type {
   BrowserLogFilters,
   BrowserTabFilters,
   BrowserTab,
+  BrowserTabPage,
 } from "../types";
+import { browserHomeApi, readBrowserTab, readBrowserTabPage } from "./browser-home-api";
 import { binary, json, segment } from "./browser-http";
 
 const tab = (id: string) => "/browsers/" + segment(id);
@@ -19,6 +21,7 @@ const annotation = (tabId: string, id: string) => tab(tabId) + "/annotations/" +
 const login = (tabId: string, id: string) => tab(tabId) + "/login-requests/" + segment(id);
 
 export const browserApi = {
+  ...browserHomeApi,
   status(scope: BrowserProfileScope, signal?: AbortSignal) {
     return json<Result<"browserStatus", 200>>(scope, "/api/browser/engine", {
       signal,
@@ -60,8 +63,10 @@ export const browserApi = {
     }
     return { ...first, servers, next_cursor: "" };
   },
-  list(scope: BrowserScope, filters: BrowserTabFilters = {}, signal?: AbortSignal) {
-    return json<Result<"browserList", 200>>(scope, "/browsers", { params: filters, signal });
+  async list(scope: BrowserScope, filters: BrowserTabFilters = {}, signal?: AbortSignal) {
+    return readBrowserTabPage(
+      await json<BrowserTabPage>(scope, "/browsers", { params: filters, signal })
+    );
   },
   open(scope: BrowserScope, body: Body<"browserOpen">, signal?: AbortSignal) {
     return json<Result<"browserOpen", 200> | Result<"browserOpen", 202>>(scope, "/browsers", {
@@ -71,10 +76,9 @@ export const browserApi = {
     });
   },
   get(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
-    return json<Result<"browserGet", 200>>(scope, tab(tabId), { signal });
-  },
-  close(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
-    return json<Result<"browserClose", 200>>(scope, tab(tabId), { method: "DELETE", signal });
+    // Chromium holds a second read of one URL in its HTTP cache until the first read ends. The read
+    // that wakes a page of the desktop app ends only after a second read mounts the page.
+    return json<BrowserTab>(scope, tab(tabId), { signal, cache: "no-store" }).then(readBrowserTab);
   },
   navigate(
     scope: BrowserScope,

@@ -54,9 +54,9 @@ interface TileMarkProps {
   session: SessionPayload | undefined;
 }
 
-/** The fallback mark: a session's provider, else its app's icon. */
+/** The fallback mark: the provider of a session window, else its app's icon. */
 function GenericTileMark({ win, session }: TileMarkProps) {
-  const provider = sessionProvider(session);
+  const provider = win.app === "session" ? sessionProvider(session) : null;
   if (provider !== null) {
     return (
       <KindIcon aria-hidden="true" kind={provider} registry={providerKindIconRegistry} size="xs" />

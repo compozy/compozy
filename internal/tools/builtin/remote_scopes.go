@@ -26,6 +26,7 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		return remoteproto.ScopeBrowserR, true
 	case toolspkg.ToolIDBrowserOpen,
 		toolspkg.ToolIDBrowserClose,
+		toolspkg.ToolIDBrowserReopen,
 		toolspkg.ToolIDBrowserNavigate,
 		toolspkg.ToolIDBrowserControl,
 		toolspkg.ToolIDBrowserSaveScreenshot,

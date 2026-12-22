@@ -4,6 +4,21 @@ package client
 
 import "time"
 
+// Badge is a daemon API value.
+type Badge string
+
+// BindSessionWorktreeRequest is a daemon API value.
+type BindSessionWorktreeRequest struct {
+	Worktree           string  `json:"worktree"`
+	ExpectedWorktreeID *string `json:"expected_worktree_id,omitempty"`
+}
+
+// BindingsConfig is a daemon API value.
+type BindingsConfig struct {
+	TopCenter    string `json:"top_center"`
+	BottomCenter string `json:"bottom_center"`
+}
+
 // Block is a daemon API value.
 type Block struct {
 	Block  string `json:"block"`
@@ -64,6 +79,20 @@ type BrowserApprovalStatus struct {
 	ApprovalID string    `json:"approval_id"`
 	State      string    `json:"state"`
 	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// BrowserCatalogPayload is a daemon API value.
+type BrowserCatalogPayload struct {
+	Catalog               *CatalogCursor `json:"catalog,omitempty"`
+	Kind                  string         `json:"kind,omitempty"`
+	WorkspaceID           string         `json:"workspace_id,omitempty"`
+	ProfileID             string         `json:"profile_id,omitempty"`
+	TabID                 string         `json:"tab_id,omitempty"`
+	HomeSessionID         *string        `json:"home_session_id,omitempty"`
+	PreviousHomeSessionID *string        `json:"previous_home_session_id,omitempty"`
+	Reason                CloseReason    `json:"reason,omitempty"`
+	TurnAgeMS             *int64         `json:"turn_age_ms,omitempty"`
+	ExpiresInMS           int64          `json:"expires_in_ms,omitempty"`
 }
 
 // BrowserClearedProfile is a daemon API value.
@@ -186,6 +215,21 @@ type Budget struct {
 // BudgetExceeded is a daemon API value.
 type BudgetExceeded string
 
+// BulkCloseRequest is a daemon API value.
+type BulkCloseRequest struct {
+	Mine      bool      `json:"mine,omitempty"`
+	Tabs      []TabLife `json:"tabs,omitempty"`
+	TabIDs    []string  `json:"tab_ids,omitempty"`
+	Group     string    `json:"group,omitempty"`
+	SessionID *string   `json:"session_id,omitempty"`
+}
+
+// BulkCloseResult is a daemon API value.
+type BulkCloseResult struct {
+	Closed []string       `json:"closed"`
+	Failed []CloseFailure `json:"failed"`
+}
+
 // BusyInputState is a daemon API value.
 type BusyInputState struct {
 	DefaultMode     string            `json:"default_mode"`
@@ -201,6 +245,12 @@ type CancelComputerMoveResponse struct {
 // CancelWorktreeExitActionRequest is a daemon API value.
 type CancelWorktreeExitActionRequest struct {
 	OperationID string `json:"op_id"`
+}
+
+// CatalogCursor is a daemon API value.
+type CatalogCursor struct {
+	Epoch string `json:"epoch"`
+	Seq   uint64 `json:"seq"`
 }
 
 // CatalogMeta is a daemon API value.
@@ -388,63 +438,4 @@ type ClarificationAnswerRequest struct {
 	ChoiceIndices []int                      `json:"choice_indices,omitempty"`
 	ChoiceIndex   *int                       `json:"choice_index,omitzero"`
 	Text          string                     `json:"text,omitempty"`
-}
-
-// ClarificationPendingPayload is a daemon API value.
-type ClarificationPendingPayload struct {
-	Mode               string        `json:"mode,omitempty"`
-	Description        string        `json:"description,omitempty"`
-	Recommended        *int          `json:"recommended,omitzero"`
-	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
-	Questions          []ClarifyItem `json:"questions,omitempty"`
-	RequestID          string        `json:"request_id"`
-	SessionID          string        `json:"session_id"`
-	AgentName          string        `json:"agent_name"`
-	Question           string        `json:"question"`
-	Choices            []string      `json:"choices,omitempty"`
-	Multiple           bool          `json:"multiple"`
-	ChoicesOnly        bool          `json:"choices_only"`
-	TruncatedChoices   int           `json:"truncated_choices"`
-	AskedAt            time.Time     `json:"asked_at"`
-	Deadline           *time.Time    `json:"deadline"`
-}
-
-// ClarificationsResponse is a daemon API value.
-type ClarificationsResponse struct {
-	Clarifications []ClarificationPendingPayload `json:"clarifications"`
-}
-
-// ClarifyAnswer is a daemon API value.
-type ClarifyAnswer struct {
-	Choice         *int                `json:"choice"`
-	ChoiceIndices  []int               `json:"choice_indices"`
-	Text           string              `json:"text"`
-	Fallback       bool                `json:"fallback"`
-	Answers        []ClarifyItemAnswer `json:"answers,omitempty"`
-	Canceled       bool                `json:"canceled,omitzero"`
-	Outcome        string              `json:"outcome,omitempty"`
-	InteractionID  string              `json:"interaction_id,omitempty"`
-	RequestID      string              `json:"request_id,omitempty"`
-	ResolvedAnswer string              `json:"resolved_answer,omitempty"`
-	ResolvedBy     string              `json:"resolved_by,omitempty"`
-	ResolvedAt     *time.Time          `json:"resolved_at,omitempty"`
-}
-
-// ClarifyItem is a daemon API value.
-type ClarifyItem struct {
-	Question           string   `json:"question"`
-	Description        string   `json:"description,omitempty"`
-	Choices            []string `json:"choices,omitempty"`
-	ChoicesOnly        bool     `json:"choices_only,omitzero"`
-	Recommended        *int     `json:"recommended,omitzero"`
-	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
-	Multiple           bool     `json:"multiple,omitempty"`
-	TruncatedChoices   int      `json:"truncated_choices,omitempty"`
-}
-
-// ClarifyItemAnswer is a daemon API value.
-type ClarifyItemAnswer struct {
-	Choice        *int   `json:"choice"`
-	ChoiceIndices []int  `json:"choice_indices"`
-	Text          string `json:"text"`
 }

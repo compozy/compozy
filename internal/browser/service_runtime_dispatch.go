@@ -145,7 +145,9 @@ func (m *Manager) importSelection(ctx context.Context, a Actor, id string, r Run
 	}
 	cfg := m.cfg.Runtime
 	s := cfg.state
-	s.gate.RLock()
+	if err := s.gate.RLock(ctx); err != nil {
+		return nil, err
+	}
 	defer s.gate.RUnlock()
 	if err := m.runtimeAccess(ctx, a); err != nil {
 		return nil, err

@@ -10,12 +10,82 @@ import (
 	"strings"
 )
 
+// BrowserJournalListAllParams carries the path, query, and header parameters.
+type BrowserJournalListAllParams struct {
+	Kind          *string `url:"kind"`
+	TabID         *string `url:"tab_id"`
+	SessionID     *string `url:"session_id"`
+	Q             *string `url:"q"`
+	Since         *string `url:"since"`
+	Until         *string `url:"until"`
+	ActorKind     *string `url:"actor_kind"`
+	Outcome       *string `url:"outcome"`
+	Cursor        *string `url:"cursor"`
+	Limit         *int    `url:"limit"`
+	Profile       *string `url:"profile"`
+	AllWorkspaces bool    `url:"all_workspaces"`
+}
+
+// BrowserJournalListAll Browser journal list across all projects and User
+func (c *Client) BrowserJournalListAll(ctx context.Context, params BrowserJournalListAllParams) (*JournalPage, error) {
+	path := "/api/browser-journal"
+	query := url.Values{}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.TabID != nil {
+		query.Set("tab_id", *params.TabID)
+	}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.Q != nil {
+		query.Set("q", *params.Q)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.ActorKind != nil {
+		query.Set("actor_kind", *params.ActorKind)
+	}
+	if params.Outcome != nil {
+		query.Set("outcome", *params.Outcome)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	query.Set("all_workspaces", strconv.FormatBool(params.AllWorkspaces))
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out JournalPage
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // BrowserListParams carries the path, query, and header parameters.
 type BrowserListParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Limit       *int    `url:"limit"`
-	Cursor      *string `url:"cursor"`
-	Profile     *string `url:"profile"`
+	WorkspaceID      string  `url:"workspace_id"`
+	Mine             *bool   `url:"mine"`
+	SessionID        *string `url:"session_id"`
+	CreatorSessionID *string `url:"creator_session_id"`
+	Group            *string `url:"group"`
+	State            *string `url:"state"`
+	Closed           *bool   `url:"closed"`
+	Limit            *int    `url:"limit"`
+	Cursor           *string `url:"cursor"`
+	Profile          *string `url:"profile"`
 }
 
 // BrowserList Browser list
@@ -23,6 +93,24 @@ func (c *Client) BrowserList(ctx context.Context, params BrowserListParams) (*Ta
 	path := "/api/workspaces/{workspace_id}/browsers"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	query := url.Values{}
+	if params.Mine != nil {
+		query.Set("mine", strconv.FormatBool(*params.Mine))
+	}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.CreatorSessionID != nil {
+		query.Set("creator_session_id", *params.CreatorSessionID)
+	}
+	if params.Group != nil {
+		query.Set("group", *params.Group)
+	}
+	if params.State != nil {
+		query.Set("state", *params.State)
+	}
+	if params.Closed != nil {
+		query.Set("closed", strconv.FormatBool(*params.Closed))
+	}
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))
 	}
@@ -124,6 +212,32 @@ func (c *Client) BrowserLoginGet(ctx context.Context, params BrowserLoginGetPara
 		path += "?" + query.Encode()
 	}
 	var out LoginResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginListParams carries the path, query, and header parameters.
+type BrowserLoginListParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserLoginList List pending sign-in requests
+func (c *Client) BrowserLoginList(ctx context.Context, params BrowserLoginListParams) (*LoginPage, error) {
+	path := "/api/workspaces/{workspace_id}/browser-login-requests"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	query.Set("session_id", params.SessionID)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginPage
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -329,105 +443,4 @@ type BrowserPickParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	TabID       string  `url:"tab_id"`
 	Profile     *string `url:"profile"`
-}
-
-// BrowserPick Browser pick
-func (c *Client) BrowserPick(ctx context.Context, params BrowserPickParams, body MediaPick) (*MediaSelection, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/pick"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out MediaSelection
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfileClearParams carries the path, query, and header parameters.
-type BrowserProfileClearParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserProfileClear Browser profile clear (deprecated, remove in v0.8.15)
-func (c *Client) BrowserProfileClear(ctx context.Context, params BrowserProfileClearParams) (*BrowserClearedProfile, error) {
-	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserClearedProfile
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfileClearForProfileParams carries the path, query, and header parameters.
-type BrowserProfileClearForProfileParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// BrowserProfileClearForProfile Browser profile clear
-func (c *Client) BrowserProfileClearForProfile(ctx context.Context, params BrowserProfileClearForProfileParams) (*BrowserClearedProfile, error) {
-	path := "/api/browser-profiles/{id}/clear"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserClearedProfile
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfileClearPreviewParams carries the path, query, and header parameters.
-type BrowserProfileClearPreviewParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserProfileClearPreview Preview a browser profile clear (deprecated, remove in v0.8.15)
-func (c *Client) BrowserProfileClearPreview(ctx context.Context, params BrowserProfileClearPreviewParams) (*ProfileClearResult, error) {
-	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ProfileClearResult
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfileClearPreviewForProfileParams carries the path, query, and header parameters.
-type BrowserProfileClearPreviewForProfileParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
 }

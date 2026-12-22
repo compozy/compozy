@@ -150,6 +150,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 
 		"compozy__browser_act":             expectedNativeEntry("Interacting", " ", false, "🌐", "auto"),
 		"compozy__browser_close":           expectedNativeEntry("Closing", " ", false, "🌐", "auto"),
+		"compozy__browser_reopen":          expectedNativeEntry("Reopening", " ", false, "🌐", "auto"),
 		"compozy__browser_control":         expectedNativeEntry("Controlling", " ", false, "🌐", "auto"),
 		"compozy__browser_evaluate":        expectedNativeEntry("Evaluating", " ", false, "🌐", "auto"),
 		"compozy__browser_get":             expectedNativeEntry("Reading", " ", false, "🌐", "auto"),

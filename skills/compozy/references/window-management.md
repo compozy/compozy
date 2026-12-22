@@ -547,7 +547,8 @@ its tab; `window.unsplit` (Move to new tab), `window.tab.move_left`, `window.tab
 `window.swap.left|right|up|down` (swap the focused split window with its nearest on-screen neighbour
 on that side, no wrap; a side with none is a no-op) are unbound by default; `window.tab.new|next|previous|last|reopen|jump.1–8`, `window.focus.*`,
 `layout.arrange.*`, `layout.balance`, `layout.undo|redo`, `desktop.*`, and
-`window.move_to_desktop.1–9` keep their meaning.
+`window.move_to_desktop.1–9` keep their meaning. In a Browser window, `window.tab.new` opens a page in that
+Browser, `window.close` closes the page on screen and `window.tab.reopen` returns the last closed page.
 
 `global_shortcuts` maps one registry command ID to one chord; `palette.summon.global` defaults to
 `meta+shift+Space`. Electron shells report per-client registration truth through their window-manager

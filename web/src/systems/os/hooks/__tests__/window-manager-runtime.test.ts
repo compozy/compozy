@@ -1133,6 +1133,54 @@ describe("WindowManagerRuntime", () => {
     runtime.stop();
   });
 
+  it("Should open a window beside another one without asking for the focus", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(
+      windowManagerKeys.snapshot("workspace:test", "marketing"),
+      snapshotWithTabPair()
+    );
+    queryClient.setQueryData(TEST_CONFIG_KEY, SETTINGS_SECTION);
+    const { answers } = deferCommandAnswers();
+    const runtime = new WindowManagerRuntime(queryClient);
+    runtime.bind({ workspaceId: "workspace:test", profileId: "marketing", clientId: "client:web" });
+    runtime.setClient({
+      ...CLIENT_VIEW_DEFAULTS,
+      workspaceId: "workspace:test",
+      clientId: "client:web",
+      presentationRevision: 1,
+      activeDesktopId: "desktop:one",
+      focusedWindowId: "app:agents",
+      focusOrder: ["app:agents"],
+      connectedAt: "2026-07-22T00:00:00Z",
+    });
+    const route = { pathname: "/browser/brw_1", search: { session: "ses_1" } };
+    runtime.openInBackground({
+      app: "browser",
+      instanceKey: "ws_a:session:ses_1",
+      route,
+      desktopId: "desktop:one",
+      besideWindowId: "app:agents",
+    });
+    await flushCommandQueue();
+    expect(answers).toHaveLength(1);
+    expect(vi.mocked(executeWindowManagerCommand).mock.calls[0]?.[4]).toMatchObject({
+      commandId: "window.open",
+      payload: {
+        activate: false,
+        window: {
+          app: "browser",
+          instance_key: "ws_a:session:ses_1",
+          route,
+          desktop_id: "desktop:one",
+          insert_tiled: true,
+          beside_window_id: "app:agents",
+        },
+      },
+    });
+    expect(runtime.getState().focusedId).toBe("app:agents");
+    runtime.stop();
+  });
+
   it("Should open a forced-new terminal at the accepted revision of its queued adoption", async () => {
     const queryClient = new QueryClient();
     const sourceId = "app:agents";
@@ -3293,6 +3341,177 @@ describe("WindowManagerRuntime", () => {
     runtime.stop();
   });
 
+  describe("a page link to the Browser of a session", () => {
+    const link = { pathname: "/browser/brw_1", search: {} };
+    const sessionRoute = { pathname: "/browser/brw_1", search: { session: "ses_1" } };
+    const workspaceRoute = { pathname: "/browser/brw_9", search: {} };
+    const client = {
+      ...CLIENT_VIEW_DEFAULTS,
+      workspaceId: "workspace:test",
+      profileId: "marketing",
+      clientId: "client:web",
+      presentationRevision: 1,
+      activeDesktopId: "desktop:one",
+      focusedWindowId: "w-workspace",
+      focusOrder: ["w-workspace"],
+      connectedAt: "2026-07-22T00:00:00Z",
+    };
+
+    /** The Browser of a session beside the Browser of its project. */
+    const browsers = (
+      pathname: string,
+      revision = SNAPSHOT.revision,
+      split: ReturnType<typeof testWindow>[] = []
+    ) => ({
+      ...withWindows([
+        testWindow(
+          "w-session",
+          "browser",
+          { ...sessionRoute, pathname },
+          { instanceKey: "workspace:test:session:ses_1" }
+        ),
+        testWindow("w-workspace", "browser", workspaceRoute, { instanceKey: "workspace:test" }),
+        ...split,
+      ]),
+      revision,
+    });
+
+    function startBrowsers(sessionPath: string, split?: ReturnType<typeof testWindow>[]) {
+      const queryClient = new QueryClient();
+      queryClient.setQueryData(
+        windowManagerKeys.snapshot("workspace:test", "marketing"),
+        browsers(sessionPath, undefined, split)
+      );
+      queryClient.setQueryData(TEST_CONFIG_KEY, SETTINGS_SECTION);
+      const runtime = new WindowManagerRuntime(queryClient);
+      onTestFinished(() => runtime.stop());
+      runtime.start();
+      runtime.bind({
+        workspaceId: "workspace:test",
+        profileId: "marketing",
+        clientId: "client:web",
+      });
+      runtime.setClient(client);
+      return runtime;
+    }
+
+    const answer = (focusedWindowId: string, applied: boolean): CommandAnswer => ({
+      snapshot: browsers("/browser/brw_1", applied ? 8 : 7),
+      applied,
+      changes: EMPTY_CHANGES,
+      diagnostics: [],
+      client: {
+        ...client,
+        presentationRevision: 2,
+        focusedWindowId,
+        focusOrder: [focusedWindowId],
+      },
+      deprecations: [],
+      rebasedFrom: null,
+    });
+
+    // The page left this session, or the session is archived.
+    const formerLink = { pathname: "/browser/brw_1", search: { session: "ses_old" } };
+
+    it.each([
+      ["shows the page there", link, "window.navigate", "/browser/brw_2", true],
+      ["only moves the focus there", link, "window.navigate", "/browser/brw_1", false],
+      ["corrects the session of the link", formerLink, "window.open", "/browser/brw_1", false],
+    ])(
+      "Should take the URL and the keyboard to the session's window when the daemon %s",
+      async (_answer, followed, command, sessionPath, applied) => {
+        const { answers, waitForCommand } = deferCommandAnswers();
+        const runtime = startBrowsers(sessionPath);
+        const router = { navigate: vi.fn(), replace: vi.fn() };
+        const coordinator = new RoutingCoordinator(runtime, router);
+        coordinator.completeHydration();
+        const keyboard = createDeferred<string>();
+        coordinator.keyboardFocus.register(windowId => {
+          keyboard.resolve(windowId);
+          return true;
+        });
+
+        coordinator.reportRouteMatch(followed);
+        await waitForCommand(1);
+        expect(sentCommands()).toEqual([command]);
+        // The page can belong to another window, so this one keeps its page until the answer.
+        expect(runtime.getState().windows["w-workspace"]?.route).toEqual(workspaceRoute);
+        answers[0]!(answer("w-session", applied));
+
+        await expect(keyboard.promise).resolves.toBe("w-session");
+        expect(router.replace).toHaveBeenLastCalledWith(sessionRoute);
+        expect(router.navigate).not.toHaveBeenCalled();
+        expect(runtime.getState().windows["w-workspace"]?.route).toEqual(workspaceRoute);
+        // The link is settled: a later report sends no command that takes the focus back.
+        coordinator.reportAuthoritativeState();
+        await flushCommandQueue();
+        expect(answers).toHaveLength(1);
+      }
+    );
+
+    it("Should focus the window that shows the page when its Browser has two windows", async () => {
+      const { answers, waitForCommand } = deferCommandAnswers();
+      const split = [
+        testWindow("w-split", "browser", sessionRoute, {
+          instanceKey: "workspace:test:session:ses_1",
+        }),
+      ];
+      const runtime = startBrowsers("/browser/brw_2", split);
+      const outcome = runtime.openOrFocus({ app: "browser", route: sessionRoute });
+      await waitForCommand(1);
+      expect(sentCommands()).toEqual(["focus w-split"]);
+      answers[0]!({
+        ...answer("w-split", true),
+        snapshot: browsers("/browser/brw_2", 8, split),
+      });
+      await expect(outcome.completion).resolves.toBe(true);
+      expect(outcome.windowId).toBe("w-split");
+
+      // Two opens in a row: the second waits for the first, then brings its own window to the front.
+      const first = runtime.openOrFocus({
+        app: "browser",
+        route: { ...sessionRoute, pathname: "/browser/brw_2" },
+      });
+      const second = runtime.openOrFocus({ app: "browser", route: sessionRoute });
+      await waitForCommand(2);
+      answers[1]!({
+        ...answer("w-session", true),
+        snapshot: browsers("/browser/brw_2", 9, split),
+        client: {
+          ...client,
+          presentationRevision: 3,
+          focusedWindowId: "w-session",
+          focusOrder: ["w-session", "w-split"],
+        },
+      });
+      await expect(first.completion).resolves.toBe(true);
+      await waitForCommand(3);
+      expect(sentCommands()).toEqual(["focus w-split", "focus w-session", "focus w-split"]);
+      answers[2]!({
+        ...answer("w-split", true),
+        snapshot: browsers("/browser/brw_2", 10, split),
+        client: {
+          ...client,
+          presentationRevision: 4,
+          focusedWindowId: "w-split",
+          focusOrder: ["w-split", "w-session"],
+        },
+      });
+      await expect(second.completion).resolves.toBe(true);
+      expect(second.windowId).toBe("w-split");
+    });
+
+    it("Should name the window that shows the page when the focus is already elsewhere", async () => {
+      const { answers, waitForCommand } = deferCommandAnswers();
+      const runtime = startBrowsers("/browser/brw_2");
+      const outcome = runtime.openOrFocus({ app: "browser", route: link });
+      await waitForCommand(1);
+      answers[0]!(answer("w-workspace", true));
+      await expect(outcome.completion).resolves.toBe(true);
+      expect(outcome.windowId).toBe("w-session");
+    });
+  });
+
   it("Should publish a command snapshot and its focused client as one projection", async () => {
     const queryClient = new QueryClient();
     const agents = snapshotWithAgentsRoute({ pathname: "/agents", search: {} });
@@ -4281,6 +4500,61 @@ describe("WindowManagerRuntime guarded close", () => {
     );
     runtime.stop();
   });
+
+  it.each([
+    ["the same page", false],
+    ["another page", true],
+  ])(
+    "Should decide a close again after the layout moved, with a window that shows %s",
+    async (_label, repurposed) => {
+      const { runtime, snapshot } = setup();
+      const guard = vi.fn<WindowCloseGuard>(async () => true);
+      const settled = vi.fn();
+      runtime.setCloseGuard(guard, settled);
+      const shown = snapshot.windows["app:loops"]!;
+      const moved: WindowManagerSnapshot = {
+        ...snapshot,
+        revision: snapshot.revision + 1,
+        windows: {
+          ...snapshot.windows,
+          "app:loops": repurposed
+            ? { ...shown, route: { pathname: "/loops/other", search: {} } }
+            : shown,
+        },
+      };
+      vi.mocked(fetchWindowManagerSnapshot).mockResolvedValueOnce(moved);
+      vi.mocked(executeWindowManagerCommand)
+        .mockRejectedValueOnce(
+          new WindowManagerApiError("Window layout changed.", 409, {
+            error: "Window layout changed.",
+            code: "revision_conflict",
+            workspaceId: "workspace:test",
+            currentRevision: moved.revision,
+            conflicts: [],
+            diagnostics: [
+              { code: "revision_conflict", path: null, message: "Window layout changed." },
+            ],
+          })
+        )
+        .mockResolvedValue({
+          snapshot: moved,
+          applied: true,
+          changes: EMPTY_CHANGES,
+          diagnostics: [],
+          client: null,
+          deprecations: [],
+          rebasedFrom: null,
+        });
+
+      await expect(runtime.closeWindowScoped("app:loops", "tab")).resolves.toBe(!repurposed);
+      expect(vi.mocked(executeWindowManagerCommand).mock.calls.map(call => call[3])).toEqual(
+        repurposed ? [snapshot.revision] : [snapshot.revision, moved.revision]
+      );
+      expect(guard).toHaveBeenCalledOnce();
+      expect(settled).toHaveBeenCalledExactlyOnceWith(!repurposed);
+      runtime.stop();
+    }
+  );
 
   it("Should take a window off the desk without the guard on a view-only close [#1194]", async () => {
     const { runtime, snapshot } = setup();

@@ -7,6 +7,45 @@ import (
 	"time"
 )
 
+// PanelSpan is a daemon API value.
+type PanelSpan struct {
+	Type       string   `json:"type,omitempty"`
+	Text       string   `json:"text,omitempty"`
+	Name       string   `json:"name,omitempty"`
+	Ref        string   `json:"ref,omitempty"`
+	ID         string   `json:"id,omitempty"`
+	URL        string   `json:"url,omitempty"`
+	Lane       string   `json:"lane,omitempty"`
+	From       int64    `json:"from,omitzero"`
+	To         int64    `json:"to,omitzero"`
+	Tone       string   `json:"tone,omitempty"`
+	Label      string   `json:"label,omitempty"`
+	ShortLabel string   `json:"short_label,omitempty"`
+	Status     string   `json:"status,omitempty"`
+	DurationMS *int64   `json:"duration_ms,omitempty"`
+	Deps       []string `json:"deps,omitempty"`
+	Owner      string   `json:"owner,omitempty"`
+	Detail     string   `json:"detail,omitempty"`
+	Rounds     *int     `json:"rounds,omitempty"`
+}
+
+// PanelStage is a daemon API value.
+type PanelStage struct {
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Status   string   `json:"status"`
+	Meta     string   `json:"meta,omitempty"`
+	Detail   string   `json:"detail,omitempty"`
+	Duration string   `json:"duration,omitempty"`
+	Progress *float64 `json:"progress,omitempty"`
+}
+
+// PanelState is a daemon API value.
+type PanelState struct {
+	Word string `json:"word"`
+	Tone string `json:"tone"`
+}
+
 // PanelStop is a daemon API value.
 type PanelStop struct {
 	Code  string `json:"code"`
@@ -89,6 +128,24 @@ type PendingInteractionPayload struct {
 	ResolvedAt         *time.Time    `json:"resolved_at,omitempty"`
 	Resolution         string        `json:"resolution,omitempty"`
 	ResolvedBy         string        `json:"resolved_by,omitempty"`
+}
+
+// PendingLogin is a daemon API value.
+type PendingLogin struct {
+	CloseReason        CloseReason `json:"close_reason,omitempty"`
+	ID                 string      `json:"request_id"`
+	TabID              string      `json:"tab_id"`
+	SessionID          string      `json:"session_id"`
+	Status             string      `json:"status"`
+	DeliveryMode       string      `json:"delivery_mode"`
+	DeliveryState      string      `json:"delivery_state"`
+	DeadlineAt         time.Time   `json:"deadline_at"`
+	Reason             string      `json:"reason"`
+	ExpectedURLPattern string      `json:"expected_url_pattern"`
+	TimeoutSeconds     int         `json:"timeout_seconds"`
+	Agent              AgentRef    `json:"agent"`
+	HomeSessionID      string      `json:"home_session_id"`
+	Tab                TabSnapshot `json:"tab"`
 }
 
 // PendingPhase is a daemon API value.
@@ -384,62 +441,4 @@ type ProposalDispositionState string
 type ProtocolRange struct {
 	Min int `json:"min"`
 	Max int `json:"max"`
-}
-
-// ProvenancePayload is a daemon API value.
-type ProvenancePayload struct {
-	Slug                   string                    `json:"slug,omitempty"`
-	Registry               string                    `json:"registry,omitempty"`
-	Version                string                    `json:"version,omitempty"`
-	InstalledAt            *time.Time                `json:"installed_at,omitempty"`
-	InstalledFromExtension string                    `json:"installed_from_extension,omitempty"`
-	PrecedenceTier         string                    `json:"precedence_tier"`
-	ShadowedBy             []SkillShadowEntryPayload `json:"shadowed_by,omitempty"`
-}
-
-// ProviderAdapterErrorPayload is a daemon API value.
-type ProviderAdapterErrorPayload struct {
-	Version string    `json:"version,omitempty"`
-	Message string    `json:"message"`
-	At      time.Time `json:"at"`
-}
-
-// ProviderAdapterPayload is a daemon API value.
-type ProviderAdapterPayload struct {
-	Package          string                       `json:"package"`
-	State            ProviderAdapterState         `json:"state"`
-	InstalledVersion string                       `json:"installed_version,omitempty"`
-	PreviousVersion  string                       `json:"previous_version,omitempty"`
-	AvailableVersion string                       `json:"available_version,omitempty"`
-	BaselineVersion  string                       `json:"baseline_version"`
-	AutoUpdate       bool                         `json:"auto_update"`
-	Held             bool                         `json:"held"`
-	LastCheckAt      *time.Time                   `json:"last_check_at,omitempty"`
-	LastError        *ProviderAdapterErrorPayload `json:"last_error,omitempty"`
-	CanUpdate        bool                         `json:"can_update"`
-	CanRollBack      bool                         `json:"can_roll_back"`
-}
-
-// ProviderAdapterResponse is a daemon API value.
-type ProviderAdapterResponse struct {
-	Provider string                 `json:"provider"`
-	Adapter  ProviderAdapterPayload `json:"adapter"`
-}
-
-// ProviderAdapterState is a daemon API value.
-type ProviderAdapterState string
-
-// ProviderAuthProbeResponse is a daemon API value.
-type ProviderAuthProbeResponse struct {
-	Provider   string                    `json:"provider"`
-	AuthStatus ProviderAuthStatusPayload `json:"auth_status"`
-	Probe      *ProviderAuthProbeResult  `json:"probe,omitzero"`
-}
-
-// ProviderAuthProbeResult is a daemon API value.
-type ProviderAuthProbeResult struct {
-	ExitCode   int    `json:"exit_code"`
-	Stdout     string `json:"stdout,omitempty"`
-	Stderr     string `json:"stderr,omitempty"`
-	DurationMs int64  `json:"duration_ms"`
 }

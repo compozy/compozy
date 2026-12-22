@@ -74,7 +74,7 @@ func (m *Manager) SubscribeBrowser(ctx context.Context, s monitor.Spec) (<-chan 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t := m.tabs[s.BrowserTabID]
-	if t == nil || !t.ready || !t.same(a) || m.removing[a.WorkspaceID] != "" || m.closed {
+	if t == nil || !t.ready || m.stoppingLocked(t) || !t.same(a) || m.removing[a.WorkspaceID] != "" || m.closed {
 		return nil, nil, missingTab()
 	}
 	return t.subscribeBrowser(ctx, s)
@@ -155,7 +155,7 @@ func (t *liveTab) observe(kind, value string, status int) {
 	// Observations only enqueue work. The hook worker owns its timeout and
 	// shutdown cancellation after dispatch returns.
 	ctx := context.Background()
-	req := NavigationRequest{Actor: t.owner, TabID: t.id, URL: value, TopLevel: true}
+	req := NavigationRequest{HomeSessionID: info.HomeSessionID, Actor: t.owner, TabID: t.id, URL: value, TopLevel: true}
 	if err := t.manager.cfg.Observe(ctx, req, info.VaultTainted, kind); err != nil {
 		slog.WarnContext(ctx, "Browser observation failed", "event", kind, fieldTabID, t.id)
 	}
@@ -172,7 +172,7 @@ func (m *Manager) ListDevServers(ctx context.Context, a Actor) ([]DevServerInfo,
 }
 
 type JournalBackend interface {
-	Record(context.Context, Actor, TabSnapshot, *RedactedValues, JournalEntry) error
+	Record(context.Context, Actor, *TabSnapshot, *RedactedValues, JournalEntry) error
 	Facets(context.Context, Actor, JournalListRequest) (JournalFacets, error)
 	List(context.Context, Actor, JournalListRequest) (JournalPage, error)
 	Export(context.Context, Actor, JournalExportRequest) (JournalExport, error)
@@ -412,7 +412,7 @@ func (t *liveTab) recordFailedClose(ctx context.Context, a Actor, reason CloseRe
 	if info.VaultTainted || info.Control.LoginReqID != "" {
 		info.URL, info.Title = "", ""
 	}
-	if err := t.recordAt(ctx, a, info, entry); err != nil {
+	if err := t.recordAt(ctx, a, &info, entry); err != nil {
 		slog.WarnContext(ctx, "Cannot record the failed browser tab close.", fieldTabID, t.id, "error", err)
 	}
 }

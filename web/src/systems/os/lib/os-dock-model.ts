@@ -48,17 +48,18 @@ export function dockBadgeFor(
 
 /** OpenDesign dock name: app title, plus the exact needs-you count when present. */
 export function dockItemAccessibleName(
-  item: Pick<OsDockItemData, "name" | "badge" | "pendingLogins">,
+  item: Pick<OsDockItemData, "name" | "badge" | "pendingLogins" | "audible">,
   locale: Locale = getLocale()
 ): string {
   const count = item.badge ?? 0;
   if (item.pendingLogins !== undefined && count > 0) {
     const tabs =
       count === 1
-        ? m.shell_commands_1_live_tab({}, { locale })
-        : count + m.shell_commands_live_tabs({}, { locale });
+        ? m.shell_commands_1_browser_tab({}, { locale })
+        : m.shell_commands_browser_tabs({ count }, { locale });
+    const sound = item.audible ? m.shell_commands_plays_sound({}, { locale }) : "";
     const pending = item.pendingLogins > 0 ? m.shell_commands_sign_in_required({}, { locale }) : "";
-    return item.name + " · " + tabs + pending;
+    return item.name + " · " + tabs + sound + pending;
   }
   if (count === 1) return m.shell_commands_1_needs_you({ name: item.name }, { locale });
   if (count > 1) return m.shell_commands_need_you({ name: item.name, count }, { locale });
@@ -78,6 +79,8 @@ export interface OsDockItemData {
   active?: boolean;
   /** Attention count from a runtime projection; 0/undefined renders nothing. */
   badge?: number;
-  /** Browser shows the live tab count and highlights pending sign-ins. */
+  /** Browser draws the pending sign-ins. Its tab count is only in the accessible name. */
   pendingLogins?: number;
+  /** A Browser page plays sound. */
+  audible?: boolean;
 }

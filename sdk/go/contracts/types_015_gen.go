@@ -7,6 +7,107 @@ import (
 	"time"
 )
 
+type LoopTerminalPayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	ExecutionID     string          `json:"execution_id,omitempty"`
+	ProfileID       string          `json:"profile_id,omitempty"`
+	LoopRunID       string          `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string          `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string          `json:"workspace_id,omitempty"`
+	LoopName        string          `json:"loop_name,omitempty"`
+	Generation      int             `json:"generation,omitempty"`
+	TaskID          string          `json:"task_id,omitempty"`
+	RunID           string          `json:"run_id,omitempty"`
+	RunKind         string          `json:"run_kind,omitempty"`
+	NodeID          string          `json:"node_id,omitempty"`
+	WorkflowID      string          `json:"workflow_id,omitempty"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	SessionID       string          `json:"session_id,omitempty"`
+	ActorKind       string          `json:"actor_kind,omitempty"`
+	ActorID         string          `json:"actor_id,omitempty"`
+	OriginKind      string          `json:"origin_kind,omitempty"`
+	OriginRef       string          `json:"origin_ref,omitempty"`
+	Status          string          `json:"status,omitempty"`
+	Cause           string          `json:"cause,omitempty"`
+	ReasonCode      string          `json:"reason_code,omitempty"`
+	Details         json.RawMessage `json:"details,omitempty"`
+}
+
+type LoopsUsageParams struct {
+	WorkspaceID     string `json:"workspace_id"`
+	RunID           string `json:"run_id"`
+	IncludeChildren bool   `json:"include_children"`
+}
+
+type LoopsUsageResult struct {
+	RunID       string         `json:"run_id"`
+	LoopName    string         `json:"loop_name,omitempty"`
+	TokensUsed  int64          `json:"tokens_used"`
+	Children    []LoopRunUsage `json:"children"`
+	TotalTokens int64          `json:"total_tokens"`
+	Scope       string         `json:"scope"`
+	Complete    bool           `json:"complete"`
+	Missing     []string       `json:"missing"`
+}
+
+type MarketplaceInputBindingPayload struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+}
+
+type MarketplaceInputPayload struct {
+	ID       string                         `json:"id"`
+	Prompt   string                         `json:"prompt"`
+	Type     string                         `json:"type"`
+	Required bool                           `json:"required"`
+	Binding  MarketplaceInputBindingPayload `json:"binding"`
+	Default  json.RawMessage                `json:"default,omitempty"`
+}
+
+type MessageDeltaPatch struct {
+	Deny       bool    `json:"deny,omitempty"`
+	DenyReason string  `json:"deny_reason,omitempty"`
+	Role       *string `json:"role,omitempty"`
+	DeltaType  *string `json:"delta_type,omitempty"`
+	Text       *string `json:"text,omitempty"`
+}
+
+type MessageDeltaPayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	LineageKind     string          `json:"lineage_kind,omitempty"`
+	ParentSessionID string          `json:"parent_session_id,omitempty"`
+	ProfileID       string          `json:"profile_id,omitempty"`
+	SessionID       string          `json:"session_id,omitempty"`
+	SessionName     string          `json:"session_name,omitempty"`
+	SessionType     string          `json:"session_type,omitempty"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	WorkspaceID     string          `json:"workspace_id,omitempty"`
+	Workspace       string          `json:"workspace,omitempty"`
+	WorktreeID      string          `json:"worktree_id,omitempty"`
+	ACPSessionID    string          `json:"acp_session_id,omitempty"`
+	State           string          `json:"state,omitempty"`
+	SoulSnapshotID  string          `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string          `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+	TurnID          string          `json:"turn_id,omitempty"`
+	MessageID       string          `json:"message_id,omitempty"`
+	Role            string          `json:"role,omitempty"`
+	DeltaType       string          `json:"delta_type,omitempty"`
+	Text            string          `json:"text,omitempty"`
+	Raw             json.RawMessage `json:"raw,omitempty"`
+}
+
+type MessageEndPatch struct {
+	Deny       bool    `json:"deny,omitempty"`
+	DenyReason string  `json:"deny_reason,omitempty"`
+	Role       *string `json:"role,omitempty"`
+	DeltaType  *string `json:"delta_type,omitempty"`
+	Text       *string `json:"text,omitempty"`
+}
+
 type MessageEndPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -212,57 +313,3 @@ type ModelSourceRow struct {
 	ReleaseDate            *string                       `json:"release_date,omitempty"`
 	LastError              string                        `json:"last_error,omitempty"`
 }
-
-type ModelSourceTransportBinding struct {
-	TransportModelID string                       `json:"transport_model_id"`
-	Label            string                       `json:"label,omitempty"`
-	ReasoningEffort  *Effort                      `json:"reasoning_effort,omitempty"`
-	Fast             *bool                        `json:"fast,omitempty"`
-	Thinking         *bool                        `json:"thinking,omitempty"`
-	OptionSelections []ModelSourceOptionSelection `json:"option_selections,omitempty"`
-}
-
-type ModelsListParams struct {
-	ProviderID   string `json:"provider_id,omitempty"`
-	SourceID     string `json:"source_id,omitempty"`
-	Refresh      bool   `json:"refresh,omitempty"`
-	IncludeStale bool   `json:"include_stale,omitempty"`
-}
-
-type ModelsRefreshParams struct {
-	ProviderID string `json:"provider_id,omitempty"`
-	SourceID   string `json:"source_id,omitempty"`
-	Force      bool   `json:"force,omitempty"`
-	RequestID  string `json:"request_id,omitempty"`
-}
-
-type ModelsStatusParams struct {
-	ProviderID string `json:"provider_id,omitempty"`
-}
-
-type ObserveHealth struct {
-	Status             string                  `json:"status"`
-	UptimeSeconds      int64                   `json:"uptime_seconds"`
-	ActiveSessions     int                     `json:"active_sessions"`
-	ActiveAgents       int                     `json:"active_agents"`
-	GlobalDBSizeBytes  int64                   `json:"global_db_size_bytes"`
-	SessionDBSizeBytes int64                   `json:"session_db_size_bytes"`
-	Persistence        PersistenceHealth       `json:"persistence"`
-	Retention          RetentionHealth         `json:"retention"`
-	Failures           FailureHealth           `json:"failures"`
-	AgentProbes        []ProbeResult           `json:"agent_probes,omitempty"`
-	LoopExecutions     LoopExecutionHealth     `json:"loop_executions"`
-	SchedulerPause     SchedulerPauseHealth    `json:"scheduler_pause"`
-	Activities         []SessionActivityHealth `json:"activities,omitempty"`
-	Version            string                  `json:"version"`
-}
-
-type OpenAppEffect struct {
-	App string `json:"app"`
-}
-
-type OpenURLEffect struct {
-	URL string `json:"url"`
-}
-
-type OriginKind string

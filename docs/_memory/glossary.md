@@ -579,11 +579,39 @@ One persistent virtual arrangement inside a workspace. A workspace may own multi
 
 One entry of a desktop's tab bar. A tab holds one window or a split tree of windows; pinned tabs form a contiguous prefix of the bar. Tabs replaced floating windows, minimize, zoom, tiled islands and per-pane stacks in v0.7.0. The active tab is per client (`active_tab`); `active_tab_id` is only the default for new clients.
 
+### Browser
+
+A collection of browser tabs with a tab strip and a Start view.
+The dock opens the workspace Browser. A top-level session and its subagents share a **session Browser** in that workspace.
+Several windows can show the same Browser. Each window can show a different tab.
+
+### Session Browser
+
+The Browser that a top-level session shares with its subagents in one workspace and CompozyOS profile.
+The tab field `home_session_id` identifies the top-level session. The workspace Browser has no home session.
+Each session that opens tabs has a group. Tabs that the operator opens form one unlabeled group.
+A change of control does not move a tab to another group.
+
 ### Browser tab
 
-One web page that a project or User (`@user`) owns. User owns a new address opened directly from All Projects. Its `tab_id` starts with `brw_`.
-A Browser window can show it at `/browser/<tab-id>`, or it can run headless.
+One web page that a project or User (`@user`) owns. User owns a new address opened directly from All Projects.
+Each browser tab has a `tab_id` that starts with `brw_`. It belongs to one Browser.
+A window can show the tab at `/browser/<tab-id>`. The tab can also run without a visible window.
 Use **browser tab** when a desktop **Tab** also appears.
+A background tab leaves the current page and keyboard focus in place. The legacy field `origin.background` does not report visibility.
+The `audible` field reports sound from the page. The `muted` field records the mute setting for that tab.
+
+### Asleep
+
+The state of a persistent browser tab whose page has unloaded. The tab stays in its group and keeps its ID.
+Listing the tab leaves it asleep. Selecting the tab or calling a tool that needs the page loads it again.
+The API reports `state: "dormant"`. Use `state=asleep` to filter the tab list.
+
+### Closed browser tab
+
+A tab that has left the open list. Closing a Browser window alone leaves the tabs open.
+Reopening an eligible tab restores its ID and group with a new `life`. The tab starts asleep.
+A client can send the listed `life` with a close request to protect a reopened tab from a retry.
 
 ### Browser profile
 

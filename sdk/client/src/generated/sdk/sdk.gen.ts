@@ -139,6 +139,9 @@ import type {
   BrowserAttachTicketData,
   BrowserAttachTicketErrors,
   BrowserAttachTicketResponses,
+  BrowserBulkCloseData,
+  BrowserBulkCloseErrors,
+  BrowserBulkCloseResponses,
   BrowserCloseData,
   BrowserCloseErrors,
   BrowserCloseResponses,
@@ -202,6 +205,9 @@ import type {
   BrowserLoginGetData,
   BrowserLoginGetErrors,
   BrowserLoginGetResponses,
+  BrowserLoginListData,
+  BrowserLoginListErrors,
+  BrowserLoginListResponses,
   BrowserLoginResolveData,
   BrowserLoginResolveErrors,
   BrowserLoginResolveResponses,
@@ -265,6 +271,12 @@ import type {
   BrowserRelayTicketData,
   BrowserRelayTicketErrors,
   BrowserRelayTicketResponses,
+  BrowserReopenData,
+  BrowserReopenErrors,
+  BrowserReopenLatestData,
+  BrowserReopenLatestErrors,
+  BrowserReopenLatestResponses,
+  BrowserReopenResponses,
   BrowserRequestLoginData,
   BrowserRequestLoginErrors,
   BrowserRequestLoginResponses,
@@ -289,6 +301,9 @@ import type {
   BrowserStylePreviewData,
   BrowserStylePreviewErrors,
   BrowserStylePreviewResponses,
+  BrowserUpdateData,
+  BrowserUpdateErrors,
+  BrowserUpdateResponses,
   BrowserUploadsData,
   BrowserUploadsErrors,
   BrowserUploadsResponses,
@@ -5613,6 +5628,28 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
+   * Close selected tabs
+   */
+  public browserBulkClose<ThrowOnError extends boolean = true>(
+    options: Options<BrowserBulkCloseData, ThrowOnError>
+  ): RequestResult<BrowserBulkCloseResponses, BrowserBulkCloseErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserBulkCloseResponses,
+      BrowserBulkCloseErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-close",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Browser journal list
    */
   public browserJournalList<ThrowOnError extends boolean = true>(
@@ -5690,6 +5727,24 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/browser-journal/recent-visits",
+      ...options,
+    });
+  }
+
+  /**
+   * List pending sign-in requests
+   */
+  public browserLoginList<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginListData, ThrowOnError>
+  ): RequestResult<BrowserLoginListResponses, BrowserLoginListErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserLoginListResponses,
+      BrowserLoginListErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-login-requests",
       ...options,
     });
   }
@@ -5853,6 +5908,28 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
+   * Reopen the last closed tab
+   */
+  public browserReopenLatest<ThrowOnError extends boolean = true>(
+    options: Options<BrowserReopenLatestData, ThrowOnError>
+  ): RequestResult<BrowserReopenLatestResponses, BrowserReopenLatestErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserReopenLatestResponses,
+      BrowserReopenLatestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-reopen",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Browser servers
    */
   public browserServers<ThrowOnError extends boolean = true>(
@@ -6006,6 +6083,28 @@ export class workspaces extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/browsers/{tab_id}",
       ...options,
+    });
+  }
+
+  /**
+   * Update a tab
+   */
+  public browserUpdate<ThrowOnError extends boolean = true>(
+    options: Options<BrowserUpdateData, ThrowOnError>
+  ): RequestResult<BrowserUpdateResponses, BrowserUpdateErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).patch<
+      BrowserUpdateResponses,
+      BrowserUpdateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -6430,6 +6529,24 @@ export class workspaces extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * Reopen a tab
+   */
+  public browserReopen<ThrowOnError extends boolean = true>(
+    options: Options<BrowserReopenData, ThrowOnError>
+  ): RequestResult<BrowserReopenResponses, BrowserReopenErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserReopenResponses,
+      BrowserReopenErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/reopen",
+      ...options,
     });
   }
 

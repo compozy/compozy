@@ -1,60 +1,66 @@
 package windowmanager
 
-import (
-	"regexp"
-	"slices"
-)
+import "regexp"
 
-const BrowserAppID = "browser"
+const (
+	BrowserAppID         = "browser"
+	browserStartPath     = "/browser"
+	browserJournalPath   = "/browser/journal"
+	browserSessionSearch = "session"
+)
 
 var browserTabRoute = regexp.MustCompile(`^/browser/(brw_[0-9a-z]+)$`)
 
-// ReconcileBrowserWindows retains static views and tabs that the workspace can restore.
-func ReconcileBrowserWindows(snapshot Snapshot, restorable func(RouteIntent, string) bool) (Snapshot, bool) {
-	keepRoute := func(route RouteIntent) bool {
-		if staticBrowserView(route) {
-			return true
+func staticBrowserView(route RouteIntent) bool {
+	return route.Pathname == browserStartPath || route.Pathname == browserJournalPath
+}
+
+// ReconcileBrowserLayout changes the selected page without closing its Browser.
+func ReconcileBrowserLayout(snapshot Snapshot, lookup BrowserHomeLookup, links BrowserLinks) (Snapshot, bool) {
+	homes := make(browserHomeCache)
+	resolve := func(w Window) (browserLocation, *BrowserHome) {
+		if w.App != BrowserAppID || w.Route.Pathname == browserJournalPath {
+			return browserLocation{}, nil
 		}
-		match := browserTabRoute.FindStringSubmatch(route.Pathname)
-		return len(match) == 2 && restorable(route, match[1])
+		loc, valid := browserRouteLocation(snapshot.WorkspaceID, w.Route)
+		if !valid || (loc.session == "" && loc.tab == "") {
+			return browserLocation{}, nil
+		}
+		return loc, homes.resolve(loc, lookup)
 	}
-	keep := func(window Window) bool {
-		return window.App != BrowserAppID || keepRoute(window.Route)
+	keep := func(w Window) bool {
+		loc, home := resolve(w)
+		return home == nil || loc.session == "" || !home.SessionClosed
 	}
-	repair := func(window *Window) bool {
-		if window.App != BrowserAppID {
+	repair := func(w *Window) bool {
+		loc, home := resolve(*w)
+		if home == nil || loc.tab == "" || (home.Restorable && home.SessionID == loc.session) {
 			return false
 		}
-		before := len(window.NavStack)
-		window.NavStack = slices.DeleteFunc(window.NavStack, func(route RouteIntent) bool {
-			return !keepRoute(route)
-		})
-		changed := before != len(window.NavStack)
-		if snapshot.WorkspaceID == GlobalDesktopWorkspaceID {
-			changed = unpinBrowserView(window.Route) || changed
-			for _, route := range window.NavStack {
-				changed = unpinBrowserView(route) || changed
+		path := browserStartPath
+		if home.NextTabID != "" {
+			path += "/" + home.NextTabID
+			if !browserTabRoute.MatchString(path) {
+				return false
 			}
 		}
-		// Static views can outlive the tab that opened them.
-		if window.InstanceKey != nil && staticBrowserView(window.Route) {
-			window.InstanceKey = nil
-			return true
+		if path == w.Route.Pathname {
+			return false
 		}
-		return changed
+		w.Route.Pathname = path
+		w.InstanceKey = new(loc.instanceKey(path))
+		return true
 	}
-	return reconcileWindowBindings(snapshot, keep, repair)
-}
-
-func staticBrowserView(route RouteIntent) bool {
-	return route.Pathname == "/browser" || route.Pathname == "/browser/journal"
-}
-
-func unpinBrowserView(route RouteIntent) bool {
-	if !staticBrowserView(route) {
-		return false
+	// Only a current window can show a live link. History and closed entries
+	// can contain the same window ID and route, but always receive the normal repair.
+	repairCurrent := func(w *Window) bool {
+		if _, linked := links[w.ID]; linked {
+			loc, home := resolve(*w)
+			if links.retain(w.ID, loc, home) {
+				return false
+			}
+		}
+		return repair(w)
 	}
-	_, pinned := route.Search["workspace"]
-	delete(route.Search, "workspace")
-	return pinned
+	return reconcileWindowBindings(snapshot, keep, repairCurrent, repair)
 }

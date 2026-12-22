@@ -8,8 +8,14 @@ import { useTopbarSlot } from "@compozy/ui";
 
 import { OsWindowSurface } from "../../components/os-window-surface";
 import { OS_APPS, dockApps, matchSessionInstance, resolveAppForPath } from "../app-registry";
+import {
+  browserHomeRoute,
+  browserOpenTarget,
+  browserRouteHome,
+  browserWindowInstanceKey,
+} from "../browser-window-identity";
 import { filesOpenTarget, filesProjectForOpen } from "../files-open-target";
-import type { OsAppId } from "../os-types";
+import type { OsAppId, OsWindow } from "../os-types";
 import { defaultOsWindowRoute } from "../window-manager-view";
 import { pickLastCreatedSession } from "../last-created-session";
 import type { SessionPayload } from "@/systems/session";
@@ -59,7 +65,7 @@ describe("app registry", () => {
     expect(pickLastCreatedSession([archivedNewer])).toBeNull();
   });
 
-  it("Should register Browser with separate tab instances and static routes", () => {
+  it("Should register Browser with static routes and no instance in the pathname", () => {
     expect(defaultOsWindowRoute("browser")).toEqual({ pathname: "/browser", search: {} });
     expect(OS_APPS.browser.title("en")).toBe("Browser");
     expect(OS_APPS.browser.title("pt-BR")).toBe("Navegador");
@@ -67,15 +73,116 @@ describe("app registry", () => {
       dock: { group: 1 },
       badge: "browser",
     });
-    for (const pathname of ["/browser", "/browser/journal"]) {
+    for (const pathname of ["/browser", "/browser/journal", "/browser/brw_4a"]) {
       expect(resolveAppForPath(pathname)).toMatchObject({
         app: { id: "browser" },
         instanceKey: null,
       });
     }
-    expect(resolveAppForPath("/browser/brw_4a")).toMatchObject({
-      app: { id: "browser" },
-      instanceKey: "brw_4a",
+  });
+
+  // The layout migration writes the same keys. Its table is in `internal/windowmanager`.
+  it.each([
+    ["ws_a", "/browser", {}, "ws_a"],
+    ["ws_a", "/browser/brw_1", {}, "ws_a"],
+    ["ws_a", "/browser/brw_1", { session: "ses_1" }, "ws_a:session:ses_1"],
+    ["ws_a", "/browser", { session: "ses_1" }, "ws_a:session:ses_1"],
+    ["ws_a", "/browser", { session: " " }, "ws_a"],
+    ["ws_a", "/browser/journal", {}, "ws_a:journal"],
+    ["ws_a", "/browser/journal", { session: "ses_1" }, "ws_a:journal"],
+    ["user", "/browser", {}, "@user"],
+    ["global", "/browser", {}, "global"],
+    ["global", "/browser/journal", {}, "global:journal"],
+    ["global", "/browser/brw_1", { workspace: "ws_a" }, "ws_a"],
+    ["global", "/browser/brw_1", { workspace: "@user", session: "ses_1" }, "@user:session:ses_1"],
+    ["ws_a", "/browser/brw_1", { computer: "c1", session: "ses_1" }, "c1:ws_a:session:ses_1"],
+    ["global", "/browser", { computer: "c1" }, "c1:global"],
+  ])(
+    "Should key the Browser window on desktop %s at %s with %j as %s",
+    (desk, path, search, key) => {
+      const route = { pathname: path, search };
+      expect(browserWindowInstanceKey(route, desk)).toBe(key);
+      // The route a Browser writes for itself names the same Browser.
+      const home = browserRouteHome(route, desk);
+      if (home && path !== "/browser/journal")
+        expect(browserWindowInstanceKey(browserHomeRoute(home, "brw_1"), desk)).toBe(key);
+    }
+  );
+
+  it("Should never name a page in All projects without its owner", () => {
+    const global = { workspaceId: "global", computerId: "local", sessionId: "" };
+    expect(browserHomeRoute(global, "brw_1")).toEqual({ pathname: "/browser", search: {} });
+    expect(browserHomeRoute({ ...global, workspaceId: "@user" }, "brw_1")).toEqual({
+      pathname: "/browser/brw_1",
+      search: { workspace: "@user" },
+    });
+  });
+
+  it("Should give each Browser one window and leave its page alone unless the open names one", () => {
+    const route = { pathname: "/browser/brw_1", search: { workspace: "ws_a", session: "ses_1" } };
+    const open = {
+      id: "w1",
+      app: "browser",
+      instanceKey: "ws_a:session:ses_1",
+      route,
+    } as unknown as OsWindow;
+    const state = { windows: { w1: open }, focusOrder: ["w1"], partition: "ws_a" };
+    const start = { pathname: "/browser", search: { session: "ses_1" } };
+    expect(
+      browserOpenTarget({ app: "browser", route: start, forceNewInstance: true }, state)
+    ).toEqual({ app: "browser", instanceKey: "ws_a:session:ses_1" });
+    const page = { pathname: "/browser/brw_2", search: { session: "ses_1" } };
+    expect(browserOpenTarget({ app: "browser", route: page, afterWindowId: "w1" }, state)).toEqual({
+      app: "browser",
+      instanceKey: "ws_a:session:ses_1",
+      route: page,
+    });
+    expect(browserOpenTarget({ app: "browser", forceNewInstance: true }, state)).toEqual({
+      app: "browser",
+      instanceKey: "ws_a",
+      route: { pathname: "/browser", search: {} },
+      forceNewInstance: true,
+    });
+  });
+
+  it("Should give a Browser a second window only for a page that the operator opens in a split", () => {
+    const search = { session: "ses_1" };
+    const page = { pathname: "/browser/brw_2", search };
+    const instanceKey = "ws_a:session:ses_1";
+    const open = { id: "w1", app: "browser", instanceKey, route: page } as unknown as OsWindow;
+    const state = { windows: { w1: open }, focusOrder: ["w1"], partition: "ws_a" };
+    const split = { app: "browser", forceNewInstance: true, placement: "split" } as const;
+    expect(browserOpenTarget({ ...split, route: page }, state)).toEqual({
+      ...split,
+      instanceKey,
+      route: page,
+    });
+    // A split that names no page, and a page without a new window, focus the open window.
+    const start = { pathname: "/browser", search };
+    expect(browserOpenTarget({ ...split, route: start }, state)).not.toHaveProperty(
+      "forceNewInstance"
+    );
+    expect(
+      browserOpenTarget({ app: "browser", placement: "split", route: page }, state)
+    ).not.toHaveProperty("forceNewInstance");
+    expect(
+      browserOpenTarget({ app: "browser", forceNewInstance: true, route: page }, state)
+    ).not.toHaveProperty("forceNewInstance");
+
+    // With two windows, a page opens where it shows. Another page goes to the last window used.
+    const beside = { ...open, id: "w2", route: { pathname: "/browser/brw_3", search } };
+    const pair = { ...state, windows: { w1: open, w2: beside }, focusOrder: ["w1", "w2"] };
+    expect(browserOpenTarget({ app: "browser", route: beside.route }, pair)).toEqual({
+      app: "browser",
+      instanceKey,
+      windowId: "w2",
+      route: beside.route,
+    });
+    const other = { pathname: "/browser/brw_4", search };
+    expect(browserOpenTarget({ app: "browser", route: other }, pair)).toEqual({
+      app: "browser",
+      instanceKey,
+      route: other,
     });
   });
 

@@ -6,7 +6,7 @@ persona: Bruno
 journey: J-integrated-browser
 expected: The rotated page accepts an authorized upload and displays its PDF without exposing other files.
 entry_points: Browser → Device Toolbar; file chooser
-qa_status: skipped
+qa_status: untested
 bug_ids: BUG-20261219-browser-dialog;BUG-20261219-browser-pdf
 fix_status: fixed
 retest_status: pass
@@ -17,6 +17,7 @@ overlaps:
 ---
 
 Integrated Browser · S8 · US-006 · E2E-005 · UT-045
+Browser UX · S9 · US-019 · E2E-009, E2E-014, E2E-015
 
 1. Select the iPhone 14 Pro Max preset, rotate it and accept the fixture confirmation dialog.
 2. Choose a 5 MiB test file. Verify the fixture reports its expected name and size.
@@ -27,23 +28,33 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 7. Trigger a confirmation with a Browser click. Check for `ok: false` and `dialog_pending: true` before the answer.
 8. Dismiss the pending dialog. Verify that the next page action succeeds.
 9. Open a confirmation on mouse down or key down. After an answer, verify one matching release.
-10. Save the PDF from the preview. Check its bytes, close it with Escape and download a separate attachment.
+10. Change the PDF zoom. Select **Download** and check the bytes. Select **Close PDF** and download a separate attachment.
 11. Send key up before the answer. Check for one release after the answer.
 12. Trigger a confirmation on the first click of a double-click. Verify that the second click does not run.
 13. Release Enter, the mouse button and Shift during a dialog. Check the release order after the answer.
 
-14. Switch to Settings after the PDF arrives. Check that no notice covers Settings.
-15. Return to the original tab. Select **Open** and verify the receipt.
-16. Navigate before opening another PDF. Check that the old action disappears.
-17. Download two files. Check the toolbar count, file names and sizes. Save one and clear the other.
+14. Open a PDF link. Verify that the document opens in the page area with no notice.
+15. Select **Close PDF**, then reconnect the tab. Verify that the page stays visible.
+16. Open the PDF again and navigate. Check that the PDF closes with its page.
+17. Click a download link. Verify that the file saves once on your computer and that **Downloads** shows it.
+    - Reconnect the tab. Verify that the file does not save again.
+    - Let an agent download two files. Verify that nothing saves until you select **Save**.
+    - Check the toolbar count, file names and sizes. Save one and select **Clear list**.
 18. Reconnect the tab. Verify that neither file returns and inline images do not appear as downloads.
 19. Repeat the dialog and chooser steps on this computer. Submit twice and check for one result.
 20. Widen the window around a fixed viewport. Open the fixture selector. Verify that the list stays beside the field.
 21. Check the current and disabled options. Select another option in one click. Verify one change on the page.
-22. Request two streamed popups. Start the first at `about:blank`.
-    - Select **Allow**. Verify the first child retains its tab ID and `window.opener`. Check for duplicates.
-    - Change only the opener's URL fragment. Select **Block** for the second popup. Verify only the second child closes.
-    - On **This computer**, block a popup and allow another. Verify the opener stays open and one tab opens.
+22. Click a link that opens a new tab. Verify that Browser shows the new page without a question.
+    - Use steps 40–43 for modified clicks and the middle mouse button on streamed pages.
+    - With the current app and daemon, test a streamed page and **This computer**.
+      Let each page request a pop-up without a click. Verify that the address field shows the blocked pop-up.
+      Open the blocked address from the menu. Verify that one tab opens without a question.
+    - With an older daemon that lacks `page_open`, check both prompts.
+      - Request two streamed pop-ups. Start the first at `about:blank`. Select **Allow**.
+        Verify the first child retains its tab ID and `window.opener`. Check for duplicates.
+        Change only the opener's URL fragment. Select **Block** for the second pop-up. Verify only the second child closes.
+      - On **This computer**, select **Block** for one pop-up and **Allow** for another.
+        Verify that the opener stays open and one tab opens.
 23. Transfer control during a prompt. Regain control and retry the same prompt. Verify that only one answer reaches the page.
 24. Replace the document before you answer a second prompt. Verify that the old answer cannot reach the new page.
 25. Open the file chooser on **This computer**. Verify one dialog and one file input.
@@ -61,5 +72,31 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 37. Replace a streamed sign-in request while its answer is in transit. Verify that the replacement receives no credentials.
 38. On **This computer**, trigger a file chooser and a prompt separately. Verify both appear without a manual refresh.
 39. Hide the window. Trigger another prompt and reopen the window. Verify that the prompt appears and control stays unchanged.
+
+**Links, selection and downloads on streamed pages**
+
+For steps 40–42, open a source tab and a second tab in the same group. Select the source tab.
+Test each link in turn. Use a normal link, a link with `target="_blank" rel="noopener"` and a link inside an iframe.
+After each click, verify exactly one new tab between the source and the second tab.
+Check its address and confirm that the source stays selected. Close the new tab before the next click.
+
+40. On macOS, hold Command and click each link.
+41. On Windows and Linux, hold Control and click each link.
+42. Click each link with the middle mouse button.
+    - Repeat steps 40–42 on **This computer**. Start each step on a page that you did not click before.
+    - Verify that the first click also opens a new tab and that the source stays on its page.
+43. Right-click a link on the streamed page. Repeat on **This computer** with the desktop app zoom above 100%.
+    - Verify that the same Browser menu opens at the pointer. Check **Copy link address** against the target URL.
+    - Right-click the link again. Select **Open in new tab**. Verify the URL and confirm the source stays selected.
+    - On macOS, hold Control and click a link. Verify the page menu opens without a new tab.
+    - On **This computer**, open a site that handles the right-click itself. Verify that no second menu appears.
+44. Open an address that calls `window.open` during load. Wait for the page to become ready.
+    - Verify that the address field shows the blocked pop-up and that no child tab opened.
+    - Select the blocked address from the menu and verify that the page opens.
+45. Double-click a word in a paragraph. Copy the selection and verify that it contains only that word.
+46. Triple-click the same paragraph. Copy the selection and verify that it contains the entire paragraph.
+    - On **This computer**, right-click the selection and select **Copy**. Check the clipboard.
+    - Right-click a text field and select **Paste**. Verify the text in the field.
+47. Click a download link. Verify that the tab stops showing the loading icon and the original page stays visible.
 
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.

@@ -6,7 +6,7 @@ persona: Bruno
 journey: J-integrated-browser
 expected: Both tabs retain their IDs and the operator sees the storage warning before continuing.
 entry_points: Electron Browser window; compozy browser runtime
-qa_status: pending
+qa_status: untested
 bug_ids: BUG-20261219-browser-desktop-attach;BUG-20261219-browser-inspector
 fix_status: fixed
 retest_status: pending
@@ -16,7 +16,7 @@ last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
 
-Integrated Browser · S4 · US-002 · US-021 · E2E-002
+Browser UX · S3 · S4 · US-001 · US-002 · US-009 · UT-011 · UT-018 · UT-021 · UT-034 · IT-011
 
 1. Open two visible tabs with the same browser profile. Check the command palette appears above the page.
 2. Open desktop DevTools. Confirm automation pauses and the navigation guard still blocks the denied fixture.
@@ -30,14 +30,22 @@ Integrated Browser · S4 · US-002 · US-021 · E2E-002
 10. Confirm that automation receives both events. Verify that a reference from the previous document fails.
     - Repeat the DevTools cycle. Change the title and favicon. Confirm that both update without a page reload.
 11. End one guest process. Confirm that only that page reconnects. Check both tab IDs and the desktop runtime.
-12. Ask an agent to open a visible desktop tab. Take control of that tab as the operator.
-13. Disconnect the desktop relay. Restore connectivity. Confirm that all pages recover without an explicit runtime switch.
-14. Run `compozy browser get "$TAB_ID" -o json` for the agent tab. Confirm `origin.creator_kind=agent` and `origin.background=true`.
+12. Open two desktop pages as the operator. Record both IDs, groups and positions. Select the second page.
+13. Focus the composer. Disconnect the desktop relay and reconnect it. Check the active page, focus and window count.
+    Verify that only the visible page reconnects. No window opens, moves or gains focus.
+14. Use `compozy browser list --state asleep --json` to find the first page without waking it.
+    Select it in the original window. Verify its ID, desktop runtime, group and position.
 15. Close one tab. Confirm that it does not reopen after the next relay reconnect.
-16. Download the same attachment twice from a desktop tab. Check the progress and completion notices for each file.
-    - Select **Show in folder**. Confirm that Downloads contains the original and a numbered copy.
+16. In a fresh persistent desktop tab, click the same attachment twice. Check both transfers in **Downloads**.
+    - Select **Show in folder** beside a finished file. Confirm that Downloads contains the original and a numbered copy.
     - Interrupt a resumable transfer. Restore the connection. Check that the transfer completes with the same filename.
-    - Interrupt a transfer that cannot resume. Check that a failure notice replaces progress and all saved files remain intact.
+    - Interrupt a transfer that cannot resume. Check that the list shows the failure and that all saved files remain intact.
+    - Start a download without a click. Repeat with a download that starts six seconds after your click.
+    - Have an agent download a file on the desktop page. Then click another download link in that document.
+    - Verify that all four files wait for **Save**. Check that the agent received no file artifact.
+    - Save one file. Verify one copy in Downloads. Close the desktop app window. Verify the other files expire.
+    - In an Incognito desktop tab, click a download link. Close the tab before you select **Save**.
+    - Verify that the unsaved file expires and the saved copy remains.
 17. Open the sign-in popup. Confirm that it can send its result to the opener and cannot access protected origins.
 18. Request full screen. Confirm that the app window retains its bounds.
 19. On a fresh site, request clipboard access, full screen, pointer lock, camera and microphone access, and location access.
@@ -46,8 +54,30 @@ Integrated Browser · S4 · US-002 · US-021 · E2E-002
 22. Run `compozy browser get "$TAB_ID" -o json` for each tab. Confirm both report `net::ERR_CONNECTION_REFUSED` in `load_error.code`.
 23. Start a popup during a headless-to-desktop switch. Confirm that the switch completes and only the migrated tabs remain.
 24. Interrupt a tab's event stream during a switch. Confirm that only working drivers report `ready` after rollback or commit.
-25. Send a tab DELETE request during a runtime switch. Expect HTTP 409 and `browser_profile_runtime_conflict`.
-26. Retry after the switch. Confirm that the migrated tab closes.
+25. Start another profile switch with three awake tabs and one sleeping tab. Keep the first tab open.
+    As the operator, send a DELETE request for one awake sibling and the sleeping sibling during the switch.
+26. Verify both requests succeed. Confirm that only the surviving tabs appear in `migrated_tabs`.
+    Check the survivors' IDs and runtime. Reconnect and verify that neither closed tab returns.
+    Repeat with a failed switch. Verify that the survivors keep the original runtime and both closes still hold.
+
+## Open pages with the desktop app connected
+
+1. Open a page from a Browser window as the operator. Verify that the same window selects the page.
+2. Close the window and focus the composer. As the operator, open a desktop page from the CLI. Repeat through HTTP.
+   Check that the correct Browser opens and selects the page. Verify that the composer retains focus.
+   - Repeat when no window can show the page. Check that both calls return a tab with `state: "dormant"`.
+   - Open a desktop link in the background. Verify its tab shows the address and sends no page request until selection.
+   - Repeat through HTTP with `background: true`. Verify a desktop page waits for selection and a headless page loads immediately.
+3. Record the open tab and active page counts. Have an agent name that desktop browser profile in `browser_profile`.
+   Expect `browser_desktop_unavailable` with `cause: "background_unsupported"`. Verify no new tab, active page or window.
+4. Repeat with `runtime: "desktop"` alone, then with `reveal: true` as well. Verify the same refusal and counts.
+5. Omit both `runtime` and `browser_profile`. Verify `headless` and `compozy_agents` with and without `reveal: true`.
+   Take control and release it. Verify the same tab ID, `home_session_id`, group, position and `origin.creator_kind=agent`.
+   As the operator, select **Agents** and open a page with **Auto**. Verify a stream without a desktop fallback notice.
+   Repeat with **Streamed**. Request a switch to the desktop runtime and verify that the page stays headless.
+6. Have an agent open a tab in a new named headless profile. Let it sleep. Start that profile in the app.
+   Have the agent request the dormant tab. Expect `background_unsupported`. List the tabs and confirm the tab stays asleep.
+   Select it as the operator in a window. Verify the same ID wakes in the desktop runtime.
 
 ## Profile and All Projects coverage
 

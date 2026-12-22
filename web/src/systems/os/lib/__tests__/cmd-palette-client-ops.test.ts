@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { subscribeSessionSideToggle, subscribeWindowSessionRewindPicker } from "@/systems/session";
 import { subscribeSessionPanelToggle } from "@/systems/session-panels/right-region";
 
+import { registerBrowserWindowCommands } from "../browser-window-commands";
 import { paletteClientOp } from "../cmd-palette-client-ops";
 import { opContext, tabBarFixture } from "./cmd-palette-dispatch-fixtures";
 
@@ -52,6 +53,26 @@ describe("cmd-palette client-op table — Browser", () => {
 });
 
 describe("cmd-palette client-op table — tabs", () => {
+  it("Should open a page in the focused Browser, and a tab when that Browser cannot open one", () => {
+    const newPage = vi.fn(() => true);
+    const release = registerBrowserWindowCommands("w-2", {
+      newPage,
+      closePage: () => false,
+      reopenPage: vi.fn(),
+    });
+    try {
+      const context = opContext(tabBarFixture(), "w-2");
+      void run("window.tab.new", context);
+      expect(newPage).toHaveBeenCalledOnce();
+      expect(context.shell.openNewTab).not.toHaveBeenCalled();
+      newPage.mockReturnValueOnce(false);
+      void run("window.tab.new", context);
+      expect(context.shell.openNewTab).toHaveBeenCalledExactlyOnceWith("w-2");
+    } finally {
+      release();
+    }
+  });
+
   it("Should jump positionally, wrap next/previous from the active tab, and land last [UT-050]", () => {
     const bar = tabBarFixture();
     const jump = opContext(bar, "w-2");
@@ -111,7 +132,7 @@ describe("cmd-palette client-op table — tabs", () => {
   it("Should dispatch reopen without requiring a focused window [UT-052]", () => {
     const context = opContext(null, null);
     void run("window.tab.reopen", context);
-    expect(context.manager.reopenWindow).toHaveBeenCalledOnce();
+    expect(context.shell.reopenClosed).toHaveBeenCalledExactlyOnceWith(null);
   });
 
   it("Should ignore a jump slot beyond the bar's tabs", () => {

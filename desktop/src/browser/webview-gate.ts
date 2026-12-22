@@ -3,10 +3,12 @@ import type { Duplex } from "node:stream";
 import type { BrowserWindow, WebContents, WebPreferences } from "electron";
 
 import { isProductMainFrame } from "../product/product-bridge-controller";
-import { openBrowserTransport } from "./uds-transport";
+import { desktopClientID, openBrowserTransport, type DesktopCapability } from "./uds-transport";
+import { isGuestMenuAction } from "./menu-event";
+import { setBrowserKeymap, validBrowserKeymap } from "./browser-keymap";
 import { validBrowserID, validBrowserZoom } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
-import { showBrowserDownload } from "./native-download";
+import { saveKeptDownload, showBrowserDownload } from "./native-download";
 import { partitionHash } from "./browser-session";
 
 export interface AttachGrant {
@@ -72,7 +74,9 @@ export function validateWebviewAttach(
     sandbox: true,
     contextIsolation: true,
     nodeIntegration: false,
-    nodeIntegrationInSubFrames: false,
+    // With the sandbox and context isolation, this loads the guest preload in each frame and gives
+    // the page no Node API. A key can go to a frame, so each frame must report it.
+    nodeIntegrationInSubFrames: true,
     nodeIntegrationInWorker: false,
     webSecurity: true,
     webviewTag: false,
@@ -93,9 +97,10 @@ const relays = new WeakMap<WebContents, CdpRelay>();
 export function bindBrowserRelay(
   product: WebContents,
   stream: Duplex,
-  origins: readonly string[]
+  origins: readonly string[],
+  capabilities: readonly DesktopCapability[] = []
 ): CdpRelay {
-  const relay = new CdpRelay(stream, product, origins);
+  const relay = new CdpRelay(stream, product, origins, capabilities);
   relays.get(product)?.close();
   relays.set(product, relay);
   stream.once("close", () => {
@@ -142,7 +147,7 @@ export function installWebviewGate(
     if (existing) return existing;
     if (connecting) return connecting;
     connecting = openBrowserTransport(product.id, lifetime.signal)
-      .then(({ stream, origins }) => {
+      .then(({ stream, origins, capabilities }) => {
         try {
           if (
             stream.destroyed ||
@@ -151,7 +156,7 @@ export function installWebviewGate(
           ) {
             throw new Error("The product window is unavailable.");
           }
-          const relay = bindBrowserRelay(product, stream, origins);
+          const relay = bindBrowserRelay(product, stream, origins, capabilities);
           clearTimeout(retry);
           retry = undefined;
           const stable = setTimeout(() => {
@@ -181,6 +186,11 @@ export function installWebviewGate(
     if (product.mainFrame.origin === new URL(origin).origin) {
       void connect().catch(reconnect);
     }
+  });
+  product.ipc.handle("browser:client-id", event => {
+    if (!isProductMainFrame(event, { window, origin }))
+      throw new Error("Browser client access denied.");
+    return desktopClientID;
   });
   product.ipc.handle("browser:authorize", async (event, tab: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab))
@@ -220,10 +230,31 @@ export function installWebviewGate(
       await relay.setDisplay(window, tab, fill, zoom);
     }
   );
+  product.ipc.handle("browser:keymap", (event, keymap: unknown) => {
+    if (!isProductMainFrame(event, { window, origin }) || !validBrowserKeymap(keymap))
+      throw new Error("Browser keymap denied.");
+    setBrowserKeymap(product, keymap);
+  });
+  product.ipc.handle("browser:menu-action", (event, tab: unknown, id: unknown, action: unknown) => {
+    if (
+      !isProductMainFrame(event, { window, origin }) ||
+      !validBrowserID(tab) ||
+      !validBrowserID(id) ||
+      !isGuestMenuAction(action)
+    )
+      throw new Error("Browser menu action denied.");
+    if (!relays.get(product)?.menuAction(window, tab, id, action))
+      throw new Error("The page no longer accepts this menu action.");
+  });
   product.ipc.handle("browser:show-download", (event, id: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(id))
       throw new Error("Browser download access denied.");
     showBrowserDownload(product, id);
+  });
+  product.ipc.handle("browser:save-download", (event, id: unknown) => {
+    if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(id))
+      throw new Error("Browser download access denied.");
+    return saveKeptDownload(product, id);
   });
   product.ipc.handle("browser:toggle-devtools", (event, tab: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab)) {
@@ -309,6 +340,7 @@ export function installWebviewGate(
   product.on("did-start-navigation", event => {
     if (event.isMainFrame && !event.isSameDocument) {
       for (const cancel of picks.values()) cancel();
+      setBrowserKeymap(product, null);
       generation++;
       pending.clear();
       attaching = undefined;

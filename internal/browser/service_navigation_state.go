@@ -38,6 +38,13 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 		return err
 	}
 	defer t.nav.save.Unlock()
+	// A late event from a retired driver must not overwrite a replacement.
+	m.mu.Lock()
+	current := m.tabs[t.id] == t
+	m.mu.Unlock()
+	if !current {
+		return nil
+	}
 
 	t.mu.Lock()
 	version := t.pageVersionLocked()
@@ -60,6 +67,13 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 	if err := m.writeTab(ctx, t, &info, failed, reason); err != nil {
 		return err
 	}
+	if reason != saveNewTab {
+		m.mu.Lock()
+		if m.tabs[t.id] == t && t.ready {
+			m.publishCatalog(catalogUpsert(t.owner, t.id, t.info.HomeSessionID))
+		}
+		m.mu.Unlock()
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.pageVersionLocked() == version {
@@ -81,9 +95,6 @@ type navigationState struct {
 
 // Send only a change notice. Each viewer reads its own authorized snapshot.
 func (t *liveTab) notifyNavigation() {
-	if t.hub == nil {
-		return
-	}
 	t.mu.Lock()
 	next := navigationState{
 		id: t.info.NavigationID, url: t.info.URL, title: t.info.Title,
@@ -91,9 +102,15 @@ func (t *liveTab) notifyNavigation() {
 		failure: t.info.LoadError,
 	}
 	changed := next != t.nav.published
+	loadChanged := next.loading != t.nav.published.loading
 	t.nav.published = next
 	t.mu.Unlock()
-	if changed {
+	// A load can start and finish without a new title or URL. The catalog
+	// merges short loads while the stream reports both transitions.
+	if loadChanged {
+		t.publishActivity(false)
+	}
+	if changed && t.hub != nil {
 		t.broadcastMedia(map[string]string{fieldType: "navigation"})
 	}
 }

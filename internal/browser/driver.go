@@ -4,6 +4,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 type RuntimeKind string
@@ -26,6 +27,7 @@ const (
 
 // Actor is derived strictly from authenticated transport credentials (see Actor Derivation Table).
 type Actor struct {
+	TurnStartedAt time.Time
 	Kind          ActorKind
 	ID            string // client_id | "operator" | device_id | session_id | ext_id | app_token_id
 	ProfileID     string
@@ -35,6 +37,12 @@ type Actor struct {
 	LoopRunID     string // optional; set when called inside a Loop execution
 	IsOperator    bool   // true only for local human:operator/verified local client or remote:admin
 	AppAllowed    bool   // true for ActorApp only on explicitly permitted operations
+}
+
+// TurnStartedAt describes reveal timing. It is not part of actor identity.
+func (a Actor) sameIdentity(b Actor) bool {
+	a.TurnStartedAt, b.TurnStartedAt = time.Time{}, time.Time{}
+	return a == b
 }
 
 func (a Actor) OwnerKey() string { return string(a.Kind) + ":" + a.ID }

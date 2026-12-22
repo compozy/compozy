@@ -22,22 +22,27 @@ type TakeoverDriver interface {
 // SessionControl owns one tab. A queue belongs to one epoch. A takeover
 // discards the queue without waiting for callbacks in the previous epoch.
 type SessionControl struct {
-	admission  displayMutex
-	mu         sync.Mutex
-	driver     TakeoverDriver
-	refs       *RefRegistry
-	state      ControlState
-	owner      Actor
-	queue      []*mutation
-	idle       *time.Timer
-	invalid    bool
-	generation uint64
-	onTransfer func(context.Context, uint64)
+	page        pageActivity
+	admission   displayMutex
+	mu          sync.Mutex
+	driver      TakeoverDriver
+	refs        *RefRegistry
+	state       ControlState
+	owner       Actor
+	queue       []*mutation
+	idle        *time.Timer
+	idleVersion uint64
+	closed      bool
+	changed     chan struct{}
+	invalid     bool
+	generation  uint64
+	onTransfer  func(context.Context, uint64)
 }
 
 type mutation struct {
-	ready  chan struct{}
-	cancel context.CancelFunc
+	ready   chan struct{}
+	cancel  context.CancelFunc
+	passive *passiveInput
 }
 
 func NewSessionControl(driver TakeoverDriver) *SessionControl {
@@ -104,32 +109,63 @@ func (c *SessionControl) lockAdmission(ctx context.Context) error {
 	return nil
 }
 
-func (c *SessionControl) admit(a Actor) error {
+type admissionKind uint8
+
+const (
+	admitMutation admissionKind = iota
+	admitTake
+)
+
+func (c *SessionControl) admit(a Actor, kind admissionKind) error {
 	if !validActor(a) || !c.sameScope(a) {
 		return denied()
 	}
 	if c.state.Draining {
 		return controlLost()
 	}
-	if c.state.DevTools {
-		return failure(ErrorCodeDevToolsOpen, "Close DevTools before browser automation.")
+	// A take reports the operator's hold. A mutation reports the specific
+	// reason that automation must wait, even when the operator has control.
+	humanConflict := c.owner.Kind == ActorHuman && !c.owns(a)
+	if kind == admitMutation || !humanConflict {
+		if c.state.DevTools {
+			return failure(ErrorCodeDevToolsOpen, "Close DevTools before browser automation.")
+		}
+		if c.state.Annotating {
+			return failure(ErrorCodeAnnotating, "Finish the annotation before browser automation.")
+		}
 	}
-	if c.state.Annotating {
-		return failure(ErrorCodeAnnotating, "Finish the annotation before browser automation.")
+	if humanConflict {
+		return failure(ErrorCodeControlHuman, "The operator has control of this tab.")
 	}
 	if c.state.Owner == Unclaimed {
+		if a.Kind == ActorHuman {
+			return nil
+		}
+		c.page.menu = nil
 		c.owner = a
 		c.state.Owner = a.OwnerKey()
 	} else if !c.owns(a) {
-		if c.owner.Kind == ActorHuman {
-			return failure(ErrorCodeControlHuman, "A human controls this tab.")
-		}
 		if c.owner.Kind == ActorAgent {
 			return failure(ErrorCodeControlAgentConflict, "Session "+c.owner.ID+" controls this tab.")
 		}
 		return failure(ErrorCodeControlAgentConflict, "Another caller controls this tab.")
 	}
 	return nil
+}
+
+// On failure the caller no longer holds mu. Session lookup must run outside the lock.
+func (c *SessionControl) admitLocked(ctx context.Context, a Actor, kind admissionKind) error {
+	err := c.admit(a, kind)
+	if err == nil {
+		return nil
+	}
+	owner := c.owner
+	c.mu.Unlock()
+	if errors.Is(err, &Error{Code: ErrorCodeControlHuman}) ||
+		errors.Is(err, &Error{Code: ErrorCodeControlAgentConflict}) {
+		return c.conflict(ctx, owner, err)
+	}
+	return err
 }
 
 func (c *SessionControl) Mutate(ctx context.Context, a Actor, fn func(context.Context, uint64) error) error {
@@ -149,20 +185,35 @@ func (c *SessionControl) mutate(
 		c.mu.Unlock()
 		return controlLost()
 	}
-	if err := c.admit(a); err != nil {
-		c.mu.Unlock()
+	if err := c.admitLocked(ctx, a, admitMutation); err != nil {
 		return err
 	}
-	c.stopIdle()
+	if c.owner.Kind != ActorHuman {
+		c.stopIdle()
+	}
 	epoch := c.state.Epoch
 	work, cancel := context.WithCancel(ctx)
-	defer cancel()
 	m := &mutation{ready: make(chan struct{}), cancel: cancel}
 	c.queue = append(c.queue, m)
 	if len(c.queue) == 1 {
 		close(m.ready)
 	}
 	c.mu.Unlock()
+	return c.runMutation(work, m, epoch, func(ctx context.Context, epoch uint64) error {
+		if a.Kind == ActorAgent {
+			c.agentAction(a, epoch)
+		}
+		return fn(ctx, epoch)
+	})
+}
+
+func (c *SessionControl) runMutation(
+	work context.Context,
+	m *mutation,
+	epoch uint64,
+	fn func(context.Context, uint64) error,
+) (err error) {
+	defer m.cancel()
 	defer func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -175,7 +226,9 @@ func (c *SessionControl) mutate(
 		if i == 0 && len(c.queue) > 0 {
 			close(c.queue[0].ready)
 		}
-		c.startIdle()
+		if m.passive == nil || c.idle == nil {
+			c.startIdle()
+		}
 	}()
 	select {
 	case <-work.Done():
@@ -188,22 +241,54 @@ func (c *SessionControl) mutate(
 }
 
 func (c *SessionControl) Take(ctx context.Context, a Actor) error {
+	return c.take(ctx, a, nil)
+}
+
+func (c *SessionControl) take(ctx context.Context, a Actor, viewer *Viewer) error {
 	if err := c.lockAdmission(ctx); err != nil {
 		return err
 	}
 	if a.Kind != ActorHuman || c.owns(a) {
-		defer c.mu.Unlock()
-		if err := c.admit(a); err != nil {
+		if err := c.admitLocked(ctx, a, admitTake); err != nil {
 			return err
 		}
-		c.startIdle()
+		defer c.mu.Unlock()
+		if a.Kind == ActorHuman {
+			c.humanInputLocked(viewer)
+		} else {
+			c.startIdle()
+		}
 		return nil
 	}
 	if !validActor(a) || c.state.Draining || !c.sameScope(a) {
 		c.mu.Unlock()
 		return denied()
 	}
-	return c.transfer(ctx, a)
+	return c.transferFrom(ctx, a, viewer)
+}
+
+// Direct input can claim a free page. Only an explicit Take can interrupt its owner.
+func (c *SessionControl) takeInput(ctx context.Context, a Actor, viewer *Viewer) error {
+	if err := c.lockAdmission(ctx); err != nil {
+		return err
+	}
+	return c.takeInputLocked(ctx, a, viewer)
+}
+
+// takeInputLocked consumes the control lock after the caller checks the input target.
+func (c *SessionControl) takeInputLocked(ctx context.Context, a Actor, viewer *Viewer) error {
+	if c.state.Draining || !c.sameScope(a) || c.state.Owner != Unclaimed && !c.owns(a) {
+		c.mu.Unlock()
+		return denied()
+	}
+	if c.owns(a) {
+		if a.Kind == ActorHuman {
+			c.humanInputLocked(viewer)
+		}
+		c.mu.Unlock()
+		return nil
+	}
+	return c.transferFrom(ctx, a, viewer)
 }
 
 func (c *SessionControl) Release(ctx context.Context, a Actor) error {
@@ -231,6 +316,10 @@ func (c *SessionControl) drainInput(ctx context.Context, epoch uint64) error {
 // transfer consumes the lock. FenceTakeover owns transport cancellation,
 // held-input release and physical target invalidation on deadline or drop.
 func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
+	return c.transferFrom(ctx, to, nil)
+}
+
+func (c *SessionControl) transferFrom(ctx context.Context, to Actor, viewer *Viewer) error {
 	c.stopIdle()
 	epoch := c.state.Epoch + 1
 	c.refs.takeover(epoch)
@@ -238,6 +327,10 @@ func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
 	c.state.Draining = true
 	c.owner = to
 	c.state.Owner = Unclaimed
+	c.page.menu = nil
+	c.page.client = ""
+	c.page.departed = false
+	c.page.lastInput = time.Time{}
 	if to.Kind != "" {
 		c.state.Owner = to.OwnerKey()
 	}
@@ -252,13 +345,14 @@ func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
 	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), DrainTimeout)
 	defer cancel()
 	err := driver.FenceTakeover(drain, epoch)
+	// CDP can prove a dialog interrupted the press during emergency release.
+	if page, ok := driver.(PageDriver); err == nil && drain.Err() != nil && (!ok || page.Runtime() != RuntimeHeadless) {
+		err = drain.Err()
+	}
 	c.mu.Lock()
 	if c.state.Epoch != epoch {
 		c.mu.Unlock()
 		return controlLost()
-	}
-	if err == nil {
-		err = drain.Err()
 	}
 	if err != nil {
 		c.invalid = true
@@ -266,6 +360,12 @@ func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
 		return &Error{Code: ErrorCodeControlLost, Message: "The browser driver failed to release control.", Err: err}
 	}
 	c.state.Draining = false
+	if to.Kind == ActorHuman {
+		c.humanInputLocked(viewer)
+	} else {
+		c.startIdle()
+	}
+	c.signalLocked()
 	notify := c.onTransfer
 	c.mu.Unlock()
 	if notify != nil {
@@ -348,6 +448,7 @@ func (m *Manager) SessionStopped(ctx context.Context, sessionID string) error {
 }
 
 func (c *SessionControl) stopIdle() {
+	c.idleVersion++
 	if c.idle != nil {
 		c.idle.Stop()
 		c.idle = nil
@@ -355,7 +456,13 @@ func (c *SessionControl) stopIdle() {
 }
 
 func (c *SessionControl) startIdle() {
-	if c.owner.Kind != ActorAgent || len(c.queue) != 0 {
+	if c.owner.Kind == ActorHuman {
+		if !c.page.legacy && !c.page.departed && !c.state.Draining {
+			c.armHumanLocked(c.humanTimeout() - time.Since(c.page.lastInput))
+		}
+		return
+	}
+	if c.state.Owner == Unclaimed || len(c.queue) != 0 {
 		return
 	}
 	c.stopIdle()
@@ -379,6 +486,10 @@ func (c *SessionControl) Close() {
 	defer c.mu.Unlock()
 	c.stopIdle()
 	c.state.Draining = true
+	c.closed = true
+	c.signalLocked()
+	c.page.dependent = 0
+	clear(c.page.views)
 	c.invalid = false
 	c.state.Epoch++
 	c.refs.takeover(c.state.Epoch)

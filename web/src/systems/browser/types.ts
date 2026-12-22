@@ -11,6 +11,12 @@ export interface BrowserProfileScope {
 export type BrowserStatus = OperationResponse<"browserStatus", 200>;
 export type BrowserInstalling = OperationResponse<"browserOpen", 202>;
 export type BrowserTab = OperationResponse<"browserGet", 200>;
+export type BrowserTabPage = OperationResponse<"browserList", 200>;
+/** Where a list or an event stands in the catalog. `seq` compares only within one `epoch`. */
+export type BrowserCatalogPosition = BrowserTabPage["catalog"];
+export type BrowserAgentRef = NonNullable<BrowserTab["use"]["acting"]>[number];
+/** The session whose Browser holds a tab; empty for the workspace Browser. */
+export type BrowserHomeId = string;
 export type BrowserViewport = BrowserTab["viewport"];
 export type BrowserControl = BrowserTab["control"];
 export type BrowserProfile = OperationResponse<"browserProfileCreate", 200>;
@@ -52,11 +58,16 @@ export interface BrowserSessionTarget {
 export interface BrowserWindowAppProps extends BrowserScope {
   projectNames?: Record<string, string>;
   loadingScope?: boolean;
+  /** The session whose Browser this window shows; empty for the workspace Browser. */
+  home?: BrowserHomeId;
+  /** The window's name on the shell's tab strip. Without it, the app's name. */
+  windowTitle?: string;
   mode: "start" | "tab" | "journal";
   tabId?: string;
   readOnly?: boolean;
   onOpenTab: (tabId: string, owner?: string) => void;
-  onReveal?: () => Promise<void>;
+  /** Shows a pop-up in place of its opener. Without it, `onOpenTab` shows the pop-up. */
+  onOpenPopup?: (tabId: string, openerId: string) => void;
   onOpenJournal: () => void;
   onOpenSettings: () => void;
   onOpenSession: (sessionId: string, owner?: string) => void;
@@ -65,6 +76,10 @@ export interface BrowserWindowAppProps extends BrowserScope {
   targetSessionId?: string;
   onStartSession?: () => Promise<string>;
   onSendAnnotation?: (item: PendingBrowserAnnotation) => Promise<void> | void;
+  /** Puts an image of the page in a draft. Undefined when no composer can receive it. */
+  addScreenshot?: (tab: BrowserTab) => (() => void) | undefined;
+  /** Puts selected text of the page in a draft. Undefined when no composer can receive it. */
+  addSelection?: (tab: BrowserTab) => ((text: string) => void) | undefined;
   onOpenStart?: () => void;
   initialUrl?: string;
   searchUrl?: string;

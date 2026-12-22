@@ -11,18 +11,28 @@ import (
 )
 
 const closeBrowserTab = `-- name: CloseBrowserTab :execrows
-UPDATE browser_tabs SET closed_at = ?1, updated_at = ?1
-WHERE profile_id = ?2 AND id = ?3 AND closed_at IS NULL
+UPDATE browser_tabs SET closed_at = ?1, updated_at = ?1,
+    revision = revision + 1, life = life + 1, close_reason = ?2
+WHERE profile_id = ?3 AND id = ?4
+  AND revision = ?5 AND closed_at IS NULL
 `
 
 type CloseBrowserTabParams struct {
-	ClosedAt  sql.NullInt64 `json:"closed_at"`
-	ProfileID string        `json:"profile_id"`
-	ID        string        `json:"id"`
+	ClosedAt    sql.NullInt64 `json:"closed_at"`
+	CloseReason string        `json:"close_reason"`
+	ProfileID   string        `json:"profile_id"`
+	ID          string        `json:"id"`
+	Revision    int64         `json:"revision"`
 }
 
 func (q *Queries) CloseBrowserTab(ctx context.Context, arg CloseBrowserTabParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, closeBrowserTab, arg.ClosedAt, arg.ProfileID, arg.ID)
+	result, err := q.db.ExecContext(ctx, closeBrowserTab,
+		arg.ClosedAt,
+		arg.CloseReason,
+		arg.ProfileID,
+		arg.ID,
+		arg.Revision,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -30,7 +40,8 @@ func (q *Queries) CloseBrowserTab(ctx context.Context, arg CloseBrowserTabParams
 }
 
 const closeLoopRunBrowserTabs = `-- name: CloseLoopRunBrowserTabs :execrows
-UPDATE browser_tabs SET closed_at = ?1, updated_at = ?1
+UPDATE browser_tabs SET closed_at = ?1, updated_at = ?1,
+    revision = revision + 1, life = life + 1, close_reason = 'loop_ended'
 WHERE profile_id = ?2 AND owner_loop_run_id = ?3
   AND owner_loop_run_id != '' AND closed_at IS NULL
 `
@@ -67,7 +78,7 @@ func (q *Queries) DeleteBrowserTab(ctx context.Context, arg DeleteBrowserTabPara
 }
 
 const getBrowserTab = `-- name: GetBrowserTab :one
-SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at, background, last_url_failed, requested_runtime FROM browser_tabs WHERE profile_id = ?1 AND id = ?2
+SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at, background, last_url_failed, requested_runtime, anchor_session_id, home_session_id, position, pinned, muted, favicon_url, shelved_at, close_reason, revision, life FROM browser_tabs WHERE profile_id = ?1 AND id = ?2
 `
 
 type GetBrowserTabParams struct {
@@ -101,6 +112,16 @@ func (q *Queries) GetBrowserTab(ctx context.Context, arg GetBrowserTabParams) (B
 		&i.Background,
 		&i.LastUrlFailed,
 		&i.RequestedRuntime,
+		&i.AnchorSessionID,
+		&i.HomeSessionID,
+		&i.Position,
+		&i.Pinned,
+		&i.Muted,
+		&i.FaviconUrl,
+		&i.ShelvedAt,
+		&i.CloseReason,
+		&i.Revision,
+		&i.Life,
 	)
 	return i, err
 }
@@ -109,13 +130,16 @@ const insertBrowserTab = `-- name: InsertBrowserTab :exec
 INSERT INTO browser_tabs (
   id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id,
   autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom,
-  color_scheme, opener_tab_id, created_at, updated_at, background, last_url_failed, requested_runtime
+  color_scheme, opener_tab_id, created_at, updated_at, background, last_url_failed, requested_runtime,
+  anchor_session_id, home_session_id, position, pinned, muted, favicon_url, shelved_at
 ) VALUES (
   ?1, ?2, ?3, ?4, ?5,
   ?6, ?7, ?8, ?9,
   ?10, ?11, ?12, ?13,
   ?14, ?15, ?16, ?17, ?18,
-  ?19, ?20, ?21
+  ?19, ?20, ?21,
+  ?22, ?23, ?24, ?25,
+  ?26, ?27, ?28
 )
 `
 
@@ -141,6 +165,13 @@ type InsertBrowserTabParams struct {
 	Background            sql.NullInt64  `json:"background"`
 	LastUrlFailed         sql.NullInt64  `json:"last_url_failed"`
 	RequestedRuntime      sql.NullString `json:"requested_runtime"`
+	AnchorSessionID       string         `json:"anchor_session_id"`
+	HomeSessionID         sql.NullString `json:"home_session_id"`
+	Position              int64          `json:"position"`
+	Pinned                int64          `json:"pinned"`
+	Muted                 int64          `json:"muted"`
+	FaviconUrl            string         `json:"favicon_url"`
+	ShelvedAt             sql.NullInt64  `json:"shelved_at"`
 }
 
 func (q *Queries) InsertBrowserTab(ctx context.Context, arg InsertBrowserTabParams) error {
@@ -166,13 +197,113 @@ func (q *Queries) InsertBrowserTab(ctx context.Context, arg InsertBrowserTabPara
 		arg.Background,
 		arg.LastUrlFailed,
 		arg.RequestedRuntime,
+		arg.AnchorSessionID,
+		arg.HomeSessionID,
+		arg.Position,
+		arg.Pinned,
+		arg.Muted,
+		arg.FaviconUrl,
+		arg.ShelvedAt,
 	)
 	return err
 }
 
+const listBrowserTabGroups = `-- name: ListBrowserTabGroups :many
+SELECT profile_id, home_session_id, creator_key, color, seq FROM browser_tab_groups WHERE profile_id = ?1 ORDER BY home_session_id, seq, creator_key
+`
+
+func (q *Queries) ListBrowserTabGroups(ctx context.Context, profileID string) ([]BrowserTabGroup, error) {
+	rows, err := q.db.QueryContext(ctx, listBrowserTabGroups, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BrowserTabGroup{}
+	for rows.Next() {
+		var i BrowserTabGroup
+		if err := rows.Scan(
+			&i.ProfileID,
+			&i.HomeSessionID,
+			&i.CreatorKey,
+			&i.Color,
+			&i.Seq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBrowserTabs = `-- name: ListBrowserTabs :many
+SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at, background, last_url_failed, requested_runtime, anchor_session_id, home_session_id, position, pinned, muted, favicon_url, shelved_at, close_reason, revision, life FROM browser_tabs WHERE profile_id = ?1 ORDER BY created_at, id
+`
+
+func (q *Queries) ListBrowserTabs(ctx context.Context, profileID string) ([]BrowserTab, error) {
+	rows, err := q.db.QueryContext(ctx, listBrowserTabs, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BrowserTab{}
+	for rows.Next() {
+		var i BrowserTab
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProfileID,
+			&i.BrowserProfile,
+			&i.CreatorKind,
+			&i.CreatorID,
+			&i.OwnerSessionID,
+			&i.OwnerLoopRunID,
+			&i.Autonomous,
+			&i.VaultTainted,
+			&i.TaintedSecretRefsJson,
+			&i.LastUrl,
+			&i.Title,
+			&i.ViewportJson,
+			&i.Zoom,
+			&i.ColorScheme,
+			&i.OpenerTabID,
+			&i.ClosedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Background,
+			&i.LastUrlFailed,
+			&i.RequestedRuntime,
+			&i.AnchorSessionID,
+			&i.HomeSessionID,
+			&i.Position,
+			&i.Pinned,
+			&i.Muted,
+			&i.FaviconUrl,
+			&i.ShelvedAt,
+			&i.CloseReason,
+			&i.Revision,
+			&i.Life,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenBrowserTabs = `-- name: ListOpenBrowserTabs :many
-SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at, background, last_url_failed, requested_runtime FROM browser_tabs
-WHERE profile_id = ?1 AND closed_at IS NULL
+SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at, background, last_url_failed, requested_runtime, anchor_session_id, home_session_id, position, pinned, muted, favicon_url, shelved_at, close_reason, revision, life FROM browser_tabs
+WHERE profile_id = ?1 AND closed_at IS NULL AND shelved_at IS NULL
 ORDER BY updated_at DESC, id DESC
 `
 
@@ -208,6 +339,16 @@ func (q *Queries) ListOpenBrowserTabs(ctx context.Context, profileID string) ([]
 			&i.Background,
 			&i.LastUrlFailed,
 			&i.RequestedRuntime,
+			&i.AnchorSessionID,
+			&i.HomeSessionID,
+			&i.Position,
+			&i.Pinned,
+			&i.Muted,
+			&i.FaviconUrl,
+			&i.ShelvedAt,
+			&i.CloseReason,
+			&i.Revision,
+			&i.Life,
 		); err != nil {
 			return nil, err
 		}
@@ -240,10 +381,95 @@ func (q *Queries) PruneClosedBrowserTabs(ctx context.Context, arg PruneClosedBro
 	return result.RowsAffected()
 }
 
+const pruneUnusedBrowserTabGroups = `-- name: PruneUnusedBrowserTabGroups :exec
+DELETE FROM browser_tab_groups
+WHERE browser_tab_groups.profile_id = ?1 AND NOT EXISTS (
+    SELECT 1 FROM browser_tabs AS t
+    WHERE t.profile_id = browser_tab_groups.profile_id
+      AND t.home_session_id = browser_tab_groups.home_session_id
+      AND (t.closed_at IS NULL OR (
+          t.closed_at >= (unixepoch('now') - 604800) * 1000 AND t.id IN (
+              SELECT candidate.id FROM browser_tabs AS candidate
+              WHERE candidate.profile_id = t.profile_id
+                AND candidate.home_session_id = t.home_session_id
+                AND candidate.closed_at >= (unixepoch('now') - 604800) * 1000
+              ORDER BY candidate.closed_at DESC, candidate.id DESC LIMIT 50
+          )
+      ))
+      AND browser_tab_groups.creator_key = CASE
+        WHEN t.background IS NULL OR t.creator_kind IN ('human', 'system', '') THEN 'operator'
+        WHEN t.creator_kind = 'agent' AND t.owner_loop_run_id <> '' THEN 'loop:' || t.owner_loop_run_id
+        WHEN t.creator_kind = 'agent' THEN 'agent:' || coalesce(nullif(t.owner_session_id, ''), t.creator_id)
+        ELSE t.creator_kind || ':' || t.creator_id
+      END
+)
+`
+
+// Listed and shelved tabs always keep their group. A closed tab keeps it
+// only while it is within the reopen window of its home.
+func (q *Queries) PruneUnusedBrowserTabGroups(ctx context.Context, profileID string) error {
+	_, err := q.db.ExecContext(ctx, pruneUnusedBrowserTabGroups, profileID)
+	return err
+}
+
+const putBrowserTabGroup = `-- name: PutBrowserTabGroup :exec
+INSERT INTO browser_tab_groups (profile_id, home_session_id, creator_key, color, seq)
+VALUES (?1, ?2, ?3, ?4, ?5)
+ON CONFLICT(profile_id, home_session_id, creator_key) DO UPDATE SET color = excluded.color, seq = excluded.seq
+`
+
+type PutBrowserTabGroupParams struct {
+	ProfileID     string `json:"profile_id"`
+	HomeSessionID string `json:"home_session_id"`
+	CreatorKey    string `json:"creator_key"`
+	Color         int64  `json:"color"`
+	Seq           int64  `json:"seq"`
+}
+
+func (q *Queries) PutBrowserTabGroup(ctx context.Context, arg PutBrowserTabGroupParams) error {
+	_, err := q.db.ExecContext(ctx, putBrowserTabGroup,
+		arg.ProfileID,
+		arg.HomeSessionID,
+		arg.CreatorKey,
+		arg.Color,
+		arg.Seq,
+	)
+	return err
+}
+
+const reopenBrowserTab = `-- name: ReopenBrowserTab :execrows
+UPDATE browser_tabs
+SET closed_at = NULL, close_reason = '', revision = revision + 1, life = life + 1,
+    updated_at = ?1
+WHERE profile_id = ?2 AND id = ?3 AND revision = ?4
+  AND closed_at IS NOT NULL AND shelved_at IS NULL
+`
+
+type ReopenBrowserTabParams struct {
+	UpdatedAt int64  `json:"updated_at"`
+	ProfileID string `json:"profile_id"`
+	ID        string `json:"id"`
+	Revision  int64  `json:"revision"`
+}
+
+func (q *Queries) ReopenBrowserTab(ctx context.Context, arg ReopenBrowserTabParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, reopenBrowserTab,
+		arg.UpdatedAt,
+		arg.ProfileID,
+		arg.ID,
+		arg.Revision,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setBrowserTabRuntime = `-- name: SetBrowserTabRuntime :execrows
-UPDATE browser_tabs SET requested_runtime = ?1
+UPDATE browser_tabs SET revision = revision + 1, requested_runtime = ?1
 WHERE profile_id = ?2 AND browser_profile = ?3
-  AND id = ?4 AND closed_at IS NULL
+  AND id = ?4
+  AND revision = ?5 AND closed_at IS NULL
 `
 
 type SetBrowserTabRuntimeParams struct {
@@ -251,6 +477,7 @@ type SetBrowserTabRuntimeParams struct {
 	ProfileID        string         `json:"profile_id"`
 	BrowserProfile   string         `json:"browser_profile"`
 	ID               string         `json:"id"`
+	Revision         int64          `json:"revision"`
 }
 
 func (q *Queries) SetBrowserTabRuntime(ctx context.Context, arg SetBrowserTabRuntimeParams) (int64, error) {
@@ -259,6 +486,7 @@ func (q *Queries) SetBrowserTabRuntime(ctx context.Context, arg SetBrowserTabRun
 		arg.ProfileID,
 		arg.BrowserProfile,
 		arg.ID,
+		arg.Revision,
 	)
 	if err != nil {
 		return 0, err
@@ -268,8 +496,9 @@ func (q *Queries) SetBrowserTabRuntime(ctx context.Context, arg SetBrowserTabRun
 
 const taintBrowserTab = `-- name: TaintBrowserTab :execrows
 UPDATE browser_tabs
-SET vault_tainted = 1, tainted_secret_refs_json = ?1, updated_at = ?2
-WHERE profile_id = ?3 AND id = ?4 AND closed_at IS NULL
+SET revision = revision + 1, vault_tainted = 1, tainted_secret_refs_json = ?1, updated_at = ?2
+WHERE profile_id = ?3 AND id = ?4
+  AND revision = ?5 AND closed_at IS NULL
 `
 
 type TaintBrowserTabParams struct {
@@ -277,6 +506,7 @@ type TaintBrowserTabParams struct {
 	UpdatedAt             int64  `json:"updated_at"`
 	ProfileID             string `json:"profile_id"`
 	ID                    string `json:"id"`
+	Revision              int64  `json:"revision"`
 }
 
 func (q *Queries) TaintBrowserTab(ctx context.Context, arg TaintBrowserTabParams) (int64, error) {
@@ -285,6 +515,7 @@ func (q *Queries) TaintBrowserTab(ctx context.Context, arg TaintBrowserTabParams
 		arg.UpdatedAt,
 		arg.ProfileID,
 		arg.ID,
+		arg.Revision,
 	)
 	if err != nil {
 		return 0, err
@@ -294,13 +525,15 @@ func (q *Queries) TaintBrowserTab(ctx context.Context, arg TaintBrowserTabParams
 
 const updateBrowserTab = `-- name: UpdateBrowserTab :execrows
 UPDATE browser_tabs
-SET last_url = ?1, last_url_failed = ?2,
-    title = ?3, viewport_json = ?4,
-    zoom = ?5, color_scheme = ?6, updated_at = ?7
-WHERE profile_id = ?8 AND id = ?9 AND closed_at IS NULL
+SET revision = revision + 1, favicon_url = ?1, last_url = ?2, last_url_failed = ?3,
+    title = ?4, viewport_json = ?5,
+    zoom = ?6, color_scheme = ?7, updated_at = ?8
+WHERE profile_id = ?9 AND id = ?10
+  AND revision = ?11 AND closed_at IS NULL
 `
 
 type UpdateBrowserTabParams struct {
+	FaviconUrl    string        `json:"favicon_url"`
 	LastUrl       string        `json:"last_url"`
 	LastUrlFailed sql.NullInt64 `json:"last_url_failed"`
 	Title         string        `json:"title"`
@@ -310,10 +543,12 @@ type UpdateBrowserTabParams struct {
 	UpdatedAt     int64         `json:"updated_at"`
 	ProfileID     string        `json:"profile_id"`
 	ID            string        `json:"id"`
+	Revision      int64         `json:"revision"`
 }
 
 func (q *Queries) UpdateBrowserTab(ctx context.Context, arg UpdateBrowserTabParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateBrowserTab,
+		arg.FaviconUrl,
 		arg.LastUrl,
 		arg.LastUrlFailed,
 		arg.Title,
@@ -323,6 +558,45 @@ func (q *Queries) UpdateBrowserTab(ctx context.Context, arg UpdateBrowserTabPara
 		arg.UpdatedAt,
 		arg.ProfileID,
 		arg.ID,
+		arg.Revision,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateBrowserTabPlacement = `-- name: UpdateBrowserTabPlacement :execrows
+UPDATE browser_tabs
+SET anchor_session_id = ?1, home_session_id = ?2,
+    position = ?3, pinned = ?4, muted = ?5,
+    shelved_at = ?6, revision = revision + 1
+WHERE profile_id = ?7 AND id = ?8 AND revision = ?9
+`
+
+type UpdateBrowserTabPlacementParams struct {
+	AnchorSessionID string         `json:"anchor_session_id"`
+	HomeSessionID   sql.NullString `json:"home_session_id"`
+	Position        int64          `json:"position"`
+	Pinned          int64          `json:"pinned"`
+	Muted           int64          `json:"muted"`
+	ShelvedAt       sql.NullInt64  `json:"shelved_at"`
+	ProfileID       string         `json:"profile_id"`
+	ID              string         `json:"id"`
+	Revision        int64          `json:"revision"`
+}
+
+func (q *Queries) UpdateBrowserTabPlacement(ctx context.Context, arg UpdateBrowserTabPlacementParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateBrowserTabPlacement,
+		arg.AnchorSessionID,
+		arg.HomeSessionID,
+		arg.Position,
+		arg.Pinned,
+		arg.Muted,
+		arg.ShelvedAt,
+		arg.ProfileID,
+		arg.ID,
+		arg.Revision,
 	)
 	if err != nil {
 		return 0, err

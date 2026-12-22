@@ -204,6 +204,12 @@ type AgentProbeHealthPayload struct {
 	DurationMS int64     `json:"duration_ms"`
 }
 
+// AgentRef is a daemon API value.
+type AgentRef struct {
+	SessionID string `json:"session_id"`
+	Label     string `json:"label"`
+}
+
 // AgentResponse is a daemon API value.
 type AgentResponse struct {
 	Warnings []string     `json:"warnings,omitempty"`
@@ -436,12 +442,4 @@ type AgentSoulRevisionPayload struct {
 	Actor          AuthoredContextActorPayload        `json:"actor"`
 	Origin         *AuthoredContextActorPayload       `json:"origin,omitempty"`
 	CreatedAt      time.Time                          `json:"created_at"`
-}
-
-// AgentSoulRollbackByPathRequest is a daemon API value.
-type AgentSoulRollbackByPathRequest struct {
-	WorkspaceID    string `json:"workspace_id,omitempty"`
-	RevisionID     string `json:"revision_id"`
-	ExpectedDigest string `json:"expected_digest"`
-	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }

@@ -57,6 +57,7 @@ const (
 	HostAPIMethodBrowserList              HostAPIMethod = "browser/list"
 	HostAPIMethodBrowserGet               HostAPIMethod = "browser/get"
 	HostAPIMethodBrowserClose             HostAPIMethod = "browser/close"
+	HostAPIMethodBrowserReopen            HostAPIMethod = "browser/reopen"
 	HostAPIMethodBrowserNavigate          HostAPIMethod = "browser/navigate"
 	HostAPIMethodBrowserSnapshot          HostAPIMethod = "browser/snapshot"
 	HostAPIMethodBrowserSaveScreenshot    HostAPIMethod = "browser/save_screenshot"
@@ -146,6 +147,7 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodBrowserList,
 	HostAPIMethodBrowserGet,
 	HostAPIMethodBrowserClose,
+	HostAPIMethodBrowserReopen,
 	HostAPIMethodBrowserNavigate,
 	HostAPIMethodBrowserSnapshot,
 	HostAPIMethodBrowserSaveScreenshot,

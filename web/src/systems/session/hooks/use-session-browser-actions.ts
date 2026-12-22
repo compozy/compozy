@@ -1,49 +1,60 @@
-import * as m from "@compozy/i18n/messages/session_actions";
-import { useLocale } from "@compozy/i18n/react";
+import { useSelector } from "@xstate/store-react";
 import { useState } from "react";
 import { toast } from "@compozy/ui";
 
-import { useBrowserDevServers, useBrowserTabs, type BrowserScope } from "@/systems/browser";
+import {
+  useBrowserDevServers,
+  useBrowserHomeTabs,
+  useBrowserTabs,
+  type BrowserScope,
+} from "@/systems/browser";
 import { normalizeComputerId } from "@/lib/computer-scope";
-import { useDesktop, useOsShell } from "@/systems/os";
+import {
+  browserHomeWindows,
+  browserWindowsStore,
+  localBrowserSelection,
+  matchBrowserInstance,
+  useDesktop,
+  useOsShell,
+  type OsDesktopRuntimeStore,
+} from "@/systems/os";
 import { useProfileReadScopeParams } from "@/systems/profiles";
 import { useOpenSessionBrowser } from "./use-open-session-browser";
 
 export interface SessionBrowserProps {
   scope: BrowserScope;
   sessionId: string;
+  /** The session whose Browser this one shares: the topmost parent of a subagent, else itself. */
+  homeSessionId?: string;
   readOnly: boolean;
 }
 
 export function useSessionBrowserActions({
   scope,
   sessionId,
-  windowId,
+  homeSessionId = sessionId,
   readOnly,
 }: SessionBrowserProps & { windowId: string }) {
-  const locale = useLocale();
-
-  const { coordinator } = useOsShell();
-  const peer = useDesktop(state => {
-    const source = state.windows[windowId];
-    if (!source?.inSplit) return null;
-    return (
-      Object.values(state.windows).find(win => {
-        if (win.tabId !== source.tabId || !win.route.pathname.startsWith("/browser")) return false;
-        const { search } = win.route;
-        const computer = typeof search.computer === "string" ? search.computer : undefined;
-        return (
-          search.workspace === scope.workspaceId &&
-          normalizeComputerId(computer) === normalizeComputerId(scope.computerId)
-        );
-      })?.id ?? null
-    );
-  });
-  const label = peer
-    ? m.session_actions_close_browser_split({}, { locale })
-    : m.session_actions_open_browser_split({}, { locale });
+  const { coordinator, projection } = useOsShell();
+  const { tabs } = useBrowserHomeTabs(scope, sessionId);
+  // The daemon names the home on each tab. Without a tab, the session's own lineage does.
+  const home = tabs[0]?.home_session_id || homeSessionId;
+  const shownWindows = (state: OsDesktopRuntimeStore) =>
+    browserHomeWindows(state.windows, state.client?.workspaceId, {
+      workspaceId: scope.workspaceId,
+      computerId: normalizeComputerId(scope.computerId),
+      sessionId: home,
+    }).filter(window => window.shown && window.desktopId === state.activeDesktopId);
+  const shownWindow = useDesktop(state => shownWindows(state)[0]);
+  const shown = shownWindow?.id ?? null;
+  // An agent can show a page in this client without a change of the window's route.
+  const revealed = useSelector(browserWindowsStore, state =>
+    shownWindow
+      ? localBrowserSelection(state.context.selections, shownWindow.id, shownWindow.route)
+      : undefined
+  );
   const canOperate = !useProfileReadScopeParams().all_profiles && !readOnly;
-  const openBrowser = useOpenSessionBrowser(scope);
+  const openBrowser = useOpenSessionBrowser(scope, home);
   const [showPicker, setShowPicker] = useState(false);
   const servers = useBrowserDevServers(scope, Boolean(openBrowser) && canOperate);
   const { open } = useBrowserTabs(scope, false);
@@ -55,6 +66,7 @@ export function useSessionBrowserActions({
     open.mutate(
       {
         url,
+        session_id: home,
         browser_profile: "default",
         ephemeral: false,
         reuse_existing: true,
@@ -68,13 +80,17 @@ export function useSessionBrowserActions({
       }
     );
   };
+  const closeWindows = async () => {
+    for (const { id } of shownWindows(projection.get())) await coordinator.userClose(id);
+  };
   const toggleSplit = () => {
-    if (peer) void coordinator.userClose(peer);
+    if (shown) void closeWindows();
     else openBrowser();
   };
   return {
-    label,
-    split: Boolean(peer),
+    split: shown !== null,
+    /** The page on screen beside the session. */
+    shownTabId: revealed ?? (shownWindow ? matchBrowserInstance(shownWindow.route.pathname) : null),
     toggleSplit,
     canOperate,
     available,

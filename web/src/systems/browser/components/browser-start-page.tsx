@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { QuickLinks } from "./browser-start-links";
@@ -14,9 +15,10 @@ import {
   ListingRowSkeleton,
   formatRelativeTime,
 } from "@compozy/ui";
-import { AlertCircle, Globe, History, KeyRound, ServerIcon } from "@compozy/ui/icons";
+import { AlertCircle, Globe, History, KeyRound, ServerIcon, Upload } from "@compozy/ui/icons";
 import { AddressField } from "./browser-start-address";
 import { browserLocation } from "../lib/browser-address";
+import type { BrowserPageNeed } from "../lib/browser-page-need";
 import { BrowserStartTabs, type StartTab } from "./browser-start-tabs";
 import { EngineProgress, HostSetup } from "./engine-status";
 
@@ -40,7 +42,6 @@ export interface StartProps {
   loading?: boolean;
   noProject?: boolean;
   opening?: boolean;
-  closing?: boolean;
   listError?: boolean;
   error?: string;
   openError?: string;
@@ -49,9 +50,11 @@ export interface StartProps {
   installing?: { bytes_downloaded: number; bytes_total: number };
   queued?: boolean;
   limit?: boolean;
+  /** The number of tabs that stayed open after the last close. */
+  closeFailures?: number;
   onProfile: (value: string) => void;
   onOpen: (url: string, owner?: string) => void;
-  onClose: (ids: string[]) => Promise<void>;
+  onClose: (ids: string[]) => void;
   onOpenTab: (id: string) => void;
   onJournal: (tabId?: string, kind?: string) => void;
   onSettings: () => void;
@@ -70,12 +73,12 @@ export function BrowserStartPage(props: StartProps) {
     [item.title, browserLocation(item.url).path, "session" in item ? item.session : ""].some(s =>
       s?.toLowerCase().includes(term)
     );
-  const tabs = props.limit ? props.tabs : props.tabs.filter(matches);
 
   const first = !props.tabs.length && !props.loading && !props.listError;
   if (props.noProject)
     return (
       <Empty
+        titleAs="h2"
         icon={Globe}
         title={m.browser_choose_a_project_to_use_browser({}, { locale })}
         action={
@@ -99,22 +102,14 @@ export function BrowserStartPage(props: StartProps) {
               props.onEdit?.();
               setInput(value);
             }}
-            tabs={tabs}
+            tabs={props.tabs.filter(matches)}
             recent={props.recent.filter(matches)}
             servers={props.servers.filter(matches)}
           />
         </div>
-        <PendingSignIns {...props} />
+        <PagesThatNeedYou {...props} />
         <EngineNotice {...props} />
-        <StartResults
-          props={props}
-          tabs={tabs}
-          first={first}
-          onClear={() => {
-            props.onEdit?.();
-            setInput("");
-          }}
-        />
+        <StartResults {...props} first={first} />
         {!props.readOnly && (
           <>
             <QuickLinks
@@ -137,11 +132,19 @@ export function BrowserStartPage(props: StartProps) {
   );
 }
 
-function PendingSignIns(props: StartProps) {
+const NEED_ICONS = { sign_in: KeyRound, dialog: AlertCircle, file: Upload };
+
+function needTitle(need: BrowserPageNeed, agent: string, locale: Locale) {
+  if (need === "dialog") return m.browser_agent_needs_you_to_answer_a_dialog({ agent }, { locale });
+  if (need === "file") return m.browser_agent_needs_you_to_choose_a_file({ agent }, { locale });
+  return m.browser_agent_needs_you_to_sign_in({ agent }, { locale });
+}
+
+function PagesThatNeedYou(props: StartProps) {
   const locale = useLocale();
 
   const [expanded, setExpanded] = useState(false);
-  const needs = props.tabs.filter(t => t.deadline);
+  const needs = props.tabs.flatMap(tab => (tab.need ? [{ ...tab, need: tab.need }] : []));
   return (
     <>
       {needs.length > 0 && (
@@ -158,38 +161,38 @@ function PendingSignIns(props: StartProps) {
             )
           }
         >
-          {needs.slice(0, expanded ? undefined : 3).map(tab => (
-            <ListingRow key={tab.id} interactive={false} className="bg-attn-tint">
-              <ListingRow.Icon>
-                <KeyRound className="size-4 text-attn" />
-              </ListingRow.Icon>
-              <ListingRow.Main>
-                <ListingRow.Title>
-                  {m.browser_agent_needs_you_to_sign_in(
-                    { agent: tab.session || m.browser_an_agent({}, { locale }) },
-                    { locale }
-                  )}
-                </ListingRow.Title>
-                <ListingRow.Description>
-                  {m.browser_host_expires_time(
-                    {
-                      host: browserLocation(tab.url).host,
-                      time: formatRelativeTime(tab.deadline!, undefined, locale),
-                    },
-                    { locale }
-                  )}
-                </ListingRow.Description>
-              </ListingRow.Main>
-              <ListingRow.Trail className="flex items-center gap-2">
-                {tab.project && <Pill size="xs">{tab.project}</Pill>}
-                <Button size="sm" onClick={() => props.onOpenTab(tab.id)}>
-                  {props.readOnly
-                    ? m.browser_view({}, { locale })
-                    : m.browser_sign_in({}, { locale })}
-                </Button>
-              </ListingRow.Trail>
-            </ListingRow>
-          ))}
+          {needs.slice(0, expanded ? undefined : 3).map(tab => {
+            const NeedIcon = NEED_ICONS[tab.need];
+            return (
+              <ListingRow key={tab.id} interactive={false} className="flex-nowrap bg-attn-tint">
+                <ListingRow.Icon>
+                  <NeedIcon className="size-4 text-attn" />
+                </ListingRow.Icon>
+                <ListingRow.Main>
+                  <ListingRow.Title className="whitespace-normal">
+                    {needTitle(tab.need, tab.session || m.browser_an_agent({}, { locale }), locale)}
+                  </ListingRow.Title>
+                  <ListingRow.Description className="whitespace-normal">
+                    {tab.deadline
+                      ? m.browser_host_expires_time(
+                          {
+                            host: browserLocation(tab.url).host,
+                            time: formatRelativeTime(tab.deadline, undefined, locale),
+                          },
+                          { locale }
+                        )
+                      : browserLocation(tab.url).host}
+                  </ListingRow.Description>
+                </ListingRow.Main>
+                <ListingRow.Trail className="flex items-center gap-2">
+                  {tab.project && <Pill size="xs">{tab.project}</Pill>}
+                  <Button size="sm" onClick={() => props.onOpenTab(tab.id)}>
+                    {m.browser_open_tab({}, { locale })}
+                  </Button>
+                </ListingRow.Trail>
+              </ListingRow>
+            );
+          })}
         </ListGroup>
       )}
     </>
@@ -247,19 +250,17 @@ function EngineNotice(props: StartProps) {
     );
   return null;
 }
-function StartResults({
-  props,
-  tabs,
-  first,
-  onClear,
-}: {
-  props: StartProps;
-  tabs: StartTab[];
-  first: boolean;
-  onClear: () => void;
-}) {
+function StartResults(props: StartProps & { first: boolean }) {
   const locale = useLocale();
 
+  if (props.loading)
+    return (
+      <ListGroup label={m.browser_open_tabs({}, { locale })}>
+        <ListingRowSkeleton count={3} />
+      </ListGroup>
+    );
+  const failures = props.closeFailures ?? 0;
+  const blank = props.first && !props.readOnly && !props.error && !props.installing && !props.setup;
   return (
     <>
       {props.listError && (
@@ -276,28 +277,28 @@ function StartResults({
           </Button>
         </Alert>
       )}
-      {props.loading ? (
-        <ListGroup label={m.browser_open_tabs({}, { locale })}>
-          <ListingRowSkeleton count={3} />
-        </ListGroup>
-      ) : tabs.length > 0 ? (
-        <BrowserStartTabs {...props} tabs={tabs} />
-      ) : props.tabs.length > 0 ? (
-        <div className="flex items-center gap-2 px-4 text-small-body text-muted-foreground">
-          {m.browser_no_matching_tabs({}, { locale })}
-          <Button size="sm" variant="ghost" onClick={onClear}>
-            {m.browser_clear_filters({}, { locale })}
-          </Button>
-        </div>
-      ) : (
-        first &&
-        !props.readOnly &&
-        !props.error &&
-        !props.installing && (
-          <p className="text-center text-small-body text-muted-foreground">
-            {m.browser_open_a_page_or_let_an_agent_open({}, { locale })}
-          </p>
-        )
+      {props.limit && (
+        <Alert variant="warning">
+          <AlertTitle>{m.browser_tab_limit_reached_close_a_tab_to_open({}, { locale })}</AlertTitle>
+        </Alert>
+      )}
+      {props.tabs.length > 0 && (
+        <BrowserStartTabs {...props}>
+          {failures > 0 && (
+            <Alert variant="warning">
+              <AlertTitle>
+                {failures === 1
+                  ? m.browser_1_tab_could_not_close({}, { locale })
+                  : m.browser_count_tabs_could_not_close({ count: failures }, { locale })}
+              </AlertTitle>
+            </Alert>
+          )}
+        </BrowserStartTabs>
+      )}
+      {blank && props.servers.length + props.recent.length === 0 && (
+        <p className="text-center text-small-body text-muted-foreground">
+          {m.browser_open_a_page_or_let_an_agent_open({}, { locale })}
+        </p>
       )}
     </>
   );

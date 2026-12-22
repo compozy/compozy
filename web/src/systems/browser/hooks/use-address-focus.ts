@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
+import { BrowserShellContext } from "../lib/browser-shell-keys";
 
 export function useAddressFocus(active: boolean) {
   const field = useRef<HTMLInputElement>(null);
@@ -25,5 +26,13 @@ export function useAddressFocus(active: boolean) {
     window.addEventListener("keydown", focus);
     return () => window.removeEventListener("keydown", focus);
   }, [active]);
+  const { startRequests } = useContext(BrowserShellContext);
+  const answered = useRef(startRequests);
+  useEffect(() => {
+    if (!active || answered.current === startRequests) return;
+    answered.current = startRequests;
+    field.current?.focus();
+    field.current?.select();
+  }, [active, startRequests]);
   return field;
 }

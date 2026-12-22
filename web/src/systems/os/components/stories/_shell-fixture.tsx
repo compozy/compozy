@@ -156,6 +156,7 @@ export function createLiveStoryShell({
     setConnectionStatus: fn(),
     setLoadError: fn(),
     openOrFocus: target => ({ windowId: `w-story-${target.app}`, ...outcome() }),
+    openInBackground: () => outcome(),
     closeWindow: async () => true,
     focusWindow: () => outcome(),
     moveWindow: () => outcome(),

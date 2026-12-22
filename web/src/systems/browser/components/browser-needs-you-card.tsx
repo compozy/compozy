@@ -1,148 +1,137 @@
 import type { Locale } from "@compozy/i18n";
-import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
+import { Button, type AgentAvatarAppearance } from "@compozy/ui";
 import { useEffect, useState } from "react";
-import { Button, Eyebrow, Pill } from "@compozy/ui";
-import { Lock } from "@compozy/ui/icons";
+
 import { AgentMark } from "@/systems/agent/components/agent-mark";
-import type { BrowserLoginRequest } from "../types";
+
+import { browserSignInTitle, type BrowserSignInRequest } from "../lib/browser-sign-in";
 
 export interface BrowserNeedsYouCardProps {
-  request: BrowserLoginRequest;
-  agentName?: string;
-  sessionTitle?: string;
+  request: BrowserSignInRequest;
+  /** The face of the agent that asks. Without it, the card draws a face from the session. */
+  appearance?: AgentAvatarAppearance;
+  /** The place of this request in a list of requests, for example "1 of 3". */
+  countLabel?: string | null;
   readOnly?: boolean;
+  /** An answer is on its way, or the page of the request is not known yet. */
   pending?: boolean;
-  onOpenTab: (id: string) => void;
-  onResolve: (outcome: "completed" | "canceled") => void;
-  onAcknowledge?: () => void;
-}
-const statesForLocale = (locale: Locale): Record<string, string> => ({
-  completed: m.browser_sign_in_resolved({}, { locale }),
-  canceled: m.browser_sign_in_canceled({}, { locale }),
-  timed_out: m.browser_request_expired({}, { locale }),
-  expired: m.browser_request_expired({}, { locale }),
-  interrupted: m.browser_sign_in_interrupted({}, { locale }),
-  tab_closed: m.browser_tab_closed({}, { locale }),
-  resolved: m.browser_sign_in_resolved({}, { locale }),
-});
-export function BrowserNeedsYouCard(props: BrowserNeedsYouCardProps) {
-  const locale = useLocale();
-
-  const { request, agentName = m.browser_agent({}, { locale }), sessionTitle } = props;
-  const active = request.status === "pending";
-  const captcha = /captcha|human verification/i.test(request.reason);
-  const deadline = new Date(request.deadline_at);
-  return (
-    <section
-      aria-label={m.browser_browser_sign_in({}, { locale })}
-      className="space-y-3 p-2 text-body"
-    >
-      <Eyebrow className="flex items-center gap-2 text-attn">
-        <Lock className="size-4" />
-        {active ? m.browser_needs_you({}, { locale }) : m.browser_browser({}, { locale })}
-      </Eyebrow>
-      <div className="flex items-center gap-2">
-        <AgentMark
-          appearance={{ avatar: "generated", seed: request.session_id }}
-          label={agentName}
-          size={28}
-          state={active ? "needs-you" : undefined}
-        />
-        <div className="min-w-0">
-          <p className="font-medium">
-            {active
-              ? captcha
-                ? m.browser_agent_needs_human_verification({ agent: agentName }, { locale })
-                : m.browser_agent_needs_you_to_sign_in({ agent: agentName }, { locale })
-              : (statesForLocale(locale)[request.status] ?? request.status)}
-          </p>
-          <p className="truncate text-meta text-muted-foreground">
-            {sessionTitle || request.title}
-          </p>
-        </div>
-      </div>
-      <p className="break-all text-muted-foreground">{request.url}</p>
-      {active && (
-        <>
-          <p>{request.reason}</p>
-          {Number.isFinite(deadline.valueOf()) && (
-            <p className="text-meta text-muted-foreground">
-              <SignInDeadline value={request.deadline_at} />
-            </p>
-          )}
-        </>
-      )}
-      <LoginActions {...props} />
-    </section>
-  );
+  onOpenTab: () => void;
+  onDecline: () => void;
+  onDismiss?: () => void;
 }
 
-function LoginActions({
+function outcomeText(request: BrowserSignInRequest, locale: Locale): string {
+  const agent = request.agentName;
+  switch (request.outcome) {
+    case "completed":
+      return m.browser_you_signed_in_from_another_window({ agent }, { locale });
+    case "canceled":
+      return m.browser_request_declined_agent_continued({ agent }, { locale });
+    case "expired":
+      return m.browser_request_expired_agent_continued({ agent }, { locale });
+    case "tab_closed":
+      return m.browser_tab_closed_agent_continued({ agent }, { locale });
+    default:
+      return m.browser_request_interrupted_ask_again({}, { locale });
+  }
+}
+
+/** The reason is agent text. It gets a full stop so that the expiry reads as its own sentence. */
+function sentence(reason: string): string {
+  const text = reason.trim();
+  return !text || /[.!?…:]$/u.test(text) ? text : `${text}.`;
+}
+
+/**
+ * One sign-in request: who asks, for which site and why. The operator opens the page or declines.
+ * A request that ended elsewhere stays as a quiet notice until the operator dismisses it.
+ */
+export function BrowserNeedsYouCard({
   request,
+  appearance,
+  countLabel,
   readOnly,
   pending,
   onOpenTab,
-  onResolve,
-  onAcknowledge,
+  onDecline,
+  onDismiss,
 }: BrowserNeedsYouCardProps) {
   const locale = useLocale();
-
+  const active = request.outcome === "pending";
   const disabled = readOnly || pending;
+  const title = browserSignInTitle(request, locale);
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {request.status !== "tab_closed" && (
-        <Button size="sm" disabled={disabled} onClick={() => onOpenTab(request.tab_id)}>
-          {m.browser_open_tab({}, { locale })}
-        </Button>
-      )}
-      {request.status === "pending" ? (
-        <>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={disabled}
-            onClick={() => onResolve("completed")}
-          >
-            {m.browser_done_signing_in({}, { locale })}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={disabled}
-            onClick={() => onResolve("canceled")}
-          >
-            {m.browser_cancel({}, { locale })}
-          </Button>
-        </>
-      ) : (
-        <>
-          <Pill>{statesForLocale(locale)[request.status] ?? request.status}</Pill>
-          {onAcknowledge && (
-            <Button size="sm" variant="ghost" disabled={disabled} onClick={onAcknowledge}>
-              {m.browser_dismiss({}, { locale })}
-            </Button>
+    <section
+      aria-label={title}
+      data-outcome={request.outcome}
+      className="flex flex-wrap items-center gap-x-3 gap-y-2.5 rounded-lg border border-line bg-canvas-soft p-3 text-small-body"
+    >
+      <AgentMark
+        appearance={appearance ?? { avatar: "generated", seed: request.sessionId }}
+        label={request.agentName}
+        size={28}
+        state={active ? "needs-you" : "idle"}
+        quietIdle
+      />
+      <div className="min-w-52 flex-1 space-y-0.5">
+        <p className="font-medium wrap-anywhere text-fg">{title}</p>
+        <p className="text-meta text-pretty wrap-anywhere text-muted-foreground">
+          {active ? (
+            <>
+              {sentence(request.reason)}
+              {request.expiresAt ? (
+                <>
+                  {" "}
+                  <SignInDeadline value={request.expiresAt} />
+                </>
+              ) : null}
+            </>
+          ) : (
+            outcomeText(request, locale)
           )}
-        </>
-      )}
-    </div>
+        </p>
+      </div>
+      <div className="ml-auto flex items-center gap-1.5">
+        {countLabel ? (
+          <span className="text-micro text-subtle tabular-nums">{countLabel}</span>
+        ) : null}
+        {active ? (
+          <>
+            <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onDecline}>
+              {m.browser_decline({}, { locale })}
+            </Button>
+            <Button type="button" size="sm" disabled={disabled} onClick={onOpenTab}>
+              {m.browser_open_tab({}, { locale })}
+            </Button>
+          </>
+        ) : onDismiss ? (
+          <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
+            {m.browser_dismiss({}, { locale })}
+          </Button>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
 function SignInDeadline({ value }: { value: string }) {
   const locale = useLocale();
-
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15000);
     return () => window.clearInterval(timer);
   }, []);
-  const minutes = Math.ceil((Date.parse(value) - now) / 60000);
+  const deadline = Date.parse(value);
+  if (!Number.isFinite(deadline)) return null;
+  const minutes = Math.ceil((deadline - now) / 60000);
   return (
     <time dateTime={value}>
       {minutes > 0
         ? m.browser_expires_in_minutes_min({ minutes }, { locale })
         : m.browser_deadline_reached({}, { locale })}
+      .
     </time>
   );
 }

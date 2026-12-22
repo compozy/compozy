@@ -10,22 +10,24 @@ import (
 )
 
 const (
-	browserListID        = "browserList"
-	browserServersID     = "browserServers"
-	browserWorkspacePath = "/api/workspaces/{workspace_id}"
-	browserTabsPath      = browserWorkspacePath + "/browsers"
-	browserTabPath       = browserTabsPath + "/{tab_id}"
-	browserRelayID       = "browserDesktopRelay"
-	browserStreamID      = "browserStream"
-	browserJournalListID = "browserJournalList"
-	browserExportID      = "browserJournalExport"
-	browserPDFID         = "browserPdf"
-	browserUploadsID     = "browserUploads"
-	browserFacetsID      = "browserJournalFacets"
-	browserVisitsID      = "browserRecentVisits"
-	browserDownloadsID   = "browserDownloads"
-	browserDismissID     = "browserDownloadDismiss"
-	browserArtifactID    = "browserArtifact"
+	browserCatalogStreamID = "browserCatalogStream"
+	browserOpenID          = "browserOpen"
+	browserListID          = "browserList"
+	browserServersID       = "browserServers"
+	browserWorkspacePath   = "/api/workspaces/{workspace_id}"
+	browserTabsPath        = browserWorkspacePath + "/browsers"
+	browserTabPath         = browserTabsPath + "/{tab_id}"
+	browserRelayID         = "browserDesktopRelay"
+	browserStreamID        = "browserStream"
+	browserJournalListID   = "browserJournalList"
+	browserExportID        = "browserJournalExport"
+	browserPDFID           = "browserPdf"
+	browserUploadsID       = "browserUploads"
+	browserFacetsID        = "browserJournalFacets"
+	browserVisitsID        = "browserRecentVisits"
+	browserDownloadsID     = "browserDownloads"
+	browserDismissID       = "browserDownloadDismiss"
+	browserArtifactID      = "browserArtifact"
 )
 
 type browserRoute struct {
@@ -36,7 +38,7 @@ type browserRoute struct {
 
 func browserOperations() []OperationSpec {
 	routes := slices.Concat(
-		browserTabRoutes(),
+		browserTabRoutes(), browserCatalogRoutes(),
 		browserInteractionRoutes(),
 		browserRuntimeRoutes(),
 		browserAnnotationAndFileRoutes(),
@@ -109,7 +111,7 @@ func browserTabRoutes() []browserRoute {
 			AppAccessDenied, nil, contract.BrowserStatusResult{},
 		},
 		{
-			httpMethodPost, browserTabsPath, "browserOpen", "Browser open",
+			httpMethodPost, browserTabsPath, browserOpenID, "Browser open",
 			AppAccessAllowed, contract.BrowserOpenRequest{}, contract.BrowserTabSnapshot{},
 		},
 		{
@@ -387,12 +389,18 @@ func browserParameters(path, operationID string) []ParameterSpec {
 			queryParam("ticket", "Single-use browser ticket", true),
 			boolQueryParam("paused", "Start the stream without frames until the viewer resumes it"),
 		)
-	case browserListID:
+	case "browserClose":
+		params = append(params, intQueryParam("life", "Tab lifetime at the time of selection"))
+	case browserCatalogStreamID:
 		params = append(
 			params,
-			limit,
-			queryParam("cursor", "Next page cursor", false),
+			queryParam(specWorkspaceIDKey, "Workspace identifier", false),
+			boolQueryParam("all_workspaces", "Include all workspaces"),
 		)
+	case "browserLoginList":
+		params = append(params, queryParam(specSessionIDKey, "Requester home session", true))
+	case browserListID:
+		params = append(params, browserListParameters(path, limit)...)
 	case "browserLogs":
 		params = append(
 			params,
@@ -409,6 +417,11 @@ func browserParameters(path, operationID string) []ParameterSpec {
 func browserResponses(operationID string, body any) []ResponseSpec {
 	response := ResponseSpec{Status: 200, Description: "OK", Body: body}
 	switch operationID {
+	case browserOpenID:
+		response.Description = "A desktop tab can return with state dormant if no window can show it " +
+			"or the operator opens it in the background. Select the tab to load the page."
+	case browserCatalogStreamID:
+		response.ContentType = specContentTypeEventStream
 	case browserStreamID, browserRelayID:
 		response.Status = 101
 		response.Description = "WebSocket upgrade"
@@ -432,7 +445,7 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 			ResponseSpec{Status: status, Description: description, Body: contract.BrowserError{}},
 		)
 	}
-	if operationID == "browserOpen" || operationID == "browserInstall" {
+	if operationID == browserOpenID || operationID == "browserInstall" {
 		responses = append(
 			responses,
 			ResponseSpec{

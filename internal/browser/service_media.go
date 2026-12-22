@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 const (
@@ -25,6 +28,7 @@ type MediaConfig struct {
 }
 
 type tabMedia struct {
+	windowOpen       *windowOpen
 	manager          *Manager
 	cfg              MediaConfig
 	life             context.Context
@@ -33,11 +37,14 @@ type tabMedia struct {
 	viewport         ViewportState
 	pdf              PDFCache
 	annotation       mediaAnnotation
-	// t.mu protects pending input and volatile download state.
+	// t.mu protects pending input and notices for the current document.
+	blockedPopups              []string
 	chooser                    *mediaChooser
 	dialogSession, authRequest string
 	inputSession               string
 	inputCancel                context.CancelCauseFunc
+	commands                   map[<-chan struct{}]context.CancelCauseFunc
+	displayCancel              context.CancelCauseFunc
 	dialogReleases             []dialogRelease
 	download                   *VolatileDownload
 	downloadID, downloadName   string
@@ -59,6 +66,7 @@ type mediaChooser struct {
 
 func (t *liveTab) initMedia(life context.Context, cfg *ServiceConfig) {
 	t.media.cfg = cfg.Media
+	t.control.bindPage(t)
 	t.media.life = life
 	t.media.document = 1
 	if cfg.Journal != nil && !t.profile.Ephemeral {
@@ -77,6 +85,7 @@ func (t *liveTab) closeMedia() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.clearChooserLocked()
+	t.media.blockedPopups = nil
 	if t.media.download != nil {
 		err = errors.Join(err, t.media.download.Close())
 		t.media.download = nil
@@ -95,6 +104,19 @@ func (t *liveTab) broadcastMedia(msg any) {
 		if err := viewer.window.Control(data); err != nil {
 			slog.Debug("Cannot send the browser event", fieldTabID, t.id)
 		}
+	}
+}
+
+func (t *liveTab) waitingForInputLocked() bool {
+	return t.info.PendingDialog != nil || len(t.info.PendingFileChoosers) != 0
+}
+
+// The catalog also serves hidden tabs. Its manager lock must follow the tab unlock.
+func (t *liveTab) unlockAndNotifyInputWait(wasWaiting bool) {
+	changed := t.waitingForInputLocked() != wasWaiting
+	t.mu.Unlock()
+	if changed {
+		t.publishActivity(true)
 	}
 }
 
@@ -142,21 +164,22 @@ func (t *liveTab) openChooser(ctx context.Context, sid string, p pageEvent) {
 	c := &mediaChooser{info: info, node: NodeRef{CDPSessionID: sid, FrameID: p.FrameID, BackendNodeID: p.BackendNodeID}}
 	c.files.Set(info)
 	t.mu.Lock()
+	wasWaiting := t.waitingForInputLocked()
 	t.clearChooserLocked()
 	t.media.chooser = c
 	t.info.PendingFileChoosers = []FileChooser{info}
-	t.mu.Unlock()
+	t.unlockAndNotifyInputWait(wasWaiting)
 	t.broadcastMedia(struct {
 		Type string `json:"type"`
 		FileChooser
 	}{"file_chooser", info})
 }
 
-var errInputOpenedDialog = errors.New("browser input opened a dialog")
+var errInputOpenedDialog = cdp.ErrInputInterrupted
 
 // Chromium can defer an Input reply until the page dialog closes. Release the
 // session's mutation queue so the next operation can answer that dialog.
-// The driver retains the original command in its epoch fence until its reply.
+// Only this dialog can interrupt the driver's wait for the original reply.
 func (t *liveTab) dispatchInput(ctx context.Context, session string, epoch uint64, method string, params any) error {
 	if method != cdpDispatchMouseEvent && method != cdpDispatchKeyEvent && method != cdpInsertText {
 		return t.driver.Call(ctx, session, epoch, method, params, nil)
@@ -175,7 +198,8 @@ func (t *liveTab) dispatchInput(ctx context.Context, session string, epoch uint6
 		t.journalInputLocked(epoch)
 	}
 	t.mu.Unlock()
-	if errors.Is(err, context.Canceled) && errors.Is(context.Cause(input), errInputOpenedDialog) {
+	if errors.Is(err, cdp.ErrDialogPending) ||
+		errors.Is(err, context.Canceled) && errors.Is(context.Cause(input), errInputOpenedDialog) {
 		return errInputOpenedDialog
 	}
 	return err
@@ -238,16 +262,45 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		dialog.DocumentGen = t.media.document
 	}
 	t.media.answering = nil
+	resume := t.pageDialogLocked() && dialog == nil
+	wasWaiting := t.waitingForInputLocked()
 	t.info.PendingDialog = dialog
 	t.media.dialogReleases = nil
 	t.media.dialogSession = e.SessionID
 	t.media.authRequest = auth
-	if dialog != nil && auth == "" && t.media.inputCancel != nil && e.SessionID == t.media.inputSession {
-		t.media.inputCancel(errInputOpenedDialog)
+	if t.pageDialogLocked() {
+		t.interruptCommandsLocked(dialog)
 	}
-	t.mu.Unlock()
-	t.broadcastMedia(map[string]any{fieldType: actionDialog, actionDialog: dialog})
+	if resume {
+		t.scheduleDisplayReplay(false, false)
+	}
+	t.unlockAndNotifyInputWait(wasWaiting)
+	t.broadcastDialog(dialog != nil && auth == "")
 	return true, nil
+}
+
+func (t *liveTab) sendDialogLocked(viewer *Viewer) error {
+	data, err := json.Marshal(map[string]any{fieldType: actionDialog, actionDialog: t.info.PendingDialog})
+	if err != nil {
+		return err
+	}
+	return viewer.window.Control(data)
+}
+
+func (t *liveTab) broadcastDialog(opening bool) {
+	viewers := t.hub.Viewers()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, viewer := range viewers {
+		// Drop pending stills and invalidate any capture in progress. The
+		// close notice wakes even a viewer of an otherwise static page.
+		if opening {
+			viewer.window.DiscardFrames()
+		}
+		if err := t.sendDialogLocked(viewer); err != nil {
+			slog.Debug("Cannot send the browser dialog.", fieldTabID, t.id)
+		}
+	}
 }
 
 func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answer DialogAnswer) (err error) {
@@ -256,7 +309,7 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 	}
 	t.mu.Lock()
 	dialog, sid, auth := t.info.PendingDialog, t.media.dialogSession, t.media.authRequest
-	releases := t.media.dialogReleases
+	releases := slices.Clone(t.media.dialogReleases)
 	identified := answer.DialogID != "" || answer.DocumentGen != 0
 	if dialog == nil || t.media.answering == dialog ||
 		identified && (answer.DialogID != dialog.DialogID || answer.DocumentGen != dialog.DocumentGen) {
@@ -279,7 +332,11 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 		}
 	}()
 	if auth == "" {
-		return t.answerPageDialog(ctx, sid, epoch, answer, releases)
+		if err := t.answerPageDialog(ctx, sid, epoch, answer, releases); err != nil {
+			return err
+		}
+		t.finishDialogAnswer(dialog)
+		return nil
 	}
 	response := map[string]string{fieldResponse: "CancelAuth"}
 	if answer.Accept {
@@ -300,14 +357,30 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 	); err != nil {
 		return err
 	}
+	t.finishDialogAnswer(dialog)
+	return nil
+}
+
+// The command reply can reach the caller before the close event reaches the
+// tab. Permit the next command without clearing a newer dialog.
+func (t *liveTab) finishDialogAnswer(dialog *Dialog) {
 	t.mu.Lock()
+	wasWaiting := t.waitingForInputLocked()
+	resume := false
 	if t.info.PendingDialog == dialog {
+		resume = t.pageDialogLocked()
 		t.info.PendingDialog = nil
 		t.media.answering = nil
 		t.media.authRequest = ""
+		t.media.dialogReleases = nil
+		if resume {
+			t.scheduleDisplayReplay(false, false)
+		}
 	}
-	t.mu.Unlock()
-	return nil
+	t.unlockAndNotifyInputWait(wasWaiting)
+	if resume {
+		t.broadcastDialog(false)
+	}
 }
 
 func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error) {
@@ -316,10 +389,16 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 		return true, err
 	}
 	main := e.SessionID == "" && e.Method == cdpPageFrameNavigated && p.Frame.ParentID == ""
+	if main {
+		t.control.documentChanged(p.Frame.LoaderID)
+	} else {
+		t.control.invalidateFrameInput(e, p)
+	}
 	if err := t.annotationEvent(ctx, e, p, main); err != nil {
 		slog.WarnContext(ctx, "Cannot restore browser styles after navigation", fieldTabID, t.id)
 	}
 	t.mu.Lock()
+	wasWaiting := t.waitingForInputLocked()
 	if main || e.Method == cdpPageNavigatedWithinDocument && e.SessionID == "" {
 		t.media.pdf.Invalidate()
 	}
@@ -331,13 +410,20 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 			t.clearChooserLocked()
 		}
 	}
+	resume := false
 	if main {
+		resume = t.pageDialogLocked()
 		t.media.document++
+		t.media.windowOpen = nil
+		t.media.blockedPopups = nil
 		t.info.PendingDialog = nil
 		t.media.answering = nil
 		t.media.dialogReleases = nil
 		t.media.authRequest = ""
 	}
-	t.mu.Unlock()
+	if resume {
+		t.scheduleDisplayReplay(false, false)
+	}
+	t.unlockAndNotifyInputWait(wasWaiting)
 	return false, nil
 }

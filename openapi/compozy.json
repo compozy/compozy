@@ -3708,6 +3708,21 @@
         ],
         "type": "object"
       },
+      "AgentRef": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "session_id"
+        ],
+        "type": "object"
+      },
       "AgentResponse": {
         "properties": {
           "agent": {
@@ -4756,6 +4771,23 @@
         "required": [
           "spawn"
         ],
+        "type": "object"
+      },
+      "AgentUse": {
+        "properties": {
+          "acting": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRef"
+            },
+            "type": "array"
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRef"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "AgentWorkspacePayload": {
@@ -5873,6 +5905,70 @@
         ],
         "type": "object"
       },
+      "BrowserCatalogPayload": {
+        "properties": {
+          "catalog": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CatalogCursor"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "expires_in_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "home_session_id": {
+            "nullable": true,
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "previous_home_session_id": {
+            "nullable": true,
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "closed_by_user",
+              "closed_by_agent",
+              "closed_by_page",
+              "navigation_blocked",
+              "idle",
+              "loop_cancelled",
+              "loop_ended",
+              "profile_cleared",
+              "runtime_switch",
+              "crashed",
+              "session_archived",
+              "session_deleted"
+            ],
+            "type": "string"
+          },
+          "tab_id": {
+            "type": "string"
+          },
+          "turn_age_ms": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "BrowserClearedProfile": {
         "properties": {
           "affected_tabs": {
@@ -5930,6 +6026,13 @@
           "active_runtime": {
             "type": "string"
           },
+          "awake": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "cause": {
+            "type": "string"
+          },
           "clear_result": {
             "oneOf": [
               {
@@ -5950,8 +6053,20 @@
             "nullable": true,
             "type": "boolean"
           },
+          "held_by": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
           "message": {
             "type": "string"
+          },
+          "own_tab_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "phase": {
             "type": "string"
@@ -5967,9 +6082,14 @@
               "loop_ended",
               "profile_cleared",
               "runtime_switch",
-              "crashed"
+              "crashed",
+              "session_archived",
+              "session_deleted"
             ],
             "type": "string"
+          },
+          "release_after_seconds": {
+            "type": "integer"
           },
           "remediation_command": {
             "type": "string"
@@ -5977,6 +6097,9 @@
           "retryable": {
             "nullable": true,
             "type": "boolean"
+          },
+          "scope": {
+            "type": "string"
           }
         },
         "required": [
@@ -6285,6 +6408,54 @@
         ],
         "type": "object"
       },
+      "BulkCloseRequest": {
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "nullable": true,
+            "type": "string"
+          },
+          "tab_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tabs": {
+            "items": {
+              "$ref": "#/components/schemas/TabLife"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "BulkCloseResult": {
+        "properties": {
+          "closed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/CloseFailure"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "closed",
+          "failed"
+        ],
+        "type": "object"
+      },
       "BusyInputState": {
         "properties": {
           "default_mode": {
@@ -6334,6 +6505,23 @@
         },
         "required": [
           "op_id"
+        ],
+        "type": "object"
+      },
+      "CatalogCursor": {
+        "properties": {
+          "epoch": {
+            "type": "string"
+          },
+          "seq": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "epoch",
+          "seq"
         ],
         "type": "object"
       },
@@ -7160,10 +7348,45 @@
         },
         "type": "object"
       },
+      "CloseFailure": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "tab_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "tab_id"
+        ],
+        "type": "object"
+      },
       "CloseResult": {
         "properties": {
           "closed": {
             "type": "boolean"
+          },
+          "tab": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TabSnapshot"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "tab_id": {
             "type": "string"
@@ -19816,6 +20039,20 @@
         ],
         "type": "object"
       },
+      "LoginPage": {
+        "properties": {
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/PendingLogin"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "requests"
+        ],
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "expected_url_pattern": {
@@ -19848,6 +20085,23 @@
       },
       "LoginResult": {
         "properties": {
+          "close_reason": {
+            "enum": [
+              "closed_by_user",
+              "closed_by_agent",
+              "closed_by_page",
+              "navigation_blocked",
+              "idle",
+              "loop_cancelled",
+              "loop_ended",
+              "profile_cleared",
+              "runtime_switch",
+              "crashed",
+              "session_archived",
+              "session_deleted"
+            ],
+            "type": "string"
+          },
           "deadline_at": {
             "format": "date-time",
             "type": "string"
@@ -27212,11 +27466,20 @@
       },
       "OpenRequest": {
         "properties": {
+          "background": {
+            "description": "For an operator in the desktop app, save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field.",
+            "type": "boolean"
+          },
           "browser_profile": {
             "type": "string"
           },
           "ephemeral": {
             "type": "boolean"
+          },
+          "opener_tab_id": {
+            "description": "ID of the source tab. It must be open in the same Browser.",
+            "nullable": true,
+            "type": "string"
           },
           "reuse_existing": {
             "type": "boolean"
@@ -27225,6 +27488,10 @@
             "type": "boolean"
           },
           "runtime": {
+            "type": "string"
+          },
+          "session_id": {
+            "nullable": true,
             "type": "string"
           },
           "url": {
@@ -29950,6 +30217,83 @@
           "provider_request_id",
           "session_id",
           "status"
+        ],
+        "type": "object"
+      },
+      "PendingLogin": {
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentRef"
+          },
+          "close_reason": {
+            "enum": [
+              "closed_by_user",
+              "closed_by_agent",
+              "closed_by_page",
+              "navigation_blocked",
+              "idle",
+              "loop_cancelled",
+              "loop_ended",
+              "profile_cleared",
+              "runtime_switch",
+              "crashed",
+              "session_archived",
+              "session_deleted"
+            ],
+            "type": "string"
+          },
+          "deadline_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "delivery_mode": {
+            "type": "string"
+          },
+          "delivery_state": {
+            "type": "string"
+          },
+          "expected_url_pattern": {
+            "type": "string"
+          },
+          "home_session_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tab": {
+            "$ref": "#/components/schemas/TabSnapshot"
+          },
+          "tab_id": {
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent",
+          "deadline_at",
+          "delivery_mode",
+          "delivery_state",
+          "expected_url_pattern",
+          "home_session_id",
+          "reason",
+          "request_id",
+          "session_id",
+          "status",
+          "tab",
+          "tab_id",
+          "timeout_seconds"
         ],
         "type": "object"
       },
@@ -32688,6 +33032,12 @@
       },
       "RelayTicketResult": {
         "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "protected_origins": {
             "items": {
               "type": "string"
@@ -33320,6 +33670,15 @@
           "component",
           "nodes"
         ],
+        "type": "object"
+      },
+      "ReopenRequest": {
+        "properties": {
+          "session_id": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "ReorderSessionFoldersRequest": {
@@ -35182,6 +35541,12 @@
           },
           "tab_id": {
             "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
           }
         },
         "required": [
@@ -36308,6 +36673,9 @@
             "type": "string"
           },
           "session_id": {
+            "type": "string"
+          },
+          "source_session_id": {
             "type": "string"
           },
           "to": {
@@ -43446,6 +43814,18 @@
             "format": "double",
             "type": "number"
           },
+          "finished_tab_timeout": {
+            "nullable": true,
+            "type": "string"
+          },
+          "human_control_timeout": {
+            "nullable": true,
+            "type": "string"
+          },
+          "idle_tab_timeout": {
+            "nullable": true,
+            "type": "string"
+          },
           "journal_retention_days": {
             "type": "integer"
           },
@@ -44201,6 +44581,8 @@
               "browser.console_error",
               "browser.control_taken",
               "browser.login_requested",
+              "browser.tab_opened",
+              "browser.tab_closed",
               "remote.push.sent",
               "remote.push.failed",
               "agent.instance.proposal.picked",
@@ -49890,6 +50272,12 @@
           "active_tabs": {
             "type": "integer"
           },
+          "asleep": {
+            "type": "integer"
+          },
+          "awake": {
+            "type": "integer"
+          },
           "desktop_bridge": {
             "type": "boolean"
           },
@@ -49901,13 +50289,19 @@
           },
           "engine": {
             "$ref": "#/components/schemas/EngineStatus"
+          },
+          "limit": {
+            "type": "integer"
           }
         },
         "required": [
           "active_tabs",
+          "asleep",
+          "awake",
           "desktop_bridge",
           "dev_servers",
-          "engine"
+          "engine",
+          "limit"
         ],
         "type": "object"
       },
@@ -50732,6 +51126,45 @@
         ],
         "type": "object"
       },
+      "TabGroup": {
+        "properties": {
+          "color": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "order": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "color",
+          "key",
+          "label",
+          "order"
+        ],
+        "type": "object"
+      },
+      "TabLife": {
+        "properties": {
+          "life": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tab_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "life",
+          "tab_id"
+        ],
+        "type": "object"
+      },
       "TabLoadError": {
         "properties": {
           "code": {
@@ -50771,6 +51204,9 @@
           "background": {
             "type": "boolean"
           },
+          "creator_id": {
+            "type": "string"
+          },
           "creator_kind": {
             "enum": [
               "agent",
@@ -50779,6 +51215,9 @@
               "app",
               "system"
             ],
+            "type": "string"
+          },
+          "session_id": {
             "type": "string"
           }
         },
@@ -50790,6 +51229,18 @@
       },
       "TabPage": {
         "properties": {
+          "agents_active": {
+            "type": "integer"
+          },
+          "audible": {
+            "type": "integer"
+          },
+          "awake": {
+            "type": "integer"
+          },
+          "catalog": {
+            "$ref": "#/components/schemas/CatalogCursor"
+          },
           "next_cursor": {
             "type": "string"
           },
@@ -50807,13 +51258,29 @@
           }
         },
         "required": [
+          "agents_active",
+          "audible",
+          "awake",
+          "catalog",
           "next_cursor",
-          "tabs"
+          "pending_logins",
+          "tabs",
+          "total"
         ],
         "type": "object"
       },
       "TabSnapshot": {
         "properties": {
+          "attach_cause": {
+            "description": "Only a new desktop tab that the operator opens reports open while the guest attaches.",
+            "enum": [
+              "open"
+            ],
+            "type": "string"
+          },
+          "audible": {
+            "type": "boolean"
+          },
           "browser_profile": {
             "type": "string"
           },
@@ -50822,6 +51289,10 @@
           },
           "can_go_forward": {
             "type": "boolean"
+          },
+          "closed_at": {
+            "format": "date-time",
+            "type": "string"
           },
           "color_scheme": {
             "type": "string"
@@ -50832,9 +51303,19 @@
           "favicon_url": {
             "type": "string"
           },
+          "group": {
+            "$ref": "#/components/schemas/TabGroup"
+          },
+          "home_session_id": {
+            "type": "string"
+          },
           "last_activity_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "life": {
+            "format": "int64",
+            "type": "integer"
           },
           "load_error": {
             "oneOf": [
@@ -50853,6 +51334,9 @@
             "type": "boolean"
           },
           "monitor_pinned": {
+            "type": "boolean"
+          },
+          "muted": {
             "type": "boolean"
           },
           "navigation_id": {
@@ -50895,6 +51379,13 @@
             },
             "type": "array"
           },
+          "pinned": {
+            "type": "boolean"
+          },
+          "position": {
+            "format": "int64",
+            "type": "integer"
+          },
           "runtime": {
             "type": "string"
           },
@@ -50921,7 +51412,8 @@
               "attaching",
               "switching",
               "closing",
-              "dormant"
+              "dormant",
+              "closed"
             ],
             "type": "string"
           },
@@ -50933,6 +51425,9 @@
           },
           "url": {
             "type": "string"
+          },
+          "use": {
+            "$ref": "#/components/schemas/AgentUse"
           },
           "vault_tainted": {
             "type": "boolean"
@@ -50962,14 +51457,22 @@
           }
         },
         "required": [
+          "audible",
           "browser_profile",
           "control",
+          "group",
+          "home_session_id",
+          "life",
+          "muted",
           "pending_dialog",
           "pending_file_choosers",
+          "pinned",
+          "position",
           "runtime",
           "tab_id",
           "title",
           "url",
+          "use",
           "vault_tainted",
           "viewport"
         ],
@@ -55081,6 +55584,23 @@
         },
         "type": "object"
       },
+      "UpdateTabRequest": {
+        "properties": {
+          "after_tab_id": {
+            "nullable": true,
+            "type": "string"
+          },
+          "muted": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "pinned": {
+            "nullable": true,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "UpdateTriggerRequest": {
         "properties": {
           "enabled": {
@@ -55781,6 +56301,9 @@
       },
       "WaitRequest": {
         "properties": {
+          "control_available": {
+            "type": "boolean"
+          },
           "network_idle": {
             "type": "boolean"
           },
@@ -55812,6 +56335,9 @@
       },
       "WaitResult": {
         "properties": {
+          "condition": {
+            "type": "string"
+          },
           "elapsed_ms": {
             "format": "int64",
             "type": "integer"
@@ -55827,6 +56353,7 @@
           }
         },
         "required": [
+          "condition",
           "elapsed_ms",
           "matched",
           "tab_id",
@@ -58509,6 +59036,10 @@
       "WindowManagerOpenWindowPayload": {
         "additionalProperties": false,
         "properties": {
+          "activate": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "restore_window_id": {
             "deprecated": true,
             "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
@@ -59078,6 +59609,10 @@
       "WindowManagerWindowSpecPayload": {
         "properties": {
           "app": {
+            "type": "string"
+          },
+          "beside_window_id": {
+            "nullable": true,
             "type": "string"
           },
           "desktop_id": {
@@ -76837,6 +77372,148 @@
         ]
       }
     },
+    "/api/browsers/catalog-stream": {
+      "get": {
+        "operationId": "browserCatalogStream",
+        "parameters": [
+          {
+            "description": "Workspace identifier",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include all workspaces",
+            "in": "query",
+            "name": "all_workspaces",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserCatalogPayload"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Stream browser catalog changes",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/cmd-palette/clients": {
       "get": {
         "operationId": "listCmdPaletteClients",
@@ -82853,6 +83530,8 @@
                 "browser.console_error",
                 "browser.control_taken",
                 "browser.login_requested",
+                "browser.tab_opened",
+                "browser.tab_closed",
                 "remote.push.sent",
                 "remote.push.failed",
                 "agent.instance.proposal.picked",
@@ -110567,6 +111246,152 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/browser-close": {
+      "post": {
+        "operationId": "browserBulkClose",
+        "parameters": [
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkCloseRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkCloseResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Close selected tabs",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/browser-journal": {
       "get": {
         "operationId": "browserJournalList",
@@ -111364,6 +112189,150 @@
           }
         },
         "summary": "List up to 32 recent visits (deprecated, remove in v0.8.15)",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/browser-login-requests": {
+      "get": {
+        "operationId": "browserLoginList",
+        "parameters": [
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Requester home session",
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "List pending sign-in requests",
         "tags": [
           "workspaces"
         ],
@@ -112395,6 +113364,152 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/browser-reopen": {
+      "post": {
+        "operationId": "browserReopenLatest",
+        "parameters": [
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TabSnapshot"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Reopen the last closed tab",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/browser-servers": {
       "get": {
         "operationId": "browserServers",
@@ -112965,6 +114080,58 @@
             }
           },
           {
+            "description": "Only tabs that the caller created",
+            "in": "query",
+            "name": "mine",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Home session or an empty string for the workspace Browser",
+            "in": "query",
+            "name": "session_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Creator session",
+            "in": "query",
+            "name": "creator_session_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Creator group",
+            "in": "query",
+            "name": "group",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page state",
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "enum": [
+                "awake",
+                "asleep"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "List recently closed tabs",
+            "in": "query",
+            "name": "closed",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Page size",
             "in": "query",
             "name": "limit",
@@ -113143,7 +114310,7 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "A desktop tab can return with state dormant if no window can show it or the operator opens it in the background. Select the tab to load the page."
           },
           "202": {
             "content": {
@@ -113277,6 +114444,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Tab lifetime at the time of selection",
+            "in": "query",
+            "name": "life",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
             }
           },
           {
@@ -113533,6 +114709,159 @@
           }
         },
         "summary": "Browser get",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "patch": {
+        "operationId": "browserUpdate",
+        "parameters": [
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "tab_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTabRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TabSnapshot"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Update a tab",
         "tags": [
           "workspaces"
         ],
@@ -116654,6 +117983,150 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/browsers/{tab_id}/reopen": {
+      "post": {
+        "operationId": "browserReopen",
+        "parameters": [
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "tab_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TabSnapshot"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Reopen a tab",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/browsers/{tab_id}/runtime": {
       "post": {
         "operationId": "browserRuntime",
@@ -118691,6 +120164,8 @@
                 "browser.console_error",
                 "browser.control_taken",
                 "browser.login_requested",
+                "browser.tab_opened",
+                "browser.tab_closed",
                 "remote.push.sent",
                 "remote.push.failed",
                 "agent.instance.proposal.picked",

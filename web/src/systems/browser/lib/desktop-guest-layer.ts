@@ -35,6 +35,7 @@ class DesktopGuest {
   readonly #bridge: BrowserDesktopBridge;
   readonly #id: string;
   #attempt = 0;
+  #released = false;
   #retryAt = 0;
   #ready = false;
   #agentActive = false;
@@ -65,6 +66,23 @@ class DesktopGuest {
       subscribeToBrowser(bridge, id, "shortcut", data => {
         if (this.#stage.inert || typeof data.key !== "string" || typeof data.meta !== "boolean")
           return;
+        if (typeof data.code === "string") {
+          // The shell's listeners are on the document and on the window.
+          (this.#stage.querySelector("webview") ?? document.body).dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: data.key,
+              code: data.code,
+              altKey: data.alt === true,
+              ctrlKey: data.control === true,
+              metaKey: data.meta,
+              shiftKey: data.shift === true,
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+          return;
+        }
+        // An app without a keymap sends the key alone.
         window.dispatchEvent(
           new KeyboardEvent("keydown", {
             key: data.key,
@@ -75,7 +93,7 @@ class DesktopGuest {
           })
         );
       }),
-      subscribeToBrowser(bridge, id, "release", () => this.dispose()),
+      subscribeToBrowser(bridge, id, "release", () => this.release()),
       subscribeToBrowser(bridge, id, "disconnected", () => {
         ++this.#attempt;
         this.#retryAt = 0;
@@ -104,7 +122,20 @@ class DesktopGuest {
     this.present();
   }
 
+  /** The page sleeps or closed. A window that still has a place for it keeps the stage to wake it. */
+  release() {
+    this.#released = true;
+    if (!this.slots.size) return this.dispose();
+    ++this.#attempt;
+    this.#retryAt = 0;
+    clearTimeout(this.#retry);
+    this.#ready = false;
+    this.#stage.replaceChildren();
+    this.fail(undefined);
+  }
+
   attach() {
+    this.#released = false;
     this.#retryAt = 0;
     const attempt = ++this.#attempt;
     clearTimeout(this.#retry);
@@ -247,7 +278,8 @@ class DesktopGuest {
     return () => {
       slot.element.removeEventListener(SCROLL_RESTORE_EVENT, placed);
       this.slots.delete(slot);
-      this.observe();
+      if (this.#released && !this.slots.size) this.dispose();
+      else this.observe();
     };
   }
 
@@ -271,6 +303,11 @@ export function leaseDesktopGuest(bridge: BrowserDesktopBridge, id: string, slot
     guest.attach();
   }
   return guest.lease(slot);
+}
+
+/** The native page, which stays in its own stage when its window changes panes. */
+export function desktopGuestElement(id: string) {
+  return document.querySelector<HTMLElement>(`[data-browser-guest="${CSS.escape(id)}"] webview`);
 }
 
 export function retryDesktopGuest(id: string) {

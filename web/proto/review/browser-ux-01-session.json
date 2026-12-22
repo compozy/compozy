@@ -1,0 +1,89 @@
+{
+    "version": 3,
+    "key": "browser-ux-01-session",
+    "sequence": 1,
+    "review": {
+        "status": "in_review",
+        "updatedAt": null
+    },
+    "events": [],
+    "comments": [
+        {
+            "id": "browser-ux-01-session-1",
+            "slug": "browser-ux-01-session",
+            "status": "resolved",
+            "createdAt": "2026-12-22T02:24:19.187Z",
+            "updatedAt": "2026-12-22T02:35:45.957Z",
+            "resolvedAt": "2026-12-22T02:35:45.957Z",
+            "context": {
+                "commit": "37d3257c6688d60eaa227c0b171a3ffa34a226e0",
+                "state": "split",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 2221,
+                    "height": 1214
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "header > div:nth-of-type(2) > div > div",
+                "testId": null,
+                "tag": "div",
+                "text": "Browser tabs",
+                "source": "src/drafts/browser-ux-shared/tab-strip.tsx:56:7",
+                "sourceChain": [
+                    "src/drafts/browser-ux-shared/tab-strip.tsx:56:7",
+                    "src/drafts/browser-ux-shared/tab-strip.tsx:55:5",
+                    "src/drafts/browser-ux-shared/browser-window.tsx:136:14",
+                    "src/systems/os/components/os-window-surface.tsx:178:11",
+                    "src/drafts/browser-ux-shared/browser-window.tsx:46:5",
+                    "src/drafts/browser-ux-01-session/session-scene.tsx:238:5",
+                    "src/drafts/browser-ux-01-session/session-scene.tsx:257:11",
+                    "src/drafts/browser-ux-01-session/session-scene.tsx:252:9"
+                ],
+                "rect": {
+                    "x": 1311.25,
+                    "y": 93,
+                    "width": 758.75,
+                    "height": 47
+                },
+                "rectNormalized": {
+                    "x": 0.5903872129671319,
+                    "y": 0.07660626029654036,
+                    "width": 0.3416253939666817,
+                    "height": 0.03871499176276771
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "952c0322-ce3b-4527-8dcb-8a2f65ae2932",
+                    "at": "2026-12-22T02:24:19.187Z",
+                    "editedAt": null,
+                    "body": "acho que dava pra manter o label com um tamanho fixo e truncate para sobrar espaço pro title de cada tab principalmente em resoluções menores, acho que a informacao do title é mais importante a label do group",
+                    "author": "reviewer",
+                    "attachments": [
+                        {
+                            "id": "75cc7e16-2683-406d-af8c-a458e77a2cd2",
+                            "name": "CleanShot 2026-12-21 at 11.23.23 PM.png",
+                            "type": "image/png",
+                            "size": 36424,
+                            "width": 1033,
+                            "height": 262,
+                            "uploaderKind": "reviewer"
+                        }
+                    ]
+                },
+                {
+                    "id": "6b63f9c9-082e-4525-8d78-0447a3e03f25",
+                    "at": "2026-12-22T02:35:45.957Z",
+                    "editedAt": null,
+                    "body": "O label do grupo agora tem largura máxima fixa (64 px no split, 88 px em janela larga) e trunca. O nome completo fica no tooltip e em All tabs. A aba não vira mais só ícone: ela para em 112 px com título legível, depois a faixa rola e esmaece na borda. O espaço livre vai para os títulos. Onde: browser-ux-shared/strip-tab.tsx, strip-group.tsx, tab-strip.tsx. Verificado: split em 2221 e 1396 dark, 1440 light.",
+                    "author": "agent",
+                    "attachments": []
+                }
+            ]
+        }
+    ]
+}

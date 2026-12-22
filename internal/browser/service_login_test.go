@@ -106,6 +106,32 @@ func TestBrowserServiceLogin(t *testing.T) {
 			t.Fatal("An acknowledged login caused a wake.")
 		}
 	})
+	t.Run("Should deliver the stored close cause to the inline requester", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, f := loginService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		r, err := m.RequestLogin(ctx, a, tab.TabID, LoginRequest{Reason: "Confirm sign-in"})
+		requireOK(t, err)
+		db, err := m.cfg.Database(ctx, a.WorkspaceID)
+		requireOK(t, err)
+		_, err = db.CloseBrowserTabLife(ctx, a.ProfileID, tab.TabID, tab.Life, string(CloseByUser))
+		requireOK(t, err)
+		stored, err := m.cfg.Login.state.handoff.Get(ctx, a, tab.TabID, r.ID)
+		requireOK(t, err)
+		if stored.Status != "tab_closed" || stored.CloseReason != CloseByUser {
+			t.Fatalf("receipt at commit = %+v", stored)
+		}
+		requireOK(t, m.cfg.Login.state.handoff.TabClosed(ctx, op, tab.TabID))
+		wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		result, err := m.waitLogin(wait, a, r)
+		requireOK(t, err)
+		if result.Status != "tab_closed" || result.CloseReason != CloseByUser || f.attention || len(f.messages) != 0 {
+			t.Fatalf("inline result = %+v, attention = %v, wakes = %v", result, f.attention, f.messages)
+		}
+	})
 	t.Run("Should keep human control when login did not transfer ownership", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -230,7 +256,7 @@ func TestBrowserServiceLogin(t *testing.T) {
 		raw, err = m.executeLogin(ctx, op, "login-get", tab.TabID, []byte(`{"request_id":"`+pending.ID+`"}`))
 		requireOK(t, err)
 		terminal, ok := raw.(LoginResult)
-		if !ok || terminal.Outcome != "tab_closed" {
+		if !ok || terminal.Outcome != "tab_closed" || terminal.CloseReason != CloseByUser {
 			t.Fatal("The tab closure lost its receipt.")
 		}
 	})

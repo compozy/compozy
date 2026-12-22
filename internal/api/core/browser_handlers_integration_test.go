@@ -128,6 +128,9 @@ func (p *delayedBrowserPage) Call(ctx context.Context, _ string, _ uint64, metho
 	case "Page.captureScreenshot":
 		return json.Unmarshal([]byte(`{"data":"`+p.frame+`"}`), result)
 	case "Input.dispatchKeyEvent":
+		if p.started == nil {
+			return ctx.Err()
+		}
 		close(p.started)
 		<-ctx.Done()
 		close(p.drained)
@@ -136,6 +139,9 @@ func (p *delayedBrowserPage) Call(ctx context.Context, _ string, _ uint64, metho
 	return nil
 }
 func (p *delayedBrowserPage) FenceTakeover(ctx context.Context, _ uint64) error {
+	if p.drained == nil {
+		return ctx.Err()
+	}
 	select {
 	case <-p.drained:
 		p.fenced.Store(true)

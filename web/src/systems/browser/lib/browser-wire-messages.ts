@@ -1,0 +1,124 @@
+import type { BrowserControl, BrowserTab, BrowserViewport } from "../types";
+
+export type FrameMeta = { revision: number; generation: number; scale: number };
+export type BrowserFrameViewport = BrowserViewport & { zoom?: number };
+export type BrowserPoint = { x: number; y: number };
+/** Actions that the daemon does for one page menu. */
+export type BrowserContextAction = "paste" | "select_all" | "copy_image" | "save_image" | "inspect";
+export type BrowserWireInput =
+  | { type: "ack" | "pause" | "resume" | "probe" | "take_control" | "release_control" }
+  | { type: "display"; dpr: number; css_width: number; css_height: number; theme?: string }
+  | { type: "frame_cap"; max_fps?: number; max_width?: number; max_quality?: number }
+  | ({
+      type: "mouse";
+      action: "mouseMoved" | "mousePressed" | "mouseReleased";
+      button: string;
+      buttons: number;
+      clickCount: number;
+      modifiers: number;
+    } & BrowserPoint)
+  | ({ type: "wheel"; deltaX: number; deltaY: number; modifiers: number } & BrowserPoint)
+  | {
+      type: "key";
+      action: "rawKeyDown" | "keyUp" | "keyDown";
+      key: string;
+      code: string;
+      windowsVirtualKeyCode?: number;
+      text: string;
+      modifiers: number;
+      /** Asks for a `key_report`. It names this press only, and not its command. */
+      shortcut_id?: string;
+    }
+  | { type: "text"; text: string }
+  | { type: "on_screen"; client_id: string; on_screen: boolean; focused: boolean }
+  /** What an operator can do to a page while an agent has its control. */
+  | ({ type: "passive_action" } & (
+      | ({ action: "wheel"; deltaX: number; deltaY: number; modifiers: number } & BrowserPoint)
+      | { action: "find"; query: string; direction: "forward" | "backward" }
+      | { action: "zoom"; zoom: number }
+      | { action: "copy" }
+    ))
+  /** `menu_id` names the element. The client never sends its address. */
+  | { type: "context_action"; menu_id: string; action: BrowserContextAction; text?: string }
+  | { type: "resize"; width: number; height: number }
+  | { type: "navigate"; url: string }
+  | {
+      type: "dialog";
+      dialog_id: string;
+      document_gen: number;
+      accept: boolean;
+      prompt_text?: string;
+      username?: string;
+      password?: string;
+    }
+  | ({ type: "select_menu"; selector?: string } & (
+      | { index: number; value?: string }
+      | { value: string; index?: number }
+    ));
+
+/** Only the client whose gesture caused an effect gets these. */
+interface BrowserGestureOwner {
+  client_id?: string;
+  gesture_id?: string;
+}
+export type BrowserWireEvent =
+  /** `driving` is about this viewer. An older daemon omits it. */
+  | ({ type: "control"; driving?: boolean; features?: string[] } & BrowserControl)
+  | {
+      type: "viewport";
+      viewport: BrowserViewport;
+      width?: number;
+      height?: number;
+      revision?: number;
+      scale?: number;
+      zoom?: number;
+    }
+  | ({ type: "frame_meta" } & FrameMeta)
+  | { type: "navigation" }
+  | { type: "annotation_ended"; annotation_session_id: string; document_seq: number }
+  | { type: "cursor"; css: string }
+  | { type: "pointer"; x?: number; y?: number; active?: boolean; owner?: string; action?: string }
+  | { type: "dialog"; dialog: BrowserTab["pending_dialog"] }
+  | ({ type: "file_chooser" } & BrowserTab["pending_file_choosers"][number])
+  | {
+      type: "select_menu";
+      options: { label: string; value?: string; disabled?: boolean; selected?: boolean }[];
+      selector?: string;
+      x?: number;
+      y?: number;
+    }
+  | ({
+      type: "download";
+      filename: string;
+      download_id?: string;
+      doc_id?: string;
+      size?: number;
+      /** This client saves the file once, because its operator started the download. */
+      auto_save?: boolean;
+    } & BrowserGestureOwner)
+  | {
+      type: "popup";
+      url: string;
+      tab_id?: string;
+      opener_tab_id?: string;
+      blocked?: boolean;
+      client_id?: string;
+      foreground?: boolean;
+    }
+  | ({ type: "clipboard"; text: string } & BrowserGestureOwner)
+  /** A right-click that the page did not cancel. The point is in CSS pixels of the page. */
+  | ({
+      type: "context_menu";
+      menu_id: string;
+      target: "page" | "link" | "image" | "selection" | "field";
+      url?: string;
+      /** The link around an image or a selection. */
+      link_url?: string;
+      text?: string;
+      selected?: boolean;
+      actions: BrowserContextAction[];
+    } & BrowserPoint)
+  /** Whether the page used a key event that had a `shortcut_id`. Only its sender gets this. */
+  | { type: "key_report"; shortcut_id: string; used: boolean }
+  | { type: "find_result"; count: number; active_index: number; truncated: boolean }
+  | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };

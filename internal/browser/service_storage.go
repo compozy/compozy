@@ -55,14 +55,16 @@ func (m *Manager) writeTab(ctx context.Context, t *liveTab, info *TabSnapshot, f
 		Zoom:                  info.Zoom,
 		ColorScheme:           info.ColorScheme,
 	}
+	row.Life, row.FaviconURL = info.Life, info.FaviconURL
 	if create {
+		placementOf(t.anchor, info).store(&row)
+		row.OpenerTabID = info.OpenerTabID
+		row.ShelvedAt = sql.NullInt64{Int64: t.shelvedAt, Valid: t.shelvedAt != 0}
 		if info.Origin != nil {
+			row.CreatorID, row.OwnerSessionID = info.Origin.CreatorID, info.Origin.SessionID
 			row.CreatorKind = string(info.Origin.CreatorKind)
 			row.Background = info.Origin.Background
 			row.Autonomous = t.owner.LoopRunID != ""
-		}
-		if t.owner.Kind == ActorAgent {
-			row.OwnerSessionID = t.owner.ID
 		}
 		if err := t.loginInsert(&row); err != nil {
 			return err
@@ -73,7 +75,8 @@ func (m *Manager) writeTab(ctx context.Context, t *liveTab, info *TabSnapshot, f
 		return err
 	}
 	catalog := m.cfg.Runtime.Catalog
-	if catalog != nil && reason != saveDisplay && !failed && !info.VaultTainted && info.Control.LoginReqID == "" {
+	if catalog != nil && t.driver != nil && reason != saveDisplay && !failed && !info.VaultTainted &&
+		info.Control.LoginReqID == "" {
 		url := journalLocation(info.URL, t.values)
 		if url != "" && url != blankURL {
 			visit := browserdata.BrowserVisit{
@@ -101,19 +104,6 @@ func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
 	return q.CloseBrowserTab(ctx, a.ProfileID, id)
 }
 
-type dormantTab struct {
-	relayLost          bool
-	idleEligible       bool
-	activity           time.Time
-	title              string
-	publicURL          string
-	tainted            bool
-	closing            bool
-	loopRunID          string
-	profile, workspace string
-	request            OpenRequest
-}
-
 // ReconcileWorkspace indexes open tabs without starting Chromium. A CLI tab may never have had a window.
 func (m *Manager) ReconcileWorkspace(
 	ctx context.Context,
@@ -122,7 +112,9 @@ func (m *Manager) ReconcileWorkspace(
 	liveRun func(string) (bool, error),
 ) error {
 	gate := &m.cfg.Runtime.state.gate
-	gate.RLock()
+	if err := gate.RLock(ctx); err != nil {
+		return err
+	}
 	defer gate.RUnlock()
 	defer m.beginIndex(a)()
 	q, _, err := m.storage(ctx, a)
@@ -136,6 +128,13 @@ func (m *Manager) ReconcileWorkspace(
 		slog.WarnContext(ctx, "Cannot recover browser login requests", "workspace_id", a.WorkspaceID,
 			"profile_id", a.ProfileID, "error", err)
 	}
+	groups, err := q.ListBrowserTabGroups(ctx, a.ProfileID)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.historyLocked(actorScope(a)).load(groups)
+	m.mu.Unlock()
 	rows, err := q.ListOpenBrowserTabs(ctx, a.ProfileID)
 	if err != nil || len(rows) == 0 {
 		return err
@@ -146,7 +145,7 @@ func (m *Manager) ReconcileWorkspace(
 		if err := ctx.Err(); err != nil {
 			return errors.Join(readErr, reconcileErr, err)
 		}
-		if err := m.reconcileTab(ctx, a, row, windows[row.ID], readErr == nil, liveRun); err != nil {
+		if err := m.reconcileTab(ctx, a, row, windows[row.ID], liveRun); err != nil {
 			reconcileErr = errors.Join(reconcileErr, err)
 		}
 	}
@@ -180,7 +179,7 @@ func (m *Manager) reconcileTabProfile(ctx context.Context, a Actor, r *workspace
 	if profile.RequestedRuntime != "" && r.CreatedAt <= profile.RuntimeSwitchedAt &&
 		r.RequestedRuntime != profile.RequestedRuntime {
 		r.RequestedRuntime = profile.RequestedRuntime
-		if err := m.storeTabRuntime(ctx, a, r.ID, r.BrowserProfile, r.RequestedRuntime); err != nil {
+		if err := m.storeTabRuntime(ctx, a, r.ID, r.BrowserProfile, r.RequestedRuntime, r.Life); err != nil {
 			return false, err
 		}
 	}
@@ -191,7 +190,7 @@ func (m *Manager) reconcileTab(
 	ctx context.Context,
 	a Actor,
 	r workspacedb.BrowserTab,
-	visible, layoutComplete bool,
+	visible bool,
 	liveRun func(string) (bool, error),
 ) error {
 	if m.cfg.Runtime.Catalog != nil {
@@ -209,37 +208,28 @@ func (m *Manager) reconcileTab(
 		}
 		stopped = !live
 	}
-	creator := ActorKind(r.CreatorKind)
-	if creator == "" {
-		creator = ActorHuman
-	}
-	var v Viewport
-	if err := json.Unmarshal([]byte(r.ViewportJSON), &v); err != nil {
+	tab, err := dormantFromRow(a, r)
+	if err != nil {
 		return err
 	}
-	tab := dormantTab{
-		// A partial layout cannot establish that a tab has no window.
-		idleEligible: layoutComplete && !visible && !tracked,
-		closing:      stopped,
-		publicURL:    dormantPublicURL(r.LastURL, r.LastURLFailed),
-		activity:     time.UnixMilli(r.UpdatedAt),
-		title:        r.Title,
-		tainted:      r.VaultTainted,
-		loopRunID:    r.OwnerLoopRunID,
-		profile:      a.ProfileID,
-		workspace:    a.WorkspaceID,
-		request: OpenRequest{
-			Runtime: RuntimeKind(r.RequestedRuntime),
-			Reveal:  visible, origin: TabOrigin{CreatorKind: creator, Background: r.Background},
-			BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v,
-			zoom: r.Zoom, colorScheme: r.ColorScheme,
-		},
-	}
+	tab.request.Reveal = visible
+	tab.closing = stopped
 	m.mu.Lock()
 	if m.tabs[r.ID] != nil || m.dormant[r.ID].closing {
 		m.mu.Unlock()
 		return nil
 	}
+	b := m.layoutLocked(actorScope(a), r.ID)
+	k := groupID{r.HomeSessionID.String, rowCreator(r)}
+	g := b.history[k]
+	if r.Group.CreatorKey != "" {
+		g = TabGroup{Key: r.Group.CreatorKey, Color: int(r.Group.Color), Order: int(r.Group.Seq)}
+	}
+	if g.Key == "" {
+		g = b.choose(k)
+	}
+	b.history[k] = g
+	tab.request.placement = placementFromRow(r, g)
 	m.dormant[r.ID] = tab
 	m.mu.Unlock()
 	if stopped {
@@ -286,16 +276,17 @@ func (m *Manager) SaveScreenshot(ctx context.Context, a Actor, id string) (SaveS
 			"Private tabs cannot save screenshots.",
 		)
 	}
-	var out SaveScreenshotResult
-	err = t.control.Mutate(ctx, a, func(ctx context.Context, _ uint64) error {
-		data, err := t.capture(ctx, 0)
-		if err != nil {
-			return err
-		}
-		out, err = m.storeMedia(ctx, a, id, "screenshot", "", "image/png", bytes.NewReader(data))
-		return err
-	})
-	return out, err
+	data, page, err := t.capturePNG(ctx, 0)
+	if err != nil {
+		return SaveScreenshotResult{}, err
+	}
+	result, err := m.storeMedia(ctx, a, id, "screenshot", "", "image/png", bytes.NewReader(data))
+	if err != nil {
+		return result, err
+	}
+	result.Title = t.values.Scrub(page.Title)
+	result.URL = t.values.Scrub(page.URL)
+	return result, nil
 }
 
 func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (ArtifactHandle, error) {
@@ -307,11 +298,8 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 		return ArtifactHandle{}, err
 	}
 	row, err := q.GetBrowserArtifact(ctx, a.ProfileID, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ArtifactHandle{}, missingTab()
-	}
 	if err != nil {
-		return ArtifactHandle{}, err
+		return ArtifactHandle{}, ArtifactOpenError(ctx, id, err)
 	}
 	rel, err := filepath.Rel(base, row.Path)
 	if err != nil || !filepath.IsLocal(rel) || row.ExpiresAt <= time.Now().UnixMilli() {
@@ -319,7 +307,7 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 	}
 	f, err := os.OpenInRoot(base, rel)
 	if err != nil {
-		return ArtifactHandle{}, err
+		return ArtifactHandle{}, ArtifactOpenError(ctx, id, err)
 	}
 	return ArtifactHandle{
 		Filename: row.Filename,
@@ -328,6 +316,18 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 		Bytes:    row.Bytes,
 		Body:     f,
 	}, nil
+}
+
+// ArtifactOpenError gives direct reads and journal exports the same missing artifact response.
+func ArtifactOpenError(ctx context.Context, id string, err error) error {
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, os.ErrNotExist) {
+		return missingTab()
+	}
+	if pathErr, ok := errors.AsType[*os.PathError](err); ok {
+		err = pathErr.Err
+	}
+	slog.ErrorContext(ctx, "Cannot open the Browser artifact.", "artifact_id", id, "error", err)
+	return fmt.Errorf("open browser artifact: %w", err)
 }
 
 // RestorableTabs reports open tabs and distinguishes closed pending links (false)
@@ -402,94 +402,28 @@ func pendingTabClosed(ctx context.Context, q *workspacedb.DB, profile, id string
 	return row.Closed, nil
 }
 
-func (d dormantTab) listed(a Actor) bool {
-	return !d.closing && d.workspace == a.WorkspaceID && d.profile == a.ProfileID
-}
+func dormantFromRow(a Actor, r workspacedb.BrowserTab) (dormantTab, error) {
+	var v Viewport
+	if err := json.Unmarshal([]byte(r.ViewportJSON), &v); err != nil {
+		return dormantTab{}, err
+	}
+	tab := dormantTab{
+		publicURL: dormantPublicURL(r.LastURL, r.LastURLFailed),
+		activity:  time.UnixMilli(r.UpdatedAt),
+		title:     r.Title,
+		tainted:   r.VaultTainted,
+		loopRunID: r.OwnerLoopRunID,
+		profile:   a.ProfileID,
+		workspace: a.WorkspaceID,
+		request: OpenRequest{
+			Runtime:        RuntimeKind(r.RequestedRuntime),
+			origin:         originOf(r),
+			BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v,
+			zoom: r.Zoom, colorScheme: r.ColorScheme,
+		},
+	}
 
-func dormantPublicURL(address string, failed bool) string {
-	if failed {
-		return journalLocation(address, nil)
-	}
-	return address
-}
-
-func (d dormantTab) snapshot(id string, localOperator bool) TabSnapshot {
-	r := d.request
-	address := d.publicURL
-	if d.tainted {
-		address, d.title = "", ""
-	} else if localOperator && address != "" {
-		address = r.URL
-	}
-	return TabSnapshot{
-		TabID: id, State: "dormant", Origin: &r.origin, BrowserProfile: r.BrowserProfile,
-		URL: address, Title: d.title, Viewport: r.Viewport, Zoom: r.zoom, ColorScheme: r.colorScheme,
-		Runtime: cmp.Or(r.Runtime, RuntimeAuto), LastActivityAt: d.activity, VaultTainted: d.tainted,
-		Control: ControlState{Owner: Unclaimed}, Viewer: &TabViewer{CanClose: true},
-		PendingFileChoosers: []FileChooser{},
-	}
-}
-
-func (m *Manager) closeDormantRun(ctx context.Context, runID string, reason CloseReason) error {
-	return m.retireDormant(ctx, reason, func(_ string, d dormantTab) bool { return d.loopRunID == runID })
-}
-
-func (m *Manager) sweepDormant(ctx context.Context, now time.Time, idle time.Duration) error {
-	// A detached tab has no viewer to renew it. The saved activity survives restarts.
-	if idle <= 0 {
-		idle = 24 * time.Hour
-	}
-	return m.retireDormant(ctx, CloseIdle, func(id string, d dormantTab) bool {
-		return m.tabs[id] == nil && d.idleEligible && !d.activity.IsZero() && now.Sub(d.activity) >= idle
-	})
-}
-
-func (m *Manager) retireDormant(ctx context.Context, reason CloseReason, match func(string, dormantTab) bool) error {
-	m.mu.Lock()
-	pending := make(map[string]dormantTab)
-	for id, tab := range m.dormant {
-		if !tab.closing && match(id, tab) {
-			tab.closing = true
-			m.dormant[id] = tab
-			pending[id] = tab
-		}
-	}
-	m.mu.Unlock()
-	var result error
-	for id, tab := range pending {
-		result = errors.Join(result, m.closeDormant(ctx, tab.systemActor(), id, tab, reason))
-	}
-	return result
-}
-
-func (d dormantTab) systemActor() Actor {
-	return Actor{Kind: ActorSystem, ID: daemonID, WorkspaceID: d.workspace, ProfileID: d.profile}
-}
-
-// The caller reserves the row under Manager.mu. Never hold that lock across a database write.
-func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dormantTab, reason CloseReason) error {
-	var err error
-	if !tab.request.Ephemeral {
-		err = m.markClosed(ctx, a, id)
-	}
-	m.mu.Lock()
-	if current, ok := m.dormant[id]; ok && current.closing {
-		switch {
-		case err == nil:
-			delete(m.dormant, id)
-			m.rememberCloseLocked(a, id, reason)
-		case reason == CloseLoopCanceled || reason == CloseLoopEnded || reason == CloseProfileCleared:
-			// Reconciliation retries a retired tab. It must not resume.
-			delete(m.dormant, id)
-		default:
-			current.closing = false
-			m.dormant[id] = current
-		}
-	}
-	m.mu.Unlock()
-	if err != nil || tab.request.Ephemeral || m.cfg.Journal == nil {
-		return err
-	}
-	a.LoopRunID = tab.loopRunID
-	return m.recordClose(ctx, a, tab.snapshot(id, false), nil, reason)
+	g := TabGroup{Key: cmp.Or(r.Group.CreatorKey, rowCreator(r)), Color: int(r.Group.Color), Order: int(r.Group.Seq)}
+	tab.request.placement = placementFromRow(r, g)
+	return tab, nil
 }

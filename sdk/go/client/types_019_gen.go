@@ -4,6 +4,40 @@ package client
 
 import "encoding/json"
 
+// PanelActor is a daemon API value.
+type PanelActor struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	Done      int    `json:"done"`
+	Total     int    `json:"total"`
+	Role      string `json:"role,omitempty"`
+	Step      string `json:"step,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
+// PanelAttention is a daemon API value.
+type PanelAttention struct {
+	Pending             []PanelAttentionItem `json:"pending,omitempty"`
+	UnavailableSessions int                  `json:"unavailable_sessions,omitzero"`
+}
+
+// PanelAttentionItem is a daemon API value.
+type PanelAttentionItem struct {
+	SessionID     string   `json:"session_id"`
+	InteractionID string   `json:"interaction_id"`
+	Kind          string   `json:"kind"`
+	Text          string   `json:"text,omitempty"`
+	Choices       []string `json:"choices,omitempty"`
+}
+
+// PanelBadge is a daemon API value.
+type PanelBadge struct {
+	Count    int    `json:"count"`
+	Tone     string `json:"tone"`
+	OpenOnce bool   `json:"open_once,omitzero"`
+}
+
 // PanelBlock is a daemon API value.
 type PanelBlock struct {
 	Type            string                     `json:"type,omitempty"`
@@ -405,43 +439,4 @@ type PanelSegment struct {
 	ID        string  `json:"id,omitempty"`
 	Formatted string  `json:"formatted,omitempty"`
 	Secondary string  `json:"secondary,omitempty"`
-}
-
-// PanelSpan is a daemon API value.
-type PanelSpan struct {
-	Type       string   `json:"type,omitempty"`
-	Text       string   `json:"text,omitempty"`
-	Name       string   `json:"name,omitempty"`
-	Ref        string   `json:"ref,omitempty"`
-	ID         string   `json:"id,omitempty"`
-	URL        string   `json:"url,omitempty"`
-	Lane       string   `json:"lane,omitempty"`
-	From       int64    `json:"from,omitzero"`
-	To         int64    `json:"to,omitzero"`
-	Tone       string   `json:"tone,omitempty"`
-	Label      string   `json:"label,omitempty"`
-	ShortLabel string   `json:"short_label,omitempty"`
-	Status     string   `json:"status,omitempty"`
-	DurationMS *int64   `json:"duration_ms,omitempty"`
-	Deps       []string `json:"deps,omitempty"`
-	Owner      string   `json:"owner,omitempty"`
-	Detail     string   `json:"detail,omitempty"`
-	Rounds     *int     `json:"rounds,omitempty"`
-}
-
-// PanelStage is a daemon API value.
-type PanelStage struct {
-	ID       string   `json:"id"`
-	Label    string   `json:"label"`
-	Status   string   `json:"status"`
-	Meta     string   `json:"meta,omitempty"`
-	Detail   string   `json:"detail,omitempty"`
-	Duration string   `json:"duration,omitempty"`
-	Progress *float64 `json:"progress,omitempty"`
-}
-
-// PanelState is a daemon API value.
-type PanelState struct {
-	Word string `json:"word"`
-	Tone string `json:"tone"`
 }

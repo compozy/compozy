@@ -7,6 +7,36 @@ import (
 	"time"
 )
 
+// MetricSpec is a daemon API value.
+type MetricSpec struct {
+	Direction MetricDirection `json:"direction"`
+	MinDelta  *float64        `json:"min_delta,omitzero"`
+}
+
+// MigrationNoticePayload is a daemon API value.
+type MigrationNoticePayload struct {
+	Key       string                      `json:"key"`
+	Payload   GatewayRemovalNoticePayload `json:"payload"`
+	CreatedAt time.Time                   `json:"created_at"`
+}
+
+// MigrationNoticesResponse is a daemon API value.
+type MigrationNoticesResponse struct {
+	Notices []MigrationNoticePayload `json:"notices"`
+}
+
+// MigrationStatus is a daemon API value.
+type MigrationStatus struct {
+	State             string            `json:"state"`
+	FromVersion       uint32            `json:"from_version,omitempty"`
+	At                time.Time         `json:"at,omitzero"`
+	Acknowledged      bool              `json:"acknowledged"`
+	Summary           *MigrationSummary `json:"summary,omitzero"`
+	Error             *Diagnostic       `json:"error,omitzero"`
+	FailureRevision   Revision          `json:"failure_revision,omitempty"`
+	SupersededBackups int               `json:"superseded_backups,omitempty"`
+}
+
 // MigrationSummary is a daemon API value.
 type MigrationSummary struct {
 	Desktops           int `json:"desktops"`
@@ -407,41 +437,3 @@ type NodeKind string
 
 // NodeState is a daemon API value.
 type NodeState string
-
-// NodeType is a daemon API value.
-type NodeType string
-
-const (
-	NodeTypeCard      NodeType = "card"
-	NodeTypeStack     NodeType = "stack"
-	NodeTypeText      NodeType = "text"
-	NodeTypeMarkdown  NodeType = "markdown"
-	NodeTypeBadge     NodeType = "badge"
-	NodeTypeMetadata  NodeType = "metadata"
-	NodeTypeTable     NodeType = "table"
-	NodeTypeStat      NodeType = "stat"
-	NodeTypeProgress  NodeType = "progress"
-	NodeTypeImage     NodeType = "image"
-	NodeTypeActions   NodeType = "actions"
-	NodeTypeChart     NodeType = "chart"
-	NodeTypeBreakdown NodeType = "breakdown"
-	NodeTypeList      NodeType = "list"
-	NodeTypeTimeline  NodeType = "timeline"
-	NodeTypeGallery   NodeType = "gallery"
-	NodeTypeDraft     NodeType = "draft"
-	NodeTypeSources   NodeType = "sources"
-	NodeTypeChoice    NodeType = "choice"
-)
-
-// NodeUsage is a daemon API value.
-type NodeUsage struct {
-	Tokens int64 `json:"tokens"`
-}
-
-// OTelSignalStatusPayload is a daemon API value.
-type OTelSignalStatusPayload struct {
-	Enabled        bool      `json:"enabled"`
-	LastExportAt   time.Time `json:"last_export_at,omitzero"`
-	LastErrorClass string    `json:"last_error_class,omitempty"`
-	FailedExports  int64     `json:"failed_exports"`
-}

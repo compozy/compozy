@@ -1,0 +1,37 @@
+/* Group identity colors. Planned as `--color-group-1..8` in packages/ui/src/tokens.css and its
+   light file. Muted and even in lightness, away from the brand, attention, success, warning and
+   destructive hues, so a group color never reads as a status. */
+:root {
+  --bux-group-1: oklch(0.75 0.11 300);
+  --bux-group-2: oklch(0.77 0.09 200);
+  --bux-group-3: oklch(0.75 0.11 350);
+  --bux-group-4: oklch(0.78 0.08 112);
+  --bux-group-5: oklch(0.73 0.09 45);
+  --bux-group-6: oklch(0.74 0.09 270);
+  --bux-group-7: oklch(0.76 0.1 325);
+  --bux-group-8: oklch(0.78 0.05 235);
+}
+
+[data-theme="light"]:root {
+  --bux-group-1: oklch(0.5 0.15 300);
+  --bux-group-2: oklch(0.5 0.09 205);
+  --bux-group-3: oklch(0.52 0.15 350);
+  --bux-group-4: oklch(0.5 0.09 112);
+  --bux-group-5: oklch(0.5 0.1 45);
+  --bux-group-6: oklch(0.5 0.12 270);
+  --bux-group-7: oklch(0.5 0.14 325);
+  --bux-group-8: oklch(0.5 0.05 235);
+}
+
+/* The strip fades at an edge that hides tabs. */
+.bux-strip[data-hidden-start] {
+  mask-image: linear-gradient(to right, transparent, #000 28px);
+}
+
+.bux-strip[data-hidden-end] {
+  mask-image: linear-gradient(to left, transparent, #000 28px);
+}
+
+.bux-strip[data-hidden-start][data-hidden-end] {
+  mask-image: linear-gradient(to right, transparent, #000 28px calc(100% - 28px), transparent);
+}

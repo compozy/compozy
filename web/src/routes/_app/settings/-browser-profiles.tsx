@@ -1,4 +1,4 @@
-import { browserKeys } from "@/systems/browser";
+import { AGENTS_BROWSER_PROFILE, browserKeys, browserProfileName } from "@/systems/browser";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useState } from "react";
@@ -45,8 +45,14 @@ export function BrowserProfiles({
   const [draft, setDraft] = useState<string | null>(null);
   const [selected, setSelected] = useState<Action | null>(null);
   const [importing, setImporting] = useState(false);
-  const persistent = profiles.filter(p => p.kind === "persistent" && p.id !== "incognito");
-  const count = persistent.filter(p => p.id !== "default").length;
+  const persistent = profiles.flatMap(p =>
+    p.kind === "persistent" && p.id !== "incognito"
+      ? [{ ...p, name: browserProfileName(p.id, p.name, locale) }]
+      : []
+  );
+  const count = persistent.filter(
+    p => p.id !== "default" && p.id !== AGENTS_BROWSER_PROFILE
+  ).length;
   const limit = count >= 24;
   const refresh = () => client.invalidateQueries({ queryKey: browserKeys.profile(scope) });
   const change = useMutation({
@@ -281,14 +287,12 @@ function ProfileConfirmation({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const locale = useLocale();
-
   const preview = useProfileActionScope(scope, profile.id, true);
   const disabled = preview.count == null || Boolean(preview.error) || pending;
   return (
     <BrowserProfileConfirm
       clear
-      profile={profile.id === "default" ? m.web_routes_default({}, { locale }) : profile.name}
+      profile={profile.name}
       count={preview.count}
       disabled={disabled}
       pending={pending}

@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 )
@@ -27,6 +28,11 @@ type daemonAPIError struct {
 	statusCode int
 	status     string
 	payload    contract.ErrorPayload
+}
+
+type browserLimitAPIError struct {
+	*daemonAPIError
+	limit browserLimitPayload
 }
 
 type extensionOperationAPIError struct {
@@ -330,11 +336,18 @@ func readAPIErrorBody(statusCode int, status string, body []byte) error {
 	if strings.TrimSpace(status) != "" {
 		message = fmt.Sprintf("daemon api %s: %s", status, message)
 	}
-	return &daemonAPIError{
+	fallback := &daemonAPIError{
 		statusCode: statusCode,
 		status:     status,
 		payload:    contract.ErrorPayload{Error: message},
 	}
+	if statusCode == http.StatusConflict {
+		var limit browserLimitPayload
+		if json.Unmarshal(body, &limit) == nil && limit.Code == browser.ErrorCodeTabLimitReached {
+			return &browserLimitAPIError{daemonAPIError: fallback, limit: limit}
+		}
+	}
+	return fallback
 }
 
 func parseSkillExposureAPIError(statusCode int, status string, body []byte) (bool, error) {

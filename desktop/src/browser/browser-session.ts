@@ -102,9 +102,27 @@ export interface GuestPolicy {
     top: boolean,
     policy: NavigationPolicy
   ) => Promise<boolean>;
-  popup: (url: string) => void;
+  /** Opens an independent page. */
+  open: (url: string, foreground: boolean) => void;
+  /** Whether the page can open a window that keeps the relation to it. */
+  dependent: (url: string, replayable: boolean) => boolean;
+  /** The number of open windows that depend on the page. */
+  dependents: (count: number) => void;
+  /** The operator pressed a key or a button in a dependent window. */
+  pressed: () => void;
   download: (item: DownloadItem) => boolean;
   prompt: (message: string) => Promise<boolean>;
+}
+
+// A dependent window has no control of its own, so its input goes to it at once.
+function reportPresses(wc: WebContents, pressed: () => void) {
+  wc.on("before-input-event", (_event, input) => {
+    const modifier = ["Meta", "Control", "Alt", "Shift"].includes(input.key);
+    if (input.type === "keyDown" && !input.isAutoRepeat && !modifier) pressed();
+  });
+  wc.on("before-mouse-event", (_event, mouse) => {
+    if (mouse.type === "mouseDown") pressed();
+  });
 }
 
 // Install exactly one set of request and permission handlers per Electron session.
@@ -221,6 +239,7 @@ export class BrowserSession {
     wc.on("will-navigate", event => {
       if (!policy.guard.staticAllowed(event.url, true)) event.preventDefault();
     });
+    let dependents = 0;
     wc.on("did-create-window", child => {
       if (
         this.#purging ||
@@ -231,7 +250,15 @@ export class BrowserSession {
         return;
       }
       this.attach(child.webContents, { ...policy, window: child });
-      child.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      policy.dependents(++dependents);
+      child.once("closed", () => policy.dependents(--dependents));
+      reportPresses(child.webContents, policy.pressed);
+      child.webContents.setWindowOpenHandler(({ url, disposition, postBody }) => {
+        // A dependent window cannot have one of its own, or replay a form.
+        if (disposition !== "new-window" && !postBody && policy.guard.staticAllowed(url, true))
+          policy.open(url, disposition !== "background-tab");
+        return { action: "deny" };
+      });
       child.show();
     });
     wc.setWindowOpenHandler(({ url, disposition, postBody }) => {
@@ -243,7 +270,7 @@ export class BrowserSession {
       )
         return { action: "deny" };
       if (disposition === "new-window" || postBody || url === "about:blank") {
-        if (!wc.isFocused()) return { action: "deny" };
+        if (!policy.dependent(url, !postBody) || !wc.isFocused()) return { action: "deny" };
         return {
           action: "allow",
           outlivesOpener: false,
@@ -264,7 +291,7 @@ export class BrowserSession {
           },
         };
       }
-      policy.popup(url);
+      policy.open(url, disposition !== "background-tab");
       return { action: "deny" };
     });
     wc.on("certificate-error", (event, url, error, cert, reply, main) => {

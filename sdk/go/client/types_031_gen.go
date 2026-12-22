@@ -2,10 +2,90 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "encoding/json"
+
+// SettingsProviderEnabledResponse is a daemon API value.
+type SettingsProviderEnabledResponse struct {
+	Provider SettingsProviderItemPayload `json:"provider"`
+	Apply    SettingsApplyResponse       `json:"apply"`
+}
+
+// SettingsProviderFallbackPayload is a daemon API value.
+type SettingsProviderFallbackPayload struct {
+	Source   SettingsSourceRefPayload        `json:"source"`
+	Settings SettingsProviderSettingsPayload `json:"settings"`
+}
+
+// SettingsProviderItemPayload is a daemon API value.
+type SettingsProviderItemPayload struct {
+	SessionEnvStatus []SettingsProviderCredentialStatusPayload `json:"session_env_status,omitempty"`
+	Name             string                                    `json:"name"`
+	Settings         SettingsProviderSettingsPayload           `json:"settings"`
+	RuntimeStrategy  ProviderRuntimeStrategy                   `json:"runtime_strategy,omitempty"`
+	Default          bool                                      `json:"default"`
+	CommandAvailable bool                                      `json:"command_available"`
+	Credentials      []SettingsProviderCredentialStatusPayload `json:"credentials,omitempty"`
+	AuthStatus       *SettingsProviderAuthStatusPayload        `json:"auth_status,omitzero"`
+	SourceMetadata   SettingsSourceMetadataPayload             `json:"source_metadata"`
+	Fallback         *SettingsProviderFallbackPayload          `json:"fallback,omitzero"`
+}
+
+// SettingsProviderModelPayload is a daemon API value.
+type SettingsProviderModelPayload struct {
+	ID                       string   `json:"id"`
+	DisplayName              string   `json:"display_name,omitempty"`
+	ContextWindow            *int64   `json:"context_window,omitzero"`
+	MaxInputTokens           *int64   `json:"max_input_tokens,omitzero"`
+	MaxOutputTokens          *int64   `json:"max_output_tokens,omitzero"`
+	SupportsTools            *bool    `json:"supports_tools,omitzero"`
+	SupportsReasoning        *bool    `json:"supports_reasoning,omitzero"`
+	ReasoningEfforts         []Effort `json:"reasoning_efforts,omitempty"`
+	DefaultReasoningEffort   Effort   `json:"default_reasoning_effort,omitempty"`
+	DefaultSpeed             Speed    `json:"default_speed,omitempty"`
+	CostInputPerMillion      *float64 `json:"cost_input_per_million,omitzero"`
+	CostOutputPerMillion     *float64 `json:"cost_output_per_million,omitzero"`
+	CostCacheReadPerMillion  *float64 `json:"cost_cache_read_per_million,omitzero"`
+	CostCacheWritePerMillion *float64 `json:"cost_cache_write_per_million,omitzero"`
+	CostReasoningPerMillion  *float64 `json:"cost_reasoning_per_million,omitzero"`
+	Deprecated               *bool    `json:"deprecated,omitzero"`
+	Hidden                   *bool    `json:"hidden,omitzero"`
+	Featured                 *bool    `json:"featured,omitzero"`
+	ReleaseDate              string   `json:"release_date,omitempty"`
+}
+
+// SettingsProviderModelsDiscoveryPayload is a daemon API value.
+type SettingsProviderModelsDiscoveryPayload struct {
+	Enabled  *bool  `json:"enabled,omitzero"`
+	Command  string `json:"command,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Timeout  string `json:"timeout,omitempty"`
+}
+
+// SettingsProviderModelsPayload is a daemon API value.
+type SettingsProviderModelsPayload struct {
+	Default   string                                  `json:"default,omitempty"`
+	Curated   []SettingsProviderModelPayload          `json:"curated,omitempty"`
+	Discovery *SettingsProviderModelsDiscoveryPayload `json:"discovery,omitzero"`
+	Reasoning *SettingsProviderReasoningPayload       `json:"reasoning,omitzero"`
+}
+
+// SettingsProviderReasoningPayload is a daemon API value.
+type SettingsProviderReasoningPayload struct {
+	Apply string `json:"apply"`
+}
+
+// SettingsProviderResponse is a daemon API value.
+type SettingsProviderResponse struct {
+	Provider SettingsProviderItemPayload `json:"provider"`
+}
+
+// SettingsProviderSecretWritePayload is a daemon API value.
+type SettingsProviderSecretWritePayload struct {
+	Name      string `json:"name,omitempty"`
+	SecretRef string `json:"secret_ref"`
+	Kind      string `json:"kind,omitempty"`
+	Value     string `json:"value"`
+}
 
 // SettingsProviderSettingsPayload is a daemon API value.
 type SettingsProviderSettingsPayload struct {
@@ -361,88 +441,3 @@ type SettingsSourceRefPayload struct {
 
 // SettingsStreamTransport is a daemon API value.
 type SettingsStreamTransport string
-
-// SettingsTerminalAppearancePayload is a daemon API value.
-type SettingsTerminalAppearancePayload struct {
-	CursorStyle          string  `json:"cursor_style"`
-	CursorBlink          bool    `json:"cursor_blink"`
-	ScrollbackLines      int     `json:"scrollback_lines"`
-	MinimumContrastRatio float64 `json:"minimum_contrast_ratio"`
-}
-
-// SettingsTerminalPayload is a daemon API value.
-type SettingsTerminalPayload struct {
-	Appearance             *SettingsTerminalAppearancePayload `json:"appearance,omitempty"`
-	DefaultShell           string                             `json:"default_shell"`
-	ShellIntegration       bool                               `json:"shell_integration"`
-	ScrollbackBytes        int                                `json:"scrollback_bytes"`
-	DetachedTTL            string                             `json:"detached_ttl"`
-	ExitRetention          string                             `json:"exit_retention"`
-	Recording              bool                               `json:"recording"`
-	RecordingRetentionDays int                                `json:"recording_retention_days"`
-	MaxPerWorkspace        int                                `json:"max_per_workspace"`
-	MaxPerDaemon           int                                `json:"max_per_daemon"`
-	MaxSubscribers         int                                `json:"max_subscribers"`
-}
-
-// SettingsTransportParityPayload is a daemon API value.
-type SettingsTransportParityPayload struct {
-	Known          bool `json:"known"`
-	SettingsHTTP   bool `json:"settings_http"`
-	SettingsUDS    bool `json:"settings_uds"`
-	ExtensionsHTTP bool `json:"extensions_http"`
-	ExtensionsUDS  bool `json:"extensions_uds"`
-}
-
-// SettingsUpdateActor is a daemon API value.
-type SettingsUpdateActor string
-
-// SettingsUpdateAppPayload is a daemon API value.
-type SettingsUpdateAppPayload struct {
-	Status         SettingsUpdateStatusKind `json:"status"`
-	Running        bool                     `json:"running"`
-	CurrentVersion string                   `json:"current_version"`
-	LatestVersion  string                   `json:"latest_version"`
-	ReleaseURL     string                   `json:"release_url"`
-	AttemptID      string                   `json:"attempt_id"`
-	LastError      string                   `json:"last_error"`
-	Message        string                   `json:"message"`
-}
-
-// SettingsUpdateApplyRequest is a daemon API value.
-type SettingsUpdateApplyRequest struct {
-	Targets []SettingsUpdateTarget `json:"targets"`
-}
-
-// SettingsUpdateApplyResponse is a daemon API value.
-type SettingsUpdateApplyResponse struct {
-	Targets            []SettingsUpdateTarget       `json:"targets"`
-	Status             SettingsUpdateApplyStatus    `json:"status"`
-	OperationID        string                       `json:"operation_id,omitempty"`
-	RestartOperationID string                       `json:"restart_operation_id,omitempty"`
-	Message            string                       `json:"message"`
-	Holder             *SettingsUpdateHolderPayload `json:"holder,omitzero"`
-}
-
-// SettingsUpdateApplyStatus is a daemon API value.
-type SettingsUpdateApplyStatus string
-
-// SettingsUpdateCancelResponse is a daemon API value.
-type SettingsUpdateCancelResponse struct {
-	Status      SettingsUpdateStatusKind     `json:"status"`
-	OperationID string                       `json:"operation_id,omitempty"`
-	Message     string                       `json:"message"`
-	Holder      *SettingsUpdateHolderPayload `json:"holder,omitzero"`
-}
-
-// SettingsUpdateHolderPayload is a daemon API value.
-type SettingsUpdateHolderPayload struct {
-	PID                int                 `json:"pid"`
-	PIDStartTime       time.Time           `json:"pid_start_time"`
-	Surface            SettingsUpdateActor `json:"surface"`
-	ExecutorGeneration string              `json:"executor_generation"`
-	LeaseExpiresAt     time.Time           `json:"lease_expires_at"`
-}
-
-// SettingsUpdateInstallMethod is a daemon API value.
-type SettingsUpdateInstallMethod string

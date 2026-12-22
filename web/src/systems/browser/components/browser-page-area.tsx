@@ -1,0 +1,119 @@
+import type { RefObject } from "react";
+import { useDocumentVisible } from "@/hooks/use-document-visible";
+import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
+import type { BrowserTab } from "../types";
+import { BrowserAgentLayer } from "./browser-agent-layer";
+import { BrowserAnnotationOverlay } from "./browser-annotation-overlay";
+import { BrowserAnnotationPanel } from "./browser-annotation-panel";
+import { BrowserDeviceToolbar } from "./browser-device-toolbar";
+import { BrowserFindBar } from "./browser-find-bar";
+import { BrowserPageMenuHost } from "./browser-page-menu-host";
+import { BrowserPagePrompts } from "./browser-page-prompts";
+import { BrowserViewportState } from "./browser-viewport-state";
+import { ElectronBrowserHost } from "./electron-browser-host";
+
+interface PageAreaProps {
+  app: BrowserWindowOptions;
+  tab: BrowserTab;
+  view: BrowserWindowState;
+  page: RefObject<HTMLDivElement | null>;
+  /** Takes control and gives the keyboard to the page. */
+  onTake: () => void;
+}
+
+/** The page of a tab and all that covers it. */
+export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps) {
+  const { editor } = view;
+  const documentVisible = useDocumentVisible();
+  const shown = documentVisible && app.visible !== false && view.passive.stream?.connected === true;
+  return (
+    <div className="@container/annotation relative flex size-full min-h-0 min-w-0 overflow-hidden">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <BrowserDeviceToolbar
+          open={view.device}
+          zoom={view.zoom}
+          readOnly={view.locked || view.resize.isPending}
+          viewport={tab.viewport}
+          onResize={view.resize.mutate}
+          // A page with an open dialog does not answer a new size.
+          driving={view.driving && !tab.pending_dialog}
+          shown={shown}
+          onClose={() => view.setDevice(false)}
+        >
+          <BrowserPageSurface app={app} tab={tab} view={view} page={page} onTake={onTake} />
+        </BrowserDeviceToolbar>
+        {view.find && (!view.locked || view.passive.active) && !tab.vault_tainted && (
+          <BrowserFindBar scope={app} tabId={tab.tab_id} onClose={() => view.setFind(false)} />
+        )}
+      </div>
+      {view.navigationError && (
+        <div role="alert" className="absolute inset-0 z-20 bg-sunken">
+          <BrowserViewportState
+            state="failed"
+            description={view.navigationError}
+            loadCode={tab.load_error?.code}
+            onRetry={view.retryNavigation}
+            pending={view.locked}
+          />
+        </div>
+      )}
+      {editor.session && <BrowserAnnotationPanel editor={editor} />}
+    </div>
+  );
+}
+
+function pageInput(app: BrowserWindowOptions, view: BrowserWindowState, native: boolean) {
+  const { editor } = view;
+  const picking = native && editor.tool === "select" && Boolean(editor.session) && view.driving;
+  const visible = app.visible !== false;
+  const inert = Boolean(app.stale || !visible || view.navigationError);
+  return { visible, inert, interactive: !inert && (view.interactive || picking) };
+}
+
+function BrowserPageSurface({ app, tab, view, page, onTake }: PageAreaProps) {
+  const { editor } = view;
+  const native = view.desktop && view.chrome.canUseDesktop;
+  const { visible, inert, interactive } = pageInput(app, view, native);
+  return (
+    <>
+      <div ref={page} className="relative size-full" inert={inert}>
+        <ElectronBrowserHost
+          scope={app}
+          tab={tab}
+          readOnly={Boolean(app.readOnly)}
+          visible={visible}
+          interactive={interactive}
+          resolvedTheme={app.resolvedTheme}
+          onFirstPress={view.onFirstPress}
+          agentName={view.agentName}
+          onPopup={view.openPopup}
+          onDevTools={view.refresh}
+          annotationSessionId={
+            editor.tool === "select" ? editor.session?.annotation_session_id : undefined
+          }
+          onPick={point => editor.select({ point })}
+        />
+      </div>
+      {view.agentControls && !inert && !tab.vault_tainted && (
+        <BrowserAgentLayer tab={tab} view={view} onTake={onTake} />
+      )}
+      <BrowserPageMenuHost tab={tab} view={view} page={page} searchUrl={app.searchUrl} />
+      {native && interactive && !editor.session && !tab.vault_tainted && (
+        <BrowserPagePrompts
+          scope={app}
+          tab={tab}
+          onRefresh={view.refresh}
+          onFirstPress={view.onFirstPress}
+          onOpenTab={app.onOpenTab}
+        />
+      )}
+      {editor.session && (!native || editor.tool !== "select") && (
+        <BrowserAnnotationOverlay
+          editor={editor}
+          viewport={tab.viewport}
+          zoom={view.desktop ? 1 : tab.zoom}
+        />
+      )}
+    </>
+  );
+}

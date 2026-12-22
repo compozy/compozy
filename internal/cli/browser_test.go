@@ -1,16 +1,144 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
 func TestBrowserCommands(t *testing.T) {
 	t.Parallel()
+	t.Run("Should list User tabs for a User agent with an explicit workspace selector", func(t *testing.T) {
+		t.Parallel()
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/api/profiles":
+					return newHTTPResponse(http.StatusOK, `[{"name":"default","state":"active"}]`), nil
+				case "/api/profiles/selection":
+					return newHTTPResponse(http.StatusOK, `[]`), nil
+				case "/api/sessions/sess-user":
+					return newHTTPResponse(http.StatusOK, `{"session":{
+						"id":"sess-user","profile_id":"default","workspace_id":"","state":"active","agent_name":"coder"
+					}}`), nil
+				case "/api/workspaces/@user/browsers":
+					if r.Method != http.MethodGet || r.Header.Get(agentidentity.HeaderSessionID) != "sess-user" ||
+						r.Header.Get(agentidentity.HeaderAgent) != "coder" {
+						t.Fatal("expected a User-scoped GET with the calling agent credentials")
+					}
+					return newHTTPResponse(http.StatusOK, `{"tabs":[{"tab_id":"brw_user"}]}`), nil
+				default:
+					t.Fatalf("unexpected request: %s", r.URL)
+					return nil, nil
+				}
+			})},
+		}
+		deps := newTestDeps(t, client)
+		deps.getenv = testAgentIdentityEnv("sess-user", "coder")
+		stdout, _, err := executeRootCommand(t, deps, "browser", "list", "--workspace", "@user", "-o", "json")
+		if err != nil || !strings.Contains(stdout, "brw_user") {
+			t.Fatalf("browser list = %q, %v", stdout, err)
+		}
+	})
+	t.Run("Should order all Browser pages for people and keep the JSON cursor", func(t *testing.T) {
+		t.Parallel()
+		const first = `{"tabs":[
+			{"tab_id":"brw_a","group":{"order":2},"position":1},
+			{"tab_id":"brw_b","group":{"order":1},"position":2},
+			{"tab_id":"brw_c","group":{"order":1},"position":1}
+		],"next_cursor":"brw_c"}`
+		const second = `{"tabs":[
+			{"tab_id":"brw_d","pinned":true,"group":{"order":2},"position":3},
+			{"tab_id":"brw_e","group":{"order":1},"position":2},
+			{"tab_id":"brw_f","group":{"key":"operator","order":1},"position":9}
+		],"next_cursor":""}`
+		for _, tc := range []struct {
+			mode   OutputFormat
+			limit  string
+			closed bool
+			want   []string
+		}{
+			{OutputHuman, "", false, []string{"brw_d", "brw_f", "brw_c", "brw_b", "brw_e", "brw_a"}},
+			{OutputHuman, "3", false, []string{"brw_d", "brw_f", "brw_c"}},
+			{OutputHuman, "3", true, []string{"brw_e", "brw_b", "brw_a"}},
+			{OutputJSON, "3", false, nil},
+		} {
+			args := []string{"browser", "list", "--workspace", "@user", "--session", "team",
+				"--cursor", "brw_0", "-o", string(tc.mode)}
+			if tc.limit != "" {
+				args = append(args, "--limit", tc.limit)
+			}
+			start, end := first, second
+			if tc.closed {
+				args = append(args, "--closed")
+				start = `{"tabs":[
+					{"tab_id":"brw_a","closed_at":"2026-12-22T12:00:02Z"},
+					{"tab_id":"brw_b","closed_at":"2026-12-22T12:00:03Z"},
+					{"tab_id":"brw_c","closed_at":"2026-12-22T12:00:01Z"}
+				],"next_cursor":"brw_c"}`
+				end = `{"tabs":[
+					{"tab_id":"brw_d","pinned":true,"closed_at":"2026-12-22T12:00:00Z"},
+					{"tab_id":"brw_e","closed_at":"2026-12-22T12:00:03Z"}
+				]}`
+			}
+			calls := 0
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Path {
+					case "/api/profiles":
+						return newHTTPResponse(http.StatusOK, `[{"name":"default","state":"active"}]`), nil
+					case "/api/profiles/selection":
+						return newHTTPResponse(http.StatusOK, `[]`), nil
+					case "/api/workspaces/@user/browsers":
+						q := r.URL.Query()
+						if q.Get("session_id") != "team" || q.Get("limit") != tc.limit ||
+							(q.Get("closed") == "true") != tc.closed {
+							t.Fatal(q)
+						}
+						calls++
+						if calls == 1 && q.Get("cursor") == "brw_0" {
+							return newHTTPResponse(http.StatusOK, start), nil
+						}
+						if calls == 2 && q.Get("cursor") == "brw_c" {
+							return newHTTPResponse(http.StatusOK, end), nil
+						}
+					}
+					t.Fatalf("Unexpected request %s", r.URL)
+					return nil, nil
+				})},
+			}
+			out, _, err := executeRootCommand(t, newTestDeps(t, client), args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.mode == OutputJSON {
+				var page browser.TabPage
+				if json.Unmarshal([]byte(out), &page) != nil || calls != 1 || page.NextCursor != "brw_c" ||
+					len(page.Tabs) != 3 || page.Tabs[0].TabID != "brw_a" || page.Tabs[2].TabID != "brw_c" {
+					t.Fatal(out)
+				}
+				continue
+			}
+			lines := strings.Split(strings.TrimSpace(out), "\n")
+			if calls != 2 || len(lines) != len(tc.want)+1 {
+				t.Fatalf("%v made %d requests and printed %q", args, calls, out)
+			}
+			for i, id := range tc.want {
+				if !strings.HasPrefix(strings.TrimSpace(lines[i+1]), id) {
+					t.Fatal(out)
+				}
+			}
+		}
+	})
 	t.Run("Should list profiles without a workspace and warn about the old flag", func(t *testing.T) {
 		t.Parallel()
 		for _, legacy := range []bool{false, true} {
@@ -95,6 +223,143 @@ func TestBrowserCommands(t *testing.T) {
 		}
 		t.Fatal("missing open command")
 	})
+	t.Run("Should preserve selectors, false flags and the first position on the wire", func(t *testing.T) {
+		t.Parallel()
+		deps := commandDeps{getenv: func(string) string { return "caller" }}
+		for _, tc := range []struct {
+			op, args, flags, method, path, body, query string
+		}{
+			{"list", "", "--mine --session= --group agent:child --creator-session-id child --state asleep --closed", "GET",
+				"browsers", "null", "closed=true&creator_session_id=child&group=agent%3Achild&mine=true&session_id=&state=asleep"},
+			{"close", "a", "", "DELETE", "browsers/a", "null", ""},
+			{"close", "a b", "", "POST", "browser-close", `{"tab_ids":["a","b"]}`, ""},
+			{"close", "", "--mine", "POST", "browser-close", `{"mine":true}`, ""},
+			{"close", "", "--group agent:child --session team", "POST", "browser-close",
+				`{"group":"agent:child","session_id":"team"}`, ""},
+			{"reopen", "", "", "POST", "browser-reopen", `{"session_id":""}`, ""},
+			{"reopen", "", "--session team", "POST", "browser-reopen", `{"session_id":"team"}`, ""},
+			{"reopen", "a", "", "POST", "browsers/a/reopen", "{}", ""},
+			{"update", "a", "--pinned=false --muted=true --after=", "PATCH", "browsers/a",
+				`{"after_tab_id":"","muted":true,"pinned":false}`, ""},
+		} {
+			var spec browserCommandSpec
+			for _, candidate := range browserCommands {
+				if candidate.op == tc.op {
+					spec = candidate
+					break
+				}
+			}
+			cmd := newBrowserOperation(deps, spec)
+			if err := cmd.ParseFlags(strings.Fields(tc.flags)); err != nil {
+				t.Fatal(err)
+			}
+			args := strings.Fields(tc.args)
+			spec, err := selectBrowserOperation(cmd, deps, spec, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, query, err := browserArguments(cmd, spec, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path, err := browserRequestPath(cmd, spec.op, spec.path, args)
+			if err != nil || spec.method != tc.method || path != "/api/workspaces/:workspace_id/"+tc.path ||
+				string(raw) != tc.body || query.Encode() != tc.query {
+				t.Fatalf("%s %s = %s %s %s %s, %v", tc.op, tc.flags, spec.method, path, raw, query.Encode(), err)
+			}
+		}
+	})
+	t.Run("Should reject ambiguous closes and mine outside a session before a request", func(t *testing.T) {
+		t.Parallel()
+		client, calls := newRenameDaemonClient(t, nil)
+		for _, args := range []string{"list --mine", "close --mine", "close", "close --group agent:a", "close a --session b", "reopen a --session b"} {
+			_, _, err := executeRootCommand(
+				t,
+				newTestDeps(t, client),
+				append([]string{"browser"}, strings.Fields(args)...)...)
+			if err == nil || cliExitCodeForError(err) != 2 || len(calls()) != 0 {
+				t.Fatalf("%s = %v, calls = %+v", args, err, calls())
+			}
+			if strings.Contains(args, "--mine") && err.Error() != "--mine needs a session. Use --session or a tab id." {
+				t.Fatalf("Missing session = %v", err)
+			}
+		}
+	})
+	t.Run("Should print each failed close and preserve the JSON body on exit one", func(t *testing.T) {
+		t.Parallel()
+		raw := json.RawMessage(
+			`{"closed":["a"],"failed":[{"tab_id":"b","code":"bad","message":"First"},{"tab_id":"c","code":"bad","message":"Second"}]}`,
+		)
+		for _, mode := range []OutputFormat{OutputHuman, OutputJSON} {
+			cmd, out := newOutputTestCommand(t, mode)
+			err := browserOperationOutput(cmd, browserBulkCloseOp, raw)
+			if err == nil || cliExitCodeForError(err) != 1 {
+				t.Fatalf("Partial close error = %v", err)
+			}
+			if mode == OutputJSON {
+				var compact bytes.Buffer
+				if err := json.Compact(&compact, out.Bytes()); err != nil || !bytes.Equal(compact.Bytes(), raw) {
+					t.Fatalf("JSON result = %s, %v", out, err)
+				}
+			} else if !strings.Contains(out.String(), "b  bad  First") || !strings.Contains(out.String(), "c  bad  Second") {
+				t.Fatalf("Close failures = %s", out)
+			}
+		}
+	})
+	t.Run("Should preserve the error envelope and tab IDs at each Browser limit", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			scope, fields, ids string
+		}{
+			{"workspace", `,"awake":2,"own_tab_ids":[]`, "[]"},
+			{"daemon", `,"own_tab_ids":[]`, "[]"},
+			{"workspace", `,"awake":2`, "[]"},
+			{"daemon", `,"own_tab_ids":null`, "[]"},
+			{"daemon", `,"own_tab_ids":["brw_mine"]`, `["brw_mine"]`},
+		} {
+			body := `{"code":"browser_tab_limit_reached","message":"No free slot.","scope":"` + tc.scope +
+				`","limit":2` + tc.fields + `}`
+			err := readAPIErrorBody(http.StatusConflict, "409 Conflict", []byte(body))
+			for _, mode := range []string{"json", "jsonl"} {
+				var stderr bytes.Buffer
+				args := []string{"browser", "open", "-o", mode}
+				code := writeExecutionError(&stderr, args, err)
+				if code != agentidentity.ExitIdentityInvalid || bytes.Count(stderr.Bytes(), []byte{'\n'}) != 1 {
+					t.Fatalf("Exit %d, stderr %q", code, stderr.String())
+				}
+				raw := stderr.Bytes()
+				if mode == "jsonl" {
+					var line struct {
+						Type  string          `json:"type"`
+						Error json.RawMessage `json:"error"`
+					}
+					if err := json.Unmarshal(raw, &line); err != nil || line.Type != "error" {
+						t.Fatal(stderr.String(), err)
+					}
+					raw = line.Error
+				}
+				var got struct {
+					Error, Code, Scope, Message string
+					Limit                       int
+					Awake                       *int
+					IDs                         json.RawMessage `json:"own_tab_ids"`
+				}
+				if err := json.Unmarshal(raw, &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Error != "daemon api 409 Conflict: "+body || got.Code != "browser_tab_limit_reached" ||
+					got.Message != "No free slot." || got.Scope != tc.scope || got.Limit != 2 || string(got.IDs) != tc.ids ||
+					tc.scope == "daemon" && got.Awake != nil ||
+					tc.scope == "workspace" && (got.Awake == nil || *got.Awake != 2) {
+					t.Fatal(stderr.String())
+				}
+			}
+		}
+	})
 	t.Run("Should preserve journal filters and runtime scope", func(t *testing.T) {
 		t.Parallel()
 		for _, spec := range browserCommands {
@@ -121,6 +386,21 @@ func TestBrowserCommands(t *testing.T) {
 }
 
 func TestBrowserLanguage(t *testing.T) {
+	t.Run("Should translate tab state and preserve group names and addresses", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd, out := newOutputTestCommand(t, OutputHuman)
+		raw := json.RawMessage(
+			`{"tabs":[{"tab_id":"a","group":{"label":"Checkout"},"state":"dormant","url":"https://example.test/awake"}]}`,
+		)
+		if err := browserListOutput(cmd, nil, "", nil, raw); err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range []string{"ABA", "GRUPO", "em suspensão", "Checkout", "https://example.test/awake"} {
+			if !strings.Contains(out.String(), text) {
+				t.Fatalf("Missing %q in %s", text, out)
+			}
+		}
+	})
 	t.Run("Should keep the host failure code and remediation command intact", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		err := headless.ClassifyHostFailure("linux", "amd64", 1000, "no usable sandbox")
@@ -150,4 +430,35 @@ func TestBrowserLanguage(t *testing.T) {
 			t.Fatalf("browser output = %q, %v", out.String(), err)
 		}
 	})
+}
+
+func TestBrowserWaitControlAvailable(t *testing.T) {
+	t.Parallel()
+	for _, spec := range browserCommands {
+		if spec.op != "wait" {
+			continue
+		}
+		cmd := newBrowserOperation(commandDeps{}, spec)
+		if err := cmd.ParseFlags([]string{"--control-available", "--timeout-ms", "23"}); err != nil {
+			t.Fatal(err)
+		}
+		params, _, err := browserArguments(cmd, spec, []string{"brw_test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(
+			raw,
+			&fields,
+		); err != nil || fields["control_available"] != true || fields["timeout_ms"] != float64(23) ||
+			len(fields) != 2 {
+			t.Fatalf("Wait payload = %s, error = %v", raw, err)
+		}
+		return
+	}
+	t.Fatal("The browser wait command is absent.")
 }

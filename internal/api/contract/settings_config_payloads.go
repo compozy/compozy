@@ -38,6 +38,9 @@ type SettingsGeneralConfigPayload struct {
 }
 
 type SettingsBrowserPayload struct {
+	IdleTabTimeout       *string                      `json:"idle_tab_timeout,omitempty"`
+	FinishedTabTimeout   *string                      `json:"finished_tab_timeout,omitempty"`
+	HumanControlTimeout  *string                      `json:"human_control_timeout,omitempty"`
 	DefaultRuntime       string                       `json:"default_runtime"`
 	LinkTarget           string                       `json:"link_target"`
 	TerminalOpen         bool                         `json:"terminal_open"`

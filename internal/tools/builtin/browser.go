@@ -10,6 +10,10 @@ import (
 const browserTabInputSchema = `{"type":"object","properties":{"tab_id":{"type":"string"}},` +
 	`"additionalProperties":false,"required":["tab_id"]}`
 
+const browserTabOutputSchema = `{"type":"object","properties":{"tab_id":{},"runtime":{},"url":{},"title":{},` +
+	`"browser_profile":{},"control":{},"state":{},"origin":{},"home_session_id":{},"group":{},"position":{},` +
+	`"pinned":{},"muted":{},"audible":{},"use":{},"life":{},"closed_at":{}}}`
+
 var browserSpecs = []struct {
 	id                                toolspkg.ToolID
 	risk                              toolspkg.RiskClass
@@ -21,26 +25,47 @@ var browserSpecs = []struct {
 		"Browser Status",
 		"Read the Chromium installation state and active tab count.",
 		`{"type":"object","properties":{},"additionalProperties":false}`,
-		`{"type":"object","properties":{"engine":{},"desktop_bridge":{},"active_tabs":{},"dev_servers":{}}}`,
+		`{"type":"object","properties":{"engine":{},"desktop_bridge":{},"active_tabs":{},` +
+			`"awake":{},"asleep":{},"limit":{},"dev_servers":{}}}`,
 	},
 	{
 		toolspkg.ToolIDBrowserOpen,
 		toolspkg.RiskMutating,
 		"Browser Open",
-		"Open a browser tab in this workspace. Use ephemeral for a private tab.",
-		`{"type":"object","properties":{"url":{"type":"string"},"browser_profile":{"type":"string"},` +
-			`"ephemeral":{"type":"boolean"},"runtime":{"type":"string"},"viewport":{"type":"object"},` +
-			`"reveal":{"type":"boolean"},"reuse_existing":{"type":"boolean"}},"additionalProperties":false}`,
-		`{"type":"object","properties":{"tab_id":{},"runtime":{},"url":{},"title":{},"browser_profile":{},"control":{}}}`,
+		"Open a headless browser tab in this workspace. Use ephemeral for a private tab. " +
+			"The Agents profile has separate sign-ins. Use compozy__browser_request_login when the site requires sign-in.",
+		`{"type":"object","properties":{"url":{"type":"string"},` +
+			`"browser_profile":{"type":"string","description":"Omit for the usual account. ` +
+			`With the local desktop app connected or running default, Browser creates the Agents profile (compozy_agents). ` +
+			`Later opens keep that profile after the app closes. Without desktop use, agents keep using default. ` +
+			`For another account, pass a profile ID from compozy__browser_profiles."},` +
+			`"ephemeral":{"type":"boolean","description":"Omit browser_profile for a private tab."},` +
+			`"runtime":{"type":"string","description":"Omit or use headless. ` +
+			`For background_unsupported, open the URL without runtime or browser_profile."},"viewport":{"type":"object"},` +
+			`"reveal":{"type":"boolean","default":false,"description":"Open in the background by default. ` +
+			`Set true only when the operator needs to see the page. ` +
+			`Show it beside the conversation when the session is visible. Keep keyboard focus. ` +
+			`The workspace Browser only receives a signal."},` +
+			`"reuse_existing":{"type":"boolean","description":"Reuse the same URL in the selected browser profile. ` +
+			`Prefer your tab, then this Browser, ` +
+			`then another tab in the workspace."}},"additionalProperties":false}`,
+		browserTabOutputSchema,
 	},
 	{
 		toolspkg.ToolIDBrowserList,
 		toolspkg.RiskRead,
 		"Browser List",
 		"List browser tabs in this workspace and profile.",
-		`{"type":"object","properties":{"cursor":{"type":"string"},"limit":{"type":"integer"}},` +
+		`{"type":"object","properties":{"cursor":{"type":"string"},"limit":{"type":"integer"},` +
+			`"mine":{"type":"boolean","description":"List only tabs that you opened."},` +
+			`"session_id":{"type":"string","description":"Select the session Browser. Use an empty string for the workspace."},` +
+			`"creator_session_id":{"type":"string","description":"Select tabs that this session opened."},` +
+			`"group":{"type":"string","description":"Select tabs by creator group key."},` +
+			`"closed":{"type":"boolean","description":"List closed tabs that you can reopen."},` +
+			`"state":{"type":"string","enum":["awake","asleep"]}},` +
 			`"additionalProperties":false}`,
-		`{"type":"object","properties":{"tabs":{},"next_cursor":{}}}`,
+		`{"type":"object","properties":{"tabs":{"type":"array","items":` + browserTabOutputSchema +
+			`},"next_cursor":{},"total":{},"awake":{},"agents_active":{},"audible":{},"pending_logins":{},"catalog":{}}}`,
 	},
 	{
 		toolspkg.ToolIDBrowserGet,
@@ -48,15 +73,24 @@ var browserSpecs = []struct {
 		"Browser Get",
 		"Read tab state, pending dialogs and file choosers.",
 		browserTabInputSchema,
-		`{"type":"object","properties":{"tab_id":{},"runtime":{},"url":{},"title":{},"browser_profile":{},"control":{}}}`,
+		browserTabOutputSchema,
 	},
 	{
 		toolspkg.ToolIDBrowserClose,
 		toolspkg.RiskMutating,
 		"Browser Close",
-		"Close the specified browser tab.",
+		"Close one tab or all tabs that you opened. Provide exactly one of tab_id or mine.",
+		`{"type":"object","properties":{"tab_id":{"type":"string","minLength":1},"mine":{"type":"boolean","const":true}},` +
+			`"additionalProperties":false}`,
+		`{"type":"object","properties":{"tab_id":{},"closed":{},"failed":{}}}`,
+	},
+	{
+		toolspkg.ToolIDBrowserReopen,
+		toolspkg.RiskMutating,
+		"Browser Reopen",
+		"Reopen your closed tab with the same ID. You cannot reopen a tab that the operator closed.",
 		browserTabInputSchema,
-		`{"type":"object","properties":{"tab_id":{},"closed":{}}}`,
+		browserTabOutputSchema,
 	},
 	{
 		toolspkg.ToolIDBrowserNavigate,
@@ -126,12 +160,14 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserWait,
 		toolspkg.RiskRead,
 		"Browser Wait",
-		"Wait for an element, text, URL fragment, or an idle network.",
+		"Wait for page conditions or available control. Use control_available alone. It does not reserve control.",
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"selector":{"type":"string"},` +
 			`"ref":{"type":"string"},"text":{"type":"string"},"url_includes":{"type":"string"},` +
-			`"network_idle":{"type":"boolean"},"timeout_ms":{"type":"integer"}},"additionalProperties":false,` +
+			`"network_idle":{"type":"boolean"},"control_available":{"type":"boolean"},` +
+			`"timeout_ms":{"type":"integer"}},"additionalProperties":false,` +
 			`"required":["tab_id"]}`,
-		`{"type":"object","properties":{"tab_id":{},"matched":{},"elapsed_ms":{},"url":{}}}`,
+		`{"type":"object","properties":{"tab_id":{},"matched":{"type":"boolean"},"condition":{},` +
+			`"elapsed_ms":{},"url":{}}}`,
 	},
 	{
 		toolspkg.ToolIDBrowserLogs,
@@ -157,17 +193,19 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserRequestLogin,
 		toolspkg.RiskMutating,
 		"Browser Request Login",
-		"Ask the operator to sign in. Wait for the result before you continue.",
+		"Ask the operator to sign in on this tab. The sign-in applies to its browser profile. " +
+			"Wait for the result before you continue.",
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"reason":{"type":"string"},` +
 			`"expected_url_pattern":{"type":"string"},"timeout_seconds":{"type":"integer"}},"required":["tab_id",` +
 			`"reason"],"additionalProperties":false}`,
-		`{"type":"object","properties":{"request_id":{},"outcome":{},"url":{},"title":{}}}`,
+		`{"type":"object","properties":{"request_id":{},"outcome":{},"close_reason":{},"url":{},"title":{}}}`,
 	},
 	{
 		toolspkg.ToolIDBrowserProfiles,
 		toolspkg.RiskRead,
 		"Browser Profiles",
-		"List browser profiles shared by projects and User in this CompozyOS profile.",
+		"List browser profiles shared by projects and User in this CompozyOS profile. " +
+			"The Agents profile (compozy_agents) has separate site data and always runs headless.",
 		`{"type":"object","properties":{},"additionalProperties":false}`,
 		`{"type":"object","properties":{"profiles":{}}}`,
 	},
@@ -225,6 +263,7 @@ var singleResultBrowser = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDBrowserList:           SingleResultMinimal,
 	toolspkg.ToolIDBrowserGet:            SingleResultMinimal,
 	toolspkg.ToolIDBrowserClose:          SingleResultMinimal,
+	toolspkg.ToolIDBrowserReopen:         SingleResultMinimal,
 	toolspkg.ToolIDBrowserNavigate:       SingleResultMinimal,
 	toolspkg.ToolIDBrowserControl:        SingleResultMinimal,
 	toolspkg.ToolIDBrowserSnapshot:       SingleResultContent,

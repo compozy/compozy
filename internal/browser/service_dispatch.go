@@ -3,10 +3,8 @@ package browser
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"io"
-	"strings"
 	"time"
 )
 
@@ -33,10 +31,14 @@ type ControlResult struct {
 	Control ControlState `json:"control"`
 }
 type CloseResult struct {
-	TabID  string `json:"tab_id"`
-	Closed bool   `json:"closed"`
+	Tab    *TabSnapshot `json:"tab,omitempty"`
+	TabID  string       `json:"tab_id"`
+	Closed bool         `json:"closed"`
 }
 type StatusResult struct {
+	Awake         int             `json:"awake"`
+	Asleep        int             `json:"asleep"`
+	Limit         int             `json:"limit"`
 	Engine        EngineStatus    `json:"engine"`
 	DesktopBridge bool            `json:"desktop_bridge"`
 	ActiveTabs    int             `json:"active_tabs"`
@@ -94,6 +96,22 @@ func journalRead(op string) bool {
 func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	if m.liveConfig().Disabled {
 		return nil, browserDisabled()
+	}
+	if id != "" && validActor(a) && (a.Kind != ActorApp || a.AppAllowed && AllowsApp(op)) {
+		if needsPage(op) && (op != opGet || a.Kind == ActorAgent) {
+			release, err := m.beginPageCall(ctx, a, id)
+			if err != nil {
+				return nil, err
+			}
+			defer release()
+		} else if a.Kind == ActorAgent {
+			if err := m.authorize(ctx, a); err != nil {
+				return nil, err
+			}
+		}
+		if a.Kind == ActorAgent {
+			defer m.trackUse(a, id, op, raw)()
+		}
 	}
 	switch op {
 	case opOpen,
@@ -214,8 +232,11 @@ func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
-		candidate := "brw_" + strings.ToLower(rand.Text())
-		tab, err := m.open(ctx, a, candidate, r, false)
+		if r.SessionID != nil && a.Kind != ActorHuman {
+			return nil, invalidAction()
+		}
+		candidate := newTabID()
+		tab, err := m.openNew(ctx, a, candidate, r)
 		if err == nil && tab.TabID != candidate {
 			return reusedTab{tab}, nil
 		}
@@ -228,9 +249,8 @@ func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []
 		return m.List(ctx, a, r)
 	case opGet:
 		return m.Get(ctx, a, id)
-	case opClose:
-		err := m.Close(ctx, a, id)
-		return CloseResult{id, err == nil}, err
+	case opClose, opBulkClose, opReopen, opReopenLatest, opUpdate, "login-list", "catalog-stream":
+		return m.executeCatalog(ctx, a, op, id, raw)
 	case opNavigate:
 		var r NavigateRequest
 		if err := decodeInput(raw, &r); err != nil {
@@ -323,7 +343,7 @@ func AllowsApp(op string) bool {
 		opOpen,
 		"list",
 		opGet,
-		opClose,
+		opClose, opBulkClose, opReopen, opReopenLatest, opUpdate,
 		opNavigate,
 		"attach-ticket",
 		"stream",
@@ -366,22 +386,32 @@ func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusR
 	if err == nil && a.WorkspaceID != "" {
 		out.DevServers, err = m.ListDevServers(ctx, a)
 	}
-	profileWide := a.WorkspaceID == "" && a.Kind != ActorApp
-	m.mu.Lock()
-	for _, t := range m.tabs {
-		if t.ready && t.owner.ProfileID == a.ProfileID && (profileWide || t.same(a)) {
-			out.ActiveTabs++
-		}
-	}
-	m.mu.Unlock()
+	m.countPages(a, &out)
 	return out, err
 }
 
-// Suppress duplicate navigation records while the API owns the navigation.
-func (m *Manager) dispatchRecorded(ctx context.Context, a Actor, op, id string, raw []byte, t *liveTab) (any, error) {
+func (m *Manager) dispatchRecorded(
+	ctx context.Context, a Actor, op, id string, raw []byte, t *liveTab,
+) (out any, err error) {
+	if t != nil && a.Kind == ActorAgent {
+		switch op {
+		case opAct, opNavigate, opEvaluate, opSnapshot, opSaveScreenshot:
+			var finish func() error
+			ctx, finish = m.pageCallContext(ctx, t)
+			defer func() {
+				if closed := finish(); err != nil && closed != nil {
+					out, err = nil, closed
+				}
+			}()
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if t == nil || op != opNavigate {
 		return m.execute(ctx, a, op, id, raw)
 	}
+	// Suppress duplicate navigation records while the API owns the navigation.
 	t.mu.Lock()
 	t.media.navigations++
 	t.mu.Unlock()
@@ -406,6 +436,14 @@ func ProfileOperation(op string) bool {
 		opVaultDelete,
 		opRecentVisits,
 		opImportSources:
+		return true
+	}
+	return false
+}
+
+func needsPage(op string) bool {
+	switch op {
+	case opGet, opNavigate, opSnapshot, opAct, opWait, opEvaluate, opLogs, opSaveScreenshot, opRequestLogin, opControl:
 		return true
 	}
 	return false

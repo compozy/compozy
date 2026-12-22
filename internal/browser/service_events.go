@@ -3,9 +3,14 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 const targetAttached = "Target.attachedToTarget"
@@ -14,10 +19,14 @@ type pageEvent struct {
 	SessionID, RequestID, FrameID, Type, Message, DefaultPrompt, ErrorText, URL string
 	Mode, ResourceType, RedirectedRequestID                                     string
 	BackendNodeID                                                               int64
-	TargetInfo                                                                  struct{ Type, TargetID, OpenerID string }
-	Frame                                                                       struct{ ID, URL, ParentID string }
-	Request                                                                     struct{ URL, Method string }
-	Response                                                                    struct {
+	WaitingForDebugger                                                          bool
+	TargetInfo                                                                  struct {
+		Type, TargetID, OpenerID, URL string
+		CanAccessOpener               bool
+	}
+	Frame    struct{ ID, URL, ParentID, LoaderID string }
+	Request  struct{ URL, Method string }
+	Response struct {
 		URL             string
 		RemoteIPAddress string
 		Status          int
@@ -56,6 +65,13 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 				return
 			case e, ok := <-events:
 				if !ok {
+					if life.Err() == nil {
+						reason := "driver event stream closed"
+						if _, popup := t.driver.(*popupPage); popup {
+							reason = "popup event queue overflow"
+						}
+						slog.WarnContext(life, "The browser event stream stopped.", fieldTabID, t.id, "error", reason)
+					}
 					t.failEventWorker(life)
 					return
 				}
@@ -65,6 +81,13 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 				t.control.Refs().HandleEvent(e)
 				t.loginEvent(e)
 				if err := t.handle(life, cfg, e); err != nil {
+					if t.canceledFetch(e.Method, err) {
+						continue
+					}
+					if life.Err() == nil {
+						slog.WarnContext(life, "Cannot process the browser event.", fieldTabID, t.id,
+							"method", e.Method, "error", pageFailure(err))
+					}
 					t.failEventWorker(life)
 					return
 				}
@@ -72,6 +95,16 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 		}
 	})
 	return nil
+}
+
+// A navigation can cancel a paused request. An unpublished page must still pass its first guard.
+func (t *liveTab) canceledFetch(method string, err error) bool {
+	if method != cdpFetchRequestPaused || !cdp.IsCanceledFetchReply(err) || t.manager == nil {
+		return false
+	}
+	t.manager.mu.Lock()
+	defer t.manager.mu.Unlock()
+	return t.ready && t.manager.tabs[t.id] == t
 }
 
 // The daemon reads request metadata only. By default, each renderer also keeps up to 100 MB of
@@ -99,10 +132,8 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 
 func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) error {
 	switch e.Method {
-	case "Page.windowOpen":
-		if e.SessionID == "" {
-			t.expectPopup()
-		}
+	case "Page.windowOpen", "Page.frameRequestedNavigation":
+		t.handleWindowRequest(e)
 		return nil
 	case contextCreated, contextDestroyed, contextsCleared, pageBindingCalled:
 		t.pageEvent(e)
@@ -117,6 +148,7 @@ func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) er
 		isMain := e.SessionID == "" && frame.FrameID != "" && frame.FrameID == t.media.mainFrameID
 		t.mu.Unlock()
 		if !isMain {
+			t.control.invalidateFrameInput(e, pageEvent{FrameID: frame.FrameID})
 			return nil
 		}
 	}
@@ -131,7 +163,7 @@ func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) er
 		cdpPageFrameNavigated,
 		cdpPageNavigatedWithinDocument,
 		"Runtime.consoleAPICalled",
-		"Network.requestWillBeSent",
+		cdpNetworkRequestWillBeSent,
 		cdpNetworkResponseReceived,
 		cdpNetworkLoadingFailed,
 		"Network.loadingFinished":
@@ -165,7 +197,7 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 		if err := cfg.Guard.checkResponse(ctx, p.Response.URL, p.Response.RemoteIPAddress); err != nil {
 			t.mu.Lock()
 			t.blocked++
-			delete(t.requests, sid+"/"+p.RequestID)
+			delete(t.requests, t.requestKeyLocked(e, p.RequestID))
 			t.mu.Unlock()
 			return t.driver.Call(ctx, sid, 0, "Page.stopLoading", nil, nil)
 		}
@@ -176,6 +208,10 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 		if p.TargetInfo.Type == targetIFrame {
 			t.mu.Lock()
 			t.frames[p.SessionID] = p.TargetInfo.TargetID
+			if t.frameParents == nil {
+				t.frameParents = make(map[string]string)
+			}
+			t.frameParents[p.SessionID] = sid
 			t.mu.Unlock()
 		}
 		return t.guard(ctx, p.SessionID, p.TargetInfo.Type)
@@ -217,7 +253,7 @@ func (t *liveTab) continueRequest(ctx context.Context, cfg *ServiceConfig, sid s
 	}
 	err := t.driver.Call(ctx, sid, 0, method, args, nil)
 	if method == cdpFailRequest && req.TopLevel && sid == "" && t.snapshot().OpenerTabID != "" {
-		t.retirePopup(CloseBlocked)
+		t.retirePopupAt(CloseBlocked, req.URL)
 	}
 	return err
 }
@@ -274,55 +310,98 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	}
 }
 
+type pendingRequest struct {
+	LogEntry
+	documentFrame string
+}
+
+// Chromium can start a frame document in the parent session and finish it in
+// the new renderer. Other requests with the same ID belong to their own session.
+func (t *liveTab) requestKeyLocked(e CDPEvent, id string) string {
+	key := e.SessionID + "/" + id
+	if e.SessionID == "" || id == "" || e.Method == cdpNetworkRequestWillBeSent {
+		return key
+	}
+	if _, ok := t.requests[key]; ok {
+		return key
+	}
+	parent, attached := t.frameParents[e.SessionID]
+	frame := t.frames[e.SessionID]
+	if attached && frame != "" {
+		parentKey := parent + "/" + id
+		if t.requests[parentKey].documentFrame == frame {
+			return parentKey
+		}
+	}
+	return key
+}
+
 func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 	t.networkAt = time.Now()
-	if sid == "" && p.Type == resourceDocument && p.FrameID != "" && p.FrameID == t.media.mainFrameID {
-		t.nav.documentRequest = key
-	}
-	t.requests[key] = LogEntry{
+	entry := pendingRequest{
 		Kind:      logNetwork,
 		Method:    p.Request.Method,
 		URL:       p.Request.URL,
 		Timestamp: t.networkAt,
 	}
+	if p.Type == resourceDocument && p.FrameID != "" {
+		entry.documentFrame = p.FrameID
+		if sid == "" && p.FrameID == t.media.mainFrameID {
+			t.nav.documentRequest = key
+		}
+	}
+	t.requests[key] = entry
+}
+
+func (t *liveTab) detachFrameLocked(sid string) {
+	frame := t.frames[sid]
+	parent, attached := t.frameParents[sid]
+	delete(t.frames, sid)
+	delete(t.frameParents, sid)
+	for id, request := range t.requests {
+		document := attached && frame != "" && request.documentFrame == frame && strings.HasPrefix(id, parent+"/")
+		if document || strings.HasPrefix(id, sid+"/") {
+			delete(t.requests, id)
+			t.networkAt = time.Now()
+		}
+	}
 }
 
 func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
-	key := sid + "/" + p.RequestID
 	t.mu.Lock()
+	key := t.requestKeyLocked(e, p.RequestID)
 	switch e.Method {
-	case frameLoading, frameStopped, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
+	case frameLoading, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		defer t.notifyNavigation()
-	case cdpNetworkLoadingFailed:
-		if key == t.nav.documentRequest {
-			defer t.notifyNavigation()
+	case frameStopped, cdpNetworkLoadingFailed:
+		if e.Method == cdpNetworkLoadingFailed && key != t.nav.documentRequest {
+			break
 		}
+		defer t.notifyNavigation()
+		// Chromium can abort a document request when it becomes a download.
+		t.info.Loading = false
 	}
 	defer t.mu.Unlock()
 	switch e.Method {
 	case cdpTargetDetachedFromTarget:
-		delete(t.frames, p.SessionID)
-		for id := range t.requests {
-			if strings.HasPrefix(id, p.SessionID+"/") {
-				delete(t.requests, id)
-				t.networkAt = time.Now()
-			}
-		}
+		t.detachFrameLocked(p.SessionID)
 	case frameLoading:
 		t.startFrameLocked()
 	case frameStopped:
-		t.info.Loading = false
 		t.queueMetadata()
 	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		t.trackNavigationLocked(e, p)
-	case "Network.requestWillBeSent":
+	case cdpNetworkRequestWillBeSent:
 		t.startRequestLocked(sid, key, p)
 	case cdpNetworkResponseReceived:
 		entry := t.requests[key]
 		entry.Kind = logNetwork
 		entry.Status = p.Response.Status
 		entry.URL = p.Response.URL
+		if p.Type == resourceDocument && p.FrameID != "" {
+			entry.documentFrame = p.FrameID
+		}
 		t.requests[key] = entry
 		if sid == "" && p.Type == resourceDocument {
 			t.status = entry.Status
@@ -337,10 +416,30 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 		entry.DurationMS = t.networkAt.Sub(entry.Timestamp).Milliseconds()
 		entry.Failed = e.Method == cdpNetworkLoadingFailed || entry.Status >= 400
 		entry.ErrorText = p.ErrorText
-		t.finishRequestLocked(key, entry)
-		return t.logs.Append(entry)
+		t.finishRequestLocked(key, entry.LogEntry)
+		return t.logs.Append(entry.LogEntry)
 	}
 	return nil
+}
+
+// Page errors can include URLs and script output. Log only known codes,
+// transport errors and command names, even for wrapped errors.
+func pageFailure(err error) string {
+	if cmd, ok := errors.AsType[*cdp.CommandError](err); ok {
+		return cmd.Error()
+	}
+	for _, known := range []error{
+		cdp.ErrDisconnected, cdp.ErrEventOverflow, cdp.ErrFrameTooLarge,
+		context.Canceled, context.DeadlineExceeded, os.ErrClosed,
+	} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	if e, ok := errors.AsType[*Error](driverError(err)); ok {
+		return string(e.Code)
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 // The manager owns cleanup because stopping the driver joins this worker.
@@ -352,7 +451,7 @@ func (t *liveTab) failEventWorker(life context.Context) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer t.cancel()
-	if m.closed || m.tabs[t.id] != t || !t.ready {
+	if m.closed || m.tabs[t.id] != t || !t.ready || m.stoppingLocked(t) {
 		// Open and runtime switches check driverStopped before publishing the tab.
 		return
 	}

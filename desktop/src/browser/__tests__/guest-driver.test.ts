@@ -1,11 +1,16 @@
 import { EventEmitter } from "node:events";
 import type { WebContents } from "electron";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { type Command, GuestDriver } from "../guest-driver";
+import type { BrowserChord } from "../browser-keymap";
+import { type Command, GuestDriver, type GuestOptions } from "../guest-driver";
 
-function makeGuest(sendCommand: (method: string, params: unknown) => Promise<unknown>) {
+function makeGuest(
+  sendCommand: (method: string, params: unknown) => Promise<unknown>,
+  options?: GuestOptions
+) {
   const contents = Object.assign(new EventEmitter(), {
+    ipc: new EventEmitter(),
     debugger: Object.assign(new EventEmitter(), {
       attach: vi.fn(),
       detach: vi.fn(),
@@ -19,7 +24,7 @@ function makeGuest(sendCommand: (method: string, params: unknown) => Promise<unk
     setZoomFactor: vi.fn(),
   });
   const emit = vi.fn();
-  const driver = new GuestDriver(contents as unknown as WebContents, emit);
+  const driver = new GuestDriver(contents as unknown as WebContents, emit, options);
   return { contents, emit, driver };
 }
 
@@ -316,6 +321,72 @@ it.each([
   });
 });
 
+it("lets the mouse of a command through while the operator's mouse is locked", async () => {
+  const events = { mousePressed: "mouseDown", mouseReleased: "mouseUp", mouseMoved: "mouseMove" };
+  type Step = ReturnType<typeof Promise.withResolvers<void>>;
+  let target: Step | undefined;
+  let answer: Step | undefined;
+  let started = Promise.withResolvers<void>();
+  const sent: string[] = [];
+  const stopped: string[] = [];
+  const mouse = (type: string, from: string, button = "left") =>
+    contents.emit(
+      "before-mouse-event",
+      { preventDefault: () => stopped.push(from) },
+      { type, button }
+    );
+  const { driver, contents, emit } = makeGuest(async (_method, params) => {
+    const type = events[(params as { type: keyof typeof events }).type];
+    sent.push(type);
+    started.resolve();
+    // Chromium asks the page for the target of a click in a cross-site frame.
+    if (target) await target.promise;
+    mouse(type, "command");
+    if (answer) await answer.promise;
+  });
+  const act = (type: string) =>
+    driver.call({
+      ...command,
+      method: "Input.dispatchMouseEvent",
+      params: { type, button: "left", x: 1, y: 2 },
+      expected_epoch: 2,
+    });
+  await driver.drain(2, { active: true });
+  await act("mouseMoved");
+  mouse("mouseMove", "operator");
+  expect(stopped).toEqual(["operator"]);
+
+  // The operator presses at the same position before Chromium answers the command.
+  answer = Promise.withResolvers<void>();
+  started = Promise.withResolvers<void>();
+  const press = act("mousePressed");
+  await started.promise;
+  mouse("mouseDown", "operator");
+  answer.resolve();
+  await press;
+  expect(stopped).toEqual(["operator", "operator"]);
+
+  target = Promise.withResolvers<void>();
+  started = Promise.withResolvers<void>();
+  const release = act("mouseReleased");
+  await started.promise;
+  mouse("mouseDown", "operator");
+  mouse("mouseUp", "operator", "right");
+  target.resolve();
+  await release;
+  mouse("mouseUp", "operator");
+  expect(stopped).toEqual(Array(5).fill("operator"));
+
+  // The fence also ends the press of the agent with a command.
+  target = undefined;
+  await act("mousePressed");
+  await driver.drain(3, { human: true });
+  expect(sent).toEqual(["mouseMove", "mouseDown", "mouseUp", "mouseDown", "mouseUp"]);
+  expect(stopped).toHaveLength(5);
+  expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 3 });
+  expect(emit).not.toHaveBeenCalledWith("human_input", expect.anything());
+});
+
 it("delivers the first free press once after the daemon confirms a human writer", async () => {
   const send = vi.fn().mockResolvedValue(undefined);
   const { driver, contents, emit } = makeGuest(send);
@@ -340,13 +411,43 @@ it("delivers the first free press once after the daemon confirms a human writer"
     [{ type: "keyDown", keyCode: "k", modifiers: [] }],
     [{ type: "char", keyCode: "k", modifiers: [] }],
     [{ type: "keyUp", keyCode: "k", modifiers: [] }],
-    [{ type: "mouseDown" }],
-    [{ type: "mouseUp" }],
+    [{ type: "mouseDown", modifiers: [] }],
+    [{ type: "mouseUp", modifiers: [] }],
   ]);
   event.preventDefault.mockClear();
   contents.emit("before-input-event", event, { type: "keyDown", key: "k" });
   expect(event.preventDefault).not.toHaveBeenCalled();
 });
+
+it.each([
+  { platform: "linux", character: true },
+  { platform: "win32", character: true },
+  { platform: "darwin", character: false },
+])(
+  "replays a first Control and Alt key as a character on $platform: $character",
+  async ({ platform, character }) => {
+    const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...original, value: platform });
+    onTestFinished(() => {
+      Object.defineProperty(process, "platform", original);
+    });
+    const { driver, contents } = makeGuest(vi.fn());
+    const event = { preventDefault: vi.fn() };
+    const press = (key: string, held: object) =>
+      contents.emit("before-input-event", event, { type: "keyDown", key, ...held });
+    press("@", { control: true, alt: true });
+    press("b", { control: true });
+    press("b", { meta: true });
+    await driver.drain(2, { human: true });
+    const modifiers = ["control", "alt"];
+    expect(contents.sendInputEvent.mock.calls.flat()).toEqual([
+      { type: "keyDown", keyCode: "@", modifiers },
+      ...(character ? [{ type: "char", keyCode: "@", modifiers }] : []),
+      { type: "keyDown", keyCode: "b", modifiers: ["control"] },
+      { type: "keyDown", keyCode: "b", modifiers: ["meta"] },
+    ]);
+  }
+);
 
 it("blocks input after the agent fence acknowledgement without waiting for a turn message", async () => {
   const { driver, contents, emit } = makeGuest(vi.fn());
@@ -417,6 +518,114 @@ it("releases only held buttons and keys and clears the input state after a fence
     [command.method, { type: "keyUp", key: "A", modifiers: 0 }],
     [mouse.method, { type: "mouseReleased", button: "left", x: 1, y: 2, buttons: 0 }],
   ]);
+});
+
+// Chromium answers a command that opened a page dialog only after the dialog closes.
+describe("a takeover while a page dialog is open", () => {
+  const opened = "Page.javascriptDialogOpening";
+  const closed = "Page.javascriptDialogClosed";
+  const press = { type: "mousePressed", button: "left", x: 1, y: 2, buttons: 1 };
+  const release = { type: "mouseReleased", button: "left", x: 1, y: 2, buttons: 0 };
+  const mouse = { ...command, method: "Input.dispatchMouseEvent" };
+  const script = { ...command, method: "Runtime.evaluate", params: { expression: "alert()" } };
+
+  function dialogGuest() {
+    const replies: { resolve: (value: unknown) => void }[] = [];
+    const send = vi.fn((_method: string, _params: unknown, _session?: string) => {
+      const reply = Promise.withResolvers<unknown>();
+      replies.push(reply);
+      return reply.promise;
+    });
+    const guest = makeGuest(send);
+    const dialog = (method: string) =>
+      guest.contents.debugger.emit("message", {}, method, { type: "alert" });
+    return { ...guest, send, replies, dialog };
+  }
+
+  it.each([
+    { name: "a press", input: { ...mouse, params: press }, late: [[mouse.method, release]] },
+    { name: "a release", earlier: press, input: { ...mouse, params: release }, late: [] },
+    { name: "a script", input: script, late: [] },
+  ])("does not wait for $name that opened the dialog", async ({ earlier, input, late }) => {
+    const { driver, emit, send, replies, dialog } = dialogGuest();
+    if (earlier) {
+      const done = driver.call({ ...mouse, params: earlier });
+      replies[0]!.resolve({});
+      await done;
+      emit.mockClear();
+      send.mockClear();
+    }
+    const call = driver.call(input);
+    const drain = driver.drain(2, { human: true });
+    dialog(opened);
+    await drain;
+    expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+    expect(send).toHaveBeenCalledOnce();
+
+    send.mockClear();
+    dialog(closed);
+    expect(send.mock.calls).toEqual(late);
+    for (const reply of replies) reply.resolve({});
+    await call;
+    expect(emit).not.toHaveBeenCalledWith(
+      "cdp_reply",
+      expect.objectContaining({ result: expect.anything() })
+    );
+    await driver.drain(3);
+    expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 3 });
+    expect(send.mock.calls).toEqual(late);
+  });
+
+  it("refuses a command that starts during the dialog", async () => {
+    const { driver, emit, send, replies, dialog } = dialogGuest();
+    dialog(opened);
+    await driver.call(script);
+    await driver.drain(2);
+    expect(send).not.toHaveBeenCalled();
+    expect(emit.mock.calls.slice(-2)).toEqual([
+      ["cdp_reply", { request_id: script.request_id, error: "Browser command failed." }],
+      ["fence_drained", { epoch: 2 }],
+    ]);
+
+    dialog(closed);
+    const call = driver.call({ ...script, expected_epoch: 2 });
+    replies[0]!.resolve({});
+    await call;
+    expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+      request_id: script.request_id,
+      result: {},
+    });
+  });
+
+  it.each([
+    { method: "Page.handleJavaScriptDialog", params: { accept: true } },
+    { method: "Page.stopLoading", params: {} },
+    { method: "Emulation.setTouchEmulationEnabled", params: { enabled: false } },
+    { method: mouse.method, params: release },
+    { method: "Page.captureScreenshot", params: {}, expected_epoch: 0 },
+  ])("sends $method during the dialog", async input => {
+    const { driver, send, replies, dialog } = dialogGuest();
+    dialog(opened);
+    const call = driver.call({ ...command, ...input });
+    expect(send).toHaveBeenCalledOnce();
+    replies[0]!.resolve({});
+    await call;
+  });
+
+  it("sends a release that opens the dialog one time", async () => {
+    const { driver, emit, send, replies, dialog } = dialogGuest();
+    const call = driver.call({ ...mouse, params: press });
+    replies[0]!.resolve({});
+    await call;
+    send.mockImplementationOnce(() => {
+      dialog(opened);
+      return new Promise(() => {});
+    });
+    await driver.drain(2);
+    expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+    dialog(closed);
+    expect(send.mock.calls.slice(1)).toEqual([[mouse.method, release]]);
+  });
 });
 
 it("closes once when a held key cannot be released and suppresses later events", async () => {
@@ -546,4 +755,251 @@ it.each([1, 2])("keeps the guest at native DPR %i and reports layout pixels", as
     "Page.getLayoutMetrics",
   ]);
   expect(emit).toHaveBeenLastCalledWith("viewer_size", { width: 960, height: 640 });
+
+  // A web client that shows the same page gives its own size to the daemon.
+  const reported = Promise.withResolvers<unknown>();
+  emit.mockImplementation((event: string, size: unknown) => {
+    if (event === "viewer_size") reported.resolve(size);
+  });
+  await driver.call({ ...command, method: "Emulation.clearDeviceMetricsOverride", params: {} });
+  expect(await reported.promise).toEqual({ width: 960, height: 640 });
+});
+
+it("reports the first input and the first text of a document at once, then once per second", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { driver, contents, emit } = makeGuest(vi.fn().mockResolvedValue({}), {
+    reportsInput: true,
+  });
+  const event = { preventDefault: vi.fn() };
+  const key = (name: string) =>
+    contents.emit("before-input-event", event, { type: "keyDown", key: name });
+  const navigate = (loaderId: string, parentId?: string) => {
+    const frame = { id: parentId ? "child" : "main", loaderId, parentId };
+    contents.debugger.emit("message", {}, "Page.frameNavigated", { frame });
+  };
+  const reports = () => {
+    const sent = emit.mock.calls.filter(([type]) => type === "input_activity");
+    emit.mockClear();
+    return sent.map(([, data]) => data);
+  };
+  navigate("first");
+
+  // The press that takes control belongs to the epoch that the daemon confirms.
+  key("a");
+  expect(reports()).toEqual([]);
+  await driver.drain(2, { human: true });
+  const typed = { epoch: 2, document: "first", typed: true };
+  expect(reports()).toEqual([typed]);
+
+  key("b");
+  contents.emit("before-mouse-event", event, { type: "mouseMove" });
+  contents.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(reports()).toEqual([]);
+  vi.advanceTimersByTime(1000);
+  expect(reports()).toEqual([typed]);
+  vi.advanceTimersByTime(5000);
+  expect(reports()).toEqual([]);
+
+  // A frame keeps the document. A new document starts without text and reports at once.
+  navigate("frame", "main");
+  key("c");
+  expect(reports()).toEqual([typed]);
+  key("d");
+  navigate("second");
+  key("Tab");
+  key("e");
+  expect(reports()).toEqual([
+    typed,
+    { epoch: 2, document: "second", typed: false },
+    { epoch: 2, document: "second", typed: true },
+  ]);
+
+  // Scroll alone is no use of the page, as in a streamed page.
+  navigate("third");
+  contents.emit("before-mouse-event", event, { type: "mouseWheel" });
+  vi.advanceTimersByTime(1000);
+  expect(reports()).toEqual([]);
+
+  // A move is a use of the page only while a button is down.
+  navigate("drag");
+  const move = (button: string) =>
+    contents.emit("before-mouse-event", event, { type: "mouseMove", button });
+  move("none");
+  vi.advanceTimersByTime(1000);
+  expect(reports()).toEqual([]);
+  contents.emit("before-mouse-event", event, { type: "mouseDown", button: "left" });
+  expect(reports()).toHaveLength(1);
+  vi.advanceTimersByTime(1000);
+  move("left");
+  expect(reports()).toEqual([{ epoch: 2, document: "drag", typed: false }]);
+  // The page gets no release when the system drags its link.
+  vi.advanceTimersByTime(1000);
+  move("none");
+  vi.advanceTimersByTime(1000);
+  expect(reports()).toEqual([]);
+  navigate("third");
+
+  // A shortcut is not text. An AltGr character is.
+  contents.emit("before-input-event", event, { type: "keyDown", key: "b", control: true });
+  contents.emit("before-input-event", event, {
+    type: "keyDown",
+    key: "@",
+    control: true,
+    alt: true,
+  });
+  expect(reports()).toEqual([
+    { epoch: 2, document: "third", typed: false },
+    { epoch: 2, document: "third", typed: true },
+  ]);
+
+  // A menu pastes without a key.
+  navigate("fourth");
+  contents.ipc.emit("browser:paste");
+  expect(reports()).toEqual([{ epoch: 2, document: "fourth", typed: true }]);
+
+  // The last input goes before the page detaches.
+  key("f");
+  driver.close();
+  expect(emit.mock.calls.map(([type]) => type)).toEqual(["input_activity", "detached"]);
+});
+
+describe("keys of the web shell (UT-023)", () => {
+  const none = { alt: false, control: false, meta: false, shift: false };
+  const primary = { ...none, meta: true };
+  const press = (code: string, modifiers = primary) => ({
+    ...modifiers,
+    code,
+    key: code.slice(-1).toLowerCase(),
+  });
+  const palette: BrowserChord = { ...primary, code: "KeyK", page: true };
+
+  async function shellGuest() {
+    let keymap: BrowserChord[] = [
+      { ...primary, code: "KeyT", page: false },
+      palette,
+      { ...primary, key: "l", page: false },
+    ];
+    const guest = makeGuest(vi.fn().mockResolvedValue({}), { keymap: () => keymap });
+    await guest.driver.drain(2, { human: true });
+    guest.emit.mockClear();
+    /** Answers whether the page got the key. */
+    const type = (input: ReturnType<typeof press>, rest: object = {}) => {
+      const event = { preventDefault: vi.fn() };
+      guest.contents.emit("before-input-event", event, { type: "keyDown", ...input, ...rest });
+      return event.preventDefault.mock.calls.length === 0;
+    };
+    const report = (used: boolean, { code, alt, control, meta, shift } = press("KeyK")) =>
+      guest.contents.ipc.emit(
+        "browser:key-report",
+        { senderFrame: {} },
+        { code, alt, control, meta, shift, used }
+      );
+    const shortcuts = () => {
+      const sent = guest.emit.mock.calls.filter(([name]) => name === "shortcut");
+      guest.emit.mockClear();
+      return sent.map(([, data]) => data);
+    };
+    return { ...guest, type, report, shortcuts, rebind: (next: BrowserChord[]) => (keymap = next) };
+  }
+
+  it("takes a reserved key before the page and leaves editing keys to the page", async () => {
+    const guest = await shellGuest();
+    expect(guest.type(press("KeyT"))).toBe(false);
+    expect(guest.type(press("KeyT"), { isAutoRepeat: true })).toBe(false);
+    expect(guest.type(press("KeyT"), { type: "keyUp" })).toBe(false);
+    expect(guest.shortcuts()).toEqual([press("KeyT")]);
+    // The address key is a character, so another layout can have it on another physical key.
+    expect(guest.type({ ...press("KeyP"), key: "L" })).toBe(false);
+    expect(guest.shortcuts()).toEqual([{ ...press("KeyP"), key: "L" }]);
+
+    for (const code of ["KeyA", "KeyC", "KeyV", "KeyX", "KeyZ"])
+      expect(guest.type(press(code))).toBe(true);
+    expect(guest.type(press("KeyT"), { isComposing: true })).toBe(true);
+    expect(guest.shortcuts()).toEqual([]);
+  });
+
+  it("runs a page-first key only when the page did not use it", async () => {
+    const guest = await shellGuest();
+    expect(guest.type(press("KeyK"))).toBe(true);
+    expect(guest.shortcuts()).toEqual([]);
+    guest.report(false);
+    guest.report(false);
+    expect(guest.shortcuts()).toEqual([press("KeyK")]);
+
+    guest.type(press("KeyK"));
+    guest.report(true);
+    guest.report(false);
+    expect(guest.shortcuts()).toEqual([]);
+  });
+
+  it("drops an answer that has no press, or that belongs to an earlier press", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const guest = await shellGuest();
+    guest.report(false);
+    guest.type(press("KeyK"));
+    guest.report(false, press("KeyJ"));
+    guest.type(press("KeyA", none));
+    guest.report(false);
+    guest.type(press("KeyK"));
+    guest.contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    guest.report(false);
+    guest.type(press("KeyK"));
+    vi.advanceTimersByTime(2000);
+    guest.report(false);
+    guest.type(press("KeyK"));
+    guest.driver.setAgentActive(true);
+    guest.report(false);
+    expect(guest.shortcuts()).toEqual([]);
+  });
+
+  it("uses a changed keymap for the next key", async () => {
+    const guest = await shellGuest();
+    guest.rebind([{ ...palette, page: false }]);
+    expect(guest.type(press("KeyT"))).toBe(true);
+    expect(guest.type(press("KeyK"))).toBe(false);
+    expect(guest.shortcuts()).toEqual([press("KeyK")]);
+  });
+
+  it("offers a held key to the page after the takeover", async () => {
+    const guest = await shellGuest();
+    guest.driver.setAgentActive(false);
+    expect(guest.type(press("KeyK"))).toBe(false);
+    guest.report(false);
+    expect(guest.shortcuts()).toEqual([]);
+    await guest.driver.drain(3, { human: true });
+    expect(guest.contents.sendInputEvent).toHaveBeenCalledExactlyOnceWith({
+      type: "keyDown",
+      keyCode: "k",
+      modifiers: ["meta"],
+    });
+    guest.report(false);
+    expect(guest.shortcuts()).toEqual([press("KeyK")]);
+  });
+
+  it.each([
+    { platform: "darwin", modifiers: { ...none, alt: true }, typed: "@", command: "\u00ac" },
+    {
+      platform: "linux",
+      modifiers: { ...none, alt: true, control: true },
+      typed: "@",
+      command: "l",
+    },
+  ] as const)("keeps a character typed with a modifier in the page on $platform", async row => {
+    const { platform } = process;
+    Object.defineProperty(process, "platform", { value: row.platform });
+    onTestFinished(() => {
+      Object.defineProperty(process, "platform", { value: platform });
+    });
+    const guest = await shellGuest();
+    guest.rebind([{ ...row.modifiers, code: "KeyL", page: false }]);
+    expect(guest.type({ ...press("KeyL", row.modifiers), key: row.typed })).toBe(true);
+    expect(guest.type({ ...press("KeyL", row.modifiers), key: row.command })).toBe(false);
+    expect(guest.shortcuts()).toHaveLength(1);
+  });
 });

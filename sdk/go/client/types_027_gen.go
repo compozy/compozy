@@ -7,6 +7,87 @@ import (
 	"time"
 )
 
+// SessionInputPayload is a daemon API value.
+type SessionInputPayload struct {
+	BrowserAnnotations []PromptBrowserAnnotation       `json:"browser_annotations,omitempty"`
+	HeldReason         string                          `json:"held_reason,omitempty"`
+	HeldInstanceID     string                          `json:"held_instance_id,omitempty"`
+	Held               bool                            `json:"held"`
+	Origin             *PromptOriginMeta               `json:"origin,omitzero"`
+	SyntheticKind      string                          `json:"synthetic_kind,omitempty"`
+	ID                 string                          `json:"id"`
+	SessionID          string                          `json:"session_id"`
+	OwnerKind          string                          `json:"owner_kind,omitempty"`
+	OwnerID            string                          `json:"owner_id,omitempty"`
+	MessageID          string                          `json:"message_id,omitempty"`
+	IdempotencyKey     string                          `json:"idempotency_key,omitempty"`
+	TargetTurnID       string                          `json:"target_turn_id,omitempty"`
+	Status             SessionInputStatus              `json:"status"`
+	Mode               PromptMode                      `json:"mode"`
+	Delivery           PromptDelivery                  `json:"delivery"`
+	SteerDelivery      SteerDeliveryMode               `json:"steer_delivery,omitempty"`
+	Text               string                          `json:"text"`
+	QueueGeneration    int64                           `json:"queue_generation"`
+	EnqueuedAt         time.Time                       `json:"enqueued_at"`
+	Runtime            *PromptRuntimeSelectionPayload  `json:"runtime,omitzero"`
+	SkillInvocations   []SessionSkillInvocationPayload `json:"skill_invocations,omitempty"`
+	Mentions           []SessionInputMentionPayload    `json:"mentions,omitempty"`
+	Attachments        []PromptAttachmentRef           `json:"attachments,omitempty"`
+	CoalescedWakes     int                             `json:"coalesced_wakes,omitempty"`
+}
+
+// SessionInputResponse is a daemon API value.
+type SessionInputResponse struct {
+	Input SessionInputPayload `json:"input"`
+}
+
+// SessionInputStatus is a daemon API value.
+type SessionInputStatus string
+
+// SessionInspectResponse is a daemon API value.
+type SessionInspectResponse struct {
+	SessionID    string                             `json:"session_id"`
+	Health       SessionHealthPayload               `json:"health"`
+	WakeState    *HeartbeatWakeStatePayload         `json:"wake_state,omitempty"`
+	WakeEvents   []HeartbeatWakeEventPayload        `json:"wake_events,omitempty"`
+	PolicyDigest string                             `json:"policy_digest,omitempty"`
+	ConfigDigest string                             `json:"config_digest,omitempty"`
+	Diagnostics  []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
+}
+
+// SessionInstanceSummary is a daemon API value.
+type SessionInstanceSummary struct {
+	InstanceID               string     `json:"instance_id"`
+	State                    string     `json:"state"`
+	PauseReason              string     `json:"pause_reason"`
+	ChecksEnabled            bool       `json:"checks_enabled"`
+	NextWakeAt               *time.Time `json:"next_wake_at"`
+	ActiveSchedulesCount     int64      `json:"active_schedules_count"`
+	PendingProposalsCount    int64      `json:"pending_proposals_count"`
+	PendingSkillReviewsCount int64      `json:"pending_skill_reviews_count"`
+	UnreadFailuresCount      int64      `json:"unread_failures_count"`
+	LastCheckStatus          string     `json:"last_check_status"`
+	LastCheckAt              *time.Time `json:"last_check_at"`
+	DailyBudgetExceeded      bool       `json:"daily_budget_exceeded"`
+}
+
+// SessionInteractionOutcomeResponse is a daemon API value.
+type SessionInteractionOutcomeResponse struct {
+	RequestID  string                     `json:"request_id"`
+	Kind       string                     `json:"kind"`
+	Status     string                     `json:"status"`
+	Request    *PendingInteractionPayload `json:"request,omitempty"`
+	Decision   string                     `json:"decision,omitempty"`
+	Answer     string                     `json:"answer,omitempty"`
+	ResolvedBy string                     `json:"resolved_by,omitempty"`
+	ResolvedAt *time.Time                 `json:"resolved_at,omitempty"`
+}
+
+// SessionInteractionsResponse is a daemon API value.
+type SessionInteractionsResponse struct {
+	Interactions []PendingInteractionPayload `json:"interactions"`
+}
+
 // SessionLabel is a daemon API value.
 type SessionLabel struct {
 	ID       string  `json:"id"`
@@ -361,85 +442,3 @@ type SessionPresenceResponse struct {
 
 // SessionProcessAttribution is a daemon API value.
 type SessionProcessAttribution string
-
-// SessionProcessGroupPayload is a daemon API value.
-type SessionProcessGroupPayload struct {
-	SessionID   string                      `json:"session_id"`
-	WorkspaceID string                      `json:"workspace_id"`
-	Profile     string                      `json:"profile"`
-	SessionName string                      `json:"session_name"`
-	Orphaned    bool                        `json:"orphaned"`
-	Items       []SessionProcessPayload     `json:"items"`
-	Trees       []SessionProcessTreePayload `json:"trees,omitempty"`
-}
-
-// SessionProcessKind is a daemon API value.
-type SessionProcessKind string
-
-// SessionProcessOutcome is a daemon API value.
-type SessionProcessOutcome string
-
-// SessionProcessPayload is a daemon API value.
-type SessionProcessPayload struct {
-	Attribution SessionProcessAttribution `json:"attribution"`
-	PID         int                       `json:"pid"`
-	PGID        int                       `json:"pgid"`
-	StartedAt   time.Time                 `json:"started_at"`
-	Kind        SessionProcessKind        `json:"kind"`
-	Command     string                    `json:"command"`
-	Argv0       string                    `json:"argv0"`
-	CWD         string                    `json:"cwd"`
-	Ports       []int                     `json:"ports"`
-	AgeSeconds  float64                   `json:"age_seconds"`
-	CPUPercent  *float64                  `json:"cpu_percent,omitempty"`
-	RSSKB       *int64                    `json:"rss_kb,omitempty"`
-	ParentAlive bool                      `json:"parent_alive"`
-	TerminalID  string                    `json:"terminal_id,omitempty"`
-	TreeID      string                    `json:"tree_id,omitempty"`
-}
-
-// SessionProcessPolicy is a daemon API value.
-type SessionProcessPolicy string
-
-// SessionProcessResult is a daemon API value.
-type SessionProcessResult struct {
-	PID       int                   `json:"pid"`
-	StartedAt time.Time             `json:"started_at"`
-	Outcome   SessionProcessOutcome `json:"outcome"`
-	Error     string                `json:"error,omitempty"`
-}
-
-// SessionProcessSummaryPayload is a daemon API value.
-type SessionProcessSummaryPayload struct {
-	Supported  bool  `json:"supported"`
-	Background int   `json:"background"`
-	Terminals  int   `json:"terminals"`
-	Total      int   `json:"total"`
-	Ports      []int `json:"ports"`
-	Trees      int   `json:"trees,omitempty"`
-}
-
-// SessionProcessTarget is a daemon API value.
-type SessionProcessTarget struct {
-	PID       int       `json:"pid"`
-	StartedAt time.Time `json:"started_at"`
-}
-
-// SessionProcessTreePayload is a daemon API value.
-type SessionProcessTreePayload struct {
-	ID       string                 `json:"id"`
-	Kind     SessionProcessKind     `json:"kind"`
-	Root     SessionProcessTarget   `json:"root"`
-	Lead     SessionProcessTarget   `json:"lead"`
-	Wrappers []SessionProcessTarget `json:"wrappers"`
-	Members  []SessionProcessTarget `json:"members"`
-	Ports    []int                  `json:"ports"`
-}
-
-// SessionProcessesResponse is a daemon API value.
-type SessionProcessesResponse struct {
-	Supported bool                        `json:"supported"`
-	ScannedAt time.Time                   `json:"scanned_at"`
-	Items     []SessionProcessPayload     `json:"items"`
-	Trees     []SessionProcessTreePayload `json:"trees,omitempty"`
-}

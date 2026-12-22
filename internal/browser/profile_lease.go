@@ -3,11 +3,17 @@ package browser
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 	"sync"
 	"time"
 )
+
+type pageKey struct {
+	id          string
+	incarnation uint64
+}
+
+func (t *liveTab) pageKey() pageKey { return pageKey{t.id, t.incarnation} }
 
 type ProcessKey struct{ ProfileID, BrowserProfile string }
 
@@ -25,7 +31,19 @@ type ProfileLease struct {
 	key             ProcessKey
 	generation      uint64
 	runtime         RuntimeKind
-	tabs            map[string]struct{}
+	tabs            map[pageKey]struct{}
+	closing         map[pageKey]<-chan struct{}
+	runtimeChanged  chan struct{}
+	closeChanged    chan struct{}
+}
+
+func (l *ProfileLease) tabIDsLocked() []string {
+	ids := make([]string, 0, len(l.tabs))
+	for key := range l.tabs {
+		ids = append(ids, key.id)
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func (p *ProfileLeases) For(key ProcessKey, generation uint64) (*ProfileLease, error) {
@@ -40,15 +58,33 @@ func (p *ProfileLeases) For(key ProcessKey, generation uint64) (*ProfileLease, e
 	if l := p.profiles[key]; l != nil {
 		return l, nil
 	}
-	l := &ProfileLease{key: key, generation: generation, tabs: make(map[string]struct{})}
+	l := &ProfileLease{key: key, generation: generation, tabs: make(map[pageKey]struct{})}
 	p.profiles[key] = l
 	return l, nil
+}
+
+func (p *ProfileLeases) lookup(key ProcessKey) *ProfileLease {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.profiles[key]
+}
+
+func (p *ProfileLeases) usesDesktop(key ProcessKey) bool {
+	l := p.lookup(key)
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reapFailedClosesLocked()
+	return l.runtime == RuntimeDesktop
 }
 
 func (l *ProfileLease) State() (RuntimeKind, uint64, []string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.runtime, l.generation, slices.Sorted(maps.Keys(l.tabs))
+	l.reapFailedClosesLocked()
+	return l.runtime, l.generation, l.tabIDsLocked()
 }
 
 func (l *ProfileLease) conflict() error {
@@ -62,9 +98,19 @@ func (l *ProfileLease) conflict() error {
 }
 
 // Acquire reserves the tab before launch. Release the reservation if launch fails.
-func (l *ProfileLease) Acquire(tab string, requested RuntimeKind, interactiveDesktop bool) (RuntimeKind, error) {
+func (l *ProfileLease) Acquire(tab pageKey, requested RuntimeKind, interactiveDesktop bool) (RuntimeKind, error) {
+	kind, _, err := l.tryAcquire(tab, requested, interactiveDesktop)
+	return kind, err
+}
+
+// A conflict is temporary only while every remaining driver is stopping.
+// Register the waiter under the same lock as the decision to avoid a lost wakeup.
+func (l *ProfileLease) tryAcquire(
+	tab pageKey, requested RuntimeKind, interactiveDesktop bool,
+) (RuntimeKind, <-chan struct{}, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	failed := l.reapFailedClosesLocked()
 	if requested == RuntimeAuto || requested == "" {
 		requested = l.runtime
 		if requested == "" {
@@ -74,23 +120,85 @@ func (l *ProfileLease) Acquire(tab string, requested RuntimeKind, interactiveDes
 			}
 		}
 	}
-	if tab == "" || requested != RuntimeDesktop && requested != RuntimeHeadless {
-		return "", invalidAction()
+	if tab.id == "" || tab.incarnation == 0 || requested != RuntimeDesktop && requested != RuntimeHeadless {
+		return "", nil, invalidAction()
 	}
 	if l.runtime != "" && l.runtime != requested {
-		return "", l.conflict()
+		if !failed && len(l.closing) == len(l.tabs) && l.runtimeChanged == nil {
+			l.runtimeChanged = make(chan struct{})
+		}
+		return "", l.runtimeChanged, l.conflict()
 	}
 	l.runtime = requested
 	l.tabs[tab] = struct{}{}
-	return requested, nil
+	l.notifyRuntimeWaitersLocked()
+	return requested, nil, nil
 }
 
-func (l *ProfileLease) Release(tab string) {
+// A nil channel means the driver is still closing. After a failed close only
+// process exit can release this page's reservation.
+func (l *ProfileLease) markClosing(tab pageKey, processDone <-chan struct{}) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if _, ok := l.tabs[tab]; !ok {
+		return
+	}
+	if l.closing == nil {
+		l.closing = make(map[pageKey]<-chan struct{})
+	}
+	l.closing[tab] = processDone
+	if processDone != nil {
+		l.notifyCloseWaitersLocked()
+		// A waiting open must see the conflict instead of waiting for idle process cleanup.
+		l.notifyRuntimeWaitersLocked()
+	}
+}
+
+func (l *ProfileLease) reapFailedClosesLocked() bool {
+	pending := false
+	for tab, done := range l.closing {
+		if done == nil {
+			continue
+		}
+		select {
+		case <-done:
+			l.releaseLocked(tab)
+		default:
+			pending = true
+		}
+	}
+	return pending
+}
+
+// A compatible page joined the runtime, or the last driver released it.
+func (l *ProfileLease) notifyRuntimeWaitersLocked() {
+	if l.runtimeChanged != nil {
+		close(l.runtimeChanged)
+		l.runtimeChanged = nil
+	}
+}
+
+// A clear can proceed as soon as the detached drivers stop, even if live tabs remain.
+func (l *ProfileLease) notifyCloseWaitersLocked() {
+	if l.closeChanged != nil {
+		close(l.closeChanged)
+		l.closeChanged = nil
+	}
+}
+
+func (l *ProfileLease) Release(tab pageKey) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.releaseLocked(tab)
+}
+
+func (l *ProfileLease) releaseLocked(tab pageKey) {
 	delete(l.tabs, tab)
+	delete(l.closing, tab)
+	l.notifyCloseWaitersLocked()
 	if len(l.tabs) == 0 {
 		l.runtime = ""
+		l.notifyRuntimeWaitersLocked()
 	}
 }
 
@@ -110,13 +218,14 @@ type RuntimeSwitch interface {
 
 func (l *ProfileLease) SwitchRuntime(
 	ctx context.Context,
-	tab string,
+	tab pageKey,
 	req SwitchRuntimeRequest,
 	s CookieSync,
 	op RuntimeSwitch,
 ) (result SwitchRuntimeResult, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	failed := l.reapFailedClosesLocked()
 	if _, ok := l.tabs[tab]; !ok {
 		return result, failure(ErrorCodeTabNotFound, "The tab does not belong to this browser profile.")
 	}
@@ -126,10 +235,14 @@ func (l *ProfileLease) SwitchRuntime(
 	if req.Runtime == l.runtime {
 		return SwitchRuntimeResult{Runtime: l.runtime}, nil
 	}
-	if len(l.tabs) > 1 && req.Scope != switchProfileScope {
+	if failed || len(l.tabs) > 1 && req.Scope != switchProfileScope {
 		return result, l.conflict()
 	}
-	tabs := slices.Sorted(maps.Keys(l.tabs))
+	tabs := l.tabIDsLocked()
+	// A retiring page still owns its runtime. Wait for its own release.
+	if len(slices.Compact(tabs)) != len(tabs) {
+		return result, l.conflict()
+	}
 	committed := false
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)

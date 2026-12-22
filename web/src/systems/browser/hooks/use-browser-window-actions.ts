@@ -7,6 +7,7 @@ import { toast } from "@compozy/ui";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError } from "../adapters/browser-http";
 import type { BrowserDesktopBridge } from "../lib/browser-desktop";
+import { showBrowserError } from "../lib/browser-error";
 import { browserKeys } from "../lib/query-keys";
 import { browserQueries } from "../lib/query-options";
 import type { BrowserProfileScope, BrowserScope, BrowserTab } from "../types";
@@ -20,11 +21,9 @@ interface WindowActions {
   bridge: BrowserDesktopBridge | undefined;
   editor: BrowserAnnotationEditor;
   locked: boolean;
+  /** Find works while an agent has control. */
+  passive: boolean;
   refresh: () => void;
-}
-
-function showError(error: Error) {
-  if (error.name !== "AbortError") toast.error(error.message);
 }
 
 type ClearPreview = Awaited<ReturnType<typeof browserApi.previewProfileClear>>;
@@ -137,7 +136,15 @@ async function clearBrowserData(scope: BrowserScope, profile: string) {
   toast.success(m.browser_browser_data_cleared({}, { locale: getLocale() }), { description });
 }
 
-export function useWindowActions({ props, tab, bridge, editor, locked, refresh }: WindowActions) {
+export function useWindowActions({
+  props,
+  tab,
+  bridge,
+  editor,
+  locked,
+  passive,
+  refresh,
+}: WindowActions) {
   const locale = useLocale();
 
   const client = useQueryClient();
@@ -182,7 +189,7 @@ export function useWindowActions({ props, tab, bridge, editor, locked, refresh }
       void client.invalidateQueries({ queryKey: browserKeys.journal(scope, {}) });
       void client.invalidateQueries({ queryKey: browserKeys.facets(scope) });
     },
-    onError: showError,
+    onError: showBrowserError,
   });
   const more = (action: string) => {
     if (action === "settings") props.onOpenSettings();
@@ -199,20 +206,21 @@ export function useWindowActions({ props, tab, bridge, editor, locked, refresh }
       !props.stale &&
       (!locked || tab.control.devtools)
     )
-      void bridge.toggleDevTools(id).then(refresh).catch(showError);
+      void bridge.toggleDevTools(id).then(refresh).catch(showBrowserError);
+    // An image of the page needs no control.
+    if (action === "screenshot" && !props.readOnly && !screenshot.isPending) screenshot.mutate();
+    if (action === "find" && !tab.vault_tainted && (!locked || passive)) setFind(prev => !prev);
     if (locked) return;
     if (action === "annotate") {
       setFind(false);
       setDevice(false);
       editor.start();
     }
-    if (action === "find" && !tab.vault_tainted) setFind(prev => !prev);
     if (!incognito && (action === "switch" || action === "clear")) {
       profileAction.reset();
       setConfirm(action);
     }
     if (action === "device") setDevice(prev => !prev);
-    if (action === "screenshot" && !screenshot.isPending) screenshot.mutate();
   };
   const toggleAnnotation = useEffectEvent(() => more("annotate"));
   useEffect(() => {

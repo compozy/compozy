@@ -3007,6 +3007,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
 		addBrowserAnnotationFields(t, baseline, newComponents)
+		addBrowserUXSchemas(t, baseline, newComponents)
 		addUnifiedToolCallFields(t, baseline, newComponents)
 		addTerminalActivityClose(t, baseline, newComponents)
 		addTerminalScreenModes(t, baseline)
@@ -3061,6 +3062,58 @@ func addMarketplacePluginCatalogSchemas(value any) {
 		required = append(required, "category", "category_label", "featured")
 		slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 		node["required"] = required
+	}
+}
+
+// The historical Window Manager schemas predate the Browser API.
+// Pin the new Browser fields on the current document without changing historical request requirements.
+func addBrowserUXSchemas(t *testing.T, baseline, current map[string]any) {
+	t.Helper()
+	old := nodeAt(t, baseline, "components", "schemas")
+	nodeAt(t, old, "WindowManagerOpenWindowPayload", "properties")["activate"] = map[string]any{
+		"type": "boolean", "nullable": true,
+	}
+	nodeAt(t, old, "WindowManagerWindowSpecPayload", "properties")["beside_window_id"] = map[string]any{
+		"type": "string", "nullable": true,
+	}
+	// The historical catalog stream defines the attention event inline.
+	if matched := addSchemaPropertiesBySignature(
+		nodeAt(t, baseline, "paths", "/api/sessions/catalog-stream"),
+		[]string{"session_id", "from", "to", "class", "at"},
+		0,
+		[]string{"source_session_id"},
+		map[string]any{"source_session_id": map[string]any{"type": "string"}},
+		current,
+	); matched != 1 {
+		t.Fatalf("matched %d historical session attention schemas, want 1", matched)
+	}
+	for _, addition := range []struct {
+		schema, fields string
+		required       bool
+	}{
+		{"BrowserError", "awake cause held_by limit own_tab_ids release_after_seconds scope", false},
+		{"OpenRequest", "background session_id", false},
+		{"WaitRequest", "control_available", false},
+		{"SettingsBrowserPayload", "finished_tab_timeout human_control_timeout idle_tab_timeout", false},
+		{"CloseResult", "tab", false},
+		{"LoginResult", "close_reason", false},
+		{"SaveScreenshotResult", "title url", false},
+		{"SessionAttentionEventPayload", "source_session_id", false},
+		{"TabOrigin", "creator_id session_id", false},
+		{"TabSnapshot", "attach_cause closed_at", false},
+		{"TabSnapshot", "audible group home_session_id life muted pinned position use", true},
+		{"TabPage", "agents_active audible awake catalog pending_logins total", true},
+		{"StatusResult", "asleep awake limit", true},
+		{"WaitResult", "condition", true},
+	} {
+		schema := nodeAt(t, current, addition.schema)
+		required, _ := schema["required"].([]any)
+		for field := range strings.FieldsSeq(addition.fields) {
+			nodeAt(t, schema, "properties", field)
+			if slices.Contains(required, any(field)) != addition.required {
+				t.Fatalf("%s.%s must have required=%t", addition.schema, field, addition.required)
+			}
+		}
 	}
 }
 
@@ -7368,6 +7421,8 @@ func addBrowserAndLoopHookEvents(t *testing.T, baseline map[string]any) {
 		string(hooks.HookBrowserConsoleError),
 		string(hooks.HookBrowserControlTaken),
 		string(hooks.HookBrowserLoginRequested),
+		string(hooks.HookBrowserTabOpened),
+		string(hooks.HookBrowserTabClosed),
 	}
 	loopEvents := []any{
 		string(hooks.HookLoopExecutionEnqueued),

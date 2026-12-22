@@ -15,11 +15,6 @@ type sessionDeletionCommand struct {
 
 func (sessionDeletionCommand) CommandID() CommandID { return CommandWindowNavigate }
 
-func isSessionDeletionCommand(command Command) bool {
-	_, ok := command.(sessionDeletionCommand)
-	return ok
-}
-
 // ReconcileDeletedSession retargets open windows to Sessions and clears reopenable entries for the deleted session.
 func (m *Manager) ReconcileDeletedSession(
 	ctx context.Context,

@@ -1541,6 +1541,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 	return []nativeDescriptorExpectation{
 		{id: toolspkg.ToolIDBrowserAct, risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: toolspkg.ToolIDBrowserClose, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDBrowserReopen, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDBrowserControl, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDBrowserEvaluate, risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: toolspkg.ToolIDBrowserGet, risk: toolspkg.RiskRead, readOnly: true},
@@ -4110,6 +4111,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__browser_close",
 			"compozy__browser_control",
 			"compozy__browser_open",
+			"compozy__browser_reopen",
 			"compozy__browser_request_login",
 			"compozy__browser_save_screenshot",
 			"compozy__desktop_create",
@@ -4326,6 +4328,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__automation_triggers_update":             false,
 			"compozy__browser_act":                            false,
 			"compozy__browser_close":                          false,
+			"compozy__browser_reopen":                         false,
 			"compozy__browser_control":                        false,
 			"compozy__browser_evaluate":                       false,
 			"compozy__browser_navigate":                       false,
@@ -4620,6 +4623,35 @@ func TestNativeResultClassification(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBrowserCatalog(t *testing.T) {
+	t.Parallel()
+	t.Run("Should advertise all Browser tools and the list filters", func(t *testing.T) {
+		t.Parallel()
+		descriptors := browserDescriptors()
+		if len(descriptors) != 17 {
+			t.Fatalf("Browser tool count = %d, want 17", len(descriptors))
+		}
+		for _, d := range descriptors {
+			if d.ID != toolspkg.ToolIDBrowserList {
+				continue
+			}
+			var schema struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			}
+			if err := json.Unmarshal(d.InputSchema, &schema); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"mine", "session_id", "creator_session_id", "group", "closed", "state"} {
+				if schema.Properties[name] == nil {
+					t.Fatalf("Missing browser_list filter %s", name)
+				}
+			}
+			return
+		}
+		t.Fatal("Missing browser_list")
+	})
 }
 
 // UT-015: the generated product catalog describes the live contracts.

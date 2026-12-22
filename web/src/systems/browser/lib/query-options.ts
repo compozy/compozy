@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import { BrowserApiError } from "../adapters/browser-http";
 import { browserApi as api } from "../adapters/browser-api";
 import type {
@@ -9,15 +10,32 @@ import type {
   BrowserLogFilters,
   BrowserThumbnailWidth,
 } from "../types";
+import { browserDesktopBridge } from "./browser-desktop";
+import { keepNewerTabPages } from "./query-catalog";
 import { browserKeys as keys } from "./query-keys";
 
-const recoveryInterval = 30_000;
+/** Rereads lists only while their catalog stream is down (`useBrowserCatalogStream`). */
+export const BROWSER_RECOVERY_INTERVAL_MS = 30_000;
+const recoveryInterval = BROWSER_RECOVERY_INTERVAL_MS;
 export function browserFeatureUnavailable(error: unknown) {
   return error instanceof BrowserApiError && error.status === 501;
 }
 
 function journalRecovery(query: { state: { error: unknown } }) {
   return browserFeatureUnavailable(query.state.error) ? false : recoveryInterval;
+}
+
+/** About 30 s. After that, the operator decides when to try again. */
+const appConnectAttempts = 16;
+
+/** The app connects some moments after this window loads. Before that, it cannot show a page. */
+function appConnects({ computerId }: BrowserScope, error: unknown) {
+  return (
+    error instanceof BrowserApiError &&
+    error.desktopCause === "not_connected" &&
+    !isRemoteComputerId(computerId) &&
+    Boolean(browserDesktopBridge())
+  );
 }
 
 const active = (scope: BrowserScope) => Boolean(scope.workspaceId.trim());
@@ -80,27 +98,37 @@ export const browserQueries = {
     queryOptions({
       queryKey: keys.counts(scope),
       queryFn: ({ signal }) => api.list(scope, { limit: 1 }, signal),
-      refetchInterval: recoveryInterval,
+      structuralSharing: keepNewerTabPages,
       retry: false,
       enabled: active(scope),
     }),
-  tabs: (scope: BrowserScope) =>
+  tabs: (scope: BrowserScope, home?: string) =>
     infiniteQueryOptions({
-      queryKey: keys.tabs(scope),
+      queryKey: keys.tabList(scope, home),
       queryFn: ({ signal, pageParam }) =>
-        api.list(scope, { cursor: pageParam, limit: 100 }, signal),
+        api.list(scope, { cursor: pageParam, limit: 100, session_id: home }, signal),
       initialPageParam: "",
       getNextPageParam: page => page.next_cursor || undefined,
-      refetchInterval: recoveryInterval,
+      structuralSharing: keepNewerTabPages,
       enabled: active(scope),
+    }),
+  closedTabs: (scope: BrowserScope, home: string) =>
+    queryOptions({
+      queryKey: keys.closedTabs(scope, home),
+      queryFn: ({ signal }) =>
+        api.list(scope, { closed: true, limit: 5, session_id: home }, signal),
+      structuralSharing: keepNewerTabPages,
+      // The aggregate has no list of closed tabs.
+      enabled: active(scope) && scope.workspaceId !== "global",
+      retry: false,
     }),
   tab: (scope: BrowserScope, id: string) =>
     queryOptions({
       queryKey: keys.tab(scope, id),
       queryFn: ({ signal }) => api.get(scope, id, signal),
-      refetchInterval: recoveryInterval,
       enabled: active(scope) && Boolean(id),
-      retry: false,
+      retry: (failures, error) => failures < appConnectAttempts && appConnects(scope, error),
+      retryDelay: failures => Math.min(2_000, 250 * 2 ** failures),
     }),
   clearPreview: (scope: BrowserProfileScope, id: string) =>
     queryOptions({
@@ -139,7 +167,13 @@ export const browserQueries = {
       queryKey: keys.login(scope, tab, id),
       queryFn: ({ signal }) => api.getLogin(scope, tab, id, signal),
       enabled: active(scope) && Boolean(tab && id),
-      refetchInterval: q => (q.state.data?.status === "pending" ? recoveryInterval : false),
+    }),
+  pendingLogins: (scope: BrowserScope, sessionId: string) =>
+    queryOptions({
+      queryKey: keys.pendingLogins(scope, sessionId),
+      queryFn: ({ signal }) => api.pendingLogins(scope, sessionId, signal),
+      enabled: active(scope) && Boolean(sessionId),
+      retry: false,
     }),
   journal: (scope: BrowserScope, filters: BrowserJournalFilters = {}) =>
     infiniteQueryOptions({

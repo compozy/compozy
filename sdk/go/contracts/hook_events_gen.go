@@ -99,6 +99,8 @@ const (
 	HookEventBrowserConsoleError             HookEvent = "browser.console_error"
 	HookEventBrowserControlTaken             HookEvent = "browser.control_taken"
 	HookEventBrowserLoginRequested           HookEvent = "browser.login_requested"
+	HookEventBrowserTabOpened                HookEvent = "browser.tab_opened"
+	HookEventBrowserTabClosed                HookEvent = "browser.tab_closed"
 	HookEventRemotePushSent                  HookEvent = "remote.push.sent"
 	HookEventRemotePushFailed                HookEvent = "remote.push.failed"
 	HookEventAgentInstanceProposalPicked     HookEvent = "agent.instance.proposal.picked"

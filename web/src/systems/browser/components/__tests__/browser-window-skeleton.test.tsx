@@ -1,16 +1,21 @@
 import { LocaleProvider } from "@compozy/i18n/react";
-import type { ReactNode } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useContext, useEffect, type ContextType, type ReactNode } from "react";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { toast, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 import * as api from "@/lib/api-client";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
+import { readAttachingView } from "../../lib/desktop-wake";
+import { browserQueries } from "../../lib/query-options";
 import { BrowserWindowApp } from "../browser-window-app";
 import { HeadlessBrowserSurface } from "../headless-browser-surface";
 import { BrowserPagePrompts } from "../browser-page-prompts";
+import { useBrowserRecentlyClosed } from "../../hooks/use-browser-home";
+import { useBrowserCatalogStream } from "../../hooks/use-browser-catalog-stream";
 import { useDesktopPage } from "../../hooks/use-desktop-page";
 import { promptFixtures } from "../../mocks/browser-window-fixtures";
+import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 import { BrowserTabDrawer } from "../browser-tab-drawer";
 import userEvent from "@testing-library/user-event";
@@ -18,19 +23,29 @@ import type { BrowserWindowAppProps, BrowserTab } from "../../types";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import {
   BrowserPageContext,
+  dispatchPageEvent,
   useBrowserPageEvents,
   useBrowserPageInbox,
 } from "../../hooks/use-browser-page-events";
+import { useBrowserOpenPage } from "../../hooks/use-browser-open-page";
+import type { BrowserPageStream } from "../../hooks/use-browser-passive-actions";
+import { browserClientId } from "../../lib/browser-client-id";
+import type { BrowserWireEvent } from "../../lib/browser-wire-client";
+import { browserDownloadsStore } from "../../stores/browser-downloads-store";
+import { browserTabKey, browserTabViewStore } from "../../stores/browser-tab-view-store";
 import { BrowserInfobar } from "../browser-infobar";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { browserDesktopBridge, type BrowserDesktopBridge } from "../../lib/browser-desktop";
 import { BrowserWindowSkeleton } from "../browser-window-skeleton";
 import { BrowserViewportState } from "../browser-viewport-state";
 
 beforeEach(() => {
-  vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
+  vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
 });
 afterEach(() => {
+  shownPage.stream = undefined;
+  browserDownloadsStore.trigger.scopeEvicted();
+  browserTabViewStore.trigger.scopeEvicted();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -54,8 +69,23 @@ describe("Browser window integration", () => {
   });
 });
 
+const shownPage = vi.hoisted(
+  (): { stream?: BrowserPageStream; events?: ContextType<typeof BrowserPageContext> } => ({})
+);
+/** Stands for the surface of the page, which gives its stream to the window. */
+function usePageStream() {
+  const events = useContext(BrowserPageContext);
+  const connect = events?.connect;
+  useEffect(() => {
+    shownPage.events = events;
+  }, [events]);
+  useEffect(() => {
+    connect?.(shownPage.stream);
+    return () => connect?.(undefined);
+  }, [connect]);
+}
 vi.mock("../electron-browser-host", () => ({
-  ElectronBrowserHost: ({
+  ElectronBrowserHost: function PageStandIn({
     interactive,
     readOnly,
     onFirstPress,
@@ -65,18 +95,21 @@ vi.mock("../electron-browser-host", () => ({
     readOnly: boolean;
     onFirstPress: () => Promise<boolean>;
     onPopup: (url: string) => void;
-  }) => (
-    <canvas
-      aria-label="Page"
-      tabIndex={0}
-      data-interactive={interactive}
-      data-read-only={readOnly}
-      onPointerDown={() => {
-        if (interactive) void onFirstPress();
-      }}
-      onDoubleClick={() => onPopup("https://payment.example/start")}
-    />
-  ),
+  }) {
+    usePageStream();
+    return (
+      <canvas
+        aria-label="Page"
+        tabIndex={0}
+        data-interactive={interactive}
+        data-read-only={readOnly}
+        onPointerDown={() => {
+          if (interactive) void onFirstPress();
+        }}
+        onDoubleClick={() => onPopup("https://payment.example/start")}
+      />
+    );
+  },
 }));
 const app: BrowserWindowAppProps = {
   workspaceId: "workspace",
@@ -89,7 +122,7 @@ const app: BrowserWindowAppProps = {
   onOpenVault: vi.fn(),
   onOpenStart: vi.fn(),
 };
-const tab: BrowserTab = {
+const tab = browserTabFixture({
   tab_id: "brw_1",
   browser_profile: "default",
   control: {
@@ -106,7 +139,7 @@ const tab: BrowserTab = {
   url: "https://shop.example",
   vault_tainted: false,
   runtime: "headless",
-};
+});
 it("retains the surface after a failed refresh and removes it when access expires", async () => {
   const client = new QueryClient();
   const queryKey = browserKeys.tab(app, tab.tab_id);
@@ -156,6 +189,8 @@ it.each([
   ["closed_by_page", null],
   ["navigation_blocked", "The browser blocked this popup."],
   ["loop_ended", "This tab closed when its Loop finished."],
+  ["session_archived", "This tab closed when its session was archived."],
+  ["session_deleted", "Its session was archived or deleted. The address is still in the journal."],
 ] as const)("handles the close reason %s from the tab request", async (reason, description) => {
   const onClose = vi.fn();
   const request = vi
@@ -181,6 +216,58 @@ it.each([
   expect(request).toHaveBeenCalledOnce();
 });
 
+function ClosedPages() {
+  const closed = useBrowserRecentlyClosed(app, "");
+  return (
+    <ul aria-label="Closed pages">
+      {closed.map(page => (
+        <li key={page.tab_id}>{page.title}</li>
+      ))}
+    </ul>
+  );
+}
+
+it("shows the page again after Reopen and takes it off the closed tabs", async () => {
+  const user = userEvent.setup();
+  let open = false;
+  const closedTab: BrowserTab = { ...tab, closed_at: "2026-12-22T04:00:00Z" };
+  vi.mocked(browserApi.list).mockImplementation(async (_scope, filters) => {
+    if (filters?.closed) return browserTabPageFixture(open ? [] : [closedTab]);
+    return browserTabPageFixture(open ? [tab] : []);
+  });
+  const get = vi.spyOn(browserApi, "get").mockImplementation(async () => {
+    if (open) return tab;
+    throw new BrowserApiError(
+      "Tab not found.",
+      404,
+      "browser_tab_not_found",
+      undefined,
+      "loop_ended"
+    );
+  });
+  const reopen = vi.spyOn(browserApi, "reopenTab").mockImplementation(async () => {
+    open = true;
+    return tab;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <BrowserWindowApp {...app} />
+      <ClosedPages />
+    </QueryClientProvider>
+  );
+  await user.click(await screen.findByRole("button", { name: "Reopen" }));
+  await screen.findByLabelText("Page");
+  await waitFor(() =>
+    expect(screen.getByRole("list", { name: "Closed pages" })).toBeEmptyDOMElement()
+  );
+  expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
+  expect(reopen).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    tab.tab_id
+  );
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
 function WindowToolbar() {
   return useTopbarSlotValue()?.toolbar ?? null;
 }
@@ -192,18 +279,25 @@ function WindowTabLabel() {
 it("keeps a protected dormant tab private and inactive in a read-only window", async () => {
   const client = new QueryClient();
   const saved: BrowserTab = { ...tab, state: "dormant", runtime: "auto", vault_tainted: true };
-  vi.mocked(browserApi.list).mockResolvedValue({ tabs: [saved], next_cursor: "" });
+  vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([saved]));
   const get = vi.spyOn(browserApi, "get");
   const view = (focused: boolean) => (
     <QueryClientProvider client={client}>
       <TopbarSlotProvider>
         <WindowTabLabel />
-        <BrowserWindowApp {...app} readOnly focused={focused} visible />
+        <BrowserWindowApp
+          {...app}
+          windowTitle="Browser · Build"
+          readOnly
+          focused={focused}
+          visible
+        />
       </TopbarSlotProvider>
     </QueryClientProvider>
   );
   const { rerender } = render(view(false));
-  await screen.findByText("Dormant · Browser");
+  await screen.findByText("This tab is asleep");
+  expect(screen.getByText("Browser · Build")).toBeInTheDocument();
   rerender(view(true));
   expect(screen.queryByText(/Shop/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
@@ -217,7 +311,7 @@ it("resumes the focused foreground tab once on a cold restore", async () => {
     state: "dormant",
     origin: { creator_kind: "human", background: false },
   };
-  vi.mocked(browserApi.list).mockResolvedValue({ tabs: [saved], next_cursor: "" });
+  vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([saved]));
   const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...tab, state: "ready" });
   const open = vi.spyOn(browserApi, "open");
   render(
@@ -237,7 +331,7 @@ it("resumes the focused foreground tab once on a cold restore", async () => {
 it.each(["Retry", "refocus"])("keeps a failed resume inactive until %s", async action => {
   const client = new QueryClient();
   const saved: BrowserTab = { ...tab, state: "dormant" };
-  vi.mocked(browserApi.list).mockResolvedValue({ tabs: [saved], next_cursor: "" });
+  vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([saved]));
   const resume = createDeferred<BrowserTab>();
   const get = vi
     .spyOn(browserApi, "get")
@@ -252,8 +346,8 @@ it.each(["Retry", "refocus"])("keeps a failed resume inactive until %s", async a
   await waitFor(() => expect(get).toHaveBeenCalledOnce());
   // The sibling window's list omits this tab until the daemon finishes restoring it.
   act(() => {
-    client.setQueryData(browserKeys.tabs(app), {
-      pages: [{ tabs: [], next_cursor: "" }],
+    client.setQueryData(browserKeys.tabList(app), {
+      pages: [browserTabPageFixture()],
       pageParams: [""],
     });
   });
@@ -274,51 +368,213 @@ it.each(["Retry", "refocus"])("keeps a failed resume inactive until %s", async a
   expect(get).toHaveBeenCalledTimes(2);
 });
 
-it.each(["Reopen", "tab selection"])(
-  "restores a dormant background page with the same ID only after %s",
-  async action => {
-    const client = new QueryClient();
-    const saved: BrowserTab = {
-      ...tab,
-      state: "dormant",
-      runtime: "auto",
-      origin: { creator_kind: "agent", background: true },
-      viewer: { can_close: true, can_drive: false, driving: false },
-    };
-    vi.mocked(browserApi.list).mockImplementation(async (_scope, filters) =>
-      filters?.cursor
-        ? { tabs: [saved], next_cursor: "" }
-        : { tabs: [{ ...tab, tab_id: "brw_0" }], next_cursor: "brw_0" }
+it.each([
+  ["selected", "ready"],
+  ["selected", "failed"],
+  ["restored", "ready"],
+  ["restored", "failed"],
+  ["late", "ready"],
+  ["late", "failed"],
+])("mounts a %s page of the desktop app before its wake is %s", async (start, outcome) => {
+  const opens = new Set<(data: Record<string, unknown>) => void>();
+  const on = vi.fn<BrowserDesktopBridge["on"]>((event, handler) => {
+    if (event === "open_tab") opens.add(handler);
+    return () => void opens.delete(handler);
+  });
+  vi.stubGlobal("compozyShell", { browser: { on } });
+  const saved: BrowserTab = { ...tab, state: "dormant", runtime: "desktop" };
+  vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([saved]));
+  // The daemon ends the first read only after the window mounts the page.
+  const wake = createDeferred<BrowserTab>();
+  const get = vi
+    .spyOn(browserApi, "get")
+    .mockReturnValueOnce(wake.promise)
+    .mockResolvedValueOnce({ ...saved, state: "attaching" });
+  const client = new QueryClient();
+  // The strip starts the wake when the operator selects the page.
+  if (start !== "restored") void client.prefetchQuery(browserQueries.tab(app, saved.tab_id));
+  // The app asked for the page before its window mounted, and the shell read the view.
+  if (start === "late") await readAttachingView(client, app, saved.tab_id);
+  render(
+    <QueryClientProvider client={client}>
+      <BrowserWindowApp {...app} focused visible />
+    </QueryClientProvider>
+  );
+  const open = (tab_id: string) =>
+    act(() => {
+      for (const handler of opens) handler({ tab_id });
+    });
+  if (start !== "late") {
+    await waitFor(() => expect(get).toHaveBeenCalledOnce());
+    open("brw_other");
+    expect(get).toHaveBeenCalledOnce();
+    expect(screen.queryByLabelText("Page")).toBeNull();
+    open(saved.tab_id);
+  }
+  expect(await screen.findByLabelText("Page")).toHaveAttribute("data-interactive", "false");
+  // The daemon lists the page as asleep until its wake ends.
+  await act(async () => {
+    const pages = { pages: [browserTabPageFixture([saved])], pageParams: [""] };
+    const view = client.getQueryState(browserKeys.tab(app, saved.tab_id));
+    const updatedAt = (view?.dataUpdatedAt ?? 0) + 1;
+    client.setQueryData(browserKeys.tabList(app), pages, { updatedAt });
+    // Query observers render in the next timer task.
+    await new Promise(resolve => setTimeout(resolve));
+  });
+  expect(screen.getByLabelText("Page")).toHaveAttribute("data-interactive", "false");
+  if (outcome === "ready") {
+    wake.resolve({ ...saved, state: "ready" });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Page")).toHaveAttribute("data-interactive", "true")
     );
-    const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...tab, state: "ready" });
-    const open = vi.spyOn(browserApi, "open");
-    const view = (focused: boolean) => (
+    expect(get).toHaveBeenCalledTimes(2);
+  } else {
+    wake.reject(new Error("Offline"));
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(screen.queryByLabelText("Page")).toBeNull();
+    expect(get).toHaveBeenCalledTimes(2);
+
+    // The old view mounts the page at once, and the page then attaches by itself.
+    const again = createDeferred<BrowserTab>();
+    get.mockReturnValueOnce(again.promise);
+    await userEvent.click(retry);
+    expect(await screen.findByLabelText("Page")).toHaveAttribute("data-interactive", "false");
+    again.resolve({ ...saved, state: "ready" });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Page")).toHaveAttribute("data-interactive", "true")
+    );
+    expect(get).toHaveBeenCalledTimes(3);
+  }
+});
+
+it.each(["ready", "failed"])(
+  "keeps the wake of a page that an event names until it is %s",
+  async outcome => {
+    vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+    const saved: BrowserTab = { ...tab, state: "dormant", runtime: "desktop" };
+    vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([saved]));
+    const wake = createDeferred<BrowserTab>();
+    const get = vi
+      .spyOn(browserApi, "get")
+      .mockReturnValueOnce(wake.promise)
+      .mockResolvedValueOnce({ ...saved, state: "attaching" })
+      .mockResolvedValue({ ...saved, state: "ready", position: 7 });
+    const client = new QueryClient();
+    void client.prefetchQuery(browserQueries.tab(app, saved.tab_id));
+    await readAttachingView(client, app, saved.tab_id);
+    const source = new EventTarget();
+    const eventSourceFactory = () =>
+      Object.assign(source, { close: () => {}, onmessage: null, onerror: null, onopen: null });
+    function LiveWindow() {
+      useBrowserCatalogStream(app, { eventSourceFactory });
+      return <BrowserWindowApp {...app} focused visible />;
+    }
+    render(
       <QueryClientProvider client={client}>
-        <TopbarSlotProvider>
-          <WindowTabLabel />
-          <BrowserWindowApp {...app} focused={focused} visible />
-        </TopbarSlotProvider>
+        <LiveWindow />
       </QueryClientProvider>
     );
-    const { rerender } = render(view(false));
-    const reopen = await screen.findByRole("button", { name: "Reopen" });
-    expect(screen.getByRole("status")).toHaveTextContent("Dormant");
-    expect(screen.getByText("Dormant · Shop")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Page")).toBeNull();
-    expect(get).not.toHaveBeenCalled();
-    if (action === "Reopen") await userEvent.click(reopen);
-    else rerender(view(true));
     await screen.findByLabelText("Page");
-    expect(screen.queryByText("Dormant · Shop")).toBeNull();
-    expect(browserApi.list).toHaveBeenCalledTimes(2);
-    expect(get).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ workspaceId: app.workspaceId }),
-      tab.tab_id,
-      expect.any(AbortSignal)
-    );
-    expect(open).not.toHaveBeenCalled();
+
+    // The operator moves another page of the group while this one wakes.
+    const data = JSON.stringify({
+      catalog: { epoch: "one", seq: 1 },
+      kind: "upserted",
+      workspace_id: app.workspaceId,
+      profile_id: "p_default",
+      tab_id: saved.tab_id,
+      home_session_id: "",
+    });
+    await act(async () => {
+      source.dispatchEvent(new MessageEvent("browser_catalog_changed", { data }));
+    });
+    expect(get).toHaveBeenCalledTimes(2);
+    if (outcome === "ready") {
+      wake.resolve({ ...saved, state: "ready", position: 1 });
+      // The answer of the wake can be older than the event, so the page is read one more time.
+      const detail = browserKeys.tab(app, saved.tab_id);
+      await waitFor(() =>
+        expect(client.getQueryData<BrowserTab>(detail)).toMatchObject({
+          state: "ready",
+          position: 7,
+        })
+      );
+      expect(get).toHaveBeenCalledTimes(3);
+    } else {
+      wake.reject(new Error("Offline"));
+      expect(await screen.findByRole("button", { name: "Retry" })).toBeVisible();
+      // Another read would wake the page again without the operator.
+      expect(get).toHaveBeenCalledTimes(2);
+    }
   }
 );
+
+it("keeps a background page asleep while its window is hidden and wakes the same page when it shows", async () => {
+  const client = new QueryClient();
+  const saved: BrowserTab = {
+    ...tab,
+    state: "dormant",
+    runtime: "auto",
+    origin: { creator_kind: "agent", background: true },
+    viewer: { can_close: true, can_drive: false, driving: false },
+  };
+  vi.mocked(browserApi.list).mockImplementation(async (_scope, filters) =>
+    filters?.cursor
+      ? browserTabPageFixture([saved])
+      : browserTabPageFixture([{ ...tab, tab_id: "brw_0" }], { next_cursor: "brw_0" })
+  );
+  const wake = createDeferred<BrowserTab>();
+  const get = vi.spyOn(browserApi, "get").mockReturnValue(wake.promise);
+  const open = vi.spyOn(browserApi, "open");
+  const view = (visible: boolean) => (
+    <QueryClientProvider client={client}>
+      <TopbarSlotProvider>
+        <WindowTabLabel />
+        <BrowserWindowApp
+          {...app}
+          windowTitle="Browser · Build"
+          focused={false}
+          visible={visible}
+        />
+      </TopbarSlotProvider>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(false));
+  await screen.findByText("This tab is asleep");
+  expect(screen.getByText("Browser · Build")).toBeInTheDocument();
+  expect(get).not.toHaveBeenCalled();
+  rerender(view(true));
+  await screen.findByRole("status", { name: "Loading page" });
+  expect(screen.queryByText("This tab is asleep")).toBeNull();
+  await act(async () => wake.resolve({ ...tab, state: "ready" }));
+  await screen.findByLabelText("Page");
+  expect(screen.getByText("Browser · Build")).toBeInTheDocument();
+  expect(get).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    tab.tab_id,
+    expect.any(AbortSignal)
+  );
+  expect(open).not.toHaveBeenCalled();
+});
+
+it("reads a changed page again only when its window shows, because a read wakes a sleeping page", async () => {
+  const client = new QueryClient();
+  const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...tab, state: "ready" });
+  const view = (visible: boolean) => (
+    <QueryClientProvider client={client}>
+      <BrowserWindowApp {...app} focused={visible} visible={visible} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(true));
+  await screen.findByLabelText("Page");
+  rerender(view(false));
+  get.mockClear();
+  await act(() => client.invalidateQueries({ queryKey: browserKeys.tab(app, tab.tab_id) }));
+  expect(screen.getByLabelText("Page")).toBeInTheDocument();
+  expect(get).not.toHaveBeenCalled();
+  rerender(view(true));
+  await waitFor(() => expect(get).toHaveBeenCalledOnce());
+});
 
 it("routes address, find and close shortcuts only to the focused visible window", async () => {
   const client = new QueryClient();
@@ -335,7 +591,7 @@ it("routes address, find and close shortcuts only to the focused visible window"
     </QueryClientProvider>
   );
   const { rerender } = render(windowView(false, true));
-  const address = await screen.findByRole("textbox", { name: "Address" });
+  const address = await screen.findByRole("combobox", { name: "Address" });
   const command = (key: string) => fireEvent.keyDown(window, { key, metaKey: true });
   command("l");
   expect(address).not.toHaveFocus();
@@ -454,7 +710,7 @@ it("follows new console messages beyond the first page and returns to the previo
   await screen.findByText("Event 100");
 });
 
-function displayTab(current: BrowserTab) {
+function displayTab(current: BrowserTab, visible = true) {
   const client = new QueryClient();
   vi.spyOn(browserApi, "get").mockResolvedValue(current);
   return render(
@@ -462,7 +718,7 @@ function displayTab(current: BrowserTab) {
       <TopbarSlotProvider>
         <WindowTabLabel />
         <WindowToolbar />
-        <BrowserWindowApp {...app} focused visible />
+        <BrowserWindowApp {...app} windowTitle="Browser · Build" focused visible={visible} />
       </TopbarSlotProvider>
     </QueryClientProvider>
   );
@@ -530,7 +786,7 @@ it("focuses the page when Take control succeeds", async () => {
   expect(request).not.toHaveBeenCalled();
   vi.mocked(browserApi.get).mockResolvedValue({ ...tab, control });
   await userEvent.click(take);
-  await screen.findByRole("button", { name: "Hand back" });
+  await screen.findByRole("button", { name: "Return to agent" });
   expect(request).toHaveBeenCalledOnce();
   expect(page).toHaveAttribute("data-interactive", "true");
   expect(page).toHaveFocus();
@@ -560,7 +816,7 @@ it("names the sign-in requester separately from the driver with the annotation p
   await screen.findByText("Test checkout needs you to sign in to shop.example");
 });
 
-it("confirms a streamed takeover before enabling Hand back without a second take", async () => {
+it("confirms a streamed takeover before enabling Return to agent without a second take", async () => {
   const client = new QueryClient();
   const agentTab = {
     ...tab,
@@ -581,20 +837,27 @@ it("confirms a streamed takeover before enabling Hand back without a second take
     </QueryClientProvider>
   );
   await screen.findByRole("button", { name: "Take control" });
-  expect(screen.getByText("Review changes is driving")).toBeInTheDocument();
+  expect(screen.getByText("Review changes uses this page.")).toBeInTheDocument();
   act(() => {
     client.setQueryData(browserKeys.tab(app, tab.tab_id), { ...agentTab, control });
   });
   await screen.findByText("Transferring control…");
-  expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull();
-  snapshot.resolve({ ...agentTab, control, viewer: { ...agentTab.viewer, driving: true } });
-  expect(await screen.findByRole("button", { name: "Hand back" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Return to agent" })).toBeNull();
+  snapshot.resolve({
+    ...agentTab,
+    control,
+    viewer: { ...agentTab.viewer, driving: true },
+    use: { waiting: [{ session_id: "review", label: "" }] },
+  });
+  expect(await screen.findByRole("button", { name: "Return to agent" })).toBeEnabled();
   rerender(
     <QueryClientProvider client={client}>
       <BrowserWindowApp {...app} tabSessions={[]} />
     </QueryClientProvider>
   );
-  expect(screen.getByText("You are driving. Review changes is paused.")).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "You have control. Review changes is waiting."
+  );
   expect(get).toHaveBeenCalledTimes(2);
   expect(take).not.toHaveBeenCalled();
 });
@@ -607,7 +870,7 @@ it("resolves view-only access before mounting the surface", async () => {
   expect(page).toHaveAttribute("data-interactive", "false");
   fireEvent.pointerDown(page);
   expect(request).not.toHaveBeenCalled();
-  expect(screen.getByText("View only")).toBeInTheDocument();
+  expect(screen.getByText("You can view this page only.")).toBeInTheDocument();
 });
 it.each(["human:operator", "unclaimed"])(
   "keeps the native host while DevTools suspends input for %s",
@@ -636,7 +899,7 @@ it("releases an operator tab from More without showing the agent strip", async (
   });
   displayTab(tab);
   await screen.findByLabelText("Page");
-  expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Return to agent" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "More" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: "Release control" }));
   expect(control).toHaveBeenCalledExactlyOnceWith(
@@ -645,23 +908,38 @@ it("releases an operator tab from More without showing the agent strip", async (
     { action: "release" }
   );
 });
-it("keeps a native tab quiet when it shares a profile with other native tabs", async () => {
+it.each([
+  ["desktop", "profile_lease"],
+  ["headless", "profile_lease"],
+  ["headless", "unattended"],
+] as const)("keeps a %s tab quiet when its runtime reason is %s", async (runtime, reason) => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
-  displayTab({ ...tab, runtime: "desktop", runtime_reason: "profile_lease" });
+  displayTab({ ...tab, runtime, runtime_reason: reason });
   await screen.findByLabelText("Page");
-  expect(screen.queryByText(/streamed browser/i)).toBeNull();
   expect(screen.queryByRole("button", { name: "Use this computer" })).toBeNull();
 });
 
-it("explains a streamed profile and confirms the switch before moving any tabs", async () => {
+it("names the agents' profile without a profile list and never offers this computer", async () => {
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+  const profiles = vi.spyOn(browserApi, "profiles");
+  displayTab({ ...tab, browser_profile: "compozy_agents", runtime_reason: "attach_failed" });
+  await screen.findByLabelText("Page");
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  const menu = await screen.findByRole("menu");
+  expect(menu).toHaveTextContent("Agents");
+  expect(menu).toHaveTextContent("Clear cookies and cache");
+  expect(screen.queryByText("Use this computer")).toBeNull();
+  expect(profiles).not.toHaveBeenCalled();
+});
+
+it("explains a streamed tab and confirms the switch before moving any tabs", async () => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
   const change = vi.spyOn(browserApi, "runtime");
-  vi.mocked(browserApi.list).mockResolvedValue({
-    next_cursor: "",
-    tabs: [tab, { ...tab, tab_id: "brw_2" }],
-  });
-  displayTab({ ...tab, runtime_reason: "profile_lease" });
-  await screen.findByText(/shares the streamed browser/);
+  vi.mocked(browserApi.list).mockResolvedValue(
+    browserTabPageFixture([tab, { ...tab, tab_id: "brw_2" }])
+  );
+  displayTab({ ...tab, runtime_reason: "desktop_unavailable" });
+  await screen.findByText(/desktop app was unavailable/);
   await userEvent.click(screen.getByRole("button", { name: "Use this computer" }));
   await screen.findByText(/reloads 2 tabs in Default/);
   expect(
@@ -673,7 +951,7 @@ it("explains a streamed profile and confirms the switch before moving any tabs",
   expect(change).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await userEvent.click(await screen.findByRole("button", { name: "Dismiss notice" }));
-  expect(screen.queryByText(/shares the streamed browser/)).toBeNull();
+  expect(screen.queryByText(/desktop app was unavailable/)).toBeNull();
   expect(change).not.toHaveBeenCalled();
 });
 
@@ -715,10 +993,10 @@ it.each([
     });
     const retry = await screen.findByRole("button", { name: "Retry" });
     const failedAddress = "https://shop.example/order";
-    expect(screen.getByRole("textbox", { name: "Address" })).toHaveValue(
+    expect(screen.getByRole("combobox", { name: "Address" })).toHaveValue(
       retry_url ?? failedAddress
     );
-    expect(screen.getByText(failedAddress)).toBeInTheDocument();
+    expect(screen.getByText("Browser · Build")).toBeInTheDocument();
     await userEvent.click(retry);
     expect(navigate).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ workspaceId: app.workspaceId }),
@@ -945,6 +1223,90 @@ it("translates the desktop attachment failure without requesting a new guest", a
   }
 });
 
+it("attaches a page again when it wakes in the window that kept its place", async () => {
+  const on = vi.fn<BrowserDesktopBridge["on"]>().mockReturnValue(vi.fn());
+  const bridge: BrowserDesktopBridge = {
+    authorize: vi.fn().mockResolvedValue({ src: "about:blank#page", partition: "persist:page" }),
+    setDisplay: vi.fn(),
+    showDownload: vi.fn(),
+    toggleDevTools: vi.fn(),
+    pick: vi.fn(),
+    on,
+  };
+  function NativePage() {
+    const { host } = useDesktopPage({
+      scope: app,
+      tab: { ...tab, runtime: "desktop" },
+      bridge,
+      visible: false,
+      interactive: true,
+      readOnly: false,
+      agentName: "Review",
+      onPopup: vi.fn(),
+    });
+    return <div hidden ref={host} />;
+  }
+  const { unmount } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <NativePage />
+    </QueryClientProvider>
+  );
+  const stage = () => document.querySelector(`[data-browser-guest="${tab.tab_id}"]`);
+  const notice = (name: string) =>
+    act(() => on.mock.calls.find(([event]) => event === name)?.[1]({ tab_id: tab.tab_id }));
+  await waitFor(() => expect(stage()?.querySelector("webview")).not.toBeNull());
+  notice("release");
+  expect(stage()?.querySelector("webview")).toBeNull();
+  notice("open_tab");
+  await waitFor(() => expect(stage()?.querySelector("webview")).not.toBeNull());
+  expect(bridge.authorize).toHaveBeenCalledTimes(2);
+  notice("release");
+  unmount();
+  expect(stage()).toBeNull();
+});
+
+it("waits for the desktop app to connect, and gives the operator their own text", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+    const refuse = (cause: string) =>
+      Response.json(
+        {
+          error: {
+            code: "browser_desktop_unavailable",
+            message: "Open the URL without browser_profile.",
+            cause,
+          },
+        },
+        { status: 409 }
+      );
+    const request = vi
+      .spyOn(api, "daemonFetch")
+      .mockImplementationOnce(async () => refuse("not_connected"))
+      .mockImplementationOnce(async () => refuse("not_connected"))
+      .mockImplementation(async () => refuse("attach_failed"));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BrowserWindowApp {...app} />
+      </QueryClientProvider>
+    );
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(request).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Tab unavailable")).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("Tab unavailable")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The desktop app could not show this page. Make sure that the app is connected, then try again."
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/browser_profile/)).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("waits for Show here when another window shows the same headless tab", async () => {
   vi.useFakeTimers();
   try {
@@ -967,7 +1329,7 @@ it("waits for Show here when another window shows the same headless tab", async 
       </QueryClientProvider>
     );
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByRole("status")).toHaveTextContent("Shown in another window");
+    expect(screen.getByRole("status")).toHaveTextContent("This page is in another window");
     expect(screen.getByLabelText("Browser page")).toHaveAttribute("tabindex", "-1");
     fireEvent.focus(window);
     await act(() => vi.advanceTimersByTimeAsync(30000));
@@ -985,6 +1347,220 @@ it("waits for Show here when another window shows the same headless tab", async 
   } finally {
     vi.useRealTimers();
   }
+});
+function QueriedPage() {
+  const { data } = useQuery({ ...browserQueries.tab(app, tab.tab_id), staleTime: Infinity });
+  return data ? (
+    <HeadlessBrowserSurface
+      scope={app}
+      tab={data}
+      agentName="Review"
+      interactive
+      readOnly={false}
+      onPopup={vi.fn()}
+    />
+  ) : null;
+}
+/** A free page on a live stream, with the tab query that the window reads. */
+async function showFreePage() {
+  const free = browserTabFixture({
+    ...tab,
+    control: { ...tab.control, owner: "unclaimed", epoch: 1 },
+    viewer: { can_close: true, can_drive: true, driving: false },
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 800, 600)
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    drawImage: vi.fn(),
+  } as unknown as null);
+  vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ close: vi.fn() }));
+  vi.spyOn(browserApi, "attachTicket").mockResolvedValue({
+    mode: "operate",
+    ticket: "once",
+    expires_at: "2026-12-19T02:00:00Z",
+  });
+  const get = vi.spyOn(browserApi, "get").mockResolvedValue(free);
+  const opened = createDeferred<PageSocket>();
+  const sockets: PageSocket[] = [];
+  class PageSocket {
+    static OPEN = 1;
+    readyState = 1;
+    bufferedAmount = 0;
+    sent: { type: string; action?: string; css_height?: number }[] = [];
+    onopen?: () => void;
+    onmessage?: (event: { data: unknown }) => void;
+    onclose?: (event: { reason: string }) => void;
+    close = vi.fn();
+    constructor() {
+      sockets.push(this);
+      opened.resolve(this);
+    }
+    send(raw: string) {
+      this.sent.push(JSON.parse(raw));
+    }
+  }
+  vi.stubGlobal("WebSocket", PageSocket);
+  const client = new QueryClient();
+  client.setQueryData(browserKeys.tab(app, tab.tab_id), free);
+  render(
+    <QueryClientProvider client={client}>
+      <QueriedPage />
+    </QueryClientProvider>
+  );
+  const socket = await opened.promise;
+  const canvas = screen.getByLabelText("Browser page");
+  Object.defineProperty(canvas, "setPointerCapture", { value: vi.fn() });
+  act(() => {
+    socket.onopen?.();
+    const features = ["display", "resize_keys"];
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "control", ...free.control, driving: false, features }),
+    });
+    socket.onmessage?.({ data: new ArrayBuffer(8) });
+  });
+  await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
+  const receive = (event: object) =>
+    act(async () => {
+      socket.onmessage?.({ data: JSON.stringify(event) });
+      // Query observers render in the next timer task.
+      await new Promise(resolve => setTimeout(resolve));
+    });
+  const control = (event: { owner: string; epoch: number; driving?: boolean }) =>
+    receive({ type: "control", ...tab.control, ...event });
+  const input = () =>
+    socket.sent.flatMap(({ type, action }) => (type === "mouse" || type === "key" ? [action] : []));
+  return { free, client, get, canvas, socket, sockets, receive, control, input };
+}
+function pressPage(canvas: HTMLElement) {
+  fireEvent.pointerDown(canvas, { button: 0, buttons: 1, pointerType: "mouse", pointerId: 1 });
+  fireEvent.mouseDown(canvas, { button: 0, buttons: 1, detail: 1 });
+}
+it("explains a copy that is too large and keeps the page interactive", async () => {
+  const notice = vi.spyOn(toast, "error").mockReturnValue("copy");
+  const { canvas, receive } = await showFreePage();
+  await receive({ type: "error", code: "browser_result_too_large", message: "Daemon text" });
+  expect(notice).toHaveBeenCalledExactlyOnceWith("Select up to 64 KiB of text to copy.");
+  expect(canvas).toHaveAttribute("tabindex", "0");
+});
+it("keeps the first drag and the next keys of the press that takes a free page", async () => {
+  const { get, canvas, control, input } = await showFreePage();
+  pressPage(canvas);
+  await control({ owner: "human:operator", epoch: 2, driving: true });
+  expect(canvas).toHaveAttribute("tabindex", "0");
+  fireEvent.pointerMove(canvas, { buttons: 1, clientX: 60, pointerId: 1 });
+  fireEvent.pointerUp(canvas, { button: 0, buttons: 0, clientX: 60, pointerId: 1 });
+  fireEvent.keyDown(screen.getByLabelText("Browser keyboard input"), { key: "a", code: "KeyA" });
+  expect(input()).toEqual(["mousePressed", "mouseMoved", "mouseReleased", "keyDown"]);
+  expect(get).not.toHaveBeenCalled();
+  // Another view of the same operator took the page.
+  await control({ owner: "human:operator", epoch: 3, driving: false });
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+});
+it("keeps the keyboard on the page during a size change, until the page changes", async () => {
+  const { canvas, socket, receive, control, input } = await showFreePage();
+  const proxy = screen.getByLabelText("Browser keyboard input");
+  const type = (key: string) => {
+    fireEvent.keyDown(proxy, { key, code: `Key${key.toUpperCase()}` });
+    fireEvent.keyUp(proxy, { key, code: `Key${key.toUpperCase()}` });
+  };
+  pressPage(canvas);
+  await control({ owner: "human:operator", epoch: 2, driving: true });
+  fireEvent.pointerUp(canvas, { button: 0, buttons: 0, pointerId: 1 });
+  // The control strip takes space from the page.
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
+    new DOMRect(0, 0, 800, 560)
+  );
+  fireEvent(window, new Event("resize"));
+  await waitFor(() =>
+    expect(socket.sent).toContainEqual(
+      expect.objectContaining({ type: "display", css_height: 560 })
+    )
+  );
+  type("a");
+  pressPage(canvas);
+  const sent = ["mousePressed", "mouseReleased", "keyDown", "keyUp"];
+  expect(input()).toEqual(sent);
+  await receive({ type: "navigation" });
+  type("b");
+  expect(input()).toEqual(sent);
+});
+it("keeps a page dialog answerable without a picture and finds one that opened during a reconnect", async () => {
+  const { free, get, canvas, sockets } = await showFreePage();
+  get.mockResolvedValue({
+    ...free,
+    control: { ...free.control, owner: "human:operator", epoch: 2 },
+    viewer: { can_close: true, can_drive: true, driving: true },
+    pending_dialog: promptFixtures.dialog,
+  });
+  const answer = vi
+    .spyOn(browserApi, "answerDialog")
+    .mockRejectedValue(new BrowserApiError("Control changed.", 409, "browser_control_lost"));
+  const attach = (index: number) =>
+    act(() => {
+      sockets[index]?.onopen?.();
+      sockets[index]?.onmessage?.({
+        data: JSON.stringify({ type: "control", ...free.control, features: ["display"] }),
+      });
+    });
+  act(() => sockets[0]?.onclose?.({ reason: "" }));
+  expect(screen.getByText("Reconnecting…")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "OK" })).toBeNull();
+  await waitFor(() => expect(sockets).toHaveLength(2));
+  attach(1);
+  // The daemon sends no picture while the dialog is open.
+  await screen.findByRole("button", { name: "OK" });
+  expect(screen.queryByText("Reconnecting…")).toBeNull();
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+
+  act(() => sockets[1]?.onclose?.({ reason: "browser_tab_shown_elsewhere" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show here" }));
+  expect(screen.getByText("Connecting…")).toBeVisible();
+  await waitFor(() => expect(sockets).toHaveLength(3));
+  attach(2);
+  expect(screen.getByRole("button", { name: "OK" })).toBeVisible();
+  expect(screen.queryByText("Connecting…")).toBeNull();
+
+  act(() => sockets[2]?.onclose?.({ reason: "" }));
+  expect(screen.getByText("Reconnecting…")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledOnce());
+  expect(answer.mock.calls[0]?.[2]).toMatchObject({ dialog_id: "dialog-1", accept: true });
+});
+it("waits for the tab when an older daemon does not name the viewer that drives", async () => {
+  const { free, client, canvas, control, input } = await showFreePage();
+  pressPage(canvas);
+  await control({ owner: "human:operator", epoch: 2 });
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+  expect(input()).toEqual(["mousePressed", "mouseReleased"]);
+  act(() => {
+    client.setQueryData(browserKeys.tab(app, tab.tab_id), {
+      ...free,
+      control: { ...free.control, owner: "human:operator", epoch: 2 },
+      viewer: { can_close: true, can_drive: true, driving: true },
+    });
+  });
+  await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
+});
+it("reads the tab again when control changes during an older read", async () => {
+  const { free, client, get, canvas, control } = await showFreePage();
+  const older = createDeferred<BrowserTab>();
+  const driven = {
+    ...free,
+    title: "Read after the press",
+    control: { ...free.control, owner: "human:operator", epoch: 2 },
+    viewer: { can_close: true, can_drive: true, driving: true },
+  };
+  get.mockReturnValueOnce(older.promise).mockResolvedValue(driven);
+  const key = browserKeys.tab(app, tab.tab_id);
+  act(() => void client.invalidateQueries({ queryKey: key }));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+  pressPage(canvas);
+  await control({ owner: "human:operator", epoch: 2, driving: true });
+  await act(async () => older.resolve(free));
+  await waitFor(() => expect(client.getQueryData(key)).toEqual(driven));
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(canvas).toHaveAttribute("tabindex", "0");
 });
 it("refreshes only the visible native tab from a paused read viewer and preserves control", async () => {
   const client = new QueryClient();
@@ -1020,7 +1596,7 @@ it("refreshes only the visible native tab from a paused read viewer and preserve
     pick: vi.fn(),
     on: () => () => {},
   };
-  const page = { notify: vi.fn(), download: vi.fn(), annotationEnded: vi.fn() };
+  const page = { ask: vi.fn(), download: vi.fn(), annotationEnded: vi.fn(), connect: vi.fn() };
   const { rerender, unmount } = renderHook(
     (visible: boolean) =>
       useDesktopPage({
@@ -1051,6 +1627,10 @@ it("refreshes only the visible native tab from a paused read viewer and preserve
   );
   const socket = sockets[0]!;
   expect(new URL(socket.url).searchParams.get("paused")).toBe("true");
+  act(() =>
+    socket.onmessage?.({ data: JSON.stringify({ type: "control", features: ["opener_tab_id"] }) })
+  );
+  expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ opener: true }));
   for (const type of ["control", "navigation", "dialog", "file_chooser"]) {
     client.setQueryData(key, current);
     act(() => socket.onmessage?.({ data: JSON.stringify({ type }) }));
@@ -1058,6 +1638,11 @@ it("refreshes only the visible native tab from a paused read viewer and preserve
     expect(client.getQueryState(other)?.isInvalidated).toBe(false);
     expect(client.getQueryData(key)).toEqual(current);
   }
+  const notice = vi.spyOn(toast, "error").mockReturnValue("copy");
+  for (const code of ["browser_media_failed", "browser_result_too_large"])
+    act(() => socket.onmessage?.({ data: JSON.stringify({ type: "error", code }) }));
+  expect(notice).toHaveBeenCalledExactlyOnceWith("Select up to 64 KiB of text to copy.");
+  expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ opener: false }));
   act(() =>
     socket.onmessage?.({
       data: JSON.stringify({
@@ -1106,6 +1691,10 @@ it("binds a native file selection to its document and chooser", async () => {
     5
   );
 });
+function usePageInbox(host: BrowserWindowAppProps, current: BrowserTab) {
+  const pages = useBrowserOpenPage(host, current);
+  return useBrowserPageInbox(host, current, { ...pages, interactive: true });
+}
 function PopupInbox({
   children,
   onOpenTab,
@@ -1115,7 +1704,7 @@ function PopupInbox({
   onOpenTab: BrowserWindowAppProps["onOpenTab"];
   opener: BrowserTab;
 }) {
-  const { pageEvents, notice } = useBrowserPageInbox({ ...app, onOpenTab }, opener, true);
+  const { pageEvents, notice } = usePageInbox({ ...app, onOpenTab }, opener);
   return (
     <BrowserPageContext value={pageEvents}>
       {children}
@@ -1132,11 +1721,9 @@ function renderPopupStream() {
   const { result, rerender } = renderHook(
     () =>
       useBrowserPageEvents({
-        scope: app,
         tabId: tab.tab_id,
-        canvas: { current: null },
+        url: opener.url,
         readOnly: false,
-        interactive: true,
         redacted: false,
         onPopup,
       }),
@@ -1163,7 +1750,7 @@ function renderPopupStream() {
 
 it("reveals the registered blank popup and blocks only the next child", async () => {
   const open = vi.spyOn(browserApi, "open");
-  const close = vi.spyOn(browserApi, "close").mockResolvedValue({ tab_id: "brw_3", closed: true });
+  const close = vi.spyOn(browserApi, "closeTab").mockResolvedValue(undefined);
   const { popup, onOpenTab, onPopup } = renderPopupStream();
   popup(tab.tab_id, "https://shop.example");
   popup("brw_other", "https://other.example", "brw_foreign");
@@ -1178,14 +1765,14 @@ it("reveals the registered blank popup and blocks only the next child", async ()
   await waitFor(() => expect(screen.queryByRole("button", { name: "Block" })).toBeNull());
   expect(close).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ workspaceId: app.workspaceId }),
-    "brw_3"
+    { tab_id: "brw_3" }
   );
   expect(open).not.toHaveBeenCalled();
   expect(onPopup).not.toHaveBeenCalled();
 });
 
 it("keeps Block bound to the registered child when the opener changes its fragment", async () => {
-  const close = vi.spyOn(browserApi, "close").mockResolvedValue({ tab_id: "brw_2", closed: true });
+  const close = vi.spyOn(browserApi, "closeTab").mockResolvedValue(undefined);
   const { popup, navigate, onOpenTab } = renderPopupStream();
   popup("brw_2", "about:blank");
   navigate(tab.url + "#checkout");
@@ -1193,15 +1780,15 @@ it("keeps Block bound to the registered child when the opener changes its fragme
   await waitFor(() => expect(screen.queryByRole("button", { name: "Block" })).toBeNull());
   expect(close).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ workspaceId: app.workspaceId }),
-    "brw_2"
+    { tab_id: "brw_2" }
   );
   expect(onOpenTab).not.toHaveBeenCalled();
 });
 
 it("keeps a failed popup close available for retry and waits for the child to close", async () => {
-  const pending = createDeferred<Awaited<ReturnType<typeof browserApi.close>>>();
+  const pending = createDeferred<void>();
   const close = vi
-    .spyOn(browserApi, "close")
+    .spyOn(browserApi, "closeTab")
     .mockRejectedValueOnce(new BrowserApiError("Unavailable", 500, "internal_error"))
     .mockReturnValueOnce(pending.promise);
   const { popup, onOpenTab } = renderPopupStream();
@@ -1212,14 +1799,14 @@ it("keeps a failed popup close available for retry and waits for the child to cl
   await userEvent.click(block);
   await waitFor(() => expect(block).toBeDisabled());
   expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
-  pending.resolve({ tab_id: "brw_2", closed: true });
+  pending.resolve();
   await waitFor(() => expect(block).not.toBeInTheDocument());
-  expect(close.mock.calls.map(([, id]) => id)).toEqual(["brw_2", "brw_2"]);
+  expect(close.mock.calls.map(([, child]) => child.tab_id)).toEqual(["brw_2", "brw_2"]);
   expect(onOpenTab).not.toHaveBeenCalled();
 });
 
 it("keeps a page popup and the download list in the current window", async () => {
-  const close = vi.spyOn(browserApi, "close");
+  const close = vi.spyOn(browserApi, "closeTab");
   vi.spyOn(browserApi, "downloads").mockResolvedValue({
     downloads: [{ filename: "Receipt.pdf", download_id: "r", size: 1024, state: "ready" }],
   });
@@ -1233,7 +1820,7 @@ it("keeps a page popup and the download list in the current window", async () =>
   expect(close).not.toHaveBeenCalled();
   await userEvent.click(await screen.findByRole("button", { name: "Downloads (1)" }));
   await screen.findByRole("button", { name: "Save Receipt.pdf" });
-  await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+  await userEvent.click(screen.getByRole("button", { name: "Clear list" }));
   expect(dismiss).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ workspaceId: app.workspaceId }),
     tab.tab_id,
@@ -1247,7 +1834,7 @@ it("keeps a replayed download when the daemon does not implement the list", asyn
   const dismiss = vi.spyOn(browserApi, "dismissDownload");
   const client = new QueryClient();
   const current = { ...tab, viewer: { can_drive: true, can_close: true, driving: true } };
-  const { result } = renderHook(() => useBrowserPageInbox(app, current, true), {
+  const { result } = renderHook(() => usePageInbox(app, current), {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
@@ -1261,6 +1848,338 @@ it("keeps a replayed download when the daemon does not implement the list", asyn
   await waitFor(() => expect(result.current.downloads.items).toEqual([]));
   expect(list).toHaveBeenCalledOnce();
   expect(dismiss).not.toHaveBeenCalled();
+});
+
+it("asks the desktop app for a file that waits in the app", async () => {
+  const saveDownload = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("full"))
+    .mockResolvedValue(undefined);
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {}, saveDownload } });
+  vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+  const daemon = vi.spyOn(browserApi, "download");
+  const failed = vi.spyOn(toast, "error").mockReturnValue("failed");
+  const client = new QueryClient();
+  const current: BrowserTab = { ...tab, runtime: "desktop" };
+  const { result } = renderHook(() => usePageInbox(app, current), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const row = { id: "kept", name: "invoice.csv", status: "kept" as const };
+  act(() =>
+    browserDownloadsStore.trigger.fileChanged({ key: browserTabKey(app, tab.tab_id), row })
+  );
+  act(() => result.current.downloads.onSave(row));
+  await waitFor(() =>
+    expect(failed).toHaveBeenCalledExactlyOnceWith("Could not save invoice.csv to Downloads.")
+  );
+  // The file still waits, so the operator can try again.
+  expect(result.current.downloads.items).toEqual([row]);
+  act(() => result.current.downloads.onSave(row));
+  await waitFor(() => expect(saveDownload).toHaveBeenCalledTimes(2));
+  expect(daemon).not.toHaveBeenCalled();
+});
+
+it("lists the newest download first, before and after a save", async () => {
+  Object.assign(URL, { createObjectURL: () => "blob:file", revokeObjectURL: () => {} });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  vi.spyOn(browserApi, "download").mockResolvedValue(new Blob(["file"]));
+  vi.spyOn(browserApi, "dismissDownload").mockResolvedValue({ ok: true });
+  const waiting = [
+    { filename: "report.csv", download_id: "newest", size: 2048, state: "ready" as const },
+    { filename: "invoice.csv", download_id: "oldest", size: 20, state: "ready" as const },
+  ];
+  vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: waiting });
+  const client = new QueryClient();
+  const current = { ...tab, viewer: { can_drive: true, can_close: true, driving: true } };
+  const { result } = renderHook(() => usePageInbox(app, current), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const names = () => result.current.downloads.items.map(item => item.name);
+  await waitFor(() => expect(names()).toEqual(["report.csv", "invoice.csv"]));
+  act(() => result.current.downloads.onSave(result.current.downloads.items[0]!));
+  await waitFor(() => expect(result.current.downloads.items[0]?.status).toBe("done"));
+  expect(names()).toEqual(["report.csv", "invoice.csv"]);
+});
+
+it("clears a file that failed here and that the daemon still lists, but not one in progress", async () => {
+  let files = [
+    { filename: "report.csv", download_id: "failing", size: 2048, state: "ready" as const },
+    { filename: "invoice.csv", download_id: "running", size: 20, state: "ready" as const },
+  ];
+  vi.spyOn(browserApi, "downloads").mockImplementation(async () => ({ downloads: files }));
+  vi.spyOn(browserApi, "download").mockImplementation((_, __, id) =>
+    id === "failing" ? Promise.reject(new Error("Interrupted")) : new Promise(() => {})
+  );
+  const dismiss = vi.spyOn(browserApi, "dismissDownload").mockImplementation(async (_, __, id) => {
+    files = files.filter(file => file.download_id !== id);
+    return { ok: true };
+  });
+  const client = new QueryClient();
+  const current = { ...tab, viewer: { can_drive: true, can_close: true, driving: true } };
+  const { result } = renderHook(() => usePageInbox(app, current), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const rows = () => result.current.downloads.items.map(({ id, status }) => [id, status]);
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  act(() => result.current.downloads.items.forEach(result.current.downloads.onSave));
+  await waitFor(() => expect(rows()).toContainEqual(["failing", "failed"]));
+
+  act(() => result.current.downloads.onClear());
+  await waitFor(() => expect(rows()).toEqual([["running", "progress"]]));
+  expect(dismiss.mock.calls.map(([, , id]) => id)).toEqual(["failing"]);
+});
+
+function renderPageInbox(current = tab, onOpenPopup = vi.fn()) {
+  const client = new QueryClient();
+  vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+  const { result } = renderHook(() => usePageInbox({ ...app, onOpenPopup }, current), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const receive = (event: BrowserWireEvent) =>
+    act(async () => dispatchPageEvent(result.current.pageEvents, tab.tab_id, event));
+  return { result, receive, onOpenPopup };
+}
+
+it("copies the text of a page once, and offers it again after a refusal (UT-030)", async () => {
+  const own = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const writeText = vi.fn().mockRejectedValueOnce(new Error("Denied")).mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    const { result, receive } = renderPageInbox();
+    await receive({ type: "clipboard", text: "Total 42" });
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("Total 42");
+    await waitFor(() => expect(result.current.refusedCopy).toBeDefined());
+    act(() => result.current.refusedCopy?.onCopy());
+    await waitFor(() => expect(result.current.refusedCopy).toBeUndefined());
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenLastCalledWith("Total 42");
+
+    const hidden = renderPageInbox({ ...tab, vault_tainted: true });
+    await hidden.receive({ type: "clipboard", text: "secret" });
+    expect(writeText).toHaveBeenCalledTimes(2);
+  } finally {
+    if (own) Object.defineProperty(navigator, "clipboard", own);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it("saves the file of the operator's gesture once, and keeps the others for later (UT-030)", async () => {
+  // The page releases the URL in a later task, so the functions stay after this test.
+  Object.assign(URL, { createObjectURL: () => "blob:file", revokeObjectURL: () => {} });
+  const save = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const read = vi.spyOn(browserApi, "download").mockResolvedValue(new Blob(["file"]));
+  const { result, receive } = renderPageInbox();
+  const file = {
+    type: "download",
+    state: "ready",
+    filename: "receipt.csv",
+    download_id: "d1",
+    size: 2048,
+  } as const;
+  await receive({ ...file, download_id: "d0" });
+  expect(read).not.toHaveBeenCalled();
+  await receive({ ...file, auto_save: true });
+  await receive({ ...file, auto_save: true });
+  await receive(file);
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(read).toHaveBeenCalledExactlyOnceWith(expect.anything(), tab.tab_id, "d1");
+  expect(result.current.downloads.items).toContainEqual({
+    id: "d1",
+    name: "receipt.csv",
+    size: 2048,
+    status: "done",
+  });
+});
+
+it("goes to a new page only in the client that clicked, and lists a blocked one", async () => {
+  const { result, receive, onOpenPopup } = renderPageInbox();
+  const popup = {
+    type: "popup",
+    opener_tab_id: tab.tab_id,
+    url: "https://pay.example/start",
+    blocked: false,
+    tab_id: "brw_2",
+    foreground: true,
+  } as const;
+  const own = await browserClientId();
+  await receive({ ...popup, client_id: "other" });
+  await receive({ ...popup, client_id: own, foreground: false });
+  expect(onOpenPopup).not.toHaveBeenCalled();
+  await receive({ ...popup, client_id: own });
+  await waitFor(() => expect(onOpenPopup).toHaveBeenCalledExactlyOnceWith("brw_2", tab.tab_id));
+  await receive({ ...popup, blocked: true });
+  await receive({ ...popup, blocked: true });
+  expect(result.current.popups.items.map(item => item.url)).toEqual([popup.url]);
+  expect(result.current.notice).toBeUndefined();
+});
+
+it("tells the operator one time that a page could not open, and keeps the page to try again", async () => {
+  const refused = new BrowserApiError("All pages are in use.", 409, "browser_tab_limit");
+  vi.spyOn(browserApi, "open").mockRejectedValue(refused);
+  const failed = vi.spyOn(toast, "error").mockReturnValue("failed");
+  const { result, receive } = renderPageInbox();
+  await receive({
+    type: "popup",
+    opener_tab_id: tab.tab_id,
+    url: "https://pay.example/start",
+    blocked: true,
+  });
+  act(() => result.current.popups.items.forEach(result.current.popups.onOpen));
+  await waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith(refused.message));
+  expect(result.current.popups.items).toHaveLength(1);
+
+  // The question of an older daemon shows only its own failure, in its own place.
+  act(() => result.current.openPopup("https://payment.example/start"));
+  await waitFor(() => expect(result.current.notice?.pending).toBe(false));
+  expect(result.current.notice?.text).toContain("payment.example");
+  act(() => result.current.notice?.action?.());
+  await waitFor(() => expect(result.current.notice?.text).toBe(refused.message));
+  expect(failed).toHaveBeenCalledOnce();
+});
+
+it.each([true, false])("opens a link once with daemon opener support set to %s", async opener => {
+  shownPage.stream = { send: () => true, connected: true, passive: true, menu: true, opener };
+  const open = vi.spyOn(browserApi, "open").mockResolvedValue({ ...tab, tab_id: "brw_child" });
+  displayTab({ ...tab, home_session_id: "team" });
+  await screen.findByLabelText("Page");
+  const url = "https://shop.example/cart";
+  act(() =>
+    shownPage.events?.menu?.({
+      type: "context_menu",
+      menu_id: "cart",
+      x: 10,
+      y: 10,
+      target: "link",
+      url,
+      actions: [],
+    })
+  );
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Open in new tab" }));
+  await waitFor(() => expect(open).toHaveBeenCalledOnce());
+  const request = open.mock.calls[0]?.[1];
+  expect(request).toMatchObject({
+    url,
+    session_id: "team",
+    reveal: false,
+    background: true,
+    reuse_existing: false,
+  });
+  if (opener) expect(request?.opener_tab_id).toBe(tab.tab_id);
+  else expect(request).not.toHaveProperty("opener_tab_id");
+});
+
+it.each([
+  { state: "has the stream of the page", connected: true, visible: true, sends: true },
+  { state: "lost the page to another window", connected: false, visible: true, sends: false },
+  { state: "is not on screen", connected: true, visible: false, sends: false },
+])("sends its Fill size: $sends, when the window $state", async ({ connected, visible, sends }) => {
+  shownPage.stream = { send: () => true, connected, passive: true, menu: true, opener: true };
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly report: (entries: object[]) => void) {}
+      observe() {
+        this.report([{ contentRect: { width: 1379, height: 640 } }]);
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+  const resize = vi.spyOn(browserApi, "resize").mockReturnValue(new Promise(() => {}));
+  displayTab(tab, visible);
+  await screen.findByLabelText("Page");
+  // Longer than the wait of the toolbar before it sends a size.
+  await act(() => new Promise(resolve => setTimeout(resolve, 250)));
+  expect(resize.mock.calls.map(([, , size]) => size)).toEqual(
+    sends ? [{ mode: "fill", width: 1379, height: 640 }] : []
+  );
+});
+
+it("scrolls, copies and opens the menu of a page that an agent drives (UT-028)", async () => {
+  const send = vi.fn<BrowserPageStream["send"]>(() => true);
+  shownPage.stream = { send, connected: true, passive: true, menu: true, opener: true };
+  const control = vi.spyOn(browserApi, "control");
+  displayTab({ ...tab, control: { ...tab.control, owner: "agent:review" } });
+  const layer = await screen.findByRole("button", { name: /uses this page/ });
+  fireEvent.wheel(layer, { deltaY: 40 });
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "passive_action", action: "wheel" })
+    )
+  );
+  send.mockClear();
+  fireEvent.contextMenu(layer);
+  expect(send.mock.calls.map(([input]) => input)).toEqual([
+    expect.objectContaining({ type: "mouse", action: "mousePressed", button: "right" }),
+    expect.objectContaining({ type: "mouse", action: "mouseReleased", button: "right" }),
+  ]);
+  act(() =>
+    shownPage.events?.menu?.({
+      type: "context_menu",
+      menu_id: "menu-1",
+      x: 10,
+      y: 10,
+      target: "field",
+      selected: true,
+      actions: ["paste"],
+    })
+  );
+  const copy = await screen.findByRole("menuitem", { name: /^Copy/ });
+  expect(screen.getByRole("menuitem", { name: /^Paste/ })).toHaveAttribute("aria-disabled", "true");
+  // The daemon did not name this action.
+  expect(screen.queryByRole("menuitem", { name: /^Select all/ })).toBeNull();
+  send.mockClear();
+  await userEvent.click(copy);
+  expect(send).toHaveBeenCalledExactlyOnceWith({ type: "passive_action", action: "copy" });
+  fireEvent.keyDown(document.body, { key: "c", metaKey: true });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(control).not.toHaveBeenCalled();
+});
+
+it("gives the menu actions of a desktop page to the app and not to the daemon", async () => {
+  const send = vi.fn<BrowserPageStream["send"]>(() => true);
+  shownPage.stream = { send, connected: true, passive: false, menu: false, opener: true };
+  const stage = document.createElement("div");
+  stage.dataset.browserGuest = tab.tab_id;
+  const page = document.createElement("webview");
+  page.tabIndex = 0;
+  stage.append(page);
+  document.body.append(stage);
+  onTestFinished(() => stage.remove());
+  // Chromium does the action in the page that has the focus, and an open menu has it.
+  const focused: (Element | null)[] = [];
+  const menuAction = vi.fn(async () => void focused.push(document.activeElement));
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {}, menuAction } });
+  displayTab({ ...tab, runtime: "desktop" });
+  await screen.findByLabelText("Page");
+  for (const [name, action] of [
+    [/^Copy/, "copy"],
+    [/^Paste/, "paste"],
+  ] as const) {
+    act(() =>
+      shownPage.events?.menu?.({
+        type: "context_menu",
+        menu_id: action,
+        x: 10,
+        y: 10,
+        target: "field",
+        selected: true,
+        actions: ["paste"],
+      })
+    );
+    await userEvent.click(await screen.findByRole("menuitem", { name }));
+    expect(menuAction).toHaveBeenLastCalledWith(tab.tab_id, action, action);
+  }
+  expect(focused).toEqual([page, page]);
+  expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "context_action" }));
 });
 
 const clearPreview: Awaited<ReturnType<typeof browserApi.previewProfileClear>> = {
@@ -1277,10 +2196,13 @@ it("counts dormant tabs from the profile preview before clearing data", async ()
   const pending = createDeferred<typeof clearPreview>();
   const preview = vi.spyOn(browserApi, "previewProfileClear").mockReturnValue(pending.promise);
   const clear = vi.spyOn(browserApi, "clearProfile");
-  vi.mocked(browserApi.list).mockResolvedValue({
-    next_cursor: "",
-    tabs: [tab, { ...tab, tab_id: "brw_2" }, { ...tab, tab_id: "brw_3", browser_profile: "other" }],
-  });
+  vi.mocked(browserApi.list).mockResolvedValue(
+    browserTabPageFixture([
+      tab,
+      { ...tab, tab_id: "brw_2" },
+      { ...tab, tab_id: "brw_3", browser_profile: "other" },
+    ])
+  );
   displayTab(tab);
   await userEvent.click(await screen.findByRole("button", { name: "More" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: "Clear cookies and cache" }));
@@ -1320,7 +2242,7 @@ it.each([
 
 it("shows every profile blocker and the daemon's partial counts after a failed clear", async () => {
   vi.spyOn(browserApi, "previewProfileClear").mockResolvedValue(clearPreview);
-  vi.mocked(browserApi.list).mockResolvedValue({ next_cursor: "", tabs: [tab] });
+  vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([tab]));
   const detail = {
     id: "default",
     affected_tabs: 4,

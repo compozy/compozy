@@ -421,5 +421,18 @@
     "transcript_tools_field_scope": "Scope",
     "transcript_tools_field_file": "File",
     "transcript_tools_field_title": "Title",
-    "transcript_tools_field_delivery": "Delivery"
+    "transcript_tools_field_delivery": "Delivery",
+    "transcript_tools_browser_closing": "Closing",
+    "transcript_tools_browser_closed": "Closed",
+    "transcript_tools_browser_reopening": "Reopening",
+    "transcript_tools_browser_reopened": "Reopened",
+    "transcript_tools_browser_capturing": "Capturing",
+    "transcript_tools_browser_captured": "Captured",
+    "transcript_tools_browser_clicking": "Clicking",
+    "transcript_tools_browser_clicked": "Clicked",
+    "transcript_tools_browser_using": "Using",
+    "transcript_tools_reopening_browser_tab_active": "Reopening browser tab",
+    "transcript_tools_reopened_browser_tab_past": "Reopened browser tab",
+    "transcript_tools_reopen_browser_tab_failure": "reopen browser tab",
+    "transcript_tools_reopen_browser_tab_declined": "Reopen browser tab"
 }

@@ -32,11 +32,18 @@ import type {
 } from "../../lib/window-manager-types";
 import type { WindowManagerGlobalShortcutMap } from "../../lib/window-manager-shortcut-types";
 import { SCROLL_OWNER_ATTRIBUTE, SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
+import { browserApi } from "@/systems/browser";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { statusKeys } from "@/systems/status";
 import { workspaceKeys } from "@/systems/workspace";
 import { ensureWindowSlotStore, pruneWindowSlotStores } from "../../lib/window-slot-registry";
 import { useCmdPaletteContext } from "../use-cmd-palette-context";
 import { usePaletteFocus, usePaletteTabs } from "../use-os-palette-entities";
+import { useOpenDesktopBrowser } from "../use-open-browser-home";
 import { useOsWindowMember } from "../use-os-window-member";
 import { useAnimationFrameLatest } from "../use-animation-frame-latest";
 import {
@@ -248,6 +255,7 @@ function createShell({ live = true, authoritative = true, withPeer = true } = {}
     setConnectionStatus: vi.fn(),
     setLoadError: vi.fn(),
     openOrFocus: vi.fn(target => ({ windowId: `w-test-${target.app}`, ...acceptedOutcome() })),
+    openInBackground: vi.fn(() => acceptedOutcome()),
     closeWindow: vi.fn(async () => true),
     focusWindow: vi.fn(() => acceptedOutcome()),
     moveWindow: vi.fn(() => acceptedOutcome()),
@@ -618,6 +626,42 @@ describe("usePaletteFocus", () => {
   });
 });
 
+// Invariant: a new Browser opens on a page of its own project or User; All projects opens on Start.
+// Owning layer: dock and palette opens; canonical suite: OS interaction hooks.
+describe("useOpenDesktopBrowser", () => {
+  it.each([
+    ["global", "/browser", {}],
+    ["ws_a", "/browser/brw_1", { workspace: "ws_a" }],
+    ["user", "/browser/brw_1", { workspace: "@user" }],
+  ])("Should open the Browser of the %s desktop on %s", async (workspaceId, pathname, search) => {
+    const list = vi
+      .spyOn(browserApi, "list")
+      .mockResolvedValue(browserTabPageFixture([browserTabFixture({ tab_id: "brw_1" })]));
+    const shell = createShell();
+    const { client, snapshot } = shell.state;
+    act(() =>
+      shell.setRuntimeState({
+        client: { ...client!, workspaceId },
+        snapshot: { ...snapshot!, workspaceId },
+      })
+    );
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(useOpenDesktopBrowser, {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queries}>{shell.wrapper({ children })}</QueryClientProvider>
+      ),
+    });
+    act(() => result.current());
+    await waitFor(() =>
+      expect(shell.controller.openOrFocus).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ app: "browser", route: { pathname, search } })
+      )
+    );
+    // Start does not wait for the pages of every project.
+    if (workspaceId === "global") expect(list).not.toHaveBeenCalled();
+  });
+});
+
 describe("usePaletteTabs", () => {
   afterEach(() => act(() => pruneWindowSlotStores(new Set())));
   it("Should ignore closed-palette topology and title updates and read current tabs on reopen", () => {
@@ -662,6 +706,30 @@ describe("usePaletteTabs", () => {
     rerender({ open: true });
     expect(result.current).toEqual([
       expect.objectContaining({ windowId: primary.id, label: "Reopened title" }),
+    ]);
+  });
+
+  it("Should name the Browser of a session as its tab does, with no attention mark of the session", () => {
+    const shell = createShell();
+    const session = {
+      ...primarySessionFixture,
+      name: "Build",
+      badge: "waiting-for-input" as const,
+    };
+    const browser = windowFixture("window:browser", {
+      app: "browser",
+      route: { pathname: "/browser", search: { session: session.id } },
+    });
+    act(() => shell.setRuntimeState({ windows: { [browser.id]: browser } }));
+    const { result } = renderHook(() => usePaletteTabs(true, null, [session]), {
+      wrapper: shell.wrapper,
+    });
+    expect(result.current).toEqual([
+      expect.objectContaining({
+        windowId: browser.id,
+        label: "Browser · Build",
+        needsInput: false,
+      }),
     ]);
   });
 });
@@ -1681,7 +1749,7 @@ describe("useVisitedTabs", () => {
   });
 });
 
-// Invariant: a pane keeps the scroll offsets of its scroll containers and its focused element
+// Invariant: a pane keeps the scroll offsets of its scroll containers, its focused element and caret
 // across a slot change and across being hidden and shown, unless focus was given elsewhere; DOM
 // focus returns only into the window that holds the client's authoritative focus, so a restore
 // never reads as the operator choosing a window [AS-F-20, R13-02].
@@ -1821,6 +1889,40 @@ describe("WindowPaneHosts", () => {
     expect(document.activeElement).toBe(field);
     cleanup();
   });
+
+  it.each(["a slot change", "a reorder of the slots"])(
+    "Should keep the caret of a contenteditable composer across %s",
+    async move => {
+      const { hosts, surface, first, second } = setup();
+      const composer = document.createElement("div");
+      composer.setAttribute("contenteditable", "true");
+      const text = document.createTextNode("The total is wrong");
+      composer.append(text);
+      surface.append(composer);
+      const desk = document.createElement("div");
+      desk.dataset.slot = "os-desk-layer";
+      document.body.append(desk);
+      onTestFinished(() => desk.remove());
+      desk.append(first, second);
+      const leave = hosts.place("w", first);
+      composer.focus();
+      document.getSelection()?.collapse(text, 9);
+      document.dispatchEvent(new Event("selectionchange"));
+
+      if (move === "a slot change") {
+        leave();
+        hosts.place("w", second);
+      } else {
+        desk.append(first);
+        expect(document.activeElement).toBe(document.body);
+      }
+
+      await waitFor(() => expect(document.activeElement).toBe(composer));
+      const selection = document.getSelection();
+      expect([selection?.anchorNode, selection?.anchorOffset]).toEqual([text, 9]);
+      expect(selection?.isCollapsed).toBe(true);
+    }
+  );
 
   it("Should leave focus where the move gave it, and still restore scroll", () => {
     const { hosts, scroller, field, first, second, scrollTo, loseLayoutState, cleanup } = setup();

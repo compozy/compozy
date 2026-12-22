@@ -12,10 +12,9 @@ import {
 } from "@/systems/workspace";
 
 import type { OsShellHandle } from "../contexts/os-shell-context";
-import { subscribeBrowserTabOpen } from "../lib/browser-open-target";
 import { windowManagerCommandsAvailable } from "../lib/window-manager-command-availability";
 import { ClientCommandChannel } from "../lib/client-command-channel";
-import { browserCloseGuard } from "../apps/browser/browser-window-close";
+import { browserWindowCloseMemory } from "../lib/browser-window-close-memory";
 import { TerminalWindowClose } from "../lib/terminal-window-close";
 import { composeCloseGuards, UnsavedWindowClose } from "../lib/unsaved-window-close";
 import {
@@ -38,6 +37,8 @@ import { RoutingEntryLedger } from "../lib/routing-entry-ledger";
 import { subscribeWorkspaceSwitchBarrier } from "../lib/workspace-switch-barrier";
 import { WindowManagerRuntime } from "../runtime/window-manager-runtime";
 import { selectFocusedSessionComputer, selectFocusedSessionId } from "./use-focused-session-id";
+import { useBrowserReveals } from "./use-browser-reveals";
+import { useBrowserTabOpens } from "./use-browser-tab-opens";
 import { useGlobalShortcutReconciliation } from "./use-global-shortcut-reconciliation";
 import { useProfileSwitchWindowSweep } from "./use-profile-switch-window-sweep";
 import { useWindowScopePruning } from "./use-window-scope-pruning";
@@ -101,7 +102,7 @@ export function useDesktopChrome(
   // Desks belong to the profile this client acts as. Under the aggregate that is
   // the destination profile, so the desk and the work opened on it stay in the
   // same partition rather than drifting apart (ADR-005, US-026).
-  const { destination: profileId, aggregate } = useProfileReadScope();
+  const { destination: profileId } = useProfileReadScope();
   const query = useQuery(windowManagerSnapshotOptions(activeWorkspaceId ?? "", profileId));
   // Scoped to the active workspace: a rebind stored in the workspace overlay has
   // to reach the shell's own keymap, or the chord would not dispatch until a
@@ -159,40 +160,34 @@ export function useDesktopChrome(
     recoverClient: rejectedToken => recoverClient.current?.(rejectedToken),
   }));
   useEffect(() => {
-    let active = true;
+    const browserCloses = browserWindowCloseMemory({
+      windows: () => manager.getState().windows,
+      partition: () => activeWorkspaceId,
+    });
     // Unsaved edits ask first: keeping them must not leave a terminal already terminated.
     manager.setCloseGuard(
       composeCloseGuards(
         unsavedClose.guard,
         terminalClose.guard(terminalCloseWorkspaceId, queryClient),
-        browserCloseGuard({
-          workspaceId: activeWorkspaceId,
-          profile: profileId,
-          readOnly: aggregate,
-          client: queryClient,
-          windows: () => Object.values(manager.getState().windows),
-          active: () => active,
-          closeViewOnly: windowId => shell.coordinator.userClose(windowId, true),
-        })
+        browserCloses.guard
       ),
-      unsavedClose.settled
+      closed => {
+        unsavedClose.settled(closed);
+        browserCloses.settled(closed);
+      }
     );
     return () => {
-      active = false;
       unsavedClose.cancel();
       terminalClose.cancel();
       manager.setCloseGuard(null);
     };
   }, [
     manager,
-    shell,
     terminalClose,
     unsavedClose,
     terminalCloseWorkspaceId,
-    profileId,
     queryClient,
     activeWorkspaceId,
-    aggregate,
   ]);
   useEffect(() => {
     let lastRejected = "";
@@ -278,10 +273,13 @@ export function useDesktopChrome(
 
   // The preload buffers open_tab until a listener subscribes. Drain it only after hydration.
   const canOpen = useAtom(shell.projection, windowManagerCommandsAvailable);
-  useEffect(() => {
-    if (!canOpen || firstRun) return;
-    return subscribeBrowserTabOpen(target => void shell.coordinator.userOpen(target));
-  }, [canOpen, firstRun, shell]);
+  useBrowserTabOpens(shell, { profile: profileId, enabled: canOpen && !firstRun });
+
+  useBrowserReveals(shell, {
+    workspaceId: activeWorkspaceId,
+    profile: profileId,
+    enabled: canOpen && !firstRun,
+  });
 
   const pending = useAtom(shell.projection, state => state.hydration === "pending");
   const restoring = useInitialRestore(

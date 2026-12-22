@@ -201,6 +201,36 @@ func TestHostedToolResultContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep only media blocks after the preview and structured result", func(t *testing.T) {
+		t.Parallel()
+
+		const snapshot = `{"title":"Browser"}`
+		result, err := hostedToolResult(tools.ToolResult{
+			Preview:    "Page snapshot",
+			Structured: json.RawMessage(snapshot),
+			Content: []tools.ToolContent{
+				{Type: "text", Text: snapshot},
+				{Type: "image", Data: json.RawMessage(`"aW1n"`), MIMEType: "image/png"},
+				{Type: "resource", Text: "extra text"},
+				{Type: "audio", Data: json.RawMessage(`"YXVkaW8="`), MIMEType: "audio/mpeg"},
+			},
+		})
+		if err != nil || result == nil || len(result.Content) != 4 {
+			t.Fatalf("hostedToolResult() = %#v, %v", result, err)
+		}
+		if result.StructuredContent.(map[string]any)["title"] != "Browser" ||
+			result.Content[0].(*sdkmcp.TextContent).Text != "Page snapshot" ||
+			result.Content[1].(*sdkmcp.TextContent).Text != snapshot {
+			t.Fatalf("unexpected snapshot or preview: %#v", result)
+		}
+		image := result.Content[2].(*sdkmcp.ImageContent)
+		audio := result.Content[3].(*sdkmcp.AudioContent)
+		if string(image.Data) != "img" || image.MIMEType != "image/png" ||
+			string(audio.Data) != "audio" || audio.MIMEType != "audio/mpeg" {
+			t.Fatalf("unexpected media: %#v, %#v", image, audio)
+		}
+	})
+
 	t.Run("Should expose artifact references and the native page-back tool", func(t *testing.T) {
 		t.Parallel()
 
@@ -230,6 +260,52 @@ func TestHostedToolResultContract(t *testing.T) {
 			!strings.Contains(string(encoded), tools.ToolIDToolArtifactRead.String()) {
 			t.Fatalf("hosted artifact result = %s, want URI and native read tool", encoded)
 		}
+	})
+
+	t.Run("Should keep the snapshot and its continuation when only media exceeds the limit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		scope := tools.Scope{WorkspaceID: "ws-snapshot"}
+		store, err := tools.OpenFilesystemToolArtifactStore(ctx, t.TempDir(),
+			tools.ToolArtifactRetention{MaxCount: 10, MaxBytes: 1 << 20, MaxAge: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		view := hostedBudgetTestView("fixture", "snapshot")
+		view.Descriptor.OutputSchema = json.RawMessage(`{"type":"object","required":["title","truncated"]}`)
+		snapshot := json.RawMessage(`{"title":"Example","truncated":false}`)
+		limited, err := tools.NewResultProcessor(4<<10, store).Finalize(ctx, scope, view.Descriptor, tools.ToolResult{
+			Structured: snapshot,
+			Preview:    "Browser snapshot",
+			Content: []tools.ToolContent{
+				{Type: "image", Data: json.RawMessage(`"` + strings.Repeat("aW1n", 2048) + `"`), MIMEType: "image/png"},
+			},
+		})
+		if err != nil || len(limited.Artifacts) != 1 {
+			t.Fatalf("Expected one snapshot artifact, got %v, %v", limited.Artifacts, err)
+		}
+
+		server := newHostedProxyTestServer()
+		proxy := &hostedProxyClientStub{callResult: HostedCallResponse{Result: limited}}
+		applyHostedTools(server, proxy, "bind-snapshot", []tools.ToolView{view})
+		client := connectHostedProxyClient(t, server)
+		result, err := client.CallTool(ctx, &sdkmcp.CallToolParams{Name: view.Descriptor.ID.String()})
+		if err != nil || result.IsError {
+			t.Fatalf("Snapshot call failed: %#v, %v", result, err)
+		}
+		raw, err := json.Marshal(result.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var envelope hostedResultEnvelope
+		if err := json.Unmarshal(raw, &envelope); err != nil {
+			t.Fatal(err)
+		}
+		if !envelope.Truncated || envelope.ReadTool != tools.ToolIDToolArtifactRead ||
+			!slices.Equal(envelope.Artifacts, limited.Artifacts) || !equalJSON(t, envelope.Structured, snapshot) {
+			t.Fatalf("Unexpected snapshot continuation: %s", raw)
+		}
+		requireHostedArtifactContinuation(t, store, scope.WorkspaceID, envelope.Artifacts[0], snapshot)
 	})
 
 	t.Run("Should preserve structured continuations for oversized native tool results", func(t *testing.T) {
@@ -312,9 +388,12 @@ func TestHostedToolResultContract(t *testing.T) {
 			if err := json.Unmarshal(structured, &envelope); err != nil {
 				t.Fatalf("json.Unmarshal(%s envelope) error = %v", tool.Name, err)
 			}
-			if !envelope.Truncated || envelope.ReadTool != tools.ToolIDToolArtifactRead ||
-				len(envelope.Artifacts) != 1 || envelope.Artifacts[0] != want.Artifacts[0] ||
-				envelope.TruncatedFromBytes == nil || *envelope.TruncatedFromBytes <= 4<<10 {
+			if !envelope.Truncated || len(envelope.Structured) != 0 ||
+				envelope.ReadTool != tools.ToolIDToolArtifactRead ||
+				len(envelope.Artifacts) != 1 ||
+				envelope.Artifacts[0] != want.Artifacts[0] ||
+				envelope.TruncatedFromBytes == nil ||
+				*envelope.TruncatedFromBytes <= 4<<10 {
 				t.Fatalf("%s envelope = %#v, want artifact continuation %#v", tool.Name, envelope, want.Artifacts)
 			}
 			requireHostedArtifactContinuation(t, store, workspaceID, envelope.Artifacts[0], original)

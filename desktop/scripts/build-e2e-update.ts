@@ -15,6 +15,8 @@ if (!match?.[1] || !match[2] || !match[3]) {
   throw new Error("Desktop E2E updates require a stable semantic package version.");
 }
 const nextVersion = `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
+// Scenarios that never install an update need only the baseline application.
+const baselineOnly = process.argv.includes("--baseline-only");
 const updateOutput = join(desktopRoot, ".artifacts", "e2e-update");
 const baselineOutput = join(desktopRoot, ".artifacts", "e2e-baseline");
 // Squirrel keys its native cache and helper by bundle ID, independently of updaterCacheDirName.
@@ -105,6 +107,7 @@ const baselineRuntimeBackup = join(desktopRoot, ".artifacts", "runtime-e2e-basel
 await buildInstrumentedMain();
 await buildRuntime(packageMetadata.version);
 await packageTarget(baselineOutput, packageMetadata.version);
+if (baselineOnly) process.exit(0);
 await rm(baselineRuntimeBackup, { recursive: true, force: true });
 await cp(runtimeOutput, baselineRuntimeBackup, { recursive: true });
 try {

@@ -41,12 +41,14 @@ func (d *DB) RetireBrowserData(
 	return out, err
 }
 
-func (d *DB) SetBrowserRuntime(ctx context.Context, profile, slug, id, runtime string) error {
-	_, err := sqlcgen.New(d.db).SetBrowserTabRuntime(ctx, sqlcgen.SetBrowserTabRuntimeParams{
-		ProfileID:        profile,
-		BrowserProfile:   slug,
-		ID:               id,
-		RequestedRuntime: sql.NullString{String: runtime, Valid: true},
+func (d *DB) SetBrowserRuntime(ctx context.Context, profile, slug, id, runtime string, life int64) error {
+	return d.writeOpenBrowserTab(ctx, profile, id, func(ctx context.Context, q *sqlcgen.Queries, tab BrowserTab) error {
+		if life != 0 && tab.Life != life {
+			return sql.ErrNoRows
+		}
+		return browserRevisionResult(q.SetBrowserTabRuntime(ctx, sqlcgen.SetBrowserTabRuntimeParams{
+			ProfileID: profile, BrowserProfile: slug, ID: id, Revision: tab.Revision,
+			RequestedRuntime: sql.NullString{String: runtime, Valid: true},
+		}))
 	})
-	return err
 }

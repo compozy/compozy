@@ -302,6 +302,20 @@
             "resource": "workspaces",
             "app_access": "allowed"
         },
+        "browserBulkClose": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserBulkClose({ path: { \"workspace_id\": \"workspace_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserBulkClose(ctx, client.BrowserBulkCloseParams{WorkspaceID: \"workspace_id\"}, client.BulkCloseRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "allowed"
+        },
+        "browserCatalogStream": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nfor await (const frame of compozy.events(\"browserCatalogStream\", {})) {\n  console.log(frame);\n}",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nstream, err := c.BrowserCatalogStream(ctx, client.BrowserCatalogStreamParams{})\nif err != nil { return err }\ndefer stream.Close()\nfor {\n  frame, err := stream.Next()\n  if errors.Is(err, io.EOF) { break }\n  if err != nil { return err }\n  fmt.Println(frame.Data)\n}",
+            "kind": "sse",
+            "resource": "workspaces",
+            "app_access": "denied"
+        },
         "browserClose": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserClose({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserClose(ctx, client.BrowserCloseParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -456,6 +470,13 @@
             "resource": "workspaces",
             "app_access": "denied"
         },
+        "browserLoginList": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserLoginList({ path: { \"workspace_id\": \"workspace_id\" }, query: { \"session_id\": \"session_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserLoginList(ctx, client.BrowserLoginListParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
+        },
         "browserLoginResolve": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserLoginResolve({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\", \"req_id\": \"req_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserLoginResolve(ctx, client.BrowserLoginResolveParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\", ReqID: \"req_id\"}, client.LoginResolution{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -603,6 +624,20 @@
             "resource": "workspaces",
             "app_access": "denied"
         },
+        "browserReopen": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserReopen({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserReopen(ctx, client.BrowserReopenParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "allowed"
+        },
+        "browserReopenLatest": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserReopenLatest({ path: { \"workspace_id\": \"workspace_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserReopenLatest(ctx, client.BrowserReopenLatestParams{WorkspaceID: \"workspace_id\"}, client.ReopenRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "allowed"
+        },
         "browserRequestLogin": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserRequestLogin({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserRequestLogin(ctx, client.BrowserRequestLoginParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\"}, client.LoginRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -665,6 +700,13 @@
             "kind": "json",
             "resource": "workspaces",
             "app_access": "denied"
+        },
+        "browserUpdate": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserUpdate({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserUpdate(ctx, client.BrowserUpdateParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\"}, client.UpdateTabRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "allowed"
         },
         "browserUploads": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserUploads({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\" }, body: { file: new Blob([\"content\"]) } });",

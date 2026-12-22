@@ -9,6 +9,10 @@ import type {
   TDataShape,
 } from "./client/index.js";
 import type {
+  BrowserCatalogStreamData,
+  BrowserCatalogStreamErrors,
+  BrowserCatalogStreamResponse,
+  BrowserCatalogStreamResponses,
   StreamAccountData,
   StreamAccountErrors,
   StreamAccountResponse,
@@ -132,6 +136,23 @@ export const streamAccount = <ThrowOnError extends boolean = true>(
   >({
     responseStyle: "data",
     url: "/api/account/stream",
+    ...options,
+  });
+
+/**
+ * Stream browser catalog changes
+ */
+export const browserCatalogStream = <ThrowOnError extends boolean = true>(
+  options?: Options<BrowserCatalogStreamData, ThrowOnError, BrowserCatalogStreamResponse>
+): Promise<ServerSentEventsResult<BrowserCatalogStreamResponses>> =>
+  (options?.client ?? client).sse.get<
+    BrowserCatalogStreamResponses,
+    BrowserCatalogStreamErrors,
+    ThrowOnError,
+    "data"
+  >({
+    responseStyle: "data",
+    url: "/api/browsers/catalog-stream",
     ...options,
   });
 

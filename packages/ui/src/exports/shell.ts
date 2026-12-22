@@ -33,3 +33,18 @@ export { LiveBadge, type LiveBadgeProps } from "../components/custom/live-badge"
 export { StarBorder, type StarBorderProps } from "../components/custom/star-border";
 export { ThemeToggle, type ThemeToggleProps } from "../components/custom/theme-toggle";
 export { ResizableDrawer, type ResizableDrawerProps } from "../components/custom/resizable-drawer";
+export {
+  TabStrip,
+  TabStripAction,
+  TabStripGroup,
+  TabStripGroupLabel,
+  TabStripGroupName,
+  TabStripTab,
+  type TabStripColor,
+  type TabStripGroupLabelProps,
+  type TabStripGroupNameProps,
+  type TabStripGroupProps,
+  type TabStripProps,
+  type TabStripStop,
+  type TabStripTabProps,
+} from "../components/custom/tab-strip";

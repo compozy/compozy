@@ -5,8 +5,162 @@ package client
 import (
 	"context"
 	"net/url"
+	"strconv"
 	"strings"
 )
+
+// BrowserRequestLogin Browser request login
+func (c *Client) BrowserRequestLogin(ctx context.Context, params BrowserRequestLoginParams, body LoginRequest) (*LoginResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserRuntimeParams carries the path, query, and header parameters.
+type BrowserRuntimeParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserRuntime Browser runtime
+func (c *Client) BrowserRuntime(ctx context.Context, params BrowserRuntimeParams, body SwitchRuntimeRequest) (*BrowserSwitchRuntimeResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/runtime"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserSwitchRuntimeResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserSaveScreenshotParams carries the path, query, and header parameters.
+type BrowserSaveScreenshotParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserSaveScreenshot Browser save screenshot
+func (c *Client) BrowserSaveScreenshot(ctx context.Context, params BrowserSaveScreenshotParams) (*SaveScreenshotResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/screenshot"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SaveScreenshotResult
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserServersParams carries the path, query, and header parameters.
+type BrowserServersParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserServers Browser servers
+func (c *Client) BrowserServers(ctx context.Context, params BrowserServersParams) (*BrowserServersResult, error) {
+	path := "/api/workspaces/{workspace_id}/browser-servers"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserServersResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserServersAllParams carries the path, query, and header parameters.
+type BrowserServersAllParams struct {
+	Limit         *int    `url:"limit"`
+	Cursor        *string `url:"cursor"`
+	Profile       *string `url:"profile"`
+	AllWorkspaces bool    `url:"all_workspaces"`
+}
+
+// BrowserServersAll Browser servers across all projects and User
+func (c *Client) BrowserServersAll(ctx context.Context, params BrowserServersAllParams) (*BrowserServersResult, error) {
+	path := "/api/browser-servers"
+	query := url.Values{}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	query.Set("all_workspaces", strconv.FormatBool(params.AllWorkspaces))
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserServersResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserSnapshotParams carries the path, query, and header parameters.
+type BrowserSnapshotParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserSnapshot Browser snapshot
+func (c *Client) BrowserSnapshot(ctx context.Context, params BrowserSnapshotParams, body SnapshotRequest) (*SnapshotResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/snapshot"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SnapshotResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
 
 // BrowserStatusParams carries the path, query, and header parameters.
 type BrowserStatusParams struct {
@@ -57,6 +211,32 @@ func (c *Client) BrowserStylePreview(ctx context.Context, params BrowserStylePre
 	}
 	var out BrowserOK
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserUpdateParams carries the path, query, and header parameters.
+type BrowserUpdateParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserUpdate Update a tab
+func (c *Client) BrowserUpdate(ctx context.Context, params BrowserUpdateParams, body UpdateTabRequest) (*TabSnapshot, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TabSnapshot
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -262,186 +442,6 @@ func (c *Client) BrowserWait(ctx context.Context, params BrowserWaitParams, body
 
 // BulkAmendLoopNodesParams carries the path, query, and header parameters.
 type BulkAmendLoopNodesParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	RunID       string  `url:"run_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BulkAmendLoopNodes Bulk amend quarantined Loop watch nodes by reason
-func (c *Client) BulkAmendLoopNodes(ctx context.Context, params BulkAmendLoopNodesParams, body LoopBulkNodeAmendRequest) (*LoopBulkNodeResponse, error) {
-	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/amend"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoopBulkNodeResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BulkCancelLoopNodesParams carries the path, query, and header parameters.
-type BulkCancelLoopNodesParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	RunID       string  `url:"run_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BulkCancelLoopNodes Bulk cancel quarantined Loop nodes by reason
-func (c *Client) BulkCancelLoopNodes(ctx context.Context, params BulkCancelLoopNodesParams, body LoopBulkNodeReasonRequest) (*LoopBulkNodeResponse, error) {
-	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/cancel"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoopBulkNodeResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BulkRequeueLoopNodesParams carries the path, query, and header parameters.
-type BulkRequeueLoopNodesParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	RunID       string  `url:"run_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BulkRequeueLoopNodes Bulk requeue quarantined Loop nodes by reason
-func (c *Client) BulkRequeueLoopNodes(ctx context.Context, params BulkRequeueLoopNodesParams, body LoopBulkNodeReasonRequest) (*LoopBulkNodeResponse, error) {
-	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/requeue"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoopBulkNodeResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelAccountLoginParams carries the path, query, and header parameters.
-type CancelAccountLoginParams struct {
-	AttemptID *string `url:"attempt_id"`
-}
-
-// CancelAccountLogin Cancel account sign-in
-func (c *Client) CancelAccountLogin(ctx context.Context, params CancelAccountLoginParams) error {
-	path := "/api/account/login"
-	query := url.Values{}
-	if params.AttemptID != nil {
-		query.Set("attempt_id", *params.AttemptID)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// CancelAutomationRunParams carries the path, query, and header parameters.
-type CancelAutomationRunParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// CancelAutomationRun Cancel an orphaned automation run
-func (c *Client) CancelAutomationRun(ctx context.Context, params CancelAutomationRunParams) (*RunResponse, error) {
-	path := "/api/automation/runs/{id}/cancel"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out RunResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelComputerMoveParams carries the path, query, and header parameters.
-type CancelComputerMoveParams struct {
-	MoveID string `url:"move_id"`
-}
-
-// CancelComputerMove Cancel a session move before commitment
-func (c *Client) CancelComputerMove(ctx context.Context, params CancelComputerMoveParams) (*CancelComputerMoveResponse, error) {
-	path := "/api/session-moves/{move_id}/cancel"
-	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
-	var out CancelComputerMoveResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelComputerSetupParams carries the path, query, and header parameters.
-type CancelComputerSetupParams struct {
-	SetupID string `url:"setup_id"`
-}
-
-// CancelComputerSetup Cancel an unlinked SSH setup
-func (c *Client) CancelComputerSetup(ctx context.Context, params CancelComputerSetupParams) (*ComputerSetupCanceled, error) {
-	path := "/api/computers/setups/{setup_id}"
-	path = strings.ReplaceAll(path, "{setup_id}", url.PathEscape(params.SetupID))
-	var out ComputerSetupCanceled
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelLoopNodeParams carries the path, query, and header parameters.
-type CancelLoopNodeParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	RunID       string  `url:"run_id"`
-	NodeID      string  `url:"node_id"`
-	Profile     *string `url:"profile"`
-}
-
-// CancelLoopNode Cancel one Loop node
-func (c *Client) CancelLoopNode(ctx context.Context, params CancelLoopNodeParams, body LoopNodeMutationRequest) (*LoopMutationResponse, error) {
-	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/{node_id}/cancel"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
-	path = strings.ReplaceAll(path, "{node_id}", url.PathEscape(params.NodeID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoopMutationResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelLoopRunParams carries the path, query, and header parameters.
-type CancelLoopRunParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	RunID       string  `url:"run_id"`
 	Profile     *string `url:"profile"`

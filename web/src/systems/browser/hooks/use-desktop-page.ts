@@ -11,7 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { useDocumentVisible } from "@/hooks/use-document-visible";
 import { browserKeys } from "../lib/query-keys";
-import { BrowserPageContext } from "./use-browser-page-events";
+import { BrowserPageContext, dispatchPageEvent } from "./use-browser-page-events";
 import { useBrowserTabStream } from "./use-browser-tab-stream";
 import {
   acceptsDesktopInput,
@@ -19,6 +19,8 @@ import {
   type BrowserDesktopBridge,
 } from "../lib/browser-desktop";
 import type { ElectronBrowserHostProps } from "../components/electron-browser-host";
+import type { BrowserContextMenuEvent } from "../lib/browser-context-menu";
+import { browserEventError, COPY_TOO_LARGE } from "../lib/browser-stream-error";
 import type { BrowserPoint } from "../lib/browser-wire-client";
 
 export function useDesktopPickCancellation(
@@ -93,9 +95,11 @@ export function useDesktopPage({
   useBrowserTabStream({
     scope,
     tabId: id,
+    life: tab.life,
     enabled: visible && documentVisible && !tab.control.draining,
     readOnly: true,
     paused: true,
+    visible,
     onFrame: () => {},
     onTabMissing: refresh,
     onEvent(event) {
@@ -106,8 +110,18 @@ export function useDesktopPage({
         case "file_chooser":
           refresh();
           break;
+        case "error":
+          if (event.code === COPY_TOO_LARGE) toast.error(browserEventError(event));
+          refresh();
+          break;
         case "annotation_ended":
           page?.annotationEnded?.(event.annotation_session_id, event.document_seq);
+          break;
+        case "popup":
+        case "clipboard":
+        case "download":
+        case "context_menu":
+          if (!tab.vault_tainted) dispatchPageEvent(page, id, event);
           break;
       }
     },
@@ -117,6 +131,11 @@ export function useDesktopPage({
   const popup = useEffectEvent(onPopup);
   const pick = useEffectEvent((point: BrowserPoint, sid: unknown) => {
     if (annotationSessionId && annotationSessionId === sid) onPick?.(point);
+  });
+  const menu = useEffectEvent((data: Record<string, unknown>) => {
+    if (tab.vault_tainted) return;
+    const client = { x: Number(data.x), y: Number(data.y) };
+    page?.menu?.({ ...(data as BrowserContextMenuEvent), client });
   });
   const tools = useEffectEvent((open: boolean) => onDevTools?.(open));
   useEffect(() => {
@@ -128,6 +147,7 @@ export function useDesktopPage({
       listen("popup", data => {
         if (typeof data.url === "string") popup(data.url);
       }),
+      listen("context_menu", data => menu(data)),
       listen("devtools", data => tools(Boolean(data.open))),
       listen("turn", data => {
         setTurn(Boolean(data.active));

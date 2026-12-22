@@ -252,6 +252,27 @@ func TestRemoteSessionAdmission(t *testing.T) {
 		remoteContains(t, reply.Body.String(), `"code":"remote_scope_denied"`)
 		remoteContains(t, reply.Body.String(), `"scope":"terminal:operate"`)
 	})
+	t.Run("Should require Browser read scope on the catalog stream even with a ticket", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionFixture(t, false, nil)
+		f.lease(t, 1)
+		mint, err := f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeSessions))
+		remoteOK(t, err)
+		principal, err := f.authenticate(t, "dev_member", mint)
+		remoteOK(t, err)
+		ctx, release, err := f.sessions.BeginRequest(t.Context(), principal, false)
+		remoteOK(t, err)
+		defer release()
+		router := httpapi.NewRemoteOperatorHandler(true)
+		for _, extra := range []string{"", "&remote_ticket=ticket"} {
+			reply := httptest.NewRecorder()
+			const path = "/api/browsers/catalog-stream?workspace_id=ws"
+			router.ServeHTTP(reply, httptest.NewRequestWithContext(ctx, http.MethodGet, path+extra, nil))
+			remoteEqual(t, http.StatusForbidden, reply.Code)
+			remoteContains(t, reply.Body.String(), `"code":"remote_scope_denied"`)
+			remoteContains(t, reply.Body.String(), `"scope":"browsers:read"`)
+		}
+	})
 	t.Run("Should consume a signed grant exactly once", func(t *testing.T) {
 		t.Parallel()
 		// UT-025. Safety Invariant 3.

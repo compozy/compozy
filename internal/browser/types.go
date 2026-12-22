@@ -32,9 +32,6 @@ type CookieImportReport struct {
 	SkippedHosts  []string `json:"skipped_hosts"`
 }
 
-type WindowReconciler interface {
-	ReconcileBrowserWindows(ctx context.Context, profileID, workspaceID string, openTabIDs []string) error
-}
 type AttentionNotifier interface {
 	NotifyLogin(ctx context.Context, actor Actor, request LoginRequestRecord) error
 }
@@ -57,6 +54,7 @@ type NavigationHook struct {
 	Timeout  time.Duration
 }
 type NavigationRequest struct {
+	HomeSessionID                     string
 	Actor                             Actor
 	TabID, FromURL, URL, ResourceType string
 	TopLevel, IsRedirect              bool
@@ -95,8 +93,12 @@ type Viewport struct {
 	Height   int    `json:"height"`
 }
 type OpenRequest struct {
+	Background  bool    `json:"background,omitempty"`
+	SessionID   *string `json:"session_id,omitempty"`
+	OpenerTabID *string `json:"opener_tab_id,omitempty"`
 	// Only restoration supplies previous display settings.
-	forViewer      bool
+	fromPage       uint64
+	placement      tabPlacement
 	origin         TabOrigin
 	zoom           float64
 	colorScheme    string
@@ -109,8 +111,14 @@ type OpenRequest struct {
 	Viewport       Viewport    `json:"viewport"`
 }
 type ListRequest struct {
-	Cursor string `json:"cursor"`
-	Limit  int    `json:"limit"`
+	Mine             bool    `json:"mine,omitempty"`
+	SessionID        *string `json:"session_id,omitempty"`
+	CreatorSessionID string  `json:"creator_session_id,omitempty"`
+	Group            string  `json:"group,omitempty"`
+	State            string  `json:"state,omitempty"`
+	Closed           bool    `json:"closed,omitempty"`
+	Cursor           string  `json:"cursor"`
+	Limit            int     `json:"limit"`
 }
 type FileChooser struct {
 	DocumentGen uint64   `json:"document_gen,omitempty"`
@@ -130,22 +138,20 @@ type ActionOutcome string
 type CloseReason string
 
 const (
-	CloseByUser         CloseReason = "closed_by_user"
-	CloseBlocked        CloseReason = "navigation_blocked"
-	CloseByPage         CloseReason = "closed_by_page"
-	CloseByAgent        CloseReason = "closed_by_agent"
-	CloseIdle           CloseReason = "idle"
-	CloseLoopCanceled   CloseReason = "loop_cancelled" //nolint:misspell // Browser wire spelling.
-	CloseLoopEnded      CloseReason = "loop_ended"
-	CloseProfileCleared CloseReason = "profile_cleared"
-	CloseRuntimeSwitch  CloseReason = "runtime_switch"
-	CloseCrashed        CloseReason = "crashed"
+	CloseByUser          CloseReason = "closed_by_user"
+	CloseBlocked         CloseReason = "navigation_blocked"
+	CloseByPage          CloseReason = "closed_by_page"
+	CloseByAgent         CloseReason = "closed_by_agent"
+	CloseIdle            CloseReason = "idle"
+	CloseLoopCanceled    CloseReason = "loop_cancelled" //nolint:misspell // Browser wire spelling.
+	CloseLoopEnded       CloseReason = "loop_ended"
+	CloseProfileCleared  CloseReason = "profile_cleared"
+	CloseRuntimeSwitch   CloseReason = "runtime_switch"
+	CloseCrashed         CloseReason = "crashed"
+	CloseSessionDeleted  CloseReason = "session_deleted"
+	CloseSessionArchived CloseReason = "session_archived"
 )
 
-type TabOrigin struct {
-	CreatorKind ActorKind `json:"creator_kind"`
-	Background  bool      `json:"background"`
-}
 type TabViewer struct {
 	CanDrive bool `json:"can_drive"`
 	Driving  bool `json:"driving"`
@@ -157,6 +163,16 @@ type TabLoadError struct {
 	RetryURL string `json:"retry_url,omitempty"`
 }
 type TabSnapshot struct {
+	AttachCause         string        `json:"attach_cause,omitempty"`
+	HomeSessionID       string        `json:"home_session_id"`
+	Group               TabGroup      `json:"group"`
+	Position            int64         `json:"position"`
+	Pinned              bool          `json:"pinned"`
+	Audible             bool          `json:"audible"`
+	Muted               bool          `json:"muted"`
+	Use                 AgentUse      `json:"use"`
+	Life                int64         `json:"life"`
+	ClosedAt            time.Time     `json:"closed_at,omitzero"`
 	WorkspaceID         string        `json:"workspace_id,omitempty"`
 	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
 	NavigationID        uint64        `json:"navigation_id,omitempty"`
@@ -186,8 +202,12 @@ type TabSnapshot struct {
 	PendingDialog       *Dialog       `json:"pending_dialog"`
 }
 type TabPage struct {
-	Total         int           `json:"total,omitempty"`
-	PendingLogins int           `json:"pending_logins,omitempty"`
+	Awake         int           `json:"awake"`
+	AgentsActive  int           `json:"agents_active"`
+	Audible       int           `json:"audible"`
+	Catalog       CatalogCursor `json:"catalog"`
+	Total         int           `json:"total"`
+	PendingLogins int           `json:"pending_logins"`
 	Tabs          []TabSnapshot `json:"tabs"`
 	NextCursor    string        `json:"next_cursor"`
 }
@@ -223,6 +243,8 @@ type SnapshotResult struct {
 }
 type SaveScreenshotResult struct {
 	TabID          string `json:"tab_id"`
+	Title          string `json:"title,omitempty"`
+	URL            string `json:"url,omitempty"`
 	ArtifactID     string `json:"artifact_id"`
 	ArtifactURL    string `json:"artifact_url"`
 	ScreenshotPath string `json:"screenshot_path"`
@@ -270,14 +292,16 @@ type ActResult struct {
 	Epoch               uint64        `json:"epoch"`
 }
 type WaitRequest struct {
-	Selector    string `json:"selector"`
-	Ref         string `json:"ref"`
-	Text        string `json:"text"`
-	URLIncludes string `json:"url_includes"`
-	NetworkIdle bool   `json:"network_idle"`
-	TimeoutMS   int    `json:"timeout_ms"`
+	ControlAvailable bool   `json:"control_available,omitempty"`
+	Selector         string `json:"selector"`
+	Ref              string `json:"ref"`
+	Text             string `json:"text"`
+	URLIncludes      string `json:"url_includes"`
+	NetworkIdle      bool   `json:"network_idle"`
+	TimeoutMS        int    `json:"timeout_ms"`
 }
 type WaitResult struct {
+	Condition string `json:"condition"`
 	TabID     string `json:"tab_id"`
 	URL       string `json:"url"`
 	Matched   bool   `json:"matched"`
@@ -369,13 +393,14 @@ type LoginRequest struct {
 	TimeoutSeconds     int    `json:"timeout_seconds"`
 }
 type LoginRequestRecord struct {
-	ID            string    `json:"request_id"`
-	TabID         string    `json:"tab_id"`
-	SessionID     string    `json:"session_id"`
-	Status        string    `json:"status"`
-	DeliveryMode  string    `json:"delivery_mode"`
-	DeliveryState string    `json:"delivery_state"`
-	DeadlineAt    time.Time `json:"deadline_at"`
+	CloseReason   CloseReason `json:"close_reason,omitempty"`
+	ID            string      `json:"request_id"`
+	TabID         string      `json:"tab_id"`
+	SessionID     string      `json:"session_id"`
+	Status        string      `json:"status"`
+	DeliveryMode  string      `json:"delivery_mode"`
+	DeliveryState string      `json:"delivery_state"`
+	DeadlineAt    time.Time   `json:"deadline_at"`
 	LoginRequest
 }
 type LoginResolution struct {
@@ -432,10 +457,11 @@ type DevServerInfo struct {
 }
 type AttachBinding struct{ ProfileID, WorkspaceID, TabID, Mode string }
 type AttachTicket struct {
-	Token     string
-	Binding   AttachBinding
-	Actor     Actor
-	ExpiresAt time.Time
-	takeover  bool
+	incarnation uint64
+	Token       string
+	Binding     AttachBinding
+	Actor       Actor
+	ExpiresAt   time.Time
+	takeover    bool
 }
 type RemovalHandle struct{ ID, WorkspaceID string }

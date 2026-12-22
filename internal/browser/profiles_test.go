@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -99,6 +100,33 @@ func (f *profileFixture) Acknowledge(ctx context.Context, id string) error {
 func TestProfileManager(t *testing.T) {
 	t.Parallel()
 	a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "p", WorkspaceID: "w", IsOperator: true}
+	t.Run("Should reserve the built-in agent profile outside the named profile limit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := &profileFixture{}
+		m := ProfileManager{Profiles: f, Purges: f}
+		_, err := m.CreateProfile(ctx, a, CreateProfileRequest{ID: profileAgents, Name: "Personal"})
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		var workers sync.WaitGroup
+		for range 4 {
+			workers.Go(func() {
+				id, err := m.agentProfile(ctx, a, true)
+				if err != nil || id != profileAgents {
+					t.Errorf("Agent profile = %q, error = %v", id, err)
+				}
+			})
+		}
+		workers.Wait()
+		if len(f.rows) != 2 || f.rows[0].Partition() == f.rows[1].Partition() {
+			t.Fatal("Concurrent opens did not create one separate agent partition.")
+		}
+		for i := range MaxNamedProfiles {
+			_, err := m.CreateProfile(ctx, a, CreateProfileRequest{ID: fmt.Sprintf("qa-%d", i), Name: "QA"})
+			requireOK(t, err)
+		}
+		_, err = m.CreateProfile(ctx, a, CreateProfileRequest{ID: "extra", Name: "QA"})
+		requireCode(t, err, ErrorCodeProfileLimitReached)
+	})
 	t.Run("Should isolate named profiles by owner and exclude virtual profiles from storage", func(t *testing.T) {
 		t.Parallel()
 		f := &profileFixture{}

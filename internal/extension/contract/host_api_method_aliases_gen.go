@@ -59,6 +59,7 @@ const (
 	HostAPIMethodBrowserList              = extensionprotocol.HostAPIMethodBrowserList
 	HostAPIMethodBrowserGet               = extensionprotocol.HostAPIMethodBrowserGet
 	HostAPIMethodBrowserClose             = extensionprotocol.HostAPIMethodBrowserClose
+	HostAPIMethodBrowserReopen            = extensionprotocol.HostAPIMethodBrowserReopen
 	HostAPIMethodBrowserNavigate          = extensionprotocol.HostAPIMethodBrowserNavigate
 	HostAPIMethodBrowserSnapshot          = extensionprotocol.HostAPIMethodBrowserSnapshot
 	HostAPIMethodBrowserSaveScreenshot    = extensionprotocol.HostAPIMethodBrowserSaveScreenshot

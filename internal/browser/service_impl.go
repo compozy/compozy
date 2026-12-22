@@ -5,8 +5,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"slices"
-	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
@@ -14,6 +14,8 @@ import (
 )
 
 type ServiceConfig struct {
+	ObserveTab             func(context.Context, Actor, *TabSnapshot, CloseReason)
+	Sessions               SessionDirectory
 	LiveConfig             func() LiveConfig
 	Runtime                RuntimeConfig
 	Login                  LoginConfig
@@ -34,6 +36,14 @@ type ServiceConfig struct {
 }
 
 type Manager struct {
+	finishSeq        uint64
+	unloads          map[pageKey]*pageUnload
+	nextPage         atomic.Uint64
+	nextRef          atomic.Uint64
+	groups           map[SessionScope]groupHistory
+	pending          map[pageKey]*liveTab
+	placements       displayMutex
+	catalog          catalogStream
 	recentlyClosed   []closedTab
 	cleanup          sync.WaitGroup
 	cfg              ServiceConfig
@@ -48,47 +58,67 @@ type Manager struct {
 }
 
 type liveTab struct {
-	profileGeneration int64
-	createdAfter      int64
-	iconVersion       uint64
-	iconRequests      chan iconRequest
-	findMu            sync.Mutex
-	findOverlay       bool
-	nav               tabNavigation
-	pageContext       int
-	popupResult       chan string // Protected by mu. The event worker completes each request.
-	popups            map[string]*popupPage
-	watchDone         <-chan struct{}
-	manager           *Manager
-	lease             *ProfileLease
-	media             tabMedia
-	vault             *VaultFill
-	loginDocs         loginDocuments
-	watches           tabWatches
-	owner             Actor
-	id                string
-	profile           headless.Profile
-	requestedRuntime  RuntimeKind
-	restore           *tabRestore
-	driver            PageDriver
-	control           *SessionControl
-	hub               *StreamHub
-	values            *RedactedValues
-	logs              *LogBuffers
-	cancel            context.CancelFunc
-	workers           sync.WaitGroup
-	mu                sync.Mutex
-	info              TabSnapshot
-	frames            map[string]string
-	requests          map[string]LogEntry
-	networkAt         time.Time
-	blocked           uint64
-	status            int
-	opening, closing  bool
-	loopClose         CloseReason // Manager.mu protects the terminal intent across open and switch reservations.
-	ready             bool
-	attaching         *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
-	activity          time.Time
+	// Manager.mu protects calls and the creator's finish time.
+	calls                   int
+	pageCalls               pageCalls
+	finishedAt              time.Time
+	finishRead              uint64
+	finishPending           bool
+	creatorArchived         bool
+	stopOnce, pageOnce      sync.Once
+	pageErr, driverCloseErr error
+	agents                  map[string]*agentActivity
+	incarnation             uint64
+	switchSource            uint64
+	switchFromHome          *string // Manager.mu protects the original home during a runtime switch.
+	anchor                  string
+	homeVersion             uint64 // Manager.mu protects the pending-open fence.
+	homeKnown               bool
+	shelvedAt               int64
+	attachingPage           uint64
+	profileGeneration       int64
+	createdAfter            int64
+	iconVersion             uint64
+	iconRequests            chan iconRequest
+	findMu                  sync.Mutex
+	findOverlay             bool
+	nav                     tabNavigation
+	pageContext             int
+	popupResult             chan string // Protected by mu. The event worker completes each request.
+	popups                  map[string]*popupPage
+	watchDone               <-chan struct{}
+	manager                 *Manager
+	lease                   *ProfileLease
+	media                   tabMedia
+	vault                   *VaultFill
+	loginDocs               loginDocuments
+	watches                 tabWatches
+	owner                   Actor
+	id                      string
+	profile                 headless.Profile
+	requestedRuntime        RuntimeKind
+	restore                 *tabRestore
+	driver                  PageDriver
+	control                 *SessionControl
+	hub                     *StreamHub
+	values                  *RedactedValues
+	logs                    *LogBuffers
+	cancel                  context.CancelFunc
+	workers                 sync.WaitGroup
+	mu                      sync.Mutex
+	info                    TabSnapshot
+	frames                  map[string]string
+	frameParents            map[string]string
+	requests                map[string]pendingRequest
+	networkAt               time.Time
+	blocked                 uint64
+	status                  int
+	opening, closing        bool
+	slotDeferred            bool        // Manager.mu protects admission to the awake tab limit.
+	loopClose               CloseReason // Manager.mu protects the terminal intent across open and switch reservations.
+	ready                   bool
+	attaching               *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
+	activity                time.Time
 
 	loginEpoch uint64 // Protected by control.mu.
 }
@@ -97,6 +127,9 @@ var _ Service = (*Manager)(nil)
 
 func NewService(options *ServiceConfig) *Manager {
 	cfg := *options
+	if cfg.IdleTimeout <= 0 {
+		cfg.IdleTimeout = 30 * time.Minute
+	}
 	if cfg.MaxTabs <= 0 {
 		cfg.MaxTabs = 32
 	}
@@ -109,6 +142,8 @@ func NewService(options *ServiceConfig) *Manager {
 	cfg.initRuntime()
 	m := &Manager{
 		cfg:              cfg,
+		unloads:          make(map[pageKey]*pageUnload),
+		pending:          make(map[pageKey]*liveTab),
 		tabs:             make(map[string]*liveTab),
 		pendingLoopOpens: make(map[string]pendingLoopOpen),
 		dormant:          make(map[string]dormantTab),
@@ -116,6 +151,7 @@ func NewService(options *ServiceConfig) *Manager {
 		removing:         make(map[string]string),
 		tickets:          NewAttachTickets(),
 	}
+	m.nextPage.Store(uint64(time.Now().UnixMilli()))
 	m.initLogin()
 	return m
 }
@@ -194,7 +230,11 @@ func (t *liveTab) snapshotLocked() TabSnapshot {
 	if out.LoadError != nil {
 		out.URL = t.values.Scrub(out.URL)
 	}
-	out.Control = t.control.Observe()
+	if t.control != nil {
+		out.Control = t.control.Observe()
+	} else {
+		out.Control = ControlState{Owner: Unclaimed}
+	}
 	if out.VaultTainted || out.Control.LoginReqID != "" {
 		out.FaviconURL = ""
 	}
@@ -206,7 +246,9 @@ func (m *Manager) lookup(ctx context.Context, a Actor, id string) (*liveTab, err
 	if err := m.authorize(ctx, a); err != nil {
 		return nil, err
 	}
-	m.mu.Lock()
+	if err := m.lockPage(ctx, a, id); err != nil {
+		return nil, err
+	}
 	defer m.mu.Unlock()
 	t := m.tabs[id]
 	if t == nil || !t.ready || !t.same(a) || m.removing[a.WorkspaceID] != "" {
@@ -216,91 +258,43 @@ func (m *Manager) lookup(ctx context.Context, a Actor, id string) (*liveTab, err
 	return t, nil
 }
 
-func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, error) {
-	if err := m.authorize(ctx, a); err != nil {
-		return TabPage{}, err
-	}
-	if r.Limit < 0 || r.Limit > 100 {
-		return TabPage{}, invalidAction()
-	}
-	if r.Limit == 0 {
-		r.Limit = 50
-	}
-	if err := m.lockIndexed(ctx, a); err != nil {
-		return TabPage{}, err
-	}
-	defer m.mu.Unlock()
-	if m.removing[a.WorkspaceID] != "" {
-		return TabPage{}, denied()
-	}
-	ids, logins := m.listedTabsLocked(a)
-	page := TabPage{Tabs: []TabSnapshot{}, Total: len(ids), PendingLogins: logins}
-	if r.Cursor != "" {
-		ids = ids[sort.Search(len(ids), func(i int) bool { return ids[i] > r.Cursor }):]
-	}
-	for _, id := range ids[:min(len(ids), r.Limit)] {
-		if t := m.tabs[id]; t != nil && t.ready {
-			page.Tabs = append(page.Tabs, t.viewLocked(ctx, a))
-		} else {
-			page.Tabs = append(page.Tabs, m.dormant[id].snapshot(id, m.isLocalOperator(ctx, a)))
-		}
-	}
-	for i := range page.Tabs {
-		page.Tabs[i].WorkspaceID = a.WorkspaceID
-	}
-	if len(ids) > r.Limit {
-		page.NextCursor = ids[r.Limit-1]
-	}
-	return page, nil
-}
-
-func (m *Manager) listedTabsLocked(a Actor) ([]string, int) {
-	var ids []string
-	for id, t := range m.tabs {
-		if t.ready && t.same(a) {
-			ids = append(ids, id)
-		}
-	}
-	for id, d := range m.dormant {
-		if t := m.tabs[id]; (t == nil || t.opening) && d.listed(a) {
-			ids = append(ids, id)
-		}
-	}
-	slices.Sort(ids)
-	var logins int
-	for _, id := range ids {
-		if t := m.tabs[id]; t != nil && t.ready && t.control.Observe().LoginReqID != "" {
-			logins++
-		}
-	}
-	return ids, logins
-}
-
 func (t *liveTab) stop(ctx context.Context) error {
-	if t.lease != nil {
-		defer t.lease.Release(t.id)
-	}
-	return t.stopDriver(ctx)
+	return errors.Join(t.stopPage(ctx), t.stopLeasedDriver(ctx))
 }
 
+// Runtime switches transfer the lease before they stop the old driver.
 func (t *liveTab) stopDriver(ctx context.Context) error {
-	if t.cancel != nil {
-		t.cancel()
-		t.workers.Wait()
-	}
-	var err error
-	if t.hub != nil {
-		err = t.hub.Close(ctx)
-	}
-	if t.control != nil {
-		t.control.Close()
-	}
-	err = errors.Join(err, t.closeMedia())
-	if t.driver != nil {
-		err = errors.Join(err, t.driver.Close(ctx))
-	}
+	return errors.Join(t.stopPage(ctx), t.closeDriver(ctx))
+}
 
-	return err
+func (t *liveTab) closeDriver(ctx context.Context) error {
+	if t.driver == nil {
+		return nil
+	}
+	return t.driver.Close(ctx)
+}
+
+// Stop producers before revoking private media. Close and sleep can race
+// with each other, but neither may return with a live download reader.
+func (t *liveTab) stopPage(ctx context.Context) error {
+	t.pageOnce.Do(func() {
+		t.stopActivity()
+		if t.cancel != nil {
+			// Serialize the final late-reply notification with worker shutdown.
+			t.media.viewport.replay.mu.Lock()
+			t.cancel()
+			t.media.viewport.replay.mu.Unlock()
+			t.workers.Wait()
+		}
+		if t.hub != nil {
+			t.pageErr = t.hub.Close(ctx)
+		}
+		if t.control != nil {
+			t.control.Close()
+		}
+		t.pageErr = errors.Join(t.pageErr, t.closeMedia())
+	})
+	return t.pageErr
 }
 
 func (m *Manager) SetControl(ctx context.Context, a Actor, id string, action ControlAction) (ControlState, error) {
@@ -342,7 +336,9 @@ func (m *Manager) mintAttachTicket(ctx context.Context, a Actor, b AttachBinding
 	if err := m.restoreForViewer(ctx, a, b); err != nil {
 		return AttachTicket{}, err
 	}
-	m.mu.Lock()
+	if err := m.lockPage(ctx, a, b.TabID); err != nil {
+		return AttachTicket{}, err
+	}
 	defer m.mu.Unlock()
 	t := m.tabs[b.TabID]
 	if t == nil || !t.ready || !t.same(a) || m.removing[a.WorkspaceID] != "" || m.closed {
@@ -385,11 +381,10 @@ func (m *Manager) closeMatching(ctx context.Context, match func(*liveTab) bool, 
 }
 
 func (m *Manager) PrepareWorkspaceRemoval(ctx context.Context, ws string) (RemovalHandle, error) {
-	if err := ctx.Err(); err != nil {
+	gate := &m.cfg.Runtime.state.gate
+	if err := gate.Lock(ctx); err != nil {
 		return RemovalHandle{}, err
 	}
-	gate := &m.cfg.Runtime.state.gate
-	gate.Lock()
 	defer gate.Unlock()
 	if err := ctx.Err(); err != nil {
 		return RemovalHandle{}, err
@@ -452,19 +447,12 @@ func (m *Manager) finishRemoval(ctx context.Context, h RemovalHandle, commit boo
 }
 
 func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
-	idleTimeout := m.liveConfig().IdleTimeout
-	err := m.retireMatching(ctx, func(t *liveTab) bool {
-		return !t.loginPinned() && !t.watches.pinned() && idleTimeout > 0 &&
-			now.Sub(t.activity) >= idleTimeout &&
-			!t.hub.hasViewerOrTicket(now) &&
-			t.control.Observe().Owner == Unclaimed
-	}, CloseIdle)
+	err := m.sweepPages(ctx, now, nil)
 	if m.cfg.Pool != nil {
 		err = errors.Join(err, m.cfg.Pool.ReapIdle(now))
 	}
 	return errors.Join(
 		err,
-		m.sweepDormant(ctx, now, idleTimeout),
 		m.sweepLogin(ctx),
 		m.checkpointRuntime(ctx, now),
 		m.pruneJournal(ctx, now),
@@ -474,6 +462,11 @@ func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
 func (m *Manager) Shutdown(ctx context.Context) error {
 	m.mu.Lock()
 	m.closed = true
+	for _, t := range m.tabs {
+		if t.opening && t.restore != nil {
+			t.restore.cancel()
+		}
+	}
 	m.mu.Unlock()
 	m.cleanup.Wait()
 	err := errors.Join(

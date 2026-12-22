@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -27,7 +26,10 @@ func (m *Manager) Evaluate(ctx context.Context, a Actor, id string, r EvaluateRe
 		return out, err
 	}
 	out.TabID = id
-	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
+	err = t.mutatePage(ctx, a, func(ctx context.Context, epoch uint64) error {
+		if err := t.waitDisplayReplay(ctx); err != nil {
+			return err
+		}
 		before := t.blockedCount()
 		var err error
 		out.Value, err = Evaluate(ctx, t.driver, epoch, r, t.snapshot().VaultTainted, t.values)
@@ -62,12 +64,15 @@ func (t *liveTab) until(ctx context.Context, check func() (bool, error)) error {
 }
 
 func (m *Manager) Wait(ctx context.Context, a Actor, id string, r WaitRequest) (WaitResult, error) {
+	if r.TimeoutMS < 0 || r.ControlAvailable == r.hasPageCondition() {
+		return WaitResult{}, invalidAction()
+	}
+	if r.ControlAvailable {
+		return m.WaitControl(ctx, a, id, r)
+	}
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
 		return WaitResult{}, err
-	}
-	if r.TimeoutMS < 0 || r.Ref == "" && r.Selector == "" && r.Text == "" && r.URLIncludes == "" && !r.NetworkIdle {
-		return WaitResult{}, invalidAction()
 	}
 	start := time.Now()
 	if r.TimeoutMS == 0 {
@@ -75,31 +80,50 @@ func (m *Manager) Wait(ctx context.Context, a Actor, id string, r WaitRequest) (
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer cancel()
-	err = t.until(ctx, func() (bool, error) {
-		if r.NetworkIdle && !t.idle() {
-			return false, nil
-		}
-		if r.Selector != "" || r.Ref != "" {
-			node, err := t.resolve(ctx, a, r.Ref, r.Selector)
-			if err != nil && r.Ref != "" {
+	work, finish := m.pageCallContext(ctx, t)
+	wait := func(ctx context.Context) error {
+		return t.until(ctx, func() (bool, error) {
+			if err := ctx.Err(); err != nil {
 				return false, err
 			}
-			if node.BackendNodeID == 0 {
-				return false, nil
-			}
-		}
-		if r.Text == "" && r.URLIncludes == "" {
-			return true, nil
-		}
-		page, err := t.metadata(ctx)
-		return strings.Contains(page.VisibleText, r.Text) && strings.Contains(page.URL, r.URLIncludes), err
-	})
+			return t.matchesPage(ctx, a, r)
+		})
+	}
+	if r.Selector != "" || r.Text != "" || r.URLIncludes != "" {
+		err = t.withPageCommand(work, wait)
+	} else {
+		err = wait(work)
+	}
+	if closed := finish(); err != nil && closed != nil {
+		return WaitResult{}, closed
+	}
 	return WaitResult{
+		Condition: targetPage,
 		TabID:     id,
 		Matched:   err == nil,
 		URL:       t.snapshot().URL,
 		ElapsedMS: time.Since(start).Milliseconds(),
 	}, err
+}
+
+func (t *liveTab) matchesPage(ctx context.Context, a Actor, r WaitRequest) (bool, error) {
+	if r.NetworkIdle && !t.idle() {
+		return false, nil
+	}
+	if r.Selector != "" || r.Ref != "" {
+		node, err := t.resolve(ctx, a, r.Ref, r.Selector)
+		if err != nil && r.Ref != "" {
+			return false, err
+		}
+		if node.BackendNodeID == 0 {
+			return false, nil
+		}
+	}
+	if r.Text == "" && r.URLIncludes == "" {
+		return true, nil
+	}
+	page, err := t.metadata(ctx)
+	return strings.Contains(page.VisibleText, r.Text) && strings.Contains(page.URL, r.URLIncludes), err
 }
 
 func (t *liveTab) resolve(ctx context.Context, a Actor, ref, selector string) (NodeRef, error) {
@@ -150,16 +174,8 @@ func (t *liveTab) point(ctx context.Context, node NodeRef, epoch uint64) (float6
 		return 0, 0, err
 	}
 	var prev []float64
-	for range 2 {
-		var box struct{ Model struct{ Content []float64 } }
-		if err := call("DOM.getBoxModel", params, &box); err != nil {
-			return 0, 0, err
-		}
-		quad := box.Model.Content
-		if len(quad) != 8 || prev != nil && !slices.Equal(prev, quad) {
-			return 0, 0, staleRef()
-		}
-		if prev == nil {
+	for frame := range 10 {
+		if frame > 0 {
 			if err := call(
 				cdpEvaluate,
 				map[string]any{
@@ -171,21 +187,28 @@ func (t *liveTab) point(ctx context.Context, node NodeRef, epoch uint64) (float6
 				return 0, 0, err
 			}
 		}
-		prev = quad
+		if err := ctx.Err(); err != nil {
+			return 0, 0, err
+		}
+		box, err := t.nodeBox(ctx, node.CDPSessionID, epoch, node.BackendNodeID)
+		if err != nil {
+			return 0, 0, err
+		}
+		quad := box.Content
+		if len(quad) != 8 {
+			return 0, 0, staleRef()
+		}
+		if !slices.Equal(prev, quad) {
+			prev = quad
+			continue
+		}
+		x, y := (quad[0]+quad[4])/2, (quad[1]+quad[5])/2
+		if err := t.checkHit(ctx, node, epoch, cursorPoint{x, y}); err != nil {
+			return 0, 0, err
+		}
+		return x, y, nil
 	}
-	x, y := (prev[0]+prev[4])/2, (prev[1]+prev[5])/2
-	var hit struct{ BackendNodeID int64 }
-	if err := call(
-		"DOM.getNodeForLocation",
-		map[string]int{"x": int(math.Round(x)), "y": int(math.Round(y))},
-		&hit,
-	); err != nil {
-		return 0, 0, err
-	}
-	if hit.BackendNodeID != node.BackendNodeID {
-		return 0, 0, staleRef()
-	}
-	return x, y, nil
+	return 0, 0, staleRef()
 }
 
 func validSize(v Viewport) bool {
@@ -193,6 +216,14 @@ func validSize(v Viewport) bool {
 }
 func (t *liveTab) resize(ctx context.Context, epoch uint64, v Viewport) error {
 	return t.resizeMedia(ctx, epoch, v)
+}
+
+func (t *liveTab) actionResult(action string, epoch uint64, paused bool) ActResult {
+	info := t.snapshot()
+	return ActResult{
+		TabID: t.id, Action: action, URL: info.URL, Title: info.Title, Epoch: epoch,
+		OK: !paused, DialogPending: paused, HumanActionRequired: paused,
+	}
 }
 
 func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (out ActResult, err error) {
@@ -210,30 +241,39 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 	if err != nil {
 		return out, err
 	}
+	display := r.Action == actionResize || r.Action == actionSetAppearance
+	if display && t.pageDialogOpen() {
+		return t.actionResult(r.Action, t.control.Observe().Epoch, true), nil
+	}
 	if r.TimeoutMS == 0 {
 		r.TimeoutMS = 10000
 	}
 	ctx, stop := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer stop()
-	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
+	mutate := t.mutatePage
+	if r.Action == actionDialog || display {
+		mutate = t.control.Mutate
+	}
+	err = mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
+		if r.Action != actionDialog {
+			if err := t.waitDisplayReplay(ctx); err != nil {
+				return err
+			}
+		}
 		before := t.pendingPopup()
 		actionErr := t.act(ctx, a, epoch, r)
 		paused := errors.Is(actionErr, errInputOpenedDialog)
 		if actionErr != nil && !paused {
 			return driverError(actionErr)
 		}
-		info := t.snapshot()
-		out = ActResult{
-			TabID: id, Action: r.Action, URL: info.URL, Title: info.Title, Epoch: epoch,
-			OK: !paused, DialogPending: paused, HumanActionRequired: paused,
-		}
+		out = t.actionResult(r.Action, epoch, paused)
 		if popup := t.pendingPopup(); popup != before {
 			out.HumanActionRequired = true
-			if !paused && info.Runtime == RuntimeHeadless {
+			if !paused && t.snapshot().Runtime == RuntimeHeadless {
 				out.PopupTabID = actionPopupID(ctx, popup)
 			}
 		}
-		if r.Action == actionResize || r.Action == actionSetAppearance {
+		if display && !paused {
 			return m.persist(ctx, t, saveDisplay)
 		}
 		return nil
@@ -265,7 +305,9 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 	target := actionTarget{node: n, call: func(method string, p any) error {
 		err := t.dispatchInput(ctx, n.CDPSessionID, epoch, method, p)
 		if errors.Is(err, errInputOpenedDialog) {
-			t.deferDialogRelease(n.CDPSessionID, epoch, method, p)
+			if releaseErr := t.deferDialogRelease(n.CDPSessionID, epoch, method, p); releaseErr != nil {
+				return releaseErr
+			}
 		}
 		return err
 	}}
@@ -321,6 +363,7 @@ func (t *liveTab) actOnTarget(ctx context.Context, a Actor, epoch uint64, r ActR
 		if err := focus(); err != nil {
 			return err
 		}
+		t.control.operatorAction(a, epoch, target.modifiers)
 		return pressKey(r, target.modifiers, call)
 	case actionScroll:
 		return call(
@@ -359,6 +402,9 @@ func (t *liveTab) actOnTarget(ctx context.Context, a Actor, epoch uint64, r ActR
 
 func (t *liveTab) pointerAction(ctx context.Context, a Actor, epoch uint64, r ActRequest, input actionTarget) error {
 	x, y, call := input.x, input.y, input.call
+	if a.Kind == ActorHuman && r.Action == actionClick {
+		input.modifiers = t.clickModifiers(input.modifiers)
+	}
 	mouse := func(kind, button string, count int) error {
 		return call(
 			cdpDispatchMouseEvent,
@@ -390,6 +436,7 @@ func (t *liveTab) pointerAction(ctx context.Context, a Actor, epoch uint64, r Ac
 			return err
 		}
 	}
+	t.control.operatorAction(a, epoch, input.modifiers)
 	for j := 1; j <= count; j++ {
 		if err := mouse(cdpMousePressed, mouseButtonLeft, j); err != nil {
 			return err

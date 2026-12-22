@@ -252,24 +252,11 @@ func (h *LoginHandoff) reconcile(ctx context.Context, scope Actor, boot bool, cl
 			h.disconnected[r.ID] = true
 		}
 		if r.Status == loginPending {
-			var status string
-			switch {
-			case boot:
-				status = "interrupted"
-			case closed != "" && closed == r.TabID:
-				status = "tab_closed"
-			case !h.now().Before(r.DeadlineAt):
-				status = "timed_out"
-			default:
-				continue
-			}
-			_, finishErr := h.finish(ctx, r, status, "")
-			if finishErr != nil {
-				result = errors.Join(result, finishErr)
-				continue
-			}
+			result = errors.Join(result, h.finishPending(ctx, r, boot, closed))
 			continue
-		} else if boot {
+		}
+		if boot || (closed != "" && closed == r.TabID && r.Status == "tab_closed") {
+			// The close transaction can resolve the receipt before this callback.
 			if err := h.Tabs.FinishLogin(ctx, r); err != nil {
 				result = errors.Join(result, err)
 				continue
@@ -282,15 +269,35 @@ func (h *LoginHandoff) reconcile(ctx context.Context, scope Actor, boot bool, cl
 	return result
 }
 
+func (h *LoginHandoff) finishPending(ctx context.Context, r LoginReceipt, boot bool, closed string) error {
+	var status string
+	switch {
+	case boot:
+		status = "interrupted"
+	case closed != "" && closed == r.TabID:
+		status = "tab_closed"
+	case !h.now().Before(r.DeadlineAt):
+		status = "timed_out"
+	default:
+		return nil
+	}
+	_, err := h.finish(ctx, r, status, "")
+	return err
+}
+
 // The session store deduplicates this ID across restarts, including a crash
 // after session delivery but before the receipt advances.
 func (h *LoginHandoff) wake(ctx context.Context, r LoginReceipt) error {
 	state := loginDelivered
+	message := "Browser login " + r.ID + " " + r.Status
+	if r.CloseReason != "" {
+		message += " close_reason=" + string(r.CloseReason)
+	}
 	if err := h.Waker.WakeSession(
 		ctx,
 		r.SessionID,
 		"browser-login-"+r.ID,
-		"Browser login "+r.ID+" "+r.Status,
+		message,
 	); errors.Is(err, ErrLoginSessionPending) && h.retryWake != nil {
 		h.retryWake(r.Requester)
 		return nil

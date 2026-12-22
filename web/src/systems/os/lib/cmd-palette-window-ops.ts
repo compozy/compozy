@@ -3,6 +3,7 @@ import {
   type PaletteClientOpContext,
   type PaletteClientOpHandler,
 } from "./cmd-palette-client-op-context";
+import { browserWindowCommands } from "./browser-window-commands";
 import { orderedDesktops } from "./desktop-order";
 import type { OsArrangePreset } from "./os-types";
 import { leadWindowId, resolveActiveTabId } from "./tab-model";
@@ -99,7 +100,13 @@ export const CMD_PALETTE_WINDOW_OPS: ReadonlyMap<string, PaletteClientOpHandler>
   string,
   PaletteClientOpHandler
 >([
-  ["window.close", withFocusedWindow((context, id) => void context.manager.closeWindow(id))],
+  [
+    "window.close",
+    withFocusedWindow((context, id) => {
+      // A Browser closes the page on screen first, as its own tab strip does.
+      if (!browserWindowCommands(id)?.closePage()) void context.manager.closeWindow(id);
+    }),
+  ],
   [
     "window.nav.back",
     withFocusedWindow((context, id) => void context.manager.popWindowRoute(id).completion),
@@ -129,10 +136,17 @@ export const CMD_PALETTE_WINDOW_OPS: ReadonlyMap<string, PaletteClientOpHandler>
         withFocusedWindow((context, id) => context.manager.tileWindow(id, edge)),
       ] as const
   ),
-  ["window.tab.new", context => context.shell.openNewTab(focusedWindowId(context))],
+  [
+    "window.tab.new",
+    context => {
+      const id = focusedWindowId(context);
+      // A Browser opens a page in its own strip.
+      if (!browserWindowCommands(id)?.newPage()) context.shell.openNewTab(id);
+    },
+  ],
   ["window.split.right", context => context.shell.openSplit("right")],
   ["window.split.down", context => context.shell.openSplit("bottom")],
-  ["window.tab.reopen", context => void context.manager.reopenWindow().completion],
+  ["window.tab.reopen", context => context.shell.reopenClosed(focusedWindowId(context))],
   ["window.tab.next", context => activateBarTab(context, (count, index) => (index + 1) % count)],
   [
     "window.tab.previous",

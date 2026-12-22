@@ -1,11 +1,27 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { BROWSER_WIRE, type BrowserServerMessageType } from "@/generated/browser-wire";
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { acquireHostedStreamTicket, appendHostedStreamTicket } from "@/lib/hosted-stream-auth";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError, browserStreamUrl } from "../adapters/browser-http";
-import type { BrowserScope, BrowserTab, BrowserControl, BrowserViewport } from "../types";
+import { browserClientId } from "./browser-client-id";
+import { disconnectAfter } from "./browser-closing-pages";
+import { browserEventError, browserStreamError, COPY_TOO_LARGE } from "./browser-stream-error";
+import type {
+  BrowserFrameViewport,
+  BrowserWireEvent,
+  BrowserWireInput,
+  FrameMeta,
+} from "./browser-wire-messages";
+import type { BrowserScope } from "../types";
+
+export type {
+  BrowserFrameViewport,
+  BrowserPoint,
+  BrowserWireEvent,
+  BrowserWireInput,
+} from "./browser-wire-messages";
 
 export interface StreamDisplay {
   dpr: number;
@@ -14,78 +30,6 @@ export interface StreamDisplay {
   deviceWidth: number;
   theme?: string;
 }
-type FrameMeta = { revision: number; generation: number; scale: number };
-export type BrowserFrameViewport = BrowserViewport & { zoom?: number };
-export type BrowserPoint = { x: number; y: number };
-export type BrowserWireInput =
-  | { type: "ack" | "pause" | "resume" | "probe" | "take_control" | "release_control" }
-  | { type: "display"; dpr: number; css_width: number; css_height: number; theme?: string }
-  | { type: "frame_cap"; max_fps?: number; max_width?: number; max_quality?: number }
-  | ({
-      type: "mouse";
-      action: "mouseMoved" | "mousePressed" | "mouseReleased";
-      button: string;
-      buttons: number;
-      clickCount: number;
-      modifiers: number;
-    } & BrowserPoint)
-  | ({ type: "wheel"; deltaX: number; deltaY: number; modifiers: number } & BrowserPoint)
-  | {
-      type: "key";
-      action: "rawKeyDown" | "keyUp" | "keyDown";
-      key: string;
-      code: string;
-      windowsVirtualKeyCode?: number;
-      text: string;
-      modifiers: number;
-    }
-  | { type: "text"; text: string }
-  | { type: "resize"; width: number; height: number }
-  | { type: "navigate"; url: string }
-  | {
-      type: "dialog";
-      dialog_id: string;
-      document_gen: number;
-      accept: boolean;
-      prompt_text?: string;
-      username?: string;
-      password?: string;
-    }
-  | ({ type: "select_menu"; selector?: string } & (
-      | { index: number; value?: string }
-      | { value: string; index?: number }
-    ));
-
-export type BrowserWireEvent =
-  | ({ type: "control"; features?: string[] } & BrowserControl)
-  | {
-      type: "viewport";
-      viewport: BrowserViewport;
-      width?: number;
-      height?: number;
-      revision?: number;
-      scale?: number;
-      zoom?: number;
-    }
-  | ({ type: "frame_meta" } & FrameMeta)
-  | { type: "navigation" }
-  | { type: "annotation_ended"; annotation_session_id: string; document_seq: number }
-  | { type: "cursor"; css: string }
-  | { type: "pointer"; x?: number; y?: number; active?: boolean; owner?: string; action?: string }
-  | { type: "dialog"; dialog: BrowserTab["pending_dialog"] }
-  | ({ type: "file_chooser" } & BrowserTab["pending_file_choosers"][number])
-  | {
-      type: "select_menu";
-      options: { label: string; value?: string; disabled?: boolean; selected?: boolean }[];
-      selector?: string;
-      x?: number;
-      y?: number;
-    }
-  | { type: "download"; filename: string; download_id?: string; doc_id?: string }
-  | { type: "popup"; url: string; tab_id?: string; opener_tab_id?: string }
-  | { type: "clipboard"; text: string }
-  | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };
-
 const shownElsewhere = "browser_tab_shown_elsewhere";
 export type BrowserStreamState =
   | "connecting"
@@ -112,12 +56,6 @@ export interface BrowserWireOptions {
   onStatus: (state: BrowserStreamState, reason?: string) => void;
 }
 
-export function browserStreamError(message?: string, locale: Locale = getLocale()) {
-  return message && !/agent:|sess-/i.test(message)
-    ? message
-    : m.browser_browser_action_failed({}, { locale });
-}
-
 function parseEvent(data: string): BrowserWireEvent | undefined {
   const event: unknown = JSON.parse(data);
   if (
@@ -130,17 +68,32 @@ function parseEvent(data: string): BrowserWireEvent | undefined {
   return event as BrowserWireEvent;
 }
 
+/** The abort reason of a picture that only a new size replaces. The keyboard stays on the page. */
+export const PAGE_RESIZED = "page_resized";
+
 export class BrowserWireClient {
   private socket?: WebSocket;
   private controller?: AbortController;
   private retry?: ReturnType<typeof setTimeout>;
   private failures = 0;
   private paused = false;
+  private loading = false;
+  private dialogOpen = false;
   private fps?: number;
   private display?: StreamDisplay;
+  private buttonHeld = false;
+  private displayWaits = false;
   private supportsDisplay = false;
   private awaitingControl = false;
+  private onScreen = { on_screen: false, focused: false };
+  private offScreen = false;
+  /** Ends the wait for the next connection. */
+  private resume?: () => void;
+  private supportsOnScreen = false;
   private painted = false;
+  private supportsResizeKeys = false;
+  /** The operator saw this document, so its keys do not wait for a picture of the new size. */
+  private keysReady = false;
   private paint = new AbortController();
   private meta?: FrameMeta;
   private viewport?: BrowserFrameViewport;
@@ -159,7 +112,38 @@ export class BrowserWireClient {
     )
       return;
     this.display = next;
+    this.displayWaits = true;
+    this.flushDisplay();
+  }
+  /**
+   * A new size ends the picture and its input, so it waits until the operator releases the button.
+   * A page with an open dialog does not answer a new size.
+   */
+  private flushDisplay() {
+    if (!this.displayWaits || this.buttonHeld || this.dialogOpen) return;
+    this.displayWaits = false;
     this.publishDisplay();
+  }
+  /**
+   * Tells the daemon whether this client shows the page, and whether the operator works in it.
+   * Only a focused client gets what the page copies. The end of the stream clears both.
+   * A new connection wakes a sleeping page, so a lost stream waits until the page is on screen.
+   */
+  setOnScreen(shown: boolean, inFocus: boolean) {
+    const returns = shown && this.offScreen;
+    this.offScreen = !shown;
+    if (returns) this.resume?.();
+    const next = { on_screen: shown, focused: shown && inFocus };
+    if (next.on_screen === this.onScreen.on_screen && next.focused === this.onScreen.focused)
+      return;
+    this.onScreen = next;
+    void this.publishOnScreen();
+  }
+  private async publishOnScreen() {
+    const signal = this.controller?.signal;
+    if (!this.supportsOnScreen || !signal) return;
+    const client_id = await browserClientId();
+    if (!signal.aborted) this.send({ type: "on_screen", client_id, ...this.onScreen });
   }
   private publishDisplay() {
     const display = this.display;
@@ -170,7 +154,7 @@ export class BrowserWireClient {
   private sendDisplay() {
     const display = this.display;
     if (display && this.supportsDisplay) {
-      this.invalidatePaint();
+      this.invalidatePaint({ resized: true });
       this.send({
         type: "display",
         dpr: display.dpr,
@@ -180,10 +164,12 @@ export class BrowserWireClient {
       });
     }
   }
-  private invalidatePaint(paused = this.paused) {
-    this.paint.abort();
+  private invalidatePaint({ paused = this.paused, resized = false } = {}) {
+    const keepsKeys = resized && this.supportsResizeKeys;
+    this.paint.abort(keepsKeys ? PAGE_RESIZED : undefined);
     this.paint = new AbortController();
     this.painted = false;
+    if (!keepsKeys) this.keysReady = false;
     this.paused = paused;
     this.watch();
   }
@@ -206,22 +192,40 @@ export class BrowserWireClient {
     void this.connect(options?.takeover);
   }
   close() {
+    this.resume = undefined;
     clearTimeout(this.retry);
     clearTimeout(this.watchdog);
     this.controller?.abort();
     this.paint.abort();
     this.paint = new AbortController();
     this.painted = false;
+    this.keysReady = false;
+    this.supportsResizeKeys = false;
     this.meta = undefined;
     this.viewport = undefined;
     this.revision = 0;
     this.scale = undefined;
     this.supportsDisplay = false;
+    this.supportsOnScreen = false;
     this.awaitingControl = false;
+    this.buttonHeld = false;
+    this.displayWaits = false;
     this.socket?.close();
     this.socket = undefined;
   }
+  /** Keeps only the control of a page that closes. Nothing more goes to it or comes from it. */
+  closeAfter(close: Promise<unknown>) {
+    const socket = this.socket;
+    if (socket?.readyState === WebSocket.OPEN) {
+      this.send({ type: "pause" });
+      this.socket = undefined;
+      disconnectAfter(close, socket);
+    }
+    this.close();
+  }
   send(input: BrowserWireInput): boolean {
+    // The button is up, also when the page cannot get this message.
+    if (input.type === "mouse" && !input.buttons) this.releaseButton();
     const socket = this.socket;
     if (!socket || socket.readyState !== WebSocket.OPEN) return false;
     if (this.options.readOnly && !BROWSER_WIRE.read.some(kind => kind === input.type)) return false;
@@ -229,20 +233,46 @@ export class BrowserWireClient {
       socket.close(4000, "Backpressure");
       return false;
     }
-    const pageInput = ["mouse", "wheel", "text", "key"].includes(input.type);
-    if (pageInput && (!this.painted || this.paused)) return false;
+    const pageInput =
+      ["mouse", "wheel", "text", "key"].includes(input.type) ||
+      // A reader gets no frames. The daemon checks its wheel against the page of this moment.
+      (input.type === "passive_action" && input.action === "wheel" && !this.options.readOnly);
+    const ready = this.painted || (this.keysReady && ["text", "key"].includes(input.type));
+    if (pageInput && (!ready || this.paused)) return false;
     const stamp = pageInput ? this.meta : undefined;
     socket.send(
       JSON.stringify(
         stamp ? { ...input, revision: stamp.revision, generation: stamp.generation } : input
       )
     );
+    // Only a press on the page has a release that is sure to follow.
+    if (input.type === "mouse" && input.action === "mousePressed") this.buttonHeld = true;
     return true;
+  }
+  private releaseButton() {
+    this.buttonHeld = false;
+    if (!this.displayWaits) return;
+    // This release, and the buttons and keys that end with it in the same task, go first.
+    queueMicrotask(() => this.flushDisplay());
   }
   pause(paused: boolean) {
     if (paused === this.paused) return;
-    this.invalidatePaint(paused);
+    this.invalidatePaint({ paused });
+    this.releaseButton();
     if (paused || !this.awaitingControl) this.send({ type: paused ? "pause" : "resume" });
+  }
+  /** The daemon sends no picture while the page loads. The end of the load starts the wait for it. */
+  setLoading(loading: boolean) {
+    if (loading === this.loading) return;
+    this.loading = loading;
+    this.watch();
+  }
+  /** An open dialog stops the pictures too. The connection stays while the daemon answers. */
+  setDialogOpen(open: boolean) {
+    if (open === this.dialogOpen) return;
+    this.dialogOpen = open;
+    this.watch();
+    this.flushDisplay();
   }
   setFrameCap(fps: number) {
     if (!Number.isFinite(fps)) return;
@@ -253,12 +283,13 @@ export class BrowserWireClient {
     if (signal.aborted) return;
     this.close();
     const delay = Math.min(15000, 400 * 2 ** this.failures++);
-    this.options.onStatus("reconnecting");
+    this.options.onStatus(this.offScreen ? "connecting" : "reconnecting");
     // Only listen while a retry is pending. A burst of wake events spends one ticket.
     this.controller = new AbortController();
     const wake = this.controller;
     const retry = () => {
-      if (wake.signal.aborted) return;
+      if (wake.signal.aborted || this.offScreen) return;
+      this.resume = undefined;
       wake.abort();
       clearTimeout(this.retry);
       void this.connect();
@@ -267,6 +298,7 @@ export class BrowserWireClient {
       this.failures = 0;
       retry();
     };
+    this.resume = resume;
     const events = this.options.wake?.events ?? globalThis.window;
     const visibility = this.options.wake?.visibility ?? globalThis.document;
     for (const name of ["focus", "online", "pageshow"]) {
@@ -315,7 +347,7 @@ export class BrowserWireClient {
         return;
       }
       if (error instanceof BrowserApiError && [400, 401, 403, 404, 410].includes(error.status)) {
-        onStatus("error", browserStreamError(error.message, getLocale()));
+        onStatus("error", browserStreamError(error.message));
         if (error.status === 404 || error.status === 410) this.options.onTabMissing?.();
       } else this.reconnect(signal);
     }
@@ -362,13 +394,15 @@ export class BrowserWireClient {
               await onFrame(data, paint, viewport);
               if (paint.aborted || signal.aborted) return;
               this.painted = true;
+              this.keysReady = true;
               this.failures = 0;
               onStatus("live");
             }
-            if (this.painted) this.watch();
+            if (this.painted || this.loading || this.dialogOpen) this.watch();
           } catch {
             if (!paint.aborted && !signal.aborted) {
               this.painted = false;
+              this.keysReady = false;
               this.watch();
               onStatus(
                 "degraded",
@@ -387,9 +421,15 @@ export class BrowserWireClient {
         const event = parseEvent(data);
         if (!event) return;
         if (event.type === "control") {
+          if (event.features?.includes("resize_keys")) this.supportsResizeKeys = true;
           if (event.features?.includes("display") && !this.supportsDisplay) {
             this.supportsDisplay = true;
-            this.sendDisplay();
+            if (this.dialogOpen) this.displayWaits = true;
+            else this.sendDisplay();
+          }
+          if (event.features?.includes("on_screen") && !this.supportsOnScreen) {
+            this.supportsOnScreen = true;
+            void this.publishOnScreen();
           }
           if (this.awaitingControl) {
             this.awaitingControl = false;
@@ -405,16 +445,17 @@ export class BrowserWireClient {
           this.viewport = zoom ? { ...page, zoom } : page;
           this.revision = event.revision ?? 0;
           this.scale = event.scale;
-          this.invalidatePaint();
+          this.invalidatePaint({ resized: true });
         }
         if (event.type === "frame_meta") {
           const previous = this.meta;
+          const resized = event.generation === previous?.generation;
           if (
             (this.revision > 0 && event.revision !== this.revision) ||
             (this.scale !== undefined && event.scale !== this.scale) ||
             (previous && event.generation < previous.generation)
           ) {
-            this.invalidatePaint();
+            this.invalidatePaint({ resized });
             this.paint.abort();
             return;
           }
@@ -425,17 +466,18 @@ export class BrowserWireClient {
                 event.generation !== previous.generation ||
                 event.scale !== previous.scale))
           )
-            this.invalidatePaint();
+            this.invalidatePaint({ resized });
           this.meta = event;
           return;
         }
-        // Keep the replacement dialog or an already repainted display interactive.
+        // Keep the page interactive after a stale answer, a refused copy or a repainted display.
         if (
           event.type === "error" &&
           event.code !== "browser_stale_ref" &&
+          event.code !== COPY_TOO_LARGE &&
           (event.code !== "browser_display_failed" || !this.painted)
         ) {
-          onStatus("degraded", browserStreamError(event.message || event.code, getLocale()));
+          onStatus("degraded", browserEventError(event));
         }
         onEvent(event);
       } catch {

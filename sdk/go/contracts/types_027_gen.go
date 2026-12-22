@@ -7,6 +7,165 @@ import (
 	"time"
 )
 
+type TaskStatusChangedPayload struct {
+	Event          HookEvent `json:"event"`
+	Timestamp      time.Time `json:"timestamp"`
+	ProfileID      string    `json:"profile_id,omitempty"`
+	TaskID         string    `json:"task_id,omitempty"`
+	ParentTaskID   string    `json:"parent_task_id,omitempty"`
+	WorkspaceID    string    `json:"workspace_id,omitempty"`
+	WorkflowID     string    `json:"workflow_id,omitempty"`
+	AgentName      string    `json:"agent_name,omitempty"`
+	ActorKind      string    `json:"actor_kind,omitempty"`
+	ActorID        string    `json:"actor_id,omitempty"`
+	OriginKind     string    `json:"origin_kind,omitempty"`
+	OriginRef      string    `json:"origin_ref,omitempty"`
+	TaskStatus     string    `json:"task_status,omitempty"`
+	RunID          string    `json:"run_id,omitempty"`
+	ReleaseReason  string    `json:"release_reason,omitempty"`
+	ClaimTokenHash string    `json:"claim_token_hash,omitempty"`
+	FromStatus     string    `json:"from_status"`
+	ToStatus       string    `json:"to_status"`
+}
+
+type TaskUnblockedPayload struct {
+	Event          HookEvent       `json:"event"`
+	Timestamp      time.Time       `json:"timestamp"`
+	ProfileID      string          `json:"profile_id,omitempty"`
+	TaskID         string          `json:"task_id,omitempty"`
+	ParentTaskID   string          `json:"parent_task_id,omitempty"`
+	WorkspaceID    string          `json:"workspace_id,omitempty"`
+	WorkflowID     string          `json:"workflow_id,omitempty"`
+	AgentName      string          `json:"agent_name,omitempty"`
+	ActorKind      string          `json:"actor_kind,omitempty"`
+	ActorID        string          `json:"actor_id,omitempty"`
+	OriginKind     string          `json:"origin_kind,omitempty"`
+	OriginRef      string          `json:"origin_ref,omitempty"`
+	TaskStatus     string          `json:"task_status,omitempty"`
+	RunID          string          `json:"run_id,omitempty"`
+	ReleaseReason  string          `json:"release_reason,omitempty"`
+	ClaimTokenHash string          `json:"claim_token_hash,omitempty"`
+	BlockID        string          `json:"block_id,omitempty"`
+	Kind           string          `json:"kind,omitempty"`
+	Reason         string          `json:"reason,omitempty"`
+	Details        json.RawMessage `json:"details,omitempty"`
+	ClearedAt      time.Time       `json:"cleared_at,omitzero"`
+	ClearNote      string          `json:"clear_note,omitempty"`
+}
+
+type TerminalClosedPayload struct {
+	Event       HookEvent    `json:"event"`
+	Timestamp   time.Time    `json:"timestamp"`
+	WorkspaceID string       `json:"workspace_id"`
+	ProfileID   string       `json:"profile_id"`
+	TerminalID  string       `json:"terminal_id,omitempty"`
+	ActorKind   string       `json:"actor_kind"`
+	ActorID     string       `json:"actor_id"`
+	SessionID   string       `json:"session_id,omitempty"`
+	RunID       string       `json:"run_id,omitempty"`
+	Generation  int64        `json:"generation,omitempty"`
+	At          time.Time    `json:"at"`
+	Exit        TerminalExit `json:"exit"`
+	Reason      string       `json:"reason"`
+}
+
+type TerminalCommandFinishedPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	WorkspaceID string    `json:"workspace_id"`
+	ProfileID   string    `json:"profile_id"`
+	TerminalID  string    `json:"terminal_id,omitempty"`
+	ActorKind   string    `json:"actor_kind"`
+	ActorID     string    `json:"actor_id"`
+	SessionID   string    `json:"session_id,omitempty"`
+	RunID       string    `json:"run_id,omitempty"`
+	Generation  int64     `json:"generation,omitempty"`
+	At          time.Time `json:"at"`
+	CommandID   string    `json:"command_id"`
+	ExitCode    *int      `json:"exit_code,omitempty"`
+	Signal      *string   `json:"signal,omitempty"`
+	ExitCause   string    `json:"exit_cause"`
+	DurationMS  int64     `json:"duration_ms"`
+	DetectedBy  string    `json:"detected_by"`
+	Approval    string    `json:"approval"`
+}
+
+type TerminalCommandStartedPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	WorkspaceID string    `json:"workspace_id"`
+	ProfileID   string    `json:"profile_id"`
+	TerminalID  string    `json:"terminal_id,omitempty"`
+	ActorKind   string    `json:"actor_kind"`
+	ActorID     string    `json:"actor_id"`
+	SessionID   string    `json:"session_id,omitempty"`
+	RunID       string    `json:"run_id,omitempty"`
+	Generation  int64     `json:"generation,omitempty"`
+	At          time.Time `json:"at"`
+	CommandID   string    `json:"command_id"`
+	Command     string    `json:"command"`
+	Cwd         string    `json:"cwd"`
+	DetectedBy  string    `json:"detected_by"`
+}
+
+type TerminalExit struct {
+	Cause  string  `json:"cause"`
+	Code   *int    `json:"code,omitempty"`
+	Signal *string `json:"signal,omitempty"`
+}
+
+type TerminalInputProvidedPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	WorkspaceID string    `json:"workspace_id"`
+	ProfileID   string    `json:"profile_id"`
+	TerminalID  string    `json:"terminal_id,omitempty"`
+	ActorKind   string    `json:"actor_kind"`
+	ActorID     string    `json:"actor_id"`
+	SessionID   string    `json:"session_id,omitempty"`
+	RunID       string    `json:"run_id,omitempty"`
+	Generation  int64     `json:"generation,omitempty"`
+	At          time.Time `json:"at"`
+	RequestID   string    `json:"request_id"`
+	Redacted    bool      `json:"redacted"`
+	Length      int       `json:"length"`
+	Outcome     string    `json:"outcome"`
+}
+
+type TerminalInputRequestedPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	WorkspaceID string    `json:"workspace_id"`
+	ProfileID   string    `json:"profile_id"`
+	TerminalID  string    `json:"terminal_id,omitempty"`
+	ActorKind   string    `json:"actor_kind"`
+	ActorID     string    `json:"actor_id"`
+	SessionID   string    `json:"session_id,omitempty"`
+	RunID       string    `json:"run_id,omitempty"`
+	Generation  int64     `json:"generation,omitempty"`
+	At          time.Time `json:"at"`
+	RequestID   string    `json:"request_id"`
+	Reason      string    `json:"reason"`
+	Redacted    bool      `json:"redacted"`
+}
+
+type TerminalLimitRejectedPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	WorkspaceID string    `json:"workspace_id"`
+	ProfileID   string    `json:"profile_id"`
+	TerminalID  string    `json:"terminal_id,omitempty"`
+	ActorKind   string    `json:"actor_kind"`
+	ActorID     string    `json:"actor_id"`
+	SessionID   string    `json:"session_id,omitempty"`
+	RunID       string    `json:"run_id,omitempty"`
+	Generation  int64     `json:"generation,omitempty"`
+	At          time.Time `json:"at"`
+	Limit       string    `json:"limit"`
+	Current     int       `json:"current"`
+	Max         int       `json:"max"`
+}
+
 type TerminalObservationPatch struct{}
 
 type TerminalOpenedPayload struct {
@@ -187,121 +346,4 @@ type ToolPostErrorPatch struct {
 	Title      *string         `json:"title,omitempty"`
 	ToolResult json.RawMessage `json:"tool_result,omitempty"`
 	Error      *string         `json:"error,omitempty"`
-}
-
-type ToolPostErrorPayload struct {
-	Event            HookEvent       `json:"event"`
-	Timestamp        time.Time       `json:"timestamp"`
-	LineageKind      string          `json:"lineage_kind,omitempty"`
-	ParentSessionID  string          `json:"parent_session_id,omitempty"`
-	ProfileID        string          `json:"profile_id,omitempty"`
-	SessionID        string          `json:"session_id,omitempty"`
-	SessionName      string          `json:"session_name,omitempty"`
-	SessionType      string          `json:"session_type,omitempty"`
-	AgentName        string          `json:"agent_name,omitempty"`
-	WorkspaceID      string          `json:"workspace_id,omitempty"`
-	Workspace        string          `json:"workspace,omitempty"`
-	WorktreeID       string          `json:"worktree_id,omitempty"`
-	ACPSessionID     string          `json:"acp_session_id,omitempty"`
-	State            string          `json:"state,omitempty"`
-	SoulSnapshotID   string          `json:"soul_snapshot_id,omitempty"`
-	SoulDigest       string          `json:"soul_digest,omitempty"`
-	CreatedAt        time.Time       `json:"created_at"`
-	UpdatedAt        time.Time       `json:"updated_at"`
-	TurnID           string          `json:"turn_id,omitempty"`
-	ComputerID       string          `json:"computer_id,omitempty"`
-	ToolCallID       string          `json:"tool_call_id,omitempty"`
-	ToolID           string          `json:"tool_id,omitempty"`
-	ReadOnly         bool            `json:"read_only,omitempty"`
-	HasResultViews   bool            `json:"has_result_views,omitempty"`
-	PinnedResultView string          `json:"pinned_result_view,omitempty"`
-	Title            string          `json:"title,omitempty"`
-	ToolInput        json.RawMessage `json:"tool_input,omitempty"`
-	Error            string          `json:"error,omitempty"`
-}
-
-type ToolPreCallPayload struct {
-	Event            HookEvent       `json:"event"`
-	Timestamp        time.Time       `json:"timestamp"`
-	LineageKind      string          `json:"lineage_kind,omitempty"`
-	ParentSessionID  string          `json:"parent_session_id,omitempty"`
-	ProfileID        string          `json:"profile_id,omitempty"`
-	SessionID        string          `json:"session_id,omitempty"`
-	SessionName      string          `json:"session_name,omitempty"`
-	SessionType      string          `json:"session_type,omitempty"`
-	AgentName        string          `json:"agent_name,omitempty"`
-	WorkspaceID      string          `json:"workspace_id,omitempty"`
-	Workspace        string          `json:"workspace,omitempty"`
-	WorktreeID       string          `json:"worktree_id,omitempty"`
-	ACPSessionID     string          `json:"acp_session_id,omitempty"`
-	State            string          `json:"state,omitempty"`
-	SoulSnapshotID   string          `json:"soul_snapshot_id,omitempty"`
-	SoulDigest       string          `json:"soul_digest,omitempty"`
-	CreatedAt        time.Time       `json:"created_at"`
-	UpdatedAt        time.Time       `json:"updated_at"`
-	TurnID           string          `json:"turn_id,omitempty"`
-	ComputerID       string          `json:"computer_id,omitempty"`
-	ToolCallID       string          `json:"tool_call_id,omitempty"`
-	ToolID           string          `json:"tool_id,omitempty"`
-	ReadOnly         bool            `json:"read_only,omitempty"`
-	HasResultViews   bool            `json:"has_result_views,omitempty"`
-	PinnedResultView string          `json:"pinned_result_view,omitempty"`
-	ToolInput        json.RawMessage `json:"tool_input,omitempty"`
-}
-
-type ToolResult struct {
-	Content    []ToolContent              `json:"content,omitempty"`
-	Structured json.RawMessage            `json:"structured,omitempty"`
-	Preview    string                     `json:"preview,omitempty"`
-	Artifacts  []ArtifactRef              `json:"artifacts,omitempty"`
-	Metadata   map[string]json.RawMessage `json:"metadata,omitempty"`
-	Redactions []Redaction                `json:"redactions,omitempty"`
-	Truncated  bool                       `json:"truncated"`
-	Bytes      int64                      `json:"bytes"`
-	DurationMS int64                      `json:"duration_ms"`
-	Trust      ResultTrust                `json:"trust,omitempty"`
-}
-
-type ToolResultPatch struct {
-	Deny       bool            `json:"deny,omitempty"`
-	DenyReason string          `json:"deny_reason,omitempty"`
-	Title      *string         `json:"title,omitempty"`
-	ToolResult json.RawMessage `json:"tool_result,omitempty"`
-	Error      *string         `json:"error,omitempty"`
-}
-
-type ToolsErrorCode string
-
-type ToolsetID string
-
-type TranscriptAction struct {
-	ID          string               `json:"id"`
-	Title       string               `json:"title"`
-	Icon        string               `json:"icon,omitempty"`
-	Primary     bool                 `json:"primary,omitzero"`
-	Destructive bool                 `json:"destructive,omitzero"`
-	Kind        TranscriptActionKind `json:"kind"`
-	Tool        string               `json:"tool,omitempty"`
-	Input       json.RawMessage      `json:"input,omitempty"`
-	URL         string               `json:"url,omitempty"`
-	Content     string               `json:"content,omitempty"`
-	App         string               `json:"app,omitempty"`
-	Handler     string               `json:"handler,omitempty"`
-}
-
-type TranscriptActionKind string
-
-const (
-	TranscriptActionKindTool          TranscriptActionKind = "tool"
-	TranscriptActionKindUrl           TranscriptActionKind = "url"
-	TranscriptActionKindCopy          TranscriptActionKind = "copy"
-	TranscriptActionKindNavigate      TranscriptActionKind = "navigate"
-	TranscriptActionKindPromptSession TranscriptActionKind = "prompt_session"
-	TranscriptActionKindHandler       TranscriptActionKind = "handler"
-)
-
-type TranscriptBlock struct {
-	Block  string         `json:"block"`
-	Root   TranscriptNode `json:"root"`
-	Footer string         `json:"footer,omitempty"`
 }

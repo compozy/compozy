@@ -181,6 +181,15 @@ func retainsRawPayload(eventType string) bool {
 
 // UnmarshalAgentEvent converts a canonical stored payload back into an ACP event.
 func UnmarshalAgentEvent(payload string) (acp.AgentEvent, error) {
+	return unmarshalAgentEvent(payload, false)
+}
+
+// UnmarshalPromptEvent includes the live presentation without restoring the original ACP update.
+func UnmarshalPromptEvent(payload string) (acp.AgentEvent, error) {
+	return unmarshalAgentEvent(payload, true)
+}
+
+func unmarshalAgentEvent(payload string, forPrompt bool) (acp.AgentEvent, error) {
 	trimmed := strings.TrimSpace(payload)
 	if trimmed == "" {
 		return acp.AgentEvent{}, nil
@@ -190,7 +199,11 @@ func UnmarshalAgentEvent(payload string) (acp.AgentEvent, error) {
 	if err != nil {
 		return acp.AgentEvent{}, fmt.Errorf("transcript: unmarshal agent event: %w", err)
 	}
-	return agentEventFromCanonicalPayload(&decoded), nil
+	event := agentEventFromCanonicalPayload(&decoded)
+	if result := decoded.ToolResult; forPrompt && result != nil {
+		event = event.WithBrowserToolResult(result.RawOutput, result.Content, result.Stdout)
+	}
+	return event, nil
 }
 
 func agentEventFromCanonicalPayload(decoded *canonicalEventPayload) acp.AgentEvent {

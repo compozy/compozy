@@ -1,18 +1,20 @@
 // Suite: Browser settings. The page binds mutations to the selected computer and profile.
 // Boundary: the real route view and Query adapters use a synthetic daemon transport.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import {
   createMemoryHistory,
   createRootRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@compozy/ui";
 import type { OperationResponse } from "@/lib/api-contract";
 import { renderWithTopbar } from "@/test/render-with-topbar";
 import { settingsGeneralSectionFixture } from "@/systems/settings/mocks/fixtures";
+import { browserStatusFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { BrowserSettingsPage } from "../-browser-settings-page";
 import { browserSettingsApi } from "../-browser-settings-api";
 
@@ -43,6 +45,9 @@ const browser = {
   default_appearance: "system",
   journal_retention_days: 30,
   cookie_import_enabled: true,
+  idle_tab_timeout: "30m0s",
+  finished_tab_timeout: "2m0s",
+  human_control_timeout: "30s",
   remote: { enabled: true, max_fps: 15, max_quality: 60, max_width: 1440 },
 };
 const ref = "vault:browser/checkout";
@@ -58,7 +63,7 @@ const clearPreview: OperationResponse<"browserProfileClearPreview", 200> = {
   deleted: false,
   partial: false,
 };
-const engineStatus: OperationResponse<"browserStatus", 200> = {
+const engineStatus = browserStatusFixture({
   active_tabs: 0,
   desktop_bridge: true,
   dev_servers: [],
@@ -70,7 +75,7 @@ const engineStatus: OperationResponse<"browserStatus", 200> = {
     bytes_downloaded: 0,
     bytes_total: 0,
   },
-};
+});
 const importSources: OperationResponse<"browserImportSources", 200> = {
   sources: [
     {
@@ -84,7 +89,8 @@ const importSources: OperationResponse<"browserImportSources", 200> = {
 };
 
 function renderPage({
-  limit = false,
+  named = 1,
+  agents = false,
   deny = false,
   viewer = false,
   disabled = false,
@@ -92,8 +98,9 @@ function renderPage({
   preview = clearPreview,
 } = {}) {
   let profiles = [
-    profile("default"),
-    ...Array.from({ length: limit ? 24 : 1 }, (_, i) => profile("qa-" + i)),
+    { ...profile("default"), name: "Default" },
+    ...(agents ? [{ ...profile("compozy_agents"), name: "Agents" }] : []),
+    ...Array.from({ length: named }, (_, i) => profile("qa-" + i)),
   ];
   let policyReads = 0;
   let policies: OperationResponse<"browserVaultPolicies", 200>["policies"] = [];
@@ -183,7 +190,7 @@ function renderPage({
 
 describe("BrowserSettingsPage", () => {
   it("Should re-verify Chromium and limit the CompozyOS profile to 24 named browser profiles", async () => {
-    const { user, writes } = renderPage({ limit: true });
+    const { user, writes } = renderPage({ named: 24 });
     const verify = await screen.findByRole("button", { name: "Verify installation" });
     expect(screen.getByRole("group", { name: "Chromium" })).toContainElement(verify);
     await user.click(verify);
@@ -191,8 +198,54 @@ describe("BrowserSettingsPage", () => {
     expect(screen.queryByRole("combobox", { name: "Workspace" })).toBeNull();
     expect(screen.getByText("24 / 24")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create profile" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Delete default" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete Default" })).toBeNull();
     expect(screen.getByText("Incognito")).toBeInTheDocument();
+  });
+
+  it.each([
+    { named: 23, full: false },
+    { named: 24, full: true },
+  ])(
+    "Should not count the profile of the agents with $named named profiles",
+    async ({ named, full }) => {
+      const { user, writes } = renderPage({ named, agents: true });
+      expect(await screen.findByText(named + " / 24")).toBeInTheDocument();
+      const create = screen.getByRole("button", { name: "Create profile" });
+      if (full) expect(create).toBeDisabled();
+      else expect(create).toBeEnabled();
+      await user.click(screen.getByRole("button", { name: "Delete Agents" }));
+      await user.click(await screen.findByRole("button", { name: "Delete profile" }));
+      await waitFor(() =>
+        expect(writes[0]).toMatchObject({
+          method: "DELETE",
+          path: profilePath + "/compozy_agents",
+        })
+      );
+    }
+  );
+
+  it("Should translate the names of the built-in profiles in their rows and as import destinations", async () => {
+    const previous = getLocalePreference();
+    const { user } = renderPage({ agents: true });
+    try {
+      await screen.findByRole("button", { name: "Delete Agents" });
+      expect(screen.getAllByText("Default")).not.toHaveLength(0);
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("button", { name: "Excluir Agentes" })).toBeEnabled();
+      expect(screen.queryByText("Default")).toBeNull();
+      await user.click(
+        screen.getByRole("button", { name: "Importar cookies de outro navegador…" })
+      );
+      await user.click(await screen.findByRole("combobox", { name: "Perfil do navegador" }));
+      expect(await screen.findByRole("option", { name: "Agentes" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "Padrão" })).toBeInTheDocument();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should persist a profile and require confirmation before deletion", async () => {
@@ -289,6 +342,7 @@ describe("BrowserSettingsPage", () => {
     renderPage({ disabled: true });
     await screen.findByRole("combobox", { name: "Search engine" });
     const groups = [
+      "Sleep and control",
       "General",
       "New tabs",
       "Profiles and sign-ins",
@@ -325,6 +379,33 @@ describe("BrowserSettingsPage", () => {
           config: {
             terminal: settingsGeneralSectionFixture.config.terminal,
             browser: { search_engine: "custom", cookie_import_enabled: false },
+          },
+        },
+      })
+    );
+  });
+
+  it("Should save changed sleep and control times and reject a time out of range", async () => {
+    const { user, writes } = renderPage();
+    const control = await screen.findByRole("spinbutton", { name: "Your control ends after" });
+    const finished = screen.getByRole("spinbutton", { name: "Finished agents' tabs sleep after" });
+    expect(screen.getByRole("spinbutton", { name: "Unused tabs sleep after" })).toHaveValue(30);
+    fireEvent.change(control, { target: { value: "2" } });
+    expect(screen.getByText("Enter a value from 5 to 3,600 s.")).toBeVisible();
+    const save = screen.getByTestId("settings-page-browser-save");
+    expect(save).toBeDisabled();
+    fireEvent.change(control, { target: { value: "45" } });
+    fireEvent.change(finished, { target: { value: "0" } });
+    await user.click(save);
+    await waitFor(() =>
+      expect(writes[0]).toMatchObject({
+        body: {
+          config: {
+            browser: {
+              idle_tab_timeout: "30m0s",
+              finished_tab_timeout: "0s",
+              human_control_timeout: "45s",
+            },
           },
         },
       })

@@ -56,6 +56,13 @@ func (w *FrameWindow) ResetCapture(quality int) {
 	w.motionQuality = min(quality, jpeg.DefaultQuality)
 }
 
+// DiscardFrames requests a fresh image without changing frame credit or controls.
+func (w *FrameWindow) DiscardFrames() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.clearFrames()
+}
+
 func (w *FrameWindow) clearFrames() {
 	w.pending, w.crisp, w.last = nil, nil, nil
 	w.version++
@@ -129,7 +136,7 @@ func (w *FrameWindow) Control(data []byte) error {
 		w.clearFrames()
 	}
 	switch kind {
-	case "viewport", "cursor", "control", "pointer", "dialog", "select_menu", "login_request":
+	case "viewport", "cursor", "control", "pointer", "dialog", "select_menu", "context_menu", "login_request":
 		for i, c := range w.controls {
 			if c.kind == kind {
 				w.controlBytes -= len(c.data)

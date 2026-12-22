@@ -49,19 +49,14 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 			nil,
 		)
 	}
-	if name == "" {
-		if parsed, err := url.Parse(r.Request.URL); err == nil {
-			name = path.Base(parsed.Path)
-		}
-	}
-	name = capChars(t.values.Scrub(path.Base(strings.ReplaceAll(name, "\\", "/"))), 255)
-	if name == "" || name == "." || name == ".." || name == "/" || strings.ContainsAny(name, "\r\n\x00") {
-		name = mediaDownload
-	}
+	name = t.downloadName(name, r.Request.URL)
 	job := mediaTransfer{
 		session: e.SessionID, request: r.RequestID, frame: r.FrameID, loader: r.NetworkID,
 		name: name, pdf: pdf, generation: t.driver.DriverGeneration(),
 		document: t.frameGeneration(r.FrameID),
+	}
+	if !pdf && !t.profile.Ephemeral {
+		job.cause = t.control.effect(effectDownload, nil)
 	}
 	if !t.queueTransfer(job) {
 		return true, t.abortTransfer(ctx, job)
@@ -69,8 +64,23 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 	return true, nil
 }
 
-// Keep only the paused request IDs and sanitized names. Chromium retains the bodies.
+func (t *liveTab) downloadName(name, address string) string {
+	if name == "" {
+		if parsed, err := url.Parse(address); err == nil {
+			name = path.Base(parsed.Path)
+		}
+	}
+	name = capChars(t.values.Scrub(path.Base(strings.ReplaceAll(name, "\\", "/"))), 255)
+	if name == "" || name == "." || name == ".." || name == "/" || strings.ContainsAny(name, "\r\n\x00") {
+		return mediaDownload
+	}
+	return name
+}
+
+// Chromium retains the bodies for both paused requests and cached images.
 type mediaTransfer struct {
+	imageURL                              string
+	cause                                 *pageCause
 	session, request, frame, loader, name string
 	generation, document                  uint64
 	pdf                                   bool
@@ -136,6 +146,9 @@ func (t *liveTab) abortTransfer(ctx context.Context, job mediaTransfer) error {
 func (t *liveTab) transfer(job mediaTransfer) error {
 	ctx, cancel := context.WithTimeout(t.media.life, 5*time.Minute)
 	defer cancel()
+	if job.imageURL != "" {
+		return t.transferMenuImage(ctx, job)
+	}
 	if ctx.Err() != nil || !job.valid(t) {
 		return t.abortTransfer(ctx, job)
 	}
@@ -155,11 +168,37 @@ func (t *liveTab) transfer(job mediaTransfer) error {
 		t.media.capturedLoaderID = job.loader
 	}
 	t.mu.Unlock()
-	t.broadcastMedia(event)
+	t.sendDownload(event, job.cause)
 	clean, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer stop()
 	return t.driver.Call(clean, job.session, 0, "Fetch.fulfillRequest",
 		map[string]any{fieldRequestID: job.request, "responseCode": 204, "body": ""}, nil)
+}
+
+// Delivery metadata lives only on the original socket. Replays read mediaNotice alone.
+func (t *liveTab) sendDownload(event mediaNotice, cause *pageCause) {
+	if cause == nil || cause.actor.Kind != ActorHuman || t.profile.Ephemeral || event.DownloadID == "" {
+		t.broadcastMedia(event)
+		return
+	}
+	for _, v := range t.hub.Viewers() {
+		var msg any = event
+		if v == cause.viewer {
+			msg = struct {
+				mediaNotice
+				Client   string `json:"client_id"`
+				Gesture  string `json:"gesture_id"`
+				AutoSave bool   `json:"auto_save"`
+			}{event, cause.client, cause.id, true}
+		}
+		data, err := json.Marshal(msg)
+		if err == nil {
+			err = v.window.Control(data)
+		}
+		if err != nil {
+			slog.Debug("Cannot send the download.", fieldTabID, t.id)
+		}
+	}
 }
 
 type mediaNotice struct {
@@ -193,11 +232,19 @@ func (t *liveTab) consumeResponse(
 	}
 	source := &mediaReader{ctx: ctx, driver: t.driver, sid: sid, handle: remote.Stream, tab: t, job: job}
 	defer func() { err = errors.Join(err, source.close()) }()
-	event = mediaNotice{Type: mediaDownload, Name: name, State: downloadReady}
-	switch {
-	case job.pdf:
+	if job.pdf {
+		event = mediaNotice{Type: mediaDownload, Name: name, State: downloadReady}
 		event.DocumentID, err = t.media.pdf.Store(t.id, mimePDF, name, true, source)
-	case t.profile.Ephemeral:
+	} else {
+		event, err = t.storeDownload(ctx, name, source)
+	}
+	event.Size = source.size
+	return event, err
+}
+
+func (t *liveTab) storeDownload(ctx context.Context, name string, source io.Reader) (event mediaNotice, err error) {
+	event = mediaNotice{Type: mediaDownload, Name: name, State: downloadReady}
+	if t.profile.Ephemeral {
 		buf := new(VolatileDownload)
 		if _, err = io.Copy(buf, source); err != nil {
 			return event, errors.Join(err, buf.Close())
@@ -210,7 +257,7 @@ func (t *liveTab) consumeResponse(
 		if prior != nil {
 			err = prior.Close()
 		}
-	default:
+	} else {
 		var out SaveScreenshotResult
 		out, err = t.media.manager.storeMedia(
 			ctx,
@@ -223,7 +270,6 @@ func (t *liveTab) consumeResponse(
 		)
 		event.DownloadID = out.ArtifactID
 	}
-	event.Size = source.size
 	return event, err
 }
 
@@ -394,7 +440,12 @@ func (t *liveTab) replayMedia(viewer *Viewer) error {
 			return err
 		}
 	}
-	return nil
+	if t.pageDialogLocked() {
+		if err := t.sendDialogLocked(viewer); err != nil {
+			return err
+		}
+	}
+	return t.replayPopupsLocked(viewer)
 }
 
 // A closed private tab revokes outstanding readers without copying the download.

@@ -2,13 +2,15 @@ import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "@compozy/ui";
+import { useBrowserCloseFailure } from "./use-browser-close-failure";
+import { useBrowserTabCommands } from "./use-browser-tab-commands";
 import { useBrowserTabs } from "./use-browser-tabs";
 import { useBrowserProfiles } from "./use-browser-profiles";
 import { useBrowserDevServers } from "./use-browser-dev-servers";
 import { useBrowserEngine } from "./use-browser-engine";
 import { browserQueries } from "../lib/query-options";
 import { useBrowserLoginRequests } from "./use-browser-login-requests";
+import { browserProfileName } from "../lib/browser-profile-name";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserOpenRequest, BrowserWindowAppProps, BrowserStatus } from "../types";
 function storedProfile(key: string) {
@@ -19,13 +21,20 @@ function storedProfile(key: string) {
   }
 }
 
-export function useStartController(props: BrowserWindowAppProps) {
+export function useStartController(props: BrowserWindowAppProps & { visible?: boolean }) {
   const locale = useLocale();
 
   const key = JSON.stringify([...browserKeys.profile(props), "start-profile"]);
   const [selected, setSelected] = useState(() => storedProfile(key));
   const engine = useBrowserEngine(props);
-  const tabs = useBrowserTabs(props);
+  const home = props.home ?? "";
+  const tabs = useBrowserTabs(props, true, home);
+  const { closeTabs } = useBrowserTabCommands(props);
+  const closeFailure = useBrowserCloseFailure(
+    props,
+    home,
+    props.visible !== false && !props.readOnly
+  );
   const profiles = useBrowserProfiles(props, !props.readOnly);
   const servers = useBrowserDevServers(props, !props.readOnly);
   const recent = useQuery({
@@ -35,7 +44,11 @@ export function useStartController(props: BrowserWindowAppProps) {
   const logins = useBrowserLoginRequests(props, tabs.tabs);
   const choices = [
     { id: "default", name: m.browser_default({}, { locale }) },
-    ...profiles.profiles.filter(p => !["default", "incognito"].includes(p.id)),
+    ...profiles.profiles.flatMap(p =>
+      ["default", "incognito"].includes(p.id)
+        ? []
+        : [{ id: p.id, name: browserProfileName(p.id, p.name, locale) }]
+    ),
     { id: "incognito", name: m.browser_incognito({}, { locale }) },
   ];
   const profile = choices.some(p => p.id === selected) ? selected : "default";
@@ -70,6 +83,7 @@ export function useStartController(props: BrowserWindowAppProps) {
     const request = {
       ownerWorkspaceId,
       url,
+      session_id: home || undefined,
       browser_profile: profile,
       ephemeral: profile === "incognito",
       reuse_existing: true,
@@ -96,20 +110,11 @@ export function useStartController(props: BrowserWindowAppProps) {
     });
     ready();
   }
-  const [closing, setClosing] = useState(false);
-  async function close(ids: string[]) {
-    if (props.readOnly || closing) return;
-    setClosing(true);
-    const failed = await tabs.closeBatch(ids);
-    setClosing(false);
-    if (failed.length < ids.length && tabs.open.isError) tabs.open.reset();
-    if (failed.length)
-      toast.error(
-        failed.length === 1
-          ? m.browser_could_not_close_the_tab({}, { locale })
-          : m.browser_could_not_close_count_tabs({ count: failed.length }, { locale }),
-        { action: { label: m.browser_retry({}, { locale }), onClick: () => void close(failed) } }
-      );
+  function close(ids: string[]) {
+    if (props.readOnly) return;
+    const closing = new Set(ids);
+    closeTabs(tabs.tabs.filter(tab => closing.has(tab.tab_id)));
+    if (tabs.open.isError) tabs.open.reset();
   }
   return {
     tabs,
@@ -119,7 +124,7 @@ export function useStartController(props: BrowserWindowAppProps) {
     chooseProfile,
     open,
     close,
-    closing,
+    closeFailures: closeFailure?.tabs.length ?? 0,
     status,
     installing,
     engine,

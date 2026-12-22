@@ -11,7 +11,7 @@ import (
 
 const EventTypeCompaction = "compaction"
 const compactionSummaryLimit = 16 * 1024
-const compactionTextContentType = "text"
+const textContentType = "text"
 const compactionTruncationMark = " [summary truncated]"
 const compactionStatusCancelled = "cancelled" //nolint:misspell // ACP wire spelling.
 
@@ -216,7 +216,7 @@ func compactionText(raw json.RawMessage) string {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	}
-	if json.Unmarshal(raw, &block) == nil && (block.Type == compactionTextContentType || block.Type == "") {
+	if json.Unmarshal(raw, &block) == nil && (block.Type == textContentType || block.Type == "") {
 		return block.Text
 	}
 	return ""

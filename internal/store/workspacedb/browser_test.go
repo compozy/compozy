@@ -44,7 +44,7 @@ func TestBrowserStorage(t *testing.T) {
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
 		status, err := store.Status(ctx, db.DB(), MigrationStream())
-		if err != nil || status.Version != 9 || status.AppliedCount != 9 {
+		if err != nil || status.Version != 10 || status.AppliedCount != 10 {
 			t.Fatalf("workspace status = %+v, error = %v", status, err)
 		}
 		q := sqlcgen.New(db.DB())
@@ -102,9 +102,20 @@ func TestBrowserStorage(t *testing.T) {
 			if _, err := stepper.UpTo(ctx, 8); err != nil {
 				return err
 			}
-			_, err = db.ExecContext(ctx, `INSERT INTO browser_tabs
+			if _, err = db.ExecContext(ctx, `INSERT INTO browser_tabs
 				(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at,last_url_failed)
-				VALUES ('retry','owner','default','human','operator','{}',1,1,1)`)
+				VALUES ('retry','owner','default','human','operator','{}',1,1,1)`); err != nil {
+				return err
+			}
+			if _, err := stepper.UpTo(ctx, 9); err != nil {
+				return err
+			}
+			_, err = db.ExecContext(ctx, `INSERT INTO browser_tabs
+   (id,profile_id,browser_profile,creator_kind,creator_id,owner_session_id,viewport_json,created_at,updated_at,requested_runtime,closed_at,background)
+   VALUES ('closed','owner','default','agent','agent','child','{}',1,4,'desktop',4,1);
+   INSERT INTO browser_login_requests (id,tab_id,profile_id,requester_actor_kind,requester_actor_id,
+   reason,status,delivery_mode,created_at,deadline_at)
+   VALUES ('login','closed','owner','agent','agent','approval','tab_closed','wake',1,3)`)
 			return err
 		})
 		if err != nil {
@@ -115,10 +126,20 @@ func TestBrowserStorage(t *testing.T) {
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
 		status, err := store.Status(ctx, db.DB(), MigrationStream())
-		if err != nil || status.Version != 9 || status.AppliedCount != 9 {
+		if err != nil || status.Version != 10 || status.AppliedCount != 10 {
 			t.Fatalf("workspace status = %+v, error = %v", status, err)
 		}
 		q := sqlcgen.New(db.DB())
+		closed, err := db.GetBrowserTab(ctx, "owner", "closed")
+		if err != nil || !closed.Closed || closed.ClosedAt.Int64 != 4 || closed.CloseReason != "" ||
+			closed.HomeSessionID.Valid || closed.OwnerSessionID != "child" || closed.Revision != 1 || closed.Life != 1 ||
+			closed.RequestedRuntime != "desktop" || !closed.Background {
+			t.Fatalf("upgraded tab = %+v, error = %v", closed, err)
+		}
+		login, err := db.GetBrowserLoginRequest(ctx, "owner", "login")
+		if err != nil || login.CloseReason != "" || login.Status != "tab_closed" || login.Reason != "approval" {
+			t.Fatalf("upgraded login = %+v, error = %v", login, err)
+		}
 		retry, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: "owner", ID: "retry"})
 		if err != nil || retry.RequestedRuntime.Valid || !browserTab(retry).LastURLFailed {
 			t.Fatalf("version eight tab after upgrade = %+v, error = %v", retry, err)
@@ -175,6 +196,86 @@ func TestBrowserStorage(t *testing.T) {
 		}
 	})
 
+	t.Run("Should roll back a reopen and all peer moves when a peer revision changes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openWorkspaceTestDB(ctx, t, Options{
+			HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir(),
+		})
+		_, err := db.DB().ExecContext(ctx, `INSERT INTO browser_tabs
+			(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at,position,closed_at)
+			VALUES ('closed','a','default','human','operator','{}',1,1,1,2),
+			('first','a','default','human','operator','{}',1,1,1,NULL),
+			('second','a','default','human','operator','{}',1,1,2,NULL)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := func(id string) BrowserTab {
+			t.Helper()
+			tab, err := db.GetBrowserTab(ctx, "a", id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return tab
+		}
+		closed, first, second := read("closed"), read("first"), read("second")
+		peers := []BrowserTab{first, second}
+		peers[0].Position, peers[1].Position = 2, 3
+		if err := db.SaveBrowserPlacements(ctx, "a", []BrowserTab{second}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.ReopenBrowserTab(ctx, closed, peers); !errors.Is(err, ErrBrowserRevision) {
+			t.Fatalf("Expected a stale peer revision, got %v.", err)
+		}
+		if read("closed") != closed || read("first") != first || read("second").Position != second.Position {
+			t.Fatal("A failed reopen changed the closed tab or a peer.")
+		}
+	})
+
+	t.Run("Should prune expired groups on a home move and skip cleanup on reorder", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openWorkspaceTestDB(ctx, t, Options{
+			HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir(),
+		})
+		_, err := db.DB().ExecContext(ctx, `INSERT INTO browser_tab_groups
+			(profile_id,home_session_id,creator_key,color,seq) VALUES
+			('a','before','operator',0,0), ('a','expired','operator',0,0), ('a','recent','operator',0,0);
+			INSERT INTO browser_tabs
+			(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at,home_session_id,closed_at)
+			VALUES ('moving','a','default','human','operator','{}',1,1,'before',NULL),
+			('old','a','default','human','operator','{}',1,1,'expired',1),
+			('closed','a','default','human','operator','{}',1,1,'recent',unixepoch('now') * 1000)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := db.GetBrowserTab(ctx, "a", "moving")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row.Position, row.Pinned, row.Muted = 2, true, true
+		if err := db.SaveBrowserPlacements(ctx, "a", []BrowserTab{row}); err != nil {
+			t.Fatal(err)
+		}
+		groups, err := db.ListBrowserTabGroups(ctx, "a")
+		if err != nil || len(groups) != 3 {
+			t.Fatalf("Groups after reorder = %v, error = %v", groups, err)
+		}
+		row, err = db.GetBrowserTab(ctx, "a", "moving")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row.HomeSessionID.String = "after"
+		row.Group = BrowserTabGroup{HomeSessionID: "after", CreatorKey: "operator"}
+		if err := db.SaveBrowserPlacements(ctx, "a", []BrowserTab{row}); err != nil {
+			t.Fatal(err)
+		}
+		groups, err = db.ListBrowserTabGroups(ctx, "a")
+		if err != nil || len(groups) != 2 || groups[0].HomeSessionID != "after" || groups[1].HomeSessionID != "recent" {
+			t.Fatalf("Groups after move = %v, error = %v", groups, err)
+		}
+	})
+
 	t.Run("Should preserve profile ownership on every browser table", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -182,6 +283,7 @@ func TestBrowserStorage(t *testing.T) {
 		for _, tc := range []struct{ table, values string }{
 			{"browser_profiles", `(profile_id,id,name,kind,partition_hash,created_at,updated_at)
 				VALUES ('a','default','Default','persistent','hash',1,1)`},
+			{"browser_tab_groups", `(profile_id,home_session_id,creator_key,color,seq) VALUES ('a','','operator',0,0)`},
 			{"browser_tabs", `(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at)
 				VALUES ('tab','a','default','human','operator','{}',1,1)`},
 			{"browser_artifacts", `(id,profile_id,kind,filename,mime_type,digest,path,bytes,created_at,expires_at)

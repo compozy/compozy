@@ -47,6 +47,7 @@ const (
 	fieldAwaitPromise        = "awaitPromise"
 	fieldComponentName       = "component_name"
 	fieldBackendNodeID       = "backendNodeId"
+	fieldExecutionContextID  = "executionContextId"
 	fieldExpression          = "expression"
 	fieldFrameID             = "frameId"
 	fieldFunctionDeclaration = "functionDeclaration"
@@ -85,6 +86,7 @@ const (
 	cdpDispatchMouseEvent          = "Input.dispatchMouseEvent"
 	cdpInsertText                  = "Input.insertText"
 	cdpNetworkLoadingFailed        = "Network.loadingFailed"
+	cdpNetworkRequestWillBeSent    = "Network.requestWillBeSent"
 	cdpNetworkResponseReceived     = "Network.responseReceived"
 	cdpPageFrameNavigated          = "Page.frameNavigated"
 	cdpGetFrameTree                = "Page.getFrameTree"
@@ -135,6 +137,7 @@ const (
 
 const (
 	profileDefault   = "default"
+	profileAgents    = "compozy_agents"
 	profileIncognito = "incognito"
 )
 

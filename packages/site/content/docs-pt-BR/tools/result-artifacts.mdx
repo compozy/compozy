@@ -58,19 +58,28 @@ O leitor nativo pertence aos conjuntos de ferramentas bootstrap e tool-artifacts
 
 ## Clientes do MCP hospedado
 
-Um resultado truncado do MCP hospedado retorna `structuredContent` com um envelope de continuação no lugar do conteúdo declarado.
+Para cada resultado truncado, o servidor MCP hospedado retorna um envelope de continuação em `structuredContent`.
 
 ```json
 {
   "truncated": true,
   "truncated_from_bytes": 541203,
-  "preview": "{\"events\":[...",
+  "preview": "Browser snapshot\nUse compozy__tool_artifact_read with the artifact URI to read the omitted media.",
+  "structured": { "title": "Example", "truncated": false },
   "artifacts": [{ "uri": "compozy://tool-artifacts/art_<sha256>", "bytes": 541520 }],
   "read_tool": "compozy__tool_artifact_read"
 }
 ```
 
-As ferramentas nativas hospedadas não anunciam `outputSchema`. Os resultados mantêm esse envelope e o conteúdo tipado `{"error": {...}}` de uma chamada que falhou. Verifique primeiro `truncated` e depois leia as páginas do artefato com `read_tool`, como descrito acima. O artefato armazena o resultado canônico completo, inclusive o conteúdo estruturado original. Se o ambiente limitar o tamanho da saída, como ocorre com o limite de tokens MCP do Claude Code, use páginas menores. Solicite `limit: 32768` ou menos para receber cada página em base64 diretamente na resposta.
+Se apenas a mídia ultrapassar o limite de bytes, o campo opcional `structured` contém os dados estruturados originais.
+Neste exemplo, `structured.truncated: false` indica que o snapshot da página está completo.
+O campo externo `truncated: true` indica que a resposta omitiu a mídia.
+
+Para ler o resultado completo, chame a ferramenta indicada em `read_tool`. Passe `artifacts[0].uri` como `artifact_uri`.
+Se o cliente limitar o tamanho da saída, solicite `limit: 32768` ou menos por página.
+O artefato contém os dados estruturados originais e a mídia.
+
+As ferramentas nativas hospedadas omitem `outputSchema`. Quando uma chamada falha, ela pode retornar o conteúdo tipado `{"error": {...}}`.
 
 ## Leitura por HTTP e UDS
 

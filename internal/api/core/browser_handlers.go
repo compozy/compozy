@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	errorCodeKey  = "code"
-	limitKey      = "limit"
-	downloadIDKey = "download_id"
+	browserStateKey = "state"
+	errorCodeKey    = "code"
+	limitKey        = "limit"
+	downloadIDKey   = "download_id"
 )
 
 type BrowserService interface {
@@ -59,7 +60,8 @@ func browserError(c *gin.Context, err error) {
 }
 
 func browserInput(c *gin.Context) ([]byte, error) {
-	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut {
+	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut ||
+		c.Request.Method == http.MethodPatch {
 		if c.Request.Body == nil {
 			return nil, nil
 		}
@@ -67,6 +69,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	}
 	fields := map[string]any{}
 	for _, key := range []string{
+		"mine", "group", browserStateKey, "creator_session_id", "closed", "life",
 		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
 		"tab_id", "session_id", "since", "until", "format", "actor_kind", "q", "outcome",
 	} {
@@ -76,9 +79,9 @@ func browserInput(c *gin.Context) ([]byte, error) {
 		}
 		var err error
 		switch key {
-		case limitKey, "after_seq":
+		case limitKey, "after_seq", "life":
 			fields[key], err = strconv.ParseUint(value, 10, 64)
-		case "failed_only":
+		case "failed_only", "closed", "mine":
 			fields[key], err = strconv.ParseBool(value)
 		default:
 			fields[key] = value
@@ -192,6 +195,10 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		if op == "vault-delete" {
 			id = c.Query("ref")
 		}
+		if op == "catalog-stream" {
+			h.streamBrowserCatalog(c, actor)
+			return
+		}
 		if op == "artifact" {
 			h.browserArtifact(c, actor)
 			return
@@ -259,6 +266,11 @@ func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {
 // Find and profile preview are interactive requests. They never enter the tool or action journal.
 func (h *BaseHandlers) browserRequest(c *gin.Context, a browser.Actor, op, id string, raw []byte) (any, error) {
 	ctx := c.Request.Context()
+	if op == "relay-ticket" {
+		if values := c.Request.Header.Values("Compozy-Desktop-Capabilities"); len(values) > 0 {
+			ctx = browser.WithDesktopCapabilities(ctx, strings.Join(values, ","))
+		}
+	}
 	switch op {
 	case "find":
 		service, ok := h.Browser.(interface {

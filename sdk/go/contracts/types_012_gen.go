@@ -4,6 +4,68 @@ package contracts
 
 import "time"
 
+type HeartbeatWakeSource string
+
+type HeartbeatWakeStatePayload struct {
+	WorkspaceID      string              `json:"workspace_id,omitempty"`
+	AgentName        string              `json:"agent_name,omitempty"`
+	SessionID        string              `json:"session_id"`
+	PolicySnapshotID string              `json:"policy_snapshot_id,omitempty"`
+	LastWakeAt       *time.Time          `json:"last_wake_at,omitempty"`
+	NextAllowedAt    *time.Time          `json:"next_allowed_at,omitempty"`
+	CoalescedCount   int                 `json:"coalesced_count"`
+	LastResult       HeartbeatWakeResult `json:"last_result"`
+	LastReason       HeartbeatWakeReason `json:"last_reason,omitempty"`
+	UpdatedAt        time.Time           `json:"updated_at"`
+}
+
+type HookDecl struct {
+	Name         string            `json:"name"`
+	ProfileID    string            `json:"profile_id,omitempty"`
+	Event        HookEvent         `json:"event"`
+	Mode         HookMode          `json:"mode,omitempty"`
+	Matcher      HookMatcher       `json:"matcher"`
+	ExecutorKind HookExecutorKind  `json:"executor_kind,omitempty"`
+	Command      string            `json:"command,omitempty"`
+	Args         []string          `json:"args,omitempty"`
+	Env          map[string]string `json:"env,omitempty"`
+	SecretEnv    map[string]string `json:"secret_env,omitempty"`
+	Metadata     map[string]string `json:"metadata,omitempty"`
+	Timeout      time.Duration     `json:"timeout,omitempty"`
+	Enabled      *bool             `json:"enabled,omitempty"`
+	Priority     int32             `json:"priority,omitempty"`
+	Source       HookSource        `json:"source"`
+	Required     bool              `json:"required,omitempty"`
+}
+
+type HookEventFamily string
+
+type HookExecutorKind string
+
+type HookMatcher struct {
+	AgentName        string           `json:"agent_name,omitempty"`
+	AgentType        string           `json:"agent_type,omitempty"`
+	WorkspaceID      string           `json:"workspace_id,omitempty"`
+	WorktreeID       string           `json:"worktree_id,omitempty"`
+	WorkspaceRoot    string           `json:"workspace_root,omitempty"`
+	SessionType      string           `json:"session_type,omitempty"`
+	InputClass       string           `json:"input_class,omitempty"`
+	ACPEventType     string           `json:"acp_event_type,omitempty"`
+	TurnID           string           `json:"turn_id,omitempty"`
+	ToolID           string           `json:"tool_id,omitempty"`
+	ToolName         string           `json:"tool_name,omitempty"`
+	ToolReadOnly     *bool            `json:"tool_read_only,omitempty"`
+	DecisionClass    string           `json:"decision_class,omitempty"`
+	MessageRole      string           `json:"message_role,omitempty"`
+	MessageDeltaType string           `json:"message_delta_type,omitempty"`
+	Trigger          string           `json:"compaction_trigger,omitempty"`
+	Autonomy         *AutonomyMatcher `json:"autonomy,omitempty"`
+}
+
+type HookMode string
+
+type HookRunOutcome string
+
 type HookSkillSource uint8
 
 type HookSource uint8
@@ -117,105 +179,4 @@ type InputPreSubmitPatch struct {
 	DenyReason    string         `json:"deny_reason,omitempty"`
 	Message       *string        `json:"message,omitempty"`
 	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
-}
-
-type InputPreSubmitPayload struct {
-	Event           HookEvent                 `json:"event"`
-	Timestamp       time.Time                 `json:"timestamp"`
-	LineageKind     string                    `json:"lineage_kind,omitempty"`
-	ParentSessionID string                    `json:"parent_session_id,omitempty"`
-	ProfileID       string                    `json:"profile_id,omitempty"`
-	SessionID       string                    `json:"session_id,omitempty"`
-	SessionName     string                    `json:"session_name,omitempty"`
-	SessionType     string                    `json:"session_type,omitempty"`
-	AgentName       string                    `json:"agent_name,omitempty"`
-	WorkspaceID     string                    `json:"workspace_id,omitempty"`
-	Workspace       string                    `json:"workspace,omitempty"`
-	WorktreeID      string                    `json:"worktree_id,omitempty"`
-	ACPSessionID    string                    `json:"acp_session_id,omitempty"`
-	State           string                    `json:"state,omitempty"`
-	SoulSnapshotID  string                    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string                    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time                 `json:"created_at"`
-	UpdatedAt       time.Time                 `json:"updated_at"`
-	TurnID          string                    `json:"turn_id,omitempty"`
-	InputClass      string                    `json:"input_class,omitempty"`
-	Message         string                    `json:"message,omitempty"`
-	ContextBlocks   []ContextBlock            `json:"context_blocks,omitempty"`
-	Attachments     []InputAttachmentMetadata `json:"attachments,omitempty"`
-	Mentions        []InputMentionMetadata    `json:"mentions,omitempty"`
-}
-
-type IssueSeverity string
-
-const (
-	IssueSeverityError   IssueSeverity = "error"
-	IssueSeverityWarning IssueSeverity = "warning"
-	IssueSeverityWarn    IssueSeverity = "warn"
-	IssueSeverityInfo    IssueSeverity = "info"
-)
-
-type Job struct {
-	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
-	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
-	DeliveryMode        string             `json:"delivery_mode,omitempty"`
-	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
-	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
-	GrantCeiling        string             `json:"grant_ceiling"`
-	ID                  string             `json:"id"`
-	ProfileID           string             `json:"profile_id"`
-	Scope               Scope              `json:"scope"`
-	Name                string             `json:"name"`
-	TargetKind          TargetKind         `json:"target_kind"`
-	AgentName           string             `json:"agent_name"`
-	WorkspaceID         string             `json:"workspace_id,omitempty"`
-	Prompt              string             `json:"prompt"`
-	Schedule            *ScheduleSpec      `json:"schedule,omitempty"`
-	Task                *JobTaskConfig     `json:"task,omitempty"`
-	RetiredTarget       bool               `json:"retired_target,omitempty"`
-	LoopTarget          *LoopTarget        `json:"loop_target,omitempty"`
-	Enabled             bool               `json:"enabled"`
-	Retry               RetryConfig        `json:"retry"`
-	FireLimit           FireLimitConfig    `json:"fire_limit"`
-	Source              JobSource          `json:"source"`
-	CreatedAt           time.Time          `json:"created_at"`
-	UpdatedAt           time.Time          `json:"updated_at"`
-}
-
-type JobSource string
-
-type JobTaskConfig struct {
-	Title       string            `json:"title,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Owner       *JobTaskOwnership `json:"owner,omitempty"`
-}
-
-type JobTaskOwnership struct {
-	Kind string `json:"kind,omitempty"`
-	Ref  string `json:"ref,omitempty"`
-}
-
-type JournalDetail struct {
-	Action     string `json:"action,omitempty"`
-	TargetRole string `json:"target_role,omitempty"`
-	TargetName string `json:"target_name,omitempty"`
-}
-
-type JournalEntry struct {
-	WorkspaceID string         `json:"workspace_id,omitempty"`
-	ActorKind   ActorKind      `json:"actor_kind,omitempty"`
-	ActorLabel  string         `json:"actor_label,omitempty"`
-	SessionID   string         `json:"session_id,omitempty"`
-	TabTitle    string         `json:"tab_title,omitempty"`
-	DurationMS  int64          `json:"duration_ms,omitempty"`
-	Detail      *JournalDetail `json:"detail,omitempty"`
-	Outcome     ActionOutcome  `json:"outcome,omitempty"`
-	ErrorCode   ErrorCode      `json:"error_code,omitempty"`
-	ID          string         `json:"id"`
-	TabID       string         `json:"tab_id"`
-	Kind        string         `json:"kind"`
-	Summary     string         `json:"summary"`
-	URL         string         `json:"url"`
-	ArtifactID  string         `json:"artifact_id"`
-	CreatedAt   time.Time      `json:"created_at"`
 }

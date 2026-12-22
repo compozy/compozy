@@ -2677,6 +2677,12 @@ it("summarizes directory listing tools as listings and keeps declined subagent c
     summary: { label: "Listed src · Searched once" },
   });
 
+  const browsed = deriveSessionRows([
+    tool(1, { toolName: "compozy__browser_open", toolCategory: "mcp" }),
+    tool(2, { toolName: "compozy__browser_save_screenshot", toolCategory: "read" }),
+  ]);
+  expect(browsed[0]).toMatchObject({ kind: "work", summary: { label: "2 browser steps" } });
+
   const declinedSubagent = deriveSessionRows([
     tool(1, {
       toolName: "compozy__subagent_capabilities",

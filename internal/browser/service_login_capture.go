@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -108,6 +109,9 @@ func (s *Stream) CaptureDelay(ctx context.Context) (time.Duration, bool, error) 
 	if s.castFailed.Load() {
 		return 0, false, io.EOF
 	}
+	if s.tab.pageDialogOpen() {
+		return 0, false, nil
+	}
 	info := s.tab.snapshot()
 	native := info.Runtime == RuntimeDesktop
 	active := !s.window.Paused()
@@ -143,7 +147,15 @@ func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error
 	if s.window.Paused() {
 		return s.window.Flush(now)
 	}
-	if err := s.loginFrame(ctx, now); err != nil {
+	// A dialog can open after the timer fires or while Chromium holds a
+	// screenshot. Release the socket writer without dropping the driver reply.
+	err := s.tab.withPageCommand(ctx, func(work context.Context) error {
+		return s.loginFrame(work, now)
+	})
+	if detail, ok := errors.AsType[*Error](err); ok && detail.HeldBy == actionDialog {
+		return s.window.Flush(now)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return s.window.Next(now)
@@ -172,7 +184,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	quality := limits.jpegQuality()
 	meta := wire.FrameMeta{Type: "frame_meta", Revision: revision, Generation: gen, Scale: info.Scale}
 	tainted := v.Tainted(t.id) || info.VaultTainted
-	width, height := display.captureSize(info, limits.width, tainted, &meta)
+	width, height := display.captureSize(&info, limits.width, tainted, &meta)
 	var err error
 	if tainted {
 		masked, err = s.maskedJPEG(width, height, quality)
@@ -181,9 +193,9 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		}
 	} else {
 		if s.canUseCast(latest, meta) {
-			raw, err = t.castJPEG(ctx, info, latest.data, width, height, quality)
+			raw, err = t.castJPEG(ctx, &info, latest.data, width, height, quality)
 		} else {
-			raw, err = t.captureStream(ctx, info, width, height, quality)
+			raw, err = t.captureStream(ctx, &info, width, height, quality)
 		}
 		if err != nil || raw == nil {
 			return err
@@ -212,7 +224,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	})
 }
 
-func (d displayRequest) captureSize(info TabSnapshot, capWidth int, masked bool, meta *wire.FrameMeta) (int, int) {
+func (d displayRequest) captureSize(info *TabSnapshot, capWidth int, masked bool, meta *wire.FrameMeta) (int, int) {
 	if !masked && d.DPR == 0 && capWidth == 0 && info.Scale <= 1 {
 		// Legacy clients request the original capture.
 		return 0, 0
@@ -252,7 +264,7 @@ func (s *Stream) canUseCast(latest *castFrame, meta wire.FrameMeta) bool {
 
 func (t *liveTab) castJPEG(
 	ctx context.Context,
-	info TabSnapshot,
+	info *TabSnapshot,
 	encoded string,
 	width, height, quality int,
 ) ([]byte, error) {
@@ -274,7 +286,7 @@ func (t *liveTab) castJPEG(
 	return wire.FitJPEG(data, width, height, quality, quality < 92)
 }
 
-func (t *liveTab) captureStream(ctx context.Context, info TabSnapshot, width, height, quality int) ([]byte, error) {
+func (t *liveTab) captureStream(ctx context.Context, info *TabSnapshot, width, height, quality int) ([]byte, error) {
 	params := map[string]any{"format": "jpeg", "quality": quality}
 	target := float64(width) / float64(info.pageViewport().Width)
 	var navigation *uint64

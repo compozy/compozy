@@ -20,7 +20,6 @@ import {
 import { useSwitchProfile } from "@/systems/profiles";
 import { useWorktreeListings } from "@/systems/workspace";
 
-import { matchBrowserInstance } from "../lib/app-catalog";
 import { filesRouteProject } from "../lib/files-open-target";
 import {
   sessionIdOfWindowInstanceKey,
@@ -49,12 +48,14 @@ import { useDocumentTitleBadge } from "./use-document-title-badge";
 import { useFocusedSessionId } from "./use-focused-session-id";
 import { useOsAttention } from "./use-os-attention";
 import { openPaletteView } from "./use-os-palette-view-stack";
+import { subscribePaletteCommands } from "../lib/raise-palette-command";
 import { subscribePaletteViewRaise } from "../lib/raise-palette-view";
 import type { PaletteViewId } from "../lib/palette-view-registry";
 import { useOsDocumentReducedMotion } from "./use-os-reduced-motion";
 import { useOpenFilesApp } from "./use-open-files-app";
 import { useOsShell } from "./use-os-shell";
 import { useOsShortcuts } from "./use-os-shortcuts";
+import { useReopenClosed } from "./use-reopen-closed";
 import { usePaletteRegistry } from "./use-palette-registry";
 
 function subscribeDesktopSummon(
@@ -239,6 +240,7 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
   // The shell's half of the dispatch seam: what a `client_op` is allowed to
   // reach in this client. The seam owns which operation runs; this owns what it
   // can touch.
+  const reopenClosed = useReopenClosed();
   const paletteShell: PaletteShellHandlers = {
     openPalette: () => overlays.toggleOverlay("palette"),
     openPaletteView: viewId => {
@@ -353,6 +355,7 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
         userOpen: target => coordinator.userOpen(target),
       });
     },
+    reopenClosed,
     openSplit: splitEdge => {
       void completePaletteSplitOpen({
         closePalette: () => overlays.setOverlayOpen("palette", false),
@@ -374,15 +377,7 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
     openApp: (app, route) => {
       // "Open project files" and the Go menu name a project only through `/files/<id>`.
       if (app === "files" && openFiles !== null) openFiles(filesRouteProject(route));
-      else if (app === "browser" && route) {
-        // A static destination must not replace a live tab and keep its instance key.
-        const tabId = matchBrowserInstance(route.pathname);
-        void coordinator.userOpen({
-          app,
-          route,
-          ...(tabId ? { instanceKey: tabId } : { forceNewInstance: true }),
-        });
-      } else void coordinator.userOpen({ app, ...(route ? { route } : {}) });
+      else void coordinator.userOpen({ app, ...(route ? { route } : {}) });
     },
     ...paletteInvokeIdentity(options.client),
   });
@@ -402,6 +397,10 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
     paletteShell.openPaletteView(viewId);
   });
   useEffect(() => subscribePaletteViewRaise(onPaletteViewRaise), []);
+  const onPaletteCommand = useEffectEvent((commandId: string) => {
+    if (!firstRun) void paletteDispatch.runById(commandId);
+  });
+  useEffect(() => subscribePaletteCommands(onPaletteCommand), []);
   // The daemon forwards agent-initiated client operations over the same
   // channel; they enter the same table as ⌘W and the palette row (SI-17).
   const executeClientOp = useEffectEvent(paletteDispatch.executeClientOp);

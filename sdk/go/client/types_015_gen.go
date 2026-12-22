@@ -7,6 +7,42 @@ import (
 	"time"
 )
 
+// LoopNodeAmendRequest is a daemon API value.
+type LoopNodeAmendRequest struct {
+	Generation int                      `json:"generation,omitzero"`
+	ItemIndex  int                      `json:"item_index,omitzero"`
+	Payload    json.RawMessage          `json:"payload,omitempty"`
+	Events     []LoopWatchEventOverride `json:"events,omitempty"`
+	Reason     string                   `json:"reason,omitempty"`
+}
+
+// LoopNodeAmendResponse is a daemon API value.
+type LoopNodeAmendResponse struct {
+	OK        bool                     `json:"ok"`
+	Amendment LoopNodeAmendmentPayload `json:"amendment"`
+	Control   *LoopNodeControlPayload  `json:"control,omitzero"`
+}
+
+// LoopNodeAmendmentPayload is a daemon API value.
+type LoopNodeAmendmentPayload struct {
+	LoopRunID       string                     `json:"loop_run_id"`
+	Generation      int                        `json:"generation"`
+	NodeID          string                     `json:"node_id"`
+	ItemIndex       int                        `json:"item_index"`
+	Sequence        int                        `json:"amendment_seq"`
+	Original        json.RawMessage            `json:"original,omitempty"`
+	Amended         json.RawMessage            `json:"amended,omitempty"`
+	OriginalSummary *LoopAmendmentValueSummary `json:"original_summary,omitzero"`
+	AmendedSummary  *LoopAmendmentValueSummary `json:"amended_summary,omitzero"`
+	ActorKind       string                     `json:"actor_kind"`
+	ActorID         string                     `json:"actor_id"`
+	Reason          string                     `json:"reason,omitempty"`
+	CreatedAt       time.Time                  `json:"created_at"`
+}
+
+// LoopNodeClass is a daemon API value.
+type LoopNodeClass string
+
 // LoopNodeControlPayload is a daemon API value.
 type LoopNodeControlPayload struct {
 	LoopRunID               string                        `json:"loop_run_id"`
@@ -406,43 +442,4 @@ type LoopWatchEventsState struct {
 	Subscriptions []LoopWatchEventSubscription `json:"subscriptions"`
 	Cursors       map[string]int64             `json:"cursors,omitempty"`
 	LastWakeAt    *time.Time                   `json:"last_wake_at,omitempty"`
-}
-
-// LoopsResponse is a daemon API value.
-type LoopsResponse struct {
-	Loops  []LoopCatalogEntryPayload `json:"loops"`
-	Facets LoopCatalogFacetsPayload  `json:"facets"`
-	Page   CountedCursorPagePayload  `json:"page"`
-}
-
-// MCP is a daemon API value.
-type MCP struct {
-	SessionID          string           `json:"session_id"`
-	Runtime            string           `json:"runtime"`
-	RuntimeDisplayName string           `json:"runtime_display_name"`
-	Usable             int              `json:"usable"`
-	Attention          int              `json:"attention"`
-	PendingReload      bool             `json:"pending_reload"`
-	LastReload         *MCPReloadRecord `json:"last_reload,omitempty"`
-	CompozyServers     []MCPServerRow   `json:"compozy_servers"`
-	RuntimeServers     RuntimeMCP       `json:"runtime_servers"`
-}
-
-// MCPAuthGrantRejectedEventPayload is a daemon API value.
-type MCPAuthGrantRejectedEventPayload struct {
-	OccurrenceID string               `json:"occurrence_id"`
-	ProfileID    string               `json:"profile_id"`
-	ProfileName  string               `json:"profile_name"`
-	WorkspaceID  string               `json:"workspace_id"`
-	Title        string               `json:"title"`
-	Body         string               `json:"body"`
-	At           time.Time            `json:"at"`
-	MCPAuth      MCPAuthNoticePayload `json:"mcp_auth"`
-}
-
-// MCPAuthNoticePayload is a daemon API value.
-type MCPAuthNoticePayload struct {
-	Target     MCPAuthNoticeTarget `json:"target"`
-	HTTPStatus int                 `json:"http_status"`
-	OAuthError string              `json:"oauth_error"`
 }

@@ -14,6 +14,14 @@ import (
 
 type DesktopPolicy func(profileID, workspaceID string) (revision int64, hook NavigationHook)
 
+const desktopAttachTimeout = 10 * time.Second
+
+// AttachCauseOpen identifies a new tab that the operator opened in the desktop app.
+const AttachCauseOpen = "open"
+
+// ErrDesktopAttachTimeout applies only while the relay waits for the guest after open_tab.
+var ErrDesktopAttachTimeout = errors.New("the desktop guest did not attach in time")
+
 // DesktopNavigationError identifies the failed Chromium loader without exposing page content.
 type DesktopNavigationError struct {
 	LoaderID string
@@ -23,6 +31,7 @@ type DesktopNavigationError struct {
 func (*DesktopNavigationError) Error() string { return "Chromium could not load the page." }
 
 type DesktopConnection struct {
+	Capabilities        []string
 	OperatorID          string
 	Restore             func(context.Context)
 	Policy              DesktopPolicy
@@ -35,6 +44,8 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
+	Activity                              func(context.Context, DesktopActivity) error
+	Incarnation                           uint64
 	Writer                                func() ActorKind
 	ViewerSize                            func(context.Context, int, int) error
 	LoadFailed                            func(string, int)
@@ -72,7 +83,7 @@ type RuntimeConfig struct {
 }
 
 type runtimeState struct {
-	gate     sync.RWMutex
+	gate     runtimeGate
 	profiles ProfileManager
 	leases   ProfileLeases
 	store    runtimeProfiles
@@ -90,6 +101,7 @@ func (cfg *ServiceConfig) initRuntime() {
 	}
 	db := runtimeProfiles{catalog: r.Catalog}
 	r.state = &runtimeState{
+		gate:     newRuntimeGate(),
 		profiles: ProfileManager{Profiles: db, Purges: r.Purges},
 		store:    db,
 		cookies:  CookieSync{Cipher: r.Cipher, Store: db},
@@ -143,15 +155,15 @@ func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, k
 			}
 		}
 		if !m.desktopConnected(p.ProfileID) {
-			return failure(ErrorCodeDesktopUnavailable, "Connect the desktop before you open this tab.")
+			return DesktopUnavailable("not_connected")
 		}
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		ctx, cancel := context.WithTimeoutCause(ctx, desktopAttachTimeout, ErrDesktopAttachTimeout)
 		defer cancel()
 		m.prepareDesktopAttach(t)
 		driver, err := m.cfg.Runtime.Desktop.Open(ctx, m.desktopTab(t, p))
 		if err != nil {
 			m.mu.Lock()
-			if source := m.tabs[t.id]; source != nil {
+			if source := m.tabs[t.id]; source != nil && source.attachingPage == t.incarnation {
 				source.attaching = nil
 			}
 			m.mu.Unlock()
@@ -192,19 +204,38 @@ func (m *Manager) prepareDesktopAttach(t *liveTab) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// During a runtime switch the source still holds the reservation.
-	if source := m.tabs[t.id]; source != nil && !source.ready {
+	if source := m.tabs[t.id]; source != nil && !source.ready && (source == t || source.incarnation == t.switchSource) {
+		source.attachingPage = t.incarnation
 		source.attaching = &TabSnapshot{
-			TabID: t.id, BrowserProfile: t.profile.BrowserProfile, Runtime: RuntimeDesktop,
-			State: "attaching", RuntimeReason: t.info.RuntimeReason,
-			URL: blankURL, Viewport: t.info.Viewport, Zoom: t.info.Zoom, ColorScheme: t.info.ColorScheme,
-			Control: ControlState{Owner: Unclaimed, Draining: true}, PendingFileChoosers: []FileChooser{},
+			Life:                t.info.Life,
+			OpenerTabID:         t.info.OpenerTabID,
+			HomeSessionID:       t.info.HomeSessionID,
+			Group:               t.info.Group,
+			Position:            t.info.Position,
+			Origin:              t.info.Origin,
+			TabID:               t.id,
+			BrowserProfile:      t.profile.BrowserProfile,
+			Runtime:             RuntimeDesktop,
+			State:               "attaching",
+			RuntimeReason:       t.info.RuntimeReason,
+			URL:                 blankURL,
+			Viewport:            t.info.Viewport,
+			Zoom:                t.info.Zoom,
+			ColorScheme:         t.info.ColorScheme,
+			Control:             ControlState{Owner: Unclaimed, Draining: true},
+			PendingFileChoosers: []FileChooser{},
+		}
+		if source == t && t.restore == nil && t.owner.Kind == ActorHuman {
+			source.attaching.AttachCause = AttachCauseOpen
 		}
 	}
 }
 
 func (m *Manager) ListProfiles(ctx context.Context, a Actor) ([]ProfileSummary, error) {
 	s := m.cfg.Runtime.state
-	s.gate.RLock()
+	if err := s.gate.RLock(ctx); err != nil {
+		return nil, err
+	}
 	defer s.gate.RUnlock()
 	if err := m.runtimeAccess(ctx, a); err != nil {
 		return nil, err
@@ -214,7 +245,9 @@ func (m *Manager) ListProfiles(ctx context.Context, a Actor) ([]ProfileSummary, 
 
 func (m *Manager) CreateProfile(ctx context.Context, a Actor, r CreateProfileRequest) (ProfileSummary, error) {
 	s := m.cfg.Runtime.state
-	s.gate.RLock()
+	if err := s.gate.RLock(ctx); err != nil {
+		return ProfileSummary{}, err
+	}
 	defer s.gate.RUnlock()
 	if err := m.runtimeAccess(ctx, a); err != nil {
 		return ProfileSummary{}, err
@@ -241,7 +274,9 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 		return invalidAction()
 	}
 	s := m.cfg.Runtime.state
-	s.gate.Lock()
+	if err := s.gate.Lock(ctx); err != nil {
+		return err
+	}
 	defer s.gate.Unlock()
 	if err := m.runtimeAccess(ctx, a); err != nil {
 		return err
@@ -253,11 +288,8 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 	if err != nil {
 		return err
 	}
-	if _, blockers := m.profileTabs(a, id); len(blockers) > 0 {
-		return failure(
-			ErrorCodeProfileRuntimeConflict,
-			"Resolve the browser profile blockers before you clear the data.",
-		)
+	if err := m.prepareProfileClear(ctx, a, p.ProcessKey); err != nil {
+		return err
 	}
 	// The global transaction retires the generation before any workspace drops a tab.
 	if err := s.profiles.clear(ctx, a, id, remove); err != nil {
@@ -271,7 +303,11 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 	dormantErr := m.retireDormant(cleanup, CloseProfileCleared, func(_ string, d dormantTab) bool {
 		return d.profile == a.ProfileID && d.request.BrowserProfile == id
 	})
-	return errors.Join(liveErr, dormantErr, m.removeRuntimeData(cleanup, p), m.dispatchPurges(cleanup))
+	err = errors.Join(liveErr, dormantErr, m.removeRuntimeData(cleanup, p), m.dispatchPurges(cleanup))
+	if err != nil {
+		return &profileCleanupError{err}
+	}
+	return nil
 }
 
 func (m *Manager) removeRuntimeData(ctx context.Context, p ProfileRecord) error {
@@ -305,7 +341,9 @@ func (m *Manager) dispatchPurges(ctx context.Context) error {
 func (m *Manager) closeRuntime() error {
 	gate := &m.cfg.Runtime.state.gate
 	// Wait for active runtime operations, then release the gate before closing the relay.
-	gate.Lock()
+	if err := gate.Lock(context.Background()); err != nil {
+		return err
+	}
 	desktop := m.cfg.Runtime.Desktop
 	gate.Unlock()
 	if desktop == nil {
@@ -351,11 +389,13 @@ func (m *Manager) saveRuntime(ctx context.Context, t *liveTab, now time.Time) er
 	if l == nil || s.cookies.Cipher == nil {
 		return nil
 	}
-	s.gate.RLock()
+	if err := s.gate.RLock(ctx); err != nil {
+		return err
+	}
 	defer s.gate.RUnlock()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if _, ok := l.tabs[t.id]; !ok {
+	if _, ok := l.tabs[t.pageKey()]; !ok {
 		return nil
 	}
 	s.mu.Lock()
@@ -415,18 +455,6 @@ func (t *liveTab) driverStopped() bool {
 	}
 }
 
-func (m *Manager) prepareTabClose(ctx context.Context, t *liveTab) (func(), error) {
-	release, err := m.holdLastCheckpoint(ctx, t)
-	if err != nil {
-		return nil, err
-	}
-	if err := m.markClosed(ctx, t.owner, t.id); err != nil {
-		release()
-		return nil, err
-	}
-	return release, nil
-}
-
 // Workspace removal can retire the last driver after the workspace store has gone.
 func (m *Manager) holdLastCheckpoint(ctx context.Context, t *liveTab) (func(), error) {
 	s := m.cfg.Runtime.state
@@ -440,7 +468,8 @@ func (m *Manager) holdLastCheckpoint(ctx context.Context, t *liveTab) (func(), e
 		return nil, err
 	}
 	l.mu.Lock()
-	if len(l.tabs) == 1 {
+	// A driver that is still stopping cannot export the latest cookies.
+	if len(l.tabs)-len(l.closing) == 1 {
 		err = s.saveCookies(ctx, t)
 		if err != nil && t.driverStopped() {
 			// A crashed driver cannot export cookies. Keep the last committed checkpoint.

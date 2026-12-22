@@ -25,6 +25,7 @@ type Request = {
   url: string;
   resourceType: string;
 };
+type WindowRequest = { url: string; disposition?: string; postBody?: object };
 type PermissionDetails = {
   isMainFrame: boolean;
   requestingUrl: string;
@@ -63,17 +64,18 @@ export function electronFixture() {
     mainFrame: { origin },
     isDestroyed: vi.fn(() => false),
     send: vi.fn(),
+    getZoomFactor: vi.fn(() => 1),
     ipc: {
       handle(name: string, invoke: (event: unknown, ...args: unknown[]) => unknown) {
         handlers.set(name, invoke);
       },
     },
   });
-  const window = {
+  const window = Object.assign(new EventEmitter(), {
     webContents: product,
     isDestroyed: vi.fn(() => false),
     isVisible: vi.fn(() => true),
-  };
+  });
   const guest = Object.assign(new EventEmitter(), {
     session,
     id: 42,
@@ -87,13 +89,18 @@ export function electronFixture() {
     openDevTools: vi.fn(),
     closeDevTools: vi.fn(),
     reloadIgnoringCache: vi.fn(),
+    copy: vi.fn(),
+    paste: vi.fn(),
+    selectAll: vi.fn(),
+    copyImageAt: vi.fn(),
+    downloadURL: vi.fn(),
+    inspectElement: vi.fn(),
     sendInputEvent: vi.fn(),
     setZoomFactor: vi.fn(),
+    setAudioMuted: vi.fn(),
     send: vi.fn(),
     setWindowOpenHandler:
-      vi.fn<
-        (handler: (request: { url: string; disposition?: string }) => { action: string }) => void
-      >(),
+      vi.fn<(handler: (request: WindowRequest) => { action: string }) => void>(),
     debugger: Object.assign(new EventEmitter(), {
       attach: vi.fn(),
       detach: vi.fn(),
@@ -138,9 +145,32 @@ export function electronFixture() {
       const [before] = partition.webRequest.onBeforeRequest.mock.calls[0]!;
       return new Promise<boolean>(resolve => before(request, ({ cancel }) => resolve(cancel)));
     },
-    popup(url: string) {
+    popup(url: string, request: Omit<WindowRequest, "url"> = {}) {
       const [open] = guest.setWindowOpenHandler.mock.calls[0]!;
-      return open({ url });
+      return open({ url, ...request });
+    },
+    /** The window that Electron makes after the handler allows it. */
+    childWindow() {
+      const wc = Object.assign(new EventEmitter(), {
+        session,
+        id: 43,
+        setWindowOpenHandler:
+          vi.fn<(handler: (request: WindowRequest) => { action: string }) => void>(),
+      });
+      const child = Object.assign(new EventEmitter(), {
+        webContents: wc,
+        isDestroyed: () => false,
+        isVisible: () => true,
+        show: vi.fn(),
+        destroy: vi.fn(),
+      });
+      guest.emit("did-create-window", child);
+      return {
+        child,
+        press: () => wc.emit("before-mouse-event", {}, { type: "mouseDown" }),
+        popup: (url: string, request: Omit<WindowRequest, "url"> = {}) =>
+          wc.setWindowOpenHandler.mock.lastCall![0]({ url, ...request }),
+      };
     },
   };
 }

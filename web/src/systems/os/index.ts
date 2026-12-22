@@ -10,6 +10,14 @@ export { OsRouteNotFound } from "./components/os-route-not-found";
 export { OsShellContext, type OsShellHandle } from "./contexts/os-shell-context";
 export { useOsShell } from "./hooks/use-os-shell";
 export { useOpenFilesApp, useOpenProjectFiles } from "./hooks/use-open-files-app";
+export {
+  useOpenBrowserHome,
+  type OpenBrowserHome,
+  type OpenBrowserOptions,
+} from "./hooks/use-open-browser-home";
+export { matchBrowserInstance } from "./lib/app-catalog";
+export { browserHomeWindows, type BrowserHome } from "./lib/browser-window-identity";
+export { browserWindowsStore, localBrowserSelection } from "./stores/browser-windows-store";
 export { useOpenOsApp } from "./hooks/use-open-os-app";
 export { useShellFocusedSessionId } from "./hooks/use-focused-session-id";
 export { useDesktop } from "./hooks/use-desktop";
@@ -37,6 +45,7 @@ export {
   windowManagerSnapshotOptions,
 } from "./lib/window-manager-query";
 export { desktopShellBridge, isDesktopShell } from "./lib/desktop-shell-bridge";
+export { installDesktopRoutes } from "./lib/install-desktop-routes";
 export { EDITOR_SETTINGS_PATH, reportOpenInEditorResult } from "./lib/open-in-editor-report";
 export { useOpenFileInEditor } from "./hooks/use-open-file-in-editor";
 export type {

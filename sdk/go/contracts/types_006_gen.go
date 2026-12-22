@@ -2,19 +2,70 @@
 
 package contracts
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+type BrowserSaveScreenshotParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+}
+
+type BrowserSaveScreenshotResult struct {
+	TabID          string `json:"tab_id"`
+	Title          string `json:"title,omitempty"`
+	URL            string `json:"url,omitempty"`
+	ArtifactID     string `json:"artifact_id"`
+	ArtifactURL    string `json:"artifact_url"`
+	ScreenshotPath string `json:"screenshot_path"`
+}
+
+type BrowserSnapshotParams struct {
+	WorkspaceID  string `json:"workspace_id"`
+	TabID        string `json:"tab_id"`
+	IncludeImage bool   `json:"include_image,omitempty"`
+	MaxBytes     int    `json:"max_bytes,omitempty"`
+}
+
+type BrowserSnapshotResult struct {
+	TabID       string   `json:"tab_id"`
+	Generation  uint64   `json:"generation"`
+	URL         string   `json:"url"`
+	Title       string   `json:"title"`
+	Viewport    Viewport `json:"viewport"`
+	VisibleText string   `json:"visible_text"`
+	Tree        string   `json:"tree"`
+	Omitted     []string `json:"omitted"`
+	Image       []uint8  `json:"image,omitempty"`
+}
+
+type BrowserTabOrigin struct {
+	CreatorKind string `json:"creator_kind"`
+	CreatorID   string `json:"creator_id,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
+	Background  bool   `json:"background"`
+}
 
 type BrowserTabPage struct {
-	Total         int                  `json:"total,omitempty"`
-	PendingLogins int                  `json:"pending_logins,omitempty"`
+	Awake         int                  `json:"awake"`
+	AgentsActive  int                  `json:"agents_active"`
+	Audible       int                  `json:"audible"`
+	Catalog       CatalogCursor        `json:"catalog"`
+	Total         int                  `json:"total"`
+	PendingLogins int                  `json:"pending_logins"`
 	Tabs          []BrowserTabSnapshot `json:"tabs"`
 	NextCursor    string               `json:"next_cursor"`
 }
 
 type BrowserTabSnapshot struct {
+	AttachCause         string        `json:"attach_cause,omitempty"`
+	HomeSessionID       string        `json:"home_session_id"`
+	Group               TabGroup      `json:"group"`
+	Position            int64         `json:"position"`
+	Pinned              bool          `json:"pinned"`
+	Audible             bool          `json:"audible"`
+	Muted               bool          `json:"muted"`
+	Use                 AgentUse      `json:"use"`
+	Life                int64         `json:"life"`
+	ClosedAt            time.Time     `json:"closed_at,omitzero"`
 	WorkspaceID         string        `json:"workspace_id,omitempty"`
 	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
 	NavigationID        uint64        `json:"navigation_id,omitempty"`
@@ -45,21 +96,28 @@ type BrowserTabSnapshot struct {
 }
 
 type BrowserWaitParams struct {
-	WorkspaceID string  `json:"workspace_id"`
-	TabID       string  `json:"tab_id"`
-	Selector    string  `json:"selector,omitempty"`
-	Ref         string  `json:"ref,omitempty"`
-	Text        *string `json:"text,omitempty"`
-	URLIncludes string  `json:"url_includes,omitempty"`
-	NetworkIdle bool    `json:"network_idle,omitempty"`
-	TimeoutMS   int     `json:"timeout_ms,omitempty"`
+	ControlAvailable bool    `json:"control_available,omitempty"`
+	WorkspaceID      string  `json:"workspace_id"`
+	TabID            string  `json:"tab_id"`
+	Selector         string  `json:"selector,omitempty"`
+	Ref              string  `json:"ref,omitempty"`
+	Text             *string `json:"text,omitempty"`
+	URLIncludes      string  `json:"url_includes,omitempty"`
+	NetworkIdle      bool    `json:"network_idle,omitempty"`
+	TimeoutMS        int     `json:"timeout_ms,omitempty"`
 }
 
 type BrowserWaitResult struct {
+	Condition string `json:"condition"`
 	TabID     string `json:"tab_id"`
 	URL       string `json:"url"`
 	Matched   bool   `json:"matched"`
 	ElapsedMS int64  `json:"elapsed_ms"`
+}
+
+type CatalogCursor struct {
+	Epoch string `json:"epoch"`
+	Seq   uint64 `json:"seq"`
 }
 
 type CheckInsPolicy struct {
@@ -118,6 +176,15 @@ type ClarifyItemAnswer struct {
 
 type ClientID string
 
+type CloseFailure struct {
+	TabID   string    `json:"tab_id"`
+	Code    ErrorCode `json:"code"`
+	Reason  string    `json:"reason,omitempty"`
+	Message string    `json:"message"`
+}
+
+type CloseReason string
+
 type CmdPaletteAction struct {
 	Kind string         `json:"kind"`
 	Tool string         `json:"tool,omitempty"`
@@ -159,61 +226,4 @@ type CmdPaletteConfirmation struct {
 	Title   string `json:"title"`
 	Body    string `json:"body,omitempty"`
 	Confirm string `json:"confirm"`
-}
-
-type CmdPaletteExecutionPolicy struct {
-	SingleFlight *bool `json:"single_flight,omitempty"`
-	RetrySafe    *bool `json:"retry_safe,omitempty"`
-}
-
-type CmdPaletteView struct {
-	ID      string                `json:"id"`
-	Title   string                `json:"title"`
-	Kind    string                `json:"kind"`
-	Profile string                `json:"profile,omitempty"`
-	Source  *CmdPaletteViewSource `json:"source,omitempty"`
-	Program bool                  `json:"program,omitempty"`
-}
-
-type CmdPaletteViewSource struct {
-	Tool string `json:"tool"`
-}
-
-type CommandFlag struct {
-	Name       string          `json:"name"`
-	Field      string          `json:"field"`
-	Type       CommandFlagType `json:"type"`
-	Repeatable bool            `json:"repeatable"`
-	Required   bool            `json:"required"`
-	Nullable   bool            `json:"nullable"`
-	Enum       []string        `json:"enum,omitempty"`
-	Default    json.RawMessage `json:"default,omitempty"`
-	Minimum    *float64        `json:"minimum,omitempty"`
-	Maximum    *float64        `json:"maximum,omitempty"`
-}
-
-type CommandFlagType string
-
-const (
-	CommandFlagTypeString  CommandFlagType = "string"
-	CommandFlagTypeBoolean CommandFlagType = "boolean"
-	CommandFlagTypeInteger CommandFlagType = "integer"
-	CommandFlagTypeNumber  CommandFlagType = "number"
-)
-
-type CompactionMatcher struct {
-	Trigger string `json:"compaction_trigger,omitempty"`
-}
-
-type ComponentContext struct {
-	SessionID  string           `json:"session_id,omitempty"`
-	Workspace  string           `json:"workspace"`
-	Origin     TranscriptOrigin `json:"origin"`
-	ToolCallID string           `json:"tool_call_id,omitempty"`
-}
-
-type ComponentRenderRequest struct {
-	Component string           `json:"component"`
-	Props     json.RawMessage  `json:"props"`
-	Context   ComponentContext `json:"context"`
 }

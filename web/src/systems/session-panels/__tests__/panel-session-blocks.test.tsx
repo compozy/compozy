@@ -17,6 +17,10 @@ import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { AgentIdentityCatalogContext } from "@/systems/agent/lib/agent-identity-context";
+import { browserApi, type BrowserLoginRequest } from "@/systems/browser";
+import { browserTabFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
+import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import {
   profileScopeParams,
   resetProfileViews,
@@ -31,6 +35,7 @@ import {
 import { useSession } from "@/systems/session/hooks/use-sessions";
 import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import { pendingLoginsFixture } from "@/systems/session/mocks/session-browser-fixtures";
 import { sessionQuestionnaireStore } from "@/systems/session/stores/session-questionnaire-store";
 import type {
   ClarificationPending,
@@ -662,6 +667,107 @@ describe("attention block [UT-051]", () => {
     expect(io.answer.mock.calls[1]).toEqual(
       expect.arrayContaining([WORKSPACE, "sess-api", "clar-1", { choice_index: 0 }])
     );
+  });
+
+  // A browser sign-in has the clarification kind but no clarification row, so a lookup never ends.
+  it("Should show a browser sign-in as a card that opens its page or declines", async () => {
+    const login = {
+      request_id: "login-1",
+      tab_id: "brw_staging",
+      session_id: "sess-api",
+      status: "pending",
+      url: "https://staging.shop.example/login",
+      title: "Sign in",
+      reason: "It compares the staging checkout.",
+      expected_url_pattern: "",
+      timeout_seconds: 900,
+      deadline_at: "2099-12-09T15:15:00Z",
+      delivery_mode: "session",
+      delivery_state: "sent",
+    } satisfies BrowserLoginRequest;
+    const tab = browserTabFixture({
+      tab_id: login.tab_id,
+      url: login.url,
+      home_session_id: "sess-api",
+    });
+    const agents = [
+      {
+        name: "reviewer",
+        label: "Reviewer",
+        resolved_appearance: { version: 1, avatar: "emoji", emoji: "🔍", color: "#22a06b" },
+      },
+    ];
+    const page = createDeferred<ReturnType<typeof pendingLoginsFixture>>();
+    vi.spyOn(browserApi, "get").mockResolvedValue(tab);
+    vi.spyOn(browserApi, "pendingLogins").mockReturnValue(page.promise);
+    const resolve = vi
+      .spyOn(browserApi, "resolveLogin")
+      .mockResolvedValue({ ...login, status: "canceled" });
+    const userOpen = vi.fn().mockResolvedValue("browser-window");
+    io.clarifications.mockResolvedValue([]);
+    io.sessions.set(
+      "sess-api",
+      live(
+        session("sess-api", {
+          agent_name: "reviewer",
+          pending_interactions: [
+            ask({
+              provider_request_id: login.request_id,
+              tool_id: "compozy__browser_request_login",
+              title: "Browser sign-in requested",
+              description: login.reason,
+              expires_at: login.deadline_at,
+            }),
+          ],
+        })
+      )
+    );
+    render(
+      <OsShellContext
+        value={
+          {
+            coordinator: { userOpen },
+            projection: { get: () => ({ windows: {}, client: { workspaceId: WORKSPACE } }) },
+          } as unknown as OsShellHandle
+        }
+      >
+        <AgentIdentityCatalogContext value={() => agents}>
+          <PanelBlockList blocks={[{ type: "attention", sessions: ["sess-api"], items: [] }]} />
+        </AgentIdentityCatalogContext>
+      </OsShellContext>,
+      { wrapper: Providers }
+    );
+
+    // The ask alone names the agent, its face and the reason. The actions wait for the page.
+    expect(screen.getByRole("region", { name: "api needs you to sign in" })).toHaveTextContent(
+      "🔍"
+    );
+    expect(screen.getByText("api needs you to sign in")).toBeInTheDocument();
+    expect(screen.getByText(/It compares the staging checkout\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Decline" })).toBeDisabled();
+
+    page.resolve(pendingLoginsFixture({ login, tab, agent: "api" }));
+    expect(
+      await screen.findByText("api needs you to sign in to staging.shop.example")
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Open tab" }));
+    await waitFor(() =>
+      expect(userOpen).toHaveBeenCalledWith(
+        expect.objectContaining({
+          app: "browser",
+          route: expect.objectContaining({ pathname: "/browser/brw_staging" }),
+        })
+      )
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(screen.queryByTestId("panel-attention-ask-int-1")).toBeNull());
+    expect(resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: WORKSPACE }),
+      login.tab_id,
+      login.request_id,
+      { outcome: "canceled" }
+    );
+    expect(io.clarifications).not.toHaveBeenCalled();
   });
 
   it("Should say so in one line when nothing waits", () => {

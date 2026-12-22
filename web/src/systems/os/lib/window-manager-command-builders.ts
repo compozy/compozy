@@ -2,6 +2,7 @@ import type { DropEdge } from "./drop-edge";
 import type {
   MoveWindowInput,
   OsArrangePreset,
+  OsBackgroundOpen,
   OsCloseScope,
   OsNavigateMode,
   OsOpenTarget,
@@ -40,6 +41,31 @@ export function openWindowCommand(
           ? { insert_edge: target.splitEdge }
           : {}),
         ...(target.afterWindowId ? { stack_target_window_id: target.afterWindowId } : {}),
+      },
+    },
+  };
+}
+
+/**
+ * Opens a window beside another one without activating it. The daemon does nothing when a window
+ * with the same instance key exists, or when the window to open beside is gone.
+ */
+export function openBackgroundWindowCommand(
+  { app, instanceKey, route, desktopId, besideWindowId }: OsBackgroundOpen,
+  id: string
+): WindowManagerCommandInput {
+  return {
+    commandId: "window.open",
+    payload: {
+      activate: false,
+      window: {
+        id,
+        app,
+        instance_key: instanceKey,
+        route,
+        desktop_id: desktopId,
+        insert_tiled: true,
+        ...(besideWindowId ? { beside_window_id: besideWindowId } : {}),
       },
     },
   };

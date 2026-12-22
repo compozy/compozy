@@ -1,14 +1,15 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button, Pill, Spinner, Textarea } from "@compozy/ui";
 import {
   useHeadlessBrowserSurface,
   type BrowserSurfaceProps as StreamSurfaceProps,
 } from "../hooks/use-headless-browser-surface";
 import { AgentBrowserCursor } from "./agent-browser-cursor";
-import { BrowserPdfDialog } from "./browser-pdf-dialog";
+import { BrowserPdfPage } from "./browser-pdf-page";
 import { BrowserPagePrompts } from "./browser-page-prompts";
+import { BrowserViewportState } from "./browser-viewport-state";
 
 export interface BrowserSurfaceProps extends StreamSurfaceProps {
   onFirstPress?: () => Promise<boolean>;
@@ -31,6 +32,7 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
     closePdf,
     redacted,
     canInput,
+    canAnswer,
     refresh,
     send,
     viewport,
@@ -63,9 +65,9 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
       {cursor && !redacted && tab.control.owner.startsWith("agent:") && (
         <AgentBrowserCursor point={cursor} viewport={viewport} label={agentName} />
       )}
-      <StreamStatus stream={stream} redacted={redacted} />
+      <StreamStatus stream={stream} redacted={redacted} dialogOpen={Boolean(tab.pending_dialog)} />
       {pdf && !redacted && (
-        <BrowserPdfDialog
+        <BrowserPdfPage
           key={pdf.id}
           scope={scope}
           tabId={tab.tab_id}
@@ -73,11 +75,11 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
           onClose={closePdf}
         />
       )}
-      {canInput && (
+      {canAnswer && (
         <BrowserPagePrompts
           scope={scope}
           tab={{ ...tab, viewport }}
-          menu={menu}
+          menu={canInput ? menu : undefined}
           send={send}
           onRefresh={refresh}
           onFirstPress={props.onFirstPress}
@@ -90,73 +92,88 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
 
 type BrowserStream = ReturnType<typeof useHeadlessBrowserSurface>["stream"];
 
-function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: boolean }) {
+function StreamStatus({
+  stream,
+  redacted,
+  dialogOpen,
+}: {
+  stream: BrowserStream;
+  redacted: boolean;
+  dialogOpen: boolean;
+}) {
+  const locale = useLocale();
+
+  if (redacted)
+    return <StreamCover>{m.browser_vault_protected_page_hidden({}, { locale })}</StreamCover>;
+  // An open dialog stops the pictures, so an attached page does not wait for one.
+  const answers = stream.attached && dialogOpen;
+  switch (stream.state) {
+    case "connecting":
+      return answers ? null : (
+        <StreamCover>
+          <Spinner />
+          {m.browser_connecting({}, { locale })}
+        </StreamCover>
+      );
+    case "reconnecting":
+      return answers ? null : <StreamReconnecting />;
+    case "elsewhere":
+      return (
+        <div role="status" className="absolute inset-0 z-20" data-state="elsewhere">
+          <BrowserViewportState state="elsewhere" onRetry={stream.showHere} />
+        </div>
+      );
+    case "degraded":
+      return (
+        <Pill className="absolute top-2 right-2 z-20" tone="warning">
+          {stream.reason || m.browser_reduced_quality({}, { locale })}
+        </Pill>
+      );
+    case "error":
+      return (
+        <StreamCover>
+          {stream.reason ?? m.browser_this_tab_is_closed({}, { locale })}
+          <Button variant="secondary" size="sm" onClick={stream.retry}>
+            {m.browser_reconnect({}, { locale })}
+          </Button>
+        </StreamCover>
+      );
+    default:
+      return null;
+  }
+}
+
+/** A short loss of the connection keeps the last picture in view. */
+function StreamReconnecting() {
   const locale = useLocale();
 
   const [delayed, setDelayed] = useState(false);
-  const retrying = stream.state === "reconnecting";
   useEffect(() => {
-    if (!retrying) return;
     const timer = setTimeout(() => setDelayed(true), 2000);
-    return () => {
-      clearTimeout(timer);
-      setDelayed(false);
-    };
-  }, [retrying]);
-  if (retrying && !delayed && !redacted)
+    return () => clearTimeout(timer);
+  }, []);
+  const text = m.browser_reconnecting({}, { locale });
+  if (!delayed)
     return (
-      <Pill role="status" className="absolute top-2 right-2">
-        {m.browser_reconnecting({}, { locale })}
+      <Pill role="status" className="absolute top-2 right-2 z-20">
+        {text}
       </Pill>
     );
-  const stopped = stream.state === "error" || stream.state === "elsewhere";
-  const connecting = stream.state === "connecting" || stream.state === "reconnecting";
   return (
-    <>
-      {stream.state === "degraded" && (
-        <Pill className="absolute top-2 right-2" tone="warning">
-          {stream.reason || m.browser_reduced_quality({}, { locale })}
-        </Pill>
-      )}
-      {(redacted || stopped || connecting) && (
-        <div
-          role="status"
-          className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-canvas/90 p-4 text-small-body data-[state=elsewhere]:bg-canvas"
-          data-state={stream.state}
-        >
-          {redacted ? (
-            m.browser_vault_protected_page_hidden({}, { locale })
-          ) : (
-            <StreamConnection stream={stream} stopped={stopped} />
-          )}
-        </div>
-      )}
-    </>
+    <StreamCover>
+      <Spinner />
+      {text}
+    </StreamCover>
   );
 }
 
-function StreamConnection({ stream, stopped }: { stream: BrowserStream; stopped: boolean }) {
-  const locale = useLocale();
-
-  if (stopped) {
-    const elsewhere = stream.state === "elsewhere";
-    return (
-      <>
-        {elsewhere
-          ? m.browser_shown_in_another_window({}, { locale })
-          : (stream.reason ?? m.browser_this_tab_is_closed({}, { locale }))}
-        <Button variant="secondary" size="sm" onClick={elsewhere ? stream.showHere : stream.retry}>
-          {elsewhere ? m.browser_show_here({}, { locale }) : m.browser_reconnect({}, { locale })}
-        </Button>
-      </>
-    );
-  }
+function StreamCover({ children }: { children: ReactNode }) {
   return (
-    <>
-      <Spinner />
-      {stream.state === "connecting"
-        ? m.browser_connecting({}, { locale })
-        : m.browser_reconnecting({}, { locale })}
-    </>
+    <div
+      role="status"
+      className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-canvas/90 p-4 text-small-body"
+    >
+      {children}
+    </div>
   );
 }

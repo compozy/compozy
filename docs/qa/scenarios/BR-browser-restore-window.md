@@ -6,7 +6,7 @@ persona: Bruno
 journey: J-integrated-browser
 expected: The same workspace page returns with its viewport, zoom and appearance while sibling tabs remain independent.
 entry_points: Browser dock item; session header
-qa_status: pending
+qa_status: untested
 bug_ids: BUG-20261219-browser-global-restart;BUG-20261219-browser-display
 fix_status: fixed
 retest_status: pending
@@ -16,33 +16,56 @@ last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
 
-Integrated Browser · S2 · US-001 · E2E-001
+Browser UX · S5 · US-005 · US-026 · E2E-011
 
-1. Open Browser from the dock. Inspect recent URLs and live tabs.
-2. Use the session header to open a split. Load the local fixture and search with Cmd+F or Ctrl+F.
+## Upgrade a saved layout
+
+1. In v0.8.14, save five Browser windows on one desktop. Use two ordinary windows for the same Browser.
+2. Pin the third window, put the fourth in a split and open Journal in the fifth.
+3. Record page IDs and addresses. Activate the first ordinary window. Save the layout and upgrade.
+4. Confirm the active window remains. Check both ordinary pages in its tab strip.
+   Use Back to reach the other page.
+5. Check the pinned window, split and Journal. Verify that each keeps its position.
+6. Repeat with neither ordinary window active. Expect the window with the most recently used page.
+7. Repeat with another desktop. Confirm that each desktop retains its own Browser window.
+8. Verify that session pages appear in their creator groups. Open the workspace Browser and compare its tabs.
+9. Leave the unused persistent pages hidden past `idle_tab_timeout`. Verify that they remain listed as **Asleep**.
+10. Restart again. Check the same tab IDs, groups and window count. Select one sleeping tab and verify its address.
+11. Use Back, Undo and Reopen window on saved history entries. Verify each Browser opens in its original workspace.
+12. Unpin the pinned window and remove the split. Restart again. Confirm that both windows remain.
+
+## Restore a page and its display settings
+
+1. Open Browser from the dock. Inspect recent addresses and the workspace tabs.
+2. Open **Browser** from a session. Load the local fixture in the split and search with Cmd+F or Ctrl+F.
 3. Set a viewport, dark appearance and zoom. Open another tab in the same workspace.
 4. Try an unreachable URL and a blocked scheme there. Return to the fixture after each error.
 5. Restart the daemon and focus the original window. Compare its URL and display settings.
-6. Close the sibling tab. Confirm the first page still responds.
+6. Select **×** on the sibling tab. Verify that only that page closes and the first page still responds.
 7. Repeat from All projects with a project tab and a separate Browser start window.
 8. Restart with both windows open. Confirm the original project tab still responds.
 9. Hover over a truncated page title. Read its full text in the tooltip.
-10. Check that the address row follows the tab strip. Select Close window after More and verify the correct page closes.
-11. At 566 pixels, verify that More and Close fit inside the toolbar before any click or scroll.
+10. Check that the address row follows the tab strip. Select **Close window** in the window header.
+    Verify that the window closes. Open **Browser** again from the session. Check that all tabs keep their IDs.
+11. At 566 pixels, check both controls before you click or scroll.
+    **More** must fit in the toolbar. **Close window** must fit in the window header.
 12. Click the center of More. The menu must open and the page must remain visible.
 13. In the desktop app, select Auto and open a visible page with a new browser profile.
 14. Enter unsaved text. Record the tab ID, runtime, scroll position and `performance.timeOrigin`.
 15. Switch tabs, move the pane into a split, and move it to another window.
 16. Confirm that the recorded values and unsaved text remain unchanged.
-17. Restart the desktop app. Confirm that the restored page uses the desktop runtime and the same browser profile.
+17. Restart the desktop app with the page selected. Expect the page to respond or **Tab unavailable** with **Retry**.
+    If the page is unavailable, select **Retry**. Confirm that the same tab responds.
+    Verify that the restored page uses the desktop runtime and the same browser profile.
 18. Repeat with a remote viewer. Confirm that the remote viewer cannot activate a desktop guest on its own.
    - Restart with a saved desktop tab. Connect the desktop relay before a local viewer opens the tab.
    - Request the tab remotely with browser read access. Expect HTTP 403 and no new desktop guest.
    - Open a headless tab in the same profile. Confirm that the remote request can use it.
 19. Open a streamed tab in Fill mode. Take control and enter unsaved text.
 20. Open the same tab in a second window as the same operator. Keep both windows visible.
-21. Confirm the second window shows **Shown in another window** and **Show here**. Switch focus twice.
-22. Wait 30 seconds. Confirm no additional ticket requests and no reconnect indicator. The first window still accepts input.
+21. Confirm the second window shows **This page is in another window** and **Show here**. Switch focus twice.
+22. Wait past `human_control_timeout`. Confirm that control expires without a reconnect or another ticket request.
+    Take control in the first window again. Verify that it accepts input.
 23. Resize the second window and select **Show here**. Confirm the page fits once and retains the text and control.
 24. Confirm the first window shows the same message and button. Focus it and verify that the stream stays put.
 25. Select **Show here** in the first window. Confirm the same page returns without a reload.
@@ -51,7 +74,8 @@ Integrated Browser · S2 · US-001 · E2E-001
 
 - Focus a project. Switch to All Projects and open Browser from the dock. Expect Start without a workspace parameter.
 - Restore a global layout with old workspace pins on Start and Journal. Confirm both pins disappear.
-- Verify project and User tab routes retain their owners. Close each window and check the correct tab.
+- Verify that the project and User tab routes retain their owners.
+  Close each window. Check that both tabs stay listed under their original owners.
 - Compare project badges, dev servers and Journal entries with both projects and User. Test a second page and an unavailable store.
 
 ## Previous evidence

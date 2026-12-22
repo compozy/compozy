@@ -5,10 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"path"
 	"slices"
-	"strings"
 
 	"github.com/compozy/compozy/internal/clientstate"
 	"github.com/compozy/compozy/internal/cmdpalette/corecmds"
@@ -21,36 +18,43 @@ func (r *windowManagerRepository) reconcileLoadedSnapshot(
 	workspaceID windowmanager.WorkspaceID,
 	snapshot windowmanager.Snapshot,
 	entry clientstate.Entry,
-) (windowmanager.Snapshot, error) {
+	lookup windowmanager.BrowserHomeLookup,
+) (windowmanager.Snapshot, []windowmanager.WindowID, error) {
 	// Decoding already applied any snapshot-version migration, so reconciliation
 	// sees retired app ids only after they were rewritten to their replacements.
 	reconciled, changed := windowmanager.ReconcileRegisteredApps(snapshot, corecmds.RegisteredApp)
-	reconciled, repaired, err := r.reconcileBrowserWindows(ctx, workspaceID, reconciled)
+	reconciled, repaired, err := r.reconcileBrowserWindows(ctx, workspaceID, reconciled, lookup)
 	if err != nil {
-		return windowmanager.Snapshot{}, err
+		return windowmanager.Snapshot{}, nil, err
 	}
-	changed = changed || repaired
 	pending, err := r.emptyDesktopsPending(ctx, workspaceID)
 	if err != nil {
-		return windowmanager.Snapshot{}, err
+		return windowmanager.Snapshot{}, nil, err
 	}
 	retired := false
 	if pending {
 		reconciled, retired = windowmanager.RetireEmptyDesktopPlaceholders(reconciled)
 	}
+	// Only boot and the one-time retirement must save hidden changes before the next commit.
+	var visible []windowmanager.WindowID
+	changed = changed || repaired || retired
+	if changed {
+		visible = windowmanager.RepairedWindowIDs(snapshot, reconciled)
+	}
+	persist := retired || len(visible) > 0 || (lookup != nil && changed)
 	var ops []clientstate.Op
-	if changed || retired {
+	if persist {
 		revision, err := windowmanager.NextTopologyRevision(snapshot.Revision)
 		if err != nil {
-			return windowmanager.Snapshot{}, fmt.Errorf("reconciled snapshot revision: %w", err)
+			return windowmanager.Snapshot{}, nil, fmt.Errorf("reconciled snapshot revision: %w", err)
 		}
 		reconciled.Revision = revision
 		if err := windowmanager.ValidateSnapshot(reconciled); err != nil {
-			return windowmanager.Snapshot{}, fmt.Errorf("daemon: validate reconciled snapshot: %w", err)
+			return windowmanager.Snapshot{}, nil, fmt.Errorf("daemon: validate reconciled snapshot: %w", err)
 		}
 		encoded, err := json.Marshal(reconciled)
 		if err != nil {
-			return windowmanager.Snapshot{}, fmt.Errorf("daemon: encode reconciled snapshot: %w", err)
+			return windowmanager.Snapshot{}, nil, fmt.Errorf("daemon: encode reconciled snapshot: %w", err)
 		}
 		ops = append(ops, clientstate.Op{Kind: clientstate.OpPut, Key: windowManagerSnapshotKey(r.profileID),
 			Value: encoded, IfRev: entry.Rev})
@@ -59,21 +63,21 @@ func (r *windowManagerRepository) reconcileLoadedSnapshot(
 		ops = append(ops, r.emptyDesktopsMarker())
 	}
 	if len(ops) == 0 {
-		return snapshot, nil
+		return reconciled, nil, nil
 	}
 	if _, err := r.service.Apply(ctx, clientstate.WorkspaceID(workspaceID), windowManagerStateDomain, ops,
 		clientstate.ApplyOptions{Origin: "window-manager.snapshot.reconcile"}); err != nil {
-		return windowmanager.Snapshot{}, mapWindowManagerStoreError("persist reconciled snapshot", err)
+		return windowmanager.Snapshot{}, nil, mapWindowManagerStoreError("persist reconciled snapshot", err)
 	}
 	r.emptyDesktopsSettled.Store(workspaceID, struct{}{})
-	if !changed && !retired {
-		return snapshot, nil
+	if !persist {
+		return reconciled, nil, nil
 	}
 	droppedApps, rewrittenRoutes := windowManagerReconciliationAudit(snapshot)
 	r.logger.Info("windowmanager.snapshot_reconciled", "workspace_id", workspaceID,
 		"profile_id", r.profileID, "dropped_apps", droppedApps, "rewritten_routes", rewrittenRoutes,
 		"retired_placeholders", retired, "revision", reconciled.Revision)
-	return reconciled, nil
+	return reconciled, visible, nil
 }
 
 // emptyDesktopsPending reports whether this profile's aggregate in the workspace may still hold the
@@ -150,59 +154,23 @@ func windowManagerReconciliationAudit(snapshot windowmanager.Snapshot) ([]string
 	return apps, rewritten
 }
 
-func hasBrowserWindow(snapshot windowmanager.Snapshot) bool {
-	for _, w := range snapshot.Windows {
-		if w.App == windowmanager.BrowserAppID {
-			return true
-		}
-	}
-	return false
-}
-
-func (r *windowManagerRepository) pendingBrowserLinks(ws windowmanager.WorkspaceID) map[string]bool {
+func (r *windowManagerRepository) browserLinks(ws windowmanager.WorkspaceID) windowmanager.BrowserLinks {
 	value, _ := r.liveBrowserLayouts.Load(ws)
-	links, ok := value.(map[string]bool)
+	links, ok := value.(windowmanager.BrowserLinks)
 	if !ok {
 		return nil
 	}
 	return links
 }
 
-// Only new, unresolved project links need protection. A tab that exists at
-// commit can close before the next load, even if the window never gets focus.
-func (r *windowManagerRepository) trackBrowserLinks(ctx context.Context, before, after *windowmanager.Snapshot) {
-	ws := after.WorkspaceID
-	if r.browserTabs == nil || ws == windowmanager.GlobalDesktopWorkspaceID {
+func (r *windowManagerRepository) trackBrowserLinks(
+	ctx context.Context, before, after *windowmanager.Snapshot, command windowmanager.CommandID,
+) {
+	if r.browserHomes == nil {
 		return
 	}
-	pending := r.pendingBrowserLinks(ws)
-	links := make(map[string]bool)
-	added := false
-	for id, win := range after.Windows {
-		route := win.Route
-		if win.App != windowmanager.BrowserAppID || !strings.HasPrefix(route.Pathname, "/browser/brw_") ||
-			route.Search["workspace"] != nil || browserWindowWorkspace(ws, route) != ws {
-			continue
-		}
-		tabID := path.Base(route.Pathname)
-		if before.Windows[id].Route.Pathname != route.Pathname {
-			added = true
-			links[tabID] = true
-		} else if pending[tabID] {
-			links[tabID] = true
-		}
-	}
-	if added {
-		// The layout is durable. Leave links pending if the catalog is temporarily unavailable.
-		ids, err := r.browserTabs(ctx, r.profileID, ws)
-		if err != nil {
-			r.logger.WarnContext(ctx, "Cannot confirm new Browser windows", "workspace_id", ws, "error", err)
-		} else {
-			for id := range ids {
-				delete(links, id)
-			}
-		}
-	}
+	ws := after.WorkspaceID
+	links := r.browserLinks(ws).AfterCommit(before, after, command, r.BrowserLinkLookup(ctx))
 	if len(links) == 0 {
 		r.liveBrowserLayouts.Delete(ws)
 		return
@@ -210,39 +178,65 @@ func (r *windowManagerRepository) trackBrowserLinks(ctx context.Context, before,
 	r.liveBrowserLayouts.Store(ws, links)
 }
 
+// BrowserLinkLookup reads the current profile without consuming pending links.
+func (r *windowManagerRepository) BrowserLinkLookup(ctx context.Context) windowmanager.BrowserHomeLookup {
+	return &browserLayoutLookup{
+		ctx: ctx, profile: r.profileID, read: r.browserHomes, indexes: make(map[string]*browserLayoutIndex),
+	}
+}
+
 func (r *windowManagerRepository) reconcileBrowserWindows(
-	ctx context.Context, workspaceID windowmanager.WorkspaceID, snapshot windowmanager.Snapshot,
+	ctx context.Context,
+	workspaceID windowmanager.WorkspaceID,
+	snapshot windowmanager.Snapshot,
+	lookup windowmanager.BrowserHomeLookup,
 ) (windowmanager.Snapshot, bool, error) {
-	if r.browserTabs == nil || (workspaceID != windowmanager.GlobalDesktopWorkspaceID && !hasBrowserWindow(snapshot)) {
+	if _, deferred := r.deferredBrowserLayouts.Load(workspaceID); deferred {
 		return snapshot, false, nil
 	}
-	pending := r.pendingBrowserLinks(workspaceID)
-	var readErr error
-	byWorkspace := make(map[windowmanager.WorkspaceID]map[string]bool)
-	keep := func(route windowmanager.RouteIntent, id string) bool {
-		ws := browserWindowWorkspace(workspaceID, route)
-		if ws == "" || readErr != nil {
-			return true
+	var links windowmanager.BrowserLinks
+	if lookup == nil {
+		if r.browserHomes == nil {
+			return snapshot, false, nil
 		}
-		ids, ok := byWorkspace[ws]
-		if !ok {
-			ids, readErr = r.browserTabs(ctx, r.profileID, ws, slices.Collect(maps.Keys(pending))...)
-			// Preserve this project's windows until its store recovers. Other
-			// projects can still reconcile and use the shared desktop.
-			if readErr != nil && workspaceID == windowmanager.GlobalDesktopWorkspaceID && ctx.Err() == nil {
-				r.logger.WarnContext(ctx, "Cannot reconcile project Browser windows",
-					"workspace_id", ws, "profile_id", r.profileID, "error", readErr)
-				ids, readErr = nil, nil
-			}
-			byWorkspace[ws] = ids
-		}
-		// A known ID is either restorable (including attaching guests) or explicitly closed.
-		if open, known := ids[id]; known {
-			delete(pending, id)
-			return open
-		}
-		return ids == nil || (route.Search["workspace"] == nil && pending[id])
+		lookup = r.BrowserLinkLookup(ctx)
+		links = r.browserLinks(workspaceID)
 	}
-	out, changed := windowmanager.ReconcileBrowserWindows(snapshot, keep)
-	return out, changed, readErr
+	out, changed := windowmanager.ReconcileBrowserLayout(snapshot, lookup, links)
+	return out, changed, ctx.Err()
+}
+
+func (r *windowManagerRepository) migrateBrowserLayout(
+	ctx context.Context,
+	ws windowmanager.WorkspaceID,
+	lookup windowmanager.BrowserHomeLookup,
+) error {
+	lock := r.lockFor(ws)
+	lock.Lock()
+	defer lock.Unlock()
+	r.writeMu.RLock()
+	defer r.writeMu.RUnlock()
+	if r.sealed {
+		return errWindowManagerProfileDeleted
+	}
+	removed, err := windowmanager.MigrateBrowserLayout(ctx, r.service, r.profileID, ws, lookup)
+	if err != nil {
+		r.deferredBrowserLayouts.Store(ws, struct{}{})
+		return err
+	}
+	r.deferredBrowserLayouts.Delete(ws)
+	if removed > 0 {
+		r.logger.InfoContext(
+			ctx,
+			"browser.layout.collapsed",
+			"profile_id",
+			r.profileID,
+			"workspace_id",
+			ws,
+			"windows_removed",
+			removed,
+		)
+	}
+	_, _, err = r.loadBrowserLayout(ctx, ws, lookup)
+	return err
 }

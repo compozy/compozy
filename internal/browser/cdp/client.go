@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -36,7 +35,8 @@ type message struct {
 	ID     uint64          `json:"id"`
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
-		Code int `json:"code"`
+		Code    int    `json:"code"`
+		Message string `json:"message"`
 	} `json:"error"`
 }
 
@@ -48,6 +48,13 @@ type request struct {
 	frame           []byte
 	reply           chan response
 	mutation        bool
+	dialogPaused    bool
+	fenceRelease    *inputKey
+	releaseForClose bool
+	releaseObserved bool
+	pausedRequestID string
+	lateMetrics     func()
+	stopLate        func() bool
 }
 
 type response struct {
@@ -64,6 +71,8 @@ type Client struct {
 	workers     sync.WaitGroup
 	mu          sync.Mutex
 	pending     map[uint64]*request
+	dialogs     map[string]bool
+	holders     map[*Session]struct{}
 	subscribers map[chan Event]struct{}
 	err         error
 	closeErr    error
@@ -79,6 +88,7 @@ func newClient(pipe PipeTransport, limit int) *Client {
 	c := &Client{
 		pipe: pipe, limit: limit, writes: make(chan *request), done: make(chan struct{}),
 		pending: make(map[uint64]*request), subscribers: make(map[chan Event]struct{}),
+		holders: make(map[*Session]struct{}),
 	}
 	c.Session = c.NewSession()
 	c.workers.Go(c.read)
@@ -102,7 +112,13 @@ func (c *Client) shutdown(err error) {
 			close(ch)
 		}
 		clear(c.subscribers)
+		for _, r := range c.pending {
+			if r.stopLate != nil {
+				r.stopLate()
+			}
+		}
 		clear(c.pending)
+		clear(c.holders)
 		c.mu.Unlock()
 		c.closeErr = c.pipe.Close()
 	})
@@ -178,9 +194,16 @@ func (c *Client) read() {
 }
 
 func (c *Client) receive(m message) error {
+	var replay func()
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	defer func() {
+		c.mu.Unlock()
+		if replay != nil {
+			replay()
+		}
+	}()
 	if m.ID == 0 {
+		c.observeReleaseLocked(m.Event)
 		for ch := range c.subscribers {
 			select {
 			case ch <- m.Event:
@@ -194,16 +217,109 @@ func (c *Client) receive(m message) error {
 	if r == nil || r.session != m.SessionID {
 		return nil
 	}
+	// A successful debugger reply can precede the first request. Keep
+	// observing this child until Fetch pauses, it detaches or the caller leaves.
+	if r.releaseForClose && m.Error == nil {
+		return nil
+	}
 	delete(c.pending, m.ID)
+	if r.lateMetrics != nil {
+		if r.stopLate() && m.Error == nil {
+			replay = r.lateMetrics
+		}
+		return nil
+	}
 	res := response{result: m.Result}
 	if m.Error != nil {
-		res.err = fmt.Errorf("CDP %s failed with code %d", r.method, m.Error.Code)
+		res.err = &CommandError{
+			method: r.method, code: m.Error.Code,
+			interceptionGone: m.Error.Code == invalidParams && m.Error.Message == "Invalid InterceptionId.",
+		}
 	}
-	if r.mutation {
+	if r.dialogPaused {
+		res.err = ErrDialogPending
+	} else if r.mutation {
 		r.scope.complete(r, &res)
 	}
 	r.reply <- res
 	return nil
+}
+
+// Retire display notifications with their targets. Only a rejected page can
+// finish its debugger release on a Fetch event or detach.
+func (c *Client) observeReleaseLocked(e Event) {
+	const pausedEvent = "Fetch.requestPaused"
+	sid := e.SessionID
+	release := true
+	switch e.Method {
+	case "Page.javascriptDialogOpening", "Page.javascriptDialogClosed":
+		c.dialogChangedLocked(sid, e.Method == "Page.javascriptDialogOpening")
+		return
+	case "Target.detachedFromTarget":
+		var detached struct{ SessionID string }
+		if json.Unmarshal(e.Params, &detached) != nil {
+			return
+		}
+		sid = detached.SessionID
+	case "Inspector.targetCrashed", "Inspector.detached":
+		release = false
+	case pausedEvent:
+	default:
+		return
+	}
+	if e.Method != pausedEvent {
+		c.retirePageLocked(sid)
+	}
+	if !release || sid == "" {
+		return
+	}
+	for _, r := range c.pending {
+		if r.session != sid || !r.releaseForClose || r.releaseObserved {
+			continue
+		}
+		if e.Method == pausedEvent {
+			var paused struct{ RequestID string }
+			if json.Unmarshal(e.Params, &paused) != nil || paused.RequestID == "" {
+				continue
+			}
+			r.pausedRequestID = paused.RequestID
+		}
+		r.releaseObserved = true
+		if r.frame == nil {
+			c.finishReleaseLocked(r)
+		}
+	}
+}
+
+func (c *Client) retirePageLocked(sid string) {
+	delete(c.dialogs, sid)
+	c.retireHeldLocked(sid)
+	for id, r := range c.pending {
+		if r.session != sid {
+			continue
+		}
+		switch {
+		case r.fenceRelease != nil:
+			if r.mutation {
+				r.scope.finishMutation()
+			}
+			r.reply <- response{err: ErrInputInterrupted}
+		case r.stopLate != nil:
+			r.stopLate()
+		case r.dialogPaused:
+			r.reply <- response{err: ErrControlLost}
+		default:
+			continue
+		}
+		delete(c.pending, id)
+	}
+}
+
+func (c *Client) finishReleaseLocked(r *request) {
+	if c.pending[r.id] == r {
+		delete(c.pending, r.id)
+		r.reply <- response{}
+	}
 }
 
 func (c *Client) write() {
@@ -226,6 +342,9 @@ func (c *Client) write() {
 			}
 			c.mu.Lock()
 			r.frame = nil
+			if r.releaseObserved {
+				c.finishReleaseLocked(r)
+			}
 			c.mu.Unlock()
 		}
 	}
@@ -243,18 +362,36 @@ func (c *Client) admit(r *request) error {
 	if r.scope.invalid {
 		return ErrControlLost
 	}
+	if key := r.fenceRelease; key != nil {
+		p, held := r.scope.held[*key]
+		if !held {
+			return ErrInputInterrupted
+		}
+		if c.dialogs[r.session] || p.dialog != nil {
+			return ErrDialogPending
+		}
+	}
 	if r.mutation {
 		if r.scope.reject(r.epoch) {
 			return ErrControlLost
 		}
-		r.scope.submit(r)
+		blocked := c.dialogs[r.session] && blocksOnDialog(r.method)
+		r.scope.recordInput(r, blocked)
+		if blocked {
+			return ErrDialogPending
+		}
+		r.scope.startMutation()
 	}
 	c.pending[r.id] = r
 	return nil
 }
 
 func (s *Session) Call(ctx context.Context, session string, epoch uint64, method string, params, result any) error {
-	return s.call(ctx, session, epoch, method, params, result, isMutation(method))
+	err := s.call(ctx, session, epoch, method, params, result, isMutation(method))
+	if err == nil && method == answerDialog {
+		return s.releaseDeferred(ctx, session, epoch)
+	}
+	return err
 }
 
 func (s *Session) call(
@@ -265,9 +402,33 @@ func (s *Session) call(
 	params, result any,
 	mutation bool,
 ) error {
+	return s.send(&request{
+		ctx: ctx, scope: s, epoch: epoch, session: session, method: method, mutation: mutation,
+	}, params, result)
+}
+
+// ReleaseForClose cancels the first request of a rejected page before
+// disposal. Chromium can continue an unresolved request on debugger detach.
+func (s *Session) ReleaseForClose(ctx context.Context, session string) error {
+	r := &request{
+		ctx: ctx, scope: s, session: session, method: "Runtime.runIfWaitingForDebugger", releaseForClose: true,
+	}
+	if err := s.send(r, nil, nil); err != nil {
+		return err
+	}
+	if r.pausedRequestID == "" {
+		return nil // The target detached.
+	}
+	return s.Call(ctx, session, 0, "Fetch.failRequest", map[string]string{
+		"requestId": r.pausedRequestID, "errorReason": "BlockedByClient",
+	}, nil)
+}
+
+func (s *Session) send(r *request, params, result any) error {
+	ctx := r.ctx
 	c := s.client
 	c.mu.Lock()
-	reject := s.invalid || mutation && s.reject(epoch)
+	reject := s.invalid || r.mutation && s.reject(r.epoch)
 	c.mu.Unlock()
 	if reject {
 		return ErrControlLost
@@ -278,17 +439,17 @@ func (s *Session) call(
 		Session string `json:"sessionId,omitempty"`
 		Method  string `json:"method"`
 		Params  any    `json:"params,omitempty"`
-	}{id, session, method, params})
+	}{id, r.session, r.method, params})
 	if err != nil {
 		return err
 	}
 	if len(data) > c.limit {
 		return ErrFrameTooLarge
 	}
-	r := &request{
-		ctx: ctx, scope: s, id: id, epoch: epoch, session: session, method: method,
-		frame: append(data, 0), reply: make(chan response, 1), mutation: mutation,
-	}
+	data = append(data, 0)
+	r.id = id
+	r.frame = data
+	r.reply = make(chan response, 1)
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -298,15 +459,10 @@ func (s *Session) call(
 	}
 	select {
 	case <-ctx.Done():
-		// A timed out mutation still belongs to the fence until Chromium acknowledges it.
-		if !mutation {
-			c.mu.Lock()
-			delete(c.pending, id)
-			c.mu.Unlock()
-		}
+		c.cancelRequest(r)
 		return ctx.Err()
 	case <-c.done:
-		if mutation {
+		if r.mutation {
 			return errors.Join(ErrControlLost, c.err)
 		}
 		return c.err

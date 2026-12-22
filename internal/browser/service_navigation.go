@@ -13,6 +13,9 @@ import (
 
 func (t *liveTab) checkNavigation(ctx context.Context, cfg *ServiceConfig, req NavigationRequest) error {
 	req.TabID = t.id
+	t.mu.Lock()
+	req.HomeSessionID = t.info.HomeSessionID
+	t.mu.Unlock()
 	req.Actor = t.owner
 	// The desktop relay can request a guard before the tab has a controller.
 	ready := true
@@ -183,8 +186,9 @@ func (t *liveTab) navigationResult(
 	before, revision uint64,
 	err error,
 ) (NavigateResult, error) {
-	defer t.finishNavigation(revision, r.Readiness != readinessNone || err != nil)
-	if before != t.blockedCount() {
+	blocked := before != t.blockedCount()
+	defer t.finishNavigation(revision, r.Readiness != readinessNone || err != nil || blocked)
+	if blocked {
 		return result, navigationBlocked()
 	}
 	if err != nil {
@@ -240,7 +244,7 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 	if r.NavigationID != 0 {
 		return out, invalidAction()
 	}
-	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
+	err = t.mutatePage(ctx, a, func(ctx context.Context, epoch uint64) error {
 		var err error
 		out, err = t.navigate(ctx, epoch, r, m.cfg.Guard)
 		if err != nil {

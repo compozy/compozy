@@ -47,12 +47,22 @@ func renderHostContracts(specs []extensioncontract.HostAPIMethodSpec) ([]byte, e
 			resultType = jen.Index().Add(resultType)
 		}
 		symbol := "HostAPI" + identifier + "Contract"
-		if spec.Method == extensioncontract.HostAPIMethodSessionsArchive {
+		switch spec.Method {
+		case extensioncontract.HostAPIMethodSessionsArchive:
 			file.Comment("HostAPISessionsArchiveContract retains the original target parameters for existing callers.")
 			file.Var().Id(symbol).Op("=").
 				Id("HostAPIMethodContract").
 				Types(jen.Id("SessionTargetParams"), jen.Id(spec.Result.Name)).Values(values)
 			symbol = "HostAPISessionsArchiveWithProcessesContract"
+		case extensioncontract.HostAPIMethodBrowserClose:
+			file.Comment(
+				"HostAPIBrowserCloseContract closes one tab by ID. Use HostAPIBrowserCloseMineContract when Mine is true.",
+			)
+			file.Var().Id(symbol).Op("=").
+				Id("HostAPIMethodContract").Types(jen.Id(spec.Params.Name), resultType).Values(values)
+			symbol = "HostAPIBrowserCloseMineContract"
+			file.Comment("HostAPIBrowserCloseMineContract returns the closed tab IDs and individual failures.")
+			resultType = jen.Id(spec.AlternateResult.Name)
 		}
 		file.Var().Id(symbol).Op("=").
 			Id("HostAPIMethodContract").Types(jen.Id(spec.Params.Name), resultType).Values(values)

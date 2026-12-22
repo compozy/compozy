@@ -26,7 +26,7 @@ import {
   type WorktreeNestEntry,
 } from "@/systems/workspace";
 
-import { getOsAppDescriptor, osAppId } from "../lib/app-catalog";
+import { osAppId } from "../lib/app-catalog";
 import { isNeedsYouSession } from "../lib/attention-model";
 import type { OsAppId, OsWindowRoute, OsDesktopRuntimeStore } from "../lib/os-types";
 import {
@@ -35,6 +35,7 @@ import {
   windowSlotRegistryVersion,
   windowSlotSnapshot,
 } from "../lib/window-slot-registry";
+import { windowSessionLookup } from "../lib/window-session";
 import { composePaletteSessionPage, keepServerSessions } from "../lib/palette-session-filters";
 import { usePaletteFocusedSessionCommands } from "./use-os-palette-focused-session-commands";
 import {
@@ -45,6 +46,7 @@ import {
 export { groupWorktreeAggregate };
 import { applyPaletteWorktreeSelection } from "../lib/os-palette-worktree-selection";
 import { useDesktop } from "./use-desktop";
+import { osWindowTitle } from "./use-os-window-title";
 import type { CmdPaletteRankSignals } from "../lib/cmd-palette-types";
 import { normalizeRankingText } from "../lib/ranking/normalize";
 import { rankCandidates } from "../lib/ranking/rank";
@@ -470,24 +472,19 @@ function projectPaletteTabs(
   const tabs: OsPaletteTabResult[] = [];
   if (open) {
     const desktopNames = new Map(desktopData.desktops.map(desktop => [desktop.id, desktop.name]));
-    const sessionsById = new Map(sessions.map(session => [session.id, session]));
+    const sessionOf = windowSessionLookup(new Map(sessions.map(session => [session.id, session])));
     for (const win of Object.values(desktopData.windows)) {
       const app = osAppId(win.app);
       if (app === null) continue;
       if (app === "new-tab" && win.id === destinationWindowId) continue;
-      const session = win.instanceKey !== null ? sessionsById.get(win.instanceKey) : undefined;
-      const slot = slots.get(win.id);
-      const label =
-        app === "session" && session
-          ? getSessionDisplayTitle(session, agentLabelOf, locale)
-          : (slot?.tabLabel ??
-            (typeof slot?.crumb === "string" ? slot.crumb : getOsAppDescriptor(app).title(locale)));
+      const session = sessionOf(win);
       tabs.push({
         windowId: win.id,
         app,
-        label,
+        label: osWindowTitle(win, session, slots.get(win.id) ?? null, agentLabelOf, locale),
         desktopName: desktopNames.get(win.desktopId) ?? "",
-        needsInput: session !== undefined && isNeedsYouSession(session, locale),
+        needsInput:
+          app === "session" && session !== undefined && isNeedsYouSession(session, locale),
       });
     }
     tabs.sort((left, right) => left.label.localeCompare(right.label));

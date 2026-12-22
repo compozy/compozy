@@ -116,15 +116,16 @@ func (a *mockAgent) callNativeTool(
 	if err := json.Unmarshal(step.RawInput, &arguments); err != nil {
 		return diagnostics, err
 	}
-	title := cmp.Or(step.Title, step.ToolID)
 	id := acpsdk.ToolCallId(step.ToolCallID)
-	if err := a.conn.SessionUpdate(ctx, acpsdk.SessionNotification{
-		SessionId: sessionID,
-		Update: acpsdk.StartToolCall(id, title,
-			acpsdk.WithStartKind(acpsdk.ToolKindOther),
-			acpsdk.WithStartStatus(acpsdk.ToolCallStatusInProgress),
-			acpsdk.WithStartRawInput(arguments)),
-	}); err != nil {
+	meta := map[string]any{
+		"claudeCode": map[string]string{"toolName": "mcp__" + mcppkg.HostedServerName + "__" + step.ToolID},
+	}
+	start := acpsdk.StartToolCall(id, cmp.Or(step.Title, step.ToolID),
+		acpsdk.WithStartKind(acpsdk.ToolKindOther),
+		acpsdk.WithStartStatus(acpsdk.ToolCallStatusInProgress),
+		acpsdk.WithStartRawInput(arguments))
+	start.ToolCall.Meta = meta
+	if err := a.conn.SessionUpdate(ctx, acpsdk.SessionNotification{SessionId: sessionID, Update: start}); err != nil {
 		return diagnostics, err
 	}
 	params := &sdkmcp.CallToolParams{Name: step.ToolID, Arguments: arguments}
@@ -153,13 +154,11 @@ func (a *mockAgent) callNativeTool(
 			}
 		}
 	}
-	updateErr := a.conn.SessionUpdate(ctx, acpsdk.SessionNotification{
-		SessionId: sessionID,
-		Update: acpsdk.UpdateToolCall(id,
-			acpsdk.WithUpdateTitle(title),
-			acpsdk.WithUpdateStatus(status),
-			acpsdk.WithUpdateRawOutput(output),
-			acpsdk.WithUpdateContent(textToolContent(strings.Join(text, "\n")))),
-	})
+	finish := acpsdk.UpdateToolCall(id,
+		acpsdk.WithUpdateStatus(status),
+		acpsdk.WithUpdateRawOutput(output),
+		acpsdk.WithUpdateContent(textToolContent(strings.Join(text, "\n"))))
+	finish.ToolCallUpdate.Meta = meta
+	updateErr := a.conn.SessionUpdate(ctx, acpsdk.SessionNotification{SessionId: sessionID, Update: finish})
 	return diagnostics, errors.Join(callErr, updateErr)
 }

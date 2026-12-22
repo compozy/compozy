@@ -6,7 +6,7 @@ description: "Escolha os padrões do navegador, limite recursos e controle o ace
 Abra **Configurações → Navegador** no computador que executa suas abas. Somente operadores podem alterar essas configurações.
 Confira o perfil ativo do CompozyOS, inclusive em **Todos os perfis**.
 O perfil define as contas e as permissões de origem do Vault para todos os projetos e o Usuário.
-Ao limpar ou excluir um perfil de navegador, você fecha também as abas inativas de todos esses locais.
+Ao limpar ou excluir um perfil de navegador, você fecha também as abas suspensas de todos esses locais.
 
 Depois de atualizar da versão 0.8.12 ou 0.8.13, faça login novamente e revise as origens do Vault.
 A atualização mantém os nomes dos perfis, apaga os dados dos sites e endereços recentes e reúne as origens autorizadas.
@@ -22,6 +22,9 @@ A atualização mantém os nomes dos perfis, apaga os dados dos sites e endereç
 **Automático** usa o runtime ativo do perfil, quando disponível. **Transmitido** solicita o Chromium no computador que executa o workspace.
 Para mudar o esquema de cores da página, defina `default_appearance` no [config.toml](/docs/configuration/config-toml).
 
+O menu da página usa seu mecanismo de busca para pesquisar o texto selecionado.
+Escolha **Ir para a aba** nas sugestões de endereço para abrir uma aba existente sem fazer uma busca.
+
 Em **Geral**, a opção **Abrir links em** guarda sua preferência entre **Navegador** e **Navegador do sistema**.
 Ative **Abrir links do terminal no Navegador** para definir `BROWSER` em novas sessões do terminal integrado.
 Programas que usam essa variável de ambiente podem abrir links no CompozyOS.
@@ -30,10 +33,27 @@ Programas que usam essa variável de ambiente podem abrir links no CompozyOS.
 
 Em **Perfis e logins**, selecione **Criar perfil** para separar as contas.
 Você pode criar até 24 perfis de navegador com nome por perfil do CompozyOS. Cada perfil persistente mantém seus próprios cookies e dados de sites.
+O perfil integrado **Agentes** (`compozy_agents`) fica fora desse limite.
+Ao limpar esse perfil, você remove os logins dos agentes e preserva os outros perfis do navegador.
+Se você excluir **Agentes**, o Navegador pode recriá-lo quando um agente abrir uma aba sem especificar um perfil.
+Isso exige uma aba persistente e o app de desktop local conectado ou executando `default`.
 
 - Selecione **Limpar cookies e cache** para remover os dados de um perfil. Você precisará fazer login novamente.
 - Selecione a lixeira ao lado de um perfil com nome. Confirme com **Excluir perfil** para remover o perfil e os dados dos sites.
 - Na tela inicial do Navegador, selecione **Anônimo** para abrir uma aba temporária. Ela não salva registros no Histórico.
+
+### Importe cookies para os agentes
+
+Essa opção exige um host com adaptador de importação. O host integrado não importa cookies.
+A importação pode dar aos agentes acesso às contas selecionadas. O Navegador nunca copia seus logins para **Agentes** automaticamente.
+
+1. Em **Perfis e logins**, marque **Ativar importação de cookies**. Selecione **Salvar alterações**.
+2. Selecione **Importar cookies de outro navegador…**. Em **Fonte**, escolha **Navegador e perfil**.
+3. Use **Filtro de hosts** para limitar o acesso a um site.
+4. Em **Destino**, confira o computador e o perfil. Selecione **Agentes** em **Perfil do navegador**.
+5. Selecione **Revisar importação**. Confira a fonte, o filtro de hosts e o destino antes de selecionar **Permitir e importar**.
+
+### Autorize um site
 
 Para permitir que um site receba um [segredo do Vault](/docs/browser/automation#login-handoff-and-vault), abra **Acesso a sites**.
 Escolha o segredo e informe a origem exata, como `https://staging.example.com:8443`.
@@ -71,8 +91,10 @@ As configurações de perfil e de workspace podem substituir estas chaves de `[b
 | ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `enabled`                | `true`         | Ativa o navegador integrado.                                                                                                   |
 | `default_runtime`        | `"auto"`       | Usa o runtime ativo ou escolhe um para quem fez a chamada. Use `"headless"` para solicitar o Chromium.                         |
-| `max_tabs_per_workspace` | `16`           | Aceita de 1 a 32 abas, até o limite do daemon.                                                                                 |
-| `idle_tab_timeout`       | `"30m"`        | Fecha abas autônomas ociosas sem visualizadores, monitores ou solicitações de login pendentes.                                 |
+| `max_tabs_per_workspace` | `16`           | Aceita de 1 a 32 abas por workspace, até o limite do daemon.                                                                   |
+| `idle_tab_timeout`       | `"30m"`        | Suspende abas persistentes sem uso. Use uma duração maior que `0s`.                                                            |
+| `finished_tab_timeout`   | `"2m"`         | Inicia a contagem quando termina a sessão que abriu a aba. Use de `0s` a `24h`.                                                |
+| `human_control_timeout`  | `"30s"`        | Libera o controle do operador após esse período sem interação. Use de `5s` a `1h`.                                             |
 | `idle_browser_timeout`   | `"5m"`         | Encerra o Chromium quando a última aba é fechada.                                                                              |
 | `default_viewport`       | `"fill"`       | Use `fill`, uma predefinição como `preset:iphone-se` ou dimensões como `1280x800`. Cada dimensão aceita de 100 a 4.096 pixels. |
 | `default_zoom`           | `1.0`          | Defina um fator de zoom entre 0,25 e 5,0.                                                                                      |
@@ -82,6 +104,27 @@ As configurações de perfil e de workspace podem substituir estas chaves de `[b
 | `terminal_open`          | `false`        | Define `BROWSER` nos novos terminais integrados para usar o wrapper do CompozyOS.                                              |
 | `link_target`            | `"app"`        | Salva o destino preferido para abrir links, `app` ou `system`.                                                                 |
 | `journal_retention_days` | `30`           | Remove registros antigos do Histórico e artefatos do navegador sem referências após esse período.                              |
+
+### Suspensão de abas e controle do operador
+
+Defina essas três durações em `[browser]` no daemon, no perfil ou no workspace. As alterações valem sem reiniciar o daemon.
+Ao atualizar as configurações do Navegador pela API, omita uma duração para manter o valor atual.
+
+O Navegador suspende a aba persistente quando vence o primeiro prazo aplicável.
+A contagem de `finished_tab_timeout` começa quando o subagente gerenciado conclui a tarefa ou quando a sessão para.
+Se a sessão receber trabalho novo, a contagem será cancelada. Use `"0s"` para eliminar a espera.
+
+Os limites incluem as páginas ativas, as que estão abrindo e as que o Navegador está descarregando.
+Uma aba suspensa mantém o ID, o grupo e a configuração de som. Ela não conta para esses limites.
+Listar as abas mantém a suspensão. Selecionar a aba ou solicitar a página carrega o conteúdo novamente.
+Uma aba visível continua ativa. Um monitor, login pendente, download em andamento ou reprodução de áudio detectada também mantém a aba ativa.
+Um pop-up que depende da página de origem mantém a aba de origem ativa até o pop-up fechar.
+
+Quando o prazo se aplica, o Navegador fecha abas anônimas e pop-ups que dependem da página de origem.
+
+O controle também termina quando a aba deixa de aparecer na sua tela.
+Você mantém o controle durante um login, uma caixa de diálogo, uma seleção de arquivo, uma anotação ou o uso do DevTools.
+Selecione **Devolver ao agente** para liberar o controle manualmente.
 
 ## Configurações do daemon
 

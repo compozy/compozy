@@ -1,4 +1,4 @@
-import { resolveAppDescriptorForPath as resolveAppForPath } from "./app-catalog";
+import { resolveAppDescriptorForRoute } from "./browser-window-identity";
 import type { OsWindowRoute, WindowManagerOpenOutcome } from "./os-types";
 import type { RouteReconciliation, RoutingManager } from "./routing-coordinator-contract";
 import {
@@ -99,7 +99,7 @@ export class RouteReconciler {
     if (state.client === null || state.hydration !== "live") return;
     const desktopDefaultView = pending.desktopDefaultView;
     const route = withoutDesktopDefaultViewIntent(pending.route);
-    const resolved = resolveAppForPath(route.pathname);
+    const resolved = resolveAppDescriptorForRoute(route, state.client.workspaceId);
     const mode = this.pendingNavigateMode;
     this.pendingNavigateMode = null;
     if (!resolved) {
@@ -126,6 +126,12 @@ export class RouteReconciler {
     });
     if (outcome === null) {
       this.current = null;
+      // Home already has the focus, so no command settles the intent or removes its marker from
+      // the URL. A pending intent would also take the focus back from the next window.
+      if (desktopDefaultView) {
+        this.host.settleDesktopDefaultViewIntent();
+        this.host.reportAuthoritativeState();
+      }
       return;
     }
     this.start(tracked, outcome);

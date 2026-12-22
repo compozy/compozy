@@ -97,6 +97,77 @@ export type Block = {
   root: TranscriptblockNode;
 };
 
+export type BrowserCatalogPayload = {
+  catalog?: CatalogCursor | null;
+  expires_in_ms?: number;
+  home_session_id?: string | null;
+  kind?: string;
+  previous_home_session_id?: string | null;
+  profile_id?: string;
+  reason?:
+    | "closed_by_user"
+    | "closed_by_agent"
+    | "closed_by_page"
+    | "navigation_blocked"
+    | "idle"
+    | "loop_cancelled"
+    | "loop_ended"
+    | "profile_cleared"
+    | "runtime_switch"
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
+  tab_id?: string;
+  turn_age_ms?: number | null;
+  workspace_id?: string;
+};
+
+export type BrowserClearedProfile = {
+  affected_tabs?: number | null;
+  blockers?: Array<string>;
+  cleared: boolean;
+  closed_tabs?: number | null;
+  deleted: boolean;
+  id: string;
+  partial?: boolean | null;
+};
+
+export type BrowserError = {
+  active_runtime?: string;
+  awake?: number | null;
+  cause?: string;
+  clear_result?: BrowserClearedProfile | null;
+  code: string;
+  effect_may_have_committed?: boolean | null;
+  held_by?: string;
+  limit?: number;
+  message: string;
+  own_tab_ids?: Array<string>;
+  phase?: string;
+  reason?:
+    | "closed_by_user"
+    | "closed_by_agent"
+    | "closed_by_page"
+    | "navigation_blocked"
+    | "idle"
+    | "loop_cancelled"
+    | "loop_ended"
+    | "profile_cleared"
+    | "runtime_switch"
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
+  release_after_seconds?: number;
+  remediation_command?: string;
+  retryable?: boolean | null;
+  scope?: string;
+};
+
+export type CatalogCursor = {
+  epoch: string;
+  seq: number;
+};
+
 export type Change = {
   approval?: ApprovalResult | null;
   approval_id?: string;
@@ -1153,6 +1224,7 @@ export type SessionAttentionEventPayload = {
   profile_id: string;
   profile_name: string;
   session_id: string;
+  source_session_id?: string;
   to:
     | "running"
     | "idle"
@@ -1702,6 +1774,78 @@ export type StreamAccountResponses = {
 };
 
 export type StreamAccountResponse = StreamAccountResponses[keyof StreamAccountResponses];
+
+export type BrowserCatalogStreamData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Workspace identifier
+     */
+    workspace_id?: string;
+    /**
+     * Include all workspaces
+     */
+    all_workspaces?: boolean;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browsers/catalog-stream";
+};
+
+export type BrowserCatalogStreamErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserCatalogStreamError =
+  BrowserCatalogStreamErrors[keyof BrowserCatalogStreamErrors];
+
+export type BrowserCatalogStreamResponses = {
+  /**
+   * OK
+   */
+  200: BrowserCatalogPayload;
+};
+
+export type BrowserCatalogStreamResponse =
+  BrowserCatalogStreamResponses[keyof BrowserCatalogStreamResponses];
 
 export type StreamCmdPaletteData = {
   body?: never;

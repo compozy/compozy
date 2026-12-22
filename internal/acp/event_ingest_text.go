@@ -29,7 +29,7 @@ func ingestTextKey(event AgentEvent) (string, bool) {
 		return "", false
 	}
 	content, ok := raw["content"].(map[string]any)
-	if !ok || content["type"] != "text" || content["text"] != event.Text {
+	if !ok || content["type"] != textContentType || content["text"] != event.Text {
 		return "", false
 	}
 	content["text"] = ""

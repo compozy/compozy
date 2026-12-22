@@ -5,11 +5,17 @@ import type { Duplex } from "node:stream";
 import { app, dialog, session, type BrowserWindow, type WebContents } from "electron";
 
 import { BrowserSession, PartitionGrants, partitionHash } from "./browser-session";
+import { GuestEffects } from "./guest-effects";
 import { webviewCrashRecovery } from "./compositor-nudge";
+import { browserKeymap } from "./browser-keymap";
 import { GuestDriver, type Command } from "./guest-driver";
+import { GuestMenu } from "./guest-menu";
+import type { GuestMenuAction } from "./menu-event";
+import { modifierKeys } from "./modifier-keys";
 import { saveBrowserDownload } from "./native-download";
 import { NavigationGuard, type NavigationPolicy } from "./navigation";
 import { browserOpenRequest } from "./renderer-bridge";
+import type { DesktopCapability } from "./uds-transport";
 import type { AttachGrant } from "./webview-gate";
 
 interface Envelope extends Command, NavigationPolicy {
@@ -20,6 +26,7 @@ interface Envelope extends Command, NavigationPolicy {
   allow?: boolean;
   active?: boolean;
   human?: boolean;
+  muted?: boolean;
   desktop_input_seq?: number;
   purges?: { purge_id: string; partition: string }[];
 }
@@ -27,6 +34,8 @@ interface Envelope extends Command, NavigationPolicy {
 interface Guest {
   grant: AttachGrant;
   driver: GuestDriver;
+  menu: GuestMenu;
+  effects: GuestEffects;
   contents: WebContents;
   window: BrowserWindow;
 }
@@ -84,6 +93,7 @@ const maxFrame = 64 * 1024 * 1024;
 // No renderer sees the socket, desktop ticket or raw debugger messages.
 export class CdpRelay {
   readonly #product: WebContents;
+  readonly #capabilities: ReadonlySet<DesktopCapability>;
   readonly #origin: string;
   readonly #opens = new Map<string, number>();
   readonly #stream: Duplex;
@@ -96,8 +106,14 @@ export class CdpRelay {
   #closed = false;
   #line = "";
 
-  constructor(stream: Duplex, product: WebContents, protectedOrigins: readonly string[]) {
+  constructor(
+    stream: Duplex,
+    product: WebContents,
+    protectedOrigins: readonly string[],
+    capabilities: readonly DesktopCapability[] = []
+  ) {
     this.#product = product;
+    this.#capabilities = new Set(capabilities);
     this.#origin = product.mainFrame.origin;
     this.#guard = new NavigationGuard([this.#origin, ...protectedOrigins]);
     this.#stream = stream;
@@ -180,6 +196,14 @@ export class CdpRelay {
     return guest.contents;
   }
 
+  menuAction(window: BrowserWindow, tab: string, id: string, action: GuestMenuAction): boolean {
+    const guest = this.#guests.get(tab);
+    if (!guest || !this.guestForWindow(window, tab)) return false;
+    const done = guest.menu.run(id, action);
+    if (done && action === "save_image") guest.effects.gestures.approveDownload();
+    return done;
+  }
+
   async setDisplay(window: BrowserWindow, tab: string, fill: boolean, zoom: number) {
     const guest = this.#guests.get(tab);
     if (!guest || guest.window !== window || guest.contents.isDestroyed())
@@ -200,23 +224,33 @@ export class CdpRelay {
     const { tab_id, driver_gen, partition, attach_nonce, product_wc_id } = grant;
     this.#grants.delete(tab_id);
     const identity = { tab_id, driver_gen, guest_wc_id: contents.id };
+    // The operator's key or right-click counts only while this page has the keyboard.
+    const tellShell = (name: string, data?: Record<string, unknown>) => {
+      if (
+        this.guestForWindow(window, tab_id) === contents &&
+        !window.isDestroyed() &&
+        this.#product.mainFrame.origin === this.#origin &&
+        contents.isFocused()
+      )
+        this.#product.send("browser:" + name, { ...data, tab_id });
+    };
     const emit = (type: string, data?: Record<string, unknown>) => {
-      if (type === "shortcut") {
-        if (
-          this.guestForWindow(window, tab_id) === contents &&
-          !window.isDestroyed() &&
-          this.#product.mainFrame.origin === this.#origin &&
-          contents.isFocused()
-        )
-          this.#product.send("browser:shortcut", { tab_id, key: data?.key, meta: data?.meta });
-        return;
-      }
+      if (type === "shortcut") return tellShell(type, data);
       if (type === "detached") this.#guests.delete(tab_id);
       if (type === "devtools" && !window.isDestroyed()) {
         window.webContents.send("browser:devtools", { tab_id, open: data?.open });
       }
       this.#send({ type, ...identity, ...data });
     };
+    const isPrivate = partitionHash(partition) === null;
+    const effects = new GuestEffects(contents, {
+      capabilities: this.#capabilities,
+      emit,
+      isPrivate,
+      ask: url => {
+        if (!window.isDestroyed()) window.webContents.send("browser:popup", { tab_id, url });
+      },
+    });
     try {
       partitionSession(partition).attach(
         contents,
@@ -243,10 +277,18 @@ export class CdpRelay {
               reply.allow === true
             );
           },
-          download: item => saveBrowserDownload(item, this.#product, this.#origin, tab_id),
-          popup: url => {
-            if (!window.isDestroyed()) window.webContents.send("browser:popup", { tab_id, url });
-          },
+          download: item =>
+            saveBrowserDownload(item, {
+              product: this.#product,
+              origin: this.#origin,
+              tabId: tab_id,
+              keep: effects.keepsDownload(),
+              privatePage: isPrivate ? contents : undefined,
+            }),
+          open: effects.open,
+          dependent: effects.dependent,
+          dependents: effects.dependents,
+          pressed: effects.pressed,
           prompt: async message => {
             if (window.isDestroyed() || !window.isVisible()) return false;
             const answer = await dialog.showMessageBox(window, {
@@ -268,8 +310,21 @@ export class CdpRelay {
           else contents.close();
         }
       );
-      const driver = new GuestDriver(contents, emit);
-      this.#guests.set(tab_id, { driver, grant, contents, window });
+      const keys = modifierKeys(window);
+      keys.watch(contents);
+      const driver = new GuestDriver(contents, emit, {
+        reportsInput: this.#capabilities.has("input_activity"),
+        keymap: () => browserKeymap(this.#product),
+        modifiers: () => keys.held(),
+        gestures: effects.gestures,
+      });
+      const menu = new GuestMenu(contents, data => {
+        // Electron gives the point in the product window, and that window has its own zoom.
+        const zoom = this.#product.getZoomFactor();
+        const point = { x: Number(data.x) / zoom, y: Number(data.y) / zoom };
+        tellShell("context_menu", { ...data, ...point });
+      });
+      this.#guests.set(tab_id, { driver, menu, effects, grant, contents, window });
       contents.once("destroyed", () => driver.close("crashed"));
       contents.once("render-process-gone", () => {
         if (this.#guests.get(tab_id)?.driver !== driver) return;
@@ -340,6 +395,8 @@ export class CdpRelay {
     }
     const guest = this.#guests.get(frame.tab_id);
     if (!guest || guest.grant.driver_gen !== frame.driver_gen) return;
+    // An agent has the page now. The operator's menu must not change it.
+    if (frame.active) guest.menu.cancel();
     switch (frame.type) {
       case "cdp_call":
         void guest.driver.call(frame);
@@ -347,11 +404,17 @@ export class CdpRelay {
       case "fence_drain":
         void guest.driver.drain(frame.epoch ?? 0, frame);
         break;
+      case "prepare_unload":
+        guest.driver.prepareUnload(frame.request_id);
+        break;
       case "human_input_rejected":
         guest.driver.rejectInput(frame.desktop_input_seq);
         break;
       case "release":
         guest.driver.close();
+        break;
+      case "set_muted":
+        guest.contents.setAudioMuted(frame.muted === true);
         break;
       case "reload_tainted_guest":
         guest.contents.reloadIgnoringCache();

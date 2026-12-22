@@ -36,6 +36,9 @@ const WRAPPER_IDENTITY_KEYS = new Set([
   "ToolName",
   "toolName",
   "tool_name",
+  // Codex sends `{ server, tool, arguments }`.
+  "server",
+  "tool",
 ]);
 
 const WRAPPER_KEYS = new Set(["Arguments", "arguments", ...WRAPPER_IDENTITY_KEYS]);

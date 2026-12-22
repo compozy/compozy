@@ -20,7 +20,7 @@ func browserDenied(code browser.ErrorCode) error {
 func (h *BaseHandlers) browserActor(c *gin.Context, op string) (browser.Actor, error) {
 	ctx := c.Request.Context()
 	ws := strings.TrimSpace(c.Param("workspace_id"))
-	if op == statusKey {
+	if op == statusKey || op == "catalog-stream" {
 		ws = strings.TrimSpace(c.Query("workspace_id"))
 	}
 	credentials := agentCallerCredentialsFromRequest(c)
@@ -123,6 +123,7 @@ func (h *BaseHandlers) browserAgentActor(
 	a.Kind = browser.ActorAgent
 	a.ID = run.SessionID
 	a.LoopRunID = run.LoopRunID
+	a.TurnStartedAt = run.StartedAt
 	a.RunID = run.RunID
 	a.RunGeneration = uint64(run.Generation)
 	return a, nil

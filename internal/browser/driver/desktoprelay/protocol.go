@@ -25,7 +25,19 @@ const (
 var ErrOversize = errors.New("desktop CDP message exceeds 64 MiB")
 var ErrStaleGuest = errors.New("the desktop guest is no longer active")
 
+type Activity struct {
+	GestureID  string `json:"gesture_id,omitempty"`
+	Cause      string `json:"cause,omitempty"`
+	Foreground bool   `json:"foreground,omitempty"`
+	Document   string `json:"document,omitempty"`
+	Typed      *bool  `json:"typed,omitempty"`
+	Count      *int   `json:"count,omitempty"`
+	Audible    *bool  `json:"audible,omitempty"`
+	Muted      *bool  `json:"muted,omitempty"`
+}
+
 type Envelope struct {
+	*Activity
 	Reason          string                          `json:"reason,omitempty"`
 	Human           bool                            `json:"human,omitempty"`
 	Width           int                             `json:"width,omitempty"`
@@ -173,7 +185,8 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 	case "purge_ack":
 		return r.ack(ctx, e)
 	case "nav_guard_req", envelopeHumanInput, "detached", envelopeCDPReply, envelopeCDPEvent, "devtools",
-		envelopeFenceDrained, "shown", "load_failed", "viewer_size":
+		envelopeFenceDrained, "shown", "load_failed", "viewer_size",
+		"input_activity", "dependent_window", "audible", "gesture", "page_open":
 		return r.handleGuest(ctx, e)
 	default:
 		return reject(browser.ErrorCodeInvalidRequest)
@@ -185,7 +198,7 @@ func (r *Relay) guestLocked(e Envelope) (*Driver, error) {
 	if e.TabID == "" || e.DriverGen == 0 && e.Type != envelopeHumanInput && e.Type != envelopeFenceDrained {
 		return nil, denied()
 	}
-	d := r.drivers[e.TabID]
+	d := r.drivers[pageKey{e.TabID, r.lastGen[e.TabID]}]
 	if d == nil || e.DriverGen != 0 && e.DriverGen != d.generation {
 		return nil, ErrStaleGuest
 	}
@@ -298,6 +311,37 @@ func (d *Driver) handleLocked(e Envelope) error {
 	case "load_failed":
 		return d.failNavigationLocked(e)
 	case "shown", "viewer_size":
+	default:
+		return e.checkActivity()
+	}
+	return nil
+}
+
+func (e *Envelope) checkActivity() error {
+	if e.Activity == nil || len(e.GestureID) > 256 || len(e.Document) > 512 {
+		return denied()
+	}
+	switch e.Type {
+	case "gesture":
+		if e.GestureID == "" {
+			return denied()
+		}
+	case "page_open":
+		if e.URL == "" || len(e.URL) > 8192 || e.Cause != "agent" && e.Cause != "operator" && e.Cause != "unknown" {
+			return denied()
+		}
+	case "input_activity":
+		if e.Typed == nil || e.Epoch == 0 {
+			return denied()
+		}
+	case "dependent_window":
+		if e.Count == nil || *e.Count < 0 {
+			return denied()
+		}
+	case "audible":
+		if e.Audible == nil {
+			return denied()
+		}
 	default:
 		return reject(browser.ErrorCodeInvalidRequest)
 	}

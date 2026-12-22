@@ -3,27 +3,37 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/clientstate"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/workspacedb"
+	"github.com/compozy/compozy/internal/testutil/acpmock"
 	"github.com/compozy/compozy/internal/vault"
+	"github.com/compozy/compozy/internal/windowmanager"
+	"github.com/compozy/compozy/internal/windowmanager/statekeys"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -91,9 +101,11 @@ func TestBrowserControlLifecycle(t *testing.T) {
 	t.Run("Should timestamp browser hooks and identify the owning session", func(t *testing.T) {
 		t.Parallel()
 		actor := browser.Actor{Kind: browser.ActorAgent, ID: "agent", ProfileID: "profile", WorkspaceID: "workspace"}
-		payload := browserPayload(browser.NavigationRequest{Actor: actor, TabID: "tab"}, false)
-		if payload.Timestamp.IsZero() || payload.SessionID != actor.ID || payload.ProfileID != actor.ProfileID ||
-			payload.WorkspaceID != actor.WorkspaceID || payload.TabID != "tab" {
+		payload := browserPayload(browser.NavigationRequest{Actor: actor, TabID: "tab", HomeSessionID: "root"}, false)
+		if payload.Timestamp.IsZero() || payload.HomeSessionID != "root" || payload.SessionID != actor.ID ||
+			payload.ProfileID != actor.ProfileID ||
+			payload.WorkspaceID != actor.WorkspaceID ||
+			payload.TabID != "tab" {
 			t.Fatalf("browser hook payload = %+v", payload)
 		}
 	})
@@ -307,8 +319,204 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 	})
 }
 
+type browserProfileDesktop struct {
+	browserDesktop
+	opens int
+}
+
+type browserProfileGuest struct{ loginTestPage }
+
+func (browserProfileGuest) Runtime() browser.RuntimeKind { return browser.RuntimeDesktop }
+
+func (d *browserProfileDesktop) Open(context.Context, browser.DesktopTab) (browser.PageDriver, error) {
+	d.opens++
+	return browserProfileGuest{}, nil
+}
+
 func TestBrowserDesktopTransport(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep agent opens out of the connected desktop profile", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		op := browser.Actor{
+			Kind: browser.ActorHuman, ID: "operator", ProfileID: "alpha", WorkspaceID: "ws", IsOperator: true,
+		}
+		agent := browser.Actor{
+			Kind: browser.ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+			ProfileID: op.ProfileID, WorkspaceID: op.WorkspaceID,
+		}
+		global, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), store.GlobalDatabaseName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := global.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		db, err := workspacedb.Open(ctx, workspacedb.Options{
+			HomeDir: t.TempDir(), WorkspaceID: op.WorkspaceID, WorkspaceRoot: t.TempDir(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		desktop := &browserProfileDesktop{}
+		desktop.sessions = make(map[string]*browserRelaySession)
+		purges := browserPurges{db: global.DB()}
+		conn := struct {
+			io.ReadCloser
+			io.Writer
+		}{io.NopCloser(bytes.NewReader(nil)), io.Discard}
+		if err := desktop.connect(ctx, &browserRelaySession{
+			cfg: browser.DesktopConnection{
+				ProfileID:   op.ProfileID,
+				OperatorID:  op.ID,
+				ClientID:    "desktop",
+				ProductWCID: 17,
+				Pending:     purges.Pending,
+			},
+			socket: &browserRelaySocket{conn: conn, done: make(chan struct{})},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		m := browser.NewService(&browser.ServiceConfig{
+			WorkspaceTabs: 2,
+			Database:      func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
+			Runtime: browser.RuntimeConfig{
+				Catalog: &globaldb.BrowserCatalog{DB: global.DB()},
+				Purges:  purges,
+				Desktop: desktop,
+			},
+			OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return loginTestPage{}, nil },
+		})
+		t.Cleanup(func() {
+			if err := m.Shutdown(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		owner, err := m.Open(ctx, op, browser.OpenRequest{})
+		if err != nil || owner.Runtime != browser.RuntimeDesktop {
+			t.Fatalf("Operator runtime = %s, error = %v", owner.Runtime, err)
+		}
+		_, err = m.Open(ctx, agent, browser.OpenRequest{BrowserProfile: owner.BrowserProfile, Reveal: true})
+		if e, ok := errors.AsType[*browser.Error](err); !ok || e.Code != browser.ErrorCodeDesktopUnavailable ||
+			e.Cause != "background_unsupported" {
+			t.Fatalf("Unexpected agent error: %v", err)
+		}
+		rows, err := db.ListBrowserTabs(ctx, op.ProfileID)
+		if err != nil || len(rows) != 1 || rows[0].ID != owner.TabID {
+			t.Fatalf("Stored tabs = %d, error = %v", len(rows), err)
+		}
+		tab, err := m.Open(ctx, agent, browser.OpenRequest{Reveal: true})
+		if err != nil || tab.Runtime != browser.RuntimeHeadless || tab.BrowserProfile != "compozy_agents" ||
+			desktop.opens != 1 {
+			t.Fatalf("Agent tab = %+v, desktop opens = %d, error = %v", tab, desktop.opens, err)
+		}
+	})
+	t.Run("Should queue distinct desktop clicks in order without delaying human input", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			attached := make(chan struct{})
+			origin := &browserRelayBinding{tab: browser.DesktopTab{ID: "opener"}, generation: 1}
+			other := &browserRelayBinding{generation: 2}
+			s := &browserRelaySession{
+				cfg:     browser.DesktopConnection{Capabilities: []string{relayPageOpen}},
+				tabs:    map[relayPage]*browserRelayBinding{{"opener", 1}: origin, {"other", 2}: other},
+				notices: make(chan struct{}, 1),
+			}
+			var accepted []bool
+			var notices, opened []string
+			var stopped bool
+			origin.tab.Activity = func(_ context.Context, e browser.DesktopActivity) error {
+				ok := e.StartOpen(func(work context.Context) error {
+					opened = append(opened, e.GestureID)
+					select {
+					case <-attached:
+						return nil
+					case <-work.Done():
+						stopped = true
+						return work.Err()
+					}
+				})
+				accepted = append(accepted, ok)
+				return nil
+			}
+			other.tab.Notify = func(_ context.Context, kind string, _ bool, _ uint64, _ string) error {
+				notices = append(notices, kind)
+				return nil
+			}
+			finished := make(chan struct{})
+			go func() { defer close(finished); s.handleNotices(ctx) }()
+			click := func(id string) {
+				s.notify(desktoprelay.Envelope{
+					Type:      relayPageOpen,
+					TabID:     origin.tab.ID,
+					DriverGen: origin.generation,
+					Activity:  &desktoprelay.Activity{GestureID: id, Cause: "operator"},
+				})
+			}
+			click("first")
+			synctest.Wait()
+			click("first")
+			click("second")
+			click("second")
+			click("third")
+			click("fourth")
+			click("overflow")
+			s.notify(desktoprelay.Envelope{Type: "human_input", TabID: "other", DriverGen: 2})
+			s.notify(desktoprelay.Envelope{Type: "fence_drained", TabID: "other", DriverGen: 2})
+			synctest.Wait()
+			if !slices.Equal(accepted, []bool{true, false, true, false, true, true, false}) {
+				t.Fatalf("Page open admissions = %v", accepted)
+			}
+			if !slices.Equal(opened, []string{"first"}) {
+				t.Fatalf("Pages started before attachment = %v", opened)
+			}
+			if len(notices) != 2 || notices[0] != "human_input" || notices[1] != "fence_drained" {
+				t.Fatalf("Notices before attachment = %v", notices)
+			}
+			attached <- struct{}{}
+			synctest.Wait()
+			cancel()
+			<-finished
+			if !stopped || !slices.Equal(opened, []string{"first", "second"}) {
+				t.Fatalf("Pages started = %v, second open stopped = %t", opened, stopped)
+			}
+		})
+	})
+	t.Run("Should request the same window guest with or without negotiated capabilities", func(t *testing.T) {
+		t.Parallel()
+		b := &browserRelayBinding{
+			tab:        browser.DesktopTab{ProfileID: "alpha", WorkspaceID: "ws", ID: "page", Incarnation: 5},
+			generation: 5, attached: make(chan struct{}, 1),
+		}
+		s := &browserRelaySession{tabs: map[relayPage]*browserRelayBinding{{"page", 5}: b}}
+		for _, caps := range [][]string{nil, {relayInputActivity, relayPageOpen}} {
+			s.cfg.Capabilities = caps
+			frame := s.openTab(b)
+			if frame.Type != "open_tab" || frame.TabID != "page" || frame.WorkspaceID != "ws" ||
+				frame.DriverGen != 5 || frame.Width != 0 || frame.Height != 0 {
+				t.Fatalf("Unexpected guest request: %+v", frame)
+			}
+			s.notify(desktoprelay.Envelope{Type: "attached", TabID: "page", DriverGen: 4})
+			if len(b.attached) != 0 {
+				t.Fatal("A retired guest completed the pending open.")
+			}
+			s.notify(desktoprelay.Envelope{Type: "attached", TabID: "page", DriverGen: 5})
+			select {
+			case <-b.attached:
+			default:
+				t.Fatal("The current guest did not complete the pending open.")
+			}
+		}
+	})
 	t.Run("Should send scoped purges and bind the guest to the daemon partition", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -370,6 +578,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		var writer atomic.Pointer[browser.ActorKind]
 		writer.Store(new(browser.ActorAgent))
 		tab := browser.DesktopTab{
+			Incarnation: 101,
 			ID:          "test",
 			ProfileID:   "alpha",
 			WorkspaceID: "team",
@@ -398,7 +607,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		}
 		open := next("open_tab")
 		if open.TabID != tab.ID || open.WorkspaceID != tab.WorkspaceID || open.ProductWCID != 17 ||
-			open.DriverGen == 0 {
+			open.DriverGen != tab.Incarnation || open.Width != 0 || open.Height != 0 {
 			t.Fatal("The relay lost the product binding.")
 		}
 		open.Type = "authorize_tab_req"
@@ -431,6 +640,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		}
 		pending := tab
 		pending.ID = "pending"
+		pending.Incarnation++
 		attach, abort := context.WithCancel(ctx)
 		defer abort()
 		workers.Go(func() { driver, err := desktop.Open(attach, pending); result <- opened{driver, err} })
@@ -442,6 +652,22 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		}
 		if canceled := <-result; !errors.Is(canceled.err, context.Canceled) {
 			t.Fatalf("Canceled attach returned %v", canceled.err)
+		}
+		expiring, expire := context.WithCancelCause(ctx)
+		defer expire(nil)
+		unmounted := pending
+		unmounted.Incarnation++
+		workers.Go(func() {
+			driver, err := desktop.Open(expiring, unmounted)
+			result <- opened{driver, err}
+		})
+		third := next("open_tab")
+		expire(browser.ErrDesktopAttachTimeout)
+		if released := next("release"); released.DriverGen != third.DriverGen || released.TabID != unmounted.ID {
+			t.Fatalf("Unexpected timeout release: %+v", released)
+		}
+		if expired := <-result; !errors.Is(expired.err, browser.ErrDesktopAttachTimeout) {
+			t.Fatalf("Guest timeout returned %v", expired.err)
 		}
 		for _, stale := range []desktoprelay.Envelope{
 			{Type: "cdp_event", TabID: pending.ID, DriverGen: second.DriverGen},
@@ -544,4 +770,683 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			t.Fatal("The relay survived nonce replay.")
 		}
 	})
+}
+
+type browserSessionRegistry struct {
+	Registry
+	retained string
+	child    store.SessionSubagent
+}
+
+func (r *browserSessionRegistry) SessionInstanceID(_ context.Context, id string) (string, error) {
+	if id == r.retained {
+		return "", nil
+	}
+	return "", store.ErrSessionNotFound
+}
+
+func (r *browserSessionRegistry) GetSubagentByChild(_ context.Context, id string) (store.SessionSubagent, error) {
+	if r.child.ChildSessionID == nil || *r.child.ChildSessionID != id {
+		return store.SessionSubagent{}, store.ErrSubagentNotFound
+	}
+	return r.child, nil
+}
+
+func TestBrowserSessionDirectory(t *testing.T) {
+	t.Parallel()
+	team := func(id, parent string, kind store.LineageKind) *session.Info {
+		return &session.Info{ID: id, Name: id, ProfileID: "profile", WorkspaceID: "project",
+			Lineage: &store.SessionLineage{ParentSessionID: parent, Kind: kind}}
+	}
+	infos := []*session.Info{
+		team("root", "", store.LineageKindRoot),
+		team("side", "root", store.LineageKindSide),
+		team("recovery", "side", store.LineageKindRecovery),
+		team("move", "recovery", store.LineageKindMove),
+		team("fork", "root", store.LineageKindFork),
+		team("continue", "root", store.LineageKindContinue),
+		team("child", "fork", store.LineageKindSpawn),
+		team("cross", "foreign", store.LineageKindProvenance),
+		team("other", "different", store.LineageKindSpawn),
+		team("cycle", "cycle", store.LineageKindSpawn),
+		team("broken", "retained", store.LineageKindSpawn),
+		{ID: "foreign", ProfileID: "profile", WorkspaceID: "other"},
+		{ID: "different", ProfileID: "private", WorkspaceID: "project"},
+		{ID: "user", ProfileID: "profile", State: session.StateStopped},
+		{
+			ID:        "user-child",
+			ProfileID: "profile",
+			Lineage: &store.SessionLineage{
+				ParentSessionID: "user",
+				Kind:            store.LineageKindSpawn,
+				SpawnRole:       store.SubagentSpawnRole,
+			},
+		},
+	}
+	dir := browserSessionDirectory{
+		&bootState{sessions: &fakeSessionManager{infos: infos}, registry: &browserSessionRegistry{
+			retained: "retained",
+			child:    store.SessionSubagent{ChildSessionID: new("user-child"), Status: store.SubagentStatusCompleted},
+		}},
+	}
+	scope := browser.SessionScope{ProfileID: "profile", WorkspaceID: "project"}
+	for id, want := range map[string]string{
+		"root": "root", "side": "root", "recovery": "root", "move": "root", "fork": "fork", "continue": "continue",
+		"child": "fork", "cross": "cross", "other": "other", "foreign": "", "different": "",
+	} {
+		t.Run("Should resolve the scoped home of "+id, func(t *testing.T) {
+			t.Parallel()
+			got, err := dir.Home(t.Context(), scope, id)
+			if err != nil || got.ID != want || got.Name != want {
+				t.Fatalf("Home(%s) = %+v, %v, want %s", id, got, err, want)
+			}
+		})
+	}
+	t.Run("Should map User sessions and describe only their known facts", func(t *testing.T) {
+		t.Parallel()
+		user := browser.SessionScope{ProfileID: "profile", WorkspaceID: "@user"}
+		home, err := dir.Home(t.Context(), user, "user-child")
+		if err != nil || home.ID != "user" || !home.Finished {
+			t.Fatalf("User home = %+v, %v", home, err)
+		}
+		facts, err := dir.Describe(t.Context(), user, []string{"user", "user-child", "root", "missing", "user"})
+		if moved, ok := facts["root"]; err != nil || len(facts) != 3 || !ok || moved != (browser.SessionFact{}) ||
+			!facts["user-child"].Finished || facts["user"] != home {
+			t.Fatalf("User facts = %+v, %v", facts, err)
+		}
+	})
+	t.Run("Should close only the old view when a session changes scope", func(t *testing.T) {
+		t.Parallel()
+		closed := browserSessionClosed(t.Context(), dir, scope)
+		for _, id := range []string{"foreign", "different"} {
+			if removed, err := closed(id); err != nil || !removed {
+				t.Fatalf("closed(%q) = %v, %v", id, removed, err)
+			}
+			facts, err := dir.Describe(t.Context(), scope, []string{id})
+			if got, ok := facts[id]; err != nil || !ok || got.ID != "" {
+				t.Fatalf("moved session = %+v, %v", facts, err)
+			}
+		}
+	})
+	t.Run("Should show only the requested creator names in the current scope", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		state := &bootState{registry: openDaemonTestGlobalDB(t)}
+		if err := (&Daemon{now: time.Now}).bootAppTokens(ctx, state); err != nil {
+			t.Fatal(err)
+		}
+		issued, err := state.deps.AppTokens.CreateAppToken(ctx, "Local app", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := "app:" + issued.Token.ID
+		state.registry = &browserRunRegistry{run: looppkg.Run{ID: "run", ProfileID: "owner", LoopName: "Audit"}}
+		directory := browserSessionDirectory{state}
+		keys := []string{key, "app:missing", "extension:helper", "loop:run", "loop:missing"}
+		names, err := directory.CreatorLabels(ctx, browserSessionScope("owner", ""), keys)
+		if err != nil || len(names) != 3 || names[key] != "Local app" || names["extension:helper"] != "helper" ||
+			names["loop:run"] != "Audit" {
+			t.Fatalf("creator labels = %+v, %v", names, err)
+		}
+		names, err = directory.CreatorLabels(ctx, browserSessionScope("foreign", ""), keys)
+		if err != nil || names["loop:run"] != "" {
+			t.Fatalf("foreign run label = %+v, %v", names, err)
+		}
+	})
+	t.Run("Should distinguish deletion from incomplete or cyclic lineage", func(t *testing.T) {
+		t.Parallel()
+		if _, err := dir.Home(t.Context(), scope, "missing"); !errors.Is(err, browser.ErrSessionUnknown) {
+			t.Fatalf("Missing session = %v", err)
+		}
+		for _, id := range []string{"cycle", "retained", "broken"} {
+			if _, err := dir.Home(t.Context(), scope, id); err == nil || errors.Is(err, browser.ErrSessionUnknown) {
+				t.Fatalf("Home(%s) = %v", id, err)
+			}
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := dir.Describe(ctx, scope, []string{"root"}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Canceled lookup = %v", err)
+		}
+	})
+}
+
+// The daemon must resolve current ancestry before it can migrate saved windows.
+func TestBrowserSessionBoot(t *testing.T) {
+	t.Parallel()
+	f := newDaemonWindowManagerFixture(t)
+	ctx := t.Context()
+	const profile = testWindowManagerProfileID
+	ws := f.workspace.ID
+	parent := &session.Info{ID: "parent", ProfileID: profile, WorkspaceID: ws}
+	child := &session.Info{ID: "child", ProfileID: profile, WorkspaceID: ws,
+		Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: parent.ID}}
+	leaf := &session.Info{ID: "leaf", ProfileID: profile, WorkspaceID: ws,
+		Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: child.ID}}
+	state := &bootState{logger: discardLogger(), workspaceResolver: f.resolver, registry: &browserSessionRegistry{},
+		sessions: &fakeSessionManager{infos: []*session.Info{parent, child, leaf}}}
+	state.windowManagers = f.registry
+	pool, err := newTerminalDatabasePool(f.homePaths.HomeDir, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := pool.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	db, err := pool.Open(ctx, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{homePaths: f.homePaths}
+	shutdown := func() {
+		t.Helper()
+		if state.browser != nil {
+			err := state.browser.Shutdown(context.Background())
+			state.browser = nil
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Cleanup(shutdown)
+	boot := func() {
+		t.Helper()
+		shutdown()
+		state.browser = newBrowserSessionRuntime(state, pool)
+		d.reconcileBrowserProfile(ctx, state, profile, []string{ws})
+	}
+	save := func(id, owner, home string, position int64) {
+		t.Helper()
+		row := workspacedb.BrowserTab{ID: id, ProfileID: profile, BrowserProfile: "default", CreatorKind: "agent",
+			CreatorID: owner, OwnerSessionID: owner, Position: position, LastURL: "https://example.org/",
+			ViewportJSON: "{}", TaintedSecretRefsJSON: "[]"}
+		if home != "" {
+			row.HomeSessionID = sql.NullString{String: home, Valid: true}
+			row.AnchorSessionID = owner
+		}
+		if err := db.SaveBrowserTab(ctx, row, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(id string) workspacedb.BrowserTab {
+		t.Helper()
+		row, err := db.GetBrowserTab(ctx, profile, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	save("brw_first", leaf.ID, "", 0)
+	save("brw_moved", leaf.ID, "deleted", 3)
+	save("brw_lost", "unknown", "", 0)
+	save("brw_last", parent.ID, parent.ID, 14)
+	save("brw_early", parent.ID, parent.ID, 2)
+	save("brw_closed", leaf.ID, "deleted", 4)
+	if _, err := db.CloseBrowserTabLife(ctx, profile, "brw_closed", 0, string(browser.CloseByUser)); err != nil {
+		t.Fatal(err)
+	}
+	snap := daemonWindowManagerSnapshot(windowmanager.WorkspaceID(ws), 1, "Primary")
+	tab := daemonTestTab("browser")
+	snap.Desktops[0].Tabs = append(snap.Desktops[0].Tabs, tab)
+	snap.Desktops[0].ActiveTabID = tab.ID
+	snap.Windows["browser"] = windowmanager.Window{ID: "browser", App: windowmanager.BrowserAppID,
+		DesktopID: snap.Desktops[0].ID, TabID: tab.ID,
+		Route: windowmanager.RouteIntent{Pathname: "/browser/brw_moved", Search: windowmanager.RouteSearch{}}}
+	other := daemonTestTab("second")
+	snap.Desktops[0].Tabs = append(snap.Desktops[0].Tabs, other)
+	snap.Windows["second"] = windowmanager.Window{ID: "second", App: windowmanager.BrowserAppID,
+		DesktopID: snap.Desktops[0].ID, TabID: other.ID,
+		Route: windowmanager.RouteIntent{Pathname: "/browser/brw_early", Search: windowmanager.RouteSearch{}}}
+	if err := f.repository.Commit(ctx, daemonWindowManagerCommit(snap, 0)); err != nil {
+		t.Fatal(err)
+	}
+	read := func(key string) clientstate.Entry {
+		t.Helper()
+		entry, err := f.engine.Get(ctx, clientstate.WorkspaceID(ws), windowManagerStateDomain, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return entry
+	}
+	before := read(statekeys.Snapshot(profile))
+	// The previous home is still present on disk. A failed read of its
+	// anchor cannot make that home authoritative for the layout migration.
+	sessions := state.sessions
+	state.sessions = &fakeSessionManager{infos: []*session.Info{parent, child}}
+	state.registry = &browserSessionRegistry{retained: leaf.ID}
+	stale := get("brw_moved")
+	state.browser = newBrowserSessionRuntime(state, pool)
+	index, err := d.indexBrowserWorkspace(ctx, state, browserSessionScope(profile, ws))
+	if err != nil || index == nil {
+		t.Fatalf("partial workspace index = %+v, %v", index, err)
+	}
+	lookup := &browserLayoutLookup{
+		ctx:     ctx,
+		profile: profile,
+		indexes: map[string]*browserLayoutIndex{ws: index},
+	}
+	if _, known := lookup.LookupBrowserHome(ws, "", "brw_moved", ""); known {
+		t.Fatal("the stale home entered the layout index")
+	}
+	if home, known := lookup.LookupBrowserHome(ws, "", "brw_early", ""); !known ||
+		!home.Restorable || home.SessionID != parent.ID {
+		t.Fatalf("unrelated home = %+v, known = %t", home, known)
+	}
+	if err := f.repository.migrateBrowserLayout(
+		ctx,
+		snap.WorkspaceID,
+		lookup,
+	); !errors.Is(
+		err,
+		windowmanager.ErrBrowserLayoutDeferred,
+	) {
+		t.Fatalf("unresolved layout = %v", err)
+	}
+	boot()
+	if stale != get("brw_moved") || read(statekeys.Snapshot(profile)).Rev != before.Rev {
+		t.Fatal("a failed session read changed the tab or the saved layout")
+	}
+	state.sessions = sessions
+	state.registry = &browserSessionRegistry{}
+	for _, key := range []string{statekeys.BrowserLayout(profile), statekeys.BrowserLayoutBackup(profile)} {
+		if _, err := f.engine.Get(
+			ctx,
+			clientstate.WorkspaceID(ws),
+			windowManagerStateDomain,
+			key,
+		); !errors.Is(
+			err,
+			clientstate.ErrNotFound,
+		) {
+			t.Fatalf("deferred migration wrote %q: %v", key, err)
+		}
+	}
+	boot()
+	first := get("brw_first")
+	if !first.HomeSessionID.Valid || first.HomeSessionID.String != parent.ID || first.AnchorSessionID != leaf.ID ||
+		first.Position == 0 {
+		t.Fatalf("legacy tab = %+v", first)
+	}
+	if lost := get("brw_lost"); !lost.HomeSessionID.Valid || lost.HomeSessionID.String != "" || lost.Closed {
+		t.Fatalf("lost owner = %+v", lost)
+	}
+	if moved := get("brw_moved"); moved.Closed || moved.HomeSessionID.String != parent.ID {
+		t.Fatalf("reparented tab = %+v", moved)
+	}
+	if get("brw_last").Position != 14 || get("brw_early").Position != 2 {
+		t.Fatal("boot changed the saved order")
+	}
+	if backup := read(statekeys.BrowserLayoutBackup(profile)); !bytes.Equal(before.Value, backup.Value) {
+		t.Fatal("layout backup differs from the original snapshot")
+	}
+	after := read(statekeys.Snapshot(profile))
+	got, err := f.repository.Load(ctx, snap.WorkspaceID)
+	_, duplicate := got.Windows["second"]
+	if err != nil || duplicate || string(got.Windows["browser"].Route.Search["session"]) != `"parent"` {
+		t.Fatalf("migrated routes = %+v, %v", got.Windows, err)
+	}
+	op := browser.Actor{Kind: browser.ActorHuman, ID: "operator", IsOperator: true, WorkspaceID: ws, ProfileID: profile}
+	// A drag changes the stored positions. A restart must preserve both rows.
+	front := ""
+	if _, err := state.browser.UpdateTab(
+		ctx,
+		op,
+		"brw_last",
+		browser.UpdateTabRequest{AfterTabID: &front},
+	); err != nil {
+		t.Fatal(err)
+	}
+	last, early := get("brw_last"), get("brw_early")
+	if last.Position >= early.Position {
+		t.Fatalf("dragged order = %d, %d", last.Position, early.Position)
+	}
+	boot()
+	if last != get("brw_last") || early != get("brw_early") {
+		t.Fatal("restart changed the order after a drag")
+	}
+	if first != get("brw_first") || read(statekeys.Snapshot(profile)).Rev != after.Rev {
+		t.Fatal("second boot rewrote the tab or layout")
+	}
+	if err := state.browser.Sweep(ctx, time.Now().Add(31*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	wantStrip := func(ids ...string) {
+		t.Helper()
+		page, err := state.browser.List(ctx, op, browser.ListRequest{SessionID: &parent.ID})
+		if err != nil || page.Total != len(ids) || page.Awake != 0 {
+			t.Fatalf("restored strip = %+v, %v", page, err)
+		}
+		listed := make(map[string]bool)
+		for i := range page.Tabs {
+			v := &page.Tabs[i]
+			listed[v.TabID] = v.State == "dormant" && v.HomeSessionID == parent.ID
+		}
+		for _, id := range ids {
+			if !listed[id] {
+				t.Fatalf("missing dormant tab %s in %+v", id, page)
+			}
+		}
+	}
+	wantStrip("brw_first", "brw_moved", "brw_early", "brw_last")
+	actor := browser.Actor{
+		Kind:          browser.ActorAgent,
+		ID:            leaf.ID,
+		ProfileID:     profile,
+		WorkspaceID:   ws,
+		RunID:         "run",
+		RunGeneration: 1,
+	}
+	live, err := state.browser.Open(ctx, actor, browser.OpenRequest{})
+	if err != nil || live.HomeSessionID != parent.ID {
+		t.Fatalf("live tab = %+v, %v", live, err)
+	}
+	fences := 0
+	q := browserSessionChanges{wake: make(chan struct{}, 1), fence: func(browser.SessionScope) { fences++ }}
+	ev := session.CatalogEvent{
+		Kind:         session.CatalogEventUpserted,
+		SessionID:    child.ID,
+		ProfileID:    profile,
+		WorkspaceID:  ws,
+		ActivityOnly: true,
+	}
+	q.observe(ev)
+	ev.ActivityOnly = false
+	ev.NameChanged = true
+	q.observe(ev)
+	ev.NameChanged = false
+	q.observe(ev)
+	ev.Kind = session.CatalogEventDeleted
+	ev.SessionID = "deleted"
+	q.observe(ev)
+	if fences != 2 || len(q.pending) != 1 {
+		t.Fatalf("pending fences = %d, batches = %d", fences, len(q.pending))
+	}
+	child.Lineage = nil
+	if err := q.drain(ctx, state.browser); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"brw_first", "brw_moved", "brw_closed", live.TabID} {
+		if row := get(id); row.HomeSessionID.String != child.ID || row.Closed != (id == "brw_closed") {
+			t.Fatalf("unlinked tab = %+v", row)
+		}
+	}
+	if view, err := state.browser.Get(
+		ctx,
+		actor,
+		live.TabID,
+	); err != nil || view.HomeSessionID != child.ID ||
+		view.Life != live.Life {
+		t.Fatalf("unlinked live page = %+v, %v", view, err)
+	}
+	child.Lineage = &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: parent.ID}
+	if err := state.browser.SessionChanged(ctx, browserSessionScope(profile, ws), child.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"brw_first", "brw_moved", "brw_closed", live.TabID} {
+		if row := get(id); row.HomeSessionID.String != parent.ID || row.Closed != (id == "brw_closed") {
+			t.Fatalf("reparented tab = %+v", row)
+		}
+	}
+
+	if view, err := state.browser.Get(
+		ctx,
+		actor,
+		live.TabID,
+	); err != nil || view.HomeSessionID != parent.ID ||
+		view.Life != live.Life {
+		t.Fatalf("reparented live page = %+v, %v", view, err)
+	}
+	if err := state.browser.TurnSettled(ctx, actor); err != nil {
+		t.Fatal(err)
+	}
+	leaf.Lineage.SpawnRole = store.SubagentSpawnRole
+	settled := store.SessionSubagent{ChildSessionID: &leaf.ID, Status: store.SubagentStatusCompleted}
+	state.registry = &browserSessionRegistry{child: settled}
+	dispatch := func() {
+		t.Helper()
+		if err := (subagentSettledBridge{state: state}).DispatchSubagentSettled(ctx, &settled); err != nil {
+			t.Fatal(err)
+		}
+		drainBrowserSessionChange(t, state.browser)
+	}
+	dispatch()
+	leaf.Prompting = true
+	if err := state.browser.Sweep(ctx, time.Now().Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	awake, err := state.browser.List(ctx, op, browser.ListRequest{SessionID: &parent.ID, State: "awake"})
+	if err != nil || len(awake.Tabs) != 1 || awake.Tabs[0].TabID != live.TabID {
+		t.Fatalf("new work did not cancel sleep: %+v, %v", awake, err)
+	}
+	leaf.Prompting = false
+	dispatch()
+	if err := state.browser.Sweep(ctx, time.Now().Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	wantStrip("brw_first", "brw_moved", "brw_early", "brw_last", live.TabID)
+
+	// The daemon stopped after the session archive committed, before the
+	// Browser observer could shelve the pages.
+	shutdown()
+	archived := time.Now()
+	parent.ArchivedAt = &archived
+	parent.State = session.StateStopped
+	boot()
+	for _, id := range []string{"brw_first", "brw_moved", "brw_early", "brw_last", live.TabID} {
+		if row := get(id); !row.ShelvedAt.Valid || row.Closed {
+			t.Fatalf("archive repair = %+v", row)
+		}
+	}
+	visible, err := state.browser.List(ctx, op, browser.ListRequest{})
+	if err != nil || len(visible.Tabs) != 1 || visible.Tabs[0].TabID != "brw_lost" {
+		t.Fatalf("shelved strip leaked into the workspace: %+v, %v", visible, err)
+	}
+	shutdown()
+	parent.ArchivedAt = nil
+	boot()
+	wantStrip("brw_first", "brw_moved", "brw_early", "brw_last", live.TabID)
+	if row := get(live.TabID); row.ShelvedAt.Valid || row.Life != live.Life {
+		t.Fatalf("restored live tab = %+v", row)
+	}
+	leaf.Lineage.SpawnRole = ""
+	state.registry = &browserSessionRegistry{retained: "unreadable"}
+	save("brw_bad", "unreadable", "", 0)
+	bad := get("brw_bad")
+	boot()
+	page, err := state.browser.List(ctx, op, browser.ListRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for i := range page.Tabs {
+		v := &page.Tabs[i]
+		if v.TabID == "brw_first" && v.HomeSessionID == parent.ID {
+			found = true
+		}
+	}
+	if !found || bad != get("brw_bad") {
+		t.Fatalf("partial recovery = %+v, unresolved row = %+v", page, get("brw_bad"))
+	}
+}
+
+func drainBrowserSessionChange(t *testing.T, runtime *browserRuntime) {
+	t.Helper()
+	select {
+	case <-runtime.changes.wake:
+	default:
+		t.Fatal("no Browser session event")
+	}
+	if err := runtime.changes.drain(t.Context(), runtime); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func newBrowserSessionRuntime(state *bootState, pool *workspacedb.Pool) *browserRuntime {
+	mgr := browser.NewService(&browser.ServiceConfig{
+		Database:    pool.Open,
+		IdleTimeout: 30 * time.Minute,
+		Sessions:    browserSessionDirectory{state},
+		OpenPage:    func(context.Context, headless.Profile) (browser.PageDriver, error) { return loginTestPage{}, nil },
+	})
+	return &browserRuntime{Manager: mgr, db: pool,
+		changes: browserSessionChanges{wake: make(chan struct{}, 1), fence: mgr.FenceSessionOpens}}
+}
+
+type browserTestNotifier struct{ browserLifecycleObserver }
+
+func (browserTestNotifier) OnAgentEvent(context.Context, string, any) {}
+
+func TestBrowserSessionEvents(t *testing.T) {
+	t.Parallel()
+	f := newDaemonWindowManagerFixture(t)
+	ctx := t.Context()
+	ws := f.workspace.ID
+	state := &bootState{registry: f.database, workspaceResolver: f.resolver, logger: discardLogger()}
+	pool, err := newTerminalDatabasePool(f.homePaths.HomeDir, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := pool.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	state.browser = newBrowserSessionRuntime(state, pool)
+	t.Cleanup(func() {
+		if err := state.browser.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	cfg := compozyconfig.DefaultWithHome(f.homePaths)
+	cfg.Providers[acpmock.ProviderName] = acpmock.ProviderConfig("mock")
+	resolver, err := workspacepkg.NewResolver(f.database, workspacepkg.WithHomePaths(f.homePaths),
+		workspacepkg.WithProfileConfigLoader(func(string, string) (compozyconfig.Config, error) { return cfg, nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := session.NewManager(
+		session.WithHomePaths(f.homePaths),
+		session.WithLogger(state.logger),
+		session.WithSessionCatalog(f.database),
+		session.WithWorkspaceResolver(resolver),
+		session.WithDriver(new(projectionFixtureDriver)),
+		session.WithAgentResolver(projectionFixtureAgents{root: f.homePaths.AgentsDir}),
+		session.WithNotifier(browserTestNotifier{browserLifecycleObserver{controls: state.browser.Manager}}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := sessions.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	state.sessions = sessions
+	sessions.SetMCPAuthorityResolver(sessionMCPAuthorityStub{})
+	if err := os.MkdirAll(filepath.Join(f.homePaths.AgentsDir, "coder"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	managed, err := sessions.Create(ctx, &session.CreateOpts{AgentName: "coder", Workspace: ws})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, active := sessions.Get(managed.ID); active {
+			if err := sessions.Stop(context.Background(), managed.ID); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	(&Daemon{}).reconcileBrowserTabs(ctx, state)
+	var deleted atomic.Bool
+	sessions.SetExtensionSessionCatalogObserver(func(e session.CatalogEvent) {
+		if e.Kind == session.CatalogEventDeleted && e.SessionID == managed.ID {
+			deleted.Store(true)
+		}
+	})
+	profile := managed.Info().ProfileID
+	events, cancel, err := sessions.SubscribeSessionCatalogEvents(ctx, session.CatalogScope{
+		ReadScope: store.ReadScope{ProfileID: profile}, WorkspaceID: ws,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cancel)
+	sessions.PublishSessionCatalogChanged(ctx, managed.ID)
+	select {
+	case event := <-events:
+		if event.SessionID != managed.ID || event.ActivityOnly {
+			t.Fatalf("unexpected public catalog event = %+v", event)
+		}
+	default:
+		t.Fatal("the public catalog missed a projection change")
+	}
+	select {
+	case <-state.browser.changes.wake:
+		t.Fatal("a projection change triggered Browser reconciliation")
+	default:
+	}
+	agent := browser.Actor{Kind: browser.ActorAgent, ID: managed.ID, WorkspaceID: ws,
+		ProfileID: profile, RunID: "run", RunGeneration: 1}
+	tab, err := state.browser.Open(ctx, agent, browser.OpenRequest{})
+	if err != nil || tab.HomeSessionID != managed.ID {
+		t.Fatalf("session tab = %+v, %v", tab, err)
+	}
+	db, err := pool.Open(ctx, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := browser.Actor{Kind: browser.ActorHuman, ID: "operator", IsOperator: true, ProfileID: profile, WorkspaceID: ws}
+	wantDormant := func() {
+		t.Helper()
+		page, err := state.browser.List(ctx, op, browser.ListRequest{})
+		if err != nil || len(page.Tabs) != 1 || page.Tabs[0].State != "dormant" ||
+			page.Tabs[0].TabID != tab.TabID || page.Tabs[0].Life != tab.Life {
+			t.Fatalf("expected the same dormant tab, got %+v, %v", page, err)
+		}
+	}
+	if err := sessions.Stop(ctx, managed.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.browser.Sweep(ctx, time.Now().Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	wantDormant()
+	if _, err := sessions.Archive(ctx, ws, managed.ID); err != nil {
+		t.Fatal(err)
+	}
+	drainBrowserSessionChange(t, state.browser)
+	if row, err := db.GetBrowserTab(ctx, profile, tab.TabID); err != nil || !row.ShelvedAt.Valid || row.Closed {
+		t.Fatalf("archive = %+v, %v", row, err)
+	}
+	if page, err := state.browser.List(ctx, op, browser.ListRequest{}); err != nil || page.Total != 0 {
+		t.Fatalf("shelved pages are still visible: %+v, %v", page, err)
+	}
+	if _, err := sessions.Unarchive(ctx, ws, managed.ID); err != nil {
+		t.Fatal(err)
+	}
+	drainBrowserSessionChange(t, state.browser)
+	wantDormant()
+	if _, err := sessions.Rename(ctx, ws, managed.ID, "Release notes"); err != nil {
+		t.Fatal(err)
+	}
+	drainBrowserSessionChange(t, state.browser)
+	page, err := state.browser.List(ctx, op, browser.ListRequest{})
+	if err != nil || len(page.Tabs) != 1 || page.Tabs[0].Group.Label != "Release notes" ||
+		page.Tabs[0].State != "dormant" || page.Tabs[0].Life != tab.Life {
+		t.Fatalf("renamed session must keep its dormant tab and update the group label: %+v, %v", page, err)
+	}
+	if err := sessions.Delete(ctx, managed.ID); err != nil {
+		t.Fatal(err)
+	}
+	drainBrowserSessionChange(t, state.browser)
+	if !deleted.Load() {
+		t.Fatal("the extension observer missed the deletion")
+	}
+	if row, err := db.GetBrowserTab(ctx, profile, tab.TabID); err != nil || !row.Closed ||
+		row.CloseReason != string(browser.CloseSessionDeleted) {
+		t.Fatalf("delete = %+v, %v", row, err)
+	}
 }

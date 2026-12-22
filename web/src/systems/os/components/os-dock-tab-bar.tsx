@@ -3,6 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useState } from "react";
 
 import { PillCount, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import { Volume2 } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
 import { useIntentPreload } from "@/hooks/use-intent-preload";
@@ -64,6 +65,13 @@ function TabBarItem({
           tone="attn"
           solid
           className="absolute top-0.75 end-0.75 ring-2 ring-rail"
+        />
+      ) : null}
+      {item.audible && !badge ? (
+        <Volume2
+          data-slot="os-dock-sound"
+          aria-hidden="true"
+          className="absolute end-0.75 top-0.75 size-3.5 rounded-full bg-rail p-0.5 text-fg"
         />
       ) : null}
       <span

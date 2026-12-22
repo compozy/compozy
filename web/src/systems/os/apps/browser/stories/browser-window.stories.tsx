@@ -2,13 +2,24 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HttpResponse } from "msw";
 import { fn } from "storybook/test";
 
-import { Topbar, TopbarSlotProvider } from "@compozy/ui";
+import { Globe } from "@compozy/ui/icons";
 import { storyWorkspaceIds } from "@/storybook/fintech-scenario";
 import { storybookMswParameters } from "@/storybook/msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
-import { BrowserWindowApp, type BrowserTab, type BrowserJournalEntry } from "@/systems/browser";
+import {
+  browserWindowHead,
+  BrowserWindowApp,
+  type BrowserJournalEntry,
+  type BrowserTab,
+} from "@/systems/browser";
+import { browserPages } from "@/systems/browser/mocks/browser-tabs";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
+import { OsWindowSurface } from "../../../components/os-window-surface";
 
-const tab: BrowserTab = {
+const tab = browserTabFixture({
   tab_id: "brw_4182",
   browser_profile: "default",
   title: "Northstar Pay · Checkout",
@@ -19,7 +30,48 @@ const tab: BrowserTab = {
   runtime: "headless",
   vault_tainted: true,
   viewport: { mode: "fill", width: 1280, height: 800 },
-};
+});
+
+function pageTab(
+  { id, title, url, icon, group }: (typeof browserPages)[keyof typeof browserPages],
+  fields: Partial<BrowserTab> = {}
+) {
+  return browserTabFixture({
+    tab_id: "brw_" + id,
+    title,
+    url,
+    favicon_url: icon,
+    group,
+    viewer: { can_close: true, can_drive: true, driving: false },
+    ...fields,
+  });
+}
+
+const agent = { session_id: "checkout", label: "Checkout reviewer" };
+/** Two subagents browse in the background. The dev server of the page on screen stopped. */
+const groupTabs = [
+  pageTab(browserPages.maps, { pinned: true }),
+  pageTab(browserPages.mine, {
+    position: 1,
+    load_error: { code: "net::ERR_CONNECTION_REFUSED", url: browserPages.mine.url },
+  }),
+  pageTab(browserPages.tour, { position: 2, audible: true }),
+  pageTab(browserPages.stripe, { use: { acting: [agent] } }),
+  pageTab(browserPages.confirm, { position: 1, state: "dormant" }),
+  pageTab(browserPages.contrast),
+  pageTab(browserPages.radio, { position: 1, state: "dormant" }),
+];
+const groupHandlers = storybookMswParameters({
+  browser: [
+    compozyApiMock.get("/api/workspaces/{workspace_id}/browsers", ({ request }) => {
+      const closed = new URL(request.url).searchParams.get("closed") === "true";
+      return HttpResponse.json(browserTabPageFixture(closed ? [] : groupTabs));
+    }),
+    compozyApiMock.get("/api/workspaces/{workspace_id}/browsers/{tab_id}", ({ params }) =>
+      HttpResponse.json(groupTabs.find(page => page.tab_id === params.tab_id) ?? tab)
+    ),
+  ],
+});
 
 const entry: BrowserJournalEntry = {
   id: "journal_4182",
@@ -39,7 +91,7 @@ const meta = {
     ...storybookMswParameters({
       browser: [
         compozyApiMock.get("/api/workspaces/{workspace_id}/browsers", () =>
-          HttpResponse.json({ tabs: [tab], next_cursor: "" })
+          HttpResponse.json(browserTabPageFixture([tab]))
         ),
         compozyApiMock.get("/api/workspaces/{workspace_id}/browser-journal", ({ request }) => {
           const filters = new URL(request.url).searchParams;
@@ -66,12 +118,15 @@ const meta = {
   },
   decorators: [
     Story => (
-      <TopbarSlotProvider>
-        <div className="flex h-screen flex-col overflow-hidden bg-canvas">
-          <Topbar title="Browser" />
-          <Story />
-        </div>
-      </TopbarSlotProvider>
+      <OsWindowSurface
+        className="h-screen"
+        title="Browser"
+        glyph={<Globe />}
+        headClassName={browserWindowHead}
+        onClose={fn()}
+      >
+        <Story />
+      </OsWindowSurface>
     ),
   ],
   args: {
@@ -95,4 +150,55 @@ export const Empty: Story = {
   parameters: storybookMswParameters({ browser: [] }),
 };
 export const Tab: Story = { args: { mode: "tab", tabId: tab.tab_id } };
+export const Groups: Story = {
+  args: {
+    mode: "tab",
+    tabId: "brw_mine",
+    readOnly: false,
+    focused: true,
+    visible: true,
+    onNewTab: fn(),
+    onSelectTab: fn(),
+    onCloseTabs: fn(),
+    onOpenInSplit: fn(),
+  },
+  parameters: groupHandlers,
+};
+export const GroupsOnStart: Story = {
+  args: { ...Groups.args, mode: "start", tabId: undefined },
+  parameters: groupHandlers,
+};
+/** An agent drives the page on screen. Another window shows its frames. */
+export const AgentHasControl: Story = {
+  args: { ...Groups.args, tabId: "brw_stripe" },
+  parameters: storybookMswParameters({
+    browser: [
+      compozyApiMock.get("/api/workspaces/{workspace_id}/browsers", () =>
+        HttpResponse.json(browserTabPageFixture(groupTabs))
+      ),
+      compozyApiMock.get("/api/workspaces/{workspace_id}/browsers/{tab_id}", () =>
+        HttpResponse.json(
+          pageTab(browserPages.stripe, {
+            use: { acting: [agent] },
+            control: { ...tab.control, owner: "agent:" + agent.session_id },
+            vault_tainted: false,
+          })
+        )
+      ),
+      compozyApiMock.get("/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads", () =>
+        HttpResponse.json({
+          downloads: [
+            { filename: "orders.csv", download_id: "orders", size: 24_310, state: "ready" },
+          ],
+        })
+      ),
+      compozyApiMock.post("/api/workspaces/{workspace_id}/browsers/{tab_id}/attach-ticket", () =>
+        HttpResponse.json(
+          { code: "browser_tab_shown_elsewhere", message: "Another window shows this tab." },
+          { status: 409 }
+        )
+      ),
+    ],
+  }),
+};
 export const Journal: Story = { args: { mode: "journal" } };

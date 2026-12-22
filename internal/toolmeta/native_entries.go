@@ -73,6 +73,7 @@ var nativeEntries = map[string]Entry{
 
 	"compozy__browser_act":             nativeEntry("Interacting", " ", false, "🌐", "auto"),
 	"compozy__browser_close":           nativeEntry("Closing", " ", false, "🌐", "auto"),
+	"compozy__browser_reopen":          nativeEntry("Reopening", " ", false, "🌐", "auto"),
 	"compozy__browser_control":         nativeEntry("Controlling", " ", false, "🌐", "auto"),
 	"compozy__browser_evaluate":        nativeEntry("Evaluating", " ", false, "🌐", "auto"),
 	"compozy__browser_get":             nativeEntry("Reading", " ", false, "🌐", "auto"),

@@ -101,9 +101,24 @@ func validateCommandRequest(request CommandRequest) (CommandID, error) {
 	return commandID, nil
 }
 
-func resolveExpectedRevision(snapshot *Snapshot, request CommandRequest) (*Revision, error) {
+// A client command can cross consecutive system repairs, but no other commit.
+// Explicit rebase guards still apply to the repaired layout.
+func (lock *workspaceLock) onlyRepairsSince(request CommandRequest, current Revision) bool {
+	return request.Rebase == nil && current == lock.repairTo &&
+		request.ExpectedRevision >= lock.repairFrom && request.ExpectedRevision < current
+}
+
+func (lock *workspaceLock) resolveExpectedRevision(snapshot *Snapshot, request CommandRequest) (*Revision, error) {
 	if request.ExpectedRevision == snapshot.Revision {
 		return nil, nil
+	}
+	if lock.onlyRepairsSince(request, snapshot.Revision) {
+		return new(request.ExpectedRevision), nil
+	}
+	// Another client can create the same instance between the reveal and the open.
+	if c, ok := request.Payload.(OpenWindowCommand); ok && request.ExpectedRevision < snapshot.Revision &&
+		c.backgroundInstanceExists(snapshot) {
+		return new(request.ExpectedRevision), nil
 	}
 	conflict := &RevisionConflictError{Expected: request.ExpectedRevision, Current: snapshot.Revision}
 	if request.ExpectedRevision > snapshot.Revision || request.Rebase == nil {
@@ -167,7 +182,7 @@ func validateRebaseGuard(snapshot *Snapshot, guard *RebaseGuard) []Conflict {
 }
 
 func (m *Manager) repositoryConflict(ctx context.Context, workspaceID WorkspaceID, expected Revision) error {
-	current, err := m.repository.Load(ctx, workspaceID)
+	current, err := m.readRepository(ctx, workspaceID)
 	if err != nil && !errors.Is(err, ErrSnapshotNotFound) {
 		return fmt.Errorf("load revision after conflict: %w", err)
 	}

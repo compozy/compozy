@@ -37,6 +37,7 @@ export type SessionToolSummaryCategory =
   | "list"
   | "search"
   | "subagent"
+  | "browser"
   | "tool";
 
 export interface SessionToolGroupSummaryPart {
@@ -71,6 +72,7 @@ const CATEGORY_ORDER: readonly SessionToolSummaryCategory[] = [
   "mcp",
   "task",
   "subagent",
+  "browser",
   "tool",
 ];
 
@@ -112,6 +114,7 @@ export function classifyToolSummaryCategory(
   const name = toolIdentity(part);
   if (isSubagentToolName(name) || part.toolCategory === "subagent" || part.toolCategory === "agent")
     return "subagent";
+  if (name.startsWith("compozy__browser_")) return "browser";
   if (name === "TodoWrite" || name === "compozy__plan_update") return "task";
   if (
     part.toolCategory === "search" ||
@@ -234,6 +237,11 @@ function summaryPartLabel(
         : m.web_chat_searched_count_times({ count: count.toLocaleString(locale) }, { locale });
     case "subagent":
       return (count === 1 ? m.web_chat_subagent_one : m.web_chat_subagent_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
+    case "browser":
+      return (count === 1 ? m.web_chat_browser_one : m.web_chat_browser_many)(
         { count: count.toLocaleString(locale) },
         { locale }
       );

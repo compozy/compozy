@@ -5,6 +5,7 @@ import { useCallback } from "react";
 
 import type { OsAttentionBadges } from "../lib/attention-model";
 import { dockStripDescriptors, OS_APP_DESCRIPTORS } from "../lib/app-catalog";
+import { browserHomeWindows, desktopBrowserHome } from "../lib/browser-window-identity";
 import { notifyUser } from "@/lib/user-feedback";
 import {
   launchInPlacement,
@@ -21,6 +22,7 @@ import { useHostedBrowserContext } from "@/systems/computers";
 import type { SessionPayload } from "@/systems/session";
 import { useAttentionJump } from "./use-attention-jump";
 import { useDesktop } from "./use-desktop";
+import { useOpenDesktopBrowser } from "./use-open-browser-home";
 import { useOpenFilesApp } from "./use-open-files-app";
 import { useOsShell } from "./use-os-shell";
 import { useSessionLaunchCatalog } from "./use-session-launch-catalog";
@@ -69,6 +71,7 @@ export function useDesktopDock(
   const launchCatalog = useSessionLaunchCatalog();
   const jumpToSession = useAttentionJump();
   const openFiles = useOpenFilesApp();
+  const openWorkspaceBrowser = useOpenDesktopBrowser();
   const presentation = useDesktop(state => state.presentation);
   const commandsAvailable = useDesktop(windowManagerCommandsAvailable);
   // Dock state aggregates every instance of an app (ADR-010 §3): the icon
@@ -118,7 +121,9 @@ export function useDesktopDock(
         app.id === "terminal" ? terminalLive === true : state === "open" || state === "focused",
       active: state === "focused" && (app.id !== "terminal" || terminalLive === true),
       badge: dockBadgeFor(app, badges),
-      ...(app.id === "browser" ? { pendingLogins: badges.browserLogins ?? 0 } : {}),
+      ...(app.id === "browser"
+        ? { pendingLogins: badges.browserLogins ?? 0, audible: badges.browserAudible === true }
+        : {}),
     });
   }
 
@@ -127,6 +132,11 @@ export function useDesktopDock(
   const handleLaunch = (id: string, placement: LaunchPlacement) => {
     if (!commandsAvailable) return;
     if (id === sessionApp.id && !launchCatalog.ready) return;
+    // The workspace Browser has one window. Where it is open already, it takes the focus.
+    if (id === "browser" && windowStates.browser !== undefined) {
+      openWorkspaceBrowser(placement === "split" ? "split" : undefined);
+      return;
+    }
     void launchInPlacement({ manager, coordinator }, { app: id as OsAppId }, placement);
   };
 
@@ -170,22 +180,17 @@ export function useDesktopDock(
       openFiles();
       return;
     }
-    if (appId === "browser" && state.snapshot?.workspaceId === "global") {
-      const start = Object.values(state.windows).find(
-        win =>
-          win.app === "browser" &&
-          win.route.pathname === "/browser" &&
-          !win.route.search.workspace &&
-          (!win.route.search.computer || win.route.search.computer === "local")
-      );
-      if (start) void coordinator.userActivateWindow(start.id);
-      else
-        void coordinator.userOpen({
-          app: "browser",
-          instanceKey: "local:global:start",
-          route: { pathname: "/browser", search: {} },
-        });
-      return;
+    // The dock opens the workspace Browser, also from a session Browser while the workspace Browser
+    // has no window. Once it has one, activation from a focused Browser cycles the Browsers.
+    if (appId === "browser") {
+      const partition = state.snapshot?.workspaceId;
+      const home = desktopBrowserHome(partition);
+      const closed =
+        home !== null && browserHomeWindows(state.windows, partition, home).length === 0;
+      if (closed || state.windows[state.focusedId ?? ""]?.app !== "browser") {
+        openWorkspaceBrowser();
+        return;
+      }
     }
     // Repeat activation cycles the app's instances (ADR-002).
     const target = activationTarget(

@@ -12,11 +12,20 @@ export class BrowserApiError extends Error {
     readonly code: string,
     readonly remediation?: string,
     readonly reason?: BrowserCloseReason,
-    readonly clearResult?: OperationResponse<"browserProfileClear", 200>
+    readonly clearResult?: OperationResponse<"browserProfileClear", 200>,
+    /** How many pages are awake and how many can be, when the limit refused the request. */
+    readonly limit?: { awake?: number; limit: number },
+    /** Why the desktop app does not show the page. */
+    readonly desktopCause?: string
   ) {
     super(message);
     this.name = "BrowserApiError";
   }
+}
+
+/** The tab of this request is not open. */
+export function isMissingTab(error: Error | null): error is BrowserApiError {
+  return error instanceof BrowserApiError && error.code === "browser_tab_not_found";
 }
 
 export function segment(id: string) {
@@ -31,11 +40,14 @@ export function segment(id: string) {
 
 type Params = Record<string, string | number | boolean | undefined>;
 type Options = {
-  method?: "POST" | "PUT" | "DELETE";
+  method?: "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   params?: Params;
   signal?: AbortSignal;
+  cache?: RequestCache;
 };
+// An empty session names the workspace Browser here, so it must reach the daemon.
+const homeFilterPaths = ["/browsers", "/browser-login-requests"];
 export function browserPath(
   scope: BrowserProfileScope & { workspaceId?: string },
   path: string,
@@ -59,7 +71,8 @@ export function browserPath(
   const query = new URLSearchParams();
   if (aggregate) query.set("all_workspaces", "true");
   for (const [key, value] of Object.entries({ ...params, profile: scope.profile })) {
-    if (value !== undefined && value !== "") query.set(key, String(value));
+    const home = key === "session_id" && homeFilterPaths.includes(path);
+    if (value !== undefined && (value !== "" || home)) query.set(key, String(value));
   }
   return root + path + (query.size ? "?" + query.toString() : "");
 }
@@ -78,9 +91,16 @@ async function failure(response: Response) {
   const data = await response.json().catch(() => null);
   const error = data?.error ?? data;
   const active = error?.active_runtime;
-  const message =
-    error?.code === "browser_profile_runtime_conflict" &&
-    (active === "desktop" || active === "headless")
+  const unavailable = error?.code === "browser_desktop_unavailable";
+  const desktopMessage =
+    error?.cause === "background_unsupported"
+      ? m.browser_the_desktop_app_does_not_show_this_profile
+      : m.browser_the_desktop_app_could_not_show_this_page;
+  const message = unavailable
+    ? // The daemon's text tells an agent how to continue.
+      desktopMessage({}, { locale: getLocale() })
+    : error?.code === "browser_profile_runtime_conflict" &&
+        (active === "desktop" || active === "headless")
       ? m.browser_active_profile_runtime({ runtime: active }, { locale: getLocale() })
       : typeof error === "string"
         ? error
@@ -93,14 +113,18 @@ async function failure(response: Response) {
     String(error?.code ?? data?.code ?? "browser_failed"),
     error?.remediation_command,
     error?.reason,
-    error?.clear_result ?? undefined
+    error?.clear_result ?? undefined,
+    typeof error?.limit === "number"
+      ? { awake: error.awake ?? undefined, limit: error.limit }
+      : undefined,
+    unavailable ? error.cause : undefined
   );
 }
 
 async function request(
   scope: BrowserProfileScope & { workspaceId?: string },
   path: string,
-  { method, body, params, signal }: Options
+  { method, body, params, signal, cache }: Options
 ) {
   const url = computerApiBaseUrl(scope.computerId) + browserPath(scope, path, params);
   const payload =
@@ -108,6 +132,7 @@ async function request(
   const response = await daemonFetch(url, {
     signal,
     method,
+    cache,
     body: payload,
     headers: typeof payload === "string" ? { "Content-Type": "application/json" } : undefined,
   });

@@ -1,0 +1,40 @@
+{
+    "format": 1,
+    "id": "50c4579e-d63b-47e7-b67d-216ee47570a4",
+    "createdAt": "2026-12-22T02:35:55.597Z",
+    "commit": "37d3257c6688d60eaa227c0b171a3ffa34a226e0",
+    "digest": "1ad5c465d339062003f4206413b94d16963d4a440378cf4fd44e82f122baf34e",
+    "creator": "agent",
+    "counts": {
+        "items": 3,
+        "screens": 3,
+        "views": 3,
+        "flows": 0,
+        "stories": 0,
+        "affected": 0
+    },
+    "affected": [],
+    "items": [
+        {
+            "commentId": "browser-ux-01-session-1",
+            "requestId": "952c0322-ce3b-4527-8dcb-8a2f65ae2932",
+            "replyId": "6b63f9c9-082e-4525-8d78-0447a3e03f25",
+            "group": 1,
+            "resolvedAt": "2026-12-22T02:35:45.957Z"
+        },
+        {
+            "commentId": "browser-ux-05-address-1",
+            "requestId": "5d52c6fa-c105-4352-965f-4e9e94a51d87",
+            "replyId": "b7bc8018-86d3-4650-9194-894e931cb35d",
+            "group": 2,
+            "resolvedAt": "2026-12-22T02:35:45.973Z"
+        },
+        {
+            "commentId": "browser-ux-07-downloads-1",
+            "requestId": "b98614c5-1717-41dc-a730-01e2a71c7559",
+            "replyId": "c9e9376b-594b-49b8-8d9a-b58e288067c3",
+            "group": 3,
+            "resolvedAt": "2026-12-22T02:35:45.954Z"
+        }
+    ]
+}

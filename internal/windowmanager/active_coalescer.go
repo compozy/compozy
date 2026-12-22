@@ -11,8 +11,11 @@ import (
 	"time"
 )
 
-// systemActorKind attributes reducer commands the daemon issues on its own.
-const systemActorKind = "system"
+const (
+	// systemActorKind attributes reducer commands the daemon issues on its own.
+	systemActorKind = "system"
+	cliActorKind    = "cli"
+)
 
 const tabActiveQuietPeriod = 2 * time.Second
 
@@ -144,7 +147,7 @@ func (c *activeCoalescer) flushLocked(
 	if len(pending) == 0 {
 		return tabActiveFlushResult{}, nil
 	}
-	snapshot, err := c.manager.repository.Load(ctx, workspaceID)
+	snapshot, err := c.manager.readRepository(ctx, workspaceID)
 	if errors.Is(err, ErrSnapshotNotFound) {
 		c.clearMatching(workspaceID, pending)
 		return tabActiveFlushResult{}, nil

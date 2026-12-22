@@ -19,8 +19,8 @@ func WithAppDeprecationObserver(observer AppDeprecationObserver) Option {
 // Public command aliases are removed in v0.5.0; stored-document migration remains.
 func (m *Manager) canonicalCommandApps(ctx context.Context, request CommandRequest) CommandRequest {
 	source := "command"
-	if request.Actor.Kind == "cli" {
-		source = "cli"
+	if request.Actor.Kind == cliActorKind {
+		source = cliActorKind
 	}
 	switch command := request.Payload.(type) {
 	case OpenWindowCommand:
