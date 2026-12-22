@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/compozy/compozy/extensions/spec-cycle/overview"
 	"github.com/compozy/compozy/internal/fileutil"
@@ -51,11 +52,7 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 	if err != nil {
 		return result, err
 	}
-	_, summaryPath, err := fileutil.ResolveExistingPathWithinRoot(dir, filepath.Join(dir, "_overview.md"))
-	if err != nil {
-		return result, fmt.Errorf("resolve overview: %w", err)
-	}
-	summary, err := os.ReadFile(summaryPath)
+	summary, _, err := fileutil.ReadRegularFile(filepath.Join(dir, "_overview.md"))
 	if err != nil {
 		return result, fmt.Errorf("read overview: %w", err)
 	}
@@ -73,14 +70,23 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 	for name, data := range docs {
 		stamp.Sources[name] = overviewHash(data)
 	}
-	oldData, _ := os.ReadFile(result.Path)
+	oldData, oldInfo, readErr := fileutil.ReadRegularFile(result.Path)
+	if readErr != nil && !os.IsNotExist(readErr) {
+		return result, fmt.Errorf("read previous overview: %w", readErr)
+	}
 	match := overviewStampPattern.FindSubmatch(oldData)
 	var previous overviewStamp
+	stampDecoded := false
 	if len(match) == 2 {
 		decoded, decodeErr := base64.RawURLEncoding.DecodeString(string(match[1]))
 		if decodeErr == nil {
-			_ = json.Unmarshal(decoded, &previous)
+			stampDecoded = json.Unmarshal(decoded, &previous) == nil
 		}
+	}
+	if oldInfo != nil && !summaryReviewed && (!stampDecoded || !validOverviewStamp(previous)) {
+		return result, fmt.Errorf(
+			"The existing overview stamp is invalid. Compare the summary with the spec, then call again with summary_reviewed: true",
+		)
 	}
 	if !summaryReviewed && previous.Summary == stamp.Summary && previous.Sources != nil {
 		changed := make(map[string]bool)
@@ -134,3 +140,27 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 	return result, nil
 }
 func overviewHash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
+
+func validOverviewStamp(stamp overviewStamp) bool {
+	if len(stamp.Summary) != 64 || stamp.Sources == nil {
+		return false
+	}
+	for _, hash := range appendOverviewHashes(stamp) {
+		if len(hash) != 64 {
+			return false
+		}
+		for _, r := range hash {
+			if !strings.ContainsRune("0123456789abcdef", r) {
+				return false
+			}
+		}
+	}
+	return true
+}
+func appendOverviewHashes(stamp overviewStamp) []string {
+	hashes := []string{stamp.Summary}
+	for _, hash := range stamp.Sources {
+		hashes = append(hashes, hash)
+	}
+	return hashes
+}

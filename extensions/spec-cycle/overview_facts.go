@@ -27,7 +27,8 @@ func overviewIDs(text string) map[string]bool {
 		if err1 != nil || err2 != nil || match[1] != match[3] || last < first || last-first > 10000 {
 			continue
 		}
-		for i := first; i <= last; i++ {
+		for offset := 0; offset < last-first+1; offset++ {
+			i := first + offset
 			ids[fmt.Sprintf("%s-%0*d", match[1], len(match[2]), i)] = true
 		}
 	}
@@ -60,16 +61,9 @@ func overviewDocuments(dir string) (map[string][]byte, error) {
 	}
 	docs := make(map[string][]byte)
 	for _, name := range names {
-		_, path, err := fileutil.ResolveExistingPathWithinRoot(dir, filepath.Join(dir, name))
+		data, _, err := fileutil.ReadRegularFile(filepath.Join(dir, name))
 		if err != nil {
-			if _, statErr := os.Lstat(filepath.Join(dir, name)); os.IsNotExist(statErr) {
-				continue
-			}
-			return nil, fmt.Errorf("read source %s: %w", name, err)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			if name == "_tests.md" {
+			if os.IsNotExist(err) || (name == "_tests.md" && os.IsPermission(err)) {
 				continue
 			}
 			return nil, fmt.Errorf("read source %s: %w", name, err)
@@ -139,7 +133,9 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 	}
 	if facts.TestsKnown && facts.PlanOK && facts.Unlinked == 0 {
 		for i := range facts.Slices {
-			facts.Slices[i].TestsKnown = true
+			if !plan[i].TestsUnknown {
+				facts.Slices[i].TestsKnown = true
+			}
 		}
 	}
 	return facts, all

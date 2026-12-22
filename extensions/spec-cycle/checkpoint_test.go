@@ -44,6 +44,31 @@ func TestSpecCycleCheckpoints(t *testing.T) {
 			t.Fatalf("plan = %+v, complete = %v", plan, complete)
 		}
 	})
+	t.Run("Should preserve columns after unmatched backticks and bound numeric ranges", func(t *testing.T) {
+		t.Parallel()
+		plan, complete := parsePlan(strings.Replace(twoPartPlan, "Save exports", "Save a literal `", 1))
+		if !complete || len(plan) != 2 || !slices.Equal(plan[1].Dependencies, []string{"S1"}) {
+			t.Fatalf("plan = %+v", plan)
+		}
+		if _, valid := parsePlanDependencies("S9223372036854775807–S9223372036854775807"); valid {
+			t.Fatal("oversized slice range accepted")
+		}
+		if ids := overviewIDs("UT-9223372036854775807–UT-9223372036854775807"); len(ids) != 1 {
+			t.Fatalf("IDs = %v", ids)
+		}
+	})
+	t.Run("Should distinguish explicit zero tests from unknown cells", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			cell  string
+			known bool
+		}{{"none", true}, {"n/a", true}, {"-", true}, {"—", true}, {"UT-001", true}, {"TBD", false}, {"Integrated QA walk", false}} {
+			plan, complete := parsePlan(twoPartPlan + "\n| Slice | Tests |\n| S1 | " + tc.cell + " |\n")
+			if !complete || plan[0].TestsKnown != tc.known {
+				t.Fatalf("cell %q: %+v", tc.cell, plan)
+			}
+		}
+	})
 	t.Run("Should parse the plan by column identity", func(t *testing.T) {
 		t.Parallel()
 		plan, complete := parsePlan(twoPartPlan)

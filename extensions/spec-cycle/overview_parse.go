@@ -45,6 +45,7 @@ func parseOverview(
 	facts overview.Facts,
 	ids map[string]bool,
 ) (*overview.Page, error) {
+	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
 	page := &overview.Page{Facts: facts}
 	problems := &OverviewValidationError{}
 	lines := strings.Split(string(data), "\n")
@@ -90,12 +91,29 @@ func parseOverview(
 	var section *overview.Section
 	blocks := &page.Lead
 	cursor := 0
+	var authored []overviewAuthoredBlock
+	hasSection, waitingSection := false, false
 	appendProse := func(end int) {
 		if end > cursor && len(bytes.TrimSpace(body[cursor:end])) > 0 {
+			if waitingSection {
+				position := cursor
+				for position < end && (body[position] == '\n' || body[position] == ' ' || body[position] == '\t') {
+					position++
+				}
+				problems.add(offset+bytes.Count(body[:position], []byte("\n"))+1, "Move this text into a section")
+				return
+			}
 			*blocks = append(*blocks, overview.Block{Prose: string(body[cursor:end])})
 		}
 	}
 	for node := root.FirstChild(); node != nil; node = node.NextSibling() {
+		if heading, ok := node.(*ast.Heading); ok && heading.Lines().Len() == 0 {
+			start, end := overviewEmptyHeadingBounds(body, cursor)
+			appendProse(start)
+			cursor = end
+			problems.add(offset+bytes.Count(body[:start], []byte("\n"))+1, "Add text to this heading")
+			continue
+		}
 		if heading, ok := node.(*ast.Heading); ok && heading.Level <= 2 {
 			start, end := overviewHeadingBounds(heading, body)
 			appendProse(start)
@@ -105,9 +123,11 @@ func parseOverview(
 			if heading.Level == 1 {
 				page.Groups = append(page.Groups, overview.Group{Title: title})
 				section = nil
+				waitingSection = hasSection
 				blocks = &page.Lead
 				continue
 			}
+			hasSection, waitingSection = true, false
 			id := overviewAttribute(heading, "id")
 			source := overviewAttribute(heading, "source")
 			if id == "" {
@@ -142,6 +162,9 @@ func parseOverview(
 			cursor = end
 			line := offset + bytes.Count(body[:start], []byte("\n")) + 1
 			kind := strings.TrimPrefix(string(fence.Language(body)), "spec:")
+			if waitingSection {
+				problems.add(line, "Move this text into a section")
+			}
 			var content strings.Builder
 			for i := 0; i < fence.Lines().Len(); i++ {
 				segment := fence.Lines().At(i)
@@ -160,6 +183,10 @@ func parseOverview(
 				}
 				validateOverviewValues(content.String(), line+1, problems)
 				validateOverviewComponent(kind, content.String(), line+1, problems)
+				authored = append(
+					authored,
+					overviewAuthoredBlock{kind: kind, content: content.String(), line: line + 1, block: block},
+				)
 				*blocks = append(*blocks, block)
 			}
 			continue
@@ -178,7 +205,7 @@ func parseOverview(
 			}
 		}
 	}
-	validateOverviewReferences(page, sectionIDs, string(data), problems)
+	validateOverviewReferences(page, sectionIDs, authored, problems)
 	if len(problems.Problems) > 0 {
 		return nil, problems
 	}
