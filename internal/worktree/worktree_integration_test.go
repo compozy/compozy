@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -4073,12 +4074,12 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		t.Parallel()
 		f, _ := newCloneIntegrationFixture(t)
 		root := f.workspace.Root
-		hooks := t.TempDir()
+		hooks := filepath.Join(t.TempDir(), "hooks ")
 		hookLog := filepath.Join(t.TempDir(), "hook-log")
 		writeCloneFixture(t, hooks, "post-checkout",
 			"#!/bin/sh\nprintf '%s\\n' \"$PWD\" >> '"+hookLog+"'\n", 0o755)
 		include := filepath.Join(t.TempDir(), "root-hooks")
-		if err := os.WriteFile(include, []byte("[core]\nhooksPath = "+hooks+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(include, []byte("[core]\nhooksPath = \""+hooks+"\"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		branch := f.git(root, "symbolic-ref", "--short", "HEAD")
@@ -4178,8 +4179,9 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 				f.workspace.ID,
 				CreateOptions{ProfileID: testWorktreeProfileID, Name: name, DonorPath: donor},
 			)
-			if err == nil {
-				t.Fatal("hook failure accepted")
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 3 {
+				t.Fatalf("hook error = %v, want exit code 3", err)
 			}
 			if listing := f.git(root, "worktree", "list", "--porcelain"); strings.Contains(listing, name) {
 				t.Fatal(listing)
@@ -4204,8 +4206,8 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 				t.Error(closeErr)
 			}
 		}
-		if err == nil {
-			t.Fatal("symlink was accepted")
+		if !errors.Is(err, syscall.ELOOP) {
+			t.Fatalf("clone open error = %v, want ELOOP", err)
 		}
 		info, err := os.Stat(source)
 		if err != nil || info.Mode().Perm() != 0o600 {

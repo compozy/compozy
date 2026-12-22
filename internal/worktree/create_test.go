@@ -1600,6 +1600,28 @@ func (r *cloneCommandRunner) RunWithTimeout(
 
 func TestCloneCheckoutErrors(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve an existing probe directory", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		item := Worktree{ID: "existing", Path: filepath.Join(root, "checkout")}
+		probe := filepath.Join(root, ".compozy-clone-probe-"+item.ID)
+		if err := os.Mkdir(probe, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(probe, "preserved")
+		const content = "existing probe content"
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		service := &Service{}
+		if _, err := service.probeClone(item, root); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("probe error = %v, want file exists", err)
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil || string(raw) != content {
+			t.Fatalf("probe content = %q, error = %v", raw, err)
+		}
+	})
 	for _, scenario := range []string{"reset", "budget", "killed_budget", "parent", "index_version"} {
 		t.Run("Should handle clone "+scenario, func(t *testing.T) {
 			t.Parallel()
@@ -1623,13 +1645,14 @@ func TestCloneCheckoutErrors(t *testing.T) {
 				ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
 				defer cancel()
 			}
+			resetErr := errors.New("reset failure")
 			runner.before = func(commandCtx context.Context, dir string, args []string) error {
 				if len(args) > 0 && args[0] == "reset" && scenario == "killed_budget" {
 					<-commandCtx.Done()
 					return errors.New("signal: killed")
 				}
 				if len(args) > 0 && args[0] == "reset" && scenario == "reset" {
-					return errors.New("reset failure")
+					return resetErr
 				}
 				if slices.Contains(args, "read-tree") && scenario == "index_version" {
 					_, _, err := f.runner.Run(commandCtx, dir, "read-tree", "HEAD")
@@ -1683,7 +1706,7 @@ func TestCloneCheckoutErrors(t *testing.T) {
 			)
 			switch scenario {
 			case "reset":
-				if err == nil || !strings.Contains(err.Error(), "worktree: add checkout") {
+				if !errors.Is(err, resetErr) {
 					t.Fatalf("error=%v", err)
 				}
 			case "budget", "killed_budget":
@@ -1695,7 +1718,8 @@ func TestCloneCheckoutErrors(t *testing.T) {
 					t.Fatalf("killed command lost its timeout cause: %v", err)
 				}
 			case "parent":
-				if err == nil || strings.Contains(err.Error(), "worktrees.checkout_timeout") {
+				if !errors.Is(err, context.DeadlineExceeded) ||
+					strings.Contains(err.Error(), "worktrees.checkout_timeout") {
 					t.Fatalf("error=%v", err)
 				}
 			case "index_version":

@@ -143,7 +143,7 @@ func (s *Service) chooseClone(
 func (s *Service) cloneDonorRoot(ctx context.Context, workspace Workspace, donor string) (string, bool) {
 	query := func(dir string, args ...string) (string, error) {
 		out, _, err := s.checkoutCommand(ctx, dir, false, args...)
-		return strings.TrimSpace(string(out)), err
+		return strings.TrimSuffix(string(out), "\n"), err
 	}
 	root, err := query(donor, cloneRevParseCommand, "--show-toplevel")
 	if err != nil {
@@ -200,9 +200,6 @@ func (s *Service) probeClone(item Worktree, donor string) (modes cloneModes, err
 		return modes, err
 	}
 	probe := filepath.Join(parent, ".compozy-clone-probe-"+item.ID)
-	if err := os.RemoveAll(probe); err != nil {
-		return modes, err
-	}
 	if err := os.Mkdir(probe, 0o777); err != nil {
 		return modes, err
 	}
@@ -286,7 +283,7 @@ func (s *Service) populateCloneCheckout(
 	if err != nil {
 		return cloneCheckoutResult{Reason: cloneFailedReason}, err
 	}
-	index := strings.TrimSpace(string(indexPath))
+	index := strings.TrimSuffix(string(indexPath), "\n")
 	if !filepath.IsAbs(index) {
 		index = filepath.Join(item.Path, index)
 	}
@@ -313,9 +310,12 @@ func (s *Service) cloneAndRecord(
 		}
 		return result, ctx.Err()
 	}
-	if clonePathsCollide(target, entries) {
+	if clonePathsCollide(ctx, target, entries) {
 		result.Reason = "path_collision"
 		return result, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return result, err
 	}
 	excluded, err := s.cloneExclusions(ctx, target)
 	if err != nil {
@@ -379,7 +379,7 @@ func resolveCloneHooks(dir string, run cloneCheckoutCommand) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := strings.TrimSpace(string(output))
+	path := strings.TrimSuffix(string(output), "\n")
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(dir, path)
 	}

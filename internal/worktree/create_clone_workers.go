@@ -53,7 +53,10 @@ func (s *Service) cloneEntries(
 		})
 	}
 	group.Wait()
-	return clearCloneCollisions(target, entries, accepted, raw)
+	if ctx.Err() != nil {
+		return 0
+	}
+	return clearCloneCollisions(ctx, target, entries, accepted, raw)
 }
 
 func (s *Service) cloneEntry(

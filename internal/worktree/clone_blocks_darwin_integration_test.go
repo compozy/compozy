@@ -64,10 +64,14 @@ func TestCloneCheckoutSharesBlocks(t *testing.T) {
 		t.Parallel()
 		// The directory has no ".git" file, so ".GIT" is absent as on a volume that keeps case.
 		target := t.TempDir()
-		if !clonePathsCollide(target, []indexEntry{{path: "caf\u00e9/child"}, {path: "cafe\u0301"}}) {
+		if !clonePathsCollide(t.Context(), target, []indexEntry{{path: "caf\u00e9/child"}, {path: "cafe\u0301"}}) {
 			t.Fatal("normalization collision not found")
 		}
-		if clonePathsCollide(target, []indexEntry{{path: "nested/one"}, {path: "nested/two"}, {path: "other"}}) {
+		if clonePathsCollide(
+			t.Context(),
+			target,
+			[]indexEntry{{path: "nested/one"}, {path: "nested/two"}, {path: "other"}},
+		) {
 			t.Fatal("collision found for different names")
 		}
 	})

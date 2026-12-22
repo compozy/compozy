@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -15,6 +16,31 @@ import (
 
 func TestCloneIndex(t *testing.T) {
 	t.Parallel()
+	t.Run("Should stop cancelled collision scans without changing stat fields", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		raw := makeCloneIndexFixture("A", "a")
+		entries, err := parseIndexFiles(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := append([]byte(nil), raw...)
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, ".GIT"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if count := clearCloneCollisions(ctx, root, entries, []bool{true, false}, raw); count != 0 {
+			t.Fatalf("accepted count = %d, want 0", count)
+		}
+		if !bytes.Equal(raw, before) {
+			t.Fatal("cancelled scan changed index")
+		}
+		if clonePathsCollide(ctx, root, entries) {
+			t.Fatal("cancelled scan reported collision")
+		}
+	})
+
 	t.Run("Should clear only accepted entries with an unaccepted hard link", func(t *testing.T) {
 		t.Parallel()
 		if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
@@ -40,7 +66,7 @@ func TestCloneIndex(t *testing.T) {
 		recordIndexStat(raw, entries[2], stat)
 		want := append([]byte(nil), raw...)
 		recordIndexStat(want, entries[0], indexStat{})
-		if count := clearCloneCollisions(root, entries, []bool{true, false, true}, raw); count != 1 {
+		if count := clearCloneCollisions(t.Context(), root, entries, []bool{true, false, true}, raw); count != 1 {
 			t.Fatalf("accepted count = %d, want 1", count)
 		}
 		if !bytes.Equal(raw, want) {
@@ -144,16 +170,28 @@ func TestCloneIndex(t *testing.T) {
 		if err != nil || len(entries) != 2 || len(entries[0].path) != 5000 || entries[1].path != "next" {
 			t.Fatalf("entries=%v err=%v", entries, err)
 		}
-		for _, mutate := range []func([]byte) []byte{
-			func(b []byte) []byte { binary.BigEndian.PutUint32(b[4:], 4); return b },
-			func(b []byte) []byte { binary.BigEndian.PutUint16(b[72:], 0x4000); return b },
-			func(b []byte) []byte { return b[:80] },
+		for _, scenario := range []struct {
+			name   string
+			mutate func([]byte) []byte
+		}{
+			{"Should reject unsupported versions", func(b []byte) []byte {
+				binary.BigEndian.PutUint32(b[4:], 4)
+				return b
+			}},
+			{"Should reject extended flags", func(b []byte) []byte {
+				binary.BigEndian.PutUint16(b[72:], 0x4000)
+				return b
+			}},
+			{"Should reject truncated entries", func(b []byte) []byte { return b[:80] }},
 		} {
-			broken := mutate(append([]byte(nil), raw...))
-			sealIndex(broken)
-			if _, err := parseIndexFiles(broken); !errors.Is(err, errIndexUnsupported) {
-				t.Fatalf("unsupported index: %v", err)
-			}
+			t.Run(scenario.name, func(t *testing.T) {
+				t.Parallel()
+				broken := scenario.mutate(append([]byte(nil), raw...))
+				sealIndex(broken)
+				if _, err := parseIndexFiles(broken); !errors.Is(err, errIndexUnsupported) {
+					t.Fatalf("unsupported index: %v", err)
+				}
+			})
 		}
 	})
 }
