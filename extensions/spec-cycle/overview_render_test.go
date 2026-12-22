@@ -195,6 +195,96 @@ func TestOverviewGeneration(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should preserve complete prose Markdown around structural nodes", func(t *testing.T) {
+		t.Parallel()
+		dir := overviewFixture(t)
+		path := filepath.Join(dir, "_overview.md")
+		summary, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		summary = []byte(strings.Replace(string(summary), "# Understand", "Understand\n==========", 1))
+		prose := "\n```go\nfunc edgeCase() {}\n```\n\n---\n\n<div>\nAuthored text\n</div>\n"
+		if err := os.WriteFile(path, append(summary, []byte(prose)...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		docs, err := overviewDocuments(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		facts, ids := collectOverviewFacts(dir, docs)
+		page, err := parseOverview(append(summary, []byte(prose)...), docs, facts, ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sections := page.Groups[0].Sections
+		blocks := sections[len(sections)-1].Blocks
+		if page.Groups[0].Title != "Understand" || !strings.Contains(blocks[len(blocks)-1].Prose, prose) {
+			t.Fatalf("page lost source: %+v", page)
+		}
+		result, err := RenderOverview(context.Background(), dir, dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		output, err := os.ReadFile(result.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(output), "<pre><code") || !strings.Contains(string(output), "edgeCase") {
+			t.Fatal("fenced source did not render as code")
+		}
+	})
+	t.Run("Should reject reference definitions instead of silently losing their scope", func(t *testing.T) {
+		t.Parallel()
+		dir := overviewFixture(t)
+		docs, err := overviewDocuments(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		facts, ids := collectOverviewFacts(dir, docs)
+		summary, err := os.ReadFile(filepath.Join(dir, "_overview.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = parseOverview(append(summary, []byte("\n[guide]: _spec.md\n\nRead [guide].\n")...), docs, facts, ids)
+		if err == nil || !strings.Contains(err.Error(), "Use inline links") {
+			t.Fatalf("error = %v", err)
+		}
+	})
+	t.Run("Should locate empty components and report one YAML syntax error", func(t *testing.T) {
+		t.Parallel()
+		dir := overviewFixture(t)
+		docs, err := overviewDocuments(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		facts, ids := collectOverviewFacts(dir, docs)
+		summary, err := os.ReadFile(filepath.Join(dir, "_overview.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		prefix := string(summary) + strings.Repeat("\n", 30)
+		fenceLine := strings.Count(prefix, "\n") + 1
+		for _, tc := range []struct {
+			kind, body, message string
+			line                int
+		}{
+			{"delivery", "", "Add a value to spec:delivery", fenceLine},
+			{"callout", "title: [broken\n", "yaml:", 0},
+		} {
+			_, err := parseOverview([]byte(prefix+"```spec:"+tc.kind+"\n"+tc.body+"```\n"), docs, facts, ids)
+			var validation *OverviewValidationError
+			if !errors.As(err, &validation) || len(validation.Problems) != 1 {
+				t.Fatalf("error = %v", err)
+			}
+			if tc.line > 0 && validation.Problems[0].Line != tc.line {
+				t.Fatalf("line = %d, want %d", validation.Problems[0].Line, tc.line)
+			}
+			if !strings.Contains(err.Error(), tc.message) || strings.Contains(err.Error(), "one YAML document") {
+				t.Fatalf("error = %v", err)
+			}
+		}
+	})
 	t.Run("Should retain the baseline until the summary changes or review accepts it", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
