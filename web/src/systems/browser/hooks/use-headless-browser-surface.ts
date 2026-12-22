@@ -72,6 +72,21 @@ export function acceptsStreamInput(
   );
 }
 
+/** The tab after a control event. A viewer that drives keeps its keys and its held button. */
+function controlledTab(
+  tab: BrowserTab,
+  event: Extract<BrowserWireEvent, { type: "control" }>
+): BrowserTab {
+  const { owner, draining, devtools, epoch, annotating, login_req_id, driving } = event;
+  if (epoch < tab.control.epoch) return tab;
+  const control = { owner, epoch, draining, devtools, annotating, login_req_id };
+  // Without the field, only the next snapshot of the tab tells whether this viewer drives.
+  if (driving === undefined || !tab.viewer) return { ...tab, control };
+  const available = !draining && !devtools && !annotating;
+  const canDrive = driving || owner === "unclaimed" ? available : tab.viewer.can_drive;
+  return { ...tab, control, viewer: { ...tab.viewer, driving, can_drive: canDrive } };
+}
+
 export function useHeadlessBrowserSurface({
   scope,
   tab,
@@ -120,13 +135,22 @@ export function useHeadlessBrowserSurface({
   function onEvent(event: BrowserWireEvent) {
     switch (event.type) {
       case "control": {
-        const { owner, draining, devtools, epoch, annotating, login_req_id } = event;
-        if (typeof owner === "string")
-          client.setQueryData<BrowserTab>(queryKey, old =>
-            old && epoch >= old.control.epoch
-              ? { ...old, control: { owner, epoch, draining, devtools, annotating, login_req_id } }
-              : old
-          );
+        const { owner } = event;
+        if (typeof owner === "string") {
+          const old = client.getQueryData<BrowserTab>(queryKey);
+          const next = old && controlledTab(old, event);
+          client.setQueryData(queryKey, next);
+          const changed =
+            next?.control.epoch !== old?.control.epoch ||
+            next?.viewer?.driving !== old?.viewer?.driving;
+          // A snapshot in progress can be older than this change, so it starts again.
+          if (
+            event.driving !== undefined &&
+            changed &&
+            client.isFetching({ queryKey, exact: true })
+          )
+            refresh();
+        }
         if (event.features) pageFirst.setFeatures(event.features);
         if (owner?.startsWith("agent:")) pageFirst.clear();
         else setCursor(undefined);

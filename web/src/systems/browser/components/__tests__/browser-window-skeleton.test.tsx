@@ -1,11 +1,12 @@
 import { LocaleProvider } from "@compozy/i18n/react";
 import { useContext, useEffect, type ContextType, type ReactNode } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { toast, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 import * as api from "@/lib/api-client";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
+import { browserQueries } from "../../lib/query-options";
 import { BrowserWindowApp } from "../browser-window-app";
 import { HeadlessBrowserSurface } from "../headless-browser-surface";
 import { BrowserPagePrompts } from "../browser-page-prompts";
@@ -1085,6 +1086,134 @@ it("waits for Show here when another window shows the same headless tab", async 
   } finally {
     vi.useRealTimers();
   }
+});
+function QueriedPage() {
+  const { data } = useQuery({ ...browserQueries.tab(app, tab.tab_id), staleTime: Infinity });
+  return data ? (
+    <HeadlessBrowserSurface
+      scope={app}
+      tab={data}
+      agentName="Review"
+      interactive
+      readOnly={false}
+      onPopup={vi.fn()}
+    />
+  ) : null;
+}
+/** A free page on a live stream, with the tab query that the window reads. */
+async function showFreePage() {
+  const free = browserTabFixture({
+    ...tab,
+    control: { ...tab.control, owner: "unclaimed", epoch: 1 },
+    viewer: { can_close: true, can_drive: true, driving: false },
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 800, 600)
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    drawImage: vi.fn(),
+  } as unknown as null);
+  vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ close: vi.fn() }));
+  vi.spyOn(browserApi, "attachTicket").mockResolvedValue({
+    mode: "operate",
+    ticket: "once",
+    expires_at: "2026-12-19T02:00:00Z",
+  });
+  const get = vi.spyOn(browserApi, "get").mockResolvedValue(free);
+  const opened = createDeferred<PageSocket>();
+  class PageSocket {
+    static OPEN = 1;
+    readyState = 1;
+    bufferedAmount = 0;
+    sent: { type: string; action?: string; key?: string }[] = [];
+    onopen?: () => void;
+    onmessage?: (event: { data: unknown }) => void;
+    close = vi.fn();
+    constructor() {
+      opened.resolve(this);
+    }
+    send(raw: string) {
+      this.sent.push(JSON.parse(raw));
+    }
+  }
+  vi.stubGlobal("WebSocket", PageSocket);
+  const client = new QueryClient();
+  client.setQueryData(browserKeys.tab(app, tab.tab_id), free);
+  render(
+    <QueryClientProvider client={client}>
+      <QueriedPage />
+    </QueryClientProvider>
+  );
+  const socket = await opened.promise;
+  const canvas = screen.getByLabelText("Browser page");
+  Object.defineProperty(canvas, "setPointerCapture", { value: vi.fn() });
+  act(() => {
+    socket.onopen?.();
+    socket.onmessage?.({ data: new ArrayBuffer(8) });
+  });
+  await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
+  const control = (event: { owner: string; epoch: number; driving?: boolean }) =>
+    act(() =>
+      socket.onmessage?.({
+        data: JSON.stringify({ type: "control", ...tab.control, ...event }),
+      })
+    );
+  const input = () =>
+    socket.sent.flatMap(({ type, action }) => (type === "mouse" || type === "key" ? [action] : []));
+  return { free, client, get, canvas, control, input };
+}
+function pressPage(canvas: HTMLElement) {
+  fireEvent.pointerDown(canvas, { button: 0, buttons: 1, pointerType: "mouse", pointerId: 1 });
+  fireEvent.mouseDown(canvas, { button: 0, buttons: 1, detail: 1 });
+}
+it("keeps the first drag and the next keys of the press that takes a free page", async () => {
+  const { get, canvas, control, input } = await showFreePage();
+  pressPage(canvas);
+  control({ owner: "human:operator", epoch: 2, driving: true });
+  expect(canvas).toHaveAttribute("tabindex", "0");
+  fireEvent.pointerMove(canvas, { buttons: 1, clientX: 60, pointerId: 1 });
+  fireEvent.pointerUp(canvas, { button: 0, buttons: 0, clientX: 60, pointerId: 1 });
+  fireEvent.keyDown(screen.getByLabelText("Browser keyboard input"), { key: "a", code: "KeyA" });
+  expect(input()).toEqual(["mousePressed", "mouseMoved", "mouseReleased", "keyDown"]);
+  expect(get).not.toHaveBeenCalled();
+  // Another view of the same operator took the page.
+  control({ owner: "human:operator", epoch: 3, driving: false });
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+});
+it("waits for the tab when an older daemon does not name the viewer that drives", async () => {
+  const { free, client, canvas, control, input } = await showFreePage();
+  pressPage(canvas);
+  control({ owner: "human:operator", epoch: 2 });
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+  expect(input()).toEqual(["mousePressed", "mouseReleased"]);
+  act(() =>
+    client.setQueryData(browserKeys.tab(app, tab.tab_id), {
+      ...free,
+      control: { ...free.control, owner: "human:operator", epoch: 2 },
+      viewer: { can_close: true, can_drive: true, driving: true },
+    })
+  );
+  await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
+});
+it("reads the tab again when control changes during an older read", async () => {
+  const { free, client, get, canvas, control } = await showFreePage();
+  const older = createDeferred<BrowserTab>();
+  const driven = {
+    ...free,
+    title: "Read after the press",
+    control: { ...free.control, owner: "human:operator", epoch: 2 },
+    viewer: { can_close: true, can_drive: true, driving: true },
+  };
+  get.mockReturnValueOnce(older.promise).mockResolvedValue(driven);
+  const key = browserKeys.tab(app, tab.tab_id);
+  act(() => void client.invalidateQueries({ queryKey: key }));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+  pressPage(canvas);
+  control({ owner: "human:operator", epoch: 2, driving: true });
+  await act(async () => older.resolve(free));
+  await waitFor(() => expect(client.getQueryData(key)).toEqual(driven));
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(canvas).toHaveAttribute("tabindex", "0");
 });
 it("refreshes only the visible native tab from a paused read viewer and preserves control", async () => {
   const client = new QueryClient();

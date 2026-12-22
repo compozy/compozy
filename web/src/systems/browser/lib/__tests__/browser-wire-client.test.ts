@@ -289,6 +289,35 @@ describe("BrowserWireClient", () => {
     expect(socket?.messages.slice(-2)).toEqual([{ type: "ack" }, input]);
     expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
   });
+  it("holds a new size until the operator releases the button, so a drag is complete", async () => {
+    const { socket } = await connect();
+    const display = { cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640 };
+    socket?.receive(JSON.stringify({ type: "control", features: ["display"] }));
+    client.setDisplay(display);
+    socket?.receive(new ArrayBuffer(8));
+    await vi.advanceTimersByTimeAsync(0);
+    const start = socket?.messages.length;
+    const mouse = { type: "mouse" as const, button: "left", clickCount: 1, modifiers: 0, y: 5 };
+    const press = { ...mouse, action: "mousePressed" as const, buttons: 1, x: 1 };
+    const move = { ...mouse, action: "mouseMoved" as const, buttons: 1, x: 40 };
+    const release = { ...mouse, action: "mouseReleased" as const, buttons: 0, x: 40 };
+    const key = { type: "key" as const, key: "a", code: "KeyA", text: "", modifiers: 0 };
+    expect(client.send(press)).toBe(true);
+    client.setDisplay({ ...display, cssHeight: 120 });
+    expect(client.send(move)).toBe(true);
+    expect(client.send(release)).toBe(true);
+    // The input that ends with the button still reaches the page before the new size.
+    expect(client.send({ ...key, action: "keyUp" })).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket?.messages.slice(start)).toEqual([
+      press,
+      move,
+      release,
+      { ...key, action: "keyUp" },
+      { type: "display", css_width: 320, css_height: 120, dpr: 2 },
+      { type: "frame_cap", max_width: 640 },
+    ]);
+  });
   it("keeps the painted viewport interactive when a display error arrives after repaint", async () => {
     const { socket, onStatus, onEvent, onFrame } = await connect();
     socket?.receive(new ArrayBuffer(8));

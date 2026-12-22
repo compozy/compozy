@@ -27,6 +27,7 @@ Your CompozyOS shortcuts now work while a streamed page has the focus. Cmd+T ope
 Browser. Shortcuts such as Cmd+K go to the page first, and to CompozyOS only if the page does not use them.
 
 A double click or a triple click now selects text in a streamed page.
+The click that gives you control of a streamed page now keeps your next keys, and your first drag is complete.
 A window that a streamed page opens, such as a sign-in window, now stays open when control of the tab changes during its start.
 
 When a subagent asks you to sign in, you now get a notification with its name and the reason.

@@ -80,6 +80,8 @@ export class BrowserWireClient {
   private paused = false;
   private fps?: number;
   private display?: StreamDisplay;
+  private buttonHeld = false;
+  private displayWaits = false;
   private supportsDisplay = false;
   private awaitingControl = false;
   private onScreen = { on_screen: false, focused: false };
@@ -103,7 +105,9 @@ export class BrowserWireClient {
     )
       return;
     this.display = next;
-    this.publishDisplay();
+    // A new size ends the picture and its input, so it waits until the operator releases the button.
+    if (this.buttonHeld) this.displayWaits = true;
+    else this.publishDisplay();
   }
   /**
    * Tells the daemon whether this client shows the page, and whether the operator works in it.
@@ -180,6 +184,8 @@ export class BrowserWireClient {
     this.supportsDisplay = false;
     this.supportsOnScreen = false;
     this.awaitingControl = false;
+    this.buttonHeld = false;
+    this.displayWaits = false;
     this.socket?.close();
     this.socket = undefined;
   }
@@ -202,7 +208,22 @@ export class BrowserWireClient {
         stamp ? { ...input, revision: stamp.revision, generation: stamp.generation } : input
       )
     );
+    // Only a press on the page has a release that is sure to follow.
+    if (input.type === "mouse") {
+      if (input.action === "mousePressed") this.buttonHeld = true;
+      else if (!input.buttons) this.releaseButton();
+    }
     return true;
+  }
+  private releaseButton() {
+    this.buttonHeld = false;
+    if (!this.displayWaits) return;
+    // The end of the input releases more buttons and keys in the same task. They go first.
+    queueMicrotask(() => {
+      if (!this.displayWaits || this.buttonHeld) return;
+      this.displayWaits = false;
+      this.publishDisplay();
+    });
   }
   pause(paused: boolean) {
     if (paused === this.paused) return;
