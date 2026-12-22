@@ -62,17 +62,21 @@ describe("computer activity", () => {
   it("Should mark a count as a minimum when the computer has more sessions", () => {
     const more = { ...studio, nextCursor: "page-2" };
     expect(lineOf({ ...more, sessions: withBadge("done") })).toBe("1+ sessions");
-    expect(lineOf({ ...more, sessions: withBadge("running") })).toBe("3+ working");
-    expect(lineOf({ ...more, sessions: withBadge("waiting-for-auth") })).toBe("1+ need you");
-    // Another kind of session on the page proves that the first groups are complete.
+    // Every active session is on the phone, so only the quiet ones are missing.
     expect(lineOf(more)).toBe("3 working · 4 need you");
+    const busy = { ...more, moreActive: true };
+    expect(lineOf(busy)).toBe("3+ working · 4+ need you");
+    expect(lineOf({ ...busy, sessions: withBadge("running") })).toBe("3+ working");
+    expect(lineOf({ ...busy, sessions: withBadge("waiting-for-auth") })).toBe("1+ need you");
   });
 
   it("Should agree each count with its verb and noun in Portuguese", () => {
     expect(lineOf(studio, "pt-BR")).toBe("3 trabalhando · 4 precisam de você");
     const one = { ...studio, sessions: withBadge("waiting-for-auth") };
     expect(lineOf(one, "pt-BR")).toBe("1 precisa de você");
-    expect(lineOf({ ...one, nextCursor: "page-2" }, "pt-BR")).toBe("1+ precisam de você");
+    expect(lineOf({ ...one, nextCursor: "page-2", moreActive: true }, "pt-BR")).toBe(
+      "1+ precisam de você"
+    );
     expect(lineOf({ ...studio, sessions: withBadge("done") }, "pt-BR")).toBe("1 sessão");
     expect(lineOf({ ...studio, sessions: [] }, "pt-BR")).toBe("Nenhuma sessão");
   });

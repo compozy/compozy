@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -305,6 +306,29 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 		if !payload.Workspace.RootMissing || len(payload.Sessions) != 1 || len(payload.Agents) != 0 ||
 			payload.ProfileProviders != nil || payload.ProfileProvidersUnavailable {
 			t.Fatalf("missing details = %#v", payload)
+		}
+	})
+
+	// Invariant: a phone reads the workspace registration, never the settings data of the detail.
+	// Owner: workspace detail HTTP projection. Suite: TestWorkspaceHandlersDelegateToService.
+	t.Run("Should answer a phone with the workspace registration only", func(t *testing.T) {
+		t.Parallel()
+		fixture, workspace, _, _, _, _, _, _ := setup(t)
+		request := testutil.NewRequest(
+			t,
+			http.MethodGet,
+			"/workspaces/"+workspace.ID+"?registration_only=false&include_sessions=true",
+			http.NoBody,
+		).WithContext(testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions))
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("phone workspace = %d %s", response.Code, response.Body)
+		}
+		var payload map[string]json.RawMessage
+		testutil.DecodeJSONResponse(t, response, &payload)
+		if _, found := payload["workspace"]; !found || len(payload) != 1 {
+			t.Fatalf("phone workspace fields = %v, want only workspace", slices.Collect(maps.Keys(payload)))
 		}
 	})
 

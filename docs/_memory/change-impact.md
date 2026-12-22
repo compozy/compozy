@@ -9,7 +9,28 @@
   asks for no encoding and gets plain bytes. A new app works with an older computer, which ignores the request header.
 - **User state (L-040), native tools, extensibility, hooks, config and isolation.** Not affected.
 - **Web and docs.** The web client and the site do not change. The official skill updates `computers.md`.
-- **QA.** `ET-mobile-sessions-list` gets step 11. It is not walked.
+- **QA.** `ET-mobile-sessions-list` gets step 16. It is not walked.
+
+## Tool images in phone reads — 2026-12-22
+
+- **Behavior.** A phone gets no bytes of inline images in tool output. Each image block keeps its fields and its media type, and the bytes
+  field is empty. The rule covers the transcript page, the turn history and the session stream (snapshot, delta and raw frames).
+- **Public surfaces.** No new field, route or query. Desktop, local, CLI and native tool reads return the same bytes as before.
+- **User state (SD-013, L-040).** None. Stored events and shared transcript entries do not change: the response copies before it edits.
+- **Native tools, extensibility, hooks, config and isolation.** Not affected.
+- **Web and docs.** The web client and the site do not change. The official skill updates `computers.md`.
+- **QA.** `ET-mobile-transcript-prompt-stop` gets step 35. It is not walked.
+
+## Phone request limits — 2026-12-22
+
+- **Public surfaces.** A phone request that changes data accepts no query parameter, except those that its operation lists.
+  `GET /api/workspaces/{workspace_id}` answers a phone with the workspace registration only. The payload keeps its shape, and the other fields stay absent.
+  Desktops, browsers, CLI, UDS and SSH clients do not change.
+- **Cloud.** The sign-in quotas count one IPv6 /64 network as one client. IPv4 does not change, and no stored row needs a migration.
+- **Released apps (SD-013).** No released app build sends these query parameters or reads the workspace detail.
+- **User state, native tools, hooks, extensions, config, skill, Web and docs.** No change.
+- **Isolation.** A phone starts sessions in the default profile only.
+- **QA.** No visible behavior changes. The gate, handler and cloud integration suites own the checks.
 
 ## CompozyOS mobile app (PR #2470) — 2026-12-22
 

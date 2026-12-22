@@ -29,6 +29,7 @@ import { createRevenueCatStore } from "./billing/revenuecat-store";
 import { ComputersService } from "./computers/computers-service";
 import { createE2EClock } from "./e2e-clock";
 import { createE2EPush } from "./e2e-push";
+import { deleteImageFiles } from "./image-files";
 import { createComputerNeedsYouApi } from "./needs-you/computer-needs-you";
 import { createNativeNotifications } from "./notifications/native-notifications";
 import { openPreferences } from "./preferences-storage";
@@ -97,6 +98,7 @@ function nextForeground(): Promise<void> {
  */
 export function createNativeDataSource(): CompozyDataSource {
   const { store, open, reset } = createStoreHandle();
+  void deleteImageFiles(nextForeground).catch(() => undefined);
   const clock = createE2EClock();
   const computers = new ComputersService({ cloudFetch, connectComputer });
   const notifications = createNativeNotifications({ cloudFetch, store });

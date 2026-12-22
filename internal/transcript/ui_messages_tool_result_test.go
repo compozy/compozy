@@ -481,3 +481,146 @@ func TestToolIdentityProjection(t *testing.T) {
 		}
 	})
 }
+
+func TestOmitToolImages(t *testing.T) {
+	t.Parallel()
+
+	const data = "c2NyZWVuc2hvdC1ieXRlcw=="
+	// The signature of a PNG file, followed by filler bytes.
+	png := "iVBORw0KGgoAAAANSUhEUgAA" + strings.Repeat("QUJD", 16)
+	// The next line of the same file, with the same length.
+	line := strings.Repeat("QUJD", 22)
+	toolEntry := func(output string) []Entry {
+		return []Entry{{Message: UIMessage{ID: "turn", Role: UIRoleAssistant, Parts: []UIMessagePart{
+			{Type: uiPartText, Text: "data:image/png;base64," + data},
+			{Type: "tool-Read", ToolCallID: "call", Output: json.RawMessage(output)},
+		}}}}
+	}
+
+	for _, tt := range []struct{ name, output, want string }{
+		{
+			"Should empty a Claude image block",
+			`{"raw_output":[{"source":{"data":"` + data + `","media_type":"image/png","type":"base64"},"type":"image"}]}`,
+			`{"raw_output":[{"source":{"data":"","media_type":"image/png","type":"base64"},"type":"image"}]}`,
+		},
+		{
+			"Should empty a Claude file result",
+			`{"file":{"base64":"` + data + `","originalSize":9007199254740993,"type":"image/png"},"type":"image"}`,
+			`{"file":{"base64":"","originalSize":9007199254740993,"type":"image/png"},"type":"image"}`,
+		},
+		{
+			"Should empty an ACP image inside a tool content wrapper",
+			`[{"content":{"data":"` + data + `","mimeType":"image/jpeg","type":"image"},"type":"content"}]`,
+			`[{"content":{"data":"","mimeType":"image/jpeg","type":"image"},"type":"content"}]`,
+		},
+		{
+			"Should empty a hosted tool image",
+			`{"content":[{"data":"` + data + `","mime_type":"image/webp","type":"image"}]}`,
+			`{"content":[{"data":"","mime_type":"image/webp","type":"image"}]}`,
+		},
+		{
+			"Should empty an embedded image resource",
+			`{"resource":{"blob":"` + data + `","mimeType":"image/png","uri":"file:///a.png"},"type":"resource"}`,
+			`{"resource":{"blob":"","mimeType":"image/png","uri":"file:///a.png"},"type":"resource"}`,
+		},
+		{
+			"Should empty an image with an uppercase media type",
+			`{"resource":{"blob":"` + data + `","mimeType":"IMAGE/SVG+XML"},"type":"resource"}`,
+			`{"resource":{"blob":"","mimeType":"IMAGE/SVG+XML"},"type":"resource"}`,
+		},
+		{
+			"Should empty Gemini inline data",
+			`{"parts":[{"inlineData":{"data":"` + data + `","mimeType":"image/png"}}]}`,
+			`{"parts":[{"inlineData":{"data":"","mimeType":"image/png"}}]}`,
+		},
+		{
+			"Should empty an image data URI",
+			`[{"image_url":"data:image/png;base64,` + data + `","type":"input_image"}]`,
+			`[{"image_url":"data:image/png;base64,","type":"input_image"}]`,
+		},
+		{
+			"Should empty encoded image bytes that no block declares",
+			`{"data":[{"b64_json":"` + png + `"}]}`,
+			`{"data":[{"b64_json":""}]}`,
+		},
+		{
+			"Should keep the line after encoded image bytes with padding",
+			`{"stdout":"` + png + `QUI=\nFAILED","wrapped":"` + png + `\n` + line + `\nQUI=\nFAILED"}`,
+			`{"stdout":"\nFAILED","wrapped":"\nFAILED"}`,
+		},
+		{
+			"Should keep the line after encoded image bytes without padding",
+			`{"stderr":"` + png + `\n` + line + `\nDONE","stdout":"` + png + `\nFAILED: exit 1"}`,
+			`{"stderr":"\nDONE","stdout":"\nFAILED: exit 1"}`,
+		},
+		{
+			"Should empty a data URI with an uppercase media type",
+			`{"stdout":"data:IMAGE/PNG;BASE64,` + data + `"}`,
+			`{"stdout":"data:IMAGE/PNG;BASE64,"}`,
+		},
+		{
+			"Should empty an image in a JSON text copy and keep its markup",
+			`{"content":"{\"content\":[{\"data\":\"` + data + `\",\"mimeType\":\"image/png\"}],\"text\":\"<b>\"}"}`,
+			`{"content":"{\"content\":[{\"data\":\"\",\"mimeType\":\"image/png\"}],\"text\":\"<b>\"}"}`,
+		},
+		{
+			"Should empty a data URI between other text",
+			`{"stdout":"Output: data:image/gif;base64,` + data + ` done"}`,
+			`{"stdout":"Output: data:image/gif;base64, done"}`,
+		},
+		{
+			"Should keep the line after a data URI",
+			`{"stdout":"data:image/gif;base64,` + data + `\nNext line\ndata:image/gif;base64,QUJD\nLast"}`,
+			`{"stdout":"data:image/gif;base64,\nNext line\ndata:image/gif;base64,\nLast"}`,
+		},
+		{
+			"Should empty image bytes that the encoder wrapped into lines",
+			`{"data":"QUJDQUJDQUJDQUJDQUJDQUJD\r\n` + data + `\n","mimeType":"image/png"}`,
+			`{"data":"","mimeType":"image/png"}`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			entries := toolEntry(tt.output)
+			got := OmitToolImages(entries)
+			if string(got[0].Message.Parts[1].Output) != tt.want {
+				t.Fatalf("filtered output = %s, want %s", got[0].Message.Parts[1].Output, tt.want)
+			}
+			if !reflect.DeepEqual(entries, toolEntry(tt.output)) {
+				t.Fatalf("input entries changed: %#v", entries)
+			}
+			if got[0].Message.Parts[0].Text != entries[0].Message.Parts[0].Text {
+				t.Fatalf("message text changed: %q", got[0].Message.Parts[0].Text)
+			}
+		})
+	}
+
+	for _, tt := range []struct{ name, output string }{
+		{"Should keep an image link", `{"type":"image","url":"https://example.org/a.png","data":"https://example.org/a.png"}`},
+		{"Should keep the bytes of another media type", `{"data":"` + data + `","mimeType":"audio/wav","note":"image"}`},
+		{"Should keep a file path", `{"file_path":"/tmp/image/shot.png","stdout":"saved an image"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := OmitToolImages(toolEntry(tt.output))
+			if string(got[0].Message.Parts[1].Output) != tt.output {
+				t.Fatalf("filtered output = %s, want %s", got[0].Message.Parts[1].Output, tt.output)
+			}
+		})
+	}
+
+	t.Run("Should leave the input of a stored tool event and a user message unchanged", func(t *testing.T) {
+		t.Parallel()
+		image := `{"data":"` + data + `","mimeType":"image/png"}`
+		got := OmitEventToolImages(
+			acp.EventTypeToolResult, `{"tool_input":`+image+`,"tool_result":{"raw_output":`+image+`}}`,
+		)
+		if want := `{"tool_input":` + image +
+			`,"tool_result":{"raw_output":{"data":"","mimeType":"image/png"}}}`; got != want {
+			t.Fatalf("filtered event = %s, want %s", got, want)
+		}
+		if got := OmitEventToolImages(acp.EventTypeUserMessage, image); got != image {
+			t.Fatalf("user message = %s, want %s", got, image)
+		}
+	})
+}
