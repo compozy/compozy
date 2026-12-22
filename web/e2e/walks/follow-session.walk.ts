@@ -224,7 +224,7 @@ test.describe("Browser steps", () => {
     const steps = reader.locator('[data-slot="browser-step"]');
     const opened = steps.filter({ hasText: "Opened" }).filter({ hasText: report });
     const secret = steps.filter({ hasText: "Opened" }).filter({ hasText: "secret" });
-    // The line says "Took screenshot" when the result of the capture does not name its page.
+    // A line that does not name its page says "Took screenshot". The next steps can still use it.
     const captured = steps.filter({ hasText: /Captured|Took screenshot/ });
     const image = captured.getByRole("button", { name: /^Open the image of/ });
     /** The answer of the agent folds the steps before it. A new page folds them again. */
@@ -264,11 +264,14 @@ test.describe("Browser steps", () => {
     );
     await walk.observe(
       "7 read and capture",
-      "The conversation has one line for the read page and one for the captured page.",
+      "The conversation has one line that names the read page and one that names the captured page.",
       reader,
       async () => {
         await expect(steps.filter({ hasText: "Read" })).toHaveCount(1);
+        await expect(steps.filter({ hasText: "Read" })).toContainText(/Read\s*cart/);
         await expect(captured).toHaveCount(1);
+        await expect(captured).toContainText(/Captured\s*cart/);
+        await expect(captured).toContainText(host);
       }
     );
 
