@@ -41,8 +41,11 @@ export interface BrowserTabStripProps {
   onSelect: (id: string) => void;
   onClose: (ids: string[]) => void;
   onMute: (id: string, muted: boolean) => void;
-  /** `afterId` is the tab before the new place, or "" for the first place of the group. */
-  onMove: (id: string, afterId: string) => Promise<unknown> | void;
+  /**
+   * `afterId` is the tab before the new place, or "" for the first place of the group. Absent
+   * when tabs cannot move.
+   */
+  onMove?: (id: string, afterId: string) => Promise<unknown> | void;
   onToggleGroup: (key: string) => void;
   onNewTab: () => void;
   /** The focused tab closed and no tab is left. */

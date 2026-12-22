@@ -12,7 +12,9 @@ export class BrowserApiError extends Error {
     readonly code: string,
     readonly remediation?: string,
     readonly reason?: BrowserCloseReason,
-    readonly clearResult?: OperationResponse<"browserProfileClear", 200>
+    readonly clearResult?: OperationResponse<"browserProfileClear", 200>,
+    /** How many pages are awake and how many can be, when the limit refused the request. */
+    readonly limit?: { awake?: number; limit: number }
   ) {
     super(message);
     this.name = "BrowserApiError";
@@ -96,7 +98,10 @@ async function failure(response: Response) {
     String(error?.code ?? data?.code ?? "browser_failed"),
     error?.remediation_command,
     error?.reason,
-    error?.clear_result ?? undefined
+    error?.clear_result ?? undefined,
+    typeof error?.limit === "number"
+      ? { awake: error.awake ?? undefined, limit: error.limit }
+      : undefined
   );
 }
 

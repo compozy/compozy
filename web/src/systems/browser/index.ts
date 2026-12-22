@@ -29,6 +29,7 @@ export { usePendingBrowserAnnotations } from "./hooks/use-pending-browser-annota
 export { browserAddress } from "./lib/browser-address";
 export { cachedBrowserTab } from "./lib/query-catalog";
 export { browserLandingTab, nextBrowserTab, orderBrowserTabs } from "./lib/browser-tab-order";
+export { browserWindowHead } from "./lib/browser-window-head";
 export { browserKeys } from "./lib/query-keys";
 export { BROWSER_RECOVERY_INTERVAL_MS, browserQueries } from "./lib/query-options";
 export {

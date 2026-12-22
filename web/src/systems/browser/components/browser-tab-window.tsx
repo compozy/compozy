@@ -1,7 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import type { RefObject } from "react";
-import { Pill, Progress, useTopbarSlot } from "@compozy/ui";
+import { Progress, useTopbarSlot } from "@compozy/ui";
 import { BrowserPageContext, useBrowserPageFocus } from "../hooks/use-browser-page-events";
 import { BrowserDownloads } from "./browser-downloads";
 import { BrowserPagePrompts, ProfileActionDialog } from "./browser-page-prompts";
@@ -36,12 +36,6 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
     view.desktop && view.chrome.canUseDesktop ? tab.tab_id : undefined
   );
   useTopbarSlot({
-    tabLabel: app.windowTitle,
-    status: tab.vault_tainted ? (
-      <Pill>{m.browser_vault_protected({}, { locale })}</Pill>
-    ) : view.remote ? (
-      <Pill form="plain">{m.browser_streamed({}, { locale })}</Pill>
-    ) : undefined,
     toolbar: (
       <BrowserChromeBar
         {...view.chrome}

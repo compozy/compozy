@@ -238,7 +238,7 @@ function TabStripGroupName({
           }
         >
           <span className="max-w-22 truncate @max-[1400px]/tab-strip:max-w-16">{name}</span>
-          {folded && count !== undefined ? <span className="tabular-nums">{count}</span> : null}
+          {folded && count !== undefined ? <span className="tabular-nums"> {count}</span> : null}
           {folded ? mark : null}
         </TooltipTrigger>
         {tooltip ? (

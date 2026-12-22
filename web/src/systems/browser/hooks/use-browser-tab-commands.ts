@@ -150,11 +150,12 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
     reopenTab: async (tabId: string) =>
       restored(client, scope, await browserApi.reopenTab(scope, tabId)),
     reopenLast: (home: BrowserHomeId) => reopenLastBrowserTab(client, scope, home),
-    updateTab: async (tabId: string, update: BrowserTabUpdate) => {
-      const tab = await browserApi.updateTab(scope, tabId, update);
-      writeBrowserTab(client, scope, tab);
+    updateTab: async (tab: BrowserTab, update: BrowserTabUpdate) => {
+      const owner = tabOwner(scope, tab);
+      const updated = await browserApi.updateTab(owner, tab.tab_id, update);
+      writeBrowserTab(client, owner, updated);
       void refreshBrowserCatalog(client, scope);
-      return tab;
+      return updated;
     },
   };
 }

@@ -1,9 +1,6 @@
 import { useState } from "react";
-import {
-  browserTabAfterClose,
-  browserTabLayout,
-  type BrowserPageTab,
-} from "../lib/browser-tab-groups";
+import { browserTabLayout, type BrowserPageTab } from "../lib/browser-tab-groups";
+import { nextBrowserTab } from "../lib/browser-tab-order";
 import type { BrowserTabsFixture } from "./browser-tabs";
 
 /** How long the daemon takes to refuse a close. */
@@ -19,8 +16,8 @@ export function usePreviewTabs(fixture: BrowserTabsFixture) {
   const patch = (id: string, fields: Partial<BrowserPageTab>) =>
     setTabs(current => current.map(tab => (tab.id === id ? { ...tab, ...fields } : tab)));
   const close = (ids: string[]) => {
-    const { order } = browserTabLayout(tabs);
-    setActiveId(browserTabAfterClose(order, activeId, ids));
+    const order = browserTabLayout(tabs).order.map(tab => tab.id);
+    if (activeId && ids.includes(activeId)) setActiveId(nextBrowserTab(order, ids, activeId));
     const gone = tabs.filter(tab => ids.includes(tab.id));
     const stuck = gone.filter(tab => fixture.stuck?.includes(tab.id));
     setTabs(tabs.filter(tab => !ids.includes(tab.id)));
