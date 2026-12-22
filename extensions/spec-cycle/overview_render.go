@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/compozy/compozy/extensions/spec-cycle/overview"
 	"github.com/compozy/compozy/internal/fileutil"
@@ -34,6 +35,8 @@ type overviewStamp struct {
 	Sources map[string]string `json:"sources"`
 }
 
+var overviewPublication sync.Mutex
+
 var overviewStampPattern = regexp.MustCompile(`<meta\s+name="spec-cycle-stamp"\s+content="([^"]*)"`)
 
 func (p *provider) renderOverviewTool(ctx context.Context, req sdk.ToolRequest[overviewInput]) (sdk.ToolResult, error) {
@@ -49,28 +52,34 @@ func (p *provider) renderOverviewTool(ctx context.Context, req sdk.ToolRequest[o
 
 // RenderOverview creates the approval page from the authored summary and source documents.
 func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryReviewed bool) (OverviewResult, error) {
+	overviewPublication.Lock()
+	defer overviewPublication.Unlock()
 	result := OverviewResult{Stale: []string{}, Warnings: []string{}}
+	if err := ctx.Err(); err != nil {
+		return result, fmt.Errorf("start overview: %w", err)
+	}
 	_, dir, err := resolveSpecDirectory(ctx, workspaceRoot, specDir)
 	if err != nil {
-		return result, err
+		return result, fmt.Errorf("resolve overview directory: %w", err)
 	}
-	summary, _, err := fileutil.ReadRegularFile(filepath.Join(dir, "_overview.md"))
+	summary, summaryInfo, err := fileutil.ReadRegularFile(filepath.Join(dir, "_overview.md"))
 	if err != nil {
 		return result, fmt.Errorf("read overview: %w", err)
 	}
-	docs, err := overviewDocuments(dir)
+	docs, mode, err := overviewDocuments(ctx, dir)
 	if err != nil {
-		return result, err
+		return result, fmt.Errorf("load overview sources: %w", err)
 	}
+	mode &= summaryInfo.Mode().Perm()
 	facts, ids := collectOverviewFacts(dir, docs)
 	page, err := parseOverview(summary, docs, facts, ids)
 	if err != nil {
 		return result, err
 	}
 	result.Path = filepath.Join(dir, "_overview.html")
-	stamp, stale, err := prepareOverviewStamp(result.Path, summary, docs, summaryReviewed)
+	stamp, stale, err := prepareOverviewStamp(ctx, result.Path, summary, docs, summaryReviewed)
 	if err != nil {
-		return result, err
+		return result, fmt.Errorf("prepare overview stamp: %w", err)
 	}
 	result.Stale = stale
 	encoded, err := json.Marshal(stamp)
@@ -85,21 +94,20 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 	if _, ok := docs["_tests.md"]; !ok {
 		result.Warnings = append(result.Warnings, "The test document is missing or unreadable")
 	}
-	if err := writeOverviewPage(ctx, result.Path, page); err != nil {
-		return result, err
+	if err := writeOverviewPage(ctx, result.Path, page, mode); err != nil {
+		return result, fmt.Errorf("publish overview: %w", err)
 	}
 	return result, nil
 }
 
-func writeOverviewPage(ctx context.Context, path string, page *overview.Page) error {
+func writeOverviewPage(ctx context.Context, path string, page *overview.Page, mode os.FileMode) error {
 	var output bytes.Buffer
 	if err := overview.Render(&output, panelCatalog(), page); err != nil {
 		return fmt.Errorf("render overview: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("publish overview canceled: %w", err)
 	}
-	mode := os.FileMode(0o644)
 	if info, statErr := os.Lstat(path); statErr == nil {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("overview output must be a regular file")
@@ -139,13 +147,22 @@ func appendOverviewHashes(stamp overviewStamp) []string {
 	return hashes
 }
 
-func prepareOverviewStamp(path string, summary []byte, docs map[string][]byte, summaryReviewed bool) (
+func prepareOverviewStamp(
+	ctx context.Context,
+	path string,
+	summary []byte,
+	docs map[string][]byte,
+	summaryReviewed bool,
+) (
 	overviewStamp, []string, error,
 ) {
 	stale := []string{}
 	stamp := overviewStamp{Summary: overviewHash(summary), Sources: make(map[string]string)}
 	for name, data := range docs {
 		stamp.Sources[name] = overviewHash(data)
+	}
+	if err := ctx.Err(); err != nil {
+		return stamp, nil, fmt.Errorf("read previous overview: %w", err)
 	}
 	oldData, oldInfo, readErr := fileutil.ReadRegularFile(path)
 	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {

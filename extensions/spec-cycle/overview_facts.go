@@ -1,9 +1,11 @@
 package speccycle
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -58,6 +60,9 @@ func overviewIDs(text string) map[string]bool {
 		ids[id] = true
 	}
 	for _, match := range overviewIDRange.FindAllStringSubmatch(text, -1) {
+		if len(match[2]) > 19 || len(match[4]) > 19 {
+			continue
+		}
 		first, err1 := strconv.Atoi(match[2])
 		last, err2 := strconv.Atoi(match[4])
 		if err1 != nil || err2 != nil || match[1] != match[3] || last < first || last-first > 10000 {
@@ -86,27 +91,37 @@ func overviewTestCount(ids map[string]bool) overview.TestCount {
 	return count
 }
 
-func overviewDocuments(dir string) (map[string][]byte, error) {
-	names := []string{"_spec.md", "_user_stories.md", "_tests.md", "_slices.md", "_dx.md", "_uiux.md"}
-	adrs, err := filepath.Glob(filepath.Join(dir, "adrs", "*.md"))
-	if err != nil {
-		return nil, err
+func overviewDocuments(ctx context.Context, dir string) (map[string][]byte, os.FileMode, error) {
+	mode := os.FileMode(0o644)
+	if err := ctx.Err(); err != nil {
+		return nil, mode, fmt.Errorf("read source documents: %w", err)
 	}
-	for _, path := range adrs {
-		names = append(names, filepath.Join("adrs", filepath.Base(path)))
+	names := []string{"_spec.md", "_user_stories.md", "_tests.md", "_slices.md", "_dx.md", "_uiux.md"}
+	adrs, err := os.ReadDir(filepath.Join(dir, "adrs"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, mode, fmt.Errorf("list ADR documents: %w", err)
+	}
+	for _, entry := range adrs {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
+			names = append(names, filepath.Join("adrs", entry.Name()))
+		}
 	}
 	docs := make(map[string][]byte)
 	for _, name := range names {
-		data, _, err := fileutil.ReadRegularFile(filepath.Join(dir, name))
+		if err := ctx.Err(); err != nil {
+			return nil, mode, fmt.Errorf("read source %s: %w", name, err)
+		}
+		data, info, err := fileutil.ReadRegularFile(filepath.Join(dir, name))
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) || (name == "_tests.md" && errors.Is(err, fs.ErrPermission)) {
 				continue
 			}
-			return nil, fmt.Errorf("read source %s: %w", name, err)
+			return nil, mode, fmt.Errorf("read source %s: %w", name, err)
 		}
+		mode &= info.Mode().Perm()
 		docs[filepath.ToSlash(name)] = data
 	}
-	return docs, nil
+	return docs, mode, nil
 }
 
 func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, map[string]bool) {

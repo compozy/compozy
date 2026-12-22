@@ -41,10 +41,15 @@ func generate(check bool) error {
 			return fmt.Errorf("tool %q has no display title", tool.Handler)
 		}
 		tools[tool.Handler] = map[string]any{
-			"description": tool.Description, "display_title": title, "handler": tool.Handler,
-			"read_only": tool.ReadOnly, "risk": tool.Risk, "concurrency_safe": true, "visibility": "model",
-			"input_schema": tool.InputSchema,
-			"backend":      map[string]any{"kind": "extension_host", "handler": tool.Handler},
+			"description":      tool.Description,
+			"display_title":    title,
+			"handler":          tool.Handler,
+			"read_only":        tool.ReadOnly,
+			"risk":             tool.Risk,
+			"concurrency_safe": tool.Handler != "render_overview",
+			"visibility":       "model",
+			"input_schema":     tool.InputSchema,
+			"backend":          map[string]any{"kind": "extension_host", "handler": tool.Handler},
 		}
 	}
 	manifest := map[string]any{

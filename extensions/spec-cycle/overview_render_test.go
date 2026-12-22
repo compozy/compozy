@@ -6,9 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 func overviewFixture(t *testing.T) string {
@@ -41,6 +45,64 @@ func overviewFixture(t *testing.T) string {
 // This suite owns validation, source facts, and atomic publication of the approval page.
 func TestOverviewGeneration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should publish complete pages during concurrent calls", func(t *testing.T) {
+		t.Parallel()
+		dir := overviewFixture(t)
+		results := make(chan error, 4)
+		for range 4 {
+			go func() {
+				_, err := RenderOverview(t.Context(), dir, dir, false)
+				results <- err
+			}()
+		}
+		for range 4 {
+			if err := <-results; err != nil {
+				t.Error(err)
+			}
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "_overview.html"))
+		if err != nil || !strings.Contains(string(data), "</html>") {
+			t.Fatalf("publication error = %v", err)
+		}
+	})
+	t.Run("Should intersect every source permission on first publication", func(t *testing.T) {
+		t.Parallel()
+		for _, restricted := range []string{
+			"_overview.md", "_spec.md", "_user_stories.md", "_tests.md", "_slices.md", "_dx.md", "_uiux.md",
+			"adrs/ADR-001.md",
+		} {
+			dir := overviewFixture(t)
+			for _, optional := range []string{"_dx.md", "_uiux.md"} {
+				if err := os.WriteFile(filepath.Join(dir, optional), []byte("# Details"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			docs, _, err := overviewDocuments(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			docs["_overview.md"] = nil
+			for name := range docs {
+				if err := os.Chmod(filepath.Join(dir, name), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chmod(filepath.Join(dir, restricted), 0o640); err != nil {
+				t.Fatal(err)
+			}
+			result, err := RenderOverview(t.Context(), dir, dir, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(result.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
+				t.Fatalf("source %s: mode = %o", restricted, info.Mode().Perm())
+			}
+		}
+	})
 	t.Run("Should exclude withdrawn cases but retain reference IDs", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
@@ -102,7 +164,7 @@ func TestOverviewGeneration(t *testing.T) {
 	t.Run("Should retain empty delivery and decisions components", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
-		docs, err := overviewDocuments(dir)
+		docs, _, err := overviewDocuments(t.Context(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -154,7 +216,7 @@ func TestOverviewGeneration(t *testing.T) {
 	t.Run("Should derive facts and preserve unexplained slices and decisions", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
-		docs, err := overviewDocuments(dir)
+		docs, _, err := overviewDocuments(t.Context(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,7 +260,7 @@ func TestOverviewGeneration(t *testing.T) {
 			t.Fatal("unmapped tests cannot establish zero tests")
 		}
 	})
-	t.Run("Should create a readable project document and preserve an existing mode", func(t *testing.T) {
+	t.Run("Should restrict a new page to its sources and preserve an existing mode", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
 		result, err := RenderOverview(context.Background(), dir, dir, false)
@@ -209,7 +271,7 @@ func TestOverviewGeneration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Mode().Perm() != 0o644 {
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Fatalf("mode = %o", info.Mode().Perm())
 		}
 		if err := os.Chmod(result.Path, 0o640); err != nil {
@@ -222,7 +284,7 @@ func TestOverviewGeneration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Mode().Perm() != 0o640 {
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
 			t.Fatalf("mode = %o", info.Mode().Perm())
 		}
 	})
@@ -269,8 +331,8 @@ func TestOverviewGeneration(t *testing.T) {
 		if err := os.Symlink(target, source); err != nil {
 			t.Skipf("symlink unavailable: %v", err)
 		}
-		if _, err := RenderOverview(context.Background(), dir, dir, false); err == nil {
-			t.Fatal("source symlink accepted")
+		if _, err := RenderOverview(context.Background(), dir, dir, false); !errors.Is(err, fileutil.ErrSymlink) {
+			t.Fatalf("source symlink error = %v", err)
 		}
 		fifoDir := overviewFixture(t)
 		mkfifo, err := exec.LookPath("mkfifo")
@@ -281,8 +343,16 @@ func TestOverviewGeneration(t *testing.T) {
 			CombinedOutput(); err != nil {
 			t.Fatalf("mkfifo: %s: %v", output, err)
 		}
-		if _, err := RenderOverview(context.Background(), fifoDir, fifoDir, false); err == nil {
-			t.Fatal("FIFO output accepted")
+		if _, err := RenderOverview(
+			context.Background(),
+			fifoDir,
+			fifoDir,
+			false,
+		); !errors.Is(
+			err,
+			fileutil.ErrNotRegular,
+		) {
+			t.Fatalf("FIFO output error = %v", err)
 		}
 	})
 	t.Run("Should not infer zero for an explicitly unknown test cell", func(t *testing.T) {
