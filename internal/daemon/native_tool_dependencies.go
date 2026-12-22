@@ -87,6 +87,7 @@ type daemonNativeToolsDeps struct {
 	WorkspaceResolver       workspacepkg.RuntimeResolver
 	ModelCatalog            core.ModelCatalogService
 	ProviderUsage           core.ProviderUsageService
+	ProviderAdapters        core.ProviderAdapterService
 	MarketplaceCatalog      core.MarketplaceCatalogService
 	Settings                func() core.SettingsService
 

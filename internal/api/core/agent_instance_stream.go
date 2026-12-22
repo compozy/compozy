@@ -23,14 +23,14 @@ func (h *BaseHandlers) writeInstanceCatalogEvent(
 	}
 	id := event.InstanceID
 	if id == "" && event.SessionID != "" && api.Authority.Callers != nil {
-		caller, err := api.Authority.Callers.InstanceCaller(c.Request.Context(), event.SessionID)
+		originID, err := api.Authority.Callers.OriginatingInstanceID(c.Request.Context(), event.SessionID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		id = caller.InstanceID
+		id = originID
 	}
 	if id == "" {
 		return nil

@@ -21,7 +21,7 @@ func (m *Manager) discardPromptEventAfterStop(
 }
 
 func (m *Manager) discardStoppedPromptEvent(ctx context.Context, session *Session, turnID, eventType string) bool {
-	if session.Info().State != StateStopped {
+	if session.currentState() != StateStopped {
 		return false
 	}
 	markerCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)

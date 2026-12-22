@@ -18,6 +18,10 @@ func (r callerReaderStub) InstanceCaller(context.Context, string) (Caller, error
 	return r.caller, nil
 }
 
+func (r callerReaderStub) OriginatingInstanceID(context.Context, string) (string, error) {
+	return r.caller.InstanceID, nil
+}
+
 func TestInstanceAuthority(t *testing.T) {
 	for _, tc := range []struct {
 		name, verb, reason, callerInstance string

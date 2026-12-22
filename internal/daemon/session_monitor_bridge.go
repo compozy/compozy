@@ -219,7 +219,23 @@ func (o monitorSessionOwners) Resume(ctx context.Context, sessionID, binding str
 	return err
 }
 
+// ScheduleOwners lets the session manager resume independent owners together after a restart.
+func (o monitorSessionOwners) ScheduleOwners(
+	ctx context.Context, sessionIDs []string, resume func(context.Context, string),
+) {
+	if manager, ok := o.sessions().(interface {
+		ScheduleMonitorOwners(context.Context, []string, func(context.Context, string))
+	}); ok {
+		manager.ScheduleMonitorOwners(ctx, sessionIDs, resume)
+		return
+	}
+	for _, sessionID := range sessionIDs {
+		resume(ctx, sessionID)
+	}
+}
+
 var _ sessionLifecycleObserver = monitorLifecycleObserver{}
+var _ monitorpkg.OwnerScheduler = monitorSessionOwners{}
 
 // monitorTerminalWatcher resolves a terminal in the monitor owner's profile and
 // waits on it through the same Wait path compozy__terminal_wait uses.

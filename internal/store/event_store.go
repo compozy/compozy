@@ -30,6 +30,15 @@ type EventReadCloser interface {
 	EventCloser
 }
 
+// EventWindowReader reads the events that one session recorded in a time window.
+type EventWindowReader interface {
+	Query(ctx context.Context, query EventQuery) ([]SessionEvent, error)
+	// EventWindowSequences returns zero bounds when no event of the kind is in [since, until).
+	EventWindowSequences(
+		ctx context.Context, kind string, since, until time.Time,
+	) (first, last int64, err error)
+}
+
 // EventMetadata is the content-excluded projection of a durable session event.
 type EventMetadata struct {
 	ID        string

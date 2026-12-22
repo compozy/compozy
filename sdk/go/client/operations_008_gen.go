@@ -436,11 +436,7 @@ func (c *Client) CheckComputerMoveTarget(ctx context.Context, body CheckTargetRe
 	return &out, nil
 }
 
-// CheckSessionMCPParams carries the path, query, and header parameters.
-type CheckSessionMCPParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Name        string  `url:"name"`
-	Owner       *string `url:"owner"`
-	Profile     *string `url:"profile"`
+// CheckProviderAdapterParams carries the path, query, and header parameters.
+type CheckProviderAdapterParams struct {
+	ProviderID string `url:"provider_id"`
 }

@@ -45,6 +45,7 @@ describe("settings openapi contract", () => {
       | "observability"
       | "hooks-extensions"
       | "provider-usage"
+      | "provider-adapters"
     >();
     expectTypeOf<GetSettingsGeneralResponse["scope"]>().toEqualTypeOf<"user">();
     expectTypeOf<GetSettingsGeneralResponse["available_scopes"][number]>().toEqualTypeOf<"user">();

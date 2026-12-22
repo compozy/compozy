@@ -21,11 +21,11 @@ type forgeDiscoveryRuntime interface {
 }
 
 func (a sessionPullRequestAdapter) candidateRepository(ctx context.Context, workspaceID string) (string, error) {
-	ws, err := a.resolver.ResolveWorktreeWorkspace(ctx, workspaceID, "")
+	root, err := a.workspaceRoot(ctx, workspaceID)
 	if err != nil {
 		return "", err
 	}
-	return a.linkRepository(ctx, workspaceID, ws.Root)
+	return a.linkRepository(ctx, workspaceID, root)
 }
 
 func (a sessionPullRequestAdapter) WorkPR(
@@ -94,7 +94,7 @@ func (a sessionPullRequestAdapter) WorkCandidates(
 		}
 	}
 	// Enumerate local refs once; substring filtering must cross branch path separators.
-	ws, err := a.resolver.ResolveWorktreeWorkspace(ctx, workspaceID, "")
+	root, err := a.workspaceRoot(ctx, workspaceID)
 	if err != nil {
 		return result, err
 	}
@@ -104,7 +104,7 @@ func (a sessionPullRequestAdapter) WorkCandidates(
 	runner := a.runner
 	output, _, err := runner.Run(
 		ctx,
-		ws.Root,
+		root,
 		"for-each-ref",
 		"--format=%(refname:short)",
 		"refs/heads/",

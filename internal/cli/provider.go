@@ -98,6 +98,7 @@ func newProviderCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newProviderListCommand(deps))
 	cmd.AddCommand(newProviderModelsCommand(deps))
 	cmd.AddCommand(newProviderUsageCommand(deps))
+	cmd.AddCommand(newProviderAdapterCommand(deps))
 	return cmd
 }
 

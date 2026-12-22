@@ -329,6 +329,69 @@ func TestSessionActivateCanPreserveRecoveredStopClassification(t *testing.T) {
 	}
 }
 
+func TestSessionIdentityInfoMatchesInfo(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	lineage := &store.SessionLineage{
+		ParentSessionID: " parent ", RootSessionID: "root", SpawnRole: "worker", Kind: store.LineageKindSide,
+		PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"compozy__session_list"}},
+	}
+	for _, tc := range []struct {
+		name    string
+		session *Session
+	}{
+		{name: "Should keep the hook and catalog identity of a child session", session: &Session{
+			ID: "child", ProfileID: "profile", Name: "Child", AgentName: "coder", WorkspaceID: "ws",
+			Workspace: "/workspace", WorktreeID: "wt", Type: SessionTypeSpawned, Lineage: lineage, State: StateActive,
+			ACPSessionID: "acp", SoulSnapshotID: "soul", SoulDigest: "digest", CreatedAt: now, UpdatedAt: now,
+			Provider: "cursor", Model: "model", ReasoningEffort: "high", Speed: speedpkg.SpeedFast,
+			ACPOptions: []acp.SessionConfigOptionSelection{{ID: "mode", ValueID: "plan"}}, RuntimeSelectionRevision: 3,
+		}},
+		{name: "Should report the degraded permissions and the observed runtime of a live process", session: &Session{
+			ID: "live", WorkspaceID: "ws", State: StateActive, Provider: "claude", Model: "model",
+			ReasoningEffort: "max", Speed: speedpkg.SpeedFast, EffectivePermissions: "auto",
+			process: NewAgentProcess(AgentProcessOptions{Caps: acp.Caps{
+				PermissionModeDegraded: true,
+				SpeedResolution: &speedpkg.Resolution{
+					Requested: speedpkg.SpeedFast, Status: speedpkg.ResolutionRejected,
+				},
+				ConfigOptions: []acp.SessionConfigOption{
+					{ID: "effort", Kind: acp.SessionConfigOptionKindSelect, CurrentValueID: "low"},
+				},
+			}}),
+		}},
+		{name: "Should keep the hook and catalog identity of a root session", session: &Session{
+			ID: "root", WorkspaceID: "ws", State: StateStopped,
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			full, identity := tc.session.Info(), tc.session.IdentityInfo()
+			gotHook, wantHook := hookSessionContextFromInfo(identity), hookSessionContextFromInfo(full)
+			if !reflect.DeepEqual(gotHook, wantHook) {
+				t.Fatalf("identity hook context = %#v, want %#v", gotHook, wantHook)
+			}
+			got := sessionCatalogEventFromInfo(CatalogEventUpserted, identity)
+			if want := sessionCatalogEventFromInfo(CatalogEventUpserted, full); !reflect.DeepEqual(got, want) {
+				t.Fatalf("identity catalog event = %#v, want %#v", got, want)
+			}
+			if identity.Provider != full.Provider || identity.Model != full.Model ||
+				identity.EffectivePermissions != full.EffectivePermissions ||
+				identity.RuntimeSelectionRevision != full.RuntimeSelectionRevision {
+				t.Fatalf("identity runtime = %#v, want the runtime of %#v", identity, full)
+			}
+			gotRuntime, wantRuntime := tc.session.promptRuntimeForEventTurn(""), full.EffectiveRuntime()
+			if !reflect.DeepEqual(gotRuntime, wantRuntime) {
+				t.Fatalf("event runtime = %#v, want %#v", gotRuntime, wantRuntime)
+			}
+		})
+	}
+	if len(lineage.PermissionPolicy.Tools) != 1 {
+		t.Fatal("identity read changed the lineage of the session")
+	}
+}
+
 func TestSessionInfoAndMetaIncludeStopFields(t *testing.T) {
 	t.Run("Should include stop fields in info and metadata", func(t *testing.T) {
 		t.Parallel()

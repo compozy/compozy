@@ -23,5 +23,5 @@ const (
 )
 
 func authoredContextOperations() []OperationSpec {
-	return cloneOperationSpecs(authoredContextOperationRegistry)
+	return cloneOperationSpecs(authoredContextOperationRegistry())
 }

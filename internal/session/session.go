@@ -208,7 +208,8 @@ type Session struct {
 	persistMu               sync.Mutex
 	commandsWriteFailed     bool                    // Protected by mu. Retries command persistence after any write error.
 	commandsHandler         func(*acp.AgentProcess) // Protected by mu.
-	commandsApplyState      atomic.Uint32           // Bit 0 owns the task; bit 1 requests another snapshot.
+	commandsView            atomic.Pointer[advertisedCommandsView]
+	commandsApplyState      atomic.Uint32 // Bit 0 owns the task; bit 1 requests another snapshot.
 	// runtimeApplySlot serializes live runtime reconfiguration with prompt runtime admission;
 	// a channel so a canceled waiter can leave. Order: slot before persistMu and mu. Protected by mu.
 	runtimeApplySlot           chan struct{}
@@ -493,8 +494,4 @@ func (s *Session) rollbackActivation(now time.Time) {
 	if !now.IsZero() {
 		s.UpdatedAt = now
 	}
-}
-
-func (s *Session) observeRuntimeActivity(activity store.SessionActivityMeta, now time.Time) (string, string) {
-	return s.observeRuntimeActivityState(activity, now, true)
 }

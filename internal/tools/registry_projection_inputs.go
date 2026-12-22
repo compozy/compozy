@@ -183,10 +183,14 @@ func (r *RuntimeRegistry) readExternalProviderInputs(
 			availability[d.ID] = value
 		}
 	}
+	listing, err := r.validatedListings.fingerprint(key, descriptors)
+	if err != nil {
+		return externalProviderInputs{}, err
+	}
 	encoded, err := json.Marshal(struct {
-		Descriptors  []Descriptor
+		Descriptors  string
 		Availability map[ToolID]Availability
-	}{descriptors, availability})
+	}{listing, availability})
 	if err != nil {
 		return externalProviderInputs{}, err
 	}

@@ -9,6 +9,28 @@ import (
 	"strings"
 )
 
+// DeleteAutomationTrigger Delete one automation trigger
+func (c *Client) DeleteAutomationTrigger(ctx context.Context, params DeleteAutomationTriggerParams) error {
+	path := "/api/automation/triggers/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
+}
+
+// DeleteExtensionSecretParams carries the path, query, and header parameters.
+type DeleteExtensionSecretParams struct {
+	Name      string  `url:"name"`
+	EnvName   string  `url:"env_name"`
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+}
+
 // DeleteExtensionSecret Remove one extension environment secret binding
 func (c *Client) DeleteExtensionSecret(ctx context.Context, params DeleteExtensionSecretParams) error {
 	path := "/api/extensions/{name}/secrets/{env_name}"
@@ -423,22 +445,4 @@ func (c *Client) DeleteWindowManagerLayoutProfile(ctx context.Context, params De
 		path += "?" + query.Encode()
 	}
 	return c.doContent(ctx, "DELETE", path, nil, body, nil, "", "")
-}
-
-// DeleteWorkspaceParams carries the path, query, and header parameters.
-type DeleteWorkspaceParams struct {
-	ID string `url:"id"`
-}
-
-// DeleteWorkspace Delete a registered workspace
-func (c *Client) DeleteWorkspace(ctx context.Context, params DeleteWorkspaceParams) error {
-	path := "/api/workspaces/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteWorkspaceFolderParams carries the path, query, and header parameters.
-type DeleteWorkspaceFolderParams struct {
-	FolderID string  `url:"folder_id"`
-	Profile  *string `url:"profile"`
 }

@@ -71,6 +71,8 @@ type ProviderSummaryPayload struct {
 	// Enabled reports providers.<name>.enabled; disabled providers stay listed (inventory surface).
 	Enabled    bool                      `json:"enabled"`
 	AuthStatus ProviderAuthStatusPayload `json:"auth_status"`
+	// Adapter is absent for a provider whose command CompozyOS does not install itself.
+	Adapter *ProviderAdapterPayload `json:"adapter,omitempty"`
 }
 
 // ProviderAuthStatusPayload is the shared provider-auth readiness payload.

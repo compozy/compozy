@@ -57,6 +57,7 @@ numeric suffixes such as `repo-2` when another workspace already has the same na
 On HTTP or UDS, use `GET /api/workspaces/{id}?registration_only=true` to read the registration.
 The response contains a `workspace` object with the ID, root directory, and registration fields.
 Omit the query parameter to include sessions for the selected profile, agents, skills, and configured providers.
+Use `include_sessions=false` to read the same detail without the sessions.
 
 ## Typical `.compozy/` Layout
 

@@ -31,7 +31,7 @@ func (p *Provider) SearchPRs(ctx context.Context, request c.ForgePRSearchRequest
 	if !ok {
 		return result, errors.New("unsupported repository")
 	}
-	credential, err := p.credentials.resolve(ctx)
+	credential, err := p.sharedCredential(ctx)
 	if err != nil {
 		return result, err
 	}
@@ -123,7 +123,7 @@ func (p *Provider) ReadPR(ctx context.Context, request c.ForgePRReadRequest) (c.
 	if !ok || request.Number < 1 {
 		return c.ForgePRCandidate{}, errors.New("invalid pull request")
 	}
-	credential, err := p.credentials.resolve(ctx)
+	credential, err := p.sharedCredential(ctx)
 	if err != nil {
 		return c.ForgePRCandidate{}, err
 	}

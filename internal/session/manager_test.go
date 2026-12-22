@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -2237,6 +2238,64 @@ func TestManagerProcessActivity(t *testing.T) {
 		delete(manager.sessions, "target")
 		if live, busy := manager.ProcessActivity(); live || busy {
 			t.Fatalf("empty manager demand = %v, %v", live, busy)
+		}
+	})
+}
+
+// Invariant: process attribution sees the same owner fields as the session list, without the read model.
+// Owner: session manager; canonical manager suite.
+func TestManagerProcessOwners(t *testing.T) {
+	t.Parallel()
+	startedAt := benchmarkSessionTime
+	target := &Session{
+		ID: "live", WorkspaceID: "ws", ProfileID: "profile", Name: "Live", State: StateActive,
+		RuntimeStatus: RuntimeStatusReconfiguring,
+		process:       &AgentProcess{KernelToken: "kernel"},
+		Liveness: &store.SessionLivenessMeta{
+			SubprocessPID: 42, SubprocessStartedAt: &startedAt,
+			Activity: &store.SessionActivityMeta{CurrentTool: "shell"},
+		},
+	}
+	manager := &Manager{sessions: map[string]*Session{"live": target, "bare": {ID: "bare", State: StateStopping}}}
+	manager.startLifecycle.runs = map[string]*sessionStartRun{"live": {}}
+
+	t.Run("Should match the listed sessions", func(t *testing.T) {
+		t.Parallel()
+		owners, err := manager.ProcessOwners(t.Context())
+		if err != nil {
+			t.Fatalf("ProcessOwners() error = %v", err)
+		}
+		listed := make(map[string]ProcessOwner)
+		for _, info := range manager.List() {
+			owner := ProcessOwner{
+				ID: info.ID, WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID, Name: info.Name,
+				State: info.State, RuntimeStatus: info.RuntimeStatus, LeaderKernelToken: info.LeaderKernelToken,
+			}
+			if info.Liveness != nil {
+				owner.LeaderPID = info.Liveness.SubprocessPID
+				owner.LeaderStartedAt = *info.Liveness.SubprocessStartedAt
+				owner.ToolBusy = info.Liveness.Activity.CurrentTool != ""
+			}
+			listed[info.ID] = owner
+		}
+		got := make(map[string]ProcessOwner, len(owners))
+		for _, owner := range owners {
+			got[owner.ID] = owner
+		}
+		if len(got) != 2 || !maps.Equal(got, listed) {
+			t.Fatalf("ProcessOwners() = %+v, want %+v", got, listed)
+		}
+		if got["live"].State != StateStarting {
+			t.Fatalf("starting session state = %q, want %q", got["live"].State, StateStarting)
+		}
+	})
+	t.Run("Should leave stored sessions to the stored read", func(t *testing.T) {
+		t.Parallel()
+		if owner, ok := manager.LiveProcessOwner("live"); !ok || owner.LeaderPID != 42 {
+			t.Fatalf("LiveProcessOwner(live) = %+v, %v", owner, ok)
+		}
+		if _, ok := manager.LiveProcessOwner("stored"); ok {
+			t.Fatal("LiveProcessOwner(stored) = true, want false")
 		}
 	})
 }

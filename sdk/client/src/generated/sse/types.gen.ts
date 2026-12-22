@@ -1719,6 +1719,10 @@ export type StreamAccountData = {
      * Last account event ID in this auth generation
      */
     after_sequence?: string;
+    /**
+     * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
+     */
+    last_event_id?: string;
   };
   url: "/api/account/stream";
 };
@@ -1999,6 +2003,10 @@ export type StreamComputersData = {
      * Resume from a computer event sequence
      */
     after_sequence?: string;
+    /**
+     * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
+     */
+    last_event_id?: string;
   };
   url: "/api/computers/stream";
 };

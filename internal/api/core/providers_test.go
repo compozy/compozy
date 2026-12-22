@@ -1000,3 +1000,119 @@ type providerAuthRecoverySessions struct {
 func (s *providerAuthRecoverySessions) ProviderAuthenticationReady(profile, provider, fingerprint string) bool {
 	return s.ready(profile, provider, fingerprint)
 }
+
+type stubProviderAdapters struct {
+	payload *contract.ProviderAdapterPayload
+	err     error
+	calls   []string
+}
+
+func (s *stubProviderAdapters) ProviderAdapter(provider compozyconfig.ProviderConfig) *contract.ProviderAdapterPayload {
+	if provider.Command != "provider-cli acp" {
+		return nil
+	}
+	return s.payload
+}
+
+func (s *stubProviderAdapters) record(action string) error {
+	s.calls = append(s.calls, action)
+	return s.err
+}
+
+func (s *stubProviderAdapters) CheckProviderAdapter(context.Context, compozyconfig.ProviderConfig) error {
+	return s.record("check")
+}
+
+func (s *stubProviderAdapters) UpdateProviderAdapter(compozyconfig.ProviderConfig) error {
+	return s.record("update")
+}
+
+func (s *stubProviderAdapters) RollbackProviderAdapter(compozyconfig.ProviderConfig) error {
+	return s.record("rollback")
+}
+
+func TestProviderAdapterHandlers(t *testing.T) {
+	t.Parallel()
+	newRouter := func(t *testing.T, adapters ProviderAdapterService) func(method, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		handlers := NewBaseHandlers(&BaseHandlerConfig{
+			Config:           providerAuthTestConfig(t),
+			ProviderAdapters: adapters,
+			ProviderAuthCommandResolver: func(_ context.Context, command string, _ []string, _ string) (string, error) {
+				return "/test/bin/" + command, nil
+			},
+		})
+		router := gin.New()
+		router.GET("/providers/:provider_id", handlers.GetProvider)
+		router.POST("/providers/:provider_id/adapter/check", handlers.CheckProviderAdapter)
+		router.POST("/providers/:provider_id/adapter/update", handlers.UpdateProviderAdapter)
+		router.POST("/providers/:provider_id/adapter/rollback", handlers.RollbackProviderAdapter)
+		return func(method, path string) *httptest.ResponseRecorder {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), method, path, http.NoBody))
+			return response
+		}
+	}
+	installed := &contract.ProviderAdapterPayload{
+		Package: "adapter", State: contract.ProviderAdapterStateInstalling, BaselineVersion: "1.0.0",
+	}
+
+	t.Run("Should run each action and return the adapter after it", func(t *testing.T) {
+		t.Parallel()
+		adapters := &stubProviderAdapters{payload: installed}
+		call := newRouter(t, adapters)
+		for _, tc := range []struct {
+			action string
+			status int
+		}{{"check", http.StatusOK}, {"update", http.StatusAccepted}, {"rollback", http.StatusOK}} {
+			response := call(http.MethodPost, "/providers/native/adapter/"+tc.action)
+			var body contract.ProviderAdapterResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != tc.status || body.Provider != "native" || body.Adapter != *installed {
+				t.Fatalf("%s = %d %s", tc.action, response.Code, response.Body.String())
+			}
+		}
+		if !slices.Equal(adapters.calls, []string{"check", "update", "rollback"}) {
+			t.Fatalf("calls = %v", adapters.calls)
+		}
+	})
+
+	t.Run("Should show the adapter only on a managed provider", func(t *testing.T) {
+		t.Parallel()
+		call := newRouter(t, &stubProviderAdapters{payload: installed})
+		for name, want := range map[string]bool{"native": true, "public": false} {
+			response := call(http.MethodGet, "/providers/"+name)
+			var body contract.ProviderSummaryPayload
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != http.StatusOK || (body.Adapter != nil) != want {
+				t.Fatalf("GET %s = %d %s", name, response.Code, response.Body.String())
+			}
+		}
+	})
+
+	t.Run("Should map each failure to its status", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			provider string
+			err      error
+			status   int
+			called   bool
+		}{
+			{"native", ErrProviderAdapterConflict, http.StatusConflict, true},
+			{"native", ErrProviderAdapterRegistry, http.StatusBadGateway, true},
+			{"native", errors.New("disk full"), http.StatusInternalServerError, true},
+			{"public", nil, http.StatusConflict, false},
+			{"missing", nil, http.StatusNotFound, false},
+		} {
+			adapters := &stubProviderAdapters{payload: installed, err: tc.err}
+			response := newRouter(t, adapters)(http.MethodPost, "/providers/"+tc.provider+"/adapter/check")
+			if response.Code != tc.status || (len(adapters.calls) > 0) != tc.called {
+				t.Fatalf("%s with %v = %d %s", tc.provider, tc.err, response.Code, response.Body.String())
+			}
+		}
+	})
+}

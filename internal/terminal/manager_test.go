@@ -4075,8 +4075,12 @@ func TestManagerExecShapesAndOutputContract(t *testing.T) {
 				rows := append([]CommandRow(nil), journal.rows...)
 				journal.mu.Unlock()
 				if len(rows) == 1 {
-					if rows[0].TerminalID == nil || *rows[0].TerminalID != *result.TerminalID {
+					if rows[0].TerminalID == nil || *rows[0].TerminalID != *result.TerminalID ||
+						RenderOutputSegments(rows[0].OutputTail) != "one\ntwo\nthree\n" {
 						t.Fatalf("yielded journal rows = %#v", rows)
+					}
+					if retained, _, _ := handle.(*session).capturedOutput(); len(retained) != 0 {
+						t.Fatalf("published exec retains %d captured bytes after its journal row", len(retained))
 					}
 					break
 				}
@@ -4453,6 +4457,34 @@ func TestCommandClassificationAndOutputShaping(t *testing.T) {
 		if !bytes.Equal(captured[:execCaptureLimit/2], bytes.Repeat([]byte("h"), execCaptureLimit/2)) ||
 			!bytes.Equal(captured[execCaptureLimit/2:], bytes.Repeat([]byte("t"), execCaptureLimit/2)) {
 			t.Fatal("capture did not preserve the exact head and tail")
+		}
+	})
+
+	t.Run("Should keep the exact tail across chunked writes after truncation", func(t *testing.T) {
+		t.Parallel()
+		item := &session{captureOutput: true}
+		var written []byte
+		next := byte(0)
+		for _, size := range []int{execCaptureLimit - 1, 8, 8191, execCaptureLimit / 2, 1, execCaptureLimit, 4093} {
+			chunk := make([]byte, size)
+			for index := range chunk {
+				chunk[index] = next
+				next = next*31 + 7
+			}
+			next++
+			written = append(written, chunk...)
+			item.appendCaptureLocked(chunk)
+			captured, truncated, total := item.capturedOutput()
+			if total != int64(len(written)) || truncated != (len(written) > execCaptureLimit) {
+				t.Fatalf("after %d bytes: truncated/total = %t/%d", len(written), truncated, total)
+			}
+			want := written
+			if truncated {
+				want = slices.Concat(written[:execCaptureHead], written[len(written)-execCaptureTail:])
+			}
+			if !bytes.Equal(captured, want) {
+				t.Fatalf("after %d bytes: capture lost the exact head and tail", len(written))
+			}
 		}
 	})
 }

@@ -35,6 +35,7 @@
         "**/.output/**",
         "extensions/open-design/lint.gen.mjs",
         "internal/api/mcpoauthpage/assets/**",
+        "internal/acpadapter/baselines/**",
         ".compozy/tasks/**",
         "docs/**",
         "packages/launch-video/.agents/**",

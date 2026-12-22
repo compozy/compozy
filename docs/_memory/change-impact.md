@@ -1,3 +1,20 @@
+## Managed ACP adapters (#2408) — 2026-12-21
+
+- **User state (SD-013, L-040).** No SQLite migration. `$COMPOZY_HOME/tools/acp` is new and can be rebuilt.
+  A home without it installs the baseline at the first start. An older release ignores the directory.
+- **Public surfaces.** Additive only. Provider reads have an optional `adapter`. HTTP and UDS add
+  `POST /api/providers/{provider_id}/adapter/{check|update|rollback}` and `/api/settings/provider-adapters`.
+  The CLI adds `compozy provider adapter status|check|update|rollback`.
+- **Native tools.** `compozy__provider_adapter_status` reads. `compozy__provider_adapter_manage` is mutating and open world.
+  Both are in the toolset `compozy__provider_adapters`.
+- **Extensibility, hooks and config.** `provider_adapters.auto_update` is global and live. Hooks and extension permissions do not change.
+  Custom commands keep their bytes, environment, and `npx` behavior.
+- **Isolation.** The install is shared by all profiles and workspaces of one home. It has no credential, project path, or account data.
+  The adapter process keeps the environment, home, and working directory of its session.
+- **Web and docs.** Settings → Providers shows the adapter and the switch. Both site locales, the CLI reference, and the official skill
+  (`native-tools.md`, `configuration.md`, `runtime-operations.md`) describe the behavior.
+- **QA.** `RT-managed-acp-adapters` is new. `RT-acp-adapter-cold-start` now covers custom `npx` commands and the fallback.
+
 ## Hosted MCP split and exposure modes
 
 The `hosted-mcp-split` spec owns this entry. S1 covers catalog mode for Codex and agy.
@@ -15,6 +32,33 @@ The `hosted-mcp-split` spec owns this entry. S1 covers catalog mode for Codex an
   Both site locales document the catalog. Later slices cover hosted rows, `compozy__session_mcp_list`, `compozy session mcp` and configuration.
 - **QA.** S1 updates RT-agy-acp-provider. The integrated walk includes ET-compozy-native-tool-invocation, ET-048, ET-mcp-protocol-interop,
   ET-session-mcp-control-states, RT-mcp-hot-activation-next-message, RT-copilot-acp-provider and RT-hosted-mcp-large-catalog.
+
+## Performance and resource sweep (PR #2408) — 2026-12-21
+
+The `Managed ACP adapters (#2408)` entry owns the adapter store, its tools, its routes and its setting. This entry owns the other changes.
+
+- **User state (SD-013, L-040).** Migration `00265` adds the partial index `idx_worktrees_owned_path` to the global database. It changes no row.
+  An older binary refuses the migrated database with `ErrSchemaAhead`, as for each migration. Session and telemetry schemas do not change.
+  A checkpoint shadow repository can get `compozy-seed.json`, `compozy-gc` and one pack with a `.keep` file. Worktrees of one repository share that pack by hard link.
+  An older release ignores the two records and keeps the pack. `boot-session-watermarks.json` gets `rewind_clear`. Only the same build and schema read that file.
+- **Downgrade of `config.toml`.** An older release refuses a file that contains `[provider_adapters]`, because it rejects unknown keys.
+  The daemon does not write the default, so this affects only a user who set the key. The user removes the section before the downgrade.
+- **HTTP and UDS.** Additive only. `GET /api/settings/update` and `POST /api/settings/update/check` can return `runtime_restart`, with the shape that `GET /api/status` uses.
+  `GET /api/account/stream` and `GET /api/computers/stream` also accept a WebSocket upgrade and the `last_event_id` query.
+  `GET /api/account/sign-in/events` also accepts the upgrade. It has no replay, so it reads no cursor.
+  SSE, `Last-Event-ID` and `after_sequence` keep their behavior. Workspace detail accepts `include_sessions`.
+- **Logs.** `skills.injection.suppressed` is now one record per turn with `session_id`, `provider`, `count` and `skills[{skill, source, reason}]`.
+  The old record had one `skill` and one `source`. A consumer of those fields must read the list. There is no release with both shapes. The operator approved this change.
+  Shutdown logs add the steps `close_stdio_mcp`, `close_browser` and `close_terminals`.
+- **Native tools, CLI, hooks and extensions.** No ID, verb, payload, hook order or SDK interface changes outside the adapter entry.
+  A registered workspace whose configuration does not load now has its own Host API rate bucket. The method still returns the configuration error.
+- **State and isolation.** No authorization rule changes. Each shared result keeps its owner in the key: extension tool catalogs use profile and workspace,
+  model discovery uses profile and command fingerprint, and read-only session databases use the exact owner and path. Each cache has a size or time limit.
+  A tool that a policy denies stays out of the hosted list of that session.
+- **Web and docs.** The local Web app opens the account and computers streams as WebSocket. The hosted app does not. The restart notice reads the update status each 10 s.
+  The workspace resolver and desktop app pages describe the new query and field in both languages.
+- **QA.** `RT-sign-in-first-run` and `RT-computers-rename` cover the two streams. `APP-web-update-indicator` covers the restart field.
+  `ET-skill-source-observe-ledger` and `MS-workspace-resolution-chain` have new expected results and are `untested` again. No scenario was walked for this change.
 
 ## Swarm coordination reliability (PR #2429) — 2026-12-21
 
@@ -682,6 +726,7 @@ cross-surface details.
 - The exact-ID session read accepts `skip_mcp_summary=true`. CLI identity and routing reads keep the same session, profile, and triage visibility checks.
 - Heartbeat recovery selects eligible configuration rejections before it reads the scoped model catalog. The database schema stays compatible.
 - HTTP and UDS accept the optional `registration_only` query on workspace detail. The default response and the remote computer route retain their existing contracts.
+- HTTP and UDS accept the optional `include_sessions` query on workspace detail. The default is true and keeps the response unchanged. With `false`, the daemon skips the session read. The web app sends `false`.
 - Full detail applies the selected profile to SQLite and live sessions before metadata hydration. It reuses scoped ancestry and consults durable ancestry for missing parents.
 - SQLite reuses prepared statements across scoped session relationship reads. A counted empty task page returns directly from the same read transaction.
 - Empty board pages skip branch and family reads. Pages with overlapping roots load each member's links and branch once.
