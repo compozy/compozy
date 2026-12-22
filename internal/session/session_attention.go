@@ -13,13 +13,14 @@ const (
 
 // AttentionEvent is the post-commit edge emitted by the canonical attention store.
 type AttentionEvent struct {
-	SessionID   string
-	ProfileID   string
-	WorkspaceID string
-	From        Badge
-	To          Badge
-	Class       AttentionClass
-	At          time.Time
+	SessionID       string
+	SourceSessionID string
+	ProfileID       string
+	WorkspaceID     string
+	From            Badge
+	To              Badge
+	Class           AttentionClass
+	At              time.Time
 }
 
 // ClassForBadge returns the stable attention class shared by every surface.

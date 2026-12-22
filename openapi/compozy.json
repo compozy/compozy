@@ -36331,6 +36331,9 @@
           "session_id": {
             "type": "string"
           },
+          "source_session_id": {
+            "type": "string"
+          },
           "to": {
             "enum": [
               "running",
