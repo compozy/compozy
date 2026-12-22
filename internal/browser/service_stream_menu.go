@@ -14,6 +14,7 @@ const (
 	menuSelectAll = "select_all"
 	menuSaveImage = "save_image"
 	menuTextLimit = 8192
+	targetImage   = "image"
 )
 
 type menuRequest struct {
@@ -68,11 +69,11 @@ func (s *Stream) openContextMenu(ctx context.Context, epoch uint64, input *strea
 		return denied()
 	}
 	menu := &contextMenu{
-		viewer:    v,
-		client:    c.page.views[v].id,
-		menuFrame: menuFrame{frame: frame},
-		epoch:     epoch,
-		id:        rand.Text(),
+		viewer: v,
+		client: c.page.views[v].id,
+		frame:  frame,
+		epoch:  epoch,
+		id:     rand.Text(),
 	}
 	c.page.menu = menu
 	c.mu.Unlock()
@@ -94,7 +95,7 @@ func (s *Stream) openContextMenu(ctx context.Context, epoch uint64, input *strea
 		t.control == c && !t.info.VaultTainted && ctx.Err() == nil
 	if valid {
 		menu.actions = report.Actions
-		if report.Target == "image" {
+		if report.Target == targetImage {
 			menu.image = report.URL
 		}
 	}
@@ -114,7 +115,7 @@ func (t *liveTab) prepareMenuReport(ctx context.Context, frame menuFrame, r *men
 	if t.values.Scrub(r.Text) != r.Text {
 		r.Text = ""
 	}
-	if (r.Target != "image" && r.Target != "selection") || len(r.LinkURL) > menuTextLimit ||
+	if (r.Target != targetImage && r.Target != "selection") || len(r.LinkURL) > menuTextLimit ||
 		!t.safePageAddress(r.LinkURL) {
 		r.LinkURL = ""
 	}
@@ -126,7 +127,7 @@ func (t *liveTab) prepareMenuReport(ctx context.Context, frame menuFrame, r *men
 	switch r.Target {
 	case "field":
 		r.Actions = append(r.Actions, menuPaste)
-	case "image":
+	case targetImage:
 		if r.URL != "" && t.cachedMenuImage(ctx, frame.session, frame.frame, r.URL) {
 			r.Actions = append(r.Actions, menuSaveImage)
 		}
