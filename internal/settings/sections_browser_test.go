@@ -31,6 +31,8 @@ func TestGeneralSettingsBrowser(t *testing.T) {
 		before := read()
 		want := *before.General.Settings.Browser
 		want.DefaultRuntime = "headless"
+		want.IdleTabTimeout = 42 * time.Minute
+		want.FinishedTabTimeout = 0
 		want.HumanControlTimeout = 5 * time.Second
 		want.LinkTarget = "system"
 		want.TerminalOpen = true

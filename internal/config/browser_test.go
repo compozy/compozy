@@ -29,6 +29,7 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 		MaxTabsPerWorkspace:  16,
 		MaxTabsDaemon:        32,
 		MaxBrowserProcesses:  8,
+		FinishedTabTimeout:   2 * time.Minute,
 		IdleTabTimeout:       30 * time.Minute,
 		HumanControlTimeout:  30 * time.Second,
 		IdleBrowserTimeout:   5 * time.Minute,
@@ -48,6 +49,7 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 				Enabled: true, Sandbox: true, DefaultRuntime: "auto",
 				MaxTabsPerWorkspace: 1, MaxTabsDaemon: 1, MaxBrowserProcesses: 8,
 				HumanControlTimeout: 30 * time.Second,
+				FinishedTabTimeout:  2 * time.Minute,
 				IdleTabTimeout:      30 * time.Minute, IdleBrowserTimeout: 5 * time.Minute,
 			},
 		},
@@ -60,10 +62,12 @@ max_browser_processes = 16`,
 			profile: `enabled = false
 default_runtime = "headless"
 idle_tab_timeout = "9m"
+finished_tab_timeout = "24h"
 human_control_timeout = "5s"
 max_tabs_per_workspace = 4`,
 			workspace: `human_control_timeout = "1h"
 idle_browser_timeout = "45s"
+finished_tab_timeout = "0s"
 max_tabs_per_workspace = 32`,
 			want: BrowserConfig{
 				DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
@@ -117,6 +121,9 @@ max_tabs_per_workspace = 32`,
 		{"max_browser_processes", "17"},
 		{"human_control_timeout", `"4999ms"`},
 		{"human_control_timeout", `"1h1ms"`},
+		{"finished_tab_timeout", `"-1ms"`},
+		{"finished_tab_timeout", `"24h1ms"`},
+		{"idle_tab_timeout", `"0s"`},
 		{"idle_tab_timeout", `"-1s"`},
 		{"idle_browser_timeout", `"0s"`},
 	} {
