@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { Button, Empty, SkeletonText } from "@compozy/ui";
 import { AlertCircle, Ban, File, FileX, FolderX, ImageIcon, Lock } from "@compozy/ui/icons";
 
-import { formatFileSize } from "../lib/format-file-size";
+import { formatFileSize } from "@/lib/format-file-size";
 
 export function FileViewerSelectState() {
   const locale = useLocale();

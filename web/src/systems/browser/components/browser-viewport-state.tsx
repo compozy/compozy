@@ -1,7 +1,8 @@
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { Button, Empty, Skeleton } from "@compozy/ui";
-import { Globe, Lock, WifiOff } from "@compozy/ui/icons";
+import { AppWindow, Globe, Lock, WifiOff, type LucideIcon } from "@compozy/ui/icons";
 import type { BrowserTab } from "../types";
 
 const loadFailureMessages = {
@@ -33,22 +34,57 @@ export type BrowserViewportStateName =
   | "failed"
   | "unavailable"
   | "protected"
-  | "connecting";
-export function BrowserViewportState({
-  state,
-  description,
-  loadCode,
-  onRetry,
-  onBrowser,
-  pending,
-}: {
+  | "connecting"
+  | "waking"
+  | "elsewhere"
+  | "gone"
+  | "limit";
+
+export interface BrowserViewportStateProps {
   state: BrowserViewportStateName;
+  /** Replaces the title of a closed tab. */
+  title?: string;
   description?: string;
   loadCode?: string;
   onRetry?: () => void;
   onBrowser?: () => void;
   pending?: boolean;
-}) {
+}
+
+const titles = {
+  dormant: m.browser_this_tab_is_dormant,
+  closed: m.browser_this_tab_closed,
+  failed: m.browser_this_page_could_not_load,
+  unavailable: m.browser_tab_unavailable,
+  protected: m.browser_hidden_while_the_vault_fills_a_password,
+  elsewhere: m.browser_this_page_is_in_another_window,
+  gone: m.browser_this_tab_cannot_return,
+  limit: m.browser_too_many_pages_are_awake,
+};
+
+const icons: Partial<Record<BrowserViewportStateName, LucideIcon>> = {
+  failed: WifiOff,
+  protected: Lock,
+  elsewhere: AppWindow,
+};
+
+function actionLabel(state: BrowserViewportStateName, locale: Locale) {
+  if (state === "closed" || state === "dormant") return m.browser_reopen({}, { locale });
+  return state === "elsewhere"
+    ? m.browser_show_here({}, { locale })
+    : m.browser_retry({}, { locale });
+}
+
+/** What the page area shows when it cannot show the page. */
+export function BrowserViewportState({
+  state,
+  title,
+  description,
+  loadCode,
+  onRetry,
+  onBrowser,
+  pending,
+}: BrowserViewportStateProps) {
   const locale = useLocale();
 
   if (state === "connecting")
@@ -59,29 +95,31 @@ export function BrowserViewportState({
         aria-label={m.browser_connecting_label({}, { locale })}
       />
     );
+  // The tab strip and the progress bar already show that the page returns.
+  if (state === "waking")
+    return (
+      <div
+        role="status"
+        aria-label={m.browser_loading_page({}, { locale })}
+        className="size-full bg-canvas"
+      />
+    );
   const code = loadCode === undefined || isKnownLoadCode(loadCode) ? loadCode : "load_failed";
-  const title = {
-    dormant: m.browser_this_tab_is_dormant({}, { locale }),
-    closed: m.browser_this_tab_closed({}, { locale }),
-    failed: m.browser_this_page_could_not_load({}, { locale }),
-    unavailable: m.browser_tab_unavailable({}, { locale }),
-    protected: m.browser_hidden_while_the_vault_fills_a_password({}, { locale }),
-  }[state];
+  const fallback =
+    state === "elsewhere" ? m.browser_a_page_can_show_in_one_window_at({}, { locale }) : undefined;
   return (
     <Empty
-      className="size-full bg-sunken"
-      icon={state === "protected" ? Lock : state === "failed" ? WifiOff : Globe}
-      title={title}
-      description={code ? loadFailureMessages[code]({}, { locale }) : description}
+      className="size-full bg-canvas"
+      icon={icons[state] ?? Globe}
+      title={title ?? titles[state]({}, { locale })}
+      description={code ? loadFailureMessages[code]({}, { locale }) : (description ?? fallback)}
       hint={code}
       action={
         onRetry || onBrowser ? (
           <div className="flex items-center gap-2">
             {onRetry && (
               <Button disabled={pending} onClick={onRetry}>
-                {state === "closed" || state === "dormant"
-                  ? m.browser_reopen({}, { locale })
-                  : m.browser_retry({}, { locale })}
+                {actionLabel(state, locale)}
               </Button>
             )}
             {onBrowser && (
