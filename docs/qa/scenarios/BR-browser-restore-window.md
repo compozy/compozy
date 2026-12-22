@@ -47,7 +47,8 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 9. Hover over a truncated page title. Read its full text in the tooltip.
 10. Check that the address row follows the tab strip. Close the Browser window with its window control.
     Open **Browser** again from the session. Verify that the tab remains available with the same ID.
-11. At 566 pixels, verify that More and Close fit inside the toolbar before any click or scroll.
+11. At 566 pixels, check both controls before you click or scroll.
+    **More** must fit in the toolbar. **Close window** must fit in the window header.
 12. Click the center of More. The menu must open and the page must remain visible.
 13. In the desktop app, select Auto and open a visible page with a new browser profile.
 14. Enter unsaved text. Record the tab ID, runtime, scroll position and `performance.timeOrigin`.
