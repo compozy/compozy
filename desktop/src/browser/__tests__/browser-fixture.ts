@@ -71,11 +71,11 @@ export function electronFixture() {
       },
     },
   });
-  const window = {
+  const window = Object.assign(new EventEmitter(), {
     webContents: product,
     isDestroyed: vi.fn(() => false),
     isVisible: vi.fn(() => true),
-  };
+  });
   const guest = Object.assign(new EventEmitter(), {
     session,
     id: 42,

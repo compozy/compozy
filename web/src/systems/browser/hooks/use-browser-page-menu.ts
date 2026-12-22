@@ -12,6 +12,7 @@ import {
 import type { BrowserContextAction } from "../lib/browser-wire-messages";
 import { targetLink, type BrowserPageAction, type BrowserPageTarget } from "../lib/browser-menus";
 import type { BrowserDesktopBridge } from "../lib/browser-desktop";
+import { desktopGuestElement } from "../lib/desktop-guest-layer";
 import type { BrowserTab, BrowserWindowAppProps } from "../types";
 import type { useBrowserOpenPage } from "./use-browser-open-page";
 import type { BrowserPassiveActions } from "./use-browser-passive-actions";
@@ -35,6 +36,8 @@ export function useBrowserPageMenu(
   const addSelection = app.addSelection?.(tab);
 
   async function appAction(id: string, action: BrowserContextAction | "copy") {
+    // Chromium copies and pastes in the focused page, and the open menu took the focus from it.
+    desktopGuestElement(tab.tab_id)?.focus();
     try {
       await bridge?.menuAction?.(tab.tab_id, id, action);
     } catch {

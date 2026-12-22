@@ -5,6 +5,7 @@ import type { GuestGestures } from "./guest-gestures";
 import type { BrowserChord } from "./browser-keymap";
 import { GuestInput } from "./guest-input";
 import { GuestShortcuts } from "./guest-shortcuts";
+import type { ModifierKey } from "./modifier-keys";
 import type { WebContents } from "electron";
 
 export interface Command {
@@ -32,6 +33,7 @@ export interface GuestOptions {
   reportsInput?: boolean;
   /** The keys that the web shell uses now. */
   keymap?: () => readonly BrowserChord[] | undefined;
+  modifiers?: () => ModifierKey[];
   gestures?: GuestGestures;
 }
 
@@ -71,13 +73,15 @@ export class GuestDriver {
   constructor(
     guest: WebContents,
     emit: Emit,
-    { reportsInput, keymap, gestures }: GuestOptions = {}
+    { reportsInput, keymap, modifiers, gestures }: GuestOptions = {}
   ) {
     this.#gestures = gestures;
     this.#guest = guest;
     this.#emit = emit;
     if (reportsInput) this.#activity = new GuestActivity(emit);
-    this.#fence = new GuestFence((method, params) => guest.debugger.sendCommand(method, params));
+    this.#fence = new GuestFence((method, params) =>
+      this.#input.command(params, () => guest.debugger.sendCommand(method, params))
+    );
     guest.debugger.attach("1.3");
     guest.debugger.on("message", (_event, method, params, session) => {
       if (this.#closed) return;
@@ -119,6 +123,7 @@ export class GuestDriver {
         (this.#draining && !this.#awaitingFence && !this.#humanActive),
       blocked: press => this.#draining || (press && this.#humanInput()),
       keymap: () => keymap?.(),
+      modifiers: () => modifiers?.() ?? [],
       shortcut,
       delivered: ({ typed, press, offered }) => {
         this.#activity?.input(this.#epoch, typed);
@@ -440,7 +445,9 @@ export class GuestDriver {
     const clearMetrics = !session && method === "Emulation.clearDeviceMetricsOverride";
     if (clearMetrics) this.#lastMetrics = undefined;
     if (params) this.#fence.record(method, params);
-    const result: unknown = await debug.sendCommand(method, params, session);
+    const result = await this.#input.command(params, () =>
+      debug.sendCommand(method, params, session)
+    );
     // Replay only the daemon's isolated page observer after a debugger detach.
     if (
       !session &&
