@@ -212,6 +212,13 @@ func (r *windowManagerRepository) trackBrowserLinks(ctx context.Context, before,
 	r.liveBrowserLayouts.Store(ws, links)
 }
 
+// BrowserLinkLookup reads the current profile without consuming pending links.
+func (r *windowManagerRepository) BrowserLinkLookup(ctx context.Context) windowmanager.BrowserHomeLookup {
+	return &browserLayoutLookup{
+		ctx: ctx, profile: r.profileID, read: r.browserHomes, indexes: make(map[string]*browserLayoutIndex),
+	}
+}
+
 func (r *windowManagerRepository) reconcileBrowserWindows(
 	ctx context.Context,
 	workspaceID windowmanager.WorkspaceID,

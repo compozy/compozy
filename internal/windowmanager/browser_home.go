@@ -60,9 +60,7 @@ func browserRouteLocation(partition WorkspaceID, route RouteIntent) (browserLoca
 	if loc.workspace == "" {
 		loc.workspace = string(partition)
 	}
-	if loc.workspace == string(UserDesktopWorkspaceID) {
-		loc.workspace = workspaceaccess.UserSelector
-	}
+	loc.workspace = browserWorkspace(WorkspaceID(loc.workspace))
 	if loc.computer == "local" {
 		loc.computer = ""
 	}
@@ -74,6 +72,13 @@ func browserRouteLocation(partition WorkspaceID, route RouteIntent) (browserLoca
 		loc.tab = match[1]
 	}
 	return loc, true
+}
+
+func browserWorkspace(id WorkspaceID) string {
+	if id == UserDesktopWorkspaceID {
+		return workspaceaccess.UserSelector
+	}
+	return string(id)
 }
 
 func (loc browserLocation) instanceKey(path string) string {

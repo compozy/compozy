@@ -244,7 +244,7 @@ func (m *Manager) previewLocked(
 	if commandID == CommandDesktopSwitch || commandID == CommandWindowFocus {
 		return m.previewPresentation(snapshot, request)
 	}
-	client, err := m.clientForRequest(request)
+	client, err := m.prepareDurableRequest(ctx, &snapshot, &request)
 	if err != nil {
 		return Preview{}, err
 	}
