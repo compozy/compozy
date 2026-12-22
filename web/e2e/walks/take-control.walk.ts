@@ -471,7 +471,18 @@ for (const kind of ["login", "dialog", "file_chooser", "annotation"] as const) {
     } else {
       const control =
         kind === "dialog"
-          ? `<button onclick="alert('Confirm order')">Confirm</button>`
+          ? `<button onclick="confirmOrder(this)">Confirm</button>
+            <script>
+              function confirmOrder(button) {
+                alert("Confirm order");
+                const reportSize = () => {
+                  document.title = "Answered " + innerWidth + "x" + innerHeight;
+                  button.textContent = document.title;
+                };
+                addEventListener("resize", reportSize);
+                reportSize();
+              }
+            </script>`
           : `<button onclick="document.querySelector('input').click()">Add receipt</button><input hidden type=file>`;
       id = await c.open("/confirm", browserRowPage("#15803d", control));
       await clickBrowserRow(await browserPageOnScreen(c.browser, "#15803d"), 0);
@@ -490,6 +501,24 @@ for (const kind of ["login", "dialog", "file_chooser", "annotation"] as const) {
         await expect(marker).toBeVisible();
       }
     );
+    if (kind === "dialog") {
+      await walk.observe(
+        "Wait 10 · resize with an alert",
+        "The alert stays open as the Browser window shrinks and grows.",
+        appPage,
+        async () => {
+          const height = () => c.browser.evaluate(element => element.clientHeight);
+          const initial = await height();
+          await appPage.setViewportSize({ width: 1320, height: 760 });
+          await expect.poll(height).toBeLessThan(initial);
+          await expect(marker).toBeVisible();
+          const smaller = await height();
+          await appPage.setViewportSize({ width: 1472, height: 850 });
+          await expect.poll(height).toBeGreaterThan(smaller);
+          await expect(marker).toBeVisible();
+        }
+      );
+    }
     await walk.observe(
       `Wait 10 · ${kind}`,
       "The operator keeps control past 30 seconds. The refusal names the hold.",
@@ -507,6 +536,24 @@ for (const kind of ["login", "dialog", "file_chooser", "annotation"] as const) {
         await expect(marker).toBeVisible();
       }
     );
+    if (kind === "dialog") {
+      await walk.observe(
+        "Wait 10 · answer the alert",
+        "OK closes the alert. The page reports the last size of the Browser content area.",
+        appPage,
+        async () => {
+          const size = await c.canvas.evaluate(element => {
+            const area = element.parentElement?.getBoundingClientRect();
+            if (!area) throw new Error("The Browser page has no content area.");
+            return Math.round(area.width) + "x" + Math.round(area.height);
+          });
+          await marker.getByRole("button", { name: "OK", exact: true }).click({ timeout: 10_000 });
+          await expect(marker).toBeHidden();
+          await browserPageOnScreen(c.browser, "#15803d");
+          await expect(browserStripTab(c.browser, id)).toContainText("Answered " + size);
+        }
+      );
+    }
     if (done) {
       await marker.click();
       toolOutput(await done);
