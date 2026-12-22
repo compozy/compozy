@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
@@ -348,6 +349,18 @@ func catalogWakeEventType(eventType string) bool {
 	default:
 		return false
 	}
+}
+
+// PublishBrowserLoginAttention signals one committed child request to the parent.
+// The child retains the pending interaction and its attention counters.
+func (m *Manager) PublishBrowserLoginAttention(ctx context.Context, parent *Info, at time.Time) {
+	if !m.shouldPublishOperatorAttentionEvent(ctx, parent) {
+		return
+	}
+	m.publishSessionCatalogEvent(sessionAttentionCatalogEvent(AttentionEvent{
+		SessionID: parent.ID, ProfileID: parent.ProfileID, WorkspaceID: parent.WorkspaceID,
+		From: BadgeForInfo(parent), To: BadgeWaitingForInput, Class: AttentionNeedsYou, At: at,
+	}))
 }
 
 func sessionAttentionCatalogEvent(event AttentionEvent) CatalogEvent {

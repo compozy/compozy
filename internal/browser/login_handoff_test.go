@@ -104,6 +104,25 @@ func TestLoginHandoff(t *testing.T) {
 			t.Fatal("terminal transition did not release the tab exactly once")
 		}
 	})
+	t.Run(
+		"Should release the pin after the close transaction and include the cause in the child wake",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			f := &loginFixture{}
+			h := f.manager()
+			r, err := h.RequestLogin(ctx, a, "tab", req)
+			requireOK(t, err)
+			requireOK(t, h.Disconnected(ctx, a, a.ID))
+			f.r.Status = "tab_closed"
+			f.r.CloseReason = CloseByUser
+			requireOK(t, h.TabClosed(ctx, op, "tab"))
+			if f.transitions != 0 || f.pinned || f.attention || len(f.messages) != 1 ||
+				f.messages["browser-login-"+r.ID] != "Browser login "+r.ID+" tab_closed close_reason=closed_by_user" {
+				t.Fatalf("close delivery = %+v", f)
+			}
+		},
+	)
 	for _, stage := range []string{"pending", "resolved", "received", "acknowledged"} {
 		t.Run("Should recover a request at stage "+stage, func(t *testing.T) {
 			t.Parallel()

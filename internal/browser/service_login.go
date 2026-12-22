@@ -123,6 +123,7 @@ func (m *Manager) NotifyLogin(ctx context.Context, a Actor, r LoginRequestRecord
 	if t == nil {
 		return missingTab()
 	}
+	m.publishCatalogNow(catalogUpsert(a, t.id, t.snapshot().HomeSessionID))
 	t.observe("login", "", 0)
 	msg, err := json.Marshal(
 		map[string]any{
@@ -160,6 +161,7 @@ func (m *Manager) FinishLogin(ctx context.Context, r LoginReceipt) error {
 			err = m.CheckpointTab(clean, scope, t.id)
 		}
 		err = errors.Join(err, t.finishLogin(clean, r.ID), t.hub.BroadcastControl())
+		m.publishCatalogNow(catalogUpsert(r.Requester, t.id, t.snapshot().HomeSessionID))
 	}
 	if cfg.ClearAttention != nil {
 		err = errors.Join(err, cfg.ClearAttention(clean, r))

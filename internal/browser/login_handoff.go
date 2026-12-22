@@ -269,7 +269,8 @@ func (h *LoginHandoff) reconcile(ctx context.Context, scope Actor, boot bool, cl
 				continue
 			}
 			continue
-		} else if boot {
+		} else if boot || (closed != "" && closed == r.TabID && r.Status == "tab_closed") {
+			// The close transaction can resolve the receipt before this callback.
 			if err := h.Tabs.FinishLogin(ctx, r); err != nil {
 				result = errors.Join(result, err)
 				continue
@@ -286,11 +287,15 @@ func (h *LoginHandoff) reconcile(ctx context.Context, scope Actor, boot bool, cl
 // after session delivery but before the receipt advances.
 func (h *LoginHandoff) wake(ctx context.Context, r LoginReceipt) error {
 	state := loginDelivered
+	message := "Browser login " + r.ID + " " + r.Status
+	if r.CloseReason != "" {
+		message += " close_reason=" + string(r.CloseReason)
+	}
 	if err := h.Waker.WakeSession(
 		ctx,
 		r.SessionID,
 		"browser-login-"+r.ID,
-		"Browser login "+r.ID+" "+r.Status,
+		message,
 	); errors.Is(err, ErrLoginSessionPending) && h.retryWake != nil {
 		h.retryWake(r.Requester)
 		return nil
