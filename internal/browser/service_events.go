@@ -74,9 +74,18 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 	return nil
 }
 
+// The daemon reads request metadata only. By default, each renderer also keeps up to 100 MB of
+// response bodies for Network.getResponseBody, which has no caller here.
+var networkMetadataOnly = map[string]int{
+	"maxTotalBufferSize": 0, "maxResourceBufferSize": 0, "maxPostDataSize": 0,
+}
+
 func (t *liveTab) enablePage(ctx context.Context, sid string) error {
-	for _, method := range []string{"Page.enable", "Network.enable", "Runtime.enable"} {
-		if err := t.driver.Call(ctx, sid, 0, method, nil, nil); err != nil {
+	for _, domain := range []struct {
+		method string
+		params any
+	}{{"Page.enable", nil}, {"Network.enable", networkMetadataOnly}, {"Runtime.enable", nil}} {
+		if err := t.driver.Call(ctx, sid, 0, domain.method, domain.params, nil); err != nil {
 			return err
 		}
 	}

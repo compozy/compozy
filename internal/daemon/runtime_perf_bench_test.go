@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,7 +17,9 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/session"
@@ -533,6 +536,101 @@ func BenchmarkRuntimeSessionMCPSnapshot(b *testing.B) {
 			if err != nil || snapshot.Inventory.Runtime != "acpmock" {
 				b.Fatalf("session MCP snapshot = %+v, %v", snapshot.Inventory, err)
 			}
+		}
+	}
+}
+
+// Each command loads the config several times with a warning sink.
+func BenchmarkRuntimeConfigLoadWithWarningSink(b *testing.B) {
+	home, err := config.ResolveHomePathsFrom(filepath.Join(b.TempDir(), "home"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := config.EnsureHomeLayout(home); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(home.ConfigFile, []byte("[defaults]\nagent = \"bench\"\n"), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	sink := config.WithWindowManagerWarning(func(key string, _ bool) { b.Errorf("unexpected warning for %s", key) })
+	b.ReportAllocs()
+	for b.Loop() {
+		cfg, err := config.LoadForHome(home, sink)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if cfg.Defaults.Agent != "bench" {
+			b.Fatalf("agent = %q, want bench", cfg.Defaults.Agent)
+		}
+	}
+}
+
+// Each command and each tool bridge pays for package initialization before it does any work.
+// The byte and allocation columns report the totals that the Go runtime traces for that phase.
+// The helper variable keeps the child from building the shared test fixtures.
+func BenchmarkRuntimeProcessInit(b *testing.B) {
+	executable, err := os.Executable()
+	if err != nil {
+		b.Fatal(err)
+	}
+	var size, allocs, runs float64
+	for b.Loop() {
+		command := exec.CommandContext(b.Context(), executable, "-test.run=^$")
+		command.Env = append(os.Environ(), "GODEBUG=inittrace=1", "COMPOZY_DAEMON_GOLEAK_HELPER=1")
+		var trace bytes.Buffer
+		command.Stderr = &trace
+		if err := command.Run(); err != nil {
+			b.Fatalf("start the test process: %v", err)
+		}
+		// A line reads: init <package> @<start> ms, <clock> ms clock, <size> bytes, <count> allocs
+		for line := range strings.Lines(trace.String()) {
+			var name string
+			var start, clock, lineSize, lineAllocs float64
+			if _, err := fmt.Sscanf(
+				line, "init %s @%f ms, %f ms clock, %f bytes, %f allocs", &name, &start, &clock, &lineSize, &lineAllocs,
+			); err != nil {
+				continue
+			}
+			size += lineSize
+			allocs += lineAllocs
+		}
+		runs++
+	}
+	if size == 0 {
+		b.Fatal("the process reported no package initialization")
+	}
+	b.ReportMetric(size/runs, "B/op")
+	b.ReportMetric(allocs/runs, "allocs/op")
+}
+
+// Each browser call checks access after the workspace snapshot can expire.
+func BenchmarkRuntimeBrowserAccess(b *testing.B) {
+	registry, resolver, home, rows := runtimeRootFixture(b.Context(), b, 1, workspace.WithSnapshotTTL(0))
+	profiles, err := profile.NewManager(profile.WithStore(registry.GlobalDB), profile.WithHomePaths(home))
+	if err != nil {
+		b.Fatal(err)
+	}
+	target := rows[len(rows)-1]
+	for i := range 100 {
+		name := fmt.Sprintf("skill-%03d", i)
+		dir := filepath.Join(target.RootDir, ".compozy", "skills", name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			b.Fatal(err)
+		}
+		body := fmt.Sprintf("---\nname: %s\ndescription: Benchmark skill.\n---\n", name)
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(body), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	state := &bootState{workspaceResolver: resolver, profiles: profiles}
+	operator := browser.Actor{
+		Kind: browser.ActorHuman, ID: "operator", IsOperator: true,
+		ProfileID: store.DefaultProfileID, WorkspaceID: target.ID,
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := state.authorizeBrowser(b.Context(), operator); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

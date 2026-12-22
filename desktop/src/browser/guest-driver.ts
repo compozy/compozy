@@ -14,6 +14,13 @@ export interface Command {
   binding?: { frame_id: string; origin: string; document_gen: number; backend_node_id: number };
 }
 
+// Match the daemon: it reads request metadata only, so the page keeps no response bodies.
+const networkMetadataOnly = {
+  maxTotalBufferSize: 0,
+  maxResourceBufferSize: 0,
+  maxPostDataSize: 0,
+};
+
 type Emit = (type: string, data?: Record<string, unknown>) => void;
 
 interface Frame {
@@ -145,7 +152,7 @@ export class GuestDriver {
         });
       }
       for (const [method, params] of [
-        ["Network.enable", {}],
+        ["Network.enable", networkMetadataOnly],
         ["Runtime.enable", {}],
         ["Runtime.addBinding", this.#pageBinding],
         ["Page.addScriptToEvaluateOnNewDocument", this.#pageScript],
