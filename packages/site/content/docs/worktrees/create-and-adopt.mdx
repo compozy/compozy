@@ -84,6 +84,11 @@ compozy worktree dismiss feature-auth --workspace . -o json
 The checkout runs under `worktrees.checkout_timeout` (default `15m`). If a very large repository
 reports `checkout exceeded worktrees.checkout_timeout`, raise it and create the Worktree again.
 
+The checkout above is always a plain Git checkout. Only child checkouts that start from the caller's
+commit, such as `own` Swarm members, can
+[share unchanged files](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts) with the
+caller's checkout. The same time limit applies to them.
+
 Cancel only while it is pending:
 
 ```bash

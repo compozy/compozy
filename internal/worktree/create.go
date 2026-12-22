@@ -13,6 +13,10 @@ import (
 )
 
 type CreateOptions struct {
+	// DonorPath is a checkout of the same repository whose unchanged files the new
+	// checkout may share. Only caller_head children set it. Empty uses plain Git and
+	// emits no checkout event. It never changes the result's content.
+	DonorPath string
 	// ID assigns the new row's id; empty generates one. A caller that must find the
 	// worktree after a daemon restart, such as a session move, records it first.
 	ID                string
@@ -389,7 +393,7 @@ func (s *Service) materializePending(
 	if err := s.validateCreatePath(ctx, workspace, item.Path, options.Path != "", item.ID); err != nil {
 		return err
 	}
-	if err := s.addCheckout(ctx, workspace, *item); err != nil {
+	if err := s.addCheckout(ctx, workspace, *item, options.DonorPath); err != nil {
 		return err
 	}
 	gitDir, err := s.resolveGitDir(ctx, item.Path)

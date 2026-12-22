@@ -412,6 +412,8 @@ setup_timeout = "10m"
 teardown_command = ""
 teardown_timeout = "10m"
 checkout_timeout = "15m"
+# Lets child checkouts, such as `own` Swarm members, share unchanged files with the caller's checkout.
+clone_child_checkouts = true
 discovery_cache_ttl = "30s"
 
 [tools]
@@ -1458,19 +1460,22 @@ O modo também controla solicitações de sessões de agentes entre workspaces. 
 
 Estes valores pertencem ao workspace de origem. Uma camada do workspace altera as próximas criações e a descoberta do Git nesse workspace. Ela preserva as worktrees existentes e não cria um escopo de configuração separado para elas.
 
-| Campo                  | Tipo             | Padrão                    | Valores válidos                                              | Descrição                                                                                                     |
-| ---------------------- | ---------------- | ------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `root`                 | string           | `$COMPOZY_HOME/worktrees` | Vazio ou caminho absoluto.                                   | Diretório pai central para novas worktrees gerenciadas, agrupadas por workspace e nome.                       |
-| `run_branch_namespace` | string           | `run/`                    | Namespace em minúsculas terminado em barra.                  | Prefixo das branches de cada execução.                                                                        |
-| `copy_list`            | array de strings | vazio                     | Padrões relativos de caminhos do Git (pathspecs) não vazios. | Copia arquivos ignorados e não rastreados que correspondam aos padrões, sem sobrescrever arquivos existentes. |
-| `setup_command`        | string           | vazio                     | Comando de shell ou valor vazio.                             | Comando de preparação executado dentro de uma nova worktree gerenciada.                                       |
-| `teardown_command`     | string           | vazio                     | Comando de shell ou valor vazio.                             | Comando de limpeza antes de remover uma worktree gerenciada.                                                  |
-| `setup_timeout`        | duração          | `10m`                     | Duração positiva no formato do Go.                           | Prazo para `setup_command`.                                                                                   |
-| `teardown_timeout`     | duração          | `10m`                     | Duração positiva no formato do Go.                           | Prazo para `teardown_command`.                                                                                |
-| `checkout_timeout`     | duração          | `15m`                     | Duração positiva no formato do Go.                           | Prazo para o checkout `git worktree add` de uma nova worktree gerenciada.                                     |
-| `discovery_cache_ttl`  | duração          | `30s`                     | Duração positiva no formato do Go.                           | Prazo de validade da descoberta do Git e do status local em cache.                                            |
+| Campo                   | Tipo             | Padrão                    | Valores válidos                                              | Descrição                                                                                                     |
+| ----------------------- | ---------------- | ------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `root`                  | string           | `$COMPOZY_HOME/worktrees` | Vazio ou caminho absoluto.                                   | Diretório pai central para novas worktrees gerenciadas, agrupadas por workspace e nome.                       |
+| `run_branch_namespace`  | string           | `run/`                    | Namespace em minúsculas terminado em barra.                  | Prefixo das branches de cada execução.                                                                        |
+| `copy_list`             | array de strings | vazio                     | Padrões relativos de caminhos do Git (pathspecs) não vazios. | Copia arquivos ignorados e não rastreados que correspondam aos padrões, sem sobrescrever arquivos existentes. |
+| `setup_command`         | string           | vazio                     | Comando de shell ou valor vazio.                             | Comando de preparação executado dentro de uma nova worktree gerenciada.                                       |
+| `teardown_command`      | string           | vazio                     | Comando de shell ou valor vazio.                             | Comando de limpeza antes de remover uma worktree gerenciada.                                                  |
+| `setup_timeout`         | duração          | `10m`                     | Duração positiva no formato do Go.                           | Prazo para `setup_command`.                                                                                   |
+| `teardown_timeout`      | duração          | `10m`                     | Duração positiva no formato do Go.                           | Prazo para `teardown_command`.                                                                                |
+| `checkout_timeout`      | duração          | `15m`                     | Duração positiva no formato do Go.                           | Prazo para o checkout `git worktree add` de uma nova worktree gerenciada.                                     |
+| `clone_child_checkouts` | booleano         | `true`                    | `true` ou `false`.                                           | Permite que checkouts filhos compartilhem arquivos inalterados com o checkout do chamador.                    |
+| `discovery_cache_ttl`   | duração          | `30s`                     | Duração positiva no formato do Go.                           | Prazo de validade da descoberta do Git e do status local em cache.                                            |
 
 Esta seção entra em vigor sem reiniciar. Novas criações e consultas de descoberta usam a geração ativa. Criações já aceitas e caminhos existentes mantêm as decisões registradas. A adoção de uma worktree não executa as etapas de cópia ou preparação. Consulte [Configuração de worktrees](/docs/worktrees/configuration) para conhecer o processo completo de inicialização.
+
+`clone_child_checkouts` vale para checkouts filhos criados a partir do commit do chamador, como os de membros `own` do Swarm. As outras worktrees não mudam. Um daemon mais antigo rejeita um arquivo de configuração que contenha essa chave. Remova-a antes de voltar a uma versão anterior. Consulte [Compartilhe arquivos inalterados com checkouts filhos](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts) para ver os sistemas de arquivos compatíveis, o evento de log e as etapas para voltar a uma versão anterior.
 
 ## `[tools]`
 

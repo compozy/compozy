@@ -2351,6 +2351,7 @@ func TestConfigSetSupportsWorktreeLifecyclePaths(t *testing.T) {
 			{path: "worktrees.copy_list", value: `[".env", ".secrets/*"]`},
 			{path: "worktrees.setup_command", value: "bun install"},
 			{path: "worktrees.setup_timeout", value: "45s"},
+			{path: "worktrees.clone_child_checkouts", value: "false"},
 			{path: "worktrees.teardown_command", value: "cleanup"},
 			{path: "worktrees.teardown_timeout", value: "3s"},
 			{path: "worktrees.discovery_cache_ttl", value: "5s"},
@@ -2375,9 +2376,12 @@ func TestConfigSetSupportsWorktreeLifecyclePaths(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadForHome() error = %v", err)
 		}
-		if loaded.Worktrees.SetupCommand != "bun install" || loaded.Worktrees.SetupTimeout != 45*time.Second ||
-			loaded.Worktrees.TeardownCommand != "cleanup" || loaded.Worktrees.TeardownTimeout != 3*time.Second ||
-			loaded.Worktrees.DiscoveryCacheTTL != 5*time.Second || len(loaded.Worktrees.CopyList) != 2 {
+		if loaded.Worktrees.CloneChildCheckouts || loaded.Worktrees.SetupCommand != "bun install" ||
+			loaded.Worktrees.SetupTimeout != 45*time.Second ||
+			loaded.Worktrees.TeardownCommand != "cleanup" ||
+			loaded.Worktrees.TeardownTimeout != 3*time.Second ||
+			loaded.Worktrees.DiscoveryCacheTTL != 5*time.Second ||
+			len(loaded.Worktrees.CopyList) != 2 {
 			t.Fatalf("Worktrees config = %#v, want typed lifecycle values", loaded.Worktrees)
 		}
 	})

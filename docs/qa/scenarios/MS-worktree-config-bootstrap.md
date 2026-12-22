@@ -5,8 +5,8 @@ title: Configure future worktree creation without moving existing checkouts
 persona: Dora
 journey: J-worktree-management
 expected: Worktree defaults, parent-workspace overlays, personal-profile and workspace-profile destination layers, copy and setup bootstrap, timeouts, discovery caching, and the default task mode apply live only to future operations; invalid values name the exact config key, adoption skips bootstrap, setup failure leaves a truthful ready-but-flagged worktree, and existing paths never move after a live config edit.
-entry_points: config.toml [worktrees].root|run_branch_namespace|copy_list|setup_command|setup_timeout|teardown_command|teardown_timeout|checkout_timeout|discovery_cache_ttl; [task.orchestration.profile].default_worktree_mode; active `--profile <name>` config context; compozy config show|list|get; compozy config set|unset --scope user|profile|workspace -o json; workspace named-profile config layer
-qa_status: skipped
+entry_points: config.toml [worktrees].root|run_branch_namespace|copy_list|setup_command|setup_timeout|teardown_command|teardown_timeout|checkout_timeout|clone_child_checkouts|discovery_cache_ttl; [task.orchestration.profile].default_worktree_mode; active `--profile <name>` config context; compozy config show|list|get; compozy config set|unset --scope user|profile|workspace -o json; workspace named-profile config layer
+qa_status: untested
 bug_ids: BUG-20260813-default-home-global-config-reclassified; BUG-20260813-worktree-config-paths-not-mutable
 fix_status: fixed
 retest_status: pass
@@ -67,3 +67,44 @@ writes to stdout and stderr: after completion, neither output event exposes eith
 Have teardown create a new unpushed commit and confirm normal removal refuses and retains the
 checkout; explicit force follows the existing removal risk policy. Output and failure events for
 per-run worktrees retain their run attribution.
+
+## Shared child checkout key
+
+QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): steps 1 to 8 passed on 2026-12-21.
+The front matter stays `untested`, because the deferred matrix above remains outstanding.
+
+1. With no config entry, run `compozy config get worktrees.clone_child_checkouts`. Expect `true`.
+2. Add an `own` Swarm member. Expect the log event `worktree child checkout ready` with `method=clone` on APFS.
+3. Run `compozy config set worktrees.clone_child_checkouts false --scope workspace`. Expect a `live` apply record and no
+   restart. Verify that the existing member checkout does not change.
+4. Add another `own` member. Expect `method=git` with `reason=disabled` and a complete checkout.
+5. Repeat the read and write with `compozy__config_get`, `compozy__config_set` and `compozy__config_unset`.
+   Expect the same value and scope as the CLI.
+6. Set the value to `"yes"` in the config file. Expect a rejection that names `clone_child_checkouts`. Correct the file.
+7. Create a worktree with `compozy worktree create`, with the key on and then off. Expect no child checkout event.
+8. Unset the key in every scope. Verify that no config file contains it. With an isolated copy of the home,
+   start the previous release and expect it to load the config. Add the key and expect that release to reject the file.
+
+### Result 2026-12-21
+
+The full walk ran at head `2be88ee4d`. One short check ran at head `efafb2ffd`, which adds the check for
+colliding index paths. Setup: macOS 27.2.1, Git 2.56.1, one APFS volume and an isolated lab. The sessions used a
+mock ACP provider, not a live one. The repository had 30,011 index entries: 30,000 regular files, 10 symlinks and
+1 gitlink, with about 1,045 MB of content.
+
+| Step | Head | Result | Evidence |
+| --- | --- | --- | --- |
+| 1 | `2be88ee4d` | pass | The value was `true`. |
+| 2 | `2be88ee4d`, `efafb2ffd` | pass | The event had `method=clone` at both heads. |
+| 3 | `2be88ee4d` | pass | The record had `lifecycle: live`, `applied: true` and `restart_required: false`. The daemon PID and the existing checkouts did not change. |
+| 4 | `2be88ee4d` | pass | The event had `method=git` and `reason=disabled`. The checkout was complete. |
+| 5 | `2be88ee4d` | pass | The native tools gave the same value and the workspace scope. |
+| 6 | `2be88ee4d` | pass | The error for the file named `worktrees.clone_child_checkouts`. |
+| 7 | `2be88ee4d` | pass | Both worktrees were ready and clean. The count of child checkout events stayed at 31. |
+| 8 | `2be88ee4d` | pass | No config file contained the key. Release 0.8.14 started on a copy of the home and reached `ready`. With the key, it refused to start and named `worktrees.clone_child_checkouts` as an unknown key. |
+
+- In step 6, `compozy config set` with the value `yes` also fails. Its error is `parse bool value "yes"` and does not
+  name the key.
+- In step 6, `compozy config reload` returned `applied: true` while the workspace file was invalid. It reported only
+  the user config.
+- In step 8, the copy did not contain the worktrees or the checkpoint store.

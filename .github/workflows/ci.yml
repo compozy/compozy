@@ -649,7 +649,7 @@ jobs:
   go-peer-darwin:
     name: Go (Darwin peer identity without CGO)
     runs-on: macos-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     steps:
@@ -668,6 +668,13 @@ jobs:
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 \
             --jsonfile /tmp/gotest-json/gotest-darwin.json --packages ./internal/mcp -- \
             -run '^TestPeerInfoFromUnixConnIdentifiesLocalPeer$' -count=1
+        env:
+          CGO_ENABLED: 0
+
+      - name: Verify clone checkout block sharing
+        run: |
+          gotestsum --jsonfile /tmp/gotest-json/gotest-clone-darwin.json --packages ./internal/worktree -- \
+            -tags integration -run '^TestCloneCheckoutSharesBlocks$' -count=1
         env:
           CGO_ENABLED: 0
 

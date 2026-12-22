@@ -454,3 +454,80 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
 7. Open the upgraded copy with a schema 16 binary. Expect a schema version error.
 8. Reopen the copy with a compatible binary. Verify the latest message, capture and notice state remain intact.
 9. Inspect the pre-upgrade copy in isolation. Verify the capture opens and the later message is absent.
+
+## Share unchanged files with member working copies
+
+QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): steps 1 to 7 passed on 2026-12-21. Step 8 is **not walked**.
+The front matter stays `untested`, because step 8 and the other sections of this file have no new result.
+
+Use macOS with APFS, an isolated lab and a Git repository with at least 25,000 tracked files. Keep the
+repository and the worktrees root on the same volume. Do not use `du` to measure sharing, because it
+does not detect shared blocks.
+
+1. Leave `worktrees.clone_child_checkouts` unset. In the lead's checkout, edit one tracked file and create one
+   untracked file. Do not commit them.
+2. Record the volume's free space. Start a swarm and add four `own` members. Let one member add an `own` helper.
+   Record each add time and the free space after the last add.
+3. Expect one `worktree child checkout ready` event per checkout with `method=clone`. Expect a much smaller drop in
+   free space than five full checkouts. Expect no `.compozy-clone-probe-*` directory next to the checkouts.
+4. In each checkout, expect an empty `git status --porcelain` and the committed content of the edited file.
+   Expect the untracked file to be absent. Verify that `uncommitted_in_caller` reports the lead's changes.
+   Verify that the lead's edit and untracked file are unchanged.
+5. Edit and commit one file in one member. Verify that the file does not change in the lead or in another member.
+   Merge the branch into the lead's checkout and retire the member. Expect the working copy to be removed.
+6. Set the key to `false` in the workspace. Repeat steps 2 to 4 with a new swarm. Expect `method=git` and
+   `reason=disabled`, the same content, and a drop in free space close to five full checkouts.
+   Record the times next to the first set, with the machine load. Unset the key.
+7. Follow the interrupted add in `RT-worktree-reconcile-branch-safety`. Then add the member with a new name and a new
+   `request_id`. Expect a complete checkout.
+8. Finish the swarm. Move the lead session to a second computer, start a swarm there and add an `own` member.
+   Expect a complete checkout and one event in that computer's log. The method depends on that computer.
+9. In a second repository, commit the index paths `A/one` and `a/two` with `git update-index --cacheinfo`. Add one
+   `own` member. On a volume that ignores case, expect `method=git` and `reason=path_collision`.
+   Expect the same names, bytes and status as a plain `git worktree add` of that commit.
+
+### Result 2026-12-21
+
+The full walk ran at head `2be88ee4d`. One short check ran at head `efafb2ffd`, which adds the check for
+colliding index paths. Setup: macOS 27.2.1, Git 2.56.1, one APFS volume and an isolated lab. The sessions used a
+mock ACP provider, not a live one. The repository had 30,011 index entries: 30,000 regular files, 10 symlinks and
+1 gitlink, with about 1,045 MB of content.
+
+| Step | Head | Result | Evidence |
+| --- | --- | --- | --- |
+| 1 | `2be88ee4d` | pass | The lead had one edited tracked file and one new untracked file. |
+| 2 | `2be88ee4d` | pass | Four members and one helper of a member joined. The table below gives the times. |
+| 3 | `2be88ee4d` | pass | Each checkout had one event with `method=clone`. `cloned_files` was 29,999 and `git_files` was 1. For the helper, the counts were 30,000 and 0. No probe directory remained. |
+| 4 | `2be88ee4d` | pass | Status was empty and each regular file matched its index blob in 5 of 5 checkouts. All 60 executable files kept their mode. The lead did not change. `uncommitted_in_caller` was 4: one edited file and three untracked files. |
+| 5 | `2be88ee4d` | pass | The edit did not appear in the lead or in another member. The branch merged and the retire removed the checkout and its registration. |
+| 6 | `2be88ee4d` | pass | Each event had `method=git` and `reason=disabled`. The content checks of step 4 passed in 5 of 5 checkouts. |
+| 7 | `2be88ee4d` | pass | The new member had a complete checkout with `method=clone`. |
+| 8 | none | **not walked** | The operator did not approve a second computer for this walk. |
+| 9 | `efafb2ffd` | pass | The event had `method=git`, `reason=path_collision` and `duration_ms` 275. Names, modes, bytes, commit and status matched a plain `git worktree add`. |
+
+Times and free space at `2be88ee4d`, in run order. Session checkpoints were off for these sets. Each cell lists the
+four members and then the helper.
+
+| Set | Key | Add time (s) | `duration_ms` | Drop in free space | Load, start to end |
+| --- | --- | --- | --- | --- | --- |
+| offD | `false` | 12.57, 9.91, 8.33, 8.28, 8.41 | 11781, 9121, 7574, 7532, 6944 | 4,768 MB | 24.2 to 17.6 |
+| onD | unset | 5.08, 4.44, 4.78, 3.89, 4.81 | 4433, 3930, 4249, 3351, 4243 | none (244 MB gain) | 17.6 to 15.4 |
+| onE | unset | 7.09, 5.94, 6.12, 5.71, 5.21 | 6388, 5154, 5279, 5032, 4417 | 91 MB | 14.5 to 16.2 |
+| offE | `false` | 7.04, 6.34, 6.96, 6.71, 10.31 | 6379, 5690, 6234, 6043, 8404 | 5,467 MB | 16.2 to 14.3 |
+
+- During offD, the daemon still deleted about 2.1 GB of older lab checkouts. The offD drop is too low for that
+  reason, and its times include that work. Use offE for the comparison of free space.
+- The free space of the idle volume changed by up to 143 MB between readings.
+- The volume reported about 0 MB of private data in each measured clone, and 1,122 MB in each measured full checkout.
+- The disk result is clear. The time result is not: onE and offE are close, and the load changed between sets.
+
+At `efafb2ffd`, two `own` members with the key unset had `method=clone`, the same counts and an empty status.
+`duration_ms` was 5999 and 4689, with load 13.1 to 17.7. These values are in the range of onD and onE, so this check
+shows no measurable cost for the new path check.
+
+Existing behavior outside this change:
+
+- With session checkpoints on, which is the default, each member start stored about 457 MB. The baseline capture
+  also reached its 5-second limit for each member. The add times were 10.08 s to 10.60 s with clones and 10.69 s to
+  13.81 s without clones. The daemon deleted older lab checkouts during those two sets, so they are not a clean comparison.
+- After a daemon restart, an interrupted member stays in the roster as `adding`.
