@@ -352,6 +352,8 @@ export class GuestDriver {
     try {
       this.#guard(command);
       if (command.expected_epoch) {
+        // The daemon can send a command before it knows about the dialog.
+        if (this.#fence.blocks(command.method ?? "")) throw new Error("A page dialog is open.");
         this.#epoch = command.expected_epoch;
         if (this.#agentActive && mutation.test(command.method ?? "")) this.#gestures?.agentActed();
       }

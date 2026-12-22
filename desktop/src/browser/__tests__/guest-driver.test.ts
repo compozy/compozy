@@ -510,17 +510,39 @@ describe("a takeover while a page dialog is open", () => {
     expect(send.mock.calls).toEqual(late);
   });
 
-  it("keeps a command that starts during the dialog in the fence", async () => {
-    const { driver, emit, replies, dialog } = dialogGuest();
+  it("refuses a command that starts during the dialog", async () => {
+    const { driver, emit, send, replies, dialog } = dialogGuest();
     dialog(opened);
-    const call = driver.call(script);
-    const drain = driver.drain(2);
-    const later = new Promise(resolve => setImmediate(resolve, "waiting"));
-    expect(await Promise.race([drain, later])).toBe("waiting");
-    expect(emit).not.toHaveBeenCalledWith("fence_drained", expect.anything());
+    await driver.call(script);
+    await driver.drain(2);
+    expect(send).not.toHaveBeenCalled();
+    expect(emit.mock.calls.slice(-2)).toEqual([
+      ["cdp_reply", { request_id: script.request_id, error: "Browser command failed." }],
+      ["fence_drained", { epoch: 2 }],
+    ]);
+
+    dialog(closed);
+    const call = driver.call({ ...script, expected_epoch: 2 });
     replies[0]!.resolve({});
-    await Promise.all([call, drain]);
-    expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+    await call;
+    expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+      request_id: script.request_id,
+      result: {},
+    });
+  });
+
+  it.each([
+    { method: "Page.handleJavaScriptDialog", params: { accept: true } },
+    { method: "Emulation.setTouchEmulationEnabled", params: { enabled: false } },
+    { method: mouse.method, params: release },
+    { method: "Page.captureScreenshot", params: {}, expected_epoch: 0 },
+  ])("sends $method during the dialog", async input => {
+    const { driver, send, replies, dialog } = dialogGuest();
+    dialog(opened);
+    const call = driver.call({ ...command, ...input });
+    expect(send).toHaveBeenCalledOnce();
+    replies[0]!.resolve({});
+    await call;
   });
 
   it("sends a release that opens the dialog one time", async () => {
