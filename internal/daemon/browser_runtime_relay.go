@@ -51,7 +51,7 @@ type browserRelayBinding struct {
 	unload     *unloadRequest
 	tab        browser.DesktopTab
 	generation uint64
-	attached   chan error
+	attached   chan struct{}
 	writerMu   sync.Mutex
 	writer     browser.ActorKind
 }
@@ -266,7 +266,7 @@ func (d *browserDesktop) Serve(
 	worker, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	workers.Go(func() { s.handleNotices(worker) })
-	if cfg.Restore != nil && s.backgroundGuests() {
+	if cfg.Restore != nil {
 		workers.Go(func() { cfg.Restore(worker) })
 	}
 	defer func() {
@@ -325,21 +325,10 @@ func (s *browserRelaySession) guard(ctx context.Context, e desktoprelay.Envelope
 
 func (s *browserRelaySession) notify(e desktoprelay.Envelope) {
 	switch e.Type {
-	case "attached", "open_tab_failed":
-		var err error
-		if e.Type == "open_tab_failed" {
-			if !s.backgroundGuests() {
-				return
-			}
-			cause := "attach_failed"
-			if e.Activity != nil && e.Cause == "app_minimized" {
-				cause = e.Cause
-			}
-			err = browser.DesktopUnavailable(cause)
-		}
+	case "attached":
 		if b := s.binding(e.TabID, e.DriverGen); b != nil {
 			select {
-			case b.attached <- err:
+			case b.attached <- struct{}{}:
 			default:
 			}
 		}
@@ -373,16 +362,13 @@ func (d *browserDesktop) Open(ctx context.Context, tab browser.DesktopTab) (brow
 	if closed || s == nil {
 		return nil, relayUnavailable()
 	}
-	if tab.AgentOpen && !s.backgroundGuests() {
-		return nil, browser.DesktopUnavailable("app_outdated")
-	}
 	s.mu.Lock()
 	key := relayPage{tab.ID, tab.Incarnation}
 	if key.generation == 0 || s.tabs[key] != nil {
 		s.mu.Unlock()
 		return nil, relayUnavailable()
 	}
-	b := &browserRelayBinding{tab: tab, generation: tab.Incarnation, attached: make(chan error, 1)}
+	b := &browserRelayBinding{tab: tab, generation: tab.Incarnation, attached: make(chan struct{}, 1)}
 	s.tabs[key] = b
 	s.mu.Unlock()
 	driver, err := s.attach(ctx, b)
@@ -410,24 +396,11 @@ func (s *browserRelaySession) forget(b *browserRelayBinding) {
 	}
 }
 
-// The v0.8.14 app cannot host a page without a window.
-func (s *browserRelaySession) backgroundGuests() bool {
-	return slices.Contains(s.cfg.Capabilities, "background_guest")
-}
-
 func (s *browserRelaySession) openTab(b *browserRelayBinding) desktoprelay.Envelope {
-	frame := desktoprelay.Envelope{
+	return desktoprelay.Envelope{
 		Type: "open_tab", TabID: b.tab.ID, WorkspaceID: b.tab.WorkspaceID,
 		ProductWCID: s.cfg.ProductWCID, DriverGen: b.generation,
 	}
-	if s.backgroundGuests() {
-		v := b.tab.Viewport
-		frame.Width, frame.Height = v.Width, v.Height
-		if v.Mode == "fill" || v.Width <= 0 || v.Height <= 0 {
-			frame.Width, frame.Height = 1280, 720
-		}
-	}
-	return frame
 }
 
 func (s *browserRelaySession) attach(
@@ -470,10 +443,7 @@ func (s *browserRelaySession) attach(
 		return nil, ctx.Err()
 	case <-s.socket.done:
 		return nil, relayUnavailable()
-	case err := <-b.attached:
-		if err != nil {
-			return nil, err
-		}
+	case <-b.attached:
 		return s.relay.BoundDriver(binding)
 	}
 }

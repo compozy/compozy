@@ -36,8 +36,6 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
-	AgentOpen                             bool
-	Viewport                              Viewport
 	Activity                              func(context.Context, DesktopActivity) error
 	Incarnation                           uint64
 	Writer                                func() ActorKind

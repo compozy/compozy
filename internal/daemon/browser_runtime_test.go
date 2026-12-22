@@ -323,7 +323,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			popup := &browserRelayBinding{generation: 1, attached: make(chan error)}
+			popup := &browserRelayBinding{generation: 1, attached: make(chan struct{})}
 			origin := &browserRelayBinding{generation: 1}
 			other := &browserRelayBinding{generation: 2}
 			s := &browserRelaySession{
@@ -337,8 +337,8 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			origin.tab.Activity = func(_ context.Context, e browser.DesktopActivity) error {
 				ok := e.StartOpen(func(work context.Context) error {
 					select {
-					case err := <-popup.attached:
-						return err
+					case <-popup.attached:
+						return nil
 					case <-work.Done():
 						stopped = true
 						return work.Err()
@@ -378,60 +378,30 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			}
 		})
 	})
-	t.Run("Should honor only a negotiated failure for the pending guest", func(t *testing.T) {
+	t.Run("Should request the same window guest with or without negotiated capabilities", func(t *testing.T) {
 		t.Parallel()
-		b := &browserRelayBinding{attached: make(chan error, 1)}
-		s := &browserRelaySession{tabs: map[relayPage]*browserRelayBinding{{"tab", 9}: b}}
-		failed := desktoprelay.Envelope{
-			Type:      "open_tab_failed",
-			Activity:  &desktoprelay.Activity{Cause: "app_minimized"},
-			TabID:     "tab",
-			DriverGen: 9,
+		b := &browserRelayBinding{
+			tab:        browser.DesktopTab{ProfileID: "alpha", WorkspaceID: "ws", ID: "page", Incarnation: 5},
+			generation: 5, attached: make(chan struct{}, 1),
 		}
-		s.notify(failed)
-		s.cfg.Capabilities = []string{"background_guest"}
-		failed.DriverGen = 8
-		s.notify(failed)
-		if len(b.attached) != 0 {
-			t.Fatal("An old app or retired guest canceled the pending open.")
-		}
-		failed.DriverGen = 9
-		s.notify(failed)
-		select {
-		case err := <-b.attached:
-			detail, ok := errors.AsType[*browser.Error](err)
-			if !ok || detail.Code != browser.ErrorCodeDesktopUnavailable || detail.Cause != "app_minimized" {
-				t.Fatalf("Attachment error = %v", err)
+		s := &browserRelaySession{tabs: map[relayPage]*browserRelayBinding{{"page", 5}: b}}
+		for _, caps := range [][]string{nil, {relayInputActivity, relayPageOpen}} {
+			s.cfg.Capabilities = caps
+			frame := s.openTab(b)
+			if frame.Type != "open_tab" || frame.TabID != "page" || frame.WorkspaceID != "ws" ||
+				frame.DriverGen != 5 || frame.Width != 0 || frame.Height != 0 {
+				t.Fatalf("Unexpected guest request: %+v", frame)
 			}
-		default:
-			t.Fatal("The pending open did not receive the failure.")
-		}
-	})
-	t.Run("Should refuse agent opens on an old app and preserve the old operator frame", func(t *testing.T) {
-		t.Parallel()
-		s := &browserRelaySession{tabs: make(map[relayPage]*browserRelayBinding)}
-		d := &browserDesktop{sessions: map[string]*browserRelaySession{"alpha": s}}
-		tab := browser.DesktopTab{AgentOpen: true, ProfileID: "alpha", ID: "page", Incarnation: 5,
-			Viewport: browser.Viewport{Mode: "fill", Width: 1650, Height: 1000}}
-		_, err := d.Open(t.Context(), tab)
-		detail, ok := errors.AsType[*browser.Error](err)
-		if !ok || detail.Code != browser.ErrorCodeDesktopUnavailable ||
-			detail.Cause != "app_outdated" ||
-			len(s.tabs) != 0 {
-			t.Fatalf("Legacy open = %v, bindings = %d", err, len(s.tabs))
-		}
-		tab.AgentOpen = false
-		b := &browserRelayBinding{tab: tab, generation: 5}
-		if frame := s.openTab(b); frame.Width != 0 || frame.Height != 0 {
-			t.Fatal("An old app received a viewport.")
-		}
-		s.cfg.Capabilities = []string{"background_guest"}
-		if frame := s.openTab(b); frame.Width != 1280 || frame.Height != 720 {
-			t.Fatalf("Hidden viewport = %+v", frame)
-		}
-		b.tab.Viewport = browser.Viewport{Mode: "freeform", Width: 390, Height: 844}
-		if frame := s.openTab(b); frame.Width != 390 || frame.Height != 844 {
-			t.Fatalf("Explicit viewport = %+v", frame)
+			s.notify(desktoprelay.Envelope{Type: "attached", TabID: "page", DriverGen: 4})
+			if len(b.attached) != 0 {
+				t.Fatal("A retired guest completed the pending open.")
+			}
+			s.notify(desktoprelay.Envelope{Type: "attached", TabID: "page", DriverGen: 5})
+			select {
+			case <-b.attached:
+			default:
+				t.Fatal("The current guest did not complete the pending open.")
+			}
 		}
 	})
 	t.Run("Should send scoped purges and bind the guest to the daemon partition", func(t *testing.T) {
