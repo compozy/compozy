@@ -88,7 +88,7 @@ O hook `post-checkout` do Git executa uma vez para cada checkout. Quando há arq
 
 ### Desative o compartilhamento
 
-O padrão de `worktrees.clone_child_checkouts` é `true`. A alteração entra em vigor sem reiniciar e vale apenas para as próximas criações. Os checkouts existentes não mudam.
+O padrão de `worktrees.clone_child_checkouts` é `true`. A alteração entra em vigor sem reiniciar e vale apenas para as próximas criações. Os checkouts existentes não mudam. Defina a chave no escopo de usuário ou de workspace. A criação não lê um valor definido em um escopo de perfil.
 
 ```bash
 compozy config set worktrees.clone_child_checkouts false --scope workspace

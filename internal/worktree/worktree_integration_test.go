@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -4194,6 +4195,9 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 	})
 	t.Run("Should reject a symlink when opening a clone", func(t *testing.T) {
 		t.Parallel()
+		if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+			t.Skip("no-follow clone open requires macOS or Linux")
+		}
 		root := t.TempDir()
 		source := filepath.Join(root, "source")
 		link := filepath.Join(root, "link")

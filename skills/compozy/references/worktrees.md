@@ -71,7 +71,8 @@ Each such creation logs `worktree child checkout ready` at INFO. `method` is `cl
 `unsupported_filesystem`, `donor_unavailable`, `sparse_checkout`, `object_format`, `line_endings`,
 `index_version`, `path_collision` (two paths differ only in case or Unicode form) or
 `clone_failed`. A reason is not a failure: Git completed the checkout. Turn sharing off with
-`worktrees.clone_child_checkouts = false`.
+`worktrees.clone_child_checkouts = false` in the user or workspace scope. Creation does not read a
+value from a profile scope.
 
 ## Exit Plan And Actions
 

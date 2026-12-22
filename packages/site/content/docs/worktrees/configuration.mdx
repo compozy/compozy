@@ -107,7 +107,8 @@ space of the volume instead.
 ### Turn sharing off
 
 `worktrees.clone_child_checkouts` defaults to `true` and applies live to later creations only.
-Existing checkouts do not change.
+Existing checkouts do not change. Set the key in the user or workspace scope. Creation does not read
+a value from a profile scope.
 
 ```bash
 compozy config set worktrees.clone_child_checkouts false --scope workspace
