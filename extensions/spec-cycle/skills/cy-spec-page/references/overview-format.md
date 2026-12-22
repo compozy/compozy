@@ -98,7 +98,7 @@ after:
   heading: After the rewind
   title: Faster session list
   items:
-    - { icon: file-check, text: web/src/tokens.css, detail: As it was, tone: good }
+    - { icon: check, text: web/src/tokens.css, detail: As it was, tone: good }
 ```
 
 Fields per side: `heading`, `title`, `items` (`icon`, `text`, `detail`, `tone`).
@@ -187,7 +187,7 @@ Numbers with their default and allowed range. Use it for configurable limits tha
 - { label: Copies per session, value: 100, min: 10, max: 1000, text: Above the limit old copies are deleted. }
 ```
 
-Fields: `label`, `value`, `unit`, `min`, `max`, `text`. Set `min` and `max` together or omit both. Use one unit for `value`, `min` and `max`.
+Fields: `label`, `value`, `unit`, `min`, `max`, `text`. Set `min` and `max` together or omit both. `value`, `min` and `max` share one unit. When no unit keeps all three numbers readable, such as 1 hour to 90 days, omit `min` and `max` and write the range in `text`.
 
 ### `spec:phases`
 
@@ -284,8 +284,8 @@ Fields: `slice` (an ID of `_slices.md`), `label`, `milestone`.
 
 ## Icons
 
-The page embeds a fixed set of Lucide icons. Use only these names:
+The page embeds a fixed set of Lucide icons. Use only these names. The list must match `KnownIcon` in `overview/icons.go`.
 
 <!-- icon-list -->
-`arrow-right`, `ban`, `bot`, `braces`, `camera`, `check`, `circle-check`, `eye`, `eye-off`, `file-text`, `files`, `folder`, `git-branch`, `git-commit-horizontal`, `globe`, `hard-drive`, `info`, `layers`, `list-checks`, `lock`, `message-square`, `monitor`, `pencil`, `plus`, `settings-2`, `shield-alert`, `shield-check`, `terminal`, `triangle-alert`, `undo-2`, `weight`, `x`
+`arrow-right`, `arrow-up`, `arrow-left-right`, `ban`, `bell`, `bot`, `braces`, `calendar`, `camera`, `check`, `circle-check`, `circle-x`, `clock`, `cloud`, `code`, `cpu`, `database`, `eye`, `eye-off`, `file`, `file-text`, `files`, `flag`, `folder`, `folder-git-2`, `folder-open`, `gauge`, `git-branch`, `git-commit-horizontal`, `git-merge`, `git-pull-request`, `globe`, `hard-drive`, `history`, `inbox`, `info`, `key-round`, `layers`, `link`, `list-checks`, `lock`, `lock-open`, `message-square`, `minus`, `monitor`, `mouse-pointer-2`, `network`, `package`, `pause`, `pencil`, `play`, `plus`, `puzzle`, `redo-2`, `refresh-cw`, `rotate-ccw`, `search`, `server`, `settings-2`, `shield-alert`, `shield-check`, `sparkles`, `terminal`, `timer`, `trash-2`, `triangle-alert`, `undo-2`, `user`, `users`, `weight`, `workflow`, `x`, `zap`
 <!-- /icon-list -->
