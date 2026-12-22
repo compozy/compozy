@@ -184,7 +184,10 @@ type sourceRefreshSnapshot struct {
 	err  error
 }
 
-var _ Source = (*sourceRefreshSnapshot)(nil)
+var (
+	_ Source                = (*sourceRefreshSnapshot)(nil)
+	_ sharedDiscoverySource = (*sourceRefreshSnapshot)(nil)
+)
 
 func (s *sourceRefreshSnapshot) ProviderIDs() []string {
 	return sourceProviders(s.Source)
@@ -200,6 +203,14 @@ func (s *sourceRefreshSnapshot) TTL() time.Duration {
 
 func (s *sourceRefreshSnapshot) RetainContextPartitions() bool {
 	return sourceRetainsContextPartitions(s.Source)
+}
+
+// SharedDiscovery forwards the discovery of the source. A source that does not share has none.
+func (s *sourceRefreshSnapshot) SharedDiscovery(
+	executionContext CatalogExecutionContext,
+	now time.Time,
+) ([]ModelRow, time.Time, bool) {
+	return sharedSourceRows(s.Source, executionContext, now)
 }
 
 func (s *sourceRefreshSnapshot) ListModels(ctx context.Context, opts ListOptions) ([]ModelRow, error) {
@@ -241,11 +252,16 @@ func (s *CatalogService) refreshSource(
 		}
 		// Another context of this profile may have already run the same discovery.
 		if shared, observedAt, ok := sharedSourceRows(source, executionContext, now); ok {
+			// The discovery holds every row of the source. A stored provider can be a different one.
+			shared = filterRowsByProvider(shared, opts.ProviderID)
 			statuses, err := s.persistSourceRows(
 				ctx, source, opts.ProviderID, shared, executionContext, observedAt, false, "",
 			)
 			if err != nil {
 				return nil, refreshOutcomeEmpty, err
+			}
+			if len(shared) == 0 {
+				return statuses, refreshOutcomeEmpty, nil
 			}
 			return statuses, refreshOutcomeSuccess, nil
 		}
