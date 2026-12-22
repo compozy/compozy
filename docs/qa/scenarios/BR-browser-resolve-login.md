@@ -21,20 +21,22 @@ Browser UX · S6 · S8 · US-016 · IT-010 · E2E-008
 ## Resolve a subagent request
 
 1. Start two subagents in one session. Have each request sign-in on a different fixture tab.
-2. Compare the two requests in the parent session and **Needs you**. Check each subagent name, host and reason.
+2. Compare the two requests in the parent session. Check the subagent name, host and reason on each card.
+   Open **Needs you**. Check that each subagent has one row with its name and "Sign in to the browser".
 3. Select **Open tab** on the first request. Confirm that the session Browser shows the correct tab.
 4. Wait past `human_control_timeout`. Verify that the sign-in keeps control with the operator.
 5. Complete the fixture challenge and select **Done signing in**. Verify that only the first request disappears.
 6. Check that only the first subagent receives `completed`. Select **Decline** on the other request.
 7. Verify that the second subagent receives `canceled` once. Check that both requests have left the parent and **Needs you**.
-8. Repeat with the parent out of view. Open the notification and check the requesting subagent and page.
+8. Repeat with the parent out of view. Check that each notification has the subagent name and "Sign in to the browser".
+   Open one notification. Check that it opens the parent session. Check the requesting subagent and page.
 9. Repeat on a workspace Browser tab. Open the request from the parent and verify the tab stays in its original Browser.
 10. Close that tab during sign-in. Expect one `tab_closed` result with `close_reason: "closed_by_user"`.
 11. Reopen the tab. Confirm that the old request stays resolved. Let a new request expire and verify `timed_out`.
 
 ## Check a single request and restart recovery
 
-1. Have an agent request login at a fixture challenge. Check that **Needs you** identifies the reason.
+1. Have an agent request login at a fixture challenge. Check that **Needs you** shows the session name and "Sign in to the browser".
 2. Request login again on the same tab. Expect `browser_login_request_pending`.
 3. Open the request and complete the challenge as the operator. Select **Done signing in**.
 4. Verify control returns and the session receives one `completed` outcome.
