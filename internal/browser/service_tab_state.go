@@ -15,6 +15,53 @@ type closedTab struct {
 	expires                time.Time
 }
 
+var errPageCallClosed = errors.New("browser page closed during a call")
+
+// Manager.mu protects each incarnation's calls. A reopen can erase the
+// history entry before a canceled driver call returns.
+type pageCalls struct {
+	closed CloseReason
+	active map[<-chan struct{}]context.CancelCauseFunc
+}
+
+func (t *liveTab) closeCallsLocked(reason CloseReason) {
+	if t == nil || reason == "" || reason == CloseCrashed || reason == CloseRuntimeSwitch {
+		return
+	}
+	t.pageCalls.closed = reason
+	for _, cancel := range t.pageCalls.active {
+		cancel(errPageCallClosed)
+	}
+}
+
+// The first cancellation wins. Keep the caller's deadline and cancellation
+// independent of the driver's cleanup and the journal write.
+func (m *Manager) pageCallContext(ctx context.Context, t *liveTab) (context.Context, func() error) {
+	work, cancel := context.WithCancelCause(ctx)
+	m.mu.Lock()
+	calls := &t.pageCalls
+	if calls.closed != "" {
+		cancel(errPageCallClosed)
+	} else {
+		if calls.active == nil {
+			calls.active = make(map[<-chan struct{}]context.CancelCauseFunc)
+		}
+		calls.active[work.Done()] = cancel
+	}
+	m.mu.Unlock()
+	return work, func() error {
+		m.mu.Lock()
+		delete(calls.active, work.Done())
+		reason := calls.closed
+		m.mu.Unlock()
+		cancel(nil)
+		if errors.Is(context.Cause(work), errPageCallClosed) {
+			return closedTabError(reason)
+		}
+		return nil
+	}
+}
+
 // The manager lock protects the bounded history. Never retain a URL, title or actor ID.
 func (m *Manager) rememberCloseLocked(a Actor, id string, reason CloseReason) {
 	if reason == "" {
@@ -269,6 +316,7 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 		delete(m.tabs, t.id)
 	}
 	m.rememberCloseLocked(t.owner, t.id, reason)
+	t.closeCallsLocked(reason)
 	m.mu.Unlock()
 	t.watches.send(monitor.BrowserEvent{Condition: monitor.ReasonBrowserClosed, CloseReason: string(reason)})
 	view := t.snapshot()
