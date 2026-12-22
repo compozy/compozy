@@ -2,6 +2,7 @@ import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { useBrowserCloseFailure } from "./use-browser-close-failure";
 import { useBrowserTabCommands } from "./use-browser-tab-commands";
 import { useBrowserTabs } from "./use-browser-tabs";
 import { useBrowserProfiles } from "./use-browser-profiles";
@@ -19,7 +20,7 @@ function storedProfile(key: string) {
   }
 }
 
-export function useStartController(props: BrowserWindowAppProps) {
+export function useStartController(props: BrowserWindowAppProps & { visible?: boolean }) {
   const locale = useLocale();
 
   const key = JSON.stringify([...browserKeys.profile(props), "start-profile"]);
@@ -27,6 +28,11 @@ export function useStartController(props: BrowserWindowAppProps) {
   const engine = useBrowserEngine(props);
   const tabs = useBrowserTabs(props);
   const { closeTabs } = useBrowserTabCommands(props);
+  const closeFailure = useBrowserCloseFailure(
+    props,
+    undefined,
+    props.visible !== false && !props.readOnly
+  );
   const profiles = useBrowserProfiles(props, !props.readOnly);
   const servers = useBrowserDevServers(props, !props.readOnly);
   const recent = useQuery({
@@ -112,6 +118,7 @@ export function useStartController(props: BrowserWindowAppProps) {
     chooseProfile,
     open,
     close,
+    closeFailures: closeFailure?.tabs.length ?? 0,
     status,
     installing,
     engine,

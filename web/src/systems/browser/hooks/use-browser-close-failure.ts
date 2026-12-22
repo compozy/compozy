@@ -7,8 +7,8 @@ import {
   browserViewKey,
 } from "../stores/browser-tab-view-store";
 import type { BrowserHomeId, BrowserScope, BrowserTab } from "../types";
-import { useBrowserHomeTabs } from "./use-browser-home";
 import { useBrowserTabCommands } from "./use-browser-tab-commands";
+import { useBrowserTabPages } from "./use-browser-tabs";
 
 interface BrowserCloseFailure {
   /** The tabs that stayed open, in wire order. */
@@ -19,19 +19,20 @@ interface BrowserCloseFailure {
 }
 
 /**
- * The tabs of one Browser that could not close. The caller renders them while `shown` is true;
- * without such a view, a failure goes to a toast.
+ * The tabs of one Browser that could not close, or of every Browser of the workspace without
+ * `home`. The caller renders them while `shown` is true. Without such a view, a failure goes to a
+ * toast.
  */
 export function useBrowserCloseFailure(
   scope: BrowserScope,
-  home: BrowserHomeId,
+  home: BrowserHomeId | undefined,
   shown: boolean
 ): BrowserCloseFailure | undefined {
-  const list = useBrowserHomeTabs(scope, home, { enabled: shown });
+  const list = useBrowserTabPages(scope, home, shown);
   const { closeTabs } = useBrowserTabCommands(scope);
   const failed = useSelector(browserTabViewStore, state => state.context.failed);
   // A window that names a child session shows the Browser of its parent. Its tabs name that one.
-  const view = browserViewKey(scope, list.tabs[0]?.home_session_id ?? home);
+  const view = browserViewKey(scope, home && (list.tabs[0]?.home_session_id ?? home));
   useEffect(() => {
     if (!shown) return;
     browserTabViewStore.trigger.failureViewOpened({ view });

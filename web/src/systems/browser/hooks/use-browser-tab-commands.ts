@@ -46,11 +46,13 @@ interface CloseOptions {
   leaving?: boolean;
 }
 
-/** Whether a view on screen shows the failures of the Browser that holds this tab. */
+/** Whether a view shows the failures of the Browser that holds this tab. */
 function failureHasView(scope: BrowserScope, tab: BrowserTab) {
   const { failureViews } = browserTabViewStore.getSnapshot().context;
-  return [scope.workspaceId, tabOwner(scope, tab).workspaceId, "global"].some(
-    workspaceId => failureViews[browserViewKey({ ...scope, workspaceId }, tab.home_session_id)]
+  return [scope.workspaceId, tabOwner(scope, tab).workspaceId, "global"].some(workspaceId =>
+    [tab.home_session_id, undefined].some(
+      home => failureViews[browserViewKey({ ...scope, workspaceId }, home)]
+    )
   );
 }
 

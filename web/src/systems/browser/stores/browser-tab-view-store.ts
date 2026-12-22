@@ -21,9 +21,9 @@ export function browserTabKey(scope: Pick<BrowserScope, "computerId">, tabId: st
   return normalizeComputerId(scope.computerId) + "/" + tabId;
 }
 
-/** Names one Browser of a computer, or the one that `global` gathers from every project. */
-export function browserViewKey(scope: BrowserScope, home: BrowserHomeId) {
-  return [normalizeComputerId(scope.computerId), scope.workspaceId, home].join("/");
+/** Names what a view lists: one Browser of a workspace, or every one without `home`. */
+export function browserViewKey(scope: BrowserScope, home: BrowserHomeId | undefined) {
+  return JSON.stringify([normalizeComputerId(scope.computerId), scope.workspaceId, home ?? null]);
 }
 
 function without<T>(record: Readonly<Record<string, T>>, keys: readonly string[]) {
