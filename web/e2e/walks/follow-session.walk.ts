@@ -53,6 +53,7 @@ const reopenLimit = 50;
 // Without its stream the client reads the tab list again each 30 seconds, so a stopped daemon can
 // stay unknown to the button for that time.
 const listRecovery = 45_000;
+const actionLimit = 60_000;
 
 let site: BrowserTestSite;
 let closers: (() => Promise<void>)[] = [];
@@ -61,6 +62,8 @@ test.beforeEach(async ({ appPage }) => {
   closers = [];
   site = await startBrowserTestSite();
   await appPage.setViewportSize({ width: 1440, height: 900 });
+  // Without a limit, one action that cannot occur uses all the time of its test.
+  appPage.setDefaultTimeout(actionLimit);
 });
 test.afterEach(async () => {
   await Promise.all(closers.map(close => close()));
@@ -221,7 +224,8 @@ test.describe("Browser steps", () => {
     const steps = reader.locator('[data-slot="browser-step"]');
     const opened = steps.filter({ hasText: "Opened" }).filter({ hasText: report });
     const secret = steps.filter({ hasText: "Opened" }).filter({ hasText: "secret" });
-    const captured = steps.filter({ hasText: "Captured" });
+    // The line says "Took screenshot" when the result of the capture does not name its page.
+    const captured = steps.filter({ hasText: /Captured|Took screenshot/ });
     const image = captured.getByRole("button", { name: /^Open the image of/ });
     /** The answer of the agent folds the steps before it. A new page folds them again. */
     const unfoldSteps = async () => {
