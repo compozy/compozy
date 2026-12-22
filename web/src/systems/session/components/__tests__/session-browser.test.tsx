@@ -224,7 +224,7 @@ describe("Session Browser controls", () => {
     );
   });
 
-  it("closes only the window of the session's Browser and keeps its pages alive", async () => {
+  it("closes each window of the session's Browser and keeps its pages alive", async () => {
     const { user, userClose } = renderInShell(
       <SessionBrowserActions {...props} windowId="main" readOnly />,
       {
@@ -248,10 +248,17 @@ describe("Session Browser controls", () => {
           desktopId: "desk",
           route: browserRoute("/browser/brw_test"),
         },
+        split: {
+          id: "split",
+          app: "browser",
+          shown: true,
+          desktopId: "desk",
+          route: browserRoute("/browser/brw_beside"),
+        },
       }
     );
     await user.click(screen.getByRole("button", { name: "Browser", pressed: true }));
-    expect(userClose).toHaveBeenCalledWith("preview");
+    await waitFor(() => expect(userClose.mock.calls).toEqual([["preview"], ["split"]]));
   });
 
   // UT-025

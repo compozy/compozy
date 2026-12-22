@@ -16,6 +16,7 @@ import {
   matchBrowserInstance,
   useDesktop,
   useOsShell,
+  type OsDesktopRuntimeStore,
 } from "@/systems/os";
 import { useProfileReadScopeParams } from "@/systems/profiles";
 import { useOpenSessionBrowser } from "./use-open-session-browser";
@@ -34,17 +35,17 @@ export function useSessionBrowserActions({
   homeSessionId = sessionId,
   readOnly,
 }: SessionBrowserProps & { windowId: string }) {
-  const { coordinator } = useOsShell();
+  const { coordinator, projection } = useOsShell();
   const { tabs } = useBrowserHomeTabs(scope, sessionId);
   // The daemon names the home on each tab. Without a tab, the session's own lineage does.
   const home = tabs[0]?.home_session_id || homeSessionId;
-  const shownWindow = useDesktop(state =>
+  const shownWindows = (state: OsDesktopRuntimeStore) =>
     browserHomeWindows(state.windows, state.client?.workspaceId, {
       workspaceId: scope.workspaceId,
       computerId: normalizeComputerId(scope.computerId),
       sessionId: home,
-    }).find(window => window.shown && window.desktopId === state.activeDesktopId)
-  );
+    }).filter(window => window.shown && window.desktopId === state.activeDesktopId);
+  const shownWindow = useDesktop(state => shownWindows(state)[0]);
   const shown = shownWindow?.id ?? null;
   // An agent can show a page in this client without a change of the window's route.
   const revealed = useSelector(browserWindowsStore, state =>
@@ -79,8 +80,11 @@ export function useSessionBrowserActions({
       }
     );
   };
+  const closeWindows = async () => {
+    for (const { id } of shownWindows(projection.get())) await coordinator.userClose(id);
+  };
   const toggleSplit = () => {
-    if (shown) void coordinator.userClose(shown);
+    if (shown) void closeWindows();
     else openBrowser();
   };
   return {
