@@ -230,7 +230,8 @@ describe("session view", () => {
   it("Should sort by one label order when two computers have different ones", () => {
     const { labels, ...catalog } = fixtureLabelCatalog;
     const reversed = labels.map(label => ({ ...label, position: labels.length - label.position }));
-    const priorities = (from: typeof labels) => from.filter(label => /urgent|high/i.test(label.name));
+    const priorities = (from: typeof labels) =>
+      from.filter(label => /urgent|high/i.test(label.name));
     const rows = (prefix: string, from: typeof labels) =>
       priorities(from).map(label =>
         session(`${prefix}_${label.name.toLowerCase()}`, { session_labels: [label] })
@@ -428,9 +429,7 @@ describe("session filter", () => {
       lineage: { parent_session_id: "root" } as SessionSummary["lineage"],
     });
     const tagged = session("tagged", { session_labels: [fixtureLabels.urgent] });
-    const computers = [
-      { ...labeled, sessions: [session("root"), part, sub, tagged] },
-    ];
+    const computers = [{ ...labeled, sessions: [session("root"), part, sub, tagged] }];
     const ids = (filter: SessionListFilter) => {
       const { rows } = listedSessions(computers, FIXTURE_NOW, "en");
       const match = sessionMatcher(filter, "", "en")!;
@@ -485,7 +484,10 @@ describe("session filter", () => {
     // A label facet in use stays when its labels are archived, and when its group is gone.
     const urgent = toggleFilter(NO_FILTER, "label:single:priority", "urgent");
     const archived = fixtureLabelCatalog.labels.map(label => ({ ...label, archived: true }));
-    const withoutLabels = { ...labeled, labelCatalog: { ...fixtureLabelCatalog, labels: archived } };
+    const withoutLabels = {
+      ...labeled,
+      labelCatalog: { ...fixtureLabelCatalog, labels: archived },
+    };
     const entry = { ...withoutLabels, sessions: [session("a")] };
     expect(facets([entry])).toEqual([types]);
     expect(facets([entry], urgent)).toEqual([
