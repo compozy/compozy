@@ -500,6 +500,27 @@ describe("BrowserDeviceToolbar", () => {
       expect(run).not.toHaveBeenCalled();
     });
   });
+  it("moves the focus that the page already has to the keyboard input, and no other focus", () => {
+    const canvas = document.createElement("canvas");
+    canvas.tabIndex = 0;
+    const proxy = document.createElement("textarea");
+    const address = document.createElement("input");
+    document.body.append(canvas, proxy, address);
+    const install = () => installBrowserInput(canvas, viewport, () => true, proxy);
+    let dispose = () => {};
+    onTestFinished(() => {
+      dispose();
+      for (const el of [canvas, proxy, address]) el.remove();
+    });
+    address.focus();
+    dispose = install();
+    expect(address).toHaveFocus();
+    dispose();
+    canvas.focus();
+    expect(canvas).toHaveFocus();
+    dispose = install();
+    expect(proxy).toHaveFocus();
+  });
   it("sends the click count of the system with each press and its release", () => {
     const canvas = document.createElement("canvas");
     const proxy = document.createElement("textarea");
