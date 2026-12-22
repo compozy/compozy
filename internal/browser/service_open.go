@@ -54,6 +54,17 @@ func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*tabMatch, err
 			return nil, err
 		}
 	}
+	if restore {
+		// Eviction releases Manager.mu. A placement update can commit to the
+		// dormant page before this reservation becomes visible to UpdateTab.
+		p := m.dormant[t.id].request.placement
+		t.mu.Lock()
+		t.info.Pinned, t.info.Muted = p.pinned, p.muted
+		if p.home == t.info.HomeSessionID && p.group.Key == t.info.Group.Key && p.position > 0 {
+			t.info.Position = p.position
+		}
+		t.mu.Unlock()
+	}
 	m.tabs[t.id] = t
 	return nil, nil
 }

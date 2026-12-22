@@ -579,6 +579,46 @@ func TestBrowserService(t *testing.T) {
 			t.Fatal(woke)
 		}
 	})
+	t.Run("Should preserve a pin set while a wake evicts another page", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, op, _, _ := runtimeService(t)
+		m.cfg.WorkspaceTabs = 1
+		saved, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, op, saved.TabID))
+		driver := newSleepDriver()
+		release := sync.OnceFunc(func() { close(driver.release) })
+		defer release()
+		launch := m.cfg.OpenPage
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return driver, nil }
+		_, err = m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		m.cfg.OpenPage = launch
+		var woke TabSnapshot
+		result := make(chan error, 1)
+		go func() {
+			var wakeErr error
+			woke, wakeErr = m.Get(ctx, op, saved.TabID)
+			result <- wakeErr
+		}()
+		select {
+		case <-driver.started:
+		case err := <-result:
+			t.Fatalf("Wake returned before eviction: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		pinned := true
+		change, err := m.UpdateTab(ctx, op, saved.TabID, UpdateTabRequest{Pinned: &pinned})
+		requireOK(t, err)
+		release()
+		requireOK(t, <-result)
+		if !change.Pinned || !woke.Pinned || woke.State != tabReady {
+			t.Fatalf("Pin during eviction = %v, after wake = %v (%s)", change.Pinned, woke.Pinned, woke.State)
+		}
+	})
 	for _, outcome := range []string{"close", "cancel", "stop error", "success"} {
 		t.Run("Should hold the slot during a slow unload with "+outcome, func(t *testing.T) {
 			t.Parallel()
