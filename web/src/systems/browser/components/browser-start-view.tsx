@@ -38,7 +38,7 @@ function startTab(
   const requester = props.sessions?.find(session => session.id === request?.session_id)?.title;
   return {
     ...page,
-    needsYou: page.needsYou || Boolean(request),
+    need: request ? "sign_in" : page.need,
     project:
       props.workspaceId === "global" && tab.workspace_id
         ? browserOwnerName(tab.workspace_id, props.projectNames, locale)

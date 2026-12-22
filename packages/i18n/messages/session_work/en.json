@@ -160,6 +160,8 @@
     "session_work_browser_tabs_many": "{count} tabs",
     "session_work_browser_waiting_one": "{names} needs you to sign in",
     "session_work_browser_waiting_many": "{names} need you to sign in",
+    "session_work_browser_needs_dialog": "A tab needs you to answer a dialog",
+    "session_work_browser_needs_file": "A tab needs you to choose a file",
     "session_work_browser_acting_one": "{names} is browsing",
     "session_work_browser_acting_many": "{names} are browsing",
     "session_work_browser_sound": "A tab plays sound",
