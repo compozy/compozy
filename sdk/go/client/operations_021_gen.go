@@ -48,6 +48,16 @@ func (c *Client) GetSettingsProvider(ctx context.Context, params GetSettingsProv
 	return &out, nil
 }
 
+// GetSettingsProviderAdapters Read the managed ACP adapter settings section
+func (c *Client) GetSettingsProviderAdapters(ctx context.Context) (*SettingsProviderAdaptersResponse, error) {
+	path := "/api/settings/provider-adapters"
+	var out SettingsProviderAdaptersResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetSettingsProviderUsage Read the provider usage settings section
 func (c *Client) GetSettingsProviderUsage(ctx context.Context) (*SettingsProviderUsageResponse, error) {
 	path := "/api/settings/provider-usage"
@@ -432,14 +442,4 @@ func (c *Client) GetTool(ctx context.Context, params GetToolParams) (*ToolRespon
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetToolsetParams carries the path, query, and header parameters.
-type GetToolsetParams struct {
-	ID          string  `url:"id"`
-	WorkspaceID *string `url:"workspace_id"`
-	Workspace   *string `url:"workspace"`
-	SessionID   *string `url:"session_id"`
-	AgentName   *string `url:"agent_name"`
-	Profile     *string `url:"profile"`
 }

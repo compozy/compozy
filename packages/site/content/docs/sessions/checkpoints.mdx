@@ -92,11 +92,17 @@ starts below the Git root. It stores independent snapshots under `$COMPOZY_HOME/
 It records the end of each turn before dispatching the next queued turn.
 [Checkpoint settings](/docs/configuration/config-toml#sessioncheckpoints) control capture and retention.
 
+The first capture in a repository copies its committed files into the snapshot storage. In a large
+repository, this copy can take longer than the capture time limit. The copy then continues in the
+background, and your prompts do not wait for it. Until it ends, new checkpoints have no file snapshot:
+`file_state` is `failed` and `unavailable_reason` is `capture_timeout`. You can still rewind the conversation.
+
 - Restore preserves Git HEAD, the index, branches, stashes and commits. It cannot reverse a push,
   a database write, a network request or other external effects.
 - Files ignored at capture or at restore stay protected. Nested repositories and skipped paths,
   including oversized untracked files, stay protected even if an ignore rule or file size changes.
-  If the daemon cannot read Git's global ignore rules safely, it skips file capture.
+  Git's global ignore file can be a symbolic link to a regular file. If the daemon cannot read that
+  file safely, for example because the link is broken, it skips file capture.
   If the daemon cannot restore safely, choose **Conversation only**.
 - The current directory must match the original checkout. Another session can block restoration
   in the same directory, a parent or a subdirectory. This includes earlier writers and processes

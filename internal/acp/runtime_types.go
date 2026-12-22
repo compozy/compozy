@@ -20,6 +20,9 @@ type LaunchSpec struct {
 	AdditionalDirs     []string
 	// Env inherits when nil; explicit empty excludes parent entries except OS-required variables.
 	Env []string
+	// adapter names the managed package of a built-in command. Command keeps the
+	// configured text, which other parts classify and show.
+	adapter managedAdapter
 }
 
 // Launcher starts an ACP-capable agent process locally.

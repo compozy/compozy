@@ -379,6 +379,8 @@ type SettingsUpdateResponse struct {
 	Operation *SettingsUpdateOperationPayload `json:"operation"`
 	Runtime   SettingsUpdateRuntimePayload    `json:"runtime"`
 	App       *SettingsUpdateAppPayload       `json:"app"`
+	// RuntimeRestart is present when the daemon no longer runs the installed executable.
+	RuntimeRestart *RuntimeRestartPayload `json:"runtime_restart,omitzero"`
 }
 
 type SettingsUpdateApplyResponse struct {

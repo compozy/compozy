@@ -278,13 +278,9 @@ func (r *SessionRepo) ReportContextExhaustion(ctx context.Context, sessionID, tu
 	if err := r.checkReady(ctx, "report exhausted context"); err != nil {
 		return err
 	}
-	caller, err := r.readQueries.GetInstanceCaller(ctx, sessionID)
+	id, err := r.readQueries.GetOriginatingInstanceID(ctx, sessionID)
 	if err != nil {
 		return err
-	}
-	id, ok := caller.OriginatingInstanceID.(string)
-	if !ok {
-		return errors.New("store: invalid originating instance")
 	}
 	if id == "" {
 		return nil

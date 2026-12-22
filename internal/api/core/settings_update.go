@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,7 +24,7 @@ func (h *BaseHandlers) CheckSettingsUpdate(c *gin.Context) {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return
 	}
-	c.JSON(http.StatusOK, SettingsUpdateResponseFromStatus(status))
+	c.JSON(http.StatusOK, h.settingsUpdateResponse(c.Request.Context(), status))
 }
 
 // GetSettingsUpdate returns the current software update status snapshot.
@@ -39,7 +40,17 @@ func (h *BaseHandlers) GetSettingsUpdate(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, SettingsUpdateResponseFromStatus(status))
+	c.JSON(http.StatusOK, h.settingsUpdateResponse(c.Request.Context(), status))
+}
+
+// settingsUpdateResponse adds the restart guidance, so a client that watches it needs no status snapshot.
+func (h *BaseHandlers) settingsUpdateResponse(
+	ctx context.Context,
+	status compozyupdate.MultiState,
+) contract.SettingsUpdateResponse {
+	response := SettingsUpdateResponseFromStatus(status)
+	response.RuntimeRestart = h.runtimeRestartStatus(ctx)
+	return response
 }
 
 // ApplySettingsUpdate durably acquires an asynchronous update operation.

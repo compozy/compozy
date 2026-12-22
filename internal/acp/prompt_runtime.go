@@ -25,6 +25,9 @@ func ClonePromptRuntime(runtime *PromptRuntime) *PromptRuntime {
 
 // WithPromptRuntime returns an event carrying an isolated effective runtime snapshot.
 func (e AgentEvent) WithPromptRuntime(runtime *PromptRuntime) AgentEvent {
+	if runtime == nil && e.currentPayload().promptRuntime == nil {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.promptRuntime = ClonePromptRuntime(runtime)
 	e.payload = normalizeAgentEventPayload(payload)

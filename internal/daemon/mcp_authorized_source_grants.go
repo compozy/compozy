@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -26,7 +27,7 @@ func operatorConsentedSourceGrants(
 	}
 	var grants []toolspkg.SourceGrant
 	for _, source := range toolspkg.MCPSourcesForScope(sources, scope) {
-		decision, err := mcpSourceConsent(ctx, state, scope, source)
+		decision, err := mcpSourceAdmission(ctx, state, scope, source)
 		if err != nil {
 			logMCPSourceGrantSkipped(ctx, state, source, err)
 			continue
@@ -44,7 +45,15 @@ func operatorConsentedSourceGrants(
 			ownerID string
 			scope   resources.ResourceScope
 		}
-		var candidates []extensionCandidate
+		count := 0
+		state.toolCatalog.Visit(func(record *resources.Record[toolspkg.Tool]) bool {
+			if record.Owner.Kind == extensionResourceOwnerKind {
+				count++
+			}
+			return true
+		})
+		// Policy reads run for each session, so the slices get their final size at once.
+		candidates := make([]extensionCandidate, 0, count)
 		state.toolCatalog.Visit(func(record *resources.Record[toolspkg.Tool]) bool {
 			if record.Owner.Kind == extensionResourceOwnerKind {
 				candidates = append(candidates, extensionCandidate{
@@ -55,6 +64,7 @@ func operatorConsentedSourceGrants(
 			}
 			return true
 		})
+		grants = slices.Grow(grants, len(candidates))
 		for _, candidate := range candidates {
 			profileID, workspaceID, err := mcpResourceProjectionOwner(ctx, state, candidate.scope)
 			if err != nil {

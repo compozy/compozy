@@ -150,7 +150,7 @@ func (a AgentDef) ValidateIdentity() error {
 }
 
 func ValidateAgentAppearance(a map[string]any) error {
-	return validateAgentAppearance(a, lucideIcons)
+	return validateAgentAppearance(a, lucideIcons())
 }
 
 func validateAgentAppearance(a map[string]any, icons map[string]struct{}) error {

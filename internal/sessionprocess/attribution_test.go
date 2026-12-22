@@ -1168,7 +1168,7 @@ func TestCheckoutDirectoryIdentity(t *testing.T) {
 			verified, incomplete, err := collectCheckoutDirectories(t.Context(), []procutil.ScannedProcess{p},
 				func(int) (string, error) { return "", readErr },
 				func(int) (procutil.ScannedProcess, error) { return p, nil }, func(int) bool { return false })
-			scan := newAttributionScan(procutil.ProcessSnapshot{Processes: verified}, nil)
+			scan := newAttributionScan(procutil.ProcessSnapshot{Processes: verified}, nil, 0)
 			snapshot := scan.checkoutSnapshot(nil, time.Now(), incomplete)
 			if err != nil || !snapshot.Incomplete || len(verified) != 0 {
 				t.Fatalf("cwd error %v, snapshot = %+v, verified = %v, err = %v", readErr, snapshot, verified, err)

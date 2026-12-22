@@ -24,6 +24,7 @@ type loopActionSessionBinder struct {
 	creationStore    store.SessionCreationStore
 	managedInputs    loopManagedInputSessionManager
 	usageReporters   managedGoalUsageReporters
+	promptWaits      managedGoalPromptWaits
 	traces           *looppkg.RunTraces
 
 	// goalToolsChanged invalidates projections after Goal prompt availability transitions.

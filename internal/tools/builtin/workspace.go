@@ -1,6 +1,10 @@
 package builtin
 
-import toolspkg "github.com/compozy/compozy/internal/tools"
+import (
+	"sync"
+
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
 
 const (
 	workspaceWorkspaceKey = "workspace"
@@ -10,113 +14,115 @@ const (
 	workspaceListKey = "list"
 )
 
-var workspaceTools = []toolspkg.Descriptor{
-	nativeDescriptor(
-		toolspkg.ToolIDAgentDraftInstructions,
-		"agent_draft_instructions",
-		"Draft Agent Instructions",
-		"Generate instruction text under read-only triage without saving an agent definition.",
-		`{"type":"object","required":["goal","runtime"],"properties":{"goal":{"type":"string","minLength":1},"runtime":{"type":"object","required":["provider"],"properties":{"provider":{"type":"string","minLength":1},"model":{"type":"string"},"reasoning_effort":{"type":"string"}},"additionalProperties":false}},"additionalProperties":false}`,
-		toolspkg.RiskMutating,
-		false,
-		false,
-		false,
-		[]toolspkg.ToolsetID{
-			toolspkg.ToolsetIDWorkspace,
-		},
-		[]string{"agent", "draft"},
-		[]string{"fill with AI", "draft instructions"},
-	),
-	workspaceArchiveDescriptor(
-		toolspkg.ToolIDWorkspaceArchive,
-		"workspace_archive",
-		"Archive Workspace",
-		"Archive a project without removing its data. Refuses active sessions, live Loops and enabled automations.",
-		"archive project",
-	),
-	workspaceArchiveDescriptor(
-		toolspkg.ToolIDWorkspaceUnarchive,
-		"workspace_unarchive",
-		"Unarchive Workspace",
-		"Restore an archived project to the active catalog with its data and workspace ID unchanged.",
-		"unarchive project",
-	),
-	withResultViews(nativeDescriptor(
-		toolspkg.ToolIDAgentList,
-		"agent_list",
-		"Agent List",
-		"List agent definitions visible in a workspace through the existing agent catalog.",
-		agentListInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDCatalog, toolspkg.ToolsetIDWorkspace},
-		[]string{workspaceWorkspaceKey, descriptorKeywordAgent, descriptorKeywordCatalog},
-		[]string{"available agents", "agent catalog", "list agents"},
-	), agentListCompactOutputSchema, `{"type":"object"}`),
-	nativeDescriptor(
-		toolspkg.ToolIDWorkspaceList,
-		"workspace_list",
-		"Workspace List",
-		"List registered workspaces. A session-bound caller sees its own workspace plus every other "+
-			"workspace its permission mode already lets it address (approve-all, or a recorded allow under "+
-			"approve-reads); pass any listed ID, name, or path to tools that accept workspace.",
-		workspaceListInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDWorkspace},
-		[]string{workspaceWorkspaceKey, workspaceListKey},
-		[]string{"workspace list", "registered workspaces"},
-	),
-	nativeDescriptor(
-		toolspkg.ToolIDWorkspaceInfo,
-		"workspace_info",
-		"Workspace Info",
-		"Read one registered workspace record.",
-		workspaceRefInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDWorkspace},
-		[]string{workspaceWorkspaceKey, "info"},
-		[]string{"workspace info", "workspace record"},
-	),
-	withResultViews(nativeDescriptor(
-		toolspkg.ToolIDWorkspaceDescribe,
-		"workspace_describe",
-		"Workspace Describe",
-		"Read one resolved workspace detail projection with sessions, agents, skills, and providers.",
-		workspaceRefInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDWorkspace},
-		[]string{workspaceWorkspaceKey, "describe"},
-		[]string{"workspace describe", "workspace detail"},
-	), workspaceDescribeCompactOutputSchema, `{"type":"object"}`),
-	withResultViews(nativeDescriptor(
-		toolspkg.ToolIDAgentCreate,
-		"agent_create",
-		"Agent Create",
-		"Author one AGENT.md definition at global or workspace scope through the existing agent authoring surface.",
-		agentCreateInputSchema,
-		toolspkg.RiskMutating,
-		false,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDWorkspace},
-		[]string{workspaceWorkspaceKey, descriptorKeywordAgent, descriptorKeywordCreate},
-		[]string{"create agent", "author agent definition"},
-	), agentRecordCompactOutputSchema, `{"type":"object"}`),
-}
+var workspaceTools = sync.OnceValue(func() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
+		nativeDescriptor(
+			toolspkg.ToolIDAgentDraftInstructions,
+			"agent_draft_instructions",
+			"Draft Agent Instructions",
+			"Generate instruction text under read-only triage without saving an agent definition.",
+			`{"type":"object","required":["goal","runtime"],"properties":{"goal":{"type":"string","minLength":1},"runtime":{"type":"object","required":["provider"],"properties":{"provider":{"type":"string","minLength":1},"model":{"type":"string"},"reasoning_effort":{"type":"string"}},"additionalProperties":false}},"additionalProperties":false}`,
+			toolspkg.RiskMutating,
+			false,
+			false,
+			false,
+			[]toolspkg.ToolsetID{
+				toolspkg.ToolsetIDWorkspace,
+			},
+			[]string{"agent", "draft"},
+			[]string{"fill with AI", "draft instructions"},
+		),
+		workspaceArchiveDescriptor(
+			toolspkg.ToolIDWorkspaceArchive,
+			"workspace_archive",
+			"Archive Workspace",
+			"Archive a project without removing its data. Refuses active sessions, live Loops and enabled automations.",
+			"archive project",
+		),
+		workspaceArchiveDescriptor(
+			toolspkg.ToolIDWorkspaceUnarchive,
+			"workspace_unarchive",
+			"Unarchive Workspace",
+			"Restore an archived project to the active catalog with its data and workspace ID unchanged.",
+			"unarchive project",
+		),
+		withResultViews(nativeDescriptor(
+			toolspkg.ToolIDAgentList,
+			"agent_list",
+			"Agent List",
+			"List agent definitions visible in a workspace through the existing agent catalog.",
+			agentListInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDCatalog, toolspkg.ToolsetIDWorkspace},
+			[]string{workspaceWorkspaceKey, descriptorKeywordAgent, descriptorKeywordCatalog},
+			[]string{"available agents", "agent catalog", "list agents"},
+		), agentListCompactOutputSchema, `{"type":"object"}`),
+		nativeDescriptor(
+			toolspkg.ToolIDWorkspaceList,
+			"workspace_list",
+			"Workspace List",
+			"List registered workspaces. A session-bound caller sees its own workspace plus every other "+
+				"workspace its permission mode already lets it address (approve-all, or a recorded allow under "+
+				"approve-reads); pass any listed ID, name, or path to tools that accept workspace.",
+			workspaceListInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDWorkspace},
+			[]string{workspaceWorkspaceKey, workspaceListKey},
+			[]string{"workspace list", "registered workspaces"},
+		),
+		nativeDescriptor(
+			toolspkg.ToolIDWorkspaceInfo,
+			"workspace_info",
+			"Workspace Info",
+			"Read one registered workspace record.",
+			workspaceRefInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDWorkspace},
+			[]string{workspaceWorkspaceKey, "info"},
+			[]string{"workspace info", "workspace record"},
+		),
+		withResultViews(nativeDescriptor(
+			toolspkg.ToolIDWorkspaceDescribe,
+			"workspace_describe",
+			"Workspace Describe",
+			"Read one resolved workspace detail projection with sessions, agents, skills, and providers.",
+			workspaceRefInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDWorkspace},
+			[]string{workspaceWorkspaceKey, "describe"},
+			[]string{"workspace describe", "workspace detail"},
+		), workspaceDescribeCompactOutputSchema, `{"type":"object"}`),
+		withResultViews(nativeDescriptor(
+			toolspkg.ToolIDAgentCreate,
+			"agent_create",
+			"Agent Create",
+			"Author one AGENT.md definition at global or workspace scope through the existing agent authoring surface.",
+			agentCreateInputSchema,
+			toolspkg.RiskMutating,
+			false,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDWorkspace},
+			[]string{workspaceWorkspaceKey, descriptorKeywordAgent, descriptorKeywordCreate},
+			[]string{"create agent", "author agent definition"},
+		), agentRecordCompactOutputSchema, `{"type":"object"}`),
+	}
+})
 
 func workspaceDescriptors() []toolspkg.Descriptor {
-	return append(append([]toolspkg.Descriptor(nil), workspaceTools...), workspaceLayoutDescriptors()...)
+	return append(append([]toolspkg.Descriptor(nil), workspaceTools()...), workspaceLayoutDescriptors()...)
 }
 
 const workspaceRefInputSchema = `{

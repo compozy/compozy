@@ -900,6 +900,15 @@ Workspace unregister is atomic with credential cleanup: it removes workspace-sco
 
 Provider model tools: `compozy__provider_models_list`, `compozy__provider_models_curate`, `compozy__provider_models_refresh`, `compozy__provider_models_status`.
 
+Provider adapter tools (toolset `compozy__provider_adapters`): `compozy__provider_adapter_status`
+(`provider_id`) reads the installed, previous, and available version of the ACP adapter that CompozyOS
+manages. It never contacts npm. `compozy__provider_adapter_manage` (`provider_id`, `action`) runs
+`check`, `update`, or `rollback`. `update` returns with the state `installing`. Read the status again
+for the result. `tool_conflict` means that another operation runs, that no previous version exists, or
+that the provider has a custom command and thus no managed adapter. CLI fallback:
+`compozy provider adapter status|check|update|rollback <provider>`. See
+`references/runtime-operations.md#managed-acp-adapters`.
+
 Provider usage tools (experimental, toolset `compozy__provider_usage`): `compozy__provider_usage_list`
 (optional `provider_id`) is read-only and returns the cached envelope for the session's own profile
 without contacting providers. `compozy__provider_usage_refresh` (optional `provider_ids`,

@@ -70,7 +70,7 @@ var browserSpecs = []struct {
 		"Browser Close",
 		"Close one tab or all tabs that you opened. Provide exactly one of tab_id or mine.",
 		`{"type":"object","properties":{"tab_id":{"type":"string","minLength":1},"mine":{"type":"boolean","const":true}},` +
-			`"oneOf":[{"required":["tab_id"]},{"required":["mine"]}],"additionalProperties":false}`,
+			`"additionalProperties":false}`,
 		`{"type":"object","properties":{"tab_id":{},"closed":{},"failed":{}}}`,
 	},
 	{

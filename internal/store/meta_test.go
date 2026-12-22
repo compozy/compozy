@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -78,6 +79,27 @@ func TestWriteSessionMetaAndReadBack(t *testing.T) {
 		}
 		if !reflect.DeepEqual(upgraded, readBack) {
 			t.Fatalf("metadata upgrade changed retained state: %+v", upgraded)
+		}
+	})
+	t.Run("Should write one indented document with a final newline after a longer one", func(t *testing.T) {
+		long, short := meta, meta
+		long.Name = strings.Repeat("long <name> & título ", 4096)
+		short.Name = "short <name> & título"
+		for _, document := range []SessionMeta{long, short} {
+			if err := WriteSessionMeta(path, &document); err != nil {
+				t.Fatal(err)
+			}
+			want, err := json.MarshalIndent(&document, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, append(want, '\n')) {
+				t.Fatalf("metadata file has %d bytes, want the indented document of %d bytes", len(got), len(want)+1)
+			}
 		}
 	})
 	t.Run("Should report a path error when a file blocks the parent directory", func(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/projectfiles"
+	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/worktree"
 	"golang.org/x/sys/execabs"
 )
@@ -22,6 +23,7 @@ var errNotRepository = errors.New("no Git repository found")
 
 type gitRepo struct {
 	dir, gitDir, workTree, index, excludes string
+	nice                                   int
 }
 
 func (g gitRepo) run(ctx context.Context, args ...string) ([]byte, error) {
@@ -84,12 +86,13 @@ func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args .
 		cmd.Stderr = &diagnostic
 	}
 	procutil.ConfigureCommandProcessGroup(cmd)
-	if err := cmd.Start(); err != nil {
+	if err := subprocess.StartWithLaunchNiceness(nil, g.nice, cmd, cmd.Start); err != nil {
 		return fmt.Errorf("start checkpoint Git command: %w", err)
 	}
 	if err := procutil.RegisterCommandProcessGroup(cmd); err != nil {
 		return errors.Join(err, procutil.KillCommandProcessGroupAndWait(cmd, time.Second), cmd.Wait())
 	}
+	subprocess.ApplyLaunchNiceness(nil, cmd.Process.Pid, g.nice)
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	var err error

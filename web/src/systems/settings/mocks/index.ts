@@ -15,6 +15,7 @@ export {
   settingsMCPServersCollectionFixture,
   settingsMCPServerFixtures,
   settingsMarketplaceSectionFixture,
+  settingsProviderAdaptersSectionFixture,
   settingsProviderUsageSectionFixture,
   settingsObservabilitySectionFixture,
   settingsProvidersCollectionFixture,

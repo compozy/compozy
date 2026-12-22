@@ -1,6 +1,10 @@
 package builtin
 
-import toolspkg "github.com/compozy/compozy/internal/tools"
+import (
+	"sync"
+
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
 
 const (
 	providerModelsProvidersKey = "providers"
@@ -10,75 +14,77 @@ const (
 	providerModelsModelsKey = "models"
 )
 
-var providerModelTools = []toolspkg.Descriptor{
-	withResultViews(nativeDescriptor(
-		toolspkg.ToolIDProviderModelsList,
-		"provider_models_list",
-		"Provider Models List",
-		"List daemon provider model catalog entries.",
-		providerModelsListInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDProviderModels},
-		[]string{providerModelsProvidersKey, providerModelsModelsKey, descriptorKeywordCatalog},
-		[]string{"provider models", "model catalog", "list models"},
-	), providerListCompactOutputSchema, `{"type":"object"}`),
-	nativeDescriptor(
-		toolspkg.ToolIDProviderModelsRefresh,
-		"provider_models_refresh",
-		"Provider Models Refresh",
-		"Refresh daemon provider model catalog sources.",
-		providerModelsRefreshInputSchema,
-		toolspkg.RiskMutating,
-		false,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDProviderModels},
-		[]string{providerModelsProvidersKey, providerModelsModelsKey, descriptorKeywordCatalog, "refresh"},
-		[]string{"refresh provider models", "refresh model catalog"},
-	),
-	nativeDescriptor(
-		toolspkg.ToolIDProviderModelsStatus,
-		"provider_models_status",
-		"Provider Models Status",
-		"Read provider model catalog source status.",
-		providerModelsStatusInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDProviderModels},
-		[]string{
-			providerModelsProvidersKey,
-			providerModelsModelsKey,
-			descriptorKeywordCatalog,
-			descriptorKeywordStatus,
-		},
-		[]string{"provider model status", "model catalog status"},
-	),
-	withRequiredCapabilities(
+var providerModelTools = sync.OnceValue(func() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
 		withResultViews(nativeDescriptor(
-			toolspkg.ToolIDProviderModelsCurate,
-			"provider_models_curate",
-			"Provider Models Curate",
-			"Curate one provider model through the validated live settings lifecycle.",
-			providerModelsCurateInputSchema,
+			toolspkg.ToolIDProviderModelsList,
+			"provider_models_list",
+			"Provider Models List",
+			"List daemon provider model catalog entries.",
+			providerModelsListInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDProviderModels},
+			[]string{providerModelsProvidersKey, providerModelsModelsKey, descriptorKeywordCatalog},
+			[]string{"provider models", "model catalog", "list models"},
+		), providerListCompactOutputSchema, `{"type":"object"}`),
+		nativeDescriptor(
+			toolspkg.ToolIDProviderModelsRefresh,
+			"provider_models_refresh",
+			"Provider Models Refresh",
+			"Refresh daemon provider model catalog sources.",
+			providerModelsRefreshInputSchema,
 			toolspkg.RiskMutating,
 			false,
 			false,
 			false,
 			[]toolspkg.ToolsetID{toolspkg.ToolsetIDProviderModels},
-			[]string{providerModelsProvidersKey, providerModelsModelsKey, descriptorKeywordCatalog, "curate"},
-			[]string{"curate provider model", "hide model", "feature model", "set model reasoning default"},
-		), providerCurateCompactOutputSchema, `{"type":"object"}`),
-		"providers.models.write",
-	),
-}
+			[]string{providerModelsProvidersKey, providerModelsModelsKey, descriptorKeywordCatalog, "refresh"},
+			[]string{"refresh provider models", "refresh model catalog"},
+		),
+		nativeDescriptor(
+			toolspkg.ToolIDProviderModelsStatus,
+			"provider_models_status",
+			"Provider Models Status",
+			"Read provider model catalog source status.",
+			providerModelsStatusInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDProviderModels},
+			[]string{
+				providerModelsProvidersKey,
+				providerModelsModelsKey,
+				descriptorKeywordCatalog,
+				descriptorKeywordStatus,
+			},
+			[]string{"provider model status", "model catalog status"},
+		),
+		withRequiredCapabilities(
+			withResultViews(nativeDescriptor(
+				toolspkg.ToolIDProviderModelsCurate,
+				"provider_models_curate",
+				"Provider Models Curate",
+				"Curate one provider model through the validated live settings lifecycle.",
+				providerModelsCurateInputSchema,
+				toolspkg.RiskMutating,
+				false,
+				false,
+				false,
+				[]toolspkg.ToolsetID{toolspkg.ToolsetIDProviderModels},
+				[]string{providerModelsProvidersKey, providerModelsModelsKey, descriptorKeywordCatalog, "curate"},
+				[]string{"curate provider model", "hide model", "feature model", "set model reasoning default"},
+			), providerCurateCompactOutputSchema, `{"type":"object"}`),
+			"providers.models.write",
+		),
+	}
+})
 
 func providerModelsDescriptors() []toolspkg.Descriptor {
-	return providerModelTools
+	return providerModelTools()
 }
 
 const providerModelsListInputSchema = `{

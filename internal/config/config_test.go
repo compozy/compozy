@@ -3502,9 +3502,31 @@ enabled = false
 			}
 		}
 	})
-	t.Run("Should restrict provider usage writes to user scope", func(t *testing.T) {
+	t.Run("Should load the adapter update policy from the user config only", func(t *testing.T) {
 		t.Parallel()
-		for _, path := range []string{"provider_usage.enabled", "provider_usage.refresh_interval", "provider_usage.providers.codex.enabled", "provider_usage.providers.claude.keychain_access"} {
+		cfg := DefaultWithHome(HomePaths{})
+		if !cfg.ProviderAdapters.AutoUpdate {
+			t.Fatal("automatic adapter updates are off by default")
+		}
+		for _, contents := range []string{"[provider_adapters]", "[provider_adapters]\nauto_update = false"} {
+			for _, load := range []func([]byte, string) (configOverlay, error){loadWorkspaceConfigOverlayBytes, loadProfileConfigOverlayBytes} {
+				if _, err := load([]byte(contents), "overlay.toml"); err == nil ||
+					!strings.Contains(err.Error(), "provider_adapters") {
+					t.Fatalf("overlay error = %v", err)
+				}
+			}
+		}
+		overlay, err := loadConfigOverlayBytes([]byte("[provider_adapters]\nauto_update = false"), "config.toml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := overlay.Apply(&cfg); err != nil || cfg.ProviderAdapters.AutoUpdate {
+			t.Fatalf("applied policy = %+v, %v", cfg.ProviderAdapters, err)
+		}
+	})
+	t.Run("Should restrict machine-wide provider writes to user scope", func(t *testing.T) {
+		t.Parallel()
+		for _, path := range []string{"provider_adapters.auto_update", "provider_usage.enabled", "provider_usage.refresh_interval", "provider_usage.providers.codex.enabled", "provider_usage.providers.claude.keychain_access"} {
 			parts := strings.Split(path, ".")
 			if err := ValidateConfigWriteScope(WriteScopeUser, parts); err != nil {
 				t.Fatal(err)

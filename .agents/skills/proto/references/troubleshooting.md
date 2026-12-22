@@ -34,6 +34,9 @@ moonrepo's toolchain manager.
   error, an unresolved import or a failing app plugin in a prototype, the canvas or the app
   config. `check` does not type-check, so type errors never show up here; run the project's
   typecheck. Read the message, and see [Render origin](#render-origin).
+- **`design_broken_ref` / `design_invalid_token_value`**: `DESIGN.md` has a missing reference, a
+  reference cycle, an invalid value or invalid syntax. Correct the source at `file`. Then run
+  `proto design sync`. The dev server and audits still run with these problems.
 - **`network_import` only appears after other problems are fixed**: `check` compiles only when
   the registry has no problems.
 
@@ -53,6 +56,15 @@ moonrepo's toolchain manager.
 - **`changed_since_approval`**: source files differ from the approval fingerprint. Read the
   changed files in `proto list --json` or the screen's History tab. Ask the person to review the
   new code, reopen the review, then approve again. Proto keeps the current approval until reopen.
+
+- **`design_lock_stale`**: `proto/design.lock.json` is missing, invalid or different from `DESIGN.md`.
+  Run `proto design sync` and commit the lock.
+- **`design_contrast_low`**: a declared text pair is below 4.5:1, or below 3:1 for large text.
+  Change one of the two colors in `DESIGN.md`.
+- **`design_front_matter_ignored`**: the front matter has no `version: 1` at its root. Proto reads
+  only the Markdown body. Add `version: 1` to use the front matter for design tokens.
+- **`design_orphaned_token`**: the source declares pairs, but `canvas`, the pairs and the other
+  colors do not use this color. Use the color or remove it.
 
 ## Unknown stage or changes
 
@@ -119,6 +131,12 @@ tab show the reason. Proto reports the first applicable reason in this order.
 - **A render error appears in the frame, or a capture fails with `Prototype failed to render.`**:
   open `proto url <slug> --state <id> --bare` and read the browser console. A view that needs a
   provider (router, i18n, toasts) gets it from `Canvas`; a view that needs data gets props.
+- **Each preview iframe sends hundreds of requests**: look for a module that imports many icons
+  by deep path, for example `reicon-react/icons/<Name>`. The optimizer makes one entry for each
+  of these icons. Add that module to `optimizeDeps.include` in the app's Vite config, for example
+  `"@proto/ui/lib/icons"`. Each preview then loads the icons as one pre-bundled file. In one app,
+  384 deep icon imports made about 385 of the 640 requests per preview. With the include, each
+  preview sends about 260 requests.
 - **`host_not_allowed`**: open the gallery at `127.0.0.1`, or add the hostname (without the port)
   to `dev.allowedHosts`.
 - **"Proto shell is not built"**: only in a source checkout of proto. The published package

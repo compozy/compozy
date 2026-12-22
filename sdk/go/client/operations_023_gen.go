@@ -10,6 +10,16 @@ import (
 	"strings"
 )
 
+// InvokeToolFrame preserves each response payload; select its variant using the event name or HTTP status.
+type InvokeToolFrame struct {
+	Raw        json.RawMessage
+	StatusCode int `json:"-"`
+}
+
+var _ json.Unmarshaler = (*InvokeToolFrame)(nil)
+
+var _ json.Marshaler = InvokeToolFrame{}
+
 // UnmarshalJSON retains the complete event payload.
 func (f *InvokeToolFrame) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, &f.Raw)

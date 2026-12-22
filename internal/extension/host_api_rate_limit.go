@@ -36,7 +36,7 @@ func (h *HostAPIHandler) workspaceHostAPIRateKey(ctx context.Context, name strin
 				// Use a registered, canonical workspace. Random request strings must
 				// never mint new buckets or bypass the default extension budget.
 				scope := cmp.Or(params.WorkspaceID, params.Workspace)
-				if resolved, err := h.resolveWorkspaceRegistrationID(ctx, scope); err == nil {
+				if resolved, err := h.rateScopeWorkspaceID(ctx, scope); err == nil {
 					workspace = resolved
 				}
 			}

@@ -271,6 +271,8 @@ func registerSettingsRoutes(api gin.IRouter, handlers *Handlers) {
 	settings.PATCH("/attention", handlers.UpdateSettingsAttention)
 	settings.GET("/provider-usage", handlers.GetSettingsProviderUsage)
 	settings.PATCH("/provider-usage", handlers.UpdateSettingsProviderUsage)
+	settings.GET("/provider-adapters", handlers.GetSettingsProviderAdapters)
+	settings.PATCH("/provider-adapters", handlers.UpdateSettingsProviderAdapters)
 	settings.GET("/shell", handlers.GetSettingsShell)
 	settings.PATCH("/shell", handlers.UpdateSettingsShell)
 
@@ -326,6 +328,9 @@ func registerProviderRoutes(api gin.IRouter, handlers *Handlers) {
 		providers.GET("", handlers.ListProviders)
 		providers.GET("/:provider_id", handlers.GetProvider)
 		providers.POST("/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+		providers.POST("/:provider_id/adapter/check", handlers.CheckProviderAdapter)
+		providers.POST("/:provider_id/adapter/update", handlers.UpdateProviderAdapter)
+		providers.POST("/:provider_id/adapter/rollback", handlers.RollbackProviderAdapter)
 	}
 }
 

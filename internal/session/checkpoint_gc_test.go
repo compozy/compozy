@@ -89,7 +89,7 @@ func TestCheckpointGC(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkpointWrite(t, root, "tracked.txt", "after clear")
-		if _, err := m.RecoverCheckpointRewinds(t.Context()); err != nil {
+		if _, err := m.RecoverCheckpointRewinds(t.Context(), nil); err != nil {
 			t.Fatal(err)
 		}
 		requireCheckpointFile(t, root, "tracked.txt", "after clear")
@@ -113,7 +113,7 @@ func TestCheckpointGC(t *testing.T) {
 			if err := m.persistRecovery(t.Context(), &row); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := m.RecoverCheckpointRewinds(t.Context()); !errors.Is(err, ErrRewindRecoveryIncomplete) {
+			if _, err := m.RecoverCheckpointRewinds(t.Context(), nil); !errors.Is(err, ErrRewindRecoveryIncomplete) {
 				t.Fatalf("ambiguous write = %v", err)
 			}
 			p := checkpointPreviewFor(t, m, s.ID, checkpointPage(t, m, s.ID, 1).Checkpoints[0].MessageID)
@@ -136,7 +136,7 @@ func TestCheckpointGC(t *testing.T) {
 				LiveProcesses: emptyCheckoutProcesses,
 			}
 			h.manager = newManagerWithHarness(t, h, WithSessionCheckpoints(deps))
-			if _, err := h.manager.RecoverCheckpointRewinds(t.Context()); err != nil {
+			if _, err := h.manager.RecoverCheckpointRewinds(t.Context(), nil); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := h.manager.RecoverCheckoutRewind(
@@ -191,11 +191,10 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 		stopCheckpointHarness(t, h, s.ID)
 		dir := t.TempDir()
 		link := filepath.Join(t.TempDir(), "linked")
-		if err := os.Symlink(dir, link); err != nil {
+		if err := os.Symlink(filepath.Join(dir, "exclude"), link); err != nil {
 			t.Skipf("symlinks unavailable: %v", err)
 		}
-		checkpointWrite(t, dir, "exclude", "*.private\n")
-		checkpointGit(t, root, "config", "core.excludesFile", filepath.Join(link, "exclude"))
+		checkpointGit(t, root, "config", "core.excludesFile", link)
 		checkpointWrite(t, root, "notes.private", "existing")
 		checkpointPrompts(t, h, s.ID, "unsafe global excludes")
 		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]

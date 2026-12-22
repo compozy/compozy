@@ -54,6 +54,10 @@ type DaemonClient interface {
 		request UpdateSettingsProviderUsageRequest,
 		collectionProfile string,
 	) (SettingsMutationRecord, error)
+	UpdateSettingsProviderAdapters(
+		ctx context.Context,
+		request UpdateSettingsProviderAdaptersRequest,
+	) (SettingsMutationRecord, error)
 	ReloadSettings(ctx context.Context) (SettingsMutationRecord, error)
 	ListSettingsApplyRecords(ctx context.Context, query SettingsApplyHistoryQuery) (SettingsApplyHistoryRecord, error)
 	GetOnboardingStatus(ctx context.Context) (contract.OnboardingStatusResponse, error)

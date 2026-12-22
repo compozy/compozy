@@ -1,6 +1,10 @@
 package builtin
 
-import toolspkg "github.com/compozy/compozy/internal/tools"
+import (
+	"sync"
+
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
 
 const (
 	observeObserveKey = "observe"
@@ -11,53 +15,55 @@ const (
 	observeHealthKey = "health"
 )
 
-var observeTools = []toolspkg.Descriptor{
-	nativeDescriptor(
-		toolspkg.ToolIDListLogs,
-		"logs",
-		"Logs",
-		"Read redacted runtime logs through the logs query surface.",
-		listLogsInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
-		[]string{"logs", listLogsKey},
-		[]string{"runtime logs", "log events"},
-	),
-	withResultViews(nativeDescriptor(
-		toolspkg.ToolIDObserveMetrics,
-		"observe_metrics",
-		"Observe Metrics",
-		"Read daemon observability health and metrics through the current observe surface.",
-		emptyInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
-		[]string{observeObserveKey, "metrics", observeHealthKey},
-		[]string{"observe health", "runtime metrics"},
-	), observeMetricsCompactOutputSchema, `{"type":"object"}`),
-	nativeDescriptor(
-		toolspkg.ToolIDObserveSearch,
-		"observe_search",
-		"Observe Search",
-		"Search redacted observability events using current observe filters.",
-		observeSearchInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
-		[]string{observeObserveKey, descriptorKeywordSearch},
-		[]string{"observe search", "search runtime events"},
-	),
-}
+var observeTools = sync.OnceValue(func() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
+		nativeDescriptor(
+			toolspkg.ToolIDListLogs,
+			"logs",
+			"Logs",
+			"Read redacted runtime logs through the logs query surface.",
+			listLogsInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
+			[]string{"logs", listLogsKey},
+			[]string{"runtime logs", "log events"},
+		),
+		withResultViews(nativeDescriptor(
+			toolspkg.ToolIDObserveMetrics,
+			"observe_metrics",
+			"Observe Metrics",
+			"Read daemon observability health and metrics through the current observe surface.",
+			emptyInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
+			[]string{observeObserveKey, "metrics", observeHealthKey},
+			[]string{"observe health", "runtime metrics"},
+		), observeMetricsCompactOutputSchema, `{"type":"object"}`),
+		nativeDescriptor(
+			toolspkg.ToolIDObserveSearch,
+			"observe_search",
+			"Observe Search",
+			"Search redacted observability events using current observe filters.",
+			observeSearchInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
+			[]string{observeObserveKey, descriptorKeywordSearch},
+			[]string{"observe search", "search runtime events"},
+		),
+	}
+})
 
 func observeDescriptors() []toolspkg.Descriptor {
-	return observeTools
+	return observeTools()
 }
 
 const listLogsInputSchema = `{

@@ -20,6 +20,8 @@ export interface SessionTranscriptThreadState {
 export const SessionTranscriptMessagesContext = createContext<readonly ThreadMessage[] | undefined>(
   undefined
 );
+/** Whether the transcript holds messages: it does not wake its readers on a streamed delta. */
+export const SessionTranscriptHasMessagesContext = createContext<boolean | undefined>(undefined);
 export const SessionDecisionMessagesContext = createContext<readonly ThreadMessage[] | undefined>(
   undefined
 );
