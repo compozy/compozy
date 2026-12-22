@@ -49,8 +49,11 @@ func TestCommandTransaction(t *testing.T) {
 					if owner != "workspace-a" || computer != "" {
 						t.Fatalf("unexpected lookup for %s %s %s", owner, computer, page)
 					}
-					if page == "brw_work" {
+					if page == "brw_work" || page == "brw_spare" {
 						return BrowserHome{Restorable: true}, true
+					}
+					if page == "brw_unknown" {
+						return BrowserHome{}, false
 					}
 					return BrowserHome{SessionID: "team", Restorable: true}, true
 				}),
@@ -106,13 +109,23 @@ func TestCommandTransaction(t *testing.T) {
 			}
 			request.ExpectedRevision = got.Snapshot.Revision
 			request.Actor.Kind = "agent"
-			request.Payload = NavigateWindowCommand{WindowID: "work", Route: page("brw_other")}
-			again, err := manager.Execute(t.Context(), request)
-			if err != nil || again.Applied || again.Client == nil ||
-				valueOrZero(again.Client.FocusedWindowID) != want.ID ||
-				len(repo.Commits(ws)) != 2 ||
-				!reflect.DeepEqual(got.Snapshot, again.Snapshot) {
-				t.Fatalf("agent changed an existing Browser: %+v, error = %v", again, err)
+			canonical := page("brw_other")
+			canonical.Search[browserSessionSearch] = encodeFixture(t, "team")
+			for _, route := range []RouteIntent{page("brw_other"), canonical, page("brw_spare"), page("brw_unknown")} {
+				request.Payload = OpenWindowCommand{
+					Activate: new(true),
+					Window:   WindowSpec{App: BrowserAppID, Route: route},
+				}
+				if tc.navigate {
+					request.Payload = NavigateWindowCommand{WindowID: "work", Route: route}
+				}
+				again, err := manager.Execute(t.Context(), request)
+				if err != nil || again.Applied || again.Client == nil ||
+					valueOrZero(again.Client.FocusedWindowID) != want.ID ||
+					len(repo.Commits(ws)) != 2 ||
+					!reflect.DeepEqual(got.Snapshot, again.Snapshot) {
+					t.Fatalf("agent changed an existing Browser for %+v: %+v, error = %v", route, again, err)
+				}
 			}
 		})
 	}
