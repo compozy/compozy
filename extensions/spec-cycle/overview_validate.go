@@ -8,6 +8,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const (
+	timelineKind = "timeline"
+	yamlNullTag  = "!!null"
+)
+
 func overviewComponent(b *overview.Block, kind string) any {
 	switch kind {
 	case "facts":
@@ -28,7 +33,7 @@ func overviewComponent(b *overview.Block, kind string) any {
 	case "decide":
 		b.Decide = &overview.Decide{}
 		return b.Decide
-	case "timeline":
+	case timelineKind:
 		return &b.Timeline
 	case "limits":
 		return &b.Limits
@@ -84,7 +89,7 @@ func validateOverviewMapping(node *yaml.Node, base int, problems *OverviewValida
 	for _, field := range []string{"value", "min", "max"} {
 		if label, exists := values[field+"_label"]; exists {
 			number, present := values[field]
-			if !present || number.Tag == "!!null" {
+			if !present || number.Tag == yamlNullTag {
 				problems.add(base+label.Line-1, "Set "+field+" when you use "+field+"_label")
 			}
 		}
@@ -160,12 +165,12 @@ func validateOverviewComponent(kind, content string, base int, problems *Overvie
 	if kind == "tabs" && len(root.Content) > 8 {
 		problems.add(base+root.Line-1, "Use at most 8 tabs")
 	}
-	if kind != "limits" && kind != "timeline" {
+	if kind != "limits" && kind != timelineKind {
 		return
 	}
 	for _, item := range root.Content {
 		switch {
-		case kind == "timeline":
+		case kind == timelineKind:
 			validateOverviewTimeline(item, base, problems)
 		case item.Kind != yaml.MappingNode:
 			problems.add(base+item.Line-1, "Use a mapping for each limit")
@@ -177,7 +182,7 @@ func validateOverviewComponent(kind, content string, base int, problems *Overvie
 func validateOverviewLimit(item *yaml.Node, base int, problems *OverviewValidationError) {
 	values := overviewYAMLMapping(item)
 	value, exists := values["value"]
-	if !exists || value.Tag == "!!null" {
+	if !exists || value.Tag == yamlNullTag {
 		problems.add(base+item.Line-1, "Set value for each limit")
 		return
 	}
@@ -200,7 +205,7 @@ func validateOverviewLimit(item *yaml.Node, base int, problems *OverviewValidati
 func overviewLimitNumber(node *yaml.Node) (float64, bool) {
 	var value float64
 	err := node.Decode(&value)
-	return value, err == nil && node.Tag != "!!null" && !math.IsNaN(value) &&
+	return value, err == nil && node.Tag != yamlNullTag && !math.IsNaN(value) &&
 		!math.IsInf(value, 0) && math.Abs(value) <= 1e15
 }
 
