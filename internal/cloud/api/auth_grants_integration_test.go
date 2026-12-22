@@ -5,6 +5,7 @@
 package api_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -103,6 +104,23 @@ func TestCloudDeviceGrant(t *testing.T) {
 		headers["X-Compozy-Client-IP"] = "192.0.2.9"
 		callAuth(t, second, http.MethodPost, deviceFlowPath, input, nil, headers).
 			expect(t, http.StatusOK, "device_code")
+	})
+
+	t.Run("Should count one IPv6 network as one client of the device-flow quota", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		input := remoteproto.DeviceFlowRequest{
+			InstallationID: testInstallation, ClientName: "MacBook Pro", ClientPlatform: "macOS",
+		}
+		start := func(ip string) authReply {
+			headers := map[string]string{"X-Compozy-Client-IP": ip}
+			return callAuth(t, f.replica, http.MethodPost, deviceFlowPath, input, nil, headers)
+		}
+		for i := range 10 {
+			start(fmt.Sprintf("2001:db8:0:1::%x", i+1)).expect(t, http.StatusOK, "device_code")
+		}
+		assertSignInRateLimited(t, start("2001:db8:0:1:ffff::1"), "3600")
+		start("2001:db8:0:2::1").expect(t, http.StatusOK, "device_code")
 	})
 
 	t.Run("Should rate limit activation, callbacks, browser authorization and purchase sign-in", func(t *testing.T) {
