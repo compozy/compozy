@@ -133,7 +133,7 @@ func browserSessionClosed(
 func newBrowserLayoutIndex(
 	rows []workspacedb.BrowserTab,
 	groups []workspacedb.BrowserTabGroup,
-	live map[string]browser.TabSnapshot,
+	live map[string]*browser.TabSnapshot,
 ) *browserLayoutIndex {
 	index := &browserLayoutIndex{
 		tabs:       make(map[string]windowmanager.BrowserHome),

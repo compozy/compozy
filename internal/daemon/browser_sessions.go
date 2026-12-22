@@ -224,7 +224,8 @@ func (q *browserSessionChanges) enqueue(scope browser.SessionScope, id string) {
 
 func (q *browserSessionChanges) observe(event session.CatalogEvent) {
 	if event.Kind != session.CatalogEventDeleted &&
-		(event.Kind != session.CatalogEventUpserted || event.ActivityOnly || event.NameChanged || event.ExecutionLocationChanged) {
+		(event.Kind != session.CatalogEventUpserted || event.ActivityOnly ||
+			event.NameChanged || event.ExecutionLocationChanged) {
 		return
 	}
 	q.enqueue(browserSessionScope(event.ProfileID, event.WorkspaceID), cmp.Or(event.SideSessionID, event.SessionID))

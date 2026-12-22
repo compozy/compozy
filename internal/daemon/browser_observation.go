@@ -135,7 +135,7 @@ func (s *bootState) browserLoopRunLive(ctx context.Context, profile, ws string) 
 func (s *bootState) browserTabObservation(
 	ctx context.Context,
 	a browser.Actor,
-	tab browser.TabSnapshot,
+	tab *browser.TabSnapshot,
 	reason browser.CloseReason,
 ) {
 	h := s.hookDispatcher
