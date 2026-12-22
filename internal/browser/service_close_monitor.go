@@ -16,7 +16,8 @@ func (m *Manager) BrowserCloseReason(ctx context.Context, profile, workspace, id
 		return ""
 	}
 	row, err := db.GetBrowserTab(ctx, profile, id)
-	if err != nil || !row.ClosedAt.Valid || row.ClosedAt.Int64 < start.UnixMilli() || row.ClosedAt.Int64 > end.UnixMilli() {
+	if err != nil || !row.ClosedAt.Valid || row.ClosedAt.Int64 < start.UnixMilli() ||
+		row.ClosedAt.Int64 > end.UnixMilli() {
 		return ""
 	}
 	return row.CloseReason

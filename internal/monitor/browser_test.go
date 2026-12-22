@@ -103,7 +103,8 @@ func TestBrowserMonitors(t *testing.T) {
 				got := waker.notifications()
 				if len(got) != 1 || got[0].Monitor.SessionID != "owner" || got[0].Outcome.Reason != tc.reason ||
 					got[0].Outcome.CloseReason != tc.event.CloseReason ||
-					tc.event.CloseReason != "" && !strings.Contains(got[0].Message(), "<close-reason>closed_by_user</close-reason>") ||
+					tc.event.CloseReason != "" &&
+						!strings.Contains(got[0].Message(), "<close-reason>closed_by_user</close-reason>") ||
 					got[0].Outcome.Output != "" ||
 					strings.Contains(got[0].Message(), "sensitive") ||
 					!strings.Contains(got[0].Message(), spec.BrowserTabID) ||

@@ -58,7 +58,13 @@ func (d *DB) CloseOpeningBrowserTab(ctx context.Context, tab BrowserTab, reason 
 	return d.closeBrowserTab(ctx, tab.ProfileID, tab.ID, tab.Life, reason, &tab)
 }
 
-func (d *DB) closeBrowserTab(ctx context.Context, profile, id string, life int64, reason string, opening *BrowserTab) (BrowserTab, error) {
+func (d *DB) closeBrowserTab(
+	ctx context.Context,
+	profile, id string,
+	life int64,
+	reason string,
+	opening *BrowserTab,
+) (BrowserTab, error) {
 	var result BrowserTab
 	err := store.ExecuteWrite(ctx, d.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)

@@ -355,7 +355,10 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 			Monitor: mon,
 			Outcome: Outcome{
 				CloseReason: mon.CloseReason,
-				Reason:      mon.Reason, ExitCode: mon.ExitCode, OutputLost: mon.Kind == KindTerminal, Targets: mon.Targets,
+				Reason:      mon.Reason,
+				ExitCode:    mon.ExitCode,
+				OutputLost:  mon.Kind == KindTerminal,
+				Targets:     mon.Targets,
 			},
 		})
 		return

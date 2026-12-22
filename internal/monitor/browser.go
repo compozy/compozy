@@ -175,5 +175,12 @@ func (s *Service) browserCloseReason(ctx context.Context, item *entry, mon Monit
 	if !ok {
 		return ""
 	}
-	return source.BrowserCloseReason(ctx, item.profileID, item.workspaceID, mon.BrowserTabID, mon.CreatedAt, mon.FiredAt)
+	return source.BrowserCloseReason(
+		ctx,
+		item.profileID,
+		item.workspaceID,
+		mon.BrowserTabID,
+		mon.CreatedAt,
+		mon.FiredAt,
+	)
 }
