@@ -34,6 +34,15 @@ export function useBrowserPageMenu(
   const event = menu?.page === tab.url && !app.readOnly && !tab.vault_tainted && menu.event;
   const addSelection = app.addSelection?.(tab);
 
+  async function appAction(id: string, action: BrowserContextAction | "copy") {
+    try {
+      await bridge?.menuAction?.(tab.tab_id, id, action);
+    } catch {
+      toast.error(
+        m.browser_the_browser_could_not_complete_this_action({}, { locale: getLocale() })
+      );
+    }
+  }
   async function daemonAction(id: string, action: BrowserPageAction) {
     const wire = contextActions[action];
     if (!wire) return;
@@ -51,15 +60,6 @@ export function useBrowserPageMenu(
       if (!text) return;
     }
     passive.stream?.send({ type: "context_action", menu_id: id, action: wire, text });
-  }
-  async function appAction(id: string, action: BrowserContextAction | "copy") {
-    try {
-      await bridge?.menuAction?.(tab.tab_id, id, action);
-    } catch {
-      toast.error(
-        m.browser_the_browser_could_not_complete_this_action({}, { locale: getLocale() })
-      );
-    }
   }
   function run(id: string, action: BrowserPageAction, target: BrowserPageTarget) {
     const link = targetLink(target);
