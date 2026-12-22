@@ -98,6 +98,7 @@ type Viewport struct {
 type OpenRequest struct {
 	SessionID *string `json:"session_id,omitempty"`
 	// Only restoration supplies previous display settings.
+	fromPage       uint64
 	placement      tabPlacement
 	forViewer      bool
 	origin         TabOrigin

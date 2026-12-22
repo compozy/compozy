@@ -111,5 +111,6 @@ func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dorm
 		return err
 	}
 	a.LoopRunID = tab.loopRunID
-	return m.recordClose(ctx, a, tab.snapshot(id, false), nil, reason)
+	view := tab.snapshot(id, false)
+	return m.recordClose(ctx, a, &view, nil, reason)
 }

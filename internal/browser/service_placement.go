@@ -18,7 +18,7 @@ type tabPlacement struct {
 	pinned, muted              bool
 }
 
-func placementOf(anchor string, v TabSnapshot) tabPlacement {
+func placementOf(anchor string, v *TabSnapshot) tabPlacement {
 	return tabPlacement{anchor: anchor, home: v.HomeSessionID, opener: v.OpenerTabID, icon: v.FaviconURL,
 		group: v.Group, position: v.Position, life: v.Life, pinned: v.Pinned, muted: v.Muted}
 }
@@ -207,12 +207,15 @@ func (m *Manager) popupRequest(opener *liveTab, a Actor, r OpenRequest) (Actor, 
 		a = opener.owner
 		if o := opener.info.Origin; o != nil {
 			r.origin = *o
-			a.Kind, a.ID = o.CreatorKind, o.CreatorID
 		}
 	} else {
 		r.origin = creatorOf(a)
 	}
-	r.placement = tabPlacement{anchor: opener.anchor, home: opener.info.HomeSessionID, opener: opener.id}
+	anchor := opener.anchor
+	if opener.owner.LoopRunID != "" && opener.info.HomeSessionID == "" {
+		anchor = ""
+	}
+	r.placement = tabPlacement{anchor: anchor, home: opener.info.HomeSessionID, opener: opener.id}
 	r.BrowserProfile = opener.profile.BrowserProfile
 	r.Ephemeral = opener.profile.Ephemeral
 	return a, r

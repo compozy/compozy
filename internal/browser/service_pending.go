@@ -20,7 +20,7 @@ func ownsOrigin(a Actor, o *TabOrigin) bool {
 	return a.ID != "" && a.ID == o.CreatorID
 }
 
-func reuseRank(a Actor, home string, v TabSnapshot) int {
+func reuseRank(a Actor, home string, v *TabSnapshot) int {
 	if ownsOrigin(a, v.Origin) {
 		return 0
 	}
@@ -93,7 +93,7 @@ func (m *Manager) savePending(ctx context.Context, t *liveTab, save tabSave) err
 	}
 	m.mu.Unlock()
 	if save == saveNewTab || !home.Archived {
-		if err = m.persist(ctx, t, save); err != nil {
+		if err := m.persist(ctx, t, save); err != nil {
 			return err
 		}
 	}
@@ -102,8 +102,9 @@ func (m *Manager) savePending(ctx context.Context, t *liveTab, save tabSave) err
 		if readErr != nil {
 			if create && !t.profile.Ephemeral {
 				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				defer cancel()
-				return errors.Join(readErr, m.markClosed(cleanup, t.owner, t.id))
+				closeErr := m.closePending(cleanup, t)
+				cancel()
+				return errors.Join(readErr, closeErr)
 			}
 			return readErr
 		}
@@ -121,7 +122,7 @@ func (m *Manager) savePending(ctx context.Context, t *liveTab, save tabSave) err
 			return nil
 		}
 		m.mu.Unlock()
-		if err = m.storePendingPlacement(ctx, t, latest.Archived); err != nil {
+		if err := m.storePendingPlacement(ctx, t, latest.Archived); err != nil {
 			return err
 		}
 		home = latest
@@ -135,7 +136,7 @@ func (m *Manager) storePendingPlacement(ctx context.Context, t *liveTab, archive
 		return err
 	}
 	t.mu.Lock()
-	p := placementOf(t.anchor, t.info)
+	p := placementOf(t.anchor, &t.info)
 	t.mu.Unlock()
 	for {
 		row, err := db.GetBrowserTab(ctx, t.owner.ProfileID, t.id)
@@ -160,7 +161,10 @@ func (m *Manager) storePendingPlacement(ctx context.Context, t *liveTab, archive
 	}
 }
 
-func (m *Manager) opened(ctx context.Context, a Actor, v TabSnapshot, reveal, restore bool) {
+func (m *Manager) opened(ctx context.Context, a Actor, v *TabSnapshot, reveal, restore bool) {
+	if a.Kind == ActorAgent && !restore {
+		m.trackUse(a, v.TabID, opOpen, nil)()
+	}
 	m.publishCatalog(catalogUpsert(a, v.TabID, v.HomeSessionID))
 	if restore {
 		return
@@ -195,4 +199,13 @@ func catalogUpsert(a Actor, id, home string) CatalogEvent {
 		TabID:         id,
 		HomeSessionID: home,
 	}
+}
+
+func (m *Manager) closePending(ctx context.Context, t *liveTab) error {
+	db, _, err := m.storage(ctx, t.owner)
+	if err != nil {
+		return err
+	}
+	_, err = db.CloseBrowserTabLife(ctx, t.owner.ProfileID, t.id, t.info.Life, string(CloseCrashed))
+	return err
 }

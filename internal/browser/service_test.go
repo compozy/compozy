@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"net/netip"
@@ -99,7 +100,7 @@ func (*serviceJournal) Prune(context.Context, time.Time) error { return nil }
 func (j *serviceJournal) Record(
 	ctx context.Context,
 	a Actor,
-	_ TabSnapshot,
+	_ *TabSnapshot,
 	_ *RedactedValues,
 	entry JournalEntry,
 ) error {
@@ -115,7 +116,7 @@ func (j *serviceJournal) Record(
 	return j.err
 }
 
-func (j *serviceJournal) requireClose(t *testing.T, tab TabSnapshot, actor ActorKind, reason CloseReason) {
+func (j *serviceJournal) requireClose(t *testing.T, tab *TabSnapshot, actor ActorKind, reason CloseReason) {
 	t.Helper()
 	if len(j.operations) != 1 {
 		t.Fatalf("Expected one close entry, got %+v", j.operations)
@@ -123,7 +124,7 @@ func (j *serviceJournal) requireClose(t *testing.T, tab TabSnapshot, actor Actor
 	j.requireTabClose(t, tab, actor, reason)
 }
 
-func (j *serviceJournal) requireTabClose(t *testing.T, tab TabSnapshot, actor ActorKind, reason CloseReason) {
+func (j *serviceJournal) requireTabClose(t *testing.T, tab *TabSnapshot, actor ActorKind, reason CloseReason) {
 	t.Helper()
 	for _, entry := range j.operations {
 		if entry.TabID != tab.TabID {
@@ -145,8 +146,496 @@ func (j *serviceJournal) requireTabClose(t *testing.T, tab TabSnapshot, actor Ac
 	t.Fatalf("Missing close entry for %s", tab.TabID)
 }
 
+type browserHomeFixture struct {
+	unreadable   string
+	scope        SessionScope
+	homes        map[string]string
+	facts        map[string]SessionFact
+	fail         error
+	beforeReturn func()
+}
+
+func (d *browserHomeFixture) Home(_ context.Context, scope SessionScope, id string) (SessionFact, error) {
+	if d.fail != nil && (d.unreadable == "" || id == d.unreadable) {
+		return SessionFact{}, d.fail
+	}
+	root, ok := d.homes[id]
+	if !ok {
+		root = id
+	}
+	home, ok := d.facts[root]
+	if !ok || scope != d.scope {
+		return SessionFact{}, ErrSessionUnknown
+	}
+	if d.beforeReturn != nil {
+		d.beforeReturn()
+	}
+	return home, nil
+}
+
+func (d *browserHomeFixture) Describe(
+	_ context.Context,
+	scope SessionScope,
+	ids []string,
+) (map[string]SessionFact, error) {
+	out := make(map[string]SessionFact)
+	if scope == d.scope {
+		for _, id := range ids {
+			if fact, ok := d.facts[id]; ok {
+				out[id] = fact
+			}
+		}
+	}
+	return out, d.fail
+}
+
+func (d *browserHomeFixture) CreatorLabels(
+	_ context.Context,
+	scope SessionScope,
+	keys []string,
+) (map[string]string, error) {
+	out := make(map[string]string)
+	if scope == d.scope {
+		for _, key := range keys {
+			switch key {
+			case "extension:docs":
+				out[key] = "Documentation"
+			case "app:viewer":
+				out[key] = "Preview"
+			case "loop:run":
+				out[key] = "Checks"
+			}
+		}
+	}
+	return out, nil
+}
+
+func browserHomes(a Actor) *browserHomeFixture {
+	return &browserHomeFixture{
+		scope: actorScope(a),
+		homes: map[string]string{a.ID: "root"},
+		facts: map[string]SessionFact{
+			"root": {ID: "root", Name: "Main"}, "next": {ID: "next", Name: "Next"}, a.ID: {ID: a.ID, Name: "Reviewer"},
+		},
+	}
+}
+
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should label extension, app and Loop groups without exposing a different creator to mine",
+		func(t *testing.T) {
+			t.Parallel()
+			m, agent, op, _ := loginService(t)
+			ctx := t.Context()
+			m.cfg.Sessions = browserHomes(agent)
+			for _, tc := range []struct {
+				kind      ActorKind
+				id, label string
+			}{{ActorExtension, "docs", "Documentation"}, {ActorApp, "viewer", "Preview"}, {ActorAgent, "agent", "Checks"}} {
+				a := agent
+				a.Kind, a.ID, a.AppAllowed = tc.kind, tc.id, tc.kind == ActorApp
+				if a.Kind == ActorAgent {
+					a.LoopRunID = "run"
+				}
+				view, err := m.Open(ctx, a, OpenRequest{})
+				requireOK(t, err)
+				page, err := m.List(ctx, a, ListRequest{Mine: true})
+				requireOK(t, err)
+				if page.Total != 1 || page.Tabs[0].Group.Label != tc.label || view.Group.Label != tc.label {
+					t.Fatal(tc, page)
+				}
+			}
+			page, err := m.List(ctx, op, ListRequest{Mine: true})
+			requireOK(t, err)
+			if page.Total != 0 {
+				t.Fatal(page)
+			}
+		},
+	)
+	t.Run(
+		"Should resolve homes in the supplied scope and preserve the last facts on a directory error",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m, a, op, _ := loginService(t)
+			dir := browserHomes(a)
+			m.cfg.Sessions = dir
+			opened, err := m.Open(ctx, a, OpenRequest{})
+			requireOK(t, err)
+			if opened.HomeSessionID != "root" || opened.Group.Label != "Reviewer" {
+				t.Fatal(opened)
+			}
+			different := a
+			different.WorkspaceID = "other"
+			_, err = m.Open(ctx, different, OpenRequest{})
+			requireCode(t, err, ErrorCodeTabNotFound)
+			dir.fail = errors.New("directory unavailable")
+			if !errors.Is(m.refreshSessionTabs(ctx, dir.scope), dir.fail) {
+				t.Fatal("The directory error was lost.")
+			}
+			partial, err := m.List(ctx, op, ListRequest{})
+			requireOK(t, err)
+			if partial.Total != 1 || partial.Tabs[0].Group.Label != "" {
+				t.Fatal(partial)
+			}
+			dir.fail = nil
+			dir.facts["root"] = SessionFact{}
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+			shifted, err := m.List(ctx, op, ListRequest{})
+			requireOK(t, err)
+			if shifted.Total != 1 || shifted.Tabs[0].HomeSessionID != "" {
+				t.Fatal(shifted)
+			}
+			dir.facts["root"] = SessionFact{ID: "root"}
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+			delete(dir.homes, a.ID)
+			delete(dir.facts, a.ID)
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+			page, err := m.List(ctx, op, ListRequest{})
+			requireOK(t, err)
+			if page.Total != 1 || page.Tabs[0].HomeSessionID != "root" || page.Tabs[0].Group.Label != "" {
+				t.Fatal(page)
+			}
+			dir.facts["root"] = SessionFact{ID: "root", Archived: true}
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+			_, err = m.Get(ctx, op, opened.TabID)
+			requireCode(t, err, ErrorCodeTabNotFound)
+			dir.facts["root"] = SessionFact{ID: "root"}
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+			page, err = m.List(ctx, op, ListRequest{State: "asleep"})
+			requireOK(t, err)
+			if page.Total != 1 || page.Tabs[0].Life != opened.Life {
+				t.Fatal(page)
+			}
+			delete(dir.facts, "root")
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+			page, err = m.List(ctx, op, ListRequest{})
+			requireOK(t, err)
+			if page.Total != 0 {
+				t.Fatal(page)
+			}
+		},
+	)
+	t.Run("Should keep the anchor of an opener and the creator of the action after a move", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		dir := browserHomes(a)
+		m.cfg.Sessions = dir
+		own, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		agent, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		source, err := m.lookup(ctx, a, agent.TabID)
+		requireOK(t, err)
+		requireOK(t, source.control.Take(ctx, op))
+		fromAgent, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+		requireOK(t, err)
+		if fromAgent.HomeSessionID != "root" || fromAgent.Group.Key != "operator" ||
+			fromAgent.Origin.CreatorID != op.ID {
+			t.Fatal(fromAgent)
+		}
+		source, err = m.lookup(ctx, op, own.TabID)
+		requireOK(t, err)
+		requireOK(t, source.control.Take(ctx, a))
+		fromOperator, err := m.openFromOpener(ctx, a, source, OpenRequest{})
+		requireOK(t, err)
+		if fromOperator.HomeSessionID != "" || fromOperator.Group.Key != "agent:"+a.ID {
+			t.Fatal(fromOperator)
+		}
+		requireOK(t, m.Close(ctx, op, own.TabID))
+		dir.homes[a.ID] = "next"
+		requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+		moved, err := m.Get(ctx, op, fromAgent.TabID)
+		requireOK(t, err)
+		kept, err := m.Get(ctx, op, fromOperator.TabID)
+		requireOK(t, err)
+		if moved.HomeSessionID != "next" || kept.HomeSessionID != "" || kept.OpenerTabID != own.TabID {
+			t.Fatal(moved, kept)
+		}
+		loop := a
+		loop.ID, loop.LoopRunID = "loop-session", "run"
+		dir.facts[loop.ID] = SessionFact{ID: loop.ID, Name: "Checks"}
+		run, err := m.Open(ctx, loop, OpenRequest{})
+		requireOK(t, err)
+		if run.HomeSessionID != "" || run.Group.Key != "loop:run" {
+			t.Fatal(run)
+		}
+		source, err = m.lookup(ctx, op, run.TabID)
+		requireOK(t, err)
+		popup, err := m.openFromOpener(ctx, Actor{}, source, OpenRequest{})
+		requireOK(t, err)
+		if popup.HomeSessionID != "" || popup.Group.Key != run.Group.Key {
+			t.Fatal(popup)
+		}
+	})
+	t.Run("Should reserve a color for each listed group and reuse only free colors", func(t *testing.T) {
+		t.Parallel()
+		history := make(groupHistory)
+		b := layoutFor(history)
+		for i := 1; i <= 9; i++ {
+			k := groupID{"home", fmt.Sprintf("agent:%d", i)}
+			g := b.choose(k)
+			if g.Color != (i-1)%8+1 || g.Order != i {
+				t.Fatal(i, g)
+			}
+			history[k] = g
+			b.include(k.home, g, 1)
+		}
+		deleted := groupID{"home", "agent:2"}
+		delete(b.listed, deleted)
+		ninth := groupID{"home", "agent:9"}
+		if b.choose(ninth).Color != 1 || b.choose(deleted).Color != 2 {
+			t.Fatal("A listed group changed color.")
+		}
+		replacement := groupID{"home", "agent:new"}
+		g := b.choose(replacement)
+		b.include("home", g, 1)
+		if g.Color != 2 || b.choose(deleted).Order <= g.Order {
+			t.Fatal(g, b.choose(deleted))
+		}
+		delete(b.listed, groupID{"home", "agent:4"})
+		m := NewService(&ServiceConfig{})
+		a := Actor{ProfileID: "profile", WorkspaceID: "ws"}
+		m.groups = map[SessionScope]groupHistory{actorScope(a): history}
+		row := workspacedb.BrowserTab{ID: "closed", CreatorKind: "agent", CreatorID: "2"}
+		row.HomeSessionID.Valid = true
+		row.HomeSessionID.String = "home"
+		restored := m.reopenPlacementLocked(a, row)
+		if restored.Group.Color != 2 || restored.Group.Seq != 2 {
+			t.Fatal(restored.Group)
+		}
+		if b.choose(deleted).Color != 4 {
+			t.Fatal("The returning group took a color in use.")
+		}
+	})
+	t.Run("Should prefer the caller then the home when a page can be reused", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		dir := browserHomes(a)
+		m.cfg.Sessions = dir
+		other, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		root := "root"
+		team, err := m.Open(ctx, op, OpenRequest{SessionID: &root})
+		requireOK(t, err)
+		own, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		for _, id := range []string{own.TabID, team.TabID, other.TabID} {
+			reused, err := m.Open(ctx, a, OpenRequest{ReuseExisting: true})
+			requireOK(t, err)
+			if reused.TabID != id {
+				t.Fatalf("Reused %s, want %s.", reused.TabID, id)
+			}
+			requireOK(t, m.Close(ctx, op, id))
+		}
+	})
+	t.Run("Should page scoped tabs by immutable id across reorder and pin changes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		dir := browserHomes(a)
+		m.cfg.Sessions = dir
+		for i := range 150 {
+			id := fmt.Sprintf("tab-%03d", i)
+			m.dormant[id] = dormantTab{profile: a.ProfileID, workspace: a.WorkspaceID, request: OpenRequest{
+				BrowserProfile: profileIncognito,
+				Ephemeral:      true,
+				origin:         creatorOf(a),
+				placement: tabPlacement{
+					home:     "root",
+					anchor:   a.ID,
+					group:    TabGroup{Key: "agent:" + a.ID, Color: 1, Order: 1},
+					position: int64(i + 1),
+					life:     1,
+				},
+			}}
+		}
+		for _, pair := range [][2]string{{"other", a.WorkspaceID}, {a.ProfileID, "elsewhere"}} {
+			m.dormant[pair[0]] = dormantTab{
+				profile:   pair[0],
+				workspace: pair[1],
+				request:   OpenRequest{origin: creatorOf(a)},
+			}
+		}
+		human, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		page, err := m.List(
+			ctx,
+			a,
+			ListRequest{
+				Limit:            50,
+				Mine:             true,
+				SessionID:        &a.ID,
+				Group:            "agent:" + a.ID,
+				State:            "asleep",
+				CreatorSessionID: a.ID,
+			},
+		)
+		requireOK(t, err)
+		if page.Total != 150 || len(page.Tabs) != 50 || page.NextCursor != "tab-049" || page.Awake != 0 {
+			t.Fatal(page.Total, page.NextCursor)
+		}
+		ids := make(map[string]bool)
+		for _, v := range page.Tabs {
+			ids[v.TabID] = true
+		}
+		first, pin := "", true
+		moved, err := m.UpdateTab(ctx, op, "tab-142", UpdateTabRequest{Pinned: &pin, AfterTabID: &first})
+		requireOK(t, err)
+		if !moved.Pinned || moved.Position != 1 {
+			t.Fatal(moved)
+		}
+		_, err = m.UpdateTab(ctx, op, "tab-143", UpdateTabRequest{AfterTabID: &human.TabID})
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		for _, cursor := range []string{"tab-049", "tab-099"} {
+			page, err = m.List(ctx, a, ListRequest{Limit: 50, Mine: true, Cursor: cursor})
+			requireOK(t, err)
+			for _, v := range page.Tabs {
+				if ids[v.TabID] {
+					t.Fatal("Duplicate tab", v.TabID)
+				}
+				ids[v.TabID] = true
+			}
+		}
+		if len(ids) != 150 || page.NextCursor != "" {
+			t.Fatal(len(ids), page.NextCursor)
+		}
+		page, err = m.List(ctx, op, ListRequest{SessionID: &first, State: "awake", Mine: true})
+		requireOK(t, err)
+		if page.Total != 1 || page.Tabs[0].TabID != human.TabID {
+			t.Fatal(page)
+		}
+		page, err = m.List(ctx, op, ListRequest{})
+		requireOK(t, err)
+		if page.Total != 151 || page.Awake != 1 {
+			t.Fatal(page.Total, page.Awake)
+		}
+	})
+	t.Run("Should recheck the home before reserve, save and publication", func(t *testing.T) {
+		t.Parallel()
+		for _, event := range []string{"move", "archive", "delete"} {
+			for _, phase := range []int{1, 2, 3} {
+				t.Run(fmt.Sprintf("%s-%d", event, phase), func(t *testing.T) {
+					ctx := t.Context()
+					m, a, _, _ := loginService(t)
+					dir := browserHomes(a)
+					m.cfg.Sessions = dir
+					reads := 0
+					dir.beforeReturn = func() {
+						reads++
+						if reads != phase {
+							return
+						}
+						dir.beforeReturn = nil
+						switch event {
+						case "move":
+							dir.homes[a.ID] = "next"
+						case "archive":
+							dir.facts["root"] = SessionFact{ID: "root", Archived: true}
+						case "delete":
+							delete(dir.facts, "root")
+						}
+						requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+					}
+					opened, err := m.Open(ctx, a, OpenRequest{})
+					if event == "move" {
+						requireOK(t, err)
+						if opened.HomeSessionID != "next" {
+							t.Fatal(opened)
+						}
+					} else {
+						requireCode(t, err, ErrorCodeTabNotFound)
+					}
+					db, _, err := m.storage(ctx, a)
+					requireOK(t, err)
+					rows, err := db.ListBrowserTabs(ctx, a.ProfileID)
+					requireOK(t, err)
+					switch event {
+					case "archive":
+						if len(rows) != 1 || !rows[0].ShelvedAt.Valid {
+							t.Fatal(rows)
+						}
+					case "delete":
+						if len(rows) > 0 && !rows[0].Closed {
+							t.Fatal(rows)
+						}
+					case "move":
+						if len(rows) != 1 || rows[0].HomeSessionID.String != "next" {
+							t.Fatal(rows)
+						}
+					}
+					if len(m.pending) != 0 {
+						t.Fatal("An open remained pending.")
+					}
+				})
+			}
+		}
+	})
+	t.Run(
+		"Should clear agent activity once after three seconds and remove canceled control waits immediately",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				m := NewService(&ServiceConfig{})
+				agent := Actor{
+					Kind:          ActorAgent,
+					ID:            "agent",
+					ProfileID:     "p",
+					WorkspaceID:   "ws",
+					RunID:         "run",
+					RunGeneration: 1,
+				}
+				tab := m.newLiveTab(agent, "tab", OpenRequest{})
+				tab.ready, tab.opening = true, false
+				tab.control = NewSessionControl(fenceDriver{})
+				m.tabs[tab.id] = tab
+				events, err := m.CatalogStream(ctx, agent, CatalogRequest{WorkspaceID: agent.WorkspaceID})
+				requireOK(t, err)
+				<-events
+				m.trackUse(agent, tab.id, opSnapshot, nil)()
+				time.Sleep(time.Second)
+				synctest.Wait()
+				if len(events) != 1 {
+					t.Fatal("Missing activity event.")
+				}
+				<-events
+				m.trackUse(agent, tab.id, opGet, nil)()
+				time.Sleep(3*time.Second - time.Millisecond)
+				synctest.Wait()
+				view, err := m.Get(ctx, agent, tab.id)
+				requireOK(t, err)
+				if len(events) != 0 || len(view.Use.Acting) != 1 {
+					t.Fatal(view.Use, len(events))
+				}
+				time.Sleep(time.Millisecond)
+				synctest.Wait()
+				if len(events) != 1 {
+					t.Fatal("Missing activity expiry.")
+				}
+				<-events
+				end := m.trackUse(agent, tab.id, opWait, []byte(`{"control_available":true}`))
+				view, err = m.Get(ctx, agent, tab.id)
+				requireOK(t, err)
+				if len(view.Use.Acting) != 0 || len(view.Use.Waiting) != 1 {
+					t.Fatal(view.Use)
+				}
+				end()
+				view, err = m.Get(ctx, agent, tab.id)
+				requireOK(t, err)
+				if len(view.Use.Acting) != 0 || len(view.Use.Waiting) != 0 {
+					t.Fatal(view.Use)
+				}
+				cancel()
+				tab.control.Close()
+			})
+		},
+	)
+
 	actor := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "profile", WorkspaceID: "ws", IsOperator: true}
 	t.Run("Should send a copy request only to the operator who drives the current document", func(t *testing.T) {
 		t.Parallel()
@@ -831,7 +1320,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		_, err = m.Get(ctx, operator, personal.TabID)
 		requireCloseReason(t, err, CloseByUser)
-		j.requireClose(t, personal, ActorHuman, CloseByUser)
+		j.requireClose(t, &personal, ActorHuman, CloseByUser)
 		restored, err := m.Get(ctx, operator, tab.TabID)
 		requireOK(t, err)
 		if restored.Origin == nil || restored.Origin.CreatorKind != ActorAgent || !restored.Origin.Background {
@@ -958,7 +1447,7 @@ func TestBrowserService(t *testing.T) {
 		}
 		_, err = m.Get(ctx, operator, stopped.TabID)
 		requireCloseReason(t, err, CloseLoopCanceled)
-		j.requireClose(t, stopped, ActorSystem, CloseLoopCanceled)
+		j.requireClose(t, &stopped, ActorSystem, CloseLoopCanceled)
 	})
 	t.Run("Should keep a visible desktop tab without claiming control or capturing frames", func(t *testing.T) {
 		t.Parallel()
@@ -1006,7 +1495,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.Sweep(ctx, tab.LastActivityAt.Add(time.Hour)))
 		_, err = m.Get(ctx, agent, tab.TabID)
 		requireCloseReason(t, err, CloseIdle)
-		j.requireClose(t, tab, ActorSystem, CloseIdle)
+		j.requireClose(t, &tab, ActorSystem, CloseIdle)
 	})
 	t.Run("Should close only the finished Loop tabs and record the saved page once", func(t *testing.T) {
 		t.Parallel()
@@ -1040,7 +1529,7 @@ func TestBrowserService(t *testing.T) {
 		for _, tab := range []TabSnapshot{saved, active} {
 			_, err = m.Get(ctx, operator, tab.TabID)
 			requireCloseReason(t, err, CloseLoopEnded)
-			j.requireTabClose(t, tab, ActorSystem, CloseLoopEnded)
+			j.requireTabClose(t, &tab, ActorSystem, CloseLoopEnded)
 		}
 		_, err = m.Get(ctx, operator, other.TabID)
 		requireOK(t, err)
@@ -1291,7 +1780,7 @@ func TestBrowserService(t *testing.T) {
 		if !ok || warning.Warning.Retryable || warning.Result != (CloseResult{TabID: tab.TabID, Closed: true}) {
 			t.Fatalf("Live close result = %+v", out)
 		}
-		j.requireClose(t, tab, ActorAgent, CloseByAgent)
+		j.requireClose(t, &tab, ActorAgent, CloseByAgent)
 		if j.operations[0].SessionID != agent.ID {
 			t.Fatalf("Closing session = %q", j.operations[0].SessionID)
 		}
@@ -1323,7 +1812,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.RestoreWorkspace(ctx, operator, nil, nil))
 		_, err = m.Get(ctx, operator, tab.TabID)
 		requireCloseReason(t, err, CloseByUser)
-		j.requireClose(t, tab, ActorHuman, CloseByUser)
+		j.requireClose(t, &tab, ActorHuman, CloseByUser)
 	})
 	t.Run("Should omit passive display changes from the journal", func(t *testing.T) {
 		t.Parallel()
@@ -1396,7 +1885,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.Sweep(ctx, later))
 		_, err = m.Get(ctx, a, global.TabID)
 		requireCloseReason(t, err, CloseIdle)
-		j.requireClose(t, global, ActorSystem, CloseIdle)
+		j.requireClose(t, &global, ActorSystem, CloseIdle)
 		_, err = m.Get(ctx, a, local.TabID)
 		requireOK(t, err)
 	})
