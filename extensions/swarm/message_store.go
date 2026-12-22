@@ -57,17 +57,8 @@ func recordPost(
 	if err != nil {
 		return postReceipt{}, nil, err
 	}
-	if a.role != roleLead {
-		// Work from anybody but the lead ends a quiet period, also without a new turn.
-		if _, err := tx.ExecContext(ctx, `UPDATE swarms SET quiet_since_ms = NULL, last_stall_notice_at = NULL,
-			stalled_since = NULL WHERE id = ?`, a.swarmID); err != nil {
-			return postReceipt{}, nil, fmt.Errorf("swarm %s: reset the stall timer: %w", a.swarmID, err)
-		}
-		// Keep the event, because it identifies the last reminder. Do not deliver it after this post.
-		if _, err := tx.ExecContext(ctx, `UPDATE provider_notice_events SET batched = 1
-			WHERE swarm_id = ? AND batched = 0 AND event_key GLOB 'stall:*'`, a.swarmID); err != nil {
-			return postReceipt{}, nil, fmt.Errorf("swarm %s: retire the stall reminder: %w", a.swarmID, err)
-		}
+	if err := endQuietPeriod(ctx, tx, a); err != nil {
+		return postReceipt{}, nil, err
 	}
 	if draft.kind == kindDone {
 		if err := finishAssignment(ctx, tx, a, seq); err != nil {
@@ -93,6 +84,24 @@ func recordPost(
 	}
 	receipt.created = true
 	return receipt, reserved, nil
+}
+
+// endQuietPeriod resets the stall timer. A post from anybody but the lead is progress,
+// also without a new turn.
+func endQuietPeriod(ctx context.Context, tx *sql.Tx, a actor) error {
+	if a.role == roleLead {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE swarms SET quiet_since_ms = NULL, last_stall_notice_at = NULL,
+		stalled_since = NULL WHERE id = ?`, a.swarmID); err != nil {
+		return fmt.Errorf("swarm %s: reset the stall timer: %w", a.swarmID, err)
+	}
+	// Keep the event, because it identifies the last reminder. Do not deliver it after this post.
+	if _, err := tx.ExecContext(ctx, `UPDATE provider_notice_events SET batched = 1
+		WHERE swarm_id = ? AND batched = 0 AND event_key GLOB 'stall:*'`, a.swarmID); err != nil {
+		return fmt.Errorf("swarm %s: retire the stall reminder: %w", a.swarmID, err)
+	}
+	return nil
 }
 
 func messageSwarmState(ctx context.Context, q rowQuery, id string) (string, error) {

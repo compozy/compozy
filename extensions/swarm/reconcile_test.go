@@ -1266,7 +1266,7 @@ func testStallNoticeProgress(t *testing.T) {
 
 func testSilentMember(t *testing.T) {
 	t.Parallel()
-	c, id, host := messageFixture(t, "api")
+	c, id, host := messageFixture(t, "api", "docs")
 	api := memberCall(c, "api")
 	now := time.Now()
 	endTurn := func(turn string) {
@@ -1343,5 +1343,14 @@ func testSilentMember(t *testing.T) {
 		now.Add(2*time.Minute).UTC().Format(time.RFC3339Nano), last.Seq)
 	if got := reported(now.Add(20 * time.Minute)); got != 3 {
 		t.Fatalf("notices for an instruction after the turn = %d, want 3", got)
+	}
+	requirePost(t, api, postInput{Text: "Checkpoint", RequestID: "checkpoint"})
+	requirePost(t, memberCall(c, "docs"), postInput{Text: "@api The schema is ready", RequestID: "handoff"})
+	if _, err := read(t.Context(), api, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	endTurn("sixth")
+	if got := reported(now.Add(20 * time.Minute)); got != 4 {
+		t.Fatalf("notices for a peer handoff = %d, want 4", got)
 	}
 }

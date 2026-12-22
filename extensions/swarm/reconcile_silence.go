@@ -68,6 +68,7 @@ func openAssignments(ctx context.Context, tx *sql.Tx, id string) (text string, e
 // silentMembersSQL selects each member m that ended its turn after instruction i, still
 // has an open assignment, and did not post since. The member got the instruction when it
 // read it, or when the turn that ended came from its brief or from a wake that covers it.
+// An instruction is the last message that mentions the member, also a handoff from a peer.
 // A wake can also cover an instruction that arrived after that turn. No other wake follows.
 // Parameters: swarm ID, latest time for the turn end and the instruction.
 const silentMembersSQL = `
@@ -75,7 +76,7 @@ const silentMembersSQL = `
 	JOIN turn_spans t ON t.swarm_id = m.swarm_id AND t.member_name = m.name AND t.turn_id = m.latest_turn_id
 	JOIN messages i ON i.swarm_id = m.swarm_id AND i.seq = (SELECT MAX(f.seq) FROM messages f
 		WHERE f.swarm_id = m.swarm_id AND f.author_name <> m.name AND f.mentions_json <> '[]'
-			AND (f.author_kind IN ('lead', 'operator') OR f.author_name = m.added_by)
+			AND f.author_kind <> 'system'
 			AND EXISTS (SELECT 1 FROM json_each(f.mentions_json) WHERE value = m.name))
 	WHERE m.swarm_id = ?1 AND m.kind <> 'lead' AND m.state = 'live' AND m.assignment_state = 'open'
 		AND m.activity = 'standing_by' AND m.pending_questions = 0 AND m.pending_approvals = 0
