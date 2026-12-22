@@ -276,3 +276,55 @@ func TestRenderDelivery(t *testing.T) {
 		}
 	})
 }
+
+func TestRenderBlocks(t *testing.T) {
+	t.Parallel()
+	t.Run("Should draw a turn with the agent reply and a plain item as one row", func(t *testing.T) {
+		t.Parallel()
+		page := samplePage("en")
+		page.Lead = []overview.Block{{Change: &overview.Change{
+			Before: overview.ChangeSide{Items: []overview.Item{
+				{Text: "Make the list faster", Detail: "Changed 3 files", Turn: true},
+				{Icon: "file", Text: "tokens.css", Detail: "Modified"},
+			}},
+		}}}
+		out := render(t, page)
+		if strings.Count(out, `<li class="turn`) != 1 || !strings.Contains(out, `<div class="ag">`) {
+			t.Error("a turn must show the message and the agent reply")
+		}
+		if !strings.Contains(out, "tokens.css") || strings.Count(out, `<div class="ag">`) != 1 {
+			t.Error("a plain item must not show an agent reply")
+		}
+	})
+	t.Run("Should show authored limit labels instead of the base numbers", func(t *testing.T) {
+		t.Parallel()
+		low, high := 65536.0, 67108864.0
+		page := samplePage("en")
+		page.Lead = []overview.Block{{Limits: []overview.Limit{{
+			Label: "New file size", Value: 2097152, Min: &low, Max: &high,
+			ValueLabel: "2 MB", MinLabel: "64 KB", MaxLabel: "64 MB",
+		}}}}
+		out := render(t, page)
+		for _, want := range []string{"2 MB", "64 KB", "64 MB"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output does not contain %q", want)
+			}
+		}
+		if strings.Contains(out, "2097152") || strings.Contains(out, "2,097,152") {
+			t.Error("the base value must not show when a label is set")
+		}
+	})
+	t.Run("Should introduce each phase failure in the page language", func(t *testing.T) {
+		t.Parallel()
+		for lang, want := range map[string]string{"en": "Failed here?", "pt-BR": "Falhou aqui?"} {
+			page := samplePage(lang)
+			page.Lead = []overview.Block{{Phases: []overview.Phase{{
+				Title: "Restore", Steps: []string{"Restore the files"},
+				Failure: overview.Outcome{Title: "The files go back", Tone: overview.ToneWarn},
+			}}}}
+			if out := render(t, page); !strings.Contains(out, want+" The files go back") {
+				t.Errorf("%s output does not contain %q before the failure title", lang, want)
+			}
+		}
+	})
+}
