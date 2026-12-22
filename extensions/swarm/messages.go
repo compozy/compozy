@@ -74,7 +74,9 @@ type postReceipt struct {
 	Targets  []postTarget   `json:"targets"`
 	Warnings []string       `json:"warnings"`
 	Worktree worktreeReport `json:"worktree"`
-	created  bool
+	// ReportedBy is "operator" when a human caller filed the report for the author.
+	ReportedBy string `json:"reported_by,omitempty"`
+	created    bool
 }
 
 type postTarget struct {

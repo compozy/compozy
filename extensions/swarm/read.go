@@ -58,6 +58,8 @@ type feedMessage struct {
 	Captures  []capture     `json:"captures,omitempty"`
 	Truncated bool          `json:"truncated,omitempty"`
 	Excerpt   bool          `json:"excerpt,omitempty"`
+	// ReportedBy is "operator" when the CLI filed this report for the author.
+	ReportedBy string `json:"reported_by,omitempty"`
 }
 
 type messageAuthor struct {
@@ -190,7 +192,8 @@ func loadReadPage(
 	rows, err := q.QueryContext(ctx, `SELECT seq, time, author_name, author_kind, kind, text, mentions_json, cites_json,
 		(SELECT json_group_array(json_object('id', c.id, 'series', c.series, 'caption', c.caption,
 			'bytes', c.bytes, 'width', c.width, 'height', c.height) ORDER BY c.rowid)
-		 FROM captures c WHERE c.swarm_id = m.swarm_id AND c.seq = m.seq)
+		 FROM captures c WHERE c.swarm_id = m.swarm_id AND c.seq = m.seq),
+		COALESCE(json_extract(m.post_receipt, '$.reported_by'), '')
 		FROM messages m WHERE swarm_id = ? AND seq > ? AND (? IS NULL OR seq = ?)
 			AND (? = '' OR author_name = ?) AND (? = '' OR kind = ?)
 			AND (NOT ? OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) WHERE value = ?))
@@ -333,7 +336,7 @@ func scanFeedMessage(rows *sql.Rows) (feedMessage, error) {
 	var message feedMessage
 	var mentions, cites, captures string
 	if err := rows.Scan(&message.Seq, &message.Time, &message.Author.Name, &message.Author.Kind,
-		&message.Kind, &message.Text, &mentions, &cites, &captures); err != nil {
+		&message.Kind, &message.Text, &mentions, &cites, &captures, &message.ReportedBy); err != nil {
 		return feedMessage{}, err
 	}
 	return message, errors.Join(

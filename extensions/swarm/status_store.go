@@ -94,6 +94,7 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
 			FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
 		COALESCE(m.brief_seq, 0), COALESCE(m.branch, ''), json_extract(report.post_receipt, '$.worktree.ahead'),
+		COALESCE(json_extract(report.post_receipt, '$.reported_by'), ''),
 		COALESCE(latest.seq, 0), COALESCE(substr(latest.text, 1, 120), ''), m.retired_at,
 		COALESCE(m.workspace_mode, '') = 'own',
 		CASE WHEN m.group_name <> '' AND json_valid(m.request_json)
@@ -134,7 +135,8 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped, &member.blockedText,
 			&member.blockedSeq, &member.blockedAt, &member.pending, &member.ProviderError,
 			&member.addStartedMS, &member.LastTurnAt,
-			&member.briefSeq, &member.branch, &member.reportedAhead, &member.LastMessageSeq, &member.lastMessage,
+			&member.briefSeq, &member.branch, &member.reportedAhead, &work.ReportedBy, &member.LastMessageSeq,
+			&member.lastMessage,
 			&member.retiredAt, &ownsWorktree, &requested, &member.RateLimit,
 			&member.Unread, &mentions, &member.Wake); err != nil {
 			return err

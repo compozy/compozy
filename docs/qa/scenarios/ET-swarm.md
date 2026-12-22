@@ -441,6 +441,7 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
 16. Let a member end its turn without a post. Expect one lead notice for that instruction after about one minute.
 17. Leave the swarm quiet for several stall intervals. Verify the lead receives one notice until a member or the operator acts.
 18. Call `ext__swarm__add` with `runtime: null` and an assignment over 120 characters. Verify a live member and a warning.
+19. Call `ext__swarm__done` from the CLI with `--session` set to a live member. Verify `reported_by: "operator"` on the feed message and the finished assignment.
 
 ## Upgrade a Swarm store with existing turns
 

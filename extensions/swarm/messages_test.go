@@ -488,6 +488,20 @@ func testSelectedMemberReport(t *testing.T) {
 		report.Seq) != 1 {
 		t.Fatalf("CLI report = %+v, %v", report, err)
 	}
+	page, err := read(t.Context(), c, readInput{Seq: &report.Seq})
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].ReportedBy != roleOperator {
+		t.Fatalf("CLI report in the feed = %+v, %v", page, err)
+	}
+	var origin string
+	overview, err := status(t.Context(), c, statusInput{})
+	for _, member := range overview.Members {
+		if member.Name == "api" && member.Assignment != nil {
+			origin = member.Assignment.ReportedBy
+		}
+	}
+	if err != nil || origin != roleOperator {
+		t.Fatalf("status origin of the CLI report = %q, %v", origin, err)
+	}
 	// The host has no sender session for this call. The human stop policy of a member still applies.
 	if len(host.prompts) != 1 || !host.prompts[0].ExtensionNotice ||
 		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman}) {

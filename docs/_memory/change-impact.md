@@ -27,7 +27,8 @@ The `hosted-mcp-split` spec owns this entry. S1 covers catalog mode for Codex an
 - **Tools, CLI and extensions.** Changes to `ext__swarm__*` inputs are additive: `view` on read, `compact` on status, nullable `runtime` on add,
   optional `series` on a capture, and an accepted `request_id` on retire. Read by a participant accepts the ID of another swarm.
   Results add `excerpt`, `unread_mentions`, `warnings`, `last_turn_at`, `last_message_seq`, `provider_error`, `unread` and `wake`.
-  `objective` is absent only with `compact: true`. A CLI `done` with a selected member session records that member as the author.
+  `objective` is absent only with `compact: true`. A CLI `done` with a selected member session records that member as the author
+  and adds `reported_by: "operator"` to the feed message and the status `assignment`.
   Tool IDs, approval rules and hook payloads do not change.
 - **Isolation.** Read and status across swarms stay inside the workspace and profile of the caller. Posting still requires participation.
 - **Web, skill and QA.** The panel renders the same messages and needs no catalog change. The Swarm skill, the member agent,

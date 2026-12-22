@@ -75,6 +75,8 @@ type listResult struct {
 type assignment struct {
 	Title string `json:"title"`
 	State string `json:"state"`
+	// ReportedBy is "operator" when the CLI filed the report that finished the assignment.
+	ReportedBy string `json:"reported_by,omitempty"`
 }
 
 type assignmentCounts struct {

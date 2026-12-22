@@ -222,6 +222,7 @@ sending a fresh mention.
 
 If `unread_mentions` appears in the result, the author has unread messages that address it.
 A `done` call with `--session <member-id>` records the report as that member.
+The feed message and the status `assignment` then contain `reported_by: "operator"`.
 
 After a restart, Swarm can retry a reserved mention or report with its original key.
 The host restores the sender and hop count. It refuses a different extension instance, message, or stop policy.

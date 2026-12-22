@@ -69,7 +69,9 @@ func recordPost(
 	if err != nil {
 		return postReceipt{}, nil, err
 	}
-	receipt := postReceipt{Seq: seq, Targets: targets, Warnings: refs.warnings, Worktree: worktree}
+	receipt := postReceipt{
+		Seq: seq, Targets: targets, Warnings: refs.warnings, Worktree: worktree, ReportedBy: a.reportedBy(),
+	}
 	encoded, err := jsonv2.Marshal(receipt)
 	if err != nil {
 		return postReceipt{}, nil, err

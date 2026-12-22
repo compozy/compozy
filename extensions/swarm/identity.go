@@ -70,6 +70,14 @@ func lookupSession(ctx context.Context, q rowQuery, sessionID string) (actor, er
 	return result, err
 }
 
+// reportedBy names the caller that filed a report for another author.
+func (a actor) reportedBy() string {
+	if a.selectedByOperator {
+		return roleOperator
+	}
+	return ""
+}
+
 func resolveSwarm(a actor, requested string) (string, error) {
 	switch a.role {
 	case roleLead, roleMember, roleHelper:
