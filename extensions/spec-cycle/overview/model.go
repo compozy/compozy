@@ -127,12 +127,14 @@ type ChangeSide struct {
 	Items   []Item `yaml:"items"`
 }
 
-// Item is one line with an optional icon, detail and tone.
+// Item is one line with an optional icon, detail and tone. In Change, Turn draws the item as a
+// message of the person with the reply of the agent below it. The reply icon defaults to "bot".
 type Item struct {
 	Icon   string `yaml:"icon"`
 	Text   string `yaml:"text"`
 	Detail string `yaml:"detail"`
 	Tone   Tone   `yaml:"tone"`
+	Turn   bool   `yaml:"turn"`
 }
 
 // Step is one numbered action of a person. Screen is a small sketch of what the person sees.
@@ -216,14 +218,19 @@ type Event struct {
 	Tone Tone   `yaml:"tone"`
 }
 
-// Limit is a number with its allowed range. Min and Max are both set or both absent.
+// Limit is a number with its allowed range. Min and Max are both set or both absent. Value, Min and
+// Max use one base unit and only place the point. The optional labels replace the shown numbers,
+// such as "2 MB" between "64 KB" and "64 MB".
 type Limit struct {
-	Label string   `yaml:"label"`
-	Value float64  `yaml:"value"`
-	Unit  string   `yaml:"unit"`
-	Min   *float64 `yaml:"min"`
-	Max   *float64 `yaml:"max"`
-	Text  string   `yaml:"text"`
+	Label      string   `yaml:"label"`
+	Value      float64  `yaml:"value"`
+	Unit       string   `yaml:"unit"`
+	Min        *float64 `yaml:"min"`
+	Max        *float64 `yaml:"max"`
+	Text       string   `yaml:"text"`
+	ValueLabel string   `yaml:"value_label"`
+	MinLabel   string   `yaml:"min_label"`
+	MaxLabel   string   `yaml:"max_label"`
 }
 
 // Phase groups consecutive actions of the system that share one failure result.
@@ -286,14 +293,16 @@ type SliceLabel struct {
 
 // Facts holds what the generator reads from the spec files.
 type Facts struct {
-	Slug     string
-	Stories  int
-	Tests    TestCount
-	Slices   []Slice
-	PlanOK   bool // False when _slices.md is missing or could not be read completely.
-	ADRs     []ADR
-	Files    []File
-	Unlinked int // Tests that no slice names.
+	Slug    string
+	Stories int
+	Tests   TestCount
+	// TestsKnown is false when _tests.md is missing or could not be read. Tests is then not a count.
+	TestsKnown bool
+	Slices     []Slice
+	PlanOK     bool // False when _slices.md is missing or could not be read completely.
+	ADRs       []ADR
+	Files      []File
+	Unlinked   int // Tests that no slice names.
 }
 
 // TestCount counts test cases by layer.
