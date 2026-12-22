@@ -10,6 +10,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func validBrowserCloseSelection(ids []string, mine, session bool) bool {
+	if len(ids) > 0 {
+		return !mine && !session
+	}
+	return mine != session
+}
+
 func selectBrowserOperation(
 	cmd *cobra.Command,
 	deps commandDeps,
@@ -31,7 +38,7 @@ func selectBrowserOperation(
 	}
 	switch spec.op {
 	case browserCloseOp:
-		if len(args) > 0 && (mine || session) || len(args) == 0 && mine == session {
+		if !validBrowserCloseSelection(args, mine, session) {
 			return usage("Specify tab IDs, --mine or --session.")
 		}
 		if len(args) != 1 {
@@ -108,7 +115,7 @@ func browserCloseSummary(result browser.BulkCloseResult) string {
 }
 
 func browserTabTable(tabs []browser.TabSnapshot) string {
-	_, headers := humanTableLabels("", []string{"TAB", "GROUP", "STATE", "CONTROL", "URL"})
+	_, headers := humanTableLabels("", []string{"TAB", "GROUP", cliStateHeader, "CONTROL", "URL"})
 	rows := [][]string{headers}
 	for i := range tabs {
 		tab := &tabs[i]
@@ -120,11 +127,11 @@ func browserTabTable(tabs []browser.TabSnapshot) string {
 		}
 		state := string(tab.State)
 		switch state {
-		case "ready":
+		case browserTabReady:
 			state = "awake"
 		case "dormant":
 			state = "asleep"
-		case "closed":
+		case browserClosed:
 			state = OutputHuman.domainLabel("browser.", state)
 		}
 		control := tab.Control.Owner

@@ -9,6 +9,13 @@ No desktop de um projeto, você vê apenas as abas, os servidores e o histórico
 
 ## Abra uma página
 
+Abra o **Navegador** na sessão para ver as páginas da sessão e dos subagentes.
+Quando um agente abre uma página, o contador no botão da sessão muda. O teclado mantém o foco.
+O dock abre o Navegador do workspace. Cada Navegador tem uma barra de abas e uma tela inicial próprias.
+
+As abas fixadas aparecem antes das suas abas. Selecione o nome do grupo para ocultar ou mostrar as abas do agente.
+Use as setas para percorrer as abas. Pressione Enter para selecionar uma aba ou Shift+F10 para abrir o menu.
+
 Digite uma URL ou termos de busca em **Pesquise ou digite um endereço**. Selecione uma sugestão ou pressione Enter.
 A tela inicial também lista páginas que você pode abrir diretamente.
 
@@ -26,14 +33,20 @@ Em um computador remoto, `localhost` se refere àquele computador.
 Na tela inicial, passe o ponteiro sobre uma linha e selecione **Fechar aba**. O Navegador remove a aba da lista.
 Os registros anteriores da aba continuam disponíveis no Histórico.
 
-Selecione **Fechar abas ociosas** para fechar as abas suspensas ou **Fechar todas** para fechar todas as abas que você pode fechar.
-O fechamento é imediato, mesmo quando um agente usa a página ou um monitor a acompanha.
-Se uma aba não puder ser fechada, ela continua na lista. Selecione **Tentar novamente** na mensagem para repetir a ação.
+Selecione **Fechar abas ociosas** para fechar as abas suspensas. **Fechar todas** fecha todas as abas disponíveis nesse Navegador.
+Você também pode clicar em × na aba ou pressionar Cmd+W. Na última aba, Cmd+W fecha a janela.
+O Navegador fecha a aba imediatamente, mesmo durante um login ou uma ação do agente. Os monitores da aba também terminam.
+Se a ação falhar, a aba volta à posição anterior. Selecione **Tentar novamente** abaixo da barra de endereço.
 
-Quando você fecha a última janela de uma aba que controla, o Navegador normalmente fecha a aba.
-A aba permanece aberta se estiver em segundo plano, aguardar login ou estiver sob controle de outro usuário ou agente.
-Para fechá-la, selecione **Fechar mesmo assim** no aviso **Aba mantida aberta**.
-Isso pode interromper um agente ou um login.
+## Reabra uma aba
+
+Pressione Cmd+Shift+T para reabrir a última aba disponível nesse Navegador. Repita o atalho para recuperar abas anteriores.
+A aba mantém o ID, o grupo, a posição, o endereço, o zoom e a área de visualização.
+A página carrega novamente. Os dados dos formulários e o histórico da página não voltam.
+
+Cada Navegador permite reabrir até 50 abas recentes por sete dias. Abas anônimas não voltam.
+Limpar ou excluir o perfil do navegador impede a recuperação das abas desse perfil.
+Você não pode reabrir uma aba enquanto a sessão de origem estiver arquivada ou após excluir essa sessão.
 
 ## Inspecione um servidor de desenvolvimento
 
@@ -99,7 +112,7 @@ Outros perfis do CompozyOS, computadores e abas anônimas mantêm dados separado
 - Use `--ephemeral` para abrir uma aba anônima isolada. Omita o perfil do navegador.
 - Para trocar de perfil, abra outra aba. **Limpar cookies e cache** remove os dados do perfil selecionado.
 
-Confira o número de abas antes de selecionar **Limpar dados**. A contagem inclui as abas inativas.
+Confira o número de abas antes de selecionar **Limpar dados**. A contagem inclui as abas suspensas.
 Se o Navegador não conseguir confirmar a contagem, atualize o CompozyOS no computador que executa o navegador.
 
 Abas anônimas não guardam histórico de navegação, registros no Histórico nem capturas de tela.
@@ -108,9 +121,13 @@ Se você confirmar o envio de uma anotação, a sessão de destino manterá o an
 
 ## Compartilhe o controle com um agente
 
-Selecione a aba do agente em **Abas abertas** ou selecione **Abrir no navegador** na sessão.
+Selecione a aba no grupo do agente ou abra o **Navegador** na sessão.
 A barra de controle indica quem controla a página.
 Selecione **Assumir controle** para interromper as ações do agente. Selecione **Devolver ao agente** ao terminar.
+Você pode rolar a página, pesquisar, mudar o zoom e copiar texto enquanto um agente controla a página.
+Um clique nessa página mostra **Assumir controle** junto ao ponteiro.
+Se nenhum agente controla a página, um clique ou uma tecla dá o controle a você. Por padrão, o controle termina após 30 segundos sem interação.
+Você mantém o controle durante um login, uma caixa de diálogo, uma seleção de arquivo, uma anotação ou o uso do DevTools.
 O agente precisa obter novas referências da página antes de continuar.
 
 Se um agente pedir que você [assuma o login](/docs/browser/automation#login-handoff-and-vault), selecione **Entrar** em **Precisa de você** na tela inicial.

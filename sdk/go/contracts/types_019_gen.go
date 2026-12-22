@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+type ProfileLensID string
+
 type PromptAdmissionState string
 
 type PromptDelivery string
@@ -149,8 +151,3 @@ type Resolution struct {
 type ResolutionReason string
 
 type ResolutionStatus string
-
-type ResourceGetParams struct {
-	Kind ResourceKind `json:"kind"`
-	ID   string       `json:"id"`
-}

@@ -290,7 +290,7 @@ func (t *liveTab) commitUpload(ctx context.Context, c *mediaChooser, worldID int
 		commitUpload + ").call(staged)})()"
 	if err := upload.call(
 		cdpEvaluate,
-		map[string]any{fieldExpression: expression, "contextId": worldID},
+		map[string]any{fieldExpression: expression, fieldContextID: worldID},
 		&result,
 	); err != nil {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)

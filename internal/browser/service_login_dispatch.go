@@ -75,7 +75,11 @@ func (m *Manager) loginResult(a Actor, op, id string, r LoginRequestRecord) any 
 		out.ExpectedURLPattern = t.values.Scrub(out.ExpectedURLPattern)
 	}
 	if op == opRequestLogin && a.Kind == ActorAgent {
-		return map[string]string{"request_id": r.ID, "outcome": r.Status, fieldURL: out.URL, "title": out.Title}
+		result := map[string]string{"request_id": r.ID, "outcome": r.Status, fieldURL: out.URL, "title": out.Title}
+		if r.CloseReason != "" {
+			result["close_reason"] = string(r.CloseReason)
+		}
+		return result
 	}
 	return out
 }

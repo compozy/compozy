@@ -4,6 +4,10 @@ package contracts
 
 import "encoding/json"
 
+type CopyEffect struct {
+	Content string `json:"content"`
+}
+
 type CountedCursorPagePayload struct {
 	NextCursor string `json:"next_cursor,omitempty"`
 	HasMore    bool   `json:"has_more"`
@@ -168,7 +172,3 @@ type EmptyState struct {
 }
 
 type ErrorCode string
-
-type EventPostRecordPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
-}

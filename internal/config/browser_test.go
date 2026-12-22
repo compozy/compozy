@@ -30,6 +30,7 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 		MaxTabsDaemon:        32,
 		MaxBrowserProcesses:  8,
 		IdleTabTimeout:       30 * time.Minute,
+		HumanControlTimeout:  30 * time.Second,
 		IdleBrowserTimeout:   5 * time.Minute,
 	}
 	for _, tc := range []struct {
@@ -46,7 +47,8 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 				Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
 				Enabled: true, Sandbox: true, DefaultRuntime: "auto",
 				MaxTabsPerWorkspace: 1, MaxTabsDaemon: 1, MaxBrowserProcesses: 8,
-				IdleTabTimeout: 30 * time.Minute, IdleBrowserTimeout: 5 * time.Minute,
+				HumanControlTimeout: 30 * time.Second,
+				IdleTabTimeout:      30 * time.Minute, IdleBrowserTimeout: 5 * time.Minute,
 			},
 		},
 		{
@@ -58,8 +60,10 @@ max_browser_processes = 16`,
 			profile: `enabled = false
 default_runtime = "headless"
 idle_tab_timeout = "9m"
+human_control_timeout = "5s"
 max_tabs_per_workspace = 4`,
-			workspace: `idle_browser_timeout = "45s"
+			workspace: `human_control_timeout = "1h"
+idle_browser_timeout = "45s"
 max_tabs_per_workspace = 32`,
 			want: BrowserConfig{
 				DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
@@ -67,7 +71,8 @@ max_tabs_per_workspace = 32`,
 				Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
 				Enabled: false, ExecutablePath: "/bin/chrome", Sandbox: false, DefaultRuntime: "headless",
 				MaxTabsPerWorkspace: 12, MaxTabsDaemon: 12, MaxBrowserProcesses: 16,
-				IdleTabTimeout: 9 * time.Minute, IdleBrowserTimeout: 45 * time.Second,
+				HumanControlTimeout: time.Hour,
+				IdleTabTimeout:      9 * time.Minute, IdleBrowserTimeout: 45 * time.Second,
 			},
 		},
 	} {
@@ -110,6 +115,8 @@ max_tabs_per_workspace = 32`,
 		{"max_tabs_daemon", "65"},
 		{"max_browser_processes", "0"},
 		{"max_browser_processes", "17"},
+		{"human_control_timeout", `"4999ms"`},
+		{"human_control_timeout", `"1h1ms"`},
 		{"idle_tab_timeout", `"-1s"`},
 		{"idle_browser_timeout", `"0s"`},
 	} {

@@ -250,7 +250,7 @@ type Manager struct {
 	streamEventsMu        sync.Mutex
 	streamEvents          *sessionEventBroadcaster
 
-	extensionCatalogObserver func(CatalogEvent)
+	catalogObservers []catalogObserver
 
 	catalogEventsMu         sync.Mutex
 	catalogEvents           *sessionCatalogBroadcaster
