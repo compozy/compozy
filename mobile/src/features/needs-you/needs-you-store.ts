@@ -148,6 +148,8 @@ export class NeedsYouStore {
   private offlineComputers: NeedsYouSnapshot["offlineComputers"] = [];
   private movedAt = Number.NEGATIVE_INFINITY;
   private inFlight: Promise<void> | null = null;
+  /** The user asked for a refresh. The next load that starts takes it. */
+  private readMissing = false;
   private timer: ReturnType<typeof setInterval> | null = null;
   private appState: NativeEventSubscription | null = null;
   private unwatch: (() => void) | null = null;
@@ -189,8 +191,8 @@ export class NeedsYouStore {
   };
 
   /** Loads the requests. A second call during a load joins it, so an old list never wins. */
-  load = (options?: { readMissing?: boolean }): Promise<void> => {
-    this.inFlight ??= this.fetchList(options).finally(() => {
+  load = (): Promise<void> => {
+    this.inFlight ??= this.fetchList().finally(() => {
       this.inFlight = null;
     });
     return this.inFlight;
@@ -203,10 +205,9 @@ export class NeedsYouStore {
   };
 
   /** The user asks for a new list. It also reads the details that wait for a later read. */
-  refresh = async (): Promise<void> => {
-    // Another load would drop the option, so this one joins none.
-    while (this.inFlight) await this.inFlight;
-    await this.load({ readMissing: true });
+  refresh = (): Promise<void> => {
+    this.readMissing = true;
+    return this.reload();
   };
 
   /** Removes the answered requests from the queue. The screen calls it when it opens and closes. */
@@ -344,9 +345,11 @@ export class NeedsYouStore {
     return { selfDeviceId, deviceNameOf: id => names.get(id) };
   }
 
-  private async fetchList(options?: { readMissing?: boolean }): Promise<void> {
+  private async fetchList(): Promise<void> {
+    const { readMissing } = this;
+    this.readMissing = false;
     try {
-      const computers = await this.deps.api.list(options);
+      const computers = await this.deps.api.list({ readMissing });
       const queue = buildNeedsYouQueue(computers);
       const permissions = new Map(
         computers.map(({ computer, permissions: requests }) => [computer.id, requests])
