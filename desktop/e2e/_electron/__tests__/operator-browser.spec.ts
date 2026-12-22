@@ -64,7 +64,7 @@ const stripTabs = (browser: Locator) => browser.locator('[data-slot="tab-strip-t
 const activeTab = (browser: Locator) => browser.getByRole("tab", { selected: true });
 const addressOf = (browser: Locator) => browser.getByRole("combobox", { name: "Address" });
 const clipboardText = (desktop: DesktopInstance) =>
-  desktop.app.evaluate(({ clipboard }) => clipboard.readText().trim());
+  desktop.app.evaluate(async ({ clipboard }) => (await clipboard.readText()).trim());
 
 /** The pages of one workspace, in the Browser window of the app. */
 async function openWorkspacePages(
