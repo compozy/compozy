@@ -10,6 +10,7 @@ import { appendToComposerDraft } from "@/systems/session/lib/session-side";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import type { SessionComposerInputHandle } from "../session-composer-lexical-plugins";
 import { sessionComposerSyncLogic } from "./session-composer-sync-store";
+import { useSessionComposerArrivals } from "./use-session-composer-arrivals";
 import {
   composerDraftAttachmentFiles,
   recordComposerDraftAttachments,
@@ -220,6 +221,15 @@ export function useSessionComposerState(daemonSessionId: string): SessionCompose
       composerAttachments.flatMap(attachment => (attachment.file ? [attachment.file] : []))
     );
   }, [composerAttachments, restoringAttachments, sessionId, syncStore]);
+
+  useSessionComposerArrivals({
+    sessionId,
+    draftText,
+    // Before the draft and its files are back, an arrival would replace them.
+    ready: composerText === draftText && !restoringAttachments,
+    isRestoring: () => syncStore.getSnapshot().context.restoringAttachments,
+    focus: () => composerInputHandleRef.current?.focus(),
+  });
 
   useAuiEvent("composer.send", () => {
     clearDraftForSession();

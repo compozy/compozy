@@ -14,6 +14,12 @@ export {
   discardComposerDraftAttachments,
   recordComposerDraftAttachments,
 } from "./lib/session-composer-attachment-drafts";
+export { attachToSessionComposer } from "./lib/session-composer-append";
+export { pageImageTarget, type PageImageSource } from "./lib/session-page-image-target";
+export {
+  sessionComposerArrivalsStore,
+  takeSessionComposerArrivals,
+} from "./stores/session-composer-arrivals-store";
 export {
   consumeSubmittedComposerAttachment,
   retainSubmittedComposerAttachments,
