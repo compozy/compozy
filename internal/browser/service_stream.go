@@ -227,7 +227,7 @@ func (s *Stream) validateFrame(kind string, msg *streamInput) error {
 	_, current := s.tab.media.viewport.Current()
 	if msg.Revision != nil && msg.Generation == s.tab.control.Refs().annotationSequence() {
 		revision := *msg.Revision
-		older := revision > 0 && revision < current
+		older := revision < current
 		if revision == current || older && kind == inputMouse && msg.Action == cdpMouseReleased {
 			return nil
 		}

@@ -736,7 +736,7 @@ func TestStreamInput(t *testing.T) {
 			t.Fatal("Expected one answer to close the current challenge.")
 		}
 	})
-	t.Run("Should accept revision zero only for the current document before the first resize", func(t *testing.T) {
+	t.Run("Should keep input from the initial popup viewport across the first resize", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		page := &servicePage{}
@@ -745,21 +745,34 @@ func TestStreamInput(t *testing.T) {
 		defer control.Close()
 		requireOK(t, control.Take(ctx, s.viewer.actor))
 		control.Refs().Invalidate()
-		inputs := []string{
-			`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":0,"generation":1}`,
-			`{"type":"mouse","action":"mouseReleased","button":"left","revision":0,"generation":1}`,
-			`{"type":"key","action":"keyDown","key":"a","revision":0,"generation":1}`,
-			`{"type":"text","text":"boxes","revision":0,"generation":1}`,
-			`{"type":"wheel","deltaY":10,"revision":0,"generation":1}`,
+		inputs := []struct {
+			frame        string
+			acrossResize bool
+		}{
+			{`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":0,"generation":1}`, false},
+			{`{"type":"mouse","action":"mouseReleased","button":"left","revision":0,"generation":1}`, true},
+			{`{"type":"key","action":"keyDown","key":"a","revision":0,"generation":1}`, true},
+			{`{"type":"text","text":"boxes","revision":0,"generation":1}`, true},
+			{`{"type":"wheel","deltaY":10,"revision":0,"generation":1}`, false},
 		}
 		for _, input := range inputs {
-			requireOK(t, s.Handle(ctx, []byte(input)))
+			requireOK(t, s.Handle(ctx, []byte(input.frame)))
 		}
 		missing := []byte(`{"type":"key","action":"keyDown","key":"a","generation":1}`)
 		requireCode(t, s.Handle(ctx, missing), ErrorCodePermissionDenied)
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":800,"height":600}`)))
+		for _, input := range inputs {
+			err := s.Handle(ctx, []byte(input.frame))
+			if input.acrossResize {
+				requireOK(t, err)
+			} else {
+				requireCode(t, err, ErrorCodePermissionDenied)
+			}
+		}
+		requireCode(t, s.Handle(ctx, missing), ErrorCodePermissionDenied)
 		control.Refs().Invalidate()
 		for _, input := range inputs {
-			requireCode(t, s.Handle(ctx, []byte(input)), ErrorCodePermissionDenied)
+			requireCode(t, s.Handle(ctx, []byte(input.frame)), ErrorCodePermissionDenied)
 		}
 		want := []string{
 			cdpDispatchMouseEvent,
@@ -767,6 +780,10 @@ func TestStreamInput(t *testing.T) {
 			cdpDispatchKeyEvent,
 			cdpInsertText,
 			cdpDispatchMouseEvent,
+			"Emulation.setDeviceMetricsOverride",
+			cdpDispatchMouseEvent,
+			cdpDispatchKeyEvent,
+			cdpInsertText,
 		}
 		if got := page.recordedMethods(); !slices.Equal(got, want) {
 			t.Fatalf("First viewport input = %v, want %v", got, want)
@@ -790,13 +807,17 @@ func TestStreamInput(t *testing.T) {
 		requireOK(t, s.Handle(ctx, key))
 		requireOK(t, s.Handle(ctx, text))
 		for _, input := range []string{
+			`{"type":"mouse","action":"mouseReleased","button":"left","revision":0,"generation":1}`,
+			`{"type":"key","action":"keyDown","key":"a","revision":0,"generation":1}`,
+		} {
+			requireOK(t, s.Handle(ctx, []byte(input)))
+		}
+		for _, input := range []string{
 			`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":1,"generation":1}`,
 			`{"type":"mouse","action":"mouseMoved","revision":1,"generation":1}`,
 			`{"type":"wheel","deltaY":10,"revision":1,"generation":1}`,
 			`{"type":"select_menu","index":0,"revision":1,"generation":1}`,
-			`{"type":"mouse","action":"mouseReleased","button":"left","revision":0,"generation":1}`,
 			`{"type":"wheel","deltaY":10,"revision":0,"generation":1}`,
-			`{"type":"key","action":"keyDown","key":"a","revision":0,"generation":1}`,
 			`{"type":"text","text":"boxes","generation":1}`,
 			`{"type":"key","action":"keyDown","key":"a","revision":3,"generation":1}`,
 		} {
@@ -805,7 +826,8 @@ func TestStreamInput(t *testing.T) {
 		control.Refs().Invalidate()
 		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
 		requireCode(t, s.Handle(ctx, text), ErrorCodePermissionDenied)
-		if got := page.recordedMethods(); !slices.Equal(got, []string{cdpDispatchKeyEvent, cdpInsertText}) {
+		want := []string{cdpDispatchKeyEvent, cdpInsertText, cdpDispatchMouseEvent, cdpDispatchKeyEvent}
+		if got := page.recordedMethods(); !slices.Equal(got, want) {
 			t.Fatalf("Unexpected input across a resize and a document change: %v", got)
 		}
 	})
