@@ -133,7 +133,7 @@ func omitValueImages(value any, image bool, nested int) (any, bool) {
 				continue
 			}
 			text, isText := item.(string)
-			if isText && image && isImageBytesField(key) && text != "" && base64Length(text) == len(text) {
+			if isText && image && isImageBytesField(key) && text != "" && isBase64(text) {
 				typed[key], changed = "", true
 				continue
 			}
@@ -153,7 +153,7 @@ func omitValueImages(value any, image bool, nested int) (any, bool) {
 //
 // OpenAI shapes hold a data URI or an image signature, which omitTextImages finds without a block.
 func declaresImage(block map[string]any, enclosing bool) bool {
-	kind, _ := block["type"].(string)
+	kind, isText := block["type"].(string)
 	if strings.Contains(strings.ToLower(kind), "image") {
 		return true
 	}
@@ -162,7 +162,7 @@ func declaresImage(block map[string]any, enclosing bool) bool {
 			return strings.HasPrefix(strings.ToLower(strings.TrimSpace(mime)), imageMIMEPrefix)
 		}
 	}
-	return enclosing && (kind == "" || kind == "base64")
+	return enclosing && (!isText || kind == "" || kind == "base64")
 }
 
 func isImageBytesField(key string) bool {
@@ -232,21 +232,33 @@ func isEncodedImage(text string) bool {
 	}
 	switch http.DetectContentType(head) {
 	case "image/png", "image/jpeg", "image/gif", "image/webp":
-		return base64Length(text) == len(text)
+		return isBase64(text)
 	default:
 		return false
 	}
 }
 
-// base64Length returns the length of the base64 text at the start of text. It accepts the
-// standard and the URL alphabets, padding, and line breaks.
+// isBase64 reports that the full text is base64. An encoder can wrap a long value into lines.
+func isBase64(text string) bool {
+	for text != "" {
+		rest := strings.TrimLeft(text[base64Length(text):], "\r\n")
+		if len(rest) == len(text) {
+			return false
+		}
+		text = rest
+	}
+	return true
+}
+
+// base64Length returns the length of the base64 text at the start of text, in the standard or the
+// URL alphabet. The value ends at a line break or after its padding, so the text after it stays.
 func base64Length(text string) int {
 	for i := range len(text) {
 		switch char := text[i]; {
 		case 'a' <= char && char <= 'z', 'A' <= char && char <= 'Z', '0' <= char && char <= '9':
-		case strings.IndexByte("+/-_=\r\n", char) >= 0:
+		case strings.IndexByte("+/-_", char) >= 0:
 		default:
-			return i
+			return len(text) - len(strings.TrimLeft(text[i:], "="))
 		}
 	}
 	return len(text)

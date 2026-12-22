@@ -546,6 +546,16 @@ func TestOmitToolImages(t *testing.T) {
 			`{"stdout":"Output: data:image/gif;base64,` + data + ` done"}`,
 			`{"stdout":"Output: data:image/gif;base64, done"}`,
 		},
+		{
+			"Should keep the line after a data URI",
+			`{"stdout":"data:image/gif;base64,` + data + `\nNext line\ndata:image/gif;base64,QUJD\nLast"}`,
+			`{"stdout":"data:image/gif;base64,\nNext line\ndata:image/gif;base64,\nLast"}`,
+		},
+		{
+			"Should empty image bytes that the encoder wrapped into lines",
+			`{"data":"QUJD\r\n` + data + `\n","mimeType":"image/png"}`,
+			`{"data":"","mimeType":"image/png"}`,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
