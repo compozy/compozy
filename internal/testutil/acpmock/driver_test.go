@@ -1131,9 +1131,23 @@ func TestDriverNativeToolCall(t *testing.T) {
 				if event.TurnID != "native-turn" {
 					t.Fatalf("tool turn = %q", event.TurnID)
 				}
-				if event.Type == acp.EventTypeToolResult && event.ToolCallID == "delegate-child" {
+				if event.ToolCallID != "delegate-child" {
+					continue
+				}
+				if got := event.ProviderToolName(); got != "mcp__compozy-hosted-tools__compozy__subagent_delegate" {
+					t.Fatalf("%s provider tool name = %q", event.Type, got)
+				}
+				if event.Type == acp.EventTypeToolCall {
+					var input struct {
+						Task string `json:"task"`
+					}
+					if err := jsonv2.Unmarshal(event.ToolInput(), &input); err != nil || input.Task != "child work" {
+						t.Fatalf("native input = %s, error = %v", event.ToolInput(), err)
+					}
+				} else {
 					var update struct {
-						Status    string `json:"status"`
+						Title     *string `json:"title"`
+						Status    string  `json:"status"`
 						RawOutput struct {
 							SubagentID string `json:"subagent_id"`
 							Task       string `json:"task"`
@@ -1143,8 +1157,10 @@ func TestDriverNativeToolCall(t *testing.T) {
 					if err := jsonv2.Unmarshal(event.Raw, &update); err != nil {
 						t.Fatal(err)
 					}
-					if update.Status != tc.status || update.RawOutput.SubagentID != "sub-from-mcp" ||
-						update.RawOutput.Task != "child work" || update.RawOutput.Calls != 2 {
+					if update.Title != nil || update.Status != tc.status ||
+						update.RawOutput.SubagentID != "sub-from-mcp" ||
+						update.RawOutput.Task != "child work" ||
+						update.RawOutput.Calls != 2 {
 						t.Fatalf("native result = %s", event.Raw)
 					}
 				}
