@@ -26,7 +26,8 @@ Browser UX · S4 · S5 · S7 · US-005 · US-007 · US-009–US-012 · E2E-004 �
 4. Compare each group name, color and count. Record tab IDs, group keys, positions and colors.
 5. Rename one subagent. Verify that its group changes name and keeps its color.
 6. Collapse one group. Verify that its tabs disappear from the strip and remain in the session tab list.
-7. Expand the group. Move one tab within it. Pin a tab from the other group and verify that it comes first.
+7. Expand the group. Move one tab within it. Pin one of your own tabs and verify that it comes first.
+   Verify that the menu of an agent's tab has no **Pin** action.
 8. Take control of an agent page and return control. Verify that the tab keeps its group.
 9. Select **Close group** on the first group. Check that the other group and the operator tab remain.
 10. Press Cmd+Shift+T twice. Match both recovered IDs, addresses and group positions. Verify that the group color returns.

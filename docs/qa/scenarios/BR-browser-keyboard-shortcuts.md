@@ -36,7 +36,8 @@ Control+T, Control+W and Control+Tab for themselves. Verify that such a key does
 8. Open a page with its own Command+K. Click it and press Command+K. Verify that only the page reacts.
 9. Repeat step 8 with the focus in an iframe that uses Command+K.
 10. Press Command+K and navigate the page at once. Verify that no command runs on the new page.
-11. Show the same page in a second client. Press Command+K in the first one. Verify that the palette opens only there.
+11. Show the same page in a second client. The second client says that the page is in another window.
+    Press Command+K in the first one. Verify that the palette opens only there.
 
 **Editing keys**
 

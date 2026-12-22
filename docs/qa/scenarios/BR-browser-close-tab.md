@@ -51,7 +51,7 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
 **Failure**
 
 19. Return 500 for one close request. Verify that the page returns to its place with its form text.
-20. Verify one error message with **Retry**. Restore the daemon and select **Retry**. Verify that the page closes.
+20. Verify one error message with **Try again**. Restore the daemon. Select **Try again**. Verify that the page closes.
 21. Return 500 again and dismiss the message. Verify that the page stays open and the message does not return.
 22. Close many pages from Start and let some fail. Verify that only those pages return, with one message that gives the count.
 23. Return 500 for the last page of a Browser. Verify that its window closes and a toast offers **Retry**.
