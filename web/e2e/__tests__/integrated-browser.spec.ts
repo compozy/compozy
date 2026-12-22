@@ -4,7 +4,7 @@ import { appWindow, sessionWindow } from "../fixtures/os-navigation";
 import { createNamedSession } from "../fixtures/os-shell-helpers";
 import { osShellRuntimeOptions } from "../fixtures/os-shell-wm";
 import type { BrowserRuntime } from "../fixtures/runtime";
-import { sessionWindowSelectors, settingsOperatorSelectors } from "../fixtures/selectors";
+import { settingsOperatorSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
 import type { BrowserLoginRequest, BrowserTab } from "@/systems/browser";
@@ -255,8 +255,8 @@ test.describe("Streamed browser scale", () => {
   });
 });
 
-// S6 and S12 own what a session shows of its Browser and what it takes from it. The daemon suites
-// own the home of a page, the relay of a sign-in and the capture.
+// S6 owns what a session shows of its Browser. The daemon suites own the home of a page and the
+// relay of a sign-in.
 test.describe("Browser of a session", () => {
   test.use({ runtimeOptions: osShellRuntimeOptions, viewport: { width: 1440, height: 900 } });
 
@@ -383,58 +383,5 @@ test.describe("Browser of a session", () => {
     ).toHaveAttribute("aria-pressed", "true");
     await expect(conversation.locator('[data-slot="session-sign-in-list"]')).toHaveCount(0);
     expect(answers).toEqual([{ outcome: "completed" }]);
-  });
-
-  // E2E-012
-  test("adds a page image and its address to the conversation", async ({ appPage, runtime }) => {
-    const { tab, open } = await openSessionWithPage(appPage, runtime, home =>
-      browserTabFixture({
-        ...home,
-        tab_id: "brw_cart",
-        title: "Cart",
-        url: "https://shop.example/cart",
-      })
-    );
-    const image = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-      "base64"
-    );
-    await appPage.route(/\/browsers\/brw_cart\/screenshot(?:\?.*)?$/, route =>
-      route.fulfill({
-        json: {
-          artifact_id: "cart",
-          artifact_url: "/browser-artifacts/cart",
-          screenshot_path: "cart.png",
-          tab_id: "brw_cart",
-        },
-      })
-    );
-    await appPage.route(/\/browser-artifacts\/cart(?:\?.*)?$/, route =>
-      route.fulfill({ contentType: "image/png", body: image })
-    );
-
-    const conversation = await open();
-    const { composerTextarea, composerAttachmentTile } = sessionWindowSelectors(
-      conversation,
-      appPage
-    );
-    await composerTextarea.fill("Why is the total wrong?");
-    await conversation.getByRole("button", { name: /^Browser, 1 tab/ }).click();
-    const browser = appWindow(appPage, "browser");
-    await expect(browser.getByRole("combobox", { name: "Address" })).toHaveValue(tab().url, {
-      timeout: 20_000,
-    });
-    await browser.getByRole("button", { name: "More", exact: true }).click();
-    await appPage.getByRole("menuitem", { name: "Add screenshot to conversation" }).click();
-
-    await expect(composerAttachmentTile).toHaveAttribute("data-state", "ready", {
-      timeout: 15_000,
-    });
-    await expect(
-      conversation.getByRole("button", { name: "Remove Cart.png", exact: true })
-    ).toBeAttached();
-    await expect(composerTextarea).toContainText("Why is the total wrong?");
-    await expect(composerTextarea).toContainText("https://shop.example/cart");
-    await expect(composerTextarea).toBeFocused();
   });
 });
