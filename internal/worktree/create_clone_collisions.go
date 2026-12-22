@@ -46,6 +46,9 @@ func unacceptedCloneIdentities(
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
+		if err == nil && entry.gitlink && info.IsDir() {
+			continue // createCloneParents made this directory, as plain Git does.
+		}
 		if err != nil || info.IsDir() {
 			return nil, true
 		}
