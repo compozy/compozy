@@ -750,14 +750,14 @@ func TestBrowserService(t *testing.T) {
 			requireOK(t, err)
 			requireOK(t, m.Sleep(ctx, op, last.TabID))
 			requireSleepingPage(t, m, op, last.TabID)
-			requireTabUpserts(t, ctx, events, first.TabID, last.TabID)
+			requireTabUpserts(ctx, t, events, first.TabID, last.TabID)
 			source, err := m.lookup(ctx, op, first.TabID)
 			requireOK(t, err)
 			one, err := m.openFromOpener(ctx, op, source, OpenRequest{})
 			requireOK(t, err)
 			two, err := m.openFromOpener(ctx, op, source, OpenRequest{})
 			requireOK(t, err)
-			requireTabUpserts(t, ctx, events, one.TabID, two.TabID, last.TabID)
+			requireTabUpserts(ctx, t, events, one.TabID, two.TabID, last.TabID)
 			requireGroupPositions(t, m, op, first.TabID, one.TabID, two.TabID, last.TabID)
 			requireSleepingPage(t, m, op, last.TabID)
 		},
@@ -3037,7 +3037,7 @@ func requireGroupPositions(t *testing.T, m *Manager, a Actor, ids ...string) {
 	}
 }
 
-func requireTabUpserts(t *testing.T, ctx context.Context, events <-chan CatalogEvent, ids ...string) {
+func requireTabUpserts(ctx context.Context, t *testing.T, events <-chan CatalogEvent, ids ...string) {
 	t.Helper()
 	for len(ids) > 0 {
 		select {
