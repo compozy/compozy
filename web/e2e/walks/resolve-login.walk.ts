@@ -168,7 +168,8 @@ async function showSession(page: Page, runtime: BrowserRuntime, agent: string, i
     waitUntil: "domcontentloaded",
   });
   const window = sessionWindow(page, id);
-  await expect(window).toBeVisible();
+  // A window that still loads has no card, so an absent card would prove nothing.
+  await expect(window.getByText("browser agent ready")).toBeVisible();
   return window;
 }
 
