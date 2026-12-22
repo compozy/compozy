@@ -49,7 +49,7 @@ func contextEventsFromRows(rows []store.SessionEvent) (ContextEvents, error) {
 		hasCompaction = hasCompaction || row.Type == acp.EventTypeCompaction
 	}
 	if hasCompaction {
-		result.Compactions, err = compactionMarkersFromRows(rows)
+		result.Compactions, err = compactionMarkersFromRows(rows, usage)
 		if err != nil {
 			return ContextEvents{}, err
 		}

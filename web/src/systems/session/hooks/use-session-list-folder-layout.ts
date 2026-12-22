@@ -11,6 +11,7 @@ import { folderComputerFoldKey, type SessionFoldSet } from "../lib/session-sideb
 import type { SessionThreadModel } from "../lib/session-list-threads";
 import type { SessionListViewModel } from "./use-session-list-view";
 import { useSessionListDnd } from "./use-session-list-dnd";
+import { useStableHandlers } from "./use-session-list-row-wiring";
 import { useSessionSidebarState } from "./use-session-sidebar-state";
 
 /** A folder as its dialogs need it: a session folder by default, or a project folder. */
@@ -43,7 +44,8 @@ export function useSessionListFolderLayout(
   threads: readonly SessionThreadModel[],
   filtering: boolean
 ) {
-  const layout = view.layout;
+  // The folder verbs are rebuilt with each catalog refresh; the rows and the drag wiring hold these.
+  const layout = useStableHandlers(view.layout);
   const { folderFolds: rawCollapsedFolders, toggleFolder: rawToggleFolder } =
     useSessionSidebarState();
   const remote = isRemoteComputerId(view.computerId);

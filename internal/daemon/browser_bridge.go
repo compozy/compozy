@@ -289,7 +289,8 @@ func (s *bootState) browserAccess(ctx context.Context, a browser.Actor, profileO
 		if err != nil {
 			return browserResolutionError(err, denied)
 		}
-		resolved, err := s.workspaceResolver.ResolveForProfile(ctx, a.WorkspaceID, name)
+		// Access needs only the identity and configuration, not the skill catalog.
+		resolved, err := s.workspaceResolver.ResolveAgentConfig(ctx, a.WorkspaceID, name)
 		if err != nil {
 			return browserResolutionError(err, denied)
 		}

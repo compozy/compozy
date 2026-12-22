@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -352,6 +353,18 @@ func (r *failFirstCanonicalReceiptRegistry) RecordTokenUsageOnce(
 	return r.GlobalDB.RecordTokenUsageOnce(ctx, stats, daily)
 }
 
+type closedWindowReader struct{}
+
+func (closedWindowReader) Query(context.Context, store.EventQuery) ([]store.SessionEvent, error) {
+	return nil, store.ErrClosed
+}
+
+func (closedWindowReader) EventWindowSequences(
+	context.Context, string, time.Time, time.Time,
+) (first, last int64, err error) {
+	return 0, 0, store.ErrClosed
+}
+
 func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 	// An observer window cannot finalize until the session ledger's completed
 	// turns are all represented in the global receipt projection.
@@ -468,6 +481,28 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete || got[0].TurnCount != 4 ||
 			got[0].TotalTokens == nil || *got[0].TotalTokens != 10 {
 			t.Fatalf("unknown provider usage was misclassified: %+v, %v", got, err)
+		}
+
+		// A lent handle replaces the open. A handle that closes during the read must not lose the window.
+		sessionsDir := h.observer.homePaths.SessionsDir
+		for _, tc := range []struct {
+			name, sessionsDir string
+			reader            store.EventWindowReader
+		}{
+			{"live recorder", t.TempDir(), ledger},
+			{"recorder that closes", sessionsDir, closedWindowReader{}},
+		} {
+			released := 0
+			h.observer.homePaths.SessionsDir = tc.sessionsDir
+			WithUsageLedgerLender(func(
+				_ context.Context, lent store.SessionDBOwner,
+			) (store.EventWindowReader, func() error, bool) {
+				return tc.reader, func() error { released++; return nil }, lent == owner
+			})(h.observer)
+			lentStats, err := h.observer.QueryTokenStats(ctx, q)
+			if err != nil || !reflect.DeepEqual(lentStats, got) || released != 1 {
+				t.Fatalf("%s: window = %+v, %v, released %d times, want %+v", tc.name, lentStats, err, released, got)
+			}
 		}
 	})
 

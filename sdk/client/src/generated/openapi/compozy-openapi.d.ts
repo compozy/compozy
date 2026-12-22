@@ -23592,6 +23592,7 @@ export interface components {
       app: components["schemas"]["SettingsUpdateAppPayload"] | null;
       operation: components["schemas"]["SettingsUpdateOperationPayload"] | null;
       runtime: components["schemas"]["SettingsUpdateRuntimePayload"];
+      runtime_restart?: components["schemas"]["RuntimeRestartPayload"] | null;
     };
     SettingsUpdateRuntimePayload: {
       /** Format: date-time */

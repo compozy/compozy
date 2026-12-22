@@ -39,6 +39,7 @@ type hostedProxyCatalog struct {
 	pending       map[tools.ToolID]time.Time
 	changed       chan struct{}
 	delivery      hostedListDelivery
+	memory        *hostedMemoryTrim
 	subscriptions *hostedSubscriptionGate
 }
 
@@ -54,6 +55,7 @@ func newHostedProxyCatalog(opts HostedProxyOptions) *hostedProxyCatalog {
 		catalogMode:             opts.Catalog,
 		discoveryRefreshTimeout: opts.DiscoveryRefreshTimeout,
 		pendingDiscoveryTTL:     opts.PendingDiscoveryTTL,
+		memory:                  newHostedMemoryTrim(opts.TrimMemory),
 		freshness:               newHostedListFreshness(),
 		subscriptions:           newHostedSubscriptionGate(),
 	}
@@ -97,6 +99,7 @@ func (c *hostedProxyCatalog) apply(
 		c.freshness.advanceCatalog()
 	}
 	c.catalog = full
+	c.memory.schedule()
 	return overflow
 }
 
@@ -106,6 +109,7 @@ func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string)
 			if method != mcpToolsListMethod {
 				return next(ctx, method, req)
 			}
+			defer c.memory.schedule()
 			if err := c.subscriptions.wait(ctx); err != nil {
 				return nil, fmt.Errorf("mcp: wait for hosted subscription acknowledgment: %w", err)
 			}

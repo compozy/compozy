@@ -171,34 +171,53 @@ func TestHarnessSkillInjectionFilterSuppressesOnlyWinningNativePresetRoots(t *te
 		if err := os.WriteFile(workspaceClaude.FilePath, []byte("Native body"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		second := *workspaceClaude
+		second.Meta.Name = "second-native"
+		second.FilePath = filepath.Join(second.RootDir, second.Meta.Name, "SKILL.md")
+		if err := os.MkdirAll(filepath.Dir(second.FilePath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(second.FilePath, []byte("Second native body"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		for _, turn := range []string{"first", "second"} {
-			ctx := context.WithValue(t.Context(), skillInjectionTurnKey{}, turn)
-			if filter(ctx, workspaceClaude) {
-				t.Fatal("workspace claude winner retained, want suppressed for Claude")
+			logs.Reset()
+			keep, report := filter(context.WithValue(t.Context(), skillInjectionTurnKey{}, turn))
+			for _, skill := range []*skillspkg.Skill{workspaceClaude, &second} {
+				if keep(skill) {
+					t.Fatalf("%s retained, want the workspace claude winner suppressed for Claude", skill.Meta.Name)
+				}
 			}
-			if !strings.Contains(logs.String(), "turn="+turn) {
-				t.Fatalf("suppression log missing caller context for %s turn: %s", turn, logs.String())
+			report()
+			if got := strings.Count(logs.String(), "skills.injection.suppressed"); got != 1 {
+				t.Fatalf("%s turn logged %d suppression lines, want 1: %s", turn, got, logs.String())
+			}
+			for _, fragment := range []string{
+				"turn=" + turn, "session_id=sess-native", "provider=claude", "count=2",
+				"workspace-native", "second-native", "claude", "provider_native",
+			} {
+				if !strings.Contains(logs.String(), fragment) {
+					t.Fatalf("%s turn suppression log = %q, want %q", turn, logs.String(), fragment)
+				}
 			}
 		}
 		if err := os.Remove(workspaceClaude.FilePath); err != nil {
 			t.Fatal(err)
 		}
-		if !filter(t.Context(), workspaceClaude) {
+		logs.Reset()
+		keep, report := filter(t.Context())
+		if !keep(workspaceClaude) {
 			t.Fatal("a removed winner must no longer suppress the skill")
 		}
-		if !filter(t.Context(), workspaceAgents) {
+		if !keep(workspaceAgents) {
 			t.Fatal("agents winner suppressed, want retained because no provider reads .agents/skills natively")
 		}
-		if !filter(t.Context(), custom) {
+		if !keep(custom) {
 			t.Fatal("custom-origin winner suppressed, want fail-open retention")
 		}
-		for _, fragment := range []string{
-			"skills.injection.suppressed", "session_id=sess-native", "skill=workspace-native",
-			"source=claude", "provider=claude",
-		} {
-			if !strings.Contains(logs.String(), fragment) {
-				t.Fatalf("suppression log = %q, want %q", logs.String(), fragment)
-			}
+		report()
+		if logs.Len() != 0 {
+			t.Fatalf("a turn without suppressed skills logged %q, want no line", logs.String())
 		}
 
 		tests := []struct {
@@ -272,7 +291,8 @@ func TestHarnessSkillInjectionFilterSuppressesOnlyWinningNativePresetRoots(t *te
 				}
 				got := true
 				if filter := matrix.Policy.SkillInjectionFilter; filter != nil {
-					got = filter(t.Context(), candidate)
+					keep, _ := filter(t.Context())
+					got = keep(candidate)
 				}
 				if got != test.wantKeep {
 					t.Fatalf("filter(%s, %s) = %t, want keep %t", test.provider, test.root, got, test.wantKeep)

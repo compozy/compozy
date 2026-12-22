@@ -421,7 +421,7 @@ func (m *Manager) publishNativeSubagentEvent(
 	if service == nil {
 		return
 	}
-	info := child.Info()
+	info := child.IdentityInfo()
 	native, ok, err := NativeSubagentEventFromStored(info.WorkspaceID, persisted)
 	if err == nil && ok {
 		err = service.OnNativeToolEvent(ctx, child.ID, native)

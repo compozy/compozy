@@ -94,7 +94,8 @@ export function settingsAttentionFilterForProfile(profile: string): SettingsAtte
   return profile === "default" ? { scope: "user" } : { scope: "profile", profile };
 }
 
-export function settingsUpdateOptions() {
+/** `restingInterval` applies while no update runs. */
+export function settingsUpdateOptions(restingInterval = SECTION_REFETCH_INTERVAL) {
   return queryOptions({
     queryKey: settingsKeys.updateStatus(),
     queryFn: ({ signal }) => getSettingsUpdate(signal),
@@ -102,7 +103,7 @@ export function settingsUpdateOptions() {
     // At rest this is a section read; a live operation makes it the progress
     // feed, so it tightens to 2s until the operation clears.
     refetchInterval: query =>
-      query.state.data?.operation ? UPDATE_OPERATION_POLL_INTERVAL : SECTION_REFETCH_INTERVAL,
+      query.state.data?.operation ? UPDATE_OPERATION_POLL_INTERVAL : restingInterval,
     retry: shouldRetrySettingsQuery,
   });
 }

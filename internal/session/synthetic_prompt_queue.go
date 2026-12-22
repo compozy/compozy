@@ -67,7 +67,7 @@ func (m *Manager) waitSyntheticPromptPersistence(session *Session, admitted *sto
 				return false
 			}
 		}
-		if session.Info().State != StateActive {
+		if session.currentState() != StateActive {
 			return false
 		}
 		select {

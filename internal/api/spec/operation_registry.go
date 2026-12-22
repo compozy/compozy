@@ -1,6 +1,8 @@
 package spec
 
-var operationRegistry = buildOperationRegistry()
+import "sync"
+
+var operationRegistry = sync.OnceValue(buildOperationRegistry)
 
 func buildOperationRegistry() []OperationSpec {
 	groups := [][]OperationSpec{

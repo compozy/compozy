@@ -291,13 +291,7 @@ func (s *ReadOnlySessionDB) EventWindowSequences(
 	if ctx == nil {
 		return 0, 0, errors.New("store: query event window context is required")
 	}
-	bounds, err := sqlcgen.New(s.db).EventWindowSequences(ctx, sqlcgen.EventWindowSequencesParams{
-		EventType: kind, Since: store.FormatTimestamp(since), Until: store.FormatTimestamp(until),
-	})
-	if err != nil {
-		return 0, 0, fmt.Errorf("store: locate read-only event window sequences: %w", err)
-	}
-	return bounds.FirstSequence, bounds.LastSequence, nil
+	return eventWindowSequences(ctx, s.db, kind, since, until)
 }
 
 // MaxEventSequence returns the current highest per-session event sequence.

@@ -2588,8 +2588,9 @@ func TestHostAPIHandlerWorkspaceRateScopesKeepIndependentBudgets(t *testing.T) {
 	env.grant(name, methods, []string{"observe.read"})
 	other := &workspacepkg.ResolvedWorkspace{ID: "other", RootDir: t.TempDir()}
 	env.workspaces.upsert(other)
+	resolver := &hostAPIRegistrationFakeResolver{hostAPIFakeWorkspaceResolver: env.workspaces}
 	handler := NewHostAPIHandler(env.sessions, env.observer, env.skills,
-		WithHostAPICapabilityChecker(env.checker), WithHostAPIWorkspaceResolver(env.workspaces),
+		WithHostAPICapabilityChecker(env.checker), WithHostAPIWorkspaceResolver(resolver),
 		WithHostAPIRateLimit(1, 1), WithHostAPIWorkspaceRateScopes(name),
 		WithHostAPINow(func() time.Time { return env.currentTime() }),
 	)
@@ -2608,6 +2609,10 @@ func TestHostAPIHandlerWorkspaceRateScopesKeepIndependentBudgets(t *testing.T) {
 	assertRPCErrorCode(t, request(other.RootDir), HostAPIRateLimitedCode)
 	if err := request(env.workspaceID); err != nil {
 		t.Fatalf("second workspace used the first workspace's budget: %v", err)
+	}
+
+	if got := resolver.registrations.Load(); got != 3 {
+		t.Fatalf("registration reads = %d, want one for each of 3 requests", got)
 	}
 
 	env.advanceTime(11 * time.Minute)
@@ -4418,6 +4423,21 @@ func (*recordingHostAPISessionManager) Prompt(
 type hostAPIFakeWorkspaceResolver struct {
 	mu       sync.Mutex
 	resolved map[string]workspacepkg.ResolvedWorkspace
+}
+
+// hostAPIRegistrationFakeResolver adds the light registration read of the production resolver.
+type hostAPIRegistrationFakeResolver struct {
+	*hostAPIFakeWorkspaceResolver
+	registrations atomic.Int32
+}
+
+func (r *hostAPIRegistrationFakeResolver) ResolveRegistration(
+	ctx context.Context,
+	ref string,
+) (workspacepkg.Workspace, error) {
+	r.registrations.Add(1)
+	resolved, err := r.Resolve(ctx, ref)
+	return resolved.Workspace, err
 }
 
 func newHostAPIFakeWorkspaceResolver(workspace *workspacepkg.ResolvedWorkspace) *hostAPIFakeWorkspaceResolver {

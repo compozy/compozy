@@ -89,7 +89,7 @@ func TestCheckpointGC(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkpointWrite(t, root, "tracked.txt", "after clear")
-		if _, err := m.RecoverCheckpointRewinds(t.Context()); err != nil {
+		if _, err := m.RecoverCheckpointRewinds(t.Context(), nil); err != nil {
 			t.Fatal(err)
 		}
 		requireCheckpointFile(t, root, "tracked.txt", "after clear")
@@ -113,7 +113,7 @@ func TestCheckpointGC(t *testing.T) {
 			if err := m.persistRecovery(t.Context(), &row); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := m.RecoverCheckpointRewinds(t.Context()); !errors.Is(err, ErrRewindRecoveryIncomplete) {
+			if _, err := m.RecoverCheckpointRewinds(t.Context(), nil); !errors.Is(err, ErrRewindRecoveryIncomplete) {
 				t.Fatalf("ambiguous write = %v", err)
 			}
 			p := checkpointPreviewFor(t, m, s.ID, checkpointPage(t, m, s.ID, 1).Checkpoints[0].MessageID)
@@ -136,7 +136,7 @@ func TestCheckpointGC(t *testing.T) {
 				LiveProcesses: emptyCheckoutProcesses,
 			}
 			h.manager = newManagerWithHarness(t, h, WithSessionCheckpoints(deps))
-			if _, err := h.manager.RecoverCheckpointRewinds(t.Context()); err != nil {
+			if _, err := h.manager.RecoverCheckpointRewinds(t.Context(), nil); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := h.manager.RecoverCheckoutRewind(

@@ -13074,6 +13074,7 @@ export type SettingsUpdateResponse = {
   app: SettingsUpdateAppPayload | null;
   operation: SettingsUpdateOperationPayload | null;
   runtime: SettingsUpdateRuntimePayload;
+  runtime_restart?: RuntimeRestartPayload | null;
 };
 
 export type SettingsUpdateRuntimePayload = {
