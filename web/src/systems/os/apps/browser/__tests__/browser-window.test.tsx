@@ -60,6 +60,7 @@ const harness = vi.hoisted(() => ({
   retarget: vi.fn(),
   activate: vi.fn(),
   focusedId: "browser",
+  shown: true,
   windows: {} as Record<string, unknown>,
   reopenWindow: vi.fn(),
   filters: {} as Record<string, string>,
@@ -155,7 +156,7 @@ vi.mock("../../../hooks/use-desktop", () => ({
         browser: {
           id: "browser",
           app: "browser",
-          shown: true,
+          shown: harness.shown,
           desktopId: "desk",
           route: {
             pathname: harness.pathname,
@@ -229,6 +230,7 @@ afterEach(() => {
   harness.filters = {};
   harness.windows = {};
   harness.focusedId = "browser";
+  harness.shown = true;
   harness.tab = { data: undefined, error: null };
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -828,19 +830,28 @@ function CloseFailureBar() {
   ) : null;
 }
 
-async function openPages(tabs: BrowserTab[], bar = false) {
+async function openPages(tabs: BrowserTab[], { bar = false, fresh = false } = {}) {
   harness.pathname = "/browser/brw_1";
   harness.close.mockResolvedValue(true);
   const list = vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture(tabs));
   const closeTab = vi.spyOn(browserApi, "closeTab").mockResolvedValue(undefined);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const staleTime = fresh ? Infinity : 0;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
+  if (fresh) {
+    // Another surface of the same Browser already read the list.
+    client.setQueryData(browserKeys.tabList(scope, ""), {
+      pages: [browserTabPageFixture(tabs)],
+      pageParams: [""],
+    });
+  }
+  const desktop = () => (
     <QueryClientProvider client={client}>
       <BrowserWindow windowId="browser" />
       <OpenPages />
       {bar && <CloseFailureBar />}
     </QueryClientProvider>
   );
+  const { rerender } = render(desktop());
   const pages = () =>
     within(screen.getByRole("list", { name: "Open pages" }))
       .queryAllByRole("listitem")
@@ -856,6 +867,10 @@ async function openPages(tabs: BrowserTab[], bar = false) {
     list,
     closeTab,
     pages,
+    present: (next: { shown: boolean; pathname?: string }) => {
+      Object.assign(harness, next);
+      rerender(desktop());
+    },
     reopenClosed: (windowId: string | null) => act(() => result.current(windowId)),
     current: () => harness.app.mock.calls.at(-1)![0],
   };
@@ -907,7 +922,7 @@ describe("Closing Browser pages (UT-026)", () => {
   });
 
   it("shows a failed close in the view of its Browser until a retry or a dismiss", async () => {
-    const { closeTab, pages, current } = await openPages([first, second], true);
+    const { closeTab, pages, current } = await openPages([first, second], { bar: true });
     closeTab.mockRejectedValue(new BrowserApiError("Offline", 500, "browser_failed"));
     const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
 
@@ -930,7 +945,7 @@ describe("Closing Browser pages (UT-026)", () => {
   });
 
   it("reports the last page outside the window that closes with it", async () => {
-    const { closeTab, current } = await openPages([first], true);
+    const { closeTab, current } = await openPages([first], { bar: true });
     closeTab.mockRejectedValue(new BrowserApiError("Offline", 500, "browser_failed"));
     const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
     await act(async () => current().onClose?.());
@@ -1070,6 +1085,47 @@ describe("Closing Browser pages (UT-026)", () => {
       )
     );
     expect(harness.close).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "keeps a link to a page", closed: "brw_2", fresh: false, next: [] },
+    { name: "keeps a link to a page of a fresh list", closed: "brw_2", fresh: true, next: [] },
+    { name: "leaves its own page", closed: "brw_1", fresh: false, next: ["/browser/brw_2"] },
+  ])("$name that closed while the window was hidden", async ({ closed, fresh, next }) => {
+    const { client, list, pages, present } = await openPages([first, second], { fresh });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    present({ shown: false });
+    const open = [first, second].filter(tab => tab.tab_id !== closed);
+    list.mockResolvedValue(browserTabPageFixture(open));
+    present({ shown: true, pathname: "/browser/" + closed });
+    await waitFor(() => expect(pages()).toEqual(open.map(tab => tab.tab_id)));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(harness.navigate.mock.calls.map(([, route]) => route.pathname)).toEqual(next);
+  });
+
+  it.each([
+    { name: "that mounted", returns: false, shown: "brw_1", next: "brw_2" },
+    { name: "that returned with another page", returns: true, shown: "brw_2", next: "brw_1" },
+  ])("shows the next page in a window $name on a fresh list", async ({ returns, shown, next }) => {
+    const { client, list, present } = await openPages([first, second], { fresh: true });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    if (returns) {
+      present({ shown: false });
+      present({ shown: true, pathname: "/browser/" + shown });
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+    }
+    expect(harness.navigate).not.toHaveBeenCalled();
+    list.mockResolvedValue(
+      browserTabPageFixture([first, second].filter(tab => tab.tab_id === next))
+    );
+    await act(() => client.refetchQueries({ queryKey: browserKeys.tabs(scope) }));
+    await waitFor(() =>
+      expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+        "browser",
+        { pathname: "/browser/" + next, search: home },
+        "replace"
+      )
+    );
   });
 });
 
