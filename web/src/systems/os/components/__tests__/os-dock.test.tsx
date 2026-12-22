@@ -548,6 +548,39 @@ describe("OsDock", () => {
     expect(dockShell.coordinator.userActivateWindow).toHaveBeenLastCalledWith(first.id);
   });
 
+  it("Should open the workspace Browser from a session Browser, then cycle once it has a window", () => {
+    const browser = (id: string, instanceKey: string, search: Record<string, string> = {}) =>
+      windowFixture(id, "browser", { instanceKey, route: { pathname: "/browser", search } });
+    const session = browser("window:session", "workspace:test:session:sess-1", {
+      session: "sess-1",
+    });
+    // The Browsers of another project and of a connected computer are not this workspace's Browser.
+    const project = browser("window:project", "workspace:other", { workspace: "workspace:other" });
+    const computer = browser("window:computer", "studio:workspace:test", { computer: "studio" });
+    const others = {
+      [session.id]: session,
+      [project.id]: project,
+      [computer.id]: computer,
+    };
+    setDockState(desktopState(others, session.id, [session.id, project.id, computer.id]));
+    const { result, rerender } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn() }));
+    act(() => result.current.handleSelect("browser"));
+    expect(openDesktopBrowser).toHaveBeenCalledExactlyOnceWith();
+    expect(dockShell.coordinator.userActivateWindow).not.toHaveBeenCalled();
+
+    const workspace = browser("window:workspace", "workspace:test");
+    setDockState(
+      desktopState({ [workspace.id]: workspace, [session.id]: session }, workspace.id, [
+        workspace.id,
+        session.id,
+      ])
+    );
+    rerender();
+    act(() => result.current.handleSelect("browser"));
+    expect(openDesktopBrowser).toHaveBeenCalledOnce();
+    expect(dockShell.coordinator.userActivateWindow).toHaveBeenCalledExactlyOnceWith(session.id);
+  });
+
   it("Should ignore stale focus history and keep a live tab distinct from a running terminal", () => {
     const first = windowFixture("window:a", "loops");
     const last = windowFixture("window:z", "loops");
