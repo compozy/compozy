@@ -138,7 +138,7 @@ export function useBrowserWindowTabs({
     }
     // The window goes with its last page, so it must not turn to Start on the way.
     leaving.current = true;
-    if (page) commands.closeTabs([page]);
+    if (page) commands.closeTabs([page], { leaving: true });
     void coordinator.userClose(windowId).then(closed => {
       if (closed) {
         if (page) browserWindowsStore.trigger.browserEmptied({ home });

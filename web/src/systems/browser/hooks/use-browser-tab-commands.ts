@@ -7,7 +7,11 @@ import { browserApi } from "../adapters/browser-api";
 import type { BrowserTabUpdate } from "../adapters/browser-home-api";
 import { refreshBrowserCatalog, writeBrowserTab } from "../lib/query-catalog";
 import { browserKeys } from "../lib/query-keys";
-import { browserTabKey, browserTabViewStore } from "../stores/browser-tab-view-store";
+import {
+  browserTabKey,
+  browserTabViewStore,
+  browserViewKey,
+} from "../stores/browser-tab-view-store";
 import type { BrowserHomeId, BrowserScope, BrowserTab } from "../types";
 
 interface TabFailure {
@@ -37,7 +41,20 @@ async function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabF
   }
 }
 
-function reportFailures(failures: TabFailure[], retry: () => void) {
+interface CloseOptions {
+  /** The window goes with these tabs, so it cannot show that one stayed open. */
+  leaving?: boolean;
+}
+
+/** Whether a view on screen shows the failures of the Browser that holds this tab. */
+function failureHasView(scope: BrowserScope, tab: BrowserTab) {
+  const { failureViews } = browserTabViewStore.getSnapshot().context;
+  return [scope.workspaceId, tabOwner(scope, tab).workspaceId, "global"].some(
+    workspaceId => failureViews[browserViewKey({ ...scope, workspaceId }, tab.home_session_id)]
+  );
+}
+
+function toastFailures(failures: TabFailure[], retry: () => void) {
   const locale = getLocale();
   toast.error(
     failures.length === 1
@@ -52,9 +69,15 @@ function reportFailures(failures: TabFailure[], retry: () => void) {
 
 /**
  * Closes tabs for good. They leave every surface of this client now, and the daemon follows.
- * A tab that stays open returns to its place, and one message offers to try again.
+ * A tab that stays open returns to its place, and one message offers to try again: in the window
+ * that shows its Browser, else in a toast.
  */
-async function closeBrowserTabs(client: QueryClient, scope: BrowserScope, tabs: BrowserTab[]) {
+async function closeBrowserTabs(
+  client: QueryClient,
+  scope: BrowserScope,
+  tabs: BrowserTab[],
+  { leaving = false }: CloseOptions = {}
+) {
   if (!tabs.length) return;
   browserTabViewStore.trigger.tabsClosed({
     tabs: tabs.map(tab => ({ key: browserTabKey(scope, tab.tab_id), life: tab.life })),
@@ -71,16 +94,22 @@ async function closeBrowserTabs(client: QueryClient, scope: BrowserScope, tabs: 
   const failures = results.flat();
   const failed = new Set(failures.map(failure => failure.tab.tab_id));
   if (failures.length) {
+    const hasView = (failure: TabFailure) => !leaving && failureHasView(scope, failure.tab);
+    const shown = failures.filter(hasView);
+    const unshown = failures.filter(failure => !hasView(failure));
     browserTabViewStore.trigger.closeFailed({
       keys: failures.map(({ tab }) => browserTabKey(scope, tab.tab_id)),
+      shown: shown.map(({ tab }) => ({ key: browserTabKey(scope, tab.tab_id), life: tab.life })),
     });
-    reportFailures(failures, () => {
-      void closeBrowserTabs(
-        client,
-        scope,
-        failures.map(failure => failure.tab)
-      );
-    });
+    if (unshown.length) {
+      toastFailures(unshown, () => {
+        void closeBrowserTabs(
+          client,
+          scope,
+          unshown.map(failure => failure.tab)
+        );
+      });
+    }
   }
   for (const tab of tabs) {
     if (failed.has(tab.tab_id)) continue;
@@ -114,7 +143,8 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
   const client = useQueryClient();
   const scope = { workspaceId, computerId, profile };
   return {
-    closeTabs: (tabs: readonly BrowserTab[]) => void closeBrowserTabs(client, scope, [...tabs]),
+    closeTabs: (tabs: readonly BrowserTab[], options?: CloseOptions) =>
+      void closeBrowserTabs(client, scope, [...tabs], options),
     reopenTab: async (tabId: string) =>
       restored(client, scope, await browserApi.reopenTab(scope, tabId)),
     reopenLast: (home: BrowserHomeId) => reopenLastBrowserTab(client, scope, home),

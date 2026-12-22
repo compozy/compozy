@@ -20,6 +20,7 @@ import {
   type BrowserTab,
   type BrowserWindowOptions,
 } from "@/systems/browser";
+import { useBrowserCloseFailure } from "@/systems/browser/hooks/use-browser-close-failure";
 import {
   browserTabFixture,
   browserTabPageFixture,
@@ -774,7 +775,22 @@ function OpenPages() {
   );
 }
 
-async function openPages(tabs: BrowserTab[]) {
+function CloseFailureBar() {
+  const failure = useBrowserCloseFailure(scope, "", true);
+  return failure ? (
+    <div role="alert">
+      {failure.tabs.map(tab => tab.tab_id).join(", ")}
+      <button type="button" onClick={failure.retry}>
+        Try again
+      </button>
+      <button type="button" onClick={failure.dismiss}>
+        Dismiss
+      </button>
+    </div>
+  ) : null;
+}
+
+async function openPages(tabs: BrowserTab[], bar = false) {
   harness.pathname = "/browser/brw_1";
   harness.close.mockResolvedValue(true);
   const list = vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture(tabs));
@@ -784,6 +800,7 @@ async function openPages(tabs: BrowserTab[]) {
     <QueryClientProvider client={client}>
       <BrowserWindow windowId="browser" />
       <OpenPages />
+      {bar && <CloseFailureBar />}
     </QueryClientProvider>
   );
   const pages = () =>
@@ -849,6 +866,38 @@ describe("Closing Browser pages (UT-026)", () => {
     list.mockResolvedValue(browserTabPageFixture([{ ...agent, life: life + 1 }, second]));
     await act(() => client.refetchQueries({ queryKey: browserKeys.tabs(scope) }));
     await waitFor(() => expect(pages()).toEqual(["brw_1", "brw_2"]));
+  });
+
+  it("shows a failed close in the view of its Browser until a retry or a dismiss", async () => {
+    const { closeTab, pages, current } = await openPages([first, second], true);
+    closeTab.mockRejectedValue(new BrowserApiError("Offline", 500, "browser_failed"));
+    const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
+
+    act(() => current().onCloseTabs?.([second]));
+    expect(await screen.findByRole("alert")).toHaveTextContent("brw_2");
+    expect(pages()).toEqual(["brw_1", "brw_2"]);
+
+    const again = createDeferred<void>();
+    closeTab.mockReturnValueOnce(again.promise);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(closeTab).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(pages()).toEqual(["brw_1"]);
+
+    await act(async () => again.reject(new BrowserApiError("Offline", 500, "browser_failed")));
+    await userEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(pages()).toEqual(["brw_1", "brw_2"]);
+    expect(failure).not.toHaveBeenCalled();
+  });
+
+  it("reports the last page outside the window that closes with it", async () => {
+    const { closeTab, current } = await openPages([first], true);
+    closeTab.mockRejectedValue(new BrowserApiError("Offline", 500, "browser_failed"));
+    const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
+    await act(async () => current().onClose?.());
+    await waitFor(() => expect(failure).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("closes a sleeping page in the moment after its selection", async () => {
