@@ -350,35 +350,6 @@ func BenchmarkHostedProjectionFleetWithExtension(b *testing.B) {
 	})
 }
 
-type hostedExtensionProvider struct {
-	descriptors  []tools.Descriptor
-	availability map[tools.ToolID]tools.Availability
-}
-
-func (hostedExtensionProvider) ID() tools.SourceRef {
-	return tools.SourceRef{Kind: tools.SourceExtension, Owner: "extensions"}
-}
-
-func (hostedExtensionProvider) ProjectionScope(scope tools.Scope) tools.Scope {
-	return tools.Scope{ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID}
-}
-
-func (p hostedExtensionProvider) List(context.Context, tools.Scope) ([]tools.Descriptor, error) {
-	return p.descriptors, nil
-}
-
-func (hostedExtensionProvider) Resolve(
-	context.Context, tools.Scope, tools.ToolID,
-) (tools.Handle, bool, error) {
-	return nil, false, nil
-}
-
-func (p hostedExtensionProvider) ProjectionAvailability(
-	context.Context, tools.Scope, []tools.ToolID,
-) map[tools.ToolID]tools.Availability {
-	return p.availability
-}
-
 // Invariant: sessions share the JSON of one immutable snapshot, and never the JSON of a different snapshot.
 // Owner: hosted projection snapshots; canonical suite: hosted projection sharing.
 func TestEncodeSnapshotSharesOnlyIdenticalSnapshots(t *testing.T) {

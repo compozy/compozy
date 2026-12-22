@@ -84,6 +84,36 @@ func BenchmarkRuntimeHostedProjection(b *testing.B) {
 	}
 }
 
+// The baseline has no such provider, so this copied file declares it.
+type hostedExtensionProvider struct {
+	descriptors  []tools.Descriptor
+	availability map[tools.ToolID]tools.Availability
+}
+
+func (hostedExtensionProvider) ID() tools.SourceRef {
+	return tools.SourceRef{Kind: tools.SourceExtension, Owner: "extensions"}
+}
+
+func (hostedExtensionProvider) ProjectionScope(scope tools.Scope) tools.Scope {
+	return tools.Scope{ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID}
+}
+
+func (p hostedExtensionProvider) List(context.Context, tools.Scope) ([]tools.Descriptor, error) {
+	return p.descriptors, nil
+}
+
+func (hostedExtensionProvider) Resolve(
+	context.Context, tools.Scope, tools.ToolID,
+) (tools.Handle, bool, error) {
+	return nil, false, nil
+}
+
+func (p hostedExtensionProvider) ProjectionAvailability(
+	context.Context, tools.Scope, []tools.ToolID,
+) map[tools.ToolID]tools.Availability {
+	return p.availability
+}
+
 // Every projection observation fingerprints the extension listing of its scope, changed or not.
 func BenchmarkRuntimeExtensionObservation(b *testing.B) {
 	extension := hostedExtensionProvider{availability: make(map[tools.ToolID]tools.Availability)}
