@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { expect, test } from "../fixtures";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
-import { appWindow } from "../../../../web/e2e/fixtures/os-navigation";
+import { appWindow, openAppWindow } from "../../../../web/e2e/fixtures/os-navigation";
 
 for (const scale of [1, 2])
   test(`a Browser page keeps its native guest and full title at DPR ${scale}`, async ({
@@ -181,8 +181,18 @@ for (const scale of [1, 2])
       expect(await readFile(join(downloads, "receipt (1).csv"), "utf8")).toBe(
         "item,quantity\napple,1\n"
       );
+      // A closed window keeps its pages. The same guest is there when the Browser opens again.
       await close.click();
-      await expect(pageTab).toHaveCount(0);
+      await expect(windowTab).toHaveCount(0);
+      await expect(browser).toHaveCount(0);
+      await expect(product.locator("[data-browser-guest]")).toHaveAttribute("inert", "");
+      await openAppWindow(product, "Browser", "browser");
+      await pageTab.click();
+      await expect(pageTab).toHaveAttribute("aria-selected", "true");
+      await expect(guest).toBeInViewport();
+      expect((await metrics()).values.start).toEqual(initial.values.start);
+      // The last page closes its window and releases the guest.
+      await head.getByRole("button", { name: "Close tab", exact: true }).click();
       await expect(windowTab).toHaveCount(0);
       await expect(guest).toHaveCount(0);
     } finally {
