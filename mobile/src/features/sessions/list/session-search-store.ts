@@ -1,5 +1,10 @@
 import { isSuspended } from "@/data/api-error";
-import type { SessionListQuery, SessionsApi, SessionSummary } from "@/data/sessions";
+import type {
+  SessionListOrder,
+  SessionListQuery,
+  SessionsApi,
+  SessionSummary,
+} from "@/data/sessions";
 
 import type { ComputerSessions } from "./session-list-model";
 
@@ -8,6 +13,7 @@ export const SEARCH_DELAY_MS = 250;
 
 export interface SearchRead {
   computerId: string;
+  order: SessionListOrder;
   query: SessionListQuery;
 }
 
@@ -112,7 +118,7 @@ export class SessionSearchStore {
   }
 
   private async page(
-    { computerId, query }: SearchRead,
+    { computerId, order, query }: SearchRead,
     cursor: string | null
   ): Promise<ComputerMatches | null> {
     try {
@@ -122,6 +128,7 @@ export class SessionSearchStore {
         nextCursor,
       } = await this.api.list(computerId, {
         cursor,
+        order,
         query,
       });
       return { sessions, ancestors, nextCursor };

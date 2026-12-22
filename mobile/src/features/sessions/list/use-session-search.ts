@@ -5,8 +5,10 @@ import { useDataSource } from "@/data/data-source-context";
 import type { SessionRef } from "@/data/sessions";
 
 import { sessionChangesStoreFor, withChanges } from "./session-changes-store";
-import { searchReads, type SessionListFilter } from "./session-list-filter";
+import type { SessionListFilter } from "./session-list-filter";
 import type { SessionsListState } from "./session-list-model";
+import type { ThreadOrder } from "./session-order";
+import { searchReads } from "./session-search-reads";
 import { sessionSearchStoreFor, withMatches } from "./session-search-store";
 import { listedSessions, type ListedSession } from "./session-threads";
 import { sessionsListStoreFor } from "./sessions-list-store";
@@ -18,7 +20,8 @@ import { sessionsListStoreFor } from "./sessions-list-store";
 export function useSessionSearch(
   list: SessionsListState,
   filter: SessionListFilter,
-  search: string
+  search: string,
+  { sort, labelSort }: ThreadOrder
 ) {
   const data = useDataSource();
   const store = sessionSearchStoreFor(data.sessions);
@@ -29,8 +32,11 @@ export function useSessionSearch(
   const changesStore = sessionChangesStoreFor(data.sessions);
   const changes = useSyncExternalStore(changesStore.subscribe, changesStore.getSnapshot);
   const reads = useMemo(
-    () => (list.status === "ready" ? searchReads(list.computers, filter, search) : []),
-    [list, filter, search]
+    () =>
+      list.status === "ready"
+        ? searchReads(list.computers, filter, search, { sort, labelSort })
+        : [],
+    [list, filter, search, sort, labelSort]
   );
   useEffect(() => store.search(reads), [store, reads]);
 

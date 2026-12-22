@@ -1,12 +1,14 @@
 import { AppState, type NativeEventSubscription } from "react-native";
 
 import { ComputerApiError } from "@/data/api-error";
+import { fixtureLabelCatalog } from "@/data/fixture-session-details";
 import { fixtureHomeSessions, fixtureStudioSessions } from "@/data/fixture-sessions";
 import { FIXTURE_NOW, fixtureComputersByStatus } from "@/data/fixtures";
 import type { SessionsApi, SessionSummary, StreamHandlers } from "@/data/sessions";
 import type { ComputerSnapshot } from "@/data/types";
 
 import { listedSessions } from "../session-threads";
+import { DEFAULT_VIEW } from "../session-view";
 import { SESSIONS_FALLBACK_POLL_MS, SessionsListStore } from "../sessions-list-store";
 
 type List = SessionsApi["list"];
@@ -17,16 +19,18 @@ const ready = (...snapshots: ComputerSnapshot[]) =>
   ({ status: "ready", snapshots, stale: false }) as const;
 
 function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline.computer]) {
-  const computer = { rows, reachable: true };
+  const computer = { rows, reachable: true, catalog: fixtureLabelCatalog };
   const watches: StreamHandlers<void>[] = [];
   const writeCache = jest.fn(async () => undefined);
   const list = jest.fn<ReturnType<List>, Parameters<List>>(async () => {
     if (!computer.reachable) throw new ComputerApiError({ status: 0 });
     return { sessions: computer.rows, nextCursor: null };
   });
+  const labelCatalog = jest.fn(async () => computer.catalog);
   const api: Partial<SessionsApi> = {
     list,
     writeCache,
+    labelCatalog,
     readCache: async () =>
       cached.map(record => ({
         computer: record,
@@ -40,7 +44,7 @@ function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline
   };
   const store = new SessionsListStore(api as SessionsApi);
   const stop = store.subscribe(() => undefined);
-  return { store, stop, computer, watches, list, writeCache };
+  return { store, stop, computer, watches, list, labelCatalog, writeCache };
 }
 
 const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
@@ -154,6 +158,147 @@ describe("SessionsListStore", () => {
     expect(Object.keys(rowsOf(store)).sort()).toEqual([first!.id, pinned.id].sort());
     const state = store.getSnapshot().list;
     expect(state.status === "ready" && state.computers[0]!.nextCursor).toBe("page_2");
+    stop();
+  });
+
+  it("Should put pinned sessions first and keep the newer values of a session", async () => {
+    const { store, stop, list } = setup();
+    const [first, second, third] = fixtureStudioSessions;
+    const unpinned = { ...first!, pinned_at: null };
+    const pinned = { ...first!, pinned_at: FIXTURE_NOW.toISOString() };
+    const oldPin = { ...second!, pinned_at: FIXTURE_NOW.toISOString() };
+    // The user pins the first session after the page and before the read of the pinned ones.
+    list.mockImplementation(async (_id, options) => {
+      if (options?.active) return { sessions: [unpinned, third!], nextCursor: null };
+      return options?.pinned
+        ? { sessions: [oldPin, pinned], nextCursor: null }
+        : { sessions: [unpinned], nextCursor: "page_2" };
+    });
+    store.setComputers(ready(online));
+    await advance(0);
+
+    const state = store.getSnapshot().list;
+    expect(state.status === "ready" && state.computers[0]!.sessions).toEqual([
+      oldPin,
+      pinned,
+      third,
+    ]);
+    stop();
+  });
+
+  it("Should read the label groups with each read of the list", async () => {
+    const { store, stop, computer } = setup();
+    const groups = () => {
+      const { list } = store.getSnapshot();
+      return list.status === "ready" ? list.computers[0]!.labelCatalog?.groups : undefined;
+    };
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(groups()).toEqual(fixtureLabelCatalog.groups);
+
+    computer.catalog = { ...fixtureLabelCatalog, revision: "labels-2", groups: [] };
+    await store.refresh();
+    await advance(0);
+    expect(groups()).toEqual([]);
+    stop();
+  });
+
+  it("Should keep the newest label catalog when an older read answers last", async () => {
+    const { store, stop, computer, labelCatalog } = setup();
+    let answerFirst: () => void = () => undefined;
+    labelCatalog.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          answerFirst = () => resolve(fixtureLabelCatalog);
+        })
+    );
+    store.setComputers(ready(online));
+    await advance(0);
+    computer.catalog = { ...fixtureLabelCatalog, revision: "labels-2" };
+    await store.refresh();
+    await advance(0);
+    answerFirst();
+    await advance(0);
+
+    const state = store.getSnapshot().list;
+    expect(state.status === "ready" && state.computers[0]!.labelCatalog?.revision).toBe("labels-2");
+    stop();
+  });
+
+  it("Should keep every session that works now, and say when there are more", async () => {
+    const { store, stop, list } = setup();
+    const [first, second] = fixtureStudioSessions;
+    list.mockImplementation(async (_id, options) => {
+      if (options?.pinned) return { sessions: [], nextCursor: null };
+      const row = options?.active ? second! : first!;
+      return { sessions: [row], nextCursor: "page_2" };
+    });
+    store.setComputers(ready(online));
+    await advance(0);
+
+    expect(Object.keys(rowsOf(store)).sort()).toEqual([first!.id, second!.id].sort());
+    const state = store.getSnapshot().list;
+    expect(state.status === "ready" && state.computers[0]!.moreActive).toBe(true);
+    stop();
+  });
+
+  it("Should read the pages in the chosen order and drop the answer of the old one", async () => {
+    const { store, stop, list } = setup();
+    const orders = () => list.mock.calls.map(([, options]) => options?.order);
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(orders()).toEqual([{ sort: "created" }]);
+
+    // The change arrives while the computer still answers the read by name.
+    const [byName, byActivity] = fixtureStudioSessions;
+    let answer: () => void = () => undefined;
+    list.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          answer = () => resolve({ sessions: [byName!], nextCursor: null });
+        })
+    );
+    list.mockResolvedValue({ sessions: [byActivity!], nextCursor: null });
+    store.setOrder({ ...DEFAULT_VIEW, sort: "name" });
+    store.setOrder({ ...DEFAULT_VIEW, sort: "last_activity" });
+    answer();
+    await advance(0);
+    expect(orders().slice(1)).toEqual([{ sort: "name" }, { sort: "last_activity" }]);
+    expect(Object.keys(rowsOf(store))).toEqual([byActivity!.id]);
+    stop();
+  });
+
+  it("Should sort by a label group with the ID of the computer", async () => {
+    const { store, stop, list } = setup();
+    store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:priority" });
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(list.mock.calls.at(-1)![1]?.order).toEqual({ labelGroupId: "grp_priority" });
+
+    // A computer without the group has nothing to sort by it.
+    store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:gone" });
+    await advance(0);
+    expect(list.mock.calls.at(-1)![1]?.order).toEqual({ sort: "created" });
+    stop();
+  });
+
+  it("Should recover when the computer deletes the label group that sorts the list", async () => {
+    const { store, stop, list, computer } = setup();
+    store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:priority" });
+    store.setComputers(ready(online));
+    await advance(0);
+
+    computer.catalog = { ...fixtureLabelCatalog, revision: "labels-2", groups: [], labels: [] };
+    list.mockImplementation(async (_id, options) => {
+      if (options?.order && "labelGroupId" in options.order) {
+        throw new ComputerApiError({ status: 404 });
+      }
+      return { sessions: fixtureStudioSessions, nextCursor: null };
+    });
+    await store.refresh();
+    await store.refresh();
+    expect(list.mock.calls.at(-1)![1]?.order).toEqual({ sort: "created" });
+    expect(rowsOf(store).ses_replay).not.toBe("Can't connect");
     stop();
   });
 

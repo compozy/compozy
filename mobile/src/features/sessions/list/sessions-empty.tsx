@@ -9,7 +9,12 @@ import { View } from "react-native";
 
 import { Button, EmptyState, Skeleton } from "@/components/ui";
 
-import { filterCount, filteredComputers, type SessionListFilter } from "./session-list-filter";
+import {
+  facetChoice,
+  filterCount,
+  filteredComputers,
+  type SessionListFilter,
+} from "./session-list-filter";
 import { staleLabelOf, type ComputerSessions, type SessionsListState } from "./session-list-model";
 import { SessionRowSkeleton } from "./session-row";
 
@@ -78,8 +83,9 @@ export function SessionsEmpty({
       />
     );
   }
-  const count = filterCount(filter);
-  const onlyComputer = count === 1 && filter.computer.length > 0;
+  // The automation runs only add sessions, so an empty list with them is still an empty list.
+  const count = filterCount(filter) - Number(filter.automation);
+  const onlyComputer = count === 1 && facetChoice(filter, "computer").values.length > 0;
   if (search.trim() !== "" || (count > 0 && !onlyComputer)) {
     return <NoMatch filtered={count > 0} onClearFilter={onClearFilter} />;
   }
