@@ -16,7 +16,7 @@ import (
 
 func TestCloneIndex(t *testing.T) {
 	t.Parallel()
-	t.Run("Should stop cancelled collision scans without changing stat fields", func(t *testing.T) {
+	t.Run("Should stop canceled collision scans without changing stat fields", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
@@ -34,10 +34,10 @@ func TestCloneIndex(t *testing.T) {
 			t.Fatalf("accepted count = %d, want 0", count)
 		}
 		if !bytes.Equal(raw, before) {
-			t.Fatal("cancelled scan changed index")
+			t.Fatal("canceled scan changed index")
 		}
 		if clonePathsCollide(ctx, root, entries) {
-			t.Fatal("cancelled scan reported collision")
+			t.Fatal("canceled scan reported collision")
 		}
 	})
 
