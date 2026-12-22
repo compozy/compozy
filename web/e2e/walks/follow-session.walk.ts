@@ -50,6 +50,9 @@ const blue = "#1d4ed8";
 const draft = "Why is the total wrong?";
 // The daemon returns the last 50 closed pages of one Browser.
 const reopenLimit = 50;
+// Without its stream the client reads the tab list again each 30 seconds, so a stopped daemon can
+// stay unknown to the button for that time.
+const listRecovery = 45_000;
 
 let site: BrowserTestSite;
 let closers: (() => Promise<void>)[] = [];
@@ -145,22 +148,30 @@ test.describe("Session header", () => {
       () => expect(button).toHaveAccessibleName("Browser, 3 tabs")
     );
 
+    const disconnected = appPage.getByText("Disconnected", { exact: true });
     await stopDaemon(runtime);
     await walk.observe(
       "5 daemon stopped",
       "The button shows a dash and not the old number.",
       appPage,
       async () => {
-        await expect(button).toHaveAccessibleName("Browser, Tabs could not load");
+        await expect(disconnected.first()).toBeVisible();
+        await expect(button).toHaveAccessibleName("Browser, Tabs could not load", {
+          timeout: listRecovery,
+        });
         await expect(button).toHaveText("–");
       }
     );
     await startDaemon(runtime);
     await walk.observe(
       "5 daemon started",
-      "The button shows the correct number again.",
+      "The button shows the correct number after the client connects again.",
       appPage,
-      () => expect(button).toHaveAccessibleName(/^Browser, 3 tabs/)
+      async () => {
+        // The old number is no proof while the client is disconnected.
+        await expect(disconnected).toHaveCount(0, { timeout: listRecovery });
+        await expect(button).toHaveAccessibleName(/^Browser, 3 tabs/);
+      }
     );
   });
 });
@@ -219,9 +230,27 @@ test.describe("Browser steps", () => {
       if ((await group.getAttribute("data-open")) !== "true") {
         await group.getByRole("button").first().click();
       }
-      await expect(steps).toHaveCount(4);
+      await expect(steps).not.toHaveCount(0);
     };
+    const observeSteps = (step: string) =>
+      walk.observe(step, "Each of the four Browser calls gives its page.", reader, async () => {
+        try {
+          await expect(steps).toHaveCount(4);
+        } catch (error) {
+          // The stored calls show if the daemon or the client lost the page of a step.
+          const stored = await runtime.requestJSON<unknown>(
+            `/api/workspaces/${workspaceId}/sessions/${session.id}/transcript`
+          );
+          throw new Error(`Stored conversation: ${JSON.stringify(stored)}`, { cause: error });
+        }
+      });
     await unfoldSteps();
+    if (!(await observeSteps("7 steps of a live turn"))) {
+      // The stored conversation can have the pages that the live one does not have.
+      await appPage.reload({ waitUntil: "domcontentloaded" });
+      await unfoldSteps();
+      await observeSteps("7 steps after a reload");
+    }
 
     await walk.observe(
       "7 open",
