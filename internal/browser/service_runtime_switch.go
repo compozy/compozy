@@ -61,7 +61,7 @@ func (m *Manager) SwitchRuntime(
 			m.cleanup.Done()
 		}
 	}()
-	result, err := tab.lease.SwitchRuntime(ctx, id, r, s.cookies, op)
+	result, err := tab.lease.SwitchRuntime(ctx, tab.pageKey(), r, s.cookies, op)
 	// Finish holds the lease. Only now can the selected driver save its final cookies and release it.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
 	defer cancel()
@@ -217,6 +217,7 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 		info.PendingFileChoosers = []FileChooser{}
 		info.PendingDialog = nil
 		t := &liveTab{
+			incarnation:       m.nextPage.Add(1),
 			requestedRuntime:  target,
 			profileGeneration: old.profileGeneration + 1,
 			createdAfter:      old.createdAfter,
@@ -240,7 +241,7 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 		t.control.owner = old.control.owner
 		t.control.state.Owner = old.control.state.Owner
 		old.control.mu.Unlock()
-		t.hub = NewStreamHub(t.owner.ProfileID, t.owner.WorkspaceID, t.id, m.tickets, t.control)
+		t.hub = t.newHub()
 		t.logs = NewLogBuffers(t.id, t.values)
 		if target == RuntimeDesktop {
 			if err := t.reloadLogin(ctx); err != nil {
@@ -349,6 +350,9 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		old := op.source[i]
 		old.hub.retire()
 		t.lease = old.lease
+		// SwitchRuntime holds the lease lock until Finish returns.
+		delete(t.lease.tabs, old.pageKey())
+		t.lease.tabs[t.pageKey()] = struct{}{}
 		m.tabs[t.id] = t
 		m.replaceLogin(t)
 		if old.loopClose != "" {
