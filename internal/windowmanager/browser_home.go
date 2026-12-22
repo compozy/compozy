@@ -90,6 +90,15 @@ func (loc browserLocation) instanceKey(path string) string {
 	return key
 }
 
+// A navigation entry stores the route, but only the window stores the instance key.
+func restoreBrowserInstance(partition WorkspaceID, window *Window) {
+	if window.App == BrowserAppID {
+		if loc, ok := browserRouteLocation(partition, window.Route); ok {
+			window.InstanceKey = new(loc.instanceKey(window.Route.Pathname))
+		}
+	}
+}
+
 // ReconcileBrowserLayout changes the selected page without closing its Browser.
 func ReconcileBrowserLayout(snapshot Snapshot, lookup BrowserHomeLookup) (Snapshot, bool) {
 	homes := make(browserHomeCache)

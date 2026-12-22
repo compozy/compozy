@@ -111,7 +111,7 @@ func (m *browserMigration) rewriteRoute(route *RouteIntent) (string, time.Time, 
 	}
 	if loc.session == "" {
 		if _, exists := route.Search[browserSessionSearch]; exists {
-			delete(route.Search, "session")
+			delete(route.Search, browserSessionSearch)
 			m.changed = true
 		}
 	} else {

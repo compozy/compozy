@@ -397,6 +397,37 @@ func requireUnmigratedLayout(t *testing.T, db clientstate.Service, ws WorkspaceI
 
 func TestBrowserLayoutHistory(t *testing.T) {
 	t.Parallel()
+	t.Run("Should restore the Browser key with its route on Back and undo", func(t *testing.T) {
+		t.Parallel()
+		s := DefaultSnapshot("workspace-a")
+		addBrowserView(t, &s, 0, "view", "/browser/brw_active")
+		w := s.Windows["view"]
+		w.NavStack = []RouteIntent{testRoute("/browser"), testRoute("/browser/brw_previous")}
+		s.Windows[w.ID] = w
+		s.History.Undo = []HistoryEntry{{Before: snapshotState(s), After: snapshotState(s)}}
+		lookup := browserLookupFunc(func(_, _, tab, _ string) (BrowserHome, bool) {
+			return BrowserHome{SessionID: tab}, true
+		})
+		if _, _, err := migrateBrowserWindows(&s, lookup); err != nil {
+			t.Fatal(err)
+		}
+		r := &reducer{}
+		if _, err := r.navigateWindow(&s, NavigateWindowCommand{WindowID: w.ID, Mode: NavigatePop}); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Windows[w.ID]; valueOrZero(got.InstanceKey) != "workspace-a:session:brw_previous" ||
+			got.Route.Pathname != "/browser/brw_previous" || len(got.NavStack) != 1 {
+			t.Fatalf("unexpected Back target: %+v", got)
+		}
+		if _, err := r.undo(&s); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Windows[w.ID]; valueOrZero(got.InstanceKey) != "workspace-a:session:brw_previous" ||
+			got.Route.Pathname != "/browser/brw_previous" || len(got.NavStack) != 1 {
+			t.Fatalf("undo separated the key from the route: %+v", got)
+		}
+	})
+
 	for _, historyOnly := range []bool{true, false} {
 		name := "Should migrate a Browser that appears only in closed entries"
 		if historyOnly {
