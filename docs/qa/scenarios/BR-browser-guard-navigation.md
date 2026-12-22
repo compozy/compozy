@@ -6,7 +6,7 @@ persona: Vera
 journey: J-integrated-browser
 expected: A required navigation guard blocks the destination before transmission and observers receive sanitized events.
 entry_points: Browser window; browser.pre_navigate hook
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20261219-browser-popup;BUG-20261219-browser-hooks
 fix_status: fixed
 retest_status: pass
@@ -75,6 +75,8 @@ Integrated Browser · S10 · US-017 · IT-017
 47. Check the list and the restored tab. Both must show `headless` without `runtime_reason` or a desktop fallback banner.
 48. Restart again with the window visible. Request an attach ticket while the page loads. Check for HTTP 200.
 49. List tabs during the restore. Confirm the saved tab appears once. Leave its viewer connected beyond the idle timeout.
-50. Confirm the page still responds. Hide the window and disconnect all viewers. Verify the idle timeout closes the tab.
+50. Verify that the page still responds. Hide the window. Disconnect all viewers.
+    After `idle_tab_timeout`, list the tabs. Verify that the same ID has state `dormant`.
+    Check that the journal has no `close` entry for this tab.
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.
