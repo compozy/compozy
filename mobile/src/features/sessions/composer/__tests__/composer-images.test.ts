@@ -15,7 +15,10 @@ const mockEncoded = { bytes: new Uint8Array() };
 
 jest.mock("expo-file-system", () => ({
   File: class {
-    constructor(private readonly uri: string) {}
+    private readonly uri: string;
+    constructor(uri: string) {
+      this.uri = uri;
+    }
     async bytes() {
       return mockFiles.get(this.uri);
     }

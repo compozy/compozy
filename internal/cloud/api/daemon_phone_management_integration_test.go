@@ -29,7 +29,7 @@ const (
 func assertPhoneManagement(t *testing.T, phone *hostedPhone, host daemonAccountFixture, home string) {
 	t.Helper()
 	project := prepareOperatorProject(t, t.TempDir())
-	workspace := registerOperatorWorkspace(t, host, project)
+	workspace := registerNamedWorkspace(t, host, project, "Phone management project")
 	path := phone.createSession(t, workspace, "Phone management")
 	phone.startTurn(t, path, phoneReplyPrompt, "phone_manage")
 	phone.awaitTranscript(t, path, phoneReplyText)

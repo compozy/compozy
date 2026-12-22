@@ -9,6 +9,8 @@ module.exports = {
     // A workspace package can have its own React. The hooks need the one of the app, as in Metro.
     "^react$": "<rootDir>/node_modules/react",
     "^react/(.*)$": "<rootDir>/node_modules/react/$1",
+    // Babel adds these imports to workspace packages too, and those do not install the runtime.
+    "^@babel/runtime/(.*)$": "<rootDir>/node_modules/@babel/runtime/$1",
     "^@/(.*)$": "<rootDir>/src/$1",
     "^compozy-bridge$": "<rootDir>/modules/compozy-bridge/index.ts",
     "^compozy-bridge/(.*)$": "<rootDir>/modules/compozy-bridge/$1",

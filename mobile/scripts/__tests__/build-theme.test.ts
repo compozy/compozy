@@ -1,6 +1,3 @@
-/**
- * @jest-environment node
- */
 // UT-080: the token generator turns every custom property in tokens.css into a
 // theme value; oklch() and color-mix() inputs become sRGB hex.
 import { readFileSync } from "node:fs";
