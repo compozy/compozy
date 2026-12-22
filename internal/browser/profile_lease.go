@@ -32,6 +32,8 @@ type ProfileLease struct {
 	generation      uint64
 	runtime         RuntimeKind
 	tabs            map[pageKey]struct{}
+	closing         map[pageKey]struct{}
+	runtimeChanged  chan struct{}
 }
 
 func (l *ProfileLease) tabIDsLocked() []string {
@@ -78,6 +80,15 @@ func (l *ProfileLease) conflict() error {
 
 // Acquire reserves the tab before launch. Release the reservation if launch fails.
 func (l *ProfileLease) Acquire(tab pageKey, requested RuntimeKind, interactiveDesktop bool) (RuntimeKind, error) {
+	kind, _, err := l.tryAcquire(tab, requested, interactiveDesktop)
+	return kind, err
+}
+
+// A conflict is temporary only while every remaining driver is stopping.
+// Register the waiter under the same lock as the decision to avoid a lost wakeup.
+func (l *ProfileLease) tryAcquire(
+	tab pageKey, requested RuntimeKind, interactiveDesktop bool,
+) (RuntimeKind, <-chan struct{}, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if requested == RuntimeAuto || requested == "" {
@@ -90,22 +101,48 @@ func (l *ProfileLease) Acquire(tab pageKey, requested RuntimeKind, interactiveDe
 		}
 	}
 	if tab.id == "" || tab.incarnation == 0 || requested != RuntimeDesktop && requested != RuntimeHeadless {
-		return "", invalidAction()
+		return "", nil, invalidAction()
 	}
 	if l.runtime != "" && l.runtime != requested {
-		return "", l.conflict()
+		if len(l.closing) == len(l.tabs) && l.runtimeChanged == nil {
+			l.runtimeChanged = make(chan struct{})
+		}
+		return "", l.runtimeChanged, l.conflict()
 	}
 	l.runtime = requested
 	l.tabs[tab] = struct{}{}
-	return requested, nil
+	l.notifyRuntimeWaitersLocked()
+	return requested, nil, nil
+}
+
+func (l *ProfileLease) markClosing(tab pageKey) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, ok := l.tabs[tab]; !ok {
+		return
+	}
+	if l.closing == nil {
+		l.closing = make(map[pageKey]struct{})
+	}
+	l.closing[tab] = struct{}{}
+}
+
+// A compatible page joined the runtime, or the last driver released it.
+func (l *ProfileLease) notifyRuntimeWaitersLocked() {
+	if l.runtimeChanged != nil {
+		close(l.runtimeChanged)
+		l.runtimeChanged = nil
+	}
 }
 
 func (l *ProfileLease) Release(tab pageKey) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.tabs, tab)
+	delete(l.closing, tab)
 	if len(l.tabs) == 0 {
 		l.runtime = ""
+		l.notifyRuntimeWaitersLocked()
 	}
 }
 
