@@ -186,7 +186,12 @@ func (c *SessionControl) mutate(
 		close(m.ready)
 	}
 	c.mu.Unlock()
-	return c.runMutation(work, m, epoch, fn)
+	return c.runMutation(work, m, epoch, func(ctx context.Context, epoch uint64) error {
+		if a.Kind == ActorAgent {
+			c.agentAction(a, epoch)
+		}
+		return fn(ctx, epoch)
+	})
 }
 
 func (c *SessionControl) runMutation(

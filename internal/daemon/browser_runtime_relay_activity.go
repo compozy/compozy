@@ -31,6 +31,7 @@ func (s *browserRelaySession) applyActivity(
 		return nil
 	}
 	event := browser.DesktopActivity{Type: e.Type, Epoch: e.Epoch, Document: e.Document, ClientID: s.cfg.ClientID}
+	event.GestureID, event.Cause, event.URL, event.Foreground = e.GestureID, e.Cause, e.URL, e.Foreground
 	if e.Typed != nil {
 		event.Typed = *e.Typed
 	}

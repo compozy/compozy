@@ -256,8 +256,9 @@ func (s *browserRelaySession) queueNotice(e desktoprelay.Envelope) {
 	if b == nil || b.generation != e.DriverGen {
 		return
 	}
+	merge := e.Type == "viewer_size" || e.Type == "audible" || e.Type == "dependent_window" || e.Type == "devtools"
 	for i, old := range s.queued {
-		if e.Type != "input_activity" && old.TabID == e.TabID && old.Type == e.Type && old.DriverGen == e.DriverGen {
+		if merge && old.TabID == e.TabID && old.Type == e.Type && old.DriverGen == e.DriverGen {
 			s.queued[i] = e
 			return
 		}
@@ -294,7 +295,7 @@ func (s *browserRelaySession) handleNotices(ctx context.Context) {
 
 func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBinding, e desktoprelay.Envelope) error {
 	switch e.Type {
-	case "input_activity", "dependent_window", "audible":
+	case "input_activity", "dependent_window", "audible", "gesture", "page_open":
 		return s.applyActivity(ctx, b, e)
 	case "viewer_size":
 		if b.tab.ViewerSize != nil {

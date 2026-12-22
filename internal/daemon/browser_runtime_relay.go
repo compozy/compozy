@@ -326,7 +326,7 @@ func (s *browserRelaySession) notify(e desktoprelay.Envelope) {
 		if b := s.binding(e.TabID, e.DriverGen); b != nil {
 			close(b.attached)
 		}
-	case "input_activity", "dependent_window", "audible":
+	case "input_activity", "dependent_window", "audible", "gesture", "page_open":
 		if slices.Contains(s.cfg.Capabilities, activityCapability(e.Type)) {
 			s.queueNotice(e)
 		}

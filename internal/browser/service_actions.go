@@ -325,6 +325,7 @@ func (t *liveTab) actOnTarget(ctx context.Context, a Actor, epoch uint64, r ActR
 		if err := focus(); err != nil {
 			return err
 		}
+		t.control.operatorAction(a, epoch, target.modifiers)
 		return pressKey(r, target.modifiers, call)
 	case actionScroll:
 		return call(
@@ -394,6 +395,7 @@ func (t *liveTab) pointerAction(ctx context.Context, a Actor, epoch uint64, r Ac
 			return err
 		}
 	}
+	t.control.operatorAction(a, epoch, input.modifiers)
 	for j := 1; j <= count; j++ {
 		if err := mouse(cdpMousePressed, mouseButtonLeft, j); err != nil {
 			return err

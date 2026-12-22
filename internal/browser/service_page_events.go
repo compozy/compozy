@@ -103,6 +103,10 @@ func (t *liveTab) documentMessage(raw string) {
 	if !t.handlePageMessage(msg) || t.values.Scrub(raw) != raw {
 		return
 	}
+	if msg.Type == clipboardEvent {
+		t.sendCopy(msg.Text)
+		return
+	}
 	data, err := json.Marshal(msg)
 	if err != nil {
 		return
@@ -123,7 +127,7 @@ func (t *liveTab) handlePageMessage(msg pageMessage) bool {
 		if len(msg.Text) <= 2048 && t.values.Scrub(msg.Text) == msg.Text {
 			t.queueIcon(msg.Text)
 		}
-	case "clipboard":
+	case clipboardEvent:
 		return msg.Text != "" && len(msg.Text) <= 8192
 	case inputSelectMenu:
 		return len(msg.Options) > 0 && len(msg.Options) <= 512 && msg.Selector != ""

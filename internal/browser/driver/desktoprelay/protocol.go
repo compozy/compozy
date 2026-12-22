@@ -26,6 +26,9 @@ var ErrOversize = errors.New("desktop CDP message exceeds 64 MiB")
 var ErrStaleGuest = errors.New("the desktop guest is no longer active")
 
 type Envelope struct {
+	GestureID       string                          `json:"gesture_id,omitempty"`
+	Cause           string                          `json:"cause,omitempty"`
+	Foreground      bool                            `json:"foreground,omitempty"`
 	Document        string                          `json:"document,omitempty"`
 	Typed           *bool                           `json:"typed,omitempty"`
 	Count           *int                            `json:"count,omitempty"`
@@ -178,7 +181,7 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 	case "purge_ack":
 		return r.ack(ctx, e)
 	case "nav_guard_req", envelopeHumanInput, "detached", envelopeCDPReply, envelopeCDPEvent, "devtools",
-		envelopeFenceDrained, "shown", "load_failed", "viewer_size", "input_activity", "dependent_window", "audible":
+		envelopeFenceDrained, "shown", "load_failed", "viewer_size", "input_activity", "dependent_window", "audible", "gesture", "page_open":
 		return r.handleGuest(ctx, e)
 	default:
 		return reject(browser.ErrorCodeInvalidRequest)
@@ -302,6 +305,19 @@ func (d *Driver) handleLocked(e Envelope) error {
 		d.finishFenceLocked(nil)
 	case "load_failed":
 		return d.failNavigationLocked(e)
+	case "gesture":
+		if e.GestureID == "" || len(e.GestureID) > 256 || len(e.Document) > 512 {
+			return denied()
+		}
+	case "page_open":
+		if e.URL == "" || len(e.URL) > 8192 || len(e.GestureID) > 256 || len(e.Document) > 512 {
+			return denied()
+		}
+		switch e.Cause {
+		case "agent", "operator", "unknown":
+		default:
+			return denied()
+		}
 	case "input_activity":
 		if e.Typed == nil || len(e.Document) > 512 || e.Epoch == 0 {
 			return denied()

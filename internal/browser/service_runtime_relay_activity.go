@@ -8,6 +8,8 @@ import (
 
 type DesktopActivity struct {
 	Type, ClientID, Document string
+	GestureID, Cause, URL    string
+	Foreground               bool
 	Epoch                    uint64
 	Typed, Audible           bool
 	Count                    int
@@ -27,6 +29,7 @@ type clientView struct {
 // A SessionControl lives for exactly one page incarnation. Its mutex protects these fields.
 type pageActivity struct {
 	tab           *liveTab
+	gestures      documentGestures
 	views         map[*Viewer]clientView
 	document      string
 	typed         bool
@@ -57,6 +60,7 @@ func (c *SessionControl) documentChanged(loader string) {
 	if loader == "" || loader != c.page.document {
 		c.page.document = loader
 		c.page.typed = false
+		c.page.gestures = documentGestures{}
 	}
 }
 
@@ -87,6 +91,10 @@ func (t *liveTab) desktopActivity(ctx context.Context, e DesktopActivity) error 
 	}
 	m.mu.Unlock()
 	switch e.Type {
+	case "gesture":
+		return t.control.desktopGesture(e)
+	case "page_open":
+		return t.desktopOpen(ctx, e)
 	case "audible":
 		t.mu.Lock()
 		changed := t.info.Audible != e.Audible

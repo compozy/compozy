@@ -25,6 +25,7 @@ type MediaConfig struct {
 }
 
 type tabMedia struct {
+	windowOpen       *windowOpen
 	manager          *Manager
 	cfg              MediaConfig
 	life             context.Context
