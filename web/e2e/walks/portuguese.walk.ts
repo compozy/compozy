@@ -1,7 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
 import {
-  browserPageOnScreen,
   browserRowPage,
   browserStripTab,
   clickBrowserRow,
@@ -24,7 +23,7 @@ import { expectPortuguese, pt } from "./portuguese-steps";
 import { expect, test, type Walk } from "./walk";
 
 // The other walks prove the behavior in English. This walk reads the same screens in Portuguese.
-// The change of runtime is not here: a streamed Browser has no other runtime.
+// The change of runtime and the profile of the agents are not here: they need the desktop app.
 const shopper = "portuguese-shopper";
 const auditor = "portuguese-auditor";
 const checkout = "portuguese-checkout";
@@ -95,6 +94,26 @@ async function surface(
   }
 }
 
+/** The page has the size of its area and takes input. The shared step finds it by its English name. */
+async function operatorPage(browser: Locator) {
+  const canvas = browser.getByLabel(b("browser_page"), { exact: true });
+  await expect
+    .poll(() =>
+      canvas.evaluate(element => {
+        const page = element.getBoundingClientRect();
+        const area = element.parentElement?.getBoundingClientRect();
+        return (
+          element.tabIndex === 0 &&
+          area !== undefined &&
+          Math.abs(area.width - page.width) <= 2 &&
+          Math.abs(area.height - page.height) <= 2
+        );
+      })
+    )
+    .toBe(true);
+  return canvas;
+}
+
 /** The language button of the rail, or of the bar at the bottom of a narrow screen. */
 async function choosePortuguese(page: Page) {
   await page.locator('[data-slot="os-rail-language"]:visible').click();
@@ -146,7 +165,7 @@ for (const screen of screens) {
     const payment = await worker.open(site.url("/payment"));
     await worker.open(site.url("/orders"));
     const session = { session_id: parent.sessionId };
-    const notes = await client.open(site.url("/notes"), session);
+    const ledger = await client.open(site.url("/ledger"), session);
     const stock = await client.open(site.url("/stock"), session);
     const closed = await client.open(site.url("/returns"), session);
     await appPage.setViewportSize(screen);
@@ -199,8 +218,8 @@ for (const screen of screens) {
       await expect(appPage.getByRole("menuitem", { name: b("close_group") })).toBeVisible();
     });
     await surface(walk, appPage, "tab menu of the operator", "The menu can pin", async () => {
-      await selectPage(browser, notes);
-      await browserStripTab(browser, notes).click({ button: "right" });
+      await selectPage(browser, ledger);
+      await browserStripTab(browser, ledger).click({ button: "right" });
       await expect(appPage.getByRole("menuitem", { name: b("pin"), exact: true })).toBeVisible();
     });
     await surface(walk, appPage, "more menu", "The menu of the page is open", async () => {
@@ -255,12 +274,12 @@ for (const screen of screens) {
   test(`control and requests at ${size}`, async ({ appPage, runtime, walk }) => {
     const alertPage = `<button id="confirm" onclick="alert('Confirm order')">Confirm</button>`;
     site.serve("/orders", browserRowPage(blue, `<p>Order 1</p>`));
-    site.serve("/notes", browserRowPage(green, alertPage));
+    site.serve("/ledger", browserRowPage(green, alertPage));
     site.serve("/confirm", browserRowPage(green, alertPage));
     const workspaceId = await openProject(appPage, runtime);
     const parent = await startAgent(appPage, runtime, workspaceId, shopper, "Review the shop");
     const orders = await parent.open(site.url("/orders"));
-    const notes = await browserClient(runtime, workspaceId).open(site.url("/notes"), {
+    const ledger = await browserClient(runtime, workspaceId).open(site.url("/ledger"), {
       session_id: parent.sessionId,
     });
     await appPage.setViewportSize(screen);
@@ -330,8 +349,8 @@ for (const screen of screens) {
       "dialog of the operator",
       "The dialog has its answer",
       async () => {
-        await selectPage(browser, notes);
-        await clickBrowserRow(await browserPageOnScreen(browser, green), 0);
+        await selectPage(browser, ledger);
+        await clickBrowserRow(await operatorPage(browser), 0);
         await expect(appPage.getByRole("dialog").getByText(/ diz$/)).toBeVisible();
       }
     );
@@ -350,6 +369,7 @@ for (const screen of screens) {
         new RegExp(b("need_dialog"))
       );
       await browserStripTab(browser, confirm).hover();
+      await expect(appPage.getByText(new RegExp(b("need_dialog"))).last()).toBeVisible();
     });
     await surface(walk, appPage, "waiting dialog in the session", "The icon asks", async () => {
       const window = await showSession(appPage, runtime, shopper, parent.sessionId);
@@ -358,6 +378,20 @@ for (const screen of screens) {
       );
       await browserIcon(window).hover();
     });
+    await surface(walk, appPage, "waiting dialog · page", "The page does not wait", async () => {
+      await showPage(appPage, runtime, confirm);
+      await expect(browser.getByText(b("connecting"))).toHaveCount(0);
+    });
+    await surface(
+      walk,
+      appPage,
+      "waiting dialog · answer",
+      "The dialog has its answer",
+      async () => {
+        await take.first().click();
+        await expect(appPage.getByRole("dialog").getByText(/ diz$/)).toBeVisible();
+      }
+    );
   });
 
   test(`downloads and Settings at ${size}`, async ({ appPage, runtime, walk }) => {
@@ -374,8 +408,9 @@ for (const screen of screens) {
     const workspaceId = await openProject(appPage, runtime);
     const parent = await startAgent(appPage, runtime, workspaceId, shopper, "Review the shop");
     const exports = await parent.open(site.url("/exports"));
-    await parent.open(site.url("/orders"));
-    await browserClient(runtime, workspaceId).open(site.url("/notes"));
+    const client = browserClient(runtime, workspaceId);
+    const orders = await parent.open(site.url("/orders"));
+    const ledger = await client.open(site.url("/ledger"));
     await appPage.setViewportSize(screen);
     await choosePortuguese(appPage);
     const browser = await showPage(appPage, runtime, exports);
@@ -419,24 +454,19 @@ for (const screen of screens) {
       .getByRole("alertdialog")
       .or(appPage.getByRole("dialog"))
       .filter({ hasText: b("clear_browser_data") });
-    for (const [profile, count] of [
-      ["Padrão", "1 aba"],
-      ["Agentes", "2 abas"],
-    ] as const) {
-      await surface(
-        walk,
-        appPage,
-        `clear ${count}`,
-        `It names ${count} in ${profile}`,
-        async () => {
-          const row = settings
-            .locator('[data-slot="setting-row"]')
-            .filter({ hasText: profile })
-            .filter({ has: clear });
-          await button(row, pt("web_routes/web_routes_clear_cookies_and_cache")).click();
-          await expect(dialog).toContainText(`${count} em ${profile}`);
-        }
-      );
-    }
+    const clearDefault = settings
+      .locator('[data-slot="setting-row"]')
+      .filter({ has: clear })
+      .getByRole("button", { name: pt("web_routes/web_routes_clear_cookies_and_cache") });
+    await surface(walk, appPage, "clear 3 abas", "It names 3 tabs", async () => {
+      await clearDefault.click();
+      await expect(dialog).toContainText("3 abas em Padrão");
+    });
+    await client.close(orders);
+    await client.close(ledger);
+    await surface(walk, appPage, "clear 1 aba", "It names 1 tab", async () => {
+      await clearDefault.click();
+      await expect(dialog).toContainText("1 aba em Padrão");
+    });
   });
 }

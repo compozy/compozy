@@ -63,6 +63,9 @@ interface ScreenText {
   clipped: boolean;
 }
 
+/** The tab of a window cuts a long session name in each language. */
+const cutByDesign = new Set(["shell_apps/shell_apps_browser_of_session"]);
+
 /** Each text on screen and each accessible name, and if something cuts it. */
 const screenTexts = (page: Page) =>
   page.evaluate(() => {
@@ -120,7 +123,7 @@ export async function expectPortuguese(page: Page): Promise<void> {
   const problems = new Set<string>();
   for (const { text, clipped } of texts) {
     const translated = matchers.filter(entry => entry.pt?.test(text));
-    if (clipped && translated.length > 0) {
+    if (clipped && translated.some(({ key }) => !cutByDesign.has(key))) {
       problems.add(`Clipped "${text}": ${translated.map(({ key }) => key).join(", ")}`);
     }
     if (translated.length > 0) continue;
