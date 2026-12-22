@@ -37,7 +37,7 @@ func (l locale) text(key string) string {
 // count selects the plural form of key for n and formats n into its {count} input.
 // A key with a "_one" variant uses it for the singular category of the language.
 func (l locale) count(key string, n int) string {
-	return l.messages.Format(l.code, l.pluralKey(key, n), map[string]any{"count": n})
+	return l.messages.Format(l.code, l.pluralKey(key, n), map[string]any{"count": l.integer(n)})
 }
 
 func (l locale) pluralKey(key string, n int) string {
@@ -70,7 +70,7 @@ func (l locale) number(value float64) string {
 	if err != nil {
 		return raw
 	}
-	out := panel.FormatCount(l.code, parsed)
+	out := l.group(parsed)
 	if whole == "-0" {
 		out = "-0"
 	}
@@ -86,7 +86,28 @@ func (l locale) number(value float64) string {
 
 // integer formats a count with the separators of the language.
 func (l locale) integer(n int) string {
-	return panel.FormatCount(l.code, int64(n))
+	return l.group(int64(n))
+}
+
+// group writes n with a thousands separator: "12,063" in English and "12.063" in Portuguese.
+func (l locale) group(n int64) string {
+	separator := ","
+	if l.code == localePortuguese {
+		separator = "."
+	}
+	digits := strconv.FormatInt(n, 10)
+	sign := ""
+	if n < 0 {
+		sign, digits = "-", digits[1:]
+	}
+	var out strings.Builder
+	for i, digit := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			out.WriteString(separator)
+		}
+		out.WriteRune(digit)
+	}
+	return sign + out.String()
 }
 
 // layers lists the non-zero test counts by layer, such as "18 unit · 7 integration".

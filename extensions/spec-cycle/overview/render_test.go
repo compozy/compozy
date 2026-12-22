@@ -170,8 +170,11 @@ func TestRenderUnknownFacts(t *testing.T) {
 		page.Facts.TestsKnown = false
 		page.Facts.Tests = overview.TestCount{}
 		out := render(t, page)
-		if !strings.Contains(out, "the total is not known") {
-			t.Error("missing unknown total notice")
+		if !strings.Contains(out, "The test document is missing or could not be read") {
+			t.Error("the road must name the missing test document as the cause")
+		}
+		if strings.Contains(out, "Some slices do not list their tests") {
+			t.Error("the road blames the slices for a missing test document")
 		}
 		if strings.Contains(out, "0 tests") || strings.Contains(out, "tests in total") {
 			t.Error("an unknown test plan is shown as a count")
@@ -198,7 +201,7 @@ func TestRenderLanguage(t *testing.T) {
 		{
 			name: "Should use English text and plurals for an English page",
 			lang: "en",
-			want: []string{`<html lang="en">`, "Today", "1 test:", "2 tests:", "1234 words", "Wave 1"},
+			want: []string{`<html lang="en">`, "Today", "1 test:", "2 tests:", "1,234 words", "Wave 1"},
 		},
 		{
 			name: "Should use Brazilian Portuguese text, plurals and numbers for a Portuguese page",
@@ -294,6 +297,29 @@ func TestRenderBlocks(t *testing.T) {
 		}
 		if !strings.Contains(out, "tokens.css") || strings.Count(out, `<div class="ag">`) != 1 {
 			t.Error("a plain item must not show an agent reply")
+		}
+	})
+	t.Run("Should name the tone in words and with an icon, not only with color", func(t *testing.T) {
+		t.Parallel()
+		for lang, want := range map[string]string{"en": "Problem: ", "pt-BR": "Problema: "} {
+			page := samplePage(lang)
+			page.Lead = []overview.Block{
+				{Change: &overview.Change{Before: overview.ChangeSide{Items: []overview.Item{
+					{Text: "tokens.css", Detail: "Modified", Tone: overview.ToneBad},
+				}}}},
+				{
+					Timeline: []overview.Lane{
+						{Label: "Lead", Events: []overview.Event{{At: 1, Text: "Asks", Tone: overview.ToneBad}}},
+					},
+				},
+			}
+			out := render(t, page)
+			if got := strings.Count(out, `<span class="sr">`+want+`</span>`); got != 2 {
+				t.Errorf("%s output names the tone %d times, want 2", lang, got)
+			}
+			if !strings.Contains(out, `<li class="row no"><span><svg`) {
+				t.Errorf("%s row without an icon must show the tone icon", lang)
+			}
 		}
 	})
 	t.Run("Should show authored limit labels instead of the base numbers", func(t *testing.T) {
