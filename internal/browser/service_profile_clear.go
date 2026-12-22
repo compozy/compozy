@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 )
 
 type ProfileClearResult struct {
@@ -15,6 +16,11 @@ type ProfileClearResult struct {
 	Blockers     []string `json:"blockers"`
 	Partial      bool     `json:"partial"`
 }
+
+// The catalog transaction committed before the runtime cleanup failed.
+type profileCleanupError struct{ error }
+
+func (e *profileCleanupError) Unwrap() error { return e.error }
 
 // ProfileClear reports the scope before the operator confirms and the effects after a failure.
 func (m *Manager) ProfileClear(ctx context.Context, a Actor, id string, preview bool) (ProfileClearResult, error) {
@@ -56,7 +62,8 @@ func (m *Manager) ProfileClear(ctx context.Context, a Actor, id string, preview 
 	if err == nil {
 		return result, nil
 	}
-	result.Partial = result.ClosedTabs > 0
+	_, committed := errors.AsType[*profileCleanupError](err)
+	result.Partial = committed || result.ClosedTabs > 0
 	cause, ok := errors.AsType[*Error](err)
 	if !ok {
 		cause = failure(ErrorCodeProfileRuntimeConflict, "The browser could not clear all profile data.")
@@ -65,6 +72,51 @@ func (m *Manager) ProfileClear(ctx context.Context, a Actor, id string, preview 
 	detail.ClearResult = &result
 	detail.Err = err
 	return result, &detail
+}
+
+func (m *Manager) waitForProfileCloses(ctx context.Context, key ProcessKey) error {
+	lease := m.cfg.Runtime.state.leases.lookup(key)
+	if lease == nil {
+		return nil
+	}
+	timer := time.NewTimer(m.cfg.Runtime.CleanupTimeout)
+	defer timer.Stop()
+	for {
+		wait := m.pendingProfileClose(lease)
+		if wait == nil {
+			return nil
+		}
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			return failure(ErrorCodeProfileRuntimeConflict, "Close the active tabs before you clear this profile.")
+		}
+	}
+}
+
+// Close removes a tab from the manager before the driver releases its lease.
+// A new incarnation of the same tab cannot account for the old reservation.
+func (m *Manager) pendingProfileClose(lease *ProfileLease) <-chan struct{} {
+	lease.mu.Lock()
+	defer lease.mu.Unlock()
+	lease.reapFailedClosesLocked()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for key := range lease.tabs {
+		if t := m.tabs[key.id]; t != nil && t.pageKey() == key && t.ready {
+			continue
+		}
+		if done := lease.closing[key]; done != nil {
+			return done
+		}
+		if lease.closeChanged == nil {
+			lease.closeChanged = make(chan struct{})
+		}
+		return lease.closeChanged
+	}
+	return nil
 }
 
 // A preview must not create the default profile in a new CompozyOS profile.

@@ -34,6 +34,7 @@ type ProfileLease struct {
 	tabs            map[pageKey]struct{}
 	closing         map[pageKey]<-chan struct{}
 	runtimeChanged  chan struct{}
+	closeChanged    chan struct{}
 }
 
 func (l *ProfileLease) tabIDsLocked() []string {
@@ -62,10 +63,14 @@ func (p *ProfileLeases) For(key ProcessKey, generation uint64) (*ProfileLease, e
 	return l, nil
 }
 
-func (p *ProfileLeases) usesDesktop(key ProcessKey) bool {
+func (p *ProfileLeases) lookup(key ProcessKey) *ProfileLease {
 	p.mu.Lock()
-	l := p.profiles[key]
-	p.mu.Unlock()
+	defer p.mu.Unlock()
+	return p.profiles[key]
+}
+
+func (p *ProfileLeases) usesDesktop(key ProcessKey) bool {
+	l := p.lookup(key)
 	if l == nil {
 		return false
 	}
@@ -143,6 +148,7 @@ func (l *ProfileLease) markClosing(tab pageKey, processDone <-chan struct{}) {
 	}
 	l.closing[tab] = processDone
 	if processDone != nil {
+		l.notifyCloseWaitersLocked()
 		// A waiting open must see the conflict instead of waiting for idle process cleanup.
 		l.notifyRuntimeWaitersLocked()
 	}
@@ -172,6 +178,14 @@ func (l *ProfileLease) notifyRuntimeWaitersLocked() {
 	}
 }
 
+// A clear can proceed as soon as the detached drivers stop, even if live tabs remain.
+func (l *ProfileLease) notifyCloseWaitersLocked() {
+	if l.closeChanged != nil {
+		close(l.closeChanged)
+		l.closeChanged = nil
+	}
+}
+
 func (l *ProfileLease) Release(tab pageKey) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -181,6 +195,7 @@ func (l *ProfileLease) Release(tab pageKey) {
 func (l *ProfileLease) releaseLocked(tab pageKey) {
 	delete(l.tabs, tab)
 	delete(l.closing, tab)
+	l.notifyCloseWaitersLocked()
 	if len(l.tabs) == 0 {
 		l.runtime = ""
 		l.notifyRuntimeWaitersLocked()

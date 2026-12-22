@@ -1167,6 +1167,80 @@ func TestServiceRuntime(t *testing.T) {
 		_, err = m.Reopen(ctx, a, tab.TabID, ReopenRequest{})
 		requireCode(t, err, ErrorCodeTabNotReopenable)
 	})
+	t.Run("Should preserve visits after a failed close until the process exits", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, a, _, _ := runtimeService(t)
+		driver := newSleepDriver()
+		driver.err = errors.New("target close failed")
+		close(driver.release)
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return driver, nil }
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		catalog := m.cfg.Runtime.Catalog
+		visit := globaldb.BrowserVisit{URL: firstVisitURL, Title: "Original", VisitedAt: 1}
+		requireOK(t, catalog.RecordVisit(ctx, a.ProfileID, profileDefault, live.profileGeneration, visit))
+		requireOK(t, m.Close(ctx, a, tab.TabID))
+		m.cleanup.Wait()
+
+		timeout := m.cfg.Runtime.CleanupTimeout
+		m.cfg.Runtime.CleanupTimeout = time.Millisecond
+		result, err := m.ProfileClear(ctx, a, profileDefault, false)
+		m.cfg.Runtime.CleanupTimeout = timeout
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		rows, err := catalog.Visits(ctx, a.ProfileID)
+		requireOK(t, err)
+		if result.Partial || result.Cleared || len(rows) != 1 || rows[0] != visit {
+			t.Fatalf("Clear while the process owns the profile = %+v, visits = %+v", result, rows)
+		}
+
+		close(driver.ended)
+		result, err = m.ProfileClear(ctx, a, profileDefault, false)
+		requireOK(t, err)
+		rows, err = catalog.Visits(ctx, a.ProfileID)
+		requireOK(t, err)
+		if !result.Cleared || result.Partial || len(rows) != 0 {
+			t.Fatalf("Clear after process exit = %+v, visits = %+v", result, rows)
+		}
+	})
+	t.Run("Should wait for a detached driver before clearing its live sibling", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, a, _, _ := runtimeService(t)
+		_, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		old, release := holdHeadlessStop(ctx, t, m, a)
+		call := &wakeWaitContext{Context: ctx, joined: func() {
+			old.lease.mu.Lock()
+			defer old.lease.mu.Unlock()
+			if old.lease.closeChanged != nil {
+				release()
+			}
+		}}
+		result, err := m.ProfileClear(call, a, profileDefault, false)
+		requireOK(t, err)
+		if !result.Cleared || result.ClosedTabs != 1 || result.Partial {
+			t.Fatalf("Clear after the detached driver stopped = %+v", result)
+		}
+	})
+	t.Run("Should report a partial purge when no tabs were open", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		_, err := m.CreateProfile(ctx, a, CreateProfileRequest{ID: "qa", Name: "QA"})
+		requireOK(t, err)
+		desktop.purgeErr = errors.New("desktop unavailable")
+		result, err := m.ProfileClear(ctx, a, "qa", false)
+		detail, ok := errors.AsType[*Error](err)
+		if !ok || detail.ClearResult == nil || !detail.ClearResult.Partial || !result.Partial ||
+			result.ClosedTabs != 0 || result.Cleared || !errors.Is(err, desktop.purgeErr) {
+			t.Fatalf("Partial purge without open tabs = %+v, %v", result, err)
+		}
+	})
 	t.Run("Should preview the profile scope and report a partial purge", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
