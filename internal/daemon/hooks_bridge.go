@@ -91,7 +91,7 @@ func hookSessionContext(sess *session.Session) hookspkg.SessionContext {
 		return hookspkg.SessionContext{}
 	}
 
-	return hookSessionInfoContext(sess.Info())
+	return hookSessionInfoContext(sess.IdentityInfo())
 }
 
 func hookSessionInfoContext(info *session.Info) hookspkg.SessionContext {
