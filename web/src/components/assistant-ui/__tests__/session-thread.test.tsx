@@ -6793,6 +6793,11 @@ describe("SessionThread composer running semantics", () => {
     act(send);
     await waitFor(() => expect(screen.getAllByTestId("composer-attachment-tile")).toHaveLength(2));
     expect(composerText()).toBe(`Why is this cut?\n\n${url}`);
+
+    // The address of this page is the start of the address that the draft has.
+    const root = "http://localhost:3000/";
+    act(() => attachToSessionComposer(sessionId, undefined, { file: pngFile(), text: root }));
+    await waitFor(() => expect(composerText()).toBe(`Why is this cut?\n\n${url}\n\n${root}`));
   });
 
   it("Should add text selected on a page after the draft as a quote with its address", async () => {

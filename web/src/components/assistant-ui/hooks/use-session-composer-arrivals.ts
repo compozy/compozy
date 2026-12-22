@@ -7,42 +7,33 @@ import {
   sessionStore,
   takeSessionComposerArrivals,
 } from "@/systems/session";
-import { appendToComposerDraft } from "@/systems/session/lib/session-side";
 
-/** Takes the files and text that another window sent to this composer, after the operator's own draft. */
-export function useSessionComposerArrivals({
-  sessionId,
-  draftText,
-  ready,
-  isRestoring,
-  focus,
-}: {
-  sessionId: string;
-  draftText: string;
-  ready: boolean;
-  isRestoring: () => boolean;
-  focus: () => void;
-}) {
+/** Whole lines only: the address of a page can start with the address of another page. */
+function hasLines(draft: string, text: string): boolean {
+  return `\n${draft}\n`.includes(`\n${text}\n`);
+}
+
+/**
+ * Takes the files and text that another window sent to this composer. The composer itself adds the
+ * text after the operator's own draft. `ready` is false until that draft and its files are back.
+ */
+export function useSessionComposerArrivals(sessionId: string, ready: boolean) {
   const aui = useAui();
   const waiting = useSelector(
     sessionComposerArrivalsStore,
     state => state.context.arrivals[sessionId]
   );
   const take = useEffectEvent(() => {
-    if (isRestoring()) return;
     const arrivals = takeSessionComposerArrivals(sessionId);
     if (arrivals.length === 0) return;
-    let text = draftText;
-    for (const arrival of arrivals) {
+    const { text: draft } = aui.composer.getState();
+    const texts = new Set<string>();
+    for (const { file, text } of arrivals) {
       // The attachment tile shows an upload that fails or passes a limit.
-      if (arrival.file) void aui.composer.addAttachment(arrival.file);
-      if (!text.includes(arrival.text)) text = appendToComposerDraft(text, arrival.text);
+      if (file) void aui.composer.addAttachment(file);
+      if (!hasLines(draft, text)) texts.add(text);
     }
-    if (text !== draftText) {
-      sessionStore.trigger.composerDraftChanged({ sessionId, text });
-      aui.composer.setText(text);
-    }
-    focus();
+    sessionStore.trigger.composerTextAppended({ sessionId, text: [...texts].join("\n\n") });
   });
   useEffect(() => {
     if (waiting && ready) take();

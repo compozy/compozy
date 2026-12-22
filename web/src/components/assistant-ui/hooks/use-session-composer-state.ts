@@ -149,10 +149,13 @@ export function useSessionComposerState(daemonSessionId: string): SessionCompose
     return () => subscription.unsubscribe();
   }, []);
 
-  // A side chat reply sent to main lands after the operator's own draft, never over it (S6).
+  // A side chat reply sent to main, or page content from a Browser, lands after the operator's own
+  // draft, never over it (S6). An empty text only moves the focus.
   const onComposerTextAppended = useEffectEvent((event: { sessionId: string; text: string }) => {
     if (event.sessionId !== sessionId) return;
-    setComposerText(appendToComposerDraft(aui.composer.getState().text, event.text));
+    if (event.text) {
+      setComposerText(appendToComposerDraft(aui.composer.getState().text, event.text));
+    }
     composerInputHandleRef.current?.focus();
   });
   useEffect(() => {
@@ -222,14 +225,13 @@ export function useSessionComposerState(daemonSessionId: string): SessionCompose
     );
   }, [composerAttachments, restoringAttachments, sessionId, syncStore]);
 
-  useSessionComposerArrivals({
-    sessionId,
-    draftText,
-    // Before the draft and its files are back, an arrival would replace them.
-    ready: composerText === draftText && !restoringAttachments,
-    isRestoring: () => syncStore.getSnapshot().context.restoringAttachments,
-    focus: () => composerInputHandleRef.current?.focus(),
-  });
+  // Before the draft and its files are back, an arrival would replace them.
+  const attachmentsReady = useSelector(
+    syncStore,
+    ({ context }) =>
+      context.attachmentsMountedSessionId === sessionId && !context.restoringAttachments
+  );
+  useSessionComposerArrivals(sessionId, attachmentsReady && composerText === draftText);
 
   useAuiEvent("composer.send", () => {
     clearDraftForSession();

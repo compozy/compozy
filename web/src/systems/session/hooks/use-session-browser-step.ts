@@ -96,6 +96,39 @@ function useReturnPage(
   return { address, openAddress, reopen };
 }
 
+/** Whether the page of a step is closed. False until the whole list of open pages is known. */
+function useTabClosed(scope: BrowserScope, tabId: string, available: boolean) {
+  const leaving = useSelector(browserTabViewStore, state => state.context.closed);
+  // The session header owns the live refresh of this list. A transcript line only reads it.
+  const { data: closed = false } = useInfiniteQuery({
+    ...browserQueries.tabs(scope),
+    enabled: available && Boolean(scope.workspaceId),
+    refetchInterval: false,
+    staleTime: LIST_FRESH_MS,
+    select: ({ pages }) =>
+      !pages.at(-1)?.next_cursor &&
+      !pages.some(page =>
+        page.tabs?.some(tab => tab.tab_id === tabId && !browserTabHidden(leaving, scope, tab))
+      ),
+  });
+  return closed;
+}
+
+/** How a closed page can return. Null while the daemon has not answered, or when it cannot. */
+function useReturnKind(
+  scope: BrowserScope,
+  sessionId: string,
+  { tabId, address }: { tabId: string; address: string },
+  returnable: boolean
+): Exclude<BrowserStepLinkKind, "show"> | null {
+  const inSession = useReopenable(scope, sessionId, tabId, returnable);
+  // An agent can also use a page of the workspace Browser.
+  const inWorkspace = useReopenable(scope, "", tabId, returnable && inSession === false);
+  if (!returnable) return null;
+  if (inSession || inWorkspace) return "reopen";
+  return inWorkspace === false && address ? "address" : null;
+}
+
 export function useSessionBrowserStep(step: BrowserToolStep) {
   const runtime = useSessionRuntimeRenderContext();
   const allProfiles = Boolean(useProfileReadScopeParams().all_profiles);
@@ -108,28 +141,11 @@ export function useSessionBrowserStep(step: BrowserToolStep) {
   const openBrowser = useOpenSessionBrowser(scope, sessionId);
   const { address, openAddress, reopen } = useReturnPage(scope, sessionId, step, openBrowser);
   const available = Boolean(openBrowser) && !allProfiles;
-  const leaving = useSelector(browserTabViewStore, state => state.context.closed);
-  // The session header owns the live refresh of this list. A transcript line only reads it.
-  const { data: closed = false } = useInfiniteQuery({
-    ...browserQueries.tabs(scope),
-    enabled: available && Boolean(scope.workspaceId),
-    refetchInterval: false,
-    staleTime: LIST_FRESH_MS,
-    select: ({ pages }) =>
-      !pages.at(-1)?.next_cursor &&
-      !pages.some(page =>
-        page.tabs?.some(tab => tab.tab_id === step.tabId && !browserTabHidden(leaving, scope, tab))
-      ),
-  });
+  const closed = useTabClosed(scope, step.tabId, available);
   // A private page is gone with its tab, and an archived session has no Browser to return to.
   const returnable = available && closed && !step.ephemeral && !runtime?.sessionArchived;
-  const inSession = useReopenable(scope, sessionId, step.tabId, returnable);
-  // An agent can also use a page of the workspace Browser.
-  const inWorkspace = useReopenable(scope, "", step.tabId, returnable && inSession === false);
-  let link: BrowserStepLinkKind | null = null;
-  if (available && !closed) link = "show";
-  else if (returnable && (inSession || inWorkspace)) link = "reopen";
-  else if (returnable && inWorkspace === false && address) link = "address";
+  const back = useReturnKind(scope, sessionId, { tabId: step.tabId, address }, returnable);
+  const link: BrowserStepLinkKind | null = available && !closed ? "show" : back;
   return {
     scope,
     link,
