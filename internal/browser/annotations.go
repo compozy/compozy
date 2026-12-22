@@ -179,7 +179,7 @@ func (a *AnnotationEngine) expire(run *annotationRun, idle bool) {
 
 func (a *AnnotationEngine) check(actor Actor, id string, doc uint64) (*annotationRun, error) {
 	run := a.active
-	if run == nil || run.ID != id || run.actor != actor {
+	if run == nil || run.ID != id || !run.actor.sameIdentity(actor) {
 		return nil, denied()
 	}
 	if doc != run.DocumentGen || a.control.Observe().Epoch != run.epoch || !time.Now().Before(run.ExpiresAt) {
@@ -282,7 +282,7 @@ func (a *AnnotationEngine) Cancel(actor Actor, id string) error {
 	if a.active == nil {
 		return nil
 	}
-	if a.active.ID != id || a.active.actor != actor {
+	if a.active.ID != id || !a.active.actor.sameIdentity(actor) {
 		return denied()
 	}
 	return a.rollback(a.active)

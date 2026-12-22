@@ -15,15 +15,6 @@ type pageKey struct {
 
 func (t *liveTab) pageKey() pageKey { return pageKey{t.id, t.incarnation} }
 
-func (l *ProfileLease) tabIDsLocked() []string {
-	ids := make([]string, 0, len(l.tabs))
-	for key := range l.tabs {
-		ids = append(ids, key.id)
-	}
-	slices.Sort(ids)
-	return ids
-}
-
 type ProcessKey struct{ ProfileID, BrowserProfile string }
 
 // ProfileLeases owns one lease for each persistent browser profile.
@@ -41,6 +32,15 @@ type ProfileLease struct {
 	generation      uint64
 	runtime         RuntimeKind
 	tabs            map[pageKey]struct{}
+}
+
+func (l *ProfileLease) tabIDsLocked() []string {
+	ids := make([]string, 0, len(l.tabs))
+	for key := range l.tabs {
+		ids = append(ids, key.id)
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func (p *ProfileLeases) For(key ProcessKey, generation uint64) (*ProfileLease, error) {

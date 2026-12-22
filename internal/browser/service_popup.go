@@ -323,22 +323,18 @@ func (p *popupPage) resume(ctx context.Context) error {
 func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {
 	m := t.manager
 	view := t.snapshot()
-	origin := TabOrigin{CreatorKind: t.owner.Kind, Background: t.owner.Kind == ActorAgent}
-	if view.Origin != nil {
-		origin = *view.Origin
-	}
-	child := m.newLiveTab(t.owner, "brw_"+strings.ToLower(rand.Text()), OpenRequest{
+	actor, request := m.popupRequest(t, Actor{}, OpenRequest{
 		BrowserProfile: view.BrowserProfile, Runtime: RuntimeHeadless, URL: blankURL, Viewport: view.Viewport,
-		zoom: view.Zoom, colorScheme: view.ColorScheme, origin: origin,
-	})
-	child.info.OpenerTabID = t.id
+		zoom: view.Zoom, colorScheme: view.ColorScheme})
+	child := m.newLiveTab(actor, "brw_"+strings.ToLower(rand.Text()), request)
 	child.profileGeneration, child.createdAfter = t.profileGeneration, t.createdAfter
-	if _, err := m.reserve(child, false, false); err != nil {
+	if _, err := m.reserve(ctx, child, false, false); err != nil {
 		return err
 	}
 	defer func() {
 		if err != nil {
 			m.mu.Lock()
+			delete(m.pending, child.pageKey())
 			if m.tabs[child.id] == child {
 				delete(m.tabs, child.id)
 			}
@@ -366,19 +362,20 @@ func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {
 	if err := child.startWorkers(ctx, &m.cfg); err != nil {
 		return err
 	}
-	if err := m.persist(ctx, child, saveNewTab); err != nil {
+	if err := m.savePending(ctx, child, saveNewTab); err != nil {
 		return err
 	}
-	m.mu.Lock()
 	if m.closed || m.tabs[t.id] != t || (!t.ready && !t.opening) || m.removing[t.owner.WorkspaceID] != "" {
 		m.mu.Unlock()
 		if !child.profile.Ephemeral {
-			return errors.Join(denied(), m.markClosed(ctx, child.owner, child.id))
+			return errors.Join(denied(), m.closePending(ctx, child))
 		}
 		return denied()
 	}
 	child.opening = false
 	child.ready = true
+	result := child.viewLocked(ctx, actor)
 	m.mu.Unlock()
+	m.opened(ctx, actor, &result, false, false)
 	return nil
 }

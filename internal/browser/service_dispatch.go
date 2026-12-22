@@ -99,6 +99,22 @@ func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byt
 	if m.liveConfig().Disabled {
 		return nil, browserDisabled()
 	}
+	if a.Kind == ActorAgent && id != "" && validActor(a) {
+		if err := m.authorize(ctx, a); err != nil {
+			return nil, err
+		}
+		if needsPage(op) {
+			m.mu.Lock()
+			saved := m.dormant[id].listed(a)
+			m.mu.Unlock()
+			if saved {
+				if _, err := m.Get(ctx, a, id); err != nil {
+					return nil, err
+				}
+			}
+		}
+		defer m.trackUse(a, id, op, raw)()
+	}
 	switch op {
 	case opOpen,
 		opClose,
@@ -409,6 +425,14 @@ func ProfileOperation(op string) bool {
 		opVaultDelete,
 		opRecentVisits,
 		opImportSources:
+		return true
+	}
+	return false
+}
+
+func needsPage(op string) bool {
+	switch op {
+	case opGet, opNavigate, opSnapshot, opAct, opWait, opEvaluate, opLogs, opSaveScreenshot, opRequestLogin, opControl:
 		return true
 	}
 	return false
