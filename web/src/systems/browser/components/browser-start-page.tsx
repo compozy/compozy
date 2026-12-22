@@ -164,7 +164,7 @@ function PendingSignIns(props: StartProps) {
                     { locale }
                   )}
                 </ListingRow.Title>
-                <ListingRow.Description>
+                <ListingRow.Description className="whitespace-normal">
                   {tab.deadline
                     ? m.browser_host_expires_time(
                         {
@@ -273,25 +273,28 @@ function StartResults(props: StartProps & { first: boolean }) {
           <AlertTitle>{m.browser_tab_limit_reached_close_a_tab_to_open({}, { locale })}</AlertTitle>
         </Alert>
       )}
-      {failures > 0 && (
-        <Alert variant="warning">
-          <AlertTitle>
-            {failures === 1
-              ? m.browser_could_not_close_the_tab({}, { locale })
-              : m.browser_could_not_close_count_tabs({ count: failures }, { locale })}
-          </AlertTitle>
-          <Button
-            className="justify-self-start"
-            size="sm"
-            variant="secondary"
-            disabled={props.closing}
-            onClick={props.onRetryClose}
-          >
-            {m.browser_retry({}, { locale })}
-          </Button>
-        </Alert>
+      {props.tabs.length > 0 && (
+        <BrowserStartTabs {...props}>
+          {failures > 0 && (
+            <Alert variant="warning">
+              <AlertTitle>
+                {failures === 1
+                  ? m.browser_could_not_close_the_tab({}, { locale })
+                  : m.browser_could_not_close_count_tabs({ count: failures }, { locale })}
+              </AlertTitle>
+              <Button
+                className="justify-self-start"
+                size="sm"
+                variant="secondary"
+                disabled={props.closing}
+                onClick={props.onRetryClose}
+              >
+                {m.browser_retry({}, { locale })}
+              </Button>
+            </Alert>
+          )}
+        </BrowserStartTabs>
       )}
-      {props.tabs.length > 0 && <BrowserStartTabs {...props} />}
       {blank && props.servers.length + props.recent.length === 0 && (
         <p className="text-center text-small-body text-muted-foreground">
           {m.browser_open_a_page_or_let_an_agent_open({}, { locale })}

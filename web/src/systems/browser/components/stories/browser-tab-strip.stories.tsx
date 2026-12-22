@@ -43,7 +43,7 @@ export const CloseFails: Story = {
   play: async ({ canvasElement }) => {
     const strip = within(canvasElement);
     const name = /^Order confirmed/;
-    strip.getByRole("tab", { name }).focus();
+    (await strip.findByRole("tab", { name })).focus();
     await userEvent.keyboard("{Delete}");
     await expect(strip.queryByRole("tab", { name })).toBeNull();
     await waitFor(() => expect(strip.getByRole("tab", { name })).toBeVisible(), { timeout: 2000 });
@@ -55,11 +55,11 @@ export const Drag: Story = {
   args: { fixture: browserTabsFixture("groups") },
   play: async ({ canvasElement }) => {
     const strip = within(canvasElement);
-    const from = strip.getByRole("tab", { name: /^Order confirmed/ }).getBoundingClientRect();
+    const tab = await strip.findByRole("tab", { name: /^Order confirmed/ });
+    const from = tab.getBoundingClientRect();
     const to = strip.getByRole("tab", { name: /^Style the Payment/ }).getBoundingClientRect();
     const y = from.top + from.height / 2;
     const pointer = { pointerId: 1, pointerType: "mouse", button: 0, buttons: 1, clientY: y };
-    const tab = strip.getByRole("tab", { name: /^Order confirmed/ });
     await fireEvent.pointerDown(tab, { ...pointer, clientX: from.left + 40 });
     await fireEvent.pointerMove(tab, { ...pointer, clientX: to.left + 8 });
     await waitFor(() =>

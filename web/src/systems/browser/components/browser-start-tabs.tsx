@@ -52,8 +52,12 @@ interface Actions {
   closing?: boolean;
 }
 
-/** The tabs of this Browser, in the groups of the strip. A close acts at once. */
-export function BrowserStartTabs({ tabs, ...actions }: Actions & { tabs: StartTab[] }) {
+/** The tabs of this Browser, in the groups of the strip. A close acts at once. `children` reports its result. */
+export function BrowserStartTabs({
+  tabs,
+  children,
+  ...actions
+}: Actions & { tabs: StartTab[]; children?: React.ReactNode }) {
   const locale = useLocale();
 
   const { order, lists } = browserTabLayout(tabs, locale);
@@ -87,6 +91,7 @@ export function BrowserStartTabs({ tabs, ...actions }: Actions & { tabs: StartTa
           </Button>
         </div>
       )}
+      {children}
       {tabs.length > VIRTUAL_FROM ? (
         <VirtualSections {...actions} sections={lists} />
       ) : (
@@ -221,27 +226,30 @@ function TabRow({ tab, onOpenTab, onJournal, onClose, closing }: Actions & { tab
               .join(" · ")}
           </ListingRow.Description>
         </ListingRow.Main>
-        <ListingRow.Trail className="relative flex items-center gap-2">
-          {mark && <BrowserTabMarkGlyph mark={mark} label={browserMarkText(mark, locale)} />}
-          {tab.canClose && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    className="opacity-0 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 [@media(hover:none)]:opacity-100"
-                    aria-label={m.browser_close_tab({}, { locale })}
-                    disabled={closing}
-                    onClick={close}
-                  >
-                    <X />
-                  </Button>
-                }
-              />
-              <TooltipContent>{m.browser_close_tab({}, { locale })}</TooltipContent>
-            </Tooltip>
-          )}
+        <ListingRow.Trail className="relative">
+          {/* One child: a narrow row moves two or more to a second line, and this row has a fixed height. */}
+          <span className="flex items-center gap-2">
+            {mark && <BrowserTabMarkGlyph mark={mark} label={browserMarkText(mark, locale)} />}
+            {tab.canClose && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      className="opacity-0 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 [@media(hover:none)]:opacity-100"
+                      aria-label={m.browser_close_tab({}, { locale })}
+                      disabled={closing}
+                      onClick={close}
+                    >
+                      <X />
+                    </Button>
+                  }
+                />
+                <TooltipContent>{m.browser_close_tab({}, { locale })}</TooltipContent>
+              </Tooltip>
+            )}
+          </span>
         </ListingRow.Trail>
       </ContextMenuTrigger>
       <ContextMenuContent>
