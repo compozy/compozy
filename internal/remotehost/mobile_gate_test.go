@@ -111,7 +111,7 @@ func TestAdmitMobile(t *testing.T) {
 		}
 	})
 
-	t.Run("Should limit the query of a management operation", func(t *testing.T) {
+	t.Run("Should limit the query of a management or mutating operation", func(t *testing.T) {
 		t.Parallel()
 		// UT-011. Another profile, another commit, and a revealed secret stay on the computer.
 		for _, tc := range []struct {
@@ -123,6 +123,12 @@ func TestAdmitMobile(t *testing.T) {
 			{http.MethodGet, session + "/changes", "scope=session&base=main", "base"},
 			{http.MethodGet, session + "/changes/patches", "revision=r&path=a&reveal=true", "reveal"},
 			{http.MethodGet, "/api/mobile/runtime-options", "workspace_id=ws_1", "workspace_id"},
+			{http.MethodPost, "/api/sessions", "profile=work", "profile"},
+			{http.MethodPost, session + "/prompt", "profile=work", "profile"},
+			{http.MethodPost, session + "/stop", "profile=work", "profile"},
+			{http.MethodPost, session + "/mark-seen", "all_profiles=true", "all_profiles"},
+			{http.MethodPost, session + "/attachments", "profile=work", "profile"},
+			{http.MethodPost, "/api/notifications/attention/acknowledge", "receipt_profile=work", "receipt_profile"},
 		} {
 			query, err := url.ParseQuery(tc.query)
 			if err != nil {
@@ -137,7 +143,7 @@ func TestAdmitMobile(t *testing.T) {
 		}
 	})
 
-	t.Run("Should keep the query of the operations before the management set", func(t *testing.T) {
+	t.Run("Should keep the query of the reads before the management set", func(t *testing.T) {
 		t.Parallel()
 		// UT-011. The picker reads the agents of one workspace.
 		query := url.Values{"workspace_id": {"ws_1"}}

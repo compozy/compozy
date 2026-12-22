@@ -90,7 +90,7 @@ func (h *BaseHandlers) ListWorkspaces(c *gin.Context) {
 
 // GetWorkspace returns one resolved workspace with related sessions, agents, and skills.
 func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
-	registrationOnly, err := parseBoolQuery(c, "registration_only")
+	registrationOnly, err := workspaceRegistrationOnly(c)
 	if err != nil {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
