@@ -543,6 +543,10 @@ func TestStreamInput(t *testing.T) {
 		}
 		press("id-once", cdpRawKeyDown, true)
 		press("id-once", cdpRawKeyDown, false)
+		login := LoginReceipt{LoginRequestRecord: LoginRequestRecord{ID: "sign-in"}, Requester: s.viewer.actor}
+		requireOK(t, s.tab.pinLogin(ctx, login))
+		press("id-login", cdpRawKeyDown, true)
+		requireOK(t, s.tab.finishLogin(ctx, login.ID))
 		unavailable = true
 		press("id-observer", cdpRawKeyDown, false)
 		unavailable = false

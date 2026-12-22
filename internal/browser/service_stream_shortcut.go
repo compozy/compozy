@@ -25,7 +25,7 @@ const armShortcutScript = `(({code, modifiers}) => {
   const controller = new AbortController();
   const options = {capture:true, signal:controller.signal};
   const address = location.href;
-  let event;
+  let event, formatting = false;
   function dispose() {
     controller.abort();
     clearTimeout(timer);
@@ -36,11 +36,18 @@ const armShortcutScript = `(({code, modifiers}) => {
   globalThis.navigation?.addEventListener("navigate", dispose, options);
   addEventListener("keydown", e => {
     const mask = +e.altKey + 2*e.ctrlKey + 4*e.metaKey + 8*e.shiftKey;
-    if (!event && e.isTrusted && !e.repeat && e.code === code && mask === modifiers) event = e;
+    if (event || !e.isTrusted || e.repeat || e.code !== code || mask !== modifiers) return;
+    event = e;
+    // Native rich-text formatting does not call preventDefault. Capture the
+    // editing target now, before a page handler can change the focus.
+    const target = e.composedPath()[0];
+    formatting = (mask === 2 || mask === 4) && ["KeyB","KeyI","KeyU"].includes(code) &&
+      target instanceof HTMLElement && target.isContentEditable &&
+      !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement);
   }, options);
   globalThis.compozyShortcut = {dispose, read() {
     dispose();
-    return event && location.href === address ? event.defaultPrevented : null;
+    return event && location.href === address ? event.defaultPrevented || formatting : null;
   }};
   return true;
 })`
@@ -83,7 +90,7 @@ func (s *Stream) armShortcut(ctx context.Context, g *pageCause, msg *streamInput
 	t := s.tab
 	t.mu.Lock()
 	main := t.media.mainFrameID
-	allowed := t.info.Runtime == RuntimeHeadless && t.info.PendingDialog == nil && !t.info.VaultTainted
+	allowed := t.info.Runtime == RuntimeHeadless && t.info.PendingDialog == nil
 	t.mu.Unlock()
 	if !allowed || main == "" {
 		return inputFrame{}, false
@@ -110,14 +117,13 @@ func (s *Stream) consumeShortcut(g *pageCause, epoch uint64) bool {
 	c := v.hub.control
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.control != c || t.info.PendingDialog != nil || t.info.VaultTainted || t.media.life == nil ||
-		t.media.life.Err() != nil {
+	if t.control != c || t.info.PendingDialog != nil || t.media.life == nil || t.media.life.Err() != nil {
 		return false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state.Epoch != epoch || c.state.Draining || !c.owns(v.actor) || c.page.client != g.client ||
-		c.page.gestures.operator != g || g.viewer != v || c.state.LoginReqID != "" {
+		c.page.gestures.operator != g || g.viewer != v {
 		return false
 	}
 	cause := c.effectLocked(effectShortcut, nil)
