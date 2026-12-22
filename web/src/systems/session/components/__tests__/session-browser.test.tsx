@@ -271,6 +271,12 @@ describe("Session Browser controls", () => {
       "5",
       "attention",
     ],
+    [
+      "dialog",
+      "Browser, 5 tabs, A tab needs you to answer a dialog, A tab needs you to choose a file, Accessibility pass is browsing",
+      "5",
+      "attention",
+    ],
     ["sound", "Browser, 5 tabs, A tab plays sound", "5", "sound"],
     ["many", "Browser, 117 tabs", "99+", null],
     ["unavailable", "Browser, Tabs could not load", "–", null],
@@ -329,6 +335,20 @@ describe("Session Browser controls", () => {
     expect(
       await screen.findByRole("button", { name: `Browser, 2 tabs, ${waiting}`, pressed: true })
     ).toBeVisible();
+  });
+
+  it("shows that a subagent's page waits on a dialog", async () => {
+    const waiting = {
+      ...tab,
+      control: { ...tab.control, owner: "agent:sess-reviewer", login_req_id: undefined },
+      pending_dialog: { type: "alert", message: "Saved", default_prompt: "" },
+    };
+    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([waiting]));
+    vi.spyOn(browserApi, "pendingLogins").mockResolvedValue(pendingLoginsFixture());
+    vi.spyOn(browserApi, "servers").mockResolvedValue({ servers: [] });
+    renderInShell(<SessionBrowserActions {...props} windowId="main" />);
+    const name = "Browser, 1 tab, A tab needs you to answer a dialog";
+    expect(await screen.findByRole("button", { name })).toBeVisible();
   });
 
   it("shows no number for a computer that cannot name the Browser of a tab", async () => {

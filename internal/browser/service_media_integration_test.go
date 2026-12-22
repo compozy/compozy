@@ -175,6 +175,55 @@ func TestBrowserMediaChromium(t *testing.T) {
 		_, err = m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: "document.activeElement.value"})
 		requireCode(t, err, ErrorCodeTabTaintedEvaluateDenied)
 	})
+	t.Run("Should copy only the focused frame selection without taking agent control", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumServiceWithSiteIsolation(t, true)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/" {
+				fmt.Fprintf(w, `<!doctype html><iframe src="/local"></iframe><iframe src="http://%s/remote"></iframe>`,
+					strings.Replace(req.Host, "127.0.0.1", "localhost", 1))
+				return
+			}
+			name := "local"
+			if req.URL.Path == "/remote" {
+				name = "remote"
+			}
+			fmt.Fprintf(w, `<!doctype html><button onclick="document.querySelector('input').select()">%s</button>
+				<input value="%s field value">`, name, name)
+		}))
+		defer site.Close()
+		ctx := t.Context()
+		tab, err := m.Open(ctx, agent, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		_, err = m.Wait(ctx, agent, tab.TabID, WaitRequest{Selector: "iframe", NetworkIdle: true})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+		binding := AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, human, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, human, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(ctx)) }()
+		requireOK(
+			t,
+			stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":true}`)),
+		)
+		for _, name := range []string{"local", "remote"} {
+			snap, err := m.Snapshot(ctx, agent, tab.TabID, SnapshotRequest{})
+			requireOK(t, err)
+			ref := formRef(t, snap, `button "`+name+`"`)
+			_, err = m.Act(ctx, agent, tab.TabID, ActRequest{Action: actionClick, Ref: ref})
+			requireOK(t, err)
+			before := stream.tab.control.Observe()
+			text := name + " field value"
+			requirePassiveCopy(t, stream, text)
+			stream.tab.values.Register(text)
+			requirePassiveCopy(t, stream, "")
+			if stream.tab.control.Observe() != before || before.Owner != agent.OwnerKey() {
+				t.Fatalf("Copy changed control in the %s frame.", name)
+			}
+		}
+	})
 	t.Run("Should show only an uncanceled trusted page menu without taking agent control", func(t *testing.T) {
 		t.Parallel()
 		m, agent, _ := chromiumService(t)
@@ -1330,6 +1379,25 @@ func TestBrowserMediaChromium(t *testing.T) {
 			t.Fatalf("retained = %d, last = %q", len(rows), data)
 		}
 	})
+}
+
+func requirePassiveCopy(t *testing.T, stream *Stream, want string) {
+	t.Helper()
+	requireOK(t, stream.Handle(t.Context(), []byte(`{"type":"passive_action","action":"copy"}`)))
+	messages, err := stream.window.Flush(time.Now())
+	requireOK(t, err)
+	for _, msg := range messages {
+		var event struct{ Type, Text string }
+		if !msg.Binary && json.Unmarshal(msg.Data, &event) == nil && event.Type == clipboardEvent {
+			if want == "" || event.Text != want {
+				t.Fatal("Copy sent an unexpected selection.")
+			}
+			want = ""
+		}
+	}
+	if want != "" {
+		t.Fatal("Copy did not send the selection.")
+	}
 }
 
 // The viewport starts 20 CSS pixels inside the fixture on both axes.

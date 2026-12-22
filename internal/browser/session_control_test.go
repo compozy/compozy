@@ -289,8 +289,13 @@ func TestSessionControl(t *testing.T) {
 					return mockPage{
 						PageDriver: page,
 						call: func(ctx context.Context, sid string, epoch uint64, method string, in, out any) error {
-							if method == cdpEvaluate && in.(map[string]any)[fieldExpression] == selectedText {
-								return json.Unmarshal([]byte(`{"result":{"value":"text"}}`), out)
+							if method == cdpEvaluate {
+								switch in.(map[string]any)[fieldExpression] {
+								case focusedChildFrame:
+									return json.Unmarshal([]byte(`{"result":{"subtype":"null"}}`), out)
+								case selectedText:
+									return json.Unmarshal([]byte(`{"result":{"value":"text"}}`), out)
+								}
 							}
 							return page.Call(ctx, sid, epoch, method, in, out)
 						},
@@ -759,6 +764,34 @@ func TestSessionControl(t *testing.T) {
 				requireOK(t, c.Recover(t.Context(), fenceDriver{generation: 3}))
 			}
 		})
+	})
+	t.Run("Should release app, extension and system control after the last mutation becomes idle", func(t *testing.T) {
+		t.Parallel()
+		for _, owner := range []Actor{
+			{Kind: ActorApp, ID: "viewer", AppAllowed: true},
+			{Kind: ActorExtension, ID: "docs"},
+			{Kind: ActorSystem, ID: daemonID},
+		} {
+			t.Run(string(owner.Kind), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					c := NewSessionControl(fenceDriver{})
+					defer c.Close()
+					requireOK(t, c.Mutate(t.Context(), owner, func(context.Context, uint64) error {
+						time.Sleep(AgentIdleTimeout)
+						return nil
+					}))
+					time.Sleep(AgentIdleTimeout - time.Second)
+					if c.Observe().Owner != owner.OwnerKey() || !c.busyForSleep() {
+						t.Fatal(c.Observe())
+					}
+					time.Sleep(time.Second)
+					synctest.Wait()
+					if c.Observe().Owner != Unclaimed || c.busyForSleep() {
+						t.Fatal(c.Observe())
+					}
+				})
+			})
+		}
 	})
 	t.Run("Should release only the active agent run on settle stop or idle", func(t *testing.T) {
 		t.Parallel()

@@ -31,6 +31,7 @@ type process struct {
 	client  *cdp.Client
 	cmd     *exec.Cmd
 	done    <-chan error
+	exited  <-chan struct{}
 	temp    string
 	refs    int
 	idle    time.Time
@@ -95,7 +96,17 @@ func startPipe(cmd *exec.Cmd) (*process, error) {
 		}
 		return nil, err
 	}
-	return &process{client: cdp.New(parent), cmd: cmd, done: done}, nil
+	// CDP can disconnect before Chromium releases its profile. Share the exit
+	// signal with the leases and preserve the wait result for process.stop.
+	exited := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		err := <-done
+		close(exited)
+		result <- err
+		close(result)
+	}()
+	return &process{client: cdp.New(parent), cmd: cmd, done: result, exited: exited}, nil
 }
 
 func (cfg Config) launch(ctx context.Context, path, dir string, disableSandbox bool) (*process, error) {

@@ -579,6 +579,46 @@ func TestBrowserService(t *testing.T) {
 			t.Fatal(woke)
 		}
 	})
+	t.Run("Should preserve a pin set while a wake evicts another page", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, op, _, _ := runtimeService(t)
+		m.cfg.WorkspaceTabs = 1
+		saved, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, op, saved.TabID))
+		driver := newSleepDriver()
+		release := sync.OnceFunc(func() { close(driver.release) })
+		defer release()
+		launch := m.cfg.OpenPage
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return driver, nil }
+		_, err = m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		m.cfg.OpenPage = launch
+		var woke TabSnapshot
+		result := make(chan error, 1)
+		go func() {
+			var wakeErr error
+			woke, wakeErr = m.Get(ctx, op, saved.TabID)
+			result <- wakeErr
+		}()
+		select {
+		case <-driver.started:
+		case err := <-result:
+			t.Fatalf("Wake returned before eviction: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		pinned := true
+		change, err := m.UpdateTab(ctx, op, saved.TabID, UpdateTabRequest{Pinned: &pinned})
+		requireOK(t, err)
+		release()
+		requireOK(t, <-result)
+		if !change.Pinned || !woke.Pinned || woke.State != tabReady {
+			t.Fatalf("Pin during eviction = %v, after wake = %v (%s)", change.Pinned, woke.Pinned, woke.State)
+		}
+	})
 	for _, outcome := range []string{"close", "cancel", "stop error", "success"} {
 		t.Run("Should hold the slot during a slow unload with "+outcome, func(t *testing.T) {
 			t.Parallel()
@@ -1261,6 +1301,32 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		if page.Total != 151 || page.Awake != 1 {
 			t.Fatal(page.Total, page.Awake)
+		}
+	})
+	t.Run("Should exclude workspace tabs from lists for unknown and foreign sessions", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		dir := browserHomes(a)
+		dir.facts["foreign"] = SessionFact{}
+		m.cfg.Sessions = dir
+		tab, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		for _, closed := range []bool{false, true} {
+			if closed {
+				requireOK(t, m.Close(ctx, op, tab.TabID))
+			}
+			for _, id := range []string{"foreign", "unknown", ""} {
+				page, err := m.List(ctx, op, ListRequest{SessionID: &id, Closed: closed})
+				requireOK(t, err)
+				if id == "" {
+					if page.Total != 1 || len(page.Tabs) != 1 || page.Tabs[0].TabID != tab.TabID {
+						t.Fatal(page)
+					}
+				} else if page.Total != 0 || page.Tabs == nil || len(page.Tabs) != 0 || page.NextCursor != "" {
+					t.Fatalf("List for %q (closed %t) = %+v", id, closed, page)
+				}
+			}
 		}
 	})
 	t.Run("Should report a missing tab when an update loses its stored row", func(t *testing.T) {
@@ -2019,6 +2085,36 @@ func TestBrowserService(t *testing.T) {
 		for _, id := range []string{"tab-1", "tab-2"} {
 			_, err = catalog.selectTab(agent, id, nil)
 			requireOK(t, err)
+		}
+	})
+	t.Run("Should never follow a new parent during a bulk close", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		dir := browserHomes(a)
+		m.cfg.Sessions = dir
+		root, next := "root", "next"
+		_, err := m.Open(ctx, op, OpenRequest{SessionID: &root})
+		requireOK(t, err)
+		_, err = m.Open(ctx, op, OpenRequest{SessionID: &next})
+		requireOK(t, err)
+		dir.beforeReturn = func() {
+			dir.beforeReturn = nil
+			dir.homes[root] = next
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+		}
+		req := BulkCloseRequest{SessionID: &root}
+		result, err := m.BulkClose(ctx, op, req)
+		requireOK(t, err)
+		if len(result.Closed) != 0 {
+			t.Fatal(result)
+		}
+		_, err = m.BulkClose(ctx, op, req)
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		page, err := m.List(ctx, op, ListRequest{SessionID: &next})
+		requireOK(t, err)
+		if page.Total != 2 {
+			t.Fatal(page)
 		}
 	})
 	t.Run("Should limit app close and reopen to tabs that the token created", func(t *testing.T) {
