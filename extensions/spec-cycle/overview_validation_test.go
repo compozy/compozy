@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,33 +17,58 @@ func TestOverviewValidation(t *testing.T) {
 	t.Parallel()
 	t.Run("Should validate aliased limits lanes and events as their targets", func(t *testing.T) {
 		t.Parallel()
+		const (
+			outside = "Keep value between min and max"
+			mapping = "Use a mapping for each limit"
+			missing = "Set at for each timeline event"
+			lane    = "Use a mapping for each timeline lane"
+			merged  = "Write each field. Merge keys are not supported"
+		)
 		for _, tc := range []struct {
 			name, kind, body string
-			valid            bool
+			want             []OverviewProblem
 		}{
-			{"Should accept a repeated limit", "limits", "- &limit {value: 5, min: 0, max: 10}\n- *limit", true},
+			{name: "Should accept a repeated limit", kind: "limits", body: "- &limit {value: 5, min: 0, max: 10}\n- *limit"},
 			{
-				"Should reject a repeated limit out of range", "limits",
-				"- &limit {value: 11, min: 0, max: 10}\n- *limit", false,
+				name: "Should reject a repeated limit out of range", kind: "limits",
+				body: "- &limit {value: 11, min: 0, max: 10}\n- *limit", want: []OverviewProblem{{1, outside}, {1, outside}},
 			},
-			{"Should reject a null limit", "limits", "- &limit null\n- *limit", false},
-			{"Should reject a scalar limit", "limits", "- &limit scalar\n- *limit", false},
 			{
-				"Should accept a repeated lane and events", "timeline",
-				"- &lane {events: &events [{at: 1}]}\n- *lane\n- {events: *events}", true,
+				name: "Should reject a null limit", kind: "limits", body: "- &limit null\n- *limit",
+				want: []OverviewProblem{{1, mapping}, {1, mapping}},
 			},
-			{"Should accept a repeated event", "timeline", "- events: [&event {at: 1}, *event]", true},
-			{"Should reject an event without at", "timeline", "- events: [&event {text: Missing}, *event]", false},
-			{"Should reject a null lane", "timeline", "- &lane null\n- *lane", false},
-			{"Should reject a scalar event", "timeline", "- events: [&event scalar, *event]", false},
-			{"Should reject a merged limit", "limits", "- &limit {value: 5}\n- {<<: *limit, value: 6}", false},
+			{
+				name: "Should reject a scalar limit", kind: "limits", body: "- &limit scalar\n- *limit",
+				want: []OverviewProblem{{1, mapping}, {1, mapping}},
+			},
+			{
+				name: "Should accept a repeated lane and events", kind: "timeline",
+				body: "- &lane {events: &events [{at: 1}]}\n- *lane\n- {events: *events}",
+			},
+			{name: "Should accept a repeated event", kind: "timeline", body: "- events: [&event {at: 1}, *event]"},
+			{
+				name: "Should reject an event without at", kind: "timeline",
+				body: "- events: [&event {text: Missing}, *event]", want: []OverviewProblem{{1, missing}, {1, missing}},
+			},
+			{
+				name: "Should reject a null lane", kind: "timeline", body: "- &lane null\n- *lane",
+				want: []OverviewProblem{{1, lane}, {1, lane}},
+			},
+			{
+				name: "Should reject a scalar event", kind: "timeline", body: "- events: [&event scalar, *event]",
+				want: []OverviewProblem{{1, missing}, {1, missing}},
+			},
+			{
+				name: "Should reject a merged limit", kind: "limits",
+				body: "- &limit {value: 5}\n- {<<: *limit, value: 6}", want: []OverviewProblem{{2, merged}},
+			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				problems := &OverviewValidationError{}
 				validateOverviewValues(tc.body, 1, problems)
 				validateOverviewComponent(tc.kind, tc.body, 1, problems)
-				if (len(problems.Problems) == 0) != tc.valid {
-					t.Fatalf("%s: %v", tc.body, problems)
+				if !slices.Equal(problems.Problems, tc.want) {
+					t.Fatalf("problems = %v, want %v", problems.Problems, tc.want)
 				}
 			})
 		}
@@ -118,11 +144,13 @@ func TestOverviewValidation(t *testing.T) {
 			{"`&amp;` limits", "&amp; limits", "amp-limits"},
 			{`Costs \&amp; limits`, "Costs &amp; limits", "costs-amp-limits"},
 		} {
-			adr := readOverviewADR("adrs/ADR-001.md", "# "+tc.source+"\n")
-			anchors := overviewAnchors([]byte("# " + tc.source + "\n"))
-			if adr.Title != tc.title || len(anchors) != 1 || anchors[0] != tc.anchor {
-				t.Fatalf("source %q: title %q, anchors %v", tc.source, adr.Title, anchors)
-			}
+			t.Run("Should decode "+tc.source, func(t *testing.T) {
+				adr := readOverviewADR("adrs/ADR-001.md", "# "+tc.source+"\n")
+				anchors := overviewAnchors([]byte("# " + tc.source + "\n"))
+				if adr.Title != tc.title || len(anchors) != 1 || anchors[0] != tc.anchor {
+					t.Fatalf("source %q: title %q, anchors %v", tc.source, adr.Title, anchors)
+				}
+			})
 		}
 	})
 	t.Run("Should report malformed timeline events and limits at their lines", func(t *testing.T) {

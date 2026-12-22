@@ -91,30 +91,47 @@ func overviewTestCount(ids map[string]bool) overview.TestCount {
 	return count
 }
 
+// overviewADRNames lists the ADR files and reports whether all users can traverse their directory.
+func overviewADRNames(dir string) ([]string, bool, error) {
+	path := filepath.Join(dir, "adrs")
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, true, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	// A link can lead outside the workspace, so its entries must not be listed.
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return nil, false, fileutil.ErrSymlink
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil, false, err
+	}
+	var names []string
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
+			names = append(names, filepath.Join("adrs", entry.Name()))
+		}
+	}
+	return names, info.Mode().Perm()&0o011 == 0o011, nil
+}
+
 func overviewDocuments(ctx context.Context, dir string) (map[string][]byte, os.FileMode, error) {
 	mode := os.FileMode(0o644)
 	if err := ctx.Err(); err != nil {
 		return nil, mode, fmt.Errorf("read source documents: %w", err)
 	}
 	names := []string{"_spec.md", "_user_stories.md", "_tests.md", "_slices.md", "_dx.md", "_uiux.md"}
-	adrs, err := os.ReadDir(filepath.Join(dir, "adrs"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	adrs, traversable, err := overviewADRNames(dir)
+	if err != nil {
 		return nil, mode, fmt.Errorf("list ADR documents: %w", err)
 	}
-	if err == nil {
-		info, statErr := os.Stat(filepath.Join(dir, "adrs"))
-		if statErr != nil {
-			return nil, mode, fmt.Errorf("read ADR directory permissions: %w", statErr)
-		}
-		if info.Mode().Perm()&0o011 != 0o011 {
-			mode = 0o600
-		}
+	if !traversable {
+		mode = 0o600
 	}
-	for _, entry := range adrs {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
-			names = append(names, filepath.Join("adrs", entry.Name()))
-		}
-	}
+	names = append(names, adrs...)
 	docs := make(map[string][]byte)
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {

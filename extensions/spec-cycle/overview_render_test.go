@@ -104,41 +104,43 @@ func TestOverviewGeneration(t *testing.T) {
 			"adrs/ADR-001.md", "adrs",
 		} {
 			t.Run("Should restrict publication using "+restricted, func(t *testing.T) {
-				dir := overviewFixture(t)
-				openOverviewSources(t, dir)
 				openMode, closedMode := os.FileMode(0o644), os.FileMode(0o640)
 				if restricted == "adrs" {
 					openMode, closedMode = 0o755, 0o750
 				}
-				for _, step := range []struct {
-					name               string
-					sourceMode, expect os.FileMode
-					first              bool
+				for _, tc := range []struct {
+					name                  string
+					prior, source, expect os.FileMode
 				}{
-					{name: "Should publish an open page", sourceMode: openMode, expect: 0o644},
-					{name: "Should restrict the replacement", sourceMode: closedMode, expect: 0o600},
-					{name: "Should keep an existing restriction", sourceMode: openMode, expect: 0o600},
-					{name: "Should restrict a first page", sourceMode: closedMode, expect: 0o600, first: true},
+					{name: "Should open a first page", source: openMode, expect: 0o644},
+					{name: "Should restrict a first page", source: closedMode, expect: 0o600},
+					{name: "Should restrict the replacement", prior: 0o644, source: closedMode, expect: 0o600},
+					{name: "Should keep a page restriction", prior: 0o600, source: openMode, expect: 0o600},
 				} {
-					t.Run(step.name, func(t *testing.T) {
-						if step.first {
-							if err := os.Remove(filepath.Join(dir, "_overview.html")); err != nil {
+					t.Run(tc.name, func(t *testing.T) {
+						dir := overviewFixture(t)
+						openOverviewSources(t, dir)
+						page := filepath.Join(dir, "_overview.html")
+						if tc.prior != 0 {
+							if _, err := RenderOverview(t.Context(), dir, dir, false); err != nil {
+								t.Fatal(err)
+							}
+							if err := os.Chmod(page, tc.prior); err != nil {
 								t.Fatal(err)
 							}
 						}
-						if err := os.Chmod(filepath.Join(dir, restricted), step.sourceMode); err != nil {
+						if err := os.Chmod(filepath.Join(dir, restricted), tc.source); err != nil {
 							t.Fatal(err)
 						}
-						result, err := RenderOverview(t.Context(), dir, dir, false)
+						if _, err := RenderOverview(t.Context(), dir, dir, false); err != nil {
+							t.Fatal(err)
+						}
+						info, err := os.Stat(page)
 						if err != nil {
 							t.Fatal(err)
 						}
-						info, err := os.Stat(result.Path)
-						if err != nil {
-							t.Fatal(err)
-						}
-						if runtime.GOOS != "windows" && info.Mode().Perm() != step.expect {
-							t.Fatalf("mode = %o, want %o", info.Mode().Perm(), step.expect)
+						if runtime.GOOS != "windows" && info.Mode().Perm() != tc.expect {
+							t.Fatalf("mode = %o, want %o", info.Mode().Perm(), tc.expect)
 						}
 					})
 				}
@@ -379,6 +381,17 @@ func TestOverviewGeneration(t *testing.T) {
 		}
 		if _, err := RenderOverview(context.Background(), dir, dir, false); !errors.Is(err, fileutil.ErrSymlink) {
 			t.Fatalf("source symlink error = %v", err)
+		}
+		linkedDir := overviewFixture(t)
+		if err := os.RemoveAll(filepath.Join(linkedDir, "adrs")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(dir, "adrs"), filepath.Join(linkedDir, "adrs")); err != nil {
+			t.Fatal(err)
+		}
+		_, err := RenderOverview(t.Context(), linkedDir, linkedDir, false)
+		if !errors.Is(err, fileutil.ErrSymlink) || strings.Contains(err.Error(), "ADR-001") {
+			t.Fatalf("ADR directory symlink error = %v", err)
 		}
 		fifoDir := overviewFixture(t)
 		mkfifo, err := exec.LookPath("mkfifo")
