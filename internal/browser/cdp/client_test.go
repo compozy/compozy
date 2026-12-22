@@ -252,6 +252,66 @@ func TestFenceTakeover(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("Should transfer held input to the dialog and ignore the old reply", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			const key, mouse = "Input.dispatchKeyEvent", "Input.dispatchMouseEvent"
+			modifier := async(func() error {
+				return c.Call(t.Context(), "page", 1, key, release{Type: "rawKeyDown", Code: "ShiftLeft"}, nil)
+			})
+			p.ack(t, p.next(t, key))
+			if err := <-modifier; err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancelCause(t.Context())
+			press := async(func() error {
+				return c.Call(ctx, "page", 1, mouse, release{Type: "mousePressed", Button: "left", X: 14, Y: 9}, nil)
+			})
+			late := p.next(t, mouse)
+			releases := make(map[string]map[string]any)
+			cancel(InterruptInput(func(method string, params map[string]any) bool {
+				releases[method] = params
+				return true
+			}))
+			if err := <-press; !errors.Is(err, context.Canceled) {
+				t.Fatalf("Interrupted press = %v", err)
+			}
+			start := time.Now()
+			if err := c.FenceTakeover(t.Context(), 2); err != nil || time.Since(start) != 0 {
+				t.Fatalf("Takeover took %v with error %v", time.Since(start), err)
+			}
+			c.mu.Lock()
+			pending, active := len(c.pending), c.active
+			c.mu.Unlock()
+			if pending != 0 || active != 0 {
+				t.Fatalf("Requests after takeover = %d pending, %d active", pending, active)
+			}
+			if len(releases) != 2 || releases[key]["type"] != "keyUp" || releases[key]["code"] != "ShiftLeft" ||
+				releases[mouse]["type"] != "mouseReleased" || releases[mouse]["button"] != "left" ||
+				releases[mouse]["x"] != 14.0 || releases[mouse]["y"] != 9.0 {
+				t.Fatalf("Deferred releases = %+v", releases)
+			}
+			if err := c.Call(t.Context(), "page", 1, mouse, nil, nil); !errors.Is(err, ErrControlLost) {
+				t.Fatalf("Old owner input = %v", err)
+			}
+			answer := async(func() error {
+				return c.Call(t.Context(), "page", 2, "Page.handleJavaScriptDialog", nil, nil)
+			})
+			cmd := p.next(t, "Page.handleJavaScriptDialog")
+			p.ack(t, late)
+			synctest.Wait()
+			select {
+			case err := <-answer:
+				t.Fatalf("The old reply completed the dialog answer with %v", err)
+			default:
+			}
+			p.ack(t, cmd)
+			if err := <-answer; err != nil || c.DriverGeneration() != 1 {
+				t.Fatalf("Answer after takeover = %v, generation = %d", err, c.DriverGeneration())
+			}
+		})
+	})
 	t.Run("Should release only dialog metrics and discard missing replies when the page ends", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -336,15 +396,20 @@ func TestFenceTakeover(t *testing.T) {
 			c, p := newPeer(t, MaxFrameSize)
 			for _, method := range []string{
 				"Emulation.setEmulatedMedia", "Input.insertText", "Page.navigate", "Runtime.evaluate",
-				"Emulation.setDeviceMetricsOverride",
+				"Emulation.setDeviceMetricsOverride", "Input.dispatchMouseEvent", "Input.dispatchKeyEvent",
 			} {
 				page := c.NewSession()
 				ctx, cancel := context.WithCancelCause(t.Context())
 				done := async(func() error { return page.Call(ctx, "page", 1, method, nil, nil) })
 				cmd := p.next(t, method)
-				if method == "Emulation.setDeviceMetricsOverride" {
+				switch method {
+				case "Emulation.setDeviceMetricsOverride", "Input.dispatchMouseEvent":
 					cancel(context.DeadlineExceeded)
-				} else {
+				case "Input.dispatchKeyEvent":
+					cancel(context.Canceled)
+				case "Page.navigate":
+					cancel(InterruptInput(func(string, map[string]any) bool { return false }))
+				default:
 					cancel(InterruptDisplay(t.Context(), func(bool) { t.Error("Unexpected metrics repair.") }))
 				}
 				if err := <-done; !errors.Is(err, context.Canceled) {
