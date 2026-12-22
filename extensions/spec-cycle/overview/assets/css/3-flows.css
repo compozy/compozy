@@ -59,7 +59,7 @@
   padding: 26px;
   font-size: 15px;
   line-height: 1.45;
-  margin-left: 18px;
+  margin-inline-start: 18px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: center;

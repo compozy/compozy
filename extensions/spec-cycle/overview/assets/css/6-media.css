@@ -107,14 +107,14 @@
     grid-template-columns: 52px 1fr;
     justify-items: start;
     align-items: center;
-    text-align: left;
+    text-align: start;
   }
   .q {
     grid-template-columns: 1fr;
     gap: 0;
   }
   .q > i {
-    text-align: left;
+    text-align: start;
     padding: 10px 0 0 18px;
   }
   .q > div:nth-of-type(2) {
@@ -135,7 +135,7 @@
     width: auto;
   }
   .fate {
-    margin-left: 46px;
+    margin-inline-start: 46px;
   }
   .phase {
     gap: 0;
@@ -179,7 +179,7 @@
   }
   .adrs small {
     max-width: none;
-    text-align: left;
+    text-align: start;
   }
   .tree {
     padding: 16px;
@@ -237,7 +237,7 @@
     background: var(--keep-bg);
     border-radius: 10px;
     padding: 8px 12px;
-    text-align: left;
+    text-align: start;
   }
   .arc > span > .i {
     display: block;

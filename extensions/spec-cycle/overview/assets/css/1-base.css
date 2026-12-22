@@ -114,7 +114,7 @@ main {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-left: 2px solid var(--line);
+  border-inline-start: 2px solid var(--line);
 }
 .toc .toc-end,
 .toc-m .toc-end {
@@ -129,8 +129,8 @@ main {
 .toc-m a {
   display: block;
   padding: 6px 0 6px 14px;
-  margin-left: -2px;
-  border-left: 2px solid transparent;
+  margin-inline-start: -2px;
+  border-inline-start: 2px solid transparent;
   color: var(--ink2);
   text-decoration: none;
 }
@@ -206,7 +206,7 @@ p {
 }
 .prose ul,
 .prose ol {
-  padding-left: 24px;
+  padding-inline-start: 24px;
   margin: 0 0 18px;
 }
 .prose li {
@@ -214,8 +214,8 @@ p {
 }
 .prose blockquote {
   margin: 0 0 18px;
-  padding-left: 16px;
-  border-left: 3px solid var(--line);
+  padding-inline-start: 16px;
+  border-inline-start: 3px solid var(--line);
   color: var(--ink2);
 }
 .prose pre {
