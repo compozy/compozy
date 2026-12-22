@@ -136,6 +136,12 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
     waiting.set(request.tab_id, { request, expires: now + 30_000 });
   });
   return {
+    /** The id that this app uses as `desktop_client_id` in its relay ticket. */
+    async clientId(): Promise<string> {
+      const id: unknown = await ipc.invoke("browser:client-id");
+      if (!validBrowserID(id)) throw new Error("Invalid browser client.");
+      return id;
+    },
     async authorize(tab: string) {
       if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");
       const result: unknown = await ipc.invoke("browser:authorize", tab);

@@ -112,12 +112,12 @@ export function BrowserStripTab({
       }
       tooltip={
         <>
-          <p className="flex items-center gap-1.5 font-medium">
+          <p className="flex items-baseline gap-1.5 font-medium">
             {tab.pinned ? <Pin aria-hidden="true" className="size-3 shrink-0" /> : null}
-            <span className="truncate">{tab.title}</span>
+            <span className="min-w-0 wrap-anywhere">{tab.title}</span>
           </p>
           {detail.length > 0 ? (
-            <p className="truncate text-micro text-muted-foreground">{detail.join(" · ")}</p>
+            <p className="wrap-anywhere text-micro text-muted-foreground">{detail.join(" · ")}</p>
           ) : null}
         </>
       }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -253,6 +254,11 @@ func buildPositionalCompletionFunc(spec completionCommandSpec, rt *completionRun
 			providerOverride = strings.TrimSpace(args[0])
 		}
 		candidates := rt.complete(cmd, argSpec.kind, "", providerOverride)
+		if spec.variadic && argSpec.kind == kindBrowserTab {
+			candidates = slices.DeleteFunc(candidates, func(c completionCandidate) bool {
+				return slices.Contains(args, c.value)
+			})
+		}
 		return renderCompletionCandidates(candidates, toComplete), cobra.ShellCompDirectiveNoFileComp
 	}
 }

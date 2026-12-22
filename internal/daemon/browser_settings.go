@@ -45,6 +45,7 @@ func (s *browserSettings) liveConfig() browser.LiveConfig {
 		MaxTabs:             cfg.MaxTabsDaemon,
 		WorkspaceTabs:       min(cfg.MaxTabsPerWorkspace, cfg.MaxTabsDaemon),
 		IdleTimeout:         cfg.IdleTabTimeout,
+		FinishedTimeout:     cfg.FinishedTabTimeout,
 		HumanControlTimeout: cfg.HumanControlTimeout,
 		Installer:           snapshot.installer,
 	}
@@ -62,7 +63,7 @@ func (s *browserSettings) launchConfig() headless.LaunchConfig {
 
 func (s *browserSettings) sweepInterval() time.Duration {
 	cfg := s.active.Load().config
-	return max(time.Second, min(10*time.Second, cfg.IdleTabTimeout, cfg.IdleBrowserTimeout))
+	return max(time.Second, min(10*time.Second, cfg.IdleTabTimeout, cfg.IdleBrowserTimeout, cfg.FinishedTabTimeout))
 }
 
 func (s *bootState) browserConfig() compozyconfig.BrowserConfig {

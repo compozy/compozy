@@ -109,21 +109,33 @@ func (c *SessionControl) lockAdmission(ctx context.Context) error {
 	return nil
 }
 
-func (c *SessionControl) admit(a Actor) error {
+type admissionKind uint8
+
+const (
+	admitMutation admissionKind = iota
+	admitTake
+)
+
+func (c *SessionControl) admit(a Actor, kind admissionKind) error {
 	if !validActor(a) || !c.sameScope(a) {
 		return denied()
 	}
 	if c.state.Draining {
 		return controlLost()
 	}
-	if c.owner.Kind == ActorHuman && !c.owns(a) {
+	// A take reports the operator's hold. A mutation reports the specific
+	// reason that automation must wait, even when the operator has control.
+	humanConflict := c.owner.Kind == ActorHuman && !c.owns(a)
+	if kind == admitMutation || !humanConflict {
+		if c.state.DevTools {
+			return failure(ErrorCodeDevToolsOpen, "Close DevTools before browser automation.")
+		}
+		if c.state.Annotating {
+			return failure(ErrorCodeAnnotating, "Finish the annotation before browser automation.")
+		}
+	}
+	if humanConflict {
 		return failure(ErrorCodeControlHuman, "The operator has control of this tab.")
-	}
-	if c.state.DevTools {
-		return failure(ErrorCodeDevToolsOpen, "Close DevTools before browser automation.")
-	}
-	if c.state.Annotating {
-		return failure(ErrorCodeAnnotating, "Finish the annotation before browser automation.")
 	}
 	if c.state.Owner == Unclaimed {
 		if a.Kind == ActorHuman {
@@ -141,8 +153,8 @@ func (c *SessionControl) admit(a Actor) error {
 }
 
 // On failure the caller no longer holds mu. Session lookup must run outside the lock.
-func (c *SessionControl) admitLocked(ctx context.Context, a Actor) error {
-	err := c.admit(a)
+func (c *SessionControl) admitLocked(ctx context.Context, a Actor, kind admissionKind) error {
+	err := c.admit(a, kind)
 	if err == nil {
 		return nil
 	}
@@ -172,7 +184,7 @@ func (c *SessionControl) mutate(
 		c.mu.Unlock()
 		return controlLost()
 	}
-	if err := c.admitLocked(ctx, a); err != nil {
+	if err := c.admitLocked(ctx, a, admitMutation); err != nil {
 		return err
 	}
 	if c.owner.Kind != ActorHuman {
@@ -236,7 +248,7 @@ func (c *SessionControl) take(ctx context.Context, a Actor, viewer *Viewer) erro
 		return err
 	}
 	if a.Kind != ActorHuman || c.owns(a) {
-		if err := c.admitLocked(ctx, a); err != nil {
+		if err := c.admitLocked(ctx, a, admitTake); err != nil {
 			return err
 		}
 		defer c.mu.Unlock()

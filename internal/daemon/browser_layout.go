@@ -87,11 +87,19 @@ func (l *browserLayoutLookup) LookupBrowserHome(
 }
 
 func (s *bootState) browserLayoutIndex(ctx context.Context, profile, workspace string) (*browserLayoutIndex, error) {
+	return s.readBrowserLayoutIndex(ctx, browser.SessionScope{ProfileID: profile, WorkspaceID: workspace}, nil)
+}
+
+func (s *bootState) readBrowserLayoutIndex(
+	ctx context.Context,
+	scope browser.SessionScope,
+	unresolved map[string]bool,
+) (*browserLayoutIndex, error) {
+	profile, workspace := scope.ProfileID, scope.WorkspaceID
 	if s.browser == nil || s.browser.db == nil ||
 		(workspace != workspaceaccess.UserSelector && !workspacepkg.IsWorkspaceIdentifier(workspace)) {
 		return nil, nil
 	}
-	scope := browser.SessionScope{ProfileID: profile, WorkspaceID: workspace}
 	live := s.browser.BrowserLayoutTabs(scope)
 	db, err := s.browser.db.Open(ctx, browser.WorkspaceStorageID(profile, workspace))
 	if err != nil {
@@ -105,7 +113,7 @@ func (s *bootState) browserLayoutIndex(ctx context.Context, profile, workspace s
 	if err != nil {
 		return nil, err
 	}
-	index := newBrowserLayoutIndex(rows, groups, live)
+	index := newBrowserLayoutIndex(rows, groups, live, unresolved)
 	index.closed = browserSessionClosed(ctx, browserSessionDirectory{s}, scope)
 	return index, nil
 }
@@ -134,11 +142,15 @@ func newBrowserLayoutIndex(
 	rows []workspacedb.BrowserTab,
 	groups []workspacedb.BrowserTabGroup,
 	live map[string]*browser.TabSnapshot,
+	unresolved map[string]bool,
 ) *browserLayoutIndex {
+	if unresolved == nil {
+		unresolved = make(map[string]bool)
+	}
 	index := &browserLayoutIndex{
 		tabs:       make(map[string]windowmanager.BrowserHome),
 		next:       make(map[string]string),
-		unresolved: make(map[string]bool),
+		unresolved: unresolved,
 	}
 	order := make(map[[2]string]int64, len(groups))
 	for _, g := range groups {
@@ -151,7 +163,7 @@ func newBrowserLayoutIndex(
 	}
 	var listed []entry
 	for _, row := range rows {
-		if !row.HomeSessionID.Valid {
+		if index.unresolved[row.ID] || !row.HomeSessionID.Valid {
 			index.unresolved[row.ID] = true
 			continue
 		}

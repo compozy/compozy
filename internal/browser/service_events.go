@@ -355,7 +355,7 @@ func (t *liveTab) failEventWorker(life context.Context) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer t.cancel()
-	if m.closed || m.tabs[t.id] != t || !t.ready {
+	if m.closed || m.tabs[t.id] != t || !t.ready || m.stoppingLocked(t) {
 		// Open and runtime switches check driverStopped before publishing the tab.
 		return
 	}
