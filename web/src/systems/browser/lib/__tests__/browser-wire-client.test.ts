@@ -243,6 +243,40 @@ describe("BrowserWireClient", () => {
       unmount();
     }
   );
+  it("tells the window when another window takes the page and when the page returns", async () => {
+    const page = { ask: vi.fn(), download: vi.fn(), connect: vi.fn() };
+    const { result, unmount } = renderHook(
+      () =>
+        useBrowserTabStream({
+          scope: { workspaceId: "one", computerId: "local" },
+          tabId: "tab",
+          readOnly: false,
+          visible: true,
+          onFrame: vi.fn(),
+          onEvent: vi.fn(),
+        }),
+      {
+        wrapper: ({ children }: PropsWithChildren) =>
+          createElement(BrowserPageContext, { value: page }, children),
+      }
+    );
+    const attach = async (index: number) => {
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      act(() => {
+        TestSocket.sockets[index]?.onopen?.();
+        TestSocket.sockets[index]?.receive(onScreenFeatures);
+      });
+    };
+    await attach(0);
+    expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true }));
+    act(() => TestSocket.sockets[0]?.close(1000, "browser_tab_shown_elsewhere"));
+    expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ connected: false }));
+    act(() => result.current.showHere());
+    expect(page.connect).toHaveBeenLastCalledWith(undefined);
+    await attach(1);
+    expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true }));
+    unmount();
+  });
   it("keeps a measured pane paused until the first control, even after a visibility change", async () => {
     const wake = wakeSources();
     const { socket } = await connect({ wake });

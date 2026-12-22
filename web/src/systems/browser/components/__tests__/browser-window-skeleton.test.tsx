@@ -565,7 +565,7 @@ it("follows new console messages beyond the first page and returns to the previo
   await screen.findByText("Event 100");
 });
 
-function displayTab(current: BrowserTab) {
+function displayTab(current: BrowserTab, visible = true) {
   const client = new QueryClient();
   vi.spyOn(browserApi, "get").mockResolvedValue(current);
   return render(
@@ -573,7 +573,7 @@ function displayTab(current: BrowserTab) {
       <TopbarSlotProvider>
         <WindowTabLabel />
         <WindowToolbar />
-        <BrowserWindowApp {...app} windowTitle="Browser · Build" focused visible />
+        <BrowserWindowApp {...app} windowTitle="Browser · Build" focused visible={visible} />
       </TopbarSlotProvider>
     </QueryClientProvider>
   );
@@ -1695,7 +1695,7 @@ it("goes to a new page only in the client that clicked, and lists a blocked one"
 });
 
 it.each([true, false])("opens a link once with daemon opener support set to %s", async opener => {
-  shownPage.stream = { send: () => true, passive: true, menu: true, opener };
+  shownPage.stream = { send: () => true, connected: true, passive: true, menu: true, opener };
   const open = vi.spyOn(browserApi, "open").mockResolvedValue({ ...tab, tab_id: "brw_child" });
   displayTab({ ...tab, home_session_id: "team" });
   await screen.findByLabelText("Page");
@@ -1719,9 +1719,36 @@ it.each([true, false])("opens a link once with daemon opener support set to %s",
   else expect(request).not.toHaveProperty("opener_tab_id");
 });
 
+it.each([
+  { state: "has the stream of the page", connected: true, visible: true, sends: true },
+  { state: "lost the page to another window", connected: false, visible: true, sends: false },
+  { state: "is not on screen", connected: true, visible: false, sends: false },
+])("sends its Fill size: $sends, when the window $state", async ({ connected, visible, sends }) => {
+  shownPage.stream = { send: () => true, connected, passive: true, menu: true, opener: true };
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly report: (entries: object[]) => void) {}
+      observe() {
+        this.report([{ contentRect: { width: 1379, height: 640 } }]);
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+  const resize = vi.spyOn(browserApi, "resize").mockReturnValue(new Promise(() => {}));
+  displayTab(tab, visible);
+  await screen.findByLabelText("Page");
+  // Longer than the wait of the toolbar before it sends a size.
+  await act(() => new Promise(resolve => setTimeout(resolve, 250)));
+  expect(resize.mock.calls.map(([, , size]) => size)).toEqual(
+    sends ? [{ mode: "fill", width: 1379, height: 640 }] : []
+  );
+});
+
 it("scrolls, copies and opens the menu of a page that an agent drives (UT-028)", async () => {
   const send = vi.fn<BrowserPageStream["send"]>(() => true);
-  shownPage.stream = { send, passive: true, menu: true, opener: true };
+  shownPage.stream = { send, connected: true, passive: true, menu: true, opener: true };
   const control = vi.spyOn(browserApi, "control");
   displayTab({ ...tab, control: { ...tab.control, owner: "agent:review" } });
   const layer = await screen.findByRole("button", { name: /uses this page/ });

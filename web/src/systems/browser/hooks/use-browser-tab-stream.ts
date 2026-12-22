@@ -45,7 +45,7 @@ export function useBrowserTabStream({
   const [status, setStatus] = useState<{ state: BrowserStreamState; reason?: string }>({
     state: "connecting",
   });
-  const [features, setFeatures] = useState<Omit<BrowserPageStream, "send">>();
+  const [features, setFeatures] = useState<Omit<BrowserPageStream, "send" | "connected">>();
   const client = useRef<BrowserWireClient | null>(null);
   const page = useContext(BrowserPageContext);
   const focused = page?.focused ?? false;
@@ -121,11 +121,12 @@ export function useBrowserTabStream({
     if (display) client.current?.setDisplay(display);
   }, [display, workspaceId, computerId, profile, tabId, readOnly, enabled]);
   const send = useCallback((input: BrowserWireInput) => client.current?.send(input) ?? false, []);
+  const connected = status.state !== "elsewhere" && status.state !== "error";
   useEffect(() => {
     if (!enabled || !features || !connect) return;
-    connect({ send, ...features });
+    connect({ send, connected, ...features });
     return () => connect(undefined);
-  }, [connect, enabled, send, features]);
+  }, [connect, connected, enabled, send, features]);
   return {
     ...status,
     send,
