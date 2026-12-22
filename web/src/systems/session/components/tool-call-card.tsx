@@ -1,8 +1,9 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
-import { browserToolTab } from "../lib/browser-tool-tab";
-import { SessionBrowserToolAction } from "./session-browser-tool-action";
+import { browserStepDisplay, browserStepHost, browserToolStep } from "../lib/browser-tool-step";
+import { SessionToolCallFrame } from "./session-browser-tool-step";
+import { SessionToolCallPreview } from "./session-tool-call-preview";
 import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
 import { Suspense, useState, lazy } from "react";
 
@@ -193,7 +194,19 @@ function toolCallPresentation({
     derivedStatus: derived.status,
     hasMessagingState: Boolean(messaging?.state),
   });
-  const base = rowDisplay(message, status, locale);
+  const browserStep = browserToolStep(message);
+  const row = rowDisplay(message, status, locale);
+  const page =
+    browserStep && status !== "declined" && status !== "timed_out"
+      ? browserStepDisplay(
+          registryTool,
+          args,
+          browserStep.title || browserStep.url,
+          status === "pending" || status === "running" ? "active" : "past",
+          locale
+        )
+      : null;
+  const base: ToolDisplay = page ? { ...row, ...page } : row;
   const failed = status === "failed" || status === "absorbed";
   const display: ToolDisplay =
     messaging &&
@@ -243,7 +256,6 @@ function toolCallPresentation({
     ((!messaging && titleDetail !== toolHeadingName(registryTool)) ||
       (revealOpen && (revealField === "title" || revealField === "tool_name")))
   );
-  const browserTabId = browserToolTab(message);
   const readOnlyPath =
     registryTool === "Read" &&
     status !== "running" &&
@@ -253,7 +265,6 @@ function toolCallPresentation({
     !hasExtraReadInput(args) &&
     message.toolResult?.rawOutput == null;
   const showExpandedBody =
-    browserTabId !== null ||
     showTitleDetail ||
     showArtifactResult ||
     failed ||
@@ -276,7 +287,10 @@ function toolCallPresentation({
     diffStat,
     matchedField,
     showArtifactResult,
-    browserTabId,
+    browserStep,
+    // The title says which page. The host says where it is.
+    previewPage: page !== null,
+    previewDetail: page && browserStep?.title ? browserStepHost(browserStep) : null,
     showExpandedBody,
     showTitleDetail,
     titleDetail,
@@ -403,67 +417,71 @@ export function SessionToolCallRow({
   const hasInspector = presentation.showExpandedBody || Boolean(permissions?.length);
   const hasBadges = Boolean(server) || code !== undefined;
 
+  const row = (
+    <ToolCallRow
+      toolName={presentation.display.verb}
+      icon={
+        <TranscriptToolIcon
+          tool={message}
+          kind={presentation.display.kind}
+          listing={presentation.display.listing}
+        />
+      }
+      badges={
+        hasBadges ? <ToolCallBadges server={server} code={code} locale={locale} /> : undefined
+      }
+      preview={
+        presentation.preview ? (
+          <SessionToolCallPreview
+            title={presentation.previewTitle}
+            detail={presentation.previewDetail}
+            page={presentation.previewPage}
+          >
+            {presentation.preview}
+          </SessionToolCallPreview>
+        ) : undefined
+      }
+      bodyVariant={presentation.bodyVariant}
+      previewVariant={presentation.previewVariant}
+      status={presentation.status}
+      errorMessage={presentation.errorMessage}
+      actions={
+        <CopyIconButton
+          value={presentation.copyPayload}
+          copyLabel={m.transcript_cards_copy_tool_details({}, { locale })}
+          copiedLabel={m.transcript_cards_tool_details_copied({}, { locale })}
+          copyFailedLabel={m.transcript_cards_couldnt_copy_tool_details({}, { locale })}
+          className="text-subtle hover:text-fg"
+        />
+      }
+      expanded={ownExpanded || revealOpen}
+      onExpandedChange={next => {
+        if (!next && revealOpen) onRevealRelease?.();
+        setOwnExpanded(next);
+      }}
+      statLabel={statLabel}
+      stat={
+        statLabel ? (
+          <ToolCallStat stateWord={presentation.stateWord} diffStat={presentation.diffStat} />
+        ) : undefined
+      }
+    >
+      {hasInspector ? (
+        <ToolCallInspector
+          permissions={permissions}
+          message={message}
+          messaging={presentation.messaging}
+          payload={presentation.copyPayload}
+          titleDetail={presentation.showTitleDetail ? presentation.titleDetail : undefined}
+          matchedField={presentation.matchedField}
+          showArtifactResult={presentation.showArtifactResult}
+        />
+      ) : null}
+    </ToolCallRow>
+  );
   return (
     <div data-testid="tool-call-row" data-part-index={partIndex}>
-      <ToolCallRow
-        toolName={presentation.display.verb}
-        icon={
-          <TranscriptToolIcon
-            tool={message}
-            kind={presentation.display.kind}
-            listing={presentation.display.listing}
-          />
-        }
-        badges={
-          hasBadges ? <ToolCallBadges server={server} code={code} locale={locale} /> : undefined
-        }
-        preview={
-          presentation.preview ? (
-            <span title={presentation.previewTitle}>{presentation.preview}</span>
-          ) : undefined
-        }
-        bodyVariant={presentation.bodyVariant}
-        previewVariant={presentation.previewVariant}
-        status={presentation.status}
-        errorMessage={presentation.errorMessage}
-        actions={
-          <CopyIconButton
-            value={presentation.copyPayload}
-            copyLabel={m.transcript_cards_copy_tool_details({}, { locale })}
-            copiedLabel={m.transcript_cards_tool_details_copied({}, { locale })}
-            copyFailedLabel={m.transcript_cards_couldnt_copy_tool_details({}, { locale })}
-            className="text-subtle hover:text-fg"
-          />
-        }
-        expanded={ownExpanded || revealOpen}
-        onExpandedChange={next => {
-          if (!next && revealOpen) onRevealRelease?.();
-          setOwnExpanded(next);
-        }}
-        statLabel={statLabel}
-        stat={
-          statLabel ? (
-            <ToolCallStat stateWord={presentation.stateWord} diffStat={presentation.diffStat} />
-          ) : undefined
-        }
-      >
-        {hasInspector ? (
-          <>
-            {presentation.browserTabId ? (
-              <SessionBrowserToolAction tabId={presentation.browserTabId} />
-            ) : null}
-            <ToolCallInspector
-              permissions={permissions}
-              message={message}
-              messaging={presentation.messaging}
-              payload={presentation.copyPayload}
-              titleDetail={presentation.showTitleDetail ? presentation.titleDetail : undefined}
-              matchedField={presentation.matchedField}
-              showArtifactResult={presentation.showArtifactResult}
-            />
-          </>
-        ) : null}
-      </ToolCallRow>
+      <SessionToolCallFrame browserStep={presentation.browserStep}>{row}</SessionToolCallFrame>
     </div>
   );
 }
