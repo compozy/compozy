@@ -12,6 +12,35 @@ type Modifier = "alt" | "control" | "meta" | "shift";
 /** The modifier of the shell's commands on this system. */
 export const primaryModifier: Modifier = process.platform === "darwin" ? "meta" : "control";
 
+// macOS builds its key event from this code. The other systems need only a code that is not zero.
+const macKeyCodes = { K: 40, T: 17, W: 13 };
+
+/**
+ * Presses a command of the shell as the keyboard does. The key goes to the page or the frame that
+ * has the focus, and the app gets it first. The app never gets a key of `page.keyboard`, because
+ * that key has no native code.
+ */
+export async function pressCommand(
+  product: Page,
+  letter: keyof typeof macKeyCodes,
+  { shift = false }: { shift?: boolean } = {}
+): Promise<void> {
+  const cdp = await product.context().newCDPSession(product);
+  const key = {
+    code: `Key${letter}`,
+    key: shift ? letter : letter.toLowerCase(),
+    windowsVirtualKeyCode: letter.charCodeAt(0),
+    nativeVirtualKeyCode: macKeyCodes[letter],
+  };
+  const modifiers = (primaryModifier === "meta" ? 4 : 2) + (shift ? 8 : 0);
+  try {
+    await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", modifiers, ...key });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+  } finally {
+    await cdp.detach();
+  }
+}
+
 /**
  * A page of the operator that the app hosts. It has no guest until the operator selects it, so the
  * open needs no window.

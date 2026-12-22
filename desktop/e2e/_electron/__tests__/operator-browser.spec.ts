@@ -16,6 +16,7 @@ import {
   desktopPageOnScreen,
   openDesktopPage,
   popupWindowContents,
+  pressCommand,
   primaryModifier,
   showDesktopPage,
   shownPageId,
@@ -288,7 +289,6 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   const [orders = "", ordersFrame = "", searchFrame = "", search = ""] = pages;
   const palette = product.getByTestId("os-command-palette");
   const osTabs = product.locator('[data-slot="os-tab"]');
-  const osTabCount = await osTabs.count();
   // This click and these keys follow the real focus, also into a frame of another site.
   const clickIn = (id: string) => product.locator(`[data-browser-guest="${id}"] webview`).click();
 
@@ -298,14 +298,15 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   ] as const) {
     await showDesktopPage(product, browser, id, pathname);
     await clickIn(id);
-    await product.keyboard.press("ControlOrMeta+k");
+    await pressCommand(product, "K");
     await expect(palette).toBeVisible();
     await product.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
   }
 
+  const osTabCount = await osTabs.count();
   await clickIn(ordersFrame);
-  await product.keyboard.press("ControlOrMeta+t");
+  await pressCommand(product, "T");
   await expect(addressOf(browser)).toBeFocused();
   await expect(activeTab(browser)).toHaveCount(0);
   await expect(stripTabs(browser)).toHaveCount(4);
@@ -317,12 +318,12 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   ] as const) {
     await showDesktopPage(product, browser, id, pathname);
     await clickIn(id);
-    await product.keyboard.press("ControlOrMeta+k");
+    await pressCommand(product, "K");
     await expect(browserStripTab(browser, id)).toContainText("Own search");
     await expect(palette).toHaveCount(0);
   }
 
-  await product.keyboard.press("ControlOrMeta+w");
+  await pressCommand(product, "W");
   await expect(browserStripTab(browser, search)).toHaveCount(0);
   await expect(browserStripTab(browser, searchFrame).getByRole("tab")).toHaveAttribute(
     "aria-selected",
@@ -330,7 +331,7 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   );
   await desktopPageOnScreen(product, searchFrame, "/search-frame");
   await clickIn(searchFrame);
-  await product.keyboard.press("ControlOrMeta+Shift+T");
+  await pressCommand(product, "T", { shift: true });
   await expect(browserStripTab(browser, search).getByRole("tab")).toHaveAttribute(
     "aria-selected",
     "true"
