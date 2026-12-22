@@ -91,6 +91,13 @@ func (m *browserMigration) rewriteWindow(w *Window) (time.Time, error) {
 }
 
 func (m *browserMigration) rewriteRoute(route *RouteIntent) (string, time.Time, error) {
+	// Before v0.8.14, static views in All projects inherited the last focused workspace.
+	if m.partition == GlobalDesktopWorkspaceID && staticBrowserView(*route) {
+		if _, pinned := route.Search["workspace"]; pinned {
+			delete(route.Search, "workspace")
+			m.changed = true
+		}
+	}
 	loc, valid := browserRouteLocation(m.partition, *route)
 	if !valid {
 		return "", time.Time{}, ErrBrowserLayoutDeferred
