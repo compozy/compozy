@@ -61420,6 +61420,9 @@
       "get": {
         "operationId": "streamAccountSignIn",
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -61530,9 +61533,20 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
+            "in": "query",
+            "name": "last_event_id",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -78677,9 +78691,20 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
+            "in": "query",
+            "name": "last_event_id",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
