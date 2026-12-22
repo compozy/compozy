@@ -396,6 +396,71 @@ func TestFenceTakeover(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should keep releases in order when a second alert opens after the answer reply", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx := t.Context()
+			const key = "Input.dispatchKeyEvent"
+			const open = `{"method":"Page.javascriptDialogOpening","sessionId":"page"}`
+			const closeAlert = `{"method":"Page.javascriptDialogClosed","sessionId":"page"}`
+			for _, code := range []string{"ShiftLeft", "Enter"} {
+				press := async(func() error {
+					return c.Call(ctx, "page", 1, key, release{Type: "rawKeyDown", Code: code}, nil)
+				})
+				p.ack(t, p.next(t, key))
+				if err := <-press; err != nil {
+					t.Fatal(err)
+				}
+			}
+			p.send(t, open)
+			synctest.Wait()
+			order := []string{"Enter", "ShiftLeft"}
+			for _, code := range order {
+				err := c.Call(ctx, "page", 1, key, release{Type: keyUp, Code: code}, nil)
+				if !errors.Is(err, ErrDialogPending) {
+					t.Fatalf("Release of %s during the alert = %v", code, err)
+				}
+			}
+			answer := func() error { return c.Call(ctx, "page", 1, answerDialog, nil, nil) }
+			first := async(answer)
+			cmd := p.next(t, answerDialog)
+			p.send(t, closeAlert)
+			// Hold the writer on another page until the second alert reaches the reader.
+			const other = "Page.getFrameTree"
+			busy := async(func() error { return c.Call(ctx, "other", 1, other, nil, nil) })
+			synctest.Wait()
+			p.ack(t, cmd)
+			synctest.Wait()
+			p.send(t, open)
+			synctest.Wait()
+			p.ack(t, p.next(t, other))
+			if err := errors.Join(<-busy, <-first); err != nil {
+				t.Fatal(err)
+			}
+			second := async(answer)
+			cmd = p.next(t, answerDialog)
+			p.send(t, closeAlert)
+			p.ack(t, cmd)
+			for _, code := range order {
+				up := p.next(t, key)
+				var got release
+				if err := json.Unmarshal(up.Params, &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Type != keyUp || got.Code != code || up.SessionID != "page" {
+					t.Fatalf("Release of %s = %+v in %q", code, got, up.SessionID)
+				}
+				p.ack(t, up)
+			}
+			if err := <-second; err != nil {
+				t.Fatal(err)
+			}
+			if err := c.FenceTakeover(ctx, 2); err != nil {
+				t.Fatalf("Takeover after both answers = %v", err)
+			}
+		})
+	})
 	t.Run("Should recover when the press opens a dialog during the emergency release", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
