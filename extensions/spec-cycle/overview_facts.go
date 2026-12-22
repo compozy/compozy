@@ -69,6 +69,9 @@ func overviewDocuments(dir string) (map[string][]byte, error) {
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
+			if name == "_tests.md" {
+				continue
+			}
 			return nil, fmt.Errorf("read source %s: %w", name, err)
 		}
 		docs[filepath.ToSlash(name)] = data
@@ -78,6 +81,7 @@ func overviewDocuments(dir string) (map[string][]byte, error) {
 
 func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, map[string]bool) {
 	facts := overview.Facts{Slug: filepath.Base(dir)}
+	_, facts.TestsKnown = docs["_tests.md"]
 	all := make(map[string]bool)
 	var names []string
 	for name := range docs {

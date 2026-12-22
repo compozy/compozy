@@ -110,7 +110,7 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 		result.Warnings = append(result.Warnings, "The slice plan is missing or incomplete")
 	}
 	if _, ok := docs["_tests.md"]; !ok {
-		result.Warnings = append(result.Warnings, "The test document is missing")
+		result.Warnings = append(result.Warnings, "The test document is missing or unreadable")
 	}
 	var output bytes.Buffer
 	if err := overview.Render(&output, page); err != nil {

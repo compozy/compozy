@@ -104,7 +104,18 @@ func TestOverviewGeneration(t *testing.T) {
 			t.Fatal(err)
 		}
 		facts, ids := collectOverviewFacts(dir, docs)
-		if facts.Stories != 1 || facts.Tests.Unit != 14 || facts.Tests.Integration != 1 || facts.Tests.EndToEnd != 1 || !facts.PlanOK || len(facts.Slices) != 2 || facts.Slices[1].Wave != 2 || facts.Slices[1].TestsKnown || len(facts.ADRs) != 1 || facts.ADRs[0].Status != "Accepted" || !ids["UT-007"] {
+		if !facts.TestsKnown || facts.Stories != 1 || facts.Tests.Unit != 14 || facts.Tests.Integration != 1 || facts.Tests.EndToEnd != 1 || !facts.PlanOK || len(facts.Slices) != 2 || facts.Slices[1].Wave != 2 || facts.Slices[1].TestsKnown || len(facts.ADRs) != 1 || facts.ADRs[0].Status != "Accepted" || !ids["UT-007"] {
+			t.Fatalf("facts = %+v", facts)
+		}
+	})
+	t.Run("Should distinguish missing tests from an empty test plan", func(t *testing.T) {
+		t.Parallel()
+		facts, _ := collectOverviewFacts("spec", map[string][]byte{})
+		if facts.TestsKnown {
+			t.Fatal("missing tests reported as known")
+		}
+		facts, _ = collectOverviewFacts("spec", map[string][]byte{"_tests.md": []byte("# Tests\n")})
+		if !facts.TestsKnown || facts.Tests.Unit != 0 {
 			t.Fatalf("facts = %+v", facts)
 		}
 	})
