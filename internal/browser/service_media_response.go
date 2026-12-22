@@ -440,6 +440,11 @@ func (t *liveTab) replayMedia(viewer *Viewer) error {
 			return err
 		}
 	}
+	if t.pageDialogLocked() {
+		if err := t.sendDialogLocked(viewer); err != nil {
+			return err
+		}
+	}
 	return t.replayPopupsLocked(viewer)
 }
 

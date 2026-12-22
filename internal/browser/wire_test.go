@@ -42,6 +42,7 @@ func (*viewerBuffer) Pause(bool)                          {}
 func (*viewerBuffer) Probe() error                        { return nil }
 func (*viewerBuffer) Ack(time.Time)                       {}
 func (*viewerBuffer) Offer([]byte, bool, time.Time) error { return nil }
+func (*viewerBuffer) DiscardFrames()                      {}
 func (*viewerBuffer) CheckBuffer(int) error               { return nil }
 
 type heldReleaseWindow struct {
@@ -1694,6 +1695,134 @@ func TestStreamInput(t *testing.T) {
 		}
 	})
 	t.Run("Should cap each viewer at the negotiated capture limits", testStreamFrameCap)
+	t.Run("Should keep each viewer connected while a page alert holds a screenshot", testStreamDialog)
+}
+
+func testStreamDialog(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		frame := testStreamJPEG(t)
+		encoded := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(frame) + `"}`)
+		started, answered := make(chan struct{}), make(chan struct{})
+		captures := 0
+		s := newDialogDisplayStream(t, mockPage{PageDriver: &servicePage{}, call: func(
+			life context.Context, _ string, _ uint64, method string, _, out any,
+		) error {
+			switch method {
+			case "Page.captureScreenshot":
+				captures++
+				if captures == 2 {
+					close(started)
+					select {
+					case <-answered:
+					case <-life.Done():
+						return life.Err()
+					}
+				}
+				return json.Unmarshal(encoded, out)
+			case "Page.handleJavaScriptDialog":
+				close(answered)
+			}
+			return nil
+		}})
+		tab, actor := s.tab, s.viewer.actor
+		tab.hub.tickets = tab.manager.tickets
+		s.SetCaptureLimits(0, 92, 30)
+		attach := func() *Stream {
+			t.Helper()
+			binding := AttachBinding{actor.ProfileID, actor.WorkspaceID, tab.id, AttachRead}
+			ticket, err := tab.manager.MintAttachTicket(ctx, actor, binding)
+			requireOK(t, err)
+			stream, err := tab.manager.Attach(ctx, actor, tab.id, ticket.Token, wire.NewFrameWindow(nil))
+			requireOK(t, err)
+			return stream
+		}
+		now := time.Now()
+		paint := func(stream *Stream) {
+			t.Helper()
+			_, active, err := stream.CaptureDelay(ctx)
+			requireOK(t, err)
+			if !active {
+				t.Fatal("No capture for the static page.")
+			}
+			messages, err := stream.Next(ctx, now)
+			requireOK(t, err)
+			if len(messages) == 0 || !bytes.Equal(messages[len(messages)-1].Data, frame) {
+				t.Fatal("The viewer did not receive the page image.")
+			}
+			for _, msg := range messages {
+				if msg.Binary {
+					stream.window.Ack(now)
+				}
+			}
+			_, active, err = stream.CaptureDelay(ctx)
+			requireOK(t, err)
+			if active {
+				t.Fatal("The static page scheduled a second image.")
+			}
+		}
+		defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+		paint(s)
+		pending := attach()
+		defer func() { requireOK(t, pending.Close(ctx)) }()
+		var interrupted []wire.Message
+		result := make(chan error, 1)
+		go func() {
+			work, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			var err error
+			interrupted, err = pending.Next(work, now)
+			result <- err
+		}()
+		<-started
+		setPageAlert(t, tab, true)
+		requireOK(t, <-result)
+		requireOK(t, tab.hub.BroadcastControl())
+		late := attach()
+		defer func() { requireOK(t, late.Close(ctx)) }()
+		viewers := []*Stream{s, pending, late}
+		now = now.Add(time.Second)
+		for _, stream := range viewers {
+			_, active, err := stream.CaptureDelay(ctx)
+			requireOK(t, err)
+			if active {
+				t.Fatal("The open alert scheduled a capture.")
+			}
+			// A timer armed before the alert can still fire.
+			messages, err := stream.Next(ctx, now)
+			requireOK(t, err)
+			if stream == pending {
+				messages = slices.Concat(interrupted, messages)
+			}
+			var control, dialog bool
+			for _, msg := range messages {
+				if msg.Binary {
+					t.Fatal("The viewer received an image during the alert.")
+				}
+				control = control || bytes.Contains(msg.Data, []byte(`"type":"control"`))
+				dialog = dialog || bytes.Contains(msg.Data, []byte(tab.info.PendingDialog.DialogID))
+			}
+			if !control || !dialog {
+				t.Fatalf("Missing viewer state: control=%t dialog=%t", control, dialog)
+			}
+			<-stream.window.WriterReady()
+		}
+		requireOK(t, tab.answerDialog(ctx, actor, tab.control.Observe().Epoch, DialogAnswer{Accept: true}))
+		now = now.Add(time.Second)
+		for _, stream := range viewers {
+			select {
+			case <-stream.window.WriterReady():
+			default:
+				t.Fatal("The answer did not wake the socket writer.")
+			}
+			paint(stream)
+		}
+		if captures != 5 {
+			t.Fatalf("Expected two initial captures and one per viewer after the answer, got %d.", captures)
+		}
+	})
 }
 
 func testStreamJPEG(t *testing.T) []byte {
