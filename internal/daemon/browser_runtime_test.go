@@ -721,16 +721,24 @@ func TestBrowserSessionBoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &Daemon{homePaths: f.homePaths}
+	shutdown := func() {
+		t.Helper()
+		if state.browser != nil {
+			err := state.browser.Shutdown(context.Background())
+			state.browser = nil
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Cleanup(shutdown)
 	boot := func() {
+		t.Helper()
+		shutdown()
 		mgr := browser.NewService(&browser.ServiceConfig{
 			Database: pool.Open,
 			Sessions: browserSessionDirectory{state},
 			OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return loginTestPage{}, nil },
-		})
-		t.Cleanup(func() {
-			if err := mgr.Shutdown(context.Background()); err != nil {
-				t.Error(err)
-			}
 		})
 		state.browser = &browserRuntime{Manager: mgr, db: pool}
 		d.reconcileBrowserProfile(ctx, state, profile, []string{ws})
@@ -835,7 +843,25 @@ func TestBrowserSessionBoot(t *testing.T) {
 	if err != nil || string(got.Windows["browser"].Route.Search["session"]) != `"parent"` {
 		t.Fatalf("migrated routes = %+v, %v", got.Windows, err)
 	}
+	op := browser.Actor{Kind: browser.ActorHuman, ID: "operator", IsOperator: true, WorkspaceID: ws, ProfileID: profile}
+	// A drag changes the stored positions. A restart must preserve both rows.
+	front := ""
+	if _, err := state.browser.UpdateTab(
+		ctx,
+		op,
+		"brw_last",
+		browser.UpdateTabRequest{AfterTabID: &front},
+	); err != nil {
+		t.Fatal(err)
+	}
+	last, early := get("brw_last"), get("brw_early")
+	if last.Position >= early.Position {
+		t.Fatalf("dragged order = %d, %d", last.Position, early.Position)
+	}
 	boot()
+	if last != get("brw_last") || early != get("brw_early") {
+		t.Fatal("restart changed the order after a drag")
+	}
 	if first != get("brw_first") || read(statekeys.Snapshot(profile)).Rev != after.Rev {
 		t.Fatal("second boot rewrote the tab or layout")
 	}
@@ -908,13 +934,13 @@ func TestBrowserSessionBoot(t *testing.T) {
 	save("brw_bad", "unreadable", "", 0)
 	bad := get("brw_bad")
 	boot()
-	op := browser.Actor{Kind: browser.ActorHuman, ID: "operator", IsOperator: true, WorkspaceID: ws, ProfileID: profile}
 	page, err := state.browser.List(ctx, op, browser.ListRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	found := false
-	for _, v := range page.Tabs {
+	for i := range page.Tabs {
+		v := &page.Tabs[i]
 		if v.TabID == "brw_first" && v.HomeSessionID == parent.ID {
 			found = true
 		}
