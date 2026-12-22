@@ -126,6 +126,12 @@ export class RouteReconciler {
     });
     if (outcome === null) {
       this.current = null;
+      // Home already has the focus, so no command settles the intent or removes its marker from
+      // the URL. A pending intent would also take the focus back from the next window.
+      if (desktopDefaultView) {
+        this.host.settleDesktopDefaultViewIntent();
+        this.host.reportAuthoritativeState();
+      }
       return;
     }
     this.start(tracked, outcome);
