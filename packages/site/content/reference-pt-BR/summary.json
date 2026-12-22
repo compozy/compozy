@@ -692,5 +692,11 @@
     "Revoke the current browser session": "Revogar a sessão atual do navegador",
     "Redeem a hosted sign-in code": "Resgatar um código de login da hospedagem",
     "Read the hosted listener status": "Ler o estado do listener hospedado",
-    "Mint a single-use ticket for one stream path": "Criar um ticket de uso único para um caminho de stream"
+    "Mint a single-use ticket for one stream path": "Criar um ticket de uso único para um caminho de stream",
+    "Close selected tabs": "Fechar abas selecionadas",
+    "List pending sign-in requests": "Listar solicitações de login pendentes",
+    "Reopen a tab": "Reabrir uma aba",
+    "Reopen the last closed tab": "Reabrir a última aba fechada",
+    "Stream browser catalog changes": "Transmitir mudanças do catálogo do Browser",
+    "Update a tab": "Atualizar uma aba"
 }
