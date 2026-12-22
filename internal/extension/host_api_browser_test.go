@@ -109,3 +109,52 @@ func TestBrowserHostAPI(t *testing.T) {
 		}
 	})
 }
+
+type browserWaitHost struct {
+	request browser.WaitRequest
+}
+
+func (s *browserWaitHost) Execute(_ context.Context, a browser.Actor, op, id string, raw []byte) (any, error) {
+	if a.Kind != browser.ActorExtension || a.WorkspaceID != "ws" || op != "wait" || id != "brw_test" {
+		return nil, errors.New("incorrect browser wait scope")
+	}
+	if err := json.Unmarshal(raw, &s.request); err != nil {
+		return nil, err
+	}
+	return browser.WaitResult{TabID: id, Matched: false, Condition: "control_available"}, nil
+}
+
+func TestBrowserWaitHost(t *testing.T) {
+	t.Parallel()
+	checker := &CapabilityChecker{}
+	checker.Register(
+		"fixture",
+		SourceUser,
+		&Manifest{Permissions: PermissionsConfig{Requires: []string{"browser/wait"}}},
+	)
+	service := new(browserWaitHost)
+	h := NewHostAPIHandler(
+		nil,
+		nil,
+		nil,
+		WithHostAPICapabilityChecker(checker),
+		WithHostAPIBrowser(func() HostAPIBrowser { return service }),
+	)
+	input := json.RawMessage(`{"workspace_id":"ws","tab_id":"brw_test","control_available":true,"timeout_ms":23}`)
+	result, err := h.Handle(t.Context(), "fixture", "browser/wait", input)
+	if err != nil || !service.request.ControlAvailable || service.request.TimeoutMS != 23 {
+		t.Fatalf("Wait input = %+v, error = %v", service.request, err)
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(
+		raw,
+		&fields,
+	); err != nil || fields["condition"] != "control_available" ||
+		fields["matched"] != false {
+		t.Fatalf("Wait response = %s, error = %v", raw, err)
+	}
+}
