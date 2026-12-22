@@ -32,10 +32,10 @@ const FULL_READ_TICKS = 4;
 /** One turn can change a session many times in a second. One read covers them. */
 const CHANGE_DELAY_MS = 300;
 /**
- * The time from the end of a read for a change to the next one. Each read asks for the pages and the
+ * The least time between the starts of two reads for changes. Each read asks for the pages and the
  * label catalog. A computer with agents at work reports changes all the time.
  */
-export const CHANGE_GAP_MS = 1_500;
+export const CHANGE_INTERVAL_MS = 2_000;
 const CACHE_DELAY_MS = 1_000;
 /** Rows of one computer in the encrypted cache. */
 export const CACHED_ROWS = 50;
@@ -272,7 +272,7 @@ export class SessionsListStore {
       watch: null,
       changes: pacedRuns(() => this.reload(entry), {
         delayMs: CHANGE_DELAY_MS,
-        gapMs: CHANGE_GAP_MS,
+        intervalMs: CHANGE_INTERVAL_MS,
       }),
     };
     const cameOnline = access === "live" && (!known || known.access !== "live");
@@ -317,7 +317,8 @@ export class SessionsListStore {
   /** Reads after the current read, which may have missed a change. */
   private async reload(entry: ComputerEntry): Promise<void> {
     await entry.loading;
-    await this.load(entry);
+    // The computer can leave the account, or the user can sign out, during that read.
+    if (this.entries.get(entry.id) === entry) await this.load(entry);
   }
 
   private load(entry: ComputerEntry): Promise<void> {

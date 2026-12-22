@@ -1,42 +1,46 @@
 export interface PacedRuns {
   /** Asks for a run. All requests before the next run share it. */
   request(): void;
-  /** Drops a run that waits. A later request starts again with the first delay. */
+  /** Drops a run that waits. It does not stop a run that already started. */
   cancel(): void;
 }
 
 /**
  * Runs `run` for changes that arrive in bursts. The first run waits for `delayMs`, so one burst gives
- * one run. The next one starts `gapMs` after the end of the last one, so a busy source cannot keep
- * the phone at work all the time. The last change always gets its run.
+ * one run. Two runs never overlap, and they start at least `intervalMs` apart. The time counts from
+ * the start, so a slow run does not make the next one later still. The last change always gets its run.
  */
 export function pacedRuns(
   run: () => Promise<void> | void,
-  { delayMs, gapMs }: { delayMs: number; gapMs: number }
+  { delayMs, intervalMs }: { delayMs: number; intervalMs: number }
 ): PacedRuns {
   let requested = false;
-  /** Set from the first request to the end of the gap. */
+  let running = false;
+  /** The first delay, or the rest of the interval. */
   let timer: ReturnType<typeof setTimeout> | null = null;
 
-  async function start() {
-    if (!requested) {
-      timer = null;
-      return;
-    }
+  function fire() {
+    timer = null;
+    void next();
+  }
+
+  async function next() {
+    if (!requested || running || timer) return;
     requested = false;
-    const current = timer;
+    running = true;
+    timer = setTimeout(fire, intervalMs);
     try {
       await run();
     } finally {
-      // A cancel during the run already ended this cycle.
-      if (timer === current) timer = setTimeout(() => void start(), gapMs);
+      running = false;
+      void next();
     }
   }
 
   return {
     request() {
       requested = true;
-      timer ??= setTimeout(() => void start(), delayMs);
+      if (!running) timer ??= setTimeout(fire, delayMs);
     },
     cancel() {
       if (timer) clearTimeout(timer);

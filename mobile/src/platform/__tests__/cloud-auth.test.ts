@@ -164,6 +164,8 @@ describe("sign-in", () => {
         email: "maya@example.com",
       });
       expect(deps.deleteLocalData).toHaveBeenCalledTimes(1);
+      // No cloud read ran, and the data of the new account already has its owner.
+      expect(JSON.parse(store.getString("session.account")!)).toMatchObject({ id: "acc_01" });
     });
   });
 

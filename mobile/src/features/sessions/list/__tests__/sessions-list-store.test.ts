@@ -15,7 +15,7 @@ import type { ComputerSnapshot } from "@/data/types";
 import { listedSessions } from "../session-threads";
 import { DEFAULT_VIEW } from "../session-view";
 import {
-  CHANGE_GAP_MS,
+  CHANGE_INTERVAL_MS,
   SESSIONS_FALLBACK_POLL_MS,
   SessionsListStore,
 } from "../sessions-list-store";
@@ -197,12 +197,32 @@ describe("SessionsListStore", () => {
     }
     // The stream is up, so the ticks add no read in this time.
     expect(list.mock.calls.length).toBeGreaterThanOrEqual(5);
-    expect(list.mock.calls.length).toBeLessThanOrEqual(busyMs / CHANGE_GAP_MS + 1);
+    expect(list.mock.calls.length).toBeLessThanOrEqual(busyMs / CHANGE_INTERVAL_MS + 1);
     expect(labelCatalog).toHaveBeenCalledTimes(list.mock.calls.length);
 
     computer.rows = [fixtureStudioSessions[0]!];
     watches[0]!.onEvent(CHANGE);
-    await advance(CHANGE_GAP_MS);
+    await advance(CHANGE_INTERVAL_MS);
+    expect(Object.keys(rowsOf(store))).toEqual([fixtureStudioSessions[0]!.id]);
+    stop();
+  });
+
+  it("Should show a change within 5 seconds when each read takes 2 seconds", async () => {
+    const { store, stop, computer, watches, list } = setup();
+    store.setComputers(ready(online));
+    await advance(0);
+    list.mockImplementation(async () => {
+      const sessions = computer.rows;
+      await new Promise(resolve => setTimeout(resolve, 2_000));
+      return { sessions, nextCursor: null };
+    });
+
+    // The change arrives just after a read took the old rows.
+    watches[0]!.onEvent(CHANGE);
+    await advance(400);
+    computer.rows = [fixtureStudioSessions[0]!];
+    watches[0]!.onEvent(CHANGE);
+    await advance(5_000);
     expect(Object.keys(rowsOf(store))).toEqual([fixtureStudioSessions[0]!.id]);
     stop();
   });

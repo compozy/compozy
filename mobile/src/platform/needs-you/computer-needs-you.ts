@@ -232,7 +232,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     () => {
       for (const watcher of watchers) watcher();
     },
-    { delayMs: CHANGE_DELAY_MS, gapMs: REPORT_GAP_MS }
+    { delayMs: CHANGE_DELAY_MS, intervalMs: REPORT_GAP_MS }
   );
 
   function startWatch() {

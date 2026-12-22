@@ -140,12 +140,9 @@ export function createCloudAuth(deps: CloudAuthDeps): AuthApi {
       const known = stored?.id === accountId;
       // The app can stop after an enrollment and before the cleanup of the former account.
       if (stored && !known) await forgetFormerAccount();
-      current = toSession(
-        native.deviceId,
-        accountId,
-        (known ? stored : null) ?? native.account ?? {}
-      );
-      return current;
+      const account = (known ? stored : native.account) ?? {};
+      // The store keeps the owner of the local data also when the next cloud read fails.
+      return adopt(toSession(native.deviceId, accountId, account));
     },
 
     async refresh() {

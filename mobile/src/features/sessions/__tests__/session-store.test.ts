@@ -241,6 +241,27 @@ describe("SessionStore transcript (US-013)", () => {
     stop();
   });
 
+  it("Should space the reads of a busy session when each read is slow", async () => {
+    const { stop, open, api, computer, watches } = setup();
+    stop();
+    const get = jest.spyOn(api, "get").mockImplementation(async () => {
+      await new Promise(resolve => setTimeout(resolve, 1_000));
+      return computer.summary!;
+    });
+    const opened = open();
+    await advance(0);
+
+    // The first changes arrive while the read of the start still runs.
+    for (let elapsed = 0; elapsed < 9_000; elapsed += 100) {
+      watches.at(-1)!.onEvent({ sessionIds: [REF.sessionId] });
+      await advance(100);
+    }
+    // One read each 1.5 seconds, the read of the start, and the one that waited for it.
+    expect(get.mock.calls.length).toBeLessThanOrEqual(9_000 / 1_500 + 2);
+    expect(get.mock.calls.length).toBeGreaterThanOrEqual(5);
+    opened.stop();
+  });
+
   it("Should report a session that no longer exists", async () => {
     const { store, stop, computer, streams } = setup();
     await advance(0);

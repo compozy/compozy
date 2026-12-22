@@ -61,7 +61,7 @@ export interface SessionSnapshot {
 
 const SUMMARY_POLL_MS = 10_000;
 /** A turn reports changes all the time, and each read asks for the status and the queue. */
-const CHANGE_PACE = { delayMs: 300, gapMs: 1_000 };
+const CHANGE_PACE = { delayMs: 300, intervalMs: 1_500 };
 const REOPEN_MIN_MS = 1_000;
 const REOPEN_MAX_MS = 15_000;
 const FEEDBACK_MS = 6_000;
@@ -104,7 +104,10 @@ export class SessionStore {
   private poll: ReturnType<typeof setInterval> | null = null;
   private reopenTimer: ReturnType<typeof setTimeout> | null = null;
   private reopenDelay = REOPEN_MIN_MS;
-  private readonly changes = pacedRuns(() => this.readSummary(), CHANGE_PACE);
+  private readonly changes = pacedRuns(async () => {
+    await this.readingSummary;
+    await this.readSummary();
+  }, CHANGE_PACE);
   private readingSummary: Promise<void> | null = null;
   private summaryDirty = false;
   private seenAt: string | null = null;
