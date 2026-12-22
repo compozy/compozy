@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// A link names a page, not a home. Resolve it only when the operator supplies a route.
+// A link names a page. Resolve its home only when the command supplies a route.
 // An activation has no new route. A later page move must leave the old Browser in place.
 type browserLinkRepository interface {
 	BrowserLinkLookup(context.Context) BrowserHomeLookup
@@ -51,12 +51,11 @@ func (m *Manager) resolveBrowserLink(
 	if !known || home.SessionClosed {
 		return request.Payload, nil
 	}
-	if open.activates() {
-		switch request.Actor.Kind {
-		case "web", "cli", "operator", "desktop", "":
-		default:
-			return nil, fmt.Errorf("only an operator can activate a Browser page link: %w", ErrInvalidCommand)
-		}
+	switch request.Actor.Kind {
+	case "web", "cli", "operator", "desktop", "cmd_palette":
+		// Keep the operator's activation choice.
+	default:
+		open.Activate = new(false)
 	}
 	return resolveBrowserLinkTarget(snapshot, client, open, loc)
 }
