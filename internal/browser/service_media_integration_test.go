@@ -35,6 +35,155 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should show only an uncanceled trusted page menu without taking agent control", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		ctx := t.Context()
+		var photo bytes.Buffer
+		requireOK(t, png.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 60, 60))))
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/photo.png" {
+				w.Header().Set("Content-Type", "image/png")
+				if _, err := w.Write(photo.Bytes()); err != nil {
+					t.Errorf("Cannot serve the image: %v", err)
+				}
+				return
+			}
+			if req.URL.Path == "/frame" {
+				fmt.Fprint(w, `<!doctype html><style>body{margin:0}a,div{display:block;height:60px}</style>
+					<a href="/inside">Child link</a><div oncontextmenu="event.preventDefault()">Custom menu</div>`)
+				return
+			}
+			crossSite := strings.Replace("http://"+req.Host, "127.0.0.1", "localhost", 1)
+			fmt.Fprintf(
+				w,
+				`<!doctype html><style>body{margin:0}a,div,img,input{display:block;height:60px;box-sizing:border-box}
+				iframe{display:block;box-sizing:border-box;border:3px solid;height:150px}</style>
+				<a href="/target">Link</a><div>Page menu</div><a href="/album"><img src="/photo.png" alt=""></a>
+				<input value="menu-private-value"><iframe src="/frame"></iframe><iframe src="%s/frame"></iframe>
+				<script>window.cancelled = 0;
+				document.addEventListener("contextmenu", e=>{
+				  if (e.target.tagName === "DIV") { e.preventDefault(); window.cancelled++; }
+				});</script>`,
+				crossSite,
+			)
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, agent, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate},
+		)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		s, err := m.Attach(ctx, human, tab.TabID, ticket.Token, window)
+		requireOK(t, err)
+		defer func() { requireOK(t, s.Close(ctx)) }()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":true}`)))
+		_, err = m.Evaluate(ctx, agent, tab.TabID, EvaluateRequest{
+			Expression: `document.querySelector("a").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,button:2}))`,
+		})
+		requireOK(t, err)
+		before := s.tab.control.Observe()
+		read := func(t *testing.T) []menuReport {
+			t.Helper()
+			messages, err := window.Flush(time.Now())
+			requireOK(t, err)
+			var menus []menuReport
+			for _, msg := range messages {
+				var menu menuReport
+				if json.Unmarshal(msg.Data, &menu) == nil && menu.Type == eventContextMenu {
+					menus = append(menus, menu)
+				}
+			}
+			return menus
+		}
+		if len(read(t)) != 0 {
+			t.Fatal("A synthetic event opened the menu.")
+		}
+		press := func(t *testing.T, y int) {
+			t.Helper()
+			data := fmt.Sprintf(
+				`{"type":"mouse","action":"mousePressed","x":12,"y":%d,"button":"right","buttons":2}`,
+				y,
+			)
+			requireOK(t, s.Handle(ctx, []byte(data)))
+		}
+		press(t, 80)
+		if len(read(t)) != 0 {
+			t.Fatal("The page canceled the menu.")
+		}
+		check, err := m.Evaluate(ctx, agent, tab.TabID, EvaluateRequest{Expression: "window.cancelled"})
+		requireOK(t, err)
+		if string(check.Value) != "1" {
+			t.Fatal("The page did not receive the right click.")
+		}
+		press(t, 20)
+		menus := read(t)
+		if len(menus) != 1 || menus[0].Target != "link" || menus[0].URL != site.URL+"/target" ||
+			menus[0].ID == "" || menus[0].LinkURL != "" || s.tab.control.Observe() != before || before.Owner != agent.OwnerKey() {
+			t.Fatalf("Unexpected menu or owner: %+v", menus)
+		}
+		t.Run("Should keep both addresses on a linked image", func(t *testing.T) {
+			press(t, 140)
+			items := read(t)
+			if len(items) != 1 || items[0].Target != "image" || items[0].URL != site.URL+"/photo.png" ||
+				items[0].LinkURL != site.URL+"/album" {
+				t.Fatal("The image or its enclosing link lost its address.")
+			}
+			raw, err := json.Marshal(menuRequest{Type: inputContextAction, ID: items[0].ID, Action: menuSaveImage})
+			requireOK(t, err)
+			requireOK(t, s.Handle(ctx, raw))
+			expectMenuDownload(t, s, human, before, photo.Bytes())
+		})
+		t.Run("Should use the frame under the pointer and respect its canceled event", func(t *testing.T) {
+			for _, frame := range []struct {
+				origin string
+				top    int
+			}{
+				{site.URL, 240}, {strings.Replace(site.URL, "127.0.0.1", "localhost", 1), 390},
+			} {
+				press(t, frame.top+80)
+				if len(read(t)) != 0 {
+					t.Fatal("The frame canceled the menu.")
+				}
+				press(t, frame.top+20)
+				items := read(t)
+				if len(items) != 1 || items[0].Target != "link" || items[0].URL != frame.origin+"/inside" ||
+					items[0].X != 12 || items[0].Y != float64(frame.top+20) {
+					t.Fatalf("Unexpected menu in frame at y=%d: %+v", frame.top, items)
+				}
+			}
+		})
+		t.Run("Should retain the field menu without its sensitive selection", func(t *testing.T) {
+			selectField := func() menuReport {
+				t.Helper()
+				_, err := m.Evaluate(
+					ctx,
+					agent,
+					tab.TabID,
+					EvaluateRequest{Expression: `(()=>{document.querySelector("input").select();return true})()`},
+				)
+				requireOK(t, err)
+				press(t, 206)
+				items := read(t)
+				if len(items) != 1 || items[0].Target != "field" {
+					t.Fatal("Missing field menu.")
+				}
+				return items[0]
+			}
+			if item := selectField(); !item.Selected || item.Text != "menu-private-value" {
+				t.Fatal("Missing initial selection.")
+			}
+			s.tab.values.Register("menu-private-value")
+			if item := selectField(); item.Selected || item.Text != "" {
+				t.Fatal("The menu disclosed a registered value.")
+			}
+		})
+	})
 	t.Run(
 		"Should apply the fill size and density before the first frame on both tabs of a profile",
 		func(t *testing.T) {
@@ -968,4 +1117,34 @@ func TestBrowserMediaChromium(t *testing.T) {
 			t.Fatalf("retained = %d, last = %q", len(rows), data)
 		}
 	})
+}
+
+func expectMenuDownload(t *testing.T, s *Stream, human Actor, before ControlState, want []byte) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var event struct {
+		mediaNotice
+		AutoSave bool `json:"auto_save"`
+	}
+	requireOK(t, s.tab.until(ctx, func() (bool, error) {
+		messages, err := s.window.Flush(time.Now())
+		for _, message := range messages {
+			if json.Unmarshal(message.Data, &event) == nil && event.Type == mediaDownload && event.DownloadID != "" {
+				return true, err
+			}
+		}
+		return false, err
+	}))
+	if event.AutoSave || event.Name != "photo.png" || s.tab.control.Observe() != before {
+		t.Fatal("The image download changed control or bypassed the download policy.")
+	}
+	file, err := s.tab.manager.Download(ctx, human, s.tab.id, event.DownloadID)
+	requireOK(t, err)
+	got, err := io.ReadAll(io.LimitReader(file.Body, int64(len(want))+1))
+	requireOK(t, file.Body.Close())
+	requireOK(t, err)
+	if !bytes.Equal(got, want) {
+		t.Fatal("The download did not contain the menu image.")
+	}
 }

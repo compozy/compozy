@@ -125,6 +125,12 @@ func (s *Stream) passiveAction(ctx context.Context, msg *streamInput) error {
 
 func (s *Stream) dispatchPassive(ctx context.Context, epoch uint64, msg *streamInput) error {
 	t := s.tab
+	if msg.menu != nil {
+		if msg.menu.Action == menuSaveImage {
+			return s.saveMenuImage(ctx, epoch, msg.menu.ID)
+		}
+		return s.openContextMenu(ctx, epoch, msg)
+	}
 	switch msg.Action {
 	case inputWheel:
 		return s.dispatch(ctx, epoch, inputWheel, *msg)
