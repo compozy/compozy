@@ -1,0 +1,113 @@
+package overview
+
+import (
+	"embed"
+	"math"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/compozy/compozy/sdk/go/panel"
+)
+
+//go:embed messages/spec_overview/*.json
+var messageFiles embed.FS
+
+var catalog = sync.OnceValue(func() *panel.Messages {
+	return panel.MustLoadMessages(messageFiles)
+})
+
+const (
+	localeEnglish    = "en"
+	localePortuguese = "pt-BR"
+)
+
+// locale is the interface language of one page. It never changes the authored text.
+type locale string
+
+// pageLocale selects the interface language from the BCP 47 tag of the authored text.
+// Every Portuguese tag uses Brazilian Portuguese. Other tags use English.
+func pageLocale(tag string) locale {
+	primary, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(tag)), "-")
+	if primary == "pt" {
+		return localePortuguese
+	}
+	return localeEnglish
+}
+
+func (l locale) text(key string) string {
+	return catalog().Text(string(l), key)
+}
+
+// count selects the plural form of key for n and formats n into its {count} input.
+// A key with a "_one" variant uses it for the singular category of the language.
+func (l locale) count(key string, n int) string {
+	return catalog().Format(string(l), l.pluralKey(key, n), map[string]any{"count": n})
+}
+
+func (l locale) pluralKey(key string, n int) string {
+	if l.singular(n) {
+		return key + "_one"
+	}
+	return key
+}
+
+// singular follows the CLDR cardinal rule "one" for integers. Portuguese counts zero as one.
+func (l locale) singular(n int) bool {
+	if l == localePortuguese {
+		return n == 0 || n == 1
+	}
+	return n == 1
+}
+
+func (l locale) format(key string, values map[string]any) string {
+	return catalog().Format(string(l), key, values)
+}
+
+// number formats a value with the separators of the language and at most two decimals.
+func (l locale) number(value float64) string {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return strconv.FormatFloat(value, 'g', -1, 64)
+	}
+	raw := strconv.FormatFloat(math.Round(value*100)/100, 'f', -1, 64)
+	whole, fraction, decimal := strings.Cut(raw, ".")
+	parsed, err := strconv.ParseInt(whole, 10, 64)
+	if err != nil {
+		return raw
+	}
+	out := panel.FormatCount(string(l), parsed)
+	if whole == "-0" {
+		out = "-0"
+	}
+	if decimal {
+		separator := "."
+		if l == localePortuguese {
+			separator = ","
+		}
+		out += separator + fraction
+	}
+	return out
+}
+
+// integer formats a count with the separators of the language.
+func (l locale) integer(n int) string {
+	return panel.FormatCount(string(l), int64(n))
+}
+
+// layers lists the non-zero test counts by layer, such as "18 unit · 7 integration".
+func (l locale) layers(c TestCount) string {
+	var parts []string
+	for _, layer := range []struct {
+		key   string
+		count int
+	}{
+		{"spec_overview_layer_unit", c.Unit},
+		{"spec_overview_layer_integration", c.Integration},
+		{"spec_overview_layer_e2e", c.EndToEnd},
+	} {
+		if layer.count > 0 {
+			parts = append(parts, l.count(layer.key, layer.count))
+		}
+	}
+	return strings.Join(parts, " · ")
+}
