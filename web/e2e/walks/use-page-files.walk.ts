@@ -32,6 +32,8 @@ import {
 import { expect, test } from "./walk";
 import { createDeferred } from "@/test/event-recorder";
 
+// Step 15 covers a lost connection only. After a reload of CompozyOS, a closed PDF can open again.
+// This is intended: a web browser also shows a PDF address again after a reload.
 const agentName = "checkout-reviewer";
 const blue = "#1d4ed8";
 const green = "#15803d";
