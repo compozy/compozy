@@ -1,4 +1,5 @@
 import type { PromptSendMode } from "@compozy/client-core";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_composer";
 import { useLocale } from "@compozy/i18n/react";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
@@ -35,14 +36,11 @@ export function SendButton({
 }: SendButtonProps) {
   const locale = useLocale();
   const canChoose = enabled && choices.length > 0;
-  const label = saves
-    ? m.mobile_composer_save_message({}, { locale })
-    : m.mobile_composer_send({}, { locale });
   return (
     <Pressable
       className="size-11 items-center justify-center active:opacity-70"
       accessibilityRole="button"
-      accessibilityLabel={choosing ? m.mobile_composer_close_send_options({}, { locale }) : label}
+      accessibilityLabel={buttonLabel({ saves, choosing }, locale)}
       accessibilityState={{ disabled: !enabled }}
       accessibilityHint={
         canChoose && !choosing ? m.mobile_composer_send_options_hint({}, { locale }) : undefined
@@ -62,18 +60,33 @@ export function SendButton({
       // counts as a tap and closes them.
       onLongPress={canChoose ? onOpenChoices : undefined}
     >
-      <View
-        className={cn(
-          "size-9 items-center justify-center rounded-pill",
-          enabled && !choosing ? "bg-primary" : "bg-surface-2"
-        )}
-      >
-        <Icon
-          icon={choosing ? X : saves ? Check : ArrowUp}
-          size={19}
-          color={choosing ? "foreground" : enabled ? "primary-foreground" : "subtle"}
-        />
-      </View>
+      <ButtonFace enabled={enabled} saves={saves} choosing={choosing} />
     </Pressable>
+  );
+}
+
+type ButtonState = Required<Pick<SendButtonProps, "enabled" | "saves" | "choosing">>;
+
+function buttonLabel({ saves, choosing }: Omit<ButtonState, "enabled">, locale: Locale): string {
+  if (choosing) return m.mobile_composer_close_send_options({}, { locale });
+  return saves
+    ? m.mobile_composer_save_message({}, { locale })
+    : m.mobile_composer_send({}, { locale });
+}
+
+function ButtonFace({ enabled, saves, choosing }: ButtonState) {
+  return (
+    <View
+      className={cn(
+        "size-9 items-center justify-center rounded-pill",
+        enabled && !choosing ? "bg-primary" : "bg-surface-2"
+      )}
+    >
+      <Icon
+        icon={choosing ? X : saves ? Check : ArrowUp}
+        size={19}
+        color={choosing ? "foreground" : enabled ? "primary-foreground" : "subtle"}
+      />
+    </View>
   );
 }

@@ -62,7 +62,7 @@ WHERE device.id = ANY(sqlc.arg(device_ids)::text[]);
 INSERT INTO push_outbox
     (id, event_id, device_id, account_id, computer_id, session_id, request_id, group_key, seq, kind, fallback,
      payload, state, reason, next_attempt_at, created_at, terminal_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, sqlc.narg(payload)::text::jsonb, $12, $13, $14, $15, $16)
 ON CONFLICT (event_id, device_id) DO NOTHING
 RETURNING state, reason;
 

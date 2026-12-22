@@ -16,6 +16,7 @@ import {
   permissionDecisionOptions,
   permissionSubject,
   toPermissionRequest,
+  type PermissionRequest,
 } from "../permission-parts";
 
 function permissionPart(data: Record<string, unknown>) {
@@ -69,7 +70,13 @@ describe("toPermissionRequest", () => {
   });
 
   it("Should offer canonical decisions filtered by the advertisement", () => {
-    const base = { requestId: "r", toolName: "t", toolInput: {}, action: "", resource: "" };
+    const base: PermissionRequest = {
+      requestId: "r",
+      toolName: "t",
+      toolInput: {},
+      action: "",
+      resource: "",
+    };
     expect(permissionDecisionOptions(base)).toEqual([
       "allow-once",
       "allow-always",

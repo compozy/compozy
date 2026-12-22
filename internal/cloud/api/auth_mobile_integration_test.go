@@ -22,6 +22,7 @@ import (
 
 	"github.com/jonboulle/clockwork"
 
+	"github.com/compozy/compozy/internal/cloud"
 	"github.com/compozy/compozy/internal/cloud/auth"
 	"github.com/compozy/compozy/internal/cloud/billing"
 	"github.com/compozy/compozy/internal/cloud/control"
@@ -248,6 +249,45 @@ func TestCloudAppleSignIn(t *testing.T) {
 		assertBrowserRedirect(t, reply, request.Get("state"), "code")
 		assertAuthRow(t, f, "SELECT count(*) FROM accounts", 1)
 		assertAuthRow(t, f, "SELECT count(*) FROM provider_credentials WHERE provider = 'apple'", 1)
+	})
+
+	t.Run("Should offer Apple on no sign-in page while the cloud has no Apple key", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixtureWithReplica(
+			t,
+			func(t *testing.T, cfg cloud.Config, register func(*cloud.App)) *remotetest.Replica {
+				t.Helper()
+				oauth, err := auth.NewOAuth(
+					auth.OAuthClient{ID: googleClient, Secret: "google-secret"},
+					auth.OAuthClient{ID: "github-client", Secret: "github-secret"},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg.Auth.OAuth = oauth
+				return remotetest.StartReplica(t, cfg, register)
+			},
+		)
+		grant := f.startGrant(t, "")
+		pages := map[string]int{"/billing/upgrade": http.StatusOK}
+		// A link can still select Apple after an operator turns it off.
+		for _, provider := range []string{"", auth.Apple} {
+			pages[activationURL(grant.UserCode, provider, false)] = http.StatusOK
+			request := browserForm(t)
+			request.Set("provider", provider)
+			pages[browserAuthorizePath+"?"+request.Encode()] = http.StatusBadRequest
+		}
+		for path, status := range pages {
+			page := f.request(t, http.MethodGet, path, nil)
+			page.expect(t, status, `value="google"`)
+			page.expect(t, status, `value="github"`)
+			if strings.Contains(string(page.body), `value="apple"`) {
+				t.Errorf("%s offers Apple", path)
+			}
+		}
+		f.request(t, http.MethodPost, deviceFlowPath, remoteproto.DeviceFlowRequest{
+			Provider: auth.Apple, InstallationID: testInstallation, ClientName: "MacBook Pro", ClientPlatform: "macOS",
+		}).expect(t, http.StatusBadRequest, "invalid_request")
 	})
 }
 
@@ -617,7 +657,12 @@ func TestCloudMobileDeletion(t *testing.T) {
 		})
 		for _, wait := range []time.Duration{0, 24*time.Hour - time.Second} {
 			clock.Advance(wait)
-			if err := service.SweepAccountDeletions(t.Context()); !errors.Is(err, store.ErrProviderCredentialUnreadable) {
+			if err := service.SweepAccountDeletions(
+				t.Context(),
+			); !errors.Is(
+				err,
+				store.ErrProviderCredentialUnreadable,
+			) {
 				t.Fatalf("deletion with an unreadable credential = %v, want a retry", err)
 			}
 		}

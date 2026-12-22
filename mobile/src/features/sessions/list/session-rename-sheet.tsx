@@ -24,6 +24,7 @@ export function SessionRenameSheet({
   onRename,
 }: SessionRenameSheetProps) {
   const locale = useLocale();
+  // react-doctor-disable-next-line react-doctor/no-derived-useState -- The name now is only the start of the draft. A new name from the computer must not replace what the user types.
   const [text, setText] = useState(name);
   const [edited, setEdited] = useState(false);
   const next = text.trim();

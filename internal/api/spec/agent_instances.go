@@ -18,7 +18,9 @@ func agentInstanceOperations() []OperationSpec {
 		operations[i].Transports = []Transport{TransportHTTP, TransportUDS}
 		operations[i].Parameters = agentInstanceProfileParameters(operations[i])
 		operations[i].Responses = append(operations[i].Responses, ResponseSpec{
-			Status: 400, Description: authoredContextInvalidProfileSelectionDescription, Body: contract.ProfileErrorPayload{},
+			Status:      400,
+			Description: authoredContextInvalidProfileSelectionDescription,
+			Body:        contract.ProfileErrorPayload{},
 		})
 		for _, status := range []int{403, 404, 409, 422, 429, 500, 503} {
 			description := "Request failed"

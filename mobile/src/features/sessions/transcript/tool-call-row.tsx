@@ -3,11 +3,12 @@ import * as tools from "@compozy/i18n/messages/mobile_tools";
 import { useLocale } from "@compozy/i18n/react";
 import { useMemo } from "react";
 import { View } from "react-native";
-import Animated, { FadeIn } from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 
 import { CodeBlock, DiffStat, Text } from "@/components/ui";
 
 import { ActivityLine } from "./activity-line";
+import { DETAIL_ENTER } from "./detail-enter";
 import { DiffBlock } from "./diff-block";
 import type { Message } from "./messages";
 import { OutputBlock } from "./output-block";
@@ -19,9 +20,6 @@ import {
   type ToolEdit,
 } from "./tool-call-model";
 import { TOOL_GLYPH } from "./tool-glyph";
-
-/** Details fade in over `--duration-base`. Reanimated drops the fade under Reduce Motion. */
-export const DETAIL_ENTER = FadeIn.duration(180);
 
 const STATE: Record<ToolCallState, Message> = {
   running: tools.mobile_tools_state_running,
@@ -98,37 +96,28 @@ function factsOf({ approval, exitCode }: ToolCallView, locale: Locale): string {
   return [approval, exit].filter(Boolean).join(" · ");
 }
 
+/** Something went in or came out, so the detail has more than facts. */
+function hasContent({ command, input, output, errorOutput, error, children }: ToolCallView) {
+  return [command, input, output, errorOutput, error].some(Boolean) || children.length > 0;
+}
+
 function ToolCallDetail({ tool }: { tool: ToolCallView }) {
   const locale = useLocale();
   const facts = factsOf(tool, locale);
   const edit = tool.edit?.partial ? null : tool.edit;
-  const shows =
-    tool.command ||
-    edit ||
-    tool.input ||
-    tool.output ||
-    tool.errorOutput ||
-    tool.error ||
-    tool.children.length > 0;
   return (
     <Animated.View entering={DETAIL_ENTER} className="gap-2 pb-2 pt-1">
       {tool.command && <CodeBlock code={tool.command} language="bash" />}
       {edit && <EditDiff edit={edit} />}
       {tool.input && <CodeBlock code={tool.input} language="json" />}
-      {tool.output && !edit && <OutputBlock text={tool.output} cutOnComputer={tool.outputCut} />}
-      {tool.errorOutput && <OutputBlock text={tool.errorOutput} channel="errors" />}
-      {tool.error && (
-        <Text variant="meta" tone="destructive" selectable>
-          {tool.error}
-        </Text>
-      )}
+      <Results tool={tool} edited={Boolean(edit)} />
       {tool.children.length > 0 && <NestedCalls calls={tool.children} />}
       {facts !== "" && (
         <Text variant="meta" tone="muted">
           {facts}
         </Text>
       )}
-      {!shows && (
+      {!edit && !hasContent(tool) && (
         <Text variant="meta" tone="muted">
           {tool.state === "running"
             ? tools.mobile_tools_no_output_yet({}, { locale })
@@ -136,6 +125,21 @@ function ToolCallDetail({ tool }: { tool: ToolCallView }) {
         </Text>
       )}
     </Animated.View>
+  );
+}
+
+/** What came out. The output of an edit only repeats its diff. */
+function Results({ tool, edited }: { tool: ToolCallView; edited: boolean }) {
+  return (
+    <>
+      {tool.output && !edited && <OutputBlock text={tool.output} cutOnComputer={tool.outputCut} />}
+      {tool.errorOutput && <OutputBlock text={tool.errorOutput} channel="errors" />}
+      {tool.error && (
+        <Text variant="meta" tone="destructive" selectable>
+          {tool.error}
+        </Text>
+      )}
+    </>
   );
 }
 

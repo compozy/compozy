@@ -9,7 +9,7 @@ import Animated from "react-native-reanimated";
 import { Icon, Markdown, Text, type IconComponent } from "@/components/ui";
 
 import { Disclosure, Spinner } from "./activity-line";
-import { DETAIL_ENTER } from "./tool-call-row";
+import { DETAIL_ENTER } from "./detail-enter";
 import type { DividerRow } from "./transcript-rows";
 
 const GLYPH: Record<DividerRow["icon"], IconComponent> = {

@@ -236,7 +236,7 @@ func (q *Queries) InsertPushOutbox(ctx context.Context, entry PushOutboxEntry) (
 		ID: entry.ID, EventID: entry.EventID, DeviceID: string(entry.DeviceID), AccountID: entry.AccountID,
 		ComputerID: string(entry.ComputerID), SessionID: entry.SessionID, RequestID: dbText(entry.RequestID),
 		GroupKey: entry.GroupKey, Seq: entry.Seq, Kind: entry.Kind, Fallback: dbText(entry.Fallback),
-		Payload: entry.Payload, State: entry.State, Reason: dbText(entry.Reason),
+		Payload: dbText(string(entry.Payload)), State: entry.State, Reason: dbText(entry.Reason),
 		NextAttemptAt: timestamp(entry.CreatedAt), CreatedAt: timestamp(entry.CreatedAt),
 		TerminalAt: timestamp(entry.TerminalAt),
 	})

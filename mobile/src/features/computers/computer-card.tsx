@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/mobile_computers";
 import { useLocale } from "@compozy/i18n/react";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
 import { Badge, Button, Icon, IconWell, Skeleton, Surface, Text } from "@/components/ui";
@@ -36,19 +36,13 @@ export function ComputerCard({
 }: ComputerCardProps) {
   const locale = useLocale();
   const { computer } = snapshot;
-  const { detail } = presentation;
-  const opens = presentation.canOpen ? onOpen : undefined;
-  const retries = presentation.canRetry ? onRetry : undefined;
-  const offline = presentation.status === "offline";
-  // A computer that needs something says that. Its sessions are not the news.
-  const counts =
-    (presentation.canOpen || offline) && activity && activity !== "loading" ? activity : null;
+  const counts = shownActivity(presentation, activity);
   const line = counts && activityLine(counts, locale);
   const summary = [
     computer.name,
     PLATFORM_LABEL[computer.platform],
     presentation.line,
-    detail,
+    presentation.detail,
     line,
   ]
     .filter(Boolean)
@@ -56,33 +50,98 @@ export function ComputerCard({
 
   const head = <CardHead computer={computer} presentation={presentation} counts={counts} />;
 
-  if (opens) {
+  if (presentation.canOpen && onOpen) {
     return (
-      <Pressable
-        className="rounded-xl border border-line bg-card p-4 active:bg-surface-2"
-        accessibilityRole="button"
-        accessibilityLabel={summary}
-        accessibilityHint={m.mobile_computers_open_hint({}, { locale })}
-        onPress={() => opens(computer.id)}
-      >
-        {head}
-        <Footer className="justify-between">
-          {activity === "loading" ? (
-            <Skeleton className="h-4 w-36" />
-          ) : (
-            <Text variant="meta" tone="secondary" className="shrink">
-              {line ?? m.mobile_computers_sessions({}, { locale })}
-            </Text>
-          )}
-          <Icon icon={ChevronRight} size={16} color="muted-foreground" />
-        </Footer>
-      </Pressable>
+      <OpenCard
+        head={head}
+        summary={summary}
+        line={line}
+        loading={activity === "loading"}
+        onOpen={() => onOpen(computer.id)}
+      />
     );
   }
+  return (
+    <ClosedCard
+      head={head}
+      summary={summary}
+      line={line}
+      name={computer.name}
+      presentation={presentation}
+      retrying={retrying}
+      onRetry={onRetry && (() => onRetry(computer.id))}
+    />
+  );
+}
 
+/** A computer that needs something says that. Its sessions are not the news. */
+function shownActivity(
+  { canOpen, status }: ComputerStatusPresentation,
+  activity: ComputerCardProps["activity"]
+): ComputerActivity | null {
+  if (!canOpen && status !== "offline") return null;
+  return activity && activity !== "loading" ? activity : null;
+}
+
+interface CardBodyProps {
+  head: ReactElement;
+  /** The whole card as one text for a screen reader. */
+  summary: string;
+  line: string | null;
+}
+
+/** A computer that answers. The card opens its sessions. */
+function OpenCard({
+  head,
+  summary,
+  line,
+  loading,
+  onOpen,
+}: CardBodyProps & { loading: boolean; onOpen(): void }) {
+  const locale = useLocale();
+  return (
+    <Pressable
+      className="rounded-xl border border-line bg-card p-4 active:bg-surface-2"
+      accessibilityRole="button"
+      accessibilityLabel={summary}
+      accessibilityHint={m.mobile_computers_open_hint({}, { locale })}
+      onPress={onOpen}
+    >
+      {head}
+      <Footer className="justify-between">
+        {loading ? (
+          <Skeleton className="h-4 w-36" />
+        ) : (
+          <Text variant="meta" tone="secondary" className="shrink">
+            {line ?? m.mobile_computers_sessions({}, { locale })}
+          </Text>
+        )}
+        <Icon icon={ChevronRight} size={16} color="muted-foreground" />
+      </Footer>
+    </Pressable>
+  );
+}
+
+/** A computer that the phone can't open, and why. */
+function ClosedCard({
+  head,
+  summary,
+  line,
+  name,
+  presentation,
+  retrying,
+  onRetry,
+}: CardBodyProps & {
+  name: string;
+  presentation: ComputerStatusPresentation;
+  retrying?: boolean;
+  onRetry?(): void;
+}) {
+  const { detail } = presentation;
+  const retries = presentation.canRetry ? onRetry : undefined;
   return (
     <Surface
-      className={cn(offline && "opacity-72")}
+      className={cn(presentation.status === "offline" && "opacity-72")}
       accessible={!retries}
       accessibilityLabel={retries ? undefined : summary}
     >
@@ -90,12 +149,7 @@ export function ComputerCard({
       <View accessible={retries !== undefined} accessibilityLabel={retries ? summary : undefined}>
         {head}
       </View>
-      <Problem
-        detail={detail}
-        name={computer.name}
-        retrying={retrying}
-        onRetry={retries && (() => retries(computer.id))}
-      />
+      <Problem detail={detail} name={name} retrying={retrying} onRetry={retries} />
       {line && !detail && (
         <Footer>
           <Text variant="meta" tone="secondary">

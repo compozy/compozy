@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_list";
 import { useLocale } from "@compozy/i18n/react";
 import CloudOff from "lucide-react-native/icons/cloud-off";
@@ -9,7 +10,7 @@ import { View } from "react-native";
 import { Button, EmptyState, Skeleton } from "@/components/ui";
 
 import { filterCount, filteredComputers, type SessionListFilter } from "./session-list-filter";
-import { staleLabelOf, type SessionsListState } from "./session-list-model";
+import { staleLabelOf, type ComputerSessions, type SessionsListState } from "./session-list-model";
 import { SessionRowSkeleton } from "./session-row";
 
 export interface SessionsEmptyProps {
@@ -70,65 +71,95 @@ export function SessionsEmpty({
   }
   if (!state.computers.some(entry => entry.live)) {
     return (
-      <EmptyState
-        icon={Monitor}
+      <ComputersEmpty
         title={m.mobile_list_no_computer_online({}, { locale })}
         description={m.mobile_list_sessions_show_when({}, { locale })}
-        className="flex-1"
-        actions={
-          <Button
-            label={m.mobile_list_see_computers({}, { locale })}
-            variant="secondary"
-            onPress={onShowComputers}
-          />
-        }
+        onShowComputers={onShowComputers}
       />
     );
   }
-  const onlyComputer = filterCount(filter) === 1 && filter.computer.length > 0;
-  const filtered = filterCount(filter) > 0;
-  if (search.trim() !== "" || (filtered && !onlyComputer)) {
+  const count = filterCount(filter);
+  const onlyComputer = count === 1 && filter.computer.length > 0;
+  if (search.trim() !== "" || (count > 0 && !onlyComputer)) {
+    return <NoMatch filtered={count > 0} onClearFilter={onClearFilter} />;
+  }
+  const stale = onlyComputer ? staleComputer(state.computers, filter, now, locale) : null;
+  if (stale) return <ComputersEmpty {...stale} onShowComputers={onShowComputers} />;
+  return <NoSessionYet onlyComputer={onlyComputer} onNewSession={onNewSession} />;
+}
+
+/** The one chosen computer, when it does not answer now. */
+function staleComputer(
+  computers: readonly ComputerSessions[],
+  filter: SessionListFilter,
+  now: Date,
+  locale: Locale
+) {
+  const [chosen] = filteredComputers(computers, filter);
+  const description = chosen && staleLabelOf(chosen, now, locale);
+  return chosen && description ? { title: chosen.computer.computer.name, description } : null;
+}
+
+/** No computer that the list shows answers now. */
+function ComputersEmpty({
+  title,
+  description,
+  onShowComputers,
+}: Pick<SessionsEmptyProps, "onShowComputers"> & { title: string; description: string }) {
+  const locale = useLocale();
+  return (
+    <EmptyState
+      icon={Monitor}
+      title={title}
+      description={description}
+      className="flex-1"
+      actions={
+        <Button
+          label={m.mobile_list_see_computers({}, { locale })}
+          variant="secondary"
+          onPress={onShowComputers}
+        />
+      }
+    />
+  );
+}
+
+function NoMatch({
+  filtered,
+  onClearFilter,
+}: Pick<SessionsEmptyProps, "onClearFilter"> & { filtered: boolean }) {
+  const locale = useLocale();
+  if (!filtered) {
     return (
       <EmptyState
         icon={SearchX}
-        title={
-          filtered
-            ? m.mobile_list_no_sessions_match_filters({}, { locale })
-            : m.mobile_list_no_sessions_match({}, { locale })
-        }
-        description={filtered ? m.mobile_list_remove_a_filter({}, { locale }) : undefined}
+        title={m.mobile_list_no_sessions_match({}, { locale })}
         className="flex-1"
-        actions={
-          filtered ? (
-            <Button
-              label={m.mobile_list_clear_filters({}, { locale })}
-              variant="secondary"
-              onPress={onClearFilter}
-            />
-          ) : undefined
-        }
       />
     );
   }
-  const [chosen] = onlyComputer ? filteredComputers(state.computers, filter) : [];
-  const staleLabel = chosen && staleLabelOf(chosen, now, locale);
-  if (chosen && staleLabel) {
-    return (
-      <EmptyState
-        icon={Monitor}
-        title={chosen.computer.computer.name}
-        description={staleLabel}
-        className="flex-1"
-        actions={
-          <Button
-            label={m.mobile_list_see_computers({}, { locale })}
-            variant="secondary"
-            onPress={onShowComputers}
-          />
-        }
-      />
-    );
-  }
+  return (
+    <EmptyState
+      icon={SearchX}
+      title={m.mobile_list_no_sessions_match_filters({}, { locale })}
+      description={m.mobile_list_remove_a_filter({}, { locale })}
+      className="flex-1"
+      actions={
+        <Button
+          label={m.mobile_list_clear_filters({}, { locale })}
+          variant="secondary"
+          onPress={onClearFilter}
+        />
+      }
+    />
+  );
+}
+
+function NoSessionYet({
+  onlyComputer,
+  onNewSession,
+}: Pick<SessionsEmptyProps, "onNewSession"> & { onlyComputer: boolean }) {
+  const locale = useLocale();
   return (
     <EmptyState
       icon={MessagesSquare}

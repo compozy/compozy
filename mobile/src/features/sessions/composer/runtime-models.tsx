@@ -33,6 +33,7 @@ export function RuntimeModels({ models, selected, disabled, onSelect }: RuntimeM
   const locale = useLocale();
   const [search, setSearch] = useState("");
   // A model from outside the short list stays in view. A tap in the list must not move the rows.
+  // react-doctor-disable-next-line react-doctor/no-derived-useState -- The first value stays on purpose. See the line above.
   const [pinned, setPinned] = useState(selected);
   const long = models.length > SHORT_LIST + 1;
   const searching = search.trim() !== "";

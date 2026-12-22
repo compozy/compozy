@@ -429,7 +429,15 @@ func TestCloudStoreBilling(t *testing.T) {
 				t.Parallel()
 				f, _, revenueCat := newStoreBillingFixture(t, nil)
 				const firstAddress = "store-synced@example.test"
-				first, second := newBillingDevice(t, f, firstAddress), newBillingDevice(t, f, "store-again@example.test")
+				first, second := newBillingDevice(
+					t,
+					f,
+					firstAddress,
+				), newBillingDevice(
+					t,
+					f,
+					"store-again@example.test",
+				)
 				purchase := tt.purchase(f.clock.Now())
 				revenueCat.Put(first.account, purchase)
 				remoteCloudRequest(t, f, first, http.MethodPost, storeSyncPath, map[string]any{}).
@@ -747,7 +755,12 @@ func TestCloudStoreReconcile(t *testing.T) {
 			t.Fatal(err)
 		}
 		const joined = "SELECT count(*) FROM subscriptions s JOIN accounts a ON a.id = s.account_id WHERE "
-		assertAuthRow(t, f, joined+"a.id = '"+failed+"' AND s.store_status = 'expired' AND a.pro_ended_at IS NOT NULL", 1)
+		assertAuthRow(
+			t,
+			f,
+			joined+"a.id = '"+failed+"' AND s.store_status = 'expired' AND a.pro_ended_at IS NOT NULL",
+			1,
+		)
 		assertAuthRow(t, f, joined+"a.id <> '"+failed+"' AND s.store_status = 'active' AND a.pro_ended_at IS NULL", 1)
 	})
 

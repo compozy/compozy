@@ -2,8 +2,8 @@
 
 Capture every shot from a production build signed in to review account A (see
 [`review-notes.md`](review-notes.md)). Use the demo computer data only. Do not show real
-projects, email addresses, or tokens. The app UI is English, so every locale uses the same
-captures. Only the caption changes.
+projects, email addresses, or tokens. Capture each locale with the app in its language:
+`en-US` in English and `pt-BR` in Portuguese (**Settings → Language**).
 
 Use the dark appearance for shots 1–6 and the light appearance for shots 7–8, unless the design
 review picks one appearance for all. Hide the status bar clutter: full battery, full signal,

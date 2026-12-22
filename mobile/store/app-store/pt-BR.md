@@ -1,6 +1,6 @@
 # App Store listing — pt-BR
 
-The app UI is in English at launch. This listing says so. The field limits match
+The app UI is in Brazilian Portuguese and English. The field limits match
 [`en-US.md`](en-US.md).
 
 ## Name (30)
@@ -32,16 +32,16 @@ agentes,ia,código,sessões,aprovações,desenvolvedor,automação,remoto,prompt
 ```text
 O CompozyOS é o plano de controle autônomo para seus agentes. O app para celular mantém você no controle das sessões de agentes que rodam nos seus computadores quando você está longe da mesa.
 
-O app está em inglês.
+O app está em português do Brasil e em inglês.
 
 VEJA TODAS AS SESSÕES
-• Uma lista das sessões de todos os seus computadores, agrupadas em Needs you, Working e Recent.
+• Uma lista das sessões de todos os seus computadores, agrupadas em Precisa de você, Trabalhando e Recentes.
 • Abra uma sessão para ler a transcrição ao vivo: mensagens, planos e chamadas de ferramentas.
 • Envie um prompt, anexe uma imagem ou pare um turno.
 • Inicie uma nova sessão em um computador, em um projeto, com o agente que você escolher.
 
 RESPONDA QUANDO UM AGENTE PRECISAR DE VOCÊ
-• A aba Needs you reúne todos os pedidos de permissão e perguntas dos agentes em uma fila.
+• A aba Precisa de você reúne todos os pedidos de permissão e perguntas dos agentes em uma fila.
 • Aprove ou recuse um comando com as mesmas opções que o agente mostra no seu computador.
 • Responda às perguntas dos agentes com um toque ou uma resposta curta.
 • Receba uma notificação quando uma sessão precisar de você. O texto da notificação é criptografado só para o seu celular.

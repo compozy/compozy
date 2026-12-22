@@ -32,6 +32,7 @@ export function createE2EPush(deps: E2EPushDeps, enabled: boolean = E2E_ENABLED)
   async function waitingPermission() {
     for (const { computer, interactions, sessions } of await deps.needsYou.list()) {
       for (const { kind, interaction_id, session_id } of interactions) {
+        // react-doctor-disable-next-line react-doctor/rn-no-dimensions-get -- `sessions` is a Map of sessions, not Dimensions.
         const workspaceId = sessions?.get(session_id)?.workspace_id;
         if (kind !== PERMISSION_INTERACTION_KIND || !workspaceId) continue;
         return {

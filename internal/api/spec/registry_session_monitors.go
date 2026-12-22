@@ -43,7 +43,11 @@ func sessionMonitorOperations() []OperationSpec {
 func sessionMonitorResponses(body any) []ResponseSpec {
 	return []ResponseSpec{
 		{Status: 200, Description: specSuccessDescription, Body: body},
-		{Status: 400, Description: authoredContextInvalidProfileSelectionDescription, Body: contract.ProfileErrorPayload{}},
+		{
+			Status:      400,
+			Description: authoredContextInvalidProfileSelectionDescription,
+			Body:        contract.ProfileErrorPayload{},
+		},
 		{Status: 404, Description: "Session or monitor not found", Body: contract.ErrorPayload{}},
 		{Status: 503, Description: "Session monitors unavailable", Body: contract.ErrorPayload{}},
 		{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},

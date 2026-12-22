@@ -5,18 +5,27 @@ import { ExternalLink } from "@compozy/ui/icons";
 
 import { SettingRow } from "@/systems/settings/components/setting-row";
 
-import { phoneAppLinks } from "../lib/phone-app-links";
+import { phoneAppLinks, type PhoneAppLink } from "../lib/phone-app-links";
 
-/** Store links for the phone app. Show it only while this computer accepts phones. */
-export function PhoneAppRow() {
+export interface PhoneAppRowProps {
+  links?: readonly PhoneAppLink[];
+}
+
+/**
+ * Store links for the phone app. Show it only while this computer accepts phones. It renders nothing
+ * until a store has the app.
+ */
+export function PhoneAppRow({ links = phoneAppLinks() }: PhoneAppRowProps) {
   const locale = useLocale();
+
+  if (links.length === 0) return null;
 
   return (
     <SettingRow
       className="pl-8"
       control={
         <div className="flex flex-wrap items-center gap-2">
-          {phoneAppLinks().map(link => (
+          {links.map(link => (
             <a
               className={buttonVariants({ size: "xs", variant: "secondary" })}
               href={link.href}

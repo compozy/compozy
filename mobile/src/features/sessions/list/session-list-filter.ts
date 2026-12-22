@@ -210,6 +210,8 @@ export function searchReads(
   const text = search.trim();
   const { project, label, provider } = filter;
   if (!text && project.length + label.length + provider.length === 0) return [];
+  const projects = new Set(project);
+  const labels = new Set(label);
   return filteredComputers(computers, filter).flatMap(entry => {
     const { computer, sessions, live, nextCursor } = entry;
     // Every session of this computer is already on the phone.
@@ -217,9 +219,9 @@ export function searchReads(
     const workspaceIds = new Set<string>();
     const labelIds = new Set<string>();
     for (const session of sessions) {
-      if (project.includes(projectKey(session) ?? "")) workspaceIds.add(session.workspace_id);
+      if (projects.has(projectKey(session) ?? "")) workspaceIds.add(session.workspace_id);
       for (const item of session.session_labels ?? []) {
-        if (label.includes(labelKey(item))) labelIds.add(item.id);
+        if (labels.has(labelKey(item))) labelIds.add(item.id);
       }
     }
     if (project.length > 0 && workspaceIds.size === 0) return [];

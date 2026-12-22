@@ -3,8 +3,8 @@
 This folder holds the text and answers for the App Store and Google Play submissions of the
 CompozyOS phone app (`com.compozy.app`). The owning spec is the mobile-app spec, slice S11.
 
-The app UI launches in English only. The store listings exist in `en-US` and `pt-BR`. The `pt-BR`
-listings say that the app is in English.
+The app UI and the store listings exist in English (`en-US`) and Brazilian Portuguese (`pt-BR`). The
+`pt-BR` listings use the labels that the app shows in Portuguese (`packages/i18n/messages/mobile_*`).
 
 | File                                                                         | Content                                            |
 | ---------------------------------------------------------------------------- | -------------------------------------------------- |

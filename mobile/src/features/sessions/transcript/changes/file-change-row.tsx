@@ -13,7 +13,7 @@ import { DiffBlock } from "../diff-block";
 import { patchLines } from "../diff-lines";
 import { FilePath } from "../file-path";
 import { formatCount, type Message } from "../messages";
-import { DETAIL_ENTER } from "../tool-call-row";
+import { DETAIL_ENTER } from "../detail-enter";
 import type { FileDiff } from "./changes-reader";
 
 interface FileStatus {

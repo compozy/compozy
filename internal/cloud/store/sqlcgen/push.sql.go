@@ -276,7 +276,7 @@ const insertPushOutbox = `-- name: InsertPushOutbox :one
 INSERT INTO push_outbox
     (id, event_id, device_id, account_id, computer_id, session_id, request_id, group_key, seq, kind, fallback,
      payload, state, reason, next_attempt_at, created_at, terminal_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $17::text::jsonb, $12, $13, $14, $15, $16)
 ON CONFLICT (event_id, device_id) DO NOTHING
 RETURNING state, reason
 `
@@ -293,12 +293,12 @@ type InsertPushOutboxParams struct {
 	Seq           int64
 	Kind          string
 	Fallback      pgtype.Text
-	Payload       []byte
 	State         string
 	Reason        pgtype.Text
 	NextAttemptAt pgtype.Timestamptz
 	CreatedAt     pgtype.Timestamptz
 	TerminalAt    pgtype.Timestamptz
+	Payload       pgtype.Text
 }
 
 type InsertPushOutboxRow struct {
@@ -319,12 +319,12 @@ func (q *Queries) InsertPushOutbox(ctx context.Context, arg InsertPushOutboxPara
 		arg.Seq,
 		arg.Kind,
 		arg.Fallback,
-		arg.Payload,
 		arg.State,
 		arg.Reason,
 		arg.NextAttemptAt,
 		arg.CreatedAt,
 		arg.TerminalAt,
+		arg.Payload,
 	)
 	var i InsertPushOutboxRow
 	err := row.Scan(&i.State, &i.Reason)

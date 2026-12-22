@@ -13,7 +13,7 @@ import { haptic } from "@/lib/haptics";
 import { AttachmentThumbnail, type LoadAttachment } from "./attachment-thumbnail";
 import { steerText } from "./event-model";
 import { MessageActions } from "./message-actions";
-import { DETAIL_ENTER } from "./tool-call-row";
+import { DETAIL_ENTER } from "./detail-enter";
 import type { UserRow } from "./transcript-rows";
 
 /** About seven lines at the normal text size. A longer message starts cut. */

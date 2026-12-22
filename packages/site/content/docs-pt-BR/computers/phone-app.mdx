@@ -3,6 +3,11 @@ title: App para celular
 description: Instale o app CompozyOS no iPhone ou no Android, entre na conta e responda aos seus agentes longe da mesa.
 ---
 
+<Callout type="info" title="Em breve">
+  O app CompozyOS para celular ainda não está disponível na App Store nem no Google Play. Esta
+  página descreve o app para o lançamento.
+</Callout>
+
 Com o app CompozyOS, você trabalha pelo celular com os agentes dos seus computadores. Você pode ler
 a transcrição ao vivo, enviar um prompt, interromper um turno e iniciar uma nova sessão. Também pode
 responder a pedidos de permissão e a perguntas dos agentes. Uma notificação push avisa quando uma
@@ -11,14 +16,15 @@ sessão precisa de você.
 O app exige o Compozy Pro. O celular só acessa um computador pela rota hospedada, então o computador
 precisa estar com a rota hospedada ativada. O app chama isso de acesso pelo celular.
 
-O app está em inglês. Os nomes de botões e telas do app aparecem nesta página como o app os mostra.
+O app está em português do Brasil e em inglês. Ele segue o idioma do celular. Para mudar, abra
+**Configurações → Idioma** no app.
 
 ## Instale o app e entre na conta
 
 1. Instale o **CompozyOS** pela App Store ou pelo Google Play. O app exige iOS 17.4 ou Android 8.0
    (API 26) ou posterior.
-2. Abra o app. Selecione **Continue with Apple**, **Continue with Google** ou **Continue with
-   GitHub**.
+2. Abra o app. Selecione **Continuar com a Apple**, **Continuar com o Google** ou **Continuar
+   com o GitHub**.
 3. Confirme o login na tela do provedor. O app mostra os seus computadores.
 
 Use o mesmo provedor e a mesma conta dos seus computadores. Se o e-mail do provedor for igual ao de
@@ -42,15 +48,15 @@ dev_01JFA3M9K7TR  iPhone 17 Pro                 Phone    no     1 min ago
 ## Assine o Compozy Pro no app
 
 Se a conta não tiver o Pro, o app mostra os planos. Escolha o plano mensal ou anual e confirme a
-compra na tela da App Store ou do Google Play. O app mostra **You have Pro** quando o Compozy Cloud
+compra na tela da App Store ou do Google Play. O app mostra **Você tem o Pro** quando o Compozy Cloud
 confirma a compra. Isso pode levar até dois minutos. O app nunca repete uma compra.
 
 - O Pro de qualquer origem vale no app: compozy.com (Stripe), App Store, Google Play ou uma
   concessão de cortesia.
-- **Restore purchases** conecta uma assinatura da loja feita com a mesma conta da loja.
-- Para uma assinatura da loja, **Manage subscription** abre a página da loja. Gerencie uma
+- **Restaurar compras** conecta uma assinatura da loja feita com a mesma conta da loja.
+- Para uma assinatura da loja, **Gerenciar assinatura** abre a página da loja. Gerencie uma
   assinatura do compozy.com no compozy.com.
-- Sem o Pro, o app mostra só os planos e **Account**, onde você pode sair ou excluir a conta.
+- Sem o Pro, o app mostra só os planos e **Conta**, onde você pode sair ou excluir a conta.
 
 Consulte [Gerencie o Compozy Pro](/docs/account/billing) para ver as origens do plano e os
 reembolsos.
@@ -66,35 +72,35 @@ Em cada computador que você quer acessar pelo celular:
 Na CLI, execute `compozy remote cloud-route enable` nesse computador. Consulte
 [Acesso remoto a este computador](/docs/computers/remote-host#hosted-route).
 
-Se nenhum computador tiver acesso pelo celular, o app mostra o guia **Set up your computer**. O guia
-fecha quando um computador ativa o acesso pelo celular. **Send setup link** compartilha a página de
-download e os passos.
+Se nenhum computador tiver acesso pelo celular, o app mostra o guia **Configure seu computador**. O
+guia fecha quando um computador ativa o acesso pelo celular. **Enviar link de configuração**
+compartilha a página de download e os passos.
 
 ## Status do computador
 
-A aba **Computers** mostra um status para cada computador vinculado. Um computador online também
+A aba **Computadores** mostra um status para cada computador vinculado. Um computador online também
 mostra quantas sessões trabalham agora, quantas precisam de você e os rostos dos agentes que
-trabalham. **Add a computer** compartilha os passos de configuração.
+trabalham. **Adicionar computador** compartilha os passos de configuração.
 
-| Status                   | Significado                                                                                      | Ação                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Online                   | O celular acessa o computador.                                                                   | Toque no cartão para ver as sessões dele.                                                 |
-| Offline                  | O computador não está conectado. O app mostra as últimas sessões conhecidas como desatualizadas. | Ligue o computador ou abra o CompozyOS nele.                                              |
-| Phone access off         | A rota hospedada está desativada.                                                                | Ative **Rota hospedada** em **Configurações → Computadores**.                             |
-| Phone access not allowed | As regras de dispositivos do computador não dão aos celulares acesso às sessões.                 | Execute `compozy remote devices scopes <device> --set sessions:operate` nesse computador. |
-| Needs Pro                | O computador não tem acesso do Compozy Pro.                                                      | Assine o Compozy Pro.                                                                     |
-| Waiting for approval     | O computador exige aprovação de dispositivos e o celular é novo.                                 | Aprove o celular no computador.                                                           |
-| Needs update             | O computador executa uma versão do CompozyOS sem suporte ao app para celular.                    | Atualize o CompozyOS nesse computador.                                                    |
+| Status                            | Significado                                                                                      | Ação                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Online                            | O celular acessa o computador.                                                                   | Toque no cartão para ver as sessões dele.                                                 |
+| Offline                           | O computador não está conectado. O app mostra as últimas sessões conhecidas como desatualizadas. | Ligue o computador ou abra o CompozyOS nele.                                              |
+| Acesso pelo celular desativado    | A rota hospedada está desativada.                                                                | Ative **Rota hospedada** em **Configurações → Computadores**.                             |
+| Acesso pelo celular não permitido | As regras de dispositivos do computador não dão aos celulares acesso às sessões.                 | Execute `compozy remote devices scopes <device> --set sessions:operate` nesse computador. |
+| Requer o Pro                      | O computador não tem acesso do Compozy Pro.                                                      | Assine o Compozy Pro.                                                                     |
+| Aguardando aprovação              | O computador exige aprovação de dispositivos e o celular é novo.                                 | Aprove o celular no computador.                                                           |
+| Atualização necessária            | O computador executa uma versão do CompozyOS sem suporte ao app para celular.                    | Atualize o CompozyOS nesse computador.                                                    |
 
-Se um computador perder o vínculo com o Compozy Cloud por mais de 5 minutos, o app mostra **Can't
-confirm access to \{computer\}** e tenta de novo. Se a conexão segura falhar na verificação do
-certificado, o app mostra **Can't verify \{computer\}. The connection was blocked.** e não envia
-dados da sessão.
+Se um computador perder o vínculo com o Compozy Cloud por mais de 5 minutos, o app mostra **Não
+foi possível confirmar o acesso a \{computador\}** e tenta de novo. Se a conexão segura falhar na
+verificação do certificado, o app mostra **Não foi possível verificar \{computador\}. A conexão foi
+bloqueada.** e não envia dados da sessão.
 
 ### Aprove um celular novo
 
 Defina `remote.require_device_approval = true` em um computador para aprovar cada celular novo antes
-da conexão. O celular mostra **Waiting for approval on \{computer\}**. Aprove-o no app para desktop ou
+da conexão. O celular mostra **Aguardando aprovação em \{computador\}**. Aprove-o no app para desktop ou
 na CLI:
 
 ```sh
@@ -103,43 +109,43 @@ compozy remote devices approve dev_01JFA3M9K7TR
 ```
 
 O celular se conecta sem outro toque. Se você negar o pedido, o celular mostra
-**\{computer\} denied this phone.** Um pedido expira depois de 10 minutos. O celular então mostra
-**Approval expired. Try again.**
+**\{computador\} negou o acesso deste celular.** Um pedido expira depois de 10 minutos. O celular então mostra
+**Aprovação expirada** e você pode tentar de novo.
 
 ## Trabalhe com sessões
 
-- **Sessions** lista as sessões de todos os computadores online em três grupos: **Needs you**,
-  **Working** e **Recent**. Use o filtro para mostrar um só computador.
+- **Sessões** lista as sessões de todos os computadores online em três grupos: **Precisa de você**,
+  **Trabalhando** e **Recentes**. Use o filtro para mostrar um só computador.
 - Abra uma sessão para ler a transcrição ao vivo. Depois que o app fica em segundo plano, a
   transcrição continua a partir do último evento recebido.
 - Digite um prompt e envie. Se o envio falhar, tente de novo. Uma nova tentativa nunca envia o
   prompt duas vezes. O app guarda o texto de um prompt que você não enviou.
-- Durante um turno em execução, o prompt espera acima do campo como **queued**. Toque e segure
-  **Send** para escolher **Queue**, **Steer** ou **Interrupt**. O menu de uma mensagem na fila tem
-  **Edit**, **Steer now** e **Remove**. Ele mostra só as ações que a mensagem aceita.
+- Durante um turno em execução, o prompt espera acima do campo como **Na fila**. Toque e segure
+  **Enviar** para escolher **Colocar na fila**, **Redirecionar** ou **Interromper**. O menu
+  de uma mensagem na fila tem **Editar**, **Redirecionar agora** e **Remover**. Ele mostra só as ações que a mensagem aceita.
 - Digite `/` para listar os comandos do agente.
 - Toque no modelo abaixo do campo para mudar o provider, o modelo, o esforço e a velocidade. A
   mudança vale para a próxima mensagem.
 - Anexe uma foto da câmera ou da galeria. O app converte a imagem para JPEG no celular e remove a
   localização e os outros metadados da foto antes de enviá-la. O celular só anexa imagens.
-- **Stop** encerra o turno em execução depois da sua confirmação.
+- **Interromper** encerra o turno em execução depois da sua confirmação.
 - Toque no título de uma sessão para ver os detalhes: modelo, projeto, branch, pull request, mudanças,
-  labels, contexto, uso, atividade e sessões filhas. Os detalhes mostram só os dados que o computador
+  etiquetas, contexto, uso, atividade e sessões filhas. Os detalhes mostram só os dados que o computador
   tem.
-- Nos detalhes ou no menu do cabeçalho, renomeie, fixe, marque com labels ou faça um fork da sessão,
-  mova-a para Later, arquive ou exclua. A exclusão pede confirmação e depois sempre pede Face ID,
+- Nos detalhes ou no menu do cabeçalho, renomeie, fixe, marque com etiquetas ou bifurque a sessão,
+  mova-a para **Mais tarde**, arquive ou exclua. A exclusão pede confirmação e depois sempre pede Face ID,
   digital ou o código do aparelho. Com o computador offline, essas ações não ficam disponíveis.
-- **Changes** abre os arquivos alterados da sessão e os diffs. Você pode ler os diffs, mas não
+- **Alterações** abre os arquivos alterados da sessão e os diffs. Você pode ler os diffs, mas não
   editá-los.
-- **New session** inicia uma sessão no computador, projeto e agente que você escolher. A sessão usa
+- **Nova sessão** inicia uma sessão no computador, projeto e agente que você escolher. A sessão usa
   as configurações padrão do projeto e do agente. A lista mostra os agentes do projeto escolhido e
   os agentes globais.
 
 ## Responda a pedidos
 
-A aba **Needs you** lista os pedidos de permissão e as perguntas pendentes de todos os computadores
+A aba **Precisa de você** lista os pedidos de permissão e as perguntas pendentes de todos os computadores
 online, do mais antigo para o mais novo. Um cartão de permissão diz o que o agente quer fazer e mostra
-o comando exato ou a mudança de arquivo. Ele mostra até três opções. **More choices** abre as outras
+o comando exato ou a mudança de arquivo. Ele mostra até três opções. **Mais opções** abre as outras
 opções que o agente oferece. Quando um comando não pode ser desfeito, o cartão avisa. Um cartão de
 pergunta mostra a pergunta, as opções e um campo de texto quando o agente aceita texto livre.
 
@@ -152,7 +158,7 @@ opção ou uma resposta em texto. Se um pedido tiver várias perguntas ou exigir
 no computador.
 
 A primeira resposta vale. Se alguém respondeu antes em outro dispositivo, o cartão mostra quem
-respondeu, por exemplo **Already answered on the computer**.
+respondeu, por exemplo **Já respondida no computador**.
 
 ## Notificações
 
@@ -188,8 +194,8 @@ O celular mostra **mac-studio · Notificação de teste**. Consulte
 
 ## Aparência
 
-O app segue o tema claro ou escuro do celular. Para manter um tema, selecione **Light** ou **Dark**
-em **Settings → Appearance**. A escolha continua no celular depois que você sai da conta.
+O app segue o tema claro ou escuro do celular. Para manter um tema, selecione **Claro** ou **Escuro**
+em **Configurações → Aparência**. A escolha continua no celular depois que você sai da conta.
 
 ## Modelo de segurança
 
@@ -225,7 +231,7 @@ agentes e aprovar comandos nos seus computadores. Se você perder o celular, rev
 
 ## Saia da conta e revogue um celular
 
-- **Settings → Account → Sign out** revoga o celular na conta e apaga as chaves e os dados locais
+- **Configurações → Conta → Sair** revoga o celular na conta e apaga as chaves e os dados locais
   dele. O próximo login adiciona um dispositivo novo.
 - Para remover um celular perdido, revogue-o em um dispositivo administrador: **Configurações → Conta
   → Dispositivos** no app para desktop ou `compozy remote devices revoke <device>` em um computador
@@ -237,7 +243,7 @@ agentes e aprovar comandos nos seus computadores. Se você perder o celular, rev
 
 ## Exclua a conta pelo celular
 
-Abra **Settings → Account → Delete account**. O app pede um novo login com o seu provedor. Em uma
+Abra **Configurações → Conta → Excluir conta**. O app pede um novo login com o seu provedor. Em uma
 conta do GitHub, informe o código de 6 dígitos enviado ao e-mail da conta. Depois digite o e-mail da
 conta e confirme com Face ID, digital ou o código do aparelho.
 

@@ -7,11 +7,13 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/cloud"
 	"github.com/compozy/compozy/internal/cloud/auth"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
@@ -78,6 +80,28 @@ func TestLoadGoogleEndpoints(t *testing.T) {
 			if config != nil {
 				t.Fatalf("%s returned a sign-in configuration with replaced Google endpoints", environment)
 			}
+		}
+	})
+}
+
+// Production runs without the store and phone credentials until the app is in the stores.
+func TestLoadServeConfig(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should start production without the Apple, push, and RevenueCat credentials", func(t *testing.T) {
+		t.Parallel()
+		key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+		dsn := "postgresql://cloud@db.example.test/cloud?sslmode=verify-full"
+		settings, err := loadServeConfig(testEnv(map[string]string{
+			envEnvironment: production, envNeonPooled: dsn, envNeonDirect: dsn,
+			envSigningKID: "production-1", envSigningSeed: key,
+			envGoogleID: "google", envGoogleSecret: "value", envGitHubID: "github", envGitHubSecret: "value",
+			envTurnstileSite: "site", envTurnstileKey: "value", envPKCEKey: key,
+			"COMPOZY_CLOUD_RESEND_API_KEY": "value", "COMPOZY_CLOUD_UNSUBSCRIBE_KEY": key,
+		}))
+		requireConfigError(t, err, "")
+		if settings.Cloud.RevenueCat != nil || settings.Cloud.Push != (cloud.PushConfig{}) {
+			t.Fatal("the cloud enabled store or push access without credentials")
 		}
 	})
 }

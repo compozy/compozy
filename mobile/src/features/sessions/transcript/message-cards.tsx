@@ -15,7 +15,7 @@ import type { SessionRef } from "@/data/sessions";
 
 import { Disclosure, Spinner } from "./activity-line";
 import { countText, type CountMessages } from "./messages";
-import { DETAIL_ENTER } from "./tool-call-row";
+import { DETAIL_ENTER } from "./detail-enter";
 import { TranscriptFace } from "./transcript-face";
 import type { AnswerRow, ReportRow, SessionMessageRow } from "./transcript-rows";
 

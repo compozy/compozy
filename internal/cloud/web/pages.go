@@ -107,6 +107,8 @@ type signInPage struct {
 type providerButton struct{ ID, Name string }
 
 // providerButtons lists the sign-in providers. Apple appears only when it is configured (Decision D2).
+// providerButtons returns the button of the selected provider, or all buttons. Apple shows only while
+// the cloud has Sign in with Apple configured, also when a link selects it.
 func providerButtons(selected string, apple bool) []providerButton {
 	google := providerButton{auth.Google, "Google"}
 	github := providerButton{auth.GitHub, "GitHub"}
@@ -117,7 +119,9 @@ func providerButtons(selected string, apple bool) []providerButton {
 	case auth.GitHub:
 		return []providerButton{github}
 	case auth.Apple:
-		return []providerButton{appleButton}
+		if apple {
+			return []providerButton{appleButton}
+		}
 	}
 	if apple {
 		return []providerButton{google, github, appleButton}

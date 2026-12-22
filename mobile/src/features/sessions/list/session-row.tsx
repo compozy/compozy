@@ -73,7 +73,7 @@ export function SessionRow({
   onToggle,
 }: SessionRowProps) {
   const locale = useLocale();
-  const { session, staleLabel, signal } = row;
+  const { session, staleLabel } = row;
   const live = staleLabel === null;
   const view = rowView(row, { child, branch, now, locale });
   const menu = sessionMenu(session, live, locale);
@@ -122,38 +122,49 @@ export function SessionRow({
             </Text>
           </View>
           <View className="mt-0.5 flex-row items-center gap-[7px]">
-            {view.project && (
-              <Text variant="meta" tone="muted" numberOfLines={1} className="shrink">
-                {view.project}
-              </Text>
-            )}
-            <View className={live ? undefined : "opacity-60"}>
-              <SessionAgentFace
-                computerId={row.ref.computerId}
-                workspaceId={row.ref.workspaceId}
-                agentName={session.agent_name}
-                size={19}
-                state={live ? faceState(signal.glyph) : "idle"}
-                decorative
-              />
-            </View>
-            <ProviderMark provider={session.provider} size={15} muted={!live} />
-            <Text
-              variant="meta"
-              tone={DETAIL_TONE[view.detail.tone]}
-              weight={view.detail.tone === "attention" ? "medium" : "normal"}
-              numberOfLines={1}
-              // The project gives way first. The state of the session is the last to shorten.
-              style={{ flexShrink: view.detail.tone === "model" ? 1 : 0.25 }}
-            >
-              {[view.detail.text, ...view.notes].join(" · ")}
-            </Text>
+            <RowFacts row={row} view={view} live={live} />
             {branch && <FoldToggle branch={branch} live={live} onPress={onToggle} />}
           </View>
           <RowChips view={view} />
         </View>
       </Pressable>
     </SessionRowSwipe>
+  );
+}
+
+/** The project, the agent, and what the session runs or needs. */
+function RowFacts({ row, view, live }: { row: ListedSession; view: RowView; live: boolean }) {
+  const { ref, session, signal } = row;
+  const { project, detail, notes } = view;
+  return (
+    <>
+      {project && (
+        <Text variant="meta" tone="muted" numberOfLines={1} className="shrink">
+          {project}
+        </Text>
+      )}
+      <View className={live ? undefined : "opacity-60"}>
+        <SessionAgentFace
+          computerId={ref.computerId}
+          workspaceId={ref.workspaceId}
+          agentName={session.agent_name}
+          size={19}
+          state={live ? faceState(signal.glyph) : "idle"}
+          decorative
+        />
+      </View>
+      <ProviderMark provider={session.provider} size={15} muted={!live} />
+      <Text
+        variant="meta"
+        tone={DETAIL_TONE[detail.tone]}
+        weight={detail.tone === "attention" ? "medium" : "normal"}
+        numberOfLines={1}
+        // The project gives way first. The state of the session is the last to shorten.
+        style={{ flexShrink: detail.tone === "model" ? 1 : 0.25 }}
+      >
+        {[detail.text, ...notes].join(" · ")}
+      </Text>
+    </>
   );
 }
 

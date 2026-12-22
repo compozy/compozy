@@ -1,42 +1,25 @@
-import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_details";
 import { useLocale } from "@compozy/i18n/react";
 import Bookmark from "lucide-react-native/icons/bookmark";
-import Bot from "lucide-react-native/icons/bot";
-import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Clock from "lucide-react-native/icons/clock";
 import Coins from "lucide-react-native/icons/coins";
-import Copy from "lucide-react-native/icons/copy";
-import CornerLeftUp from "lucide-react-native/icons/corner-left-up";
-import FileDiff from "lucide-react-native/icons/file-diff";
-import Folder from "lucide-react-native/icons/folder";
-import Gauge from "lucide-react-native/icons/gauge";
-import GitBranch from "lucide-react-native/icons/git-branch";
-import GitPullRequest from "lucide-react-native/icons/git-pull-request";
 import Hash from "lucide-react-native/icons/hash";
 import Layers from "lucide-react-native/icons/layers";
 import ListPlus from "lucide-react-native/icons/list-plus";
-import Monitor from "lucide-react-native/icons/monitor";
 import Network from "lucide-react-native/icons/network";
 import Radar from "lucide-react-native/icons/radar";
 import Repeat from "lucide-react-native/icons/repeat";
-import Tag from "lucide-react-native/icons/tag";
 import Terminal from "lucide-react-native/icons/terminal";
 import Wrench from "lucide-react-native/icons/wrench";
-import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import {
   Button,
-  DiffStat,
   Elapsed,
-  Icon,
-  LabelChip,
   Notice,
   ProgressBar,
   PropertyRow,
-  ProviderMark,
   SectionHeader,
   Sheet,
   StateGlyph,
@@ -53,6 +36,7 @@ import type { SessionAction, SessionMenuItem } from "../list/session-menu";
 import { faceState } from "../list/session-row-model";
 import { ChildSessionRow } from "./child-session-row";
 import { formatTokens, type ActivityFact, type SessionDetails } from "./session-details-model";
+import { SessionProperties } from "./session-properties";
 import { SessionTiles } from "./session-tiles";
 import type { UsageFact } from "./session-usage";
 
@@ -75,7 +59,6 @@ const USAGE_ICON: Record<UsageFact["id"], IconComponent> = {
 
 /** The share of the context from which the bar warns. */
 const CONTEXT_WARNING = 0.8;
-const COPIED_MS = 2_000;
 
 export interface SessionDetailsSheetProps {
   details: SessionDetails;
@@ -119,9 +102,6 @@ export function SessionDetailsSheet({
   onOpenSession,
 }: SessionDetailsSheetProps) {
   const locale = useLocale();
-  const { pullRequest, parent, children, moreChildren, activity, labels } = details;
-  const total = children.length + moreChildren;
-  const canLabel = verbs.some(group => group.some(({ action }) => action === "labels"));
   return (
     <Sheet
       testID="session-details"
@@ -143,120 +123,79 @@ export function SessionDetailsSheet({
           <Notice tone="destructive" text={details.failure} />
         </View>
       )}
-      <View className="px-4 pt-1">
-        <PropertyRow
-          icon={Bot}
-          label={m.mobile_details_agent({}, { locale })}
-          value={humanizeAgentSlug(details.agentName)}
-        />
-        {details.model && (
-          <PropertyRow
-            icon={Gauge}
-            label={m.mobile_details_model({}, { locale })}
-            value={details.model}
-            // A choice changes the next message, so the row that shows it opens the sheet.
-            onPress={details.nextModel ? undefined : onOpenRuntime}
-          >
-            <ProviderMark provider={details.provider} size={14} />
-          </PropertyRow>
-        )}
-        {details.nextModel && (
-          <PropertyRow
-            icon={Gauge}
-            label={m.mobile_details_next_message({}, { locale })}
-            value={details.nextModel}
-            onPress={onOpenRuntime}
-          />
-        )}
-        {details.project && (
-          <PropertyRow
-            icon={Folder}
-            label={m.mobile_details_project({}, { locale })}
-            value={details.project}
-          />
-        )}
-        {details.branch && <BranchRow branch={details.branch} onCopy={onCopyBranch} />}
-        {pullRequest && (
-          <PropertyRow
-            icon={GitPullRequest}
-            label={m.mobile_details_pull_request({}, { locale })}
-            onPress={() => onOpenLink(pullRequest.url)}
-          >
-            {/* One text, so a long status ends early and the number stays. */}
-            <Text variant="meta" tabular numberOfLines={1} className="shrink text-right">
-              {`#${pullRequest.number} · `}
-              <Text variant="meta" tone={pullRequest.status.tone}>
-                {pullRequest.status.label}
-              </Text>
-            </Text>
-          </PropertyRow>
-        )}
-        {details.linkedPullRequests && (
-          <PropertyRow
-            icon={GitPullRequest}
-            label={m.mobile_details_linked({}, { locale })}
-            value={details.linkedPullRequests}
-          />
-        )}
-        {onOpenChanges && <ChangesRow totals={changes} onPress={onOpenChanges} />}
-        <PropertyRow
-          icon={Monitor}
-          label={m.mobile_details_computer({}, { locale })}
-          value={computerName}
-        />
-        {parent && (
-          <PropertyRow
-            icon={CornerLeftUp}
-            label={m.mobile_details_parent_session({}, { locale })}
-            value={parent.title}
-            onPress={() => onOpenSession(parent.ref, parent.title)}
-          />
-        )}
-        {(labels.length > 0 || canLabel) && (
-          <LabelsRow labels={labels} onPress={canLabel ? () => onAction("labels") : undefined} />
-        )}
-      </View>
+      <SessionProperties
+        details={details}
+        computerName={computerName}
+        changes={changes}
+        canLabel={verbs.some(group => group.some(({ action }) => action === "labels"))}
+        onEditLabels={() => onAction("labels")}
+        onOpenRuntime={onOpenRuntime}
+        onOpenChanges={onOpenChanges}
+        onCopyBranch={onCopyBranch}
+        onOpenLink={onOpenLink}
+        onOpenSession={onOpenSession}
+      />
       {context && <ContextMeter context={context} />}
-      {usage.length > 0 && (
-        <>
-          <SectionHeader title={m.mobile_details_usage({}, { locale })} />
-          <View className="px-4">
-            {usage.map(({ id, label, value }) => (
-              <PropertyRow key={id} icon={USAGE_ICON[id]} label={label} value={value} />
-            ))}
-          </View>
-        </>
-      )}
-      {activity.length > 0 && (
-        <>
-          <SectionHeader title={m.mobile_details_activity({}, { locale })} />
-          <View className="px-4">
-            {activity.map(({ id, label, value }) => (
-              <PropertyRow key={id} icon={ACTIVITY_ICON[id]} label={label} value={value} />
-            ))}
-          </View>
-        </>
-      )}
-      {total > 0 && (
-        <>
-          <SectionHeader title={m.mobile_details_child_sessions({}, { locale })} count={total} />
-          {children.map(child => (
-            <ChildSessionRow
-              key={child.ref.sessionId}
-              child={child}
-              onPress={() => onOpenSession(child.ref, child.title)}
-            />
-          ))}
-          {moreChildren > 0 && (
-            <Text variant="caption" tone="muted" className="px-4 py-2">
-              {children.length > 0
-                ? moreChildrenText(moreChildren, computerName, locale)
-                : m.mobile_details_see_children({ computer: computerName }, { locale })}
-            </Text>
-          )}
-        </>
-      )}
+      <FactList title={m.mobile_details_usage({}, { locale })} icons={USAGE_ICON} facts={usage} />
+      <FactList
+        title={m.mobile_details_activity({}, { locale })}
+        icons={ACTIVITY_ICON}
+        facts={details.activity}
+      />
+      <ChildSessions details={details} computerName={computerName} onOpenSession={onOpenSession} />
     </Sheet>
+  );
+}
+
+/** Facts of one kind under a title. Without a fact, there is no title. */
+function FactList<Id extends string>({
+  title,
+  icons,
+  facts,
+}: {
+  title: string;
+  icons: Record<Id, IconComponent>;
+  facts: readonly { id: Id; label: string; value: string }[];
+}) {
+  if (facts.length === 0) return null;
+  return (
+    <>
+      <SectionHeader title={title} />
+      <View className="px-4">
+        {facts.map(({ id, label, value }) => (
+          <PropertyRow key={id} icon={icons[id]} label={label} value={value} />
+        ))}
+      </View>
+    </>
+  );
+}
+
+function ChildSessions({
+  details: { children, moreChildren },
+  computerName,
+  onOpenSession,
+}: Pick<SessionDetailsSheetProps, "details" | "computerName" | "onOpenSession">) {
+  const locale = useLocale();
+  const total = children.length + moreChildren;
+  if (total === 0) return null;
+  return (
+    <>
+      <SectionHeader title={m.mobile_details_child_sessions({}, { locale })} count={total} />
+      {children.map(child => (
+        <ChildSessionRow
+          key={child.ref.sessionId}
+          child={child}
+          onPress={() => onOpenSession(child.ref, child.title)}
+        />
+      ))}
+      {moreChildren > 0 && (
+        <Text variant="caption" tone="muted" className="px-4 py-2">
+          {children.length > 0
+            ? moreChildrenText(moreChildren, computerName, locale)
+            : m.mobile_details_see_children({ computer: computerName }, { locale })}
+        </Text>
+      )}
+    </>
   );
 }
 
@@ -305,119 +244,6 @@ function Head({ details }: { details: SessionDetails }) {
         </View>
       </View>
     </View>
-  );
-}
-
-function BranchRow({
-  branch,
-  onCopy,
-}: {
-  branch: string;
-  onCopy(branch: string): Promise<boolean>;
-}) {
-  const locale = useLocale();
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  return (
-    <PropertyRow icon={GitBranch} label={m.mobile_details_branch({}, { locale })}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={
-          copied
-            ? m.mobile_details_branch_copied({}, { locale })
-            : m.mobile_details_copy_branch({ branch }, { locale })
-        }
-        accessibilityLiveRegion="polite"
-        hitSlop={{ top: 8, bottom: 8, left: 8 }}
-        onPress={() => void onCopy(branch).then(setCopied)}
-        className="min-w-0 shrink flex-row items-center gap-1.5 active:opacity-60"
-      >
-        <View className="min-w-0 shrink rounded-xs bg-code-bg px-1.5 py-0.5">
-          <Text variant="mono" numberOfLines={1} ellipsizeMode="middle">
-            {copied ? m.mobile_details_copied({}, { locale }) : branch}
-          </Text>
-        </View>
-        <Icon icon={Copy} size={14} color="muted-foreground" />
-      </Pressable>
-    </PropertyRow>
-  );
-}
-
-/** The size of the changes. Their files and their diffs open in another screen. */
-function ChangesRow({
-  totals,
-  onPress,
-}: {
-  totals: SessionDetailsSheetProps["changes"];
-  onPress(): void;
-}) {
-  const locale = useLocale();
-  const label = m.mobile_details_changes({}, { locale });
-  if (!totals) return <PropertyRow icon={FileDiff} label={label} onPress={onPress} />;
-  const { files, additions, deletions, partial } = totals;
-  if (files === 0) {
-    return (
-      <PropertyRow
-        icon={FileDiff}
-        label={label}
-        value={m.mobile_details_no_changes({}, { locale })}
-      />
-    );
-  }
-  const value =
-    pluralForm(files, locale) === "one"
-      ? m.mobile_details_changed_files_one({ count: files }, { locale })
-      : m.mobile_details_changed_files_other({ count: files }, { locale });
-  return (
-    <PropertyRow icon={FileDiff} label={label} value={value} onPress={onPress}>
-      {/* The computer could not count the lines of every file. */}
-      {!partial && <DiffStat additions={additions} deletions={deletions} />}
-    </PropertyRow>
-  );
-}
-
-/** Every label shows, so the chips wrap when one line is too short. */
-function LabelsRow({
-  labels,
-  onPress,
-}: Pick<SessionDetails, "labels"> & {
-  /** Opens the label editor. */
-  onPress?(): void;
-}) {
-  const locale = useLocale();
-  const none = m.mobile_details_no_labels({}, { locale });
-  const names = labels.map(({ name }) => name).join(", ") || none;
-  return (
-    <Pressable
-      accessible={onPress !== undefined}
-      accessibilityRole={onPress && "button"}
-      accessibilityLabel={onPress && m.mobile_details_labels_button({ names }, { locale })}
-      disabled={!onPress}
-      onPress={onPress}
-      className="min-h-11 flex-row items-start gap-2.75 py-2.5 active:opacity-60"
-    >
-      <View className="pt-0.75">
-        <Icon icon={Tag} size={17} color="muted-foreground" />
-      </View>
-      <Text variant="meta" tone="muted">
-        {m.mobile_details_labels({}, { locale })}
-      </Text>
-      <View className="min-w-0 flex-1 flex-row flex-wrap justify-end gap-1.5">
-        {labels.map(({ id, name, color }) => (
-          <LabelChip key={id} name={name} color={color} />
-        ))}
-        {labels.length === 0 && <Text variant="meta">{none}</Text>}
-      </View>
-      {onPress && (
-        <View className="pt-0.75">
-          <Icon icon={ChevronRight} size={16} color="muted-foreground" />
-        </View>
-      )}
-    </Pressable>
   );
 }
 

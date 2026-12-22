@@ -374,7 +374,7 @@ func assertPhoneImages(t *testing.T, phone *hostedPhone, host daemonAccountFixtu
 	t.Helper()
 	path := phone.createSession(t, workspace, "Phone images")
 	other := phone.createSession(t, workspace, "Other images")
-	picture := phonePNG(t)
+	picture := phonePNG(t, 2)
 	upload := func(target, name string, data []byte) authReply {
 		body, contentType := attachmentForm(t, name, data)
 		request := phone.input(t, http.MethodPost, target+"/attachments", nil)
@@ -401,7 +401,8 @@ func assertPhoneImages(t *testing.T, phone *hostedPhone, host daemonAccountFixtu
 		t.Fatalf("refused uploads changed the attachment store from %v to %v", before, after)
 	}
 
-	foreign := upload(other, "other.png", picture)
+	// The attachment ID is a hash of the bytes, so only another image is foreign to this session.
+	foreign := upload(other, "other.png", phonePNG(t, 3))
 	foreign.expect(t, http.StatusCreated, `"kind":"image"`)
 	reply := phone.prompt(t, path, map[string]any{
 		"message": phoneReplyPrompt, "message_id": "m_foreign", "idempotency_key": "k_foreign",
@@ -432,10 +433,10 @@ func assertPhoneImages(t *testing.T, phone *hostedPhone, host daemonAccountFixtu
 		expect(t, http.StatusCreated, "application/pdf")
 }
 
-func phonePNG(t *testing.T) []byte {
+func phonePNG(t *testing.T, width int) []byte {
 	t.Helper()
 	var data bytes.Buffer
-	if err := png.Encode(&data, image.NewGray(image.Rect(0, 0, 2, 2))); err != nil {
+	if err := png.Encode(&data, image.NewGray(image.Rect(0, 0, width, 2))); err != nil {
 		t.Fatal(err)
 	}
 	return data.Bytes()

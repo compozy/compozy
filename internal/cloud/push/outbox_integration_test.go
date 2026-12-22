@@ -519,6 +519,32 @@ func TestPushOutbox(t *testing.T) {
 		f.relay(t, notification(needsYou, "b", 2), dropped, remoteproto.PushReasonNotRegistered)
 	})
 
+	t.Run("Should report an alert as not configured while the cloud has no push credentials", func(t *testing.T) {
+		t.Parallel()
+		f := newOutboxFixture(t)
+		f.service = push.New(f.store, push.Config{
+			Now:      func() time.Time { return f.now },
+			Entitled: func(context.Context, *store.Queries, string, time.Time) (bool, error) { return true, nil },
+		})
+		alert := notification(needsYou, "a", 1)
+		f.relay(t, alert, queued, "")
+		f.deliver(t)
+		outcome, err := f.service.Outcome(t.Context(), f.computer, alert.EventID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []remoteproto.PushDeviceOutcome{{
+			DeviceID: outboxPhone, State: remoteproto.PushStateProviderRejected, ProviderCode: "not_configured",
+			Platform: remoteproto.PushPlatformAPNs,
+		}}
+		if !slices.Equal(outcome.Results, want) {
+			t.Fatalf("Outcome() = %+v, want %+v", outcome.Results, want)
+		}
+		if phones := f.count(t, "SELECT count(*) FROM %s.push_registrations"); phones != 1 {
+			t.Fatalf("push registrations = %d, want the phone to stay registered", phones)
+		}
+	})
+
 	for _, test := range []struct {
 		name string
 		want error

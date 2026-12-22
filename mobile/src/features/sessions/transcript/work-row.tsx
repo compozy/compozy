@@ -5,7 +5,8 @@ import { DiffStat } from "@/components/ui";
 
 import { ActivityLine } from "./activity-line";
 import { Thought } from "./thought-row";
-import { DETAIL_ENTER, ToolCallRow } from "./tool-call-row";
+import { DETAIL_ENTER } from "./detail-enter";
+import { ToolCallRow } from "./tool-call-row";
 import { groupGlyph } from "./tool-glyph";
 import type { WorkRow as WorkRowModel } from "./transcript-rows";
 import { changedFiles, diffTotal } from "./work-summary";

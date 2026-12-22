@@ -4,28 +4,35 @@ export interface PhoneAppLink {
   href: string;
 }
 
-/**
- * Numeric ID of the CompozyOS listing in the App Store. App Store Connect assigns it.
- * The App Store link stays hidden until the ID is set, because no other address opens the listing.
- */
-const APP_STORE_ID: string | null = null;
+export interface PhoneAppListings {
+  /** Numeric ID that App Store Connect assigns to the listing. */
+  appStoreId: string | null;
+  /** Android package name of the listing. */
+  googlePlayPackage: string | null;
+}
 
-const GOOGLE_PLAY_PACKAGE = "com.compozy.app";
+/**
+ * Public store listings of the phone app. A value stays null until its listing is public, because
+ * the store address opens an error page before that. The Google Play package is `com.compozy.app`.
+ */
+const PUBLISHED_LISTINGS: PhoneAppListings = { appStoreId: null, googlePlayPackage: null };
 
 /** Store pages of the phone app. Store names are brand names and stay the same in every locale. */
-export function phoneAppLinks(appStoreId: string | null = APP_STORE_ID): PhoneAppLink[] {
-  const googlePlay: PhoneAppLink = {
-    store: "google_play",
-    label: /* i18n-keep: store brand name */ "Google Play",
-    href: `https://play.google.com/store/apps/details?id=${GOOGLE_PLAY_PACKAGE}`,
-  };
-  if (!appStoreId) return [googlePlay];
-  return [
-    {
+export function phoneAppLinks(listings: PhoneAppListings = PUBLISHED_LISTINGS): PhoneAppLink[] {
+  const links: PhoneAppLink[] = [];
+  if (listings.appStoreId) {
+    links.push({
       store: "apple",
       label: /* i18n-keep: store brand name */ "App Store",
-      href: `https://apps.apple.com/app/id${appStoreId}`,
-    },
-    googlePlay,
-  ];
+      href: `https://apps.apple.com/app/id${listings.appStoreId}`,
+    });
+  }
+  if (listings.googlePlayPackage) {
+    links.push({
+      store: "google_play",
+      label: /* i18n-keep: store brand name */ "Google Play",
+      href: `https://play.google.com/store/apps/details?id=${listings.googlePlayPackage}`,
+    });
+  }
+  return links;
 }

@@ -7,7 +7,7 @@ import Animated from "react-native-reanimated";
 import { Markdown } from "@/components/ui";
 
 import { ActivityLine } from "./activity-line";
-import { DETAIL_ENTER } from "./tool-call-row";
+import { DETAIL_ENTER } from "./detail-enter";
 
 export interface ThoughtRowProps {
   text: string;

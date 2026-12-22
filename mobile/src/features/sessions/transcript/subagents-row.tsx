@@ -9,7 +9,8 @@ import type { SessionRef } from "@/data/sessions";
 
 import { ActivityLine, Disclosure } from "./activity-line";
 import type { Message } from "./messages";
-import { DETAIL_ENTER, NestedCalls } from "./tool-call-row";
+import { DETAIL_ENTER } from "./detail-enter";
+import { NestedCalls } from "./tool-call-row";
 import { TranscriptFace } from "./transcript-face";
 import type { SubagentsRow as SubagentsRowModel, SubagentView } from "./transcript-rows";
 

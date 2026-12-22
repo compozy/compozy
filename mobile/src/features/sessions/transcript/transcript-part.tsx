@@ -39,6 +39,7 @@ export interface TranscriptPartProps {
 }
 
 /** One row of the transcript, by its kind. */
+// react-doctor-disable-next-line react-doctor/no-high-complexity-react-function -- One flat case for each kind of row. A split would hide a kind that has no case from the compiler.
 export const TranscriptPart = memo(function TranscriptPart({ row, view }: TranscriptPartProps) {
   const open = view.isOpen(row.key);
   const onToggle = () => view.toggle(row.key);

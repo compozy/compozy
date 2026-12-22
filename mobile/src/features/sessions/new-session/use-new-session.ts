@@ -2,13 +2,14 @@ import * as Crypto from "expo-crypto";
 import { useCallback, useEffect, useState } from "react";
 
 import { useDataSource } from "@/data/data-source-context";
-import type { SessionOptions, SessionRef } from "@/data/sessions";
+import type { SessionOptions, SessionRef, SessionsApi } from "@/data/sessions";
 
 import { deriveComputerStatus } from "../../computers/computer-status";
 import { useComputers } from "../../computers/use-computers";
 import { createLastChoices } from "./last-choices";
 import {
   chooseAgent,
+  chooseProject,
   SessionStarter,
   startSessionError,
   type NewSessionError,
@@ -32,6 +33,42 @@ export interface NewSessionOptions {
   onStarted(session: SessionRef): void;
 }
 
+/** The computers that answer now. Null while the account did not answer. */
+function onlineComputers(list: ReturnType<typeof useComputers>["state"]) {
+  if (list.status === "loading") return null;
+  return (list.status === "ready" ? list.snapshots : [])
+    .filter(snapshot => deriveComputerStatus(snapshot) === "online")
+    .map(({ computer }) => ({ id: computer.id, name: computer.name }));
+}
+
+function chooseComputer(computers: readonly { id: string; name: string }[], picked: string | null) {
+  return computers.find(({ id }) => id === picked) ?? computers[0] ?? null;
+}
+
+/** What each computer and each of its projects offers. */
+function useAnswers(sessions: SessionsApi) {
+  const [answers, setAnswers] = useState<Record<string, Answer>>({});
+  const load = useCallback(
+    (fromComputer: string, project?: string) =>
+      sessions
+        .options(fromComputer, project)
+        .catch(() => "error" as const)
+        .then(options => {
+          const key = answerKey(fromComputer, project);
+          // A failed repeat does not take away the options that the user sees.
+          setAnswers(known =>
+            options === "error" && known[key] ? known : { ...known, [key]: options }
+          );
+        }),
+    [sessions]
+  );
+  const answerOf = (fromComputer: string | null, project?: string) =>
+    fromComputer === null ? undefined : answers[answerKey(fromComputer, project)];
+  const forget = (fromComputer: string, project?: string) =>
+    setAnswers(known => ({ ...known, [answerKey(fromComputer, project)]: undefined }));
+  return { answerOf, load, forget };
+}
+
 /**
  * State of the new session sheet. The computer supplies every choice. The last choices on this
  * phone are the defaults, then the defaults of the computer.
@@ -47,46 +84,24 @@ export function useNewSession({ preferredComputerId, onStarted }: NewSessionOpti
   const [pickedProject, setPickedProject] = useState<string | null>(null);
   const [pickedAgent, setPickedAgent] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
-  const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<NewSessionError | null>(null);
 
-  const computers =
-    list.status === "loading"
-      ? null
-      : (list.status === "ready" ? list.snapshots : [])
-          .filter(snapshot => deriveComputerStatus(snapshot) === "online")
-          .map(({ computer }) => ({ id: computer.id, name: computer.name }));
-  const computer = computers?.find(({ id }) => id === pickedComputer) ?? computers?.[0] ?? null;
+  const computers = onlineComputers(list);
+  const computer = chooseComputer(computers ?? [], pickedComputer);
   const computerId = computer?.id ?? null;
-
-  const load = useCallback(
-    (fromComputer: string, project?: string) =>
-      sessions
-        .options(fromComputer, project)
-        .catch(() => "error" as const)
-        .then(options => {
-          const key = answerKey(fromComputer, project);
-          // A failed repeat does not take away the options that the user sees.
-          setAnswers(known =>
-            options === "error" && known[key] ? known : { ...known, [key]: options }
-          );
-        }),
-    [sessions]
-  );
+  const { answerOf, load, forget } = useAnswers(sessions);
 
   useEffect(() => {
     if (computerId) void load(computerId);
   }, [computerId, load]);
 
-  const computerAnswer = computerId === null ? undefined : answers[answerKey(computerId)];
+  const computerAnswer = answerOf(computerId);
   const projects = optionList(computerAnswer, "projects");
-  const lastProject = computerId === null ? null : last.projectId(computerId);
-  const listed = projects.status === "ready" ? projects.items : [];
-  const project =
-    listed.find(({ id }) => id === pickedProject) ??
-    listed.find(({ id }) => id === lastProject) ??
-    listed[0];
+  const project = chooseProject(projects, [
+    pickedProject,
+    computerId === null ? null : last.projectId(computerId),
+  ]);
   const projectId = project?.id ?? null;
 
   useEffect(() => {
@@ -95,7 +110,7 @@ export function useNewSession({ preferredComputerId, onStarted }: NewSessionOpti
 
   // Without a project there is nothing to start, and the global agents of the computer show.
   const agents = optionList(
-    computerId && projectId ? answers[answerKey(computerId, projectId)] : computerAnswer,
+    projectId === null ? computerAnswer : answerOf(computerId, projectId),
     "agents"
   );
   const agent = chooseAgent(agents, [
@@ -151,7 +166,7 @@ export function useNewSession({ preferredComputerId, onStarted }: NewSessionOpti
     onRetryOptions: () => {
       if (!computerId) return;
       const failed = projects.status === "error" ? undefined : (projectId ?? undefined);
-      setAnswers(known => ({ ...known, [answerKey(computerId, failed)]: undefined }));
+      forget(computerId, failed);
       void load(computerId, failed);
     },
     onStart: () => void start(),
