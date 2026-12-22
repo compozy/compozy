@@ -1495,8 +1495,8 @@ func TestServiceRuntime(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
 		m, a, desktop, _ := runtimeService(t)
-		old, release := holdHeadlessStop(t, ctx, m, a)
-		result := openDesktopDuringStop(t, ctx, old)
+		old, release := holdHeadlessStop(ctx, t, m, a)
+		result := openDesktopDuringStop(ctx, t, old)
 		release()
 		requireOK(t, <-result)
 		if len(desktop.pages) != 1 || len(desktop.pages[0].cookies) != 1 ||
@@ -1511,11 +1511,11 @@ func TestServiceRuntime(t *testing.T) {
 		m, a, desktop, _ := runtimeService(t)
 		sibling, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 		requireOK(t, err)
-		old, release := holdHeadlessStop(t, ctx, m, a)
+		old, release := holdHeadlessStop(ctx, t, m, a)
 		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
 		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 		requireOK(t, m.Close(ctx, a, sibling.TabID))
-		result := openDesktopDuringStop(t, ctx, old)
+		result := openDesktopDuringStop(ctx, t, old)
 		release()
 		requireOK(t, <-result)
 		if len(desktop.pages) != 1 || len(desktop.pages[0].cookies) != 1 ||
@@ -1530,10 +1530,10 @@ func TestServiceRuntime(t *testing.T) {
 		m, a, _, _ := runtimeService(t)
 		m.cfg.Runtime.Cipher = nil
 		m.cfg.Runtime.state.cookies.Cipher = nil
-		old, _ := holdHeadlessStop(t, ctx, m, a)
+		old, _ := holdHeadlessStop(ctx, t, m, a)
 		call, leave := context.WithCancel(ctx)
 		defer leave()
-		result := openDesktopDuringStop(t, call, old)
+		result := openDesktopDuringStop(call, t, old)
 		leave()
 		select {
 		case err := <-result:
@@ -1549,8 +1549,8 @@ func TestServiceRuntime(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
 		m, a, _, _ := runtimeService(t)
-		old, _ := holdHeadlessStop(t, ctx, m, a)
-		result := openDesktopDuringStop(t, ctx, old)
+		old, _ := holdHeadlessStop(ctx, t, m, a)
+		result := openDesktopDuringStop(ctx, t, old)
 		joined, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto})
 		requireOK(t, err)
 		if joined.Runtime != RuntimeHeadless {
@@ -2687,7 +2687,7 @@ func (p *delayedClosePage) Close(ctx context.Context) error {
 	}
 }
 
-func holdHeadlessStop(t *testing.T, ctx context.Context, m *Manager, a Actor) (*liveTab, func()) {
+func holdHeadlessStop(ctx context.Context, t *testing.T, m *Manager, a Actor) (*liveTab, func()) {
 	t.Helper()
 	page := &delayedClosePage{started: make(chan struct{}), release: make(chan struct{})}
 	page.runtime = RuntimeHeadless
@@ -2710,7 +2710,7 @@ func holdHeadlessStop(t *testing.T, ctx context.Context, m *Manager, a Actor) (*
 	return old, release
 }
 
-func openDesktopDuringStop(t *testing.T, ctx context.Context, old *liveTab) <-chan error {
+func openDesktopDuringStop(ctx context.Context, t *testing.T, old *liveTab) <-chan error {
 	t.Helper()
 	waiting := make(chan struct{})
 	signal := sync.OnceFunc(func() { close(waiting) })
