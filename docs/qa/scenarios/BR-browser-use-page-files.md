@@ -27,7 +27,7 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 7. Trigger a confirmation with a Browser click. Check for `ok: false` and `dialog_pending: true` before the answer.
 8. Dismiss the pending dialog. Verify that the next page action succeeds.
 9. Open a confirmation on mouse down or key down. After an answer, verify one matching release.
-10. Save the PDF from the preview. Check its bytes, close it with Escape and download a separate attachment.
+10. Change the PDF zoom. Select **Download** and check the bytes. Select **Close PDF** and download a separate attachment.
 11. Send key up before the answer. Check for one release after the answer.
 12. Trigger a confirmation on the first click of a double-click. Verify that the second click does not run.
 13. Release Enter, the mouse button and Shift during a dialog. Check the release order after the answer.
@@ -35,7 +35,7 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 14. Switch to Settings after the PDF arrives. Check that no notice covers Settings.
 15. Return to the original tab. Select **Open** and verify the receipt.
 16. Navigate before opening another PDF. Check that the old action disappears.
-17. Download two files. Check the toolbar count, file names and sizes. Save one and clear the other.
+17. Download two files. Check the toolbar count, file names and sizes. Save one and select **Clear list**.
 18. Reconnect the tab. Verify that neither file returns and inline images do not appear as downloads.
 19. Repeat the dialog and chooser steps on this computer. Submit twice and check for one result.
 20. Widen the window around a fixed viewport. Open the fixture selector. Verify that the list stays beside the field.

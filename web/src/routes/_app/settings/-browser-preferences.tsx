@@ -13,6 +13,7 @@ import {
 import { History, Monitor, SlidersHorizontal } from "@compozy/ui/icons";
 import { SettingRow, SettingsGroup } from "@/systems/settings";
 import { BrowserSettingLabel } from "./-browser-setting-label";
+import { BrowserTimePreferences } from "./-browser-time-preferences";
 import {
   validSearch,
   validViewport,
@@ -50,15 +51,17 @@ const zoomSteps = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250
 
 interface PreferenceProps {
   value: Preferences;
+  saved?: Preferences;
   update: (patch: Partial<Preferences>) => void;
   disabled: boolean;
 }
 
-export function BrowserPreferences({ value, update, disabled }: PreferenceProps) {
+export function BrowserPreferences({ value, saved, update, disabled }: PreferenceProps) {
   const locale = useLocale();
 
   return (
     <>
+      <BrowserTimePreferences value={value} saved={saved} update={update} disabled={disabled} />
       <SettingsGroup
         title={
           <BrowserSettingLabel icon={SlidersHorizontal}>
