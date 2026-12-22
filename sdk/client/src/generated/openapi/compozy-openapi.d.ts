@@ -12077,7 +12077,9 @@ export interface components {
         | "loop_ended"
         | "profile_cleared"
         | "runtime_switch"
-        | "crashed";
+        | "crashed"
+        | "session_archived"
+        | "session_deleted";
       tab_id?: string;
       /** Format: int64 */
       turn_age_ms?: number | null;
@@ -12119,7 +12121,9 @@ export interface components {
         | "loop_ended"
         | "profile_cleared"
         | "runtime_switch"
-        | "crashed";
+        | "crashed"
+        | "session_archived"
+        | "session_deleted";
       release_after_seconds?: number;
       remediation_command?: string;
       retryable?: boolean | null;
@@ -16026,7 +16030,9 @@ export interface components {
         | "loop_ended"
         | "profile_cleared"
         | "runtime_switch"
-        | "crashed";
+        | "crashed"
+        | "session_archived"
+        | "session_deleted";
       /** Format: date-time */
       deadline_at: string;
       delivery_mode: string;
@@ -18793,7 +18799,9 @@ export interface components {
         | "loop_ended"
         | "profile_cleared"
         | "runtime_switch"
-        | "crashed";
+        | "crashed"
+        | "session_archived"
+        | "session_deleted";
       /** Format: date-time */
       deadline_at: string;
       delivery_mode: string;
@@ -24654,7 +24662,7 @@ export interface components {
       /** Format: double */
       scale?: number;
       /** @enum {string} */
-      state?: "ready" | "attaching" | "switching" | "closing" | "dormant";
+      state?: "ready" | "attaching" | "switching" | "closing" | "dormant" | "closed";
       tab_id: string;
       title: string;
       url: string;
