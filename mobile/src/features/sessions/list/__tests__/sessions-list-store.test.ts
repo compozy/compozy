@@ -26,10 +26,11 @@ function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline
     if (!computer.reachable) throw new ComputerApiError({ status: 0 });
     return { sessions: computer.rows, nextCursor: null };
   });
+  const labelCatalog = jest.fn(async () => computer.catalog);
   const api: Partial<SessionsApi> = {
     list,
     writeCache,
-    labelCatalog: async () => computer.catalog,
+    labelCatalog,
     readCache: async () =>
       cached.map(record => ({
         computer: record,
@@ -43,7 +44,7 @@ function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline
   };
   const store = new SessionsListStore(api as SessionsApi);
   const stop = store.subscribe(() => undefined);
-  return { store, stop, computer, watches, list, writeCache };
+  return { store, stop, computer, watches, list, labelCatalog, writeCache };
 }
 
 const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
@@ -160,22 +161,56 @@ describe("SessionsListStore", () => {
     stop();
   });
 
-  it("Should keep the newer values of a session that two reads give", async () => {
+  it("Should put pinned sessions first and keep the newer values of a session", async () => {
     const { store, stop, list } = setup();
-    const [first] = fixtureStudioSessions;
+    const [first, second, third] = fixtureStudioSessions;
+    const unpinned = { ...first!, pinned_at: null };
     const pinned = { ...first!, pinned_at: FIXTURE_NOW.toISOString() };
-    // The user pins the session after the page and before the read of the pinned ones.
+    const oldPin = { ...second!, pinned_at: FIXTURE_NOW.toISOString() };
+    // The user pins the first session after the page and before the read of the pinned ones.
     list.mockImplementation(async (_id, options) => {
-      if (options?.active) return { sessions: [], nextCursor: null };
+      if (options?.active) return { sessions: [unpinned, third!], nextCursor: null };
       return options?.pinned
-        ? { sessions: [pinned], nextCursor: null }
-        : { sessions: [{ ...first!, pinned_at: null }], nextCursor: "page_2" };
+        ? { sessions: [oldPin, pinned], nextCursor: null }
+        : { sessions: [unpinned], nextCursor: "page_2" };
     });
     store.setComputers(ready(online));
     await advance(0);
 
     const state = store.getSnapshot().list;
-    expect(state.status === "ready" && state.computers[0]!.sessions).toEqual([pinned]);
+    expect(state.status === "ready" && state.computers[0]!.sessions).toEqual([
+      oldPin,
+      pinned,
+      third,
+    ]);
+    stop();
+  });
+
+  it("Should keep the newest label catalog when an older read answers last", async () => {
+    const { store, stop, computer, list, labelCatalog } = setup();
+    const revisions = ["labels-1", "labels-2"];
+    list.mockImplementation(async () => ({
+      sessions: fixtureStudioSessions,
+      nextCursor: null,
+      labelRevision: revisions.shift() ?? "labels-2",
+    }));
+    let answerFirst: () => void = () => undefined;
+    labelCatalog.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          answerFirst = () => resolve(fixtureLabelCatalog);
+        })
+    );
+    store.setComputers(ready(online));
+    await advance(0);
+    computer.catalog = { ...fixtureLabelCatalog, revision: "labels-2" };
+    await store.refresh();
+    await advance(0);
+    answerFirst();
+    await advance(0);
+
+    const state = store.getSnapshot().list;
+    expect(state.status === "ready" && state.computers[0]!.labelCatalog?.revision).toBe("labels-2");
     stop();
   });
 

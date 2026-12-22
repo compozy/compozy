@@ -47,6 +47,8 @@ interface ComputerEntry {
   pages: number;
   nextCursor: string | null;
   labelCatalog: SessionLabelCatalog | null;
+  /** Reads of the label catalog that started. Only the last one can change it. */
+  labelReads: number;
   projects: readonly SessionProjectOption[];
   /** More sessions need the user or work now than one page has. */
   moreActive: boolean;
@@ -250,6 +252,7 @@ export class SessionsListStore {
       pages: 1,
       nextCursor: null,
       labelCatalog: null,
+      labelReads: 0,
       projects: [],
       moreActive: false,
       settled: false,
@@ -321,8 +324,11 @@ export class SessionsListStore {
 
   /** A failed read keeps the old catalog. The next page of the list asks for it again. */
   private async readLabels(entry: ComputerEntry): Promise<void> {
+    entry.labelReads += 1;
+    const read = entry.labelReads;
     const catalog = await this.api.labelCatalog(entry.id).catch(() => null);
-    if (catalog) entry.labelCatalog = catalog;
+    // A later read has a newer catalog, also when this one answers last.
+    if (catalog && entry.labelReads === read) entry.labelCatalog = catalog;
   }
 
   private async read(entry: ComputerEntry): Promise<void> {
@@ -350,7 +356,8 @@ export class SessionsListStore {
         cursor = result.nextCursor;
         if (!cursor) break;
       }
-      let extra: SessionListPage[] = [];
+      let first: SessionListPage[] = [];
+      let last: SessionListPage[] = [];
       if (cursor) {
         // A session that is pinned, needs the user, or works can be past the pages on the screen.
         const [pinned, active] = await Promise.all([
@@ -358,11 +365,12 @@ export class SessionsListStore {
           this.api.list(entry.id, { active: true }),
         ]);
         moreActive = active.nextCursor !== null;
-        extra = [active, pinned];
+        // The cache keeps only the first rows, so the pinned ones go first. The answers of these reads
+        // are newer than the pages, so they also go last. A row keeps its first place.
+        first = [pinned, active];
+        last = [active, pinned];
       }
-      // The extra rows go first, because the cache keeps only the first ones. The second time gives
-      // their values, which are newer than the pages. A row keeps its first place.
-      for (const page of [...extra, ...pages, ...extra]) keep(page);
+      for (const page of [...first, ...pages, ...last]) keep(page);
       labelRevision = pages.at(-1)?.labelRevision;
       entry.projects = pages.at(-1)?.projects ?? entry.projects;
     } catch (error) {
