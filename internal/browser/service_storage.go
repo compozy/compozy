@@ -273,11 +273,17 @@ func (m *Manager) SaveScreenshot(ctx context.Context, a Actor, id string) (SaveS
 			"Private tabs cannot save screenshots.",
 		)
 	}
-	data, err := t.capture(ctx, 0)
+	data, page, err := t.capturePNG(ctx, 0)
 	if err != nil {
 		return SaveScreenshotResult{}, err
 	}
-	return m.storeMedia(ctx, a, id, "screenshot", "", "image/png", bytes.NewReader(data))
+	result, err := m.storeMedia(ctx, a, id, "screenshot", "", "image/png", bytes.NewReader(data))
+	if err != nil {
+		return result, err
+	}
+	result.Title = t.values.Scrub(page.Title)
+	result.URL = t.values.Scrub(page.URL)
+	return result, nil
 }
 
 func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (ArtifactHandle, error) {

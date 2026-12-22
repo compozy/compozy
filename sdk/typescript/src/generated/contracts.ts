@@ -1600,6 +1600,8 @@ export interface BrowserSaveScreenshotParams {
 
 export interface BrowserSaveScreenshotResult {
   tab_id: string;
+  title?: string;
+  url?: string;
   artifact_id: string;
   artifact_url: string;
   screenshot_path: string;

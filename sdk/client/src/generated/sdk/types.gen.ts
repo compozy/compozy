@@ -9703,6 +9703,8 @@ export type SaveScreenshotResult = {
   artifact_url: string;
   screenshot_path: string;
   tab_id: string;
+  title?: string;
+  url?: string;
 };
 
 export type ScheduleSpec = {

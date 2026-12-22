@@ -241,6 +241,8 @@ type SnapshotResult struct {
 }
 type SaveScreenshotResult struct {
 	TabID          string `json:"tab_id"`
+	Title          string `json:"title,omitempty"`
+	URL            string `json:"url,omitempty"`
 	ArtifactID     string `json:"artifact_id"`
 	ArtifactURL    string `json:"artifact_url"`
 	ScreenshotPath string `json:"screenshot_path"`

@@ -22,11 +22,15 @@ type mediaPage struct {
 	body          string
 	closedStreams int
 	resolved      chan string
+	onCapture     func()
 }
 
 func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
 	switch method {
 	case "Page.captureScreenshot":
+		if p.onCapture != nil {
+			p.onCapture()
+		}
 		return json.Unmarshal([]byte(`{"data":"cG5n"}`), out)
 	case "Page.getFrameTree":
 		return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"main"}}}`), out)
@@ -655,21 +659,37 @@ func TestBrowserMediaEvents(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		m, agent, operator, _ := loginService(t)
-		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return &mediaPage{}, nil }
+		var page *mediaPage
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			page = &mediaPage{}
+			return page, nil
+		}
 		for _, private := range []bool{false, true} {
 			tab, err := m.Open(ctx, operator, OpenRequest{Ephemeral: private})
 			requireOK(t, err)
 			live, err := m.lookup(ctx, agent, tab.TabID)
 			requireOK(t, err)
+			live.values.Register("invoice-value")
+			setPage := func(title, url string) {
+				live.mu.Lock()
+				live.info.Title, live.info.URL = title, url
+				live.mu.Unlock()
+			}
+			page.onCapture = func() { setPage("Next page", "https://example.org/next") }
 			for _, owner := range []Actor{agent, operator} {
 				requireOK(t, live.control.Take(ctx, owner))
+				setPage("Invoice invoice-value", "https://example.org/receipt?token=hidden")
 				before := live.control.Observe()
 				result, err := m.SaveScreenshot(ctx, agent, tab.TabID)
 				if private {
 					requireCode(t, err, ErrorCodeIncognitoPersistenceDenied)
+					if result.Title != "" || result.URL != "" {
+						t.Fatal("A denied screenshot returned page details.")
+					}
 				} else {
 					requireOK(t, err)
-					if result.TabID != tab.TabID {
+					if result.TabID != tab.TabID || result.Title != "Invoice "+redacted ||
+						result.URL != "https://example.org/receipt?token="+redacted {
 						t.Fatalf("Screenshot = %+v", result)
 					}
 				}
