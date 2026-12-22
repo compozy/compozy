@@ -16,10 +16,10 @@ import {
   type BrowserCatalogEvent,
   type BrowserRevealEvent,
 } from "../adapters/browser-catalog-events";
-import { refreshBrowserCatalog } from "../lib/query-catalog";
+import { refreshBrowserCatalog, rereadBrowserQuery } from "../lib/query-catalog";
 import { browserKeys } from "../lib/query-keys";
 import { browserCatalogStore } from "../stores/browser-catalog-store";
-import type { BrowserScope } from "../types";
+import type { BrowserScope, BrowserTab } from "../types";
 
 export type BrowserCatalogEventSourceFactory = (url: string) => StreamEventSource;
 
@@ -47,7 +47,12 @@ export function subscribeBrowserReveals(
 function refreshTab(client: QueryClient, scope: BrowserScope, tabId: string) {
   // The detail and the sign-ins read again only where a page is on screen. A detail read wakes a
   // sleeping tab, so an unobserved one must stay untouched.
-  void client.invalidateQueries({ queryKey: browserKeys.tab(scope, tabId), exact: true });
+  const detail = { queryKey: browserKeys.tab(scope, tabId), exact: true };
+  const query = client.getQueryCache().find(detail);
+  // The first read of a page that wakes also reports a failed wake, so an event must not cancel it.
+  if (query && client.getQueryData<BrowserTab>(detail.queryKey)?.state === "attaching")
+    void rereadBrowserQuery(client, query);
+  else void client.invalidateQueries(detail);
   void client.invalidateQueries({ queryKey: browserKeys.logins(scope) });
 }
 

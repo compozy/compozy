@@ -74,7 +74,12 @@ function reads(list: TabList, scope: BrowserScope, change?: BrowserCatalogChange
   return list.holds === undefined ? homes.some(Boolean) : homes.includes(list.holds);
 }
 
-async function reread(client: QueryClient, query: Query, position?: BrowserCatalogPosition) {
+/** Reads a query again after an event, and never cancels a read in progress. */
+export async function rereadBrowserQuery(
+  client: QueryClient,
+  query: Query,
+  position?: BrowserCatalogPosition
+) {
   // A read that began before the event can answer without it. One more read always includes it.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (position && attempt > 0 && catalogCovers(heldPosition(query.state.data), position)) return;
@@ -103,7 +108,7 @@ export function refreshBrowserCatalog(
       return !position || !catalogCovers(heldPosition(query.state.data), position);
     },
   });
-  return Promise.all(stale.map(query => reread(client, query, position)));
+  return Promise.all(stale.map(query => rereadBrowserQuery(client, query, position)));
 }
 
 /** What this client last read of a tab, from its detail or a list. Never asks the daemon. */
