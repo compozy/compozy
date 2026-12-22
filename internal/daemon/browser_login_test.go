@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -343,6 +344,64 @@ func TestBrowserLoginBridge(t *testing.T) {
 		}
 		if sessions.wake.calls != 1 || sessions.wake.opts.MessageID != id || sessions.wake.id != a.ID {
 			t.Fatal("The session received an incorrect wake.")
+		}
+	})
+	t.Run("Should keep a child sign-in when the parent notification fails", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newDaemonWindowManagerFixture(t)
+		child := browser.Actor{
+			Kind:        browser.ActorAgent,
+			ID:          "child",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: f.workspace.ID,
+		}
+		now := time.Now().UTC()
+		if err := f.database.RegisterSession(ctx, &store.SessionInfo{
+			ID: child.ID, WorkspaceID: child.WorkspaceID, ProfileID: child.ProfileID,
+			AgentName: "coder", Provider: "mock", State: string(session.StateActive),
+			RuntimeStatus: store.SessionRuntimeUnbound, CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, cause := range []string{"lookup", "publisher"} {
+			var warnings bytes.Buffer
+			sessions := &loginTestSessions{}
+			events := sessions.listen(t, child)
+			sessions.wake.statusFn = func(_ context.Context, id string) (*session.Info, error) {
+				info := &session.Info{ID: id, ProfileID: child.ProfileID, WorkspaceID: child.WorkspaceID}
+				if id == child.ID {
+					info.Lineage = &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: "parent"}
+				} else if cause == "lookup" {
+					return nil, errors.New("parent store unavailable")
+				}
+				return info, nil
+			}
+			state := &bootState{registry: f.database, sessions: sessions,
+				logger: slog.New(slog.NewTextHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn}))}
+			if cause == "publisher" {
+				state.sessions = &struct {
+					SessionManager
+					browserAttentionPublisher
+				}{sessions, sessions}
+			}
+			bridge := browserLoginBridge{state}
+			r := browser.LoginRequestRecord{ID: "blr_" + cause, SessionID: child.ID, TabID: "brw_login",
+				Reason: "Confirm sign-in", DeadlineAt: now.Add(time.Minute)}
+			if err := bridge.NotifyLogin(ctx, child, r); err != nil {
+				t.Fatalf("%s: %v", cause, err)
+			}
+			if len(sessions.commits) != 1 || sessions.commits[0].Interaction.SessionID != child.ID ||
+				sessions.commits[0].After.PendingClarifyCount != 1 || len(events) != 0 || warnings.Len() == 0 {
+				t.Fatalf("%s: commits = %+v, events = %d, log = %s", cause, sessions.commits, len(events), &warnings)
+			}
+			r.Status = "canceled"
+			if err := bridge.clear(ctx, browser.LoginReceipt{Requester: child, LoginRequestRecord: r}); err != nil {
+				t.Fatal(err)
+			}
+			if len(sessions.commits) != 2 || sessions.commits[1].After.PendingClarifyCount != 0 {
+				t.Fatalf("%s: the child could not clear its sign-in", cause)
+			}
 		}
 	})
 	t.Run("Should relay each child sign-in once even if another question already needs attention", func(t *testing.T) {

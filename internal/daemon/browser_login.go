@@ -41,7 +41,6 @@ type browserLoginAttentionPublisher interface {
 	PublishBrowserLoginAttention(context.Context, *session.Info, time.Time)
 }
 
-// Resolve the requester before the insert. Only a new interaction can signal its parent.
 func (b browserLoginBridge) loginParent(ctx context.Context, a browser.Actor) (*session.Info, error) {
 	directory := browserSessionDirectory{b.state}
 	scope := browserSessionScope(a.ProfileID, a.WorkspaceID)
@@ -59,6 +58,32 @@ func (b browserLoginBridge) loginParent(ctx context.Context, a browser.Actor) (*
 	return parent, nil
 }
 
+// Only a committed request can signal its parent. A failed relay must leave
+// the request available to the session that created it.
+func (b browserLoginBridge) notifyLoginParent(ctx context.Context, a browser.Actor, created time.Time) {
+	parent, err := b.loginParent(ctx, a)
+	if err != nil {
+		b.state.logger.WarnContext(
+			ctx,
+			"Cannot find the parent for a Browser sign-in.",
+			"session_id",
+			a.ID,
+			"error",
+			err,
+		)
+		return
+	}
+	if parent == nil {
+		return
+	}
+	relay, ok := b.state.sessions.(browserLoginAttentionPublisher)
+	if !ok {
+		b.state.logger.WarnContext(ctx, "Cannot send a Browser sign-in to the parent.", "session_id", a.ID)
+		return
+	}
+	relay.PublishBrowserLoginAttention(ctx, parent, created)
+}
+
 func (b browserLoginBridge) NotifyLogin(ctx context.Context, a browser.Actor, r browser.LoginRequestRecord) error {
 	if r.SessionID != "" {
 		if a.Kind != browser.ActorAgent || a.ID != r.SessionID {
@@ -67,14 +92,6 @@ func (b browserLoginBridge) NotifyLogin(ctx context.Context, a browser.Actor, r 
 		attention, ok := b.state.registry.(store.SessionAttentionStore)
 		if !ok {
 			return errors.New("the session attention store is unavailable")
-		}
-		parent, err := b.loginParent(ctx, a)
-		if err != nil {
-			return err
-		}
-		relay, ok := b.state.sessions.(browserLoginAttentionPublisher)
-		if parent != nil && !ok {
-			return errors.New("the session manager cannot relay a browser login")
 		}
 		created := time.Now().UTC()
 		commit, err := attention.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
@@ -99,9 +116,7 @@ func (b browserLoginBridge) NotifyLogin(ctx context.Context, a browser.Actor, r 
 		if err := b.publish(commit); err != nil {
 			return err
 		}
-		if parent != nil {
-			relay.PublishBrowserLoginAttention(ctx, parent, created)
-		}
+		b.notifyLoginParent(ctx, a, created)
 		return nil
 	}
 
