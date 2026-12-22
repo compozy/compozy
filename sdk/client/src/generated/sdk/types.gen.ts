@@ -43141,7 +43141,7 @@ export type BrowserOpenError = BrowserOpenErrors[keyof BrowserOpenErrors];
 
 export type BrowserOpenResponses = {
   /**
-   * OK
+   * A desktop tab can return with state dormant if no window can show it or the operator opens it in the background. Select the tab to load the page.
    */
   200: TabSnapshot;
   /**

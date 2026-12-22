@@ -53,8 +53,16 @@ conversation of the parent or of that subagent. Previously, the request was only
   current page or use the keyboard in Browser. A window you closed during that turn stays closed.
   The workspace Browser receives only a signal.
   Select the page in its group to see it.
+- **Agent sign-ins on desktop.** If you use the desktop app, sign in again once for each site your agents need.
+  Agents now open pages in headless Chromium. Their separate **Agents** browser profile (`compozy_agents`) starts without your cookies.
+  Ask the agent to call `compozy__browser_request_login`. Select **Open tab**, sign in and select **Done signing in**.
+  On a host with a cookie import adapter, you can instead import cookies into **Agents** in **Settings → Browser**.
+  Agents keep that sign-in after you quit the app. Your browser profile keeps its own sign-ins.
+  Installations that never used the desktop app still use `default` for agents.
+  If an agent receives `browser_desktop_unavailable` with `cause: "background_unsupported"`, open the URL without `browser_profile` or `runtime`.
 - **Desktop apps.** An older desktop app can still ask whether to allow a pop-up or omit the sound indicator.
-  If an agent receives `browser_desktop_unavailable` with `cause: "app_outdated"`, update the desktop app.
+  A desktop tab you open in the background loads when you select it.
+  If no window can show the page, the CLI and HTTP API can return a tab with `state: "dormant"`.
 - **API clients.** Tab snapshots keep `origin.background` until v0.10.0. This field does not tell
   you which page is visible. Use `origin.creator_kind` to identify the creator type and
   `home_session_id` to find the Browser. Older clients can still close a tab by ID alone.

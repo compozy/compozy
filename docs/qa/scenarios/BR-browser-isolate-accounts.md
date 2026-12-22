@@ -35,6 +35,29 @@ Integrated Browser · S5 · US-005 · E2E-004
 14. Connect to a computer without preview support. Verify the update message, disabled **Clear data** button and unchanged cookies.
 15. Inspect the preview request. Verify one `GET` to `/browser-profiles/{id}/clear-preview` and no `POST` before confirmation.
 
+## Keep agent accounts separate
+
+Use disposable CompozyOS profiles and synthetic accounts. Omit `runtime` and `browser_profile` for agent opens unless a step specifies them.
+
+1. On a fresh installation without the desktop app, have an agent open the fixture. Verify `default` and `headless`.
+2. Connect the local desktop app in another fresh CompozyOS profile. Sign in to the fixture in **Default** as the operator.
+3. Have two agents open that URL concurrently. Verify both pages show Guest and use headless Chromium.
+   List profiles with `compozy browser profiles list`. Expect one **Agents** entry with ID `compozy_agents`.
+4. Have the first agent call `compozy__browser_request_login`. Select **Open tab** and use a different fixture account.
+   Select **Done signing in**. Reload the second agent's page. Check the agent account there and the original account in **Default**.
+5. Quit the app. Open the fixture in another project as an agent. Verify the same agent account and `compozy_agents`.
+   Repeat in User. Restart the daemon and repeat. Verify that another CompozyOS profile has neither account.
+6. Reconnect the app. In the original project, have the agent open the same URL with `reuse_existing: true`.
+   Verify it reuses an **Agents** tab. Open a child page from that tab. Verify the child uses `compozy_agents`.
+7. Create 23 named profiles in addition to **Agents**. Verify **Settings → Browser** shows 23 / 24.
+   Create the last named profile and check the limit. Have an agent specify its ID in `browser_profile`.
+   Verify Guest and the named profile ID on the page and its child.
+8. Select **Clear cookies and cache** for **Agents**. Compare the preview count with its open tabs. Select **Clear data**.
+   Verify those tabs close across projects and User. Open the fixture again as an agent.
+   Verify Guest and the operator's unchanged account.
+9. Delete **Agents**. Verify the profile disappears. Keep the desktop app connected and open the fixture as an agent.
+   Verify **Agents** returns with no sign-in. Check that the count of named profiles remains 24.
+
 ## Profile and All Projects coverage
 
 - Upgrade two workspaces with the same slug, different names and different synthetic accounts. Expect the latest name and empty jars.

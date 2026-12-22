@@ -58,7 +58,28 @@ compozy browser get "$TAB_ID" -o json
 
 As chamadas da CLI com `COMPOZY_SESSION_ID` mantêm a identidade do agente. Comandos exclusivos do operador retornam `browser_operator_only` para essas chamadas.
 
+## Escolha a conta do agente
+
+Para usar a conta habitual, omita `browser_profile` e `runtime` em `compozy__browser_open`.
+Os agentes abrem páginas em modo headless, inclusive com `reveal: true`.
+A mesma regra vale quando extensões, apps e o sistema abrem novas páginas.
+
+- Com o app local de desktop conectado ou executando `default`, a primeira abertura persistente nessas condições cria **Agentes** (`compozy_agents`).
+- As próximas aberturas usam **Agentes** mesmo depois que você fecha o app. Sem esse perfil e sem conexão com o app, os agentes usam `default`.
+- Para usar outra conta, liste os perfis com `compozy__browser_profiles`. Informe o ID em `browser_profile` ou use `--browser-profile` na CLI.
+- Uma página aberta a partir de outra mantém o perfil de origem. Para uma aba anônima, use `ephemeral: true` e omita `browser_profile`.
+
+**Agentes** começa sem os logins do operador. Se o site exigir login, chame `compozy__browser_request_login` com o novo `tab_id` e um `reason`.
+Aguarde `completed` e confira a página. O login permanece em **Agentes**.
+O operador pode limpar o perfil com `compozy browser profiles clear --browser-profile compozy_agents`.
+O comando fecha as abas desse perfil em todos os projetos e no escopo Usuário.
+
 ## Selecione, feche e reabra abas
+
+Para o operador, `compozy browser open` e `POST /api/workspaces/{workspace_id}/browsers` podem retornar uma aba do app de desktop com `state: "dormant"`.
+Isso ocorre se nenhuma janela puder exibir a página. Guarde o `tab_id` retornado. Selecione a aba para carregar a página.
+Uma solicitação HTTP com `background: true` também adia o carregamento da página no app de desktop até a seleção.
+Uma página em modo headless carrega imediatamente. Quando o operador escolhe `compozy_agents`, a página sempre usa o modo headless.
 
 Use os IDs da sua lista nos exemplos. Cada comando é independente.
 
@@ -78,7 +99,8 @@ Use `--group` com `--session`. Os filtros se aplicam antes da paginação.
 O estado `dormant` no JSON corresponde ao filtro `--state asleep`. Listar as abas mantém a suspensão.
 `compozy browser get "$TAB_ID"` reativa a aba selecionada.
 
-Com `open --reuse-existing`, o Navegador procura primeiro nas abas que você abriu.
+Com `open --reuse-existing`, o Navegador procura a URL apenas no perfil de navegador selecionado.
+Ele procura primeiro nas abas que você abriu.
 Depois, procura nas outras abas do mesmo Navegador e, por fim, nas demais abas do workspace.
 Em cada conjunto, as abas ativas têm prioridade. Se a aba escolhida estiver suspensa, o Navegador a reativa.
 Adicione `--reveal` para solicitar a exibição da página, mesmo quando o Navegador reutiliza uma aba.
@@ -198,8 +220,21 @@ A ação pode já ter alterado a página. Confira a aba e o Histórico dela ante
 | `invalid_request`                                                                 | Compare os dados de entrada com o descritor da ferramenta.                                                                 |
 | `browser_timeout`, `browser_failed`                                               | Inspecione a página e as flags de nova tentativa. O tempo limite pode expirar depois que a ação já surtiu efeito.          |
 
-Se receber `browser_desktop_unavailable`, confira `cause`. Para `app_outdated`, peça ao operador que atualize o app de desktop.
-Outro perfil do navegador tem logins separados. Confirme a troca com o operador.
+### Erros do app de desktop
+
+Se receber `browser_desktop_unavailable`, confira `cause`. Com `background_unsupported`, o agente solicitou o runtime de desktop ou um perfil que o app executa.
+O daemon envia a mensagem em inglês.
+
+> The desktop app shows this browser profile only in a window of the operator. Open the URL without browser_profile, then sign in with browser_request_login if the site needs it.
+
+Para abrir outra página, omita `runtime` e `browser_profile`. Use `compozy__browser_request_login` se o site exigir login.
+Para usar a página suspensa original, peça ao operador que a selecione no Navegador.
+
+Com `not_connected` ou `attach_failed`, o daemon envia a mesma mensagem para as duas causas.
+
+> The desktop app does not host this page now. It returns when the app connects. To continue without the app, open the URL without browser_profile. That page does not have the same sign-ins.
+
+Reconecte o app para continuar no mesmo perfil. Antes de usar outra conta, confirme a troca com o operador.
 
 ## Localize e exporte registros do Histórico
 
