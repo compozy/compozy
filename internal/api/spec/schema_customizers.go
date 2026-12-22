@@ -35,7 +35,7 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[browser.TabSnapshot](): func(schema *openapi3.Schema) {
 		setStringEnum(schema.Properties["runtime_reason"].Value, browserRuntimeReasons)
 		cause := schema.Properties["attach_cause"].Value
-		setStringEnum(cause, []string{"open"})
+		setStringEnum(cause, []string{browser.AttachCauseOpen})
 		cause.Description = "Only a new desktop tab that the operator opens reports open while the guest attaches."
 	},
 	reflect.TypeFor[browser.DownloadInfo](): func(schema *openapi3.Schema) {

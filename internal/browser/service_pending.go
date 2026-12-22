@@ -190,7 +190,7 @@ func (m *Manager) opened(ctx context.Context, a Actor, v *TabSnapshot, reveal, r
 		m.trackUse(a, v.TabID, opOpen, nil)()
 	}
 	change := catalogUpsert(a, v.TabID, v.HomeSessionID)
-	if v.State == "dormant" {
+	if v.State == tabDormant {
 		// A window can still show the attaching view when its guest times out.
 		m.publishCatalogNow(change)
 	} else {

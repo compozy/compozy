@@ -39,7 +39,7 @@ func (d dormantTab) snapshot(id string, localOperator bool) TabSnapshot {
 		address = r.URL
 	}
 	v := TabSnapshot{
-		TabID: id, State: "dormant", Origin: &r.origin, BrowserProfile: r.BrowserProfile,
+		TabID: id, State: tabDormant, Origin: &r.origin, BrowserProfile: r.BrowserProfile,
 		URL: address, Title: d.title, Viewport: r.Viewport, Zoom: r.zoom, ColorScheme: r.colorScheme,
 		Runtime: cmp.Or(r.Runtime, RuntimeAuto), LastActivityAt: d.activity, VaultTainted: d.tainted,
 		Control: ControlState{Owner: Unclaimed}, Viewer: &TabViewer{CanClose: true},
