@@ -66,6 +66,17 @@ func (c *SessionControl) setScreen(v *Viewer, view clientView, remote bool) (boo
 	return !view.visible && c.leaveScreenLocked(v, view), nil
 }
 
+func (c *SessionControl) onScreen() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, view := range c.page.views {
+		if view.visible {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *SessionControl) leaveScreenLocked(v *Viewer, view clientView) bool {
 	if c.owner.Kind != ActorHuman {
 		return false

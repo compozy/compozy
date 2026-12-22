@@ -289,8 +289,13 @@ func TestSessionControl(t *testing.T) {
 					return mockPage{
 						PageDriver: page,
 						call: func(ctx context.Context, sid string, epoch uint64, method string, in, out any) error {
-							if method == cdpEvaluate && in.(map[string]any)[fieldExpression] == selectedText {
-								return json.Unmarshal([]byte(`{"result":{"value":"text"}}`), out)
+							if method == cdpEvaluate {
+								switch in.(map[string]any)[fieldExpression] {
+								case focusedChildFrame:
+									return json.Unmarshal([]byte(`{"result":{"subtype":"null"}}`), out)
+								case selectedText:
+									return json.Unmarshal([]byte(`{"result":{"value":"text"}}`), out)
+								}
 							}
 							return page.Call(ctx, sid, epoch, method, in, out)
 						},

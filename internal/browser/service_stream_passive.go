@@ -191,29 +191,15 @@ func (s *Stream) copySelection(ctx context.Context) error {
 		return denied()
 	}
 	t.mu.Lock()
-	frame, document := t.media.mainFrameID, t.media.document
+	main, document := t.media.mainFrameID, t.media.document
 	t.mu.Unlock()
-	var world struct{ ExecutionContextID int }
-	params := map[string]string{fieldFrameID: frame, fieldWorldName: pageWorld}
-	if err := t.driver.Call(ctx, "", 0, cdpCreateWorld, params, &world); err != nil {
-		return driverError(err)
-	}
-	if world.ExecutionContextID <= 0 {
-		return denied()
-	}
-	var reply evaluateReply
-	req := map[string]any{
-		fieldExpression:    selectedText,
-		fieldContextID:     world.ExecutionContextID,
-		fieldReturnByValue: true,
-		fieldSilent:        true,
-	}
-	if err := t.driver.Call(ctx, "", 0, cdpEvaluate, req, &reply); err != nil {
-		return driverError(err)
+	frame, err := t.locateInputFrame(ctx, main, nil)
+	if err != nil {
+		return err
 	}
 	var text string
-	if reply.ExceptionDetails != nil || json.Unmarshal(reply.Result.Value, &text) != nil {
-		return denied()
+	if err := t.evalInputWorld(ctx, frame, 0, selectedText, &text); err != nil {
+		return err
 	}
 	if text == "" || len(text) > 8192 || t.values.Scrub(text) != text {
 		return nil
@@ -225,7 +211,7 @@ func (s *Stream) copySelection(ctx context.Context) error {
 	t.mu.Lock()
 	same := t.media.document == document && !t.info.VaultTainted
 	t.mu.Unlock()
-	if !view.focused || !same || t.loginPinned() {
+	if !view.focused || !same || t.loginPinned() || t.frameGeneration(frame.frame) != frame.document {
 		return denied()
 	}
 	return s.sendPassive(
