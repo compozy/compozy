@@ -133,9 +133,6 @@ func (m *Manager) Snapshot(ctx context.Context, a Actor, id string, r SnapshotRe
 	if err != nil {
 		return SnapshotResult{}, err
 	}
-	if err := t.waitDisplayReplay(ctx); err != nil {
-		return SnapshotResult{}, err
-	}
 	t.mu.Lock()
 	frames := make([]FrameSession, 0, len(t.frames))
 	for session, frame := range t.frames {
@@ -151,5 +148,14 @@ func (m *Manager) Snapshot(ctx context.Context, a Actor, id string, r SnapshotRe
 			return t.capture(ctx, 1)
 		},
 	}
-	return t.control.Refs().Snapshot(ctx, a, source, r, t.values)
+	var result SnapshotResult
+	err = t.withPageCommand(ctx, func(work context.Context) error {
+		if err := t.waitDisplayReplay(work); err != nil {
+			return err
+		}
+		var readErr error
+		result, readErr = t.control.Refs().Snapshot(work, a, source, r, t.values)
+		return readErr
+	})
+	return result, err
 }

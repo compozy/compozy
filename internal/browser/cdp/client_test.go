@@ -252,6 +252,45 @@ func TestFenceTakeover(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("Should pause a script fence only until its dialog closes", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx := t.Context()
+			script := async(func() error { return c.Call(ctx, "page", 1, "Runtime.evaluate", nil, nil) })
+			old := p.next(t, "Runtime.evaluate")
+			p.send(t, `{"method":"Page.javascriptDialogOpening","sessionId":"page"}`)
+			synctest.Wait()
+			start := time.Now()
+			if err := c.FenceTakeover(ctx, 2); err != nil || time.Since(start) != 0 {
+				t.Fatalf("Takeover took %v with error %v", time.Since(start), err)
+			}
+			if err := c.Call(ctx, "page", 2, "Runtime.evaluate", nil, nil); !errors.Is(err, ErrDialogPending) {
+				t.Fatalf("Script during the dialog = %v", err)
+			}
+			answer := async(func() error { return c.Call(ctx, "page", 2, "Page.handleJavaScriptDialog", nil, nil) })
+			cmd := p.next(t, "Page.handleJavaScriptDialog")
+			p.send(t, `{"method":"Page.javascriptDialogClosed","sessionId":"page"}`)
+			p.ack(t, cmd)
+			if err := <-answer; err != nil {
+				t.Fatal(err)
+			}
+			fence := async(func() error { return c.FenceTakeover(ctx, 3) })
+			synctest.Wait()
+			select {
+			case err := <-fence:
+				t.Fatalf("Takeover ignored a resumed script: %v", err)
+			default:
+			}
+			p.ack(t, old)
+			if err := <-script; !errors.Is(err, ErrControlLost) {
+				t.Fatalf("Old script reply = %v", err)
+			}
+			if err := <-fence; err != nil || c.DriverGeneration() != 1 {
+				t.Fatalf("Takeover after the answer = %v, generation = %d", err, c.DriverGeneration())
+			}
+		})
+	})
 	t.Run("Should transfer held input to the dialog and ignore the old reply", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

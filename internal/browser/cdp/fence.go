@@ -14,6 +14,40 @@ var ErrDisplayInterrupted = errors.New("browser display update interrupted by a 
 
 var ErrInputInterrupted = errors.New("browser input opened a dialog")
 
+var ErrDialogPending = errors.New("a JavaScript dialog is open")
+
+func blocksOnDialog(method string) bool {
+	return method != "Page.handleJavaScriptDialog" && !displayMetrics(method)
+}
+
+// A script can continue after its alert. Suspend its fence entry only while
+// the dialog is open. Inputs and display metrics have their own cancellation rules.
+func (c *Client) dialogChangedLocked(sid string, open bool) {
+	if c.dialogs[sid] == open {
+		return
+	}
+	if open {
+		if c.dialogs == nil {
+			c.dialogs = make(map[string]bool)
+		}
+		c.dialogs[sid] = true
+	} else {
+		delete(c.dialogs, sid)
+	}
+	for _, r := range c.pending {
+		if r.session != sid || !r.mutation || !blocksOnDialog(r.method) || strings.HasPrefix(r.method, "Input.") {
+			continue
+		}
+		if open {
+			r.dialogPaused = true
+			r.scope.finishMutation()
+		} else if r.dialogPaused {
+			r.dialogPaused = false
+			r.scope.startMutation()
+		}
+	}
+}
+
 type inputDialog struct {
 	deferRelease func(method string, params map[string]any) bool
 }
@@ -154,11 +188,15 @@ func (s *Session) DriverGeneration() uint64 {
 
 func (s *Session) reject(epoch uint64) bool { return s.fencing || epoch > 0 && epoch < s.fencedEpoch }
 
-func (s *Session) submit(r *request) {
+func (s *Session) startMutation() {
 	if s.active == 0 {
 		s.drain = make(chan struct{})
 	}
 	s.active++
+}
+
+func (s *Session) submit(r *request) {
+	s.startMutation()
 	if r.method != "Input.dispatchKeyEvent" && r.method != "Input.dispatchMouseEvent" {
 		return
 	}
@@ -192,6 +230,10 @@ func (s *Session) complete(r *request, res *response) {
 	if s.invalid || s.reject(r.epoch) {
 		res.err = ErrControlLost
 	}
+	s.finishMutation()
+}
+
+func (s *Session) finishMutation() {
 	s.active--
 	if s.active == 0 {
 		close(s.drain)
@@ -262,7 +304,7 @@ func (s *Session) interrupt() map[string]struct{} {
 	defer c.mu.Unlock()
 	sessions := make(map[string]struct{})
 	for id, r := range c.pending {
-		if r.scope == s && r.mutation {
+		if r.scope == s && r.mutation && !r.dialogPaused {
 			sessions[r.session] = struct{}{}
 			r.reply <- response{err: ErrControlLost}
 			delete(c.pending, id)

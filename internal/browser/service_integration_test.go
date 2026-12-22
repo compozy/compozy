@@ -1493,6 +1493,30 @@ func TestBrowserDelayedFence(t *testing.T) {
 			}
 		}
 
+		requireDialog := func(err error) {
+			t.Helper()
+			requireCode(t, err, ErrorCodeInvalidRequest)
+			if problem, ok := errors.AsType[*Error](err); !ok || problem.HeldBy != actionDialog {
+				t.Fatalf("Missing dialog reason in %+v", err)
+			}
+		}
+		_, err = m.Evaluate(ctx, agent, tab.TabID, EvaluateRequest{Expression: `alert("script"); true`})
+		requireDialog(err)
+		view, err := m.Get(ctx, agent, tab.TabID)
+		requireOK(t, err)
+		if view.PendingDialog == nil || view.PendingDialog.Message != "script" {
+			t.Fatalf("Script dialog = %+v", view.PendingDialog)
+		}
+		_, err = m.Evaluate(ctx, agent, tab.TabID, EvaluateRequest{Expression: `effects.push("late")`})
+		requireDialog(err)
+		_, err = m.Snapshot(ctx, agent, tab.TabID, SnapshotRequest{})
+		requireDialog(err)
+		_, err = m.Wait(ctx, agent, tab.TabID, WaitRequest{Text: "Next"})
+		requireDialog(err)
+		answer(operator, *view.PendingDialog)
+		_, err = m.SetControl(ctx, operator, tab.TabID, ControlRelease)
+		requireOK(t, err)
+
 		dialog := open(agent, ActRequest{Action: actionClick, Selector: "#click"})
 		answer(operator, dialog)
 		_, err = m.Act(ctx, operator, tab.TabID, ActRequest{Action: actionClick, Selector: "#next"})
