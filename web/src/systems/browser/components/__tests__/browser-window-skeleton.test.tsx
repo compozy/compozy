@@ -1370,6 +1370,30 @@ it("keeps a replayed download when the daemon does not implement the list", asyn
   expect(dismiss).not.toHaveBeenCalled();
 });
 
+it("lists the newest download first, before and after a save", async () => {
+  Object.assign(URL, { createObjectURL: () => "blob:file", revokeObjectURL: () => {} });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  vi.spyOn(browserApi, "download").mockResolvedValue(new Blob(["file"]));
+  vi.spyOn(browserApi, "dismissDownload").mockResolvedValue({ ok: true });
+  const waiting = [
+    { filename: "report.csv", download_id: "newest", size: 2048, state: "ready" },
+    { filename: "invoice.csv", download_id: "oldest", size: 20, state: "ready" },
+  ];
+  vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: waiting });
+  const client = new QueryClient();
+  const current = { ...tab, viewer: { can_drive: true, can_close: true, driving: true } };
+  const { result } = renderHook(() => usePageInbox(app, current), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const names = () => result.current.downloads.items.map(item => item.name);
+  await waitFor(() => expect(names()).toEqual(["report.csv", "invoice.csv"]));
+  act(() => result.current.downloads.onSave(result.current.downloads.items[0]!));
+  await waitFor(() => expect(result.current.downloads.items[0]?.status).toBe("done"));
+  expect(names()).toEqual(["report.csv", "invoice.csv"]);
+});
+
 function renderPageInbox(current = tab, onOpenTab = vi.fn()) {
   const client = new QueryClient();
   vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
