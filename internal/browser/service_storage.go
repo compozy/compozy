@@ -142,7 +142,7 @@ func (m *Manager) ReconcileWorkspace(
 		if err := ctx.Err(); err != nil {
 			return errors.Join(readErr, reconcileErr, err)
 		}
-		if err := m.reconcileTab(ctx, a, row, windows[row.ID], readErr == nil, liveRun); err != nil {
+		if err := m.reconcileTab(ctx, a, row, windows[row.ID], liveRun); err != nil {
 			reconcileErr = errors.Join(reconcileErr, err)
 		}
 	}
@@ -187,7 +187,7 @@ func (m *Manager) reconcileTab(
 	ctx context.Context,
 	a Actor,
 	r workspacedb.BrowserTab,
-	visible, layoutComplete bool,
+	visible bool,
 	liveRun func(string) (bool, error),
 ) error {
 	if m.cfg.Runtime.Catalog != nil {
@@ -210,8 +210,6 @@ func (m *Manager) reconcileTab(
 		return err
 	}
 	tab.request.Reveal = visible
-	// A partial layout cannot establish that a tab has no window.
-	tab.idleEligible = layoutComplete && !visible && !tracked
 	tab.closing = stopped
 	m.mu.Lock()
 	if m.tabs[r.ID] != nil || m.dormant[r.ID].closing {

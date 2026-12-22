@@ -180,7 +180,12 @@ var _ browser.PageDriver = (*browserDesktopPage)(nil)
 
 func (p *browserDesktopPage) Close(ctx context.Context) error {
 	p.session.forget(p.binding)
-	return errors.Join(p.Driver.Close(ctx), p.session.refreshPolicy(ctx))
+	// Only a failed guest release keeps the page slot occupied.
+	releaseErr := p.Driver.Close(ctx)
+	if err := p.session.refreshPolicy(ctx); err != nil {
+		slog.WarnContext(ctx, "Cannot refresh the desktop browser policy.", "error", err)
+	}
+	return releaseErr
 }
 
 func (p *browserDesktopPage) FenceTakeover(ctx context.Context, epoch uint64) error {

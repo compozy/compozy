@@ -39,6 +39,9 @@ func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.Se
 	}
 	if b := value.Browser; b != nil {
 		payload.Browser = &contract.SettingsBrowserPayload{
+			FinishedTabTimeout:   new(b.FinishedTabTimeout.String()),
+			IdleTabTimeout:       new(b.IdleTabTimeout.String()),
+			HumanControlTimeout:  new(b.HumanControlTimeout.String()),
 			DefaultRuntime:       b.DefaultRuntime,
 			LinkTarget:           b.LinkTarget,
 			TerminalOpen:         b.TerminalOpen,
