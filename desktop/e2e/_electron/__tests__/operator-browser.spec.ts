@@ -445,6 +445,9 @@ test("opens a link and copies its address from the menu of an app page", async (
   const [home = ""] = pages;
   const page = await showDesktopPage(product, browser, home, "/home");
   const menuItems = product.getByRole("menuitem");
+  // On macOS, a right-click also selects the text of the link.
+  const selection = process.platform === "darwin" ? ["Copy", "Search DuckDuckGo"] : [];
+  const linkMenu = ["Open in new tab", "Copy link address", ...selection, "Inspect"];
 
   const guest = product.locator(`[data-browser-guest="${home}"] webview`);
   const window = await desktop.app.browserWindow(product);
@@ -466,21 +469,24 @@ test("opens a link and copies its address from the menu of an app page", async (
         }, zoom)
       )
       .toBeLessThan(2);
-    const point = await clickPage(desktop, page, "a", { button: "right" });
-    await expect(menuItems).toHaveText(["Open in new tab", "Copy link address", "Inspect"]);
-    await expect
-      .poll(() =>
-        guest.evaluate(
-          (node, at) => {
-            const area = node.getBoundingClientRect();
-            const menu = document.querySelector('[role="menu"]')?.getBoundingClientRect();
-            if (!menu) return Infinity;
-            return Math.max(Math.abs(menu.x - area.x - at.x), Math.abs(menu.y - area.y - at.y));
-          },
-          { x: point.x / zoom, y: point.y / zoom }
-        )
-      )
-      .toBeLessThanOrEqual(12);
+    // Chromium reports the point with the position of the area on the screen. It can have the
+    // position before the zoom until the next frame, so the click repeats.
+    await expect(async () => {
+      if (await menuItems.count()) await product.keyboard.press("Escape");
+      await expect(menuItems).toHaveCount(0);
+      const point = await clickPage(desktop, page, "a", { button: "right" });
+      await expect(menuItems).toHaveText(linkMenu, { timeout: 5_000 });
+      const distance = await guest.evaluate(
+        (node, at) => {
+          const area = node.getBoundingClientRect();
+          const menu = document.querySelector('[role="menu"]')?.getBoundingClientRect();
+          if (!menu) return Infinity;
+          return Math.max(Math.abs(menu.x - area.x - at.x), Math.abs(menu.y - area.y - at.y));
+        },
+        { x: point.x / zoom, y: point.y / zoom }
+      );
+      expect(distance).toBeLessThanOrEqual(12);
+    }).toPass({ timeout: 20_000 });
     if (level === 0) break;
     await product.keyboard.press("Escape");
     await expect(menuItems).toHaveCount(0);
