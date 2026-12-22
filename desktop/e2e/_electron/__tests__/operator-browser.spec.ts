@@ -12,6 +12,7 @@ import {
   waitForDesktopPages,
 } from "../browser-agents";
 import {
+  choosePageMenuItem,
   clickPage,
   desktopPageOnScreen,
   openDesktopPage,
@@ -399,7 +400,7 @@ test("saves the operator's download from an app page, holds the agent's, and cop
   // The menu copies on each system. A synthetic key does not reach the Edit menu of macOS.
   await clickPage(desktop, page, "p", { clickCount: 3 });
   await clickPage(desktop, page, "p", { button: "right" });
-  await product.getByRole("menuitem", { name: /^Copy/ }).click();
+  await choosePageMenuItem(product.getByRole("menuitem", { name: /^Copy/ }));
   await expect.poll(() => clipboardText(desktop)).toBe("Total 42 EUR");
 
   // The daemon must know this text, or the page can sleep and lose it.
@@ -410,7 +411,7 @@ test("saves the operator's download from an app page, holds the agent's, and cop
     Reflect.set(globalThis, "pasteReported", reported);
   }, page);
   await clickPage(desktop, page, "textarea", { button: "right" });
-  await product.getByRole("menuitem", { name: /^Paste/ }).click();
+  await choosePageMenuItem(product.getByRole("menuitem", { name: /^Paste/ }));
   expect(await desktop.app.evaluate(() => Reflect.get(globalThis, "pasteReported"))).toBe(true);
   await expect
     .poll(() =>
@@ -497,7 +498,7 @@ test("opens a link and copies its address from the menu of an app page", async (
     await product.keyboard.press("Escape");
     await expect(menuItems).toHaveCount(0);
   }
-  await menuItems.filter({ hasText: "Open in new tab" }).click();
+  await choosePageMenuItem(menuItems.filter({ hasText: "Open in new tab" }));
   await expect(stripTabs(browser)).toHaveCount(2);
   await expect(browserStripTab(browser, home).getByRole("tab")).toHaveAttribute(
     "aria-selected",
@@ -505,7 +506,7 @@ test("opens a link and copies its address from the menu of an app page", async (
   );
 
   await clickPage(desktop, page, "a", { button: "right" });
-  await menuItems.filter({ hasText: "Copy link address" }).click();
+  await choosePageMenuItem(menuItems.filter({ hasText: "Copy link address" }));
   await expect.poll(() => clipboardText(desktop)).toBe(site.url("/report"));
 
   await stripTabs(browser).nth(1).getByRole("tab").click();
