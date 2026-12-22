@@ -86,6 +86,7 @@ const (
 	cdpDispatchMouseEvent          = "Input.dispatchMouseEvent"
 	cdpInsertText                  = "Input.insertText"
 	cdpNetworkLoadingFailed        = "Network.loadingFailed"
+	cdpNetworkRequestWillBeSent    = "Network.requestWillBeSent"
 	cdpNetworkResponseReceived     = "Network.responseReceived"
 	cdpPageFrameNavigated          = "Page.frameNavigated"
 	cdpGetFrameTree                = "Page.getFrameTree"

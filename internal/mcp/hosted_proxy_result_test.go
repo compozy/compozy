@@ -388,7 +388,8 @@ func TestHostedToolResultContract(t *testing.T) {
 			if err := json.Unmarshal(structured, &envelope); err != nil {
 				t.Fatalf("json.Unmarshal(%s envelope) error = %v", tool.Name, err)
 			}
-			if !envelope.Truncated || len(envelope.Structured) != 0 || envelope.ReadTool != tools.ToolIDToolArtifactRead ||
+			if !envelope.Truncated || len(envelope.Structured) != 0 ||
+				envelope.ReadTool != tools.ToolIDToolArtifactRead ||
 				len(envelope.Artifacts) != 1 ||
 				envelope.Artifacts[0] != want.Artifacts[0] ||
 				envelope.TruncatedFromBytes == nil ||

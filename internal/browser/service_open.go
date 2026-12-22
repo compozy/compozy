@@ -420,7 +420,7 @@ func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
 		owner:            a,
 		activity:         time.Now(),
 		frames:           map[string]string{"": ""},
-		requests:         make(map[string]LogEntry),
+		requests:         make(map[string]pendingRequest),
 		profile: headless.Profile{
 			ProfileID:      a.ProfileID,
 			WorkspaceID:    a.WorkspaceID,
