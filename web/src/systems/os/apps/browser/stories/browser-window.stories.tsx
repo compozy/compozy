@@ -6,9 +6,13 @@ import { Topbar, TopbarSlotProvider } from "@compozy/ui";
 import { storyWorkspaceIds } from "@/storybook/fintech-scenario";
 import { storybookMswParameters } from "@/storybook/msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
-import { BrowserWindowApp, type BrowserTab, type BrowserJournalEntry } from "@/systems/browser";
+import { BrowserWindowApp, type BrowserJournalEntry } from "@/systems/browser";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
 
-const tab: BrowserTab = {
+const tab = browserTabFixture({
   tab_id: "brw_4182",
   browser_profile: "default",
   title: "Northstar Pay · Checkout",
@@ -19,7 +23,7 @@ const tab: BrowserTab = {
   runtime: "headless",
   vault_tainted: true,
   viewport: { mode: "fill", width: 1280, height: 800 },
-};
+});
 
 const entry: BrowserJournalEntry = {
   id: "journal_4182",
@@ -39,7 +43,7 @@ const meta = {
     ...storybookMswParameters({
       browser: [
         compozyApiMock.get("/api/workspaces/{workspace_id}/browsers", () =>
-          HttpResponse.json({ tabs: [tab], next_cursor: "" })
+          HttpResponse.json(browserTabPageFixture([tab]))
         ),
         compozyApiMock.get("/api/workspaces/{workspace_id}/browser-journal", ({ request }) => {
           const filters = new URL(request.url).searchParams;
