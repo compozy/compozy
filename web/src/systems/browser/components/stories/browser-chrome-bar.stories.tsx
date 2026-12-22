@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { addressFixtures, popupFixtures, windowChrome } from "../../mocks/browser-window-fixtures";
 import { BrowserChromeBar } from "../browser-chrome-bar";
@@ -54,7 +54,8 @@ export const BlockedPopups: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole("button", { name: /blocked/ }));
     const page = within(canvasElement.ownerDocument.body);
-    await expect(await page.findByRole("menu")).toBeVisible();
+    const menu = await page.findByRole("menu");
+    await waitFor(() => expect(menu).toBeVisible());
   },
 };
 
