@@ -81,9 +81,11 @@ export function useTabStrip({ stops, activeStop, onEmptied }: UseTabStripOptions
   const has = (value: string | undefined) => stops.some(stop => stop.value === value);
   const tabStop = [roving, activeStop, stops[0]?.value].find(has);
 
+  // The host can name the active item before the strip has it.
+  const activeShown = has(activeStop);
   React.useEffect(() => {
-    reveal(stopElement(list.current, activeStop));
-  }, [activeStop]);
+    if (activeShown) reveal(stopElement(list.current, activeStop));
+  }, [activeStop, activeShown]);
 
   React.useEffect(() => {
     const previous = known.current;
