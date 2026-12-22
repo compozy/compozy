@@ -333,8 +333,8 @@ func (c *Client) write() {
 		case <-c.done:
 			return
 		case r := <-c.writes:
-			if send, err := c.admit(r); !send {
-				r.reply <- response{result: json.RawMessage(`{}`), err: err}
+			if err := c.admit(r); err != nil {
+				r.reply <- response{err: err}
 				continue
 			}
 			n, err := c.pipe.Write(r.frame)
@@ -355,35 +355,34 @@ func (c *Client) write() {
 	}
 }
 
-func (c *Client) admit(r *request) (bool, error) {
+func (c *Client) admit(r *request) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.err != nil {
-		return false, c.err
+		return c.err
 	}
 	if err := r.ctx.Err(); err != nil {
-		return false, err
+		return err
 	}
 	if r.scope.invalid {
-		return false, ErrControlLost
+		return ErrControlLost
 	}
 	if key := r.fenceRelease; key != nil && (c.dialogs[r.session] || r.scope.held[*key].dialog != nil) {
-		return false, ErrDialogPending
+		return ErrDialogPending
 	}
 	if r.mutation {
 		if r.scope.reject(r.epoch) {
-			return false, ErrControlLost
+			return ErrControlLost
 		}
-		if c.dialogs[r.session] && blocksOnDialog(r.method) {
-			return false, ErrDialogPending
-		}
-		if r.scope.recordInput(r) {
-			return false, nil
+		blocked := c.dialogs[r.session] && blocksOnDialog(r.method)
+		r.scope.recordInput(r, blocked)
+		if blocked {
+			return ErrDialogPending
 		}
 		r.scope.startMutation()
 	}
 	c.pending[r.id] = r
-	return true, nil
+	return nil
 }
 
 func (s *Session) Call(ctx context.Context, session string, epoch uint64, method string, params, result any) error {

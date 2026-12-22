@@ -198,7 +198,8 @@ func (t *liveTab) dispatchInput(ctx context.Context, session string, epoch uint6
 		t.journalInputLocked(epoch)
 	}
 	t.mu.Unlock()
-	if errors.Is(err, context.Canceled) && errors.Is(context.Cause(input), errInputOpenedDialog) {
+	if errors.Is(err, cdp.ErrDialogPending) ||
+		errors.Is(err, context.Canceled) && errors.Is(context.Cause(input), errInputOpenedDialog) {
 		return errInputOpenedDialog
 	}
 	return err
