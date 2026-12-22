@@ -80,6 +80,17 @@ func TestBrowserMediaEvents(t *testing.T) {
 		c.bindPage(s.tab)
 		s.tab.info.Runtime = RuntimeHeadless
 		s.tab.media.mainFrameID = "main"
+		requireOK(t, s.tab.hub.sendControl(s.viewer))
+		initial, err := s.window.Flush(time.Now())
+		requireOK(t, err)
+		var control struct {
+			Type     string
+			Features []string
+		}
+		if len(initial) != 1 || json.Unmarshal(initial[0].Data, &control) != nil || control.Type != opControl ||
+			!slices.Contains(control.Features, eventContextMenu) {
+			t.Fatal("The stream did not advertise page menus.")
+		}
 		otherWindow := wire.NewFrameWindow(nil)
 		other := &Viewer{mode: AttachOperate, actor: s.viewer.actor, hub: s.tab.hub, window: otherWindow}
 		s.tab.hub.viewers[other] = struct{}{}
