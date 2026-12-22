@@ -229,6 +229,7 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	info, failed := t.restoreState()
 	req := OpenRequest{
+		placement:      placementOf(t.anchor, info),
 		BrowserProfile: info.BrowserProfile,
 		URL:            info.URL,
 		Viewport:       info.Viewport,
