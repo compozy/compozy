@@ -56,7 +56,7 @@ func (t *liveTab) probePopup(p *popupPage) {
 	t.workers.Go(func() {
 		ctx, cancel := context.WithTimeout(t.media.life, popupTimeout)
 		defer cancel()
-		if err := p.Call(ctx, "", 0, "Runtime.runIfWaitingForDebugger", nil, nil); err == nil {
+		if err := p.runIfWaiting(ctx); err == nil {
 			select {
 			case <-ready:
 				return

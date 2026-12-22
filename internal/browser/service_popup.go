@@ -30,6 +30,7 @@ type popupPage struct {
 	sid, target string
 	mu          sync.Mutex
 	closed      bool
+	waiting     bool
 	subs        map[chan CDPEvent]string
 	epoch       uint64
 }
@@ -136,10 +137,23 @@ func (p *popupPage) Close(ctx context.Context) error {
 		return nil
 	}
 	p.closed = true
+	waiting := p.waiting
 	p.mu.Unlock()
-	err := p.PageDriver.Call(ctx, "", 0, "Target.closeTarget", map[string]string{"targetId": p.target}, nil)
+	if waiting {
+		// Closing a paused target queues an unload in the same renderer as
+		// window.open. Block requests and scripts before releasing that pause.
+		if err := p.blockExecution(ctx); err != nil {
+			waiting = false
+			slog.DebugContext(ctx, "Cannot isolate the paused popup.", fieldTabID, p.opener.id)
+		}
+	}
+	// The browser attached this target. The opener's session may not own it.
+	err := p.PageDriver.Call(ctx, p.sid, 0, "Target.closeTarget", map[string]string{"targetId": p.target}, nil)
 	if err != nil {
 		err = p.PageDriver.Call(ctx, p.sid, 0, "Page.close", nil, nil)
+	}
+	if waiting && err == nil {
+		p.opener.workers.Go(p.releaseOnClose)
 	}
 	driver := p.PageDriver
 	if parent, ok := driver.(*popupPage); ok {
@@ -152,6 +166,35 @@ func (p *popupPage) Close(ctx context.Context) error {
 		return nil
 	}
 	return err
+}
+
+func (p *popupPage) blockExecution(ctx context.Context) error {
+	// Fetch holds every request until detach. A rejected target has no consumer.
+	patterns := []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}
+	if err := p.PageDriver.Call(ctx, p.sid, 0, "Fetch.enable", map[string]any{"patterns": patterns}, nil); err != nil {
+		return err
+	}
+	return p.PageDriver.Call(ctx, p.sid, 0, "Emulation.setScriptExecutionDisabled", map[string]bool{"value": true}, nil)
+}
+
+func (p *popupPage) releaseOnClose() {
+	ctx, cancel := context.WithTimeout(p.opener.media.life, popupTimeout)
+	defer cancel()
+	// Detach can win the race with the reply. Keep the opener's event worker free.
+	err := p.PageDriver.Call(ctx, p.sid, 0, "Runtime.runIfWaitingForDebugger", nil, nil)
+	if err != nil && !errors.Is(err, os.ErrClosed) && ctx.Err() == nil {
+		slog.DebugContext(ctx, "Cannot release the closing popup.", fieldTabID, p.opener.id)
+	}
+}
+
+func (p *popupPage) runIfWaiting(ctx context.Context) error {
+	if err := p.Call(ctx, "", 0, "Runtime.runIfWaitingForDebugger", nil, nil); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.waiting = false
+	p.mu.Unlock()
+	return nil
 }
 
 // Only the opener's event worker changes the routing table. Never deliver child events to the opener.
@@ -279,7 +322,7 @@ func actionPopupID(ctx context.Context, result <-chan string) string {
 func (t *liveTab) attachPopup(ctx context.Context, event pageEvent) error {
 	p := &popupPage{
 		PageDriver: t.driver, opener: t, sid: event.SessionID, target: event.TargetInfo.TargetID,
-		subs: make(map[chan CDPEvent]string),
+		subs: make(map[chan CDPEvent]string), waiting: event.WaitingForDebugger,
 	}
 	if t.popups == nil {
 		t.popups = make(map[string]*popupPage)
@@ -294,6 +337,7 @@ func (t *liveTab) attachPopup(ctx context.Context, event pageEvent) error {
 		p.probe = make(chan struct{})
 	}
 	if err := t.guard(ctx, p.sid, targetPage); err != nil {
+		p.probe = nil
 		t.resolvePopup(p, "")
 		return p.Close(ctx)
 	}
@@ -340,7 +384,7 @@ func (t *liveTab) startDependent(p *popupPage, resumed bool) {
 func (p *popupPage) resume(ctx context.Context, resumed bool) error {
 	t := p.tab
 	if !resumed {
-		if err := p.Call(ctx, "", 0, "Runtime.runIfWaitingForDebugger", nil, nil); err != nil {
+		if err := p.runIfWaiting(ctx); err != nil {
 			return err
 		}
 	}
