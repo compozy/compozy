@@ -35,7 +35,7 @@ import { BrowserSettingLabel } from "./settings-label";
 
 const sections = SETTINGS_SECTIONS;
 
-function Navigation() {
+export function SettingsNavigation() {
   const [query, setQuery] = useState("");
   const filtered = sections.filter(item =>
     (item.label + " " + item.keywords).toLowerCase().includes(query.toLowerCase())
@@ -159,7 +159,7 @@ export function BrowserSettings(props: Scene) {
       >
         <div className="@container flex min-h-0 flex-1">
           <div className="flex min-h-0 w-full flex-col @min-settings-takeover:flex-row">
-            <Navigation />
+            <SettingsNavigation />
             <SettingsPageFrame
               slug="browser"
               description={

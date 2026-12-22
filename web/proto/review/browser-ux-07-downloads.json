@@ -1,0 +1,79 @@
+{
+    "version": 3,
+    "key": "browser-ux-07-downloads",
+    "sequence": 1,
+    "review": {
+        "status": "in_review",
+        "updatedAt": null
+    },
+    "events": [],
+    "comments": [
+        {
+            "id": "browser-ux-07-downloads-1",
+            "slug": "browser-ux-07-downloads",
+            "status": "resolved",
+            "createdAt": "2026-12-22T02:26:35.109Z",
+            "updatedAt": "2026-12-22T02:35:45.954Z",
+            "resolvedAt": "2026-12-22T02:35:45.954Z",
+            "context": {
+                "commit": "37d3257c6688d60eaa227c0b171a3ffa34a226e0",
+                "state": "done",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 2221,
+                    "height": 1214
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "body > div:nth-of-type(2) > div > div",
+                "testId": null,
+                "tag": "div",
+                "text": "Downloads Clear orders-2026-12.csv 24 MB receipt-4102.pdf 184 KB",
+                "source": "src/drafts/browser-ux-07-downloads/downloads.tsx:103:7",
+                "sourceChain": [
+                    "src/drafts/browser-ux-07-downloads/downloads.tsx:103:7",
+                    "src/drafts/browser-ux-07-downloads/downloads.tsx:89:5",
+                    "src/drafts/browser-ux-07-downloads/index.proto.tsx:86:13",
+                    "src/systems/browser/components/browser-chrome-bar.tsx:130:5",
+                    "src/drafts/browser-ux-shared/browser-window.tsx:73:5",
+                    "src/drafts/browser-ux-shared/browser-window.tsx:140:9",
+                    "src/systems/os/components/os-window-surface.tsx:28:5",
+                    "src/systems/os/components/os-window-surface.tsx:195:9"
+                ],
+                "rect": {
+                    "x": 1793,
+                    "y": 180,
+                    "width": 352,
+                    "height": 165
+                },
+                "rectNormalized": {
+                    "x": 0.8072940117064386,
+                    "y": 0.14827018121911037,
+                    "width": 0.1584871679423683,
+                    "height": 0.13591433278418452
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "b98614c5-1717-41dc-a730-01e2a71c7559",
+                    "at": "2026-12-22T02:26:35.109Z",
+                    "editedAt": null,
+                    "body": "bem mal feito esse popover de download, espaçamento, layout, divisão tudo ruim",
+                    "author": "reviewer",
+                    "attachments": []
+                },
+                {
+                    "id": "c9e9376b-594b-49b8-8d9a-b58e288067c3",
+                    "at": "2026-12-22T02:35:45.954Z",
+                    "editedAt": null,
+                    "body": "Popover refeito: cabeçalho com divisor e Clear list, uma linha por arquivo com o tipo (CSV, PDF), nome, uma linha de detalhe e uma ação alinhada à direita. O progresso tem barra própria abaixo do detalhe. Todos os textos e ações seguem a mesma margem. Clear list mantém o arquivo em andamento. Onde: browser-ux-07-downloads/downloads.tsx. Verificado: done em 2221 dark; progress, failed, agent e unknown em 1396 dark; progress em 1440 light e 390 dark.",
+                    "author": "agent",
+                    "attachments": []
+                }
+            ]
+        }
+    ]
+}

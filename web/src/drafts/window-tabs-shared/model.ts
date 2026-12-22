@@ -4,7 +4,15 @@
  */
 import type { StateGlyphState } from "@compozy/ui";
 
-export type DraftAppId = "session" | "terminal" | "files" | "dashboard" | "agents" | "automations";
+export type DraftAppId =
+  | "session"
+  | "terminal"
+  | "files"
+  | "dashboard"
+  | "agents"
+  | "automations"
+  | "browser"
+  | "settings";
 
 export interface DraftWindow {
   id: string;

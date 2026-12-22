@@ -370,6 +370,7 @@ export {
   Users,
   Users2,
   UsersRound,
+  Volume2,
   VolumeOff,
   Waypoints,
   Webhook,
