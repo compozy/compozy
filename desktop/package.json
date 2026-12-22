@@ -21,6 +21,7 @@
         "lint": "bun ../packages/i18n/scripts/generate.ts --ensure && bunx oxfmt --check . && bunx oxlint --type-aware --deny-warnings .",
         "test": "vitest run",
         "test:e2e": "bun run build:e2e-update && playwright test --config playwright.config.ts --grep-invert @nightly",
+        "test:e2e:browser": "bun run build:e2e-update --baseline-only && playwright test --config playwright.config.ts browser.spec.ts",
         "test:e2e:nightly": "bun run build:e2e-update && playwright test --config playwright.config.ts --grep @nightly",
         "typecheck": "bun ../packages/i18n/scripts/generate.ts --ensure && tsrs --noEmit"
     },

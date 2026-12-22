@@ -84,6 +84,7 @@ jobs:
       cloud: ${{ steps.filter.outputs.cloud }}
       web: ${{ steps.filter.outputs.web }}
       desktop: ${{ steps.filter.outputs.desktop }}
+      desktop_browser: ${{ steps.filter.outputs.desktop_browser }}
       heavy: ${{ steps.filter.outputs.heavy }}
       release_pr: ${{ steps.filter.outputs.release_pr }}
       workspaces: ${{ steps.filter.outputs.workspaces }}
@@ -107,6 +108,7 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
+          MERGE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           CURRENT_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -156,6 +158,20 @@ jobs:
             if [[ -n "$cloud_paths" ]]; then cloud=true; fi
           fi
 
+          # macOS runners are scarce. Only paths that can change how the desktop app
+          # hosts Browser pages select them. An unknown diff selects them too.
+          desktop_browser=true
+          browser_base="$base_sha"
+          if [[ "$EVENT_NAME" == merge_group ]]; then browser_base="$MERGE_BASE_SHA"; fi
+          if [[ -n "$browser_base" && "$browser_base" != "$zero_sha" ]] &&
+            git fetch --no-tags --depth=1 origin "$browser_base" &&
+            browser_paths=$(git diff --name-only --no-renames "$browser_base" "${head_sha:-$CURRENT_SHA}" -- \
+              desktop internal/browser 'internal/daemon/browser_*' web/src/systems/browser \
+              web/src/systems/os/apps/browser web/src/systems/os/hooks/use-desktop-chrome.ts \
+              web/src/systems/os/lib/browser-open-target.ts .github/workflows/ci.yml); then
+            if [[ -z "$browser_paths" ]]; then desktop_browser=false; fi
+          fi
+
           # Non-PR events always run heavy lanes. The variable is a staged
           # rollout/rollback switch: explicit false enables backend PR fallback;
           # an unset variable keeps today's opt-in behavior until activation.
@@ -181,6 +197,7 @@ jobs:
           {
             grep -E '^(backend|web|desktop)=' <<<"$areas"
             echo "cloud=$cloud"
+            echo "desktop_browser=$desktop_browser"
             echo "heavy=$heavy"
             echo "release_pr=$release_pr"
             echo "workspaces=$workspaces"
@@ -899,6 +916,57 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  desktop-browser-macos:
+    # macOS alone reports a covered window as hidden, so the Ubuntu lane cannot
+    # prove that a Browser page keeps its work there. Same image as Release.
+    name: Desktop Browser (macOS)
+    runs-on: macos-15
+    timeout-minutes: 45
+    needs: [changes, preflight]
+    if: needs.changes.outputs.desktop_browser == 'true'
+    env:
+      # The required preflight job already verified generated files for this head.
+      COMPOZY_CODEGEN_CHECKED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-peer-darwin
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-playwright: "false"
+      - name: Disable Spotlight indexing during packaging
+        run: sudo mdutil -a -i off || true
+      - name: Set up Turborepo remote cache (OIDC)
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
+        continue-on-error: true
+        uses: vercel/setup-turborepo-remote-cache-action@135046f5efcadb17337d9b29b8d5b4035ae64b10 # v1.0.0
+        with:
+          team: ${{ vars.TURBO_TEAM }}
+      - name: Run the Browser scenarios in the packaged app
+        env:
+          CI: "true"
+          # electron-builder skips signing in pull requests, and macOS then rejects the
+          # modified app. This build uses an ad-hoc signature, and the job has no certificate.
+          CSC_FOR_PULL_REQUEST: "true"
+        run: |
+          bunx turbo run build --filter=compozy-web
+          bun run --cwd desktop test:e2e:browser
+      - uses: ./.github/actions/report-flakes
+        if: always()
+        with:
+          job: desktop-browser-macos
+      - name: Upload macOS Browser evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-browser-macos
+          path: .tmp/playwright
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
   verify:
     name: Verify (fmt, lint, unit, build)
     runs-on: ubuntu-latest
@@ -1396,6 +1464,7 @@ jobs:
         e2e-runtime,
         e2e-web,
         e2e-desktop,
+        desktop-browser-macos,
       ]
     if: always() && !cancelled()
     steps:

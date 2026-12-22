@@ -105,6 +105,12 @@ export {
   BrowserNeedsYouCard,
   type BrowserNeedsYouCardProps,
 } from "./components/browser-needs-you-card";
+export {
+  browserSignInOutcome,
+  browserSignInTitle,
+  type BrowserSignInOutcome,
+  type BrowserSignInRequest,
+} from "./lib/browser-sign-in";
 export { BrowserTabDrawer } from "./components/browser-tab-drawer";
 export {
   BrowserWorkspaceJournal,

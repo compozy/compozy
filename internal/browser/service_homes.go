@@ -25,11 +25,20 @@ func (s SessionScope) systemActor() Actor {
 
 // ReconcileBrowserHomes runs before any saved layout is read. A directory
 // failure leaves only the affected rows unchanged for the next boot.
-func (m *Manager) ReconcileBrowserHomes(ctx context.Context, s SessionScope) error {
+func (m *Manager) ReconcileBrowserHomes(ctx context.Context, s SessionScope) (map[string]bool, error) {
 	m.placements.Lock()
 	defer m.placements.Unlock()
-	_, err := m.reconcileHomes(ctx, s, false)
-	return err
+	tabs, err := m.reconcileHomes(ctx, s, false)
+	if tabs == nil && err != nil {
+		return nil, err
+	}
+	unresolved := make(map[string]bool)
+	for i := range tabs {
+		if tabs[i].unresolved {
+			unresolved[tabs[i].row.ID] = true
+		}
+	}
+	return unresolved, err
 }
 
 func (m *Manager) refreshSessionTabs(ctx context.Context, s SessionScope) error {
@@ -41,7 +50,6 @@ func (m *Manager) refreshSessionTabs(ctx context.Context, s SessionScope) error 
 	}
 	m.mu.Unlock()
 	m.placements.Lock()
-	defer m.placements.Unlock()
 	tabs, result := m.reconcileHomes(ctx, s, true)
 	for i := range tabs {
 		if tabs[i].unresolved {
@@ -51,7 +59,8 @@ func (m *Manager) refreshSessionTabs(ctx context.Context, s SessionScope) error 
 			result = errors.Join(result, e)
 		}
 	}
-	return result
+	m.placements.Unlock()
+	return errors.Join(result, m.sweepPages(ctx, time.Now(), &s))
 }
 
 func (m *Manager) reconcileHomes(ctx context.Context, s SessionScope, live bool) ([]sessionTab, error) {
@@ -282,7 +291,7 @@ func (m *Manager) applyHome(ctx context.Context, s SessionScope, update *session
 		if !update.wasShelved {
 			return nil
 		}
-		if err := m.reconcileTab(ctx, a, r, false, false, nil); err != nil {
+		if err := m.reconcileTab(ctx, a, r, false, nil); err != nil {
 			return err
 		}
 		m.publishCatalog(v)

@@ -30,15 +30,13 @@ func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*liveTab, erro
 	if restore && !m.canRestoreLocked(t) {
 		return nil, missingTab()
 	}
-	count := 0
 	var best *liveTab
 	bestRank := 3
 	for _, old := range m.tabs {
 		if !old.same(t.owner) {
 			continue
 		}
-		count++
-		if reuse && old.canReuse(t) {
+		if reuse && m.unloads[old.pageKey()] == nil && old.canReuse(t) {
 			view := old.snapshotForRestore()
 			rank := reuseRank(t.owner, t.info.HomeSessionID, &view)
 			if rank < bestRank || rank == bestRank && old.id < best.id {
@@ -49,9 +47,8 @@ func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*liveTab, erro
 	if best != nil {
 		return best, nil
 	}
-	cfg := m.liveConfig()
-	if len(m.tabs) >= cfg.MaxTabs || count >= cfg.WorkspaceTabs {
-		return nil, failure(ErrorCodeTabLimitReached, "Tab limit reached. Close a tab in Browser and try again.")
+	if err := m.capacityLocked(t.owner); err != nil {
+		return nil, err
 	}
 	m.tabs[t.id] = t
 	return nil, nil
@@ -63,7 +60,7 @@ func reserveExisting(existing, t *liveTab, restore bool) (*liveTab, error) {
 		return nil, denied()
 	}
 	if existing.ready || existing.opening && existing.restore != nil && t.restore != nil &&
-		(existing.restore.viewer || t.restore.viewer) {
+		existing.restore.from == t.restore.from {
 		return existing, nil
 	}
 	return nil, failure(ErrorCodeProfileRuntimeConflict, "The tab restore is in progress. Try again.")
@@ -119,9 +116,9 @@ func (m *Manager) prepareAndReserve(
 	}
 	tab = m.newLiveTab(a, id, *r)
 	if restore {
-		tab.restore = &tabRestore{from: r.fromPage, done: make(chan struct{}), viewer: r.forViewer}
+		tab.restore = &tabRestore{from: r.fromPage, done: make(chan struct{})}
 	}
-	existing, err = m.reserve(ctx, tab, r.ReuseExisting, restore)
+	existing, err = m.reserve(ctx, tab, r)
 	return tab, existing, err
 }
 
@@ -131,25 +128,29 @@ func (m *Manager) open(
 	id string,
 	r OpenRequest,
 	restore bool,
-) (_ TabSnapshot, err error) {
+) (TabSnapshot, error) {
 	t, existing, err := m.prepareAndReserve(ctx, a, id, &r, restore)
 	if err != nil {
 		return TabSnapshot{}, err
 	}
 	if existing != nil {
-		view, err := m.existingView(ctx, a, existing)
-		if err != nil {
-			return TabSnapshot{}, err
-		}
-		return m.labelTab(ctx, a, &view), nil
+		t = existing
+	} else if !restore {
+		return m.openReserved(ctx, t, r)
 	}
+	view, err := m.existingView(ctx, a, t)
+	if err != nil {
+		return TabSnapshot{}, err
+	}
+	return m.labelTab(ctx, a, &view), nil
+}
+
+func (m *Manager) openReserved(ctx context.Context, t *liveTab, r OpenRequest) (_ TabSnapshot, err error) {
+	started := time.Now()
+	a, id, restore := t.owner, t.id, t.restore != nil
 	defer func() {
 		if err != nil && t.opening {
 			err = m.discardOpening(ctx, t, err)
-		}
-		if t.restore != nil {
-			t.restore.err = err
-			close(t.restore.done)
 		}
 	}()
 	if err := m.startReservedTab(ctx, t, r, restore); err != nil {
@@ -162,8 +163,7 @@ func (m *Manager) open(
 	if err := m.savePending(ctx, t, save); err != nil {
 		return TabSnapshot{}, err
 	}
-	if m.tabs[id] != t || m.closed || t.driverStopped() || m.removing[a.WorkspaceID] != "" ||
-		restore && !m.canRestoreLocked(t) {
+	if !m.canPublishLocked(t) {
 		m.mu.Unlock()
 		if !restore && !t.profile.Ephemeral {
 			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -185,9 +185,19 @@ func (m *Manager) open(
 	t.activity = time.Now()
 	view := t.viewLocked(ctx, a)
 	m.mu.Unlock()
-	view = m.labelTab(ctx, a, &view)
+	if !restore {
+		view = m.labelTab(ctx, a, &view)
+	}
 	m.opened(ctx, a, &view, r.Reveal, restore)
+	if restore {
+		slog.InfoContext(ctx, "browser.tab.woke", fieldTabID, id, "duration_ms", time.Since(started).Milliseconds())
+	}
 	return view, nil
+}
+
+func (m *Manager) canPublishLocked(t *liveTab) bool {
+	return m.tabs[t.id] == t && !m.closed && !t.driverStopped() && m.removing[t.owner.WorkspaceID] == "" &&
+		(t.restore == nil || m.canRestoreLocked(t))
 }
 
 func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) error {
@@ -319,8 +329,12 @@ func (m *Manager) discardOpening(ctx context.Context, t *liveTab, err error) err
 	delete(m.pending, t.pageKey())
 	if m.tabs[t.id] == t {
 		delete(m.tabs, t.id)
+	} else if t.restore != nil {
+		err = m.missingLocked(t.owner, t.id)
 	}
 	m.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
+	defer cancel()
 	m.dropLogin(t)
 	childErr := m.retireMatching(ctx, func(child *liveTab) bool {
 		p, ok := child.driver.(*popupPage)
