@@ -9,7 +9,6 @@ import (
 
 type dormantTab struct {
 	relayLost          bool
-	idleEligible       bool
 	activity           time.Time
 	title              string
 	publicURL          string
@@ -52,16 +51,6 @@ func (d dormantTab) snapshot(id string, localOperator bool) TabSnapshot {
 
 func (m *Manager) closeDormantRun(ctx context.Context, runID string, reason CloseReason) error {
 	return m.retireDormant(ctx, reason, func(_ string, d dormantTab) bool { return d.loopRunID == runID })
-}
-
-func (m *Manager) sweepDormant(ctx context.Context, now time.Time, idle time.Duration) error {
-	// A detached tab has no viewer to renew it. The saved activity survives restarts.
-	if idle <= 0 {
-		idle = 24 * time.Hour
-	}
-	return m.retireDormant(ctx, CloseIdle, func(id string, d dormantTab) bool {
-		return m.tabs[id] == nil && d.idleEligible && !d.activity.IsZero() && now.Sub(d.activity) >= idle
-	})
 }
 
 func (m *Manager) retireDormant(ctx context.Context, reason CloseReason, match func(string, dormantTab) bool) error {

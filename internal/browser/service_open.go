@@ -63,7 +63,7 @@ func reserveExisting(existing, t *liveTab, restore bool) (*liveTab, error) {
 		return nil, denied()
 	}
 	if existing.ready || existing.opening && existing.restore != nil && t.restore != nil &&
-		(existing.restore.viewer || t.restore.viewer) {
+		existing.restore.from == t.restore.from {
 		return existing, nil
 	}
 	return nil, failure(ErrorCodeProfileRuntimeConflict, "The tab restore is in progress. Try again.")
@@ -119,7 +119,7 @@ func (m *Manager) prepareAndReserve(
 	}
 	tab = m.newLiveTab(a, id, *r)
 	if restore {
-		tab.restore = &tabRestore{from: r.fromPage, done: make(chan struct{}), viewer: r.forViewer}
+		tab.restore = &tabRestore{from: r.fromPage, done: make(chan struct{})}
 	}
 	existing, err = m.reserve(ctx, tab, r.ReuseExisting, restore)
 	return tab, existing, err

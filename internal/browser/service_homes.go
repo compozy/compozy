@@ -282,7 +282,7 @@ func (m *Manager) applyHome(ctx context.Context, s SessionScope, update *session
 		if !update.wasShelved {
 			return nil
 		}
-		if err := m.reconcileTab(ctx, a, r, false, false, nil); err != nil {
+		if err := m.reconcileTab(ctx, a, r, false, nil); err != nil {
 			return err
 		}
 		m.publishCatalog(v)

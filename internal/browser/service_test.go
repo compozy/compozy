@@ -1398,7 +1398,7 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Dormant profile preview = %+v, restorable = %v", preview, ids)
 		}
 	})
-	t.Run("Should list and retire background tabs without starting a browser after restart", func(t *testing.T) {
+	t.Run("Should retain background tabs after restart until the operator closes them", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		m, agent, operator, _ := loginService(t)
@@ -1431,12 +1431,15 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
 		_, err = m.Get(ctx, operator, first.TabID)
 		requireCloseReason(t, err, CloseByUser)
-		_, err = m.Get(ctx, operator, second.TabID)
-		requireCloseReason(t, err, CloseIdle)
+		page, err = m.List(ctx, operator, ListRequest{State: "asleep"})
+		requireOK(t, err)
+		if len(page.Tabs) != 1 || page.Tabs[0].TabID != second.TabID {
+			t.Fatalf("Saved rows after idle time = %+v", page)
+		}
 		ids, err := m.RestorableTabs(ctx, agent, nil)
 		requireOK(t, err)
-		if len(ids) != 0 {
-			t.Fatalf("Retired rows = %v", ids)
+		if len(ids) != 1 || !ids[second.TabID] {
+			t.Fatalf("Restorable rows = %v", ids)
 		}
 	})
 	t.Run("Should retire only stopped Loop tabs during restart and record each close once", func(t *testing.T) {
@@ -1912,14 +1915,18 @@ func TestBrowserService(t *testing.T) {
 			return map[string]bool{local.TabID: true}, nil
 		}, nil))
 		requireOK(t, m.Sweep(ctx, later))
+		page, err = m.List(ctx, a, ListRequest{State: "asleep"})
+		requireOK(t, err)
+		if page.Total != 2 || len(j.operations) != 0 {
+			t.Fatalf("Complete layout = %+v, journal = %+v", page, j.operations)
+		}
 		_, err = m.Get(ctx, a, global.TabID)
-		requireCloseReason(t, err, CloseIdle)
-		j.requireClose(t, &global, ActorSystem, CloseIdle)
+		requireOK(t, err)
 		_, err = m.Get(ctx, a, local.TabID)
 		requireOK(t, err)
 	})
 
-	t.Run("Should return a retryable conflict during a concurrent restore", func(t *testing.T) {
+	t.Run("Should join one restore across concurrent tab reads and viewer tickets", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := loginService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -1962,11 +1969,21 @@ func TestBrowserService(t *testing.T) {
 		}
 		ticketDone := make(chan error, 1)
 		go func() { _, err := m.MintAttachTicket(ctx, a, binding); ticketDone <- err }()
-		_, err = m.Get(ctx, a, tab.TabID)
+		join, cancelJoin := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancelJoin()
+		if _, err := m.Get(join, a, tab.TabID); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("A read did not wait for the active restore: %v", err)
+		}
+		reads := make(chan error, 5)
+		for range cap(reads) {
+			go func() { _, err := m.Get(ctx, a, tab.TabID); reads <- err }()
+		}
 		close(release)
 		requireOK(t, <-done)
 		requireOK(t, <-ticketDone)
-		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		for range cap(reads) {
+			requireOK(t, <-reads)
+		}
 		restored, err := m.Get(ctx, a, tab.TabID)
 		requireOK(t, err)
 		if restored.TabID != tab.TabID {

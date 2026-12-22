@@ -53,10 +53,9 @@ func (m *Manager) lockIndexed(ctx context.Context, a Actor) error {
 }
 
 type tabRestore struct {
-	from   uint64
-	viewer bool
-	done   chan struct{}
-	err    error
+	from uint64
+	done chan struct{}
+	err  error
 }
 
 func (r *tabRestore) wait(ctx context.Context) error {
@@ -109,7 +108,6 @@ func (m *Manager) restoreForViewer(ctx context.Context, a Actor, b AttachBinding
 		return nil
 	}
 	a.LoopRunID = d.loopRunID
-	d.request.forViewer = true
 	_, err := m.open(ctx, a, b.TabID, d.request, true)
 	return err
 }

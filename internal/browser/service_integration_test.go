@@ -174,6 +174,8 @@ func TestBrowserPersistence(t *testing.T) {
 			t.Fatal(before, after)
 		}
 		requireOK(t, next.ReconcileWorkspace(ctx, op, func() (map[string]bool, error) { return nil, nil }, nil))
+		next.cfg.IdleTimeout = time.Minute
+		requireOK(t, next.Sweep(ctx, time.Now().Add(48*time.Hour)))
 		page, err := next.List(ctx, a, ListRequest{Mine: true, State: "asleep"})
 		requireOK(t, err)
 		if page.Total != 2 {

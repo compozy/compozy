@@ -100,7 +100,6 @@ type OpenRequest struct {
 	// Only restoration supplies previous display settings.
 	fromPage       uint64
 	placement      tabPlacement
-	forViewer      bool
 	origin         TabOrigin
 	zoom           float64
 	colorScheme    string

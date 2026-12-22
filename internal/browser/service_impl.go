@@ -422,7 +422,6 @@ func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
 	}
 	return errors.Join(
 		err,
-		m.sweepDormant(ctx, now, idleTimeout),
 		m.sweepLogin(ctx),
 		m.checkpointRuntime(ctx, now),
 		m.pruneJournal(ctx, now),

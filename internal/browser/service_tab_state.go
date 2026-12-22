@@ -121,6 +121,14 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 			m.mu.Unlock()
 			return view, nil
 		}
+		if t.opening && t.restore != nil {
+			m.mu.Unlock()
+			view, err := m.existingView(ctx, a, t)
+			if err != nil {
+				return TabSnapshot{}, err
+			}
+			return m.labelTab(ctx, a, &view), nil
+		}
 		if !t.opening {
 			view := t.viewLocked(ctx, a)
 			m.mu.Unlock()
