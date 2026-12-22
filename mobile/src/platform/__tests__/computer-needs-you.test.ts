@@ -5,10 +5,16 @@ import { createComputerCalls } from "@/data/computer-calls";
 import { fixturePermission, fixtureQuestion, fixtureStudioSessions } from "@/data/fixture-sessions";
 import { fixturePermissionTranscript } from "@/data/fixture-transcripts";
 import { fixtureComputersByStatus } from "@/data/fixtures";
-import type { SessionRef, StreamHandlers, TranscriptPageData } from "@/data/sessions";
+import type {
+  SessionListChange,
+  SessionRef,
+  StreamHandlers,
+  TranscriptPageData,
+} from "@/data/sessions";
 import type { ComputerSnapshot } from "@/data/types";
 
 import {
+  REPORT_GAP_MS,
   WATCH_FALLBACK_MS,
   createComputerNeedsYouApi,
   type ComputerNeedsYouDeps,
@@ -26,7 +32,8 @@ const TARGET = {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 function setup(snapshots: ComputerSnapshot[] = [online]) {
-  const streams: { id: string; handlers: StreamHandlers<void>; close: jest.Mock }[] = [];
+  const streams: { id: string; handlers: StreamHandlers<SessionListChange>; close: jest.Mock }[] =
+    [];
   const list = jest.fn(async (_id: string, _options?: object) => ({
     sessions: waiting,
     nextCursor: null as string | null,
@@ -201,8 +208,8 @@ describe("createComputerNeedsYouApi", () => {
       expect(streams.map(({ id }) => id)).toEqual([online.computer.id]);
 
       // Many events of one turn give one report.
-      streams[0]!.handlers.onEvent();
-      streams[0]!.handlers.onEvent();
+      streams[0]!.handlers.onEvent({ sessionIds: [] });
+      streams[0]!.handlers.onEvent({ sessionIds: [] });
       await jest.advanceTimersByTimeAsync(1_000);
       expect(onChange).toHaveBeenCalledTimes(1);
 
@@ -219,6 +226,75 @@ describe("createComputerNeedsYouApi", () => {
       expect(streams[1]!.close).toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(WATCH_FALLBACK_MS);
       expect(streams).toHaveLength(2);
+    });
+
+    it("Should read missing details again by itself, after a longer wait each time", async () => {
+      const { api, transcript } = setup();
+      transcript.mockResolvedValue({ entries: [] } as unknown as TranscriptPageData);
+      const onChange = jest.fn();
+      const stop = api.watch(onChange);
+      await api.list();
+      await api.list();
+      expect(transcript).toHaveBeenCalledTimes(1);
+
+      // The stream sends no event. The wait of 1 second ends, and the watch reports it.
+      await jest.advanceTimersByTimeAsync(1_300);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      await api.list();
+      await jest.advanceTimersByTimeAsync(1_500);
+      await api.list();
+      expect(transcript).toHaveBeenCalledTimes(2);
+
+      transcript.mockResolvedValue({
+        entries: fixturePermissionTranscript,
+      } as unknown as TranscriptPageData);
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(onChange).toHaveBeenCalledTimes(2);
+      const [studio] = await api.list();
+      const key = needsYouItemKey(online.computer.id, fixturePermission);
+      expect(studio?.permissions?.get(key)?.toolInput).toHaveProperty("command");
+
+      stop();
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it("Should read missing details at once when the user refreshes", async () => {
+      const { api, transcript } = setup();
+      const found = { entries: fixturePermissionTranscript } as unknown as TranscriptPageData;
+      transcript.mockResolvedValueOnce({ entries: [] } as unknown as TranscriptPageData);
+      transcript.mockResolvedValue(found);
+      const stop = api.watch(jest.fn());
+      const key = needsYouItemKey(online.computer.id, fixturePermission);
+      await api.list();
+
+      // The wait still runs, so an automatic read leaves the transcript alone.
+      expect((await api.list())[0]?.permissions?.get(key)).toBeUndefined();
+      expect(transcript).toHaveBeenCalledTimes(1);
+
+      const [studio] = await api.list({ readMissing: true });
+      expect(studio?.permissions?.get(key)?.toolInput).toHaveProperty("command");
+      expect(transcript).toHaveBeenCalledTimes(2);
+      stop();
+    });
+
+    it("Should space the reports of a busy computer and lose no change", async () => {
+      const { api, streams } = setup();
+      const onChange = jest.fn();
+      const stop = api.watch(onChange);
+      await api.list();
+
+      for (let elapsed = 0; elapsed < 10_000; elapsed += 100) {
+        streams[0]!.handlers.onEvent({ sessionIds: [] });
+        await jest.advanceTimersByTimeAsync(100);
+      }
+      const reports = onChange.mock.calls.length;
+      expect(reports).toBeGreaterThanOrEqual(4);
+      expect(reports).toBeLessThanOrEqual(10_000 / REPORT_GAP_MS + 1);
+
+      // The last change has its own report.
+      await jest.advanceTimersByTimeAsync(REPORT_GAP_MS);
+      expect(onChange).toHaveBeenCalledTimes(reports + 1);
+      stop();
     });
   });
 });

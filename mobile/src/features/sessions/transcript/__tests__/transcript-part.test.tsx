@@ -39,6 +39,29 @@ function Parts(actions: Partial<TranscriptView>) {
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
+describe("a row of a live turn", () => {
+  it("draws again only when its data changes", async () => {
+    const isOpen = jest.fn(() => false);
+    const view: TranscriptView = {
+      isOpen,
+      toggle: jest.fn(),
+      session: null,
+      loadAttachment: async () => ({ uri: "" }),
+      forkDisabled: false,
+    };
+    // Each token builds the rows of the turn again.
+    const row = (text: string) => ({ kind: "text" as const, key: "msg_2:0", text });
+    await render(<TranscriptPart row={row("One")} view={view} />);
+    isOpen.mockClear();
+
+    await screen.rerender(<TranscriptPart row={row("One")} view={view} />);
+    expect(isOpen).not.toHaveBeenCalled();
+
+    await screen.rerender(<TranscriptPart row={row("One two")} view={view} />);
+    expect(screen.getByText("One two")).toBeOnTheScreen();
+  });
+});
+
 describe("the actions of a message", () => {
   it("copies and quotes the text that the agent wrote, with its markdown", async () => {
     const user = userEvent.setup();

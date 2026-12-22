@@ -45,7 +45,9 @@ Walk (E2E-003, US-012):
    child asks for permission, the folded parent shows it and sits in **Needs you**.
 8. Search for a word in the title of a session that is older than the loaded pages. The row shows.
    Clear the search. The full list returns.
-9. Cold start in airplane mode. The cached list shows within 2 seconds, marked stale.
+9. Cold start in airplane mode. The cached list shows within 2 seconds, marked stale. Cold start
+   again with a connection. The cached rows show within 2 seconds with "Connecting", and the live
+   rows replace them without an empty list between.
 10. With a search, a filter, and a scrolled list, change the phone app to Portuguese. The sections,
     states, times, filter names, and tabs change at once. The search, the filter, and the scroll
     stay. No row, chip, or tab clips at the largest text size.
@@ -63,6 +65,9 @@ Walk (E2E-003, US-012):
     subagents. **Automation runs** adds the sessions of automations.
 15. Close the app and open it again. The sort, the group, the computers, and the fold depth stay.
     The filters do not. The view of the desktop list did not change.
+
+QA impact 2026-12-22: the cached rows now also show while the phone connects (step 9), and the reads
+for the changes of a busy computer have a minimum time between them (step 2). Not walked.
 
 QA impact 2026-12-22: the view options, the new filters, and the folded default changed steps 1, 2,
 3, and 7 and added steps 11 to 15. Not walked.

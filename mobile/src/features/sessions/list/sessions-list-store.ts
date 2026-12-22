@@ -12,8 +12,11 @@ import type {
   StreamHandle,
 } from "@/data/sessions";
 import type { ComputerConnection, ComputerSnapshot } from "@/data/types";
+import { pacedRuns, type PacedRuns } from "@/lib/paced-runs";
 
+import { deriveComputerStatus } from "../../computers/computer-status";
 import type { ComputersListState } from "../../computers/computers-list";
+import { shareEqual } from "../share-equal";
 import {
   computerListAccess,
   type ComputerListAccess,
@@ -28,11 +31,19 @@ export const SESSIONS_FALLBACK_POLL_MS = 4_000;
 const FULL_READ_TICKS = 4;
 /** One turn can change a session many times in a second. One read covers them. */
 const CHANGE_DELAY_MS = 300;
+/**
+ * The time between the starts of two reads for changes. Each read asks for the pages and the label
+ * catalog. A computer with agents at work reports changes all the time. After a wait for another
+ * read, for example the first one, the next read can start sooner.
+ */
+export const CHANGE_INTERVAL_MS = 2_000;
 const CACHE_DELAY_MS = 1_000;
 /** Rows of one computer in the encrypted cache. */
 export const CACHED_ROWS = 50;
 /** The state of a cached computer while the cloud does not list the computers. */
 const CLOUD_UNREACHABLE: ComputerConnection = { state: "grant_error", code: "cloud_unreachable" };
+/** The state of a cached computer until the first answer of the cloud. */
+const CLOUD_PENDING: ComputerConnection = { state: "connecting" };
 
 interface ComputerEntry {
   id: string;
@@ -59,7 +70,8 @@ interface ComputerEntry {
   /** A change arrived during a read, which may have missed it. */
   dirty: boolean;
   watch: StreamHandle | null;
-  changeTimer: ReturnType<typeof setTimeout> | null;
+  /** The reads for the changes that the stream reports. */
+  changes: PacedRuns;
 }
 
 export interface SessionsListSnapshot {
@@ -116,20 +128,13 @@ export class SessionsListStore {
 
   /** Reads every online computer again. */
   refresh = async (): Promise<void> => {
-    await Promise.all(
-      [...this.entries.values()].map(async entry => {
-        await entry.loading;
-        await this.load(entry);
-      })
-    );
+    await Promise.all([...this.entries.values()].map(entry => this.reload(entry)));
   };
 
   /** Reads one computer again, after the phone changed one of its sessions. */
   refreshComputer = async (computerId: string): Promise<void> => {
     const entry = this.entries.get(computerId);
-    if (!entry) return;
-    await entry.loading;
-    await this.load(entry);
+    if (entry) await this.reload(entry);
   };
 
   /** Shows one more page of each computer that has one, or only of the filtered computer. */
@@ -235,6 +240,12 @@ export class SessionsListStore {
       for (const { computer } of this.cached?.values() ?? []) {
         this.syncComputer({ computer, connection: CLOUD_UNREACHABLE });
       }
+    } else {
+      // The cached rows show at launch, before the cloud answers.
+      for (const { computer } of this.cached?.values() ?? []) {
+        if (this.entries.has(computer.id)) continue;
+        this.syncComputer({ computer, connection: CLOUD_PENDING });
+      }
     }
     this.publish();
   }
@@ -260,7 +271,10 @@ export class SessionsListStore {
       loading: null,
       dirty: false,
       watch: null,
-      changeTimer: null,
+      changes: pacedRuns(() => this.reload(entry), {
+        delayMs: CHANGE_DELAY_MS,
+        intervalMs: CHANGE_INTERVAL_MS,
+      }),
     };
     const cameOnline = access === "live" && (!known || known.access !== "live");
     entry.computer = computer;
@@ -284,12 +298,7 @@ export class SessionsListStore {
       handle.close();
     };
     const handle: StreamHandle = this.api.watchList(entry.id, {
-      onEvent: () => {
-        entry.changeTimer ??= setTimeout(() => {
-          entry.changeTimer = null;
-          void this.load(entry);
-        }, CHANGE_DELAY_MS);
-      },
+      onEvent: entry.changes.request,
       // The stream reports a change only while it is connected. After a drop the next tick opens
       // a new one, and until then the ticks read the list.
       onError: error => {
@@ -303,8 +312,14 @@ export class SessionsListStore {
   private close(entry: ComputerEntry) {
     entry.watch?.close();
     entry.watch = null;
-    if (entry.changeTimer) clearTimeout(entry.changeTimer);
-    entry.changeTimer = null;
+    entry.changes.cancel();
+  }
+
+  /** Reads after the current read, which may have missed a change. */
+  private async reload(entry: ComputerEntry): Promise<void> {
+    await entry.loading;
+    // The computer can leave the account, or the user can sign out, during that read.
+    if (this.entries.get(entry.id) === entry) await this.load(entry);
   }
 
   private load(entry: ComputerEntry): Promise<void> {
@@ -328,7 +343,9 @@ export class SessionsListStore {
     const read = entry.labelReads;
     const catalog = await this.api.labelCatalog(entry.id).catch(() => null);
     // A later read has a newer catalog, also when this one answers last.
-    if (catalog && entry.labelReads === read) entry.labelCatalog = catalog;
+    if (catalog && entry.labelReads === read) {
+      entry.labelCatalog = shareEqual(entry.labelCatalog, catalog);
+    }
   }
 
   private async read(entry: ComputerEntry): Promise<void> {
@@ -396,9 +413,11 @@ export class SessionsListStore {
 
   /** The list does not tell when the label catalog changes. The rows do not wait for this read. */
   private async refreshLabels(entry: ComputerEntry): Promise<void> {
-    const before = listOrderOn(entry.labelCatalog, this.order);
+    const former = entry.labelCatalog;
+    const before = listOrderOn(former, this.order);
     await this.readLabels(entry);
-    if (this.entries.get(entry.id) !== entry) return;
+    // An equal catalog changes no row, so the list does not draw again.
+    if (this.entries.get(entry.id) !== entry || entry.labelCatalog === former) return;
     this.publish();
     this.saveCache();
     // The group that sorts the pages came, left, or has another ID.
@@ -427,10 +446,15 @@ export class SessionsListStore {
   }
 
   private listState(): SessionsListState {
-    if (this.computers.status === "loading" || !this.cached) return { status: "loading" };
     const shown = [...this.entries.values()].filter(entry => entry.access !== "none");
-    const waiting = shown.some(entry => entry.access === "live" && !entry.settled);
+    const waiting = shown.some(
+      ({ access, computer, settled }) =>
+        !settled && (access === "live" || deriveComputerStatus(computer) === "connecting")
+    );
     const empty = shown.every(entry => entry.sessions.length === 0);
+    if (!this.cached || (this.computers.status === "loading" && empty)) {
+      return { status: "loading" };
+    }
     if (this.computers.status === "error" && empty) return { status: "error" };
     if (waiting && empty) return { status: "loading" };
     return {

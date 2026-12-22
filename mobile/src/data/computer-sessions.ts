@@ -16,6 +16,7 @@ import { toSessionSummary } from "./session-summary";
 import type {
   CachedSessionList,
   FacetQuery,
+  SessionListChange,
   SessionListOrder,
   SessionListQuery,
   SessionOptions,
@@ -38,10 +39,13 @@ interface StreamEvent {
 
 /**
  * The calls that reach a computer. They match the exports of `compozy-bridge`, so the app passes
- * `bridgeFetch`, `openBridgeStream`, and `encodeMultipart` without an adapter. Tests pass fakes.
+ * `bridgeFetch`, `bridgeDataUriFetch`, `openBridgeStream`, and `encodeMultipart` without an adapter.
+ * Tests pass fakes.
  */
 export interface ComputerTransport {
   fetchFor(computerId: string): typeof fetch;
+  /** As `fetchFor`, but the text of a good answer is its body as a `data:` URI. */
+  dataUriFetchFor(computerId: string): typeof fetch;
   /** Opens an event stream. The transport reconnects and resumes by itself after a drop. */
   openStream(
     computerId: string,
@@ -127,14 +131,12 @@ function orderParams(order: SessionListOrder | undefined): QueryParams {
     : { sort: "label", label_sort_group: order.labelGroupId };
 }
 
-function toBase64(bytes: Uint8Array): string {
-  // `String.fromCharCode` takes its bytes as arguments, so a large image goes in blocks.
-  const block = 0x8000;
-  let binary = "";
-  for (let start = 0; start < bytes.length; start += block) {
-    binary += String.fromCharCode(...bytes.subarray(start, start + block));
-  }
-  return btoa(binary);
+function listChange({ event, data }: StreamEvent): { value: SessionListChange } | null {
+  if (!LIST_EVENTS.has(event)) return null;
+  const change = parseStreamPayload<{ session_id?: string; source_session_id?: string }>(data);
+  // A change of the label catalog or of the folders names no session.
+  const ids = [change?.session_id, change?.source_session_id];
+  return { value: { sessionIds: ids.flatMap(id => (id ? [id] : [])) } };
 }
 
 function transcriptFrame(event: StreamEvent): TranscriptFrame | null {
@@ -162,6 +164,7 @@ export function createComputerSessionsApi(
   const labels = new Map<string, SessionLabel[]>();
 
   const { call, read } = createComputerCalls(transport.fetchFor);
+  const images = createComputerCalls(transport.dataUriFetchFor);
 
   async function namesFor(
     computerId: string,
@@ -264,7 +267,7 @@ export function createComputerSessionsApi(
         computerId,
         "/api/sessions/catalog-stream?all_workspaces=true",
         handlers,
-        event => (LIST_EVENTS.has(event.event) ? { value: undefined } : null)
+        listChange
       );
     },
 
@@ -345,14 +348,12 @@ export function createComputerSessionsApi(
     },
 
     async attachmentImage(ref, attachmentId) {
-      const response = await call(
+      const response = await images.call(
         ref.computerId,
         `${sessionPath(ref)}/attachments/${encodeURIComponent(attachmentId)}/bytes`
       );
-      const type = response.headers.get("content-type")?.split(";", 1)[0] || "image/jpeg";
       // The image stays in memory. Only the session list goes to the phone's storage (Rule 35).
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      return { uri: `data:${type};base64,${toBase64(bytes)}` };
+      return { uri: await response.text() };
     },
 
     async options(computerId, workspaceId): Promise<SessionOptions> {

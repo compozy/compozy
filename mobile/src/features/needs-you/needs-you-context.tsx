@@ -135,7 +135,7 @@ export function useNeedsYouQueue() {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     store.dismissSettled();
-    await store.reload().finally(() => setRefreshing(false));
+    await store.refresh().finally(() => setRefreshing(false));
   }, [store]);
   return { snapshot, refreshing, refresh, dismissSettled: store.dismissSettled };
 }

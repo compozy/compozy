@@ -4,23 +4,34 @@ import { ComputerApiError } from "@/data/api-error";
 import { fixtureLabelCatalog } from "@/data/fixture-session-details";
 import { fixtureHomeSessions, fixtureStudioSessions } from "@/data/fixture-sessions";
 import { FIXTURE_NOW, fixtureComputersByStatus } from "@/data/fixtures";
-import type { SessionsApi, SessionSummary, StreamHandlers } from "@/data/sessions";
+import type {
+  SessionListChange,
+  SessionsApi,
+  SessionSummary,
+  StreamHandlers,
+} from "@/data/sessions";
 import type { ComputerSnapshot } from "@/data/types";
 
 import { listedSessions } from "../session-threads";
 import { DEFAULT_VIEW } from "../session-view";
-import { SESSIONS_FALLBACK_POLL_MS, SessionsListStore } from "../sessions-list-store";
+import {
+  CHANGE_INTERVAL_MS,
+  SESSIONS_FALLBACK_POLL_MS,
+  SessionsListStore,
+} from "../sessions-list-store";
 
 type List = SessionsApi["list"];
 
 const { online, offline, notAllowed } = fixtureComputersByStatus;
+
+const CHANGE: SessionListChange = { sessionIds: ["ses_replay"] };
 
 const ready = (...snapshots: ComputerSnapshot[]) =>
   ({ status: "ready", snapshots, stale: false }) as const;
 
 function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline.computer]) {
   const computer = { rows, reachable: true, catalog: fixtureLabelCatalog };
-  const watches: StreamHandlers<void>[] = [];
+  const watches: StreamHandlers<SessionListChange>[] = [];
   const writeCache = jest.fn(async () => undefined);
   const list = jest.fn<ReturnType<List>, Parameters<List>>(async () => {
     if (!computer.reachable) throw new ComputerApiError({ status: 0 });
@@ -96,6 +107,46 @@ describe("SessionsListStore", () => {
     stop();
   });
 
+  it("Should show the cached rows until the cloud and the computer answer", async () => {
+    const { store, stop, list } = setup(fixtureStudioSessions, [online.computer]);
+    await advance(0);
+    expect(rowsOf(store).ses_backup).toBe("Connecting");
+
+    // The cloud answers first, and the tunnel to the computer still opens.
+    store.setComputers(ready({ ...online, connection: { state: "connecting" } }));
+    await advance(0);
+    expect(rowsOf(store).ses_backup).toBe("Connecting");
+    expect(list).not.toHaveBeenCalled();
+
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(rowsOf(store).ses_replay).toBeNull();
+    expect(rowsOf(store)).not.toHaveProperty("ses_backup");
+    stop();
+  });
+
+  it("Should drop the cached rows of a computer that the account lost", async () => {
+    const { store, stop } = setup(fixtureStudioSessions, [offline.computer]);
+    await advance(0);
+    expect(rowsOf(store)).toHaveProperty("ses_backup");
+
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(rowsOf(store)).not.toHaveProperty("ses_backup");
+    stop();
+  });
+
+  it("Should keep the loading state while a computer without cached rows connects", async () => {
+    const { store, stop } = setup(fixtureStudioSessions, []);
+    await advance(0);
+    expect(store.getSnapshot().list).toEqual({ status: "loading" });
+
+    store.setComputers(ready({ ...online, connection: { state: "connecting" } }));
+    await advance(0);
+    expect(store.getSnapshot().list).toEqual({ status: "loading" });
+    stop();
+  });
+
   it("Should report the failure when no row is cached", async () => {
     const { store, stop } = setup(fixtureStudioSessions, []);
     store.setComputers({ status: "error" });
@@ -120,13 +171,57 @@ describe("SessionsListStore", () => {
     await advance(0);
 
     computer.rows = fixtureStudioSessions;
-    watches[0]!.onEvent();
+    watches[0]!.onEvent(CHANGE);
     await advance(5_000);
     expect(Object.keys(rowsOf(store))).toHaveLength(fixtureStudioSessions.length);
 
     // The change stream is down, so only the poll can see this change.
     watches.at(-1)!.onError(new ComputerApiError({ status: 0 }));
     computer.rows = [fixtureStudioSessions[0]!];
+    await advance(5_000);
+    expect(Object.keys(rowsOf(store))).toEqual([fixtureStudioSessions[0]!.id]);
+    stop();
+  });
+
+  it("Should space the reads of a busy computer and lose no change", async () => {
+    const { store, stop, computer, watches, list, labelCatalog } = setup();
+    store.setComputers(ready(online));
+    await advance(0);
+    list.mockClear();
+    labelCatalog.mockClear();
+
+    const busyMs = 10_000;
+    for (let elapsed = 0; elapsed < busyMs; elapsed += 100) {
+      watches[0]!.onEvent(CHANGE);
+      await advance(100);
+    }
+    // The stream is up, so the ticks add no read in this time.
+    expect(list.mock.calls.length).toBeGreaterThanOrEqual(5);
+    expect(list.mock.calls.length).toBeLessThanOrEqual(busyMs / CHANGE_INTERVAL_MS + 1);
+    expect(labelCatalog).toHaveBeenCalledTimes(list.mock.calls.length);
+
+    computer.rows = [fixtureStudioSessions[0]!];
+    watches[0]!.onEvent(CHANGE);
+    await advance(CHANGE_INTERVAL_MS);
+    expect(Object.keys(rowsOf(store))).toEqual([fixtureStudioSessions[0]!.id]);
+    stop();
+  });
+
+  it("Should show a change within 5 seconds when each read takes 2 seconds", async () => {
+    const { store, stop, computer, watches, list } = setup();
+    store.setComputers(ready(online));
+    await advance(0);
+    list.mockImplementation(async () => {
+      const sessions = computer.rows;
+      await new Promise(resolve => setTimeout(resolve, 2_000));
+      return { sessions, nextCursor: null };
+    });
+
+    // The change arrives just after a read took the old rows.
+    watches[0]!.onEvent(CHANGE);
+    await advance(400);
+    computer.rows = [fixtureStudioSessions[0]!];
+    watches[0]!.onEvent(CHANGE);
     await advance(5_000);
     expect(Object.keys(rowsOf(store))).toEqual([fixtureStudioSessions[0]!.id]);
     stop();

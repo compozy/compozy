@@ -26,6 +26,7 @@ import { FIXTURE_NOW, fixtureComputersByStatus } from "./fixtures";
 import type {
   CachedSessionList,
   QueuedInput,
+  SessionListChange,
   SessionRef,
   SessionsApi,
   SessionSummary,
@@ -84,7 +85,7 @@ function toToday(session: SessionSummary, startedAt: number): SessionSummary {
 export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
   const startedAt = Date.now();
   const sessions = new Map<string, LiveSession>();
-  const watchers = new Set<StreamHandlers<void>>();
+  const watchers = new Set<StreamHandlers<SessionListChange>>();
   const results = new Map<string, SendPromptResult>();
   const images = new Map<string, string>([[fixtureAttachment.id, fixtureImageUri]]);
   let created = 0;
@@ -126,7 +127,7 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
   }
 
   function notify() {
-    for (const watcher of watchers) watcher.onEvent();
+    for (const watcher of watchers) watcher.onEvent({ sessionIds: [] });
   }
 
   function update(session: LiveSession, summary: Partial<SessionSummary>) {

@@ -13,10 +13,12 @@ import {
 import { createMemoryStore } from "@/data/key-value-store";
 import type {
   QueuedInput,
+  SessionListChange,
   SessionsApi,
   SessionSummary,
   StreamHandlers,
   TranscriptFrame,
+  TranscriptMessagePart,
 } from "@/data/sessions";
 
 import { createDraftStorage } from "../composer/draft-storage";
@@ -49,6 +51,7 @@ function setup(storage = createMemoryStore()) {
   };
   const streams: Opened[] = [];
   const sent: PromptSend[] = [];
+  const watches: StreamHandlers<SessionListChange>[] = [];
   const api: Partial<SessionsApi> = {
     async get() {
       if (!computer.summary) throw new ComputerApiError({ status: 404, code: "session_not_found" });
@@ -56,7 +59,10 @@ function setup(storage = createMemoryStore()) {
     },
     queuedPrompts: async () => computer.queue,
     markSeen: async () => undefined,
-    watchList: () => ({ close: () => undefined }),
+    watchList: (_id, handlers) => {
+      watches.push(handlers);
+      return { close: () => undefined };
+    },
     transcript: async () => ({
       ...FENCE,
       entries: computer.entries,
@@ -86,7 +92,7 @@ function setup(storage = createMemoryStore()) {
     });
     return { store, stop: store.subscribe(() => undefined) };
   };
-  return { ...open(), open, computer, api, streams, sent, storage, discarded };
+  return { ...open(), open, computer, api, streams, watches, sent, storage, discarded };
 }
 
 function delta(...entries: FixtureEntry[]): TranscriptFrame {
@@ -160,6 +166,46 @@ describe("SessionStore transcript (US-013)", () => {
     stop();
   });
 
+  it("Should keep the unchanged parts of a message when the computer sends it again", async () => {
+    const { store, stop, streams } = setup();
+    await advance(0);
+    const call = (toolCallId: string, state: string, extra = {}) => ({
+      type: "dynamic-tool",
+      toolCallId,
+      toolName: "Bash",
+      input: { command: "make build" },
+      state,
+      ...extra,
+    });
+    const show = (sequence: number, ...parts: TranscriptMessagePart[]) => {
+      const entry = { message: agentMessage("msg_2", parts), sequence, start_sequence: 20 };
+      // Each frame comes from JSON, so it has no object of an earlier frame.
+      streams[0]!.handlers.onEvent(JSON.parse(JSON.stringify(delta(entry))));
+      return store.getSnapshot().entries.at(-1)!.message.parts;
+    };
+    const running = call("tool_2", "input-available", { preliminary: true });
+    const first = show(21, call("tool_1", "output-available"), running, textPart("One"));
+    const next = show(
+      22,
+      call("tool_1", "output-available"),
+      call("tool_2", "output-available"),
+      textPart("One two")
+    );
+
+    expect(next[0]).toBe(first[0]);
+    // A changed part has the new values only, and the last snapshot stays as it was.
+    expect(next.slice(1)).toEqual([call("tool_2", "output-available"), textPart("One two")]);
+    expect(first[1]).toEqual(running);
+
+    // The transcript shows the input as JSON, so the order and every field name count.
+    const inputs = ['{"a":1,"b":2}', '{"b":2,"a":1}', '{"__proto__":{"c":3},"b":2,"a":4}'];
+    inputs.forEach((input, index) => {
+      const [part] = show(23 + index, { ...call("tool_1", "x"), input: JSON.parse(input) });
+      expect(JSON.stringify(part!.input)).toBe(input);
+    });
+    stop();
+  });
+
   it("Should read the transcript again when a frame belongs to another history", async () => {
     const { store, stop, computer, streams } = setup();
     await advance(0);
@@ -171,6 +217,49 @@ describe("SessionStore transcript (US-013)", () => {
 
     expect(texts(store)).toEqual(["Start again."]);
     stop();
+  });
+
+  it("Should read its status only for a change that can concern it", async () => {
+    const { store, stop, computer, api, watches } = setup();
+    await advance(0);
+    const get = jest.spyOn(api, "get");
+
+    watches[0]!.onEvent({ sessionIds: ["ses_other"] });
+    await advance(2_000);
+    expect(get).not.toHaveBeenCalled();
+
+    computer.summary = { ...RUNNING, name: "Renamed" };
+    watches[0]!.onEvent({ sessionIds: ["ses_other", REF.sessionId] });
+    await advance(500);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().summary?.name).toBe("Renamed");
+
+    // A change without a session can concern each one.
+    watches[0]!.onEvent({ sessionIds: [] });
+    await advance(2_000);
+    expect(get).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("Should space the reads of a busy session when each read is slow", async () => {
+    const { stop, open, api, computer, watches } = setup();
+    stop();
+    const get = jest.spyOn(api, "get").mockImplementation(async () => {
+      await new Promise(resolve => setTimeout(resolve, 1_000));
+      return computer.summary!;
+    });
+    const opened = open();
+    await advance(0);
+
+    // The first changes arrive while the read of the start still runs.
+    for (let elapsed = 0; elapsed < 9_000; elapsed += 100) {
+      watches.at(-1)!.onEvent({ sessionIds: [REF.sessionId] });
+      await advance(100);
+    }
+    // One read each 1.5 seconds, the read of the start, and the one that waited for it.
+    expect(get.mock.calls.length).toBeLessThanOrEqual(9_000 / 1_500 + 2);
+    expect(get.mock.calls.length).toBeGreaterThanOrEqual(5);
+    opened.stop();
   });
 
   it("Should report a session that no longer exists", async () => {

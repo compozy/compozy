@@ -181,6 +181,12 @@ export interface StreamHandle {
   close(): void;
 }
 
+/** A change in the session list of a computer. */
+export interface SessionListChange {
+  /** The sessions that changed. Empty when the change can concern every session. */
+  sessionIds: readonly string[];
+}
+
 /**
  * Sessions of the user's computers (US-012 to US-016). Every method talks to one computer and
  * throws `ComputerApiError`. `createComputerSessionsApi` implements it over a transport; the
@@ -192,8 +198,8 @@ export interface SessionsApi extends SessionActionsApi {
    * subagents stay out, as in the desktop list. A text search finds them.
    */
   list(computerId: string, options?: SessionListOptions): Promise<SessionListPage>;
-  /** Reports that some session of the computer changed. The event has no data: read the list again. */
-  watchList(computerId: string, handlers: StreamHandlers<void>): StreamHandle;
+  /** Reports that some session of the computer changed. It has no new values: read them again. */
+  watchList(computerId: string, handlers: StreamHandlers<SessionListChange>): StreamHandle;
   /** The encrypted list cache (Business Rule 35). Sign-out deletes it with the rest of the cache. */
   readCache(): Promise<CachedSessionList[]>;
   writeCache(lists: CachedSessionList[]): Promise<void>;

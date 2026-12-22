@@ -39,6 +39,7 @@ export type SessionsListState =
 /** States where the phone may use the computer but cannot reach it now. The old rows stay. */
 const LAST_KNOWN: ReadonlySet<ComputerStatus> = new Set([
   "offline",
+  "connecting",
   "route_starting",
   "route_failed",
   "cannot_connect",
