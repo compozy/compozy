@@ -164,7 +164,7 @@ export function BrowserStepFrame({
   return (
     <div className="min-w-0" data-slot="browser-step">
       <div className="flex min-w-0 items-start gap-2">
-        <div className="min-w-0 flex-1">{children}</div>
+        <div className="@container/browser-step min-w-0 flex-1">{children}</div>
         {link ? (
           <Button
             type="button"

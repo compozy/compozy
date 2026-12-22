@@ -8,7 +8,7 @@ import {
   DEV_SERVER_TERMINAL,
   SSH_STAGING_TERMINAL,
 } from "@/systems/terminal/mocks/terminal-fixtures";
-import { BrowserApiError, browserApi } from "@/systems/browser";
+import { BrowserApiError, browserApi, type BrowserTab } from "@/systems/browser";
 import {
   browserTabFixture,
   browserTabPageFixture,
@@ -192,6 +192,16 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       url: "http://localhost:3000/checkout",
     };
     const openTab = browserTabFixture({ ...page, home_session_id: "ses_build" });
+    const closedTab = { ...openTab, state: "closed" as const, closed_at: "2026-12-22T04:00:00Z" };
+
+    /** The daemon's two lists: the open tabs, and for each Browser the closed ones that can return. */
+    function mockLists(open: BrowserTab[], closed: Record<string, BrowserTab[]> = {}) {
+      return vi
+        .spyOn(browserApi, "list")
+        .mockImplementation(async (_scope, filters = {}) =>
+          browserTabPageFixture(filters.closed ? closed[filters.session_id ?? ""] : open)
+        );
+    }
     const browserWindow = (tabId: string) =>
       expect.objectContaining({
         app: "browser",
@@ -260,8 +270,62 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       expect(queryPreview()).toHaveTextContent(/^ui\.example\.com\/radio$/);
     });
 
-    it("opens the address of a closed tab in a new tab", async () => {
-      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
+    it.each([
+      ["the Browser of the session", "session-artifact-test"],
+      ["the workspace Browser", ""],
+    ])("reopens a closed tab of %s while the daemon keeps it", async (_name, home) => {
+      mockLists([], { [home]: [closedTab] });
+      const open = vi.spyOn(browserApi, "open");
+      const reopen = vi.spyOn(browserApi, "reopenTab").mockResolvedValue({ ...openTab, life: 2 });
+      const { userOpen } = renderStep("compozy__browser_navigate");
+      fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+      await waitFor(() =>
+        expect(userOpen).toHaveBeenCalledExactlyOnceWith(browserWindow("brw_image"))
+      );
+      expect(reopen).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceId: "ws-atlas" }),
+        "brw_image"
+      );
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("offers the address when a tab passed its time before the click", async () => {
+      const list = mockLists([], { "session-artifact-test": [closedTab] });
+      vi.spyOn(browserApi, "reopenTab").mockImplementation(async () => {
+        list.mockResolvedValue(browserTabPageFixture());
+        throw new BrowserApiError("Too old", 409, "browser_tab_not_reopenable");
+      });
+      const { userOpen } = renderStep("compozy__browser_navigate");
+      fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+      expect(await screen.findByRole("button", { name: "Open in new tab" })).toBeEnabled();
+      expect(userOpen).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["call", { ephemeral: true }, page],
+      ["result", {}, { ...page, browser_profile: "incognito" }],
+    ])(
+      "links a private page of the %s only while its tab is open",
+      async (_source, input, result) => {
+        const list = mockLists([openTab]);
+        renderStep("compozy__browser_open", result, input);
+        expect(await screen.findByRole("button", { name: "Show tab" })).toBeVisible();
+        cleanup();
+        list.mockClear();
+        mockLists([]);
+        renderStep("compozy__browser_open", result, input);
+        await waitFor(() => expect(screen.queryByRole("button", { name: "Show tab" })).toBeNull());
+        expect(screen.queryByRole("button", { name: "Open in new tab" })).toBeNull();
+        expect(list).toHaveBeenCalledExactlyOnceWith(
+          expect.anything(),
+          expect.not.objectContaining({ closed: true }),
+          expect.anything()
+        );
+      }
+    );
+
+    it("opens the address of a tab that cannot return in the Browser of the session", async () => {
+      mockLists([]);
       const open = vi
         .spyOn(browserApi, "open")
         .mockResolvedValue({ ...openTab, tab_id: "brw_again" });
@@ -272,7 +336,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       );
       expect(open).toHaveBeenCalledWith(
         expect.objectContaining({ workspaceId: "ws-atlas" }),
-        expect.objectContaining({ url: page.url })
+        expect.objectContaining({ url: page.url, session_id: "session-artifact-test" })
       );
     });
 

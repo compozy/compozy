@@ -1,41 +1,37 @@
 import { toast } from "@compozy/ui";
-import { useQueries } from "@tanstack/react-query";
+import { useMutationState, useQueries } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
   browserQueries,
   browserSignInOutcome,
-  useBrowserLoginRequests,
-  useBrowserTabs,
-  type BrowserLoginRequest,
   type BrowserScope,
+  type BrowserSignInOutcome,
   type BrowserSignInRequest,
 } from "@/systems/browser";
+import { useSessionPendingSignIns, type PendingSignIn } from "./use-session-pending-sign-ins";
 
 export interface SessionSignIn {
   tabId: string;
   request: BrowserSignInRequest;
 }
 
-function signIn(request: BrowserLoginRequest, agentName: string): SessionSignIn {
-  return {
-    tabId: request.tab_id,
-    request: {
-      id: request.request_id,
-      sessionId: request.session_id,
-      agentName,
-      url: request.url,
-      reason: request.reason,
-      expiresAt: request.deadline_at,
-      outcome: browserSignInOutcome(request.status),
-    },
-  };
+function signIn({ tabId, ...request }: PendingSignIn, outcome: BrowserSignInOutcome) {
+  return { tabId, request: { ...request, outcome } } satisfies SessionSignIn;
+}
+
+/** The request that a mutation of this client answered, or null for another mutation. */
+function answeredRequest(variables: unknown): string | null {
+  if (typeof variables !== "object" || variables === null) return null;
+  if (!("requestId" in variables && "outcome" in variables)) return null;
+  return typeof variables.requestId === "string" ? variables.requestId : null;
 }
 
 /**
- * The sign-in requests of one session. A request that ends elsewhere while it is on screen stays
- * as a notice until the operator dismisses it. A request that the operator declines here leaves
- * at once, and returns if the daemon refuses the answer.
+ * The sign-in requests of one session and its subagents. A request that ends elsewhere while it is
+ * on screen stays as a notice until the operator dismisses it. A request that the operator
+ * declines here leaves at once, and returns if the daemon refuses the answer. An answer on the
+ * page beside the session, or in the session panel, needs no notice.
  */
 export function useSessionSignInRequests({
   scope,
@@ -48,29 +44,30 @@ export function useSessionSignInRequests({
   agentName: string;
   enabled: boolean;
 }) {
-  const { tabs } = useBrowserTabs(scope, enabled);
-  const { requests, resolve } = useBrowserLoginRequests(scope, enabled ? tabs : []);
-  const [seen, setSeen] = useState<readonly BrowserLoginRequest[]>([]);
+  const { pending, resolve } = useSessionPendingSignIns({ scope, sessionId, agentName, enabled });
+  const [seen, setSeen] = useState<readonly PendingSignIn[]>([]);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
 
-  const live = new Map(
-    requests.flatMap(request =>
-      request.session_id === sessionId ? [[request.request_id, request] as const] : []
-    )
-  );
-  const unseen = [...live.values()].filter(
-    request =>
-      request.status === "pending" && !seen.some(item => item.request_id === request.request_id)
-  );
+  const live = new Map(pending.map(item => [item.id, item]));
+  const unseen = pending.filter(item => !seen.some(({ id }) => id === item.id));
   // Adjusting state in render keeps the first paint of a new request and of its notice in step.
   if (unseen.length > 0) setSeen([...seen, ...unseen]);
 
-  // A tab drops its request when the request ends. Only the request itself says how.
+  // The cache drops an old mutation, so the answer is kept here.
+  const answered = useMutationState({
+    filters: { status: "success" },
+    select: mutation => answeredRequest(mutation.state.variables),
+  }).flatMap(id => (id && !hidden.has(id) ? [id] : []));
+  if (answered.length > 0) setHidden(new Set([...hidden, ...answered]));
+
+  // The list drops a request when it ends. Only the request itself says how.
   const settled = useQueries({
-    queries: seen.map(request => ({
-      ...browserQueries.login(scope, request.tab_id, request.request_id),
-      enabled: enabled && !live.has(request.request_id) && !hidden.has(request.request_id),
+    queries: seen.map(item => ({
+      ...browserQueries.login(scope, item.tabId, item.id),
+      enabled: enabled && !live.has(item.id) && !hidden.has(item.id),
       retry: false,
+      // An older read can still say that the request waits.
+      staleTime: 0,
     })),
   });
 
@@ -79,12 +76,14 @@ export function useSessionSignInRequests({
     setHidden(previous => new Set([...previous].filter(item => item !== id)));
 
   const items = enabled
-    ? seen.flatMap((request, index) => {
-        if (hidden.has(request.request_id)) return [];
-        const current = live.get(request.request_id);
-        if (current) return [signIn(current, agentName)];
+    ? seen.flatMap((item, index) => {
+        if (hidden.has(item.id)) return [];
+        const current = live.get(item.id);
+        if (current) return [signIn(current, "pending")];
         const last = settled[index]?.data;
-        return last && last.status !== "pending" ? [signIn(last, agentName)] : [];
+        return last && last.status !== "pending"
+          ? [signIn(item, browserSignInOutcome(last.status))]
+          : [];
       })
     : [];
 

@@ -316,11 +316,15 @@ export function sideChatQuote(selection: string): string {
   const trimmed = selection.trim();
   const cut =
     trimmed.length > SIDE_CHAT_QUOTE_MAX ? `${trimmed.slice(0, SIDE_CHAT_QUOTE_MAX)}…` : trimmed;
-  const quoted = cut
+  return `${markdownQuote(cut)}\n\n`;
+}
+
+/** Marks each line of `text` as a Markdown quote. */
+export function markdownQuote(text: string): string {
+  return text
     .split("\n")
     .map(line => (line.trim() === "" ? ">" : `> ${line}`))
     .join("\n");
-  return `${quoted}\n\n`;
 }
 
 /** Appends `addition` to a draft with one empty line between them (Send to main, S7). */

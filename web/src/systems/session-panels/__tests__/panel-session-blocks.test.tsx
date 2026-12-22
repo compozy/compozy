@@ -18,10 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { browserApi, type BrowserLoginRequest } from "@/systems/browser";
-import {
-  browserTabFixture,
-  browserTabPageFixture,
-} from "@/systems/browser/mocks/browser-wire-fixtures";
+import { browserTabFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import {
   profileScopeParams,
@@ -37,6 +34,7 @@ import {
 import { useSession } from "@/systems/session/hooks/use-sessions";
 import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import { pendingLoginsFixture } from "@/systems/session/mocks/session-browser-fixtures";
 import { sessionQuestionnaireStore } from "@/systems/session/stores/session-questionnaire-store";
 import type {
   ClarificationPending,
@@ -686,22 +684,14 @@ describe("attention block [UT-051]", () => {
       delivery_mode: "session",
       delivery_state: "sent",
     } satisfies BrowserLoginRequest;
-    const page = createDeferred<BrowserLoginRequest>();
     const tab = browserTabFixture({
       tab_id: login.tab_id,
+      url: login.url,
       home_session_id: "sess-api",
-      control: {
-        annotating: false,
-        devtools: false,
-        draining: false,
-        epoch: 1,
-        owner: "human",
-        login_req_id: login.request_id,
-      },
     });
+    const page = createDeferred<ReturnType<typeof pendingLoginsFixture>>();
     vi.spyOn(browserApi, "get").mockResolvedValue(tab);
-    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([tab]));
-    vi.spyOn(browserApi, "getLogin").mockReturnValue(page.promise);
+    vi.spyOn(browserApi, "pendingLogins").mockReturnValue(page.promise);
     const resolve = vi
       .spyOn(browserApi, "resolveLogin")
       .mockResolvedValue({ ...login, status: "canceled" });
@@ -742,7 +732,7 @@ describe("attention block [UT-051]", () => {
     expect(screen.getByText(/It compares the staging checkout\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Decline" })).toBeDisabled();
 
-    page.resolve(login);
+    page.resolve(pendingLoginsFixture({ login, tab, agent: "api" }));
     expect(
       await screen.findByText("api needs you to sign in to staging.shop.example")
     ).toBeInTheDocument();
