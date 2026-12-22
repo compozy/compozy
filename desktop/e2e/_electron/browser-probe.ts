@@ -27,6 +27,7 @@ export interface ProbeServer {
   url(name: string, options?: { readonly hostile?: boolean }): string;
   beats(name: string): readonly ProbeBeat[];
   latest(name: string): ProbeBeat | undefined;
+  shell(seq: number): unknown;
   /** Sets the number that the page paints after its next report. */
   paint(name: string, nonce: number): void;
   close(): void;
@@ -72,6 +73,7 @@ function probePage(name: string, hostile: boolean): string {
 export async function startProbeServer(): Promise<ProbeServer> {
   const beats = new Map<string, ProbeBeat[]>();
   const nonces = new Map<string, number>();
+  const shell = new Map<number, unknown>();
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://probe");
     const [, kind, name = ""] = url.pathname.split("/");
@@ -91,6 +93,17 @@ export async function startProbeServer(): Promise<ProbeServer> {
       });
       return;
     }
+    if (kind === "shell") {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => (body += chunk));
+      request.on("end", () => {
+        const { seq, result } = JSON.parse(body) as { seq: number; result: unknown };
+        shell.set(seq, result);
+        response.writeHead(204).end();
+      });
+      return;
+    }
     if (kind !== "page") {
       response.writeHead(404).end();
       return;
@@ -107,6 +120,7 @@ export async function startProbeServer(): Promise<ProbeServer> {
     origin,
     url: (name, options) => `${origin}/page/${name}${options?.hostile ? "?hostile" : ""}`,
     beats: name => beats.get(name) ?? [],
+    shell: seq => shell.get(seq),
     latest: name => beats.get(name)?.at(-1),
     paint: (name, nonce) => {
       nonces.set(name, nonce % 2 ** nonceBits);

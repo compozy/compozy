@@ -79,6 +79,7 @@ export function validateWebviewAttach(
     allowRunningInsecureContent: false,
     plugins: false,
     disableHtmlFullscreenWindowResize: true,
+    ...(process.env.COMPOZY_GATE_UNTHROTTLED === "1" ? { backgroundThrottling: false } : {}),
   });
   for (const key of Object.keys(params)) {
     if (key !== "src" && key !== "partition") Reflect.deleteProperty(params, key);

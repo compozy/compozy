@@ -34,6 +34,8 @@ class DesktopGuest {
   readonly #subscriptions: (() => void)[];
   readonly #bridge: BrowserDesktopBridge;
   readonly #id: string;
+  #background: { width: number; height: number } | undefined;
+  #incarnation = 0;
   #attempt = 0;
   #retryAt = 0;
   #ready = false;
@@ -83,7 +85,8 @@ class DesktopGuest {
         this.#stage.replaceChildren();
         this.fail("reconnecting");
       }),
-      subscribeToBrowser(bridge, id, "open_tab", () => {
+      subscribeToBrowser(bridge, id, "open_tab", data => {
+        if (data.driver_gen === this.#incarnation) return;
         clearTimeout(this.#retry);
         if (!Number.isFinite(this.#retryAt)) return;
         const delay = this.#retryAt - Date.now();
@@ -96,6 +99,12 @@ class DesktopGuest {
         this.#retryAt = data.exhausted ? Infinity : Date.now() + Number(data.delay);
       }),
     ];
+  }
+
+  keep(incarnation: number, size: { width: number; height: number }) {
+    this.#incarnation = incarnation;
+    this.#background = size;
+    this.present();
   }
 
   fail(failure: DesktopGuestFailure | undefined) {
@@ -163,6 +172,26 @@ class DesktopGuest {
     if (locked && focused instanceof HTMLElement && stage.contains(focused)) focused.blur();
     stage.inert = locked;
     stage.style.pointerEvents = locked ? "none" : "auto";
+    if (!active && this.#background && !this.#failure) {
+      if (this.#ready && !this.#fill) {
+        this.#fill = true;
+        this.#zoom = 1;
+        void this.#bridge.setDisplay(this.#id, true, 1).catch(() => {
+          this.#fill = undefined;
+        });
+      }
+      Object.assign(stage.style, {
+        left: "0px",
+        top: "0px",
+        width: this.#background.width + "px",
+        height: this.#background.height + "px",
+        transform: "none",
+        clipPath: "none",
+        opacity: "1",
+        zIndex: "-1",
+      });
+      return;
+    }
     if (!active || this.#failure) {
       if (document.fullscreenElement && stage.contains(document.fullscreenElement)) {
         void document.exitFullscreen().catch(() => undefined);
@@ -212,6 +241,7 @@ class DesktopGuest {
           : `scale(${scaleX}, ${scaleY})`,
       clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px)`,
       opacity: "1",
+      zIndex: "",
     });
   }
 
@@ -271,6 +301,17 @@ export function leaseDesktopGuest(bridge: BrowserDesktopBridge, id: string, slot
     guest.attach();
   }
   return guest.lease(slot);
+}
+
+export function ensureDesktopGuest(bridge: BrowserDesktopBridge, id: string, incarnation: number) {
+  let guest = guests.get(id);
+  const created = !guest;
+  if (!guest) {
+    guest = new DesktopGuest(bridge, id);
+    guests.set(id, guest);
+  }
+  guest.keep(incarnation, { width: 1280, height: 720 });
+  if (created) guest.attach();
 }
 
 export function retryDesktopGuest(id: string) {

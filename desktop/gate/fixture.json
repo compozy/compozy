@@ -1,0 +1,24 @@
+{
+    "version": 2,
+    "agents": [
+        {
+            "name": "gate",
+            "provider": "acpmock",
+            "permissions": "approve-all",
+            "prompt": "You hold a turn for the browser gate.",
+            "turns": [
+                {
+                    "name": "hold",
+                    "match": { "turn_source": "user", "user_text": "hold turn" },
+                    "steps": [
+                        { "kind": "assistant", "text": "holding" },
+                        {
+                            "kind": "driver_control",
+                            "driver_control": { "action": "block_until_cancel" }
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,145 @@
+/* Throwaway gate probe. Commands arrive as a static file. Results leave through a guest page. */
+(() => {
+  const events = [];
+  const outbox = [];
+  let latencies = [];
+  let keys = 0;
+  let longTasks = 0;
+  let last = 0;
+  const name = node =>
+    node instanceof Element
+      ? node.tagName.toLowerCase() + "." + (node.getAttribute("data-testid") || node.id || "")
+      : "window";
+  const note = (kind, detail) => events.push({ at: Date.now(), kind, detail });
+  for (const type of ["focusin", "focusout"])
+    document.addEventListener(type, event => note(type, name(event.target)), true);
+  for (const type of ["blur", "focus"])
+    window.addEventListener(type, event => event.target === window && note("window-" + type, ""));
+  document.addEventListener("visibilitychange", () => note("visibility", document.visibilityState));
+  document.addEventListener(
+    "keydown",
+    event => {
+      keys++;
+      const start = event.timeStamp;
+      requestAnimationFrame(() => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => latencies.push(performance.now() - start);
+        channel.port2.postMessage(0);
+      });
+    },
+    true
+  );
+  try {
+    new PerformanceObserver(list => (longTasks += list.getEntries().length)).observe({
+      entryTypes: ["longtask"],
+    });
+  } catch {}
+  const composer = () =>
+    document.querySelector(
+      '[data-testid="composer-input"] [contenteditable="true"], [data-testid="composer-input"][contenteditable="true"]'
+    );
+  const box = node => {
+    if (!node) return null;
+    const r = node.getBoundingClientRect();
+    return [r.left, r.top, r.width, r.height].map(Math.round);
+  };
+  const state = () => ({
+    href: location.pathname + location.search,
+    visibility: document.visibilityState,
+    focused: document.hasFocus(),
+    active: name(document.activeElement),
+    inComposer: !!composer()?.contains(document.activeElement),
+    composer: composer() ? composer().innerText.replace(/\n$/, "") : null,
+    browserWindows: document.querySelectorAll('[data-slot="os-window-surface"][data-app="browser"]')
+      .length,
+    browserShown: document.querySelectorAll(
+      '[data-slot="os-window-surface"][data-app="browser"][data-shown]'
+    ).length,
+    windows: [...document.querySelectorAll('[data-slot="os-window-surface"]')].map(
+      node => node.dataset.app + (node.hasAttribute("data-shown") ? "*" : "")
+    ),
+    guests: [...document.querySelectorAll("[data-browser-guest]")].map(node => ({
+      id: node.dataset.browserGuest,
+      box: box(node),
+      inert: node.inert,
+      opacity: node.style.opacity,
+      zIndex: node.style.zIndex,
+      webview: node.querySelector("webview") ? node.querySelector("webview").clientWidth : null,
+    })),
+    text: document.body.innerText.slice(0, 400),
+    keys,
+    longTasks,
+    dpr: devicePixelRatio,
+    viewport: [innerWidth, innerHeight],
+  });
+  const actions = {
+    state,
+    focus: () => {
+      composer()?.focus();
+      return state();
+    },
+    click: ({ selector }) => {
+      const node = document.querySelector(selector);
+      if (!node) return { missing: selector };
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+        node.dispatchEvent(
+          new (type.startsWith("pointer") ? PointerEvent : MouseEvent)(type, {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            pointerId: 1,
+            pointerType: "mouse",
+            isPrimary: true,
+          })
+        );
+      return state();
+    },
+    reset: () => {
+      events.length = 0;
+      latencies = [];
+      keys = 0;
+      longTasks = 0;
+      return state();
+    },
+    collect: () => ({ ...state(), events: events.slice(), latencies: latencies.slice() }),
+  };
+  setInterval(async () => {
+    try {
+      const reply = await fetch("/gate/cmd.json?" + Date.now(), { cache: "no-store" });
+      if (!reply.ok) return;
+      const command = await reply.json();
+      if (command.seq <= last) return;
+      last = command.seq;
+      let result;
+      try {
+        result = actions[command.op](command);
+      } catch (error) {
+        result = { error: String(error) };
+      }
+      outbox.push({ seq: command.seq, result });
+    } catch {}
+  }, 100);
+  let sending = false;
+  setInterval(async () => {
+    if (sending || !outbox.length) return;
+    sending = true;
+    const views = [...document.querySelectorAll("webview")];
+    views.sort((a, b) => Number(b.src.includes("channel")) - Number(a.src.includes("channel")));
+    for (const view of views) {
+      try {
+        const body = JSON.stringify(outbox[0]);
+        const sent = await Promise.race([
+          view.executeJavaScript(
+            `fetch("/shell",{method:"POST",body:${JSON.stringify(body)}}).then(()=>true,()=>false)`
+          ),
+          new Promise(done => setTimeout(done, 3000, false)),
+        ]);
+        if (sent) {
+          outbox.shift();
+          break;
+        }
+      } catch {}
+    }
+    sending = false;
+  }, 50);
+})();

@@ -1,3 +1,4 @@
+import { ensureDesktopGuest } from "@/systems/browser/lib/desktop-guest-layer";
 import { matchBrowserInstance } from "./app-catalog";
 import { desktopBrowserBridge } from "./desktop-shell-bridge";
 import type { OsOpenTarget, OsWindowRoute } from "./os-types";
@@ -12,10 +13,9 @@ export function browserTabTarget(
   return { app: "browser", instanceKey: tabId, route: { pathname, search } };
 }
 
-export function subscribeBrowserTabOpen(open: (target: OsOpenTarget) => void) {
-  return desktopBrowserBridge()?.on("open_tab", ({ tab_id, workspace_id }) => {
-    const workspace = typeof workspace_id === "string" ? workspace_id.trim() : "";
-    const target = browserTabTarget(tab_id, workspace ? { workspace } : {});
-    if (target) open(target);
+export function subscribeBrowserTabOpen(_open: (target: OsOpenTarget) => void) {
+  const bridge = desktopBrowserBridge();
+  return bridge?.on("open_tab", ({ tab_id, driver_gen }) => {
+    if (typeof tab_id === "string") ensureDesktopGuest(bridge, tab_id, Number(driver_gen));
   });
 }
