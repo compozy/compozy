@@ -325,7 +325,11 @@ type recordingChildCheckoutService struct {
 	options worktree.CreateOptions
 }
 
-func (r *recordingChildCheckoutService) CreateOrAdoptChild(ctx context.Context, workspace string, options worktree.CreateOptions) (*worktree.Worktree, bool, error) {
+func (r *recordingChildCheckoutService) CreateOrAdoptChild(
+	ctx context.Context,
+	workspace string,
+	options worktree.CreateOptions,
+) (*worktree.Worktree, bool, error) {
 	r.options = options
 	return r.hostAPIChildWorktrees.CreateOrAdoptChild(ctx, workspace, options)
 }
@@ -340,7 +344,17 @@ func TestHostAPICloneDonorSelection(t *testing.T) {
 				env := newChildHostAPITestEnv(t, trees)
 				path := trees.workspace.Root
 				if linked {
-					item, _, err := trees.service.CreateOrAdoptChild(t.Context(), env.workspaceID, worktree.CreateOptions{ID: "wt-donor", Name: "Donor", Branch: "donor", BaseRef: "HEAD", ProfileID: store.DefaultProfileID})
+					item, _, err := trees.service.CreateOrAdoptChild(
+						t.Context(),
+						env.workspaceID,
+						worktree.CreateOptions{
+							ID:        "wt-donor",
+							Name:      "Donor",
+							Branch:    "donor",
+							BaseRef:   "HEAD",
+							ProfileID: store.DefaultProfileID,
+						},
+					)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -348,7 +362,12 @@ func TestHostAPICloneDonorSelection(t *testing.T) {
 				}
 				recording := &recordingChildCheckoutService{hostAPIChildWorktrees: trees.service}
 				handler := &HostAPIHandler{children: hostAPISessionChildren{worktrees: recording}}
-				_, _, _, err := handler.provisionChildCheckout(t.Context(), env.workspaceID, path, &extensioncontract.SessionChildWorktree{ID: "wt-clone", Name: "Clone", Branch: "clone", Base: base})
+				_, _, _, err := handler.provisionChildCheckout(
+					t.Context(),
+					env.workspaceID,
+					path,
+					&extensioncontract.SessionChildWorktree{ID: "wt-clone", Name: "Clone", Branch: "clone", Base: base},
+				)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -1477,7 +1477,8 @@ func TestCloneCheckoutChoice(t *testing.T) {
 	for _, reason := range []string{"disabled", "unsupported_platform", "unsupported_filesystem", "donor_unavailable", "sparse_checkout", "object_format", "line_endings", "no_donor"} {
 		t.Run("Should preserve plain Git for "+reason, func(t *testing.T) {
 			t.Parallel()
-			if runtime.GOOS != "darwin" && runtime.GOOS != "linux" && reason != "disabled" && reason != "no_donor" && reason != "unsupported_platform" {
+			if runtime.GOOS != "darwin" && runtime.GOOS != "linux" && reason != "disabled" && reason != "no_donor" &&
+				reason != "unsupported_platform" {
 				t.Skip("platform always uses Git")
 			}
 			settings := config.DefaultWorktreesConfig()
@@ -1485,7 +1486,11 @@ func TestCloneCheckoutChoice(t *testing.T) {
 				settings.CloneChildCheckouts = false
 			}
 			f := newCreateTestFixture(t, settings)
-			if err := os.WriteFile(filepath.Join(f.commonDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+			if err := os.WriteFile(
+				filepath.Join(f.commonDir, "HEAD"),
+				[]byte("ref: refs/heads/main\n"),
+				0o600,
+			); err != nil {
 				t.Fatal(err)
 			}
 			previous := f.runner.run
@@ -1565,7 +1570,12 @@ type cloneCommandRunner struct {
 	before func(context.Context, string, []string) error
 }
 
-func (r *cloneCommandRunner) RunWithTimeout(ctx context.Context, dir string, timeout time.Duration, args ...string) ([]byte, []byte, error) {
+func (r *cloneCommandRunner) RunWithTimeout(
+	ctx context.Context,
+	dir string,
+	timeout time.Duration,
+	args ...string,
+) ([]byte, []byte, error) {
 	if r.before != nil {
 		if err := r.before(ctx, dir, args); err != nil {
 			return nil, nil, err
@@ -1649,7 +1659,11 @@ func TestCloneCheckoutErrors(t *testing.T) {
 			if scenario == "index_version" {
 				service.runner = &cloneVersionRunner{cloneCommandRunner: runner}
 			}
-			_, err := service.Create(ctx, f.ws.ID, CreateOptions{ProfileID: testWorktreeProfileID, Name: "CloneError", DonorPath: f.target})
+			_, err := service.Create(
+				ctx,
+				f.ws.ID,
+				CreateOptions{ProfileID: testWorktreeProfileID, Name: "CloneError", DonorPath: f.target},
+			)
 			switch scenario {
 			case "reset":
 				if err == nil || !strings.Contains(err.Error(), "worktree: add checkout") {
@@ -1659,7 +1673,8 @@ func TestCloneCheckoutErrors(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), "worktrees.checkout_timeout") {
 					t.Fatalf("error=%v", err)
 				}
-				if scenario == "killed_budget" && (!errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "signal: killed")) {
+				if scenario == "killed_budget" &&
+					(!errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "signal: killed")) {
 					t.Fatalf("killed command lost its timeout cause: %v", err)
 				}
 			case "parent":
@@ -1679,7 +1694,12 @@ var errCloneTestIndexWritten = errors.New("test index written")
 
 type cloneVersionRunner struct{ *cloneCommandRunner }
 
-func (r *cloneVersionRunner) RunWithTimeout(ctx context.Context, dir string, timeout time.Duration, args ...string) ([]byte, []byte, error) {
+func (r *cloneVersionRunner) RunWithTimeout(
+	ctx context.Context,
+	dir string,
+	timeout time.Duration,
+	args ...string,
+) ([]byte, []byte, error) {
 	out, stderr, err := r.cloneCommandRunner.RunWithTimeout(ctx, dir, timeout, args...)
 	if errors.Is(err, errCloneTestIndexWritten) {
 		err = nil

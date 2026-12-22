@@ -100,9 +100,11 @@ func TestWorktreesConfig(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadForHome() error = %v", err)
 		}
-		if cfg.Worktrees.CloneChildCheckouts || cfg.Worktrees.Root != globalRoot || cfg.Worktrees.SetupCommand != "bun install" ||
+		if cfg.Worktrees.CloneChildCheckouts || cfg.Worktrees.Root != globalRoot ||
+			cfg.Worktrees.SetupCommand != "bun install" ||
 			cfg.Worktrees.DiscoveryCacheTTL != 5*time.Second ||
-			len(cfg.Worktrees.CopyList) != 1 || cfg.Worktrees.CopyList[0] != ".env" {
+			len(cfg.Worktrees.CopyList) != 1 ||
+			cfg.Worktrees.CopyList[0] != ".env" {
 			t.Fatalf("LoadForHome() Worktrees = %#v, want merged global and workspace values", cfg.Worktrees)
 		}
 	})
@@ -123,7 +125,11 @@ func TestWorktreesConfig(t *testing.T) {
 			t.Fatal("false did not override the default")
 		}
 		writeFile(t, file, "[worktrees]\nclone_child_checkouts = \"yes\"\n")
-		if err := ApplyConfigOverlayFile(file, &cfg); err == nil || !strings.Contains(err.Error(), "clone_child_checkouts") {
+		if err := ApplyConfigOverlayFile(
+			file,
+			&cfg,
+		); err == nil ||
+			!strings.Contains(err.Error(), "clone_child_checkouts") {
 			t.Fatalf("invalid value: %v", err)
 		}
 	})

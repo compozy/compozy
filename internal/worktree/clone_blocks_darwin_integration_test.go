@@ -67,7 +67,15 @@ func clonePrivateSize(path string) (uint64, error) {
 		Common, Volume, Directory, File, Fork uint32
 	}{Count: 5, Common: unix.ATTR_CMN_RETURNED_ATTRS, Fork: 0x8}
 	var result [36]byte
-	_, _, errno := unix.Syscall6(unix.SYS_GETATTRLIST, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&result[0])), uintptr(len(result)), unix.FSOPT_ATTR_CMN_EXTENDED, 0)
+	_, _, errno := unix.Syscall6(
+		unix.SYS_GETATTRLIST,
+		uintptr(unsafe.Pointer(name)),
+		uintptr(unsafe.Pointer(&attrs)),
+		uintptr(unsafe.Pointer(&result[0])),
+		uintptr(len(result)),
+		unix.FSOPT_ATTR_CMN_EXTENDED,
+		0,
+	)
 	if errno != 0 {
 		return 0, errno
 	}

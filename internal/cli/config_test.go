@@ -2338,9 +2338,12 @@ func TestConfigSetSupportsWorktreeLifecyclePaths(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadForHome() error = %v", err)
 		}
-		if loaded.Worktrees.CloneChildCheckouts || loaded.Worktrees.SetupCommand != "bun install" || loaded.Worktrees.SetupTimeout != 45*time.Second ||
-			loaded.Worktrees.TeardownCommand != "cleanup" || loaded.Worktrees.TeardownTimeout != 3*time.Second ||
-			loaded.Worktrees.DiscoveryCacheTTL != 5*time.Second || len(loaded.Worktrees.CopyList) != 2 {
+		if loaded.Worktrees.CloneChildCheckouts || loaded.Worktrees.SetupCommand != "bun install" ||
+			loaded.Worktrees.SetupTimeout != 45*time.Second ||
+			loaded.Worktrees.TeardownCommand != "cleanup" ||
+			loaded.Worktrees.TeardownTimeout != 3*time.Second ||
+			loaded.Worktrees.DiscoveryCacheTTL != 5*time.Second ||
+			len(loaded.Worktrees.CopyList) != 2 {
 			t.Fatalf("Worktrees config = %#v, want typed lifecycle values", loaded.Worktrees)
 		}
 	})
