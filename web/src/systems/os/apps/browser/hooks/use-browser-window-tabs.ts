@@ -25,6 +25,7 @@ import {
   BROWSER_JOURNAL_PATH,
   browserHomeKey,
   browserHomeRoute,
+  browserHomeWindows,
   browserRouteHome,
   browserRouteSession,
   type BrowserHome,
@@ -185,7 +186,7 @@ export function useBrowserWindowTabs({
       before.flatMap(tab => (open.has(tab.tab_id) ? [] : [tab.tab_id]))
     );
   }, [activeTabId, list.ready, tabs]);
-  useLinkedPageHome({ windowId, scope, home, tabId: journal ? undefined : activeTabId });
+  useLinkedPageHome({ windowId, scope, home, partition, tabId: journal ? undefined : activeTabId });
 
   return {
     home: sessionId,
@@ -206,14 +207,16 @@ function useLinkedPageHome({
   windowId,
   scope,
   home,
+  partition,
   tabId,
 }: {
   windowId: string;
   scope: BrowserScope;
   home: BrowserHome | null;
+  partition: string | null;
   tabId: string | undefined;
 }) {
-  const { coordinator } = useOsShell();
+  const { coordinator, manager } = useOsShell();
   const pageHome = useQuery({
     ...browserQueries.tab(scope, tabId ?? ""),
     enabled: false,
@@ -221,19 +224,27 @@ function useLinkedPageHome({
     select: tab => tab.home_session_id,
   }).data;
   const settled = useRef<string>(undefined);
-  const move = useEffectEvent((page: string, sessionId: string) => {
+  // A correction is not a step of the operator: it replaces the entry, or Back returns to the link.
+  const move = useEffectEvent(async (page: string, sessionId: string) => {
     if (!home || home.sessionId === sessionId) return;
     const target = { ...home, sessionId };
-    void coordinator.userRetarget(windowId, {
-      app: "browser",
-      instanceKey: browserHomeKey(target),
-      route: browserHomeRoute(target, page),
-    });
+    const targetRoute = browserHomeRoute(target, page);
+    const owner = browserHomeWindows(manager.getState().windows, partition, target)[0];
+    if (!owner) {
+      manager.retargetWindow(windowId, browserHomeKey(target), targetRoute);
+      return;
+    }
+    // Its Browser has a window already, so the page goes there and this window keeps its own pages.
+    const shown = manager.navigateWindow(owner.id, targetRoute, "replace");
+    const left = manager.navigateWindow(windowId, browserHomeRoute(home), "replace");
+    const landed = await Promise.all([shown.completion, left.completion]).catch(() => [false]);
+    if (landed.every(Boolean) && manager.getState().focusedId === windowId)
+      await coordinator.userActivateWindow(owner.id);
   });
   useEffect(() => {
     if (!tabId || pageHome === undefined || settled.current === tabId) return;
     // Later the page can move to another Browser. This window then keeps its own.
     settled.current = tabId;
-    move(tabId, pageHome);
+    void move(tabId, pageHome);
   }, [pageHome, tabId]);
 }

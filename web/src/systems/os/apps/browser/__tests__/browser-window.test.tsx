@@ -36,6 +36,9 @@ const harness = vi.hoisted(() => ({
   focus: vi.fn(),
   navigate: vi.fn(),
   retarget: vi.fn(),
+  activate: vi.fn(),
+  focusedId: "browser",
+  windows: {} as Record<string, unknown>,
   reopenWindow: vi.fn(),
   filters: {} as Record<string, string>,
   hasProject: true,
@@ -111,9 +114,15 @@ vi.mock("../../../hooks/use-os-shell", () => ({
     manager: {
       navigateWindow: harness.navigate,
       retargetWindow: harness.retarget,
+      getState: () => ({ windows: harness.windows, focusedId: harness.focusedId }),
       reopenWindow: harness.reopenWindow,
     },
-    coordinator: { userOpen: harness.open, userClose: harness.close, userFocus: harness.focus },
+    coordinator: {
+      userOpen: harness.open,
+      userClose: harness.close,
+      userFocus: harness.focus,
+      userActivateWindow: harness.activate,
+    },
   }),
 }));
 vi.mock("../../../hooks/use-attention-jump", () => ({ useAttentionJump: () => harness.jump }));
@@ -196,6 +205,8 @@ afterEach(() => {
   harness.aggregate = false;
   harness.renderTab = false;
   harness.filters = {};
+  harness.windows = {};
+  harness.focusedId = "browser";
   harness.tab = { data: undefined, error: null };
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -535,6 +546,63 @@ describe("Browser window", () => {
     expect(list.mock.calls.map(([target]) => target.workspaceId)).toEqual(["ws_b", "ws_a"]);
     expect(get).not.toHaveBeenCalled();
     expect(harness.choose).not.toHaveBeenCalled();
+  });
+
+  describe("a link that does not name the page's Browser", () => {
+    const search = { workspace: "ws_a", computer: "remote-a", session: "s1" };
+    const linked = { pathname: "/browser/brw_1", search };
+
+    function mountLink() {
+      const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+      mount("/browser/brw_1", client);
+      act(() => {
+        client.setQueryData(browserKeys.tab(scope, page.tab_id), {
+          ...page,
+          home_session_id: "s1",
+        });
+      });
+    }
+
+    it("corrects the window in place and writes no history entry", async () => {
+      mountLink();
+      await waitFor(() =>
+        expect(harness.retarget).toHaveBeenCalledExactlyOnceWith(
+          "browser",
+          "remote-a:ws_a:session:s1",
+          linked
+        )
+      );
+      expect(harness.open).not.toHaveBeenCalled();
+      expect(harness.activate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { focusedId: "browser", activated: [["owner"]] },
+      { focusedId: "local", activated: [] },
+    ])(
+      "shows the page in the Browser's own window when $focusedId has the focus",
+      async ({ focusedId, activated }) => {
+        harness.focusedId = focusedId;
+        harness.windows = {
+          owner: { id: "owner", app: "browser", route: { pathname: "/browser", search } },
+        };
+        const applied = { accepted: true, completion: Promise.resolve(true) };
+        harness.navigate.mockReturnValueOnce(applied).mockReturnValueOnce(applied);
+        mountLink();
+        await waitFor(() => expect(harness.navigate).toHaveBeenCalledTimes(2));
+        await act(async () => {});
+        expect(harness.navigate.mock.calls).toEqual([
+          ["owner", linked, "replace"],
+          [
+            "browser",
+            { pathname: "/browser", search: { workspace: "ws_a", computer: "remote-a" } },
+            "replace",
+          ],
+        ]);
+        expect(harness.activate.mock.calls).toEqual(activated);
+        expect(harness.retarget).not.toHaveBeenCalled();
+      }
+    );
   });
 
   it("applies a new tab and kind to the Journal of the workspace", () => {
