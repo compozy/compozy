@@ -60,6 +60,25 @@ func TestRestartResumePool(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep monitor owners under one unplanned parent in series", func(t *testing.T) {
+		t.Parallel()
+		items := planMonitorOwnerResumes([]*Info{
+			interrupted("first", childOf("absent")),
+			interrupted("alone"),
+			interrupted("second", childOf("absent"), inWorktree("wt-1")),
+			interrupted("third", childOf("absent"), inWorktree("wt-1")),
+		})
+		wantAfter := map[string][]int{"first": nil, "alone": nil, "second": {0}, "third": {2}}
+		if len(items) != len(wantAfter) {
+			t.Fatalf("planned items = %+v, want %d", items, len(wantAfter))
+		}
+		for _, item := range items {
+			if !slices.Equal(item.after, wantAfter[item.id]) {
+				t.Fatalf("owner %q waits for %v, want %v", item.id, item.after, wantAfter[item.id])
+			}
+		}
+	})
+
 	t.Run("Should bound concurrency and start dependents only after their owners settle", func(t *testing.T) {
 		t.Parallel()
 		items := []restartResumeItem{

@@ -11,10 +11,15 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/compozy/compozy/internal/session"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 )
+
+// reconcileLoadWorkers bounds how many session databases one reconcile holds open.
+const reconcileLoadWorkers = 8
 
 // Reconcile scans the sessions directory and reconciles the global session index. A session
 // whose files and catalog row are both unchanged since the last reconcile is not read again.
@@ -127,7 +132,7 @@ func (o *Observer) loadSessionMetadata(
 		return nil, nil, fmt.Errorf("observe: read sessions directory %q: %w", o.homePaths.SessionsDir, err)
 	}
 
-	sessions := make([]recoveredSession, 0, len(entries))
+	changed := make([]string, 0, len(entries))
 	unchanged := make([]string, 0)
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -137,10 +142,11 @@ func (o *Observer) loadSessionMetadata(
 			unchanged = append(unchanged, entry.Name())
 			continue
 		}
-		recovered, ok := o.loadRecoveredSession(ctx, entry.Name())
-		if ok {
-			sessions = append(sessions, recovered)
-		}
+		changed = append(changed, entry.Name())
+	}
+	sessions, err := o.loadRecoveredSessions(ctx, changed)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	slices.SortFunc(sessions, func(a, b recoveredSession) int {
@@ -148,6 +154,35 @@ func (o *Observer) loadSessionMetadata(
 	})
 
 	return sessions, unchanged, nil
+}
+
+// loadRecoveredSessions reads each session on its own: its metadata, its family lease, and the owner
+// recorded in its database. A session that cannot be read is logged and left out.
+func (o *Observer) loadRecoveredSessions(ctx context.Context, names []string) ([]recoveredSession, error) {
+	loaded := make([]*recoveredSession, len(names))
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(reconcileLoadWorkers)
+	for index, name := range names {
+		group.Go(func() error {
+			if err := groupCtx.Err(); err != nil {
+				return err
+			}
+			if recovered, ok := o.loadRecoveredSession(groupCtx, name); ok {
+				loaded[index] = &recovered
+			}
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, fmt.Errorf("observe: read session metadata: %w", err)
+	}
+	sessions := make([]recoveredSession, 0, len(names))
+	for _, recovered := range loaded {
+		if recovered != nil {
+			sessions = append(sessions, *recovered)
+		}
+	}
+	return sessions, nil
 }
 
 func (o *Observer) loadRecoveredSession(ctx context.Context, entryName string) (recoveredSession, bool) {

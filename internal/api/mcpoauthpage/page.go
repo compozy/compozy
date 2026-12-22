@@ -91,7 +91,7 @@ type view struct {
 	Script       template.JS
 }
 
-func newView(page Page) view {
+func newView(page Page, assets *pageAssets) view {
 	outcome := page.Outcome
 	connected := outcome == OutcomeConnected
 	server := page.Server
@@ -122,11 +122,11 @@ func newView(page Page) view {
 		ServerPoints: points(connected),
 		Mark:         markFor(outcome),
 		OpenURL:      openURL,
-		Symbol:       template.URL(symbolURI),   //nolint:gosec // Embedded asset, not user input.
-		Converge:     template.URL(convergeURI), //nolint:gosec // Embedded asset, not user input.
-		Horizon:      template.URL(horizonURI),  //nolint:gosec // Embedded asset, not user input.
-		CSS:          template.CSS(pageCSS),     //nolint:gosec // Embedded stylesheet, hashed in the CSP.
-		Script:       template.JS(pageScript),   //nolint:gosec // Embedded script, hashed in the CSP.
+		Symbol:       template.URL(assets.symbol),   //nolint:gosec // Embedded asset, not user input.
+		Converge:     template.URL(assets.converge), //nolint:gosec // Embedded asset, not user input.
+		Horizon:      template.URL(assets.horizon),  //nolint:gosec // Embedded asset, not user input.
+		CSS:          template.CSS(assets.css),      //nolint:gosec // Embedded stylesheet, hashed in the CSP.
+		Script:       template.JS(assets.script),    //nolint:gosec // Embedded script, hashed in the CSP.
 	}
 	if server != nil {
 		result.Monogram = monogram(server.Name)

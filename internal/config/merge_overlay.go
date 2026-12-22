@@ -4,44 +4,45 @@ type configOverlay struct {
 	UserScope struct {
 		WorkDir *string `toml:"work_dir"`
 	} `toml:"user_scope"`
-	ProviderUsage *providerUsageOverlay      `toml:"provider_usage"`
-	Vault         *VaultConfig               `toml:"vault"`
-	Subagents     subagentsOverlay           `toml:"subagents"`
-	Daemon        daemonOverlay              `toml:"daemon"`
-	HTTP          httpOverlay                `toml:"http"`
-	App           appOverlay                 `toml:"app"`
-	Shell         *shellOverlay              `toml:"shell"`
-	Desktop       *desktopOverlay            `toml:"desktop"`
-	Attention     attentionOverlay           `toml:"attention"`
-	WindowManager windowManagerOverlay       `toml:"window_manager"`
-	Browser       browserOverlay             `toml:"browser"`
-	Terminal      terminalOverlay            `toml:"terminal"`
-	CmdPalette    cmdPaletteOverlay          `toml:"cmd_palette"`
-	Defaults      defaultsOverlay            `toml:"defaults"`
-	Agents        agentsOverlay              `toml:"agents"`
-	Limits        limitsOverlay              `toml:"limits"`
-	Session       sessionOverlay             `toml:"session"`
-	Permissions   permissionsOverlay         `toml:"permissions"`
-	MCP           mcpOverlay                 `toml:"mcp"`
-	MCPServers    []mcpServerOverlay         `toml:"mcp_servers"`
-	Providers     map[string]providerOverlay `toml:"providers"`
-	ModelCatalog  modelCatalogOverlay        `toml:"model_catalog"`
-	Marketplace   *marketplaceRuntimeOverlay `toml:"marketplace"`
-	Client        clientOverlay              `toml:"client"`
-	Observability observabilityOverlay       `toml:"observability"`
-	Log           logOverlay                 `toml:"log"`
-	Redact        redactOverlay              `toml:"redact"`
-	Roles         rolesOverlay               `toml:"roles"`
-	Skills        skillsOverlay              `toml:"skills"`
-	Extensions    extensionsOverlay          `toml:"extensions"`
-	Tools         toolsOverlay               `toml:"tools"`
-	Automation    automationOverlay          `toml:"automation"`
-	Loops         loopsOverlay               `toml:"loops"`
-	Goals         goalsOverlay               `toml:"goals"`
-	Hooks         hooksOverlay               `toml:"hooks"`
-	Remote        remoteOverlay              `toml:"remote"`
-	Computers     computersOverlay           `toml:"computers"`
-	Worktrees     worktreesOverlay           `toml:"worktrees"`
+	ProviderUsage    *providerUsageOverlay      `toml:"provider_usage"`
+	ProviderAdapters *providerAdaptersOverlay   `toml:"provider_adapters"`
+	Vault            *VaultConfig               `toml:"vault"`
+	Subagents        subagentsOverlay           `toml:"subagents"`
+	Daemon           daemonOverlay              `toml:"daemon"`
+	HTTP             httpOverlay                `toml:"http"`
+	App              appOverlay                 `toml:"app"`
+	Shell            *shellOverlay              `toml:"shell"`
+	Desktop          *desktopOverlay            `toml:"desktop"`
+	Attention        attentionOverlay           `toml:"attention"`
+	WindowManager    windowManagerOverlay       `toml:"window_manager"`
+	Browser          browserOverlay             `toml:"browser"`
+	Terminal         terminalOverlay            `toml:"terminal"`
+	CmdPalette       cmdPaletteOverlay          `toml:"cmd_palette"`
+	Defaults         defaultsOverlay            `toml:"defaults"`
+	Agents           agentsOverlay              `toml:"agents"`
+	Limits           limitsOverlay              `toml:"limits"`
+	Session          sessionOverlay             `toml:"session"`
+	Permissions      permissionsOverlay         `toml:"permissions"`
+	MCP              mcpOverlay                 `toml:"mcp"`
+	MCPServers       []mcpServerOverlay         `toml:"mcp_servers"`
+	Providers        map[string]providerOverlay `toml:"providers"`
+	ModelCatalog     modelCatalogOverlay        `toml:"model_catalog"`
+	Marketplace      *marketplaceRuntimeOverlay `toml:"marketplace"`
+	Client           clientOverlay              `toml:"client"`
+	Observability    observabilityOverlay       `toml:"observability"`
+	Log              logOverlay                 `toml:"log"`
+	Redact           redactOverlay              `toml:"redact"`
+	Roles            rolesOverlay               `toml:"roles"`
+	Skills           skillsOverlay              `toml:"skills"`
+	Extensions       extensionsOverlay          `toml:"extensions"`
+	Tools            toolsOverlay               `toml:"tools"`
+	Automation       automationOverlay          `toml:"automation"`
+	Loops            loopsOverlay               `toml:"loops"`
+	Goals            goalsOverlay               `toml:"goals"`
+	Hooks            hooksOverlay               `toml:"hooks"`
+	Remote           remoteOverlay              `toml:"remote"`
+	Computers        computersOverlay           `toml:"computers"`
+	Worktrees        worktreesOverlay           `toml:"worktrees"`
 
 	legacyMaxActiveRunsPerWorkspace *int
 }
@@ -54,6 +55,9 @@ func (o *configOverlay) Apply(dst *Config) error {
 		if err := o.ProviderUsage.Apply(&dst.ProviderUsage); err != nil {
 			return err
 		}
+	}
+	if o.ProviderAdapters != nil {
+		o.ProviderAdapters.Apply(&dst.ProviderAdapters)
 	}
 	if o.Vault != nil {
 		dst.Vault = *o.Vault

@@ -106,6 +106,9 @@ func (g gitRepo) removeUnowned(ctx context.Context, owners *RefOwners) error {
 	} else if err != nil {
 		return err
 	}
+	if pinned, err := hasRefs(g.dir); err != nil || !pinned {
+		return err
+	}
 	data, err := g.run(ctx, "for-each-ref", "--format=%(objectname) %(refname)", sessionRefNamespace)
 	if err != nil {
 		return err

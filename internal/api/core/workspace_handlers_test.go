@@ -329,8 +329,10 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 			},
 		}
 		fixture.Handlers.Profiles = sessionProfileServiceStub{}
+		sessionReads := 0
 		fixture.Handlers.Sessions = &testutil.StubSessionManager{
 			ListForWorkspaceFn: func(_ context.Context, id string, _ store.ReadScope) ([]*session.Info, error) {
+				sessionReads++
 				if id != workspace.ID {
 					t.Fatalf("workspace id = %s", id)
 				}
@@ -354,9 +356,12 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 			{"Should scope sessions and keep default providers", "?profile=marketing", []string{"other-profile"}, false, false},
 			{"Should add profile providers on request", "?profile=marketing&include_profile_providers=true", []string{"other-profile"}, true, false},
 			{"Should omit unavailable profile providers", "?profile=marketing&include_profile_providers=true", []string{"other-profile"}, false, true},
+			{"Should keep sessions when asked for them", "?all_profiles=true&include_sessions=true", []string{"other-profile", "own"}, false, false},
+			{"Should skip the session read when sessions are declined", "?all_profiles=true&include_sessions=false", []string{}, false, false},
 		} {
 			t.Run(scope.name, func(t *testing.T) {
 				refuseProfileProviders = scope.refuse
+				sessionReads = 0
 				response := performRequest(
 					t,
 					fixture.Engine,
@@ -405,7 +410,16 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 				if !slices.Equal(ids, scope.want) {
 					t.Fatalf("session owners = %v, want %v", ids, scope.want)
 				}
+				if wantRead := len(scope.want) > 0; (sessionReads > 0) != wantRead {
+					t.Fatalf("session catalog reads = %d, want a read: %t", sessionReads, wantRead)
+				}
 			})
+		}
+
+		if refused := performRequest(
+			t, fixture.Engine, http.MethodGet, "/workspaces/"+workspace.ID+"?include_sessions=maybe", nil,
+		); refused.Code != http.StatusBadRequest {
+			t.Fatalf("invalid include_sessions status = %d, want %d", refused.Code, http.StatusBadRequest)
 		}
 
 		getResp := performRequest(t, fixture.Engine, http.MethodGet, "/workspaces/"+workspace.ID, nil)

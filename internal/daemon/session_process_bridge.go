@@ -30,10 +30,8 @@ func processOwner(info *session.Info) sessionprocess.Owner {
 		Name:              info.Name,
 		LeaderKernelToken: info.LeaderKernelToken,
 		Live:              info.State != session.StateStopped && info.ArchivedAt == nil,
+		Starting:          processOwnerStarting(info.State, info.RuntimeStatus),
 	}
-	o.Starting = info.State == session.StateStarting || info.RuntimeStatus == session.RuntimeStatusBinding ||
-		info.RuntimeStatus == session.RuntimeStatusRecovering ||
-		info.RuntimeStatus == session.RuntimeStatusReconfiguring
 	if info.Liveness != nil {
 		o.LeaderPID = info.Liveness.SubprocessPID
 		if info.Liveness.SubprocessStartedAt != nil {
@@ -45,6 +43,33 @@ func processOwner(info *session.Info) sessionprocess.Owner {
 	}
 	return o
 }
+
+func processOwnerStarting(state session.State, status session.RuntimeStatus) bool {
+	return state == session.StateStarting || status == session.RuntimeStatusBinding ||
+		status == session.RuntimeStatusRecovering || status == session.RuntimeStatusReconfiguring
+}
+
+// liveProcessOwnerReader reads owner fields without the read model clones that List and Status make.
+type liveProcessOwnerReader interface {
+	ProcessOwners(context.Context) ([]session.ProcessOwner, error)
+	LiveProcessOwner(string) (session.ProcessOwner, bool)
+}
+
+func liveProcessOwner(owner *session.ProcessOwner) sessionprocess.Owner {
+	return sessionprocess.Owner{
+		SessionID:         owner.ID,
+		WorkspaceID:       owner.WorkspaceID,
+		ProfileID:         owner.ProfileID,
+		Name:              owner.Name,
+		LeaderPID:         owner.LeaderPID,
+		LeaderStartedAt:   owner.LeaderStartedAt,
+		LeaderKernelToken: owner.LeaderKernelToken,
+		Live:              owner.State != session.StateStopped,
+		ToolBusy:          owner.ToolBusy,
+		Starting:          processOwnerStarting(owner.State, owner.RuntimeStatus),
+	}
+}
+
 func (b sessionProcessSource) ProcessActivity() (live bool, toolBusy bool) {
 	if activity, ok := b.state.sessions.(interface{ ProcessActivity() (bool, bool) }); ok {
 		return activity.ProcessActivity()
@@ -60,7 +85,18 @@ func (b sessionProcessSource) ProcessActivity() (live bool, toolBusy bool) {
 	return live, toolBusy
 }
 
-func (b sessionProcessSource) Owners(context.Context) ([]sessionprocess.Owner, error) {
+func (b sessionProcessSource) Owners(ctx context.Context) ([]sessionprocess.Owner, error) {
+	if reader, ok := b.state.sessions.(liveProcessOwnerReader); ok {
+		live, err := reader.ProcessOwners(ctx)
+		if err != nil {
+			return nil, err
+		}
+		owners := make([]sessionprocess.Owner, len(live))
+		for i := range live {
+			owners[i] = liveProcessOwner(&live[i])
+		}
+		return owners, nil
+	}
 	infos := b.state.sessions.List()
 	owners := make([]sessionprocess.Owner, 0, len(infos))
 	for _, info := range infos {
@@ -71,6 +107,11 @@ func (b sessionProcessSource) Owners(context.Context) ([]sessionprocess.Owner, e
 	return owners, nil
 }
 func (b sessionProcessSource) Owner(ctx context.Context, id string) (sessionprocess.Owner, bool, error) {
+	if reader, ok := b.state.sessions.(liveProcessOwnerReader); ok {
+		if live, found := reader.LiveProcessOwner(id); found {
+			return liveProcessOwner(&live), true, nil
+		}
+	}
 	info, err := storedSessionStatus(ctx, b.state.sessions, id)
 	if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
 		return sessionprocess.Owner{}, false, nil

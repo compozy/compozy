@@ -4,6 +4,8 @@
 // counts them; the "Disabled" status filter shows only them; the card switch PATCHes
 // `/api/settings/providers/{name}/enabled`, reverts with an inline error when the save fails, and is
 // locked on the default provider.
+// The adapter switch PATCHes `/api/settings/provider-adapters` with the revision it read and reverts
+// when the save fails.
 // Boundary IN: the route page, its page hook, the settings adapters over a stubbed `fetch`.
 // Boundary OUT: the router (only route matching).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -70,7 +72,7 @@ function json(body: unknown, status = 200): Response {
 
 /** A daemon whose provider list follows accepted PATCHes; `patchStatus` forces a failure. */
 function serve(providers: SettingsProviderEntry[], patchStatus = 200) {
-  const state = { providers: [...providers] };
+  const state = { providers: [...providers], autoUpdate: true };
   vi.mocked(globalThis.fetch).mockImplementation(async input => {
     const request = input as Request;
     const { pathname } = new URL(request.url);
@@ -84,6 +86,21 @@ function serve(providers: SettingsProviderEntry[], patchStatus = 200) {
       );
       const updated = state.providers.find(entry => entry.name === name);
       return json({ provider: updated, apply: APPLY });
+    }
+    if (pathname === "/api/settings/provider-adapters") {
+      if (request.method === "PATCH") {
+        if (patchStatus !== 200) return json({ error: "config write failed" }, patchStatus);
+        const { config } = (await request.clone().json()) as { config: { auto_update: boolean } };
+        state.autoUpdate = config.auto_update;
+        return json({ ...APPLY, section: "provider-adapters" });
+      }
+      return json({
+        section: "provider-adapters",
+        scope: "user",
+        available_scopes: ["user"],
+        config: { auto_update: state.autoUpdate },
+        revision: "rev-1",
+      });
     }
     if (pathname === "/api/settings/providers") return json({ providers: state.providers });
     if (pathname === "/api/settings/apply") return json({ entries: [] });
@@ -257,5 +274,41 @@ describe("ProvidersSettingsPage", () => {
     await user.hover(screen.getByTestId("settings-providers-enabled-claude-locked"));
     await waitFor(() => expect(screen.getAllByText(reason)).toHaveLength(2));
     expect(await patchRequests()).toEqual([]);
+  });
+
+  it("Should save the automatic adapter update choice with the revision it read", async () => {
+    const user = userEvent.setup();
+    renderPage([provider("claude", { isDefault: true })]);
+
+    const toggle = await screen.findByRole("switch", { name: "Update adapters automatically" });
+    await waitFor(() => expect(toggle).not.toHaveAttribute("data-disabled"));
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+
+    await waitFor(async () => expect(await patchRequests()).toHaveLength(1));
+    await waitFor(() => expect(toggle).not.toHaveAttribute("data-disabled"));
+    expect(toggle).not.toBeChecked();
+    expect(await patchRequests()).toEqual([
+      {
+        path: "/api/settings/provider-adapters",
+        body: { config: { auto_update: false }, expected_revision: "rev-1" },
+      },
+    ]);
+  });
+
+  it("Should keep the saved adapter update choice when the save fails", async () => {
+    const user = userEvent.setup();
+    renderPage([provider("claude", { isDefault: true })], 500);
+
+    const toggle = await screen.findByRole("switch", { name: "Update adapters automatically" });
+    await waitFor(() => expect(toggle).not.toHaveAttribute("data-disabled"));
+    await user.click(toggle);
+
+    expect(
+      await within(screen.getByTestId("settings-provider-adapters-auto-update-row")).findByText(
+        "config write failed"
+      )
+    ).toBeVisible();
+    expect(toggle).toBeChecked();
   });
 });

@@ -106,6 +106,9 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 	if overlay.ProviderUsage != nil {
 		return fmt.Errorf("workspace config %q: provider_usage settings are global-only", path)
 	}
+	if overlay.ProviderAdapters != nil {
+		return fmt.Errorf("workspace config %q: provider_adapters settings are global-only", path)
+	}
 	if overlay.Marketplace != nil {
 		return fmt.Errorf("workspace config %q: marketplace catalog settings are global-only", path)
 	}

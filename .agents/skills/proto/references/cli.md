@@ -29,11 +29,14 @@ proto <command> [positionals] [options] [--json] [--app <dir>] [--verbose]
 
 Local authoring, human review in the gallery and static builds are Free. Local `comments *`,
 `screenshot`, `evidence`, the four References agent commands and all local MCP calls require Pro access.
-The same applies to `proto audit run`, `proto audit except`, `proto audit review submit`, `proto audit review run` and `proto rules propose`.
+The same applies to `proto audit except`, `proto audit review submit`, `proto audit review run` and `proto rules propose`.
 Proto Cloud checks each operation online before it runs. An Editor seat in a Pro
 workspace covers unlimited operations. Without a seat, the account has a one-time allowance of 100 free
 operations that never resets. Proto validates audit reports locally before the access check.
 If Proto Cloud cannot confirm access, Proto stops the operation. Starting `proto mcp` uses no operations.
+
+The Free CLI commands `proto design sync`, `proto audit run`, `proto audit show` and `proto audit review <slug>` work offline.
+They use no agent allowance. The local MCP tools for these commands require online access.
 
 Interactive `proto dev`, `proto start`, `proto init` and `proto mcp` startup need a free
 account. Sign in with `proto login` using Google, GitHub or an email link. A stored login lets
@@ -212,6 +215,60 @@ Process lifecycle:
 The seat may belong to another Pro workspace. If only the agent status read fails, the field
 is `null` and the rest of the response still describes the signed-in account.
 
+## Design tokens
+
+Run `proto design sync` to compile `DESIGN.md` into `proto/design.lock.json`.
+Proto checks the app directory first, then the repository root.
+Use `audit.design.path` in `proto.config.ts` for a different source relative to the app.
+Set `audit.design` to `false` to ignore the source and lock.
+
+Proto reads three source formats. The JSON field `mode` identifies the format.
+
+- `frontmatter`: YAML front matter with `version: 1` at its root, and `colors`, `canvas`, `pairs`, `typography`, `rounded`, `spacing`, `motion` and `voice`.
+- `markdown`: no front matter. Proto reads hex, `oklch` and `rgb` colors, font families, radii, spacing and voice lists from tables, sections and CSS fences.
+  Dark values come from a `Dark` column, a `.dark` block or a dark media query. Proto skips other color forms such as `hsl()`, and the colors that depend on them.
+- `prose-only`: no tokens. Proto keeps the prose for review and skips the token checks.
+
+Without `version: 1`, Proto ignores the front matter, reads the Markdown body and warns with `design_front_matter_ignored`.
+
+```yaml
+---
+version: 1
+colors:
+  bg-canvas: { light: "#fbf9f5", dark: "#1c1917" }
+  text-primary: { light: "#1c1917", dark: "#fbf9f5" }
+canvas: bg-canvas
+pairs:
+  - { text: text-primary, background: bg-canvas, large: false }
+typography:
+  families: ["Figtree"]
+rounded: [4, 8, 12]
+spacing: { base: 4 }
+motion: { maxDurationMs: 300 }
+voice: { not: ["Lorem ipsum"] }
+---
+```
+
+Put hex colors in quotes. YAML reads an unquoted `#` as a comment. Front matter rejects unsupported color forms.
+
+Use `proto design sync --check --json` to check the lock without writing it.
+A missing or stale lock gives exit 1 in this mode. Other warnings allow exit 0.
+Inspect `lintIssues` for the code, path, severity and message. Correct design errors before you sync again.
+The sync command exits 1 for `design_file_not_found`, `design_invalid_token_value` and `design_broken_ref`.
+Use `proto_design_sync` with `check: true` for the same check over local MCP.
+Commit `proto/design.lock.json` with `DESIGN.md`. Only a successful sync writes the lock.
+
+`proto check` reports the design diagnostics in this table. Audits read the current source, even when the lock is stale.
+
+| Code                          | Result  | Action                                                               |
+| ----------------------------- | ------- | -------------------------------------------------------------------- |
+| `design_broken_ref`           | problem | Correct the missing token reference or the reference cycle.          |
+| `design_invalid_token_value`  | problem | Correct the token value, the source syntax or `audit.design.path`.   |
+| `design_contrast_low`         | warning | Increase the contrast of the declared pair. Use 4.5 normal, 3 large. |
+| `design_front_matter_ignored` | warning | Add `version: 1` to use the front matter for design tokens.          |
+| `design_orphaned_token`       | warning | Use the color in `canvas`, a pair or another color, or remove it.    |
+| `design_lock_stale`           | warning | Run `proto design sync`.                                             |
+
 ## Prototype audits
 
 Install the Playwright peer and Chromium in the app. Use `proto audit run <slug> --json` for one prototype.
@@ -226,7 +283,50 @@ Without a slug, `proto audit run` checks missing and stale records. Use `--all` 
 
 `proto check` warns about a stale record with `audit_stale`. Repeat the full audit to refresh it.
 `audit_review_pending` identifies a current packet that needs a report. Neither warning changes the exit code.
-The local MCP tools are `proto_audit_run`, `proto_audit_show`, `proto_audit_except` and `proto_audit_review_submit`.
+The local MCP tools include `proto_audit_run`, `proto_audit_show` and `proto_audit_except`.
+
+### Deterministic checks
+
+Layer 1 measures each render in Chromium. It needs no network access and no account.
+Each check belongs to one preset in `audit.presets`. Set a preset to `false` to turn off its checks.
+
+| Preset       | Domain                                                              |
+| ------------ | ------------------------------------------------------------------- |
+| `layout`     | Clipped text, overlap, horizontal overflow and page layout          |
+| `a11y`       | Contrast, control names, focus rings, keyboard access, target sizes |
+| `typography` | Font families, line height, labels and visible copy                 |
+| `tokens`     | `DESIGN.md` palette, radii, spacing and theme parity                |
+| `motion`     | Transitions, layout animation and hover layout shift                |
+| `runtime`    | Failed assets and console errors                                    |
+| `antiSlop`   | Decorative patterns for review. These checks report `info` only     |
+
+Set `audit.checks` to change the level of one check. Use `fail`, `warn`, `info` or `off`.
+A disabled preset ignores the overrides of its checks. `audit.design.colorTolerance` sets the OKLab tolerance for palette drift.
+
+Proto measures reduced motion first. Then it forces CSS `:focus-visible` and `:hover` states.
+`audit.capture.maxInteractiveSample` limits the controls per render. The default is 60.
+A failed probe adds `probe_incomplete` and prevents publication of the record.
+Use `--no-cdp` to skip these probes for one run. Proto returns a partial result and keeps the saved record and packet.
+Set `audit.capture.cdpStates: false` to skip the probes for the project.
+
+### Visual audit
+
+Layer 2 is a Pro visual evaluation. It needs an Owner, Admin or Editor seat in a Pro workspace.
+Each billed seat adds 2,000 calls per month to the workspace quota. Each uncached batch uses one call.
+This quota is separate from the agent allowance.
+
+Proto checks the allowance before it reads the visual cache or sends images.
+Without access or quota, the audit continues locally. Read the reason in `audits[].visual.skipReason`.
+
+- Use `--no-visual` for zero cloud requests and zero visual cache reads.
+- In CI, Proto skips visual checks with `ci_default`. Use `--visual` or set `audit.visual.runInCi: true` to request them.
+- Set `audit.visual.enabled: false` to turn off visual checks, also with `--visual`.
+- Read `audits[].visual.shots` for the verdicts and `audits[].review.suggestions` for flagged checks.
+- Visual suggestions never change the `--strict` exit code. A low craft score only raises the review priority.
+
+Mark private content with `data-proto-redact` before an audit. Also mark each canvas, image or text that a script fills from private content. Proto masks password and sensitive autocomplete fields.
+Proto discards a tile when it cannot verify the mask. The reason is `redaction_uncertain`.
+Above 1.5 viewport heights, Proto captures up to three tiles per cell. Set `audit.capture.fullPage: "viewport"` for one tile.
 
 ## Project rules
 
@@ -245,18 +345,67 @@ For example, save this proposal as `names.json` in the app root. Replace the sou
 ```
 
 Use a unique lowercase slug of at most 64 characters for `id`. Set `title` to 1–120 characters.
-Use prototype slug patterns in `scope.prototypes`. An optional `reference` names a `prototype` and a `state`.
+Use prototype slug patterns in `scope.prototypes`. An optional `reference` names a `prototype` and a `state`. Both fields are required.
 Include only the fields for the selected kind.
 
 - `text-fits` requires `textFits.source`. Clipping in that file fails the audit. Neither a baseline nor an exception can waive the finding.
 - `container` requires `container.child` and `container.parent` file paths. Set `container.min` to 2–20 children. The default is 3.
 - `guidance` requires `guidance.text` of 1–500 characters. The rule supplies review instructions without an automatic finding.
+- `decision` asks the visual evaluator one question. It requires `decision.mode` and `decision.instructions` of 10–500 characters.
 
 Use app-relative source paths. Proto checks the default state of each prototype in scope for measurable rules.
 Proto writes `proto/rules/<id>.json` with the status `proposed`. Omit `status`, `origin`, `proposedBy` and `impact` from the proposal.
 Only a person can approve or reject a proposal or retire an active rule in the gallery.
 
-The local MCP tools accept `proto_rules_list` with `{}` and `proto_rules_propose` with required `file` and optional `from`.
+### Decision rules
+
+This `choice` decision flags shots where helper text belongs in a tooltip.
+
+```json
+{
+  "id": "helptip-opportunity",
+  "title": "Move verbose helper paragraphs into HelpTip",
+  "scope": { "prototypes": ["*"] },
+  "kind": "decision",
+  "decision": {
+    "mode": "choice",
+    "instructions": "Evaluate explanatory subtitles and helper text visible on the main surface.",
+    "criteria": {
+      "concise": "Visible text is crisp and earns its space on the main surface",
+      "helptip_opportunity": "Explanatory prose adds clutter and belongs in a HelpTip tooltip",
+      "not_applicable": "Minimal text screen"
+    },
+    "flagWhen": ["helptip_opportunity"],
+    "minConfidence": 0.72
+  }
+}
+```
+
+| Mode     | Required fields                                      | Flag                                                     |
+| -------- | ---------------------------------------------------- | -------------------------------------------------------- |
+| `noul`   | `instructions`                                       | `flagWhen` is `"true"` (default) or `"false"`            |
+| `choice` | `criteria` with 2–10 keys and unique labels          | `flagWhen` lists criteria keys. `unsureWhen` is optional |
+| `score`  | `criteria` as 2–10 unique labels, lowest score first | `flagBelow` is greater than 0 and at most the last index |
+
+- Set `minConfidence` from 0.50 to 0.99. It replaces `audit.visual.minConfidence` for this rule.
+- Set `pair` to `light-dark` to compare matching light and dark tiles.
+- Set `pair` to `reference` to compare a reference screen. Then add a top-level `reference` with `prototype` and `state`.
+  A reference without a state causes `invalid_rule`.
+
+With an eligible Pro seat, the proposal runs a dry-run on new redacted captures. Each uncached batch uses one visual call.
+The `impact` adds `flaggedShots` and `evaluatedShots`. Proto omits `impact` when it cannot evaluate the draft.
+Without Pro access, Proto saves the proposal without `impact`.
+
+### Proposals over local MCP
+
+`proto_rules_list` takes `{}`. `proto_rules_propose` takes one of two forms:
+
+- `{ "file": "<path>", "from": "<comment-id>" }`. The `file` path is relative to the app root. `from` is optional.
+- `{ "proposal": { ... } }`. The proposal object uses the same fields as the JSON file.
+
+Both forms use the same validation and return the same `rule` or error as the CLI.
+A call with both `file` and `proposal`, or with `proposal` and `from`, returns `invalid_input`.
+An inline proposal cannot set `origin` or `originPrototype`. Proto returns `invalid_rule`.
 Each call uses one agent operation. The CLI proposal also uses one operation. Invalid requests consume no operations.
 
 | Code                    | Action                                                                     |
@@ -269,11 +418,30 @@ Each call uses one agent operation. The CLI proposal also uses one operation. In
 
 ## Audit review
 
-1. Run `proto audit run <slug> --json`. A complete full audit writes a local packet unless `audit.review` is `false`.
-2. If the result includes a `review` object, read its `file` and each PNG in `shots`.
-   Check the resolved comments and known findings.
+Packet inspection never starts an agent or submits a report.
+If you get `audit_review_disabled`, check the `audit.review` setting in `proto.config.ts`.
+The local MCP tool `proto_audit_review` takes exactly one selector, `slug` or `prototype`.
+Use `prototype` for the names `run` and `submit`. Each call needs online authorization, even for a cached packet.
+
+1. Run `proto audit review <slug> --json` to inspect or generate a local packet.
+   Use `proto audit review --prototype run` or `proto audit review --prototype submit` for those literal names.
+2. Inspect each PNG in `shots`. Check the resolved comments and known findings.
 3. Write a JSON report. Copy the packet's `id` to `packet` and copy its `revision`.
 4. Run `proto audit review submit <packet> --file <path> --json`. The MCP tool `proto_audit_review_submit` takes `packet` and the `report` object.
+
+The CLI inspection works offline. It selects one of these paths:
+
+- A current record and a current packet: Proto returns the cached packet.
+- A current record without a packet: Proto captures new redacted shots and links a new packet. The findings, visual results and decisions stay the same.
+- A missing or stale record: Proto runs a full local audit. The new record has `visual.skipReason: "offline_review"`.
+
+The packet has `version: 2`. Each entry in `shots` has its `index`, `tile`, `offsetY`, `cell`, `priority` and element map.
+The `file` of each shot is an absolute PNG path. Proto writes `packet.json` in the same directory.
+`highPriorityShots` lists the shot indices to inspect first. `visualSummary` is `null` without visual results.
+`guidance` lists the unresolved rules for this prototype.
+
+If redaction discards all tiles, the audit result has `review.captureIssue: "no_safe_captures"`.
+Mark the private content again or remove it. Then repeat the full audit. The guidance stays unresolved.
 
 ```json
 {
@@ -297,25 +465,75 @@ Use `hierarchy`, `composition`, `kit-use`, `consistency` or `content` for the ca
 Use the example verdict only if the packet includes the `totals` rule and shot 0 contains `e1`.
 Return one verdict for each rule you judge in the packet's `guidance` array. Use `[]` if you judge none.
 A `pass` counts toward rule usage. A `fail` or `unsure` requires a shot index and an element ID and creates a suggestion.
+The only exception is a targetless `unsure` in a version 2 report, described below.
 You can add a `note` of 1–300 characters. Unknown or duplicate rule IDs cause `review_report_invalid`.
 Each valid report replaces the previous report for its packet. Only a person can confirm or dismiss suggestions in the gallery.
-Suggestions and the `audit_review_pending` warning do not change the strict result. If the packet expires, run the full audit again.
+Suggestions and the `audit_review_pending` warning do not change the strict result. If the packet expires, request a new packet.
+
+The report above is version 1. A version 2 report adds `"version": 2` and uses the same fields.
+Use version 2 when a rule in the packet's `missingEvidence` has no shot or element.
+For that rule, return `unsure` with `"shot": null` and `"element": null`. Proto records the usage and creates no suggestion.
+
+```json
+{
+  "version": 2,
+  "packet": "rp_7a2c91e04b12",
+  "revision": "b1dd0dd9-c36b-4940-b112-bcf6c37910e8",
+  "critique": [],
+  "guidance": [
+    { "ruleId": "helptip-opportunity", "verdict": "unsure", "shot": null, "element": null }
+  ]
+}
+```
+
+Version 1, available evidence, `fail` verdicts and critiques reject null targets with `review_report_invalid`.
 
 ## Connected agent
 
 A person manages providers with the Free CLI commands below. Append `--json` before the `--` separator for structured output.
-Proto stores personal settings in `~/.config/protohq/agent.json`.
+Proto stores the connected provider and custom commands in `~/.config/protohq/agent.json`.
 
-- `proto agent list` checks the PATH for providers. It starts no agent.
-- `proto agent check [id]` starts the provider for a handshake without a prompt. Inspect `status` and `fix`.
+- `proto agent list` shows the installation status and saved choice of each provider. It starts no agent.
+- `proto agent check [id]` checks the provider and stores the list. Inspect `status`, `fix`, `choice`, `models` and `failure`.
 - `proto agent use <id>` selects the provider. `proto agent use --none` clears the selection.
 - `proto agent add <id> [--name <text>] -- <command> [args...]` registers a custom ACP provider without a restricted mode.
-- `proto agent remove <id>` removes a custom provider.
+- `proto agent remove <id>` removes a custom provider, its choice and its list.
 
-Only a person starts `proto audit review run <slug> [--agent <id>] [--ask]`. No MCP tool starts an agent.
+Use `proto agent models [id] [--refresh]` to inspect the models, efforts and speeds of the provider.
+Without an ID, Proto uses the connected agent. A check starts the agent without a prompt.
+It reads the options of each model and restores the initial settings. The check limit is 60 seconds.
+Proto reads the stored list unless the list is missing or you specify `--refresh`.
+
+The table marks the saved model with `✓`. A dash means the model has no such option.
+A question mark means Proto could not determine the values. The list contains at most 500 models.
+The list becomes stale after 24 hours, a failed check or a run that finds an unavailable value.
+A failed check keeps the previous list and adds an error. With no previous list, `proto agent models` returns the check error.
+
+- Save a choice with `proto agent use <id> --model <value> --effort <value> --speed <value>`.
+- Omit a flag to keep that setting. A model change clears incompatible settings.
+- Use `--default-effort` or `--default-speed` to clear one setting.
+- Use `--default-model` to clear all three settings. You can then specify an effort or speed in the same command.
+- Use `--effort default` or `--speed default` for the model default. The model value `default` selects that exact agent value.
+- Use `--model`, `--effort` or `--speed` on `proto audit review run` to change only that run.
+
+Proto checks new values before it saves them. A failed check or an unavailable value leaves the choice and selection unchanged.
+Proto stores choices in `~/.config/protohq/agent-models.json` and lists in `~/.config/protohq/agent-catalog.json`.
+The lists contain a digest of the command and arguments. They omit the command and arguments.
+These files apply to all projects. Earlier versions ignore them.
+
+The JSON from `proto agent models` includes `provider`, `choice`, `supported`, `current`, `currentEffort`, `currentSpeed`, `total`, `models`, `checkedAt`, `stale` and `error`.
+A null `efforts` or `speeds` list means unknown. An empty array means the option is absent.
+The run records the requested `choice` and the confirmed `model`, `effort` and `speed`.
+On a model error, inspect `failure`, `failedOption` and `failedModel`. Proto sends no prompt on this failure.
+The accepted report stores the confirmed values in `record.review.by`. A manual submission omits them.
+
+Only a person starts `proto audit review run <slug> [--agent <id>] [--ask] [--all-shots]`. No MCP tool starts an agent.
 `--agent` selects a provider for one run. With `--ask`, an interactive terminal can request permission for one action.
 Without an interactive prompt, Proto denies requests that need a decision.
-The report costs one agent operation. A full audit to replace a missing or stale packet costs one more.
+Proto attaches the shots in `highPriorityShots`, or all shots when that list is empty. `--all-shots` attaches every shot.
+The agent report uses the original packet indices.
+If redaction discarded all tiles, the result is `{"run":null,"reason":"no_safe_captures","suggestions":[]}`. Proto starts no agent.
+A connected review costs one agent operation, even if Proto must repeat the local audit.
 Use `--json` to read `run` and `suggestions`. See [error codes](errors.md) for failures.
 
 ## Review changes
@@ -508,18 +726,25 @@ long before retrying. The CLI issues one check per operation. For `proto login -
 `proto mcp` (needs `@modelcontextprotocol/sdk`) serves the app selected at startup over stdio. Use
 `--app` in the server command. Stdout belongs to the protocol.
 
-- Tool names (generated from the catalog): `proto_list`, `proto_audit_run`, `proto_audit_show`, `proto_audit_except`, `proto_audit_review_submit`, `proto_rules_list`, `proto_rules_propose`, `proto_stories_list`, `proto_stories_run`, `proto_stories_url`, `proto_check`, `proto_url`, `proto_flow_list`, `proto_flow_show`, `proto_flow_coverage`, `proto_new`, `proto_flow_new`, `proto_refs_push`, `proto_refs_answers`, `proto_refs_list`, `proto_refs_show`, `proto_comments_round_create`, `proto_comments_round_show`, `proto_comments_round_list`, `proto_comments_list`, `proto_comments_show`, `proto_comments_add`, `proto_comments_reply`, `proto_comments_resolve`, `proto_comments_reopen`, `proto_comments_attach`, `proto_comments_detach`, `proto_comments_edit`, `proto_comments_attachments`, `proto_comments_delete`, `proto_review_status`, `proto_screenshot`, `proto_evidence`.
+- Tool names (generated from the catalog): `proto_list`, `proto_design_sync`, `proto_audit_run`, `proto_audit_show`, `proto_audit_except`, `proto_audit_review_submit`, `proto_audit_review`, `proto_rules_list`, `proto_rules_propose`, `proto_stories_list`, `proto_stories_run`, `proto_stories_url`, `proto_check`, `proto_url`, `proto_flow_list`, `proto_flow_show`, `proto_flow_coverage`, `proto_new`, `proto_flow_new`, `proto_refs_push`, `proto_refs_answers`, `proto_refs_list`, `proto_refs_show`, `proto_comments_round_create`, `proto_comments_round_show`, `proto_comments_round_list`, `proto_comments_list`, `proto_comments_show`, `proto_comments_add`, `proto_comments_reply`, `proto_comments_resolve`, `proto_comments_reopen`, `proto_comments_attach`, `proto_comments_detach`, `proto_comments_edit`, `proto_comments_attachments`, `proto_comments_delete`, `proto_review_status`, `proto_screenshot`, `proto_evidence`.
 - Inputs use the CLI flag names as fields, and positionals keep their catalog names: `slug`
   (also the flow id of `flow new`), `id` (a comment id, or the flow id of `flow show`), `key`,
   `file` and `attachment`. For example, `{ "id": "login-form-7", "note": "Fixed." }`. Store tools
   accept `"remote": true`.
 - `proto_list` accepts `stage` with the same values as `--stage`. Invalid tool arguments return
   `invalid_input` before the access check.
+- The audit tools use their own inputs. `proto_design_sync` takes `check`.
+  `proto_audit_run` takes `slug`, `state`, `role`, `width`, `theme`, `all`, `stale`, `strict`, `jobs`, `visual`, `noVisual` and `noCdp`.
+  `proto_audit_review` takes exactly one of `slug` or `prototype`. A missing or mixed selector returns `invalid_input`.
+  `proto_rules_propose` takes `file` with optional `from`, or one inline `proposal` object.
+- Each audit tool returns the same JSON as the CLI. Proto checks agent access before it reads a packet, also for a cached packet.
+  These tools never start an agent, and the remote MCP server does not expose them.
 - Results are the same JSON as `--json`. Errors come back as `isError` with the same `error`
   body. The last text item can be an allowance notice prefixed with `[Proto]`. Relay that
   notice once per stage (first use, low, used up). On the CLI, notices go to stderr.
 - Not exposed: `init`, `dev`, `start`, `stop`, `status`, `build`, `mcp`, `migrate`,
-  `refs import`, `review approve`, `review reopen`, `review unlock` and cloud management commands.
+  `refs import`, `review approve`, `review reopen`, `review unlock`, `audit review run`, the `agent`
+  commands and cloud management commands.
   `proto_comments_attachments` always writes to
   `.tmp/proto/<id>/`.
 

@@ -136,6 +136,8 @@ export interface SessionLiveTailContext {
   historyReset: SessionTransportHistoryReset | null;
   /** When the last frame applied. */
   lastLiveAt: number | null;
+  /** When the current live stretch began; the frames after it move only `lastLiveAt`. */
+  liveEdgeAt: number | null;
   lastTranscriptError: unknown | null;
   overflowed: boolean;
   pendingFrames: readonly SessionLiveTailFrame[];

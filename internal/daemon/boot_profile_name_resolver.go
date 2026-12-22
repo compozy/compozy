@@ -26,6 +26,13 @@ func (c bootProfileCatalog) List(ctx context.Context) ([]profilepkg.WithCounts, 
 	return c.state.profiles.List(ctx)
 }
 
+func (c bootProfileCatalog) ListIdentities(ctx context.Context) ([]profilepkg.Profile, error) {
+	if c.state == nil || c.state.profiles == nil {
+		return nil, nil
+	}
+	return c.state.profiles.ListIdentities(ctx)
+}
+
 func (r bootProfileNameResolver) ProfileName(ctx context.Context, profileID string) (string, error) {
 	if r.state == nil || r.state.profiles == nil {
 		return "", errors.New("daemon: profile manager is not booted")

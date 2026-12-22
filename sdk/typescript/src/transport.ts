@@ -76,7 +76,9 @@ export class StdioTransport implements TransportLike {
   private readonly pending = new Map<string, PendingCall>();
   private readonly inbound = new Map<string, AbortController>();
   private readonly errorListeners = new Set<(error: Error) => void>();
-  private readBuffer = Buffer.alloc(0);
+  // Chunks of the current unterminated line. They join once, when the newline arrives.
+  private readChunks: Buffer[] = [];
+  private readLength = 0;
   private nextID = 0;
   private started = false;
   private closed = false;
@@ -198,23 +200,30 @@ export class StdioTransport implements TransportLike {
       return;
     }
 
-    this.readBuffer = Buffer.concat([this.readBuffer, chunk]);
-    if (this.readBuffer.length > this.maxMessageBytes + 1) {
+    if (this.readLength + chunk.length > this.maxMessageBytes + 1) {
       this.fail(new Error(`message exceeds ${this.maxMessageBytes} bytes`));
       return;
     }
 
+    let rest = chunk;
     while (true) {
-      const newlineIndex = this.readBuffer.indexOf(0x0a);
+      const newlineIndex = rest.indexOf(0x0a);
       if (newlineIndex === -1) {
-        if (this.readBuffer.length > this.maxMessageBytes) {
+        if (rest.length > 0) {
+          this.readChunks.push(rest);
+          this.readLength += rest.length;
+        }
+        if (this.readLength > this.maxMessageBytes) {
           this.fail(new Error(`message exceeds ${this.maxMessageBytes} bytes`));
         }
         return;
       }
 
-      const line = this.readBuffer.subarray(0, newlineIndex);
-      this.readBuffer = this.readBuffer.subarray(newlineIndex + 1);
+      const tail = rest.subarray(0, newlineIndex);
+      rest = rest.subarray(newlineIndex + 1);
+      const line = this.readChunks.length === 0 ? tail : Buffer.concat([...this.readChunks, tail]);
+      this.readChunks = [];
+      this.readLength = 0;
 
       const trimmed = line.toString("utf8").trim();
       if (trimmed.length === 0) {

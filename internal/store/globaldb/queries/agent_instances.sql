@@ -133,6 +133,17 @@ COALESCE((SELECT i.id FROM ancestry a JOIN agent_instances i ON i.id=a.instance_
 COALESCE((SELECT MAX(i.depth) FROM ancestry a JOIN agent_instances i ON i.id=a.instance_id),0) AS instance_depth
 FROM sessions s WHERE s.id=sqlc.arg(session_id);
 
+-- name: GetOriginatingInstanceID :one
+-- The caller row also carries the permission policy, which can be large. Reads that need only the
+-- owning instance use this query.
+WITH RECURSIVE ancestry(id, parent_session_id, instance_id) AS (
+SELECT id, parent_session_id, instance_id FROM sessions WHERE id=sqlc.arg(session_id)
+UNION
+SELECT s.id, s.parent_session_id, s.instance_id FROM sessions s JOIN ancestry a ON s.id=a.parent_session_id
+)
+SELECT CAST(COALESCE((SELECT i.id FROM ancestry a JOIN agent_instances i ON i.id=a.instance_id LIMIT 1),'') AS TEXT) AS instance_id
+FROM sessions s WHERE s.id=sqlc.arg(session_id);
+
 -- name: GetInstanceMainAttempt :one
 SELECT id FROM sessions WHERE instance_id = ? AND archived_at IS NULL
 ORDER BY created_at DESC, id DESC LIMIT 1;

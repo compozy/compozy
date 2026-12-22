@@ -243,8 +243,10 @@ type LiveProviderSource struct {
 	refreshTTL      time.Duration
 	workingDir      string
 
+	// providerMu guards the provider config and the discoveries it produced.
 	providerMu sync.RWMutex
 	provider   compozyconfig.ProviderConfig
+	shared     map[sharedDiscoveryKey]sharedLiveDiscovery
 }
 
 var _ Source = (*LiveProviderSource)(nil)
@@ -304,6 +306,9 @@ func (s *LiveProviderSource) ReplaceProvider(provider compozyconfig.ProviderConf
 	defer s.providerMu.Unlock()
 	changed := s.discoveryConfigChanged(s.provider, next)
 	s.provider = next
+	if changed {
+		s.shared = nil
+	}
 	return changed
 }
 
@@ -376,6 +381,14 @@ func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (
 	if requested := strings.TrimSpace(opts.ProviderID); requested != "" && requested != s.providerID {
 		return nil, nil
 	}
+	now := defaultNow(opts.Now)
+	rows, err := s.discover(ctx, opts.ExecutionContext.CommandFingerprint, now)
+	s.recordDiscovery(opts.ExecutionContext, now, rows, err)
+	return rows, err
+}
+
+// discover starts one external probe with the configured provider invocation.
+func (s *LiveProviderSource) discover(ctx context.Context, fingerprint string, now time.Time) ([]ModelRow, error) {
 	provider := s.providerSnapshot()
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
@@ -392,7 +405,6 @@ func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	now := defaultNow(opts.Now)
 	switch target.kind {
 	case liveDiscoveryHTTP:
 		rows, err := s.listHTTP(runCtx, target.endpoint, env, timeout, now)
@@ -406,7 +418,7 @@ func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (
 				runCtx,
 				provider,
 				env,
-				opts.ExecutionContext.CommandFingerprint,
+				fingerprint,
 				timeout,
 				now,
 			)

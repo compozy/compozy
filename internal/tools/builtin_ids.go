@@ -397,6 +397,12 @@ const (
 )
 
 const (
+	ToolIDProviderAdapterStatus ToolID    = "compozy__provider_adapter_status"
+	ToolIDProviderAdapterManage ToolID    = "compozy__provider_adapter_manage"
+	ToolsetIDProviderAdapters   ToolsetID = "compozy__provider_adapters"
+)
+
+const (
 	ToolIDAgentMemoryAdd     ToolID = "compozy__agent_memory_add"
 	ToolIDAgentMemoryReplace ToolID = "compozy__agent_memory_replace"
 	ToolIDAgentMemoryRemove  ToolID = "compozy__agent_memory_remove"

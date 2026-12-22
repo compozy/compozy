@@ -342,7 +342,8 @@ func (g *SessionRepo) listPendingInteractions(
 	const query = `WITH RECURSIVE selected_sessions(id) AS (
  SELECT id FROM sessions WHERE id = ?
  UNION
- SELECT child.id FROM sessions child JOIN selected_sessions parent ON child.parent_session_id = parent.id
+ SELECT child.id FROM selected_sessions parent
+ CROSS JOIN sessions child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
  WHERE ? AND child.workspace_id = (SELECT workspace_id FROM sessions WHERE id = ?)
  AND child.profile_id = (SELECT profile_id FROM sessions WHERE id = ?)
 )

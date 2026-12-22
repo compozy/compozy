@@ -44,6 +44,10 @@ CREATE UNIQUE INDEX idx_worktrees_live_path
 		ON worktrees(path)
 		WHERE state IN ('pending', 'ready', 'removing');
 
+CREATE INDEX idx_worktrees_owned_path
+		ON worktrees(path)
+		WHERE state NOT IN ('removed', 'dismissed');
+
 CREATE TABLE worktree_status (
 		worktree_id TEXT PRIMARY KEY REFERENCES worktrees(id) ON DELETE CASCADE,
 		branch TEXT,

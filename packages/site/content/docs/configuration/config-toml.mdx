@@ -72,6 +72,7 @@ Before the first upgrade from global schema 255 to 256, [back up the complete ho
 | `[[mcp_servers]]`                                            | Top-level MCP servers passed to agents.                                                | empty list                                                                                            |
 | `[providers.<name>]`                                         | Built-in provider override or custom provider definition.                              | empty map plus built-ins                                                                              |
 | `[model_catalog.sources.models_dev]`                         | `models.dev` enrichment source (cross-provider).                                       | enabled, `https://models.dev/api.json`, 24 h TTL, 10 s timeout                                        |
+| `[provider_adapters]`                                        | Automatic updates of the ACP adapters that CompozyOS installs for built-in providers.  | enabled                                                                                               |
 | `[provider_usage]`                                           | Experimental provider usage cadence, per-provider opt-out, and Keychain consent.       | enabled, `5m` refresh, all supported providers, no Keychain access                                    |
 | `[marketplace.catalog]`                                      | Curated marketplace feed location and fetch timing.                                    | CompozyOS `main` catalog, 1 h TTL, 10 s timeout                                                       |
 | `[[marketplace.plugin_sources]]`                             | Plugin marketplace registrations and preset choices.                                   | Preset defaults; custom registrations enabled by default                                              |
@@ -547,6 +548,10 @@ enabled = true
 endpoint = "https://models.dev/api.json"
 ttl = "24h"
 timeout = "10s"
+
+[provider_adapters]
+# Update the ACP adapters of built-in providers in the background.
+auto_update = true
 
 [provider_usage]
 # Experimental. Topbar usage meter and daemon-owned usage collection.
@@ -2215,6 +2220,27 @@ Discovery refresh is serialized per `provider_id` before any subprocess or provi
 concurrent refresh requests for the same provider coalesce behind the in-flight refresh.
 Cursor's discovery command defaults to `cursor-agent models`; its session launch command remains
 `cursor-agent acp`. A configured discovery command must emit the same model-list format.
+
+## `[provider_adapters]`
+
+CompozyOS installs and updates the ACP adapter of some built-in providers. See
+[Managed adapters](/docs/agents/providers#managed-adapters). The section is user/machine config only.
+A workspace `config.toml` that sets it fails to load with `provider_adapters settings are global-only`.
+A change applies live.
+
+| Field         | Type    | Default | Validation        | Description                                                                                                                                                                                                                                             |
+| ------------- | ------- | ------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto_update` | boolean | `true`  | `true` or `false` | Installs eligible adapter releases in the background. `false` stops updates and the first background install. The daemon still checks, reports available updates, and repairs an installed version. The first session start still installs the adapter. |
+
+```bash
+compozy config set provider_adapters.auto_update false
+```
+
+A CompozyOS release from before this section refuses to load a `config.toml` that contains it. To go
+back to such a release, restore a complete backup from before the upgrade, because the older release
+also refuses the upgraded database. If you keep the current `config.toml` with that backup, first
+delete the complete `[provider_adapters]` section, with its header. If you never changed this
+setting, the section is not in your file.
 
 ## `[provider_usage]`
 

@@ -108,7 +108,7 @@ func (l *loopGoalManagedInputLifecycle) BeginSubmission(
 		}); err != nil {
 			return session.ManagedInputSubmission{}, l.effectError(claim.Owner, session.EffectUnknown, err)
 		}
-		l.clearUsageReporter(claim.Owner.QueueEntryID)
+		l.promptSettled(claim.Owner.QueueEntryID)
 		return session.ManagedInputSubmission{}, &session.ManagedInputEffectError{
 			Owner:      claim.Owner,
 			Certainty:  session.EffectKnownFalse,
@@ -181,7 +181,7 @@ func (l *loopGoalManagedInputLifecycle) RecordRejected(
 		ReasonCode:           managedGoalReasonCode(rejection.ReasonCode),
 	})
 	if err == nil {
-		l.clearUsageReporter(rejection.Owner.QueueEntryID)
+		l.promptSettled(rejection.Owner.QueueEntryID)
 	}
 	return err
 }
@@ -208,7 +208,7 @@ func (l *loopGoalManagedInputLifecycle) RecordAmbiguous(
 		Cause:                looppkg.ReasonCodeGoalRecoveryAmbiguous,
 	})
 	if err == nil {
-		l.clearUsageReporter(receipt.Owner.QueueEntryID)
+		l.promptSettled(receipt.Owner.QueueEntryID)
 	}
 	return err
 }
@@ -247,7 +247,7 @@ func (l *loopGoalManagedInputLifecycle) RecordTerminal(
 		TerminalAt:           terminal.TerminalAt,
 	})
 	if err == nil {
-		l.clearUsageReporter(terminal.Owner.QueueEntryID)
+		l.promptSettled(terminal.Owner.QueueEntryID)
 	}
 	return err
 }
@@ -393,6 +393,7 @@ func (l *loopGoalManagedInputLifecycle) reconcileClaimError(
 			errors.Join(cause, markErr),
 		)
 	}
+	l.promptSettled(owner.QueueEntryID)
 	return session.ManagedInputSubmission{}, &session.ManagedInputEffectError{
 		Owner:      owner,
 		Certainty:  session.EffectUnknown,

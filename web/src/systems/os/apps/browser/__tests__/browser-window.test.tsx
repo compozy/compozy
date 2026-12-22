@@ -21,6 +21,10 @@ import {
   type BrowserTab,
   type BrowserWindowOptions,
 } from "@/systems/browser";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
 import { matchBrowserInstance } from "../../../lib/app-catalog";
 import { browserTabTarget, subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
 import { BrowserWindow } from "../browser-window";
@@ -368,7 +372,7 @@ describe("Browser window", () => {
     harness.directProject = true;
     harness.renderTab = true;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const list = vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
+    const list = vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
     const get = vi.spyOn(browserApi, "get").mockResolvedValue(page);
     vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
     const props = mount("/browser/" + page.tab_id, client);
@@ -496,8 +500,8 @@ describe("Browser window", () => {
     const get = vi.spyOn(browserApi, "get");
     const list = vi
       .spyOn(browserApi, "list")
-      .mockResolvedValueOnce({ tabs: [], next_cursor: "" })
-      .mockResolvedValueOnce({ tabs: [page], next_cursor: "" });
+      .mockResolvedValueOnce(browserTabPageFixture())
+      .mockResolvedValueOnce(browserTabPageFixture([page]));
     render(allProjectsTab(client));
     expect(screen.queryByText("This tab closed")).toBeNull();
     expect(list).not.toHaveBeenCalled();
@@ -676,7 +680,7 @@ function browserView(id: string, tabId = "brw_1"): OsWindow {
   };
 }
 
-const page: BrowserTab = {
+const page = browserTabFixture({
   tab_id: "brw_1",
   title: "Checkout",
   url: "https://shop.example",
@@ -688,7 +692,7 @@ const page: BrowserTab = {
   viewport: { mode: "fill", width: 800, height: 600 },
   control: { owner: "unclaimed", epoch: 1, draining: false, annotating: false, devtools: false },
   viewer: { can_close: true, can_drive: true, driving: false },
-};
+});
 function cacheDormantPage(client: QueryClient) {
   const saved: BrowserTab = {
     ...page,

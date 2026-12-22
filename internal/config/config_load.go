@@ -157,7 +157,7 @@ func loadWithHomeCached(
 	preloadedDotEnv preloadedDotEnvState,
 ) (Config, error) {
 	trimmedProfile := strings.TrimSpace(options.profileName)
-	canCache := options.windowManagerWarning == nil
+	warning := options.windowManagerWarning
 	cacheKey := configLoadCacheKey{
 		homePaths:                 homePaths,
 		workspaceRoot:             workspaceRoot,
@@ -165,28 +165,29 @@ func loadWithHomeCached(
 		skipWorkspaceOverlayFiles: options.skipWorkspaceOverlayFiles,
 		skipValidate:              options.skipValidate,
 		skipDotEnv:                options.skipDotEnv,
+		warningSink:               warning != nil,
 	}
-	if canCache {
-		if cached, ok := defaultConfigLoadCache.get(cacheKey); ok {
-			return cached, nil
-		}
+	if cached, ok := defaultConfigLoadCache.get(cacheKey); ok {
+		cached.WindowManager.retiredKeyWarning = windowManagerWarningOnce(warning)
+		return cached, nil
 	}
 
-	var (
-		files     []cachedFileState
-		recorder  *envRecorder
-		cacheable bool
+	files, cacheable := captureConfigLoadFiles(
+		homePaths,
+		workspaceRoot,
+		trimmedProfile,
+		options.skipWorkspaceOverlayFiles,
+		options.skipDotEnv,
+		preloadedDotEnv,
 	)
-	if canCache {
-		files, cacheable = captureConfigLoadFiles(
-			homePaths,
-			workspaceRoot,
-			trimmedProfile,
-			options.skipWorkspaceOverlayFiles,
-			options.skipDotEnv,
-			preloadedDotEnv,
-		)
+	if warning != nil {
+		// A load that warned must run again, so that each caller receives its warnings.
+		warning = func(key string, translated bool) {
+			cacheable = false
+			options.windowManagerWarning(key, translated)
+		}
 	}
+	var recorder *envRecorder
 	procLookup := processEnvLookup
 	if cacheable {
 		recorder = newEnvRecorder()
@@ -213,7 +214,7 @@ func loadWithHomeCached(
 		options.skipValidate,
 		procLookup,
 		lookup,
-		options.windowManagerWarning,
+		warning,
 		&cacheable,
 	)
 	if err != nil {

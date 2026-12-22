@@ -69,12 +69,15 @@ func (h *Handlers) hostedMCPProjection(c *gin.Context) {
 	} else {
 		response, err = h.HostedMCP.ProjectionReadOnly(c.Request.Context(), c.Query("bind_id"), peer)
 	}
+	if err == nil {
+		err = h.HostedMCP.EncodeSnapshot(response, func(body []byte) {
+			c.Data(http.StatusOK, "application/json; charset=utf-8", body)
+		})
+	}
 	if err != nil {
 		h.logHostedMCPProjectionFailure(err)
 		respondHostedMCPError(c, err)
-		return
 	}
-	c.JSON(http.StatusOK, response)
 }
 
 // streamHostedMCPProjection pushes projection snapshots when the daemon projection epoch advances
@@ -92,8 +95,12 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 	bindID := strings.TrimSpace(c.Query("bind_id"))
 	lastDigest := strings.TrimSpace(c.Query("last_digest"))
 	notificationsOnly := c.Query("notifications_only") == "true"
+	read := h.HostedMCP.StreamProjection
+	if notificationsOnly {
+		read = h.HostedMCP.StreamProjectionDigest
+	}
 	changes := h.HostedMCP.ProjectionChanges()
-	response, err := h.HostedMCP.StreamProjection(c.Request.Context(), bindID, peer, lastDigest)
+	response, err := read(c.Request.Context(), bindID, peer, lastDigest)
 	if err != nil {
 		h.logHostedMCPProjectionFailure(err)
 		respondHostedMCPError(c, err)
@@ -132,7 +139,7 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 			return
 		}
 		changes = h.HostedMCP.ProjectionChanges()
-		response, err = h.HostedMCP.StreamProjection(c.Request.Context(), bindID, peer, lastDigest)
+		response, err = read(c.Request.Context(), bindID, peer, lastDigest)
 		if err != nil {
 			h.logHostedMCPProjectionFailure(err)
 			if writeErr := core.WriteSSE(writer, core.SSEMessage{
