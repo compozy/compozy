@@ -549,7 +549,9 @@ func TestBrowserCatalogFrames(t *testing.T) {
 					t.Fatal(frame)
 				}
 			case "browser_reveal":
-				if frame.ID != "" || fields["turn_age_ms"] != float64(41200) || fields["expires_in_ms"] != float64(10000) || fields["catalog"] != nil {
+				if frame.ID != "" || fields["turn_age_ms"] != float64(41200) ||
+					fields["expires_in_ms"] != float64(10000) ||
+					fields["catalog"] != nil {
 					t.Fatal(frame)
 				}
 			default:

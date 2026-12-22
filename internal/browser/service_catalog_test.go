@@ -50,7 +50,8 @@ func TestBrowserCatalogStream(t *testing.T) {
 			for i, kind := range []string{"upserted", "upserted", "upserted", "removed", "browser_reveal"} {
 				got := <-events
 				if got.Kind != kind || got.HomeChanged != (i == 1 || i == 2) || (i == 2 && got.PreviousHomeSessionID != "home") ||
-					(i == 4 && (got.Reveal == nil || got.EventID != "")) || (i != 4 && got.Cursor.Seq != uint64(i+2)) {
+					(i == 4 && (got.Reveal == nil || got.EventID != "")) ||
+					(i != 4 && got.Cursor.Seq != uint64(i+2)) {
 					t.Fatal(i, got)
 				}
 			}
@@ -58,7 +59,11 @@ func TestBrowserCatalogStream(t *testing.T) {
 			if _, ok := <-events; ok {
 				t.Fatal("subscription survived cancellation")
 			}
-			replay, err := m.CatalogStream(t.Context(), a, CatalogRequest{WorkspaceID: "ws", LastEventID: ready.EventID})
+			replay, err := m.CatalogStream(
+				t.Context(),
+				a,
+				CatalogRequest{WorkspaceID: "ws", LastEventID: ready.EventID},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -96,7 +101,8 @@ func TestBrowserCatalogStream(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if reset, next := <-replay, <-replay; reset.Kind != "reset" || next.Kind != "ready" || next.Cursor != m.catalogCursor() {
+		if reset, next := <-replay, <-replay; reset.Kind != "reset" || next.Kind != "ready" ||
+			next.Cursor != m.catalogCursor() {
 			t.Fatal(reset, next)
 		}
 	})

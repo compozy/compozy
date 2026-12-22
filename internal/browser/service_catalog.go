@@ -136,11 +136,15 @@ func (s *catalogStream) removeLocked(sub *catalogSubscription) {
 }
 
 func (sub *catalogSubscription) send(event CatalogEvent) bool {
-	if event.Kind != "ready" && event.Kind != "reset" && (event.ProfileID != sub.profile || !sub.allowed[event.WorkspaceID]) {
+	if event.Kind != "ready" && event.Kind != "reset" &&
+		(event.ProfileID != sub.profile || !sub.allowed[event.WorkspaceID]) {
 		return true
 	}
 	if event.Reveal == nil {
-		event.EventID = "c1." + event.Cursor.Epoch + "." + sub.fingerprint + "." + strconv.FormatUint(event.Cursor.Seq, 10)
+		event.EventID = "c1." + event.Cursor.Epoch + "." + sub.fingerprint + "." + strconv.FormatUint(
+			event.Cursor.Seq,
+			10,
+		)
 	}
 	select {
 	case sub.out <- event:
