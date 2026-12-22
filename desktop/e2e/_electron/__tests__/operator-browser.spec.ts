@@ -395,6 +395,7 @@ test("saves the operator's download from an app page, holds the agent's, and cop
   await product.keyboard.press("Escape");
   await expect(list).toHaveCount(0);
 
+  // The three clicks select the paragraph, so the text also has the line ends of the paragraph.
   // The menu copies on each system. A synthetic key does not reach the Edit menu of macOS.
   await clickPage(desktop, page, "p", { clickCount: 3 });
   await clickPage(desktop, page, "p", { button: "right" });
@@ -415,7 +416,9 @@ test("saves the operator's download from an app page, holds the agent's, and cop
     .poll(() =>
       desktop.app.evaluate(
         ({ webContents }, id) =>
-          webContents.fromId(id)?.executeJavaScript("document.querySelector('textarea').value"),
+          webContents
+            .fromId(id)
+            ?.executeJavaScript("document.querySelector('textarea').value.trim()"),
         page
       )
     )
