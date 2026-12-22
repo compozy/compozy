@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -108,6 +109,9 @@ func (s *Stream) CaptureDelay(ctx context.Context) (time.Duration, bool, error) 
 	if s.castFailed.Load() {
 		return 0, false, io.EOF
 	}
+	if s.tab.pageDialogOpen() {
+		return 0, false, nil
+	}
 	info := s.tab.snapshot()
 	native := info.Runtime == RuntimeDesktop
 	active := !s.window.Paused()
@@ -143,7 +147,15 @@ func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error
 	if s.window.Paused() {
 		return s.window.Flush(now)
 	}
-	if err := s.loginFrame(ctx, now); err != nil {
+	// A dialog can open after the timer fires or while Chromium holds a
+	// screenshot. Release the socket writer without dropping the driver reply.
+	err := s.tab.withPageCommand(ctx, func(work context.Context) error {
+		return s.loginFrame(work, now)
+	})
+	if detail, ok := errors.AsType[*Error](err); ok && detail.HeldBy == actionDialog {
+		return s.window.Flush(now)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return s.window.Next(now)

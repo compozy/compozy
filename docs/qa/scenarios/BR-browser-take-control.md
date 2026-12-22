@@ -58,7 +58,10 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
    - The tab says **Needs you to answer a dialog**.
    - The session's Browser button says **A tab needs you to answer a dialog**.
 10. Wait past the timeout. Verify that control stays with you. For `browser_control_human`, check `held_by`.
+    Keep the alert open. Connect a second viewer and check that it receives the control state and the alert.
+    Verify that both streams stay connected. The second viewer must wait for its first image.
     Answer the alert. Verify that the dialog marks disappear from the tab and the session's Browser button.
+    Check that both viewers receive a fresh image without a reconnect.
 11. Close a test tab while the agent waits. Expect `browser_tab_not_found` with `reason: "closed_by_user"`.
 
 ## Inspect a visible desktop page

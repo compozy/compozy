@@ -14,6 +14,7 @@ import (
 type ViewerWindow interface {
 	Offer(jpeg []byte, motion bool, now time.Time) error
 	Control(data []byte) error
+	DiscardFrames()
 	Pause(paused bool)
 	Ack(now time.Time)
 	Probe() error
