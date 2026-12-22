@@ -140,6 +140,7 @@ type roadView struct {
 	Waves    []waveView
 	Total    int
 	Known    bool
+	PlanRead bool // False when the test document is missing or could not be read.
 	Unlinked int
 }
 
@@ -162,6 +163,7 @@ func newRoad(facts Facts) *roadView {
 		OK:       facts.PlanOK && len(facts.Slices) > 0,
 		Count:    len(facts.Slices),
 		Known:    facts.TestsKnown,
+		PlanRead: facts.TestsKnown,
 		Unlinked: facts.Unlinked,
 	}
 	if !road.OK {

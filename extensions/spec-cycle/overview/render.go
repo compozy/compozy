@@ -14,7 +14,7 @@ import (
 	"github.com/compozy/compozy/sdk/go/panel"
 )
 
-//go:embed templates/*.tmpl assets/*.css assets/*.woff2 assets/*.tsv
+//go:embed templates/*.tmpl assets/css/*.css assets/*.woff2 assets/*.tsv
 var assets embed.FS
 
 func mustAsset(name string) string {
@@ -25,6 +25,11 @@ func mustAsset(name string) string {
 	return string(data)
 }
 
+// styleSheets are the parts of the page style sheet in cascade order. The media rules come last.
+var styleSheets = []string{
+	"1-base.css", "2-figures.css", "3-flows.css", "4-details.css", "5-delivery.css", "6-media.css",
+}
+
 // The style sheet embeds Figtree as a data URL. The face is licensed under the SIL Open Font
 // License 1.1. See assets/FIGTREE-OFL.txt.
 var pageStyle = sync.OnceValue(func() template.CSS {
@@ -32,8 +37,13 @@ var pageStyle = sync.OnceValue(func() template.CSS {
 	face := "/* Figtree: Copyright 2022 The Figtree Project Authors. SIL Open Font License 1.1. */\n" +
 		"@font-face{font-family:Figtree;src:url(data:font/woff2;base64," + font +
 		") format(\"woff2\");font-weight:300 900;font-display:swap}\n"
+	var sheet strings.Builder
+	sheet.WriteString(face)
+	for _, name := range styleSheets {
+		sheet.WriteString(mustAsset("assets/css/" + name))
+	}
 	//nolint:gosec // The style sheet and the font are embedded constants, never authored text.
-	return template.CSS(face + mustAsset("assets/page.css"))
+	return template.CSS(sheet.String())
 })
 
 var baseTemplate = sync.OnceValue(func() *template.Template {
@@ -85,7 +95,13 @@ func templateFuncs(lang locale) template.FuncMap {
 		"layers":   lang.layers,
 		"ctx":      func(level int, value any) map[string]any { return map[string]any{"L": level, "V": value} },
 		"toneIcon": toneIcon,
-		"columns":  timelineColumns,
+		"toneText": func(t Tone) string {
+			if toneClass(t) == "" {
+				return ""
+			}
+			return lang.text("spec_overview_tone_" + string(t))
+		},
+		"columns": timelineColumns,
 	}
 }
 
