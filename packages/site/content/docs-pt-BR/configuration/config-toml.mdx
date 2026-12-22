@@ -1785,9 +1785,9 @@ Configure a descoberta de modelos em tempo de execução para cada provedor por 
 
 O CompozyOS instala e atualiza o adaptador ACP de alguns provedores integrados. Consulte [Adaptadores gerenciados](/docs/agents/providers#managed-adapters). A seção pertence exclusivamente à configuração do usuário na máquina. Um arquivo `config.toml` de workspace que a defina falha no carregamento com `provider_adapters settings are global-only`. A alteração entra em vigor sem reiniciar.
 
-| Campo         | Tipo     | Padrão | Validação         | Descrição                                                                                                                                  |
-| ------------- | -------- | ------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `auto_update` | booleano | `true` | `true` ou `false` | Instala em segundo plano as versões do adaptador que atendem aos critérios. Com `false`, a verificação continua e informa as atualizações. |
+| Campo         | Tipo     | Padrão | Validação         | Descrição                                                                                                                                                                                                                                                                                        |
+| ------------- | -------- | ------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `auto_update` | booleano | `true` | `true` ou `false` | Instala em segundo plano as versões do adaptador que atendem aos critérios. Com `false`, as atualizações e a primeira instalação em segundo plano param. O daemon ainda verifica, informa as atualizações e repara uma versão instalada. A primeira sessão ainda instala o adaptador ao iniciar. |
 
 ```bash
 compozy config set provider_adapters.auto_update false

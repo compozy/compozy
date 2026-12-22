@@ -16,7 +16,7 @@ update.
   version. If the active version does not start, CompozyOS uses the previous one.
 - **Turn off automatic updates.** Turn off **Update adapters automatically** in Settings →
   Providers, or run `compozy config set provider_adapters.auto_update false`. The daemon still reads
-  npm to show available updates.
+  npm to show available updates, and the first session start still installs the adapter.
 - **Roll back.** Select **Roll back to** the previous version in the provider details, or run
   `compozy provider adapter rollback claude`. Automatic updates then wait for a newer release or for
   your next manual update.

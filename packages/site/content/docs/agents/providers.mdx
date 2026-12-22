@@ -890,7 +890,9 @@ compozy provider adapter rollback claude
 
 `update` returns while the install runs. Use `status` to read the result. After a `rollback`,
 automatic updates wait for a newer release or for your next `update`. Settings → Providers has the
-same actions and the switch **Update adapters automatically**. The
+same actions and the switch **Update adapters automatically**. When the switch is off, the daemon
+does no update and no first install in the background. The first session start still installs the
+adapter, and the daemon still repairs an installed version. The
 [`[provider_adapters]`](/docs/configuration/config-toml#provideradapters) section controls the same
 switch.
 

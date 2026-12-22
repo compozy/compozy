@@ -60,8 +60,9 @@ func (m *Manager) maintain(u *unit) time.Duration {
 	wanted := m.wanted() == u.adapter.ID
 	u.mu.Lock()
 	active, last := u.rec.Active, u.rec.LastCheckAt
-	if u.run != nil || (active == "" && !wanted) {
-		// Another operation already owns this adapter, or nobody uses it yet.
+	if u.run != nil || (active == "" && (!wanted || !m.autoUpdate.Load())) {
+		// Another operation already owns this adapter, or nobody uses it yet. Without
+		// automatic updates, only a session start or the user installs it.
 		u.mu.Unlock()
 		return checkInterval
 	}
@@ -193,13 +194,12 @@ func (m *Manager) advance(ctx context.Context, u *unit, found registryAnswer, mi
 		}
 	}
 	if err := m.verifyHandshake(ctx, u, target); err != nil {
-		if ctx.Err() != nil {
-			return m.fail(u, target, err)
-		}
 		// The host or the configuration can also cause this failure. Only a pass of
 		// the active version in the same environment proves that the target is broken.
-		proved := rec.Active != "" && m.verifyHandshake(ctx, u, rec.Active) == nil
-		return m.rejectAttempt(u, target, err, proved)
+		if ctx.Err() != nil || m.verifyHandshake(ctx, u, rec.Active) != nil {
+			return m.fail(u, target, err)
+		}
+		return m.rejectAttempt(u, target, err, true)
 	}
 	m.logger.Info("acpadapter: activated", "adapter", u.adapter.ID, "version", target, "previous", rec.Active)
 	return m.updateRecord(u, func(r *record) { r.activate(target) })

@@ -32,7 +32,8 @@ Use an isolated home and an isolated npm cache. Do not send a prompt and do not 
 6. Remove the entry point of the active version. Confirm that a new session starts with the previous
    version and that the next check repairs the store.
 7. Set `provider_adapters.auto_update` to `false`. Confirm that a check reports the update and that
-   nothing installs. The change applies without a restart.
+   no update installs. The change applies without a restart. Repeat with an empty home and a default
+   provider that has an adapter. Confirm that only the first session start installs it.
 8. Give the provider a custom command, a pinned version, and an `npm_config_registry` prefix. Each one
    runs byte for byte, and the status has no managed adapter. A `CLAUDE_CONFIG_DIR` prefix keeps it.
 9. Stop CompozyOS during an install. Confirm that all npm processes end and that no partial version
