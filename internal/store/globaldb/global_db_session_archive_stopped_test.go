@@ -324,9 +324,9 @@ func TestArchiveStoppedSessionTree(t *testing.T) {
 			registerSubagentSession(t, db, workspace, member.id, member.parent, member.role, now)
 		}
 		execArchiveStoppedFixture(ctx, t, db,
-			`UPDATE sessions SET lineage_kind='fork' WHERE id='forked'`,
-			`UPDATE sessions SET lineage_kind='side' WHERE id='side'`,
-			`UPDATE sessions SET lineage_kind='continue' WHERE id IN ('second','third')`,
+			`UPDATE sessions SET lineage_kind='fork', origin_agent_name='worker' WHERE id='forked'`,
+			`UPDATE sessions SET lineage_kind='side', origin_agent_name='worker' WHERE id='side'`,
+			`UPDATE sessions SET lineage_kind='continue', origin_agent_name='worker' WHERE id IN ('second','third')`,
 			`UPDATE sessions SET archived_at='2026-11-20T12:00:00Z' WHERE id='child'`,
 			`INSERT INTO session_replacements VALUES ('first','second'), ('second','third')`)
 		readTree := func() []string {
@@ -367,7 +367,8 @@ func TestArchiveStoppedSessionTree(t *testing.T) {
 		}
 
 		// A corrupt parent cycle ends at the root, and a session with a parent is no candidate.
-		execArchiveStoppedFixture(ctx, t, db, `UPDATE sessions SET parent_session_id='grandchild' WHERE id='parent'`)
+		execArchiveStoppedFixture(ctx, t, db, `UPDATE sessions SET parent_session_id='grandchild',
+			root_session_id='unrelated', lineage_kind='spawn', spawn_depth=1 WHERE id='parent'`)
 		if got := readTree(); !slices.Equal(got, want) {
 			t.Fatalf("thread with a parent cycle = %v, want %v", got, want)
 		}

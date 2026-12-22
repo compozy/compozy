@@ -168,7 +168,9 @@ func BenchmarkRuntimeSessionTree(b *testing.B) {
 	ctx := b.Context()
 	db := runtimeCatalogFixture(b)
 	if _, err := db.db.ExecContext(ctx, `UPDATE sessions
- SET parent_session_id = printf('perf-session-%04d', rowid - 2), lineage_kind = 'spawn'
+ SET parent_session_id = printf('perf-session-%04d', rowid - 2),
+ root_session_id = printf('perf-session-%04d', rowid - 1 - (rowid - 1) % 4),
+ lineage_kind = 'spawn', spawn_depth = (rowid - 1) % 4
  WHERE (rowid - 1) % 4 <> 0`); err != nil {
 		b.Fatal(err)
 	}
