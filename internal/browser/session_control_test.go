@@ -451,6 +451,42 @@ func TestSessionControl(t *testing.T) {
 			m.cleanup.Wait()
 		})
 	})
+	t.Run("Should report the operator close before viewer cleanup can release control", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			m := NewService(&ServiceConfig{})
+			a, owner := agent, human
+			a.ProfileID, a.WorkspaceID = "p", "ws"
+			owner.ProfileID, owner.WorkspaceID = a.ProfileID, a.WorkspaceID
+			tab := m.newLiveTab(a, "tab", OpenRequest{BrowserProfile: profileIncognito})
+			tab.ready, tab.opening = true, false
+			tab.control = NewSessionControl(fenceDriver{})
+			tab.control.bindPage(tab)
+			tab.hub = tab.newHub()
+			m.tabs[tab.id] = tab
+			ticket, err := m.MintAttachTicket(
+				ctx,
+				owner,
+				AttachBinding{a.ProfileID, a.WorkspaceID, tab.id, AttachOperate},
+			)
+			requireOK(t, err)
+			_, err = tab.hub.Attach(ticket.Token, AttachOperate, wire.NewFrameWindow(nil))
+			requireOK(t, err)
+			requireOK(t, tab.control.Take(ctx, owner))
+			// Let the waiter run after Disconnect signals a release and before control.Close.
+			tab.control.setOnTransfer(func(context.Context, uint64) { synctest.Wait() })
+			done := make(chan error, 1)
+			go func() {
+				_, err := m.Wait(ctx, a, tab.id, WaitRequest{ControlAvailable: true})
+				done <- err
+			}()
+			synctest.Wait()
+			requireOK(t, m.Close(ctx, owner, tab.id))
+			requireCloseReason(t, <-done, CloseByUser)
+			m.cleanup.Wait()
+		})
+	})
 	t.Run("Should notify both waiters on release and return the close reason or timeout", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

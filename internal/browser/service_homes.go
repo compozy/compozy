@@ -327,8 +327,9 @@ func (m *Manager) hideHomeLocked(
 	}
 	if update.deleted || update.private {
 		m.rememberCloseLocked(a, r.ID, v.Reason)
-		t.closeCallsLocked(v.Reason)
 	}
+	// Shelving also ends calls on the live page, without recording a permanent close.
+	t.closeCallsLocked(v.Reason)
 	m.mu.Unlock()
 	if t == nil && !saved {
 		return nil
