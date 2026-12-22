@@ -75,6 +75,7 @@ async function openWorkspacePages(
   browser: Locator;
   product: Page;
   runtime: BrowserAgentRuntime;
+  workspaceId: string;
   pages: string[];
 }> {
   const product = await desktop.product();
@@ -87,7 +88,7 @@ async function openWorkspacePages(
     pages.push(await openDesktopPage(runtime, site, workspaceId, pathname));
   await product.goto(runtime.url(`/browser/${pages[0]}`), { waitUntil: "domcontentloaded" });
   await focusProduct(desktop, product);
-  return { browser: appWindow(product, "browser"), product, runtime, pages };
+  return { browser: appWindow(product, "browser"), product, runtime, workspaceId, pages };
 }
 
 /** A conversation whose Browser has one page of the operator, and the subagent that shares it. */
@@ -509,7 +510,7 @@ test("opens a link and copies its address from the menu of an app page", async (
 
 test("shares an app page with a web client and keeps the size of the app", async ({
   launchDesktop,
-}) => {
+}, testInfo) => {
   site.serve(
     "/shared",
     browserRowPage(
@@ -520,7 +521,10 @@ test("shares an app page with a web client and keeps the size of the app", async
     )
   );
   const desktop = await launchDesktop({ environment: foreground });
-  const { browser, product, pages, runtime } = await openWorkspacePages(desktop, "/shared");
+  const { browser, product, pages, runtime, workspaceId } = await openWorkspacePages(
+    desktop,
+    "/shared"
+  );
   const [shared = ""] = pages;
   await showDesktopPage(product, browser, shared, "/shared");
   const guest = product.locator(`[data-browser-guest="${shared}"] webview`);
@@ -537,9 +541,11 @@ test("shares an app page with a web client and keeps the size of the app", async
   expect(before.slice(2)).toEqual(before.slice(0, 2));
 
   const web = await chromium.launch({ executablePath: await provisionChromium(repositoryRoot) });
+  const client = await web.newPage({ viewport: { width: 1000, height: 640 } });
   try {
-    const client = await web.newPage({ viewport: { width: 1000, height: 640 } });
-    await client.goto(runtime.url(`/browser/${shared}`), { waitUntil: "domcontentloaded" });
+    // A new client shows All projects, so the link names the project of the page.
+    const link = `/browser/${shared}?workspace=${encodeURIComponent(workspaceId)}`;
+    await client.goto(runtime.url(link), { waitUntil: "domcontentloaded" });
     const picture = appWindow(client, "browser").getByLabel("Browser page", { exact: true });
     // The picture keeps the shape of the page in the app, also in a window of another shape. Its
     // bitmap has that shape only after a frame of the correct size, and then it accepts a click.
@@ -561,6 +567,10 @@ test("shares an app page with a web client and keeps the size of the app", async
       guest.evaluate(node => (node as Electron.WebviewTag).executeJavaScript("clicks"));
     await expect.poll(clicks).toEqual(["Second"]);
     expect(await size()).toEqual(before);
+  } catch (error) {
+    // The images of a failed test show only the windows of the app.
+    await client.screenshot({ path: testInfo.outputPath("web-client.png") }).catch(() => undefined);
+    throw error;
   } finally {
     await web.close();
   }
