@@ -8,6 +8,7 @@ import {
   type StreamDisplay,
 } from "../lib/browser-wire-client";
 import { BrowserPageContext } from "./use-browser-page-events";
+import type { BrowserPageStream } from "./use-browser-passive-actions";
 
 /** The keyboard is in this document, or in the guest page that a desktop window embeds in it. */
 function documentInUse() {
@@ -35,17 +36,23 @@ export function useBrowserTabStream({
   const [status, setStatus] = useState<{ state: BrowserStreamState; reason?: string }>({
     state: "connecting",
   });
-  const [features, setFeatures] = useState<{ passive: boolean; menu: boolean }>();
+  const [features, setFeatures] = useState<Omit<BrowserPageStream, "send">>();
   const client = useRef<BrowserWireClient | null>(null);
   const page = useContext(BrowserPageContext);
   const focused = page?.focused ?? false;
   const connect = page?.connect;
   const frame = useEffectEvent(onFrame);
   const event = useEffectEvent((message: BrowserWireEvent) => {
-    if (message.type === "control" && message.features) {
-      const passive = message.features.includes("passive_action");
-      const menu = message.features.includes("context_menu");
-      setFeatures(old => (old?.passive === passive && old.menu === menu ? old : { passive, menu }));
+    if (message.type === "control") {
+      const offered = message.features ?? [];
+      const passive = offered.includes("passive_action");
+      const menu = offered.includes("context_menu");
+      const opener = offered.includes("opener_tab_id");
+      setFeatures(old =>
+        old?.passive === passive && old.menu === menu && old.opener === opener
+          ? old
+          : { passive, menu, opener }
+      );
     }
     onEvent(message);
   });
@@ -63,10 +70,12 @@ export function useBrowserTabStream({
       onEvent: message => event(message),
       onTabMissing: () => tabMissing(),
       onFrame: (jpeg, signal, viewport) => frame(jpeg, signal, viewport),
-      onStatus: (state, reason) =>
+      onStatus: (state, reason) => {
+        if (state === "connecting" || state === "reconnecting") setFeatures(undefined);
         setStatus(previous =>
           previous.state === state && previous.reason === reason ? previous : { state, reason }
-        ),
+        );
+      },
     });
     client.current = connection;
     const listening = new AbortController();
@@ -92,10 +101,10 @@ export function useBrowserTabStream({
   }, [display, workspaceId, computerId, profile, tabId, readOnly, enabled]);
   const send = useCallback((input: BrowserWireInput) => client.current?.send(input) ?? false, []);
   useEffect(() => {
-    if (!features || !connect) return;
+    if (!enabled || !features || !connect) return;
     connect({ send, ...features });
     return () => connect(undefined);
-  }, [connect, send, features]);
+  }, [connect, enabled, send, features]);
   return {
     ...status,
     send,

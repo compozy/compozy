@@ -115,8 +115,65 @@ func (t *liveTab) canReuse(url string, runtime RuntimeKind) bool {
 	return url == t.info.URL && (requested == "" || requested == RuntimeAuto || requested == runtime)
 }
 
+func newTabID() string { return "brw_" + strings.ToLower(rand.Text()) }
+
 func (m *Manager) Open(ctx context.Context, a Actor, r OpenRequest) (TabSnapshot, error) {
-	return m.open(ctx, a, "brw_"+strings.ToLower(rand.Text()), r, false)
+	return m.openNew(ctx, a, newTabID(), r)
+}
+
+func (m *Manager) openNew(ctx context.Context, a Actor, id string, r OpenRequest) (TabSnapshot, error) {
+	if r.OpenerTabID == nil {
+		return m.open(ctx, a, id, r, false)
+	}
+	if err := m.authorize(ctx, a); err != nil {
+		return TabSnapshot{}, err
+	}
+	home, err := m.currentHome(ctx, actorScope(a), openAnchor(a, r.SessionID), "", false, a.LoopRunID != "")
+	if errors.Is(err, ErrSessionUnknown) || home.Archived {
+		return TabSnapshot{}, missingTab()
+	}
+	if err != nil {
+		return TabSnapshot{}, err
+	}
+	source := *r.OpenerTabID
+	if err := m.lockPage(ctx, a, source); err != nil {
+		return TabSnapshot{}, err
+	}
+	// Check the Browser before beginPageCall can wake a sleeping source.
+	view, ok := m.placementViewLocked(ctx, a, source)
+	m.mu.Unlock()
+	if !ok || view.HomeSessionID != home.ID {
+		return TabSnapshot{}, missingTab()
+	}
+	profile, err := ValidateProfile("", r.BrowserProfile, r.Ephemeral)
+	if err != nil {
+		return TabSnapshot{}, err
+	}
+	if (r.BrowserProfile != "" || r.Ephemeral) && profile != view.BrowserProfile {
+		return TabSnapshot{}, missingTab()
+	}
+	release, err := m.beginPageCall(ctx, a, source)
+	if err != nil {
+		return TabSnapshot{}, err
+	}
+	defer release()
+	m.mu.Lock()
+	opener := m.tabs[source]
+	m.mu.Unlock()
+	if opener == nil || !opener.same(a) {
+		return TabSnapshot{}, missingTab()
+	}
+	return m.openFromOpenerWithID(ctx, a, opener, id, r, &view)
+}
+
+func openAnchor(a Actor, session *string) string {
+	if a.Kind == ActorAgent {
+		return a.ID
+	}
+	if a.Kind == ActorHuman && session != nil {
+		return *session
+	}
+	return ""
 }
 
 func (m *Manager) prepareAndReserve(
@@ -315,12 +372,7 @@ func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
 	}
 	p := r.placement
 	if p.opener == "" && p.life == 0 {
-		if a.Kind == ActorAgent {
-			p.anchor = a.ID
-		}
-		if a.Kind == ActorHuman && r.SessionID != nil {
-			p.anchor = *r.SessionID
-		}
+		p.anchor = openAnchor(a, r.SessionID)
 	}
 	t := &liveTab{
 		anchor: p.anchor, homeKnown: p.life != 0 || p.opener != "",

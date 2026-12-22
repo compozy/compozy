@@ -310,17 +310,27 @@ func (m *Manager) popupRequest(opener *liveTab, a Actor, r OpenRequest) (Actor, 
 }
 
 func (m *Manager) openFromOpener(ctx context.Context, a Actor, opener *liveTab, r OpenRequest) (TabSnapshot, error) {
+	return m.openFromOpenerWithID(ctx, a, opener, newTabID(), r, nil)
+}
+
+func (m *Manager) openFromOpenerWithID(
+	ctx context.Context, a Actor, opener *liveTab, id string, r OpenRequest, expected *TabSnapshot,
+) (TabSnapshot, error) {
 	if a.Kind != "" && !opener.same(a) {
 		return TabSnapshot{}, denied()
 	}
 	m.mu.Lock()
-	current := m.tabs[opener.id] == opener && opener.ready
-	m.mu.Unlock()
-	if !current {
+	if m.tabs[opener.id] != opener || !opener.ready || opener.closing {
+		m.mu.Unlock()
 		return TabSnapshot{}, missingTab()
 	}
 	a, r = m.popupRequest(opener, a, r)
-	return m.Open(ctx, a, r)
+	life := opener.info.Life
+	m.mu.Unlock()
+	if expected != nil && (expected.HomeSessionID != r.placement.home || expected.Life != life) {
+		return TabSnapshot{}, missingTab()
+	}
+	return m.open(ctx, a, id, r, false)
 }
 
 func (m *Manager) resolveHome(ctx context.Context, s SessionScope, anchor string) (SessionFact, error) {

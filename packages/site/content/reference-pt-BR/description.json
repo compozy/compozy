@@ -270,6 +270,7 @@
     "Start the stream without frames until the viewer resumes it": "Inicie a transmissão sem enviar quadros até que o visualizador a retome",
     "WebSocket upgrade": "Atualização para WebSocket",
     "Browser operation failed": "Falha na operação do navegador",
+    "ID of the source tab. It must be open in the same Browser.": "ID da aba de origem. Ela deve estar aberta no mesmo Browser.",
     "Both browser runtimes report the same network codes. Other failures use load_failed.": "Os dois runtimes do navegador informam os mesmos códigos de rede. Outras falhas usam load_failed.",
     "Workspace for server discovery": "Workspace para descoberta de servidores",
     "Chromium installation in progress": "Instalação do Chromium em andamento",

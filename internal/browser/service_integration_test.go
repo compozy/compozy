@@ -787,6 +787,8 @@ func TestBrowserInteractions(t *testing.T) {
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/" {
 				fmt.Fprint(w, `<!doctype html><script>window.open("/coupon")</script>`)
+			} else if r.URL.Path == "/coupon" {
+				t.Error("The blocked popup sent a request.")
 			}
 		}))
 		defer site.Close()
@@ -806,22 +808,45 @@ func TestBrowserInteractions(t *testing.T) {
 				return false, nil
 			}
 		}))
-		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
-		for _, mode := range []string{AttachRead, AttachOperate} {
-			binding := AttachBinding{human.ProfileID, human.WorkspaceID, view.TabID, mode}
-			ticket, err := m.MintAttachTicket(ctx, human, binding)
-			requireOK(t, err)
-			window := wire.NewFrameWindow(nil)
-			stream, err := m.Attach(ctx, human, view.TabID, ticket.Token, window)
-			requireOK(t, err)
-			requireBlockedPopups(t, window, view.TabID, site.URL+"/coupon")
-			requireOK(t, stream.Close(ctx))
-		}
-		page, err := m.List(ctx, agent, ListRequest{})
+		requirePopupReplay(ctx, t, m, agent, view.TabID, site.URL+"/coupon")
+	})
+	t.Run("Should finish loading and waking a page with two popups and an iframe popup", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, agent, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/":
+				fmt.Fprint(w, `<!doctype html><script>
+					window.childrenOpened = [window.open("/one"), window.open("/two")];
+				</script><iframe src="/frame"></iframe>`)
+			case "/frame":
+				fmt.Fprint(w, `<!doctype html><script>parent.childrenOpened.push(window.open("/three"))</script>`)
+			case "/one", "/two", "/three":
+				t.Errorf("A blocked popup requested %s.", r.URL.Path)
+			}
+		}))
+		defer site.Close()
+		view, err := m.Open(ctx, agent, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
 		requireOK(t, err)
-		if page.Total != 1 {
-			t.Fatal("A blocked popup opened a tab.")
+		for load := range 2 {
+			if load == 1 {
+				requireOK(t, m.Sleep(ctx, agent, view.TabID))
+				requireSleepingPage(t, m, agent, view.TabID)
+				_, err = m.Get(ctx, agent, view.TabID)
+				requireOK(t, err)
+			}
+			tab, err := m.lookup(ctx, agent, view.TabID)
+			requireOK(t, err)
+			requireOK(t, tab.until(ctx, func() (bool, error) {
+				var closed bool
+				err := tab.read(ctx, `document.readyState === "complete" && window.childrenOpened.length === 3 &&
+					window.childrenOpened.every(child => !child || child.closed)`, &closed)
+				return closed, err
+			}))
 		}
+		requirePopupReplay(ctx, t, m, agent, view.TabID, site.URL+"/one", site.URL+"/two", site.URL+"/three")
 	})
 	t.Run("Should register the original login popup and preserve its opener", func(t *testing.T) {
 		t.Parallel()
@@ -1058,6 +1083,26 @@ func TestBrowserInteractions(t *testing.T) {
 			requireCode(t, err, ErrorCodeStaleRef)
 		},
 	)
+}
+
+func requirePopupReplay(ctx context.Context, t *testing.T, m *Manager, agent Actor, id string, urls ...string) {
+	t.Helper()
+	human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+	for _, mode := range []string{AttachRead, AttachOperate} {
+		binding := AttachBinding{human.ProfileID, human.WorkspaceID, id, mode}
+		ticket, err := m.MintAttachTicket(ctx, human, binding)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		stream, err := m.Attach(ctx, human, id, ticket.Token, window)
+		requireOK(t, err)
+		requireBlockedPopups(t, window, id, urls...)
+		requireOK(t, stream.Close(ctx))
+	}
+	page, err := m.List(ctx, agent, ListRequest{})
+	requireOK(t, err)
+	if page.Total != 1 {
+		t.Fatal("A blocked popup opened a tab.")
+	}
 }
 
 type stalledServicePage struct {

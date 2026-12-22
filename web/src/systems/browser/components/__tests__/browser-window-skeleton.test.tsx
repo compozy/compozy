@@ -1120,7 +1120,7 @@ it("refreshes only the visible native tab from a paused read viewer and preserve
     pick: vi.fn(),
     on: () => () => {},
   };
-  const page = { ask: vi.fn(), download: vi.fn(), annotationEnded: vi.fn() };
+  const page = { ask: vi.fn(), download: vi.fn(), annotationEnded: vi.fn(), connect: vi.fn() };
   const { rerender, unmount } = renderHook(
     (visible: boolean) =>
       useDesktopPage({
@@ -1151,6 +1151,10 @@ it("refreshes only the visible native tab from a paused read viewer and preserve
   );
   const socket = sockets[0]!;
   expect(new URL(socket.url).searchParams.get("paused")).toBe("true");
+  act(() =>
+    socket.onmessage?.({ data: JSON.stringify({ type: "control", features: ["opener_tab_id"] }) })
+  );
+  expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ opener: true }));
   for (const type of ["control", "navigation", "dialog", "file_chooser"]) {
     client.setQueryData(key, current);
     act(() => socket.onmessage?.({ data: JSON.stringify({ type }) }));
@@ -1158,6 +1162,7 @@ it("refreshes only the visible native tab from a paused read viewer and preserve
     expect(client.getQueryState(other)?.isInvalidated).toBe(false);
     expect(client.getQueryData(key)).toEqual(current);
   }
+  expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ opener: false }));
   act(() =>
     socket.onmessage?.({
       data: JSON.stringify({
@@ -1451,9 +1456,34 @@ it("goes to a new page only in the client that clicked, and lists a blocked one"
   expect(result.current.notice).toBeUndefined();
 });
 
+it.each([true, false])("opens a link once with daemon opener support set to %s", async opener => {
+  shownPage.stream = { send: () => true, passive: true, menu: true, opener };
+  const open = vi.spyOn(browserApi, "open").mockResolvedValue({ ...tab, tab_id: "brw_child" });
+  displayTab({ ...tab, home_session_id: "team" });
+  await screen.findByLabelText("Page");
+  const url = "https://shop.example/cart";
+  act(() =>
+    shownPage.events?.menu?.({
+      type: "context_menu",
+      menu_id: "cart",
+      x: 10,
+      y: 10,
+      target: "link",
+      url,
+      actions: [],
+    })
+  );
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Open in new tab" }));
+  await waitFor(() => expect(open).toHaveBeenCalledOnce());
+  const request = open.mock.calls[0]?.[1];
+  expect(request).toMatchObject({ url, session_id: "team", reveal: false, reuse_existing: false });
+  if (opener) expect(request?.opener_tab_id).toBe(tab.tab_id);
+  else expect(request).not.toHaveProperty("opener_tab_id");
+});
+
 it("scrolls, copies and opens the menu of a page that an agent drives (UT-028)", async () => {
   const send = vi.fn<BrowserPageStream["send"]>(() => true);
-  shownPage.stream = { send, passive: true, menu: true };
+  shownPage.stream = { send, passive: true, menu: true, opener: true };
   const control = vi.spyOn(browserApi, "control");
   displayTab({ ...tab, control: { ...tab.control, owner: "agent:review" } });
   const layer = await screen.findByRole("button", { name: /uses this page/ });

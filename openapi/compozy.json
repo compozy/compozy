@@ -27304,6 +27304,11 @@
           "ephemeral": {
             "type": "boolean"
           },
+          "opener_tab_id": {
+            "description": "ID of the source tab. It must be open in the same Browser.",
+            "nullable": true,
+            "type": "string"
+          },
           "reuse_existing": {
             "type": "boolean"
           },

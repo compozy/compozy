@@ -22,6 +22,9 @@ A atualização mantém os nomes dos perfis, apaga os dados dos sites e endereç
 **Automático** usa o runtime ativo do perfil, quando disponível. **Transmitido** solicita o Chromium no computador que executa o workspace.
 Para mudar o esquema de cores da página, defina `default_appearance` no [config.toml](/docs/configuration/config-toml).
 
+O menu da página usa seu mecanismo de busca para pesquisar o texto selecionado.
+Escolha **Ir para a aba** nas sugestões de endereço para abrir uma aba existente sem fazer uma busca.
+
 Em **Geral**, a opção **Abrir links em** guarda sua preferência entre **Navegador** e **Navegador do sistema**.
 Ative **Abrir links do terminal no Navegador** para definir `BROWSER` em novas sessões do terminal integrado.
 Programas que usam essa variável de ambiente podem abrir links no CompozyOS.
@@ -95,8 +98,11 @@ A contagem de `finished_tab_timeout` começa quando o subagente gerenciado concl
 Se a sessão receber trabalho novo, a contagem será cancelada. Use `"0s"` para eliminar a espera.
 
 Os limites incluem as páginas ativas, as que estão abrindo e as que o Navegador está descarregando.
-Uma aba suspensa continua no grupo e não conta para esses limites. Selecione a aba para carregar a página novamente.
-A aba permanece ativa enquanto está visível ou tem um login pendente, um monitor ou um download em andamento.
+Uma aba suspensa mantém o ID, o grupo e a configuração de som. Ela não conta para esses limites.
+Listar as abas mantém a suspensão. Selecionar a aba ou solicitar a página carrega o conteúdo novamente.
+Uma aba visível continua ativa. Um monitor, login pendente, download em andamento ou reprodução de áudio detectada também mantém a aba ativa.
+Um pop-up que depende da página de origem mantém a aba de origem ativa até o pop-up fechar.
+
 Quando o prazo se aplica, o Navegador fecha abas anônimas e pop-ups que dependem da página de origem.
 
 O controle também termina quando a aba deixa de aparecer na sua tela.

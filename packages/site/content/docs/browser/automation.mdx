@@ -31,6 +31,7 @@ Check `dropped_before_seq` for gaps.
 
 You can export [Journal entries](/docs/browser#review-the-workspace-journal) after you close a persistent tab.
 The CLI accepts tab, session, event kind and time filters.
+Use the Journal tool or API to filter by `q`, `actor_kind` or `outcome`.
 Both `markdown-zip` and `json-zip` use relative links to PNG files in `assets/`.
 Incognito tabs reject screenshot saves and Journal exports.
 
@@ -81,13 +82,22 @@ compozy browser reopen --session sess-1a90
 Without `--session`, the list includes every Browser in the workspace. Use `--session=` for the workspace Browser alone.
 A child session selects its parent's Browser for list requests. Use `--creator-session-id` to select the session that opened each tab.
 Use `--group` with `--session`. The daemon applies filters before pagination.
-The JSON state `dormant` matches `--state asleep`. An operation that needs the page wakes the tab.
+The JSON state `dormant` matches `--state asleep`. Listing tabs leaves them asleep.
+`compozy browser get "$TAB_ID"` wakes the selected tab.
+
+With `open --reuse-existing`, Browser prefers your matching tab, then a match in the same Browser, then another workspace match.
+Within each set, an awake tab takes priority. Browser wakes a sleeping match.
+Add `--reveal` to request that Browser show the page, even when it reuses a tab.
 
 - In an agent session, `--mine` selects tabs that the session opened. Outside a session, the CLI exits with code 2.
 - To close tabs, specify IDs, `--mine` or the top-level session. Bulk close rejects child session IDs.
 - If any close fails, the CLI prints each failure and exits with code 1.
-- Use `--after=` for the first position. Other positions require an open tab ID from the same group.
+- Use `--after=` for the first position. Otherwise, specify an open tab ID from the same group in the same Browser.
+- Use `--pinned=false` to unpin a tab or `--muted=false` to clear its mute setting.
 - Use `compozy browser reopen "$TAB_ID"` for one tab. Without arguments, the command restores the latest eligible tab in the workspace Browser.
+
+Reopen returns the same `tab_id` with a new `life` and `state: "dormant"`.
+The next request that needs the page loads it again. Obtain a new snapshot before you act.
 
 ## Synchronize the list over HTTP or UDS
 
@@ -98,8 +108,13 @@ A `reset` invalidates the cursor. Wait for the next `ready`. The stream never re
 
 For a safe retry, use `DELETE /api/workspaces/{workspace_id}/browsers/{tab_id}?life=1`. Replace `1` with the listed `life`.
 For multiple tabs, send `tab_id` and `life` pairs in `tabs` to `POST /api/workspaces/{workspace_id}/browser-close`.
-A reopened tab stays open. A single close returns `closed: false`. A bulk close reports `reason: "reopened"` in `failed`.
-If you lose a response for another selector, read the list again before you retry.
+If the listed `life` predates a reopen, the tab stays open. A single close returns `closed: false`.
+A bulk close reports `reason: "reopened"` in `failed`.
+An older client can still close a tab by ID alone. Without `life`, the request closes the tab currently using that ID.
+If you lose the response, read the list again before you retry.
+
+For pending sign-ins, `GET /api/workspaces/{workspace_id}/browser-login-requests` requires `session_id`.
+Pass the session ID or use `?session_id=` for the workspace Browser.
 
 ## Native tools
 
@@ -132,8 +147,10 @@ Check `ActResult.human_action_required` after each `compozy__browser_act` call, 
 If the flag is true, stop input and ask the operator to resolve the dialog or popup.
 
 - **Dialog.** The action returns `ok: false` and `dialog_pending: true`. Read `pending_dialog` with `compozy__browser_get`.
-- **Popup.** The action can succeed and open another tab. A headless tab can return `popup_tab_id` once Browser registers the new tab.
+- **Popup.** An agent click can open a tab in the background without a prompt. A headless tab can return `popup_tab_id` once Browser registers the new tab.
   Use that ID with `compozy__browser_get`. If the ID is absent, use `compozy__browser_list` to find the tab.
+
+For a download from an agent action on a streamed page, the operator must select **Save** in **Downloads**.
 
 After the operator responds, check the tab and obtain a new snapshot. Do not repeat the original action automatically.
 
@@ -186,6 +203,9 @@ The page may already reflect the action. Check the tab and its Journal before yo
 | `browser_disabled`, `permission_denied`, `browser_operator_only`                  | Check Browser availability, the active session and the operator's permissions.                       |
 | `invalid_request`                                                                 | Check the input against the tool descriptor.                                                         |
 | `browser_timeout`, `browser_failed`                                               | Inspect the page and the retry flags. A timeout can occur after an action takes effect.              |
+
+For `browser_desktop_unavailable`, inspect `cause`. For `app_outdated`, ask the operator to update the desktop app.
+A different browser profile has separate sign-ins. Confirm that change with the operator.
 
 ## Find and export Journal entries
 
@@ -280,6 +300,7 @@ An undeclared method returns `capability_denied` (JSON-RPC `-32001`).
 Extensions cannot evaluate JavaScript, change control or runtime, manage browser profiles or Vault policies, or resolve login requests.
 
 For `browser/list` and `browser/close`, `mine: true` selects only tabs that the same extension opened.
+In Go, use `HostAPIBrowserCloseContract` for one `tab_id`. Use `HostAPIBrowserCloseMineContract` for `mine: true` and inspect both `closed` and `failed`.
 
 ## App access
 

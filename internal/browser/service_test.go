@@ -1364,6 +1364,58 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Unexpected popup = %+v", list)
 		}
 	})
+	t.Run(
+		"Should release a paused popup only after blocking scripts and requests and requesting closure",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, fail := range []string{"", "Fetch.enable", "Emulation.setScriptExecutionDisabled"} {
+				var calls []string
+				page := mockPage{
+					call: func(_ context.Context, sid string, _ uint64, method string, params, _ any) error {
+						calls = append(calls, sid+"/"+method)
+						if method == "Emulation.setScriptExecutionDisabled" {
+							flags, _ := params.(map[string]bool)
+							if !flags["value"] {
+								t.Error("The popup can execute scripts.")
+							}
+						}
+						if method == fail {
+							return errors.New("CDP unavailable")
+						}
+						return nil
+					},
+				}
+				tab := &liveTab{driver: page, control: NewSessionControl(fenceDriver{}), hub: &StreamHub{}}
+				tab.info.Runtime = RuntimeHeadless
+				tab.media.life = t.Context()
+				tab.frames = map[string]string{"frame": "embedded"}
+				requireOK(t, tab.handle(t.Context(), &ServiceConfig{}, CDPEvent{
+					SessionID: "frame",
+					Method:    "Page.windowOpen",
+					Params:    []byte(`{"url":"https://example.org/coupon"}`),
+				}))
+				requireOK(t, tab.handle(t.Context(), &ServiceConfig{}, CDPEvent{
+					Method: targetAttached, Params: []byte(`{"sessionId":"child","waitingForDebugger":true,
+					"targetInfo":{"type":"page","targetId":"popup"}}`),
+				}))
+				tab.workers.Wait()
+				want := []string{"child/Fetch.enable"}
+				if fail != "Fetch.enable" {
+					want = append(want, "child/Emulation.setScriptExecutionDisabled")
+				}
+				want = append(want, "child/Target.closeTarget")
+				if fail == "" {
+					want = append(want, "child/Runtime.runIfWaitingForDebugger")
+				}
+				if !slices.Equal(calls, want) {
+					t.Fatalf("Failed command %q, popup calls = %v, want %v", fail, calls, want)
+				}
+				if !slices.Equal(tab.media.blockedPopups, []string{"https://example.org/coupon"}) {
+					t.Fatal("The iframe did not report the blocked window.")
+				}
+			}
+		},
+	)
 	t.Run("Should preserve the operator close in the agent error, monitor and sign-in", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
