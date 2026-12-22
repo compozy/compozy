@@ -28,7 +28,7 @@ describe("Browser start", () => {
     const tab = await screen.findByRole("option", { name: /Team sign-in/ });
     expect(field).toHaveAttribute("aria-activedescendant", tab.id);
     await user.keyboard("{ArrowDown}");
-    const search = screen.getByRole("option", { name: /Search for/ });
+    const search = screen.getByRole("option", { name: /Search DuckDuckGo/ });
     expect(field).toHaveAttribute("aria-activedescendant", search.id);
     expect(search).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{ArrowUp}");
@@ -107,7 +107,7 @@ describe("Browser start", () => {
     await user.keyboard("localhost:3000");
     expect(input).toHaveAttribute("aria-expanded", "true");
     expect(input).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
-    const address = screen.getByRole("option", { name: "Open localhost:3000" });
+    const address = screen.getByRole("option", { name: "http://localhost:3000 Open" });
     expect(input).toHaveAttribute("aria-activedescendant", address.id);
     expect(address).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{Enter}");
@@ -265,7 +265,9 @@ describe("Browser start controller", () => {
     await user.click(button);
     expect(props.onOpenTab).toHaveBeenCalledExactlyOnceWith("existing");
     await user.type(screen.getByRole("combobox", { name: "Address" }), "storefront");
-    expect(await screen.findByRole("option", { name: /Storefront.*Asleep/ })).toBeVisible();
+    expect(
+      await screen.findByRole("option", { name: /Storefront.*Asleep.*Switch to tab/ })
+    ).toBeVisible();
     await user.keyboard("{Enter}");
     expect(props.onOpenTab).toHaveBeenCalledTimes(2);
     expect(props.onOpenTab).toHaveBeenLastCalledWith("existing");

@@ -14,60 +14,60 @@ import (
 	"github.com/compozy/compozy/internal/windowmanager/statekeys"
 )
 
-func TestReconcileBrowserWindows(t *testing.T) {
+func TestReconcileBrowserViews(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should remove only static view pins on the global desktop", func(t *testing.T) {
+	t.Run("Should keep static view bindings on the global desktop without a lookup", func(t *testing.T) {
 		t.Parallel()
 		s := validThreeWindowSnapshot()
 		s.WorkspaceID = GlobalDesktopWorkspaceID
 		bound := func(path string) RouteIntent {
 			return RouteIntent{
 				Pathname: path,
-				Search:   RouteSearch{"workspace": []byte("\"@user\""), "computer": []byte("\"local\"")},
+				Search:   RouteSearch{"workspace": encodeFixture(t, "@user"), "computer": encodeFixture(t, "remote")},
 			}
 		}
 		w := s.Windows["w1"]
-		w.App, w.Route = BrowserAppID, bound("/browser")
+		w.App, w.Route, w.InstanceKey = BrowserAppID, bound("/browser"), new("remote:@user")
 		w.NavStack = []RouteIntent{bound("/browser/journal"), bound("/browser/brw_a")}
 		s.Windows["w1"] = w
-		keep := func(RouteIntent, string) bool { return true }
-		got, changed := ReconcileBrowserWindows(s, keep)
-		view := got.Windows["w1"]
-		if !changed || view.Route.Search["workspace"] != nil || view.NavStack[0].Search["workspace"] != nil ||
-			view.Route.Search["computer"] == nil || view.NavStack[1].Search["workspace"] == nil || w.Route.Search["workspace"] == nil {
-			t.Fatalf("unexpected route bindings: %+v", view)
-		}
-		if _, changed := ReconcileBrowserWindows(got, keep); changed {
-			t.Fatal("second reconciliation changed the snapshot")
+		before := encodeFixture(t, s)
+		lookup := browserLookupFunc(func(_, _, _, _ string) (BrowserHome, bool) {
+			t.Fatal("static views do not need a page lookup")
+			return BrowserHome{}, false
+		})
+		got, changed := ReconcileBrowserLayout(s, lookup)
+		if changed || !bytes.Equal(before, encodeFixture(t, got)) || !bytes.Equal(before, encodeFixture(t, s)) {
+			t.Fatalf("unexpected route bindings: %+v", got.Windows["w1"])
 		}
 	})
 
-	for _, path := range []string{"/browser", "/browser/journal"} {
+	for path, key := range map[string]string{"/browser": "workspace-a", "/browser/journal": "workspace-a:journal"} {
 		t.Run("Should preserve "+path+" and its adjacent split after the last tab closes [UT-043]", func(t *testing.T) {
 			t.Parallel()
 			s := retainedReferenceSnapshot()
 			dead := s.Windows["w1"]
-			dead.App, dead.Route, dead.InstanceKey = BrowserAppID, testRoute("/browser/brw_dead"), new("brw_dead")
+			dead.App, dead.Route, dead.InstanceKey = BrowserAppID, testRoute("/browser/brw_dead"), new("workspace-a")
 			s.Windows["w1"] = dead
 			view := s.Windows["w2"]
-			view.App, view.Route, view.InstanceKey = BrowserAppID, testRoute(path), new("brw_dead")
+			view.App, view.Route, view.InstanceKey = BrowserAppID, testRoute(path), new(key)
 			view.NavStack = []RouteIntent{testRoute("/browser/brw_ephemeral"), testRoute("/browser/journal")}
 			s.Windows["w2"] = view
 			closed := &s.ClosedEntries[0].Windows[0]
 			closed.App, closed.Route = BrowserAppID, testRoute("/browser/brw_reaped")
+			closed.InstanceKey = new("workspace-a")
 			s.History = History{
 				Undo: []HistoryEntry{{Before: snapshotState(s), After: snapshotState(s)}},
 				Redo: []HistoryEntry{{Before: snapshotState(s), After: snapshotState(s)}},
 			}
 			before := encodeFixture(t, s)
-			none := func(_ RouteIntent, id string) bool {
-				if id != "brw_dead" && id != "brw_ephemeral" && id != "brw_reaped" {
+			lookup := browserLookupFunc(func(_, _, id, _ string) (BrowserHome, bool) {
+				if id != "brw_dead" && id != "brw_reaped" {
 					t.Errorf("unexpected tab lookup %q", id)
 				}
-				return false
-			}
-			got, changed := ReconcileBrowserWindows(s, none)
+				return BrowserHome{}, true
+			})
+			got, changed := ReconcileBrowserLayout(s, lookup)
 			if !changed || !bytes.Equal(before, encodeFixture(t, s)) {
 				t.Fatal("reconciliation must update only the returned snapshot")
 			}
@@ -76,24 +76,26 @@ func TestReconcileBrowserWindows(t *testing.T) {
 				snapshotState(got), got.History.Undo[0].Before, got.History.Undo[0].After,
 				got.History.Redo[0].Before, got.History.Redo[0].After,
 			} {
-				root := state.Desktops[0].Tabs[0].Root
-				if len(state.Windows) != 2 || len(state.ClosedEntries) != 0 || state.Windows["w3"].App != "Three" ||
-					root.Kind != NodeKindSplit || len(root.Children) != 2 || valueOrZero(root.Axis) != AxisVertical {
+				if len(state.Windows) != 3 || len(state.ClosedEntries) != 1 || state.Windows["w3"].App != "Three" ||
+					!bytes.Equal(encodeFixture(t, state.Desktops), encodeFixture(t, s.Desktops)) {
 					t.Fatalf("unexpected retained topology = %+v", state)
 				}
-				view := state.Windows["w2"]
-				if view.Route.Pathname != path || view.InstanceKey != nil || len(view.NavStack) != 1 ||
-					view.NavStack[0].Pathname != "/browser/journal" {
-					t.Fatalf("retained browser view = %+v", view)
+				for _, w := range []Window{state.Windows["w1"], state.ClosedEntries[0].Windows[0]} {
+					if w.Route.Pathname != "/browser" || valueOrZero(w.InstanceKey) != "workspace-a" {
+						t.Fatalf("expected Start in the same Browser: %+v", w)
+					}
+				}
+				if !bytes.Equal(encodeFixture(t, state.Windows["w2"]), encodeFixture(t, view)) {
+					t.Fatalf("retained browser view = %+v", state.Windows["w2"])
 				}
 			}
-			if _, changed := ReconcileBrowserWindows(got, none); changed {
+			if _, changed := ReconcileBrowserLayout(got, lookup); changed {
 				t.Fatal("second reconciliation changed the snapshot")
 			}
 		})
 	}
 
-	t.Run("Should retain a dormant tab and reject malformed tab paths without a lookup", func(t *testing.T) {
+	t.Run("Should retain a dormant tab and skip lookups for malformed paths", func(t *testing.T) {
 		t.Parallel()
 		s := validThreeWindowSnapshot()
 		for id, path := range map[WindowID]string{
@@ -103,14 +105,18 @@ func TestReconcileBrowserWindows(t *testing.T) {
 			w.App, w.Route = BrowserAppID, testRoute(path)
 			s.Windows[id] = w
 		}
-		got, changed := ReconcileBrowserWindows(s, func(_ RouteIntent, id string) bool {
+		before := encodeFixture(t, s)
+		calls := 0
+		lookup := browserLookupFunc(func(_, _, id, _ string) (BrowserHome, bool) {
+			calls++
 			if id != "brw_a12" {
 				t.Errorf("unexpected tab lookup %q", id)
 			}
-			return true
+			return BrowserHome{Restorable: true}, true
 		})
-		if !changed || len(got.Windows) != 1 || got.Windows["w1"].Route.Pathname != "/browser/brw_a12" {
-			t.Fatalf("retained tabs = %+v", got.Windows)
+		got, changed := ReconcileBrowserLayout(s, lookup)
+		if calls != 1 || changed || !bytes.Equal(before, encodeFixture(t, got)) {
+			t.Fatalf("lookups = %d, retained views = %+v", calls, got.Windows)
 		}
 		requireValidSnapshot(t, got)
 	})
