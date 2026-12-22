@@ -381,6 +381,23 @@ describe("BrowserWireClient", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(client.send(text)).toBe(true);
     expect(socket?.messages.at(-1)).toEqual({ ...text, revision: 2, generation: 2 });
+
+    const wheel = {
+      type: "passive_action" as const,
+      action: "wheel" as const,
+      x: 1,
+      y: 2,
+      deltaX: 0,
+      deltaY: 40,
+      modifiers: 0,
+    };
+    expect(client.send(wheel)).toBe(true);
+    expect(socket?.messages.at(-1)).toEqual({ ...wheel, revision: 2, generation: 2 });
+    socket?.receive(JSON.stringify({ type: "navigation" }));
+    expect(client.send(wheel)).toBe(false);
+    // These do not name a point of a frame.
+    expect(client.send({ type: "passive_action", action: "copy" })).toBe(true);
+    expect(socket?.messages.at(-1)).toEqual({ type: "passive_action", action: "copy" });
   });
   it("rejects input until the current revision has finished painting", async () => {
     const gate = createDeferred<void>();
