@@ -5,7 +5,12 @@ import { createComputerCalls } from "@/data/computer-calls";
 import { fixturePermission, fixtureQuestion, fixtureStudioSessions } from "@/data/fixture-sessions";
 import { fixturePermissionTranscript } from "@/data/fixture-transcripts";
 import { fixtureComputersByStatus } from "@/data/fixtures";
-import type { SessionRef, StreamHandlers, TranscriptPageData } from "@/data/sessions";
+import type {
+  SessionListChange,
+  SessionRef,
+  StreamHandlers,
+  TranscriptPageData,
+} from "@/data/sessions";
 import type { ComputerSnapshot } from "@/data/types";
 
 import {
@@ -27,7 +32,8 @@ const TARGET = {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 function setup(snapshots: ComputerSnapshot[] = [online]) {
-  const streams: { id: string; handlers: StreamHandlers<void>; close: jest.Mock }[] = [];
+  const streams: { id: string; handlers: StreamHandlers<SessionListChange>; close: jest.Mock }[] =
+    [];
   const list = jest.fn(async (_id: string, _options?: object) => ({
     sessions: waiting,
     nextCursor: null as string | null,
@@ -202,8 +208,8 @@ describe("createComputerNeedsYouApi", () => {
       expect(streams.map(({ id }) => id)).toEqual([online.computer.id]);
 
       // Many events of one turn give one report.
-      streams[0]!.handlers.onEvent();
-      streams[0]!.handlers.onEvent();
+      streams[0]!.handlers.onEvent({ sessionIds: [] });
+      streams[0]!.handlers.onEvent({ sessionIds: [] });
       await jest.advanceTimersByTimeAsync(1_000);
       expect(onChange).toHaveBeenCalledTimes(1);
 
@@ -259,7 +265,7 @@ describe("createComputerNeedsYouApi", () => {
       await api.list();
 
       for (let elapsed = 0; elapsed < 10_000; elapsed += 100) {
-        streams[0]!.handlers.onEvent();
+        streams[0]!.handlers.onEvent({ sessionIds: [] });
         await jest.advanceTimersByTimeAsync(100);
       }
       const reports = onChange.mock.calls.length;

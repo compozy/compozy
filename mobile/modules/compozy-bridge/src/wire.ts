@@ -220,6 +220,17 @@ export function computerResponse({ status, headers, body }: BridgeResponseWire):
   return toResponse(status, headers, decode(body));
 }
 
+/**
+ * As `computerResponse`, but the text of a good answer is its body as a `data:` URI. The body is
+ * already base64, so an image needs no decoding. A refusal keeps its own text.
+ */
+export function dataUriResponse(wire: BridgeResponseWire): Response {
+  const { status, headers, body } = wire;
+  if (status < 200 || status > 299) return computerResponse(wire);
+  const type = new Headers(headers).get("content-type")?.split(";", 1)[0] || "image/jpeg";
+  return toResponse(status, {}, `data:${type};base64,${body}`);
+}
+
 export interface MultipartPart {
   name: string;
   value: string | Uint8Array;

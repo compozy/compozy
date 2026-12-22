@@ -4,6 +4,7 @@ import { AppState, Linking, Platform } from "react-native";
 
 import {
   CompozyBridge,
+  bridgeDataUriFetch,
   bridgeFetch,
   cloudFetch,
   connectComputer,
@@ -106,6 +107,7 @@ export function createNativeDataSource(): CompozyDataSource {
   const sessions = createComputerSessionsApi(
     {
       fetchFor: bridgeFetch,
+      dataUriFetchFor: bridgeDataUriFetch,
       openStream: openBridgeStream,
       encodeMultipart,
       readFile: uri => new File(uri).bytes(),

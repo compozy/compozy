@@ -13,6 +13,7 @@ import {
 import { createMemoryStore } from "@/data/key-value-store";
 import type {
   QueuedInput,
+  SessionListChange,
   SessionsApi,
   SessionSummary,
   StreamHandlers,
@@ -50,6 +51,7 @@ function setup(storage = createMemoryStore()) {
   };
   const streams: Opened[] = [];
   const sent: PromptSend[] = [];
+  const watches: StreamHandlers<SessionListChange>[] = [];
   const api: Partial<SessionsApi> = {
     async get() {
       if (!computer.summary) throw new ComputerApiError({ status: 404, code: "session_not_found" });
@@ -57,7 +59,10 @@ function setup(storage = createMemoryStore()) {
     },
     queuedPrompts: async () => computer.queue,
     markSeen: async () => undefined,
-    watchList: () => ({ close: () => undefined }),
+    watchList: (_id, handlers) => {
+      watches.push(handlers);
+      return { close: () => undefined };
+    },
     transcript: async () => ({
       ...FENCE,
       entries: computer.entries,
@@ -87,7 +92,7 @@ function setup(storage = createMemoryStore()) {
     });
     return { store, stop: store.subscribe(() => undefined) };
   };
-  return { ...open(), open, computer, api, streams, sent, storage, discarded };
+  return { ...open(), open, computer, api, streams, watches, sent, storage, discarded };
 }
 
 function delta(...entries: FixtureEntry[]): TranscriptFrame {
@@ -211,6 +216,28 @@ describe("SessionStore transcript (US-013)", () => {
     await advance(0);
 
     expect(texts(store)).toEqual(["Start again."]);
+    stop();
+  });
+
+  it("Should read its status only for a change that can concern it", async () => {
+    const { store, stop, computer, api, watches } = setup();
+    await advance(0);
+    const get = jest.spyOn(api, "get");
+
+    watches[0]!.onEvent({ sessionIds: ["ses_other"] });
+    await advance(2_000);
+    expect(get).not.toHaveBeenCalled();
+
+    computer.summary = { ...RUNNING, name: "Renamed" };
+    watches[0]!.onEvent({ sessionIds: ["ses_other", REF.sessionId] });
+    await advance(500);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().summary?.name).toBe("Renamed");
+
+    // A change without a session can concern each one.
+    watches[0]!.onEvent({ sessionIds: [] });
+    await advance(2_000);
+    expect(get).toHaveBeenCalledTimes(2);
     stop();
   });
 

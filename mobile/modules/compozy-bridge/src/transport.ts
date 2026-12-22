@@ -5,12 +5,14 @@ import {
   BridgeError,
   bodyToBytes,
   computerResponse,
+  dataUriResponse,
   decodeBridgeResponse,
   decodeUtf8,
   encodeBridgeRequest,
   headersToWire,
   toBridgeError,
   toResponse,
+  type BridgeResponseWire,
 } from "./wire";
 
 /**
@@ -54,6 +56,18 @@ export async function connectComputer(
  * pinned inner-TLS tunnel. Use `BRIDGE_BASE_URL` as the client's base URL.
  */
 export function bridgeFetch(computerId: string): typeof fetch {
+  return bridgedFetch(computerId, computerResponse);
+}
+
+/** As `bridgeFetch`, but the text of a good answer is its body as a `data:` URI, for images. */
+export function bridgeDataUriFetch(computerId: string): typeof fetch {
+  return bridgedFetch(computerId, dataUriResponse);
+}
+
+function bridgedFetch(
+  computerId: string,
+  toFetchResponse: (wire: BridgeResponseWire) => Response
+): typeof fetch {
   const bridged = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const signal =
       init?.signal ??
@@ -67,7 +81,7 @@ export function bridgeFetch(computerId: string): typeof fetch {
       if (cause instanceof Error && cause.name === "AbortError") throw cause;
       throw toBridgeError(cause);
     }
-    return computerResponse(decodeBridgeResponse(raw));
+    return toFetchResponse(decodeBridgeResponse(raw));
   };
   return bridged as typeof fetch;
 }

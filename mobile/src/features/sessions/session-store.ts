@@ -30,6 +30,7 @@ import type {
   TranscriptFrame,
   TranscriptMessage,
 } from "@/data/sessions";
+import { pacedRuns } from "@/lib/paced-runs";
 
 import type { ComposerDraft } from "./composer/composer-store";
 import { QueueActions } from "./composer/queue-actions";
@@ -59,7 +60,8 @@ export interface SessionSnapshot {
 }
 
 const SUMMARY_POLL_MS = 10_000;
-const CHANGE_DELAY_MS = 300;
+/** A turn reports changes all the time, and each read asks for the status and the queue. */
+const CHANGE_PACE = { delayMs: 300, gapMs: 1_000 };
 const REOPEN_MIN_MS = 1_000;
 const REOPEN_MAX_MS = 15_000;
 const FEEDBACK_MS = 6_000;
@@ -102,7 +104,7 @@ export class SessionStore {
   private poll: ReturnType<typeof setInterval> | null = null;
   private reopenTimer: ReturnType<typeof setTimeout> | null = null;
   private reopenDelay = REOPEN_MIN_MS;
-  private changeTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly changes = pacedRuns(() => this.readSummary(), CHANGE_PACE);
   private readingSummary: Promise<void> | null = null;
   private summaryDirty = false;
   private seenAt: string | null = null;
@@ -234,8 +236,7 @@ export class SessionStore {
     this.closeStream();
     this.watch?.close();
     this.watch = null;
-    if (this.changeTimer) clearTimeout(this.changeTimer);
-    this.changeTimer = null;
+    this.changes.cancel();
     if (this.feedbackTimer) clearTimeout(this.feedbackTimer);
     this.feedbackTimer = null;
     this.queueActions.reset();
@@ -406,11 +407,10 @@ export class SessionStore {
       handle.close();
     };
     const handle: StreamHandle = this.deps.api.watchList(this.ref.computerId, {
-      onEvent: () => {
-        this.changeTimer ??= setTimeout(() => {
-          this.changeTimer = null;
-          void this.readSummary();
-        }, CHANGE_DELAY_MS);
+      onEvent: ({ sessionIds }) => {
+        // The other sessions of the computer have their own changes.
+        if (sessionIds.length > 0 && !sessionIds.includes(this.ref.sessionId)) return;
+        this.changes.request();
       },
       onError: error => {
         if (!isSuspended(error)) drop();

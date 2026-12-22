@@ -26,6 +26,7 @@ import type { SessionRef, SessionsApi, SessionSummary, StreamHandle } from "@/da
 import type { ComputerSnapshot } from "@/data/types";
 import { deriveComputerStatus } from "@/features/computers/computer-status";
 import { computerListAccess } from "@/features/sessions/list/session-list-model";
+import { pacedRuns } from "@/lib/paced-runs";
 
 type Schemas = components["schemas"];
 
@@ -138,7 +139,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     const wait = last ? Math.min(last.wait * 2, DETAILS_RETRY_MAX_MS) : DETAILS_RETRY_MS;
     const timer = setTimeout(() => {
       missing.set(key, { wait, timer: null });
-      changed();
+      reports.request();
     }, wait);
     missing.set(key, { wait, timer });
     return null;
@@ -217,7 +218,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       handle.close();
     };
     const handle: StreamHandle = sessions.watchList(computerId, {
-      onEvent: changed,
+      onEvent: reports.request,
       // The stream reports nothing while it is down, so the timer reads and opens a new one.
       onError: error => {
         if (!isSuspended(error)) drop();
@@ -227,22 +228,12 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     watch.streams.set(computerId, handle);
   }
 
-  let changeTimer: ReturnType<typeof setTimeout> | null = null;
-  let unreported = false;
-
-  function changed() {
-    unreported = true;
-    changeTimer ??= setTimeout(report, CHANGE_DELAY_MS);
-  }
-
-  /** The timer also runs after a report, so the next one waits for the end of the gap. */
-  function report() {
-    changeTimer = null;
-    if (!unreported) return;
-    unreported = false;
-    changeTimer = setTimeout(report, REPORT_GAP_MS);
-    for (const watcher of watchers) watcher();
-  }
+  const reports = pacedRuns(
+    () => {
+      for (const watcher of watchers) watcher();
+    },
+    { delayMs: CHANGE_DELAY_MS, gapMs: REPORT_GAP_MS }
+  );
 
   function startWatch() {
     const watch: Watch = { snapshots: [], readAt: Number.NEGATIVE_INFINITY, streams: new Map() };
@@ -251,20 +242,18 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       watch.snapshots = snapshots;
       watch.readAt = Date.now();
       syncStreams(watch);
-      changed();
+      reports.request();
     });
     const timer = setInterval(() => {
       const before = watch.streams.size;
       syncStreams(watch);
-      if (watch.streams.size !== before) changed();
+      if (watch.streams.size !== before) reports.request();
     }, WATCH_FALLBACK_MS);
     endWatch = () => {
       active = null;
       stopChanges();
       clearInterval(timer);
-      if (changeTimer) clearTimeout(changeTimer);
-      changeTimer = null;
-      unreported = false;
+      reports.cancel();
       for (const { timer: retry } of missing.values()) if (retry) clearTimeout(retry);
       for (const stream of watch.streams.values()) stream.close();
       watch.streams.clear();
@@ -294,11 +283,13 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
         snapshots.map(snapshot => {
           const access = computerListAccess(snapshot);
           if (access === "live") return readComputer(snapshot);
-          if (access === "last_known") return unread(snapshot.computer, OFFLINE_COMPUTER_STATUS);
           // A computer that refuses this phone is not offline, and the Computers tab says why.
-          return deriveComputerStatus(snapshot) === CONNECTING_COMPUTER_STATUS
-            ? unread(snapshot.computer, CONNECTING_COMPUTER_STATUS)
-            : null;
+          if (access === "none") return null;
+          const connecting = deriveComputerStatus(snapshot) === CONNECTING_COMPUTER_STATUS;
+          return unread(
+            snapshot.computer,
+            connecting ? CONNECTING_COMPUTER_STATUS : OFFLINE_COMPUTER_STATUS
+          );
         })
       );
       return read.filter(entry => entry !== null);

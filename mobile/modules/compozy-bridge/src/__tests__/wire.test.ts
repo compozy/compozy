@@ -1,6 +1,7 @@
 import {
   BridgeError,
   computerResponse,
+  dataUriResponse,
   decodeBase64,
   decodeBase64Text,
   decodeBridgeResponse,
@@ -120,6 +121,22 @@ describe("bridge wire codec", () => {
       globalThis.Response = original;
     }
     expect(toResponse(204, {}, "").body).toBeNull();
+  });
+
+  test("gives an image as a data URI and keeps the text of a refusal", async () => {
+    const image = { status: 200, headers: { "Content-Type": "image/png; q=1" }, body: "/9j/4A==" };
+    await expect(dataUriResponse(image).text()).resolves.toBe("data:image/png;base64,/9j/4A==");
+    await expect(dataUriResponse({ ...image, headers: {} }).text()).resolves.toBe(
+      "data:image/jpeg;base64,/9j/4A=="
+    );
+
+    const refusal = dataUriResponse({
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+      body: encodeBase64(new TextEncoder().encode('{"code":"not_found"}')),
+    });
+    expect(refusal.status).toBe(404);
+    await expect(refusal.json()).resolves.toEqual({ code: "not_found" });
   });
 
   test("maps native and Go errors to stable codes", () => {
