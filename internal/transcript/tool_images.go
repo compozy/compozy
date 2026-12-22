@@ -21,8 +21,6 @@ const (
 	maxImageDataURIHeader = 128
 	// minUndeclaredImageBytes keeps a short token that only looks like the start of an image.
 	minUndeclaredImageBytes = 64
-	// maxBase64Line is the longest line of base64 that MIME allows.
-	maxBase64Line = 76
 	// maxNestedToolJSON bounds how often JSON text inside a JSON string is decoded.
 	maxNestedToolJSON = 4
 )
@@ -243,23 +241,21 @@ func encodedImageLength(text string) int {
 }
 
 // wrappedBase64Length also counts the next lines of a value that an encoder wrapped. Such lines
-// have one length, and only the last one can be shorter. Each one is a full line of 4-character
-// groups, so a line of other text after the value stays.
+// have one length. A shorter last line counts only when it has padding: without padding it looks
+// like a status word, so it stays.
 func wrappedBase64Length(text string) int {
 	first := base64Length(text)
 	end := first
-	for first <= maxBase64Line && end > 0 && text[end-1] != '=' {
+	for end > 0 && text[end-1] != '=' {
 		start := len(text) - len(strings.TrimLeft(text[end:], "\r\n"))
-		size := base64Length(text[start:])
-		next := start + size
-		fullLine := next == len(text) || text[next] == '\r' || text[next] == '\n'
-		if start == end || size == 0 || size > first || size%4 != 0 || !fullLine {
+		next := start + base64Length(text[start:])
+		if start == end || next == start || next < len(text) && text[next] != '\r' && text[next] != '\n' {
+			break
+		}
+		if size := next - start; size > first || size < first && text[next-1] != '=' {
 			break
 		}
 		end = next
-		if size < first {
-			break
-		}
 	}
 	return end
 }

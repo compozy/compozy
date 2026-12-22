@@ -488,6 +488,8 @@ func TestOmitToolImages(t *testing.T) {
 	const data = "c2NyZWVuc2hvdC1ieXRlcw=="
 	// The signature of a PNG file, followed by filler bytes.
 	png := "iVBORw0KGgoAAAANSUhEUgAA" + strings.Repeat("QUJD", 16)
+	// The next line of the same file, with the same length.
+	line := strings.Repeat("QUJD", 22)
 	toolEntry := func(output string) []Entry {
 		return []Entry{{Message: UIMessage{ID: "turn", Role: UIRoleAssistant, Parts: []UIMessagePart{
 			{Type: uiPartText, Text: "data:image/png;base64," + data},
@@ -542,14 +544,14 @@ func TestOmitToolImages(t *testing.T) {
 			`{"data":[{"b64_json":""}]}`,
 		},
 		{
-			"Should keep the line after encoded image bytes",
-			`{"stdout":"` + png + `\nFAILED","wrapped":"` + png[:44] + `\n` + png[44:] + `\nQUI=\nFAILED"}`,
+			"Should keep the line after encoded image bytes with padding",
+			`{"stdout":"` + png + `QUI=\nFAILED","wrapped":"` + png + `\n` + line + `\nQUI=\nFAILED"}`,
 			`{"stdout":"\nFAILED","wrapped":"\nFAILED"}`,
 		},
 		{
 			"Should keep the line after encoded image bytes without padding",
-			`{"stderr":"` + png[:44] + `\n` + png[44:] + `\nFAILED","stdout":"` + png[:44] + `\n` + png[44:] + `\nDone: 1"}`,
-			`{"stderr":"\nFAILED","stdout":"\nDone: 1"}`,
+			`{"stderr":"` + png + `\n` + line + `\nDONE","stdout":"` + png + `\nFAILED: exit 1"}`,
+			`{"stderr":"\nDONE","stdout":"\nFAILED: exit 1"}`,
 		},
 		{
 			"Should empty a data URI with an uppercase media type",
