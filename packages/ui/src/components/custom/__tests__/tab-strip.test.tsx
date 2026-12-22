@@ -80,6 +80,80 @@ function Harness({
 
 const tab = (name: string) => screen.getByRole("tab", { name });
 
+/** Ungrouped tabs. The active tab is Beta. */
+function Row({ ids }: { ids: readonly string[] }) {
+  return (
+    <TabStrip label="Pages" stops={ids.map(value => ({ value }))} activeStop="Beta">
+      {ids.map(id => (
+        <TabStripTab
+          key={id}
+          value={id}
+          title={id}
+          label={id}
+          icon={null}
+          active={id === "Beta"}
+          onSelect={() => {}}
+          closeLabel={`Close ${id}`}
+        />
+      ))}
+    </TabStrip>
+  );
+}
+
+/** Renders `Row` with a layout: each tab is 100 px wide, and the strip hides what does not fit. */
+function renderRow(ids: readonly string[], initialWidth: number) {
+  const resized: (() => void)[] = [];
+  class Observer {
+    constructor(callback: () => void) {
+      resized.push(callback);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  vi.stubGlobal("ResizeObserver", Observer);
+  const { container, rerender } = render(<Row ids={ids} />);
+  const list = container.querySelector<HTMLElement>('[data-slot="tab-strip-list"]')!;
+  const items = () => [...list.querySelectorAll("[data-tab-strip-item]")];
+  let width = initialWidth;
+  let position = 0;
+  const scrolled = () => {
+    position = Math.max(0, Math.min(position, items().length * 100 - width));
+    return position;
+  };
+  Object.defineProperties(list, {
+    clientWidth: { get: () => width },
+    scrollWidth: { get: () => Math.max(items().length * 100, width) },
+    scrollLeft: { get: scrolled },
+    scrollBy: {
+      value: ({ left }: ScrollToOptions) => {
+        position += left ?? 0;
+      },
+    },
+  });
+  const box = vi.spyOn(Element.prototype, "getBoundingClientRect");
+  box.mockImplementation(function (this: Element) {
+    const left = this === list ? 0 : items().indexOf(this) * 100 - scrolled();
+    return { left, right: left + (this === list ? width : 100) } as DOMRect;
+  });
+  onTestFinished(() => {
+    box.mockRestore();
+    vi.unstubAllGlobals();
+  });
+  return {
+    list,
+    show: (next: readonly string[]) => rerender(<Row ids={next} />),
+    scrollTo: (value: number) => {
+      position = value;
+      fireEvent.scroll(list);
+    },
+    resize: (value: number) => {
+      width = value;
+      for (const callback of resized) callback();
+    },
+  };
+}
+
 describe("TabStrip", () => {
   it("Should keep one tab stop on the active tab and move focus without a selection", async () => {
     const user = userEvent.setup();
@@ -112,29 +186,43 @@ describe("TabStrip", () => {
   it("Should bring the active tab into view when it joins the strip after its name", () => {
     const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
     onTestFinished(() => scroll.mockRestore());
-    const strip = (ids: readonly string[]) => (
-      <TabStrip label="Pages" stops={ids.map(value => ({ value }))} activeStop="Beta">
-        {ids.map(id => (
-          <TabStripTab
-            key={id}
-            value={id}
-            title={id}
-            label={id}
-            icon={null}
-            active={id === "Beta"}
-            onSelect={() => {}}
-            closeLabel={`Close ${id}`}
-          />
-        ))}
-      </TabStrip>
-    );
-    const { rerender } = render(strip([]));
+    const { rerender } = render(<Row ids={[]} />);
     expect(scroll).not.toHaveBeenCalled();
-    rerender(strip(["Alpha", "Beta"]));
-    expect(scroll.mock.contexts).toEqual([tab("Beta")]);
+    rerender(<Row ids={["Alpha", "Beta"]} />);
+    expect(scroll.mock.contexts).toEqual([tab("Beta").closest("[data-tab-strip-item]")]);
     // Another tab does not take the strip back from where the operator scrolled it.
-    rerender(strip(["Alpha", "Beta", "Gamma"]));
+    rerender(<Row ids={["Alpha", "Beta", "Gamma"]} />);
     expect(scroll).toHaveBeenCalledOnce();
+  });
+
+  it("Should keep the active tab in view when other tabs or the width change", () => {
+    const { list, show, resize } = renderRow(["Alpha", "Beta"], 200);
+    const holder = document.activeElement;
+
+    // Beta fills the second half. A tab before it puts it past the right edge.
+    show(["New", "Alpha", "Beta"]);
+    expect(list.scrollLeft).toBe(100);
+    show(["New", "Alpha", "Beta", "Gamma"]);
+    expect(list.scrollLeft).toBe(100);
+    resize(150);
+    expect(list.scrollLeft).toBe(150);
+    expect(document.activeElement).toBe(holder);
+  });
+
+  it("Should not move during a press, and stay where the operator scrolled it", () => {
+    const { list, show, scrollTo, resize } = renderRow(["Alpha", "Beta", "Gamma", "Delta"], 200);
+
+    fireEvent.pointerDown(tab("Beta"));
+    show(["New", "Alpha", "Beta", "Gamma", "Delta"]);
+    resize(190);
+    expect(list.scrollLeft).toBe(0);
+    fireEvent.pointerUp(tab("Beta"));
+    expect(list.scrollLeft).toBe(110);
+
+    scrollTo(0);
+    show(["New", "Other", "Alpha", "Beta", "Gamma", "Delta"]);
+    resize(150);
+    expect(list.scrollLeft).toBe(0);
   });
 
   it("Should give focus to the next tab, then the previous one, then the host", async () => {
