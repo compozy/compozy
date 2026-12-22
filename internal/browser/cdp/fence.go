@@ -18,12 +18,13 @@ var ErrInputInterrupted = errors.New("browser input opened a dialog")
 var ErrDialogPending = errors.New("a JavaScript dialog is open")
 
 const (
-	inputPrefix = "Input."
-	keyUp       = "keyUp"
+	answerDialog = "Page.handleJavaScriptDialog"
+	inputPrefix  = "Input."
+	keyUp        = "keyUp"
 )
 
 func blocksOnDialog(method string) bool {
-	return method != "Page.handleJavaScriptDialog" && !displayMetrics(method) && !strings.HasPrefix(method, inputPrefix)
+	return method != answerDialog && !displayMetrics(method) && !strings.HasPrefix(method, inputPrefix)
 }
 
 // A script can continue after its alert. Suspend its fence entry only while
@@ -221,7 +222,7 @@ func isMutation(method string) bool {
 	case "Runtime.evaluate", "Runtime.callFunctionOn",
 		"DOM.focus", "DOM.scrollIntoViewIfNeeded", "DOM.setFileInputFiles",
 		"Page.navigate", "Page.navigateToHistoryEntry", "Page.reload",
-		"Page.handleJavaScriptDialog", "Page.setWebLifecycleState",
+		answerDialog, "Page.setWebLifecycleState",
 		"Emulation.setEmulatedMedia":
 		return true
 	default:

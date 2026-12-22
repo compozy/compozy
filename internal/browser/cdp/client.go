@@ -388,7 +388,7 @@ func (c *Client) admit(r *request) (bool, error) {
 
 func (s *Session) Call(ctx context.Context, session string, epoch uint64, method string, params, result any) error {
 	err := s.call(ctx, session, epoch, method, params, result, isMutation(method))
-	if err == nil && method == "Page.handleJavaScriptDialog" {
+	if err == nil && method == answerDialog {
 		return s.releaseDeferred(ctx, session, epoch)
 	}
 	return err
