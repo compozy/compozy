@@ -30,6 +30,11 @@ import (
 
 func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 	t.Helper()
+	return chromiumServiceWithSiteIsolation(t, false)
+}
+
+func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manager, Actor, *workspacedb.DB) {
+	t.Helper()
 	ctx := t.Context()
 	actor := Actor{
 		Kind:          ActorAgent,
@@ -51,10 +56,12 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 		workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: actor.WorkspaceID, WorkspaceRoot: t.TempDir()},
 	)
 	requireOK(t, err)
-	root := t.TempDir()
-	pool := headless.NewPool(
-		headless.Config{Installer: installer, ProfileRoot: root, DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true"},
-	)
+	pool := headless.NewPool(headless.Config{
+		Installer:      installer,
+		ProfileRoot:    t.TempDir(),
+		DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true",
+		SitePerProcess: sitePerProcess,
+	})
 	m := NewService(
 		&ServiceConfig{
 			Installer: installer,
@@ -1129,7 +1136,8 @@ func TestBrowserInteractions(t *testing.T) {
 	})
 	t.Run("Should pick and click inside scrolled frames and reject an overlay in the parent", func(t *testing.T) {
 		t.Parallel()
-		m, a, _ := chromiumService(t)
+		// Headless Shell needs --site-per-process to give the cross-site frame its own CDP session.
+		m, a, _ := chromiumServiceWithSiteIsolation(t, true)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/" {
 				fmt.Fprintf(w, `<!doctype html><style>
