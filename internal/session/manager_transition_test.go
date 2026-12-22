@@ -1112,7 +1112,7 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 	t.Run("Should expire a late orphaned questionnaire without storing or queuing its answer", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		_, restarted, catalog, sessionID := newOrphanResolutionHarness(
+		h, restarted, catalog, sessionID := newOrphanResolutionHarness(
 			t, store.PendingInteractionKindClarify, store.PendingInteractionPayload{},
 		)
 		expires := restarted.now().Add(-time.Minute)
@@ -1132,7 +1132,9 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		_, err := restarted.ResolveOrphanedClarification(ctx, toolspkg.Scope{SessionID: sessionID, Operator: true},
+		_, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			toolspkg.Scope{WorkspaceID: h.workspaceID, SessionID: sessionID, Operator: true},
 			id, toolspkg.ClarifyAnswerRequest{Answers: []toolspkg.ClarifyItemAnswerRequest{{Text: "Preview"}}})
 		if !errors.Is(err, toolspkg.ErrClarifyCanceled) {
 			t.Fatalf("late answer = %v, want a terminal conflict", err)
@@ -1545,6 +1547,64 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		if result.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
 			result.ResolvedDecision != "reject-once" {
 			t.Fatalf("ApprovePermission(race) = %#v, want durable winner", result)
+		}
+	})
+
+	t.Run("Should resolve a User-scope orphaned clarification only through the User scope", func(t *testing.T) {
+		t.Parallel()
+
+		h, restarted, _, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{Choices: []string{"Fast", "Safe"}},
+		)
+		readMeta := restarted.readSessionMeta
+		restarted.readSessionMeta = func(path string) (store.SessionMeta, error) {
+			reader := readMeta
+			if reader == nil {
+				reader = store.ReadSessionMeta
+			}
+			meta, err := reader(path)
+			meta.WorkspaceID = ""
+			return meta, err
+		}
+		ctx := testutil.Context(t)
+		choice := 1
+		answer := toolspkg.ClarifyAnswerRequest{ChoiceIndex: &choice}
+		project := toolspkg.Scope{WorkspaceID: h.workspaceID, SessionID: sessionID, AgentName: "coder", Operator: true}
+		if _, err := restarted.ResolveOrphanedClarification(ctx, project, "request-orphan", answer); !errors.Is(
+			err,
+			toolspkg.ErrClarifyNotFound,
+		) {
+			t.Fatalf("ResolveOrphanedClarification(project scope) error = %v, want %v", err, toolspkg.ErrClarifyNotFound)
+		}
+		user := project
+		user.WorkspaceID = ""
+		result, err := restarted.ResolveOrphanedClarification(ctx, user, "request-orphan", answer)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(User scope) error = %v", err)
+		}
+		if result.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart || result.ResolvedAnswer != "Safe" {
+			t.Fatalf("ResolveOrphanedClarification(User scope) = %#v, want Safe resolved after restart", result)
+		}
+	})
+
+	t.Run("Should refuse a User-scope caller for a project orphaned clarification", func(t *testing.T) {
+		t.Parallel()
+
+		_, restarted, _, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{Choices: []string{"Fast", "Safe"}},
+		)
+		choice := 1
+		if _, err := restarted.ResolveOrphanedClarification(
+			testutil.Context(t),
+			toolspkg.Scope{SessionID: sessionID, AgentName: "coder", Operator: true},
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndex: &choice},
+		); !errors.Is(err, toolspkg.ErrClarifyNotFound) {
+			t.Fatalf("ResolveOrphanedClarification(User scope) error = %v, want %v", err, toolspkg.ErrClarifyNotFound)
 		}
 	})
 
