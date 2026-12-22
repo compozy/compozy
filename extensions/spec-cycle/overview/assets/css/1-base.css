@@ -77,7 +77,14 @@ a {
 main {
   padding: 72px 0 140px;
   min-width: 0;
-  /* A long token, such as a path or an ID, breaks before it overflows a narrow screen. */
+  overflow-wrap: break-word;
+}
+/* A long token, such as a path or an ID, breaks before it overflows a narrow card. */
+.facts,
+.call,
+.not,
+.rows,
+.box {
   overflow-wrap: anywhere;
 }
 /* contents */

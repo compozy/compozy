@@ -293,9 +293,12 @@
 }
 .row > span {
   display: flex;
+  flex: 1 1 0;
   gap: 8px;
   align-items: center;
   min-width: 0;
+  /* The text takes the space that the detail leaves. Only a token wider than that space breaks. */
+  overflow-wrap: anywhere;
 }
 .row .i {
   width: 15px;
@@ -303,9 +306,11 @@
   color: var(--ink3);
 }
 .row em {
+  max-width: 50%;
   font-style: normal;
   font-weight: 560;
-  white-space: nowrap;
+  text-align: right;
+  text-wrap: balance;
   color: var(--ink2);
 }
 .row code {
@@ -323,6 +328,23 @@
 .row.at em,
 .row.at .i {
   color: var(--warn);
+}
+/* A bar marks a toned item, so the tone still shows in a black and white print. */
+.turn.ok,
+.row.ok {
+  --tone: var(--keep);
+}
+.turn.no,
+.row.no {
+  --tone: var(--drop);
+}
+.turn.at,
+.row.at {
+  --tone: var(--warn);
+}
+.turn:is(.ok, .no, .at),
+.row:is(.ok, .no, .at) {
+  box-shadow: inset 3px 0 0 var(--tone);
 }
 .cut {
   display: flex;
