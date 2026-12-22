@@ -75,7 +75,11 @@ const shopper = "restore-shopper";
 let site: BrowserTestSite;
 let agent: BrowserAgent | undefined;
 
-test.use({ runtimeOptions: browserAgentRuntimeOptions(shopper) });
+test.use({
+  // Without a limit, one action that cannot occur uses all the time of its test.
+  actionTimeout: 60_000,
+  runtimeOptions: browserAgentRuntimeOptions(shopper),
+});
 test.beforeEach(async () => {
   agent = undefined;
   site = await startBrowserTestSite();

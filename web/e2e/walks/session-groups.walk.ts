@@ -42,6 +42,8 @@ let site: BrowserTestSite;
 let agent: DelegatingAgent | undefined;
 
 test.use({
+  // Without a limit, one action that cannot occur uses all the time of its test.
+  actionTimeout: 60_000,
   runtimeOptions: browserSubagentRuntimeOptions({
     parents: [shopper],
     workers: [checkout, contrast],
