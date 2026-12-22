@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useLocale } from "@compozy/i18n/react";
 import { createTopbarSlotStore, TopbarSlotProvider } from "@compozy/ui";
 
 import { useBrowserCloseFailure } from "../hooks/use-browser-close-failure";
@@ -58,6 +59,7 @@ function BrowserFrame({
 
 /** The tabs that returned to the strip because they could not close. Start has its own message. */
 function TabCloseNotice({ app }: { app: BrowserWindowOptions }) {
+  const locale = useLocale();
   const failure = useBrowserCloseFailure(
     app,
     app.home ?? "",
@@ -66,7 +68,7 @@ function TabCloseNotice({ app }: { app: BrowserWindowOptions }) {
   if (!failure) return null;
   return (
     <BrowserCloseNotice
-      titles={failure.tabs.map(tab => browserPageTitle(tab.title, tab.url))}
+      titles={failure.tabs.map(tab => browserPageTitle(tab.title, tab.url, locale))}
       onRetry={failure.retry}
       onDismiss={failure.dismiss}
     />
