@@ -366,6 +366,53 @@ it.each(["Retry", "refocus"])("keeps a failed resume inactive until %s", async a
   expect(get).toHaveBeenCalledTimes(2);
 });
 
+it.each(["ready", "failed"])(
+  "mounts a sleeping page of the desktop app before its wake is %s",
+  async outcome => {
+    const opens = new Set<(data: Record<string, unknown>) => void>();
+    const on = vi.fn<BrowserDesktopBridge["on"]>((event, handler) => {
+      if (event === "open_tab") opens.add(handler);
+      return () => void opens.delete(handler);
+    });
+    vi.stubGlobal("compozyShell", { browser: { on } });
+    const saved: BrowserTab = { ...tab, state: "dormant", runtime: "desktop" };
+    vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([saved]));
+    // The daemon ends the first read only after the window mounts the page.
+    const wake = createDeferred<BrowserTab>();
+    const get = vi
+      .spyOn(browserApi, "get")
+      .mockReturnValueOnce(wake.promise)
+      .mockResolvedValue({ ...saved, state: "attaching" });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BrowserWindowApp {...app} focused visible />
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(get).toHaveBeenCalledOnce());
+    const open = (tab_id: string) =>
+      act(() => {
+        for (const handler of opens) handler({ tab_id });
+      });
+    open("brw_other");
+    expect(get).toHaveBeenCalledOnce();
+    expect(screen.queryByLabelText("Page")).toBeNull();
+
+    open(saved.tab_id);
+    expect(await screen.findByLabelText("Page")).toHaveAttribute("data-interactive", "false");
+    if (outcome === "ready") {
+      wake.resolve({ ...saved, state: "ready" });
+      await waitFor(() =>
+        expect(screen.getByLabelText("Page")).toHaveAttribute("data-interactive", "true")
+      );
+    } else {
+      wake.reject(new Error("Offline"));
+      await screen.findByRole("button", { name: "Retry" });
+      expect(screen.queryByLabelText("Page")).toBeNull();
+    }
+    expect(get).toHaveBeenCalledTimes(2);
+  }
+);
+
 it("keeps a background page asleep while its window is hidden and wakes the same page when it shows", async () => {
   const client = new QueryClient();
   const saved: BrowserTab = {
