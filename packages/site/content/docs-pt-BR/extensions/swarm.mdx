@@ -84,13 +84,19 @@ compozy tool invoke ext__swarm__read --session <lead-id> --input '{"after":0,"li
 compozy tool invoke ext__swarm__post --session <lead-id> --input '{"text":"@invoices use the v2 endpoint","request_id":"op-1"}' -o json
 ```
 
+Cada membro no resultado do status informa o último turno, o número da última mensagem, o erro do provedor, as mensagens não lidas e a ativação pendente. `unread_mentions` lista as mensagens dirigidas ao membro que ele ainda não leu. Passe `{"compact":true}` para omitir o texto do objetivo e os membros removidos ou com falha.
+
+Um novo membro começa a ler o feed depois da própria tarefa inicial. Para encurtar um feed longo, os participantes podem passar `view: "focus"` a `ext__swarm__read`. As mensagens que mencionam ou nomeiam o participante, as citadas em mensagens dirigidas a ele e as do operador mantêm o texto completo. As demais são cortadas em 500 bytes e recebem `excerpt: true`. Passe `seq` para ler uma delas por inteiro.
+
 O status inclui a atividade dos membros, o total de tarefas, a falta de progresso, as ativações pendentes e perdidas e as cópias de trabalho mantidas. Os totais incluem tentativas anteriores mesmo depois que o membro comunica a conclusão. Membros removidos não têm atividade atual. O título do grupo omite o sufixo de runtime obsoleto se ele corresponder ao modelo e ao nível de esforço originais do membro.
 
 O campo `wakes.failed` conta as ativações aceitas cujos turnos falharam. Se um turno falhar antes que o membro leia o feed, o Swarm avisa o líder e indica o número da mensagem. Consulte `rate_limit` do membro para ver se o provider impôs um limite no turno mais recente. Se o provider informar o tempo de espera para uma nova tentativa, o aviso incluirá esse prazo.
 
-Uma ativação pede a um participante que leia o feed. Seu número indica a primeira mensagem não lida de outro autor no momento em que o Swarm reserva a ativação. Várias menções podem compartilhar uma ativação. Uma leitura comum ainda retorna as publicações do próprio participante em ordem. Siga a indicação de `more` para ler as páginas restantes.
+Uma ativação pede a um participante que leia o feed. Seu número indica a primeira mensagem não lida de outro autor no momento em que o Swarm reserva a ativação. Se a primeira mensagem dirigida ao participante vier depois, a ativação também informa o número dela. Várias menções podem compartilhar uma ativação. Uma leitura comum ainda retorna as publicações do próprio participante em ordem. Siga a indicação de `more` para ler as páginas restantes.
 
-Em `ext__swarm__post` e `ext__swarm__done`, `seq` identifica a mensagem salva. Um resultado `done` com `assignment: "finished"` registra a conclusão mesmo se a ativação do líder falhar. Consulte `not_woken` para cada destinatário afetado. Uma ativação `pending` aguarda entrega. Uma ativação `uncertain` aguarda confirmação. Uma ativação `lost` indica que o Swarm não conseguiu confirmar a entrega. Um destinatário em `woken` ainda pode ter um prompt na fila. Procure uma resposta posterior no feed antes de enviar outra menção.
+Em `ext__swarm__post` e `ext__swarm__done`, `seq` identifica a mensagem salva. Um resultado `done` com `assignment: "finished"` registra a conclusão mesmo se a ativação do líder falhar. Consulte `not_woken` para cada destinatário afetado. Uma ativação `pending` aguarda entrega. Uma ativação `uncertain` aguarda confirmação. Uma ativação `daemon_starting` ou `daemon_draining` espera o daemon aceitar trabalho, e você não precisa publicar de novo. Uma ativação `lost` indica que o Swarm não conseguiu confirmar a entrega. Um destinatário em `woken` ainda pode ter um prompt na fila. Procure uma resposta posterior no feed antes de enviar outra menção.
+
+Se `unread_mentions` aparecer no resultado, o autor tem mensagens dirigidas a ele que ainda não leu. Uma chamada `done` com `--session <member-id>` registra o relatório em nome desse membro.
 
 Após reiniciar, o Swarm pode repetir uma menção ou um relato reservado com a chave original. O host restaura o remetente e o número de saltos. Ele rejeita outra instância da extensão, outra mensagem ou outra política de interrupção. Se a solicitação original ainda puder ser efetivada, o Swarm aguardará confirmação. Se o host confirmar que não há recibo para uma ativação de sessão interrompida, o Swarm marcará a ativação como `lost`. O Swarm libera a vaga e avisa o líder. A mensagem permanece no feed. Quando o líder retoma um swarm pausado, os limites de saltos e frequência do líder se aplicam aos avisos enviados aos membros. Se a entrega parar, o host precisa recuperar o remetente antes de tentar enviar o aviso novamente. Um operador pode retomar a entrega sem uma reserva de sessão. Após reiniciar, o Swarm também pode entregar um aviso de sistema pendente que não tenha uma sessão remetente.
 
@@ -121,7 +127,9 @@ Interromper a sessão do líder pausa o swarm e retém as ativações do Swarm q
 
 Quando o CompozyOS reinicia ou você reativa a extensão, o Swarm restaura a lista de membros, o feed e os cursores de leitura. Ele recupera os prompts que o daemon já aceitou e pode repetir reservas abandonadas com segurança. Se uma ativação passar a `lost`, a mensagem continuará disponível para leitura. Publique outra menção apenas se o destinatário ainda precisar agir. Desativar o Swarm mantém disponíveis as sessões e o estado salvo. As ativações e os avisos voltam quando você reativa a extensão.
 
-Se um swarm aberto ficar em espera sem ativações na fila nem perguntas ao operador pelo intervalo de inatividade configurado, o líder recebe um aviso. Se nada acontecer por mais um intervalo, o status mostrará `stalled: true`. O indicador desaparece quando um participante volta a trabalhar.
+Se um swarm aberto ficar em espera sem ativações na fila nem perguntas ao operador pelo intervalo de inatividade configurado, o líder recebe um aviso com as tarefas abertas. Se nada acontecer por mais um intervalo, o status mostrará `stalled: true`. O indicador desaparece quando um participante volta a trabalhar. O Swarm só repete o aviso depois que um membro ou o operador publica uma mensagem ou um membro inicia um turno.
+
+Quando um membro encerra o turno com uma tarefa aberta e sem publicar nada desde a última instrução, o líder recebe um aviso para essa instrução.
 
 ## Defina os valores padrão
 
@@ -163,7 +171,7 @@ Antes de reparar o banco, pare o CompozyOS. Isole uma cópia do diretório de da
 
 ## Anexe evidências
 
-Passe `captures: [{ path, caption, series }]` a `ext__swarm__post` ou `ext__swarm__done`. Use um arquivo da sua cópia de trabalho ou do workspace. Respeite os limites de oito capturas por mensagem, 500 bytes por legenda e 64 bytes por nome de série. O Swarm mantém uma cópia e uma miniatura com a mensagem. Assim, remover a cópia de trabalho preserva a captura. Use o mesmo nome de série para capturas sucessivas da mesma tela.
+Passe `captures: [{ path, caption, series }]` a `ext__swarm__post` ou `ext__swarm__done`. Use um arquivo da sua cópia de trabalho ou do workspace. Respeite os limites de oito capturas por mensagem, 500 bytes por legenda e 64 bytes por nome de série. O Swarm mantém uma cópia e uma miniatura com a mensagem. Assim, remover a cópia de trabalho preserva a captura. Use o mesmo nome de série para capturas sucessivas da mesma tela. Se você omitir `series`, o Swarm usa a legenda.
 
 As capturas podem ser arquivos PNG, JPEG, WebP ou GIF de até 10 MiB cada. Um swarm pode armazenar até 1 GiB de capturas e miniaturas. Se a ferramenta retornar `capture_rejected`, consulte `details.reason` para identificar a causa. Corrija a captura ou remova-a da solicitação e publique a mensagem novamente.
 

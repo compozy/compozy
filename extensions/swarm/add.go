@@ -42,6 +42,7 @@ type addResult struct {
 	Uncommitted int                                 `json:"uncommitted_in_caller"`
 	Grant       string                              `json:"grant"`
 	Next        string                              `json:"next,omitempty"`
+	Warnings    []string                            `json:"warnings,omitempty"`
 }
 
 type addIntent struct {
@@ -64,8 +65,19 @@ func (p *provider) add(ctx context.Context, c call, in addInput) (addResult, err
 	if err := requireRequestID(in.RequestID); err != nil {
 		return addResult{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, addTimeout)
+	var warnings []string
+	in.Assignment, warnings = shortenAssignment(in.Assignment)
+	addCtx, cancel := context.WithTimeout(ctx, addTimeout)
 	defer cancel()
+	result, err := p.addMember(addCtx, c, in)
+	if err != nil {
+		return addResult{}, interruptedAdd(ctx, in.Name, err)
+	}
+	result.Warnings = warnings
+	return result, nil
+}
+
+func (p *provider) addMember(ctx context.Context, c call, in addInput) (addResult, error) {
 	unlock, err := p.intents.lock(ctx, "add\x00"+c.workspace+"\x00"+c.caller.SessionID+"\x00"+in.RequestID)
 	if err != nil {
 		return addResult{}, fmt.Errorf("reserve Swarm add request: %w", err)
@@ -143,7 +155,7 @@ func addNextHint(a actor, name string, briefSeq int, replay bool) string {
 		}
 		return fmt.Sprintf(
 			"Swarm recorded brief #%d and admitted the first prompt for helper %s. "+
-				"Tell @%s to mention @%s in every report. "+
+				"Tell @%s to mention @%s only in a report that you must act on. "+
 				"Its done, blocked, and error reports also wake the lead. "+
 				"Land its work in your working copy. Retire %s before you call ext__swarm__done.",
 			briefSeq, name, name, a.name, name,
@@ -258,6 +270,9 @@ func addFailure(code string) error {
 		)
 	case codeParentPolicyRestricted:
 		return failure(code, "Add members from a session without a parent tool restriction.", nil)
+	case codeAddInterrupted:
+		return failure(code, "Recovery stopped this add before the member started. "+
+			"Add the member again with a new name and a new request_id.", nil)
 	default:
 		return failure(firstNonempty(code, "child_create_failed"), "CompozyOS could not create the member.",
 			details{fieldReason: code})

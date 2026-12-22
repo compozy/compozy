@@ -42,8 +42,8 @@ func panelHeader(r *statusResult, count int, history []contracts.PanelFilter) co
 	}
 	activity := r.lastMessageAt
 	for _, member := range r.Members {
-		if panelTime(member.lastTurnAt).After(panelTime(activity)) {
-			activity = member.lastTurnAt
+		if panelTime(member.LastTurnAt).After(panelTime(activity)) {
+			activity = member.LastTurnAt
 		}
 	}
 	header.Blocks = []contracts.PanelBlock{panelUsage(r), panel.Text(contracts.PanelBlock{

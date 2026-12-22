@@ -81,6 +81,39 @@ func TestAddSaga(t *testing.T) {
 
 func TestAddInputs(t *testing.T) {
 	t.Parallel()
+	t.Run("Should shorten a long assignment and start the member at its brief", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		startTestSwarm(t, p, c)
+		requirePost(t, c, postInput{Text: "History before the member", RequestID: "history"})
+		input := addTestInput("api")
+		input.Assignment = strings.Repeat("é", 130)
+		added, err := p.add(t.Context(), c, input)
+		if err != nil || len(added.Warnings) != 1 {
+			t.Fatalf("add = %+v, %v", added, err)
+		}
+		if number(t, c.db, "SELECT length(assignment_title) FROM members WHERE name = 'api'") != maxAssignment ||
+			number(t, c.db, "SELECT read_seq FROM members WHERE name = 'api'") != added.BriefSeq {
+			t.Fatal("the assignment or the first read position is wrong")
+		}
+		if !strings.Contains(h.prompts[0].Message, added.Worktree.Path) ||
+			!strings.Contains(h.prompts[0].Message, added.Worktree.BaseCommit) {
+			t.Fatalf("first prompt does not state the working copy: %q", h.prompts[0].Message)
+		}
+	})
+	t.Run("Should let the caller repeat an add that the daemon refused while it starts", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		startTestSwarm(t, p, c)
+		h.childErr = sdk.NewRPCError(sdk.HostAPIUnavailableCode, "Daemon starting", details{"code": daemonStarting})
+		_, err := p.add(t.Context(), c, addTestInput("api"))
+		wantCode(t, err, daemonStarting)
+		h.childErr = nil
+		added, err := p.add(t.Context(), c, addTestInput("api"))
+		if err != nil || added.SessionID != "sess-api" {
+			t.Fatalf("repeated add = %+v, %v", added, err)
+		}
+	})
 	t.Run("Should enforce member name rules and reserve previous names", func(t *testing.T) {
 		t.Parallel()
 		p, c, _ := newTestSwarm(t)

@@ -470,6 +470,8 @@ func assertReconcileState(t *testing.T, db *swarmStore, id, want string) {
 func TestReconcileStall(t *testing.T) {
 	t.Parallel()
 	t.Run("Should notify once and flag a second quiet interval across restarts", testReconcileStall)
+	t.Run("Should not repeat the reminder until a member makes progress", testStallNoticeProgress)
+	t.Run("Should report a silent member once for each instruction", testSilentMember)
 	t.Run("Should recover an interrupted Antigravity plan once before the first member", testAgyPlanRecovery)
 	t.Run("Should retry the warning lookup before the normal reminder", testAgyPlanLookupRetry)
 	t.Run("Should discard delayed setup reminders after progress", testAgyPlanReminderScope)
@@ -1206,5 +1208,76 @@ func testUnreadReportNotice(t *testing.T) {
 		!strings.Contains(host.prompts[3].Message, fmt.Sprintf("through #%d", last)) ||
 		number(t, c.db, "SELECT read_seq FROM members WHERE name = 'lead'") != first {
 		t.Fatalf("mixed reports = %+v", host.prompts)
+	}
+}
+
+func testStallNoticeProgress(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	stall := func() int {
+		t.Helper()
+		err := c.db.write(t.Context(), func(tx *sql.Tx) error {
+			return recordStallNotice(t.Context(), tx, id, time.Now())
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text = ?", stallNotice)
+	}
+	if got := stall(); got != 1 || number(t, c.db,
+		"SELECT COUNT(*) FROM provider_notice_events WHERE message LIKE '%Open assignments: api (no post).%'") != 1 {
+		t.Fatalf("first reminder count = %d or it does not name the open assignment", got)
+	}
+	requirePost(t, c, postInput{Text: "Still waiting for CI", RequestID: "waiting"})
+	if got := stall(); got != 1 {
+		t.Fatalf("a lead note repeated the reminder: %d", got)
+	}
+	requirePost(t, memberCall(c, "api"), postInput{Text: "Checkpoint", RequestID: "progress"})
+	if got := stall(); got != 2 {
+		t.Fatalf("reminders after member progress = %d, want 2", got)
+	}
+}
+
+func testSilentMember(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	api := memberCall(c, "api")
+	now := time.Now()
+	instruct := func(request string) {
+		t.Helper()
+		requirePost(t, c, postInput{Text: "@api Continue", RequestID: request})
+		if _, err := read(t.Context(), api, readInput{}); err != nil {
+			t.Fatal(err)
+		}
+		applySQL(t, c.db, `UPDATE members SET activity = 'standing_by', outstanding_wake_id = NULL,
+			latest_turn_id = ? WHERE name = 'api'`, request)
+		applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at)
+			VALUES (?, 'api', ?, ?, ?)`, id, request, now.UTC().Format(time.RFC3339Nano),
+			now.Add(time.Minute).UTC().Format(time.RFC3339Nano))
+	}
+	reported := func(at time.Time) int {
+		t.Helper()
+		if err := reportSilentMembers(t.Context(), c.db, id, at); err != nil {
+			t.Fatal(err)
+		}
+		return number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events WHERE event_key LIKE 'silent:api:%'")
+	}
+	instruct("first")
+	if got := reported(now.Add(time.Minute)); got != 0 {
+		t.Fatal("the member had no time to post its report")
+	}
+	for range 2 {
+		if got := reported(now.Add(5 * time.Minute)); got != 1 {
+			t.Fatalf("silent notices = %d, want 1", got)
+		}
+	}
+	instruct("second")
+	requirePost(t, api, postInput{Text: "Waiting for CI", RequestID: "wait"})
+	if got := reported(now.Add(5 * time.Minute)); got != 1 {
+		t.Fatal("a member that posted after the instruction was reported")
+	}
+	instruct("third")
+	if got := reported(now.Add(5 * time.Minute)); got != 2 {
+		t.Fatalf("notices after a new instruction = %d, want 2", got)
 	}
 }

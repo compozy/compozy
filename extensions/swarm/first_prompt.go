@@ -52,8 +52,10 @@ func prepareFirstPrompt(ctx context.Context, c call, m *addIntent) error {
 			m.actor.swarmID, m.Name, seq, firstPrompt, m.promptKey()); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE members SET brief_seq = ?, add_step = ? WHERE swarm_id = ? AND name = ?",
-			seq, addStepBriefed, m.actor.swarmID, m.Name)
+		// The first prompt carries the brief. The feed cursor starts there, so the
+		// member does not page through messages that predate its assignment.
+		_, err = tx.ExecContext(ctx, `UPDATE members SET brief_seq = ?, add_step = ?, read_seq = MAX(read_seq, ?)
+			WHERE swarm_id = ? AND name = ?`, seq, addStepBriefed, seq, m.actor.swarmID, m.Name)
 		m.BriefSeq = seq
 		return err
 	})
@@ -107,8 +109,13 @@ func claimFirstPrompt(ctx context.Context, db *swarmStore, m *addIntent) error {
 
 func firstPromptText(m *addIntent) string {
 	// The first turn receives the assignment even when the feed tools are unavailable.
-	return fmt.Sprintf("[swarm %s] Your assignment as %s: %s\nBrief #%d:\n\n%s",
-		m.actor.swarmID, m.Name, m.input.Assignment, m.BriefSeq, m.input.Brief)
+	var checkout string
+	if m.Worktree != nil && m.input.Workspace == checkoutOwn {
+		checkout = fmt.Sprintf("Your own working copy: %s (branch %s, created from commit %s).\n",
+			m.Worktree.Path, m.Worktree.Branch, m.Worktree.BaseCommit)
+	}
+	return fmt.Sprintf("[swarm %s] Your assignment as %s: %s\n%sBrief #%d:\n\n%s",
+		m.actor.swarmID, m.Name, m.input.Assignment, checkout, m.BriefSeq, m.input.Brief)
 }
 
 func recoverFirstPrompt(ctx context.Context, c call, m *addIntent) (bool, error) {

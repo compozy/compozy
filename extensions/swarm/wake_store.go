@@ -33,6 +33,8 @@ type wakeSettlement struct {
 	replayAfter                  int
 	hopRecovered                 bool
 	background                   bool
+	// unsent marks an attempt that the host refused before it recorded a prompt.
+	unsent bool
 }
 
 func reserveWake(
@@ -115,6 +117,7 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 		// background status check must neither consume that cancellation nor erase the fence.
 		res, err := tx.ExecContext(ctx, `UPDATE outbox SET state = ?,
 			origin = CASE WHEN ? THEN 'extension' ELSE origin END,
+			attempt = attempt - ?,
 			last_error = CASE WHEN ? = 'admitted' AND ? = '' AND ? = '' AND COALESCE(last_error, '') = ?
 				THEN last_error ELSE NULLIF(?, '') END,
 			disposition = COALESCE(NULLIF(?, ''), disposition),
@@ -124,7 +127,7 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 				strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END
 			WHERE id = ? AND state = ? AND attempt = ? AND idempotency_key = ?
 				AND NOT (? = 'consumed' AND ? = 'canceled' AND COALESCE(last_error, '') = ?)`,
-			result.state, result.background,
+			result.state, result.background, result.unsent,
 			result.state, result.reason, result.turnID, pauseCancelPending, result.reason,
 			result.disposition, result.turnID, result.queueID,
 			result.state, w.id, w.state, w.attempt, w.key,
@@ -307,6 +310,9 @@ func wakeOutcomeReason(ctx context.Context, q rowQuery, id int64) (string, error
 	case wakeHeld:
 		return firstNonempty(reason, statePaused), err
 	case promptPending:
+		if daemonUnavailable(reason) {
+			return reason, err
+		}
 		return promptPending, err
 	case promptSending:
 		return wakeUncertain, err

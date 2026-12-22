@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -81,13 +82,16 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 	if w.refuseHumanStop && w.operatorStopped {
 		return wakeSettlement{state: wakeRefused, reason: wakeRefusalStopped}, nil
 	}
+	message, err := wakePointer(ctx, c.db, w)
+	if err != nil {
+		return wakeSettlement{state: promptPending, reason: wakePointerUnread, unsent: true}, err
+	}
 	params := contracts.SessionsPromptParams{
 		WorkspaceID: c.workspace, SessionID: w.sessionID, MessageID: w.key, IdempotencyKey: w.key,
 		InvocationID: c.invocation, Wait: waitForAdmission, WhenBusy: whenBusyQueue,
 		ExtensionNotice:          (w.resumed || w.origin == extensionWakeOrigin) && c.invocation != "",
 		RequireSenderReservation: c.invocation == "" && w.origin != extensionWakeOrigin,
-		Message: fmt.Sprintf("[swarm %s] New messages from #%d (from: %s). Read them with ext__swarm__read.",
-			w.swarmID, w.firstUnread, w.author),
+		Message:                  message,
 	}
 	if w.refuseHumanStop {
 		params.RefuseIfStoppedBy = []string{stopActorHuman}
@@ -113,7 +117,14 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 	if result, terminal := rejectedWake(err, code); terminal {
 		return result, nil
 	}
-	return recoverWakeAttempt(ctx, c, w, code)
+	if daemonUnavailable(code) && w.attempt == 1 {
+		return deferredWake(code, true), nil
+	}
+	settled, lookupErr := recoverWakeAttempt(ctx, c, w, code)
+	if settled.state == wakeLost {
+		slog.WarnContext(ctx, "Swarm lost a wake", "wake_id", w.id, "attempt", w.attempt, "error", err)
+	}
+	return settled, lookupErr
 }
 
 // admittedTurnID returns the turn that the prompt itself started. For a queued or Later
@@ -189,6 +200,9 @@ func settleUnknownAttempt(
 		// A timeout ends the host call, but the daemon may still be committing
 		// the admission. The next status refresh resolves the same reservation.
 		return wakeSettlement{state: promptSending, reason: wakeUncertain}
+	}
+	if daemonUnavailable(code) {
+		return deferredWake(code, status.ReceiptMissing)
 	}
 	expired := code == "invocation_not_found"
 	canReuseSender := invocation != "" && !expired && ctx.Err() == nil

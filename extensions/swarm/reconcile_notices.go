@@ -87,11 +87,25 @@ func evaluateStall(ctx context.Context, tx *sql.Tx, id string, s *stallCheck, no
 }
 
 func recordStallNotice(ctx context.Context, tx *sql.Tx, id string, now time.Time) error {
+	repeated, err := stallNoticeRepeats(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if repeated {
+		// Keep the timer that flags a stalled swarm, but do not wake the lead again.
+		_, err := tx.ExecContext(ctx, "UPDATE swarms SET last_stall_notice_at = ? WHERE id = ?",
+			now.UTC().Format(time.RFC3339Nano), id)
+		return err
+	}
+	open, err := openAssignments(ctx, tx, id)
+	if err != nil {
+		return err
+	}
 	seq, err := appendMessage(ctx, tx, id, messageDraft{author: system, role: system, kind: system, body: stallNotice})
 	if err != nil {
 		return err
 	}
-	if err := queueProviderNotice(ctx, tx, id, fmt.Sprintf("stall:%d", seq), stallNotice); err != nil {
+	if err := queueProviderNotice(ctx, tx, id, fmt.Sprintf("stall:%d", seq), stallNotice+open); err != nil {
 		return err
 	}
 	return scheduleStallNotice(ctx, tx, id, now)

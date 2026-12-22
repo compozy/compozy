@@ -71,7 +71,7 @@ func resolveSwarm(a actor, requested string) (string, error) {
 	switch a.role {
 	case roleLead, roleMember, roleHelper:
 		if requested != "" && requested != a.swarmID {
-			return "", invalid("swarm_id", "the swarm is determined by your session")
+			return "", invalid("swarm_id", "your session can change only its own swarm "+a.swarmID)
 		}
 		return a.swarmID, nil
 	default:
@@ -80,6 +80,16 @@ func resolveSwarm(a actor, requested string) (string, error) {
 		}
 		return "", invalid("swarm_id", "provide a swarm ID or select a participant session")
 	}
+}
+
+// resolveReadableSwarm lets a participant read another swarm in this workspace and
+// profile as an outside reader, without a cursor.
+func resolveReadableSwarm(a actor, requested string) (actor, string, error) {
+	if a.hasRoster() && requested != "" && requested != a.swarmID {
+		a = actor{role: roleReader, swarmID: requested}
+	}
+	id, err := resolveSwarm(a, requested)
+	return a, id, err
 }
 
 func firstNonempty(s, fallback string) string {

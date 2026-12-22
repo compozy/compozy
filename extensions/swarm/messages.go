@@ -43,16 +43,19 @@ type postResult struct {
 	Woken    []string      `json:"woken"`
 	NotWoken []wakeOutcome `json:"not_woken"`
 	Warnings []string      `json:"warnings"`
+	// UnreadMentions lists messages that address the caller and that it has not read.
+	UnreadMentions []int `json:"unread_mentions,omitempty"`
 }
 
 type doneResult struct {
 	Seq        int    `json:"seq"`
 	Assignment string `json:"assignment"`
 	worktreeReport
-	Woken    []string      `json:"woken"`
-	NotWoken []wakeOutcome `json:"not_woken,omitempty"`
-	Next     string        `json:"next,omitempty"`
-	Warnings []string      `json:"warnings,omitempty"`
+	Woken          []string      `json:"woken"`
+	NotWoken       []wakeOutcome `json:"not_woken,omitempty"`
+	Next           string        `json:"next,omitempty"`
+	Warnings       []string      `json:"warnings,omitempty"`
+	UnreadMentions []int         `json:"unread_mentions,omitempty"`
 }
 
 type worktreeReport struct {
@@ -111,9 +114,15 @@ func done(ctx context.Context, c call, in doneInput) (doneResult, error) {
 	if err != nil {
 		return doneResult{}, err
 	}
+	next := doneNextHint
+	if len(result.UnreadMentions) > 0 {
+		next = "Unread messages address you. Call ext__swarm__read before you end your turn. " +
+			"If they change your result, finish that work and report again."
+	}
 	return doneResult{
-		Seq: result.Seq, Assignment: stateFinished, worktreeReport: worktree,
-		Woken: result.Woken, NotWoken: result.NotWoken, Next: doneNextHint,
+		UnreadMentions: result.UnreadMentions,
+		Seq:            result.Seq, Assignment: stateFinished, worktreeReport: worktree,
+		Woken: result.Woken, NotWoken: result.NotWoken, Next: next,
 		Warnings: captureCompatibilityWarnings(result.Warnings, in.Captures),
 	}, nil
 }
@@ -125,6 +134,9 @@ func sendMessage(
 		return postResult{}, worktreeReport{}, err
 	}
 	a, err := messageActor(ctx, c)
+	if err == nil && draft.kind == kindDone && a.role == roleOperator {
+		a, err = selectedReporter(ctx, c, a)
+	}
 	if err != nil {
 		return postResult{}, worktreeReport{}, err
 	}
@@ -155,6 +167,16 @@ func messageActor(ctx context.Context, c call) (actor, error) {
 	}
 	defer unlock()
 	return c.actor(ctx)
+}
+
+// Only a member can finish an assignment. A report from the CLI for a selected member
+// session belongs to that member.
+func selectedReporter(ctx context.Context, c call, operator actor) (actor, error) {
+	member, err := lookupSession(ctx, c.db, c.subject)
+	if err != nil || (member.role != roleMember && member.role != roleHelper) {
+		return operator, err
+	}
+	return member, nil
 }
 
 func prepareReport(ctx context.Context, c call, a actor, draft *messageDraft) (worktreeReport, error) {
@@ -211,6 +233,9 @@ func dispatchMessage(
 		slog.WarnContext(ctx, "Swarm lead notice interrupted", "swarm_id", a.swarmID, "error", err)
 	}
 	result, err := readPostOutcome(ctx, c.db, receipt)
+	if err == nil {
+		result.UnreadMentions, err = unreadMentions(ctx, c.db, a)
+	}
 	return result, receipt.Worktree, err
 }
 

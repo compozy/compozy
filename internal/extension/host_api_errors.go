@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/admission"
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 
@@ -158,6 +159,10 @@ func normalizeHostAPIRPCError(method string, err error) error {
 func sessionHostAPIError(err error) error {
 	var code string
 	switch {
+	case errors.Is(err, admission.ErrStarting):
+		return hostAPICodedError(HostAPIUnavailableCode, "Daemon starting", admission.StartingCode, err)
+	case errors.Is(err, admission.ErrDraining):
+		return hostAPICodedError(HostAPIUnavailableCode, "Daemon draining", admission.DrainingCode, err)
 	case errors.Is(err, session.ErrSessionArchived):
 		code = "session_archived"
 	case errors.Is(err, session.ErrSessionInLater):

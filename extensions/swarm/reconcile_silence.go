@@ -1,0 +1,88 @@
+package swarm
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// A member can post its report shortly after the turn event arrives.
+const silentTurnDelay = time.Minute
+
+// stallNoticeRepeats reports whether the swarm is as quiet as it was at the last
+// stall notice. A lead turn or lead note alone does not count as progress.
+func stallNoticeRepeats(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
+	var repeats bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages n
+		WHERE n.swarm_id = ? AND n.seq = (SELECT MAX(s.seq) FROM messages s WHERE s.swarm_id = n.swarm_id
+			AND EXISTS (SELECT 1 FROM provider_notice_events e WHERE e.swarm_id = s.swarm_id
+				AND e.event_key = 'stall:' || s.seq))
+			AND NOT EXISTS (SELECT 1 FROM messages f WHERE f.swarm_id = n.swarm_id AND f.seq > n.seq
+				AND f.author_kind NOT IN ('system', 'lead'))
+			AND NOT EXISTS (SELECT 1 FROM turn_spans t WHERE t.swarm_id = n.swarm_id
+				AND t.member_name <> 'lead' AND julianday(t.started_at) > julianday(n.time)))`, id).Scan(&repeats)
+	if err != nil {
+		return false, fmt.Errorf("swarm %s: check progress since the last stall notice: %w", id, err)
+	}
+	return repeats, nil
+}
+
+// openAssignments names who still owes a report, so the lead can act on the notice
+// without a separate status call.
+func openAssignments(ctx context.Context, tx *sql.Tx, id string) (text string, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT m.name, COALESCE((SELECT MAX(f.seq) FROM messages f
+		WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name), 0) FROM members m
+		WHERE m.swarm_id = ? AND m.kind <> 'lead' AND m.state = 'live' AND m.assignment_state = 'open'
+		ORDER BY m.rowid LIMIT 8`, id)
+	if err != nil {
+		return "", fmt.Errorf("swarm %s: list open assignments: %w", id, err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	var open []string
+	for rows.Next() {
+		var name string
+		var seq int
+		if err := rows.Scan(&name, &seq); err != nil {
+			return "", err
+		}
+		last := "no post"
+		if seq > 0 {
+			last = fmt.Sprintf("last post #%d", seq)
+		}
+		open = append(open, name+" ("+last+")")
+	}
+	if len(open) == 0 {
+		return "", rows.Err()
+	}
+	return " Open assignments: " + strings.Join(open, ", ") + ".", rows.Err()
+}
+
+// reportSilentMembers tells the lead once per instruction that a member ended its
+// turn, still has an open assignment, and did not post since that instruction.
+func reportSilentMembers(ctx context.Context, db *swarmStore, id string, now time.Time) error {
+	_, err := db.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message)
+		SELECT m.swarm_id, 'silent:' || m.name || ':' || i.seq, m.name || ' ended its turn without a post since #' ||
+			i.seq || '. Read its last answer with compozy__session_history (session_id ' || m.session_id ||
+			', type agent_message, limit 1), or mention it with the next step.'
+		FROM members m JOIN swarms s ON s.id = m.swarm_id AND s.state = 'open'
+		JOIN turn_spans t ON t.swarm_id = m.swarm_id AND t.member_name = m.name AND t.turn_id = m.latest_turn_id
+		JOIN messages i ON i.swarm_id = m.swarm_id AND i.seq = (SELECT MAX(f.seq) FROM messages f
+			WHERE f.swarm_id = m.swarm_id AND f.author_name <> m.name
+				AND (f.author_kind IN ('lead', 'operator') OR f.author_name = m.added_by)
+				AND EXISTS (SELECT 1 FROM json_each(f.mentions_json) WHERE value = m.name))
+		WHERE m.swarm_id = ? AND m.kind <> 'lead' AND m.state = 'live' AND m.assignment_state = 'open'
+			AND m.activity = 'standing_by' AND m.pending_questions = 0 AND m.pending_approvals = 0
+			AND m.outstanding_wake_id IS NULL AND m.read_seq >= i.seq
+			AND julianday(t.ended_at) > julianday(i.time) AND julianday(t.ended_at) <= julianday(?)
+			AND NOT EXISTS (SELECT 1 FROM messages f WHERE f.swarm_id = m.swarm_id
+				AND f.author_name = m.name AND f.seq > i.seq)
+		ON CONFLICT (swarm_id, event_key) DO NOTHING`,
+		id, now.Add(-silentTurnDelay).UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return fmt.Errorf("swarm %s: report members that ended without a post: %w", id, err)
+	}
+	return nil
+}

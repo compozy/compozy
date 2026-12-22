@@ -237,7 +237,7 @@ func reserveMessageWakes(
 
 func readPostOutcome(ctx context.Context, db *swarmStore, receipt postReceipt) (postResult, error) {
 	result := postResult{Seq: receipt.Seq, Woken: []string{}, NotWoken: []wakeOutcome{}, Warnings: receipt.Warnings}
-	var lost, pending bool
+	var lost, pending, deferred bool
 	for _, item := range receipt.Targets {
 		if item.WakeID != 0 {
 			reason, err := wakeOutcomeReason(ctx, db, item.WakeID)
@@ -252,6 +252,7 @@ func readPostOutcome(ctx context.Context, db *swarmStore, receipt postReceipt) (
 			result.NotWoken = append(result.NotWoken, item.wakeOutcome)
 			lost = lost || item.Reason == wakeLost
 			pending = pending || item.Reason == promptPending || item.Reason == wakeUncertain
+			deferred = deferred || daemonUnavailable(item.Reason)
 		}
 	}
 	if len(result.NotWoken) > 0 {
@@ -264,6 +265,9 @@ func readPostOutcome(ctx context.Context, db *swarmStore, receipt postReceipt) (
 		}
 		if pending {
 			warning += " Pending or uncertain wakes may still arrive."
+		}
+		if deferred {
+			warning += " The daemon does not accept work yet. Swarm sends these wakes when it does. Do not post again."
 		}
 		result.Warnings = append(result.Warnings, warning)
 	}

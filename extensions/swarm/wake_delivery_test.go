@@ -22,6 +22,7 @@ func TestMessageWakes(t *testing.T) {
 	t.Run("Should coalesce mentions until a read and report retired targets", testCoalescedWakes)
 	t.Run("Should wake the lead from the original member invocation for urgent reports", testReportWakes)
 	t.Run("Should skip the recipient's own pointer without skipping unread feed entries", testWakePointer)
+	t.Run("Should name the message that addresses the recipient", testAddressedPointer)
 	t.Run("Should reserve one wake for concurrent mentions", testConcurrentWakes)
 	t.Run("Should keep queued wakes through working notices and settle terminal prompt states", testWakeStatus)
 	t.Run("Should preserve pause cancellation when a stale status check observes canceled", testPauseCancelFenceRace)
@@ -267,6 +268,7 @@ func TestWakeDelivery(t *testing.T) {
 	t.Run("Should group lost attempts by recipient and keep feed evidence", testLostNoticeCoverage)
 	t.Run("Should relate completion reports to the covered wakes after reassignment", testLostNoticeAcrossCompletion)
 	t.Run("Should lose a wake after three sends with no admission", testWakeLost)
+	t.Run("Should hold wakes while the daemon starts or drains and send them later", testDaemonUnavailableWake)
 	t.Run("Should record each refusal once and report the reason to the lead", testWakeRefusal)
 	t.Run("Should batch more failures until the notice interval expires", testWakeNoticeThrottle)
 	t.Run(
@@ -2073,5 +2075,73 @@ func testPauseCancelFenceRace(t *testing.T) {
 	if err := c.db.QueryRowContext(ctx, "SELECT COALESCE(last_error, '') FROM outbox WHERE id = ?", sendingWake.id).
 		Scan(&lastError); err != nil || lastError != pauseCancelPending {
 		t.Fatalf("outbox last_error = %q, %v, want %q preserved", lastError, err, pauseCancelPending)
+	}
+}
+
+func testAddressedPointer(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs")
+	api := memberCall(c, "api")
+	if _, err := read(t.Context(), api, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	progress := requirePost(t, memberCall(c, "docs"), postInput{Text: "Progress only", RequestID: "context"})
+	addressed := requirePost(t, c, postInput{Text: "@api Check the parser", RequestID: "check"})
+	want := fmt.Sprintf("New messages from #%d (from: docs). #%d (from: lead) addresses you. Read them",
+		progress.Seq, addressed.Seq)
+	if len(host.prompts) != 1 || !strings.Contains(host.prompts[0].Message, want) {
+		t.Fatalf("pointer = %+v, want %q", host.prompts, want)
+	}
+
+	// A report without a mention addresses the lead. A later mention must not change the retry text.
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{}, hostFailure(daemonDraining, "")
+	}
+	if _, err := done(t.Context(), api, doneInput{Summary: "Parser checked", RequestID: "report"}); err != nil {
+		t.Fatal(err)
+	}
+	requirePost(t, memberCall(c, "docs"), postInput{Text: "@lead Which format?", RequestID: "question"})
+	host.onPrompt = nil
+	if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	report, retry := host.prompts[1], host.prompts[len(host.prompts)-1]
+	if len(host.prompts) < 3 || retry.IdempotencyKey != report.IdempotencyKey || retry.Message != report.Message {
+		t.Fatalf("report retry = %+v, want the text of %+v", retry, report)
+	}
+}
+
+func testDaemonUnavailableWake(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{daemonStarting, daemonDraining} {
+		t.Run("Should defer on "+code, func(t *testing.T) {
+			t.Parallel()
+			c, id, host := messageFixture(t, "api")
+			host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				return contracts.SessionPromptResult{}, hostFailure(code, "")
+			}
+			got := requirePost(t, c, postInput{Text: "@api Work", RequestID: "deferred"})
+			if len(host.prompts) != 1 || !slices.Equal(got.NotWoken, []wakeOutcome{{"api", code}}) {
+				t.Fatalf("post while unavailable = %+v, prompts = %+v", got, host.prompts)
+			}
+			for range maxWakeAttempts {
+				if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'pending' AND attempt = 0") != 1 {
+				t.Fatal("refusals before admission used up the wake attempts")
+			}
+			host.onPrompt = nil
+			if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil {
+				t.Fatal(err)
+			}
+			last := host.prompts[len(host.prompts)-1]
+			if !host.admitted[last.IdempotencyKey] || last.RequireSenderReservation || last.InvocationID != "" ||
+				last.IdempotencyKey != host.prompts[0].IdempotencyKey || last.Message != host.prompts[0].Message ||
+				number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'admitted'") != 1 {
+				t.Fatalf("wake after the daemon opened = %+v, admitted = %v", last, host.admitted)
+			}
+		})
 	}
 }

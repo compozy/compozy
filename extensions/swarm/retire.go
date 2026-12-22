@@ -21,6 +21,8 @@ const (
 type retireInput struct {
 	memberInput
 	Reason string `json:"reason,omitempty"`
+	// RequestID has no effect. Retirement is idempotent by member name.
+	RequestID string `json:"request_id,omitempty"`
 }
 
 type retireResult struct {

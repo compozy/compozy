@@ -3,6 +3,7 @@ package swarm
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -16,6 +17,7 @@ const (
 
 type statusInput struct {
 	SwarmID string `json:"swarm_id,omitempty"`
+	Compact bool   `json:"compact,omitempty"`
 }
 
 type listInput struct {
@@ -46,7 +48,7 @@ type statusResult struct {
 	swarmSummary
 	PauseCause    string           `json:"pause_cause,omitempty"`
 	Stalled       bool             `json:"stalled"`
-	Objective     string           `json:"objective"`
+	Objective     string           `json:"objective,omitempty"`
 	ObjectiveLine string           `json:"objective_line"`
 	Groups        []group          `json:"groups"`
 	Limits        limits           `json:"limits"`
@@ -121,14 +123,17 @@ type memberSummary struct {
 	blockedAt       string
 	pending         int
 	RateLimit       string `json:"rate_limit,omitempty"`
-	providerError   string
-	lastTurnAt      string
+	ProviderError   string `json:"provider_error,omitempty"`
+	LastTurnAt      string `json:"last_turn_at,omitempty"`
 	addStartedMS    int64
 	retiredAt       *string
 	briefSeq        int64
 	worktreeID      string
 	branch          string
-	lastMessageSeq  int64
+	LastMessageSeq  int64  `json:"last_message_seq,omitempty"`
+	Unread          int    `json:"unread,omitempty"`
+	UnreadMentions  []int  `json:"unread_mentions,omitempty"`
+	Wake            string `json:"wake,omitempty"`
 	lastMessage     string
 	reportedAhead   *int
 	Runtime         *contracts.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
@@ -144,7 +149,7 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 		}
 		return statusResult{}, err
 	}
-	id, err := resolveSwarm(a, input.SwarmID)
+	_, id, err := resolveReadableSwarm(a, input.SwarmID)
 	if err != nil {
 		if c.db.readOnly {
 			return readOnlySwarmStatus(input.SwarmID), nil
@@ -160,7 +165,19 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 	}
 	r.applySessionActivity(nil)
 	r.Counts.NeedsOperator = operatorAttention(&r).count
+	if input.Compact {
+		r.compact()
+	}
 	return r, nil
+}
+
+// compact drops the parts that do not change between two checks. The counts still
+// include every member.
+func (r *statusResult) compact() {
+	r.Objective = ""
+	r.Members = slices.DeleteFunc(r.Members, func(m memberSummary) bool {
+		return m.State == stateRetired || m.State == stateAddFailed
+	})
 }
 
 func readOnlySwarmStatus(id string) statusResult {
@@ -180,7 +197,7 @@ func (r *statusResult) applySessionActivity(catalog map[string]contracts.Annotat
 		if row, ok := catalog[m.SessionID]; ok && row.Annotation.Key == r.SwarmID {
 			m.Activity = activity(row)
 			m.pending = row.Pending.Questions + row.Pending.Approvals
-			m.providerError = row.LastProviderError
+			m.ProviderError = row.LastProviderError
 			m.OperatorStopped = m.OperatorStopped || row.StoppedBy == stopActorHuman && row.Activity == activityStopped
 		}
 		if m.Kind != roleLead {

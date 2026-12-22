@@ -166,7 +166,7 @@ func (r *panelRoster) group(m memberSummary) int {
 }
 
 func rateLimitedMember(m memberSummary) bool {
-	return strings.HasPrefix(m.providerError, "provider_rate_limited")
+	return strings.HasPrefix(m.ProviderError, "provider_rate_limited")
 }
 
 func (r *panelRoster) row(m memberSummary, helpers []memberSummary) contracts.PanelRow {
@@ -268,8 +268,8 @@ func appendMemberMessages(
 ) []contracts.PanelBlock {
 	var messages []rosterMessage
 	for _, author := range append([]memberSummary{m}, helpers...) {
-		if author.lastMessageSeq != 0 {
-			messages = append(messages, rosterMessage{author.lastMessageSeq, author.Name, author.lastMessage})
+		if author.LastMessageSeq != 0 {
+			messages = append(messages, rosterMessage{author.LastMessageSeq, author.Name, author.lastMessage})
 		}
 	}
 	return appendRosterMessages(blocks, messages, locale)

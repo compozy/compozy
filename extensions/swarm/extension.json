@@ -81,7 +81,7 @@
                         },
                         "assignment": {
                             "type": "string",
-                            "description": "Short one-line label for the member's task shown in status and the panel, 1 to 120 characters."
+                            "description": "Short one-line label for the member's task shown in status and the panel. Swarm shortens it to 120 characters."
                         },
                         "brief": {
                             "type": "string",
@@ -98,10 +98,10 @@
                             "description": "Working copy mode. Choose own for a separate Git working copy from the caller's current commit, which retire removes only after its HEAD merges into the landing checkout. Choose shared to use the caller's checkout directly."
                         },
                         "runtime": {
-                            "type": "object",
+                            "type": ["object", "null"],
                             "additionalProperties": false,
                             "required": ["provider"],
-                            "description": "Optional runtime override for this member. Omit to inherit the caller's effective runtime unless the operator asks for another or quota requires it.",
+                            "description": "Optional runtime override for this member. Omit it or pass null to inherit the caller's effective runtime unless the operator asks for another or quota requires it. Pass an object, not a JSON string.",
                             "properties": {
                                 "provider": {
                                     "type": "string",
@@ -160,7 +160,7 @@
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
-                                "required": ["path", "caption", "series"],
+                                "required": ["path", "caption"],
                                 "properties": {
                                     "path": {
                                         "type": "string",
@@ -172,7 +172,7 @@
                                     },
                                     "series": {
                                         "type": "string",
-                                        "description": "Groups captures of the same screen in the Progress tab. Names longer than 64 bytes will be rejected from v0.9.0."
+                                        "description": "Groups captures of the same screen in the Progress tab. Defaults to the caption. Names longer than 64 bytes will be rejected from v0.9.0."
                                     }
                                 }
                             }
@@ -439,7 +439,7 @@
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
-                                "required": ["path", "caption", "series"],
+                                "required": ["path", "caption"],
                                 "properties": {
                                     "path": {
                                         "type": "string",
@@ -451,7 +451,7 @@
                                     },
                                     "series": {
                                         "type": "string",
-                                        "description": "Groups captures of the same screen in the Progress tab. Names longer than 64 bytes will be rejected from v0.9.0."
+                                        "description": "Groups captures of the same screen in the Progress tab. Defaults to the caption. Names longer than 64 bytes will be rejected from v0.9.0."
                                     }
                                 }
                             }
@@ -501,6 +501,11 @@
                             "type": "integer",
                             "minimum": 1,
                             "description": "Read one exact message by sequence number, ignoring after, limit, and filters. Never moves your read cursor."
+                        },
+                        "view": {
+                            "type": "string",
+                            "enum": ["full", "focus"],
+                            "description": "Use focus to receive the full text of messages that mention, name, or are cited to you, or come from the operator. Other messages are cut to 500 bytes with excerpt: true. Read one in full with seq. Defaults to full. Applies to participants."
                         },
                         "advance": {
                             "type": "boolean",
@@ -565,6 +570,10 @@
                             "type": "string",
                             "maxLength": 32768,
                             "description": "Optional short retirement reason recorded as a system message in the feed, up to 32,768 bytes."
+                        },
+                        "request_id": {
+                            "type": "string",
+                            "description": "Accepted and ignored. A repeated call for the same name returns the recorded result."
                         }
                     }
                 },
@@ -716,13 +725,17 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "Read the swarm roster, member activity, assignment progress, wake counts, token usage, kept working copies, and limits.",
+                "description": "Read the swarm roster, assignment progress, wake counts, token usage, kept working copies, and limits. Each member reports its activity, last turn, last message, unread messages, and provider error.",
                 "destructive": false,
                 "handler": "status",
                 "input_schema": {
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
+                        "compact": {
+                            "type": "boolean",
+                            "description": "Set true to omit the objective text and retired or failed members. The counts still include them."
+                        },
                         "swarm_id": {
                             "type": "string",
                             "description": "Required when calling from outside a participant session without a selected participant. The runtime infers it for participants."

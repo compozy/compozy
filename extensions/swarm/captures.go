@@ -23,25 +23,27 @@ import (
 )
 
 const (
-	captureCapacity = 1 << 30
-	captureNotImage = "not_image"
-	maxCaptures     = 8
-	maxCaptionBytes = 500
-	maxSeriesBytes  = 64
-	thumbnailEdge   = 480
-	maxDecodePixels = 40_000_000
+	captureCapacity    = 1 << 30
+	captureNotImage    = "not_image"
+	captureNotFound    = "not_found"
+	captureOutsideRoot = "outside_root"
+	maxCaptures        = 8
+	maxCaptionBytes    = 500
+	maxSeriesBytes     = 64
+	thumbnailEdge      = 480
+	maxDecodePixels    = 40_000_000
 )
 
 var captureSchema = `{"type":"array","description":"Optional image captures attached to this message. More than eight will be rejected from v0.9.0. ` +
 	`Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",` +
-	`"items":{"type":"object","additionalProperties":false,"required":["path","caption","series"],` +
+	`"items":{"type":"object","additionalProperties":false,"required":["path","caption"],` +
 	`"properties":{` +
 	`"path":{"type":"string","description":"File path to a PNG, JPEG, WebP, or GIF image ` +
 	`(up to 10 MiB). A member in an own working copy may pass paths in that working copy or ` +
 	`the workspace root. The lead and operator must pass paths in the workspace root, or ` +
 	`Swarm rejects them with outside_root."},` +
 	`"caption":{"type":"string","description":"Short caption shown in the feed and Progress tab. Captions longer than 500 bytes will be rejected from v0.9.0."},` +
-	`"series":{"type":"string","description":"Groups captures of the same screen in the Progress tab. Names longer than 64 bytes will be rejected from v0.9.0."}}}}`
+	`"series":{"type":"string","description":"Groups captures of the same screen in the Progress tab. Defaults to the caption. Names longer than 64 bytes will be rejected from v0.9.0."}}}}`
 
 type captureInput struct {
 	Path    string `json:"path"`
@@ -71,7 +73,12 @@ func captureRejected(reason string, limit int) error {
 	if limit != 0 {
 		data[fieldLimit] = limit
 	}
-	return failure("capture_rejected", "Capture rejected: "+reason+".", data)
+	message := "Capture rejected: " + reason + "."
+	switch reason {
+	case captureNotFound, captureOutsideRoot:
+		message += " Copy the image into your working copy or the workspace, then pass that path."
+	}
+	return failure("capture_rejected", message, data)
 }
 
 func prepareCaptures(
@@ -247,8 +254,9 @@ func stageCapture(
 		return stagedCapture{}, captureRejected("storage_full", captureCapacity)
 	}
 	item := stagedCapture{
-		ID: "cap_" + uuid.NewV4().String(), Series: input.Series, Caption: input.Caption,
-		Bytes: size, Width: width, Height: height,
+		ID: "cap_" + uuid.NewV4().String(), Caption: input.Caption,
+		Series: firstNonempty(input.Series, feedExcerpt(input.Caption, maxSeriesBytes)),
+		Bytes:  size, Width: width, Height: height,
 		media: media, thumbnailBytes: int64(len(thumb)),
 	}
 	item.path = filepath.Join(staging, item.ID)
@@ -283,9 +291,9 @@ func readCapture(roots []string, path string) ([]byte, string, error) {
 		}
 	}
 	if missing {
-		return nil, "", captureRejected("not_found", 0)
+		return nil, "", captureRejected(captureNotFound, 0)
 	}
-	return nil, "", captureRejected("outside_root", 0)
+	return nil, "", captureRejected(captureOutsideRoot, 0)
 }
 
 func readCaptureFrom(dir, path string) (data []byte, media string, err error) {
