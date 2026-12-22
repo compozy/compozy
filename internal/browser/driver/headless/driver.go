@@ -363,6 +363,9 @@ func (d *Driver) closeTarget(ctx context.Context, target string) error {
 	return d.proc.client.Call(ctx, "", 0, "Target.closeTarget", map[string]string{"targetId": target}, nil)
 }
 
+// ProcessDone reports the end of the Chromium connection after a failed target close.
+func (d *Driver) ProcessDone() <-chan struct{} { return d.proc.client.Done() }
+
 func (d *Driver) Close(ctx context.Context) error {
 	d.once.Do(func() {
 		d.cancel()

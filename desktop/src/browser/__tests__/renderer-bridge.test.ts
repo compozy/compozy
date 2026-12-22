@@ -70,6 +70,15 @@ describe("product browser IPC", () => {
     expect(invoke).toHaveBeenCalledTimes(2);
   });
 
+  it("returns only a valid relay client id", async () => {
+    const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const invoke = vi.fn().mockResolvedValueOnce(id).mockResolvedValueOnce({ id });
+    const bridge = createBrowserBridge({ invoke, on: vi.fn(), removeListener: vi.fn() });
+    await expect(bridge.clientId()).resolves.toBe(id);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("browser:client-id");
+    await expect(bridge.clientId()).rejects.toThrow();
+  });
+
   it("exposes a tab-scoped DevTools toggle and allows only typed state events", async () => {
     const invoke = vi.fn();
     const on = vi.fn();

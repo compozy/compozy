@@ -123,9 +123,16 @@ func (d *Daemon) indexBrowserWorkspace(
 	if err != nil {
 		return nil, err
 	}
-	homeErr := s.browser.ReconcileBrowserHomes(ctx, scope)
+	unresolved, homeErr := s.browser.ReconcileBrowserHomes(ctx, scope)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if homeErr != nil {
+		if unresolved == nil {
+			return nil, homeErr
+		}
+		s.logger.WarnContext(ctx, "Cannot resolve some Browser tab homes",
+			"workspace_id", scope.WorkspaceID, "profile_id", scope.ProfileID, "error", homeErr)
 	}
 	actor := browser.Actor{
 		Kind:        browser.ActorSystem,
@@ -143,12 +150,12 @@ func (d *Daemon) indexBrowserWorkspace(
 		func() (map[string]bool, error) { return nil, nil },
 		s.browserLoopRunLive(ctx, scope.ProfileID, string(loopWorkspace)),
 	)
-	// Keep the readable pages available. A stored home can be stale after a
-	// failed lineage read, so it cannot authorize a permanent layout rewrite.
-	if err := errors.Join(homeErr, restoreErr); err != nil {
-		return nil, err
+	if restoreErr != nil {
+		return nil, restoreErr
 	}
-	return s.browserLayoutIndex(ctx, scope.ProfileID, scope.WorkspaceID)
+	// A failed lineage read leaves the old home on disk. Only layouts that
+	// refer to an unresolved tab must wait for the next boot.
+	return s.readBrowserLayoutIndex(ctx, scope, unresolved)
 }
 
 func (r *windowManagerRegistry) browserRepository(profile string) (*windowManagerRepository, error) {

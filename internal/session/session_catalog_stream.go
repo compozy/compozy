@@ -268,6 +268,7 @@ func (m *Manager) publishSessionCatalogEventCount(event CatalogEvent) int {
 	if broadcaster != nil {
 		catalogEvent := event
 		catalogEvent.DeletedSession = nil
+		catalogEvent.ActivityOnly = false
 		published = broadcaster.publish(catalogEvent)
 	}
 	if event.SessionID != "" {
@@ -285,7 +286,14 @@ func (m *Manager) publishSessionCatalogWakeForEvent(session *Session, event acp.
 		return
 	}
 	change := sessionCatalogEventFromInfo(CatalogEventUpserted, session.IdentityInfo())
-	change.ActivityOnly = event.Type != acp.EventTypeDone && event.Type != acp.EventTypeError
+	// A new turn cancels the creator's sleep timer. Tool progress does not
+	// change the session facts that the Browser needs.
+	switch event.Type {
+	case acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry, acp.EventTypeDone, acp.EventTypeError:
+		change.ActivityOnly = false
+	default:
+		change.ActivityOnly = true
+	}
 	m.publishSessionCatalogEvent(change)
 }
 
