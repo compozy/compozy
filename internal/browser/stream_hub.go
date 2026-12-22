@@ -21,6 +21,7 @@ type ViewerWindow interface {
 }
 
 type StreamHub struct {
+	incarnation                   uint64
 	cast                          tabCast
 	mu                            sync.Mutex
 	controlMu                     sync.Mutex
@@ -41,6 +42,12 @@ type Viewer struct {
 	display  displayRequest // Protected by the tab viewport lock.
 	mu       sync.Mutex
 	closed   bool
+}
+
+func (t *liveTab) newHub() *StreamHub {
+	h := NewStreamHub(t.owner.ProfileID, t.owner.WorkspaceID, t.id, t.manager.tickets, t.control)
+	h.incarnation = t.incarnation
+	return h
 }
 
 func NewStreamHub(profileID, workspaceID, tabID string, tickets *AttachTickets, c *SessionControl) *StreamHub {
@@ -64,7 +71,7 @@ func (h *StreamHub) mintTicket(a Actor, b AttachBinding, takeover bool) (AttachT
 	if !takeover && h.sameOperator(a, b.Mode) != nil {
 		return AttachTicket{}, shownElsewhere()
 	}
-	return h.tickets.Mint(a, b, takeover)
+	return h.tickets.Mint(a, b, takeover, h.incarnation)
 }
 
 func shownElsewhere() error {
@@ -113,7 +120,7 @@ func (h *StreamHub) retire() {
 		return
 	}
 	h.closed = true
-	h.tickets.InvalidateTab(h.profileID, h.workspaceID, h.tabID)
+	h.tickets.InvalidateTab(h.profileID, h.workspaceID, pageKey{h.tabID, h.incarnation})
 }
 
 func (h *StreamHub) Close(ctx context.Context) error {
