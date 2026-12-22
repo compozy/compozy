@@ -47,6 +47,7 @@ const (
 	fieldAwaitPromise        = "awaitPromise"
 	fieldComponentName       = "component_name"
 	fieldBackendNodeID       = "backendNodeId"
+	fieldExecutionContextID  = "executionContextId"
 	fieldExpression          = "expression"
 	fieldFrameID             = "frameId"
 	fieldFunctionDeclaration = "functionDeclaration"
