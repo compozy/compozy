@@ -5,6 +5,7 @@ import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { acquireHostedStreamTicket, appendHostedStreamTicket } from "@/lib/hosted-stream-auth";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError, browserStreamUrl } from "../adapters/browser-http";
+import { browserClientId } from "./browser-client-id";
 import type { BrowserScope, BrowserTab, BrowserControl, BrowserViewport } from "../types";
 
 export interface StreamDisplay {
@@ -40,6 +41,7 @@ export type BrowserWireInput =
       modifiers: number;
     }
   | { type: "text"; text: string }
+  | { type: "on_screen"; client_id: string; on_screen: boolean }
   | { type: "resize"; width: number; height: number }
   | { type: "navigate"; url: string }
   | {
@@ -140,6 +142,8 @@ export class BrowserWireClient {
   private display?: StreamDisplay;
   private supportsDisplay = false;
   private awaitingControl = false;
+  private onScreen = false;
+  private supportsOnScreen = false;
   private painted = false;
   private paint = new AbortController();
   private meta?: FrameMeta;
@@ -160,6 +164,18 @@ export class BrowserWireClient {
       return;
     this.display = next;
     this.publishDisplay();
+  }
+  /** Tells the daemon whether this client shows the page. The end of the stream clears it. */
+  setOnScreen(next: boolean) {
+    if (next === this.onScreen) return;
+    this.onScreen = next;
+    void this.publishOnScreen();
+  }
+  private async publishOnScreen() {
+    const signal = this.controller?.signal;
+    if (!this.supportsOnScreen || !signal) return;
+    const client_id = await browserClientId();
+    if (!signal.aborted) this.send({ type: "on_screen", client_id, on_screen: this.onScreen });
   }
   private publishDisplay() {
     const display = this.display;
@@ -217,6 +233,7 @@ export class BrowserWireClient {
     this.revision = 0;
     this.scale = undefined;
     this.supportsDisplay = false;
+    this.supportsOnScreen = false;
     this.awaitingControl = false;
     this.socket?.close();
     this.socket = undefined;
@@ -390,6 +407,10 @@ export class BrowserWireClient {
           if (event.features?.includes("display") && !this.supportsDisplay) {
             this.supportsDisplay = true;
             this.sendDisplay();
+          }
+          if (event.features?.includes("on_screen") && !this.supportsOnScreen) {
+            this.supportsOnScreen = true;
+            void this.publishOnScreen();
           }
           if (this.awaitingControl) {
             this.awaitingControl = false;

@@ -1,0 +1,128 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
+import { toast } from "@compozy/ui";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+
+import { browserApi } from "../adapters/browser-api";
+import type { BrowserTabUpdate } from "../adapters/browser-home-api";
+import { refreshBrowserCatalog, writeBrowserTab } from "../lib/query-catalog";
+import { browserKeys } from "../lib/query-keys";
+import { browserTabKey, browserTabViewStore } from "../stores/browser-tab-view-store";
+import type { BrowserHomeId, BrowserScope, BrowserTab } from "../types";
+
+interface TabFailure {
+  tab: BrowserTab;
+  message: string;
+}
+
+function tabOwner(scope: BrowserScope, tab: Pick<BrowserTab, "workspace_id">): BrowserScope {
+  return { ...scope, workspaceId: tab.workspace_id || scope.workspaceId };
+}
+
+async function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure[]> {
+  try {
+    const [only] = tabs;
+    if (only && tabs.length === 1) {
+      await browserApi.closeTab(scope, only);
+      return [];
+    }
+    const failures = await browserApi.closeTabs(scope, tabs);
+    return failures.flatMap(({ tab_id, message }) => {
+      const tab = tabs.find(item => item.tab_id === tab_id);
+      return tab ? [{ tab, message }] : [];
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    return tabs.map(tab => ({ tab, message }));
+  }
+}
+
+function reportFailures(failures: TabFailure[], retry: () => void) {
+  const locale = getLocale();
+  toast.error(
+    failures.length === 1
+      ? m.browser_could_not_close_the_tab({}, { locale })
+      : m.browser_could_not_close_count_tabs({ count: failures.length }, { locale }),
+    {
+      description: failures.find(failure => failure.message)?.message,
+      action: { label: m.browser_retry({}, { locale }), onClick: retry },
+    }
+  );
+}
+
+/**
+ * Closes tabs for good. They leave every surface of this client now, and the daemon follows.
+ * A tab that stays open returns to its place, and one message offers to try again.
+ */
+async function closeBrowserTabs(client: QueryClient, scope: BrowserScope, tabs: BrowserTab[]) {
+  if (!tabs.length) return;
+  browserTabViewStore.trigger.tabsClosed({
+    tabs: tabs.map(tab => ({ key: browserTabKey(scope, tab.tab_id), life: tab.life })),
+  });
+  const owners = new Set(tabs.map(tab => tabOwner(scope, tab).workspaceId));
+  const results = await Promise.all(
+    [...owners].map(workspaceId =>
+      closeOwned(
+        { ...scope, workspaceId },
+        tabs.filter(tab => tabOwner(scope, tab).workspaceId === workspaceId)
+      )
+    )
+  );
+  const failures = results.flat();
+  const failed = new Set(failures.map(failure => failure.tab.tab_id));
+  if (failures.length) {
+    browserTabViewStore.trigger.closeFailed({
+      keys: failures.map(({ tab }) => browserTabKey(scope, tab.tab_id)),
+    });
+    reportFailures(failures, () => {
+      void closeBrowserTabs(
+        client,
+        scope,
+        failures.map(failure => failure.tab)
+      );
+    });
+  }
+  for (const tab of tabs) {
+    if (failed.has(tab.tab_id)) continue;
+    client.removeQueries({
+      queryKey: browserKeys.tab(tabOwner(scope, tab), tab.tab_id),
+      type: "inactive",
+    });
+  }
+  await refreshBrowserCatalog(client, scope);
+}
+
+function restored(client: QueryClient, scope: BrowserScope, tab: BrowserTab) {
+  // The answer of a closed tab is not true of the tab that returned.
+  client.removeQueries({ queryKey: browserKeys.tab(tabOwner(scope, tab), tab.tab_id) });
+  void refreshBrowserCatalog(client, scope);
+  return tab;
+}
+
+/** Returns the newest closed tab of one Browser; null when it has none to return. */
+export async function reopenLastBrowserTab(
+  client: QueryClient,
+  scope: BrowserScope,
+  home: BrowserHomeId
+) {
+  const tab = await browserApi.reopenLast(scope, home);
+  return tab && restored(client, scope, tab);
+}
+
+/** What an operator can do to tabs. Only a close reports its own failure. */
+export function useBrowserTabCommands({ workspaceId, computerId, profile }: BrowserScope) {
+  const client = useQueryClient();
+  const scope = { workspaceId, computerId, profile };
+  return {
+    closeTabs: (tabs: readonly BrowserTab[]) => void closeBrowserTabs(client, scope, [...tabs]),
+    reopenTab: async (tabId: string) =>
+      restored(client, scope, await browserApi.reopenTab(scope, tabId)),
+    reopenLast: (home: BrowserHomeId) => reopenLastBrowserTab(client, scope, home),
+    updateTab: async (tabId: string, update: BrowserTabUpdate) => {
+      const tab = await browserApi.updateTab(scope, tabId, update);
+      writeBrowserTab(client, scope, tab);
+      void refreshBrowserCatalog(client, scope);
+      return tab;
+    },
+  };
+}

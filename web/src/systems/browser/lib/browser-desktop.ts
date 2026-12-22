@@ -15,6 +15,8 @@ export function acceptsDesktopInput(
 }
 
 export interface BrowserDesktopBridge {
+  /** The id this app gives the daemon with its relay ticket. An older app does not tell it. */
+  clientId?: () => Promise<string>;
   authorize: (tab: string) => Promise<{ src: string; partition: string }>;
   setDisplay: (tab: string, fill: boolean, zoom: number) => Promise<void>;
   showDownload: (id: string) => Promise<void>;

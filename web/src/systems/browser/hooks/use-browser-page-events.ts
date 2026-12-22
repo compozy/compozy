@@ -5,7 +5,6 @@ import { createContext, useContext, useEffect, useRef, useState, type RefObject 
 import { toast } from "@compozy/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { browserApi } from "../adapters/browser-api";
-import { BrowserApiError } from "../adapters/browser-http";
 import { browserAddress, browserLocation } from "../lib/browser-address";
 import { saveBrowserFile } from "../lib/browser-download";
 import { browserFeatureUnavailable, browserQueries } from "../lib/query-options";
@@ -134,7 +133,10 @@ export function useBrowserPageInbox(
   const locale = useLocale();
 
   const client = useQueryClient();
-  const { open, close } = useBrowserTabs(app, false);
+  const { open } = useBrowserTabs(app, false);
+  const close = useMutation({
+    mutationFn: (tabId: string) => browserApi.closeTab(app, { tab_id: tabId }),
+  });
   const blocked = Boolean(app.readOnly || tab.vault_tainted);
   const downloads = useDownloads(app, tab, blocked);
   const [inbox, setInbox] = useState<{ page: string; notices: PageNotice[] }>({
@@ -189,15 +191,7 @@ export function useBrowserPageInbox(
   function blockPopup({ tabId }: PopupNotice) {
     if (popupPending) return;
     if (!tabId) return dismiss();
-    close.mutate(tabId, {
-      onSuccess: result => {
-        if (result.closed && result.tab_id === tabId) finishChild();
-      },
-      onError: error => {
-        if (error instanceof BrowserApiError && error.code === "browser_tab_not_found")
-          finishChild();
-      },
-    });
+    close.mutate(tabId, { onSuccess: finishChild });
   }
   function allowPopup({ tabId, url }: PopupNotice) {
     if (popupPending) return;
@@ -209,6 +203,7 @@ export function useBrowserPageInbox(
     open.mutate(
       {
         url,
+        session_id: tab.home_session_id || undefined,
         browser_profile: tab.browser_profile,
         ephemeral: tab.browser_profile === "incognito",
         reuse_existing: false,
@@ -229,10 +224,7 @@ export function useBrowserPageInbox(
     if (!item || blocked || inbox.page !== page) return;
     switch (item.kind) {
       case "popup": {
-        const closeFailed =
-          close.variables === item.tabId &&
-          (close.isError ||
-            (close.data && (!close.data.closed || close.data.tab_id !== item.tabId)));
+        const closeFailed = close.isError && close.variables === item.tabId;
         return {
           text: closeFailed
             ? m.browser_could_not_close_the_popup_try_again({}, { locale })

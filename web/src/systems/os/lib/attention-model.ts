@@ -40,6 +40,8 @@ export interface OsAttentionBadges {
   terminal?: number;
   browser?: number;
   browserLogins?: number;
+  /** A page of any Browser plays sound that this app can hear. */
+  browserAudible?: boolean;
 }
 
 export interface OsSessionAttentionRow {

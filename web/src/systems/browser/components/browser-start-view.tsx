@@ -246,24 +246,14 @@ export function BrowserStartView(
   useTopbarSlot({
     glyph: <Globe />,
     crumb: m.browser_browser({}, { locale }),
+    tabLabel: props.windowTitle,
     actions: (
       <StartActions onOpenJournal={props.onOpenJournal} onOpenSettings={props.onOpenSettings} />
     ),
   });
   const controller = useStartController(props);
-  const {
-    tabs,
-    logins,
-    choices,
-    profile,
-    chooseProfile,
-    open,
-    close,
-    closing,
-    status,
-    installing,
-    queued,
-  } = controller;
+  const { tabs, logins, choices, profile, chooseProfile, open, close, status, installing, queued } =
+    controller;
   const { links, visits } = startLinks(controller, props, locale);
   return (
     <BrowserStartPage
@@ -290,7 +280,6 @@ export function BrowserStartView(
       loading={tabs.isPending || (tabs.hasNextPage && !tabs.isError)}
       listError={tabs.isError}
       opening={tabs.open.isPending}
-      closing={closing}
       noProject={!props.workspaceId}
       onChoose={props.onChooseProject}
       {...startErrors(controller, locale)}

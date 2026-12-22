@@ -16,9 +16,12 @@ export function useBrowserTabStream({
   onTabMissing,
   display,
   paused = false,
+  visible = false,
   enabled = true,
 }: Omit<BrowserWireOptions, "onStatus" | "wake"> & {
   paused?: boolean;
+  /** The page is the selected page of a window on screen. */
+  visible?: boolean;
   enabled?: boolean;
   display?: StreamDisplay;
 }) {
@@ -29,7 +32,10 @@ export function useBrowserTabStream({
   const frame = useEffectEvent(onFrame);
   const event = useEffectEvent(onEvent);
   const tabMissing = useEffectEvent(() => onTabMissing?.());
-  const isPaused = useEffectEvent(() => paused);
+  const report = useEffectEvent((connection: BrowserWireClient) => {
+    connection.pause(document.hidden || paused);
+    connection.setOnScreen(!document.hidden && visible);
+  });
   useEffect(() => {
     if (!enabled) return;
     const connection = new BrowserWireClient({
@@ -45,7 +51,7 @@ export function useBrowserTabStream({
         ),
     });
     client.current = connection;
-    const visibility = () => connection.pause(document.hidden || isPaused());
+    const visibility = () => report(connection);
     visibility();
     document.addEventListener("visibilitychange", visibility);
     connection.start();
@@ -56,8 +62,8 @@ export function useBrowserTabStream({
     };
   }, [workspaceId, computerId, profile, tabId, readOnly, enabled]);
   useEffect(() => {
-    client.current?.pause(document.hidden || paused);
-  }, [paused]);
+    if (client.current) report(client.current);
+  }, [paused, visible]);
   useEffect(() => {
     if (display) client.current?.setDisplay(display);
   }, [display, workspaceId, computerId, profile, tabId, readOnly, enabled]);

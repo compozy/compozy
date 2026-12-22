@@ -2,7 +2,7 @@ import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "@compozy/ui";
+import { useBrowserTabCommands } from "./use-browser-tab-commands";
 import { useBrowserTabs } from "./use-browser-tabs";
 import { useBrowserProfiles } from "./use-browser-profiles";
 import { useBrowserDevServers } from "./use-browser-dev-servers";
@@ -26,6 +26,7 @@ export function useStartController(props: BrowserWindowAppProps) {
   const [selected, setSelected] = useState(() => storedProfile(key));
   const engine = useBrowserEngine(props);
   const tabs = useBrowserTabs(props);
+  const { closeTabs } = useBrowserTabCommands(props);
   const profiles = useBrowserProfiles(props, !props.readOnly);
   const servers = useBrowserDevServers(props, !props.readOnly);
   const recent = useQuery({
@@ -70,6 +71,7 @@ export function useStartController(props: BrowserWindowAppProps) {
     const request = {
       ownerWorkspaceId,
       url,
+      session_id: props.home || undefined,
       browser_profile: profile,
       ephemeral: profile === "incognito",
       reuse_existing: true,
@@ -96,20 +98,11 @@ export function useStartController(props: BrowserWindowAppProps) {
     });
     ready();
   }
-  const [closing, setClosing] = useState(false);
-  async function close(ids: string[]) {
-    if (props.readOnly || closing) return;
-    setClosing(true);
-    const failed = await tabs.closeBatch(ids);
-    setClosing(false);
-    if (failed.length < ids.length && tabs.open.isError) tabs.open.reset();
-    if (failed.length)
-      toast.error(
-        failed.length === 1
-          ? m.browser_could_not_close_the_tab({}, { locale })
-          : m.browser_could_not_close_count_tabs({ count: failed.length }, { locale }),
-        { action: { label: m.browser_retry({}, { locale }), onClick: () => void close(failed) } }
-      );
+  function close(ids: string[]) {
+    if (props.readOnly) return;
+    const closing = new Set(ids);
+    closeTabs(tabs.tabs.filter(tab => closing.has(tab.tab_id)));
+    if (tabs.open.isError) tabs.open.reset();
   }
   return {
     tabs,
@@ -119,7 +112,6 @@ export function useStartController(props: BrowserWindowAppProps) {
     chooseProfile,
     open,
     close,
-    closing,
     status,
     installing,
     engine,
