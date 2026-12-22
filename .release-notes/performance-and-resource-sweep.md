@@ -19,9 +19,9 @@ single operations, before and after. They do not show the total CPU or memory of
 
 The web app downloads less. The code highlight worker fell from 10.8 MB to 46 KB, and the stylesheet
 from 514 KB to 417 KB. The app also no longer reads every session with the project details. In one
-local measurement of a project with 554 sessions, that response fell from 4.9 MB to about 108 KB.
-The write-ahead log of the main database, which had reached 144 MB on one computer, now shrinks to
-at most 16 MB after a checkpoint.
+local measurement of a project with 554 sessions, that response was 4.9 MB, and all but about 108 KB
+of it was sessions. The write-ahead log of the main database, which had reached 144 MB on one
+computer, now shrinks to at most 16 MB after a checkpoint.
 
 Some behavior changes with this work:
 
