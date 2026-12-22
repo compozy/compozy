@@ -87,10 +87,7 @@ type safeLinks struct{}
 func (safeLinks) Transform(doc *ast.Document, reader text.Reader, _ parser.Context) {
 	var unwrap []ast.Node
 	var autolinks []*ast.AutoLink
-	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-		if !entering {
-			return ast.WalkContinue, nil
-		}
+	eachDescendant(doc, func(node ast.Node) {
 		switch n := node.(type) {
 		case *ast.Image:
 			unwrap = append(unwrap, n)
@@ -103,7 +100,6 @@ func (safeLinks) Transform(doc *ast.Document, reader text.Reader, _ parser.Conte
 				autolinks = append(autolinks, n)
 			}
 		}
-		return ast.WalkContinue, nil
 	})
 	for _, node := range unwrap {
 		parent := node.Parent()
@@ -120,6 +116,25 @@ func (safeLinks) Transform(doc *ast.Document, reader text.Reader, _ parser.Conte
 	}
 }
 
+// eachDescendant calls visit for every node below node, parents before children. Unlike ast.Walk,
+// it has no error to drop.
+func eachDescendant(node ast.Node, visit func(ast.Node)) {
+	for child := node.FirstChild(); child != nil; child = child.NextSibling() {
+		visit(child)
+		eachDescendant(child, visit)
+	}
+}
+
+// writeAll writes each part in order and returns the first write error.
+func writeAll(w util.BufWriter, parts ...string) error {
+	for _, part := range parts {
+		if _, err := w.WriteString(part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // literalHTML shows raw HTML as escaped text.
 type literalHTML struct{}
 
@@ -131,7 +146,9 @@ func (literalHTML) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 				segments := node.(*ast.RawHTML).Segments
 				for i := range segments.Len() {
 					segment := segments.At(i)
-					_, _ = w.WriteString(html.EscapeString(string(segment.Value(source))))
+					if err := writeAll(w, html.EscapeString(string(segment.Value(source)))); err != nil {
+						return ast.WalkStop, err
+					}
 				}
 			}
 			return ast.WalkSkipChildren, nil
@@ -142,17 +159,24 @@ func (literalHTML) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 		func(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
 			block := node.(*ast.HTMLBlock)
 			if !entering {
+				closure := ""
 				if block.HasClosure() {
-					_, _ = w.WriteString(html.EscapeString(string(block.ClosureLine.Value(source))))
+					closure = html.EscapeString(string(block.ClosureLine.Value(source)))
 				}
-				_, _ = w.WriteString("</p>\n")
+				if err := writeAll(w, closure, "</p>\n"); err != nil {
+					return ast.WalkStop, err
+				}
 				return ast.WalkContinue, nil
 			}
-			_, _ = w.WriteString("<p>")
+			if err := writeAll(w, "<p>"); err != nil {
+				return ast.WalkStop, err
+			}
 			lines := block.Lines()
 			for i := range lines.Len() {
 				line := lines.At(i)
-				_, _ = w.WriteString(html.EscapeString(string(line.Value(source))))
+				if err := writeAll(w, html.EscapeString(string(line.Value(source)))); err != nil {
+					return ast.WalkStop, err
+				}
 			}
 			return ast.WalkContinue, nil
 		},
@@ -167,7 +191,9 @@ func (bareParagraphs) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 		ast.KindParagraph,
 		func(w util.BufWriter, _ []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
 			if !entering && node.NextSibling() != nil {
-				_, _ = w.WriteString(" ")
+				if err := writeAll(w, " "); err != nil {
+					return ast.WalkStop, err
+				}
 			}
 			return ast.WalkContinue, nil
 		},

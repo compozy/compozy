@@ -47,6 +47,23 @@
   font-weight: 620;
   color: var(--ink2);
 }
+/* The tone icon sits beside the caption, or beside the first line of the text. */
+.strip li .i {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 6px;
+  vertical-align: -0.14em;
+}
+.strip li.no > p .i {
+  color: var(--drop);
+}
+.strip li.ok > p .i {
+  color: var(--keep);
+}
+.strip li.at > p .i {
+  color: var(--warn);
+}
 .strip li.no {
   background: var(--drop-bg);
   border: 2px dashed #d9a196;
