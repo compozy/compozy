@@ -271,8 +271,11 @@
 .adrs code {
   background: none;
   padding: 0;
+  white-space: nowrap;
 }
 .adrs small {
+  max-width: 18em;
+  text-align: right;
   color: var(--ink3);
   font-size: 14px;
 }
