@@ -1,0 +1,97 @@
+name: Browser QA walk
+
+# Throwaway: evidence for the Browser QA scenarios. This branch never merges.
+on:
+  push:
+    branches: [swarm/iy2df/walk]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-walk-${{ github.sha }}
+  cancel-in-progress: true
+
+env:
+  CGO_ENABLED: "0"
+  COMPOZY_CODEGEN_CHECKED: "1"
+  TURBO_CACHE: "local:rw"
+
+jobs:
+  list:
+    name: List the walks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      walks: ${{ steps.walks.outputs.walks }}
+    steps:
+      - uses: actions/checkout@v7
+      # A "Walks: close-tab follow-session" line in the commit message limits the run.
+      - id: walks
+        run: |
+          names=$(git log -1 --format=%B | sed -n 's/^Walks: *//p')
+          if [ -z "$names" ]; then
+            names=$(find web/e2e/walks -name '*.walk.ts' -exec basename {} .walk.ts \; | sort)
+          fi
+          echo "walks=$(printf '%s\n' $names | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
+  walk:
+    name: Walk ${{ matrix.walk }}
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        walk: ${{ fromJSON(needs.list.outputs.walks) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-go
+        with:
+          build-cache-job: go-build
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/compozy/chrome-headless-shell
+          key: compozy-chrome-headless-shell-${{ runner.os }}-${{ runner.arch }}-158.0.8127.88
+      - name: Provision Chromium
+        run: go run ./internal/browser/driver/headless/cmd/chromium
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-playwright: "true"
+      - name: Build the web app and the extension SDK
+        run: bunx turbo run build --filter=./web --filter=@compozy/extension-react
+      - name: Walk the scenario
+        working-directory: web
+        env:
+          CI: "true"
+          WALK: ${{ matrix.walk }}
+        run: bunx playwright test --config playwright.walk.config.ts "/$WALK.walk.ts"
+      - name: Write the result table
+        if: always()
+        run: |
+          shopt -s nullglob
+          for report in .tmp/playwright/walks/*/*.json; do
+            jq -r '
+              def cell: tostring | gsub("[\\n|]"; " ") | .[0:300];
+              "### \(.scenario) · \(.part)", "",
+              (if .stopped then "**Stopped:** \(.stopped | cell)\n" else empty end),
+              "| Step | Expected | Result | ms |", "| --- | --- | --- | --- |",
+              (.observations[] | "| \(.step | cell) | \(.expected | cell) | \(.result)\(if .error then ": " + (.error | cell) else "" end) | \(.milliseconds) |"),
+              ""' "$report" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: walk-${{ matrix.walk }}
+          path: .tmp/playwright/walks
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: walk-failure-${{ matrix.walk }}
+          path: .tmp/playwright/walk-results
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
