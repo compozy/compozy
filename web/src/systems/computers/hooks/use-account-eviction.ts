@@ -6,6 +6,7 @@ import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import {
   accountKeys,
   accountStatusOptions,
+  canOpenAccountStreams,
   openAccountStream,
   type AccountChangedEventData,
   type AccountStatusPayload,
@@ -39,12 +40,16 @@ function handleAccountChangedEvent(queryClient: QueryClient, event: AccountChang
  * remote-computer (`["computer", id, ...]`) caches and stores whenever the signed-in account signs
  * out or switches (Rule 23, US-001.EC-4, IT-026, AST-010).
  */
-export function useAccountRemoteEviction(enabled = true): { signedIn: boolean } {
+export function useAccountRemoteEviction(enabled = true): {
+  signedIn: boolean;
+  streamsAllowed: boolean;
+} {
   const active = enabled && !isHostedBrowserMode();
   const queryClient = useQueryClient();
   const accountQuery = useQuery(accountStatusOptions(active));
   const previousIdentityRef = useRef<string | null | undefined>(undefined);
   const signedIn = active && accountQuery.data?.signed_in === true;
+  const streamsAllowed = active && canOpenAccountStreams(accountQuery.data);
   const accountIdentity = accountIdentityKey(accountQuery.data);
 
   useEffect(() => {
@@ -58,7 +63,7 @@ export function useAccountRemoteEviction(enabled = true): { signedIn: boolean } 
   }, [accountIdentity, active, queryClient]);
 
   useEffect(() => {
-    if (!active || !signedIn) return;
+    if (!streamsAllowed) return;
     return openAccountStream({
       onAccountChanged: event => handleAccountChangedEvent(queryClient, event),
       onReset: () => {
@@ -66,7 +71,7 @@ export function useAccountRemoteEviction(enabled = true): { signedIn: boolean } 
         void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
       },
     });
-  }, [active, queryClient, signedIn]);
+  }, [queryClient, streamsAllowed]);
 
-  return { signedIn };
+  return { signedIn, streamsAllowed };
 }
