@@ -146,9 +146,7 @@ func (m *Manager) desktopCapturedDocument(t *liveTab) func(string) bool {
 
 func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 	return DesktopTab{
-		AgentOpen:   t.owner.Kind == ActorAgent,
 		Incarnation: t.incarnation,
-		Viewport:    t.info.Viewport,
 		Activity:    t.desktopActivity,
 		ProfileID:   p.ProfileID,
 		WorkspaceID: t.owner.WorkspaceID,

@@ -2448,8 +2448,11 @@ func TestServiceRuntime(t *testing.T) {
 			value, err := m.relayTicket(req, a, raw)
 			requireOK(t, err)
 			result := value.(RelayTicketResult)
-			if (tc.header == "") != (result.Capabilities == nil) || slices.Contains(result.Capabilities, "unknown") ||
-				tc.header != "" && !slices.Contains(result.Capabilities, "background_guest") {
+			want := []string{"input_activity", dependentWindow, "page_open", "gesture", "audio_state"}
+			if tc.header == "" {
+				want = nil
+			}
+			if (tc.header == "") != (result.Capabilities == nil) || !slices.Equal(result.Capabilities, want) {
 				t.Fatalf("Capabilities = %v", result.Capabilities)
 			}
 			client, server := net.Pipe()
