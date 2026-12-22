@@ -210,7 +210,7 @@ function ControlBanner({ tab, viewer }: TabView) {
         : tab.owner === "Atlas"
           ? "agent"
           : tab.owner === "You"
-            ? "paused"
+            ? "you"
             : "idle";
   return (
     <BrowserControlStrip

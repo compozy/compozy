@@ -46,6 +46,7 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
       <BrowserChromeBar
         {...view.chrome}
         addressRef={addressRef}
+        searchUrl={app.searchUrl}
         downloads={view.downloads.items.length ? <BrowserDownloads {...view.downloads} /> : null}
       />
     ),
