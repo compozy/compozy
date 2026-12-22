@@ -16,6 +16,7 @@ type runtimeSwitch struct {
 	actor          Actor
 	profile        ProfileRecord
 	source, target []*liveTab
+	unmuted        []*liveTab
 	paused         []*liveTab
 	retiring       []*liveTab
 	discarded      []*liveTab
@@ -279,7 +280,9 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 		if err := m.launchPage(ctx, t, op.profile, target); err != nil {
 			return driverError(err)
 		}
-		t.restoreMute(ctx)
+		if !t.restoreMute(ctx) {
+			op.unmuted = append(op.unmuted, t)
+		}
 		t.control = NewSessionControl(t.driver)
 		old.control.mu.Lock()
 		t.control.owner = old.control.owner
@@ -341,9 +344,13 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 	if !commit {
 		return op.rollback(ctx)
 	}
+	// A failed import must leave the source's mute setting intact.
+	var err error
+	for _, t := range op.unmuted {
+		err = errors.Join(err, m.clearSavedMute(ctx, t))
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var err error
 	for id, saved := range op.dormant {
 		if d, ok := m.dormant[id]; ok && !d.closing && d.request.placement.life == saved.request.placement.life {
 			d.request.Runtime = op.target[0].info.Runtime
@@ -356,7 +363,7 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		if m.tabs[old.id] != old || old.closing {
 			op.discarded = append(op.discarded, old, t)
 			if old.id == op.requested {
-				err = missingTab()
+				err = errors.Join(err, missingTab())
 			}
 			continue
 		}
@@ -376,7 +383,7 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		// A worker can stop while the final cookie checkpoint commits.
 		if t.driverStopped() {
 			m.retireFailedTabLocked(ctx, t)
-			err = stoppedSwitchTab()
+			err = errors.Join(err, stoppedSwitchTab())
 			continue
 		}
 		op.publishLocked(old, t)

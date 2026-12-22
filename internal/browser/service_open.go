@@ -363,12 +363,18 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest, rest
 	return m.selectOpenProfile(ctx, a, r, cfg.DefaultRuntime, restore)
 }
 
-func (t *liveTab) restoreMute(ctx context.Context) {
+// restoreMute returns false only when the driver rejected a saved mute.
+func (t *liveTab) restoreMute(ctx context.Context) bool {
 	if driver, ok := t.driver.(muteDriver); ok && t.info.Muted {
 		if err := driver.SetMuted(ctx, true); err != nil {
 			slog.WarnContext(ctx, "Cannot restore browser audio.", fieldTabID, t.id, "error", err)
+			t.mu.Lock()
+			t.info.Muted = false
+			t.mu.Unlock()
+			return false
 		}
 	}
+	return true
 }
 
 func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenRequest, restore bool) error {
