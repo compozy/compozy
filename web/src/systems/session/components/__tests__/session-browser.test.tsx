@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   browserApi,
   pendingBrowserAnnotationsStore,
+  useBrowserLoginRequests,
   type BrowserLoginRequest,
 } from "@/systems/browser";
 import {
@@ -63,6 +64,17 @@ const login: BrowserLoginRequest = {
   delivery_mode: "wait",
   delivery_state: "pending",
 };
+
+/** The answer that the Browser window gives on the page of the request. */
+function FinishOnPage() {
+  const { resolve } = useBrowserLoginRequests(scope, [tab]);
+  const answer = { tabId: tab.tab_id, requestId: login.request_id, outcome: "completed" };
+  return (
+    <button type="button" onClick={() => resolve.mutate(answer)}>
+      Finish on the page
+    </button>
+  );
+}
 
 function renderInShell(view: ReactNode, windows: Record<string, unknown> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -335,6 +347,31 @@ describe("Session Browser controls", () => {
     expect(screen.queryByRole("button", { name: "Open tab" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByText(text)).toBeNull();
+  });
+
+  it("removes a request that the operator finished on its page", async () => {
+    const completed = { ...login, status: "completed" };
+    const pending = vi
+      .spyOn(browserApi, "pendingLogins")
+      .mockResolvedValue(pendingLoginsFixture({ login, tab, agent: "Atlas" }));
+    const read = vi.spyOn(browserApi, "getLogin").mockResolvedValue(login);
+    vi.spyOn(browserApi, "resolveLogin").mockImplementation(async () => {
+      pending.mockResolvedValue(pendingLoginsFixture());
+      read.mockResolvedValue(completed);
+      return completed;
+    });
+    const { user } = renderInShell(
+      <>
+        <SessionBrowserNeedsYouBanner {...props} />
+        <FinishOnPage />
+      </>
+    );
+    await screen.findByRole("button", { name: "Decline" });
+    await user.click(screen.getByRole("button", { name: "Finish on the page" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Open tab" })).toBeNull());
+    await waitFor(() => expect(pending).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(screen.queryByText(/You signed in from another window/)).toBeNull();
   });
 
   // UT-031

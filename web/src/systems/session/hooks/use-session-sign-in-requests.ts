@@ -1,5 +1,5 @@
 import { toast } from "@compozy/ui";
-import { useQueries } from "@tanstack/react-query";
+import { useMutationState, useQueries } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
@@ -20,10 +20,18 @@ function signIn({ tabId, ...request }: PendingSignIn, outcome: BrowserSignInOutc
   return { tabId, request: { ...request, outcome } } satisfies SessionSignIn;
 }
 
+/** The request that a mutation of this client answered, or null for another mutation. */
+function answeredRequest(variables: unknown): string | null {
+  if (typeof variables !== "object" || variables === null) return null;
+  if (!("requestId" in variables && "outcome" in variables)) return null;
+  return typeof variables.requestId === "string" ? variables.requestId : null;
+}
+
 /**
  * The sign-in requests of one session and its subagents. A request that ends elsewhere while it is
  * on screen stays as a notice until the operator dismisses it. A request that the operator
- * declines here leaves at once, and returns if the daemon refuses the answer.
+ * declines here leaves at once, and returns if the daemon refuses the answer. An answer on the
+ * page beside the session, or in the session panel, needs no notice.
  */
 export function useSessionSignInRequests({
   scope,
@@ -44,6 +52,13 @@ export function useSessionSignInRequests({
   const unseen = pending.filter(item => !seen.some(({ id }) => id === item.id));
   // Adjusting state in render keeps the first paint of a new request and of its notice in step.
   if (unseen.length > 0) setSeen([...seen, ...unseen]);
+
+  // The cache drops an old mutation, so the answer is kept here.
+  const answered = useMutationState({
+    filters: { status: "success" },
+    select: mutation => answeredRequest(mutation.state.variables),
+  }).flatMap(id => (id && !hidden.has(id) ? [id] : []));
+  if (answered.length > 0) setHidden(new Set([...hidden, ...answered]));
 
   // The list drops a request when it ends. Only the request itself says how.
   const settled = useQueries({
