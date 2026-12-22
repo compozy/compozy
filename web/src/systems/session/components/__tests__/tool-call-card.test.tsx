@@ -74,9 +74,9 @@ function truncatedMessage(uri = ARTIFACT_URI_A, preview = "bounded preview"): UI
   });
 }
 
-function artifactRow(workspaceId: string, message: UIMessage) {
+function artifactRow(workspaceId: string, message: UIMessage, queryClient = createQueryClient()) {
   return (
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <SessionRuntimeRenderProvider sessionId="session-artifact-test" workspaceId={workspaceId}>
         <SessionToolCallRow message={message} defaultExpanded />
       </SessionRuntimeRenderProvider>
