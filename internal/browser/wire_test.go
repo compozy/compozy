@@ -1707,16 +1707,23 @@ func testStreamFrameCap(t *testing.T) {
 	t.Helper()
 	t.Parallel()
 	frame := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(testStreamJPEG(t)) + `"}`)
-	var shots int
+	var shots, reads int
 	page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, result any) error {
+		if method == "Page.getLayoutMetrics" {
+			reads++
+			if reads == 1 {
+				return json.Unmarshal([]byte(`{"cssVisualViewport":{"pageX":20,"pageY":120}}`), result)
+			}
+			return json.Unmarshal([]byte(`{"cssVisualViewport":{"pageX":40,"pageY":240}}`), result)
+		}
 		shots++
 		args, ok := params.(map[string]any)
 		if !ok || method != "Page.captureScreenshot" || args["quality"] != 45 {
-			t.Fatalf("capture = %s %+v", method, params)
+			t.Errorf("capture = %s %+v", method, params)
 		}
 		clip, ok := args["clip"].(map[string]any)
-		if !ok || clip["scale"] != 0.5 {
-			t.Fatalf("capture clip = %+v", clip)
+		if !ok || clip["scale"] != 0.5 || clip["x"] != float64(20*shots) || clip["y"] != float64(120*shots) {
+			t.Errorf("capture clip = %+v", clip)
 		}
 		return json.Unmarshal(frame, result)
 	}}
@@ -1729,8 +1736,8 @@ func testStreamFrameCap(t *testing.T) {
 		_, err := s.Next(ctx, now.Add(offset))
 		requireOK(t, err)
 	}
-	if shots != 2 {
-		t.Fatalf("captures = %d, want 2", shots)
+	if shots != 2 || reads != shots {
+		t.Fatalf("captures = %d, origins = %d, want 2 each", shots, reads)
 	}
 	for _, msg := range []string{
 		`{"type":"frame_cap","max_width":4096,"max_quality":99,"max_fps":120}`,

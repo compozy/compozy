@@ -574,6 +574,79 @@ func TestBrowserMediaChromium(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should show the scrolled viewport in scaled frames and agent snapshots", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><style>
+				::-webkit-scrollbar { display:none }
+				body { margin:0; width:2400px; height:2400px }
+				main { position:absolute; left:400px; top:880px; width:840px; height:540px; background:blue }
+				div { height:120px; background:lime }
+				button { display:block; width:220px; height:120px; background:red; border:0 }
+			</style><main><div><button aria-label="Select"></button></div></main>`)
+		}))
+		defer site.Close()
+		box := Viewport{Mode: viewportFreeform, Width: 847, Height: 528}
+		tab, err := m.Open(ctx, agent, OpenRequest{URL: site.URL, Viewport: box})
+		requireOK(t, err)
+		id := tab.TabID
+		_, err = m.Wait(ctx, agent, id, WaitRequest{Selector: "button", NetworkIdle: true})
+		requireOK(t, err)
+		zoom := 1.1
+		_, err = m.Act(ctx, agent, id, ActRequest{Action: actionSetAppearance, Zoom: &zoom})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "viewer", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{agent.ProfileID, agent.WorkspaceID, id, AttachOperate},
+		)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, human, id, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(ctx)) }()
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"display","css_width":769.5,"css_height":480,"dpr":1}`)))
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"frame_cap","max_width":769}`)))
+		_, err = m.Evaluate(ctx, agent, id, EvaluateRequest{Expression: "window.scrollTo(420, 900)"})
+		requireOK(t, err)
+		live := stream.tab
+		info := live.snapshot()
+		page, revision := live.media.viewport.Current()
+		if page.Width != 770 || page.Height != 480 || info.Scale != zoom {
+			t.Fatalf("Unexpected page size or scale: %v at %v", page, info.Scale)
+		}
+		messages, err := stream.Next(ctx, time.Now())
+		requireOK(t, err)
+		n := len(messages)
+		if n < 2 || !messages[n-1].Binary {
+			t.Fatal("The stream did not send a frame.")
+		}
+		var meta wire.FrameMeta
+		requireOK(t, json.Unmarshal(messages[n-2].Data, &meta))
+		if meta.Type != "frame_meta" || meta.Scale != info.Scale || meta.Revision != revision {
+			t.Fatalf("Unexpected frame metadata: %+v", meta)
+		}
+		requireScrolledViewport(t, messages[n-1].Data, 769, 479)
+		snapshot, err := m.Snapshot(ctx, agent, id, SnapshotRequest{IncludeImage: true})
+		requireOK(t, err)
+		requireScrolledViewport(t, snapshot.Image, 770, 480)
+		button, err := live.control.Refs().Resolve(agent, formRef(t, snapshot, "Select"))
+		requireOK(t, err)
+		picked, err := live.pickPoint(ctx, cursorPoint{16, 16})
+		requireOK(t, err)
+		if picked != button {
+			t.Fatalf("The point in the red area selected %v, want %v", picked, button)
+		}
+		annotation, err := live.captureAnnotation(ctx, MediaCommit{}, nil)
+		requireOK(t, err)
+		requireScrolledViewport(t, annotation.PNG, 847, 528)
+		// A denser viewer requests a target scale above the page scale.
+		large, err := live.captureStream(ctx, &info, 1155, 720, 92)
+		requireOK(t, err)
+		requireScrolledViewport(t, large, 1155, 720)
+	})
 	t.Run("Should preserve the document and CSS revision across display changes", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)
@@ -1257,6 +1330,28 @@ func TestBrowserMediaChromium(t *testing.T) {
 			t.Fatalf("retained = %d, last = %q", len(rows), data)
 		}
 	})
+}
+
+// The viewport starts 20 CSS pixels inside the fixture on both axes.
+// Check the first row and the lower edge, with room for JPEG quantization.
+func requireScrolledViewport(t *testing.T, data []byte, width, height int) {
+	t.Helper()
+	img, _, err := image.Decode(bytes.NewReader(data))
+	requireOK(t, err)
+	if img.Bounds().Size() != image.Pt(width, height) {
+		t.Fatalf("Got %v, want %d × %d", img.Bounds(), width, height)
+	}
+	for _, sample := range []struct{ x, y, channel int }{
+		{16, 0, 0}, {width - 16, 0, 1}, {16, height / 2, 2}, {width - 16, height - 2, 2},
+	} {
+		r, g, b, _ := img.At(sample.x, sample.y).RGBA()
+		for channel, value := range [...]uint32{r, g, b} {
+			if channel == sample.channel && value < 0xc000 || channel != sample.channel && value > 0x4000 {
+				t.Fatalf("Pixel (%d,%d) in %dx%d is (%d,%d,%d), want primary channel %d",
+					sample.x, sample.y, width, height, r, g, b, sample.channel)
+			}
+		}
+	}
 }
 
 func expectMenuDownload(t *testing.T, s *Stream, human Actor, before ControlState, want []byte) {

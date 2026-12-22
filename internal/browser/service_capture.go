@@ -35,15 +35,24 @@ func (t *liveTab) captureScreenshot(
 		state.metricsMu.Unlock()
 		return "", info, nil
 	}
+	work, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	scale := info.Scale
 	if scale <= 0 {
 		scale = 1
 	}
 	if targetScale > 0 && scale != targetScale {
+		// Chromium positions a clip in the document. Read the origin for
+		// this frame because the page can scroll without a metrics change.
+		origin, err := t.viewportOrigin(work, "", 0)
+		if err != nil {
+			state.metricsMu.Unlock()
+			return "", info, err
+		}
 		page := info.pageViewport()
 		params["clip"] = map[string]any{
-			"x":         0,
-			"y":         0,
+			"x":         origin.x,
+			"y":         origin.y,
 			fieldWidth:  page.Width,
 			fieldHeight: page.Height,
 			fieldScale:  targetScale / scale,
@@ -51,8 +60,6 @@ func (t *liveTab) captureScreenshot(
 	}
 	// A canceled CDP read loses its reply. Let the caller leave, but keep
 	// metrics locked until Chromium restores them or the target closes.
-	work, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
 	var shot struct{ Data string }
 	done := make(chan error, 1)
 	go func() {

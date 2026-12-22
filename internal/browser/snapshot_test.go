@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"image"
+	"image/color"
 	"image/png"
 	"slices"
 	"strings"
@@ -114,22 +116,62 @@ func TestFormatSnapshot(t *testing.T) {
 	})
 	t.Run("Should request CSS pixels only for agent images on a dense display", func(t *testing.T) {
 		t.Parallel()
+		img := image.NewRGBA(image.Rect(0, 0, 640, 480))
+		corners := []image.Point{{0, 0}, {639, 479}}
+		for _, p := range corners {
+			img.Set(p.X, p.Y, color.White)
+		}
+		var buf bytes.Buffer
+		requireOK(t, png.Encode(&buf, img))
+		response, err := json.Marshal(map[string][]byte{"data": buf.Bytes()})
+		requireOK(t, err)
 		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, result any) error {
+			if method == "Page.getLayoutMetrics" {
+				return json.Unmarshal([]byte(`{"cssVisualViewport":{"pageX":31.5,"pageY":76.25}}`), result)
+			}
 			args, ok := params.(map[string]any)
 			if !ok || method != "Page.captureScreenshot" {
-				t.Fatalf("unexpected call %s", method)
+				t.Errorf("unexpected call %s", method)
 			}
 			clip, ok := args["clip"].(map[string]any)
-			if !ok || clip["scale"] != 0.5 || clip["width"] != 640 || clip["height"] != 480 {
-				t.Fatalf("clip = %+v", clip)
+			if !ok || clip["scale"] != 0.5 || clip["width"] != 640 || clip["height"] != 480 ||
+				clip["x"] != 31.5 || clip["y"] != 76.25 {
+				t.Errorf("clip = %+v", clip)
 			}
-			return json.Unmarshal([]byte(`{"data":"AQID"}`), result)
+			return json.Unmarshal(response, result)
 		}}
 		stream := testInputStream(t, AttachRead, page)
 		stream.tab.info.Scale = 2
 		stream.tab.info.Viewport = Viewport{Mode: viewportFill, Width: 640, Height: 480}
-		_, err := stream.tab.capture(t.Context(), 1)
+		stream.tab.vault.set(stream.tab.id, vaultTab{refs: []string{"vault:browser/test"}})
+		data, err := stream.tab.capture(t.Context(), 1)
 		requireOK(t, err)
+		masked, err := png.Decode(bytes.NewReader(data))
+		requireOK(t, err)
+		for _, p := range corners {
+			if color.RGBAModel.Convert(masked.At(p.X, p.Y)) != (color.RGBA{A: 255}) {
+				t.Fatalf("The Vault mask missed %v in the scaled snapshot.", p)
+			}
+		}
+	})
+	t.Run("Should release the display lock without a screenshot when the origin is unavailable", func(t *testing.T) {
+		t.Parallel()
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, _ any) error {
+			if method != "Page.getLayoutMetrics" {
+				t.Errorf("Unexpected call %s", method)
+			}
+			return context.DeadlineExceeded
+		}}
+		tab := testInputStream(t, AttachRead, page).tab
+		tab.info.Scale = 2
+		_, err := tab.capture(t.Context(), 1)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Missing layout error: %v", err)
+		}
+		if !tab.media.viewport.metricsMu.TryLock() {
+			t.Fatal("The failed capture retained the display lock.")
+		}
+		tab.media.viewport.metricsMu.Unlock()
 	})
 	t.Run("Should redact sensitive content and shed visible text before deep tree nodes", func(t *testing.T) {
 		t.Parallel()
