@@ -80,6 +80,8 @@ export function dispatchPageEvent(page: PageEvents | null, tabId: string, event:
 
 /** The PDF documents that the operator closed. A new stream names the last one again. */
 const closedDocuments = new Set<string>();
+// Two computers can give the same id to different documents.
+const documentKey = (tabId: string, id: string) => tabId + "\n" + id;
 
 export function useBrowserPageEvents({
   tabId,
@@ -109,14 +111,14 @@ export function useBrowserPageEvents({
     if (redacted || readOnly) return;
     if (event.type === "popup" && event.blocked === undefined) return askAboutPopup(event);
     if (event.type === "download" && event.doc_id && !event.download_id) {
-      if (!closedDocuments.has(event.doc_id))
+      if (!closedDocuments.has(documentKey(tabId, event.doc_id)))
         setPdf({ id: event.doc_id, name: event.filename || "document.pdf", page: url });
       return;
     }
     dispatchPageEvent(page, tabId, event);
   }
   function closePdf() {
-    if (pdf) closedDocuments.add(pdf.id);
+    if (pdf) closedDocuments.add(documentKey(tabId, pdf.id));
     setPdf(undefined);
   }
   // The document stays over the page that opened it. A navigation ends both.

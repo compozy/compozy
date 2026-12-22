@@ -168,9 +168,6 @@ export function useBrowserWindowController(windowId: string) {
           search: { ...search, ...(tabId && { tabId }), ...(kind && { journalKind: kind }) },
         },
       }),
-    onReveal: async () => {
-      await coordinator.userFocus(windowId);
-    },
     onOpenSettings: () => {
       void coordinator.userOpen({
         app: "settings",

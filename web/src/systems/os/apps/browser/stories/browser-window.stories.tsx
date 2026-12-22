@@ -168,4 +168,37 @@ export const GroupsOnStart: Story = {
   args: { ...Groups.args, mode: "start", tabId: undefined },
   parameters: groupHandlers,
 };
+/** An agent drives the page on screen. Another window shows its frames. */
+export const AgentHasControl: Story = {
+  args: { ...Groups.args, tabId: "brw_stripe" },
+  parameters: storybookMswParameters({
+    browser: [
+      compozyApiMock.get("/api/workspaces/{workspace_id}/browsers", () =>
+        HttpResponse.json(browserTabPageFixture(groupTabs))
+      ),
+      compozyApiMock.get("/api/workspaces/{workspace_id}/browsers/{tab_id}", () =>
+        HttpResponse.json(
+          pageTab(browserPages.stripe, {
+            use: { acting: [agent] },
+            control: { ...tab.control, owner: "agent:" + agent.session_id },
+            vault_tainted: false,
+          })
+        )
+      ),
+      compozyApiMock.get("/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads", () =>
+        HttpResponse.json({
+          downloads: [
+            { filename: "orders.csv", download_id: "orders", size: 24_310, state: "ready" },
+          ],
+        })
+      ),
+      compozyApiMock.post("/api/workspaces/{workspace_id}/browsers/{tab_id}/attach-ticket", () =>
+        HttpResponse.json(
+          { code: "browser_tab_shown_elsewhere", message: "Another window shows this tab." },
+          { status: 409 }
+        )
+      ),
+    ],
+  }),
+};
 export const Journal: Story = { args: { mode: "journal" } };

@@ -68,7 +68,7 @@ export interface BrowserChromeBarProps {
   setZoom: (value: number) => void;
   setAppearance: (value: string) => void;
   addressRef?: Ref<HTMLInputElement>;
-  onAddressFocus?: () => void;
+  onAddressFocusChange?: (focused: boolean) => void;
   /** Suggestions of the address field, without the current tab. */
   places?: AddressSources;
   searchUrl?: string;

@@ -82,7 +82,7 @@ func (m *Manager) Wait(ctx context.Context, a Actor, id string, r WaitRequest) (
 		return t.matchesPage(ctx, a, r)
 	})
 	return WaitResult{
-		Condition: "page",
+		Condition: targetPage,
 		TabID:     id,
 		Matched:   err == nil,
 		URL:       t.snapshot().URL,

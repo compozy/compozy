@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -48,6 +49,201 @@ func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method s
 
 func TestBrowserMediaEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should bind a context action to one visible viewer and the current page", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var pasted string
+		var navigateDuringLookup func()
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+			switch method {
+			case cdpCreateWorld:
+				return json.Unmarshal([]byte(`{"executionContextId":11}`), out)
+			case cdpEvaluate:
+				expr := params.(map[string]any)[fieldExpression].(string)
+				if strings.HasPrefix(expr, menuFrameAtPoint) {
+					if navigateDuringLookup != nil {
+						navigateDuringLookup()
+					}
+					return json.Unmarshal([]byte(`{"result":{"type":"object","subtype":"null"}}`), out)
+				}
+				if expr == "globalThis.compozyMenu.read()" {
+					return json.Unmarshal(
+						[]byte(`{"result":{"value":{"target":"field","x":20,"y":30,"text":"selection"}}}`),
+						out,
+					)
+				}
+				return json.Unmarshal([]byte(`{"result":{"value":true}}`), out)
+			case cdpDispatchMouseEvent:
+				if navigateDuringLookup != nil {
+					t.Fatal("The click reached a new document after the frame lookup.")
+				}
+			case cdpInsertText:
+				pasted = params.(map[string]any)[fieldText].(string)
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		c := s.tab.control
+		defer c.Close()
+		c.bindPage(s.tab)
+		s.tab.info.Runtime = RuntimeHeadless
+		s.tab.media.mainFrameID = "main"
+		requireOK(t, s.tab.hub.sendControl(s.viewer))
+		initial, err := s.window.Flush(time.Now())
+		requireOK(t, err)
+		var control struct {
+			Type     string
+			Features []string
+		}
+		if len(initial) != 1 || json.Unmarshal(initial[0].Data, &control) != nil || control.Type != opControl ||
+			!slices.Contains(control.Features, eventContextMenu) {
+			t.Fatal("The stream did not advertise page menus.")
+		}
+		otherWindow := wire.NewFrameWindow(nil)
+		other := &Viewer{mode: AttachOperate, actor: s.viewer.actor, hub: s.tab.hub, window: otherWindow}
+		s.tab.hub.viewers[other] = struct{}{}
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		second := &Stream{viewer: other, tab: s.tab, window: otherWindow}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"first","on_screen":true,"focused":true}`)))
+		requireOK(
+			t,
+			second.Handle(ctx, []byte(`{"type":"on_screen","client_id":"other","on_screen":true,"focused":true}`)),
+		)
+		open := func() string {
+			t.Helper()
+			before := c.Observe()
+			requireOK(
+				t,
+				s.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"right","x":20,"y":30}`)),
+			)
+			requireOK(
+				t,
+				s.Handle(ctx, []byte(`{"type":"mouse","action":"mouseReleased","button":"right","x":20,"y":30}`)),
+			)
+			items, err := s.window.Flush(time.Now())
+			requireOK(t, err)
+			var report menuReport
+			if len(items) != 1 || json.Unmarshal(items[0].Data, &report) != nil || report.ID == "" ||
+				report.Type != eventContextMenu || !report.Selected || report.Text != "selection" || c.Observe() != before {
+				t.Fatal("The menu took control or lost its selection.")
+			}
+			return report.ID
+		}
+		attempt := func(client *Stream, id string) {
+			t.Helper()
+			raw, err := json.Marshal(
+				map[string]string{
+					fieldType: inputContextAction,
+					"menu_id": id,
+					"action":  menuPaste,
+					fieldText: "insert",
+				},
+			)
+			requireOK(t, err)
+			requireOK(t, client.Handle(ctx, raw))
+		}
+		stale := func(client *Stream, id string) {
+			t.Helper()
+			before := c.Observe()
+			attempt(client, id)
+			items, err := client.window.Flush(time.Now())
+			requireOK(t, err)
+			var event struct{ Code ErrorCode }
+			if len(items) != 1 || json.Unmarshal(items[0].Data, &event) != nil || event.Code != ErrorCodeStaleRef ||
+				before != c.Observe() || pasted != "" {
+				t.Fatal("A stale or foreign action reached the page.")
+			}
+		}
+		first := open()
+		items, err := second.window.Flush(time.Now())
+		requireOK(t, err)
+		if len(items) != 0 {
+			t.Fatal("Another viewer received the menu.")
+		}
+		stale(second, first)
+		next := open()
+		stale(s, first)
+		c.documentChanged("new")
+		stale(s, next)
+		next = open()
+		requireOK(
+			t,
+			c.Take(
+				ctx,
+				Actor{
+					Kind:          ActorAgent,
+					ID:            "agent",
+					RunID:         "one",
+					RunGeneration: 1,
+					WorkspaceID:   "ws",
+					ProfileID:     "profile",
+				},
+			),
+		)
+		stale(s, next)
+		requireOK(t, c.SessionStopped(ctx, "agent"))
+		next = open()
+		attempt(s, next)
+		if pasted != "insert" || c.Observe().Owner != s.viewer.actor.OwnerKey() {
+			t.Fatal("Paste did not acquire control and insert the text.")
+		}
+		pasted = ""
+		stale(s, next)
+		navigateDuringLookup = func() {
+			c.invalidateMenu(CDPEvent{Method: cdpPageFrameNavigated}, pageEvent{FrameID: "child"})
+		}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"right","x":20,"y":30}`)))
+	})
+	t.Run("Should bound and scrub the menu target and refuse a client image address", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := testInputStream(t, AttachOperate, mockPage{})
+		defer s.tab.control.Close()
+		report := menuReport{
+			Target: "link",
+			URL:    "https://user:pass@example.test/",
+			Text:   strings.Repeat("x", menuTextLimit),
+		}
+		if !s.tab.prepareMenuReport(ctx, menuFrame{frame: "main"}, &report) || report.URL != "" ||
+			report.Target != "page" {
+			t.Fatal("An unsafe address reached the client.")
+		}
+		report.Text += "x"
+		if s.tab.prepareMenuReport(ctx, menuFrame{frame: "main"}, &report) {
+			t.Fatal("An oversized selection reached the client.")
+		}
+		for _, raw := range []string{
+			`{"type":"context_action","action":"save_image","menu_id":"m","url":"https://example.test/other.png"}`,
+			`{"type":"context_action","action":"select_all","menu_id":"m","text":"other"}`,
+			`{"type":"context_action","action":"paste","menu_id":"m","text":"` + report.Text + `"}`,
+		} {
+			requireCode(t, s.Handle(ctx, []byte(raw)), ErrorCodeInvalidRequest)
+		}
+	})
+	t.Run("Should offer save only for a bounded cached image from this page", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+			if method != "Page.getResourceTree" {
+				t.Fatalf("Unexpected method %s", method)
+			}
+			return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"main"},"resources":[
+				{"url":"https://e.test/one","type":"Image","mimeType":"image/png","contentSize":8388608},
+				{"url":"https://e.test/two","type":"Image","mimeType":"image/png","contentSize":8388609},
+				{"url":"https://e.test/three","type":"Image","mimeType":"image/png"},
+				{"url":"https://e.test/four","type":"Document","mimeType":"text/html","contentSize":1234}
+			]}}`), out)
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		defer s.tab.control.Close()
+		for _, url := range []string{"one", "two", "three", "four", "missing"} {
+			report := menuReport{URL: "https://e.test/" + url, Target: "image"}
+			if !s.tab.prepareMenuReport(ctx, menuFrame{frame: "main"}, &report) ||
+				slices.Contains(report.Actions, menuSaveImage) != (url == "one") {
+				t.Fatalf("Image %s actions = %v", url, report.Actions)
+			}
+		}
+	})
 	t.Run("Should spend each gesture once and prefer an agent cause in the current document", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

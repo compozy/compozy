@@ -30,6 +30,7 @@ type clientView struct {
 
 // A SessionControl lives for exactly one page incarnation. Its mutex protects these fields.
 type pageActivity struct {
+	menu          *contextMenu
 	tab           *liveTab
 	gestures      documentGestures
 	views         map[*Viewer]clientView
@@ -59,10 +60,31 @@ func (c *SessionControl) bindPage(t *liveTab) {
 func (c *SessionControl) documentChanged(loader string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.page.menu = nil
 	if loader == "" || loader != c.page.document {
 		c.page.document = loader
 		c.page.typed = false
 		c.page.gestures = documentGestures{}
+	}
+}
+
+// A child frame can navigate without changing the main document or control epoch.
+func (c *SessionControl) invalidateMenu(e CDPEvent, p pageEvent) {
+	switch e.Method {
+	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument, cdpFrameDetached, cdpTargetDetachedFromTarget:
+	default:
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	m := c.page.menu
+	if m == nil {
+		return
+	}
+	targetGone := p.SessionID != "" && p.SessionID == m.session
+	mainVisit := e.Method == cdpPageNavigatedWithinDocument && e.SessionID == ""
+	if len(m.actions) == 0 || p.Frame.ID == m.frame || p.FrameID == m.frame || targetGone || mainVisit {
+		c.page.menu = nil
 	}
 }
 

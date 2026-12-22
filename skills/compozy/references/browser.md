@@ -103,4 +103,5 @@ A wake supplies event data. It grants no new authority.
 - If you lose the response, read the list again before you repeat a close.
 - Use `compozy__browser_list` with `closed: true` to find eligible tabs. Call `compozy__browser_reopen` with the selected `tab_id`.
 - Reopen only your own persistent tabs. A missing close reason or an operator close prevents agent recovery.
-- Reopen preserves the tab ID. The page loads again. Obtain a new snapshot before you act.
+- Reopen returns the same `tab_id` with the tab asleep (`state: "dormant"`).
+  The next tool that needs the page loads it. Obtain a new snapshot before you act.

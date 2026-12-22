@@ -3,11 +3,24 @@ import { isBrowserShortcut } from "./renderer-bridge";
 
 type Input = Electron.KeyboardInputEvent | Electron.MouseInputEvent;
 
+// AltGr arrives as Control and Alt together.
+function altGraph(input: Electron.Input): boolean {
+  return input.control && input.alt && !input.meta && input.key.length === 1;
+}
+
 // The daemon applies the same rule to streamed input: text counts, other keys do not.
 function typesText(input: Electron.Input): boolean {
   if (input.isComposing) return true;
+  if (altGraph(input)) return true;
   if (input.control || input.meta) return !input.alt && input.key.toLowerCase() === "v";
   return input.key.length === 1 || input.key === "Enter" || input.key === "Dead";
+}
+
+// A held key needs its own `char` event, because Electron does not derive one on replay.
+function sendsCharacter(input: Electron.Input): boolean {
+  // On macOS, Control and Option together are a shortcut and insert no text.
+  if (altGraph(input)) return process.platform !== "darwin";
+  return input.key.length === 1 && !input.control && !input.meta;
 }
 
 function dragging(mouse: Electron.MouseInputEvent): boolean {
@@ -63,7 +76,7 @@ export class GuestInput {
         { type: input.type, keyCode: input.key, modifiers },
         press ? typesText(input) : undefined
       );
-      if (input.type === "keyDown" && input.key.length === 1 && !input.control && !input.meta) {
+      if (input.type === "keyDown" && sendsCharacter(input)) {
         this.#enqueue({ type: "char", keyCode: input.key, modifiers });
       }
     });

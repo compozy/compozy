@@ -54,6 +54,9 @@ func (c *SessionControl) setScreen(v *Viewer, view clientView, remote bool) (boo
 		c.page.views = make(map[*Viewer]clientView)
 	}
 	c.page.views[v] = view
+	if !view.visible && c.page.menu != nil && c.page.menu.viewer == v {
+		c.page.menu = nil
+	}
 	if c.page.client == v.actor.ID && v.mode == AttachOperate && c.owns(v.actor) {
 		c.page.client = view.id
 	}
@@ -82,6 +85,9 @@ func (v *Viewer) forgetScreen(replaced bool) bool {
 	defer c.mu.Unlock()
 	view := c.page.views[v]
 	delete(c.page.views, v)
+	if c.page.menu != nil && c.page.menu.viewer == v {
+		c.page.menu = nil
+	}
 	if replaced {
 		if c.owns(v.actor) && c.page.client == view.id {
 			c.page.client = v.actor.ID
