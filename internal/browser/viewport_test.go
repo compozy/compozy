@@ -296,10 +296,19 @@ func TestViewport(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			started := make(chan struct{})
+			var sizes [][2]int
 			s := newDialogDisplayStream(t, mockPage{call: func(
-				work context.Context, _ string, _ uint64, method string, _, _ any,
+				work context.Context, _ string, _ uint64, method string, params, _ any,
 			) error {
-				if method == "Emulation.setDeviceMetricsOverride" {
+				if method != "Emulation.setDeviceMetricsOverride" {
+					return nil
+				}
+				metrics, _ := params.(map[string]any)
+				width, _ := metrics[fieldWidth].(int)
+				height, _ := metrics[fieldHeight].(int)
+				sizes = append(sizes, [2]int{width, height})
+				// Only the toolbar request stalls. The driver accepts the repair after the alert.
+				if len(sizes) == 1 {
 					close(started)
 					<-work.Done()
 					return work.Err()
@@ -325,6 +334,10 @@ func TestViewport(t *testing.T) {
 			})
 			requireOK(t, err)
 			result := <-resized
+			synctest.Wait()
+			if !slices.Equal(sizes, [][2]int{{700, 500}, {1280, 800}}) {
+				t.Fatalf("Display sizes across the alert = %v", sizes)
+			}
 			if time.Since(start) != 0 || !answer.OK || result.OK || !result.DialogPending ||
 				!result.HumanActionRequired {
 				t.Fatalf("Interrupted resize = %+v, answer = %+v", result, answer)
