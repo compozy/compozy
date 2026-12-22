@@ -7,6 +7,7 @@ import {
   browserTabLayout,
   type BrowserPageTab,
 } from "../../lib/browser-tab-groups";
+import { browserLandingTab } from "../../lib/browser-tab-order";
 import { browserPages, browserTabsFixture } from "../../mocks/browser-tabs";
 import { browserTabFixture } from "../../mocks/browser-wire-fixtures";
 import { BrowserAllTabs } from "../browser-all-tabs";
@@ -91,6 +92,19 @@ describe("browserTabLayout", () => {
     ]);
   });
 
+  it("opens a Browser on the page that needs the operator, before the page seen last", () => {
+    const dialog = { type: "alert", message: "Saved", default_prompt: "" };
+    const { control } = browserTabFixture();
+    const seen = browserTabFixture({ tab_id: "seen", pending_dialog: dialog });
+    const waits = browserTabFixture({
+      tab_id: "waits",
+      control: { ...control, owner: "agent:review" },
+      pending_dialog: dialog,
+    });
+    expect(browserLandingTab([seen, waits], "seen")?.tab_id).toBe("waits");
+    expect(browserLandingTab([seen], "seen")?.tab_id).toBe("seen");
+  });
+
   it("keeps two groups with the same name apart", () => {
     const twin = { ...reviewer, key: "agent:c", color: 5, order: 3 };
     const { strip: groups } = browserTabLayout([place("a", reviewer, 0), place("b", twin, 0)]);
@@ -121,12 +135,50 @@ describe("Browser tab strip", () => {
 
   it("collapses a group to its count and strongest mark, and keeps the tab stop on it", async () => {
     const { props } = strip("collapsed-attention", { activeId: "stripe" });
-    const name = screen.getByRole("button", { name: "Checkout reviewer, 3 tabs, Needs you" });
+    const name = screen.getByRole("button", {
+      name: "Checkout reviewer, 3 tabs, Needs you to sign in",
+    });
     expect(name).toHaveAttribute("aria-expanded", "false");
     expect(name).toHaveAttribute("tabindex", "0");
     expect(screen.queryByRole("tab", { name: /^Order confirmed/ })).toBeNull();
     await userEvent.click(name);
     expect(props.onToggleGroup).toHaveBeenCalledExactlyOnceWith("agent:checkout");
+  });
+
+  it("tells what an agent's page needs and leaves out the operator's own dialogs", () => {
+    const { control } = browserTabFixture();
+    const agent = { ...control, owner: "agent:review" };
+    const dialog = { type: "confirm", message: "Send?", default_prompt: "" };
+    const chooser = { chooser_id: "fc_one", accept: [], multiple: false };
+    const pages: Record<string, Parameters<typeof browserTabFixture>[0]> = {
+      "driven, dialog": { control: agent, pending_dialog: dialog },
+      "driven, file": { control: agent, pending_file_choosers: [chooser] },
+      "driven, sign-in": { control: { ...agent, login_req_id: "one" }, pending_dialog: dialog },
+      "opened by an agent": {
+        origin: { creator_kind: "agent", background: true },
+        pending_dialog: dialog,
+      },
+      "taken by the operator": {
+        control: { ...control, owner: "human:operator" },
+        origin: { creator_kind: "agent", background: true },
+        pending_dialog: dialog,
+      },
+      "operator's own": { pending_dialog: dialog, pending_file_choosers: [chooser] },
+      "driven, nothing waits": { control: agent },
+    };
+    const tabs = Object.entries(pages).map(([title, fields], position) =>
+      browserPageTab(browserTabFixture({ tab_id: "brw_" + position, title, position, ...fields }))
+    );
+    strip("one", { tabs, activeId: undefined });
+    expect(screen.getAllByRole("tab").map(tab => tab.getAttribute("aria-label"))).toEqual([
+      "driven, dialog, Needs you to answer a dialog",
+      "driven, file, Needs you to choose a file",
+      "driven, sign-in, Needs you to sign in",
+      "opened by an agent, Needs you to answer a dialog",
+      "taken by the operator",
+      "operator's own",
+      "driven, nothing waits",
+    ]);
   });
 
   it("mutes and closes without a selection", async () => {

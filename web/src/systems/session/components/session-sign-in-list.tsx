@@ -1,4 +1,5 @@
 import { useLocale } from "@compozy/i18n/react";
+import type { AgentAvatarAppearance } from "@compozy/ui";
 
 import { BrowserNeedsYouCard } from "@/systems/browser/components/browser-needs-you-card";
 import { browserSignInTitle } from "@/systems/browser/lib/browser-sign-in";
@@ -8,6 +9,8 @@ import type { SessionSignIn } from "../hooks/use-session-sign-in-requests";
 export interface SessionSignInListProps {
   items: readonly SessionSignIn[];
   readOnly: boolean;
+  /** The face of the agent of a session, when the conversation knows that agent. */
+  appearanceOf?: (sessionId: string) => AgentAvatarAppearance | undefined;
   onOpenTab: (item: SessionSignIn) => void;
   onDecline: (item: SessionSignIn) => void;
   onDismiss: (item: SessionSignIn) => void;
@@ -17,6 +20,7 @@ export interface SessionSignInListProps {
 export function SessionSignInList({
   items,
   readOnly,
+  appearanceOf,
   onOpenTab,
   onDecline,
   onDismiss,
@@ -37,6 +41,7 @@ export function SessionSignInList({
             <BrowserNeedsYouCard
               key={item.request.id}
               request={item.request}
+              appearance={appearanceOf?.(item.request.sessionId)}
               readOnly={readOnly}
               onOpenTab={() => onOpenTab(item)}
               onDecline={() => onDecline(item)}

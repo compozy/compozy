@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -64,6 +65,66 @@ func async(f func() error) <-chan error {
 }
 
 func TestPipe(t *testing.T) {
+	t.Run(
+		"Should cancel the guarded child's first request before close in either debugger reply order",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, first := range []string{"pause", "reply", "detach"} {
+				c, p := newPeer(t, MaxFrameSize)
+				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+				t.Cleanup(cancel)
+				events, err := c.SubscribeEvents(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				done := async(func() error { return c.ReleaseForClose(ctx, "child") })
+				release := p.next(t, "Runtime.runIfWaitingForDebugger")
+				if first == "reply" {
+					p.ack(t, release)
+				}
+				p.send(t, `{"method":"Fetch.requestPaused","sessionId":"other","params":{"requestId":"unrelated"}}`)
+				select {
+				case <-events:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				select {
+				case <-done:
+					t.Fatal("An unrelated target released the child.")
+				default:
+				}
+				if first == "detach" {
+					p.send(
+						t,
+						`{"method":"Target.detachedFromTarget","sessionId":"root","params":{"sessionId":"child"}}`,
+					)
+				} else {
+					p.send(t, `{"method":"Fetch.requestPaused","sessionId":"child","params":{"requestId":"held"}}`)
+					block := p.next(t, "Fetch.failRequest")
+					var params struct{ RequestID, ErrorReason string }
+					if err := json.Unmarshal(block.Params, &params); err != nil {
+						t.Fatal(err)
+					}
+					if block.SessionID != "child" || params.RequestID != "held" ||
+						params.ErrorReason != "BlockedByClient" {
+						t.Fatalf("Wrong cancellation after %s: %s %+v", first, block.SessionID, params)
+					}
+					p.ack(t, block)
+				}
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+				if first != "reply" {
+					p.ack(t, release)
+				}
+				closePage := async(func() error { return c.Call(ctx, "", 0, "Target.closeTarget", nil, nil) })
+				p.ack(t, p.next(t, "Target.closeTarget"))
+				if err := <-closePage; err != nil {
+					t.Fatal(err)
+				}
+			}
+		},
+	)
 	t.Run("Should match replies by ID and session and fan events to both subscribers", func(t *testing.T) {
 		t.Parallel()
 		c, p := newPeer(t, MaxFrameSize)
@@ -102,6 +163,20 @@ func TestPipe(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
+		}
+	})
+	t.Run("Should keep the failed command and code without Chromium page data", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		done := async(func() error { return c.Call(ctx, "child", 0, "Page.enable", nil, nil) })
+		m := p.next(t, "Page.enable")
+		p.send(t, fmt.Sprintf(
+			`{"id":%d,"sessionId":"child","error":{"code":-1,"message":"https://example.org/private"}}`, m.ID))
+		err, ok := errors.AsType[*CommandError](<-done)
+		if !ok || err.Error() != "CDP Page.enable failed with code -1" {
+			t.Fatal("The command error lost the method or code, or exposed page data.")
 		}
 	})
 	t.Run("Should reject large requests and disconnect on oversized events", func(t *testing.T) {
@@ -165,6 +240,7 @@ func TestFenceTakeover(t *testing.T) {
 			"Page.handleJavaScriptDialog", "Page.setWebLifecycleState", "Runtime.evaluate", "Runtime.callFunctionOn",
 			"DOM.focus", "DOM.scrollIntoViewIfNeeded", "DOM.setFileInputFiles",
 			"Emulation.setDeviceMetricsOverride", "Emulation.setEmulatedMedia",
+			"Emulation.clearDeviceMetricsOverride", "Emulation.setTouchEmulationEnabled",
 		} {
 			if err := c.Call(ctx, "page", 1, method, nil, nil); !errors.Is(err, ErrControlLost) {
 				t.Fatalf("%s: %v", method, err)
@@ -175,6 +251,118 @@ func TestFenceTakeover(t *testing.T) {
 		if err := <-other; err != nil {
 			t.Fatal(err)
 		}
+	})
+	t.Run("Should release only dialog metrics and discard missing replies when the page ends", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			life, stop := context.WithCancel(t.Context())
+			defer stop()
+			late := make(chan bool, 3)
+			open := InterruptDisplay(life, func(touch bool) { late <- touch })
+			start := time.Now()
+			var touch message
+			for _, method := range []string{
+				"Emulation.setDeviceMetricsOverride",
+				"Emulation.clearDeviceMetricsOverride",
+				"Emulation.setTouchEmulationEnabled",
+			} {
+				ctx, cancel := context.WithCancelCause(life)
+				done := async(func() error { return c.Call(ctx, "page", 1, method, nil, nil) })
+				cmd := p.next(t, method)
+				if method == "Emulation.setTouchEmulationEnabled" {
+					touch = cmd
+				}
+				cancel(open)
+				if err := <-done; !errors.Is(err, context.Canceled) {
+					t.Fatalf("%s cancellation = %v", method, err)
+				}
+			}
+			if err := c.FenceTakeover(life, 2); err != nil || time.Since(start) != 0 {
+				t.Fatalf("Takeover after the dialog took %v with error %v", time.Since(start), err)
+			}
+			p.ack(t, touch)
+			synctest.Wait()
+			if len(late) != 1 || !<-late {
+				t.Fatal("Expected one touch repair after takeover.")
+			}
+			stop()
+			synctest.Wait()
+			c.mu.Lock()
+			pending := len(c.pending)
+			c.mu.Unlock()
+			if pending != 0 || len(late) != 0 {
+				t.Fatalf("The closed page retained %d requests and %d notifications.", pending, len(late))
+			}
+		})
+	})
+	t.Run("Should discard late metrics on a target crash, detach or pipe disconnect", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			const method = "Emulation.setDeviceMetricsOverride"
+			for _, sid := range []string{"crashed", "detached", "live"} {
+				ctx, cancel := context.WithCancelCause(t.Context())
+				done := async(func() error { return c.Call(ctx, sid, 1, method, nil, nil) })
+				p.next(t, method)
+				cancel(InterruptDisplay(t.Context(), func(bool) { t.Error("A retired page requested a repair.") }))
+				if err := <-done; !errors.Is(err, context.Canceled) {
+					t.Fatal(err)
+				}
+			}
+			p.send(t, `{"method":"Inspector.targetCrashed","sessionId":"crashed"}`)
+			p.send(t, `{"method":"Target.detachedFromTarget","params":{"sessionId":"detached"}}`)
+			synctest.Wait()
+			c.mu.Lock()
+			var sessions []string
+			for _, req := range c.pending {
+				sessions = append(sessions, req.session)
+			}
+			c.mu.Unlock()
+			if len(sessions) != 1 || sessions[0] != "live" {
+				t.Fatalf("Remaining sessions = %v", sessions)
+			}
+			if err := c.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if len(c.pending) != 0 {
+				t.Fatal("The closed pipe retained metrics notifications.")
+			}
+		})
+	})
+	t.Run("Should fence other mutations and ordinary metrics timeouts through their replies", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			for _, method := range []string{
+				"Emulation.setEmulatedMedia", "Input.insertText", "Page.navigate", "Runtime.evaluate",
+				"Emulation.setDeviceMetricsOverride",
+			} {
+				page := c.NewSession()
+				ctx, cancel := context.WithCancelCause(t.Context())
+				done := async(func() error { return page.Call(ctx, "page", 1, method, nil, nil) })
+				cmd := p.next(t, method)
+				if method == "Emulation.setDeviceMetricsOverride" {
+					cancel(context.DeadlineExceeded)
+				} else {
+					cancel(InterruptDisplay(t.Context(), func(bool) { t.Error("Unexpected metrics repair.") }))
+				}
+				if err := <-done; !errors.Is(err, context.Canceled) {
+					t.Fatalf("%s cancellation = %v", method, err)
+				}
+				fence := async(func() error { return page.FenceTakeover(t.Context(), 2) })
+				synctest.Wait()
+				select {
+				case err := <-fence:
+					t.Fatalf("Takeover finished before the %s reply with error %v", method, err)
+				default:
+				}
+				p.ack(t, cmd)
+				if err := <-fence; err != nil || page.DriverGeneration() != 1 {
+					t.Fatalf("Takeover after the %s reply = %v", method, err)
+				}
+			}
+		})
 	})
 	t.Run("Should drain a canceled mutation until Chromium replies", func(t *testing.T) {
 		t.Parallel()

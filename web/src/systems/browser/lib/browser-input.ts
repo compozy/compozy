@@ -1,4 +1,6 @@
+import { primaryShortcutModifier } from "@/systems/os/lib/window-manager-shortcuts";
 import type { BrowserTab, BrowserViewport } from "../types";
+import type { BrowserPageFirstKeys, BrowserShell } from "./browser-shell-keys";
 import type { BrowserWireInput } from "./browser-wire-client";
 
 type BrowserBox = { width: number; height: number; zoom?: number };
@@ -117,6 +119,11 @@ type MouseInput = Extract<BrowserWireInput, { type: "mouse" }>;
 type KeyInput = Extract<BrowserWireInput, { type: "key" }>;
 type WheelInput = Extract<BrowserWireInput, { type: "wheel" }>;
 type Send = (input: BrowserWireInput) => boolean;
+/** The shell commands that have a key, and the one that waits for the page. */
+type ShellKeys = { match: BrowserShell["match"]; pageFirst: BrowserPageFirstKeys };
+
+/** Keys of the Browser window, and the paste that the browser turns into text. */
+const windowKeys = new Set(["v", "l", "f", "r", "+", "-", "0", "="]);
 
 /** Adds one event to the wheel steps that wait for the next frame. */
 function wheelStep(
@@ -183,7 +190,12 @@ export function sendPageMenuClick(
   );
 }
 
-function installKeyboard(proxy: HTMLTextAreaElement, send: Send, signal: AbortSignal) {
+function installKeyboard(
+  proxy: HTMLTextAreaElement,
+  send: Send,
+  signal: AbortSignal,
+  shell?: ShellKeys
+) {
   const pressed = new Map<string, KeyInput>();
   const reset = () => {
     proxy.value = "\u200b";
@@ -201,9 +213,10 @@ function installKeyboard(proxy: HTMLTextAreaElement, send: Send, signal: AbortSi
     )
       return;
     const command = (event.ctrlKey || event.metaKey) && !event.getModifierState("AltGraph");
+    const up = event.type === "keyup";
+    const shortcut = up ? undefined : shell?.match(event);
     if (
-      command &&
-      ["v", "l", "f", "r", "w", "t", "+", "-", "0", "="].includes(event.key.toLowerCase())
+      shortcut ? shortcut.kind !== "page-first" : command && windowKeys.has(event.key.toLowerCase())
     )
       return;
     if (event.shiftKey && event.key === "Escape") {
@@ -211,11 +224,11 @@ function installKeyboard(proxy: HTMLTextAreaElement, send: Send, signal: AbortSi
       return;
     }
     const id = event.code || event.key;
-    const up = event.type === "keyup";
     if (up && !pressed.has(id)) return;
     event.preventDefault();
+    const asks = shell?.pageFirst.supported && shortcut && !event.repeat;
     const text =
-      up || command
+      up || command || asks
         ? ""
         : event.key === "Enter"
           ? "\r"
@@ -232,7 +245,11 @@ function installKeyboard(proxy: HTMLTextAreaElement, send: Send, signal: AbortSi
       modifiers: modifiers(event),
     };
     if (up) pressed.delete(id);
-    if (send(input) && !up) pressed.set(id, input);
+    const sent = send(
+      asks ? { ...input, shortcut_id: shell.pageFirst.expect(proxy, shortcut.run) } : input
+    );
+    if (sent && !up) pressed.set(id, input);
+    else if (asks) shell.pageFirst.clear();
   };
   const insert = (text: string) => {
     if (text) send({ type: "text", text });
@@ -298,11 +315,13 @@ export function installBrowserInput(
   el: HTMLCanvasElement,
   viewport: BrowserViewport,
   send: Send,
-  proxy: HTMLTextAreaElement
+  proxy: HTMLTextAreaElement,
+  shell?: ShellKeys
 ) {
   const controller = new AbortController();
   const { signal } = controller;
-  const releaseKeys = installKeyboard(proxy, send, signal);
+  const pointing = new AbortController();
+  const releaseKeys = installKeyboard(proxy, send, signal, shell);
   const buttons = new Map<number, MouseInput>();
   let move: MouseInput | undefined;
   let wheel: WheelInput | undefined;
@@ -330,48 +349,95 @@ export function installBrowserInput(
   };
   const focus = () => proxy.focus({ preventScroll: true });
   el.addEventListener("focus", focus, { signal });
-  proxy.addEventListener("blur", release, { signal });
-  window.addEventListener("blur", release, { signal });
-  el.addEventListener("lostpointercapture", releaseButtons, { signal });
-  el.addEventListener("pointercancel", releaseButtons, { signal });
-  const pointer = (event: PointerEvent) => {
-    const moving = event.type === "pointermove";
-    const down = event.type === "pointerdown";
-    if (!moving && !down && !buttons.has(event.button)) return;
-    if (down) {
-      event.preventDefault();
-      focus();
-      el.setPointerCapture(event.pointerId);
-    }
+  // Take control focuses the page before this input exists, and that focus event is over.
+  if (document.activeElement === el) focus();
+  // The first press takes control and installs this input again, so only the focus ends the wait.
+  const leave = () => {
+    shell?.pageFirst.clear();
+    release();
+  };
+  proxy.addEventListener("blur", leave, { signal });
+  window.addEventListener("blur", leave, { signal });
+  el.addEventListener("lostpointercapture", releaseButtons, { signal: pointing.signal });
+  el.addEventListener("pointercancel", releaseButtons, { signal: pointing.signal });
+  const isMac = primaryShortcutModifier(navigator.platform) === "meta";
+  // On a Mac, Control with the left button is a secondary click until that button goes up.
+  let secondary = false;
+  const mouse = (
+    event: MouseEvent,
+    action: MouseInput["action"],
+    clickCount: number
+  ): MouseInput => {
     const input: MouseInput = {
       type: "mouse",
-      action: moving ? "mouseMoved" : down ? "mousePressed" : "mouseReleased",
+      action,
       ...browserPoint(el, event, viewport),
       modifiers: modifiers(event),
       button:
-        moving && !event.buttons
+        action === "mouseMoved" && !event.buttons
           ? "none"
           : (["left", "middle", "right", "back", "forward"][event.button] ??
             (event.buttons === 2 ? "right" : "left")),
       buttons: event.buttons,
-      clickCount: moving ? 0 : Math.max(1, event.detail),
+      clickCount,
     };
-    if (moving) {
-      move = input;
+    if (!secondary || input.button !== "left") return input;
+    return {
+      ...input,
+      button: "right",
+      buttons: event.buttons & 1 ? (event.buttons & ~1) | 2 : event.buttons,
+      modifiers: input.modifiers & ~2,
+    };
+  };
+  const press = (event: MouseEvent) => {
+    flush();
+    if (event.button === 0) secondary = isMac && event.ctrlKey;
+    const input = mouse(event, "mousePressed", Math.max(1, event.detail));
+    if (send(input)) buttons.set(event.button, input);
+  };
+  let awaitingMouse: number | undefined;
+  const pointer = (event: PointerEvent) => {
+    if (event.type === "pointermove") {
+      move = mouse(event, "mouseMoved", 0);
       for (const held of buttons.values()) {
-        held.x = input.x;
-        held.y = input.y;
+        held.x = move.x;
+        held.y = move.y;
       }
       schedule();
       return;
     }
+    if (event.type === "pointerdown") {
+      focus();
+      el.setPointerCapture(event.pointerId);
+      // Only `mousedown` has the click count of the system. A canceled `pointerdown` stops it.
+      if (event.pointerType === "mouse") {
+        awaitingMouse = event.button;
+        return;
+      }
+      event.preventDefault();
+      press(event);
+      return;
+    }
+    const held = buttons.get(event.button);
+    if (!held) return;
     flush();
-    if (!down) buttons.delete(event.button);
-    if (send(input) && down) buttons.set(event.button, input);
+    buttons.delete(event.button);
+    send(mouse(event, "mouseReleased", held.clickCount));
+    if (event.button === 0) secondary = false;
   };
-  el.addEventListener("pointerdown", pointer, { signal });
-  el.addEventListener("pointerup", pointer, { signal });
-  el.addEventListener("pointermove", pointer, { signal });
+  el.addEventListener(
+    "mousedown",
+    event => {
+      event.preventDefault();
+      if (awaitingMouse !== event.button) return;
+      awaitingMouse = undefined;
+      press(event);
+    },
+    { signal: pointing.signal }
+  );
+  el.addEventListener("pointerdown", pointer, { signal: pointing.signal });
+  el.addEventListener("pointerup", pointer, { signal: pointing.signal });
+  el.addEventListener("pointermove", pointer, { signal: pointing.signal });
   el.addEventListener("contextmenu", e => e.preventDefault(), { signal });
   el.addEventListener(
     "wheel",
@@ -380,13 +446,19 @@ export function installBrowserInput(
       wheel = wheelStep(el, event, viewport, wheel);
       schedule();
     },
-    { signal, passive: false }
+    { signal: pointing.signal, passive: false }
   );
-  return () => {
-    controller.abort();
+  /** Coordinates end with the picture. The keyboard can stay for the next picture of the page. */
+  return ({ keepKeyboard = false } = {}) => {
+    pointing.abort();
     // Control can change between the pointer event and the next frame.
     move = undefined;
     wheel = undefined;
+    if (keepKeyboard) {
+      releaseButtons();
+      return;
+    }
+    controller.abort();
     release();
   };
 }

@@ -68,6 +68,8 @@ type RuntimeSpec struct {
 // SaveScreenshotResult is a daemon API value.
 type SaveScreenshotResult struct {
 	TabID          string `json:"tab_id"`
+	Title          string `json:"title,omitempty"`
+	URL            string `json:"url,omitempty"`
 	ArtifactID     string `json:"artifact_id"`
 	ArtifactURL    string `json:"artifact_url"`
 	ScreenshotPath string `json:"screenshot_path"`
@@ -391,14 +393,15 @@ type SessionAttachmentUploadResponse struct {
 
 // SessionAttentionEventPayload is a daemon API value.
 type SessionAttentionEventPayload struct {
-	SessionID   string         `json:"session_id"`
-	ProfileID   string         `json:"profile_id"`
-	ProfileName string         `json:"profile_name"`
-	WorkspaceID string         `json:"workspace_id"`
-	From        Badge          `json:"from"`
-	To          Badge          `json:"to"`
-	Class       AttentionClass `json:"class"`
-	At          time.Time      `json:"at"`
+	SessionID       string         `json:"session_id"`
+	SourceSessionID string         `json:"source_session_id,omitempty"`
+	ProfileID       string         `json:"profile_id"`
+	ProfileName     string         `json:"profile_name"`
+	WorkspaceID     string         `json:"workspace_id"`
+	From            Badge          `json:"from"`
+	To              Badge          `json:"to"`
+	Class           AttentionClass `json:"class"`
+	At              time.Time      `json:"at"`
 }
 
 // SessionAttentionSummaryPayload is a daemon API value.

@@ -12,7 +12,9 @@
 // a re-registration refocuses the window this page had focused until that applies, the window is
 // gone or focus moved elsewhere meanwhile, retrying a refused focus on the next revision (#1655);
 // an agent's request to show a page acts only beside a session in view, never on the route that
-// other clients share, on the keyboard, or on a page the operator controls (UT-022).
+// other clients share, on the keyboard, or on a page the operator controls (UT-022);
+// the desktop app's request for a page gives a page the operator opens a window to attach to, and
+// never focuses a window, changes a route, or moves anything for a page that returns (UT-021).
 // Boundary IN: chrome hook projection reads and provider ownership.
 // Boundary OUT: window-manager stream, client registration, and rendered DesktopShell.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -195,13 +197,20 @@ import {
 // The hook under test loads first. Behind another module of its cycle, it binds to the real
 // session system instead of the mock above.
 import { useDesktopChrome } from "../use-desktop-chrome";
-import { browserKeys, browserTabKey, browserTabViewStore } from "@/systems/browser";
+import {
+  browserApi,
+  browserKeys,
+  browserQueries,
+  browserTabKey,
+  browserTabViewStore,
+} from "@/systems/browser";
 import { browserTabFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
 import type { OsShellHandle } from "../../contexts/os-shell-context";
 import type { OsDesktopRuntimeStore, OsWindow } from "../../lib/os-types";
 import type { WindowManagerSnapshot } from "../../lib/window-manager-types";
 import { browserWindowsStore } from "../../stores/browser-windows-store";
 import { useBrowserReveals } from "../use-browser-reveals";
+import { useBrowserTabOpens } from "../use-browser-tab-opens";
 import { useWindowManagerStream } from "../use-window-manager-stream";
 import { useProfileSwitchWindowSweep } from "../use-profile-switch-window-sweep";
 import {
@@ -211,10 +220,11 @@ import {
 import { useWindowScopePruning } from "../use-window-scope-pruning";
 import { createDeferred } from "@/test/event-recorder";
 
-function wrapper() {
-  const queryClient = new QueryClient({
+function wrapper(
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  })
+) {
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -1009,5 +1019,183 @@ describe("useBrowserReveals (UT-022)", () => {
     expect(desk.selected()).toBeUndefined();
     expect(desk.unseen()).toBe(true);
     expect(document.activeElement).toBe(focused);
+  });
+});
+
+describe("useBrowserTabOpens (UT-021)", () => {
+  // This client remembers what it shows in a window, so each case has its own.
+  let run = 0;
+  let browserWindow: OsWindow;
+  let otherWindow: OsWindow;
+  let request: (data: Record<string, unknown>) => void;
+  const unsubscribe = vi.fn();
+  const opening = {
+    ...browserTabFixture({ tab_id: "brw_new", home_session_id: "s_home", state: "attaching" }),
+    attach_cause: "open" as const,
+  };
+
+  beforeEach(() => {
+    run += 1;
+    browserWindow = {
+      id: `w_open_${run}`,
+      app: "browser",
+      shown: true,
+      desktopId: "desk",
+      route: { pathname: "/browser/brw_shown", search: { session: "s_home" } },
+    } as unknown as OsWindow;
+    otherWindow = {
+      ...browserWindow,
+      id: `w_other_${run}`,
+      route: { pathname: "/browser/brw_other", search: { session: "s_other" } },
+    };
+    unsubscribe.mockReset();
+    vi.stubGlobal("compozyDesktop", {
+      browser: {
+        on: (_event: string, receive: typeof request) => {
+          request = receive;
+          return unsubscribe;
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Lets an answer reach the hook, so a case that expects no change proves it. */
+  const settle = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
+
+  function mount(windows: OsWindow[], client?: QueryClient) {
+    const openInBackground = vi.fn();
+    const state = {
+      windows: Object.fromEntries(windows.map(window => [window.id, window])),
+      activeDesktopId: "desk",
+      client: { workspaceId: "ws_a", focusOrder: windows.map(window => window.id) },
+    };
+    // A focus, a route change or an operator open has no method here, so it fails the case.
+    const shell = {
+      manager: { getState: () => state, openInBackground },
+      coordinator: {},
+    } as unknown as OsShellHandle;
+    const { unmount } = renderHook(
+      () => useBrowserTabOpens(shell, { profile: "yankee", enabled: true }),
+      { wrapper: wrapper(client) }
+    );
+    return {
+      openInBackground,
+      unmount,
+      receive: () =>
+        act(async () => {
+          request({ tab_id: "brw_new", workspace_id: "ws_a" });
+        }),
+      selected: (window: OsWindow) =>
+        browserWindowsStore.getSnapshot().context.selections[window.id]?.tabId,
+    };
+  }
+
+  it("Should select a new page in the window of its Browser before the open ends", async () => {
+    const get = vi.spyOn(browserApi, "get").mockResolvedValue(opening);
+    const { receive, selected, openInBackground } = mount([otherWindow, browserWindow]);
+    await receive();
+    await waitFor(() => expect(selected(browserWindow)).toBe("brw_new"));
+    expect(get.mock.calls[0]?.[0]).toMatchObject({ workspaceId: "ws_a", profile: "yankee" });
+    expect(selected(otherWindow)).toBeUndefined();
+    expect(openInBackground).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { opener: "brw_shown", kept: "brw_shown", name: "keep the opener that the window shows" },
+    { opener: "brw_other", kept: undefined, name: "not keep the opener of another window" },
+  ])("Should $name with the new page", async ({ opener, kept }) => {
+    vi.spyOn(browserApi, "get").mockResolvedValue({ ...opening, opener_tab_id: opener });
+    const { receive, selected } = mount([otherWindow, browserWindow]);
+    await receive();
+    await waitFor(() => expect(selected(browserWindow)).toBe("brw_new"));
+    const { selections } = browserWindowsStore.getSnapshot().context;
+    expect(selections[browserWindow.id]?.openerId).toBe(kept);
+  });
+
+  it("Should open the Browser of a new page without activation when no window shows it", async () => {
+    vi.spyOn(browserApi, "get").mockResolvedValue(opening);
+    const { receive, selected, openInBackground } = mount([otherWindow]);
+    await receive();
+    await waitFor(() =>
+      expect(openInBackground).toHaveBeenCalledExactlyOnceWith({
+        app: "browser",
+        instanceKey: "ws_a:session:s_home",
+        route: { pathname: "/browser/brw_new", search: { workspace: "ws_a", session: "s_home" } },
+        desktopId: "desk",
+      })
+    );
+    expect(selected(otherWindow)).toBeUndefined();
+  });
+
+  it("Should leave a page that a window shows already to that window", async () => {
+    const get = vi.spyOn(browserApi, "get").mockResolvedValue(opening);
+    browserWindow = { ...browserWindow, route: { pathname: "/browser/brw_new", search: {} } };
+    const { receive, selected, openInBackground } = mount([browserWindow]);
+    await receive();
+    expect(get).not.toHaveBeenCalled();
+    expect(selected(browserWindow)).toBeUndefined();
+    expect(openInBackground).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "no window shows it", pathname: "/browser/brw_shown" },
+    { name: "its window did not mount", pathname: "/browser/brw_new" },
+  ])("Should give a page that wakes its view when $name", async ({ pathname }) => {
+    const client = new QueryClient();
+    const page = browserQueries.tab({ workspaceId: "ws_a", profile: "yankee" }, "brw_new");
+    const view = browserTabFixture({ tab_id: "brw_new", state: "attaching" });
+    const wake = createDeferred<typeof view>();
+    vi.spyOn(browserApi, "get").mockReturnValueOnce(wake.promise).mockResolvedValueOnce(view);
+    const read = client.fetchQuery(page);
+    browserWindow = { ...browserWindow, route: { pathname, search: {} } };
+    const { receive, selected, openInBackground } = mount([browserWindow], client);
+    await receive();
+    await waitFor(() => expect(client.getQueryData(page.queryKey)?.state).toBe("attaching"));
+    expect(selected(browserWindow)).toBeUndefined();
+    expect(openInBackground).not.toHaveBeenCalled();
+    wake.resolve({ ...view, state: "ready" });
+    await read;
+    expect(client.getQueryData(page.queryKey)?.state).toBe("ready");
+  });
+
+  it.each([
+    {
+      name: "the page returns after the desktop app connects again",
+      answer: () => Promise.resolve({ ...opening, attach_cause: undefined }),
+    },
+    {
+      name: "the page changes to the desktop runtime",
+      answer: () => Promise.resolve({ ...opening, attach_cause: undefined, state: "switching" }),
+    },
+    {
+      name: "a late message names a page that is ready",
+      answer: () => Promise.resolve({ ...opening, attach_cause: undefined, state: "ready" }),
+    },
+    { name: "the page is gone", answer: () => Promise.reject(new Error("not found")) },
+  ])("Should move nothing when $name", async ({ answer }) => {
+    const get = vi.spyOn(browserApi, "get").mockImplementation(answer as typeof browserApi.get);
+    const shown = mount([browserWindow]);
+    await shown.receive();
+    await waitFor(() => expect(get).toHaveBeenCalledOnce());
+    await settle();
+    expect(shown.selected(browserWindow)).toBeUndefined();
+    expect(shown.openInBackground).not.toHaveBeenCalled();
+  });
+
+  it("Should ignore an answer that comes after the desk is gone", async () => {
+    const answer = createDeferred<typeof opening>();
+    vi.spyOn(browserApi, "get").mockReturnValue(answer.promise);
+    const { receive, selected, unmount } = mount([browserWindow]);
+    await receive();
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    answer.resolve(opening);
+    await settle();
+    expect(selected(browserWindow)).toBeUndefined();
   });
 });

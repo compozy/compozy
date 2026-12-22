@@ -19,7 +19,7 @@ func (m *Manager) countPages(a Actor, out *StatusResult) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, t := range m.tabs {
-		if t.owner.ProfileID == a.ProfileID && (profileWide || t.same(a)) {
+		if !t.slotDeferred && t.owner.ProfileID == a.ProfileID && (profileWide || t.same(a)) {
 			out.Awake++
 			if t.ready {
 				out.ActiveTabs++
@@ -37,8 +37,12 @@ func (m *Manager) countPages(a Actor, out *StatusResult) {
 // until the driver confirms the stop or its process exits.
 func (m *Manager) capacityLocked(a Actor) error {
 	workspace, total := 0, len(m.tabs)
-	var own []string
+	own := []string{}
 	for _, t := range m.tabs {
+		if t.slotDeferred {
+			total--
+			continue
+		}
 		if !t.same(a) {
 			continue
 		}
@@ -87,7 +91,7 @@ func (m *Manager) capacityLocked(a Actor) error {
 
 // The caller enters and leaves with Manager.mu held. A successful stop and
 // the next reservation share the same critical section.
-func (m *Manager) makeRoomLocked(ctx context.Context, next *liveTab, reuse, restore bool) (*liveTab, error) {
+func (m *Manager) makeRoomLocked(ctx context.Context, next *liveTab, reuse, restore bool) (*tabMatch, error) {
 	attempted := make(map[pageKey]bool)
 	for {
 		if err := ctx.Err(); err != nil {

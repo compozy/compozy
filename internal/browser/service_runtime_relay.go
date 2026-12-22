@@ -146,9 +146,7 @@ func (m *Manager) desktopCapturedDocument(t *liveTab) func(string) bool {
 
 func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 	return DesktopTab{
-		AgentOpen:   t.owner.Kind == ActorAgent,
 		Incarnation: t.incarnation,
-		Viewport:    t.info.Viewport,
 		Activity:    t.desktopActivity,
 		ProfileID:   p.ProfileID,
 		WorkspaceID: t.owner.WorkspaceID,
@@ -252,8 +250,21 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 	return m.desktopDetachedLocked(ctx, t)
 }
 
+// Only a local window that showed the guest can request automatic recovery.
+func (c *SessionControl) visibleDesktop() (Actor, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for viewer, view := range c.page.views {
+		if view.desktop && view.visible {
+			return viewer.actor, true
+		}
+	}
+	return Actor{}, false
+}
+
 // The caller owns the current tab. desktopDetachedLocked releases Manager.mu.
 func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
+	operator, visible := t.control.visibleDesktop()
 	info, failed := t.restoreState()
 	req := OpenRequest{fromPage: t.incarnation,
 		placement:      placementOf(t.anchor, &info),
@@ -276,7 +287,7 @@ func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	// reserved this binding wins. Recovery must not emit a user-close event.
 	t.ready = false
 	m.dormant[t.id] = dormantTab{
-		relayLost: true,
+		relayLost: visible,
 		publicURL: dormantPublicURL(info.URL, failed),
 		title:     t.values.Scrub(info.Title),
 		tainted:   info.VaultTainted,
@@ -293,11 +304,15 @@ func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 		delete(m.tabs, t.id)
 	}
 	recoverable := m.canRestoreLocked(t) && !m.closed && m.removing[t.owner.WorkspaceID] == ""
+	if recoverable {
+		m.publishCatalog(catalogUpsert(t.owner, t.id, info.HomeSessionID))
+	}
 	m.mu.Unlock()
-	if !recoverable || !m.desktopConnected(t.owner.ProfileID) {
+	if !visible || !recoverable || !m.desktopConnected(t.owner.ProfileID) {
 		return cleanup
 	}
-	_, err := m.open(ctx, t.owner, t.id, req, true)
+	operator.LoopRunID = t.owner.LoopRunID
+	_, err := m.open(ctx, operator, t.id, req, true)
 	return errors.Join(cleanup, err)
 }
 
@@ -397,6 +412,7 @@ func (t *liveTab) nativeViewerSize(ctx context.Context, width, height int) error
 			t.mu.Unlock()
 			return controlLost()
 		}
+		t.media.viewport.box = v
 		t.info.Viewport = v
 		event := t.info.viewportEvent(rev)
 		t.mu.Unlock()

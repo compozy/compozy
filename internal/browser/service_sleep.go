@@ -178,9 +178,7 @@ func (m *Manager) unloadLocked(ctx context.Context, t *liveTab, cause string, no
 		delete(m.unloads, t.pageKey())
 	} else {
 		u.failed = true
-		if driver, ok := t.driver.(interface{ ProcessDone() <-chan struct{} }); ok {
-			u.processDone = driver.ProcessDone()
-		}
+		u.processDone = t.failedCloseProcess()
 	}
 	if m.tabs[t.id] == t {
 		saved := t.sleepingTab()
@@ -212,7 +210,8 @@ func (t *liveTab) sleepingTab() dormantTab {
 		request: OpenRequest{
 			origin: *view.Origin, placement: placementOf(t.anchor, &view), fromPage: t.incarnation,
 			BrowserProfile: view.BrowserProfile, URL: view.URL, Runtime: t.requestedRuntime,
-			Viewport: view.Viewport, zoom: view.Zoom, colorScheme: view.ColorScheme,
+			Ephemeral: t.profile.Ephemeral,
+			Viewport:  view.Viewport, zoom: view.Zoom, colorScheme: view.ColorScheme,
 		},
 	}
 }

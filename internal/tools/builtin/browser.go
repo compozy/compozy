@@ -32,14 +32,22 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserOpen,
 		toolspkg.RiskMutating,
 		"Browser Open",
-		"Open a browser tab in this workspace. Use ephemeral for a private tab.",
-		`{"type":"object","properties":{"url":{"type":"string"},"browser_profile":{"type":"string"},` +
-			`"ephemeral":{"type":"boolean"},"runtime":{"type":"string"},"viewport":{"type":"object"},` +
+		"Open a headless browser tab in this workspace. Use ephemeral for a private tab. " +
+			"The Agents profile has separate sign-ins. Use compozy__browser_request_login when the site requires sign-in.",
+		`{"type":"object","properties":{"url":{"type":"string"},` +
+			`"browser_profile":{"type":"string","description":"Omit for the usual account. ` +
+			`With the local desktop app connected or running default, Browser creates the Agents profile (compozy_agents). ` +
+			`Later opens keep that profile after the app closes. Without desktop use, agents keep using default. ` +
+			`For another account, pass a profile ID from compozy__browser_profiles."},` +
+			`"ephemeral":{"type":"boolean","description":"Omit browser_profile for a private tab."},` +
+			`"runtime":{"type":"string","description":"Omit or use headless. ` +
+			`For background_unsupported, open the URL without runtime or browser_profile."},"viewport":{"type":"object"},` +
 			`"reveal":{"type":"boolean","default":false,"description":"Open in the background by default. ` +
 			`Set true only when the operator needs to see the page. ` +
 			`Show it beside the conversation when the session is visible. Keep keyboard focus. ` +
 			`The workspace Browser only receives a signal."},` +
-			`"reuse_existing":{"type":"boolean","description":"Reuse the same URL. Prefer your tab, then this Browser, ` +
+			`"reuse_existing":{"type":"boolean","description":"Reuse the same URL in the selected browser profile. ` +
+			`Prefer your tab, then this Browser, ` +
 			`then another tab in the workspace."}},"additionalProperties":false}`,
 		browserTabOutputSchema,
 	},
@@ -185,7 +193,8 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserRequestLogin,
 		toolspkg.RiskMutating,
 		"Browser Request Login",
-		"Ask the operator to sign in. Wait for the result before you continue.",
+		"Ask the operator to sign in on this tab. The sign-in applies to its browser profile. " +
+			"Wait for the result before you continue.",
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"reason":{"type":"string"},` +
 			`"expected_url_pattern":{"type":"string"},"timeout_seconds":{"type":"integer"}},"required":["tab_id",` +
 			`"reason"],"additionalProperties":false}`,
@@ -195,7 +204,8 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserProfiles,
 		toolspkg.RiskRead,
 		"Browser Profiles",
-		"List browser profiles shared by projects and User in this CompozyOS profile.",
+		"List browser profiles shared by projects and User in this CompozyOS profile. " +
+			"The Agents profile (compozy_agents) has separate site data and always runs headless.",
 		`{"type":"object","properties":{},"additionalProperties":false}`,
 		`{"type":"object","properties":{"profiles":{}}}`,
 	},

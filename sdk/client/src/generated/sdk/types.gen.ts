@@ -7504,8 +7504,16 @@ export type OpenAppEffect = {
 };
 
 export type OpenRequest = {
+  /**
+   * For an operator in the desktop app, save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field.
+   */
+  background?: boolean;
   browser_profile: string;
   ephemeral: boolean;
+  /**
+   * ID of the source tab. It must be open in the same Browser.
+   */
+  opener_tab_id?: string | null;
   reuse_existing: boolean;
   reveal: boolean;
   runtime: string;
@@ -9699,6 +9707,8 @@ export type SaveScreenshotResult = {
   artifact_url: string;
   screenshot_path: string;
   tab_id: string;
+  title?: string;
+  url?: string;
 };
 
 export type ScheduleSpec = {
@@ -14021,6 +14031,10 @@ export type TabPage = {
 };
 
 export type TabSnapshot = {
+  /**
+   * Only a new desktop tab that the operator opens reports open while the guest attaches.
+   */
+  attach_cause?: "open";
   audible: boolean;
   browser_profile: string;
   can_go_back?: boolean;
@@ -43127,7 +43141,7 @@ export type BrowserOpenError = BrowserOpenErrors[keyof BrowserOpenErrors];
 
 export type BrowserOpenResponses = {
   /**
-   * OK
+   * A desktop tab can return with state dormant if no window can show it or the operator opens it in the background. Select the tab to load the page.
    */
   200: TabSnapshot;
   /**

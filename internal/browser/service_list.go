@@ -9,7 +9,10 @@ import (
 	"strings"
 )
 
-const tabReady = "ready"
+const (
+	tabReady   = "ready"
+	tabDormant = "dormant"
+)
 
 func matchesTab(a Actor, r ListRequest, v *TabSnapshot) bool {
 	if v.WorkspaceID != "" && v.WorkspaceID != a.WorkspaceID {
@@ -24,7 +27,7 @@ func matchesTab(a Actor, r ListRequest, v *TabSnapshot) bool {
 	if r.CreatorSessionID != "" && (v.Origin == nil || v.Origin.SessionID != r.CreatorSessionID) {
 		return false
 	}
-	return r.State == "" || r.State == "asleep" && v.State == "dormant" || r.State == "awake" && v.State == tabReady
+	return r.State == "" || r.State == "asleep" && v.State == tabDormant || r.State == "awake" && v.State == tabReady
 }
 
 func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, error) {
@@ -39,7 +42,7 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 	}
 	if r.SessionID != nil && *r.SessionID != "" {
 		home, err := m.resolveHome(ctx, actorScope(a), *r.SessionID)
-		if errors.Is(err, ErrSessionUnknown) || home.Archived {
+		if errors.Is(err, ErrSessionUnknown) || err == nil && (home.ID == "" || home.Archived) {
 			return TabPage{Tabs: []TabSnapshot{}, Catalog: m.catalogCursor()}, nil
 		}
 		if err != nil {
@@ -65,19 +68,24 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 	return page, nil
 }
 
+func (m *Manager) listedTabLocked(ctx context.Context, a Actor, id string) TabSnapshot {
+	var v TabSnapshot
+	if t := m.tabs[id]; t != nil && t.ready {
+		v = t.viewLocked(ctx, a)
+	} else {
+		v = m.dormant[id].snapshot(id, m.isLocalOperator(ctx, a))
+	}
+	v.WorkspaceID = a.WorkspaceID
+	return v
+}
+
 // Apply selectors before totals and pagination. Only the immutable tab id
 // participates in the cursor, including when the user moves a group.
 func (m *Manager) tabPageLocked(ctx context.Context, a Actor, r ListRequest) TabPage {
 	page := TabPage{Tabs: []TabSnapshot{}, Catalog: m.catalogCursor()}
 	active := make(map[string]bool)
 	for _, id := range m.listedTabsLocked(a) {
-		var v TabSnapshot
-		if t := m.tabs[id]; t != nil && t.ready {
-			v = t.viewLocked(ctx, a)
-		} else {
-			v = m.dormant[id].snapshot(id, m.isLocalOperator(ctx, a))
-		}
-		v.WorkspaceID = a.WorkspaceID
+		v := m.listedTabLocked(ctx, a, id)
 		if !matchesTab(a, r, &v) {
 			continue
 		}

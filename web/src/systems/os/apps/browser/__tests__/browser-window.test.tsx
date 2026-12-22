@@ -1,7 +1,12 @@
 // The OS controller maps window routes to Browser modes and preserves the window's scope on actions.
 import { settingsKeys } from "@/systems/settings";
-import { sessionScopedDetailOptions, type SessionPayload } from "@/systems/session";
+import {
+  sessionScopedDetailOptions,
+  takeSessionComposerArrivals,
+  type SessionPayload,
+} from "@/systems/session";
 import * as sessionOwnerApi from "@/systems/session/adapters/session-owner-api";
+import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { themePreferenceStore } from "@/systems/theme";
 import { workspaceKeys, windowDataScope } from "@/systems/workspace";
@@ -9,6 +14,7 @@ import { toast, Topbar, TopbarSlotProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   renderHook,
@@ -17,13 +23,14 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createDeferred } from "@/test/event-recorder";
 
 import {
   BrowserApiError,
   browserApi,
   browserKeys,
+  browserQueries,
   useBrowserHomeTabs,
   type BrowserTab,
   type BrowserWindowOptions,
@@ -33,9 +40,18 @@ import {
   browserTabFixture,
   browserTabPageFixture,
 } from "@/systems/browser/mocks/browser-wire-fixtures";
+import { CmdPaletteRegistryProvider } from "../../../contexts/cmd-palette-registry-context";
+import { browserWindowCommands } from "../../../lib/browser-window-commands";
+import { subscribePaletteCommands } from "../../../lib/raise-palette-command";
+import {
+  paletteRegistryFixture,
+  resolvedPaletteCommand,
+} from "../../../mocks/cmd-palette-fixtures";
 import { matchBrowserInstance } from "../../../lib/app-catalog";
-import { browserTabTarget, subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
+import { subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
+import { useBrowserWindowKeys } from "../hooks/use-browser-window-keys";
 import { useReopenClosed } from "../../../hooks/use-reopen-closed";
+import { browserWindowsStore } from "../../../stores/browser-windows-store";
 import { BrowserWindow } from "../browser-window";
 
 const harness = vi.hoisted(() => ({
@@ -46,8 +62,11 @@ const harness = vi.hoisted(() => ({
   retarget: vi.fn(),
   activate: vi.fn(),
   focusedId: "browser",
+  shown: true,
   windows: {} as Record<string, unknown>,
-  reopenWindow: vi.fn(),
+  reopenWindow: vi.fn(() => ({ accepted: true, completion: Promise.resolve(true) })),
+  desktop: "ws_a",
+  profile: "work",
   filters: {} as Record<string, string>,
   hasProject: true,
   directProject: false,
@@ -115,14 +134,18 @@ vi.mock("@/systems/session", async importOriginal => ({
 }));
 vi.mock("@/systems/profiles", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/profiles")>()),
-  useProfileReadScope: () => ({ destination: "work", aggregate: harness.aggregate }),
+  useProfileReadScope: () => ({ destination: harness.profile, aggregate: harness.aggregate }),
 }));
 vi.mock("../../../hooks/use-os-shell", () => ({
   useOsShell: () => ({
     manager: {
       navigateWindow: harness.navigate,
       retargetWindow: harness.retarget,
-      getState: () => ({ windows: harness.windows, focusedId: harness.focusedId }),
+      getState: () => ({
+        windows: harness.windows,
+        focusedId: harness.focusedId,
+        client: { workspaceId: harness.allProjects ? "global" : harness.desktop },
+      }),
       reopenWindow: harness.reopenWindow,
     },
     coordinator: {
@@ -136,11 +159,12 @@ vi.mock("../../../hooks/use-attention-jump", () => ({ useAttentionJump: () => ha
 vi.mock("../../../hooks/use-desktop", () => ({
   useDesktop: (select: (state: unknown) => unknown) =>
     select({
+      focusedId: harness.focusedId,
       windows: {
         browser: {
           id: "browser",
           app: "browser",
-          shown: true,
+          shown: harness.shown,
           desktopId: "desk",
           route: {
             pathname: harness.pathname,
@@ -155,7 +179,7 @@ vi.mock("../../../hooks/use-desktop", () => ({
       },
       activeDesktopId: "desk",
       client: {
-        workspaceId: harness.allProjects ? "global" : "ws_a",
+        workspaceId: harness.allProjects ? "global" : harness.desktop,
         focusOrder: ["browser", "local", "review"],
       },
     }),
@@ -214,6 +238,9 @@ afterEach(() => {
   harness.filters = {};
   harness.windows = {};
   harness.focusedId = "browser";
+  harness.shown = true;
+  harness.desktop = "ws_a";
+  harness.profile = "work";
   harness.tab = { data: undefined, error: null };
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -376,27 +403,30 @@ describe("Browser window", () => {
     "Should reject %s as a tab route and a desktop tab request",
     value => {
       expect(matchBrowserInstance("/browser/" + value)).toBeNull();
-      expect(browserTabTarget(value)).toBeNull();
+      const on = (_event: string, receive: (data: Record<string, unknown>) => void) => {
+        receive({ tab_id: value, workspace_id: "ws_b" });
+        return () => undefined;
+      };
+      vi.stubGlobal("compozyDesktop", { browser: { on } });
+      subscribeBrowserTabOpen(harness.open);
+      expect(harness.open).not.toHaveBeenCalled();
     }
   );
 
   it.each(["compozyDesktop", "compozyShell"])(
-    "Should route valid open_tab messages from %s and unsubscribe",
+    "Should pass valid open_tab messages from %s and unsubscribe",
     bridge => {
       const unsubscribe = vi.fn();
       const on = vi.fn((_event: string, receive: (data: Record<string, unknown>) => void) => {
-        receive({ tab_id: "journal" });
+        receive({ tab_id: 7, workspace_id: "ws_b" });
+        receive({ tab_id: "brw_2" });
         receive({ tab_id: "brw_1", workspace_id: "ws_b" });
         return unsubscribe;
       });
       vi.stubGlobal(bridge, { browser: { on } });
       const stop = subscribeBrowserTabOpen(harness.open);
       expect(on).toHaveBeenCalledExactlyOnceWith("open_tab", expect.any(Function));
-      expect(harness.open).toHaveBeenCalledExactlyOnceWith({
-        app: "browser",
-        instanceKey: "brw_1",
-        route: { pathname: "/browser/brw_1", search: { workspace: "ws_b" } },
-      });
+      expect(harness.open).toHaveBeenCalledExactlyOnceWith({ tabId: "brw_1", workspaceId: "ws_b" });
       stop?.();
       expect(unsubscribe).toHaveBeenCalledOnce();
     }
@@ -698,6 +728,23 @@ describe("Browser window", () => {
     expect(harness.catalog).toHaveBeenLastCalledWith(false);
   });
 
+  it("gives selected text to the session that owns the page and opens it beside the Browser", () => {
+    const { addSelection } = mount("/browser/brw_1");
+    const owned = browserTabFixture({ home_session_id: "s2", url: "https://shop.example/cart" });
+    addSelection?.(owned)?.("Total: $42");
+    expect(
+      takeSessionComposerArrivals(sessionRowKeyFor({ id: "s2", computerId: scope.computerId }))
+    ).toEqual([{ text: "> Total: $42\n\nhttps://shop.example/cart" }]);
+    expect(harness.jump).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sessionId: "s2",
+        computerId: scope.computerId,
+        placement: "split",
+      })
+    );
+    expect(addSelection?.({ ...owned, vault_tainted: true })).toBeUndefined();
+  });
+
   it("applies the selected computer's Browser settings to its window", () => {
     expect(mount("/browser")).toMatchObject({
       defaultRuntime: "desktop",
@@ -796,25 +843,34 @@ function CloseFailureBar() {
   ) : null;
 }
 
-async function openPages(tabs: BrowserTab[], bar = false) {
+async function openPages(tabs: BrowserTab[], { bar = false, fresh = false } = {}) {
   harness.pathname = "/browser/brw_1";
   harness.close.mockResolvedValue(true);
   const list = vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture(tabs));
   const closeTab = vi.spyOn(browserApi, "closeTab").mockResolvedValue(undefined);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const staleTime = fresh ? Infinity : 0;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
+  if (fresh) {
+    // Another surface of the same Browser already read the list.
+    client.setQueryData(browserKeys.tabList(scope, ""), {
+      pages: [browserTabPageFixture(tabs)],
+      pageParams: [""],
+    });
+  }
+  const desktop = () => (
     <QueryClientProvider client={client}>
       <BrowserWindow windowId="browser" />
       <OpenPages />
       {bar && <CloseFailureBar />}
     </QueryClientProvider>
   );
+  const { rerender } = render(desktop());
   const pages = () =>
     within(screen.getByRole("list", { name: "Open pages" }))
       .queryAllByRole("listitem")
       .map(item => item.textContent);
   await waitFor(() => expect(pages()).toEqual(tabs.map(tab => tab.tab_id)));
-  const { result } = renderHook(useReopenClosed, {
+  const reopen = renderHook(useReopenClosed, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
@@ -824,7 +880,14 @@ async function openPages(tabs: BrowserTab[], bar = false) {
     list,
     closeTab,
     pages,
-    reopenClosed: (windowId: string | null) => act(() => result.current(windowId)),
+    present: (next: { shown: boolean; pathname?: string }) => {
+      Object.assign(harness, next);
+      rerender(desktop());
+    },
+    reopenClosed: (windowId: string | null) => {
+      reopen.rerender();
+      act(() => reopen.result.current(windowId));
+    },
     current: () => harness.app.mock.calls.at(-1)![0],
   };
 }
@@ -875,7 +938,7 @@ describe("Closing Browser pages (UT-026)", () => {
   });
 
   it("shows a failed close in the view of its Browser until a retry or a dismiss", async () => {
-    const { closeTab, pages, current } = await openPages([first, second], true);
+    const { closeTab, pages, current } = await openPages([first, second], { bar: true });
     closeTab.mockRejectedValue(new BrowserApiError("Offline", 500, "browser_failed"));
     const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
 
@@ -898,7 +961,7 @@ describe("Closing Browser pages (UT-026)", () => {
   });
 
   it("reports the last page outside the window that closes with it", async () => {
-    const { closeTab, current } = await openPages([first], true);
+    const { closeTab, current } = await openPages([first], { bar: true });
     closeTab.mockRejectedValue(new BrowserApiError("Offline", 500, "browser_failed"));
     const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
     await act(async () => current().onClose?.());
@@ -942,12 +1005,17 @@ describe("Closing Browser pages (UT-026)", () => {
     const reopenLast = vi
       .spyOn(browserApi, "reopenLast")
       .mockResolvedValue({ ...first, life: life + 1 });
+    const answer = createDeferred<void>();
+    closeTab.mockReturnValueOnce(answer.promise);
     await act(async () => current().onClose?.());
     expect(closeTab).toHaveBeenCalledOnce();
     expect(harness.close).toHaveBeenCalledExactlyOnceWith("browser");
     expect(harness.navigate).not.toHaveBeenCalled();
 
-    reopenClosed(null);
+    // The daemon still closes the page, so its newest closed page is an older one.
+    await act(async () => reopenClosed(null));
+    expect(reopenLast).not.toHaveBeenCalled();
+    await act(async () => answer.resolve());
     await waitFor(() =>
       expect(harness.open).toHaveBeenCalledExactlyOnceWith({
         app: "browser",
@@ -956,6 +1024,81 @@ describe("Closing Browser pages (UT-026)", () => {
     );
     expect(reopenLast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "");
     expect(harness.reopenWindow).not.toHaveBeenCalled();
+  });
+
+  it("returns the last closed window when its Browser has no page to return", async () => {
+    const { reopenClosed, current } = await openPages([first]);
+    const reopenLast = vi.spyOn(browserApi, "reopenLast").mockResolvedValue(null);
+    await act(async () => current().onClose?.());
+    expect(harness.reopenWindow).not.toHaveBeenCalled();
+    reopenClosed(null);
+    await waitFor(() => expect(harness.reopenWindow).toHaveBeenCalledOnce());
+    expect(reopenLast).toHaveBeenCalledOnce();
+    expect(harness.open).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { place: "project", there: { desktop: "ws_b" }, back: { desktop: "ws_a" } },
+    { place: "profile", there: { profile: "home" }, back: { profile: "work" } },
+  ])("keeps Reopen out of a Browser that closed in another $place", async ({ there, back }) => {
+    const { reopenClosed, current } = await openPages([first]);
+    const reopenLast = vi
+      .spyOn(browserApi, "reopenLast")
+      .mockResolvedValue({ ...first, life: life + 1 });
+    await act(async () => current().onClose?.());
+
+    Object.assign(harness, there);
+    reopenClosed(null);
+    expect(harness.reopenWindow).toHaveBeenCalledOnce();
+
+    Object.assign(harness, back);
+    reopenClosed(null);
+    await waitFor(() =>
+      expect(harness.open).toHaveBeenCalledExactlyOnceWith({
+        app: "browser",
+        route: { pathname: "/browser/brw_1", search: home },
+      })
+    );
+    expect(reopenLast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "");
+    expect(harness.reopenWindow).toHaveBeenCalledOnce();
+  });
+
+  it("closes the window before its last page, and shows a page that arrives when it stays", async () => {
+    const { client, list, closeTab, pages, current } = await openPages([first]);
+    const answer = createDeferred<boolean>();
+    harness.close.mockReturnValueOnce(answer.promise);
+    act(() => current().onClose?.());
+    act(() => current().onClose?.());
+    expect(harness.close).toHaveBeenCalledExactlyOnceWith("browser");
+    // The daemon changes the layout when a page on screen closes, and then refuses the window.
+    expect(closeTab).not.toHaveBeenCalled();
+
+    list.mockResolvedValue(browserTabPageFixture([first, second]));
+    await act(() => client.refetchQueries({ queryKey: browserKeys.tabs(scope) }));
+    await waitFor(() => expect(pages()).toEqual(["brw_1", "brw_2"]));
+    // The window shows a new route at once, before the daemon answers.
+    harness.navigate.mockImplementationOnce((_windowId: string, route: { pathname: string }) => {
+      harness.pathname = route.pathname;
+    });
+    await act(async () => answer.resolve(false));
+    expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), first);
+    expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+      "browser",
+      { pathname: "/browser/brw_2", search: home },
+      "replace"
+    );
+  });
+
+  it("closes the last page and shows Start when its window cannot close", async () => {
+    const { closeTab, current } = await openPages([first]);
+    harness.close.mockResolvedValue(false);
+    await act(async () => current().onClose?.());
+    expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), first);
+    expect(harness.navigate).toHaveBeenLastCalledWith(
+      "browser",
+      { pathname: "/browser", search: home },
+      "replace"
+    );
   });
 
   it("closes a linked page that the list of its Browser does not name yet", async () => {
@@ -995,6 +1138,325 @@ describe("Closing Browser pages (UT-026)", () => {
       )
     );
     expect(harness.close).not.toHaveBeenCalled();
+  });
+
+  describe("with a pop-up of its middle page", () => {
+    const paths = () => harness.navigate.mock.calls.map(([, route]) => route.pathname);
+    const refused = () =>
+      new BrowserApiError(
+        "Tab closed.",
+        404,
+        "browser_tab_not_found",
+        undefined,
+        "navigation_blocked"
+      );
+    async function followPopup({ direct = false } = {}) {
+      const third: BrowserTab = { ...page, tab_id: "brw_3", life, position: 3 };
+      const popup: BrowserTab = { ...page, tab_id: "brw_9", life, position: 2.5 };
+      const view = await openPages([first, second, third]);
+      const readList = async (...tabs: BrowserTab[]) => {
+        view.list.mockResolvedValue(browserTabPageFixture(tabs));
+        await act(() => view.client.refetchQueries({ queryKey: browserKeys.tabs(scope) }));
+        await waitFor(() => expect(view.pages()).toEqual(tabs.map(tab => tab.tab_id)));
+      };
+      const readPage = () =>
+        act(async () => {
+          await view.client.prefetchQuery(browserQueries.tab(scope, popup.tab_id));
+          // The query tells its views in a later timer, so an earlier check proves nothing.
+          await new Promise(resolve => setTimeout(resolve));
+        });
+      view.present({ shown: true, pathname: "/browser/brw_2" });
+      if (!direct) {
+        act(() => view.current().onOpenPopup?.(popup.tab_id, second.tab_id));
+        expect(paths()).toEqual(["/browser/brw_9"]);
+        harness.navigate.mockClear();
+      }
+      view.present({ shown: true, pathname: "/browser/brw_9" });
+      return { ...view, third, popup, readList, readPage };
+    }
+
+    it("returns to the opener when the daemon blocks the pop-up before a list names it", async () => {
+      const { third, readList, readPage } = await followPopup();
+      const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...second, tab_id: "brw_9" });
+      // This list can be older than the pop-up, so it does not prove a close.
+      await readList(first, second, third);
+      await readPage();
+      expect(paths()).toEqual([]);
+      get.mockRejectedValue(refused());
+      await readPage();
+      expect(paths()).toEqual(["/browser/brw_2"]);
+    });
+
+    it.each([
+      { opener: "is open", open: ["brw_1", "brw_2", "brw_3"], next: "/browser/brw_2" },
+      { opener: "closed too", open: ["brw_1", "brw_3"], next: "/browser/brw_3" },
+    ])("follows a listed pop-up that closes itself when its opener $opener", async view => {
+      const { third, popup, readList } = await followPopup();
+      await readList(first, second, popup, third);
+      await readList(...[first, second, third].filter(tab => view.open.includes(tab.tab_id)));
+      expect(paths()).toEqual([view.next]);
+    });
+
+    it("returns to the opener when the operator closes the pop-up", async () => {
+      const { third, popup, readList, closeTab, current } = await followPopup();
+      await readList(first, second, popup, third);
+      await act(async () => current().onClose?.());
+      expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), popup);
+      // The route of this test does not follow, so the shorter list can select the page again.
+      expect(new Set(paths())).toEqual(new Set(["/browser/brw_2"]));
+    });
+
+    it("shows the neighbor when the window showed another page after the opener", async () => {
+      const { third, popup, readList, present } = await followPopup();
+      await readList(first, second, popup, third);
+      present({ shown: true, pathname: "/browser/brw_1" });
+      present({ shown: true, pathname: "/browser/brw_9" });
+      await readList(first, second, third);
+      expect(paths()).toEqual(["/browser/brw_3"]);
+    });
+
+    it("returns to the opener when the desktop app selected the pop-up first", async () => {
+      // A window that shows a page has the project in its route, as the selection writes it.
+      harness.filters = { workspace: scope.workspaceId };
+      const { third, popup, readList, present, current } = await followPopup({ direct: true });
+      present({ shown: true, pathname: "/browser/brw_2" });
+      act(() =>
+        browserWindowsStore.trigger.pageRevealed({
+          windowId: "browser",
+          tabId: popup.tab_id,
+          pathname: "/browser/brw_2",
+          openerId: second.tab_id,
+        })
+      );
+      expect(current().activeTabId).toBe(popup.tab_id);
+      await readList(first, second, popup, third);
+      await readList(first, second, third);
+      // The route names the opener still, so the window returns without a new route.
+      await waitFor(() => expect(current().activeTabId).toBe(second.tab_id));
+      expect(paths()).toEqual([]);
+    });
+
+    it("keeps a direct link to a blocked pop-up", async () => {
+      const { readPage } = await followPopup({ direct: true });
+      vi.spyOn(browserApi, "get").mockRejectedValue(refused());
+      await readPage();
+      expect(paths()).toEqual([]);
+    });
+  });
+
+  it.each([
+    { name: "keeps a link to a page", closed: "brw_2", fresh: false, next: [] },
+    { name: "keeps a link to a page of a fresh list", closed: "brw_2", fresh: true, next: [] },
+    { name: "leaves its own page", closed: "brw_1", fresh: false, next: ["/browser/brw_2"] },
+  ])("$name that closed while the window was hidden", async ({ closed, fresh, next }) => {
+    const { client, list, pages, present } = await openPages([first, second], { fresh });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    present({ shown: false });
+    const open = [first, second].filter(tab => tab.tab_id !== closed);
+    list.mockResolvedValue(browserTabPageFixture(open));
+    present({ shown: true, pathname: "/browser/" + closed });
+    await waitFor(() => expect(pages()).toEqual(open.map(tab => tab.tab_id)));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(harness.navigate.mock.calls.map(([, route]) => route.pathname)).toEqual(next);
+  });
+
+  it.each([
+    { name: "that mounted", returns: false, shown: "brw_1", next: "brw_2" },
+    { name: "that returned with another page", returns: true, shown: "brw_2", next: "brw_1" },
+  ])("shows the next page in a window $name on a fresh list", async ({ returns, shown, next }) => {
+    const { client, list, present } = await openPages([first, second], { fresh: true });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    if (returns) {
+      present({ shown: false });
+      present({ shown: true, pathname: "/browser/" + shown });
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+    }
+    expect(harness.navigate).not.toHaveBeenCalled();
+    list.mockResolvedValue(
+      browserTabPageFixture([first, second].filter(tab => tab.tab_id === next))
+    );
+    await act(() => client.refetchQueries({ queryKey: browserKeys.tabs(scope) }));
+    await waitFor(() =>
+      expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+        "browser",
+        { pathname: "/browser/" + next, search: home },
+        "replace"
+      )
+    );
+  });
+});
+
+describe("Keys of a Browser window (UT-023)", () => {
+  const registry = (bindings: Record<string, string[]>, unavailable: string[] = []) =>
+    paletteRegistryFixture(
+      Object.entries(bindings).map(([id, chords]) =>
+        resolvedPaletteCommand({
+          id,
+          title: id,
+          bindings: chords,
+          available: !unavailable.includes(id),
+        })
+      )
+    );
+  // Other tests close pages of a lower life, and a client remembers them.
+  const live: BrowserTab = { ...page, life: 5000 };
+  const key = (code: string, init: KeyboardEventInit = { metaKey: true }) =>
+    new KeyboardEvent("keydown", { key: code.slice(-1).toLowerCase(), code, ...init });
+
+  it("reads each chord from the keymap of the moment", () => {
+    let keymap = registry(
+      {
+        "window.close": ["meta+KeyW"],
+        "desktop.create": ["meta+shift+KeyN"],
+        "window.tab.jump.1": ["meta+Digit1"],
+        "window.nav.back": ["meta+BracketLeft"],
+        "palette.open": ["meta+KeyK"],
+        "sidebar.toggle": ["meta+KeyB"],
+        "layout.undo": ["meta+KeyZ"],
+        "session.new": ["meta+KeyN"],
+      },
+      ["session.new"]
+    );
+    const { result, rerender } = renderHook(
+      () => useBrowserWindowKeys({ active: true, onStep: vi.fn() }),
+      {
+        wrapper: ({ children }) => (
+          <CmdPaletteRegistryProvider registry={keymap}>{children}</CmdPaletteRegistryProvider>
+        ),
+      }
+    );
+    const kind = (event: KeyboardEvent) => result.current(event)?.kind;
+    expect(kind(key("KeyW"))).toBe("reserved");
+    expect(kind(key("KeyN", { metaKey: true, shiftKey: true }))).toBe("reserved");
+    expect(kind(key("Digit1"))).toBe("reserved");
+    expect(kind(key("BracketLeft"))).toBe("back");
+    expect(kind(key("KeyK"))).toBe("page-first");
+    expect(kind(key("KeyB"))).toBe("page-first");
+    // Undo belongs to the page, and so does a chord whose command cannot run.
+    expect(kind(key("KeyZ"))).toBeUndefined();
+    expect(kind(key("KeyN"))).toBeUndefined();
+
+    const run = vi.fn();
+    onTestFinished(subscribePaletteCommands(run));
+    result.current(key("KeyK"))?.run();
+    expect(run).toHaveBeenCalledExactlyOnceWith("palette.open");
+
+    keymap = registry({ "window.close": ["meta+KeyK"], "palette.open": ["meta+KeyJ"] });
+    rerender();
+    expect(kind(key("KeyK"))).toBe("reserved");
+    expect(kind(key("KeyJ"))).toBe("page-first");
+    expect(kind(key("KeyW"))).toBeUndefined();
+  });
+
+  it("gives the desktop app the keys that a page does not get, or gets first", () => {
+    const setKeymap = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("compozyDesktop", { browser: { on: () => () => {}, setKeymap } });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    let keymap = registry({
+      "window.close": ["meta+KeyW"],
+      "palette.open": ["meta+KeyK"],
+      "layout.undo": ["meta+KeyZ"],
+    });
+    const { rerender } = renderHook(() => useBrowserWindowKeys({ active: true, onStep: vi.fn() }), {
+      wrapper: ({ children }) => (
+        <CmdPaletteRegistryProvider registry={keymap}>{children}</CmdPaletteRegistryProvider>
+      ),
+    });
+    const meta = { alt: false, control: false, meta: true, shift: false };
+    const sent = () => setKeymap.mock.lastCall?.[0];
+    expect(sent()).toEqual(
+      expect.arrayContaining([
+        { ...meta, code: "KeyW", page: false },
+        { ...meta, code: "KeyK", page: true },
+        { ...meta, code: "ArrowRight", alt: true, page: false },
+        { ...meta, key: "l", page: false },
+        { ...meta, key: "+", shift: true, page: false },
+      ])
+    );
+    // An editing key belongs to the page.
+    expect(sent()).not.toContainEqual(expect.objectContaining({ code: "KeyZ" }));
+    rerender();
+    expect(setKeymap).toHaveBeenCalledOnce();
+
+    keymap = registry({ "window.close": ["meta+KeyK"] });
+    rerender();
+    expect(sent()).toContainEqual({ ...meta, code: "KeyK", page: false });
+    expect(sent()).not.toContainEqual(expect.objectContaining({ code: "KeyW" }));
+  });
+
+  it("shows the next and the previous page with ⌥⌘ and an arrow, around the ends", async () => {
+    const pages = ["brw_1", "brw_2", "brw_3"].map((tab_id, position) => ({
+      ...live,
+      tab_id,
+      position,
+    }));
+    await openPages(pages);
+    const arrow = (code: string) =>
+      fireEvent.keyDown(document.body, { key: code, code, metaKey: true, altKey: true });
+    const shown = () => harness.navigate.mock.lastCall?.[1].pathname;
+    expect(arrow("ArrowRight")).toBe(false);
+    expect(shown()).toBe("/browser/brw_2");
+    arrow("ArrowLeft");
+    expect(shown()).toBe("/browser/brw_3");
+  });
+
+  it("steps from the Start of All projects to a page in the Browser of its project", async () => {
+    harness.allProjects = true;
+    vi.mocked(browserApi.list).mockResolvedValue(
+      browserTabPageFixture([
+        { ...live, workspace_id: "ws_b" },
+        { ...live, tab_id: "brw_2", position: 1, workspace_id: "@user" },
+      ])
+    );
+    mount("/browser");
+    const step = (code: string) =>
+      fireEvent.keyDown(document.body, { key: code, code, metaKey: true, altKey: true });
+    await waitFor(() => {
+      step("ArrowRight");
+      expect(harness.open).toHaveBeenLastCalledWith({
+        app: "browser",
+        route: { pathname: "/browser/brw_1", search: { workspace: "ws_b", computer: "remote-a" } },
+      });
+    });
+    step("ArrowLeft");
+    expect(harness.open).toHaveBeenLastCalledWith({
+      app: "browser",
+      route: { pathname: "/browser/brw_2", search: { workspace: "@user", computer: "remote-a" } },
+    });
+    expect(harness.navigate).not.toHaveBeenCalled();
+  });
+
+  it("keeps ⌘R away from CompozyOS on Start and only in the focused window", () => {
+    mount("/browser");
+    const reload = () =>
+      fireEvent.keyDown(document.body, { key: "r", code: "KeyR", metaKey: true });
+    expect(reload()).toBe(false);
+    cleanup();
+    harness.focusedId = "local";
+    mount("/browser");
+    expect(reload()).toBe(true);
+  });
+
+  it("opens a new page as Start of the same Browser and asks for its address", async () => {
+    await openPages([live]);
+    expect(browserWindowCommands("browser")?.newPage()).toBe(true);
+    expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+      "browser",
+      { pathname: "/browser", search: home },
+      "replace"
+    );
+    expect(harness.open).not.toHaveBeenCalled();
+  });
+
+  it("returns the focus to the address when Start is already on screen", async () => {
+    harness.renderTab = true;
+    mount("/browser");
+    const address = await screen.findByRole("combobox", { name: "Address" });
+    act(() => address.blur());
+    act(() => void browserWindowCommands("browser")?.newPage());
+    expect(address).toHaveFocus();
   });
 });
 

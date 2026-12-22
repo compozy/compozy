@@ -6,7 +6,7 @@ persona: Iris
 journey: J-integrated-browser
 expected: The viewer can watch without input and an authorized operator can reconnect without affecting local viewers.
 entry_points: Remote Computers; hosted Browser window
-qa_status: skipped
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -40,7 +40,9 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 20. Check that the viewer receives a fresh frame at the previous settings on the same connection.
 21. Click a field. Type a short word. Check that the word appears without a reconnect.
 22. Disconnect the operator. Let an agent take control and focus a text field. Reconnect the operator.
-23. Move the pointer, scroll, click and type. Confirm the page receives no operator input and the agent retains control.
+23. In the remote viewer with `browsers:operate`, move the pointer. Scroll with the wheel. Click the field. Type a letter.
+    Verify that the page scrolls but receives no pointer movement, click or keystroke.
+    Verify that the agent retains control until you select **Take control**.
 24. Select **Take control**. Type into the field. Check that only the new text appears.
 25. Open an HTTP authentication prompt. Delay the operator's answer until the fixture replaces the prompt.
 26. Release the delayed answer. Check that only the operator receives one error. The replacement prompt must remain open.

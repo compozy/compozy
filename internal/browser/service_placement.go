@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
@@ -193,11 +194,135 @@ func (m *Manager) placeLocked(t *liveTab, home string) {
 	t.info.HomeSessionID = home
 }
 
+// A reservation at the group's end keeps its place until the page can open.
+// Serialize the final insertion with PATCH, then recheck any concurrent home change.
+// The caller holds Manager.mu on entry and on return.
+func (m *Manager) orderPendingLocked(ctx context.Context, t *liveTab) (bool, error) {
+	version := t.homeVersion
+	if !m.placements.TryLock() {
+		// A session update can stop the opener and wait for its workers.
+		m.mu.Unlock()
+		err := m.placements.LockContext(ctx)
+		m.mu.Lock()
+		if err != nil {
+			return false, err
+		}
+	}
+	defer m.placements.Unlock()
+	stale := make(map[TabLife]bool)
+	for version == t.homeVersion && m.pending[t.pageKey()] == t {
+		t.mu.Lock()
+		v := t.info
+		t.mu.Unlock()
+		if v.OpenerTabID == "" {
+			// Most direct opens still own the last position. Avoid sorting their peers.
+			layout := m.layoutLocked(actorScope(t.owner), t.id)
+			if layout.last[groupID{v.HomeSessionID, v.Group.Key}] < v.Position {
+				return true, nil
+			}
+		}
+		peers := m.groupPeersLocked(t.owner, &v)
+		peers = slices.DeleteFunc(peers, func(p *TabSnapshot) bool {
+			return stale[TabLife{TabID: p.TabID, Life: p.Life}]
+		})
+		changes := pendingInsertion(&v, peers)
+		if len(changes) == 0 {
+			return true, nil
+		}
+		m.mu.Unlock()
+		lost, err := m.writePlacements(ctx, t.owner, changes)
+		m.mu.Lock()
+		if lost.TabID != "" && lost.TabID != t.id {
+			// The close can commit before the sleeping tab leaves the index.
+			// Exclude only that life, even if a retry still sees it in memory.
+			stale[lost] = true
+			continue
+		}
+		if errors.Is(err, workspacedb.ErrBrowserRevision) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		m.applyPlacementsLocked(t.owner, changes)
+		return version == t.homeVersion && m.pending[t.pageKey()] == t, nil
+	}
+	return false, nil
+}
+
+func pendingInsertion(v *TabSnapshot, peers []*TabSnapshot) []tabUpdate {
+	target := tabUpdate{view: v}
+	i := slices.IndexFunc(peers, func(p *TabSnapshot) bool { return p.TabID == v.OpenerTabID })
+	if i < 0 {
+		// A sibling insertion can occupy an ordinary open's reserved position.
+		if !slices.ContainsFunc(peers, func(p *TabSnapshot) bool { return p.Position == v.Position }) {
+			return nil
+		}
+		v.Position = peers[len(peers)-1].Position + 1
+		return []tabUpdate{target}
+	}
+	index := i + 1
+	if peers[i].Pinned {
+		index = 0
+	}
+	// Pinned tabs have their own strip. Keep adjacent children in open order.
+	for j := index; j < len(peers); j++ {
+		if peers[j].Pinned {
+			continue
+		}
+		if peers[j].OpenerTabID != v.OpenerTabID {
+			break
+		}
+		index = j + 1
+	}
+	if index == len(peers) && v.Position == peers[index-1].Position+1 {
+		return nil
+	}
+	return insertTab(target, peers, index)
+}
+
 func (m *Manager) reopenPlacementLocked(a Actor, row workspacedb.BrowserTab) workspacedb.BrowserTab {
 	b := m.layoutLocked(actorScope(a), row.ID)
 	k := groupID{row.HomeSessionID.String, rowCreator(row)}
 	row.Group = storedGroup(k.home, b.choose(k))
 	return row
+}
+
+// Keep the saved position. Move only the occupied positions up to the next gap.
+func (m *Manager) reopenPeersLocked(a Actor, target *TabSnapshot) []tabUpdate {
+	changes := []tabUpdate{{view: target}}
+	last := target.Position
+	for _, peer := range m.groupPeersLocked(a, target) {
+		if peer.Position < target.Position {
+			continue
+		}
+		if peer.Position > last {
+			break
+		}
+		last++
+		peer.Position = last
+		changes = append(changes, tabUpdate{view: peer})
+	}
+	return changes
+}
+
+// Use the revisions from the same read that selected the closed tab.
+// Private peers move only in memory after the transaction commits.
+func (c closedCatalog) peerRows(peers []tabUpdate) ([]workspacedb.BrowserTab, error) {
+	var rows []workspacedb.BrowserTab
+	for _, change := range peers {
+		peer := change.view
+		if peer.BrowserProfile == profileIncognito {
+			continue
+		}
+		row := c.open[peer.TabID]
+		if row == nil || row.Life != peer.Life || row.HomeSessionID.String != peer.HomeSessionID {
+			return nil, missingTab()
+		}
+		row.Position = peer.Position
+		rows = append(rows, *row)
+	}
+	return rows, nil
 }
 
 func (m *Manager) popupRequest(opener *liveTab, a Actor, r OpenRequest) (Actor, OpenRequest) {
@@ -222,17 +347,27 @@ func (m *Manager) popupRequest(opener *liveTab, a Actor, r OpenRequest) (Actor, 
 }
 
 func (m *Manager) openFromOpener(ctx context.Context, a Actor, opener *liveTab, r OpenRequest) (TabSnapshot, error) {
+	return m.openFromOpenerWithID(ctx, a, opener, newTabID(), r, nil)
+}
+
+func (m *Manager) openFromOpenerWithID(
+	ctx context.Context, a Actor, opener *liveTab, id string, r OpenRequest, expected *TabSnapshot,
+) (TabSnapshot, error) {
 	if a.Kind != "" && !opener.same(a) {
 		return TabSnapshot{}, denied()
 	}
 	m.mu.Lock()
-	current := m.tabs[opener.id] == opener && opener.ready
-	m.mu.Unlock()
-	if !current {
+	if m.tabs[opener.id] != opener || !opener.ready || opener.closing {
+		m.mu.Unlock()
 		return TabSnapshot{}, missingTab()
 	}
 	a, r = m.popupRequest(opener, a, r)
-	return m.Open(ctx, a, r)
+	life := opener.info.Life
+	m.mu.Unlock()
+	if expected != nil && (expected.HomeSessionID != r.placement.home || expected.Life != life) {
+		return TabSnapshot{}, missingTab()
+	}
+	return m.open(ctx, a, id, r, false)
 }
 
 func (m *Manager) resolveHome(ctx context.Context, s SessionScope, anchor string) (SessionFact, error) {

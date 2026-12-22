@@ -194,24 +194,42 @@ func (d browserSessionDirectory) CreatorLabels(
 // Session mutations publish while holding lineage locks. The Browser worker reads after publication.
 type browserSessionChanges struct {
 	mu      sync.Mutex
-	pending map[browser.SessionScope]string
+	pending map[browser.SessionScope]browserSessionBatch
 	fence   func(browser.SessionScope)
 	wake    chan struct{}
 }
 
+type browserSessionBatch struct {
+	lifecycleID string
+	renamed     map[string]bool
+}
+
 func (q *browserSessionChanges) enqueue(scope browser.SessionScope, id string) {
+	q.enqueueChange(scope, id, false)
+}
+
+func (q *browserSessionChanges) enqueueChange(scope browser.SessionScope, id string, rename bool) {
 	if id == "" || scope.ProfileID == "" || q.wake == nil {
 		return
 	}
-	if q.fence != nil {
+	if !rename && q.fence != nil {
 		q.fence(scope)
 	}
 	q.mu.Lock()
 	first := q.pending == nil
 	if first {
-		q.pending = make(map[browser.SessionScope]string)
+		q.pending = make(map[browser.SessionScope]browserSessionBatch)
 	}
-	q.pending[scope] = id
+	batch := q.pending[scope]
+	if rename {
+		if batch.renamed == nil {
+			batch.renamed = make(map[string]bool)
+		}
+		batch.renamed[id] = true
+	} else {
+		batch.lifecycleID = id
+	}
+	q.pending[scope] = batch
 	q.mu.Unlock()
 	if !first {
 		return
@@ -224,11 +242,15 @@ func (q *browserSessionChanges) enqueue(scope browser.SessionScope, id string) {
 
 func (q *browserSessionChanges) observe(event session.CatalogEvent) {
 	if event.Kind != session.CatalogEventDeleted &&
-		(event.Kind != session.CatalogEventUpserted || event.ActivityOnly ||
-			event.NameChanged || event.ExecutionLocationChanged) {
+		(event.Kind != session.CatalogEventUpserted || event.ActivityOnly || event.ExecutionLocationChanged) {
 		return
 	}
-	q.enqueue(browserSessionScope(event.ProfileID, event.WorkspaceID), cmp.Or(event.SideSessionID, event.SessionID))
+	scope := browserSessionScope(event.ProfileID, event.WorkspaceID)
+	q.enqueueChange(
+		scope,
+		cmp.Or(event.SideSessionID, event.SessionID),
+		event.Kind == session.CatalogEventUpserted && event.NameChanged,
+	)
 }
 
 func (q *browserSessionChanges) drain(ctx context.Context, manager browser.SessionEvents) error {
@@ -237,12 +259,15 @@ func (q *browserSessionChanges) drain(ctx context.Context, manager browser.Sessi
 	q.pending = nil
 	q.mu.Unlock()
 	var result error
-	for scope, id := range batch {
+	for scope, changes := range batch {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(result, err)
 		}
-		if err := manager.SessionChanged(ctx, scope, id); err != nil {
-			result = errors.Join(result, fmt.Errorf("browser: reconcile session %q: %w", id, err))
+		// A lineage refresh already publishes all listed tabs in this scope.
+		if changes.lifecycleID == "" {
+			manager.SessionNamesChanged(ctx, scope, changes.renamed)
+		} else if err := manager.SessionChanged(ctx, scope, changes.lifecycleID); err != nil {
+			result = errors.Join(result, fmt.Errorf("browser: reconcile session %q: %w", changes.lifecycleID, err))
 		}
 	}
 	return result

@@ -3,9 +3,14 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 const targetAttached = "Target.attachedToTarget"
@@ -14,6 +19,7 @@ type pageEvent struct {
 	SessionID, RequestID, FrameID, Type, Message, DefaultPrompt, ErrorText, URL string
 	Mode, ResourceType, RedirectedRequestID                                     string
 	BackendNodeID                                                               int64
+	WaitingForDebugger                                                          bool
 	TargetInfo                                                                  struct {
 		Type, TargetID, OpenerID, URL string
 		CanAccessOpener               bool
@@ -59,6 +65,13 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 				return
 			case e, ok := <-events:
 				if !ok {
+					if life.Err() == nil {
+						reason := "driver event stream closed"
+						if _, popup := t.driver.(*popupPage); popup {
+							reason = "popup event queue overflow"
+						}
+						slog.WarnContext(life, "The browser event stream stopped.", fieldTabID, t.id, "error", reason)
+					}
 					t.failEventWorker(life)
 					return
 				}
@@ -68,6 +81,10 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 				t.control.Refs().HandleEvent(e)
 				t.loginEvent(e)
 				if err := t.handle(life, cfg, e); err != nil {
+					if life.Err() == nil {
+						slog.WarnContext(life, "Cannot process the browser event.", fieldTabID, t.id,
+							"method", e.Method, "error", pageFailure(err))
+					}
 					t.failEventWorker(life)
 					return
 				}
@@ -102,10 +119,8 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 
 func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) error {
 	switch e.Method {
-	case "Page.windowOpen":
-		if e.SessionID == "" && t.snapshot().Runtime == RuntimeHeadless {
-			t.expectPopup(e.Params)
-		}
+	case "Page.windowOpen", "Page.frameRequestedNavigation":
+		t.handleWindowRequest(e)
 		return nil
 	case contextCreated, contextDestroyed, contextsCleared, pageBindingCalled:
 		t.pageEvent(e)
@@ -120,6 +135,7 @@ func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) er
 		isMain := e.SessionID == "" && frame.FrameID != "" && frame.FrameID == t.media.mainFrameID
 		t.mu.Unlock()
 		if !isMain {
+			t.control.invalidateFrameInput(e, pageEvent{FrameID: frame.FrameID})
 			return nil
 		}
 	}
@@ -179,6 +195,10 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 		if p.TargetInfo.Type == targetIFrame {
 			t.mu.Lock()
 			t.frames[p.SessionID] = p.TargetInfo.TargetID
+			if t.frameParents == nil {
+				t.frameParents = make(map[string]string)
+			}
+			t.frameParents[p.SessionID] = sid
 			t.mu.Unlock()
 		}
 		return t.guard(ctx, p.SessionID, p.TargetInfo.Type)
@@ -220,7 +240,7 @@ func (t *liveTab) continueRequest(ctx context.Context, cfg *ServiceConfig, sid s
 	}
 	err := t.driver.Call(ctx, sid, 0, method, args, nil)
 	if method == cdpFailRequest && req.TopLevel && sid == "" && t.snapshot().OpenerTabID != "" {
-		t.retirePopup(CloseBlocked)
+		t.retirePopupAt(CloseBlocked, req.URL)
 	}
 	return err
 }
@@ -295,17 +315,21 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	key := sid + "/" + p.RequestID
 	t.mu.Lock()
 	switch e.Method {
-	case frameLoading, frameStopped, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
+	case frameLoading, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		defer t.notifyNavigation()
-	case cdpNetworkLoadingFailed:
-		if key == t.nav.documentRequest {
-			defer t.notifyNavigation()
+	case frameStopped, cdpNetworkLoadingFailed:
+		if e.Method == cdpNetworkLoadingFailed && key != t.nav.documentRequest {
+			break
 		}
+		defer t.notifyNavigation()
+		// Chromium can abort a document request when it becomes a download.
+		t.info.Loading = false
 	}
 	defer t.mu.Unlock()
 	switch e.Method {
 	case cdpTargetDetachedFromTarget:
 		delete(t.frames, p.SessionID)
+		delete(t.frameParents, p.SessionID)
 		for id := range t.requests {
 			if strings.HasPrefix(id, p.SessionID+"/") {
 				delete(t.requests, id)
@@ -315,7 +339,6 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	case frameLoading:
 		t.startFrameLocked()
 	case frameStopped:
-		t.info.Loading = false
 		t.queueMetadata()
 	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		t.trackNavigationLocked(e, p)
@@ -344,6 +367,26 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 		return t.logs.Append(entry)
 	}
 	return nil
+}
+
+// Page errors can include URLs and script output. Log only known codes,
+// transport errors and command names, even for wrapped errors.
+func pageFailure(err error) string {
+	if cmd, ok := errors.AsType[*cdp.CommandError](err); ok {
+		return cmd.Error()
+	}
+	for _, known := range []error{
+		cdp.ErrDisconnected, cdp.ErrEventOverflow, cdp.ErrFrameTooLarge,
+		context.Canceled, context.DeadlineExceeded, os.ErrClosed,
+	} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	if e, ok := errors.AsType[*Error](driverError(err)); ok {
+		return string(e.Code)
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 // The manager owns cleanup because stopping the driver joins this worker.

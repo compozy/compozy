@@ -1,16 +1,18 @@
 import { getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { useBrowserPageEvents } from "./use-browser-page-events";
 import { useBrowserTabStream } from "./use-browser-tab-stream";
 import { useDisplayScale, type BrowserDisplay } from "./use-display-scale";
 import { browserCanvasSize, browserCursor, installBrowserInput } from "../lib/browser-input";
+import { BrowserPageFirstKeys, BrowserShellContext } from "../lib/browser-shell-keys";
 import { browserKeys } from "../lib/query-keys";
+import { browserEventError } from "../lib/browser-stream-error";
 import {
-  browserStreamError,
+  PAGE_RESIZED,
   type BrowserFrameViewport,
   type BrowserWireEvent,
   type BrowserPoint,
@@ -71,6 +73,21 @@ export function acceptsStreamInput(
   );
 }
 
+/** The tab after a control event. A viewer that drives keeps its keys and its held button. */
+function controlledTab(
+  tab: BrowserTab,
+  event: Extract<BrowserWireEvent, { type: "control" }>
+): BrowserTab {
+  const { owner, draining, devtools, epoch, annotating, login_req_id, driving } = event;
+  if (epoch < tab.control.epoch) return tab;
+  const control = { owner, epoch, draining, devtools, annotating, login_req_id };
+  // Without the field, only the next snapshot of the tab tells whether this viewer drives.
+  if (driving === undefined || !tab.viewer) return { ...tab, control };
+  const available = !draining && !devtools && !annotating;
+  const canDrive = driving || owner === "unclaimed" ? available : tab.viewer.can_drive;
+  return { ...tab, control, viewer: { ...tab.viewer, driving, can_drive: canDrive } };
+}
+
 export function useHeadlessBrowserSurface({
   scope,
   tab,
@@ -112,17 +129,32 @@ export function useHeadlessBrowserSurface({
     redacted,
     onPopup,
   });
+  const [pageFirst] = useState(() => new BrowserPageFirstKeys());
+  useEffect(() => () => pageFirst.clear(), [pageFirst, tabId]);
+  const { match } = useContext(BrowserShellContext);
+  const matchKey = useEffectEvent((event: KeyboardEvent) => match(event));
   function onEvent(event: BrowserWireEvent) {
     switch (event.type) {
       case "control": {
-        const { owner, draining, devtools, epoch, annotating, login_req_id } = event;
-        if (typeof owner === "string")
-          client.setQueryData<BrowserTab>(queryKey, old =>
-            old && epoch >= old.control.epoch
-              ? { ...old, control: { owner, epoch, draining, devtools, annotating, login_req_id } }
-              : old
-          );
-        if (!owner?.startsWith("agent:")) setCursor(undefined);
+        const { owner } = event;
+        if (typeof owner === "string") {
+          const old = client.getQueryData<BrowserTab>(queryKey);
+          const next = old && controlledTab(old, event);
+          client.setQueryData(queryKey, next);
+          const changed =
+            next?.control.epoch !== old?.control.epoch ||
+            next?.viewer?.driving !== old?.viewer?.driving;
+          // A snapshot in progress can be older than this change, so it starts again.
+          if (
+            event.driving !== undefined &&
+            changed &&
+            client.isFetching({ queryKey, exact: true })
+          )
+            refresh();
+        }
+        if (event.features) pageFirst.setFeatures(event.features);
+        if (owner?.startsWith("agent:")) pageFirst.clear();
+        else setCursor(undefined);
         break;
       }
       case "viewport":
@@ -146,7 +178,13 @@ export function useHeadlessBrowserSurface({
         else if (typeof event.x === "number" && typeof event.y === "number")
           setCursor({ x: event.x, y: event.y });
         break;
+      case "key_report":
+        pageFirst.report(event.shortcut_id, event.used);
+        break;
       case "navigation":
+        pageFirst.clear();
+        refresh();
+        break;
       case "file_chooser":
       case "dialog":
       case "login_request":
@@ -164,7 +202,7 @@ export function useHeadlessBrowserSurface({
         onPageEvent(event);
         break;
       case "error":
-        toast.error(browserStreamError(event.message || event.code, locale));
+        toast.error(browserEventError(event, locale));
         // This client can show a zoom that the daemon refused.
         refresh();
         break;
@@ -173,13 +211,17 @@ export function useHeadlessBrowserSurface({
   const stream = useBrowserTabStream({
     scope,
     tabId,
+    life: tab.life,
     enabled: paused || !!display,
     readOnly,
     onEvent,
     onTabMissing: refresh,
+    onReconnect: refresh,
     display: display && { ...display, theme: resolvedTheme },
     paused,
     visible,
+    loading: tab.loading,
+    dialogOpen: Boolean(tab.pending_dialog),
     onFrame: async (jpeg, signal, next) => {
       const el = canvas.current;
       if (!el || redacted || signal.aborted) return;
@@ -200,24 +242,31 @@ export function useHeadlessBrowserSurface({
   });
   const viewport = painted?.viewport ?? tab.viewport;
   const paintSignal = painted?.signal;
-  const canInput =
-    !paused &&
-    acceptsStreamInput(tab, interactive, readOnly) &&
+  const operates = !paused && acceptsStreamInput(tab, interactive, readOnly);
+  // An open dialog stops the pictures, so its answer does not wait for one.
+  const canAnswer = operates && stream.state !== "elsewhere";
+  const canType =
+    operates &&
     stream.state === "live" &&
     !!paintSignal &&
-    !paintSignal.aborted;
+    (!paintSignal.aborted || paintSignal.reason === PAGE_RESIZED);
+  const canInput = canType && !paintSignal?.aborted;
   const { send } = stream;
   const { width, height, mode } = viewport;
   useEffect(() => {
     const el = canvas.current;
-    if (!el || !canInput || !keyboard.current || !paintSignal || paintSignal.aborted) return;
-    const dispose = installBrowserInput(el, { width, height, mode }, send, keyboard.current);
-    paintSignal.addEventListener("abort", dispose, { once: true });
+    if (!el || !canType || !keyboard.current || !paintSignal || paintSignal.aborted) return;
+    const dispose = installBrowserInput(el, { width, height, mode }, send, keyboard.current, {
+      match: event => matchKey(event),
+      pageFirst,
+    });
+    const pictureEnds = () => dispose({ keepKeyboard: paintSignal.reason === PAGE_RESIZED });
+    paintSignal.addEventListener("abort", pictureEnds, { once: true });
     return () => {
-      paintSignal.removeEventListener("abort", dispose);
-      if (!paintSignal.aborted) dispose();
+      paintSignal.removeEventListener("abort", pictureEnds);
+      dispose();
     };
-  }, [canInput, width, height, mode, send, paintSignal]);
+  }, [canType, width, height, mode, send, paintSignal, pageFirst]);
   return {
     stream,
     setSurface,
@@ -231,6 +280,7 @@ export function useHeadlessBrowserSurface({
     closePdf,
     redacted,
     canInput,
+    canAnswer,
     refresh,
     send,
     viewport,

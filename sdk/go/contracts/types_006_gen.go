@@ -11,6 +11,8 @@ type BrowserSaveScreenshotParams struct {
 
 type BrowserSaveScreenshotResult struct {
 	TabID          string `json:"tab_id"`
+	Title          string `json:"title,omitempty"`
+	URL            string `json:"url,omitempty"`
 	ArtifactID     string `json:"artifact_id"`
 	ArtifactURL    string `json:"artifact_url"`
 	ScreenshotPath string `json:"screenshot_path"`
@@ -54,6 +56,7 @@ type BrowserTabPage struct {
 }
 
 type BrowserTabSnapshot struct {
+	AttachCause         string        `json:"attach_cause,omitempty"`
 	HomeSessionID       string        `json:"home_session_id"`
 	Group               TabGroup      `json:"group"`
 	Position            int64         `json:"position"`

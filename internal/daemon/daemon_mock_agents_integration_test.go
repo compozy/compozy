@@ -650,6 +650,199 @@ func TestDaemonE2EMockAgentsRemainIsolated(t *testing.T) {
 	})
 }
 
+func TestDaemonBrowserPromptResults(t *testing.T) {
+	acpmock.RequireDriver(t)
+	for _, provider := range []string{"codex", "claude"} {
+		t.Run("Should stream the replay page and screenshot before the "+provider+" prompt ends", func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+			defer cancel()
+			const agent = "browser-reader"
+			artifact := "bart_Art123"
+			if provider == "codex" {
+				artifact = "bart_ABCDEFGHIJKLMNOPQRSTUV2345"
+			}
+			path := filepath.Join(t.TempDir(), "browser.json")
+			steps := browserPromptSteps(t, agent, provider, artifact)
+			steps = append(steps,
+				acpmock.Step{Kind: acpmock.StepKindAssistant, Text: "Pages captured."},
+				acpmock.Step{Kind: acpmock.StepKindDriverControl, DriverControl: &acpmock.DriverControlStep{
+					Action: acpmock.DriverControlBlockUntilCancel,
+				}},
+			)
+			writeSessionOriginFixture(t, path, acpmock.Fixture{
+				Version: acpmock.FixtureVersion,
+				Agents: []acpmock.AgentFixture{{
+					Name: agent, Provider: provider, Permissions: "approve-reads", Prompt: "Read pages.",
+					Turns: []acpmock.TurnFixture{
+						{
+							Name:  "read",
+							Match: acpmock.TurnMatch{TurnSource: "user", UserText: "read pages"},
+							Steps: steps,
+						},
+					},
+				}},
+			})
+			h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+				MockAgents: []e2etest.MockAgentSpec{{FixturePath: path, FixtureAgent: agent, AgentName: agent}},
+			})
+			active := createFixtureBackedSession(t, ctx, h, agent, "browser-steps")
+			stream, err := h.PromptSessionHTTPUntil(ctx, active.ID, "read pages", func(event e2etest.SSEEvent) bool {
+				return e2etest.RecordsContainTextDelta([]e2etest.SSEEvent{event}, "Pages captured.")
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			live := make(map[string]map[string]any)
+			for _, event := range stream {
+				if event.Event == "finish" {
+					t.Fatal("the turn ended before the live results")
+				}
+				if event.Event != acp.EventTypeToolResult {
+					continue
+				}
+				var frame struct {
+					ToolCallID string `json:"toolCallId"`
+					Output     struct {
+						Raw map[string]map[string]any `json:"raw"`
+					} `json:"output"`
+				}
+				if err := jsonv2.Unmarshal(event.Data, &frame); err != nil {
+					t.Fatal(err)
+				}
+				if len(frame.Output.Raw) != 1 {
+					t.Fatalf("unexpected live result for %q", frame.ToolCallID)
+				}
+				live[frame.ToolCallID] = frame.Output.Raw["raw_output"]
+			}
+			want := map[string]map[string]any{
+				"open": {
+					"tab_id": "brw_page", "title": "Page Bearer [REDACTED]", "url": "https://example.org/view",
+					"browser_profile": "incognito", "ephemeral": true,
+				},
+				"capture": {"tab_id": "brw_page", "artifact_id": artifact},
+			}
+			if !reflect.DeepEqual(live, want) {
+				t.Fatalf("unexpected live Browser fields: %v", live)
+			}
+			if err := h.StopSession(ctx, active.ID); err != nil {
+				t.Fatal(err)
+			}
+			page, err := h.SessionTranscript(ctx, active.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range page.Entries {
+				for _, part := range entry.Message.Parts {
+					fields, ok := live[part.ToolCallID]
+					if !ok {
+						continue
+					}
+					replay := browserReplayPage(t, part.Output, provider, part.ToolCallID)
+					for key, value := range fields {
+						if replay[key] != value {
+							t.Errorf("live %s.%s differs from replay", part.ToolCallID, key)
+						}
+					}
+					delete(live, part.ToolCallID)
+				}
+			}
+			if len(live) != 0 {
+				t.Fatal("missing Browser results in replay")
+			}
+		})
+	}
+}
+
+// Match the provider envelopes in internal/transcript/testdata/session-prompt.
+func browserPromptSteps(t *testing.T, agent, provider, artifact string) []acpmock.Step {
+	t.Helper()
+	var steps []acpmock.Step
+	for _, call := range []struct {
+		id, tool      string
+		input, output map[string]any
+	}{
+		{"open", "compozy__browser_open", map[string]any{"url": "https://example.org"}, map[string]any{
+			"tab_id": "brw_page", "title": "Page Bearer examplecredential", "url": "https://example.org/view",
+			"browser_profile": "incognito", "ephemeral": true, "owner": "hidden",
+		}},
+		{"capture", "compozy__browser_save_screenshot", map[string]any{"tab_id": "brw_page"}, map[string]any{
+			"tab_id": "brw_page", "artifact_id": artifact, "screenshot_path": "hidden",
+		}},
+	} {
+		start := acpmock.Step{Kind: acpmock.StepKindToolCall, ToolCallID: call.id}
+		text := string(mustMarshalJSON(t, call.output))
+		blocks := []map[string]string{{"type": "text", "text": "Done."}, {"type": "text", "text": text}}
+		update := map[string]any{"sessionUpdate": "tool_call_update", "status": "completed", "toolCallId": call.id}
+		if provider == "codex" {
+			start.Title = "mcp.compozy-hosted-tools." + call.tool
+			start.ToolKind = "execute"
+			start.RawInput = mustMarshalJSON(t, map[string]any{
+				"server": "compozy-hosted-tools", "tool": call.tool, "arguments": call.input,
+			})
+			update["rawOutput"] = map[string]any{
+				"error": nil, "result": map[string]any{"content": blocks, "structuredContent": call.output},
+			}
+		} else {
+			start.Title = "mcp__compozy-hosted-tools__" + call.tool
+			start.RawInput = mustMarshalJSON(t, call.input)
+			update["_meta"] = map[string]any{"claudeCode": map[string]string{"toolName": start.Title}}
+			update["rawOutput"] = text
+			if call.id == "capture" {
+				update["rawOutput"] = blocks
+			}
+		}
+		frame := mustMarshalJSON(t, map[string]any{
+			"jsonrpc": "2.0", "method": "session/update",
+			"params": map[string]any{"sessionId": agent + "-session-1", "update": update},
+		})
+		steps = append(steps, start, acpmock.Step{
+			Kind: acpmock.StepKindDriverControl, DriverControl: &acpmock.DriverControlStep{
+				Action: acpmock.DriverControlWriteRawJSONRPC, RawJSONRPC: string(frame),
+			},
+		})
+	}
+	return steps
+}
+
+func browserReplayPage(t *testing.T, output []byte, provider, callID string) map[string]any {
+	t.Helper()
+	var replay struct {
+		Raw struct {
+			Output json.RawMessage `json:"raw_output"`
+		} `json:"raw"`
+	}
+	if err := jsonv2.Unmarshal(output, &replay); err != nil {
+		t.Fatal(err)
+	}
+	if provider == "codex" {
+		var envelope struct {
+			Result struct {
+				Structured map[string]any `json:"structuredContent"`
+			} `json:"result"`
+		}
+		if err := jsonv2.Unmarshal(replay.Raw.Output, &envelope); err != nil {
+			t.Fatal(err)
+		}
+		return envelope.Result.Structured
+	}
+	var text string
+	if callID == "capture" {
+		var blocks []map[string]string
+		if err := jsonv2.Unmarshal(replay.Raw.Output, &blocks); err != nil || len(blocks) != 2 {
+			t.Fatalf("expected both Claude text blocks: %v", err)
+		}
+		text = blocks[1]["text"]
+	} else if err := jsonv2.Unmarshal(replay.Raw.Output, &text); err != nil {
+		t.Fatal(err)
+	}
+	var page map[string]any
+	if err := jsonv2.Unmarshal([]byte(text), &page); err != nil {
+		t.Fatal(err)
+	}
+	return page
+}
+
 func TestDaemonE2EToolPermissionFixtureEventsSurface(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()

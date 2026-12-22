@@ -19,6 +19,8 @@ import {
   type BrowserDesktopBridge,
 } from "../lib/browser-desktop";
 import type { ElectronBrowserHostProps } from "../components/electron-browser-host";
+import type { BrowserContextMenuEvent } from "../lib/browser-context-menu";
+import { browserEventError, COPY_TOO_LARGE } from "../lib/browser-stream-error";
 import type { BrowserPoint } from "../lib/browser-wire-client";
 
 export function useDesktopPickCancellation(
@@ -93,6 +95,7 @@ export function useDesktopPage({
   useBrowserTabStream({
     scope,
     tabId: id,
+    life: tab.life,
     enabled: visible && documentVisible && !tab.control.draining,
     readOnly: true,
     paused: true,
@@ -105,7 +108,10 @@ export function useDesktopPage({
         case "navigation":
         case "dialog":
         case "file_chooser":
+          refresh();
+          break;
         case "error":
+          if (event.code === COPY_TOO_LARGE) toast.error(browserEventError(event));
           refresh();
           break;
         case "annotation_ended":
@@ -126,6 +132,11 @@ export function useDesktopPage({
   const pick = useEffectEvent((point: BrowserPoint, sid: unknown) => {
     if (annotationSessionId && annotationSessionId === sid) onPick?.(point);
   });
+  const menu = useEffectEvent((data: Record<string, unknown>) => {
+    if (tab.vault_tainted) return;
+    const client = { x: Number(data.x), y: Number(data.y) };
+    page?.menu?.({ ...(data as BrowserContextMenuEvent), client });
+  });
   const tools = useEffectEvent((open: boolean) => onDevTools?.(open));
   useEffect(() => {
     const listen = (
@@ -136,6 +147,7 @@ export function useDesktopPage({
       listen("popup", data => {
         if (typeof data.url === "string") popup(data.url);
       }),
+      listen("context_menu", data => menu(data)),
       listen("devtools", data => tools(Boolean(data.open))),
       listen("turn", data => {
         setTurn(Boolean(data.active));

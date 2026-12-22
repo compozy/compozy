@@ -2,6 +2,7 @@ package sdkgo
 
 import (
 	"bytes"
+	"encoding/json"
 	"go/ast"
 	"go/importer"
 	"go/parser"
@@ -20,6 +21,22 @@ import (
 
 func TestGenerate(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should decode single and bulk results for the same Browser close method", func(t *testing.T) {
+		t.Parallel()
+		single := decodeBrowserCloseResult(t, contracts.HostAPIBrowserCloseContract, `{"tab_id":"one","closed":true}`)
+		if single.TabID != "one" || !single.Closed {
+			t.Fatalf("single close = %+v", single)
+		}
+		bulk := decodeBrowserCloseResult(t, contracts.HostAPIBrowserCloseMineContract, `{
+			"closed":["one","two"],
+			"failed":[{"tab_id":"three","code":"browser_tab_not_found","reason":"reopened","message":"The tab reopened."}]
+		}`)
+		if !slices.Equal(bulk.Closed, []string{"one", "two"}) || len(bulk.Failed) != 1 ||
+			bulk.Failed[0].TabID != "three" || bulk.Failed[0].Reason != "reopened" {
+			t.Fatalf("bulk close = %+v", bulk)
+		}
+	})
 
 	t.Run("Should retain the typed archive contract alongside the extended parameters", func(t *testing.T) {
 		t.Parallel()
@@ -98,6 +115,20 @@ func TestGenerate(t *testing.T) {
 			t.Fatalf("RequiredMethods(unknown.provide) = %v, want nil", got)
 		}
 	})
+}
+
+func decodeBrowserCloseResult[R any](
+	t *testing.T, contract contracts.HostAPIMethodContract[contracts.BrowserCloseParams, R], raw string,
+) R {
+	t.Helper()
+	if contract.Method != contracts.HostAPIMethodBrowserClose {
+		t.Fatalf("close method = %q, want browser/close", contract.Method)
+	}
+	var result R
+	if err := json.Unmarshal([]byte(raw), &result); err != nil {
+		t.Fatal(err)
+	}
+	return result
 }
 
 type CreateSessionRequest struct {

@@ -14,6 +14,7 @@ import {
 import { Globe, History, Settings } from "@compozy/ui/icons";
 import { useStartController } from "../hooks/use-browser-start-controller";
 import { browserLocation, browserPageTitle } from "../lib/browser-address";
+import { browserProfileName } from "../lib/browser-profile-name";
 import { BrowserApiError } from "../adapters/browser-http";
 import { browserGroupName, browserPageTab } from "../lib/browser-tab-groups";
 import type { BrowserWindowAppProps, BrowserTab, BrowserLoginRequest } from "../types";
@@ -37,7 +38,7 @@ function startTab(
   const requester = props.sessions?.find(session => session.id === request?.session_id)?.title;
   return {
     ...page,
-    needsYou: page.needsYou || Boolean(request),
+    need: request ? "sign_in" : page.need,
     project:
       props.workspaceId === "global" && tab.workspace_id
         ? browserOwnerName(tab.workspace_id, props.projectNames, locale)
@@ -222,7 +223,11 @@ export function BrowserStartView(
           props,
           tab.browser_profile === "default"
             ? undefined
-            : choices.find(p => p.id === tab.browser_profile)?.name,
+            : browserProfileName(
+                tab.browser_profile,
+                choices.find(p => p.id === tab.browser_profile)?.name,
+                locale
+              ),
           logins.requests.find(r => r.tab_id === tab.tab_id && r.status === "pending"),
           locale
         )

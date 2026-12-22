@@ -6,6 +6,7 @@ import {
 
 import type { KeyboardFocusHandoff } from "./keyboard-focus-handoff";
 import type { OsWindowRoute } from "./os-types";
+import { PaneCarets } from "./pane-carets";
 import { PaneScrollSettler } from "./pane-scroll-settler";
 import { sameOsWindowRoute } from "./window-manager-route";
 
@@ -126,7 +127,8 @@ function focusRootOnce(root: HTMLElement): void {
  *   gave it. In the focused window the capture is a no-op (`useOsWindowMember` sends nothing for
  *   the window that already has focus). The remembered element is kept while its window is not
  *   focused: the next restore after the window has focus again (a show, a move) still returns
- *   the caret where the operator left it.
+ *   the caret where the operator left it. An editable element (the composer) also gets its caret
+ *   back (`PaneCarets`), so the next character lands where the operator was typing.
  * - A keyboard handoff (`KeyboardFocusHandoff`, a focus change this client asked for) moves DOM
  *   focus into its window once the window's pane renders: to the element that last held focus in
  *   that window if it is still there and rendered, else the pane's root (`preventScroll`). It
@@ -141,6 +143,7 @@ export class WindowPaneHosts {
   private readonly hosts = new Map<string, PaneHost>();
   private readonly byElement = new WeakMap<Element, PaneHost>();
   private readonly settler = new PaneScrollSettler();
+  private readonly carets = new PaneCarets();
   /** Where focus last landed inside a pane, while nothing outside the panes took it since. */
   private lastFocus: { windowId: string; element: HTMLElement } | null = null;
   /** Where focus last landed inside each window's pane, for keyboard handoffs into it. */
@@ -183,6 +186,8 @@ export class WindowPaneHosts {
     return () => {
       if (host.element.parentNode !== slot) return;
       const active = slot.ownerDocument.activeElement;
+      // A `selectionchange` for the last keystroke can still be on its way.
+      this.carets.record(slot.ownerDocument);
       this.detaching = true;
       try {
         slot.removeChild(host.element);
@@ -248,6 +253,7 @@ export class WindowPaneHosts {
     this.listening?.removeEventListener("focusin", this.handleFocusIn, true);
     this.listening?.removeEventListener("focusout", this.handleFocusOut, true);
     this.listening?.removeEventListener("pointerdown", this.handlePointerDown, true);
+    this.listening?.removeEventListener("selectionchange", this.handleSelectionChange);
     this.listening = null;
     this.releaseHandoff?.();
     this.releaseHandoff = null;
@@ -298,6 +304,7 @@ export class WindowPaneHosts {
     document.addEventListener("focusin", this.handleFocusIn, true);
     document.addEventListener("focusout", this.handleFocusOut, true);
     document.addEventListener("pointerdown", this.handlePointerDown, true);
+    document.addEventListener("selectionchange", this.handleSelectionChange);
     this.releaseHandoff ??= this.handoff?.register(this.takeKeyboard) ?? null;
     if (typeof MutationObserver !== "undefined") {
       this.mutationObserver = new MutationObserver(records => this.handleMutations(records));
@@ -417,7 +424,7 @@ export class WindowPaneHosts {
     const unclaimed = active === null || active === host.element.ownerDocument.body;
     if (!unclaimed || !host.element.contains(focus.element) || !isRendered(focus.element)) return;
     if (!this.windows.isFocused(host.windowId)) return;
-    focus.element.focus({ preventScroll: true });
+    this.carets.focus(focus.element);
   }
 
   /** The keyboard handoff target: `false` while the window's pane cannot take focus yet. */
@@ -430,7 +437,7 @@ export class WindowPaneHosts {
     const document = host.element.ownerDocument;
     const remembered = this.windowFocus.get(windowId);
     if (remembered !== undefined && host.element.contains(remembered) && isRendered(remembered)) {
-      remembered.focus({ preventScroll: true });
+      this.carets.focus(remembered);
       // A control that cannot take focus now (a send button disabled after sending) falls back.
       if (document.activeElement === remembered) return true;
     }
@@ -451,6 +458,10 @@ export class WindowPaneHosts {
     if (host !== undefined) this.windowFocus.set(host.windowId, target);
     // Focus an overlay gave back on closing (the palette's trigger) lets a waiting handoff land.
     if (!holdsOverlay(target)) this.handoff?.offer();
+  };
+
+  private readonly handleSelectionChange = (): void => {
+    if (this.listening) this.carets.record(this.listening);
   };
 
   /** A pointer press is the operator placing focus: a waiting handoff no longer applies. */

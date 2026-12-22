@@ -11,6 +11,9 @@ func (m *Manager) cleanupClosedTab(ctx context.Context, t *liveTab, unloading bo
 	if !unloading {
 		// Reserve the final cookie export before a new page can acquire the profile.
 		release, err := m.holdLastCheckpoint(ctx, t)
+		if t.lease != nil {
+			t.lease.markClosing(t.pageKey(), nil)
+		}
 		if err != nil {
 			m.reportCloseCleanup(ctx, t, "cookie_checkpoint", err)
 		}
@@ -47,4 +50,26 @@ func (m *Manager) reportCloseCleanup(ctx context.Context, t *liveTab, phase stri
 	if err := t.recordAt(clean, t.systemActor(), &info, entry); err != nil && !errors.Is(err, context.Canceled) {
 		slog.WarnContext(clean, "Cannot record browser cleanup failure.", fieldTabID, t.id, "error", err)
 	}
+}
+
+func (t *liveTab) stopLeasedDriver(ctx context.Context) error {
+	t.stopOnce.Do(func() {
+		t.driverCloseErr = t.closeDriver(ctx)
+		if t.lease == nil {
+			return
+		}
+		if done := t.failedCloseProcess(); done != nil {
+			t.lease.markClosing(t.pageKey(), done)
+			return
+		}
+		t.lease.Release(t.pageKey())
+	})
+	return t.driverCloseErr
+}
+
+func (t *liveTab) failedCloseProcess() <-chan struct{} {
+	if driver, ok := t.driver.(interface{ ProcessDone() <-chan struct{} }); ok && t.driverCloseErr != nil {
+		return driver.ProcessDone()
+	}
+	return nil
 }

@@ -107,7 +107,7 @@ type Error struct {
 	Limit               int      `json:"limit,omitempty"`
 	Scope               string   `json:"scope,omitempty"`
 	Awake               *int     `json:"awake,omitempty"`
-	OwnTabIDs           []string `json:"own_tab_ids,omitempty"`
+	OwnTabIDs           []string `json:"own_tab_ids,omitzero"`
 	ReleaseAfterSeconds int      `json:"release_after_seconds,omitempty"`
 	HeldBy              string   `json:"held_by,omitempty"`
 	Cause               string   `json:"cause,omitempty"`

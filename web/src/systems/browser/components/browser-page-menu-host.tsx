@@ -2,6 +2,7 @@ import { ContextMenu } from "@compozy/ui";
 import type { RefObject } from "react";
 import type { BrowserWindowState } from "../hooks/use-browser-window";
 import { browserClientPoint, pageFrame } from "../lib/browser-input";
+import { desktopGuestElement } from "../lib/desktop-guest-layer";
 import type { BrowserTab } from "../types";
 import { BrowserPageMenuContent } from "./browser-page-menu";
 
@@ -16,7 +17,7 @@ interface BrowserPageMenuHostProps {
 export function BrowserPageMenuHost({ tab, view, page, searchUrl }: BrowserPageMenuHostProps) {
   const { open, close } = view.menu;
   if (!open) return null;
-  const { id, point, ...menu } = open;
+  const { id, point, client, ...menu } = open;
   return (
     <ContextMenu
       key={id}
@@ -29,11 +30,13 @@ export function BrowserPageMenuHost({ tab, view, page, searchUrl }: BrowserPageM
         {...menu}
         anchor={{
           getBoundingClientRect: () => {
-            const { x, y } = browserClientPoint(
-              page.current?.getBoundingClientRect() ?? new DOMRect(),
-              point,
-              pageFrame(tab)
-            );
+            const { x, y } =
+              client ??
+              browserClientPoint(
+                page.current?.getBoundingClientRect() ?? new DOMRect(),
+                point,
+                pageFrame(tab)
+              );
             return new DOMRect(x, y, 0, 0);
           },
         }}
@@ -42,7 +45,9 @@ export function BrowserPageMenuHost({ tab, view, page, searchUrl }: BrowserPageM
         shortcuts={view.chrome.shortcuts}
         searchUrl={searchUrl}
         // The keyboard goes back to the page, and not to the toolbar.
-        finalFocus={() => page.current?.querySelector("canvas") ?? false}
+        finalFocus={() =>
+          page.current?.querySelector("canvas") ?? desktopGuestElement(tab.tab_id) ?? false
+        }
       />
     </ContextMenu>
   );

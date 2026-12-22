@@ -93,7 +93,9 @@ type Viewport struct {
 	Height   int    `json:"height"`
 }
 type OpenRequest struct {
-	SessionID *string `json:"session_id,omitempty"`
+	Background  bool    `json:"background,omitempty"`
+	SessionID   *string `json:"session_id,omitempty"`
+	OpenerTabID *string `json:"opener_tab_id,omitempty"`
 	// Only restoration supplies previous display settings.
 	fromPage       uint64
 	placement      tabPlacement
@@ -161,6 +163,7 @@ type TabLoadError struct {
 	RetryURL string `json:"retry_url,omitempty"`
 }
 type TabSnapshot struct {
+	AttachCause         string        `json:"attach_cause,omitempty"`
 	HomeSessionID       string        `json:"home_session_id"`
 	Group               TabGroup      `json:"group"`
 	Position            int64         `json:"position"`
@@ -240,6 +243,8 @@ type SnapshotResult struct {
 }
 type SaveScreenshotResult struct {
 	TabID          string `json:"tab_id"`
+	Title          string `json:"title,omitempty"`
+	URL            string `json:"url,omitempty"`
 	ArtifactID     string `json:"artifact_id"`
 	ArtifactURL    string `json:"artifact_url"`
 	ScreenshotPath string `json:"screenshot_path"`

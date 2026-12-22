@@ -36,7 +36,7 @@ func TestReconcileBrowserViews(t *testing.T) {
 			t.Fatal("static views do not need a page lookup")
 			return BrowserHome{}, false
 		})
-		got, changed := ReconcileBrowserLayout(s, lookup)
+		got, changed := ReconcileBrowserLayout(s, lookup, nil)
 		if changed || !bytes.Equal(before, encodeFixture(t, got)) || !bytes.Equal(before, encodeFixture(t, s)) {
 			t.Fatalf("unexpected route bindings: %+v", got.Windows["w1"])
 		}
@@ -67,7 +67,7 @@ func TestReconcileBrowserViews(t *testing.T) {
 				}
 				return BrowserHome{}, true
 			})
-			got, changed := ReconcileBrowserLayout(s, lookup)
+			got, changed := ReconcileBrowserLayout(s, lookup, nil)
 			if !changed || !bytes.Equal(before, encodeFixture(t, s)) {
 				t.Fatal("reconciliation must update only the returned snapshot")
 			}
@@ -89,7 +89,7 @@ func TestReconcileBrowserViews(t *testing.T) {
 					t.Fatalf("retained browser view = %+v", state.Windows["w2"])
 				}
 			}
-			if _, changed := ReconcileBrowserLayout(got, lookup); changed {
+			if _, changed := ReconcileBrowserLayout(got, lookup, nil); changed {
 				t.Fatal("second reconciliation changed the snapshot")
 			}
 		})
@@ -114,7 +114,7 @@ func TestReconcileBrowserViews(t *testing.T) {
 			}
 			return BrowserHome{Restorable: true}, true
 		})
-		got, changed := ReconcileBrowserLayout(s, lookup)
+		got, changed := ReconcileBrowserLayout(s, lookup, nil)
 		if calls != 1 || changed || !bytes.Equal(before, encodeFixture(t, got)) {
 			t.Fatalf("lookups = %d, retained views = %+v", calls, got.Windows)
 		}
@@ -210,6 +210,108 @@ func addBrowserView(t *testing.T, s *Snapshot, desktop int, id WindowID, path st
 
 func TestMigrateBrowserLayout(t *testing.T) {
 	t.Parallel()
+	t.Run("Should remove v0.8.13 workspace pins from static views in All projects only once", func(t *testing.T) {
+		t.Parallel()
+		s := DefaultSnapshot(GlobalDesktopWorkspaceID)
+		addBrowserView(t, &s, 0, "first", "/browser")
+		addBrowserView(t, &s, 0, "active", "/browser")
+		addBrowserView(t, &s, 0, "journal", "/browser/journal")
+		addBrowserView(t, &s, 0, "page", "/browser/brw_a")
+		s.Desktops[0].ActiveTabID = s.Windows["active"].TabID
+		for id, w := range s.Windows {
+			w.Route.Search["workspace"] = encodeFixture(t, "ws-a")
+			w.InstanceKey = nil
+			s.Windows[id] = w
+		}
+		s.Windows["first"].Route.Search["workspace"] = encodeFixture(t, "ws-b")
+		s.Windows["journal"].Route.Search["tabId"] = encodeFixture(t, "brw_a")
+		page := s.Windows["page"]
+		page.InstanceKey = new("brw_a")
+		page.NavStack = []RouteIntent{s.Windows["active"].Route, s.Windows["journal"].Route}
+		s.Windows["page"] = page
+		s.ClosedEntries = retainedReferenceSnapshot().ClosedEntries
+		closed := &s.ClosedEntries[0].Windows[0]
+		closed.App, closed.Route = BrowserAppID, cloneRouteIntent(s.Windows["journal"].Route)
+		closed.Route.Search["computer"] = encodeFixture(t, "mac")
+		closed.NavStack = []RouteIntent{s.Windows["first"].Route, page.Route}
+		s.History = History{
+			Undo: []HistoryEntry{{Before: snapshotState(s), After: snapshotState(s)}},
+			Redo: []HistoryEntry{{Before: snapshotState(s), After: snapshotState(s)}},
+		}
+		db := openBrowserLayoutStore(t, filepath.Join(t.TempDir(), "state.db"))
+		raw := putBrowserLayout(t, db, s)
+		lookup := browserLookupFunc(func(ws, _, tab, _ string) (BrowserHome, bool) {
+			if ws != "ws-a" || tab != "brw_a" {
+				t.Fatalf("unexpected lookup for %q in %q", tab, ws)
+			}
+			return BrowserHome{Restorable: true}, true
+		})
+		removed, err := MigrateBrowserLayout(t.Context(), db, "profile", s.WorkspaceID, lookup)
+		if err != nil || removed != 1 {
+			t.Fatalf("migration removed %d windows: %v", removed, err)
+		}
+		got := readBrowserLayout(t, db, s.WorkspaceID)
+		if _, exists := got.Windows["first"]; exists || got.Desktops[0].ActiveTabID != s.Windows["active"].TabID {
+			t.Fatal("the active Start window must survive the collapse")
+		}
+		start := testRoute("/browser")
+		journal := testRoute("/browser/journal")
+		journal.Search["tabId"] = encodeFixture(t, "brw_a")
+		remote := cloneRouteIntent(journal)
+		remote.Search["computer"] = encodeFixture(t, "mac")
+		requireView := func(w Window, key string, route RouteIntent, stack ...RouteIntent) {
+			t.Helper()
+			if valueOrZero(w.InstanceKey) != key || !routeIntentsEqual(w.Route, route) ||
+				!slices.EqualFunc(w.NavStack, stack, routeIntentsEqual) {
+				t.Fatalf("unexpected view for %q: %+v", key, w)
+			}
+		}
+		for i, state := range []State{
+			snapshotState(got), got.History.Undo[0].Before, got.History.Undo[0].After,
+			got.History.Redo[0].Before, got.History.Redo[0].After,
+		} {
+			if i == 0 {
+				requireView(state.Windows["active"], "global", start, start)
+			} else {
+				requireView(state.Windows["first"], "global", start)
+				requireView(state.Windows["active"], "global", start)
+			}
+			requireView(state.Windows["journal"], "global:journal", journal)
+			requireView(state.Windows["page"], "ws-a", page.Route, start, journal)
+			requireView(state.ClosedEntries[0].Windows[0], "mac:global:journal", remote, start, page.Route)
+		}
+		saved := browserLayoutEntry(t, db, s.WorkspaceID, statekeys.Snapshot("profile"))
+		if n, err := MigrateBrowserLayout(t.Context(), db, "profile", s.WorkspaceID, nil); err != nil || n != 0 {
+			t.Fatalf("second migration: %d, %v", n, err)
+		}
+		again := browserLayoutEntry(t, db, s.WorkspaceID, statekeys.Snapshot("profile"))
+		backup := browserLayoutEntry(t, db, s.WorkspaceID, statekeys.BrowserLayoutBackup("profile"))
+		if again.Rev != saved.Rev || !bytes.Equal(again.Value, saved.Value) || !bytes.Equal(backup.Value, raw) {
+			t.Fatal("second migration changed the layout or the original backup")
+		}
+	})
+
+	t.Run("Should keep Start and Journal workspace bindings on a project desktop", func(t *testing.T) {
+		t.Parallel()
+		s := DefaultSnapshot("ws-a")
+		addBrowserView(t, &s, 0, "ws-a", "/browser")
+		addBrowserView(t, &s, 0, "ws-a:journal", "/browser/journal")
+		for _, w := range s.Windows {
+			w.Route.Search["workspace"] = encodeFixture(t, "ws-a")
+		}
+		db := openBrowserLayoutStore(t, filepath.Join(t.TempDir(), "state.db"))
+		raw := putBrowserLayout(t, db, s)
+		lookup := browserLookupFunc(func(ws, _, _, _ string) (BrowserHome, bool) {
+			return BrowserHome{}, ws == "ws-a"
+		})
+		if _, err := MigrateBrowserLayout(t.Context(), db, "profile", s.WorkspaceID, lookup); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(browserLayoutEntry(t, db, s.WorkspaceID, statekeys.Snapshot("profile")).Value, raw) {
+			t.Fatal("migration changed a project desktop")
+		}
+	})
+
 	t.Run("Should preserve pinned and split views and merge only plain views on each desktop", func(t *testing.T) {
 		t.Parallel()
 		s := retainedReferenceSnapshot()
@@ -573,6 +675,67 @@ func TestBrowserLayoutHistory(t *testing.T) {
 
 func TestReconcileBrowserLayout(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain a closed link only in the window that received it", func(t *testing.T) {
+		t.Parallel()
+		const path = "/browser/brw_closed"
+		before := DefaultSnapshot(UserDesktopWorkspaceID)
+		addBrowserView(t, &before, 0, "original", path)
+		before.Desktops[0].ActiveTabID = before.Windows["original"].TabID
+		after := cloneSnapshot(before)
+		addBrowserView(t, &after, 0, "link", path)
+		lookup := browserLookupFunc(func(_, _, tab, _ string) (BrowserHome, bool) {
+			if tab == "brw_next" {
+				return BrowserHome{Restorable: true}, true
+			}
+			return BrowserHome{Closed: true, Life: 1, NextTabID: "brw_next"}, true
+		})
+		links := BrowserLinks(nil).AfterCommit(&before, &after, CommandWindowOpen, lookup)
+		got, changed := ReconcileBrowserLayout(after, lookup, links)
+		if !changed || got.Windows["original"].Route.Pathname != "/browser/brw_next" ||
+			got.Windows["link"].Route.Pathname != path {
+			t.Fatalf("closed link escaped its window: %+v", got.Windows)
+		}
+		for _, command := range []CommandID{CommandLayoutUndo, CommandLayoutRedo, CommandLayoutReplace} {
+			restored := links.AfterCommit(&after, &after, command, lookup)
+			got, changed := ReconcileBrowserLayout(after, lookup, restored)
+			if !changed || got.Windows["link"].Route.Pathname != "/browser/brw_next" {
+				t.Fatalf("%s preserved a live link: %+v", command, got.Windows)
+			}
+		}
+		next := cloneSnapshot(got)
+		w := next.Windows["link"]
+		w.Route = testRoute("/browser")
+		next.Windows[w.ID] = w
+		links = links.AfterCommit(&got, &next, CommandWindowNavigate, lookup)
+		if _, changed := ReconcileBrowserLayout(got, lookup, links); !changed {
+			t.Fatal("navigation left a closed link active")
+		}
+	})
+
+	t.Run("Should distinguish a closed page in history from a change to a current window", func(t *testing.T) {
+		t.Parallel()
+		s := DefaultSnapshot(UserDesktopWorkspaceID)
+		past := DefaultSnapshot(s.WorkspaceID)
+		addBrowserView(t, &past, 0, "view", "/browser/brw_dead")
+		s.History.Undo = []HistoryEntry{{Before: snapshotState(past), After: snapshotState(s)}}
+		lookup := browserLookupFunc(func(_, _, _, _ string) (BrowserHome, bool) {
+			return BrowserHome{NextTabID: "brw_next"}, true
+		})
+		got, changed := ReconcileBrowserLayout(s, lookup, nil)
+		if !changed || len(RepairedWindowIDs(s, got)) != 0 ||
+			got.History.Undo[0].Before.Windows["view"].Route.Pathname != "/browser/brw_next" {
+			t.Fatalf("history repair changed the current layout or missed the page: %+v", got)
+		}
+
+		current := cloneSnapshot(past)
+		w := current.Windows["view"]
+		w.NavStack = []RouteIntent{testRoute("/browser")}
+		current.Windows[w.ID] = w
+		if ids := RepairedWindowIDs(past, current); len(ids) != 0 {
+			t.Fatalf("navigation stack changed current windows: %v", ids)
+		}
+	})
+
 	for _, tc := range []struct {
 		name string
 		path string
@@ -609,9 +772,12 @@ func TestReconcileBrowserLayout(t *testing.T) {
 				}
 				return tc.home, true
 			})
-			got, changed := ReconcileBrowserLayout(s, lookup)
+			got, changed := ReconcileBrowserLayout(s, lookup, nil)
 			if !changed || !bytes.Equal(before, encodeFixture(t, s)) {
 				t.Fatal("reconciliation must change only the returned snapshot")
+			}
+			if ids := RepairedWindowIDs(s, got); !slices.Equal(ids, []WindowID{"w1"}) {
+				t.Fatalf("current windows that changed = %v", ids)
 			}
 			requireValidSnapshot(t, got)
 			for _, state := range []State{
@@ -633,7 +799,7 @@ func TestReconcileBrowserLayout(t *testing.T) {
 					t.Fatalf("wrong selection: %+v", state)
 				}
 			}
-			if _, changed := ReconcileBrowserLayout(got, lookup); changed {
+			if _, changed := ReconcileBrowserLayout(got, lookup, nil); changed {
 				t.Fatal("reconciliation repeated the change")
 			}
 		})
@@ -659,6 +825,7 @@ func TestReconcileBrowserLayout(t *testing.T) {
 		if got, changed := ReconcileBrowserLayout(
 			s,
 			lookup,
+			nil,
 		); calls != 1 || changed ||
 			!bytes.Equal(before, encodeFixture(t, got)) {
 			t.Fatalf("lookup changed the snapshot: %+v", got)
@@ -685,7 +852,8 @@ func TestBrowserLayoutIdentity(t *testing.T) {
 		{"global", "/browser/brw_1", "@user", "", "ses_1", "@user:session:ses_1"},
 		{"ws_a", "/browser/brw_1", "", "c1", "ses_1", "c1:ws_a:session:ses_1"},
 		{"global", "/browser", "", "c1", "", "c1:global"},
-		{"global", "/browser", " ws_a ", "local", "", "ws_a"},
+		{"global", "/browser", " ws_a ", "local", "", "global"},
+		{"global", "/browser/brw_1", " ws_a ", "local", "", "ws_a"},
 	} {
 		t.Run("Should bind "+string(tc.partition)+tc.path+" to "+tc.key, func(t *testing.T) {
 			t.Parallel()

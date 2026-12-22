@@ -141,6 +141,7 @@ func (c *SessionControl) admit(a Actor, kind admissionKind) error {
 		if a.Kind == ActorHuman {
 			return nil
 		}
+		c.page.menu = nil
 		c.owner = a
 		c.state.Owner = a.OwnerKey()
 	} else if !c.owns(a) {
@@ -266,6 +267,30 @@ func (c *SessionControl) take(ctx context.Context, a Actor, viewer *Viewer) erro
 	return c.transferFrom(ctx, a, viewer)
 }
 
+// Direct input can claim a free page. Only an explicit Take can interrupt its owner.
+func (c *SessionControl) takeInput(ctx context.Context, a Actor, viewer *Viewer) error {
+	if err := c.lockAdmission(ctx); err != nil {
+		return err
+	}
+	return c.takeInputLocked(ctx, a, viewer)
+}
+
+// takeInputLocked consumes the control lock after the caller checks the input target.
+func (c *SessionControl) takeInputLocked(ctx context.Context, a Actor, viewer *Viewer) error {
+	if c.state.Draining || !c.sameScope(a) || c.state.Owner != Unclaimed && !c.owns(a) {
+		c.mu.Unlock()
+		return denied()
+	}
+	if c.owns(a) {
+		if a.Kind == ActorHuman {
+			c.humanInputLocked(viewer)
+		}
+		c.mu.Unlock()
+		return nil
+	}
+	return c.transferFrom(ctx, a, viewer)
+}
+
 func (c *SessionControl) Release(ctx context.Context, a Actor) error {
 	if err := c.lockAdmission(ctx); err != nil {
 		return err
@@ -302,6 +327,7 @@ func (c *SessionControl) transferFrom(ctx context.Context, to Actor, viewer *Vie
 	c.state.Draining = true
 	c.owner = to
 	c.state.Owner = Unclaimed
+	c.page.menu = nil
 	c.page.client = ""
 	c.page.departed = false
 	c.page.lastInput = time.Time{}
@@ -435,7 +461,7 @@ func (c *SessionControl) startIdle() {
 		}
 		return
 	}
-	if c.owner.Kind != ActorAgent || len(c.queue) != 0 {
+	if c.state.Owner == Unclaimed || len(c.queue) != 0 {
 		return
 	}
 	c.stopIdle()

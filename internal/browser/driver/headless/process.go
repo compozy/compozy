@@ -31,14 +31,18 @@ type process struct {
 	client  *cdp.Client
 	cmd     *exec.Cmd
 	done    <-chan error
+	exited  <-chan struct{}
 	temp    string
 	refs    int
 	idle    time.Time
 	cookies sync.Mutex
+	pages   pageClaims
+	workers sync.WaitGroup
 }
 
 func (p *process) stop() error {
 	err := errors.Join(p.client.Close(), procutil.StopParentOwnedCommand(p.cmd, p.done))
+	p.workers.Wait()
 	if p.temp != "" {
 		err = errors.Join(err, os.RemoveAll(p.temp))
 	}
@@ -92,10 +96,20 @@ func startPipe(cmd *exec.Cmd) (*process, error) {
 		}
 		return nil, err
 	}
-	return &process{client: cdp.New(parent), cmd: cmd, done: done}, nil
+	// CDP can disconnect before Chromium releases its profile. Share the exit
+	// signal with the leases and preserve the wait result for process.stop.
+	exited := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		err := <-done
+		close(exited)
+		result <- err
+		close(result)
+	}()
+	return &process{client: cdp.New(parent), cmd: cmd, done: result, exited: exited}, nil
 }
 
-func launch(ctx context.Context, path, dir string, disableSandbox bool) (*process, error) {
+func (cfg Config) launch(ctx context.Context, path, dir string, disableSandbox bool) (*process, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -109,6 +123,9 @@ func launch(ctx context.Context, path, dir string, disableSandbox bool) (*proces
 	if disableSandbox {
 		args = append(args, "--no-sandbox")
 	}
+	if cfg.SitePerProcess {
+		args = append(args, "--site-per-process")
+	}
 	var log startupLog
 	// The pool owns the process after startup. Closing the first tab must not stop other tabs.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), path, args...)
@@ -121,6 +138,9 @@ func launch(ctx context.Context, path, dir string, disableSandbox bool) (*proces
 	}
 	boot, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	if err := proc.watchPages(context.WithoutCancel(ctx)); err != nil {
+		return nil, errors.Join(err, proc.stop())
+	}
 	// Pause new top-level pages, including popups. Each page attaches its own frames.
 	params := map[string]any{
 		"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true,

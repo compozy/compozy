@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -80,25 +79,28 @@ func (t *liveTab) setAppearance(ctx context.Context, epoch uint64, scheme string
 	if zoom == nil {
 		return nil
 	}
+	return t.withDisplay(ctx, func(work context.Context) error {
+		return t.applyZoom(work, epoch, *zoom)
+	})
+}
+
+func (t *liveTab) applyZoom(ctx context.Context, epoch uint64, zoom float64) error {
+	state := &t.media.viewport
 	info := t.snapshot()
-	if info.Runtime != RuntimeDesktop && info.Zoom != *zoom {
+	if info.Runtime != RuntimeDesktop && info.Zoom != zoom {
 		if err := state.metricsMu.LockContext(ctx); err != nil {
 			return err
 		}
 		defer state.metricsMu.Unlock()
-		v := zoomViewport(state.box, *zoom)
-		scale := t.displayScale(v, *zoom)
+		v := zoomViewport(state.box, zoom)
+		scale := t.displayScale(v, zoom)
 		if err := t.applyMetrics(ctx, epoch, v, scale); err != nil {
 			return err
 		}
-		if state.current != v {
-			state.revision++
-		}
-		t.publishDisplay(state.box, v, *zoom, scale)
-		return nil
+		return t.publishDisplay(ctx, state.box, v, zoom, scale, state.current != v)
 	}
 	t.mu.Lock()
-	t.info.Zoom = *zoom
+	t.info.Zoom = zoom
 	t.mu.Unlock()
 	return nil
 }
@@ -126,7 +128,9 @@ func (t *liveTab) applyTheme(ctx context.Context, epoch uint64, scheme string) e
 	if scheme != "" {
 		features = append(features, map[string]string{fieldName: "prefers-color-scheme", fieldValue: scheme})
 	}
-	return t.driver.Call(ctx, "", epoch, "Emulation.setEmulatedMedia", map[string]any{"features": features}, nil)
+	return t.withDisplay(ctx, func(work context.Context) error {
+		return t.driver.Call(work, "", epoch, "Emulation.setEmulatedMedia", map[string]any{"features": features}, nil)
+	})
 }
 
 func (t *liveTab) displayScale(v Viewport, zoom float64) float64 {
@@ -141,9 +145,15 @@ func (t *liveTab) displayScale(v Viewport, zoom float64) float64 {
 
 // Hold metricsMu until publishDisplay makes these metrics available to captures.
 func (t *liveTab) applyMetrics(ctx context.Context, epoch uint64, v Viewport, scale float64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	info := t.snapshot()
 	device := traits(v)
-	if traits(info.Viewport).touch != device.touch || v.Mode == viewportPreset {
+	pending := &t.media.viewport.deferred
+	pending.metrics = true
+	if pending.touch || traits(info.Viewport).touch != device.touch || v.Mode == viewportPreset {
+		pending.touch = true
 		if err := t.driver.Call(
 			ctx,
 			"",
@@ -154,6 +164,9 @@ func (t *liveTab) applyMetrics(ctx context.Context, epoch uint64, v Viewport, sc
 		); err != nil {
 			return err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if info.Runtime == RuntimeDesktop {
 		if v.Mode == viewportFill {
@@ -168,17 +181,30 @@ func (t *liveTab) applyMetrics(ctx context.Context, epoch uint64, v Viewport, sc
 
 // The caller holds the viewport lock. Publish the preview box and page CSS
 // coordinates together so input can use the dimensions of the painted frame.
-func (t *liveTab) publishDisplay(box, page Viewport, zoom, scale float64) {
+func (t *liveTab) publishDisplay(ctx context.Context, box, page Viewport, zoom, scale float64, advance bool) error {
 	state := &t.media.viewport
+	t.mu.Lock()
+	if life := t.media.life; life != nil && life.Err() != nil {
+		t.mu.Unlock()
+		return life.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		t.mu.Unlock()
+		return err
+	}
+	if advance {
+		state.revision++
+	}
+	state.deferred.metrics, state.deferred.touch = false, false
 	state.box, state.current = box, page
 	if box.Mode == viewportFill {
 		box = page
 	}
-	t.mu.Lock()
 	t.info.Viewport, t.info.Zoom, t.info.Scale = box, zoom, scale
 	event := t.info.viewportEvent(state.revision)
 	t.mu.Unlock()
 	t.broadcastMedia(event)
+	return nil
 }
 
 func (info *TabSnapshot) viewportEvent(revision uint64) map[string]any {
@@ -204,14 +230,31 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 		return err
 	}
 	defer state.unlockUpdate()
+	return t.resizeMediaLocked(ctx, epoch, box)
+}
+
+func (t *liveTab) resizeMediaLocked(ctx context.Context, epoch uint64, box Viewport) error {
+	return t.withDisplay(ctx, func(work context.Context) error {
+		return t.applyResize(work, epoch, box)
+	})
+}
+
+func (t *liveTab) applyResize(ctx context.Context, epoch uint64, box Viewport) error {
+	state := &t.media.viewport
 	info := t.snapshot()
-	v = box
+	// A web toolbar can select Fill, but only the guest measures the desktop page.
+	// Keep the last page dimensions until the guest reports its layout after a mode change.
+	if info.Runtime == RuntimeDesktop && box.Mode == viewportFill && validSize(state.current) {
+		box.Width, box.Height = state.current.Width, state.current.Height
+	}
+	v := box
 	scale := 1.0
 	if info.Runtime != RuntimeDesktop {
 		v = zoomViewport(box, info.Zoom)
 		scale = t.displayScale(v, info.Zoom)
 		// The stream can report the same settled pane before the toolbar action arrives.
-		if box.Mode == viewportFill && box == state.box && v == state.current && scale == info.Scale {
+		if box.Mode == viewportFill && !state.deferred.metrics && box == state.box &&
+			v == state.current && scale == info.Scale {
 			return nil
 		}
 	}
@@ -222,9 +265,7 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 	if err := t.applyMetrics(ctx, epoch, v, scale); err != nil {
 		return err
 	}
-	state.revision++
-	t.publishDisplay(box, v, info.Zoom, scale)
-	return nil
+	return t.publishDisplay(ctx, box, v, info.Zoom, scale, true)
 }
 
 func (s *Stream) sendViewport() error {
@@ -317,21 +358,31 @@ func (s *Stream) applyDisplay(work context.Context, next displayRequest) error {
 	default:
 	}
 	previous := s.viewer.display
-	if previous == next {
+	state := &t.media.viewport
+	if previous == next && state.deferred == (deferredDisplay{}) {
 		return nil
 	}
 	s.viewer.display = next
 	info := t.snapshot()
 	if s.viewer.mode == AttachOperate {
-		updateTheme := info.ColorScheme == systemColorScheme && previous.Theme != next.Theme
+		resized := next.CSSWidth != previous.CSSWidth || next.CSSHeight != previous.CSSHeight
+		updateTheme := info.ColorScheme == systemColorScheme && (state.deferred.theme || previous.Theme != next.Theme)
 		if updateTheme {
 			if err := t.applyTheme(work, info.Control.Epoch, t.viewerTheme()); err != nil {
+				if errors.Is(err, errInputOpenedDialog) {
+					state.deferred.theme = true
+					state.deferred.fit = info.Runtime != RuntimeDesktop
+					if resized && next.DPR > 0 {
+						state.lastViewer = s.viewer.actor.OwnerKey()
+					}
+					return nil
+				}
 				s.viewer.display = previous
 				return err
 			}
+			state.deferred.theme = false
 		}
 		if info.Runtime != RuntimeDesktop {
-			resized := next.CSSWidth != previous.CSSWidth || next.CSSHeight != previous.CSSHeight
 			if err := t.fitDisplay(work, info.Control.Epoch, s.viewer, resized); err != nil {
 				s.viewer.display = previous
 				if updateTheme && !t.control.Observe().Draining {
@@ -356,10 +407,11 @@ func (s *Stream) applyDisplay(work context.Context, next displayRequest) error {
 func (t *liveTab) resumeFill(ctx context.Context, epoch uint64) {
 	err := t.updateDisplay(ctx, func(work context.Context) error {
 		info := t.snapshot()
-		if info.Control.Epoch != epoch || info.Runtime == RuntimeDesktop || info.Viewport.Mode != viewportFill {
+		fill := info.Runtime != RuntimeDesktop && info.Viewport.Mode == viewportFill
+		if info.Control.Epoch != epoch || !fill && !t.media.viewport.deferred.metrics {
 			return nil
 		}
-		return t.fitDisplay(work, epoch, nil, true)
+		return t.fitDisplay(work, epoch, nil, fill)
 	})
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("Cannot resize the browser page after a control change.", fieldTabID, t.id, "error", err)
@@ -396,76 +448,4 @@ func (t *liveTab) fillViewer(owner string, reporting *Viewer) *Viewer {
 	}
 	// A disconnect must still recalculate density when no viewer can resize.
 	return reporting
-}
-
-// The caller holds the viewport lock. Density follows the viewers, but an
-// agent's CSS coordinates must stay stable between its snapshot and action.
-func (t *liveTab) fitDisplay(
-	ctx context.Context,
-	epoch uint64,
-	viewer *Viewer,
-	resized bool,
-) error {
-	state := &t.media.viewport
-	if err := state.metricsMu.LockContext(ctx); err != nil {
-		return err
-	}
-	defer state.metricsMu.Unlock()
-	// A new agent can claim an unowned tab without changing the epoch
-	// while the last screenshot completes. Read ownership after that wait.
-	if err := t.control.admission.LockContext(ctx); err != nil {
-		return err
-	}
-	defer t.control.admission.Unlock()
-	info := t.snapshot()
-	if info.Control.Draining || viewer == nil && info.Control.Epoch != epoch {
-		return nil
-	}
-	viewer = t.fillViewer(info.Control.Owner, viewer)
-	if viewer == nil {
-		return nil
-	}
-	current := info.pageViewport()
-	v, box := current, state.box
-	next := viewer.display
-	canFit := info.Control.Owner == Unclaimed || info.Control.Owner == viewer.actor.OwnerKey()
-	frozen := info.Control.Annotating || info.Control.DevTools
-	if canFit && !frozen && v.Mode == viewportFill && resized && next.CSSWidth >= 100 && next.CSSHeight >= 100 {
-		box = Viewport{
-			Mode:   viewportFill,
-			Width:  min(4096, int(math.Round(next.CSSWidth))),
-			Height: min(4096, int(math.Round(next.CSSHeight))),
-		}
-		v = zoomViewport(box, info.Zoom)
-	}
-	scale := t.displayScale(v, info.Zoom)
-	if scale == info.Scale && v == current {
-		state.box = box
-		return nil
-	}
-	if err := t.applyFitMetrics(ctx, info.Control.Epoch, v, scale); err != nil {
-		return err
-	}
-	if v != current {
-		state.revision++
-	}
-	t.publishDisplay(box, v, info.Zoom, scale)
-	return nil
-}
-
-// Once sent, only a reply or the end of this target can release admission.
-// A caller deadline cannot cancel a resize in Chromium.
-func (t *liveTab) applyFitMetrics(ctx context.Context, epoch uint64, v Viewport, scale float64) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// Readers can still use the last published viewport. The writer,
-	// metrics and admission locks protect this update through publication.
-	state := &t.media.viewport
-	state.mu.Unlock()
-	defer state.mu.Lock()
-	if err := t.applyMetrics(t.media.life, epoch, v, scale); err != nil {
-		return err
-	}
-	return t.media.life.Err()
 }

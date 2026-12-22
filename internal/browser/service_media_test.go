@@ -5,7 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -20,11 +23,15 @@ type mediaPage struct {
 	body          string
 	closedStreams int
 	resolved      chan string
+	onCapture     func()
 }
 
 func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
 	switch method {
 	case "Page.captureScreenshot":
+		if p.onCapture != nil {
+			p.onCapture()
+		}
 		return json.Unmarshal([]byte(`{"data":"cG5n"}`), out)
 	case "Page.getFrameTree":
 		return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"main"}}}`), out)
@@ -46,8 +53,239 @@ func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method s
 	return p.servicePage.Call(ctx, sid, epoch, method, params, out)
 }
 
+func requireBlockedPopups(t *testing.T, window *wire.FrameWindow, opener string, want ...string) {
+	t.Helper()
+	msgs, err := window.Flush(time.Now())
+	requireOK(t, err)
+	var got []string
+	for _, msg := range msgs {
+		if msg.Binary {
+			continue
+		}
+		var event struct {
+			Type, URL           string
+			Blocked, Foreground bool
+			Opener              string `json:"opener_tab_id"`
+			Tab                 string `json:"tab_id"`
+			Client              string `json:"client_id"`
+		}
+		requireOK(t, json.Unmarshal(msg.Data, &event))
+		if event.Type != "popup" {
+			continue
+		}
+		if !event.Blocked || event.Opener != opener || event.Tab != "" || event.Foreground || event.Client != "" {
+			t.Fatal("The blocked popup message identified a new tab, a client or a different opener.")
+		}
+		got = append(got, event.URL)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Unexpected blocked popup addresses or order. Got %d entries, want %d.", len(got), len(want))
+	}
+}
+
 func TestBrowserMediaEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should bind a context action to one visible viewer and the current page", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var pasted string
+		var navigateDuringLookup func()
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+			switch method {
+			case cdpCreateWorld:
+				return json.Unmarshal([]byte(`{"executionContextId":11}`), out)
+			case cdpEvaluate:
+				expr := params.(map[string]any)[fieldExpression].(string)
+				if strings.HasPrefix(expr, menuFrameAtPoint) {
+					if navigateDuringLookup != nil {
+						navigateDuringLookup()
+					}
+					return json.Unmarshal([]byte(`{"result":{"type":"object","subtype":"null"}}`), out)
+				}
+				if expr == "globalThis.compozyMenu.read()" {
+					return json.Unmarshal(
+						[]byte(
+							`{"result":{"value":{"target":"field","x":20,"y":30,"selected":true,"text":"selection"}}}`,
+						),
+						out,
+					)
+				}
+				return json.Unmarshal([]byte(`{"result":{"value":true}}`), out)
+			case cdpDispatchMouseEvent:
+				if navigateDuringLookup != nil {
+					t.Fatal("The click reached a new document after the frame lookup.")
+				}
+			case cdpInsertText:
+				pasted = params.(map[string]any)[fieldText].(string)
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		c := s.tab.control
+		defer c.Close()
+		c.bindPage(s.tab)
+		s.tab.info.Runtime = RuntimeHeadless
+		s.tab.media.mainFrameID = "main"
+		requireOK(t, s.tab.hub.sendControl(s.viewer))
+		initial, err := s.window.Flush(time.Now())
+		requireOK(t, err)
+		var control struct {
+			Type     string
+			Features []string
+		}
+		if len(initial) != 1 || json.Unmarshal(initial[0].Data, &control) != nil || control.Type != opControl {
+			t.Fatal("The stream did not send its initial control event.")
+		}
+		for _, feature := range []string{eventContextMenu, eventKeyReport, "resize_keys"} {
+			if !slices.Contains(control.Features, feature) {
+				t.Fatalf("The control event did not include %q.", feature)
+			}
+		}
+		otherWindow := wire.NewFrameWindow(nil)
+		other := &Viewer{mode: AttachOperate, actor: s.viewer.actor, hub: s.tab.hub, window: otherWindow}
+		s.tab.hub.viewers[other] = struct{}{}
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		second := &Stream{viewer: other, tab: s.tab, window: otherWindow}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"first","on_screen":true,"focused":true}`)))
+		requireOK(
+			t,
+			second.Handle(ctx, []byte(`{"type":"on_screen","client_id":"other","on_screen":true,"focused":true}`)),
+		)
+		open := func() string {
+			t.Helper()
+			before := c.Observe()
+			requireOK(
+				t,
+				s.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"right","x":20,"y":30}`)),
+			)
+			requireOK(
+				t,
+				s.Handle(ctx, []byte(`{"type":"mouse","action":"mouseReleased","button":"right","x":20,"y":30}`)),
+			)
+			items, err := s.window.Flush(time.Now())
+			requireOK(t, err)
+			var report menuReport
+			if len(items) != 1 || json.Unmarshal(items[0].Data, &report) != nil || report.ID == "" ||
+				report.Type != eventContextMenu || !report.Selected || report.Text != "selection" || c.Observe() != before {
+				t.Fatal("The menu took control or lost its selection.")
+			}
+			return report.ID
+		}
+		attempt := func(client *Stream, id string) {
+			t.Helper()
+			raw, err := json.Marshal(
+				map[string]string{
+					fieldType: inputContextAction,
+					"menu_id": id,
+					"action":  menuPaste,
+					fieldText: "insert",
+				},
+			)
+			requireOK(t, err)
+			requireOK(t, client.Handle(ctx, raw))
+		}
+		stale := func(client *Stream, id string) {
+			t.Helper()
+			before := c.Observe()
+			attempt(client, id)
+			items, err := client.window.Flush(time.Now())
+			requireOK(t, err)
+			var event struct{ Code ErrorCode }
+			if len(items) != 1 || json.Unmarshal(items[0].Data, &event) != nil || event.Code != ErrorCodeStaleRef ||
+				before != c.Observe() || pasted != "" {
+				t.Fatal("A stale or foreign action reached the page.")
+			}
+		}
+		first := open()
+		items, err := second.window.Flush(time.Now())
+		requireOK(t, err)
+		if len(items) != 0 {
+			t.Fatal("Another viewer received the menu.")
+		}
+		stale(second, first)
+		next := open()
+		stale(s, first)
+		c.documentChanged("new")
+		stale(s, next)
+		next = open()
+		requireOK(
+			t,
+			c.Take(
+				ctx,
+				Actor{
+					Kind:          ActorAgent,
+					ID:            "agent",
+					RunID:         "one",
+					RunGeneration: 1,
+					WorkspaceID:   "ws",
+					ProfileID:     "profile",
+				},
+			),
+		)
+		stale(s, next)
+		requireOK(t, c.SessionStopped(ctx, "agent"))
+		next = open()
+		attempt(s, next)
+		if pasted != "insert" || c.Observe().Owner != s.viewer.actor.OwnerKey() {
+			t.Fatal("Paste did not acquire control and insert the text.")
+		}
+		pasted = ""
+		stale(s, next)
+		navigateDuringLookup = func() {
+			c.invalidateFrameInput(CDPEvent{Method: cdpPageFrameNavigated}, pageEvent{FrameID: "child"})
+		}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"right","x":20,"y":30}`)))
+	})
+	t.Run("Should bound and scrub the menu target and refuse a client image address", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := testInputStream(t, AttachOperate, mockPage{})
+		defer s.tab.control.Close()
+		report := menuReport{
+			Target: "link",
+			URL:    "https://user:pass@example.test/",
+			Text:   strings.Repeat("x", menuTextLimit),
+		}
+		if !s.tab.prepareMenuReport(ctx, inputFrame{frame: "main"}, &report) || report.URL != "" ||
+			report.Target != "page" {
+			t.Fatal("An unsafe address reached the client.")
+		}
+		report.Text += "x"
+		if s.tab.prepareMenuReport(ctx, inputFrame{frame: "main"}, &report) {
+			t.Fatal("An oversized selection reached the client.")
+		}
+		for _, raw := range []string{
+			`{"type":"context_action","action":"save_image","menu_id":"m","url":"https://example.test/other.png"}`,
+			`{"type":"context_action","action":"select_all","menu_id":"m","text":"other"}`,
+			`{"type":"context_action","action":"paste","menu_id":"m","text":"` + report.Text + `"}`,
+		} {
+			requireCode(t, s.Handle(ctx, []byte(raw)), ErrorCodeInvalidRequest)
+		}
+	})
+	t.Run("Should offer save only for a bounded cached image from this page", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+			if method != "Page.getResourceTree" {
+				t.Fatalf("Unexpected method %s", method)
+			}
+			return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"main"},"resources":[
+				{"url":"https://e.test/one","type":"Image","mimeType":"image/png","contentSize":8388608},
+				{"url":"https://e.test/two","type":"Image","mimeType":"image/png","contentSize":8388609},
+				{"url":"https://e.test/three","type":"Image","mimeType":"image/png"},
+				{"url":"https://e.test/four","type":"Document","mimeType":"text/html","contentSize":1234}
+			]}}`), out)
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		defer s.tab.control.Close()
+		for _, url := range []string{"one", "two", "three", "four", "missing"} {
+			report := menuReport{URL: "https://e.test/" + url, Target: "image"}
+			if !s.tab.prepareMenuReport(ctx, inputFrame{frame: "main"}, &report) ||
+				slices.Contains(report.Actions, menuSaveImage) != (url == "one") {
+				t.Fatalf("Image %s actions = %v", url, report.Actions)
+			}
+		}
+	})
 	t.Run("Should spend each gesture once and prefer an agent cause in the current document", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -61,7 +299,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 				t,
 				s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":true}`)),
 			)
-			if c.effect(effectPage, nil) != nil {
+			if c.backgroundLink() != nil || c.effect(effectPage, nil) != nil {
 				t.Fatal("An unsolicited page received a cause.")
 			}
 			for _, tc := range []struct {
@@ -69,7 +307,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 				modifiers  int
 				foreground bool
 			}{
-				{"left", 0, true}, {"middle", 0, false}, {"left", 4, false},
+				{"left", 0, true}, {"middle", 0, false}, {"left", 2, false}, {"left", 4, false},
 			} {
 				data, err := json.Marshal(
 					map[string]any{
@@ -81,7 +319,13 @@ func TestBrowserMediaEvents(t *testing.T) {
 				)
 				requireOK(t, err)
 				requireOK(t, s.Handle(ctx, data))
-				first := c.effect(effectPage, nil)
+				first := c.backgroundLink()
+				if tc.foreground {
+					if first != nil {
+						t.Fatal("A background link consumed a foreground click.")
+					}
+					first = c.effect(effectPage, nil)
+				}
 				if first == nil || first.foreground != tc.foreground || first.client != "web" || first.id == "" {
 					t.Fatalf("Page cause = %+v", first)
 				}
@@ -112,7 +356,10 @@ func TestBrowserMediaEvents(t *testing.T) {
 			}
 			requireOK(t, c.Mutate(ctx, agent, func(context.Context, uint64) error { return nil }))
 			requireOK(t, c.Take(ctx, s.viewer.actor))
-			requireOK(t, s.Handle(ctx, click))
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"middle"}`)))
+			if c.backgroundLink() != nil {
+				t.Fatal("A background link used an operator click during an agent action.")
+			}
 			cause := c.effect(effectPage, nil)
 			if cause == nil || cause.actor.Kind != ActorAgent || cause.foreground || c.effect(effectPage, nil) != nil {
 				t.Fatalf("Concurrent causes = %+v", cause)
@@ -131,6 +378,128 @@ func TestBrowserMediaEvents(t *testing.T) {
 				t.Fatal("A new document inherited the agent flag.")
 			}
 		})
+	})
+	t.Run("Should replay only the first 20 distinct blocked addresses in the current document", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachRead, &mediaPage{})
+		tab := s.tab
+		defer tab.control.Close()
+		tab.id, tab.profile.Ephemeral = "source", true
+		tab.media.document = 1
+		notice := func(address, id string) {
+			tab.popupNotice(windowOpen{address: address, document: 1}, id)
+		}
+		replay := func(want ...string) {
+			t.Helper()
+			window := wire.NewFrameWindow(nil)
+			requireOK(t, tab.replayMedia(&Viewer{window: window}))
+			requireBlockedPopups(t, window, tab.id, want...)
+		}
+		notice(blankURL, "")
+		notice("https://example.com/open", "child")
+		notice("https://example.com/?token=hidden", "")
+		notice("https://viewer@example.com/private", "")
+		notice("file:///private", "")
+		var want []string
+		for i := range 21 {
+			address := fmt.Sprintf("https://example.com/item/%d", i)
+			notice(address, "")
+			notice(address, "")
+			if i < 20 {
+				want = append(want, address)
+			}
+		}
+		replay(want...)
+		navigate := func(method, params string) {
+			t.Helper()
+			_, err := tab.invalidateMedia(t.Context(), CDPEvent{Method: method, Params: json.RawMessage(params)})
+			requireOK(t, err)
+		}
+		navigate(cdpPageNavigatedWithinDocument, `{"frameId":"root","url":"https://example.com/#section"}`)
+		navigate(cdpPageFrameNavigated, `{"frame":{"id":"child","parentId":"root"}}`)
+		replay(want...)
+		navigate(cdpPageFrameNavigated, `{"frame":{"id":"root","loaderId":"new"}}`)
+		notice("https://example.com/late", "")
+		replay()
+	})
+	t.Run("Should check popup privacy again on each attach and emit one notice per attempt", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachRead, &mediaPage{})
+		tab := s.tab
+		defer tab.control.Close()
+		tab.id, tab.profile.Ephemeral = "source", true
+		tab.values = &RedactedValues{}
+		tab.hub.viewers[s.viewer] = struct{}{}
+		const address = "https://example.com/personal"
+		tab.expectPopup(json.RawMessage(`{"url":"https://example.com/personal"}`))
+		tab.resolvePopup(&popupPage{window: tab.popupWindow(pageEvent{})}, "")
+		requireBlockedPopups(t, s.window, tab.id, address)
+		replay := func(want ...string) {
+			t.Helper()
+			requireOK(t, tab.replayMedia(s.viewer))
+			requireBlockedPopups(t, s.window, tab.id, want...)
+		}
+		replay(address)
+		tab.info.VaultTainted = true
+		tab.expectPopup(json.RawMessage(`{"url":"https://example.com/vault"}`))
+		replay()
+		tab.info.VaultTainted = false
+		tab.control.state.LoginReqID = "login"
+		tab.expectPopup(json.RawMessage(`{"url":"https://example.com/login"}`))
+		replay()
+		tab.control.state.LoginReqID = ""
+		replay(address)
+		tab.values.Register("personal")
+		replay()
+	})
+	t.Run("Should notify the opener once when the guard closes a private popup", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		journal := &serviceJournal{}
+		m.cfg.Journal = journal
+		m.cfg.Guard.Origins = []string{"https://example.com"}
+		view, err := m.Open(ctx, operator, OpenRequest{Ephemeral: true})
+		requireOK(t, err)
+		opener, err := m.lookup(ctx, operator, view.TabID)
+		requireOK(t, err)
+		binding := AttachBinding{operator.ProfileID, operator.WorkspaceID, view.TabID, AttachRead}
+		ticket, err := m.MintAttachTicket(ctx, operator, binding)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		stream, err := m.Attach(ctx, operator, view.TabID, ticket.Token, window)
+		requireOK(t, err)
+
+		block := func(address string) {
+			t.Helper()
+			tab, err := m.openFromOpener(ctx, operator, opener, OpenRequest{URL: blankURL})
+			requireOK(t, err)
+			child, err := m.lookup(ctx, operator, tab.TabID)
+			requireOK(t, err)
+			event := pageEvent{ResourceType: resourceDocument, RequestID: "popup"}
+			event.Request.URL = address
+			requireOK(t, child.continueRequest(ctx, &m.cfg, "", event))
+			event.RequestID = "repeated"
+			requireOK(t, child.continueRequest(ctx, &m.cfg, "", event))
+			m.cleanup.Wait()
+			_, err = m.Get(ctx, operator, tab.TabID)
+			if failure, ok := errors.AsType[*Error](err); !ok || failure.Reason != CloseBlocked {
+				t.Fatalf("Expected a blocked popup, got %v", err)
+			}
+		}
+		const address = "https://example.com/checkout"
+		block(address)
+		requireBlockedPopups(t, window, view.TabID, address)
+		block(address + "?token=hidden")
+		requireBlockedPopups(t, window, view.TabID)
+		requireOK(t, opener.replayMedia(stream.viewer))
+		requireBlockedPopups(t, window, view.TabID, address)
+		_, err = m.openFromOpener(ctx, operator, opener, OpenRequest{URL: address})
+		requireCode(t, err, ErrorCodeNavigationBlocked)
+		requireOK(t, stream.Close(ctx))
+		if len(journal.operations) != 0 {
+			t.Fatal("A private popup wrote a journal entry.")
+		}
 	})
 	t.Run("Should retain a POST target and open an independent link from that popup", func(t *testing.T) {
 		t.Parallel()
@@ -293,21 +662,37 @@ func TestBrowserMediaEvents(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		m, agent, operator, _ := loginService(t)
-		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return &mediaPage{}, nil }
+		var page *mediaPage
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			page = &mediaPage{}
+			return page, nil
+		}
 		for _, private := range []bool{false, true} {
 			tab, err := m.Open(ctx, operator, OpenRequest{Ephemeral: private})
 			requireOK(t, err)
 			live, err := m.lookup(ctx, agent, tab.TabID)
 			requireOK(t, err)
+			live.values.Register("invoice-value")
+			setPage := func(title, url string) {
+				live.mu.Lock()
+				live.info.Title, live.info.URL = title, url
+				live.mu.Unlock()
+			}
+			page.onCapture = func() { setPage("Next page", "https://example.org/next") }
 			for _, owner := range []Actor{agent, operator} {
 				requireOK(t, live.control.Take(ctx, owner))
+				setPage("Invoice invoice-value", "https://example.org/receipt?token=hidden")
 				before := live.control.Observe()
 				result, err := m.SaveScreenshot(ctx, agent, tab.TabID)
 				if private {
 					requireCode(t, err, ErrorCodeIncognitoPersistenceDenied)
+					if result.Title != "" || result.URL != "" {
+						t.Fatal("A denied screenshot returned page details.")
+					}
 				} else {
 					requireOK(t, err)
-					if result.TabID != tab.TabID {
+					if result.TabID != tab.TabID || result.Title != "Invoice "+redacted ||
+						result.URL != "https://example.org/receipt?token="+redacted {
 						t.Fatalf("Screenshot = %+v", result)
 					}
 				}
@@ -316,6 +701,29 @@ func TestBrowserMediaEvents(t *testing.T) {
 				}
 			}
 		}
+	})
+	t.Run("Should report a missing screenshot file without deleting its artifact row", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return &mediaPage{}, nil
+		}
+		tab, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		shot, err := m.SaveScreenshot(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		requireOK(t, os.Remove(shot.ScreenshotPath))
+
+		_, err = m.GetArtifact(ctx, operator, shot.ArtifactID)
+		requireCode(t, err, ErrorCodeTabNotFound)
+		if err.Error() != missingTab().Error() {
+			t.Fatalf("Unexpected error for a missing screenshot: %v", err)
+		}
+		db, _, err := m.storage(ctx, operator)
+		requireOK(t, err)
+		_, err = db.GetBrowserArtifact(ctx, operator.ProfileID, shot.ArtifactID)
+		requireOK(t, err)
 	})
 	t.Run("Should reject a repeated answer and keep the next dialog open", func(t *testing.T) {
 		t.Parallel()

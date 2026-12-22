@@ -7,7 +7,7 @@ import type { SessionPayload } from "@/systems/session";
 
 import type { OsWindow } from "../lib/os-types";
 import { useOsWindowTitle } from "../hooks/use-os-window-title";
-import { sessionSignal, tabSignal } from "../lib/tab-signal";
+import { tabSignal, windowSessionSignal } from "../lib/tab-signal";
 import { OsTabTiles } from "./os-tab";
 
 export interface DesktopOverviewTabRowProps {
@@ -39,7 +39,9 @@ export function DesktopOverviewTabRow({
   const locale = useLocale();
   const lead = members[0]!;
   const title = useOsWindowTitle(lead, sessionOf(lead));
-  const signal = tabSignal(members.map(member => sessionSignal(sessionOf(member), locale)));
+  const signal = tabSignal(
+    members.map(member => windowSessionSignal(member, sessionOf(member), locale))
+  );
   const label =
     members.length > 1
       ? m.shell_and_more({ title, detail: members.length - 1 }, { locale })

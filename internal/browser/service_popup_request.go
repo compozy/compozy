@@ -3,15 +3,18 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
 )
 
 type windowOpen struct {
-	cause   *pageCause
-	address string
-	result  chan string
+	reported bool
+	document uint64
+	cause    *pageCause
+	address  string
+	result   chan string
 }
 
 func (w windowOpen) actor() Actor {
@@ -21,13 +24,57 @@ func (w windowOpen) actor() Actor {
 	return w.cause.actor
 }
 
+func (t *liveTab) handleWindowRequest(e CDPEvent) {
+	t.mu.Lock()
+	_, frame := t.frames[e.SessionID]
+	headless := t.info.Runtime == RuntimeHeadless
+	t.mu.Unlock()
+	if !headless || e.SessionID != "" && !frame {
+		return
+	}
+	if e.Method == "Page.windowOpen" {
+		t.expectPopup(e.Params)
+		return
+	}
+	t.openModifiedLink(e.Params)
+}
+
+// A modified anchor click navigates from the source frame. Headless Chromium
+// can create a separate target without an opener or a Page.windowOpen event.
+func (t *liveTab) openModifiedLink(raw json.RawMessage) {
+	var event struct{ Reason, Disposition, URL string }
+	if json.Unmarshal(raw, &event) != nil || event.Reason != "anchorClick" ||
+		(event.Disposition != "newTab" && event.Disposition != "newWindow") || !t.safePageAddress(event.URL) {
+		return
+	}
+	cause := t.control.backgroundLink()
+	if cause == nil {
+		return
+	}
+	t.mu.Lock()
+	open := windowOpen{document: t.media.document, cause: cause, address: event.URL, result: make(chan string, 1)}
+	t.popupResult = open.result
+	t.mu.Unlock()
+	t.workers.Go(func() {
+		ctx, cancel := context.WithTimeout(t.media.life, popupTimeout)
+		defer cancel()
+		tab, err := t.openIndependent(ctx, cause, open.address)
+		id := tab.TabID
+		if err != nil {
+			id = ""
+		}
+		open.result <- id
+		t.popupNotice(open, id)
+	})
+}
+
 func (t *liveTab) popupWindow(event pageEvent) windowOpen {
 	t.mu.Lock()
-	open := t.media.windowOpen
+	open, document := t.media.windowOpen, t.media.document
 	t.media.windowOpen = nil
 	t.mu.Unlock()
 	if open == nil {
-		open = &windowOpen{cause: t.control.effect(effectPage, nil)}
+		open = &windowOpen{document: document, cause: t.control.effect(effectPage, nil)}
 	}
 	if open.address == "" {
 		open.address = event.TargetInfo.URL
@@ -37,10 +84,13 @@ func (t *liveTab) popupWindow(event pageEvent) windowOpen {
 
 func (t *liveTab) resolvePopup(p *popupPage, id string) {
 	p.resolved.Do(func() {
+		if p.window.reported {
+			return
+		}
 		if result := p.window.result; result != nil {
 			result <- id
 		}
-		t.popupNotice(p.window.cause, p.window.address, id)
+		t.popupNotice(p.window, id)
 	})
 }
 
@@ -51,7 +101,7 @@ func (t *liveTab) probePopup(p *popupPage) {
 	t.workers.Go(func() {
 		ctx, cancel := context.WithTimeout(t.media.life, popupTimeout)
 		defer cancel()
-		if err := p.Call(ctx, "", 0, "Runtime.runIfWaitingForDebugger", nil, nil); err == nil {
+		if err := p.runIfWaiting(ctx); err == nil {
 			select {
 			case <-ready:
 				return
@@ -109,4 +159,57 @@ func (t *liveTab) popupRequestPaused(p *popupPage, e CDPEvent) bool {
 		t.resolvePopup(p, tab.TabID)
 	})
 	return true
+}
+
+func (t *liveTab) retirePopupAt(reason CloseReason, address string) {
+	m := t.manager
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.tabs[t.id] != t || !t.ready {
+		return
+	}
+	var opener *liveTab
+	var open windowOpen
+	if reason == CloseBlocked {
+		opener, open = t.blockedPopupLocked(address)
+	}
+	m.cleanup.Go(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), popupTimeout)
+		defer cancel()
+		err := m.closeTab(ctx, t, reason)
+		// Only the request that closed this page can notify its opener.
+		if errors.Is(err, missingTab()) {
+			return
+		}
+		if opener != nil {
+			opener.popupNotice(open, "")
+		}
+		if err != nil {
+			slog.WarnContext(ctx, "Cannot close the popup.", fieldTabID, t.id)
+		}
+	})
+}
+
+// Manager.mu protects the page lookup. The opener checks its own privacy and
+// document again when the notice arrives, even if the close took a long time.
+func (t *liveTab) blockedPopupLocked(address string) (*liveTab, windowOpen) {
+	t.mu.Lock()
+	opener := t.manager.tabs[t.info.OpenerTabID]
+	hidden := t.info.VaultTainted || t.loginPinned() || !t.safePageAddress(address)
+	t.mu.Unlock()
+	if hidden || opener == nil || !opener.ready || !opener.same(t.owner) || opener.profile != t.profile {
+		return nil, windowOpen{}
+	}
+	open := windowOpen{address: address}
+	if p, ok := t.driver.(*popupPage); ok {
+		if p.opener != opener || p.window.reported {
+			return nil, windowOpen{}
+		}
+		open.document = p.window.document
+	} else {
+		opener.mu.Lock()
+		open.document = opener.media.document
+		opener.mu.Unlock()
+	}
+	return opener, open
 }

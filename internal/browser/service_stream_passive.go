@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 )
@@ -35,11 +36,22 @@ func (c *SessionControl) admitsPassiveLocked(v *Viewer, action string) bool {
 		!c.closed && !c.state.Draining && !c.state.DevTools && !c.state.Annotating
 }
 
+// A legacy wheel event has no revision. It must not absorb a stamped event
+// that needs a second frame check after it leaves the queue.
+func (msg *streamInput) sameFrame(other *streamInput) bool {
+	if msg.Generation != other.Generation {
+		return false
+	}
+	if msg.Revision == nil || other.Revision == nil {
+		return msg.Revision == other.Revision
+	}
+	return *msg.Revision == *other.Revision
+}
+
 // Only adjacent steps with the same input state can share one dispatch.
 func (p *passiveInput) mergeWheel(next *passiveInput) bool {
 	a, b := p.wheel, next.wheel
-	if p.viewer != next.viewer || a == nil || b == nil || a.Modifiers != b.Modifiers ||
-		a.Revision != b.Revision || a.Generation != b.Generation {
+	if p.viewer != next.viewer || a == nil || b == nil || a.Modifiers != b.Modifiers || !a.sameFrame(b) {
 		return false
 	}
 	a.DeltaX += b.DeltaX
@@ -115,7 +127,7 @@ func (s *Stream) passiveAction(ctx context.Context, msg *streamInput) error {
 		if closed || !allowed {
 			return denied()
 		}
-		if err := s.validateFrame(inputPassive, *msg); err != nil {
+		if err := s.validateFrame(inputPassive, msg); err != nil {
 			return err
 		}
 		return s.dispatchPassive(ctx, epoch, msg)
@@ -125,6 +137,12 @@ func (s *Stream) passiveAction(ctx context.Context, msg *streamInput) error {
 
 func (s *Stream) dispatchPassive(ctx context.Context, epoch uint64, msg *streamInput) error {
 	t := s.tab
+	if msg.menu != nil {
+		if msg.menu.Action == menuSaveImage {
+			return s.saveMenuImage(ctx, epoch, msg.menu.ID)
+		}
+		return s.openContextMenu(ctx, epoch, msg)
+	}
 	switch msg.Action {
 	case inputWheel:
 		return s.dispatch(ctx, epoch, inputWheel, *msg)
@@ -132,7 +150,9 @@ func (s *Stream) dispatchPassive(ctx context.Context, epoch uint64, msg *streamI
 		if msg.Zoom < 0.25 || msg.Zoom > 5 {
 			return invalidAction()
 		}
-		if err := t.setAppearance(ctx, epoch, "", &msg.Zoom); err != nil {
+		if err := t.setAppearance(ctx, epoch, "", &msg.Zoom); errors.Is(err, errInputOpenedDialog) {
+			return nil
+		} else if err != nil {
 			return err
 		}
 		return t.manager.persist(ctx, t, saveDisplay)
@@ -172,31 +192,22 @@ func (s *Stream) copySelection(ctx context.Context) error {
 		return denied()
 	}
 	t.mu.Lock()
-	frame, document := t.media.mainFrameID, t.media.document
+	main, document := t.media.mainFrameID, t.media.document
 	t.mu.Unlock()
-	var world struct{ ExecutionContextID int }
-	params := map[string]string{fieldFrameID: frame, fieldWorldName: pageWorld}
-	if err := t.driver.Call(ctx, "", 0, cdpCreateWorld, params, &world); err != nil {
-		return driverError(err)
+	frame, err := t.locateInputFrame(ctx, main, nil)
+	if err != nil {
+		return err
 	}
-	if world.ExecutionContextID <= 0 {
-		return denied()
+	value, err := t.inputWorldValue(ctx, frame, 0, selectedText)
+	if err != nil {
+		return err
 	}
-	var reply evaluateReply
-	req := map[string]any{
-		fieldExpression:    selectedText,
-		fieldContextID:     world.ExecutionContextID,
-		fieldReturnByValue: true,
-		fieldSilent:        true,
-	}
-	if err := t.driver.Call(ctx, "", 0, cdpEvaluate, req, &reply); err != nil {
-		return driverError(err)
-	}
+	// Count UTF-8 bytes after JSON decoding. Quotes and escapes are not part of the selection.
 	var text string
-	if reply.ExceptionDetails != nil || json.Unmarshal(reply.Result.Value, &text) != nil {
-		return denied()
+	if json.Unmarshal(value, &text) != nil {
+		return staleRef()
 	}
-	if text == "" || len(text) > 8192 || t.values.Scrub(text) != text {
+	if text == "" || t.values.Scrub(text) != text {
 		return nil
 	}
 	c := t.control
@@ -206,20 +217,24 @@ func (s *Stream) copySelection(ctx context.Context) error {
 	t.mu.Lock()
 	same := t.media.document == document && !t.info.VaultTainted
 	t.mu.Unlock()
-	if !view.focused || !same || t.loginPinned() {
+	if !view.focused || !same || t.loginPinned() || t.frameGeneration(frame.frame) != frame.document {
 		return denied()
+	}
+	if len(text) > EvaluateLimit {
+		return s.sendViewerError(ErrorCodeResultTooLarge, "Select up to 64 KiB of text to copy.")
 	}
 	return s.sendPassive(
 		map[string]string{fieldType: clipboardEvent, fieldText: text, "client_id": view.id, "gesture_id": rand.Text()},
 	)
 }
 
-const selectedText = `(() => {
+// One extra code unit detects overflow without sending an unbounded value over CDP.
+var selectedText = fmt.Sprintf(`(limit => {
  let el = document.activeElement;
  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
   if (el.type === "password" || el.selectionStart === null || el.selectionEnd === null) return "";
-  return el.value.slice(el.selectionStart, el.selectionEnd).slice(0, 8193);
+  return el.value.slice(el.selectionStart, Math.min(el.selectionEnd, el.selectionStart + limit));
  }
- return (getSelection()?.toString() || "").slice(0, 8193);
-})()`
+ return (getSelection()?.toString() || "").slice(0, limit);
+})(%d)`, EvaluateLimit+1)

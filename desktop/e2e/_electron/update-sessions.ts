@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expect } from "@playwright/test";
 
-import { installAcpMockDriver } from "./go-fixtures";
+import { installMockAgents } from "./mock-agents";
 
 interface Session {
   id: string;
@@ -33,8 +33,6 @@ export interface UpdateWork {
 }
 
 export async function prepareUpdateWork(home: string): Promise<void> {
-  const driver = join(home, "acpmock-driver");
-  await installAcpMockDriver(driver);
   const fixture = join(home, "update-work.json");
   const block = { kind: "driver_control", driver_control: { action: "block_until_cancel" } };
   const agents = ["update-parent", "update-worker"].map(name => ({
@@ -87,25 +85,6 @@ export async function prepareUpdateWork(home: string): Promise<void> {
     ],
   }));
   await writeFile(fixture, JSON.stringify({ version: 2, agents }));
-  for (const agent of agents) {
-    const directory = join(home, "agents", agent.name);
-    await mkdir(directory, { recursive: true });
-    const command = [
-      driver,
-      "--fixture",
-      fixture,
-      "--agent",
-      agent.name,
-      "--diagnostics",
-      join(home, `${agent.name}.jsonl`),
-    ]
-      .map(value => `'${value.replaceAll("'", "'\\''")}'`)
-      .join(" ");
-    await writeFile(
-      join(directory, "AGENT.md"),
-      `---\nname: ${agent.name}\nprovider: acpmock\ncommand: ${JSON.stringify(command)}\npermissions: approve-all\n---\nComplete the requested work.\n`
-    );
-  }
   await appendFile(
     join(home, "config.toml"),
     `
@@ -115,23 +94,12 @@ provider = "acpmock"
 [daemon]
 socket = ${JSON.stringify(join(home, "update-runtime.sock"))}
 shutdown_grace = "1ms"
-[daemon.load]
-admission_threshold = 0
-[roles.auto_title]
-enabled = false
-[provider_usage]
-enabled = false
-[automation]
-enabled = false
-[model_catalog.sources.models_dev]
-enabled = false
-[providers.acpmock]
-command = ${JSON.stringify(driver)}
-harness = "acp"
-auth_mode = "none"
-none_security = "local_transport"
-${["claude", "codex", "gemini", "opencode"].map(name => `[providers.${name}.models.discovery]\nenabled = false`).join("\n")}
 `
+  );
+  await installMockAgents(
+    home,
+    fixture,
+    agents.map(({ name }) => ({ name }))
   );
   await mkdir(join(home, "project"));
 }

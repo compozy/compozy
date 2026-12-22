@@ -26,6 +26,8 @@ export type BrowserWireInput =
       windowsVirtualKeyCode?: number;
       text: string;
       modifiers: number;
+      /** Asks for a `key_report`. It names this press only, and not its command. */
+      shortcut_id?: string;
     }
   | { type: "text"; text: string }
   | { type: "on_screen"; client_id: string; on_screen: boolean; focused: boolean }
@@ -60,7 +62,8 @@ interface BrowserGestureOwner {
   gesture_id?: string;
 }
 export type BrowserWireEvent =
-  | ({ type: "control"; features?: string[] } & BrowserControl)
+  /** `driving` is about this viewer. An older daemon omits it. */
+  | ({ type: "control"; driving?: boolean; features?: string[] } & BrowserControl)
   | {
       type: "viewport";
       viewport: BrowserViewport;
@@ -115,5 +118,7 @@ export type BrowserWireEvent =
       selected?: boolean;
       actions: BrowserContextAction[];
     } & BrowserPoint)
+  /** Whether the page used a key event that had a `shortcut_id`. Only its sender gets this. */
+  | { type: "key_report"; shortcut_id: string; used: boolean }
   | { type: "find_result"; count: number; active_index: number; truncated: boolean }
   | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };

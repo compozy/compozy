@@ -109,6 +109,8 @@ type ViewportState struct {
 	current    Viewport
 	box        Viewport
 	lastViewer string
+	deferred   deferredDisplay
+	replay     displayReplay
 }
 
 // Writers stay serialized even when Fill releases the read lock for a late ACK.

@@ -1670,6 +1670,49 @@ func TestRuntimeRegistryDispatchResultLimitingAndRedaction(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep structured data when only the media exceeds the limit", func(t *testing.T) {
+		t.Parallel()
+
+		const limit = 1024
+		store := &recordingToolArtifactStore{}
+		processor := NewResultProcessor(limit, store)
+		descriptor := validDispatchDescriptor()
+		descriptor.SetMaxResultBytes(limit)
+		scope := Scope{WorkspaceID: "workspace-a"}
+		input := ToolResult{
+			Structured: json.RawMessage(`{"title":"Example"}`),
+			Preview:    "Browser snapshot",
+			Trust:      ResultTrustUntrustedModel,
+			Content: []ToolContent{
+				{Type: "text", Text: "Browser snapshot"},
+				{Type: "image", Data: json.RawMessage(`"` + strings.Repeat("aW1n", 512) + `"`), MIMEType: "image/png"},
+				{Type: "audio", Data: json.RawMessage(`"YXVkaW8="`), MIMEType: "audio/mpeg"},
+			},
+		}
+		result, err := processor.Finalize(t.Context(), scope, descriptor, input)
+		if err != nil || !result.Truncated || result.Bytes > limit || result.Trust != input.Trust ||
+			!bytes.Equal(result.Structured, input.Structured) || len(result.Content) != 1 ||
+			result.Content[0].Text != input.Preview || !strings.Contains(result.Preview, ToolIDToolArtifactRead.String()) ||
+			len(result.Artifacts) != 1 || store.putCount() != 1 {
+			t.Fatalf("limited snapshot = %#v, %v", result, err)
+		}
+		var stored ToolResult
+		if err := json.Unmarshal(store.lastContent(), &stored); err != nil {
+			t.Fatal(err)
+		}
+		if len(stored.Content) != 3 || !bytes.Equal(stored.Content[1].Data, input.Content[1].Data) ||
+			!bytes.Equal(stored.Content[2].Data, input.Content[2].Data) {
+			t.Fatal("The artifact lost the original media.")
+		}
+
+		input.Structured = json.RawMessage(fmt.Sprintf(`{"title":%q}`, strings.Repeat("x", 2*limit)))
+		result, err = processor.Finalize(t.Context(), scope, descriptor, input)
+		if err != nil || !result.Truncated || result.Bytes > limit || len(result.Structured) != 0 ||
+			len(result.Artifacts) != 1 || result.Preview != input.Preview {
+			t.Fatalf("oversized structured result = %#v, %v", result, err)
+		}
+	})
+
 	t.Run("Should offload one post-hook redacted result and page back byte-identical content", func(t *testing.T) {
 		t.Parallel()
 

@@ -8,6 +8,15 @@ interface LocalSelection {
   tabId: string;
   /** The selection ends when the window's route is no longer this one. */
   pathname: string;
+  /** The page of this window that opened the selected one. Its close returns there. */
+  openerId?: string;
+}
+
+/** A Browser that closed with its last page, and the desktop and profile it closed on. */
+interface EmptiedBrowser {
+  home: BrowserHome;
+  partition: string | null;
+  profile: string | undefined;
 }
 
 interface BrowserWindowsContext {
@@ -17,7 +26,7 @@ interface BrowserWindowsContext {
   /** When the operator last closed each Browser here, by instance key. */
   closedAt: Readonly<Record<string, number>>;
   /** The Browser whose window went with its last page, until another window closes. */
-  emptied: BrowserHome | null;
+  emptied: EmptiedBrowser | null;
 }
 
 function without<T>(record: Readonly<Record<string, T>>, key: string) {
@@ -35,12 +44,12 @@ export const browserWindowsStore = createStore({
     emptied: null,
   } as BrowserWindowsContext,
   on: {
-    pageRevealed: (context, event: { windowId: string; tabId: string; pathname: string }) => ({
+    pageRevealed: (
+      context,
+      { windowId, tabId, pathname, openerId }: LocalSelection & { windowId: string }
+    ) => ({
       ...context,
-      selections: {
-        ...context.selections,
-        [event.windowId]: { tabId: event.tabId, pathname: event.pathname },
-      },
+      selections: { ...context.selections, [windowId]: { tabId, pathname, openerId } },
     }),
     pageSelected: (context, event: { windowId: string }) => ({
       ...context,
@@ -62,9 +71,9 @@ export const browserWindowsStore = createStore({
       },
       emptied: null,
     }),
-    browserEmptied: (context, event: { home: BrowserHome }) => ({
+    browserEmptied: (context, { home, partition, profile }: EmptiedBrowser) => ({
       ...context,
-      emptied: event.home,
+      emptied: { home, partition, profile },
     }),
     emptiedRestored: context => ({ ...context, emptied: null }),
   },

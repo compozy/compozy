@@ -11,6 +11,11 @@ interface TabViewContext {
   closed: Readonly<Record<string, number>>;
   /** Tabs an agent showed that this client has not looked at. */
   unseen: Readonly<Record<string, true>>;
+  /**
+   * The life in which each tab returned because the operator reopened it here. Its first stream
+   * asks one time for the page of another window, and later streams do not.
+   */
+  reopened: Readonly<Record<string, number>>;
   /** The life of each tab that stayed open after a close, while a view offers to try again. */
   failed: Readonly<Record<string, number>>;
   /** How many views show the close failures of each Browser now. */
@@ -34,7 +39,7 @@ function without<T>(record: Readonly<Record<string, T>>, keys: readonly string[]
 
 /** What this client did to tabs and has not read back from the daemon. Never persisted. */
 export const browserTabViewStore = createStore({
-  context: { closed: {}, unseen: {}, failed: {}, failureViews: {} } as TabViewContext,
+  context: { closed: {}, unseen: {}, reopened: {}, failed: {}, failureViews: {} } as TabViewContext,
   on: {
     tabsClosed: (context, event: { tabs: readonly { key: string; life: number }[] }) => ({
       ...context,
@@ -44,6 +49,10 @@ export const browserTabViewStore = createStore({
       },
       unseen: without(
         context.unseen,
+        event.tabs.map(tab => tab.key)
+      ),
+      reopened: without(
+        context.reopened,
         event.tabs.map(tab => tab.key)
       ),
       failed: without(
@@ -81,6 +90,15 @@ export const browserTabViewStore = createStore({
             : without(context.failureViews, [view]),
       };
     },
+    tabReopened: (context, event: { key: string; life: number }) => ({
+      ...context,
+      reopened: { ...context.reopened, [event.key]: event.life },
+    }),
+    /** The page is on a stream of this client, or another window kept it. */
+    reopenSettled: (context, event: { key: string }) =>
+      context.reopened[event.key] === undefined
+        ? context
+        : { ...context, reopened: without(context.reopened, [event.key]) },
     tabRevealed: (context, event: { key: string }) =>
       context.unseen[event.key]
         ? context
@@ -89,7 +107,7 @@ export const browserTabViewStore = createStore({
       context.unseen[event.key]
         ? { ...context, unseen: without(context.unseen, [event.key]) }
         : context,
-    scopeEvicted: context => ({ ...context, closed: {}, unseen: {}, failed: {} }),
+    scopeEvicted: context => ({ ...context, closed: {}, unseen: {}, reopened: {}, failed: {} }),
   },
 });
 

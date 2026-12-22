@@ -33,6 +33,21 @@ The `hosted-mcp-split` spec owns this entry. S1 covers catalog mode for Codex an
 - **QA.** S1 updates RT-agy-acp-provider. The integrated walk includes ET-compozy-native-tool-invocation, ET-048, ET-mcp-protocol-interop,
   ET-session-mcp-control-states, RT-mcp-hot-activation-next-message, RT-copilot-acp-provider and RT-hosted-mcp-large-catalog.
 
+## Spec page of the Spec Cycle extension — 2026-12-22
+
+- **User state (SD-013, L-040).** No SQLite, configuration or layout migration. The tool writes only `_overview.html` in the spec directory.
+  Existing specs stay valid without `_overview.md`. The first render of such a spec needs an agent that writes the text.
+- **Public surfaces.** The extension adds the tool `ext__spec_cycle__render_overview` and the skill `cy-spec-page`. Existing IDs do not change.
+  HTTP, UDS, OpenAPI and the CLI do not change.
+- **Tools, hooks and config.** The tool is mutating and follows the usual approval policy. It takes `spec_dir` and optional `summary_reviewed`.
+  It adds no hook, no configuration key and no permission of the extension.
+- **Isolation.** The tool requires a workspace session. It resolves the spec directory and each source file inside the trusted workspace root.
+  It refuses an output path that is not a regular file. Authored text cannot add markup, scripts, styles or network loads to the page.
+- **Panel.** The Spec Cycle panel shares the slice parser. It now accepts dependency ranges such as `S1–S5` and a second slice table with test columns.
+- **Web, skill and docs.** The Web interface does not change. The Files app shows the page with its present HTML preview.
+  The official skill updates `tools-and-skills.md` and `loops.md`. Both site locales document the page in the spec delivery guide.
+- **QA.** New ET-spec-overview-page. ET-spec-authoring-slices-review and ET-spec-cycle-skill-bundle carry an impact note.
+
 ## Performance and resource sweep (PR #2408) — 2026-12-21
 
 The `Managed ACP adapters (#2408)` entry owns the adapter store, its tools, its routes and its setting. This entry owns the other changes.
@@ -8304,3 +8319,21 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   `extensions/develop.mdx` states this duty for extension authors. A failed annotation read defers the decision to the next supervision pass.
 - **Workspace isolation.** The annotation lookup matches the session's profile and workspace.
 - **Web, docs, skill and QA.** No Web code change. Both site locales, `tasks-and-orchestration.md` and `RT-session-spawn-wake` describe the exemption.
+
+## Copy-on-write checkouts for Swarm members (`swarm-cow-checkouts`) — 2026-12-21
+
+- **User state (SD-013).** No SQLite, workspace file or layout change. The clone source is not stored.
+- **Public surfaces.** One additive live config key: `worktrees.clone_child_checkouts` (boolean, default `true`).
+  It applies to later creations only. CompozyOS never writes the key by itself.
+  An older daemon rejects a config file that contains it. The release note and the Worktree configuration page tell operators to unset it before a downgrade.
+  No CLI verb, route, DTO, event payload or error changes.
+- **Native tools.** `compozy__config_get`, `compozy__config_set` and `compozy__config_unset` accept the key. No tool ID or schema changes.
+- **Extensibility and hooks.** Any extension that creates a child session with base `caller_head` gets the behavior.
+  The host API request and result, manifests and CompozyOS hooks do not change. The Git `post-checkout` hook still runs once.
+- **Observability.** The INFO event `worktree child checkout ready` reports `method` and, for plain Git, `reason`.
+- **Workspace isolation.** The source is always the caller's own checkout in the same workspace and repository.
+  Each accepted file matches the commit. Uncommitted changes and untracked files do not reach the child. Later writes stay in one checkout.
+- **Other worktrees and computers.** Operator, `new_worktree`, Loop and subagent worktrees keep plain Git.
+  Each computer decides alone. The session move protocol does not change.
+- **Web, docs, skill and QA.** No Web change. Both site locales and the official `worktrees.md`, `configuration.md` and `swarm.md` references describe the behavior.
+  `ET-swarm`, `MS-worktree-config-bootstrap` and `RT-worktree-reconcile-branch-safety` contain the walk. Linux reflink was not measured.

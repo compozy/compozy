@@ -1991,10 +1991,45 @@ func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 		}
 	})
 
+	t.Run("Should identify both children when they request Browser sign-in at the same time", func(t *testing.T) {
+		t.Parallel()
+		parent := &session.Info{
+			ID: "parent", ProfileID: store.DefaultProfileID, WorkspaceID: "ws_beta", State: session.StateActive,
+		}
+		sources := []string{"child-a", "child-b"}
+		manager := &testutil.StubSessionManager{SubscribeCatalogFn: func(
+			ctx context.Context, scope session.CatalogScope,
+		) (<-chan session.CatalogEvent, func(), error) {
+			catalog := new(session.Manager)
+			events, cancel, err := catalog.SubscribeSessionCatalogEvents(ctx, scope)
+			if err != nil {
+				return nil, nil, err
+			}
+			at := time.Now().UTC()
+			for _, source := range sources {
+				catalog.PublishBrowserLoginAttention(ctx, parent, source, at)
+			}
+			cancel()
+			return events, func() {}, nil
+		}}
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		resp := performRequest(t, fixture.Engine, http.MethodGet, "/sessions/catalog-stream?all_workspaces=true", nil)
+		body := resp.Body.String()
+		if resp.Code != http.StatusOK || strings.Count(body, "event: session_attention_changed\n") != len(sources) ||
+			strings.Count(body, `"session_id":"parent"`) != len(sources) {
+			t.Fatalf("parent attention stream = %d %s", resp.Code, body)
+		}
+		for _, source := range sources {
+			if strings.Count(body, `"source_session_id":"`+source+`"`) != 1 {
+				t.Fatalf("expected one sign-in from %s in %s", source, body)
+			}
+		}
+	})
+
 	t.Run("Should stream workspace-identified catalog wakes through one global endpoint", func(t *testing.T) {
 		t.Parallel()
 
-		events := make(chan session.CatalogEvent, 2)
+		events := make(chan session.CatalogEvent, 3)
 		events <- session.CatalogEvent{
 			Kind:        session.CatalogEventUpserted,
 			WorkspaceID: "ws_beta",
@@ -2004,6 +2039,14 @@ func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 			Kind:        session.CatalogEventDeleted,
 			WorkspaceID: "ws_alpha",
 			SessionID:   "sess_deleted",
+		}
+		events <- session.CatalogEvent{
+			Name: session.CatalogEventNameAttention, ProfileID: store.DefaultProfileID,
+			WorkspaceID: "ws_direct", SessionID: "sess_direct",
+			Attention: &session.AttentionEvent{
+				SessionID: "sess_direct", WorkspaceID: "ws_direct", Class: session.AttentionNeedsYou,
+				From: session.BadgeRunning, To: session.BadgeWaitingForInput, At: time.Now().UTC(),
+			},
 		}
 		close(events)
 		canceled := false
@@ -2049,8 +2092,12 @@ func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 			t.Fatalf("subscribed scope = %#v, want non-replay aggregate", subscribedScope)
 		}
 		body := resp.Body.String()
+		if strings.Contains(body, `"source_session_id"`) {
+			t.Fatalf("direct attention included a source session: %s", body)
+		}
 		for _, want := range []string{
 			"event: session_catalog_changed",
+			"event: session_attention_changed",
 			`"kind":"upserted"`,
 			`"workspace_id":"ws_beta"`,
 			`"session_id":"sess_beta"`,

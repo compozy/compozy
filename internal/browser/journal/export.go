@@ -86,7 +86,7 @@ func writeEntry(dst io.Writer, entry exportedEntry, markdown, first bool) error 
 func (s Store) asset(ctx context.Context, z *zip.Writer, id, path string, remaining *int64) (err error) {
 	body, err := s.Repository.OpenPNG(ctx, s.Scope, id)
 	if err != nil {
-		return err
+		return browser.ArtifactOpenError(ctx, id, err)
 	}
 	defer func() { err = errors.Join(err, body.Close()) }()
 	dst, err := z.CreateHeader(&zip.FileHeader{Name: path, Method: zip.Store})

@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -26,6 +28,7 @@ import (
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	"github.com/compozy/compozy/internal/vault"
@@ -316,15 +319,112 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 	})
 }
 
+type browserProfileDesktop struct {
+	browserDesktop
+	opens int
+}
+
+type browserProfileGuest struct{ loginTestPage }
+
+func (browserProfileGuest) Runtime() browser.RuntimeKind { return browser.RuntimeDesktop }
+
+func (d *browserProfileDesktop) Open(context.Context, browser.DesktopTab) (browser.PageDriver, error) {
+	d.opens++
+	return browserProfileGuest{}, nil
+}
+
 func TestBrowserDesktopTransport(t *testing.T) {
 	t.Parallel()
-	t.Run("Should process human input while a desktop popup waits for attachment", func(t *testing.T) {
+	t.Run("Should keep agent opens out of the connected desktop profile", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		op := browser.Actor{
+			Kind: browser.ActorHuman, ID: "operator", ProfileID: "alpha", WorkspaceID: "ws", IsOperator: true,
+		}
+		agent := browser.Actor{
+			Kind: browser.ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+			ProfileID: op.ProfileID, WorkspaceID: op.WorkspaceID,
+		}
+		global, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), store.GlobalDatabaseName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := global.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		db, err := workspacedb.Open(ctx, workspacedb.Options{
+			HomeDir: t.TempDir(), WorkspaceID: op.WorkspaceID, WorkspaceRoot: t.TempDir(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		desktop := &browserProfileDesktop{}
+		desktop.sessions = make(map[string]*browserRelaySession)
+		purges := browserPurges{db: global.DB()}
+		conn := struct {
+			io.ReadCloser
+			io.Writer
+		}{io.NopCloser(bytes.NewReader(nil)), io.Discard}
+		if err := desktop.connect(ctx, &browserRelaySession{
+			cfg: browser.DesktopConnection{
+				ProfileID:   op.ProfileID,
+				OperatorID:  op.ID,
+				ClientID:    "desktop",
+				ProductWCID: 17,
+				Pending:     purges.Pending,
+			},
+			socket: &browserRelaySocket{conn: conn, done: make(chan struct{})},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		m := browser.NewService(&browser.ServiceConfig{
+			WorkspaceTabs: 2,
+			Database:      func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
+			Runtime: browser.RuntimeConfig{
+				Catalog: &globaldb.BrowserCatalog{DB: global.DB()},
+				Purges:  purges,
+				Desktop: desktop,
+			},
+			OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return loginTestPage{}, nil },
+		})
+		t.Cleanup(func() {
+			if err := m.Shutdown(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		owner, err := m.Open(ctx, op, browser.OpenRequest{})
+		if err != nil || owner.Runtime != browser.RuntimeDesktop {
+			t.Fatalf("Operator runtime = %s, error = %v", owner.Runtime, err)
+		}
+		_, err = m.Open(ctx, agent, browser.OpenRequest{BrowserProfile: owner.BrowserProfile, Reveal: true})
+		if e, ok := errors.AsType[*browser.Error](err); !ok || e.Code != browser.ErrorCodeDesktopUnavailable ||
+			e.Cause != "background_unsupported" {
+			t.Fatalf("Unexpected agent error: %v", err)
+		}
+		rows, err := db.ListBrowserTabs(ctx, op.ProfileID)
+		if err != nil || len(rows) != 1 || rows[0].ID != owner.TabID {
+			t.Fatalf("Stored tabs = %d, error = %v", len(rows), err)
+		}
+		tab, err := m.Open(ctx, agent, browser.OpenRequest{Reveal: true})
+		if err != nil || tab.Runtime != browser.RuntimeHeadless || tab.BrowserProfile != "compozy_agents" ||
+			desktop.opens != 1 {
+			t.Fatalf("Agent tab = %+v, desktop opens = %d, error = %v", tab, desktop.opens, err)
+		}
+	})
+	t.Run("Should queue distinct desktop clicks in order without delaying human input", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			popup := &browserRelayBinding{generation: 1, attached: make(chan error)}
-			origin := &browserRelayBinding{generation: 1}
+			attached := make(chan struct{})
+			origin := &browserRelayBinding{tab: browser.DesktopTab{ID: "opener"}, generation: 1}
 			other := &browserRelayBinding{generation: 2}
 			s := &browserRelaySession{
 				cfg:     browser.DesktopConnection{Capabilities: []string{relayPageOpen}},
@@ -332,13 +432,14 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				notices: make(chan struct{}, 1),
 			}
 			var accepted []bool
-			var notices []string
+			var notices, opened []string
 			var stopped bool
 			origin.tab.Activity = func(_ context.Context, e browser.DesktopActivity) error {
 				ok := e.StartOpen(func(work context.Context) error {
+					opened = append(opened, e.GestureID)
 					select {
-					case err := <-popup.attached:
-						return err
+					case <-attached:
+						return nil
 					case <-work.Done():
 						stopped = true
 						return work.Err()
@@ -353,85 +454,67 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			}
 			finished := make(chan struct{})
 			go func() { defer close(finished); s.handleNotices(ctx) }()
-			open := desktoprelay.Envelope{
-				Type:      relayPageOpen,
-				TabID:     "opener",
-				DriverGen: 1,
-				Activity:  &desktoprelay.Activity{},
+			click := func(id string) {
+				s.notify(desktoprelay.Envelope{
+					Type:      relayPageOpen,
+					TabID:     origin.tab.ID,
+					DriverGen: origin.generation,
+					Activity:  &desktoprelay.Activity{GestureID: id, Cause: "operator"},
+				})
 			}
-			s.notify(open)
+			click("first")
 			synctest.Wait()
-			s.notify(open)
+			click("first")
+			click("second")
+			click("second")
+			click("third")
+			click("fourth")
+			click("overflow")
 			s.notify(desktoprelay.Envelope{Type: "human_input", TabID: "other", DriverGen: 2})
 			s.notify(desktoprelay.Envelope{Type: "fence_drained", TabID: "other", DriverGen: 2})
 			synctest.Wait()
-			if len(accepted) != 2 || !accepted[0] || accepted[1] {
+			if !slices.Equal(accepted, []bool{true, false, true, false, true, true, false}) {
 				t.Fatalf("Page open admissions = %v", accepted)
+			}
+			if !slices.Equal(opened, []string{"first"}) {
+				t.Fatalf("Pages started before attachment = %v", opened)
 			}
 			if len(notices) != 2 || notices[0] != "human_input" || notices[1] != "fence_drained" {
 				t.Fatalf("Notices before attachment = %v", notices)
 			}
+			attached <- struct{}{}
+			synctest.Wait()
 			cancel()
 			<-finished
-			if !stopped {
-				t.Fatal("The relay did not join the pending page open.")
+			if !stopped || !slices.Equal(opened, []string{"first", "second"}) {
+				t.Fatalf("Pages started = %v, second open stopped = %t", opened, stopped)
 			}
 		})
 	})
-	t.Run("Should honor only a negotiated failure for the pending guest", func(t *testing.T) {
+	t.Run("Should request the same window guest with or without negotiated capabilities", func(t *testing.T) {
 		t.Parallel()
-		b := &browserRelayBinding{attached: make(chan error, 1)}
-		s := &browserRelaySession{tabs: map[relayPage]*browserRelayBinding{{"tab", 9}: b}}
-		failed := desktoprelay.Envelope{
-			Type:      "open_tab_failed",
-			Activity:  &desktoprelay.Activity{Cause: "app_minimized"},
-			TabID:     "tab",
-			DriverGen: 9,
+		b := &browserRelayBinding{
+			tab:        browser.DesktopTab{ProfileID: "alpha", WorkspaceID: "ws", ID: "page", Incarnation: 5},
+			generation: 5, attached: make(chan struct{}, 1),
 		}
-		s.notify(failed)
-		s.cfg.Capabilities = []string{"background_guest"}
-		failed.DriverGen = 8
-		s.notify(failed)
-		if len(b.attached) != 0 {
-			t.Fatal("An old app or retired guest canceled the pending open.")
-		}
-		failed.DriverGen = 9
-		s.notify(failed)
-		select {
-		case err := <-b.attached:
-			detail, ok := errors.AsType[*browser.Error](err)
-			if !ok || detail.Code != browser.ErrorCodeDesktopUnavailable || detail.Cause != "app_minimized" {
-				t.Fatalf("Attachment error = %v", err)
+		s := &browserRelaySession{tabs: map[relayPage]*browserRelayBinding{{"page", 5}: b}}
+		for _, caps := range [][]string{nil, {relayInputActivity, relayPageOpen}} {
+			s.cfg.Capabilities = caps
+			frame := s.openTab(b)
+			if frame.Type != "open_tab" || frame.TabID != "page" || frame.WorkspaceID != "ws" ||
+				frame.DriverGen != 5 || frame.Width != 0 || frame.Height != 0 {
+				t.Fatalf("Unexpected guest request: %+v", frame)
 			}
-		default:
-			t.Fatal("The pending open did not receive the failure.")
-		}
-	})
-	t.Run("Should refuse agent opens on an old app and preserve the old operator frame", func(t *testing.T) {
-		t.Parallel()
-		s := &browserRelaySession{tabs: make(map[relayPage]*browserRelayBinding)}
-		d := &browserDesktop{sessions: map[string]*browserRelaySession{"alpha": s}}
-		tab := browser.DesktopTab{AgentOpen: true, ProfileID: "alpha", ID: "page", Incarnation: 5,
-			Viewport: browser.Viewport{Mode: "fill", Width: 1650, Height: 1000}}
-		_, err := d.Open(t.Context(), tab)
-		detail, ok := errors.AsType[*browser.Error](err)
-		if !ok || detail.Code != browser.ErrorCodeDesktopUnavailable ||
-			detail.Cause != "app_outdated" ||
-			len(s.tabs) != 0 {
-			t.Fatalf("Legacy open = %v, bindings = %d", err, len(s.tabs))
-		}
-		tab.AgentOpen = false
-		b := &browserRelayBinding{tab: tab, generation: 5}
-		if frame := s.openTab(b); frame.Width != 0 || frame.Height != 0 {
-			t.Fatal("An old app received a viewport.")
-		}
-		s.cfg.Capabilities = []string{"background_guest"}
-		if frame := s.openTab(b); frame.Width != 1280 || frame.Height != 720 {
-			t.Fatalf("Hidden viewport = %+v", frame)
-		}
-		b.tab.Viewport = browser.Viewport{Mode: "freeform", Width: 390, Height: 844}
-		if frame := s.openTab(b); frame.Width != 390 || frame.Height != 844 {
-			t.Fatalf("Explicit viewport = %+v", frame)
+			s.notify(desktoprelay.Envelope{Type: "attached", TabID: "page", DriverGen: 4})
+			if len(b.attached) != 0 {
+				t.Fatal("A retired guest completed the pending open.")
+			}
+			s.notify(desktoprelay.Envelope{Type: "attached", TabID: "page", DriverGen: 5})
+			select {
+			case <-b.attached:
+			default:
+				t.Fatal("The current guest did not complete the pending open.")
+			}
 		}
 	})
 	t.Run("Should send scoped purges and bind the guest to the daemon partition", func(t *testing.T) {
@@ -569,6 +652,22 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		}
 		if canceled := <-result; !errors.Is(canceled.err, context.Canceled) {
 			t.Fatalf("Canceled attach returned %v", canceled.err)
+		}
+		expiring, expire := context.WithCancelCause(ctx)
+		defer expire(nil)
+		unmounted := pending
+		unmounted.Incarnation++
+		workers.Go(func() {
+			driver, err := desktop.Open(expiring, unmounted)
+			result <- opened{driver, err}
+		})
+		third := next("open_tab")
+		expire(browser.ErrDesktopAttachTimeout)
+		if released := next("release"); released.DriverGen != third.DriverGen || released.TabID != unmounted.ID {
+			t.Fatalf("Unexpected timeout release: %+v", released)
+		}
+		if expired := <-result; !errors.Is(expired.err, browser.ErrDesktopAttachTimeout) {
+			t.Fatalf("Guest timeout returned %v", expired.err)
 		}
 		for _, stale := range []desktoprelay.Envelope{
 			{Type: "cdp_event", TabID: pending.ID, DriverGen: second.DriverGen},
@@ -1054,6 +1153,9 @@ func TestBrowserSessionBoot(t *testing.T) {
 	}
 	q.observe(ev)
 	ev.ActivityOnly = false
+	ev.NameChanged = true
+	q.observe(ev)
+	ev.NameChanged = false
 	q.observe(ev)
 	ev.Kind = session.CatalogEventDeleted
 	ev.SessionID = "deleted"
@@ -1327,6 +1429,15 @@ func TestBrowserSessionEvents(t *testing.T) {
 	}
 	drainBrowserSessionChange(t, state.browser)
 	wantDormant()
+	if _, err := sessions.Rename(ctx, ws, managed.ID, "Release notes"); err != nil {
+		t.Fatal(err)
+	}
+	drainBrowserSessionChange(t, state.browser)
+	page, err := state.browser.List(ctx, op, browser.ListRequest{})
+	if err != nil || len(page.Tabs) != 1 || page.Tabs[0].Group.Label != "Release notes" ||
+		page.Tabs[0].State != "dormant" || page.Tabs[0].Life != tab.Life {
+		t.Fatalf("renamed session must keep its dormant tab and update the group label: %+v, %v", page, err)
+	}
 	if err := sessions.Delete(ctx, managed.ID); err != nil {
 		t.Fatal(err)
 	}

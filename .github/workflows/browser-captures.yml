@@ -26,8 +26,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: storybook
-            command: bunx storybook build --output-dir ../.captures/storybook --quiet
           - target: proto
             command: COMPOZY_PROTO_SCREENS_ONLY=1 bun run proto build && mkdir -p ../.captures && mv dist-proto ../.captures/proto
     steps:
@@ -59,10 +57,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - group: page-control
-            names: '^(page-(agent|control|address|settings)|window-start|strip-long-title)'
-          - group: page-rest
-            names: '^page-(?!agent|control|address|settings)'
+          - group: prompts-pt
+            names: '^prompt-pt-'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-bun

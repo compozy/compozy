@@ -649,7 +649,7 @@ jobs:
   go-peer-darwin:
     name: Go (Darwin peer identity without CGO)
     runs-on: macos-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     steps:
@@ -668,6 +668,13 @@ jobs:
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 \
             --jsonfile /tmp/gotest-json/gotest-darwin.json --packages ./internal/mcp -- \
             -run '^TestPeerInfoFromUnixConnIdentifiesLocalPeer$' -count=1
+        env:
+          CGO_ENABLED: 0
+
+      - name: Verify clone checkout block sharing
+        run: |
+          gotestsum --jsonfile /tmp/gotest-json/gotest-clone-darwin.json --packages ./internal/worktree -- \
+            -tags integration -run '^TestCloneCheckoutSharesBlocks$' -count=1
         env:
           CGO_ENABLED: 0
 
@@ -917,8 +924,10 @@ jobs:
           retention-days: 7
 
   desktop-browser-macos:
-    # macOS alone reports a covered window as hidden, so the Ubuntu lane cannot
-    # prove that a Browser page keeps its work there. Same image as Release.
+    # On macOS the Chromium of agent pages is an app that can take the keyboard, and
+    # the shortcuts of a page use the Command key beside a native menu. The Ubuntu
+    # lane cannot prove either one. Same image as Release. The result is informative
+    # and does not block a merge, because the lane has no complete pass yet.
     name: Desktop Browser (macOS)
     runs-on: macos-15
     timeout-minutes: 45

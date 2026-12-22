@@ -1,17 +1,36 @@
 package windowmanager
 
+import "slices"
+
+// RepairedWindowIDs excludes history, closed entries and changes to navigation stacks.
+// Reconciliation can remove a current window or change its route and instance.
+func RepairedWindowIDs(before, after Snapshot) []WindowID {
+	var ids []WindowID
+	for id, w := range before.Windows {
+		next, ok := after.Windows[id]
+		if !ok || !routeIntentsEqual(w.Route, next.Route) ||
+			valueOrZero(w.InstanceKey) != valueOrZero(next.InstanceKey) {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
 // ReconcileRegisteredApps removes retired apps and repairs their durable topology without mutating its input.
 func ReconcileRegisteredApps(snapshot Snapshot, registered func(app string) bool) (Snapshot, bool) {
 	return reconcileWindows(snapshot, func(window Window) bool { return registered(window.App) })
 }
 
 func reconcileWindows(snapshot Snapshot, keep func(Window) bool) (Snapshot, bool) {
-	return reconcileWindowBindings(snapshot, keep, reconcileAppRoutes)
+	return reconcileWindowBindings(snapshot, keep, reconcileAppRoutes, reconcileAppRoutes)
 }
 
-func reconcileWindowBindings(snapshot Snapshot, keep func(Window) bool, repair func(*Window) bool) (Snapshot, bool) {
+func reconcileWindowBindings(
+	snapshot Snapshot, keep func(Window) bool, repairCurrent, repairStored func(*Window) bool,
+) (Snapshot, bool) {
 	reconciled := cloneSnapshot(snapshot)
-	changed := reconcileAppWindows(reconciled.Windows, keep, repair)
+	changed := reconcileAppWindows(reconciled.Windows, keep, repairCurrent)
 	for _, entries := range [][]HistoryEntry{reconciled.History.Undo, reconciled.History.Redo} {
 		for index := range entries {
 			for _, state := range []*State{&entries[index].Before, &entries[index].After} {
@@ -23,7 +42,7 @@ func reconcileWindowBindings(snapshot Snapshot, keep func(Window) bool, repair f
 						Windows:       state.Windows,
 						ClosedEntries: state.ClosedEntries,
 					},
-					keep, repair,
+					keep, repairStored, repairStored,
 				)
 				if stateChanged {
 					changed = true
@@ -40,7 +59,7 @@ func reconcileWindowBindings(snapshot Snapshot, keep func(Window) bool, repair f
 				changed = true
 				continue
 			}
-			if repair(&window) {
+			if repairStored(&window) {
 				changed = true
 			}
 			windows = append(windows, window)

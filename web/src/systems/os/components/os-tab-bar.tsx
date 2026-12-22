@@ -25,17 +25,12 @@ import {
 import { useOsTabDragStart } from "../hooks/use-os-tab-drag";
 import { useTabBarRoving, type TabRovingHandlers } from "../hooks/use-tab-bar-roving";
 import type { OsWindow } from "../lib/os-types";
-import { sessionWindowLookupKey } from "../lib/session-window-identity";
+import { windowSessionLookup } from "../lib/window-session";
 import { osTabDragStore, type TabDragState } from "../stores/os-tab-drag-store";
 import { useOsWindowTitle } from "../hooks/use-os-window-title";
 import { OsDragGhost } from "./os-drag-ghost";
 import { OsTab } from "./os-tab";
 import { OsTabMenu } from "./os-tab-menu";
-
-function sessionLookup(sessionById: ReadonlyMap<string, SessionPayload>) {
-  return (win: OsWindow) =>
-    win.app === "session" ? sessionById.get(sessionWindowLookupKey(win)) : undefined;
-}
 
 function OverflowEntry({
   model,
@@ -232,7 +227,7 @@ export function OsTabBarView({
   className?: string;
 }) {
   const locale = useLocale();
-  const sessionOf = sessionLookup(bar.sessionById);
+  const sessionOf = windowSessionLookup(bar.sessionById);
   const pinnedCount = bar.tabs.filter(model => model.tab.pinned).length;
   const { tabStopId, handlers, tablistProps, newTabRef } = useTabBarRoving(
     bar.tabs.map(model => model.tab.id),

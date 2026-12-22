@@ -6,6 +6,7 @@ import (
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/browser"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 )
 
@@ -25,6 +26,9 @@ func marshalStructuredPayload(args []string, payload any) ([]byte, bool) {
 }
 
 func marshalStructuredExecutionError(args []string, err error) ([]byte, bool) {
+	if limit, ok := errors.AsType[*browserLimitAPIError](err); ok {
+		return marshalBrowserLimitError(args, limit)
+	}
 	if partial, ok := errors.AsType[*sideDeleteAPIError](err); ok {
 		return marshalStructuredPayload(args, partial.payload)
 	}
@@ -98,6 +102,36 @@ func marshalStructuredExecutionError(args []string, err error) ([]byte, bool) {
 		return marshalDaemonAPIExecutionError(args, apiErr.errorPayload())
 	}
 	return marshalLocalExecutionError(args, err)
+}
+
+type browserLimitPayload struct {
+	Error     string            `json:"error"`
+	Code      browser.ErrorCode `json:"code"`
+	Message   string            `json:"message"`
+	Scope     string            `json:"scope"`
+	Limit     int               `json:"limit"`
+	Awake     *int              `json:"awake,omitempty"`
+	OwnTabIDs []string          `json:"own_tab_ids"`
+}
+
+func marshalBrowserLimitError(args []string, err *browserLimitAPIError) ([]byte, bool) {
+	payload := err.limit
+	payload.Error = err.payload.Error
+	payload.Message = redactToolDiagnostic(payload.Message)
+	if payload.OwnTabIDs == nil {
+		payload.OwnTabIDs = []string{}
+	}
+	switch requestedOutputFormat(args) {
+	case OutputJSON:
+		return marshalStructuredPayload(args, payload)
+	case OutputJSONL:
+		return marshalStructuredPayload(args, struct {
+			Type  string              `json:"type"`
+			Error browserLimitPayload `json:"error"`
+		}{Type: automationErrorKey, Error: payload})
+	default:
+		return marshalDaemonAPIExecutionError(args, err.payload)
+	}
 }
 
 func marshalLocalExecutionError(args []string, err error) ([]byte, bool) {

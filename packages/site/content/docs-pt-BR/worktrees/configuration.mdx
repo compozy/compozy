@@ -22,23 +22,26 @@ teardown_command = ""
 teardown_timeout = "10m"
 # Deadline for `git worktree add`; raise it for very large repositories.
 checkout_timeout = "15m"
+# Lets child checkouts, such as `own` Swarm members, share unchanged files with the caller's checkout.
+clone_child_checkouts = true
 # Git discovery and cached status freshness.
 discovery_cache_ttl = "30s"
 ```
 
 ## Campos da worktree
 
-| Campo                  | Padrão                    | Validação                                      |
-| ---------------------- | ------------------------- | ---------------------------------------------- |
-| `root`                 | `$COMPOZY_HOME/worktrees` | Vazio ou caminho absoluto.                     |
-| `run_branch_namespace` | `run/`                    | Namespace em minúsculas terminado em `/`.      |
-| `copy_list`            | Vazio                     | Pathspecs Git relativos e não vazios.          |
-| `setup_command`        | Vazio                     | Comando de shell. Vazio desativa a preparação. |
-| `teardown_command`     | Vazio                     | Comando de shell. Vazio desativa a limpeza.    |
-| `setup_timeout`        | `10m`                     | Duração positiva no formato do Go.             |
-| `teardown_timeout`     | `10m`                     | Duração positiva no formato do Go.             |
-| `checkout_timeout`     | `15m`                     | Duração positiva no formato do Go.             |
-| `discovery_cache_ttl`  | `30s`                     | Duração positiva no formato do Go.             |
+| Campo                   | Padrão                    | Validação                                      |
+| ----------------------- | ------------------------- | ---------------------------------------------- |
+| `root`                  | `$COMPOZY_HOME/worktrees` | Vazio ou caminho absoluto.                     |
+| `run_branch_namespace`  | `run/`                    | Namespace em minúsculas terminado em `/`.      |
+| `copy_list`             | Vazio                     | Pathspecs Git relativos e não vazios.          |
+| `setup_command`         | Vazio                     | Comando de shell. Vazio desativa a preparação. |
+| `teardown_command`      | Vazio                     | Comando de shell. Vazio desativa a limpeza.    |
+| `setup_timeout`         | `10m`                     | Duração positiva no formato do Go.             |
+| `teardown_timeout`      | `10m`                     | Duração positiva no formato do Go.             |
+| `checkout_timeout`      | `15m`                     | Duração positiva no formato do Go.             |
+| `clone_child_checkouts` | `true`                    | `true` ou `false`.                             |
+| `discovery_cache_ttl`   | `30s`                     | Duração positiva no formato do Go.             |
 
 Alterar `root` afeta apenas novas worktrees gerenciadas. Os checkouts existentes permanecem no mesmo lugar. A lista de cópia e o comando de preparação valem apenas para a criação gerenciada, sem efeito na adoção. Só entram na cópia arquivos ignorados e não rastreados que correspondam a `copy_list`. Restrinja os pathspecs que incluem segredos e nunca copie arquivos que o novo checkout não deva receber.
 
@@ -64,6 +67,77 @@ Os registros de aplicação esperados indicam o seguinte.
 As próximas criações, remoções e inclusões na fila usam os valores novos. Os locais das worktrees existentes e os snapshots de execuções já na fila permanecem iguais.
 
 Agentes podem consultar e alterar as chaves de worktrees com `compozy__config_get`, `compozy__config_set` e `compozy__config_unset` ou `compozy config get|set|unset`. Para preparação e limpeza específicas de um repositório, use uma sobreposição de workspace. Consulte a [referência completa de config.toml](/docs/configuration/config-toml) e a [matriz de ciclo de vida](/docs/configuration/lifecycle-matrix).
+
+## Compartilhe arquivos inalterados com checkouts filhos
+
+Um checkout filho criado a partir do commit do chamador, como o de um membro `own` do Swarm, pode compartilhar com o checkout do chamador os blocos de disco dos arquivos inalterados. O Git grava os demais arquivos. O novo checkout tem o conteúdo do commit, e as edições feitas depois em um checkout nunca aparecem no outro.
+
+Isso vale apenas para esses checkouts filhos. As worktrees que você cria, adota ou inicia a partir de outra base não mudam.
+
+| Sistema                                | Comportamento                                                  |
+| -------------------------------------- | -------------------------------------------------------------- |
+| macOS com APFS                         | Compartilha arquivos inalterados.                              |
+| Linux com btrfs ou XFS com reflink     | Compartilha arquivos inalterados. Ainda sem medições no Linux. |
+| Outros sistemas e sistemas de arquivos | Usa um checkout Git comum.                                     |
+
+Os dois checkouts precisam estar no mesmo volume. As alterações sem commit e os arquivos não rastreados do chamador nunca chegam ao checkout filho. `copy_list` não se aplica a checkouts filhos. No macOS, um arquivo compartilhado também mantém a data de modificação e os atributos estendidos do arquivo do chamador.
+
+O hook `post-checkout` do Git executa uma vez para cada checkout. Quando há arquivos compartilhados, o hook recebe `GIT_DIR`, como após `git checkout` em uma worktree vinculada. Se o hook executa Git em outro repositório, remova `GIT_DIR` do ambiente antes.
+
+`du` conta o tamanho completo de cada checkout, porque não detecta blocos compartilhados. Para avaliar o uso real, compare o espaço livre do volume.
+
+### Desative o compartilhamento
+
+O padrão de `worktrees.clone_child_checkouts` é `true`. A alteração entra em vigor sem reiniciar e vale apenas para as próximas criações. Os checkouts existentes não mudam. Defina a chave no escopo de usuário ou de workspace. A criação não lê um valor definido em um escopo de perfil.
+
+```bash
+compozy config set worktrees.clone_child_checkouts false --scope workspace
+compozy config get worktrees.clone_child_checkouts
+compozy config unset worktrees.clone_child_checkouts --scope workspace
+```
+
+### Verifique o método usado
+
+Cada checkout filho criado a partir do commit do chamador grava um evento INFO em `$COMPOZY_HOME/logs/compozy.log`. Este exemplo omite os campos de tempo.
+
+```json
+{
+  "level": "INFO",
+  "msg": "worktree child checkout ready",
+  "worktree_id": "wt-8c1f0a2be4d97a35",
+  "method": "clone",
+  "cloned_files": 31690,
+  "git_files": 1
+}
+```
+
+`method` é `clone` quando pelo menos um arquivo foi compartilhado. `cloned_files` e `git_files` contam os arquivos compartilhados e os arquivos regulares gravados pelo Git. `method` é `git` quando o Git gravou todos os arquivos, e `reason` informa a causa.
+
+| Motivo                   | Causa                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------ |
+| `disabled`               | `worktrees.clone_child_checkouts` está como `false`.                           |
+| `unsupported_platform`   | O sistema operacional não é macOS nem Linux.                                   |
+| `unsupported_filesystem` | O sistema de arquivos não consegue compartilhar blocos entre os dois caminhos. |
+| `donor_unavailable`      | O checkout do chamador não existe ou pertence a outro repositório.             |
+| `sparse_checkout`        | O repositório usa sparse checkout.                                             |
+| `object_format`          | O repositório não usa objetos SHA-1.                                           |
+| `line_endings`           | `core.autocrlf` é `true` ou `core.eol` é `crlf`.                               |
+| `index_version`          | O novo checkout não usa um índice Git versão 2 compatível.                     |
+| `path_collision`         | Dois caminhos diferem só em maiúsculas ou na forma Unicode.                    |
+| `clone_failed`           | Nenhum arquivo foi compartilhado, então o Git gravou todos.                    |
+
+Esses motivos não são erros. O checkout fica completo em todos os casos.
+
+### Antes de voltar a uma versão anterior
+
+Um daemon mais antigo rejeita um arquivo de configuração que contenha `clone_child_checkouts`. Antes de voltar a uma versão anterior, remova a chave de todos os escopos que a definem, ou seja, usuário, perfil e workspace.
+
+```bash
+compozy config unset worktrees.clone_child_checkouts --scope user
+compozy config unset worktrees.clone_child_checkouts --scope workspace
+```
+
+O CompozyOS nunca adiciona essa chave por conta própria.
 
 ## Limpeza na remoção
 

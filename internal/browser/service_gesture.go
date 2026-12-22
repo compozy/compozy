@@ -6,10 +6,30 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/url"
+	"runtime"
+	"slices"
 	"time"
 )
 
 const gestureLifetime = 5 * time.Second
+
+// Chromium uses the host OS to choose the modifier that opens a link.
+// A streamed page can receive a click from a different OS.
+func (t *liveTab) clickModifiers(modifiers int) int {
+	const ctrl, meta = 2, 4
+	if modifiers != ctrl && modifiers != meta {
+		return modifiers
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.Runtime != RuntimeHeadless {
+		return modifiers
+	}
+	if runtime.GOOS == "darwin" {
+		return meta
+	}
+	return ctrl
+}
 
 type pageEffect uint8
 
@@ -67,30 +87,35 @@ func (c *SessionControl) operatorAction(a Actor, epoch uint64, modifiers int) {
 	}
 }
 
-func (c *SessionControl) streamGesture(v *Viewer, epoch uint64, kind string, msg *streamInput) {
+func (c *SessionControl) streamGesture(v *Viewer, epoch uint64, kind string, msg *streamInput) *pageCause {
 	click := kind == inputMouse && msg.Action == cdpMousePressed
 	key := kind == fieldKey && (msg.Action == cdpKeyDown || msg.Action == cdpRawKeyDown)
 	if !click && !key {
-		return
+		return nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state.Epoch != epoch || c.state.Draining || !c.owns(v.actor) {
-		return
+		return nil
 	}
-	c.operatorGestureLocked(v, rand.Text(), msg.Button != "middle" && msg.Modifiers&(2|4) == 0)
+	g := c.operatorGestureLocked(v, rand.Text(), msg.Button != "middle" && msg.Modifiers&(2|4) == 0)
+	if !c.page.views[v].focused {
+		return nil
+	}
+	return g
 }
 
-func (c *SessionControl) operatorGestureLocked(v *Viewer, id string, foreground bool) {
+func (c *SessionControl) operatorGestureLocked(v *Viewer, id string, foreground bool) *pageCause {
 	view := c.page.views[v]
 	if !view.visible || !view.desktop && v.mode != AttachOperate || v.actor.Kind != ActorHuman || id == "" {
-		return
+		return nil
 	}
 	g := &c.page.gestures
 	if g.operator != nil && g.operator.id == id {
-		return
+		return nil
 	}
 	g.operator = &pageCause{actor: v.actor, viewer: v, client: view.id, id: id, foreground: foreground, at: time.Now()}
+	return g.operator
 }
 
 func (c *SessionControl) desktopGesture(e DesktopActivity) error {
@@ -114,6 +139,16 @@ func (c *SessionControl) effect(effect pageEffect, relay *DesktopActivity) *page
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.effectLocked(effect, relay)
+}
+
+func (c *SessionControl) backgroundLink() *pageCause {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	g := &c.page.gestures
+	if g.agent.recent(time.Now()) || g.operator == nil || g.operator.foreground {
+		return nil
+	}
+	return c.effectLocked(effectPage, nil)
 }
 
 func (c *SessionControl) effectLocked(effect pageEffect, relay *DesktopActivity) *pageCause {
@@ -175,29 +210,69 @@ func (t *liveTab) openIndependent(ctx context.Context, cause *pageCause, address
 	if cause == nil || view.VaultTainted || t.values.Scrub(address) != address {
 		return TabSnapshot{}, denied()
 	}
-	r := OpenRequest{URL: address, Runtime: view.Runtime, Viewport: view.Viewport}
+	r := OpenRequest{URL: address, Runtime: view.Runtime, Viewport: view.Viewport, Background: !cause.foreground}
 	return t.manager.openFromOpener(ctx, cause.actor, t, r)
 }
 
-func (t *liveTab) popupNotice(cause *pageCause, address, id string) {
-	view := t.snapshot()
-	if view.VaultTainted || view.Control.LoginReqID != "" || t.values.Scrub(address) != address {
-		return
-	}
+func (t *liveTab) safePageAddress(address string) bool {
 	u, err := url.Parse(address)
-	if err != nil || u.User != nil ||
-		address != blankURL && (u.Host == "" || u.Scheme != "https" && u.Scheme != "http") {
-		return
+	return err == nil && u.User == nil && t.values.Scrub(address) == address &&
+		(address == blankURL || u.Host != "" && (u.Scheme == schemeHTTPS || u.Scheme == schemeHTTP))
+}
+
+const maxBlockedPopups = 20
+
+// The caller holds t.mu. Check again on replay because the profile can learn
+// a secret after Chromium reports the address.
+func (t *liveTab) popupEventLocked(address, id string) map[string]any {
+	if t.info.VaultTainted || t.loginPinned() || !t.safePageAddress(address) {
+		return nil
 	}
 	event := map[string]any{fieldType: "popup", "opener_tab_id": t.id, fieldURL: address, "blocked": id == ""}
 	if id != "" {
 		event[fieldTabID] = id
 	}
-	if cause != nil && cause.actor.Kind == ActorHuman {
+	return event
+}
+
+func (t *liveTab) popupNotice(open windowOpen, id string) {
+	t.mu.Lock()
+	if id == "" && open.document != t.media.document {
+		t.mu.Unlock()
+		return
+	}
+	event := t.popupEventLocked(open.address, id)
+	if event == nil {
+		t.mu.Unlock()
+		return
+	}
+	if id == "" && open.address != blankURL && len(t.media.blockedPopups) < maxBlockedPopups &&
+		!slices.Contains(t.media.blockedPopups, open.address) {
+		t.media.blockedPopups = append(t.media.blockedPopups, open.address)
+	}
+	t.mu.Unlock()
+	if cause := open.cause; cause != nil && cause.actor.Kind == ActorHuman {
 		event["client_id"] = cause.client
 		event["foreground"] = cause.foreground && id != ""
 	}
 	t.broadcastMedia(event)
+}
+
+func (t *liveTab) replayPopupsLocked(viewer *Viewer) error {
+	for _, address := range t.media.blockedPopups {
+		event := t.popupEventLocked(address, "")
+		if event == nil {
+			continue
+		}
+		raw, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		if err := viewer.window.Control(raw); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (t *liveTab) sendCopy(text string) {
@@ -221,6 +296,9 @@ func (t *liveTab) sendCopy(text string) {
 }
 
 func (t *liveTab) desktopOpen(e DesktopActivity) error {
+	t.mu.Lock()
+	document := t.media.document
+	t.mu.Unlock()
 	c := t.control
 	c.mu.Lock()
 	current := c.page.desktopClient == e.ClientID && (e.Document == "" || e.Document == c.page.document)
@@ -230,14 +308,15 @@ func (t *liveTab) desktopOpen(e DesktopActivity) error {
 	}
 	cause := c.effectLocked(effectPage, &e)
 	c.mu.Unlock()
+	open := windowOpen{document: document, address: e.URL, cause: cause}
 	if cause == nil || !e.StartOpen(func(ctx context.Context) error {
-		work, cancel := context.WithTimeout(ctx, popupTimeout)
+		work, cancel := context.WithTimeout(ctx, desktopAttachTimeout+popupTimeout)
 		defer cancel()
 		tab, err := t.openIndependent(work, cause, e.URL)
-		t.popupNotice(cause, e.URL, tab.TabID)
+		t.popupNotice(open, tab.TabID)
 		return err
 	}) {
-		t.popupNotice(cause, e.URL, "")
+		t.popupNotice(open, "")
 	}
 	return nil
 }

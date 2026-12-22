@@ -19,9 +19,25 @@ import (
 	"github.com/compozy/compozy/internal/browser/wire"
 )
 
-type viewerBuffer struct{ message string }
+// viewerBuffer accepts concurrent messages, as wire.FrameWindow does.
+type viewerBuffer struct {
+	mu   sync.Mutex
+	last string
+}
 
-func (w *viewerBuffer) Control(data []byte) error         { w.message = string(data); return nil }
+func (w *viewerBuffer) Control(data []byte) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.last = string(data)
+	return nil
+}
+
+func (w *viewerBuffer) message() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.last
+}
+
 func (*viewerBuffer) Pause(bool)                          {}
 func (*viewerBuffer) Probe() error                        { return nil }
 func (*viewerBuffer) Ack(time.Time)                       {}
@@ -39,6 +55,28 @@ func (w *heldReleaseWindow) Control(data []byte) error {
 		<-w.resume
 	}
 	return w.FrameWindow.Control(data)
+}
+
+func requireStreamDriving(t *testing.T, s *Stream, state ControlState, want bool) {
+	t.Helper()
+	messages, err := s.window.Flush(time.Now())
+	requireOK(t, err)
+	for _, msg := range messages {
+		var event struct {
+			Type string
+			ControlState
+			Driving *bool
+		}
+		requireOK(t, json.Unmarshal(msg.Data, &event))
+		if event.Type != opControl {
+			continue
+		}
+		if event.ControlState != state || event.Driving == nil || *event.Driving != want {
+			t.Fatalf("The %s viewer received %s, want %+v with driving=%t.", s.viewer.mode, msg.Data, state, want)
+		}
+		return
+	}
+	t.Fatalf("The %s viewer received no control event for epoch %d.", s.viewer.mode, state.Epoch)
 }
 
 func TestStreamHub(t *testing.T) {
@@ -105,6 +143,41 @@ func TestStreamHub(t *testing.T) {
 		requireOK(t, err)
 		requireOK(t, next.Close(t.Context()))
 	})
+	t.Run("Should report the first press and release to each stream of the same operator", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		tab, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		attach := func(mode string) *Stream {
+			t.Helper()
+			ticket, err := m.MintAttachTicket(ctx, op, AttachBinding{op.ProfileID, op.WorkspaceID, tab.TabID, mode})
+			requireOK(t, err)
+			s, err := m.Attach(ctx, op, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+			requireOK(t, err)
+			return s
+		}
+		driver, reader := attach(AttachOperate), attach(AttachRead)
+		requireStreamDriving(t, driver, tab.Control, false)
+		requireStreamDriving(t, reader, tab.Control, false)
+
+		press := []byte(`{"type":"mouse","action":"mousePressed","button":"left","buttons":1}`)
+		requireOK(t, driver.Handle(ctx, press))
+		claimed := driver.tab.control.Observe()
+		if claimed.Owner != op.OwnerKey() || claimed.Epoch != tab.Control.Epoch+1 {
+			t.Fatalf("The first press did not claim the free page: %+v", claimed)
+		}
+		requireStreamDriving(t, driver, claimed, true)
+		requireStreamDriving(t, reader, claimed, false)
+		requireCode(t, reader.Handle(ctx, press), ErrorCodePermissionDenied)
+
+		requireOK(t, driver.Handle(ctx, []byte(`{"type":"release_control"}`)))
+		released := ControlState{Owner: Unclaimed, Epoch: claimed.Epoch + 1}
+		requireStreamDriving(t, driver, released, false)
+		requireStreamDriving(t, reader, released, false)
+		requireOK(t, reader.Close(ctx))
+		requireOK(t, driver.Close(ctx))
+	})
 	t.Run("Should move an operate viewer only on request and preserve control and Fill", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -136,10 +209,12 @@ func TestStreamHub(t *testing.T) {
 		requireCode(t, err, ErrorCodePermissionDenied)
 		reader, err := attach(mint(`{"mode":"read"}`))
 		requireOK(t, err)
+		requireStreamDriving(t, reader, control, false)
 		token := mint(`{"mode":"operate","takeover":true}`)
 		requireOK(t, first.Handle(ctx, []byte(`{"type":"ack"}`)))
 		next, err := attach(token)
 		requireOK(t, err)
+		requireStreamDriving(t, next, control, true)
 		select {
 		case <-first.Replaced():
 		default:
@@ -296,7 +371,7 @@ func TestStreamHub(t *testing.T) {
 		} {
 			requireCode(t, send(reader, kind), ErrorCodePermissionDenied)
 		}
-		if calls != 0 || c.Observe().Owner != Unclaimed || !strings.Contains(buffer.message, "permission_denied") {
+		if calls != 0 || c.Observe().Owner != Unclaimed || !strings.Contains(buffer.message(), "permission_denied") {
 			t.Fatal("read ticket mutated the tab")
 		}
 		requireOK(t, send(first, "key"))
@@ -449,6 +524,135 @@ func testInputStream(t *testing.T, mode string, page PageDriver) *Stream {
 
 func TestStreamInput(t *testing.T) {
 	t.Parallel()
+	t.Run("Should send only the marked key result to its focused viewer once", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var sent, observations int
+		var duringKey func()
+		var unavailable, missing bool
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+			switch method {
+			case cdpCreateWorld:
+				observations++
+				if unavailable {
+					return errors.New("no isolated world")
+				}
+				return json.Unmarshal([]byte(`{"executionContextId":11}`), out)
+			case cdpEvaluate:
+				expr := params.(map[string]any)[fieldExpression].(string)
+				switch expr {
+				case focusedChildFrame:
+					return json.Unmarshal([]byte(`{"result":{"type":"object","subtype":"null"}}`), out)
+				case readShortcutScript:
+					if missing {
+						return json.Unmarshal([]byte(`{"result":{"value":null}}`), out)
+					}
+					return json.Unmarshal([]byte(`{"result":{"value":false}}`), out)
+				default:
+					if !strings.HasPrefix(expr, armShortcutScript) || strings.Contains(expr, "id-") {
+						t.Fatal("The isolated listener received the client ID or an unexpected script.")
+					}
+					return json.Unmarshal([]byte(`{"result":{"value":true}}`), out)
+				}
+			case cdpDispatchKeyEvent:
+				sent++
+				p := params.(map[string]any)
+				if p["shortcut_id"] != nil || p["code"] != "KeyK" {
+					t.Fatal("The page received a report ID or lost the key.")
+				}
+				if duringKey != nil {
+					duringKey()
+				}
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		c := s.tab.control
+		defer c.Close()
+		c.bindPage(s.tab)
+		s.tab.info.Runtime = RuntimeHeadless
+		s.tab.media.mainFrameID = "main"
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":true}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		other := wire.NewFrameWindow(nil)
+		s.tab.hub.viewers[&Viewer{mode: AttachRead, actor: s.viewer.actor, window: other, hub: s.tab.hub}] = struct{}{}
+		press := func(id string, action string, wantReport bool) {
+			t.Helper()
+			input := map[string]any{
+				fieldType:      fieldKey,
+				"action":       action,
+				fieldKey:       "k",
+				"code":         "KeyK",
+				fieldModifiers: 2,
+			}
+			if id != "" {
+				input["shortcut_id"] = id
+			}
+			raw, err := json.Marshal(input)
+			requireOK(t, err)
+			before := sent
+			requireOK(t, s.Handle(ctx, raw))
+			if sent != before+1 {
+				t.Fatal("The page did not receive the key exactly once.")
+			}
+			items, err := s.window.Flush(time.Now())
+			requireOK(t, err)
+			if !wantReport {
+				if len(items) != 0 {
+					t.Fatal("An ineligible key produced a report.")
+				}
+				return
+			}
+			var fields map[string]any
+			if len(items) != 1 || json.Unmarshal(items[0].Data, &fields) != nil || len(fields) != 3 ||
+				fields[fieldType] != eventKeyReport || fields["shortcut_id"] != id || fields["used"] != false {
+				t.Fatal("Expected one report with only the input ID and the boolean result.")
+			}
+		}
+		press("", cdpRawKeyDown, false)
+		press("id-up", cdpKeyUp, false)
+		press("id-down", cdpKeyDown, false)
+		press(strings.Repeat("a", 65), cdpRawKeyDown, false)
+		if observations != 0 {
+			t.Fatal("The daemon observed an unmarked or invalid key.")
+		}
+		press("id-once", cdpRawKeyDown, true)
+		press("id-once", cdpRawKeyDown, false)
+		login := LoginReceipt{ID: "sign-in", Requester: s.viewer.actor}
+		requireOK(t, s.tab.pinLogin(ctx, login))
+		press("id-login", cdpRawKeyDown, true)
+		requireOK(t, s.tab.finishLogin(ctx, login.ID))
+		unavailable = true
+		press("id-observer", cdpRawKeyDown, false)
+		unavailable = false
+		missing = true
+		press("id-silent", cdpRawKeyDown, false)
+		missing = false
+		duringKey = func() { c.documentChanged("new") }
+		press("id-navigate", cdpRawKeyDown, false)
+		duringKey = func() {
+			c.invalidateFrameInput(CDPEvent{Method: cdpPageNavigatedWithinDocument}, pageEvent{FrameID: "main"})
+		}
+		press("id-fragment", cdpRawKeyDown, false)
+		duringKey = func() {
+			requireOK(
+				t,
+				s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":false}`)),
+			)
+		}
+		press("id-blur", cdpRawKeyDown, false)
+		duringKey = nil
+		beforeBlurred := observations
+		press("id-unfocused", cdpRawKeyDown, false)
+		if observations != beforeBlurred {
+			t.Fatal("The daemon observed a key from a viewer without focus.")
+		}
+		items, err := other.Flush(time.Now())
+		requireOK(t, err)
+		if len(items) != 0 {
+			t.Fatal("A second viewer received a key report.")
+		}
+	})
 	t.Run("Should clear only the departing stream from the page visibility hold", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -548,6 +752,136 @@ func TestStreamInput(t *testing.T) {
 			t.Fatal("Expected one answer to close the current challenge.")
 		}
 	})
+	t.Run("Should keep input from the initial popup viewport across the first resize", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := &servicePage{}
+		s := testInputStream(t, AttachOperate, page)
+		control := s.tab.control
+		defer control.Close()
+		requireOK(t, control.Take(ctx, s.viewer.actor))
+		control.Refs().Invalidate()
+		inputs := []struct {
+			frame        string
+			acrossResize bool
+		}{
+			{`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":0,"generation":1}`, false},
+			{`{"type":"mouse","action":"mouseReleased","button":"left","revision":0,"generation":1}`, true},
+			{`{"type":"key","action":"keyDown","key":"a","revision":0,"generation":1}`, true},
+			{`{"type":"text","text":"boxes","revision":0,"generation":1}`, true},
+			{`{"type":"wheel","deltaY":10,"revision":0,"generation":1}`, false},
+		}
+		for _, input := range inputs {
+			requireOK(t, s.Handle(ctx, []byte(input.frame)))
+		}
+		missing := []byte(`{"type":"key","action":"keyDown","key":"a","generation":1}`)
+		requireCode(t, s.Handle(ctx, missing), ErrorCodePermissionDenied)
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":800,"height":600}`)))
+		for _, input := range inputs {
+			err := s.Handle(ctx, []byte(input.frame))
+			if input.acrossResize {
+				requireOK(t, err)
+			} else {
+				requireCode(t, err, ErrorCodePermissionDenied)
+			}
+		}
+		requireCode(t, s.Handle(ctx, missing), ErrorCodePermissionDenied)
+		control.Refs().Invalidate()
+		for _, input := range inputs {
+			requireCode(t, s.Handle(ctx, []byte(input.frame)), ErrorCodePermissionDenied)
+		}
+		want := []string{
+			cdpDispatchMouseEvent,
+			cdpDispatchMouseEvent,
+			cdpDispatchKeyEvent,
+			cdpInsertText,
+			cdpDispatchMouseEvent,
+			"Emulation.setDeviceMetricsOverride",
+			cdpDispatchMouseEvent,
+			cdpDispatchKeyEvent,
+			cdpInsertText,
+		}
+		if got := page.recordedMethods(); !slices.Equal(got, want) {
+			t.Fatalf("First viewport input = %v, want %v", got, want)
+		}
+	})
+	t.Run("Should keep keys and text in order across a resize only for the same document", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := &servicePage{}
+		s := testInputStream(t, AttachOperate, page)
+		control := s.tab.control
+		defer control.Close()
+		requireOK(t, control.Take(ctx, s.viewer.actor))
+		control.Refs().Invalidate()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":800,"height":600}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":640,"height":480}`)))
+		page.resetMethods()
+
+		key := []byte(`{"type":"key","action":"keyDown","key":"a","revision":1,"generation":1}`)
+		text := []byte(`{"type":"text","text":"boxes","revision":1,"generation":1}`)
+		requireOK(t, s.Handle(ctx, key))
+		requireOK(t, s.Handle(ctx, text))
+		for _, input := range []string{
+			`{"type":"mouse","action":"mouseReleased","button":"left","revision":0,"generation":1}`,
+			`{"type":"key","action":"keyDown","key":"a","revision":0,"generation":1}`,
+		} {
+			requireOK(t, s.Handle(ctx, []byte(input)))
+		}
+		for _, input := range []string{
+			`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":1,"generation":1}`,
+			`{"type":"mouse","action":"mouseMoved","revision":1,"generation":1}`,
+			`{"type":"wheel","deltaY":10,"revision":1,"generation":1}`,
+			`{"type":"select_menu","index":0,"revision":1,"generation":1}`,
+			`{"type":"wheel","deltaY":10,"revision":0,"generation":1}`,
+			`{"type":"text","text":"boxes","generation":1}`,
+			`{"type":"key","action":"keyDown","key":"a","revision":3,"generation":1}`,
+		} {
+			requireCode(t, s.Handle(ctx, []byte(input)), ErrorCodePermissionDenied)
+		}
+		control.Refs().Invalidate()
+		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, text), ErrorCodePermissionDenied)
+		want := []string{cdpDispatchKeyEvent, cdpInsertText, cdpDispatchMouseEvent, cdpDispatchKeyEvent}
+		if got := page.recordedMethods(); !slices.Equal(got, want) {
+			t.Fatalf("Unexpected input across a resize and a document change: %v", got)
+		}
+	})
+	t.Run("Should reject a key from an old viewport if control or the document changes", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			page := &servicePage{}
+			s := testInputStream(t, AttachOperate, page)
+			control := s.tab.control
+			defer control.Close()
+			requireOK(t, control.Take(ctx, s.viewer.actor))
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":800,"height":600}`)))
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":640,"height":480}`)))
+			page.resetMethods()
+			key := []byte(`{"type":"key","action":"keyDown","key":"a","revision":1,"generation":0}`)
+
+			// The same operator takes control again after the first frame check.
+			var msg streamInput
+			requireOK(t, json.Unmarshal(key, &msg))
+			requireOK(t, s.validateFrame(fieldKey, &msg))
+			requireOK(t, control.Release(ctx, s.viewer.actor))
+			requireOK(t, control.Take(ctx, s.viewer.actor))
+			requireCode(t, s.handleInput(ctx, fieldKey, msg), ErrorCodePermissionDenied)
+
+			// The document changes while the admitted key waits for its turn.
+			result := make(chan error, 1)
+			s.viewer.input.Lock()
+			go func() { result <- s.Handle(ctx, key) }()
+			synctest.Wait()
+			control.Refs().HandleEvent(CDPEvent{Method: cdpPageFrameNavigated})
+			s.viewer.input.Unlock()
+			requireCode(t, <-result, ErrorCodePermissionDenied)
+			if got := page.recordedMethods(); len(got) != 0 {
+				t.Fatalf("An obsolete key reached the page: %v", got)
+			}
+		})
+	})
 	t.Run("Should release held input across a resize without reclaiming control", func(t *testing.T) {
 		t.Parallel()
 		var actions []string
@@ -579,6 +913,13 @@ func TestStreamInput(t *testing.T) {
 		requireOK(t, s.Handle(ctx, release))
 		requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"keyUp","key":"Shift","revision":1}`)))
 		requireOK(t, control.Release(ctx, s.viewer.actor))
+		key := []byte(`{"type":"key","action":"keyDown","key":"a","revision":1}`)
+		text := []byte(`{"type":"text","text":"a","revision":1}`)
+		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, text), ErrorCodePermissionDenied)
+		if control.Observe().Owner != Unclaimed {
+			t.Fatal("Input from the old viewport claimed the free page.")
+		}
 		agent := Actor{
 			Kind:          ActorAgent,
 			ID:            "agent",
@@ -589,6 +930,8 @@ func TestStreamInput(t *testing.T) {
 		}
 		requireOK(t, control.Take(ctx, agent))
 		requireCode(t, s.Handle(ctx, release), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, text), ErrorCodePermissionDenied)
 		requireOK(t, control.Release(ctx, agent))
 		want := []string{cdpMousePressed, cdpRawKeyDown, cdpMouseReleased, cdpKeyUp}
 		if !slices.Equal(actions, want) {
@@ -1364,16 +1707,23 @@ func testStreamFrameCap(t *testing.T) {
 	t.Helper()
 	t.Parallel()
 	frame := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(testStreamJPEG(t)) + `"}`)
-	var shots int
+	var shots, reads int
 	page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, result any) error {
+		if method == "Page.getLayoutMetrics" {
+			reads++
+			if reads == 1 {
+				return json.Unmarshal([]byte(`{"cssVisualViewport":{"pageX":20,"pageY":120}}`), result)
+			}
+			return json.Unmarshal([]byte(`{"cssVisualViewport":{"pageX":40,"pageY":240}}`), result)
+		}
 		shots++
 		args, ok := params.(map[string]any)
 		if !ok || method != "Page.captureScreenshot" || args["quality"] != 45 {
-			t.Fatalf("capture = %s %+v", method, params)
+			t.Errorf("capture = %s %+v", method, params)
 		}
 		clip, ok := args["clip"].(map[string]any)
-		if !ok || clip["scale"] != 0.5 {
-			t.Fatalf("capture clip = %+v", clip)
+		if !ok || clip["scale"] != 0.5 || clip["x"] != float64(20*shots) || clip["y"] != float64(120*shots) {
+			t.Errorf("capture clip = %+v", clip)
 		}
 		return json.Unmarshal(frame, result)
 	}}
@@ -1386,8 +1736,8 @@ func testStreamFrameCap(t *testing.T) {
 		_, err := s.Next(ctx, now.Add(offset))
 		requireOK(t, err)
 	}
-	if shots != 2 {
-		t.Fatalf("captures = %d, want 2", shots)
+	if shots != 2 || reads != shots {
+		t.Fatalf("captures = %d, origins = %d, want 2 each", shots, reads)
 	}
 	for _, msg := range []string{
 		`{"type":"frame_cap","max_width":4096,"max_quality":99,"max_fps":120}`,

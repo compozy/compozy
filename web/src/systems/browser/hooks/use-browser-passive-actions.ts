@@ -7,8 +7,11 @@ import type { BrowserScope, BrowserTab } from "../types";
 /** The stream of the page on screen, and what its daemon can do. */
 export interface BrowserPageStream {
   send: (input: BrowserWireInput) => boolean;
+  /** False after another window took the page, or after the daemon refused the stream. */
+  connected: boolean;
   passive: boolean;
   menu: boolean;
+  opener: boolean;
 }
 
 type PassiveInput = Extract<BrowserWireInput, { type: "passive_action" }>;

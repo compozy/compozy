@@ -75,7 +75,8 @@ func (m *Manager) writeTab(ctx context.Context, t *liveTab, info *TabSnapshot, f
 		return err
 	}
 	catalog := m.cfg.Runtime.Catalog
-	if catalog != nil && reason != saveDisplay && !failed && !info.VaultTainted && info.Control.LoginReqID == "" {
+	if catalog != nil && t.driver != nil && reason != saveDisplay && !failed && !info.VaultTainted &&
+		info.Control.LoginReqID == "" {
 		url := journalLocation(info.URL, t.values)
 		if url != "" && url != blankURL {
 			visit := browserdata.BrowserVisit{
@@ -273,11 +274,17 @@ func (m *Manager) SaveScreenshot(ctx context.Context, a Actor, id string) (SaveS
 			"Private tabs cannot save screenshots.",
 		)
 	}
-	data, err := t.capture(ctx, 0)
+	data, page, err := t.capturePNG(ctx, 0)
 	if err != nil {
 		return SaveScreenshotResult{}, err
 	}
-	return m.storeMedia(ctx, a, id, "screenshot", "", "image/png", bytes.NewReader(data))
+	result, err := m.storeMedia(ctx, a, id, "screenshot", "", "image/png", bytes.NewReader(data))
+	if err != nil {
+		return result, err
+	}
+	result.Title = t.values.Scrub(page.Title)
+	result.URL = t.values.Scrub(page.URL)
+	return result, nil
 }
 
 func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (ArtifactHandle, error) {
@@ -289,11 +296,8 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 		return ArtifactHandle{}, err
 	}
 	row, err := q.GetBrowserArtifact(ctx, a.ProfileID, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ArtifactHandle{}, missingTab()
-	}
 	if err != nil {
-		return ArtifactHandle{}, err
+		return ArtifactHandle{}, ArtifactOpenError(ctx, id, err)
 	}
 	rel, err := filepath.Rel(base, row.Path)
 	if err != nil || !filepath.IsLocal(rel) || row.ExpiresAt <= time.Now().UnixMilli() {
@@ -301,7 +305,7 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 	}
 	f, err := os.OpenInRoot(base, rel)
 	if err != nil {
-		return ArtifactHandle{}, err
+		return ArtifactHandle{}, ArtifactOpenError(ctx, id, err)
 	}
 	return ArtifactHandle{
 		Filename: row.Filename,
@@ -310,6 +314,18 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 		Bytes:    row.Bytes,
 		Body:     f,
 	}, nil
+}
+
+// ArtifactOpenError gives direct reads and journal exports the same missing artifact response.
+func ArtifactOpenError(ctx context.Context, id string, err error) error {
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, os.ErrNotExist) {
+		return missingTab()
+	}
+	if pathErr, ok := errors.AsType[*os.PathError](err); ok {
+		err = pathErr.Err
+	}
+	slog.ErrorContext(ctx, "Cannot open the Browser artifact.", "artifact_id", id, "error", err)
+	return fmt.Errorf("open browser artifact: %w", err)
 }
 
 // RestorableTabs reports open tabs and distinguishes closed pending links (false)

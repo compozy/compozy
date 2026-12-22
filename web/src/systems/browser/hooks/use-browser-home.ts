@@ -3,6 +3,7 @@ import { useSelector } from "@xstate/store-react";
 
 import type { BrowserAgentRef, BrowserHomeId, BrowserScope, BrowserTab } from "../types";
 import { normalizeComputerId } from "@/lib/computer-scope";
+import { browserPageNeed, browserPageNeeds } from "../lib/browser-page-need";
 import { browserQueries } from "../lib/query-options";
 import { browserTabKey, browserTabViewStore } from "../stores/browser-tab-view-store";
 import { useBrowserTabPages } from "./use-browser-tabs";
@@ -17,11 +18,18 @@ export function useBrowserHomeTabs(
   home: BrowserHomeId,
   { enabled = true }: HomeOptions = {}
 ) {
-  const { tabs, data, error, hasNextPage, refetch } = useBrowserTabPages(scope, home, enabled);
+  const { tabs, data, dataUpdatedAt, error, hasNextPage, isFetching, refetch } = useBrowserTabPages(
+    scope,
+    home,
+    enabled
+  );
   return {
     tabs,
     /** The list is whole. Before that it can miss tabs. */
     ready: data !== undefined && !hasNextPage,
+    /** When this client last read the list. A list that is not enabled can be old. */
+    readAt: dataUpdatedAt,
+    reading: isFetching,
     error,
     retry: () => void refetch(),
   };
@@ -69,7 +77,7 @@ export function useBrowserHomeSummary(
     count: ready ? tabs.length : undefined,
     error,
     acting: actingAgents(tabs),
-    needsYou: tabs.some(tab => Boolean(tab.control.login_req_id)),
+    needs: browserPageNeeds(tabs.map(browserPageNeed)),
     audible: tabs.some(tab => tab.audible && !tab.muted),
     unseen: tabs.some(tab => unseen[browserTabKey(scope, tab.tab_id)]),
   };

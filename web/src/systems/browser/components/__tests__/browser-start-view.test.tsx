@@ -1,9 +1,10 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
 import { browserTabViewStore } from "../../stores/browser-tab-view-store";
-import type { BrowserTab, BrowserWindowAppProps } from "../../types";
+import type { BrowserProfile, BrowserTab, BrowserWindowAppProps } from "../../types";
 import { BrowserStartView } from "../browser-start-view";
 import { act, fireEvent, waitFor, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -122,17 +123,20 @@ describe("Browser start", () => {
     rerender(<BrowserStartPage {...startFixture("close-failed")} />);
     expect(screen.getByRole("alert")).toHaveTextContent("2 tabs could not close.");
   });
-  it("reveals every pending sign-in with the requesting session", async () => {
+  it("reveals every page that needs the operator, with the session and the reason", async () => {
     const props = startFixture("idle");
-    const tabs = Array.from({ length: 5 }, (_, i) => ({
+    const needs = ["sign_in", "sign_in", "dialog", "file", "sign_in"] as const;
+    const tabs = needs.map((need, i) => ({
       ...props.tabs[0]!,
-      needsYou: true,
+      need,
       id: String(i),
       session: "Atlas " + i,
     }));
     render(<BrowserStartPage {...props} tabs={tabs} />);
     expect(screen.getAllByRole("button", { name: "Open tab" })).toHaveLength(3);
     await userEvent.click(screen.getByRole("button", { name: "Show all (5)" }));
+    expect(screen.getByText("Atlas 2 needs you to answer a dialog")).toBeVisible();
+    expect(screen.getByText("Atlas 3 needs you to choose a file")).toBeVisible();
     expect(screen.getByText("Atlas 4 needs you to sign in")).toBeVisible();
     expect(screen.getAllByRole("button", { name: "Open tab" })).toHaveLength(5);
   });
@@ -171,7 +175,13 @@ const tab = browserTabFixture({
     devtools: false,
   },
 });
-function start(state = "installed", tabs = [tab], recentError?: Error, workspaceId = "start-test") {
+function start(
+  state = "installed",
+  tabs = [tab],
+  recentError?: Error,
+  workspaceId = "start-test",
+  profiles: BrowserProfile[] = []
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const props: BrowserWindowAppProps = {
     mode: "start",
@@ -200,7 +210,7 @@ function start(state = "installed", tabs = [tab], recentError?: Error, workspace
     dev_servers: [],
   });
   vi.spyOn(browserApi, "status").mockResolvedValue(status);
-  vi.spyOn(browserApi, "profiles").mockResolvedValue({ profiles: [] });
+  vi.spyOn(browserApi, "profiles").mockResolvedValue({ profiles });
   const list = vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture(tabs));
   vi.spyOn(browserApi, "servers").mockResolvedValue({
     servers: [
@@ -308,11 +318,36 @@ describe("Browser start controller", () => {
       })
     );
   });
+  it("names the agents' profile by its id and opens a page of the operator in it", async () => {
+    const user = userEvent.setup();
+    const previous = getLocalePreference();
+    const agents = { id: "compozy_agents", name: "Agents", kind: "persistent", cookie_count: 0 };
+    const pages = [{ ...tab, browser_profile: agents.id }];
+    setLocalePreference("pt-BR");
+    try {
+      const { open } = start("installed", pages, undefined, "start-agents", [agents]);
+      expect(await screen.findByText("Agentes")).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Perfil do navegador: Padrão" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Agentes" }));
+      await user.type(screen.getByRole("combobox"), "https://example.org{Enter}");
+      await waitFor(() =>
+        expect(open).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ workspaceId: "start-agents" }),
+          expect.objectContaining({ browser_profile: agents.id, ephemeral: false })
+        )
+      );
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
   it("opens a typed address under User and a server under its project in All Projects", async () => {
     const user = userEvent.setup();
     const { open, props } = start("installed", [], undefined, "global");
     const server = await screen.findByRole("button", { name: ":5173 · Vite" });
     expect(screen.getByText("ws_a")).toBeVisible();
+    expect(server).toHaveAccessibleDescription("ws_a Build storefront");
     await user.click(server);
     await waitFor(() => expect(props.onOpenTab).toHaveBeenCalledWith("new", "ws_a"));
     expect(open).toHaveBeenCalledWith(

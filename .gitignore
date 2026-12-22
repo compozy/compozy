@@ -51,6 +51,7 @@ ai-docs/
 .coderabbit/reviews/
 .agents/skills/compozy
 .agents/skills/cy-create-spec
+.agents/skills/cy-spec-page
 
 # Python
 __pycache__/

@@ -42,6 +42,8 @@ type workspaceLock struct {
 	sync.Mutex
 	references int
 	retired    bool
+	repairFrom Revision
+	repairTo   Revision
 }
 
 // UpdateDefaults atomically replaces validated runtime defaults for future commands.
@@ -167,14 +169,15 @@ func (m *Manager) Execute(ctx context.Context, request CommandRequest) (Result, 
 				return Result{}, fmt.Errorf("flush tab activation before %q: %w", commandID, flushErr)
 			}
 		}
+		if flush.Applied && (request.ExpectedRevision == flush.From ||
+			lock.onlyRepairsSince(request, flush.From)) {
+			request.ExpectedRevision = flush.To
+		}
 		snapshot, loadErr := m.loadSnapshot(ctx, request.WorkspaceID)
 		if loadErr != nil {
 			return Result{}, loadErr
 		}
-		if flush.Applied && request.ExpectedRevision == flush.From {
-			request.ExpectedRevision = flush.To
-		}
-		rebasedFrom, revisionErr := resolveExpectedRevision(&snapshot, request)
+		rebasedFrom, revisionErr := lock.resolveExpectedRevision(&snapshot, request)
 		if revisionErr != nil {
 			return Result{}, revisionErr
 		}
@@ -220,13 +223,14 @@ func (m *Manager) Preview(ctx context.Context, request CommandRequest) (Preview,
 	}
 	lock.Lock()
 	defer m.releaseWorkspaceLock(request.WorkspaceID, lock)
-	preview, err := m.previewLocked(ctx, request, commandID)
+	preview, err := m.previewLocked(ctx, lock, request, commandID)
 	preview.Deprecations = deprecations
 	return preview, err
 }
 
 func (m *Manager) previewLocked(
 	ctx context.Context,
+	lock *workspaceLock,
 	request CommandRequest,
 	commandID CommandID,
 ) (Preview, error) {
@@ -234,13 +238,13 @@ func (m *Manager) previewLocked(
 	if err != nil {
 		return Preview{}, err
 	}
-	if _, err := resolveExpectedRevision(&snapshot, request); err != nil {
+	if _, err := lock.resolveExpectedRevision(&snapshot, request); err != nil {
 		return Preview{}, err
 	}
 	if commandID == CommandDesktopSwitch || commandID == CommandWindowFocus {
 		return m.previewPresentation(snapshot, request)
 	}
-	client, err := m.clientForRequest(request)
+	client, err := m.prepareDurableRequest(ctx, &snapshot, &request)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -305,7 +309,7 @@ func (m *Manager) previewLocked(
 }
 
 func (m *Manager) loadSnapshot(ctx context.Context, workspaceID WorkspaceID) (Snapshot, error) {
-	snapshot, err := m.repository.Load(ctx, workspaceID)
+	snapshot, err := m.readRepository(ctx, workspaceID)
 	if errors.Is(err, ErrSnapshotNotFound) {
 		return initialSnapshot(workspaceID), nil
 	}

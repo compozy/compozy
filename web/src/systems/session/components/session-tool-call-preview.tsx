@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 
 /**
  * The object of a tool line, with where it is when the name alone does not say it. A page is the
- * subject of its line, so its name takes the full ink. The host keeps the quiet one.
+ * subject of its line, so its name takes the full ink. The host keeps the quiet one,
+ * and leaves a collapsed line that is too narrow to show both.
  */
 export function SessionToolCallPreview({
   title,
@@ -25,7 +26,7 @@ export function SessionToolCallPreview({
           {children}
         </span>{" "}
         {detail ? (
-          <span className="min-w-0 shrink-[3] truncate text-transcript-meta text-muted-foreground">
+          <span className="min-w-14 shrink-[3] truncate text-transcript-meta text-muted-foreground @max-xs/browser-step:group-data-[expanded=false]/tool-row:hidden">
             {detail}
           </span>
         ) : null}

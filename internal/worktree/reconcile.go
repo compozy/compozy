@@ -77,7 +77,7 @@ func (s *Service) recoverRemoval(ctx context.Context, item Worktree) error {
 			return err
 		}
 		s.logger.ErrorContext(ctx, "cannot reserve the checkout for interrupted worktree removal",
-			"worktree_id", item.ID, logErrorKey, diagnostics.RedactAndBound(err.Error(), 2048))
+			logWorktreeIDKey, item.ID, logErrorKey, diagnostics.RedactAndBound(err.Error(), 2048))
 		return nil
 	}
 	defer releaseCheckout()
@@ -90,7 +90,7 @@ func (s *Service) recoverRemoval(ctx context.Context, item Worktree) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return errors.Join(err, ctxErr)
 	}
-	attrs := []any{"worktree_id", item.ID, "error", diagnostics.RedactAndBound(fmt.Sprint(err), 2048)}
+	attrs := []any{logWorktreeIDKey, item.ID, "error", diagnostics.RedactAndBound(fmt.Sprint(err), 2048)}
 	if refusalResult != nil || errors.Is(err, ErrCheckoutOrphaned) {
 		s.logger.WarnContext(ctx, "interrupted worktree removal needs confirmation", attrs...)
 		return nil
@@ -115,7 +115,7 @@ func (s *Service) recoverRow(ctx context.Context, workspace Workspace, item Work
 	case StateFailed:
 		if err := s.retryFailedCreateRollback(ctx, workspace, item); err != nil {
 			s.logger.WarnContext(ctx, "worktree creation rollback is still incomplete",
-				"worktree_id", item.ID, logErrorKey, diagnostics.RedactAndBound(err.Error(), 2048))
+				logWorktreeIDKey, item.ID, logErrorKey, diagnostics.RedactAndBound(err.Error(), 2048))
 		}
 	}
 	return nil

@@ -1,15 +1,17 @@
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import {
   GLOBAL_DESKTOP_WORKSPACE_ID,
-  itemBindingSearch,
   USER_SCOPE_SELECTOR,
+} from "@/systems/workspace/lib/destination";
+import {
+  itemBindingSearch,
   WINDOW_BINDING_SEARCH_KEY,
   windowDataScope,
-} from "@/systems/workspace";
+} from "@/systems/workspace/lib/window-data-scope";
 
 import { matchBrowserInstance, resolveAppDescriptorForPath } from "./app-catalog";
 import type { OsOpenTarget, OsWindow, OsWindowRoute } from "./os-types";
-import { sessionWindowRouteComputer } from "./session-window-identity";
+import { sessionWindowInstanceKey, sessionWindowRouteComputer } from "./session-window-identity";
 import { mruWindowInstance } from "./window-instance-lookup";
 
 /** Route search key that names the session whose Browser a window shows. */
@@ -50,6 +52,11 @@ export function browserRouteHome(
   };
 }
 
+/** The workspace Browser of the desktop of `partition`: no session, on this computer. */
+export function desktopBrowserHome(partition: string | null | undefined): BrowserHome | null {
+  return browserRouteHome({ search: {} }, partition);
+}
+
 /**
  * The instance key of a Browser's window. The daemon writes the same keys when it migrates saved
  * layouts (`internal/windowmanager`), so both sides keep one table of examples in their tests.
@@ -73,12 +80,16 @@ export function browserWindowInstanceKey(
     : browserHomeKey(home);
 }
 
-/** A page of a Browser, or its Start view without `tabId`. */
+/**
+ * A page of a Browser, or its Start view without `tabId`. Each page belongs to a project or User,
+ * so the Browser of All projects has only Start.
+ */
 export function browserHomeRoute(home: BrowserHome, tabId?: string): OsWindowRoute {
+  const global = home.workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID;
   return {
-    pathname: tabId ? `${BROWSER_START_PATH}/${tabId}` : BROWSER_START_PATH,
+    pathname: tabId && !global ? `${BROWSER_START_PATH}/${tabId}` : BROWSER_START_PATH,
     search: {
-      ...(home.workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID
+      ...(global
         ? {}
         : itemBindingSearch(home.workspaceId === USER_SCOPE_SELECTOR ? "" : home.workspaceId)),
       ...(isRemoteComputerId(home.computerId) ? { computer: home.computerId } : {}),
@@ -89,7 +100,7 @@ export function browserHomeRoute(home: BrowserHome, tabId?: string): OsWindowRou
 
 /** Whether a route shows a Browser (its pages or Start), rather than the Journal. */
 export function isBrowserHomeRoute(route: Pick<OsWindowRoute, "pathname">): boolean {
-  return route.pathname === BROWSER_START_PATH || matchBrowserInstance(route.pathname) !== null;
+  return route.pathname === BROWSER_START_PATH || isBrowserPageRoute(route);
 }
 
 /**
@@ -132,6 +143,50 @@ export function browserOpenTarget(
     instanceKey,
     ...(route.pathname === BROWSER_START_PATH ? {} : { route }),
   };
+}
+
+/** Whether a route names a page, rather than Start or the Journal. */
+export function isBrowserPageRoute(route: Pick<OsWindowRoute, "pathname">): boolean {
+  return matchBrowserInstance(route.pathname) !== null;
+}
+
+/** Whether a route names a page and not the session of its Browser. The daemon finds that Browser. */
+export function isBrowserPageLink(route: OsWindowRoute): boolean {
+  return isBrowserPageRoute(route) && browserRouteSession(route) === "";
+}
+
+/**
+ * The window that shows the page of `link`, in whichever Browser of the same project and computer.
+ * With more than one, the focused window comes first, then the one this client asked for.
+ */
+export function browserPageWindow(
+  state: { windows: Readonly<Record<string, OsWindow>>; focusedId: string | null },
+  partition: string | null,
+  link: OsWindowRoute,
+  requestedId: string
+): string | null {
+  const asked = browserRouteHome(link, partition);
+  if (asked === null) return null;
+  const owner = browserHomeKey({ ...asked, sessionId: "" });
+  const showing = Object.values(state.windows).flatMap(({ app, id, route }) => {
+    if (app !== "browser" || route.pathname !== link.pathname) return [];
+    const home = browserRouteHome(route, partition);
+    return home !== null && browserHomeKey({ ...home, sessionId: "" }) === owner ? [id] : [];
+  });
+  return (
+    showing.find(id => id === state.focusedId) ??
+    showing.find(id => id === requestedId) ??
+    showing[0] ??
+    null
+  );
+}
+
+/** The lookup key of the session whose Browser a window shows; null for every other window. */
+export function browserWindowSessionKey(win: Pick<OsWindow, "app" | "route">): string | null {
+  const sessionId = browserRouteSession(win.route);
+  return win.app === "browser" && isBrowserHomeRoute(win.route) && sessionId
+    ? sessionWindowInstanceKey(sessionId, sessionWindowRouteComputer(win.route))
+    : null;
 }
 
 /** The windows that show a Browser on the desktop of `partition`. More than one is an old layout. */

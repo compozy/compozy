@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
 import { createDeferred } from "@/test/event-recorder";
@@ -5,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { BrowserPageContext } from "../../hooks/use-browser-page-events";
+import { useBrowserTabCommands } from "../../hooks/use-browser-tab-commands";
 import { useBrowserTabStream } from "../../hooks/use-browser-tab-stream";
+import { browserTabFixture } from "../../mocks/browser-wire-fixtures";
+import { browserTabViewStore } from "../../stores/browser-tab-view-store";
+import { CLOSE_HOLD_MS } from "../browser-closing-pages";
 import {
   BrowserWireClient,
   type BrowserWireEvent,
@@ -51,6 +56,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   client.close();
+  browserTabViewStore.trigger.scopeEvicted();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -88,6 +94,37 @@ function reports(socket?: TestSocket) {
   );
 }
 const onScreenFeatures = JSON.stringify({ type: "control", features: ["display", "on_screen"] });
+const pageScope = { workspaceId: "one", computerId: "local" };
+function tabCommands() {
+  const queries = new QueryClient();
+  const { result } = renderHook(() => useBrowserTabCommands(pageScope), {
+    wrapper: ({ children }: PropsWithChildren) =>
+      createElement(QueryClientProvider, { client: queries }, children),
+  });
+  return result.current;
+}
+async function showPage(life = 2) {
+  const view = renderHook(() =>
+    useBrowserTabStream({
+      scope: pageScope,
+      tabId: "tab",
+      life,
+      readOnly: false,
+      visible: true,
+      onFrame: vi.fn(),
+      onEvent: vi.fn(),
+    })
+  );
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  return view;
+}
+async function attach(index: number) {
+  await act(async () => {
+    TestSocket.sockets[index]?.onopen?.();
+    TestSocket.sockets[index]?.receive(onScreenFeatures);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+}
 describe("BrowserWireClient", () => {
   it("forwards page notices in order while a read-only viewer pauses frames", async () => {
     const { socket, onEvent } = await connect({ readOnly: true });
@@ -243,6 +280,172 @@ describe("BrowserWireClient", () => {
       unmount();
     }
   );
+  it("tells the window when another window takes the page and when the page returns", async () => {
+    const page = { ask: vi.fn(), download: vi.fn(), connect: vi.fn() };
+    const { result, unmount } = renderHook(
+      () =>
+        useBrowserTabStream({
+          scope: { workspaceId: "one", computerId: "local" },
+          tabId: "tab",
+          readOnly: false,
+          visible: true,
+          onFrame: vi.fn(),
+          onEvent: vi.fn(),
+        }),
+      {
+        wrapper: ({ children }: PropsWithChildren) =>
+          createElement(BrowserPageContext, { value: page }, children),
+      }
+    );
+    const attach = async (index: number) => {
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      act(() => {
+        TestSocket.sockets[index]?.onopen?.();
+        TestSocket.sockets[index]?.receive(onScreenFeatures);
+      });
+    };
+    await attach(0);
+    expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true }));
+    act(() => TestSocket.sockets[0]?.close(1000, "browser_tab_shown_elsewhere"));
+    expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ connected: false }));
+    act(() => result.current.showHere());
+    expect(page.connect).toHaveBeenLastCalledWith(undefined);
+    await attach(1);
+    expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true }));
+    unmount();
+  });
+  describe("after Reopen in this window", () => {
+    const requests = () => vi.mocked(browserApi.attachTicket).mock.calls.map(call => call[2]);
+    const operate = { mode: "operate" };
+    const takeover = { mode: "operate", takeover: true };
+
+    function reopenPage() {
+      const tab = browserTabFixture({ tab_id: "tab", life: 2 });
+      vi.spyOn(browserApi, "reopenTab").mockResolvedValue(tab);
+      const commands = tabCommands();
+      return act(() => commands.reopenTab("tab"));
+    }
+
+    it("takes the page from another window only until the first stream is attached", async () => {
+      await reopenPage();
+      // The view can mount again before its stream is attached.
+      (await showPage()).unmount();
+      const first = await showPage();
+      expect(requests()).toEqual([takeover, takeover]);
+      await attach(1);
+      act(() => TestSocket.sockets[1]?.close());
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      first.unmount();
+      const next = await showPage();
+      expect(requests().slice(2)).toEqual([operate, operate]);
+      next.unmount();
+    });
+
+    it("takes the page back once when another window attached first", async () => {
+      vi.mocked(browserApi.attachTicket).mockRejectedValueOnce(
+        new BrowserApiError("Tab in use.", 409, "browser_tab_shown_elsewhere")
+      );
+      const { result, unmount } = await showPage();
+      expect(result.current.state).toBe("elsewhere");
+      await reopenPage();
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(requests()).toEqual([operate, takeover]);
+      await attach(0);
+      act(() => TestSocket.sockets[0]?.close(1000, "browser_tab_shown_elsewhere"));
+      await act(() => vi.advanceTimersByTimeAsync(30000));
+      expect(result.current.state).toBe("elsewhere");
+      expect(requests()).toHaveLength(2);
+      unmount();
+    });
+
+    it.each([
+      { name: "before the page shows", early: true, asks: [takeover] },
+      { name: "while the page shows", early: false, asks: [operate, takeover] },
+    ])("asks one time when Reopen comes $name and the daemon refuses", async ({ early, asks }) => {
+      vi.mocked(browserApi.attachTicket).mockRejectedValue(
+        new BrowserApiError("Tab in use.", 409, "browser_tab_shown_elsewhere")
+      );
+      if (early) await reopenPage();
+      const { result, unmount } = await showPage();
+      if (!early) await reopenPage();
+      await act(() => vi.advanceTimersByTimeAsync(30000));
+      expect(requests()).toEqual(asks);
+      expect(result.current.state).toBe("elsewhere");
+      unmount();
+    });
+
+    it("does not take the page in another life of the tab", async () => {
+      await reopenPage();
+      const { unmount } = await showPage(3);
+      expect(requests()).toEqual([operate]);
+      unmount();
+    });
+  });
+  describe("while its tab closes", () => {
+    const tab = browserTabFixture({ tab_id: "tab" });
+    async function controlledPage() {
+      const answer = createDeferred<void>();
+      const closeTab = vi.spyOn(browserApi, "closeTab").mockReturnValue(answer.promise);
+      const { unmount } = await showPage();
+      await attach(0);
+      const [socket] = TestSocket.sockets;
+      const connected = () => socket?.readyState === TestSocket.OPEN;
+      const settle = (end: () => void) =>
+        act(async () => {
+          end();
+          await vi.advanceTimersByTimeAsync(0);
+        });
+      return { answer, closeTab, unmount, socket, connected, settle, commands: tabCommands() };
+    }
+
+    it.each([
+      { result: "closed", fails: false },
+      { result: "failed to close", fails: true },
+    ])("disconnects only after the daemon answers that it $result", async ({ fails }) => {
+      const { answer, unmount, socket, connected, settle, commands } = await controlledPage();
+      const before = socket?.messages.length;
+      act(() => commands.closeTabs([tab]));
+      unmount();
+      // The daemon releases the control of a page that reports itself off screen.
+      socket?.receive(onScreenFeatures);
+      expect(socket?.messages.slice(before)).toEqual([{ type: "pause" }]);
+      expect(connected()).toBe(true);
+      await settle(() => (fails ? answer.reject(new Error("offline")) : answer.resolve()));
+      expect(connected()).toBe(false);
+    });
+
+    it("disconnects when the daemon does not answer in time", async () => {
+      const { answer, unmount, connected, settle, commands } = await controlledPage();
+      act(() => commands.closeTabs([tab]));
+      unmount();
+      await act(() => vi.advanceTimersByTimeAsync(CLOSE_HOLD_MS - 1));
+      expect(connected()).toBe(true);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(connected()).toBe(false);
+      await settle(() => answer.resolve());
+    });
+
+    it("stays connected from the close of its window to the close of the tab", async () => {
+      const { answer, closeTab, unmount, connected, settle, commands } = await controlledPage();
+      const windowClose = createDeferred<boolean>();
+      act(() => commands.closeWithWindow(tab, windowClose.promise));
+      unmount();
+      expect(closeTab).not.toHaveBeenCalled();
+      await settle(() => windowClose.resolve(true));
+      expect(closeTab).toHaveBeenCalledOnce();
+      expect(connected()).toBe(true);
+      await settle(() => answer.resolve());
+      expect(connected()).toBe(false);
+    });
+
+    it("disconnects at once when only another tab closes", async () => {
+      const { answer, unmount, connected, settle, commands } = await controlledPage();
+      act(() => commands.closeTabs([browserTabFixture({ tab_id: "other" })]));
+      unmount();
+      expect(connected()).toBe(false);
+      await settle(() => answer.resolve());
+    });
+  });
   it("keeps a measured pane paused until the first control, even after a visibility change", async () => {
     const wake = wakeSources();
     const { socket } = await connect({ wake });
@@ -288,6 +491,119 @@ describe("BrowserWireClient", () => {
     expect(client.send(input)).toBe(true);
     expect(socket?.messages.slice(-2)).toEqual([{ type: "ack" }, input]);
     expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
+  });
+  it("holds a new size until the operator releases the button, so a drag is complete", async () => {
+    const { socket } = await connect();
+    const display = { cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640 };
+    socket?.receive(JSON.stringify({ type: "control", features: ["display"] }));
+    client.setDisplay(display);
+    socket?.receive(new ArrayBuffer(8));
+    await vi.advanceTimersByTimeAsync(0);
+    const start = socket?.messages.length;
+    const mouse = { type: "mouse" as const, button: "left", clickCount: 1, modifiers: 0, y: 5 };
+    const press = { ...mouse, action: "mousePressed" as const, buttons: 1, x: 1 };
+    const move = { ...mouse, action: "mouseMoved" as const, buttons: 1, x: 40 };
+    const release = { ...mouse, action: "mouseReleased" as const, buttons: 0, x: 40 };
+    const key = { type: "key" as const, key: "a", code: "KeyA", text: "", modifiers: 0 };
+    expect(client.send(press)).toBe(true);
+    client.setDisplay({ ...display, cssHeight: 120 });
+    expect(client.send(move)).toBe(true);
+    expect(client.send(release)).toBe(true);
+    // The input that ends with the button still reaches the page before the new size.
+    expect(client.send({ ...key, action: "keyUp" })).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket?.messages.slice(start)).toEqual([
+      press,
+      move,
+      release,
+      { ...key, action: "keyUp" },
+      { type: "display", css_width: 320, css_height: 120, dpr: 2 },
+      { type: "frame_cap", max_width: 640 },
+    ]);
+  });
+  it("sends a held size when the button goes up without a message", async () => {
+    const { socket } = await connect();
+    const display = { cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640 };
+    const mouse = {
+      type: "mouse" as const,
+      button: "left",
+      clickCount: 1,
+      modifiers: 0,
+      x: 1,
+      y: 1,
+    };
+    const sizes = () =>
+      (socket?.messages ?? []).flatMap(message =>
+        (message as { type: string }).type === "display"
+          ? [(message as { css_height: number }).css_height]
+          : []
+      );
+    socket?.receive(JSON.stringify({ type: "control", features: ["display"] }));
+    client.setDisplay(display);
+    async function pressThenResize(cssHeight: number) {
+      socket?.receive(new ArrayBuffer(8));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.send({ ...mouse, action: "mousePressed", buttons: 1 })).toBe(true);
+      client.setDisplay({ ...display, cssHeight });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sizes()).not.toContain(cssHeight);
+    }
+    await pressThenResize(120);
+    socket?.receive(JSON.stringify({ type: "navigation" }));
+    expect(client.send({ ...mouse, action: "mouseReleased", buttons: 0 })).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sizes()).toEqual([160, 120]);
+    await pressThenResize(100);
+    client.pause(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sizes()).toEqual([160, 120, 100]);
+  });
+  it("sends keys during a size change of the same document only", async () => {
+    const { socket } = await connect();
+    const display = { cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640 };
+    const text = { type: "text" as const, text: "a" };
+    const move = {
+      type: "mouse" as const,
+      action: "mouseMoved" as const,
+      button: "none",
+      buttons: 0,
+      clickCount: 0,
+      modifiers: 0,
+      x: 1,
+      y: 1,
+    };
+    async function paint(revision: number, generation: number) {
+      socket?.receive(JSON.stringify({ type: "frame_meta", revision, generation }));
+      socket?.receive(new ArrayBuffer(8));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    socket?.receive(JSON.stringify({ type: "control", features: ["display", "resize_keys"] }));
+    client.setDisplay(display);
+    // Nobody saw the page yet.
+    expect(client.send(text)).toBe(false);
+    await paint(1, 7);
+    client.setDisplay({ ...display, cssHeight: 120 });
+    expect(client.send(text)).toBe(true);
+    const viewport = { mode: "fill", width: 320, height: 120 };
+    socket?.receive(JSON.stringify({ type: "viewport", viewport, revision: 2 }));
+    expect(client.send(text)).toBe(true);
+    expect(socket?.messages.at(-1)).toEqual({ ...text, revision: 1, generation: 7 });
+    expect(client.send(move)).toBe(false);
+    await paint(2, 7);
+    expect(client.send(move)).toBe(true);
+
+    client.setDisplay(display);
+    socket?.receive(JSON.stringify({ type: "navigation" }));
+    expect(client.send(text)).toBe(false);
+    await paint(2, 8);
+    expect(client.send(text)).toBe(true);
+    // The picture of another document ends the keys, also without a navigation event.
+    socket?.receive(JSON.stringify({ type: "frame_meta", revision: 2, generation: 9 }));
+    expect(client.send(text)).toBe(false);
+    await paint(2, 9);
+    client.pause(true);
+    client.pause(false);
+    expect(client.send(text)).toBe(false);
   });
   it("keeps the painted viewport interactive when a display error arrives after repaint", async () => {
     const { socket, onStatus, onEvent, onFrame } = await connect();
@@ -466,6 +782,91 @@ describe("BrowserWireClient", () => {
     expect(onStatus).toHaveBeenCalledWith("reconnecting");
     await vi.advanceTimersByTimeAsync(400);
     expect(TestSocket.sockets).toHaveLength(2);
+  });
+  it("keeps an answered connection while the page loads, then waits for its picture", async () => {
+    const { socket, onStatus } = await connect();
+    socket?.receive(new ArrayBuffer(8));
+    await vi.advanceTimersByTimeAsync(0);
+    socket?.receive(JSON.stringify({ type: "navigation" }));
+    client.setLoading(true);
+    for (let probe = 0; probe < 3; probe++) {
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(socket?.messages.at(-1)).toEqual({ type: "probe" });
+      socket?.receive(new ArrayBuffer(0));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(onStatus).not.toHaveBeenCalledWith("reconnecting");
+
+    client.setLoading(false);
+    await vi.advanceTimersByTimeAsync(10000);
+    socket?.receive(new ArrayBuffer(0));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(onStatus).toHaveBeenLastCalledWith("reconnecting");
+  });
+  it("keeps an answered connection while a dialog is open, and sends the last size after it", async () => {
+    const { socket, onStatus } = await connect();
+    const display = { cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640 };
+    const features = JSON.stringify({ type: "control", features: ["display"] });
+    const sizes = (from?: TestSocket) =>
+      (from?.messages ?? []).flatMap(message =>
+        (message as { type: string }).type === "display"
+          ? [(message as { css_height: number }).css_height]
+          : []
+      );
+    client.setDisplay(display);
+    socket?.receive(features);
+    client.setDialogOpen(true);
+    client.setDisplay({ ...display, cssHeight: 140 });
+    client.setDisplay({ ...display, cssHeight: 120 });
+    expect(sizes(socket)).toEqual([160]);
+
+    socket?.close();
+    await vi.advanceTimersByTimeAsync(400);
+    const next = TestSocket.sockets[1];
+    next?.onopen?.();
+    next?.receive(features);
+    onStatus.mockClear();
+    for (let probe = 0; probe < 3; probe++) {
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(next?.messages.at(-1)).toEqual({ type: "probe" });
+      next?.receive(new ArrayBuffer(0));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(onStatus).not.toHaveBeenCalled();
+    expect(sizes(next)).toEqual([]);
+    client.setDialogOpen(false);
+    expect(sizes(next)).toEqual([120]);
+  });
+  it("connects a lost stream again only when its page is on screen", async () => {
+    const wake = wakeSources();
+    const { socket, onStatus } = await connect({ wake });
+    client.setOnScreen(true, false);
+    client.setOnScreen(false, false);
+    onStatus.mockClear();
+    socket?.close();
+    for (const name of ["focus", "online", "pageshow"]) wake.events.dispatchEvent(new Event(name));
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
+    expect(onStatus.mock.calls).toEqual([["connecting"]]);
+    client.setOnScreen(true, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(TestSocket.sockets).toHaveLength(2);
+
+    // The page leaves the screen before the retry of a loss that the operator saw.
+    TestSocket.sockets[1]?.close();
+    expect(onStatus).toHaveBeenLastCalledWith("reconnecting");
+    client.setOnScreen(false, false);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(TestSocket.sockets).toHaveLength(2);
+    client.setOnScreen(true, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(TestSocket.sockets).toHaveLength(3);
+  });
+  it("reconnects during a load when the probe has no answer", async () => {
+    const { onStatus } = await connect();
+    client.setLoading(true);
+    await vi.advanceTimersByTimeAsync(13000);
+    expect(onStatus).toHaveBeenLastCalledWith("reconnecting");
   });
   it("blocks operator inputs for a read ticket but accepts flow control", async () => {
     const { socket } = await connect({ readOnly: true });

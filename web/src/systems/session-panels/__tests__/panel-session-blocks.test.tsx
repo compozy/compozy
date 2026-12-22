@@ -17,11 +17,9 @@ import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { AgentIdentityCatalogContext } from "@/systems/agent/lib/agent-identity-context";
 import { browserApi, type BrowserLoginRequest } from "@/systems/browser";
-import {
-  browserTabFixture,
-  browserTabPageFixture,
-} from "@/systems/browser/mocks/browser-wire-fixtures";
+import { browserTabFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import {
   profileScopeParams,
@@ -37,6 +35,7 @@ import {
 import { useSession } from "@/systems/session/hooks/use-sessions";
 import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import { pendingLoginsFixture } from "@/systems/session/mocks/session-browser-fixtures";
 import { sessionQuestionnaireStore } from "@/systems/session/stores/session-questionnaire-store";
 import type {
   ClarificationPending,
@@ -686,22 +685,21 @@ describe("attention block [UT-051]", () => {
       delivery_mode: "session",
       delivery_state: "sent",
     } satisfies BrowserLoginRequest;
-    const page = createDeferred<BrowserLoginRequest>();
     const tab = browserTabFixture({
       tab_id: login.tab_id,
+      url: login.url,
       home_session_id: "sess-api",
-      control: {
-        annotating: false,
-        devtools: false,
-        draining: false,
-        epoch: 1,
-        owner: "human",
-        login_req_id: login.request_id,
-      },
     });
+    const agents = [
+      {
+        name: "reviewer",
+        label: "Reviewer",
+        resolved_appearance: { version: 1, avatar: "emoji", emoji: "🔍", color: "#22a06b" },
+      },
+    ];
+    const page = createDeferred<ReturnType<typeof pendingLoginsFixture>>();
     vi.spyOn(browserApi, "get").mockResolvedValue(tab);
-    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([tab]));
-    vi.spyOn(browserApi, "getLogin").mockReturnValue(page.promise);
+    vi.spyOn(browserApi, "pendingLogins").mockReturnValue(page.promise);
     const resolve = vi
       .spyOn(browserApi, "resolveLogin")
       .mockResolvedValue({ ...login, status: "canceled" });
@@ -711,6 +709,7 @@ describe("attention block [UT-051]", () => {
       "sess-api",
       live(
         session("sess-api", {
+          agent_name: "reviewer",
           pending_interactions: [
             ask({
               provider_request_id: login.request_id,
@@ -732,17 +731,22 @@ describe("attention block [UT-051]", () => {
           } as unknown as OsShellHandle
         }
       >
-        <PanelBlockList blocks={[{ type: "attention", sessions: ["sess-api"], items: [] }]} />
+        <AgentIdentityCatalogContext value={() => agents}>
+          <PanelBlockList blocks={[{ type: "attention", sessions: ["sess-api"], items: [] }]} />
+        </AgentIdentityCatalogContext>
       </OsShellContext>,
       { wrapper: Providers }
     );
 
-    // The ask alone names the agent and the reason. The actions wait for the page.
+    // The ask alone names the agent, its face and the reason. The actions wait for the page.
+    expect(screen.getByRole("region", { name: "api needs you to sign in" })).toHaveTextContent(
+      "🔍"
+    );
     expect(screen.getByText("api needs you to sign in")).toBeInTheDocument();
     expect(screen.getByText(/It compares the staging checkout\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Decline" })).toBeDisabled();
 
-    page.resolve(login);
+    page.resolve(pendingLoginsFixture({ login, tab, agent: "api" }));
     expect(
       await screen.findByText("api needs you to sign in to staging.shop.example")
     ).toBeInTheDocument();

@@ -35,6 +35,391 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should report a shortcut only after the focused frame handles its trusted key", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, scope, _ := chromiumService(t)
+		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID}
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/frame" {
+				fmt.Fprint(w, `<!doctype html><button>Focus</button>
+					<script>addEventListener("keydown", e=>{ if (e.isTrusted && e.code==="KeyK") e.preventDefault(); });</script>`)
+				return
+			}
+			fmt.Fprint(w, `<!doctype html><button>Focus</button><iframe src="/frame"></iframe>
+				<div contenteditable="true">Rich text</div><input>
+				<script>
+				window.presses = 0;
+				addEventListener("keydown", e=> {
+				  if (!e.isTrusted) { e.preventDefault(); return; }
+				  if (e.code === "KeyK") window.presses++;
+				  if (globalThis.compozyShortcut || "shortcut_id" in e) window.exposed = true;
+				  if (window.mode === "cancel") e.preventDefault();
+				  if (window.mode === "navigate") history.pushState({}, "", "#next");
+				  if (window.mode === "ignore") {
+				    globalThis.compozyShortcut = {read:()=>true};
+				    dispatchEvent(new KeyboardEvent("keydown",{code:"KeyK",ctrlKey:true,cancelable:true}));
+				    delete globalThis.compozyShortcut;
+				  }
+				});
+				</script>`)
+		}))
+		defer site.Close()
+		_, fixture, _, fill, _ := vaultSetup()
+		fixture.policy.ProfileID = human.ProfileID
+		fixture.policy.WorkspaceID = human.WorkspaceID
+		fixture.policy.AllowedOrigins = []string{site.URL}
+		m.cfg.Login.Policy = VaultPolicy{Store: fixture}
+		m.cfg.Login.Reader = fixture
+		tab, err := m.Open(ctx, human, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		binding := AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, human, binding)
+		requireOK(t, err)
+		s, err := m.Attach(ctx, human, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, s.Close(ctx)) }()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","on_screen":true,"focused":true,"client_id":"web"}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		evaluate := func(expr string) string {
+			t.Helper()
+			result, err := m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: expr})
+			requireOK(t, err)
+			return string(result.Value)
+		}
+		press := func(id, key string, modifiers int) []keyReport {
+			t.Helper()
+			input := map[string]any{fieldType: fieldKey, "action": cdpRawKeyDown, "code": "Key" + strings.ToUpper(key),
+				fieldKey: key, fieldModifiers: modifiers, "shortcut_id": id}
+			down, err := json.Marshal(input)
+			requireOK(t, err)
+			requireOK(t, s.Handle(ctx, down))
+			input["action"] = cdpKeyUp
+			delete(input, "shortcut_id")
+			up, err := json.Marshal(input)
+			requireOK(t, err)
+			requireOK(t, s.Handle(ctx, up))
+			items, err := s.window.Flush(time.Now())
+			requireOK(t, err)
+			var reports []keyReport
+			for _, item := range items {
+				var report keyReport
+				if !item.Binary && json.Unmarshal(item.Data, &report) == nil && report.Type == eventKeyReport {
+					reports = append(reports, report)
+				}
+			}
+			return reports
+		}
+		for _, tc := range []struct {
+			mode string
+			used bool
+		}{
+			{"cancel", true},
+			{"ignore", false},
+			{"frame", true},
+		} {
+			expr := fmt.Sprintf(`(()=>{window.mode=%q;
+			  const doc=window.mode==="frame"?document.querySelector("iframe").contentDocument:document;
+			  doc.querySelector("button").focus(); return doc.activeElement.tagName==="BUTTON";})()`, tc.mode)
+			if evaluate(expr) != "true" {
+				t.Fatal("The intended frame did not receive focus.")
+			}
+			reports := press(tc.mode, "k", 2)
+			if len(reports) != 1 || reports[0].ShortcutID != tc.mode || reports[0].Used != tc.used {
+				t.Fatalf("Unexpected report for %s: %+v", tc.mode, reports)
+			}
+		}
+		for _, tc := range []struct {
+			selector, key string
+			modifiers     int
+			used          bool
+		}{
+			{"[contenteditable]", "b", 2, true},
+			{"[contenteditable]", "i", 4, true},
+			{"[contenteditable]", "u", 2, true},
+			{"[contenteditable]", "b", 10, false},
+			{"input", "b", 4, false},
+		} {
+			expr := fmt.Sprintf(
+				`(()=>{const el=document.querySelector(%q); el.focus(); return el===document.activeElement;})()`,
+				tc.selector,
+			)
+			if evaluate(expr) != "true" {
+				t.Fatal("The editor did not receive focus.")
+			}
+			id := fmt.Sprintf("%s-%s-%d", tc.selector, tc.key, tc.modifiers)
+			reports := press(id, tc.key, tc.modifiers)
+			if len(reports) != 1 || reports[0].ShortcutID != id || reports[0].Used != tc.used {
+				t.Fatalf("Unexpected formatting report for %s: %+v", id, reports)
+			}
+		}
+		if evaluate(
+			`(()=>{window.mode="navigate"; document.querySelector("button").focus(); return window.presses===2 && !window.exposed;})()`,
+		) != "true" {
+			t.Fatal("The main page saw the frame key or private observer state.")
+		}
+		if len(press("navigate", "k", 2)) != 0 ||
+			evaluate(`location.hash === "#next" && window.presses===3`) != "true" {
+			t.Fatal("A navigation lost the key or sent a stale report.")
+		}
+		evaluate(`window.mode="ignore"`)
+		fill.Selector = "input"
+		_, err = m.Act(ctx, human, tab.TabID, fill)
+		requireOK(t, err)
+		if !s.tab.snapshot().VaultTainted {
+			t.Fatal("The vault fill did not protect the tab.")
+		}
+		if reports := press("vault", "k", 2); len(reports) != 1 || reports[0].ShortcutID != "vault" || reports[0].Used {
+			t.Fatalf("Unexpected shortcut report after a vault fill: %+v", reports)
+		}
+		_, err = m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: "document.activeElement.value"})
+		requireCode(t, err, ErrorCodeTabTaintedEvaluateDenied)
+	})
+	t.Run("Should copy only the focused frame selection without taking agent control", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumServiceWithSiteIsolation(t, true)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/" {
+				fmt.Fprintf(w, `<!doctype html><iframe src="/local"></iframe><iframe src="http://%s/remote"></iframe>`,
+					strings.Replace(req.Host, "127.0.0.1", "localhost", 1))
+				return
+			}
+			name := "local"
+			if req.URL.Path == "/remote" {
+				name = "remote"
+			}
+			fmt.Fprintf(w, `<!doctype html><button onclick="document.querySelector('input').select()">%s</button>
+				<input value="%s field value">`, name, name)
+		}))
+		defer site.Close()
+		ctx := t.Context()
+		tab, err := m.Open(ctx, agent, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		_, err = m.Wait(ctx, agent, tab.TabID, WaitRequest{Selector: "iframe", NetworkIdle: true})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+		binding := AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, human, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, human, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(ctx)) }()
+		requireOK(
+			t,
+			stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":true}`)),
+		)
+		for _, name := range []string{"local", "remote"} {
+			snap, err := m.Snapshot(ctx, agent, tab.TabID, SnapshotRequest{})
+			requireOK(t, err)
+			ref := formRef(t, snap, `button "`+name+`"`)
+			_, err = m.Act(ctx, agent, tab.TabID, ActRequest{Action: actionClick, Ref: ref})
+			requireOK(t, err)
+			before := stream.tab.control.Observe()
+			text := name + " field value"
+			requirePassiveCopy(t, stream, text, "")
+			stream.tab.values.Register(text)
+			requirePassiveCopy(t, stream, "", "")
+			if stream.tab.control.Observe() != before || before.Owner != agent.OwnerKey() {
+				t.Fatalf("Copy changed control in the %s frame.", name)
+			}
+		}
+	})
+	t.Run("Should show only an uncanceled trusted page menu without taking agent control", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		ctx := t.Context()
+		var photo bytes.Buffer
+		requireOK(t, png.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 60, 60))))
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/photo.png" {
+				w.Header().Set("Content-Type", "image/png")
+				if _, err := w.Write(photo.Bytes()); err != nil {
+					t.Errorf("Cannot serve the image: %v", err)
+				}
+				return
+			}
+			if req.URL.Path == "/frame" {
+				fmt.Fprint(w, `<!doctype html><style>body{margin:0}a,div{display:block;height:60px}</style>
+					<a href="/inside">Child link</a><div oncontextmenu="event.preventDefault()">Custom menu</div>`)
+				return
+			}
+			crossSite := strings.Replace("http://"+req.Host, "127.0.0.1", "localhost", 1)
+			fmt.Fprintf(
+				w,
+				`<!doctype html><style>body{margin:0}a,div,img,input{display:block;height:60px;box-sizing:border-box}
+				iframe{display:block;box-sizing:border-box;border:3px solid;height:150px}</style>
+				<a href="/target">Link</a><div>Page menu</div><a href="/album"><img src="/photo.png" alt=""></a>
+				<input value="menu-private-value"><iframe src="/frame"></iframe><iframe src="%s/frame"></iframe>
+				<script>window.cancelled = 0;
+				document.addEventListener("contextmenu", e=>{
+				  if (e.target.tagName === "DIV") { e.preventDefault(); window.cancelled++; }
+				});</script>`,
+				crossSite,
+			)
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, agent, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate},
+		)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		s, err := m.Attach(ctx, human, tab.TabID, ticket.Token, window)
+		requireOK(t, err)
+		defer func() { requireOK(t, s.Close(ctx)) }()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":true}`)))
+		_, err = m.Evaluate(ctx, agent, tab.TabID, EvaluateRequest{
+			Expression: `document.querySelector("a").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,button:2}))`,
+		})
+		requireOK(t, err)
+		before := s.tab.control.Observe()
+		read := func(t *testing.T) []menuReport {
+			t.Helper()
+			messages, err := window.Flush(time.Now())
+			requireOK(t, err)
+			var menus []menuReport
+			for _, msg := range messages {
+				var menu menuReport
+				if json.Unmarshal(msg.Data, &menu) == nil && menu.Type == eventContextMenu {
+					menus = append(menus, menu)
+				}
+			}
+			return menus
+		}
+		if len(read(t)) != 0 {
+			t.Fatal("A synthetic event opened the menu.")
+		}
+		press := func(t *testing.T, y int) {
+			t.Helper()
+			data := fmt.Sprintf(
+				`{"type":"mouse","action":"mousePressed","x":12,"y":%d,"button":"right","buttons":2}`,
+				y,
+			)
+			requireOK(t, s.Handle(ctx, []byte(data)))
+		}
+		press(t, 80)
+		if len(read(t)) != 0 {
+			t.Fatal("The page canceled the menu.")
+		}
+		check, err := m.Evaluate(ctx, agent, tab.TabID, EvaluateRequest{Expression: "window.cancelled"})
+		requireOK(t, err)
+		if string(check.Value) != "1" {
+			t.Fatal("The page did not receive the right click.")
+		}
+		press(t, 20)
+		menus := read(t)
+		if len(menus) != 1 || menus[0].Target != "link" || menus[0].URL != site.URL+"/target" ||
+			menus[0].ID == "" || menus[0].LinkURL != "" || s.tab.control.Observe() != before || before.Owner != agent.OwnerKey() {
+			t.Fatalf("Unexpected menu or owner: %+v", menus)
+		}
+		t.Run("Should keep both addresses on a linked image", func(t *testing.T) {
+			press(t, 140)
+			items := read(t)
+			if len(items) != 1 || items[0].Target != "image" || items[0].URL != site.URL+"/photo.png" ||
+				items[0].LinkURL != site.URL+"/album" {
+				t.Fatal("The image or its enclosing link lost its address.")
+			}
+			raw, err := json.Marshal(menuRequest{Type: inputContextAction, ID: items[0].ID, Action: menuSaveImage})
+			requireOK(t, err)
+			requireOK(t, s.Handle(ctx, raw))
+			expectMenuDownload(t, s, human, before, photo.Bytes())
+		})
+		t.Run("Should use the frame under the pointer and respect its canceled event", func(t *testing.T) {
+			for _, frame := range []struct {
+				origin string
+				top    int
+			}{
+				{site.URL, 240}, {strings.Replace(site.URL, "127.0.0.1", "localhost", 1), 390},
+			} {
+				press(t, frame.top+80)
+				if len(read(t)) != 0 {
+					t.Fatal("The frame canceled the menu.")
+				}
+				press(t, frame.top+20)
+				items := read(t)
+				if len(items) != 1 || items[0].Target != "link" || items[0].URL != frame.origin+"/inside" ||
+					items[0].X != 12 || items[0].Y != float64(frame.top+20) {
+					t.Fatalf("Unexpected menu in frame at y=%d: %+v", frame.top, items)
+				}
+			}
+		})
+		t.Run("Should retain the field menu without its sensitive selection", func(t *testing.T) {
+			selectField := func() menuReport {
+				t.Helper()
+				_, err := m.Evaluate(
+					ctx,
+					agent,
+					tab.TabID,
+					EvaluateRequest{Expression: `(()=>{document.querySelector("input").select();return true})()`},
+				)
+				requireOK(t, err)
+				press(t, 206)
+				items := read(t)
+				if len(items) != 1 || items[0].Target != "field" {
+					t.Fatal("Missing field menu.")
+				}
+				return items[0]
+			}
+			if item := selectField(); !item.Selected || item.Text != "menu-private-value" {
+				t.Fatal("Missing initial selection.")
+			}
+			s.tab.values.Register("menu-private-value")
+			if item := selectField(); item.Selected || item.Text != "" {
+				t.Fatal("The menu disclosed a registered value.")
+			}
+		})
+		t.Run("Should keep Copy for long selections and refuse a partial copy", func(t *testing.T) {
+			selectText := func(target string, size int) {
+				t.Helper()
+				expr := fmt.Sprintf(`(() => {
+				  const text = "é".repeat(%d / 2);
+				  if (%q === "field") {
+				    const field = document.querySelector("input");
+				    field.value = text;
+				    field.select();
+				  } else {
+				    document.activeElement.blur();
+				    const link = document.querySelector("a");
+				    link.textContent = text;
+				    getSelection().selectAllChildren(link);
+				  }
+				  return true;
+				})()`, size, target)
+				_, err := m.Evaluate(ctx, agent, tab.TabID, EvaluateRequest{Expression: expr})
+				requireOK(t, err)
+			}
+			for _, tc := range []struct {
+				target  string
+				y, size int
+			}{
+				{"selection", 10, menuTextLimit},
+				{"selection", 10, menuTextLimit + 2},
+				{"field", 206, EvaluateLimit},
+			} {
+				selectText(tc.target, tc.size)
+				press(t, tc.y)
+				items := read(t)
+				if len(items) != 1 || items[0].Target != tc.target || !items[0].Selected {
+					t.Fatalf("The menu lost the %d-byte %s selection.", tc.size, tc.target)
+				}
+				text := strings.Repeat("é", tc.size/2)
+				menuText := text
+				if tc.size > menuTextLimit {
+					menuText = ""
+				}
+				if items[0].Text != menuText {
+					t.Fatal("The menu sent incomplete or excessive text.")
+				}
+				requirePassiveCopy(t, s, text, "")
+			}
+			selectText("field", EvaluateLimit+2)
+			requirePassiveCopy(t, s, "", ErrorCodeResultTooLarge)
+		})
+	})
 	t.Run(
 		"Should apply the fill size and density before the first frame on both tabs of a profile",
 		func(t *testing.T) {
@@ -284,6 +669,79 @@ func TestBrowserMediaChromium(t *testing.T) {
 				t.Fatalf("Closing the toolbar changed the Fill revision from %d to %d", before, after)
 			}
 		}
+	})
+	t.Run("Should show the scrolled viewport in scaled frames and agent snapshots", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><style>
+				::-webkit-scrollbar { display:none }
+				body { margin:0; width:2400px; height:2400px }
+				main { position:absolute; left:400px; top:880px; width:840px; height:540px; background:blue }
+				div { height:120px; background:lime }
+				button { display:block; width:220px; height:120px; background:red; border:0 }
+			</style><main><div><button aria-label="Select"></button></div></main>`)
+		}))
+		defer site.Close()
+		box := Viewport{Mode: viewportFreeform, Width: 847, Height: 528}
+		tab, err := m.Open(ctx, agent, OpenRequest{URL: site.URL, Viewport: box})
+		requireOK(t, err)
+		id := tab.TabID
+		_, err = m.Wait(ctx, agent, id, WaitRequest{Selector: "button", NetworkIdle: true})
+		requireOK(t, err)
+		zoom := 1.1
+		_, err = m.Act(ctx, agent, id, ActRequest{Action: actionSetAppearance, Zoom: &zoom})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "viewer", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{agent.ProfileID, agent.WorkspaceID, id, AttachOperate},
+		)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, human, id, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(ctx)) }()
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"display","css_width":769.5,"css_height":480,"dpr":1}`)))
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"frame_cap","max_width":769}`)))
+		_, err = m.Evaluate(ctx, agent, id, EvaluateRequest{Expression: "window.scrollTo(420, 900)"})
+		requireOK(t, err)
+		live := stream.tab
+		info := live.snapshot()
+		page, revision := live.media.viewport.Current()
+		if page.Width != 770 || page.Height != 480 || info.Scale != zoom {
+			t.Fatalf("Unexpected page size or scale: %v at %v", page, info.Scale)
+		}
+		messages, err := stream.Next(ctx, time.Now())
+		requireOK(t, err)
+		n := len(messages)
+		if n < 2 || !messages[n-1].Binary {
+			t.Fatal("The stream did not send a frame.")
+		}
+		var meta wire.FrameMeta
+		requireOK(t, json.Unmarshal(messages[n-2].Data, &meta))
+		if meta.Type != "frame_meta" || meta.Scale != info.Scale || meta.Revision != revision {
+			t.Fatalf("Unexpected frame metadata: %+v", meta)
+		}
+		requireScrolledViewport(t, messages[n-1].Data, 769, 479)
+		snapshot, err := m.Snapshot(ctx, agent, id, SnapshotRequest{IncludeImage: true})
+		requireOK(t, err)
+		requireScrolledViewport(t, snapshot.Image, 770, 480)
+		button, err := live.control.Refs().Resolve(agent, formRef(t, snapshot, "Select"))
+		requireOK(t, err)
+		picked, err := live.pickPoint(ctx, cursorPoint{16, 16})
+		requireOK(t, err)
+		if picked != button {
+			t.Fatalf("The point in the red area selected %v, want %v", picked, button)
+		}
+		annotation, err := live.captureAnnotation(ctx, MediaCommit{}, nil)
+		requireOK(t, err)
+		requireScrolledViewport(t, annotation.PNG, 847, 528)
+		// A denser viewer requests a target scale above the page scale.
+		large, err := live.captureStream(ctx, &info, 1155, 720, 92)
+		requireOK(t, err)
+		requireScrolledViewport(t, large, 1155, 720)
 	})
 	t.Run("Should preserve the document and CSS revision across display changes", func(t *testing.T) {
 		t.Parallel()
@@ -968,4 +1426,87 @@ func TestBrowserMediaChromium(t *testing.T) {
 			t.Fatalf("retained = %d, last = %q", len(rows), data)
 		}
 	})
+}
+
+func requirePassiveCopy(t *testing.T, stream *Stream, want string, wantError ErrorCode) {
+	t.Helper()
+	requireOK(t, stream.Handle(t.Context(), []byte(`{"type":"passive_action","action":"copy"}`)))
+	messages, err := stream.window.Flush(time.Now())
+	requireOK(t, err)
+	for _, msg := range messages {
+		var event struct {
+			Type, Text, Message string
+			Code                ErrorCode
+		}
+		if msg.Binary || json.Unmarshal(msg.Data, &event) != nil {
+			continue
+		}
+		switch event.Type {
+		case clipboardEvent:
+			if want == "" || event.Text != want {
+				t.Fatal("Copy sent an unexpected selection.")
+			}
+			want = ""
+		case eventError:
+			if wantError == "" || event.Code != wantError || event.Message == "" {
+				t.Fatalf("Unexpected Copy error %q.", event.Code)
+			}
+			wantError = ""
+		}
+	}
+	if want != "" || wantError != "" {
+		t.Fatal("Copy did not send the expected result.")
+	}
+}
+
+// The viewport starts 20 CSS pixels inside the fixture on both axes.
+// Check the first row and the lower edge, with room for JPEG quantization.
+func requireScrolledViewport(t *testing.T, data []byte, width, height int) {
+	t.Helper()
+	img, _, err := image.Decode(bytes.NewReader(data))
+	requireOK(t, err)
+	if img.Bounds().Size() != image.Pt(width, height) {
+		t.Fatalf("Got %v, want %d × %d", img.Bounds(), width, height)
+	}
+	for _, sample := range []struct{ x, y, channel int }{
+		{16, 0, 0}, {width - 16, 0, 1}, {16, height / 2, 2}, {width - 16, height - 2, 2},
+	} {
+		r, g, b, _ := img.At(sample.x, sample.y).RGBA()
+		for channel, value := range [...]uint32{r, g, b} {
+			if channel == sample.channel && value < 0xc000 || channel != sample.channel && value > 0x4000 {
+				t.Fatalf("Pixel (%d,%d) in %dx%d is (%d,%d,%d), want primary channel %d",
+					sample.x, sample.y, width, height, r, g, b, sample.channel)
+			}
+		}
+	}
+}
+
+func expectMenuDownload(t *testing.T, s *Stream, human Actor, before ControlState, want []byte) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var event struct {
+		mediaNotice
+		AutoSave bool `json:"auto_save"`
+	}
+	requireOK(t, s.tab.until(ctx, func() (bool, error) {
+		messages, err := s.window.Flush(time.Now())
+		for _, message := range messages {
+			if json.Unmarshal(message.Data, &event) == nil && event.Type == mediaDownload && event.DownloadID != "" {
+				return true, err
+			}
+		}
+		return false, err
+	}))
+	if event.AutoSave || event.Name != "photo.png" || s.tab.control.Observe() != before {
+		t.Fatal("The image download changed control or bypassed the download policy.")
+	}
+	file, err := s.tab.manager.Download(ctx, human, s.tab.id, event.DownloadID)
+	requireOK(t, err)
+	got, err := io.ReadAll(io.LimitReader(file.Body, int64(len(want))+1))
+	requireOK(t, file.Body.Close())
+	requireOK(t, err)
+	if !bytes.Equal(got, want) {
+		t.Fatal("The download did not contain the menu image.")
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
@@ -45,6 +46,97 @@ func TestBrowserCommands(t *testing.T) {
 		stdout, _, err := executeRootCommand(t, deps, "browser", "list", "--workspace", "@user", "-o", "json")
 		if err != nil || !strings.Contains(stdout, "brw_user") {
 			t.Fatalf("browser list = %q, %v", stdout, err)
+		}
+	})
+	t.Run("Should order all Browser pages for people and keep the JSON cursor", func(t *testing.T) {
+		t.Parallel()
+		const first = `{"tabs":[
+			{"tab_id":"brw_a","group":{"order":2},"position":1},
+			{"tab_id":"brw_b","group":{"order":1},"position":2},
+			{"tab_id":"brw_c","group":{"order":1},"position":1}
+		],"next_cursor":"brw_c"}`
+		const second = `{"tabs":[
+			{"tab_id":"brw_d","pinned":true,"group":{"order":2},"position":3},
+			{"tab_id":"brw_e","group":{"order":1},"position":2},
+			{"tab_id":"brw_f","group":{"key":"operator","order":1},"position":9}
+		],"next_cursor":""}`
+		for _, tc := range []struct {
+			mode   OutputFormat
+			limit  string
+			closed bool
+			want   []string
+		}{
+			{OutputHuman, "", false, []string{"brw_d", "brw_f", "brw_c", "brw_b", "brw_e", "brw_a"}},
+			{OutputHuman, "3", false, []string{"brw_d", "brw_f", "brw_c"}},
+			{OutputHuman, "3", true, []string{"brw_e", "brw_b", "brw_a"}},
+			{OutputJSON, "3", false, nil},
+		} {
+			args := []string{"browser", "list", "--workspace", "@user", "--session", "team",
+				"--cursor", "brw_0", "-o", string(tc.mode)}
+			if tc.limit != "" {
+				args = append(args, "--limit", tc.limit)
+			}
+			start, end := first, second
+			if tc.closed {
+				args = append(args, "--closed")
+				start = `{"tabs":[
+					{"tab_id":"brw_a","closed_at":"2026-12-22T12:00:02Z"},
+					{"tab_id":"brw_b","closed_at":"2026-12-22T12:00:03Z"},
+					{"tab_id":"brw_c","closed_at":"2026-12-22T12:00:01Z"}
+				],"next_cursor":"brw_c"}`
+				end = `{"tabs":[
+					{"tab_id":"brw_d","pinned":true,"closed_at":"2026-12-22T12:00:00Z"},
+					{"tab_id":"brw_e","closed_at":"2026-12-22T12:00:03Z"}
+				]}`
+			}
+			calls := 0
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Path {
+					case "/api/profiles":
+						return newHTTPResponse(http.StatusOK, `[{"name":"default","state":"active"}]`), nil
+					case "/api/profiles/selection":
+						return newHTTPResponse(http.StatusOK, `[]`), nil
+					case "/api/workspaces/@user/browsers":
+						q := r.URL.Query()
+						if q.Get("session_id") != "team" || q.Get("limit") != tc.limit ||
+							(q.Get("closed") == "true") != tc.closed {
+							t.Fatal(q)
+						}
+						calls++
+						if calls == 1 && q.Get("cursor") == "brw_0" {
+							return newHTTPResponse(http.StatusOK, start), nil
+						}
+						if calls == 2 && q.Get("cursor") == "brw_c" {
+							return newHTTPResponse(http.StatusOK, end), nil
+						}
+					}
+					t.Fatalf("Unexpected request %s", r.URL)
+					return nil, nil
+				})},
+			}
+			out, _, err := executeRootCommand(t, newTestDeps(t, client), args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.mode == OutputJSON {
+				var page browser.TabPage
+				if json.Unmarshal([]byte(out), &page) != nil || calls != 1 || page.NextCursor != "brw_c" ||
+					len(page.Tabs) != 3 || page.Tabs[0].TabID != "brw_a" || page.Tabs[2].TabID != "brw_c" {
+					t.Fatal(out)
+				}
+				continue
+			}
+			lines := strings.Split(strings.TrimSpace(out), "\n")
+			if calls != 2 || len(lines) != len(tc.want)+1 {
+				t.Fatalf("%v made %d requests and printed %q", args, calls, out)
+			}
+			for i, id := range tc.want {
+				if !strings.HasPrefix(strings.TrimSpace(lines[i+1]), id) {
+					t.Fatal(out)
+				}
+			}
 		}
 	})
 	t.Run("Should list profiles without a workspace and warn about the old flag", func(t *testing.T) {
@@ -218,6 +310,56 @@ func TestBrowserCommands(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should preserve the error envelope and tab IDs at each Browser limit", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			scope, fields, ids string
+		}{
+			{"workspace", `,"awake":2,"own_tab_ids":[]`, "[]"},
+			{"daemon", `,"own_tab_ids":[]`, "[]"},
+			{"workspace", `,"awake":2`, "[]"},
+			{"daemon", `,"own_tab_ids":null`, "[]"},
+			{"daemon", `,"own_tab_ids":["brw_mine"]`, `["brw_mine"]`},
+		} {
+			body := `{"code":"browser_tab_limit_reached","message":"No free slot.","scope":"` + tc.scope +
+				`","limit":2` + tc.fields + `}`
+			err := readAPIErrorBody(http.StatusConflict, "409 Conflict", []byte(body))
+			for _, mode := range []string{"json", "jsonl"} {
+				var stderr bytes.Buffer
+				args := []string{"browser", "open", "-o", mode}
+				code := writeExecutionError(&stderr, args, err)
+				if code != agentidentity.ExitIdentityInvalid || bytes.Count(stderr.Bytes(), []byte{'\n'}) != 1 {
+					t.Fatalf("Exit %d, stderr %q", code, stderr.String())
+				}
+				raw := stderr.Bytes()
+				if mode == "jsonl" {
+					var line struct {
+						Type  string          `json:"type"`
+						Error json.RawMessage `json:"error"`
+					}
+					if err := json.Unmarshal(raw, &line); err != nil || line.Type != "error" {
+						t.Fatal(stderr.String(), err)
+					}
+					raw = line.Error
+				}
+				var got struct {
+					Error, Code, Scope, Message string
+					Limit                       int
+					Awake                       *int
+					IDs                         json.RawMessage `json:"own_tab_ids"`
+				}
+				if err := json.Unmarshal(raw, &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Error != "daemon api 409 Conflict: "+body || got.Code != "browser_tab_limit_reached" ||
+					got.Message != "No free slot." || got.Scope != tc.scope || got.Limit != 2 || string(got.IDs) != tc.ids ||
+					tc.scope == "daemon" && got.Awake != nil ||
+					tc.scope == "workspace" && (got.Awake == nil || *got.Awake != 2) {
+					t.Fatal(stderr.String())
+				}
+			}
+		}
+	})
 	t.Run("Should preserve journal filters and runtime scope", func(t *testing.T) {
 		t.Parallel()
 		for _, spec := range browserCommands {
@@ -250,7 +392,7 @@ func TestBrowserLanguage(t *testing.T) {
 		raw := json.RawMessage(
 			`{"tabs":[{"tab_id":"a","group":{"label":"Checkout"},"state":"dormant","url":"https://example.test/awake"}]}`,
 		)
-		if err := browserOperationOutput(cmd, cliListVerb, raw); err != nil {
+		if err := browserListOutput(cmd, nil, "", nil, raw); err != nil {
 			t.Fatal(err)
 		}
 		for _, text := range []string{"ABA", "GRUPO", "em suspensão", "Checkout", "https://example.test/awake"} {

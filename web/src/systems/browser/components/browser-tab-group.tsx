@@ -45,7 +45,7 @@ export function BrowserTabGroup({
     <TabStripGroupName
       value={browserGroupStop(key)}
       name={label}
-      label={[label, count, mark && browserMarkText(mark, locale)].filter(Boolean).join(", ")}
+      label={[label, count, collapsed && browserMarkText(tabs, locale)].filter(Boolean).join(", ")}
       folded={collapsed}
       count={tabs.length}
       mark={mark && <BrowserTabMarkGlyph mark={mark} />}

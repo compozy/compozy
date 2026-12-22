@@ -367,12 +367,18 @@ func catalogWakeEventType(eventType string) bool {
 
 // PublishBrowserLoginAttention signals one committed child request to the parent.
 // The child retains the pending interaction and its attention counters.
-func (m *Manager) PublishBrowserLoginAttention(ctx context.Context, parent *Info, at time.Time) {
+func (m *Manager) PublishBrowserLoginAttention(
+	ctx context.Context,
+	parent *Info,
+	sourceSessionID string,
+	at time.Time,
+) {
 	if !m.shouldPublishOperatorAttentionEvent(ctx, parent) {
 		return
 	}
 	m.publishSessionCatalogEvent(sessionAttentionCatalogEvent(AttentionEvent{
-		SessionID: parent.ID, ProfileID: parent.ProfileID, WorkspaceID: parent.WorkspaceID,
+		SessionID: parent.ID, SourceSessionID: sourceSessionID,
+		ProfileID: parent.ProfileID, WorkspaceID: parent.WorkspaceID,
 		From: BadgeForInfo(parent), To: BadgeWaitingForInput, Class: AttentionNeedsYou, At: at,
 	}))
 }

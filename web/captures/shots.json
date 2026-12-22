@@ -71,6 +71,14 @@
   {"name": "ui-tool-call-long-tool-name", "story": "components-custom-toolcallrow--long-tool-name", "themes": ["light"], "widths": [390, 1396]},
   {"name": "ui-tool-call-live-stack", "story": "components-custom-toolcallrow--live-stack", "themes": ["light"], "widths": [390, 1396]},
   {"name": "ui-tool-call-narrow-multiline-alignment", "story": "components-custom-toolcallrow--narrow-multiline-alignment", "themes": ["light"], "widths": [390, 1396]},
-  { "name": "page-agent-control", "story": "systems-browser-routes-browser--agent-has-control", "proto": { "slug": "browser-ux-04-control", "state": "agent" }, "locales": ["en", "pt-BR"] },
-  { "name": "strip-long-title", "axe": true, "story": "systems-browser-components-browsertabtooltip--long-title", "hover": "[role=tab]:has-text(\"Review checkout, shipping\")" }
+  {"name": "page-agent-control", "story": "systems-browser-routes-browser--agent-has-control", "proto": {"slug": "browser-ux-04-control", "state": "agent"}, "locales": ["en", "pt-BR"]},
+  {"name": "strip-long-title", "axe": true, "story": "systems-browser-components-browsertabtooltip--long-title", "hover": "[role=tab]:has-text(\"Review checkout, shipping\")"},
+  {"name": "prompt-pt-switch", "proto": {"slug": "browser-page-prompts", "state": "switch"}, "themes": ["dark"], "widths": [390, 1440], "protoLocales": ["pt-BR"]},
+  {"name": "prompt-pt-streamed", "proto": {"slug": "browser-page-prompts", "state": "streamed"}, "themes": ["dark"], "widths": [390, 1440], "protoLocales": ["pt-BR"]},
+  {"name": "prompt-pt-clear", "proto": {"slug": "browser-page-prompts", "state": "clear"}, "themes": ["dark"], "widths": [390, 1440], "protoLocales": ["pt-BR"]},
+  {"name": "prompt-pt-auth", "proto": {"slug": "browser-page-prompts", "state": "auth"}, "themes": ["dark"], "widths": [390, 1440], "protoLocales": ["pt-BR"]},
+  {"name": "prompt-pt-unsupported", "proto": {"slug": "browser-page-prompts", "state": "unsupported"}, "themes": ["dark"], "widths": [390, 1440], "protoLocales": ["pt-BR"]},
+  {"name": "prompt-pt-beforeunload", "proto": {"slug": "browser-page-prompts", "state": "beforeunload"}, "themes": ["dark"], "widths": [390, 1440], "protoLocales": ["pt-BR"]},
+  {"name": "prompt-pt-prompt", "proto": {"slug": "browser-page-prompts", "state": "prompt"}, "themes": ["dark"], "widths": [390, 1440], "protoLocales": ["pt-BR"]},
+  {"name": "prompt-pt-chooser", "proto": {"slug": "browser-page-prompts", "state": "chooser"}, "themes": ["dark"], "widths": [390, 1440], "protoLocales": ["pt-BR"]}
 ]

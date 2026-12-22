@@ -44,14 +44,20 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
 
 14. Close the visible page from an agent. Verify that the window stays open and shows the next page, or Start.
 15. Open a link to that closed page. Verify that the window gives the close reason. Select **Reopen** and verify the same tab ID.
+    With a second client on the same window, the page opens in the client where you selected **Reopen**.
+    The other client shows **This page is in another window**.
 16. Archive a session that has its own Browser. Verify that its window closes.
-17. Open a popup that closes itself. Verify that only the popup goes away, without a closure notice.
-18. Block a popup navigation with a guard. Verify that Browser explains why the popup closed.
+17. Open three pages. From the middle page, open a pop-up that closes itself. Stay on the pop-up until it closes.
+    Verify that Browser selects the opener without a closure notice. Check the original order of all three tabs.
+    Repeat with a pop-up that stays open. Close it with ×, then repeat with Command+W or Control+W.
+    Repeat after closing the opener first. Verify that Browser selects the neighboring tab when the pop-up closes.
+18. Block a pop-up navigation with a guard. Verify that Browser returns to the opener and shows the blocked address.
+    Open the direct link to the closed pop-up. Verify that Browser explains the closure.
 
 **Failure**
 
 19. Return 500 for one close request. Verify that the page returns to its place with its form text.
-20. Verify one error message with **Retry**. Restore the daemon and select **Retry**. Verify that the page closes.
+20. Verify one error message with **Try again**. Restore the daemon. Select **Try again**. Verify that the page closes.
 21. Return 500 again and dismiss the message. Verify that the page stays open and the message does not return.
 22. Close many pages from Start and let some fail. Verify that only those pages return, with one message that gives the count.
 23. Return 500 for the last page of a Browser. Verify that its window closes and a toast offers **Retry**.
@@ -64,9 +70,13 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
 27. Verify that the newest page returns first. Compare the tab ID, address, zoom, viewport, group and position of each page.
 28. Verify that the form text does not return.
 29. Close the last page and its window. Press the shortcut. Verify that the window and the page return.
+    - In a new session, open only a private page. Close it and its window.
+      Press the shortcut once. Verify that the Browser window returns on Start without the private page.
+    - Close the last page and its window in one project. Switch to another project.
+      Press the shortcut once. Verify that the Browser from the first project stays closed.
 30. Close a page and reopen it at once. Wait 10 seconds. Verify that the page stays open.
 31. Close a private page and press the shortcut. Verify that the next persistent page returns.
-32. Press the shortcut when the Browser has no page to return. Verify that nothing changes.
+32. Focus an open Browser that has no page to return. Press the shortcut and verify that nothing changes.
 33. Repeat steps 2, 19 and 26 on a Remote Computer and with a page in the desktop app.
 
 **Tab strip**

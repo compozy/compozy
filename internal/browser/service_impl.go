@@ -42,7 +42,7 @@ type Manager struct {
 	nextRef          atomic.Uint64
 	groups           map[SessionScope]groupHistory
 	pending          map[pageKey]*liveTab
-	placements       sync.Mutex
+	placements       displayMutex
 	catalog          catalogStream
 	recentlyClosed   []closedTab
 	cleanup          sync.WaitGroup
@@ -60,6 +60,7 @@ type Manager struct {
 type liveTab struct {
 	// Manager.mu protects calls and the creator's finish time.
 	calls                   int
+	pageCalls               pageCalls
 	finishedAt              time.Time
 	finishRead              uint64
 	finishPending           bool
@@ -69,6 +70,7 @@ type liveTab struct {
 	agents                  map[string]*agentActivity
 	incarnation             uint64
 	switchSource            uint64
+	switchFromHome          *string // Manager.mu protects the original home during a runtime switch.
 	anchor                  string
 	homeVersion             uint64 // Manager.mu protects the pending-open fence.
 	homeKnown               bool
@@ -106,11 +108,13 @@ type liveTab struct {
 	mu                      sync.Mutex
 	info                    TabSnapshot
 	frames                  map[string]string
+	frameParents            map[string]string
 	requests                map[string]LogEntry
 	networkAt               time.Time
 	blocked                 uint64
 	status                  int
 	opening, closing        bool
+	slotDeferred            bool        // Manager.mu protects admission to the awake tab limit.
 	loopClose               CloseReason // Manager.mu protects the terminal intent across open and switch reservations.
 	ready                   bool
 	attaching               *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
@@ -226,7 +230,11 @@ func (t *liveTab) snapshotLocked() TabSnapshot {
 	if out.LoadError != nil {
 		out.URL = t.values.Scrub(out.URL)
 	}
-	out.Control = t.control.Observe()
+	if t.control != nil {
+		out.Control = t.control.Observe()
+	} else {
+		out.Control = ControlState{Owner: Unclaimed}
+	}
 	if out.VaultTainted || out.Control.LoginReqID != "" {
 		out.FaviconURL = ""
 	}
@@ -254,16 +262,6 @@ func (t *liveTab) stop(ctx context.Context) error {
 	return errors.Join(t.stopPage(ctx), t.stopLeasedDriver(ctx))
 }
 
-func (t *liveTab) stopLeasedDriver(ctx context.Context) error {
-	t.stopOnce.Do(func() {
-		if t.lease != nil {
-			defer t.lease.Release(t.pageKey())
-		}
-		t.driverCloseErr = t.closeDriver(ctx)
-	})
-	return t.driverCloseErr
-}
-
 // Runtime switches transfer the lease before they stop the old driver.
 func (t *liveTab) stopDriver(ctx context.Context) error {
 	return errors.Join(t.stopPage(ctx), t.closeDriver(ctx))
@@ -282,7 +280,10 @@ func (t *liveTab) stopPage(ctx context.Context) error {
 	t.pageOnce.Do(func() {
 		t.stopActivity()
 		if t.cancel != nil {
+			// Serialize the final late-reply notification with worker shutdown.
+			t.media.viewport.replay.mu.Lock()
 			t.cancel()
+			t.media.viewport.replay.mu.Unlock()
 			t.workers.Wait()
 		}
 		if t.hub != nil {

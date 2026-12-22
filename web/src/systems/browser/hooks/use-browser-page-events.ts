@@ -7,9 +7,10 @@ import { browserApi } from "../adapters/browser-api";
 import type { BrowserNotice } from "../components/browser-infobar";
 import { browserAddress, browserLocation } from "../lib/browser-address";
 import { browserClientId } from "../lib/browser-client-id";
-import type { BrowserContextMenuEvent } from "../lib/browser-context-menu";
+import type { BrowserPageMenuEvent } from "../lib/browser-context-menu";
 import type { BrowserDownloadRow } from "../lib/browser-download";
 import type { BrowserWireEvent } from "../lib/browser-wire-client";
+import { desktopGuestElement } from "../lib/desktop-guest-layer";
 import { refreshBrowserCatalog } from "../lib/query-catalog";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserTab, BrowserWindowAppProps } from "../types";
@@ -36,7 +37,7 @@ interface PageEvents {
   popup?: (event: PopupEvent) => void;
   copy?: (text: string) => void;
   download: (file: BrowserDownloadRow, autoSave?: boolean) => void;
-  menu?: (event: BrowserContextMenuEvent) => void;
+  menu?: (event: BrowserPageMenuEvent) => void;
 }
 export const BrowserPageContext = createContext<PageEvents | null>(null);
 
@@ -46,10 +47,9 @@ export function useBrowserPageFocus(take: () => Promise<boolean>, guestId?: stri
     const trigger = document.activeElement;
     if (!(await take()) || !page.current || page.current.closest("[inert]")) return;
     if (document.activeElement !== trigger && document.activeElement !== document.body) return;
-    // The native guest stays in its own stage when its window changes panes.
     const target = guestId
-      ? document.querySelector<HTMLElement>(`[data-browser-guest="${CSS.escape(guestId)}"] webview`)
-      : page.current.querySelector("canvas");
+      ? desktopGuestElement(guestId)
+      : page.current.querySelector<HTMLElement>("canvas");
     target?.focus({ preventScroll: true });
   }
   return { page, takeControl };
@@ -184,6 +184,7 @@ function usePopupRequests(
         : previous
     );
   }
+  const [failure, setFailure] = useState<{ request: PopupRequest; message: string }>();
   const item = inbox.page === page && !blocked ? inbox.requests[0] : undefined;
   const pending = open.isPending || close.isPending || !interactive;
   function dismiss() {
@@ -191,7 +192,6 @@ function usePopupRequests(
       ...previous,
       requests: previous.requests.filter(entry => entry !== item),
     }));
-    open.reset();
     close.reset();
   }
   function finishChild() {
@@ -202,8 +202,14 @@ function usePopupRequests(
     if (!tabId) return dismiss();
     close.mutate(tabId, { onSuccess: finishChild });
   }
-  function allow({ tabId, url }: PopupRequest) {
-    if (!tabId) return openPage(url, { onOpened: dismiss });
+  function allow(request: PopupRequest) {
+    const { tabId, url } = request;
+    if (!tabId) {
+      setFailure(undefined);
+      // The question stays on screen and shows the failure, so no other message is necessary.
+      const onFailed = ({ message }: Error) => setFailure({ request, message });
+      return openPage(url, { onOpened: dismiss, onFailed });
+    }
     finishChild();
     app.onOpenTab(tabId);
   }
@@ -213,7 +219,9 @@ function usePopupRequests(
     return {
       text: closeFailed
         ? m.browser_could_not_close_the_popup_try_again({}, { locale })
-        : (open.error?.message ?? popupPrompt(item.url, locale)),
+        : failure?.request === item
+          ? failure.message
+          : popupPrompt(item.url, locale),
       label: m.browser_allow({}, { locale }),
       pending,
       action: () => {
@@ -263,8 +271,9 @@ export function useBrowserPageInbox(
     if (blocked) return;
     if (event.blocked) return addPopup(event.url);
     // Each client gets the event. Only the client of the gesture goes to the new page.
-    if (event.tab_id && event.foreground && event.client_id === (await browserClientId()))
-      app.onOpenTab(event.tab_id);
+    if (!event.tab_id || !event.foreground || event.client_id !== (await browserClientId())) return;
+    if (app.onOpenPopup) app.onOpenPopup(event.tab_id, tab.tab_id);
+    else app.onOpenTab(event.tab_id);
   }
   return {
     openPopup(value: string) {

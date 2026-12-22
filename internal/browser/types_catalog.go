@@ -29,10 +29,10 @@ type SessionFact struct {
 	Archived bool
 }
 
-// SessionEvents is what the daemon sends to the Manager. Each call names a session
-// whose state changed. The Manager reads the current fact and applies it.
+// SessionEvents separates session lifecycle changes from display name updates.
 type SessionEvents interface {
 	SessionChanged(ctx context.Context, scope SessionScope, sessionID string) error
+	SessionNamesChanged(ctx context.Context, scope SessionScope, renamed map[string]bool)
 }
 
 type TabGroup struct {

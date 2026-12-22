@@ -4,6 +4,8 @@ import type { StateGlyphState } from "@compozy/ui";
 
 import type { SessionPayload } from "@/systems/session";
 
+import type { OsWindow } from "./os-types";
+
 export interface TabSignal {
   state: StateGlyphState;
   /** Accessible name: the glyph stands alone, without a visible label. */
@@ -11,7 +13,7 @@ export interface TabSignal {
 }
 
 /** Session badge → the tab's signal; accent marks attention only. */
-export function sessionSignal(
+function sessionSignal(
   session: SessionPayload | undefined,
   locale: Locale = getLocale()
 ): TabSignal | null {
@@ -33,6 +35,15 @@ export function sessionSignal(
     default:
       return null;
   }
+}
+
+/** The signal of a window's session. A Browser takes only the name of its session. */
+export function windowSessionSignal(
+  win: OsWindow,
+  session: SessionPayload | undefined,
+  locale?: Locale
+): TabSignal | null {
+  return win.app === "session" ? sessionSignal(session, locale) : null;
 }
 
 const SIGNAL_RANK: Record<string, number> = { attention: 0, failed: 1, running: 2 };

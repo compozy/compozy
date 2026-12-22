@@ -21,7 +21,6 @@ func desktopCapabilities(ctx context.Context) (advertised, negotiated []string) 
 		return nil, nil
 	}
 	advertised = []string{
-		"background_guest",
 		"input_activity",
 		dependentWindow,
 		"page_open",
@@ -39,13 +38,11 @@ func desktopCapabilities(ctx context.Context) (advertised, negotiated []string) 
 
 func DesktopUnavailable(cause string) *Error {
 	message := "The desktop app does not host this page now. It returns when the app connects. " +
-		"To continue without the app, open the URL with another browser_profile. " +
-		"That profile does not have the same sign-ins."
-	switch cause {
-	case "app_minimized":
-		message = "Restore the app window, then try again."
-	case "app_outdated":
-		message = "Update the desktop app, then try again."
+		"To continue without the app, open the URL without browser_profile. " +
+		"That page does not have the same sign-ins."
+	if cause == "background_unsupported" {
+		message = "The desktop app shows this browser profile only in a window of the operator. " +
+			"Open the URL without browser_profile, then sign in with browser_request_login if the site needs it."
 	}
 	return &Error{Code: ErrorCodeDesktopUnavailable, Message: message, Cause: cause}
 }

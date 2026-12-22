@@ -5,12 +5,12 @@ import { cn } from "@/lib/utils";
 import type { SessionPayload } from "@/systems/session";
 
 import { useDesktop } from "../hooks/use-desktop";
-import { tabSessionIds, useTabSessions } from "../hooks/use-os-tab-bar";
+import { holdsSessionBrowser, tabSessionIds, useTabSessions } from "../hooks/use-os-tab-bar";
 import { useOsTabDrag } from "../hooks/use-os-tab-drag-view";
 import { getOsAppDescriptor } from "../lib/app-catalog";
 import type { OsWindow } from "../lib/os-types";
-import { sessionWindowLookupKey } from "../lib/session-window-identity";
 import { leadWindowId, tabWindowIds } from "../lib/tab-model";
+import { windowSessionLookup } from "../lib/window-session";
 import { useOsWindowTitle } from "../hooks/use-os-window-title";
 import { OsTabTiles } from "./os-tab";
 
@@ -36,9 +36,8 @@ function OsDragGhostPlate({
   pointer: { x: number; y: number };
 }) {
   const locale = useLocale();
-  const sessionById = useTabSessions(tabSessionIds(members));
-  const sessionOf: SessionOf = win =>
-    win.app === "session" ? sessionById.get(sessionWindowLookupKey(win)) : undefined;
+  const sessionById = useTabSessions(tabSessionIds(members), holdsSessionBrowser(members));
+  const sessionOf: SessionOf = windowSessionLookup(sessionById);
   const lead = members[0];
   return createPortal(
     <div

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { BrowserDeviceToolbar } from "../browser-device-toolbar";
 import { BrowserAnnotationOverlay } from "../browser-annotation-overlay";
 import { AgentBrowserCursor } from "../agent-browser-cursor";
@@ -12,6 +12,8 @@ import {
   browserPoint,
   installBrowserInput,
 } from "../../lib/browser-input";
+import type { BrowserWireInput } from "../../lib/browser-wire-client";
+import { BrowserPageFirstKeys, type BrowserShellKey } from "../../lib/browser-shell-keys";
 
 const viewport = { mode: "freeform", width: 640, height: 320 };
 function measurePane(width: number, height: number) {
@@ -226,6 +228,41 @@ describe("BrowserDeviceToolbar", () => {
       expect.objectContaining({ mode: "preset", preset_id: "iphone-14-pro-max" })
     );
   });
+  it("leaves Fill to the window that shows the page and sends its own size once on Show here", () => {
+    const props = measuredFill();
+    const page = (shown: boolean, width: number, height: number) => (
+      <BrowserDeviceToolbar
+        {...props}
+        zoom={100}
+        driving
+        shown={shown}
+        viewport={{ mode: "fill", width, height }}
+      />
+    );
+    const settle = () =>
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+    const { rerender } = render(page(true, 1280, 640));
+    settle();
+    expect(props.onResize).toHaveBeenCalledOnce();
+    // The other window takes the page before this size arrives, and then changes its own size.
+    for (const width of [1280, 1379, 1280, 800, 1379]) {
+      rerender(page(false, width, 640));
+      settle();
+    }
+    expect(props.onResize).toHaveBeenCalledOnce();
+    rerender(page(true, 1379, 640));
+    settle();
+    expect(props.onResize).toHaveBeenCalledTimes(2);
+    expect(props.onResize).toHaveBeenLastCalledWith(
+      { mode: "fill", width: 800, height: 400 },
+      expect.anything()
+    );
+    rerender(page(true, 800, 400));
+    settle();
+    expect(props.onResize).toHaveBeenCalledTimes(2);
+  });
   it("retries a failed Fill resize but leaves the agent viewport alone", () => {
     const props = measuredFill();
     const { onResize } = props;
@@ -385,6 +422,206 @@ describe("BrowserDeviceToolbar", () => {
       dispose();
     }
     expect(send).toHaveBeenCalledTimes(7);
+  });
+  describe("shell keys on the page (UT-023)", () => {
+    const keys = {
+      close: { key: "w", code: "KeyW", metaKey: true },
+      palette: { key: "k", code: "KeyK", metaKey: true },
+      selectAll: { key: "a", code: "KeyA", metaKey: true },
+      paste: { key: "v", code: "KeyV", metaKey: true },
+    };
+    function pageKeys() {
+      const run = vi.fn();
+      const keymap: Record<string, BrowserShellKey["kind"]> = {
+        KeyW: "reserved",
+        KeyK: "page-first",
+      };
+      const send = vi.fn((_input: BrowserWireInput) => true);
+      const pageFirst = new BrowserPageFirstKeys();
+      pageFirst.setFeatures(["key_report"]);
+      const proxy = document.createElement("textarea");
+      document.body.append(proxy);
+      proxy.focus();
+      const match = ({ code }: KeyboardEvent) => {
+        const kind = keymap[code];
+        return kind && { kind, run: () => run(code) };
+      };
+      const install = () =>
+        installBrowserInput(document.createElement("canvas"), viewport, send, proxy, {
+          match,
+          pageFirst,
+        });
+      const dispose = install();
+      onTestFinished(() => {
+        dispose();
+        pageFirst.clear();
+        proxy.remove();
+        vi.useRealTimers();
+      });
+      /** Sends one press and returns the id that its report must have. */
+      const press = (key: (typeof keys)[keyof typeof keys]) => {
+        fireEvent.keyDown(proxy, key);
+        const input = send.mock.lastCall?.[0];
+        return (input?.type === "key" && input.shortcut_id) || "";
+      };
+      return { run, keymap, send, pageFirst, proxy, install, dispose, press };
+    }
+
+    it("leaves tab, window and desktop keys to the shell and editing keys to the page", () => {
+      const { send, proxy } = pageKeys();
+      expect(fireEvent.keyDown(proxy, keys.close)).toBe(true);
+      // The browser turns this one into a paste event with the text.
+      expect(fireEvent.keyDown(proxy, keys.paste)).toBe(true);
+      expect(send).not.toHaveBeenCalled();
+      expect(fireEvent.keyDown(proxy, keys.selectAll)).toBe(false);
+      expect(send).toHaveBeenCalledExactlyOnceWith(
+        expect.not.objectContaining({ shortcut_id: expect.anything() })
+      );
+    });
+    it("runs a page-first command one time, and only when the page did not use the key", () => {
+      const { run, send, pageFirst, proxy, press } = pageKeys();
+      const used = press(keys.palette);
+      expect(send).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: "rawKeyDown", code: "KeyK", text: "" })
+      );
+      pageFirst.report(used, true);
+      pageFirst.report(used, false);
+      expect(run).not.toHaveBeenCalled();
+      const unused = press(keys.palette);
+      expect(unused).not.toBe(used);
+      fireEvent.keyDown(proxy, { ...keys.palette, repeat: true });
+      fireEvent.keyUp(proxy, keys.palette);
+      for (const [input] of send.mock.calls.slice(2))
+        expect(input).not.toHaveProperty("shortcut_id");
+      pageFirst.report(unused, false);
+      pageFirst.report(unused, false);
+      expect(run).toHaveBeenCalledExactlyOnceWith("KeyK");
+    });
+    it("keeps the wait when the first press installs the input again", () => {
+      const { run, pageFirst, install, dispose, press } = pageKeys();
+      const id = press(keys.palette);
+      dispose();
+      const again = install();
+      onTestFinished(() => again());
+      pageFirst.report(id, false);
+      expect(run).toHaveBeenCalledOnce();
+    });
+    it("runs nothing for an old, unknown or late report, or after the page lost the keyboard", () => {
+      vi.useFakeTimers();
+      const { run, pageFirst, proxy, press } = pageKeys();
+      const old = press(keys.palette);
+      const late = press(keys.palette);
+      pageFirst.report(old, false);
+      pageFirst.report("another-client", false);
+      vi.advanceTimersByTime(2000);
+      pageFirst.report(late, false);
+      const left = press(keys.palette);
+      proxy.blur();
+      proxy.focus();
+      pageFirst.report(left, false);
+      expect(run).not.toHaveBeenCalled();
+    });
+    it("uses a changed binding at once and gives the chord to the page on an older daemon", () => {
+      const { run, keymap, send, pageFirst, proxy, press } = pageKeys();
+      delete keymap.KeyK;
+      keymap.KeyA = "reserved";
+      expect(press(keys.palette)).toBe("");
+      expect(fireEvent.keyDown(proxy, keys.selectAll)).toBe(true);
+      expect(send).toHaveBeenCalledOnce();
+      keymap.KeyK = "page-first";
+      pageFirst.setFeatures(["display"]);
+      expect(press(keys.palette)).toBe("");
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(run).not.toHaveBeenCalled();
+    });
+  });
+  it("moves the focus that the page already has to the keyboard input, and no other focus", () => {
+    const canvas = document.createElement("canvas");
+    canvas.tabIndex = 0;
+    const proxy = document.createElement("textarea");
+    const address = document.createElement("input");
+    document.body.append(canvas, proxy, address);
+    const install = () => installBrowserInput(canvas, viewport, () => true, proxy);
+    let dispose = () => {};
+    onTestFinished(() => {
+      dispose();
+      for (const el of [canvas, proxy, address]) el.remove();
+    });
+    address.focus();
+    dispose = install();
+    expect(address).toHaveFocus();
+    dispose();
+    canvas.focus();
+    expect(canvas).toHaveFocus();
+    dispose = install();
+    expect(proxy).toHaveFocus();
+  });
+  it("sends the click count of the system with each press and its release", () => {
+    const canvas = document.createElement("canvas");
+    const proxy = document.createElement("textarea");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 640, 320));
+    Object.defineProperty(canvas, "setPointerCapture", { value: vi.fn() });
+    const send = vi.fn((_input: unknown) => true);
+    const install = () => installBrowserInput(canvas, viewport, send, proxy);
+    const click = (detail: number, clientX: number) => {
+      const at = { button: 0, clientX, clientY: 20 };
+      // A browser gives no count in a pointer event.
+      fireEvent.pointerDown(canvas, { ...at, pointerType: "mouse", buttons: 1, detail: 0 });
+      fireEvent.mouseDown(canvas, { ...at, buttons: 1, detail });
+      fireEvent.pointerUp(canvas, { ...at, pointerType: "mouse", detail: 0 });
+    };
+    let dispose = install();
+    click(1, 10);
+    // The first press can take control, and then the page installs its input again.
+    dispose();
+    dispose = install();
+    try {
+      click(2, 10);
+      click(3, 10);
+      click(1, 200);
+      fireEvent.pointerDown(canvas, { button: 0, buttons: 1, pointerType: "touch", detail: 0 });
+      fireEvent.pointerUp(canvas, { button: 0, pointerType: "touch", detail: 0 });
+    } finally {
+      dispose();
+    }
+    const press = (clickCount: number) => [
+      [expect.objectContaining({ action: "mousePressed", clickCount })],
+      [expect.objectContaining({ action: "mouseReleased", clickCount })],
+    ];
+    expect(send.mock.calls).toEqual([1, 2, 3, 1, 1].flatMap(press));
+  });
+  it.each([
+    ["MacIntel", { ctrlKey: true }, { button: "right", buttons: 2, modifiers: 0 }],
+    ["MacIntel", { metaKey: true }, { button: "left", buttons: 1, modifiers: 4 }],
+    ["Linux x86_64", { ctrlKey: true }, { button: "left", buttons: 1, modifiers: 2 }],
+  ])("sends a left click on %s with %o as %o", (platform, keys, expected) => {
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue(platform);
+    const canvas = document.createElement("canvas");
+    const proxy = document.createElement("textarea");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 640, 320));
+    Object.defineProperty(canvas, "setPointerCapture", { value: vi.fn() });
+    const send = vi.fn((_input: unknown) => true);
+    const dispose = installBrowserInput(canvas, viewport, send, proxy);
+    const mouse = { button: 0, pointerType: "mouse" };
+    try {
+      fireEvent.pointerDown(canvas, { ...mouse, ...keys, buttons: 1 });
+      fireEvent.mouseDown(canvas, { button: 0, ...keys, buttons: 1, detail: 1 });
+      // The operator lifts the key before the button.
+      fireEvent.pointerUp(canvas, mouse);
+      fireEvent.pointerDown(canvas, { ...mouse, buttons: 1 });
+      fireEvent.mouseDown(canvas, { button: 0, buttons: 1, detail: 1 });
+      fireEvent.pointerUp(canvas, mouse);
+    } finally {
+      dispose();
+    }
+    const { button } = expected;
+    const plain = { button: "left", modifiers: 0 };
+    expect(send.mock.calls.map(([input]) => input)).toEqual([
+      expect.objectContaining({ action: "mousePressed", ...expected }),
+      expect.objectContaining({ action: "mouseReleased", button, buttons: 0, modifiers: 0 }),
+      expect.objectContaining({ action: "mousePressed", ...plain, buttons: 1 }),
+      expect.objectContaining({ action: "mouseReleased", ...plain, buttons: 0 }),
+    ]);
   });
   it("accepts only local cursor keywords", () => {
     expect(browserCursor("pointer")).toBe("pointer");

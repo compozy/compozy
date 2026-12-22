@@ -36,7 +36,7 @@ func ValidateProfile(current, requested string, ephemeral bool) (string, error) 
 	if requested == "" {
 		requested = profileDefault
 	}
-	if len(requested) > 64 || !profileSlug.MatchString(requested) {
+	if requested != profileAgents && (len(requested) > 64 || !profileSlug.MatchString(requested)) {
 		return "", failure(ErrorCodeInvalidRequest, "Use a browser profile slug with up to 64 characters.")
 	}
 	if current != "" && current != requested {
@@ -158,7 +158,8 @@ func (m *ProfileManager) CreateProfile(
 	}
 	id, err := ValidateProfile("", r.ID, false)
 	name := strings.TrimSpace(r.Name)
-	if err != nil || id == profileDefault || id == profileIncognito || name == "" || utf8.RuneCountInString(name) > 48 {
+	if err != nil || id == profileDefault || id == profileIncognito || id == profileAgents ||
+		name == "" || utf8.RuneCountInString(name) > 48 {
 		return empty, failure(ErrorCodeInvalidRequest, "Use a unique profile slug and a name of 1 to 48 characters.")
 	}
 	m.mu.Lock()
@@ -167,12 +168,16 @@ func (m *ProfileManager) CreateProfile(
 	if err != nil {
 		return empty, err
 	}
+	named := 0
 	for _, p := range rows {
 		if p.BrowserProfile == id {
 			return empty, failure(ErrorCodeInvalidRequest, "This profile already exists.")
 		}
+		if p.BrowserProfile != profileDefault && p.BrowserProfile != profileAgents {
+			named++
+		}
 	}
-	if len(rows)-1 >= MaxNamedProfiles {
+	if named >= MaxNamedProfiles {
 		return empty, failure(
 			ErrorCodeProfileLimitReached,
 			"This CompozyOS profile already has 24 named browser profiles.",
@@ -186,6 +191,26 @@ func (m *ProfileManager) CreateProfile(
 		return empty, err
 	}
 	return ProfileSummary{ID: id, Name: name, Kind: "persistent"}, nil
+}
+
+// Select the implicit profile under the same lock as list, create and delete.
+// Its presence in the catalog keeps the choice stable across app restarts.
+func (m *ProfileManager) agentProfile(ctx context.Context, a Actor, desktop bool) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rows, err := m.records(ctx, a)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range rows {
+		if p.BrowserProfile == profileAgents {
+			return profileAgents, nil
+		}
+	}
+	if !desktop {
+		return profileDefault, nil
+	}
+	return profileAgents, m.Profiles.InsertProfile(ctx, newProfile(a, profileAgents, "Agents"))
 }
 
 func (m *ProfileManager) OpenProfile(ctx context.Context, a Actor, r OpenRequest) (ProfileRecord, error) {
@@ -255,6 +280,10 @@ func (m *ProfileManager) clear(ctx context.Context, a Actor, id string, remove b
 	for _, p := range rows {
 		if p.BrowserProfile != id {
 			continue
+		}
+		if p.BrowserProfile == profileAgents {
+			// This profile never creates a desktop partition.
+			return m.Profiles.ClearBrowserProfile(ctx, p, remove, nil)
 		}
 		pending, err := m.pendingPurge(ctx, p.Partition())
 		if err != nil {

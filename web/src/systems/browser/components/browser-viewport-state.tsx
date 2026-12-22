@@ -109,7 +109,8 @@ export function BrowserViewportState({
     state === "elsewhere" ? m.browser_a_page_can_show_in_one_window_at({}, { locale }) : undefined;
   return (
     <Empty
-      className="size-full bg-canvas"
+      className="size-full rounded-none bg-canvas px-6"
+      titleAs="h2"
       icon={icons[state] ?? Globe}
       title={title ?? titles[state]({}, { locale })}
       description={code ? loadFailureMessages[code]({}, { locale }) : (description ?? fallback)}

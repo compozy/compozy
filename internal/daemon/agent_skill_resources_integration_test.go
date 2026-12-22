@@ -36,7 +36,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-var specCycleIntegrationSkillNames = []string{"cy-create-spec", "git-rebase"}
+var specCycleIntegrationSkillNames = []string{"cy-create-spec", "cy-spec-page", "git-rebase"}
 
 func TestAgentSkillPublicationAndBootRebuild(t *testing.T) {
 	t.Run("Should publish global agents without a workspace resolver", func(t *testing.T) {

@@ -270,6 +270,9 @@
     "Start the stream without frames until the viewer resumes it": "Inicie a transmissão sem enviar quadros até que o visualizador a retome",
     "WebSocket upgrade": "Atualização para WebSocket",
     "Browser operation failed": "Falha na operação do navegador",
+    "For an operator in the desktop app, save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field.": "Para um operador no app de desktop, salve a aba como inativa até que ele a selecione. Outros runtimes e chamadores ignoram este campo.",
+    "Only a new desktop tab that the operator opens reports open while the guest attaches.": "Somente uma nova aba que o operador abre no app de desktop informa open durante a conexão da página.",
+    "ID of the source tab. It must be open in the same Browser.": "ID da aba de origem. Ela deve estar aberta no mesmo Browser.",
     "Both browser runtimes report the same network codes. Other failures use load_failed.": "Os dois runtimes do navegador informam os mesmos códigos de rede. Outras falhas usam load_failed.",
     "Workspace for server discovery": "Workspace para descoberta de servidores",
     "Chromium installation in progress": "Instalação do Chromium em andamento",
@@ -1425,5 +1428,6 @@
     "Workspace identifier": "Identificador do workspace",
     "Adapter status after the action": "Status do adapter após a ação",
     "The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed": "O provider não tem um adapter gerenciado, outra operação do adapter está em andamento ou nenhuma versão anterior está instalada",
-    "npm registry check failed": "Falha na consulta ao registry npm"
+    "npm registry check failed": "Falha na consulta ao registry npm",
+    "A desktop tab can return with state dormant if no window can show it or the operator opens it in the background. Select the tab to load the page.": "Uma aba do app de desktop pode retornar com o estado dormant se nenhuma janela puder exibi-la ou se o operador a abrir em segundo plano. Selecione a aba para carregar a página."
 }

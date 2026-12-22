@@ -1331,6 +1331,7 @@ export interface Dialog {
 }
 
 export interface BrowserTabSnapshot {
+  attach_cause?: string;
   home_session_id: string;
   group: TabGroup;
   position: number;
@@ -1600,6 +1601,8 @@ export interface BrowserSaveScreenshotParams {
 
 export interface BrowserSaveScreenshotResult {
   tab_id: string;
+  title?: string;
+  url?: string;
   artifact_id: string;
   artifact_url: string;
   screenshot_path: string;

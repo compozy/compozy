@@ -79,7 +79,7 @@ export function BrowserStripTab({
   const detail = [
     browserLocation(tab.url).host,
     group,
-    mark && browserMarkText(mark, locale),
+    browserMarkText([tab], locale),
     tab.asleep && m.browser_asleep({}, { locale }),
   ].filter(Boolean);
   const view = (

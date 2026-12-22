@@ -289,8 +289,13 @@ func TestSessionControl(t *testing.T) {
 					return mockPage{
 						PageDriver: page,
 						call: func(ctx context.Context, sid string, epoch uint64, method string, in, out any) error {
-							if method == cdpEvaluate && in.(map[string]any)[fieldExpression] == selectedText {
-								return json.Unmarshal([]byte(`{"result":{"value":"text"}}`), out)
+							if method == cdpEvaluate {
+								switch in.(map[string]any)[fieldExpression] {
+								case focusedChildFrame:
+									return json.Unmarshal([]byte(`{"result":{"subtype":"null"}}`), out)
+								case selectedText:
+									return json.Unmarshal([]byte(`{"result":{"value":"text"}}`), out)
+								}
 							}
 							return page.Call(ctx, sid, epoch, method, in, out)
 						},
@@ -303,18 +308,31 @@ func TestSessionControl(t *testing.T) {
 				live.mu.Lock()
 				live.info.Runtime = runtime
 				live.mu.Unlock()
+				mode := AttachOperate
+				if runtime == RuntimeDesktop {
+					mode = AttachRead
+					live.control.mu.Lock()
+					live.control.page.desktopClient = "test"
+					live.control.mu.Unlock()
+				}
 				requireOK(t, live.control.Take(ctx, agent))
 				before := live.control.Observe()
 				window := wire.NewFrameWindow(nil)
 				ticket, err := m.MintAttachTicket(
 					ctx,
 					operator,
-					AttachBinding{operator.ProfileID, operator.WorkspaceID, tab.TabID, AttachOperate},
+					AttachBinding{operator.ProfileID, operator.WorkspaceID, tab.TabID, mode},
 				)
 				requireOK(t, err)
-				viewer, err := live.hub.Attach(ticket.Token, AttachOperate, window)
+				viewer, err := live.hub.Attach(ticket.Token, mode, window)
 				requireOK(t, err)
 				stream := &Stream{tab: live, viewer: viewer, window: window}
+				if runtime == RuntimeDesktop {
+					requireOK(t, stream.Handle(ctx, []byte(`{"type":"pause"}`)))
+					if !window.Paused() {
+						t.Fatal("The desktop read stream did not pause.")
+					}
+				}
 				for _, raw := range []string{
 					`{"type":"on_screen","client_id":"test","on_screen":true,"focused":true}`,
 					`{"type":"passive_action","action":"find","query":"text"}`,
@@ -341,6 +359,12 @@ func TestSessionControl(t *testing.T) {
 				}
 				if !found || !copied || live.snapshot().Zoom != 1.2 {
 					t.Fatalf("Find = %t, copy = %t, zoom = %f", found, copied, live.snapshot().Zoom)
+				}
+				if runtime == RuntimeDesktop {
+					hide := []byte(`{"type":"on_screen","client_id":"test","on_screen":false}`)
+					requireOK(t, stream.Handle(ctx, hide))
+					copyText := []byte(`{"type":"passive_action","action":"copy"}`)
+					requireCode(t, stream.Handle(ctx, copyText), ErrorCodePermissionDenied)
 				}
 			})
 		}
@@ -380,9 +404,11 @@ func TestSessionControl(t *testing.T) {
 			for range 3 {
 				requireOK(t, s.Handle(ctx, []byte(`{"type":"passive_action","action":"wheel","deltaY":5}`)))
 			}
+			missing := []byte(`{"type":"wheel","deltaY":7,"modifiers":1,"generation":2}`)
+			requireCode(t, s.Handle(ctx, missing), ErrorCodePermissionDenied)
 			for _, step := range []string{
 				`{"type":"wheel","deltaY":6,"modifiers":1}`,
-				`{"type":"wheel","deltaY":7,"modifiers":1,"generation":2}`,
+				`{"type":"wheel","deltaY":7,"modifiers":1,"revision":0,"generation":0}`,
 				`{"type":"wheel","deltaY":8}`,
 			} {
 				requireOK(t, s.Handle(ctx, []byte(step)))
@@ -401,6 +427,88 @@ func TestSessionControl(t *testing.T) {
 					ErrorCodePermissionDenied,
 				)
 			}
+		})
+	})
+	t.Run("Should interrupt an idle network wait on close without waiting for another poll", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			m := NewService(&ServiceConfig{})
+			a, owner := agent, human
+			a.ProfileID, a.WorkspaceID = "p", "ws"
+			owner.ProfileID, owner.WorkspaceID = a.ProfileID, a.WorkspaceID
+			tab := m.newLiveTab(a, "tab", OpenRequest{BrowserProfile: profileIncognito})
+			tab.ready, tab.opening = true, false
+			tab.control = NewSessionControl(fenceDriver{})
+			tab.requests["pending"] = LogEntry{}
+			m.tabs[tab.id] = tab
+			req := WaitRequest{NetworkIdle: true, TimeoutMS: 500}
+			_, err := m.Wait(ctx, a, tab.id, req)
+			requireCode(t, err, ErrorCodeTimeout)
+			done := make(chan error, 1)
+			wait := func(call context.Context) {
+				_, err := m.Wait(call, a, tab.id, req)
+				done <- err
+			}
+			call, cancel := context.WithCancel(ctx)
+			defer cancel()
+			go wait(call)
+			synctest.Wait()
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Fatalf("Canceled wait = %v", err)
+			}
+			go wait(ctx)
+			synctest.Wait()
+			start := time.Now()
+			requireOK(t, m.Close(ctx, owner, tab.id))
+			err = <-done
+			if time.Since(start) != 0 {
+				t.Fatal("The wait needed another poll after close.")
+			}
+			_, next := m.Get(ctx, a, tab.id)
+			requireCloseReason(t, err, CloseByUser)
+			requireCloseReason(t, next, CloseByUser)
+			if err.Error() != next.Error() {
+				t.Fatalf("Private wait = %v, next call = %v", err, next)
+			}
+			m.cleanup.Wait()
+		})
+	})
+	t.Run("Should report the operator close before viewer cleanup can release control", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			m := NewService(&ServiceConfig{})
+			a, owner := agent, human
+			a.ProfileID, a.WorkspaceID = "p", "ws"
+			owner.ProfileID, owner.WorkspaceID = a.ProfileID, a.WorkspaceID
+			tab := m.newLiveTab(a, "tab", OpenRequest{BrowserProfile: profileIncognito})
+			tab.ready, tab.opening = true, false
+			tab.control = NewSessionControl(fenceDriver{})
+			tab.control.bindPage(tab)
+			tab.hub = tab.newHub()
+			m.tabs[tab.id] = tab
+			ticket, err := m.MintAttachTicket(
+				ctx,
+				owner,
+				AttachBinding{a.ProfileID, a.WorkspaceID, tab.id, AttachOperate},
+			)
+			requireOK(t, err)
+			_, err = tab.hub.Attach(ticket.Token, AttachOperate, wire.NewFrameWindow(nil))
+			requireOK(t, err)
+			requireOK(t, tab.control.Take(ctx, owner))
+			// Let the waiter run after Disconnect signals a release and before control.Close.
+			tab.control.setOnTransfer(func(context.Context, uint64) { synctest.Wait() })
+			done := make(chan error, 1)
+			go func() {
+				_, err := m.Wait(ctx, a, tab.id, WaitRequest{ControlAvailable: true})
+				done <- err
+			}()
+			synctest.Wait()
+			requireOK(t, m.Close(ctx, owner, tab.id))
+			requireCloseReason(t, <-done, CloseByUser)
+			m.cleanup.Wait()
 		})
 	})
 	t.Run("Should notify both waiters on release and return the close reason or timeout", func(t *testing.T) {
@@ -675,6 +783,34 @@ func TestSessionControl(t *testing.T) {
 				requireOK(t, c.Recover(t.Context(), fenceDriver{generation: 3}))
 			}
 		})
+	})
+	t.Run("Should release app, extension and system control after the last mutation becomes idle", func(t *testing.T) {
+		t.Parallel()
+		for _, owner := range []Actor{
+			{Kind: ActorApp, ID: "viewer", AppAllowed: true},
+			{Kind: ActorExtension, ID: "docs"},
+			{Kind: ActorSystem, ID: daemonID},
+		} {
+			t.Run(string(owner.Kind), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					c := NewSessionControl(fenceDriver{})
+					defer c.Close()
+					requireOK(t, c.Mutate(t.Context(), owner, func(context.Context, uint64) error {
+						time.Sleep(AgentIdleTimeout)
+						return nil
+					}))
+					time.Sleep(AgentIdleTimeout - time.Second)
+					if c.Observe().Owner != owner.OwnerKey() || !c.busyForSleep() {
+						t.Fatal(c.Observe())
+					}
+					time.Sleep(time.Second)
+					synctest.Wait()
+					if c.Observe().Owner != Unclaimed || c.busyForSleep() {
+						t.Fatal(c.Observe())
+					}
+				})
+			})
+		}
 	})
 	t.Run("Should release only the active agent run on settle stop or idle", func(t *testing.T) {
 		t.Parallel()

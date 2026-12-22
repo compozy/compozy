@@ -3,10 +3,8 @@ package browser
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"io"
-	"strings"
 	"time"
 )
 
@@ -237,8 +235,8 @@ func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []
 		if r.SessionID != nil && a.Kind != ActorHuman {
 			return nil, invalidAction()
 		}
-		candidate := "brw_" + strings.ToLower(rand.Text())
-		tab, err := m.open(ctx, a, candidate, r, false)
+		candidate := newTabID()
+		tab, err := m.openNew(ctx, a, candidate, r)
 		if err == nil && tab.TabID != candidate {
 			return reusedTab{tab}, nil
 		}
@@ -392,11 +390,28 @@ func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusR
 	return out, err
 }
 
-// Suppress duplicate navigation records while the API owns the navigation.
-func (m *Manager) dispatchRecorded(ctx context.Context, a Actor, op, id string, raw []byte, t *liveTab) (any, error) {
+func (m *Manager) dispatchRecorded(
+	ctx context.Context, a Actor, op, id string, raw []byte, t *liveTab,
+) (out any, err error) {
+	if t != nil && a.Kind == ActorAgent {
+		switch op {
+		case opAct, opNavigate, opEvaluate, opSnapshot, opSaveScreenshot:
+			var finish func() error
+			ctx, finish = m.pageCallContext(ctx, t)
+			defer func() {
+				if closed := finish(); err != nil && closed != nil {
+					out, err = nil, closed
+				}
+			}()
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if t == nil || op != opNavigate {
 		return m.execute(ctx, a, op, id, raw)
 	}
+	// Suppress duplicate navigation records while the API owns the navigation.
 	t.mu.Lock()
 	t.media.navigations++
 	t.mu.Unlock()

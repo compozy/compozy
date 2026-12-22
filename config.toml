@@ -94,6 +94,7 @@ block_recurrence_limit = 2
 mode = "approve-all"
 
 [worktrees]
+clone_child_checkouts = true
 root = ""
 run_branch_namespace = "run/"
 copy_list = []

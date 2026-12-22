@@ -50,7 +50,10 @@ export type AttentionDeliveryTarget = Pick<
 export interface NeedsYouDelivery {
   kind: "needs-you";
   key: string;
+  /** The session that waits. For a child's Browser sign-in, it is the child. */
   target: AttentionDeliveryTarget;
+  /** The conversation that shows a child's request. Absent when the session waits for itself. */
+  parentSessionId?: string;
 }
 
 export interface AgentDelivery {
@@ -125,7 +128,10 @@ export interface AttentionDeliveryEngine {
 
 interface PendingEdge {
   seq: number;
+  /** The session that waits. It names the alert and owns its key. */
   sessionId: string;
+  /** The session where the operator answers. It differs only for a child's request. */
+  openSessionId: string;
   workspaceId: string;
   at: number;
   waitingOnResolve: boolean;
@@ -160,8 +166,18 @@ export function isMuted(workspaceId: string, context: AttentionDeliveryContext):
   return context.mutedWorkspaceIds.has(workspaceId);
 }
 
+/** The session that waits: the child of a relayed Browser sign-in, else the session itself. */
+function waitingSessionId(edge: SessionAttentionEventPayload): string {
+  return edge.source_session_id || edge.session_id;
+}
+
 function suppressed(edge: PendingEdge, context: AttentionDeliveryContext): boolean {
-  return isFocusSuppressed(edge.sessionId, context) || isMuted(edge.workspaceId, context);
+  // A child's request shows in its own conversation and in its parent's.
+  return (
+    isFocusSuppressed(edge.sessionId, context) ||
+    isFocusSuppressed(edge.openSessionId, context) ||
+    isMuted(edge.workspaceId, context)
+  );
 }
 
 function agentNotificationSignature(notification: OperatorNotificationEventPayload): string {
@@ -244,6 +260,7 @@ export function createAttentionDeliveryEngine(
           kind: "needs-you",
           key: needsYouToastKey(edge.sessionId),
           target,
+          ...(edge.openSessionId === edge.sessionId ? {} : { parentSessionId: edge.openSessionId }),
         },
       });
     }
@@ -308,20 +325,20 @@ export function createAttentionDeliveryEngine(
 
   const ingestEdge = (edge: SessionAttentionEventPayload) => {
     if (disposed) return;
+    const key = waitingSessionId(edge);
     if (edge.class !== "needs-you") {
       for (let index = pendingNeedsYou.length - 1; index >= 0; index -= 1) {
-        if (pendingNeedsYou[index]?.sessionId === edge.session_id) {
+        if (pendingNeedsYou[index]?.sessionId === key) {
           pendingNeedsYou.splice(index, 1);
         }
       }
       if (pendingAgent.length === 0 && !pendingNeedsYou.some(item => !item.waitingOnResolve)) {
         batchClosesAt = Number.POSITIVE_INFINITY;
       }
-      ports.onResolveNeedsYou?.(edge.session_id);
+      ports.onResolveNeedsYou?.(key);
       return;
     }
     const now = ports.now();
-    const key = edge.session_id;
     const previous = lastDelivered.get(key);
     // A session owns one needs-you notification inside the window even when
     // the requested interaction changes from input to auth (or vice versa).
@@ -337,6 +354,7 @@ export function createAttentionDeliveryEngine(
     pendingNeedsYou.push({
       seq: nextSeq,
       sessionId: key,
+      openSessionId: edge.session_id,
       workspaceId: edge.workspace_id,
       at: now,
       waitingOnResolve: false,

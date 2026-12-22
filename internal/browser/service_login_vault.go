@@ -23,7 +23,7 @@ func (m *Manager) openLogin(ctx context.Context, t *liveTab, restore bool, opene
 	t.values = &v.Values
 	st.tabs[t.id] = t
 	st.mu.Unlock()
-	if restore {
+	if restore && !t.profile.Ephemeral {
 		q, _, err := m.storage(ctx, t.owner)
 		if err != nil {
 			return err
@@ -150,6 +150,10 @@ func (s loginSurfaces) Protect(ctx context.Context, key ProcessKey, id string) e
 	t.info.URL = t.values.Scrub(t.info.URL)
 	t.info.Title = t.values.Scrub(t.info.Title)
 	t.mu.Unlock()
+	if t.hub == nil {
+		// A dormant open has no stream to pause.
+		return ctx.Err()
+	}
 	for _, viewer := range t.hub.Viewers() {
 		viewer.window.Pause(true)
 		if viewer.mode == AttachOperate && viewer.actor.Kind != ActorApp {

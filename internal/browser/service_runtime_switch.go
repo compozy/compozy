@@ -45,6 +45,9 @@ func (m *Manager) SwitchRuntime(
 	if err != nil {
 		return empty, err
 	}
+	if r.Runtime == RuntimeDesktop && (a.Kind != ActorHuman || tab.profile.BrowserProfile == profileAgents) {
+		return empty, DesktopUnavailable("background_unsupported")
+	}
 	if tab.lease == nil {
 		return empty, failure(
 			ErrorCodeIncognitoPersistenceDenied,
@@ -154,6 +157,7 @@ func (op *runtimeSwitch) reserve(ids []string) error {
 		tabs = append(tabs, t)
 	}
 	for _, t := range tabs {
+		t.switchFromHome = new(t.info.HomeSessionID)
 		t.ready = false
 	}
 	// Shutdown must also wait for cleanup scheduled when the switch finishes.
@@ -372,12 +376,33 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 			err = stoppedSwitchTab()
 			continue
 		}
-		t.ready = true
+		op.publishLocked(old, t)
 		t.control.mu.Lock()
 		t.control.startIdle()
 		t.control.mu.Unlock()
 	}
 	return err
+}
+
+// Session changes update the reserved source under Manager.mu. An archive or
+// deletion removes it from the map, so neither driver can publish that tab.
+func (op *runtimeSwitch) publishLocked(source, current *liveTab) {
+	previous := *source.switchFromHome
+	source.switchFromHome = nil
+	if current != source {
+		source.mu.Lock()
+		home, group, position := source.info.HomeSessionID, source.info.Group, source.info.Position
+		source.mu.Unlock()
+		current.setHomeLocked(home, group, position)
+	}
+	current.ready = true
+	event := catalogUpsert(current.owner, current.id, current.info.HomeSessionID)
+	if previous != event.HomeSessionID {
+		event.PreviousHomeSessionID = previous
+		op.manager.publishCatalogMove(event)
+		return
+	}
+	op.manager.publishCatalog(event)
 }
 
 func (op *runtimeSwitch) canSwitch(workspace string) bool {
@@ -440,12 +465,14 @@ func (op *runtimeSwitch) rollback(ctx context.Context) error {
 		t.attaching = nil
 		switch {
 		case t.loopClose != "":
+			t.switchFromHome = nil
 			t.closing = true
 			op.retiring = append(op.retiring, t)
 		case t.driverStopped():
+			t.switchFromHome = nil
 			m.retireFailedTabLocked(ctx, t)
 		default:
-			t.ready = true
+			op.publishLocked(t, t)
 		}
 	}
 	m.mu.Unlock()

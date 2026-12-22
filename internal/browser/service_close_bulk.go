@@ -18,7 +18,7 @@ func (m *Manager) BulkClose(ctx context.Context, a Actor, r BulkCloseRequest) (B
 		return out, err
 	}
 	for _, tab := range selected {
-		result, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, r.SessionID)
 		switch {
 		case err != nil && !errors.Is(err, errCloseUnrecorded):
 			failed := CloseFailure{
@@ -75,23 +75,23 @@ func (m *Manager) closeSelection(ctx context.Context, a Actor, r BulkCloseReques
 }
 
 func (m *Manager) selectedLives(ctx context.Context, a Actor, r BulkCloseRequest) ([]TabLife, error) {
-	// Freeze every selected lifetime before the first close changes the catalog.
-	req := ListRequest{Mine: r.Mine || a.Kind == ActorApp, Group: r.Group, SessionID: r.SessionID, Limit: 100}
-	var selected []TabLife
-	for {
-		page, err := m.List(ctx, a, req)
-		if err != nil {
-			return nil, err
-		}
-		for i := range page.Tabs {
-			tab := &page.Tabs[i]
-			selected = append(selected, TabLife{TabID: tab.TabID, Life: tab.Life})
-		}
-		if page.NextCursor == "" {
-			return selected, nil
-		}
-		req.Cursor = page.NextCursor
+	// Freeze the lifetimes in the exact home. List would follow a new parent.
+	if err := m.lockIndexed(ctx, a); err != nil {
+		return nil, err
 	}
+	defer m.mu.Unlock()
+	if m.removing[a.WorkspaceID] != "" {
+		return nil, denied()
+	}
+	req := ListRequest{Mine: r.Mine || a.Kind == ActorApp, Group: r.Group, SessionID: r.SessionID}
+	var selected []TabLife
+	for _, id := range m.listedTabsLocked(a) {
+		tab := m.listedTabLocked(ctx, a, id)
+		if matchesTab(a, req, &tab) {
+			selected = append(selected, TabLife{TabID: id, Life: tab.Life})
+		}
+	}
+	return selected, ctx.Err()
 }
 
 func explicitCloseSelection(r BulkCloseRequest) ([]TabLife, error) {

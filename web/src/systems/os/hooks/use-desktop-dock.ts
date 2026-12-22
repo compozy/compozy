@@ -5,6 +5,7 @@ import { useCallback } from "react";
 
 import type { OsAttentionBadges } from "../lib/attention-model";
 import { dockStripDescriptors, OS_APP_DESCRIPTORS } from "../lib/app-catalog";
+import { browserHomeWindows, desktopBrowserHome } from "../lib/browser-window-identity";
 import { notifyUser } from "@/lib/user-feedback";
 import {
   launchInPlacement,
@@ -179,10 +180,17 @@ export function useDesktopDock(
       openFiles();
       return;
     }
-    // The dock opens the workspace Browser. Repeat activation then cycles the session Browsers.
-    if (appId === "browser" && state.windows[state.focusedId ?? ""]?.app !== "browser") {
-      openWorkspaceBrowser();
-      return;
+    // The dock opens the workspace Browser, also from a session Browser while the workspace Browser
+    // has no window. Once it has one, activation from a focused Browser cycles the Browsers.
+    if (appId === "browser") {
+      const partition = state.snapshot?.workspaceId;
+      const home = desktopBrowserHome(partition);
+      const closed =
+        home !== null && browserHomeWindows(state.windows, partition, home).length === 0;
+      if (closed || state.windows[state.focusedId ?? ""]?.app !== "browser") {
+        openWorkspaceBrowser();
+        return;
+      }
     }
     // Repeat activation cycles the app's instances (ADR-002).
     const target = activationTarget(

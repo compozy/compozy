@@ -12,6 +12,8 @@
         "annotation_ended",
         "navigation",
         "select_menu",
+        "context_menu",
+        "key_report",
         "download",
         "clipboard",
         "find_result",
@@ -38,6 +40,7 @@
         "navigate",
         "dialog",
         "select_menu",
+        "context_action",
         "probe"
     ],
     "read": [

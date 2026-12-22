@@ -7,6 +7,7 @@ import { toast } from "@compozy/ui";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError } from "../adapters/browser-http";
 import type { BrowserDesktopBridge } from "../lib/browser-desktop";
+import { showBrowserError } from "../lib/browser-error";
 import { browserKeys } from "../lib/query-keys";
 import { browserQueries } from "../lib/query-options";
 import type { BrowserProfileScope, BrowserScope, BrowserTab } from "../types";
@@ -23,10 +24,6 @@ interface WindowActions {
   /** Find works while an agent has control. */
   passive: boolean;
   refresh: () => void;
-}
-
-function showError(error: Error) {
-  if (error.name !== "AbortError") toast.error(error.message);
 }
 
 type ClearPreview = Awaited<ReturnType<typeof browserApi.previewProfileClear>>;
@@ -192,7 +189,7 @@ export function useWindowActions({
       void client.invalidateQueries({ queryKey: browserKeys.journal(scope, {}) });
       void client.invalidateQueries({ queryKey: browserKeys.facets(scope) });
     },
-    onError: showError,
+    onError: showBrowserError,
   });
   const more = (action: string) => {
     if (action === "settings") props.onOpenSettings();
@@ -209,7 +206,7 @@ export function useWindowActions({
       !props.stale &&
       (!locked || tab.control.devtools)
     )
-      void bridge.toggleDevTools(id).then(refresh).catch(showError);
+      void bridge.toggleDevTools(id).then(refresh).catch(showBrowserError);
     // An image of the page needs no control.
     if (action === "screenshot" && !props.readOnly && !screenshot.isPending) screenshot.mutate();
     if (action === "find" && !tab.vault_tainted && (!locked || passive)) setFind(prev => !prev);

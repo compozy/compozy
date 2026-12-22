@@ -67,10 +67,13 @@ export function attentionJumpTargetFor(delivery: AttentionDelivery): AttentionJu
       reuseSessionWindow: true,
     };
   }
+  const { parentSessionId, target } = delivery;
   return {
-    sessionId: delivery.target.id,
-    agentName: delivery.target.agentName,
-    workspaceId: delivery.target.workspaceId,
+    // The parent conversation shows a child's request. The jump reads the parent's agent itself.
+    ...(parentSessionId
+      ? { sessionId: parentSessionId }
+      : { sessionId: target.id, agentName: target.agentName }),
+    workspaceId: target.workspaceId,
     reuseSessionWindow: true,
   };
 }

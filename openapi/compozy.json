@@ -27298,11 +27298,20 @@
       },
       "OpenRequest": {
         "properties": {
+          "background": {
+            "description": "For an operator in the desktop app, save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field.",
+            "type": "boolean"
+          },
           "browser_profile": {
             "type": "string"
           },
           "ephemeral": {
             "type": "boolean"
+          },
+          "opener_tab_id": {
+            "description": "ID of the source tab. It must be open in the same Browser.",
+            "nullable": true,
+            "type": "string"
           },
           "reuse_existing": {
             "type": "boolean"
@@ -35206,6 +35215,12 @@
           },
           "tab_id": {
             "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
           }
         },
         "required": [
@@ -36324,6 +36339,9 @@
             "type": "string"
           },
           "session_id": {
+            "type": "string"
+          },
+          "source_session_id": {
             "type": "string"
           },
           "to": {
@@ -50865,6 +50883,13 @@
       },
       "TabSnapshot": {
         "properties": {
+          "attach_cause": {
+            "description": "Only a new desktop tab that the operator opens reports open while the guest attaches.",
+            "enum": [
+              "open"
+            ],
+            "type": "string"
+          },
           "audible": {
             "type": "boolean"
           },
@@ -113637,7 +113662,7 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "A desktop tab can return with state dormant if no window can show it or the operator opens it in the background. Select the tab to load the page."
           },
           "202": {
             "content": {

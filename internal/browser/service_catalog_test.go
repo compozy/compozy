@@ -11,6 +11,125 @@ func TestBrowserCatalogStream(t *testing.T) {
 	t.Parallel()
 	a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "p", WorkspaceID: "ws", IsOperator: true}
 	change := CatalogEvent{Kind: "upserted", ProfileID: "p", WorkspaceID: "ws", TabID: "tab"}
+	t.Run("Should update only tabs that show a renamed creator or active agent", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			m := NewService(&ServiceConfig{})
+			tab := m.newLiveTab(a, change.TabID, OpenRequest{})
+			tab.ready, tab.opening = true, false
+			tab.control = NewSessionControl(&servicePage{})
+			defer tab.control.Close()
+			tab.agents = map[string]*agentActivity{"worker": {waits: 1}}
+			m.tabs[tab.id] = tab
+			for _, creator := range []string{"author", "other"} {
+				m.dormant[creator] = dormantTab{
+					profile: a.ProfileID, workspace: a.WorkspaceID,
+					request: OpenRequest{
+						origin:    TabOrigin{CreatorKind: ActorAgent, SessionID: creator},
+						placement: tabPlacement{home: "author"},
+					},
+				}
+			}
+			events, err := m.CatalogStream(ctx, a, CatalogRequest{WorkspaceID: a.WorkspaceID})
+			requireOK(t, err)
+			<-events
+			m.SessionNamesChanged(ctx, actorScope(a), map[string]bool{"author": true, "worker": true})
+			time.Sleep(catalogMergeWindow)
+			synctest.Wait()
+			if len(events) != 2 {
+				t.Fatalf("Expected only the creator and waiting agent updates, got %d events", len(events))
+			}
+			requireTabUpserts(ctx, t, events, "author", tab.id)
+		})
+	})
+	t.Run("Should announce only the first input request and the last dismissal on a hidden tab", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m := NewService(&ServiceConfig{})
+		agent := Actor{Kind: ActorAgent, ID: "agent", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+		tab := m.newLiveTab(agent, change.TabID, OpenRequest{URL: blankURL, BrowserProfile: profileIncognito})
+		tab.ready, tab.opening = true, false
+		tab.info.HomeSessionID = "home"
+		tab.driver = &servicePage{}
+		tab.control = NewSessionControl(tab.driver)
+		tab.hub = tab.newHub()
+		m.tabs[tab.id] = tab
+		events, err := m.CatalogStream(ctx, a, CatalogRequest{WorkspaceID: a.WorkspaceID})
+		requireOK(t, err)
+		<-events
+		check := func(waiting bool, count int) {
+			t.Helper()
+			if len(events) != count {
+				t.Fatalf("Got %d catalog events for waiting=%t, want %d", len(events), waiting, count)
+			}
+			if count != 0 {
+				if event := <-events; event.Kind != change.Kind || event.TabID != tab.id ||
+					event.HomeSessionID != "home" {
+					t.Fatalf("Unexpected input update: %+v", event)
+				}
+			}
+			page, err := m.List(ctx, a, ListRequest{})
+			requireOK(t, err)
+			if len(page.Tabs) != 1 ||
+				(page.Tabs[0].PendingDialog != nil || len(page.Tabs[0].PendingFileChoosers) != 0) != waiting {
+				t.Fatalf("Expected waiting=%t, got %+v", waiting, page.Tabs)
+			}
+		}
+		emit := func(method, params string) {
+			t.Helper()
+			requireOK(t, tab.handle(ctx, &m.cfg, CDPEvent{Method: method, Params: []byte(params)}))
+		}
+		choose := func() {
+			t.Helper()
+			emit("Page.fileChooserOpened", `{"frameId":"child","backendNodeId":42}`)
+		}
+
+		setPageAlert(t, tab, true)
+		check(true, 1)
+		setPageAlert(t, tab, false)
+		check(false, 1)
+		choose()
+		check(true, 1)
+		previous := tab.media.chooser
+		choose()
+		check(true, 0)
+		if tab.consumeChooser(previous) {
+			t.Fatal("A late upload consumed the next chooser.")
+		}
+		check(true, 0)
+		if !tab.consumeChooser(tab.media.chooser) {
+			t.Fatal("The current chooser was unavailable.")
+		}
+		check(false, 1)
+		setPageAlert(t, tab, true)
+		check(true, 1)
+		choose()
+		check(true, 0)
+		setPageAlert(t, tab, false)
+		check(true, 0)
+		emit(cdpFrameDetached, `{"frameId":"child"}`)
+		check(false, 1)
+		choose()
+		check(true, 1)
+		setPageAlert(t, tab, true)
+		check(true, 0)
+		emit(cdpPageFrameNavigated, `{"frame":{"id":"main","url":"about:blank"}}`)
+		check(false, 1)
+		setPageAlert(t, tab, false)
+		check(false, 0)
+		emit("Fetch.authRequired", `{"requestId":"auth"}`)
+		check(true, 1)
+		requireOK(t, tab.answerDialog(ctx, a, 0, DialogAnswer{}))
+		check(false, 1)
+		choose()
+		check(true, 1)
+		requireOK(t, m.closeTab(ctx, tab, CloseByUser))
+		if len(events) != 1 || (<-events).Kind != catalogRemoved {
+			t.Fatal("Closing a tab with a pending chooser must publish only the removal.")
+		}
+	})
 	t.Run("Should preserve each move and removal while merging repeated updates", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

@@ -196,6 +196,42 @@ func TestBrowserStorage(t *testing.T) {
 		}
 	})
 
+	t.Run("Should roll back a reopen and all peer moves when a peer revision changes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openWorkspaceTestDB(ctx, t, Options{
+			HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir(),
+		})
+		_, err := db.DB().ExecContext(ctx, `INSERT INTO browser_tabs
+			(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at,position,closed_at)
+			VALUES ('closed','a','default','human','operator','{}',1,1,1,2),
+			('first','a','default','human','operator','{}',1,1,1,NULL),
+			('second','a','default','human','operator','{}',1,1,2,NULL)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := func(id string) BrowserTab {
+			t.Helper()
+			tab, err := db.GetBrowserTab(ctx, "a", id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return tab
+		}
+		closed, first, second := read("closed"), read("first"), read("second")
+		peers := []BrowserTab{first, second}
+		peers[0].Position, peers[1].Position = 2, 3
+		if err := db.SaveBrowserPlacements(ctx, "a", []BrowserTab{second}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.ReopenBrowserTab(ctx, closed, peers); !errors.Is(err, ErrBrowserRevision) {
+			t.Fatalf("Expected a stale peer revision, got %v.", err)
+		}
+		if read("closed") != closed || read("first") != first || read("second").Position != second.Position {
+			t.Fatal("A failed reopen changed the closed tab or a peer.")
+		}
+	})
+
 	t.Run("Should prune expired groups on a home move and skip cleanup on reorder", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

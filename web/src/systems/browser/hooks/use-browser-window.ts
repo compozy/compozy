@@ -1,6 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { hashKey, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -8,6 +8,9 @@ import { browserApi } from "../adapters/browser-api";
 import type { BrowserScope, BrowserTab, BrowserViewport, BrowserWindowAppProps } from "../types";
 import { fixedBrowserShortcuts, type BrowserShortcutLabels } from "../lib/browser-shortcut-labels";
 import { browserDesktopBridge } from "../lib/browser-desktop";
+import { showBrowserError } from "../lib/browser-error";
+import { AGENTS_BROWSER_PROFILE, browserProfileName } from "../lib/browser-profile-name";
+import { BrowserShellContext } from "../lib/browser-shell-keys";
 import { browserKeys } from "../lib/query-keys";
 import { useWindowActions } from "./use-browser-window-actions";
 import { useBrowserPageInbox } from "./use-browser-page-events";
@@ -19,9 +22,6 @@ import { useBrowserPageMenu } from "./use-browser-page-menu";
 import { useBrowserPassiveActions } from "./use-browser-passive-actions";
 import { nextBrowserZoom } from "../lib/browser-zoom";
 
-const showError = (error: Error) => {
-  if (error.name !== "AbortError") toast.error(error.message);
-};
 export type BrowserWindowOptions = Omit<BrowserWindowAppProps, "onOpenJournal"> & {
   /** The page on screen in this client. An agent can show one without a change of the route. */
   activeTabId?: string;
@@ -87,18 +87,18 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     refresh
   );
   const { address, nav, navigate, reload, stop, back, forward, navigationError, retryNavigation } =
-    useBrowserNavigation(scope, tab, props.searchUrl);
+    useBrowserNavigation(scope, tab);
   const resize = useMutation({
     scope: viewportScope,
     mutationFn: (viewport: BrowserViewport) => browserApi.resize(scope, id, viewport),
     onSuccess: refresh,
-    onError: showError,
+    onError: showBrowserError,
   });
   const display = useMutation({
     mutationFn: (change: { zoom: number } | { color_scheme: string }) =>
       browserApi.act(scope, id, { action: "set_appearance", ...change }),
     onSettled: refresh,
-    onError: showError,
+    onError: showBrowserError,
   });
   const passive = useBrowserPassiveActions(scope, tab, blocked);
   const { more, ...panels } = useWindowActions({
@@ -110,11 +110,12 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     passive: passive.active,
     refresh,
   });
-  const { open, openPage } = useBrowserOpenPage(props, tab);
+  const { open, openPage } = useBrowserOpenPage(props, tab, passive.stream?.opener);
   const notices = useBrowserPageInbox(props, tab, { interactive: !locked, open, openPage });
   const menu = useBrowserPageMenu(props, tab, {
     passive,
     openPage,
+    bridge: desktop ? bridge : undefined,
     history: { back, forward, reload },
   });
   return {
@@ -152,7 +153,8 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       url: address,
       favicon: tab.favicon_url,
       desktop,
-      canUseDesktop: Boolean(bridge),
+      // The pages of the agents' profile always stream, for the operator too.
+      canUseDesktop: Boolean(bridge) && tab.browser_profile !== AGENTS_BROWSER_PROFILE,
       remote,
       profile: profileName,
       incognito,
@@ -312,15 +314,17 @@ function useProfileLabel(scope: BrowserScope, tab: BrowserTab, readOnly: boolean
   const locale = useLocale();
 
   const incognito = tab.browser_profile === "incognito";
-  const profiles = useBrowserProfiles(
-    scope,
-    !incognito && tab.browser_profile !== "default" && !readOnly
-  );
+  const builtIn = ["default", "incognito", AGENTS_BROWSER_PROFILE].includes(tab.browser_profile);
+  const profiles = useBrowserProfiles(scope, !builtIn && !readOnly);
   const profileName = incognito
     ? m.browser_incognito({}, { locale })
     : tab.browser_profile === "default"
       ? undefined
-      : profiles.profiles.find(item => item.id === tab.browser_profile)?.name;
+      : browserProfileName(
+          tab.browser_profile,
+          profiles.profiles.find(item => item.id === tab.browser_profile)?.name,
+          locale
+        );
   return { incognito, profileName };
 }
 function hasOwnCopy(target: EventTarget | null) {
@@ -359,11 +363,15 @@ export function useBrowserShortcuts(
         opener.focus({ preventScroll: true });
     };
   }, [panel, app.focused]);
+  const { match } = useContext(BrowserShellContext);
   const shortcut = useEffectEvent((event: KeyboardEvent) => {
+    const bound = match(event);
+    // The shell takes its own tab, window and desktop keys. The page gets the others first.
+    if (bound && bound.kind !== "back") return;
     if (
       event.defaultPrevented ||
       event.isComposing ||
-      event.altKey ||
+      (event.altKey && !bound) ||
       app.focused === false ||
       app.visible === false
     )
@@ -373,7 +381,7 @@ export function useBrowserShortcuts(
       event.target.closest('[role="dialog"],[role="menu"],[role="listbox"]')
     )
       return;
-    const key = event.key.toLowerCase();
+    const key = bound ? "[" : event.key.toLowerCase();
     const chrome = view.chrome;
     if (key === "escape") {
       if (event.target === addressRef.current) return;
@@ -383,11 +391,14 @@ export function useBrowserShortcuts(
       else if (view.drawer) view.setDrawer(false);
       else return;
     } else {
-      if (!(event.metaKey || event.ctrlKey) || (event.shiftKey && key !== "+")) return;
+      if (!bound && (!(event.metaKey || event.ctrlKey) || (event.shiftKey && key !== "+"))) return;
       if (key === "c") {
         // The operator's own selection and fields keep the copy of their browser.
         if (hasOwnCopy(event.target) || !view.passive.active || !view.passive.copy()) return;
-      } else if (!["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"].includes(key)) return;
+      } else if (key === "w") {
+        // A desktop page sends the key alone, which no chord of the keymap can match.
+        if (event.code) return;
+      } else if (!["l", "r", "f", "[", "]", "=", "+", "-", "0"].includes(key)) return;
       if (key === "l") {
         addressRef.current?.focus();
         addressRef.current?.select();

@@ -3,8 +3,11 @@ import * as m from "@compozy/i18n/messages/browser";
 import { toast } from "@compozy/ui";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
+import { normalizeComputerId } from "@/lib/computer-scope";
+
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserTabUpdate } from "../adapters/browser-home-api";
+import { pageCloses } from "../lib/browser-closing-pages";
 import { refreshBrowserCatalog, writeBrowserTab } from "../lib/query-catalog";
 import { browserKeys } from "../lib/query-keys";
 import {
@@ -23,7 +26,25 @@ function tabOwner(scope: BrowserScope, tab: Pick<BrowserTab, "workspace_id">): B
   return { ...scope, workspaceId: tab.workspace_id || scope.workspaceId };
 }
 
-async function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure[]> {
+/** The closes that no answer ended yet, each with its computer. */
+const unanswered = new Map<Promise<unknown>, string>();
+
+/** Which tab closed last is not known while its computer still closes one. */
+async function closesAnswered({ computerId }: BrowserScope) {
+  const computer = normalizeComputerId(computerId);
+  await Promise.all([...unanswered].flatMap(([close, of]) => (of === computer ? [close] : [])));
+}
+
+function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure[]> {
+  const close: Promise<TabFailure[]> = requestClose(scope, tabs).finally(() =>
+    unanswered.delete(close)
+  );
+  unanswered.set(close, normalizeComputerId(scope.computerId));
+  for (const tab of tabs) pageCloses(browserTabKey(scope, tab.tab_id), close);
+  return close;
+}
+
+async function requestClose(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure[]> {
   try {
     const [only] = tabs;
     if (only && tabs.length === 1) {
@@ -124,6 +145,10 @@ async function closeBrowserTabs(
 }
 
 function restored(client: QueryClient, scope: BrowserScope, tab: BrowserTab) {
+  browserTabViewStore.trigger.tabReopened({
+    key: browserTabKey(scope, tab.tab_id),
+    life: tab.life,
+  });
   // The answer of a closed tab is not true of the tab that returned.
   client.removeQueries({ queryKey: browserKeys.tab(tabOwner(scope, tab), tab.tab_id) });
   void refreshBrowserCatalog(client, scope);
@@ -136,6 +161,7 @@ export async function reopenLastBrowserTab(
   scope: BrowserScope,
   home: BrowserHomeId
 ) {
+  await closesAnswered(scope);
   const tab = await browserApi.reopenLast(scope, home);
   return tab && restored(client, scope, tab);
 }
@@ -154,8 +180,15 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
   const client = useQueryClient();
   const scope = { workspaceId, computerId, profile };
   return {
-    closeTabs: (tabs: readonly BrowserTab[], options?: CloseOptions) =>
-      void closeBrowserTabs(client, scope, [...tabs], options),
+    closeTabs: (tabs: readonly BrowserTab[]) => void closeBrowserTabs(client, scope, [...tabs]),
+    /** Closes a tab after its window. A window that stays open answers false and keeps the tab. */
+    closeWithWindow: (tab: BrowserTab, window: Promise<boolean>) =>
+      pageCloses(
+        browserTabKey(scope, tab.tab_id),
+        window.then(closed =>
+          closed ? closeBrowserTabs(client, scope, [tab], { leaving: true }) : undefined
+        )
+      ),
     reopenTab: async (tabId: string) =>
       restored(client, scope, await browserApi.reopenTab(scope, tabId)),
     reopenLast: (home: BrowserHomeId) => reopenLastBrowserTab(client, scope, home),

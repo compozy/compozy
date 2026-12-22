@@ -23,6 +23,7 @@ type Stream struct {
 	guard           NavGuard
 	remote          bool
 	cursor          string
+	lastShortcutID  string // Serialized by viewer.input.
 	cursorMoves     chan cursorPoint
 	stopCursor      func()
 	latest          atomic.Pointer[castFrame]
@@ -130,12 +131,20 @@ func (s *Stream) Close(ctx context.Context) error {
 	return errors.Join(err, s.setDisplay(ctx, displayRequest{}), s.tab.hub.BroadcastControl())
 }
 
-const inputMouse = "mouse"
+const (
+	inputMouse         = "mouse"
+	inputContextAction = "context_action"
+	eventContextMenu   = "context_menu"
+)
 
 type streamInput struct {
-	WindowsKey int    `json:"windowsVirtualKeyCode"`
-	Revision   uint64 `json:"revision"`
-	Generation uint64 `json:"generation"`
+	inputSession string
+	menu         *menuRequest
+	resizeEpoch  uint64
+	ShortcutID   string  `json:"shortcut_id"`
+	WindowsKey   int     `json:"windowsVirtualKeyCode"`
+	Revision     *uint64 `json:"revision"`
+	Generation   uint64  `json:"generation"`
 	menuSelection
 	DialogAnswer
 	Query, Direction                              string
@@ -164,6 +173,9 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if err != nil {
 		return err
 	}
+	if kind == inputContextAction {
+		return s.handleContextAction(ctx, raw)
+	}
 	if kind == "on_screen" {
 		return s.reportScreen(ctx, raw)
 	}
@@ -177,8 +189,18 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if msg.Action == "" {
 		msg.Action = msg.Event
 	}
-	if err := s.validateFrame(kind, msg); err != nil {
+	if err := s.validateFrame(kind, &msg); err != nil {
 		return err
+	}
+	if kind == inputMouse && msg.Button == "right" {
+		if s.viewer.mode != AttachOperate {
+			return denied()
+		}
+		if msg.Action != cdpMousePressed {
+			return nil
+		}
+		msg.menu = &menuRequest{}
+		return s.passiveAction(ctx, &msg)
 	}
 	if kind == inputWheel || kind == inputPassive {
 		if kind == inputWheel {
@@ -197,21 +219,45 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	return err
 }
 
-func (s *Stream) validateFrame(kind string, msg streamInput) error {
-	if msg.Revision != 0 {
-		_, revision := s.tab.media.viewport.Current()
-		// A resize invalidates coordinates, but the previous frame can still own a held input.
-		allowRelease := msg.Revision < revision && msg.isRelease(kind)
-		if msg.Generation != s.tab.control.Refs().annotationSequence() || revision != msg.Revision && !allowRelease {
-			s.resetCapture()
-			return denied()
+func (s *Stream) validateFrame(kind string, msg *streamInput) error {
+	// Older clients can omit the frame stamp. A popup can start at revision zero.
+	if msg.Revision == nil && msg.Generation == 0 {
+		return nil
+	}
+	_, current := s.tab.media.viewport.Current()
+	if msg.Revision != nil && msg.Generation == s.tab.control.Refs().annotationSequence() {
+		revision := *msg.Revision
+		older := revision < current
+		if revision == current || older && kind == inputMouse && msg.Action == cdpMouseReleased {
+			return nil
+		}
+		if older && (kind == fieldKey || kind == fieldText) {
+			return s.validateResizeKey(kind, msg)
 		}
 	}
-	return nil
+	s.resetCapture()
+	return denied()
 }
 
-func (msg streamInput) isRelease(kind string) bool {
-	return kind == inputMouse && msg.Action == cdpMouseReleased || kind == fieldKey && msg.Action == cdpKeyUp
+// A key from an older viewport can continue an epoch, but cannot claim a free page.
+func (s *Stream) validateResizeKey(kind string, msg *streamInput) error {
+	c := s.viewer.hub.control
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s.viewer.mode != AttachOperate || c.state.Draining || !c.owns(s.viewer.actor) {
+		return denied()
+	}
+	if msg.resizeEpoch == 0 {
+		msg.resizeEpoch = c.state.Epoch
+		return nil
+	}
+	if msg.resizeEpoch != c.state.Epoch {
+		return denied()
+	}
+	if c.owner.Kind == ActorHuman && !msg.passiveInput(kind) {
+		c.humanInputLocked(s.viewer)
+	}
+	return nil
 }
 
 func (msg streamInput) passiveInput(kind string) bool {
@@ -242,9 +288,10 @@ func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) 
 			return err
 		}
 	}
-	err := s.viewer.handle(ctx, kind, time.Now(), passive, func(ctx context.Context, epoch uint64) error {
+	requireOwner := passive || msg.resizeEpoch != 0
+	err := s.viewer.handle(ctx, kind, time.Now(), requireOwner, func(ctx context.Context, epoch uint64) error {
 		// Fill can publish a newer revision while this input waits for admission.
-		if err := s.validateFrame(kind, msg); err != nil {
+		if err := s.validateFrame(kind, &msg); err != nil {
 			return err
 		}
 		return s.dispatch(ctx, epoch, kind, msg)
@@ -274,8 +321,7 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 			}
 			t.control.mu.Unlock()
 		}
-		t.control.streamGesture(s.viewer, epoch, kind, &msg)
-		err := t.dispatchInput(ctx, "", epoch, method, p)
+		err := s.dispatchStreamInput(ctx, epoch, kind, method, p, &msg)
 		if errors.Is(err, errInputOpenedDialog) {
 			return nil
 		}
@@ -285,6 +331,9 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 	case inputSelectMenu:
 		return t.selectMenu(ctx, epoch, msg.menuSelection)
 	case inputMouse, inputWheel:
+		if kind == inputMouse && msg.Button == mouseButtonLeft && msg.Action != cdpMouseMoved {
+			msg.Modifiers = t.clickModifiers(msg.Modifiers)
+		}
 		return call(cdpDispatchMouseEvent, msg.mouseParams(kind))
 	case fieldKey:
 		return call(
@@ -301,7 +350,11 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 	case "text":
 		return call(cdpInsertText, map[string]any{fieldText: msg.Text})
 	case actionResize:
-		return t.resize(ctx, epoch, Viewport{Mode: viewportFreeform, Width: msg.Width, Height: msg.Height})
+		err := t.resize(ctx, epoch, Viewport{Mode: viewportFreeform, Width: msg.Width, Height: msg.Height})
+		if errors.Is(err, errInputOpenedDialog) {
+			return nil
+		}
+		return err
 	case opNavigate:
 		_, err := t.navigate(ctx, epoch, NavigateRequest{URL: msg.URL}, s.guard)
 		return err
