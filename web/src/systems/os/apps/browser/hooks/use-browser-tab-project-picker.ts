@@ -8,6 +8,7 @@ import { useWindowDataWorkspace, useWorkspaces, USER_SCOPE_SELECTOR } from "@/sy
 
 import { useDesktop } from "../../../hooks/use-desktop";
 import { useOsShell } from "../../../hooks/use-os-shell";
+import { browserWindowInstanceKey } from "../../../lib/browser-window-identity";
 
 type TabLocation = Pick<BrowserScope, "computerId" | "profile">;
 
@@ -73,10 +74,12 @@ export function useBrowserTabBinding(windowId: string, workspace: string) {
   useEffect(() => {
     if (!route || failed) return;
     // Effect replays observe the same window command until the operator retries.
-    pending.current ??= manager.navigateWindow(
+    const bound = { ...route, search: { ...route.search, workspace } };
+    // The project is part of the window's identity, so binding it names the window again.
+    pending.current ??= manager.retargetWindow(
       windowId,
-      { ...route, search: { ...route.search, workspace } },
-      "replace"
+      browserWindowInstanceKey(bound, workspace) ?? workspace,
+      bound
     ).completion;
     let active = true;
     void pending.current

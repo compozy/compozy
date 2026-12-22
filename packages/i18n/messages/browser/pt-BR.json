@@ -286,7 +286,6 @@
     "browser_show_all_count": "Mostrar tudo ({count})",
     "browser_an_agent": "Um agente",
     "browser_host_expires_time": "{host} · expira {time}",
-    "browser_dormant_title": "Suspensa · {title}",
     "browser_done_mb_of_total_mb": "{done} MB de {total} MB",
     "browser_this_page_wants_to_open_a_new_tab": "Esta página quer abrir uma nova aba em {host}",
     "browser_pdf_ready_name": "PDF pronto · {name}",
@@ -556,5 +555,6 @@
     "browser_could_not_show_the_file": "Não foi possível mostrar o arquivo.",
     "browser_this_tab_closed_when_its_loop_finished": "Esta aba foi fechada quando o Loop terminou.",
     "browser_shown_in_another_window": "Exibida em outra janela",
-    "browser_show_here": "Mostrar aqui"
+    "browser_show_here": "Mostrar aqui",
+    "browser_could_not_reopen_the_tab": "Não foi possível reabrir a aba."
 }

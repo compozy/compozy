@@ -183,13 +183,18 @@ function startErrors({ tabs, engine, status, send }: Controller, locale: Locale 
 }
 
 export function BrowserStartView(
-  props: BrowserWindowAppProps & { focused?: boolean; onChooseProject?: () => void }
+  props: BrowserWindowAppProps & {
+    visible?: boolean;
+    focused?: boolean;
+    onChooseProject?: () => void;
+  }
 ) {
   const locale = useLocale();
 
   useTopbarSlot({
     glyph: <Globe />,
     crumb: m.browser_browser({}, { locale }),
+    tabLabel: props.windowTitle,
     actions: (
       <StartActions onOpenJournal={props.onOpenJournal} onOpenSettings={props.onOpenSettings} />
     ),
@@ -203,8 +208,7 @@ export function BrowserStartView(
     chooseProfile,
     open,
     close,
-    closing,
-    failedCloses,
+    closeFailures,
     status,
     installing,
     queued,
@@ -235,8 +239,7 @@ export function BrowserStartView(
       loading={tabs.isPending || (tabs.hasNextPage && !tabs.isError)}
       listError={tabs.isError}
       opening={tabs.open.isPending}
-      closing={closing}
-      closeFailures={failedCloses.length}
+      closeFailures={closeFailures}
       noProject={!props.workspaceId}
       onChoose={props.onChooseProject}
       {...startErrors(controller, locale)}

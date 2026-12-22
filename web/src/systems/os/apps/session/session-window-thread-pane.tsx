@@ -183,7 +183,7 @@ export function SessionWindowThreadPane({
             renderEmptyState={renderEmptyState}
             moveDock={
               <>
-                {page.browser && !page.browser.readOnly && (
+                {page.browser && (
                   <SessionBrowserNeedsYouBanner {...page.browser} agentName={agentName} />
                 )}
                 <SessionMoveRequestDock

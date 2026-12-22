@@ -248,6 +248,7 @@ function createShell({ live = true, authoritative = true, withPeer = true } = {}
     setConnectionStatus: vi.fn(),
     setLoadError: vi.fn(),
     openOrFocus: vi.fn(target => ({ windowId: `w-test-${target.app}`, ...acceptedOutcome() })),
+    openInBackground: vi.fn(() => acceptedOutcome()),
     closeWindow: vi.fn(async () => true),
     focusWindow: vi.fn(() => acceptedOutcome()),
     moveWindow: vi.fn(() => acceptedOutcome()),
