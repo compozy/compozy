@@ -48,6 +48,8 @@ type request struct {
 	frame           []byte
 	reply           chan response
 	mutation        bool
+	dialogPaused    bool
+	fenceRelease    *inputKey
 	releaseForClose bool
 	releaseObserved bool
 	pausedRequestID string
@@ -86,6 +88,7 @@ type Client struct {
 	workers     sync.WaitGroup
 	mu          sync.Mutex
 	pending     map[uint64]*request
+	dialogs     map[string]bool
 	subscribers map[chan Event]struct{}
 	err         error
 	closeErr    error
@@ -244,7 +247,9 @@ func (c *Client) receive(m message) error {
 	if m.Error != nil {
 		res.err = &CommandError{method: r.method, code: m.Error.Code}
 	}
-	if r.mutation {
+	if r.dialogPaused {
+		res.err = ErrDialogPending
+	} else if r.mutation {
 		r.scope.complete(r, &res)
 	}
 	r.reply <- res
@@ -258,6 +263,9 @@ func (c *Client) observeReleaseLocked(e Event) {
 	sid := e.SessionID
 	release := true
 	switch e.Method {
+	case "Page.javascriptDialogOpening", "Page.javascriptDialogClosed":
+		c.dialogChangedLocked(sid, e.Method == "Page.javascriptDialogOpening")
+		return
 	case "Target.detachedFromTarget":
 		var detached struct{ SessionID string }
 		if json.Unmarshal(e.Params, &detached) != nil {
@@ -270,15 +278,14 @@ func (c *Client) observeReleaseLocked(e Event) {
 	default:
 		return
 	}
-	for id, r := range c.pending {
-		if r.session != sid {
-			continue
-		}
-		if r.stopLate != nil && e.Method != pausedEvent {
-			r.stopLate()
-			delete(c.pending, id)
-		}
-		if !release || !r.releaseForClose || r.releaseObserved || sid == "" {
+	if e.Method != pausedEvent {
+		c.retirePageLocked(sid)
+	}
+	if !release || sid == "" {
+		return
+	}
+	for _, r := range c.pending {
+		if r.session != sid || !r.releaseForClose || r.releaseObserved {
 			continue
 		}
 		if e.Method == pausedEvent {
@@ -295,6 +302,24 @@ func (c *Client) observeReleaseLocked(e Event) {
 	}
 }
 
+func (c *Client) retirePageLocked(sid string) {
+	delete(c.dialogs, sid)
+	for id, r := range c.pending {
+		if r.session != sid {
+			continue
+		}
+		switch {
+		case r.stopLate != nil:
+			r.stopLate()
+		case r.dialogPaused:
+			r.reply <- response{err: ErrControlLost}
+		default:
+			continue
+		}
+		delete(c.pending, id)
+	}
+}
+
 func (c *Client) finishReleaseLocked(r *request) {
 	if c.pending[r.id] == r {
 		delete(c.pending, r.id)
@@ -308,8 +333,8 @@ func (c *Client) write() {
 		case <-c.done:
 			return
 		case r := <-c.writes:
-			if err := c.admit(r); err != nil {
-				r.reply <- response{err: err}
+			if send, err := c.admit(r); !send {
+				r.reply <- response{result: json.RawMessage(`{}`), err: err}
 				continue
 			}
 			n, err := c.pipe.Write(r.frame)
@@ -330,30 +355,43 @@ func (c *Client) write() {
 	}
 }
 
-func (c *Client) admit(r *request) error {
+func (c *Client) admit(r *request) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.err != nil {
-		return c.err
+		return false, c.err
 	}
 	if err := r.ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	if r.scope.invalid {
-		return ErrControlLost
+		return false, ErrControlLost
+	}
+	if key := r.fenceRelease; key != nil && (c.dialogs[r.session] || r.scope.held[*key].dialog != nil) {
+		return false, ErrDialogPending
 	}
 	if r.mutation {
 		if r.scope.reject(r.epoch) {
-			return ErrControlLost
+			return false, ErrControlLost
 		}
-		r.scope.submit(r)
+		if c.dialogs[r.session] && blocksOnDialog(r.method) {
+			return false, ErrDialogPending
+		}
+		if r.scope.recordInput(r) {
+			return false, nil
+		}
+		r.scope.startMutation()
 	}
 	c.pending[r.id] = r
-	return nil
+	return true, nil
 }
 
 func (s *Session) Call(ctx context.Context, session string, epoch uint64, method string, params, result any) error {
-	return s.call(ctx, session, epoch, method, params, result, isMutation(method))
+	err := s.call(ctx, session, epoch, method, params, result, isMutation(method))
+	if err == nil && method == "Page.handleJavaScriptDialog" {
+		return s.releaseDeferred(ctx, session, epoch)
+	}
+	return err
 }
 
 func (s *Session) call(

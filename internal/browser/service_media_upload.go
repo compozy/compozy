@@ -91,7 +91,7 @@ func (m *Manager) UploadForDocument(
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
+	err = t.mutatePage(ctx, a, func(ctx context.Context, epoch uint64) error {
 		t.mu.Lock()
 		c := t.media.chooser
 		t.mu.Unlock()
