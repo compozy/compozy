@@ -140,7 +140,7 @@ type roadView struct {
 	Waves    []waveView
 	Total    int
 	Known    bool // The total is the unique test count of the test document.
-	Partial  bool // Some slices have no readable test list.
+	Partial  bool // Some slices have no readable test list and no note.
 	Unlinked int
 }
 
@@ -178,7 +178,7 @@ func newRoad(facts Facts) *roadView {
 		v := sliceView{Slice: slice, Total: total}
 		// A test can belong to more than one slice, so the road total comes from the test document
 		// and never from the sum of the slices.
-		if !slice.TestsKnown {
+		if !slice.TestsKnown && slice.TestsNote == "" {
 			road.Partial = true
 		} else if total > 0 && total <= maxSquares {
 			v.Units = squares(slice.Tests)

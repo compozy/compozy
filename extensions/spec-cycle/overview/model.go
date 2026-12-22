@@ -319,6 +319,7 @@ type Slice struct {
 	Wave       int // 1-based. Slices of one wave can run in parallel.
 	Tests      TestCount
 	TestsKnown bool
+	TestsNote  string // Text of the test cell when it names no test ID.
 	Milestone  string
 }
 
