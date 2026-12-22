@@ -65,7 +65,7 @@ export function openBackgroundWindowCommand(
         route,
         desktop_id: desktopId,
         insert_tiled: true,
-        beside_window_id: besideWindowId,
+        ...(besideWindowId ? { beside_window_id: besideWindowId } : {}),
       },
     },
   };

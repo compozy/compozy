@@ -47,7 +47,7 @@ import {
   resolvedPaletteCommand,
 } from "../../../mocks/cmd-palette-fixtures";
 import { matchBrowserInstance } from "../../../lib/app-catalog";
-import { browserTabTarget, subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
+import { subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
 import { useBrowserWindowKeys } from "../hooks/use-browser-window-keys";
 import { useReopenClosed } from "../../../hooks/use-reopen-closed";
 import { BrowserWindow } from "../browser-window";
@@ -393,27 +393,30 @@ describe("Browser window", () => {
     "Should reject %s as a tab route and a desktop tab request",
     value => {
       expect(matchBrowserInstance("/browser/" + value)).toBeNull();
-      expect(browserTabTarget(value)).toBeNull();
+      const on = (_event: string, receive: (data: Record<string, unknown>) => void) => {
+        receive({ tab_id: value, workspace_id: "ws_b" });
+        return () => undefined;
+      };
+      vi.stubGlobal("compozyDesktop", { browser: { on } });
+      subscribeBrowserTabOpen(harness.open);
+      expect(harness.open).not.toHaveBeenCalled();
     }
   );
 
   it.each(["compozyDesktop", "compozyShell"])(
-    "Should route valid open_tab messages from %s and unsubscribe",
+    "Should pass valid open_tab messages from %s and unsubscribe",
     bridge => {
       const unsubscribe = vi.fn();
       const on = vi.fn((_event: string, receive: (data: Record<string, unknown>) => void) => {
-        receive({ tab_id: "journal" });
+        receive({ tab_id: 7, workspace_id: "ws_b" });
+        receive({ tab_id: "brw_2" });
         receive({ tab_id: "brw_1", workspace_id: "ws_b" });
         return unsubscribe;
       });
       vi.stubGlobal(bridge, { browser: { on } });
       const stop = subscribeBrowserTabOpen(harness.open);
       expect(on).toHaveBeenCalledExactlyOnceWith("open_tab", expect.any(Function));
-      expect(harness.open).toHaveBeenCalledExactlyOnceWith({
-        app: "browser",
-        instanceKey: "brw_1",
-        route: { pathname: "/browser/brw_1", search: { workspace: "ws_b" } },
-      });
+      expect(harness.open).toHaveBeenCalledExactlyOnceWith({ tabId: "brw_1", workspaceId: "ws_b" });
       stop?.();
       expect(unsubscribe).toHaveBeenCalledOnce();
     }
