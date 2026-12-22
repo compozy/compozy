@@ -288,6 +288,7 @@ function toolCallPresentation({
     showArtifactResult,
     browserStep,
     // The title says which page. The host says where it is.
+    previewPage: page !== null,
     previewDetail: page && browserStep?.title ? browserStepHost(browserStep) : null,
     showExpandedBody,
     showTitleDetail,
@@ -433,6 +434,7 @@ export function SessionToolCallRow({
           <SessionToolCallPreview
             title={presentation.previewTitle}
             detail={presentation.previewDetail}
+            page={presentation.previewPage}
           >
             {presentation.preview}
           </SessionToolCallPreview>

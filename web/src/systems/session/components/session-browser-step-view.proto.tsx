@@ -14,6 +14,7 @@ import {
   BrowserStepImage,
   type BrowserStepImageState,
 } from "./session-browser-step-view";
+import { SessionToolCallPreview } from "./session-tool-call-preview";
 import { TranscriptToolIcon } from "./tool-renderers/tool-icon";
 
 export const meta = definePrototype({
@@ -58,13 +59,21 @@ function Step({ step, state }: { step: SessionBrowserStepFixture; state: string 
     >
       <ToolCallRow
         icon={<TranscriptToolIcon tool={{ toolName: step.toolName }} kind="other" />}
-        preview={[display?.target, step.title ? browserStepHost(step) : null]
-          .filter(Boolean)
-          .join(" · ")}
+        preview={
+          <SessionToolCallPreview
+            title={display?.fullTarget}
+            detail={step.title ? browserStepHost(step) : null}
+            page
+          >
+            {display?.target}
+          </SessionToolCallPreview>
+        }
         previewVariant="text"
         status="success"
         toolName={display?.verb}
-      />
+      >
+        <ToolCallRow.Input>{step.url}</ToolCallRow.Input>
+      </ToolCallRow>
     </BrowserStepFrame>
   );
 }

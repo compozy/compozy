@@ -3,19 +3,24 @@ import type { ReactNode } from "react";
 import type { BrowserToolStep } from "../lib/browser-tool-step";
 import { SessionBrowserToolStep } from "./session-browser-tool-step";
 
-/** The object of a tool line, with where it is when the name alone does not say it. */
+/**
+ * The object of a tool line, with where it is when the name alone does not say it. A page is the
+ * subject of its line, so its name takes the full ink. The host keeps the quiet one.
+ */
 export function SessionToolCallPreview({
   title,
   detail,
+  page,
   children,
 }: {
   title?: string;
   detail: string | null;
+  page: boolean;
   children: ReactNode;
 }) {
   return (
     <span title={title}>
-      {children}
+      {page ? <span className="font-medium text-fg">{children}</span> : children}
       {detail ? (
         <>
           {" "}
