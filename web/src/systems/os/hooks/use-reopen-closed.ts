@@ -35,14 +35,16 @@ export function useReopenClosed() {
     const { home } = emptied;
     browserWindowsStore.trigger.emptiedRestored();
     void reopenLastBrowserTab(client, browserHomeScope(home, profile), home.sessionId)
-      .then(tab => {
-        if (tab)
-          return coordinator.userOpen({
+      .then(async tab => {
+        if (tab) {
+          await coordinator.userOpen({
             app: "browser",
             route: browserHomeRoute(home, tab.tab_id),
           });
+          return;
+        }
         // A private page does not return, so the press goes to the last closed window.
-        return manager.reopenWindow().completion;
+        await manager.reopenWindow().completion;
       })
       .catch(() =>
         notifyUser({

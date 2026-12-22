@@ -16,7 +16,7 @@ interface LocalSelection {
 interface EmptiedBrowser {
   home: BrowserHome;
   partition: string | null;
-  profile: string;
+  profile: string | undefined;
 }
 
 interface BrowserWindowsContext {
