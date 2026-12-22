@@ -27,12 +27,17 @@ export function shareEqual<T>(previous: unknown, next: T): T {
     return (same ? previous : shared) as T;
   }
   if (isPlainObject(previous) && isPlainObject(next)) {
+    // An assignment of this key changes the prototype, so the received object stays as it is.
+    if (Object.hasOwn(next, "__proto__")) return next;
     const keys = Object.keys(next);
-    let same = keys.length === Object.keys(previous).length;
+    const formerKeys = Object.keys(previous);
+    // The order counts, because the transcript shows the input of a call as JSON.
+    let same =
+      keys.length === formerKeys.length && keys.every((key, index) => key === formerKeys[index]);
     const shared: Fields = {};
     for (const key of keys) {
       const value = shareEqual(previous[key], next[key]);
-      same &&= Object.hasOwn(previous, key) && Object.is(value, previous[key]);
+      same &&= Object.is(value, previous[key]);
       shared[key] = value;
     }
     return (same ? previous : shared) as T;

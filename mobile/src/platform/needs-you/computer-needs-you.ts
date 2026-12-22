@@ -35,7 +35,7 @@ export const WATCH_FALLBACK_MS = 4_000;
 const CHANGE_DELAY_MS = 300;
 /**
  * The least time between two reports. A computer with agents at work reports changes all the time,
- * and each report reads the requests of every computer. A change still shows within 5 seconds.
+ * and each report reads the requests of every computer. The rest of the 5 seconds is for that read.
  */
 export const REPORT_GAP_MS = 2_000;
 /** The wait before a second read of a transcript that did not have the request. It doubles. */
@@ -80,8 +80,8 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
   const watchers = new Set<() => void>();
   /** A request never changes, so its transcript is read once. */
   const permissions = new Map<string, PermissionRequest>();
-  /** Requests that the newest transcript page did not have, with the time of their next read. */
-  const missing = new Map<string, { wait: number; readAt: number }>();
+  /** Requests that the newest transcript page did not have. The timer runs until their next read. */
+  const missing = new Map<string, { wait: number; timer: ReturnType<typeof setTimeout> | null }>();
   let active: Watch | null = null;
   let endWatch: () => void = () => undefined;
 
@@ -122,18 +122,25 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     }
   }
 
-  /** `permissionOf` for the list. A transcript page is large, so a request without details waits. */
+  /**
+   * `permissionOf` for the list. A transcript page is large, so a request without details waits for
+   * its next read, and the watch reports a change when that read is due.
+   */
   async function listedPermission(ref: SessionRef, interaction: PendingInteraction) {
     const key = needsYouItemKey(ref.computerId, interaction);
-    const last = missing.get(key);
-    if (last && Date.now() < last.readAt) return permissions.get(key) ?? null;
+    if (missing.get(key)?.timer) return permissions.get(key) ?? null;
+    const watch = active;
     const request = await permissionOf(ref, interaction);
-    if (request || interaction.kind !== PERMISSION_INTERACTION_KIND) {
-      missing.delete(key);
-      return request;
-    }
+    if (request || interaction.kind !== PERMISSION_INTERACTION_KIND) return request;
+    const last = missing.get(key);
+    // Without a watch nothing reads the list again and again. Another read can also be first.
+    if (!watch || watch !== active || last?.timer) return null;
     const wait = last ? Math.min(last.wait * 2, DETAILS_RETRY_MAX_MS) : DETAILS_RETRY_MS;
-    missing.set(key, { wait, readAt: Date.now() + wait });
+    const timer = setTimeout(() => {
+      missing.set(key, { wait, timer: null });
+      changed();
+    }, wait);
+    missing.set(key, { wait, timer });
     return null;
   }
 
@@ -221,18 +228,20 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
   }
 
   let changeTimer: ReturnType<typeof setTimeout> | null = null;
-  let reportedAt = Number.NEGATIVE_INFINITY;
+  let unreported = false;
 
   function changed() {
-    const gap = reportedAt + REPORT_GAP_MS - Date.now();
-    changeTimer ??= setTimeout(
-      () => {
-        changeTimer = null;
-        reportedAt = Date.now();
-        for (const watcher of watchers) watcher();
-      },
-      Math.max(CHANGE_DELAY_MS, gap)
-    );
+    unreported = true;
+    changeTimer ??= setTimeout(report, CHANGE_DELAY_MS);
+  }
+
+  /** The timer also runs after a report, so the next one waits for the end of the gap. */
+  function report() {
+    changeTimer = null;
+    if (!unreported) return;
+    unreported = false;
+    changeTimer = setTimeout(report, REPORT_GAP_MS);
+    for (const watcher of watchers) watcher();
   }
 
   function startWatch() {
@@ -255,6 +264,8 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       clearInterval(timer);
       if (changeTimer) clearTimeout(changeTimer);
       changeTimer = null;
+      unreported = false;
+      for (const { timer: retry } of missing.values()) if (retry) clearTimeout(retry);
       for (const stream of watch.streams.values()) stream.close();
       watch.streams.clear();
       permissions.clear();

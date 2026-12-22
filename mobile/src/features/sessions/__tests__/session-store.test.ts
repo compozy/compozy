@@ -191,6 +191,13 @@ describe("SessionStore transcript (US-013)", () => {
     // A changed part has the new values only, and the last snapshot stays as it was.
     expect(next.slice(1)).toEqual([call("tool_2", "output-available"), textPart("One two")]);
     expect(first[1]).toEqual(running);
+
+    // The transcript shows the input as JSON, so the order and every field name count.
+    const inputs = ['{"a":1,"b":2}', '{"b":2,"a":1}', '{"__proto__":{"c":3},"b":2,"a":4}'];
+    inputs.forEach((input, index) => {
+      const [part] = show(23 + index, { ...call("tool_1", "x"), input: JSON.parse(input) });
+      expect(JSON.stringify(part!.input)).toBe(input);
+    });
     stop();
   });
 
