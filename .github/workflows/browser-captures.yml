@@ -66,8 +66,8 @@ jobs:
           install-playwright: "true"
       - uses: actions/download-artifact@v8
         with:
-          pattern: static-*
-          path: .captures
+          name: static-proto
+          path: .captures/static-proto
       - name: Capture the screens
         working-directory: web
         env:
