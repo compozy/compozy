@@ -71,15 +71,15 @@ WITH RECURSIVE family_parents(id) AS (
   FROM family_parents JOIN session_replacements AS edge ON edge.child_session_id = family_parents.id
 ), family_children(id) AS (
   SELECT child.id AS id FROM family_parents
-  JOIN sessions AS parent ON parent.id = family_parents.id
-  JOIN sessions AS child ON child.parent_session_id = parent.id
+  CROSS JOIN sessions AS parent ON parent.id = family_parents.id
+  CROSS JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
   WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
     AND child.lineage_kind NOT IN ('continue','fork')
   UNION
   SELECT child.id AS id
   FROM family_children
-  JOIN sessions AS parent ON parent.id = family_children.id
-  JOIN sessions AS child ON child.parent_session_id = parent.id
+  CROSS JOIN sessions AS parent ON parent.id = family_children.id
+  CROSS JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
   WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
     AND child.lineage_kind = 'continue'
 )

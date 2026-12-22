@@ -4,7 +4,7 @@ SELECT count(*) FROM session_prompt_admissions WHERE session_id=sqlc.arg(session
 -- name: InstanceRotationPersistenceReady :one
 WITH RECURSIVE descendants(id) AS (
  SELECT id FROM sessions WHERE parent_session_id=sqlc.arg(session_id)
- UNION SELECT s.id FROM sessions s JOIN descendants d ON s.parent_session_id=d.id
+ UNION SELECT s.id FROM descendants d CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id=d.id
 )
 SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=sqlc.arg(session_id)
  AND s.state='active' AND trim(COALESCE(json_extract(CASE WHEN json_valid(s.activity_json) THEN s.activity_json ELSE '{}' END, '$.turn_id'), ''))='' AND s.archived_at IS NULL)
@@ -63,7 +63,7 @@ WHERE instance_id=sqlc.arg(instance_id) AND rotation_due_session=sqlc.arg(sessio
 -- name: InstanceRotationBlockers :many
 WITH RECURSIVE descendants(id,state) AS (
  SELECT root.id,root.state FROM sessions root WHERE root.parent_session_id=sqlc.arg(session_id)
- UNION SELECT s.id,s.state FROM sessions s JOIN descendants d ON s.parent_session_id=d.id
+ UNION SELECT s.id,s.state FROM descendants d CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id=d.id
 )
 SELECT 'queued_input' AS reason WHERE EXISTS(SELECT 1 FROM session_input_queue WHERE session_id=sqlc.arg(session_id) AND status IN ('queued','dispatching'))
 UNION ALL SELECT 'active_goal' WHERE EXISTS(SELECT 1 FROM loop_runs WHERE origin_kind='session' AND origin_session_id=sqlc.arg(session_id) AND historical=0 AND status IN ('queued','running','watching','needs-approval','paused'))
