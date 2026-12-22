@@ -104,8 +104,60 @@ func TestOverviewGeneration(t *testing.T) {
 			t.Fatal(err)
 		}
 		facts, ids := collectOverviewFacts(dir, docs)
-		if facts.Stories != 1 || facts.Tests.Unit != 14 || facts.Tests.Integration != 1 || facts.Tests.EndToEnd != 1 || !facts.PlanOK || len(facts.Slices) != 2 || facts.Slices[1].Wave != 2 || facts.Slices[1].TestsKnown || len(facts.ADRs) != 1 || facts.ADRs[0].Status != "Accepted" || !ids["UT-007"] {
+		if !facts.TestsKnown || facts.Stories != 1 || facts.Tests.Unit != 14 || facts.Tests.Integration != 1 || facts.Tests.EndToEnd != 1 || !facts.PlanOK || len(facts.Slices) != 2 || facts.Slices[1].Wave != 2 || facts.Slices[1].TestsKnown || len(facts.ADRs) != 1 || facts.ADRs[0].Status != "Accepted" || !ids["UT-007"] {
 			t.Fatalf("facts = %+v", facts)
+		}
+	})
+	t.Run("Should distinguish missing tests from an empty test plan", func(t *testing.T) {
+		t.Parallel()
+		facts, _ := collectOverviewFacts("spec", map[string][]byte{})
+		if facts.TestsKnown {
+			t.Fatal("missing tests reported as known")
+		}
+		facts, _ = collectOverviewFacts("spec", map[string][]byte{"_tests.md": []byte("# Tests\n")})
+		if !facts.TestsKnown || facts.Tests.Unit != 0 {
+			t.Fatalf("facts = %+v", facts)
+		}
+	})
+	t.Run("Should infer zero tests only when all tests have a slice", func(t *testing.T) {
+		t.Parallel()
+		docs := map[string][]byte{"_tests.md": []byte("UT-001"), "_slices.md": []byte(twoPartPlan + "\n| Slice | Tests |\n| S1 | UT-001 |\n")}
+		facts, _ := collectOverviewFacts("spec", docs)
+		if !facts.Slices[1].TestsKnown || facts.Slices[1].Tests.Unit != 0 {
+			t.Fatalf("facts = %+v", facts)
+		}
+		docs["_tests.md"] = []byte("UT-001 UT-002")
+		facts, _ = collectOverviewFacts("spec", docs)
+		if facts.Slices[1].TestsKnown {
+			t.Fatal("unmapped tests cannot establish zero tests")
+		}
+	})
+	t.Run("Should create a readable project document and preserve an existing mode", func(t *testing.T) {
+		t.Parallel()
+		dir := overviewFixture(t)
+		result, err := RenderOverview(context.Background(), dir, dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(result.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o644 {
+			t.Fatalf("mode = %o", info.Mode().Perm())
+		}
+		if err := os.Chmod(result.Path, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := RenderOverview(context.Background(), dir, dir, false); err != nil {
+			t.Fatal(err)
+		}
+		info, err = os.Stat(result.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o640 {
+			t.Fatalf("mode = %o", info.Mode().Perm())
 		}
 	})
 	t.Run("Should retain the baseline until the summary changes or review accepts it", func(t *testing.T) {

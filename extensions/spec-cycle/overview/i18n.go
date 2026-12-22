@@ -1,48 +1,43 @@
 package overview
 
 import (
-	"embed"
 	"math"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/compozy/compozy/sdk/go/panel"
 )
-
-//go:embed messages/spec_overview/*.json
-var messageFiles embed.FS
-
-var catalog = sync.OnceValue(func() *panel.Messages {
-	return panel.MustLoadMessages(messageFiles)
-})
 
 const (
 	localeEnglish    = "en"
 	localePortuguese = "pt-BR"
 )
 
-// locale is the interface language of one page. It never changes the authored text.
-type locale string
+// locale is the interface language of one page with its catalog. It never changes the authored
+// text. The catalog holds the spec_overview domain of the extension messages.
+type locale struct {
+	code     string
+	messages *panel.Messages
+}
 
 // pageLocale selects the interface language from the BCP 47 tag of the authored text.
 // Every Portuguese tag uses Brazilian Portuguese. Other tags use English.
-func pageLocale(tag string) locale {
+func pageLocale(tag string, messages *panel.Messages) locale {
 	primary, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(tag)), "-")
 	if primary == "pt" {
-		return localePortuguese
+		return locale{code: localePortuguese, messages: messages}
 	}
-	return localeEnglish
+	return locale{code: localeEnglish, messages: messages}
 }
 
 func (l locale) text(key string) string {
-	return catalog().Text(string(l), key)
+	return l.messages.Text(l.code, key)
 }
 
 // count selects the plural form of key for n and formats n into its {count} input.
 // A key with a "_one" variant uses it for the singular category of the language.
 func (l locale) count(key string, n int) string {
-	return catalog().Format(string(l), l.pluralKey(key, n), map[string]any{"count": n})
+	return l.messages.Format(l.code, l.pluralKey(key, n), map[string]any{"count": n})
 }
 
 func (l locale) pluralKey(key string, n int) string {
@@ -54,14 +49,14 @@ func (l locale) pluralKey(key string, n int) string {
 
 // singular follows the CLDR cardinal rule "one" for integers. Portuguese counts zero as one.
 func (l locale) singular(n int) bool {
-	if l == localePortuguese {
+	if l.code == localePortuguese {
 		return n == 0 || n == 1
 	}
 	return n == 1
 }
 
 func (l locale) format(key string, values map[string]any) string {
-	return catalog().Format(string(l), key, values)
+	return l.messages.Format(l.code, key, values)
 }
 
 // number formats a value with the separators of the language and at most two decimals.
@@ -75,13 +70,13 @@ func (l locale) number(value float64) string {
 	if err != nil {
 		return raw
 	}
-	out := panel.FormatCount(string(l), parsed)
+	out := panel.FormatCount(l.code, parsed)
 	if whole == "-0" {
 		out = "-0"
 	}
 	if decimal {
 		separator := "."
-		if l == localePortuguese {
+		if l.code == localePortuguese {
 			separator = ","
 		}
 		out += separator + fraction
@@ -91,7 +86,7 @@ func (l locale) number(value float64) string {
 
 // integer formats a count with the separators of the language.
 func (l locale) integer(n int) string {
-	return panel.FormatCount(string(l), int64(n))
+	return panel.FormatCount(l.code, int64(n))
 }
 
 // layers lists the non-zero test counts by layer, such as "18 unit · 7 integration".

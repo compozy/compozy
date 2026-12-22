@@ -10,6 +10,8 @@ import (
 	"io"
 	"strings"
 	"sync"
+
+	"github.com/compozy/compozy/sdk/go/panel"
 )
 
 //go:embed templates/*.tmpl assets/*.css assets/*.woff2 assets/*.tsv
@@ -35,16 +37,21 @@ var pageStyle = sync.OnceValue(func() template.CSS {
 })
 
 var baseTemplate = sync.OnceValue(func() *template.Template {
-	return template.Must(template.New("page").Funcs(templateFuncs(localeEnglish)).ParseFS(assets, "templates/*.tmpl"))
+	funcs := templateFuncs(locale{code: localeEnglish})
+	return template.Must(template.New("page").Funcs(funcs).ParseFS(assets, "templates/*.tmpl"))
 })
 
 // Render writes page as one self-contained HTML document. The document has no scripts and loads
-// nothing from the network.
-func Render(w io.Writer, page *Page) error {
+// nothing from the network. messages must hold the spec_overview domain of the extension
+// catalogs (extensions/spec-cycle/messages/spec_overview).
+func Render(w io.Writer, messages *panel.Messages, page *Page) error {
+	if messages == nil {
+		return errors.New("overview: render: nil messages")
+	}
 	if page == nil {
 		return errors.New("overview: render: nil page")
 	}
-	lang := pageLocale(page.Lang)
+	lang := pageLocale(page.Lang, messages)
 	tmpl, err := baseTemplate().Clone()
 	if err != nil {
 		return fmt.Errorf("overview: render: %w", err)

@@ -110,16 +110,25 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 		result.Warnings = append(result.Warnings, "The slice plan is missing or incomplete")
 	}
 	if _, ok := docs["_tests.md"]; !ok {
-		result.Warnings = append(result.Warnings, "The test document is missing")
+		result.Warnings = append(result.Warnings, "The test document is missing or unreadable")
 	}
 	var output bytes.Buffer
-	if err := overview.Render(&output, page); err != nil {
+	if err := overview.Render(&output, panelCatalog(), page); err != nil {
 		return result, fmt.Errorf("render overview: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if err := fileutil.AtomicWriteFile(result.Path, output.Bytes(), 0o600); err != nil {
+	mode := os.FileMode(0o644)
+	if info, statErr := os.Lstat(result.Path); statErr == nil {
+		if !info.Mode().IsRegular() {
+			return result, fmt.Errorf("overview output must be a regular file")
+		}
+		mode = info.Mode().Perm()
+	} else if !os.IsNotExist(statErr) {
+		return result, fmt.Errorf("read overview permissions: %w", statErr)
+	}
+	if err := fileutil.AtomicWriteFile(result.Path, output.Bytes(), mode); err != nil {
 		return result, fmt.Errorf("write overview: %w", err)
 	}
 	return result, nil
