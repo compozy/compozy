@@ -30,6 +30,7 @@ type clientView struct {
 
 // A SessionControl lives for exactly one page incarnation. Its mutex protects these fields.
 type pageActivity struct {
+	menu          *contextMenu
 	tab           *liveTab
 	gestures      documentGestures
 	views         map[*Viewer]clientView
@@ -59,6 +60,7 @@ func (c *SessionControl) bindPage(t *liveTab) {
 func (c *SessionControl) documentChanged(loader string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.page.menu = nil
 	if loader == "" || loader != c.page.document {
 		c.page.document = loader
 		c.page.typed = false

@@ -35,6 +35,78 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should show only an uncanceled trusted page menu without taking agent control", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><style>body{margin:0}a,div{display:block;height:60px}</style>
+				<a href="/target">Link</a><div>Page menu</div>
+				<script>window.cancelled = 0;
+				document.addEventListener("contextmenu", e=>{
+				  if (e.target.tagName === "DIV") { e.preventDefault(); window.cancelled++; }
+				});</script>`)
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, agent, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate},
+		)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		s, err := m.Attach(ctx, human, tab.TabID, ticket.Token, window)
+		requireOK(t, err)
+		defer func() { requireOK(t, s.Close(ctx)) }()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":true}`)))
+		_, err = m.Evaluate(ctx, agent, tab.TabID, EvaluateRequest{
+			Expression: `document.querySelector("a").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,button:2}))`,
+		})
+		requireOK(t, err)
+		before := s.tab.control.Observe()
+		read := func() []menuReport {
+			t.Helper()
+			messages, err := window.Flush(time.Now())
+			requireOK(t, err)
+			var menus []menuReport
+			for _, msg := range messages {
+				var menu menuReport
+				if json.Unmarshal(msg.Data, &menu) == nil && menu.Type == eventContextMenu {
+					menus = append(menus, menu)
+				}
+			}
+			return menus
+		}
+		if len(read()) != 0 {
+			t.Fatal("A synthetic event opened the menu.")
+		}
+		press := func(y int) {
+			t.Helper()
+			data := fmt.Sprintf(
+				`{"type":"mouse","action":"mousePressed","x":12,"y":%d,"button":"right","buttons":2}`,
+				y,
+			)
+			requireOK(t, s.Handle(ctx, []byte(data)))
+		}
+		press(80)
+		if len(read()) != 0 {
+			t.Fatal("The page canceled the menu.")
+		}
+		check, err := m.Evaluate(ctx, agent, tab.TabID, EvaluateRequest{Expression: "window.cancelled"})
+		requireOK(t, err)
+		if string(check.Value) != "1" {
+			t.Fatal("The page did not receive the right click.")
+		}
+		press(20)
+		menus := read()
+		if len(menus) != 1 || menus[0].Target != "link" || menus[0].URL != site.URL+"/target" ||
+			menus[0].ID == "" || s.tab.control.Observe() != before || before.Owner != agent.OwnerKey() {
+			t.Fatalf("Unexpected menu or owner: %+v", menus)
+		}
+	})
 	t.Run(
 		"Should apply the fill size and density before the first frame on both tabs of a profile",
 		func(t *testing.T) {

@@ -130,9 +130,14 @@ func (s *Stream) Close(ctx context.Context) error {
 	return errors.Join(err, s.setDisplay(ctx, displayRequest{}), s.tab.hub.BroadcastControl())
 }
 
-const inputMouse = "mouse"
+const (
+	inputMouse         = "mouse"
+	inputContextAction = "context_action"
+	eventContextMenu   = "context_menu"
+)
 
 type streamInput struct {
+	menu       *menuRequest
 	WindowsKey int    `json:"windowsVirtualKeyCode"`
 	Revision   uint64 `json:"revision"`
 	Generation uint64 `json:"generation"`
@@ -164,6 +169,9 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if err != nil {
 		return err
 	}
+	if kind == inputContextAction {
+		return s.handleContextAction(ctx, raw)
+	}
 	if kind == "on_screen" {
 		return s.reportScreen(ctx, raw)
 	}
@@ -179,6 +187,16 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	}
 	if err := s.validateFrame(kind, msg); err != nil {
 		return err
+	}
+	if kind == inputMouse && msg.Button == "right" {
+		if s.viewer.mode != AttachOperate {
+			return denied()
+		}
+		if msg.Action != cdpMousePressed {
+			return nil
+		}
+		msg.menu = &menuRequest{}
+		return s.passiveAction(ctx, &msg)
 	}
 	if kind == inputWheel || kind == inputPassive {
 		if kind == inputWheel {

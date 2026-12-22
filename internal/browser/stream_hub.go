@@ -231,25 +231,6 @@ func (v *Viewer) handle(
 	})
 }
 
-// Direct input can claim a free page. Only an explicit Take can interrupt its owner.
-func (c *SessionControl) takeInput(ctx context.Context, a Actor, viewer *Viewer) error {
-	if err := c.lockAdmission(ctx); err != nil {
-		return err
-	}
-	if c.state.Draining || !c.sameScope(a) || c.state.Owner != Unclaimed && !c.owns(a) {
-		c.mu.Unlock()
-		return denied()
-	}
-	if c.owns(a) {
-		if a.Kind == ActorHuman {
-			c.humanInputLocked(viewer)
-		}
-		c.mu.Unlock()
-		return nil
-	}
-	return c.transferFrom(ctx, a, viewer)
-}
-
 // Disconnect runs the same fence as explicit release. The driver releases
 // all held keys and mouse buttons before another writer can act.
 func (v *Viewer) Disconnect(ctx context.Context) error {
