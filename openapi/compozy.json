@@ -108576,6 +108576,14 @@
             }
           },
           {
+            "description": "Include the workspace sessions. The default is true.",
+            "in": "query",
+            "name": "include_sessions",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",

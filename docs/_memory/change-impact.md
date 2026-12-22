@@ -664,6 +664,7 @@ cross-surface details.
 - The exact-ID session read accepts `skip_mcp_summary=true`. CLI identity and routing reads keep the same session, profile, and triage visibility checks.
 - Heartbeat recovery selects eligible configuration rejections before it reads the scoped model catalog. The database schema stays compatible.
 - HTTP and UDS accept the optional `registration_only` query on workspace detail. The default response and the remote computer route retain their existing contracts.
+- HTTP and UDS accept the optional `include_sessions` query on workspace detail. The default is true and keeps the response unchanged. With `false`, the daemon skips the session read. The web app sends `false`.
 - Full detail applies the selected profile to SQLite and live sessions before metadata hydration. It reuses scoped ancestry and consults durable ancestry for missing parents.
 - SQLite reuses prepared statements across scoped session relationship reads. A counted empty task page returns directly from the same read transaction.
 - Empty board pages skip branch and family reads. Pages with overlapping roots load each member's links and branch once.

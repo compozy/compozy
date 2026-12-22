@@ -3,7 +3,8 @@ import * as m from "@compozy/i18n/messages/web_core";
 /**
  * The RFC 6902 subset that the daemon accepts for programmable views and session panels
  * (`add`, `remove`, `replace`, `test`). Shared by the command palette, session panels, and live transcript
- * components. The input document stays unchanged: the result is a patched copy.
+ * components. The input document stays unchanged: the result copies only the containers on each
+ * patched path and shares every other branch, so untouched blocks keep their identity.
  */
 export interface JSONPatchOperation {
   op: string;
@@ -12,26 +13,31 @@ export interface JSONPatchOperation {
 }
 
 type JSONContainer = unknown[] | Record<string, unknown>;
+/** The containers this patch already copied, so a batch copies each one once. */
+type OwnedContainers = WeakSet<JSONContainer>;
 
-/** Applies `ops` in order to a copy of `document`. Throws on the first invalid operation. */
+/**
+ * Applies `ops` in order over `document`. Throws on the first invalid operation. The result shares
+ * untouched branches with `document` and with the operation values, so treat it as read-only.
+ */
 export function applyJSONPatch(
   document: unknown,
   ops: readonly JSONPatchOperation[],
   locale: Locale = getLocale()
 ): unknown {
-  let result: unknown = structuredClone(document);
+  const owned: OwnedContainers = new WeakSet();
+  let result = document;
   for (const operation of ops) {
-    result = applyOperation(result, operation.op, operation.path, operation.value, locale);
+    result = applyOperation(result, operation, owned, locale);
   }
   return result;
 }
 
 function applyOperation(
   document: unknown,
-  op: string,
-  pointer: string,
-  value: unknown,
-  locale: Locale = getLocale()
+  { op, path: pointer, value }: JSONPatchOperation,
+  owned: OwnedContainers,
+  locale: Locale
 ): unknown {
   const path = parsePointer(pointer, locale);
   if (op === "test") {
@@ -41,20 +47,18 @@ function applyOperation(
   }
   if (path.length === 0) {
     if (op === "remove") return null;
-    if (op === "add" || op === "replace") return structuredClone(value);
+    if (op === "add" || op === "replace") return value;
     throw new Error(m.web_core_unsupported_view_patch_operation_op({ op }, { locale }));
   }
-  const { parent, key } = parentAt(document, path, locale);
+  const { root, parent, key } = writableParentAt(document, path, owned, locale);
   if (Array.isArray(parent)) {
     const index = arrayIndex(key, parent.length, op === "add", locale);
-    if (op === "add") parent.splice(index, 0, structuredClone(value));
+    if (op === "add") parent.splice(index, 0, value);
     else if (op === "remove") parent.splice(index, 1);
-    else if (op === "replace") parent[index] = structuredClone(value);
+    else if (op === "replace") parent[index] = value;
     else throw new Error(m.web_core_unsupported_view_patch_operation_op({ op }, { locale }));
-    return document;
+    return root;
   }
-  if (!isRecord(parent))
-    throw new Error(m.web_core_view_patch_target_is_not_a_container({}, { locale }));
   if (op === "remove") {
     if (!(key in parent))
       throw new Error(m.web_core_view_patch_member_does_not_exist_key({ key }, { locale }));
@@ -63,11 +67,11 @@ function applyOperation(
     if (op === "replace" && !(key in parent)) {
       throw new Error(m.web_core_view_patch_member_does_not_exist_key({ key }, { locale }));
     }
-    parent[key] = structuredClone(value);
+    parent[key] = value;
   } else {
     throw new Error(m.web_core_unsupported_view_patch_operation_op({ op }, { locale }));
   }
-  return document;
+  return root;
 }
 
 function readAt(document: unknown, path: readonly string[], locale: Locale = getLocale()): unknown {
@@ -80,16 +84,36 @@ function readAt(document: unknown, path: readonly string[], locale: Locale = get
   return current;
 }
 
-function parentAt(
+/** Resolves the target's parent, then copies each container from the root to it at most once. */
+function writableParentAt(
   document: unknown,
   path: readonly string[],
-  locale: Locale = getLocale()
-): { parent: JSONContainer; key: string } {
-  const parent = readAt(document, path.slice(0, -1), locale);
-  if (!Array.isArray(parent) && !isRecord(parent)) {
+  owned: OwnedContainers,
+  locale: Locale
+): { root: JSONContainer; parent: JSONContainer; key: string } {
+  const parentPath = path.slice(0, -1);
+  if (!isContainer(readAt(document, parentPath, locale)) || !isContainer(document)) {
     throw new Error(m.web_core_view_patch_target_is_not_a_container({}, { locale }));
   }
-  return { parent, key: path.at(-1)! };
+  const root = writable(document, owned);
+  let parent = root;
+  for (const segment of parentPath) {
+    const container = parent as Record<string, JSONContainer>;
+    const member = Array.isArray(parent)
+      ? String(arrayIndex(segment, parent.length, false, locale))
+      : segment;
+    const child = writable(container[member]!, owned);
+    container[member] = child;
+    parent = child;
+  }
+  return { root, parent, key: path.at(-1)! };
+}
+
+function writable(container: JSONContainer, owned: OwnedContainers): JSONContainer {
+  if (owned.has(container)) return container;
+  const copy = Array.isArray(container) ? [...container] : { ...container };
+  owned.add(copy);
+  return copy;
 }
 
 function parsePointer(pointer: string, locale: Locale = getLocale()): string[] {
@@ -114,6 +138,10 @@ function arrayIndex(
     throw new Error(m.web_core_invalid_view_patch_array_index_segment({ segment }, { locale }));
   }
   return index;
+}
+
+function isContainer(value: unknown): value is JSONContainer {
+  return Array.isArray(value) || isRecord(value);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
