@@ -86,6 +86,15 @@ func TestAnnotations(t *testing.T) {
 		_, err = tab.mediaEvent(t.Context(), event)
 		requireOK(t, err)
 		requireOK(t, state.verify(a, AnnotationIdentity{Session: session.ID, Document: 1}))
+		next := a
+		next.TurnStartedAt = time.Now()
+		requireOK(t, state.verify(next, AnnotationIdentity{Session: session.ID, Document: 1}))
+		next.ID = "another"
+		requireCode(
+			t,
+			state.verify(next, AnnotationIdentity{Session: session.ID, Document: 1}),
+			ErrorCodePermissionDenied,
+		)
 		if !c.Observe().Annotating || len(ended) != 0 {
 			t.Fatal(ended)
 		}
