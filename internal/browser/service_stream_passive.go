@@ -35,11 +35,22 @@ func (c *SessionControl) admitsPassiveLocked(v *Viewer, action string) bool {
 		!c.closed && !c.state.Draining && !c.state.DevTools && !c.state.Annotating
 }
 
+// A legacy wheel event has no revision. It must not absorb a stamped event
+// that needs a second frame check after it leaves the queue.
+func (msg *streamInput) sameFrame(other *streamInput) bool {
+	if msg.Generation != other.Generation {
+		return false
+	}
+	if msg.Revision == nil || other.Revision == nil {
+		return msg.Revision == other.Revision
+	}
+	return *msg.Revision == *other.Revision
+}
+
 // Only adjacent steps with the same input state can share one dispatch.
 func (p *passiveInput) mergeWheel(next *passiveInput) bool {
 	a, b := p.wheel, next.wheel
-	if p.viewer != next.viewer || a == nil || b == nil || a.Modifiers != b.Modifiers ||
-		a.frameRevision() != b.frameRevision() || a.Generation != b.Generation {
+	if p.viewer != next.viewer || a == nil || b == nil || a.Modifiers != b.Modifiers || !a.sameFrame(b) {
 		return false
 	}
 	a.DeltaX += b.DeltaX

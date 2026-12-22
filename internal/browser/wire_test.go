@@ -736,6 +736,42 @@ func TestStreamInput(t *testing.T) {
 			t.Fatal("Expected one answer to close the current challenge.")
 		}
 	})
+	t.Run("Should accept revision zero only for the current document before the first resize", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := &servicePage{}
+		s := testInputStream(t, AttachOperate, page)
+		control := s.tab.control
+		defer control.Close()
+		requireOK(t, control.Take(ctx, s.viewer.actor))
+		control.Refs().Invalidate()
+		inputs := []string{
+			`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":0,"generation":1}`,
+			`{"type":"mouse","action":"mouseReleased","button":"left","revision":0,"generation":1}`,
+			`{"type":"key","action":"keyDown","key":"a","revision":0,"generation":1}`,
+			`{"type":"text","text":"boxes","revision":0,"generation":1}`,
+			`{"type":"wheel","deltaY":10,"revision":0,"generation":1}`,
+		}
+		for _, input := range inputs {
+			requireOK(t, s.Handle(ctx, []byte(input)))
+		}
+		missing := []byte(`{"type":"key","action":"keyDown","key":"a","generation":1}`)
+		requireCode(t, s.Handle(ctx, missing), ErrorCodePermissionDenied)
+		control.Refs().Invalidate()
+		for _, input := range inputs {
+			requireCode(t, s.Handle(ctx, []byte(input)), ErrorCodePermissionDenied)
+		}
+		want := []string{
+			cdpDispatchMouseEvent,
+			cdpDispatchMouseEvent,
+			cdpDispatchKeyEvent,
+			cdpInsertText,
+			cdpDispatchMouseEvent,
+		}
+		if got := page.recordedMethods(); !slices.Equal(got, want) {
+			t.Fatalf("First viewport input = %v, want %v", got, want)
+		}
+	})
 	t.Run("Should keep keys and text in order across a resize only for the same document", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -758,6 +794,8 @@ func TestStreamInput(t *testing.T) {
 			`{"type":"mouse","action":"mouseMoved","revision":1,"generation":1}`,
 			`{"type":"wheel","deltaY":10,"revision":1,"generation":1}`,
 			`{"type":"select_menu","index":0,"revision":1,"generation":1}`,
+			`{"type":"mouse","action":"mouseReleased","button":"left","revision":0,"generation":1}`,
+			`{"type":"wheel","deltaY":10,"revision":0,"generation":1}`,
 			`{"type":"key","action":"keyDown","key":"a","revision":0,"generation":1}`,
 			`{"type":"text","text":"boxes","generation":1}`,
 			`{"type":"key","action":"keyDown","key":"a","revision":3,"generation":1}`,

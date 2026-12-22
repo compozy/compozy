@@ -1408,6 +1408,53 @@ func TestBrowserService(t *testing.T) {
 	})
 	t.Run("Should keep a ready popup when control changes before the first resize", func(t *testing.T) {
 		t.Parallel()
+		t.Run("Should accept a click when a viewer reports the inherited size before startup", func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), popupTimeout)
+			defer cancel()
+			m, _, operator, _ := loginService(t)
+			box := Viewport{Mode: viewportFill, Width: 800, Height: 600}
+			view, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeHeadless, Viewport: box})
+			requireOK(t, err)
+			opener, err := m.lookup(ctx, operator, view.TabID)
+			requireOK(t, err)
+			p := &popupPage{
+				opener:  opener,
+				sid:     "child",
+				target:  "popup",
+				waiting: true,
+				subs:    make(map[chan CDPEvent]string),
+			}
+			var clicked string
+			p.PageDriver = mockPage{PageDriver: opener.driver, call: func(
+				work context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				if method == cdpDispatchMouseEvent {
+					clicked = sid
+				}
+				return opener.driver.Call(work, sid, epoch, method, params, result)
+			}}
+			requireOK(t, opener.registerPopup(ctx, p))
+			binding := AttachBinding{operator.ProfileID, operator.WorkspaceID, p.tab.id, AttachOperate}
+			ticket, err := m.MintAttachTicket(ctx, operator, binding)
+			requireOK(t, err)
+			stream, err := m.Attach(ctx, operator, p.tab.id, ticket.Token, wire.NewFrameWindow(nil))
+			requireOK(t, err)
+			requireOK(t, stream.setDisplay(ctx, displayRequest{CSSWidth: 800, CSSHeight: 600, DPR: 2}))
+			requireOK(t, p.resume(ctx, false))
+			if current, revision := p.tab.media.viewport.Current(); current != box || revision != 0 {
+				t.Fatalf("Initial popup viewport = %+v, revision = %d", current, revision)
+			}
+			click := fmt.Sprintf(
+				`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":0,"generation":%d}`,
+				p.tab.control.Refs().annotationSequence(),
+			)
+			requireOK(t, stream.Handle(ctx, []byte(click)))
+			if clicked != p.sid {
+				t.Fatalf("Click reached session %q, want %q", clicked, p.sid)
+			}
+			requireOK(t, stream.Close(ctx))
+		})
 		t.Run("Should keep the operator display after a child takeover", func(t *testing.T) {
 			t.Parallel()
 			testPopupTakeover(t, true)

@@ -219,25 +219,19 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	return err
 }
 
-func (msg *streamInput) frameRevision() uint64 {
-	if msg.Revision == nil {
-		return 0
-	}
-	return *msg.Revision
-}
-
 func (s *Stream) validateFrame(kind string, msg *streamInput) error {
-	// Older clients can omit the frame stamp. An explicit revision starts at one.
+	// Older clients can omit the frame stamp. A popup can start at revision zero.
 	if msg.Revision == nil && msg.Generation == 0 {
 		return nil
 	}
 	_, current := s.tab.media.viewport.Current()
-	revision := msg.frameRevision()
-	if revision != 0 && revision <= current && msg.Generation == s.tab.control.Refs().annotationSequence() {
-		if revision == current || kind == inputMouse && msg.Action == cdpMouseReleased {
+	if msg.Revision != nil && msg.Generation == s.tab.control.Refs().annotationSequence() {
+		revision := *msg.Revision
+		older := revision > 0 && revision < current
+		if revision == current || older && kind == inputMouse && msg.Action == cdpMouseReleased {
 			return nil
 		}
-		if kind == fieldKey || kind == fieldText {
+		if older && (kind == fieldKey || kind == fieldText) {
 			return s.validateResizeKey(kind, msg)
 		}
 	}
