@@ -221,9 +221,9 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 func (s *Stream) validateFrame(kind string, msg streamInput) error {
 	if msg.Revision != 0 {
 		_, revision := s.tab.media.viewport.Current()
-		// A resize invalidates coordinates, but the previous frame can still own a held input.
-		allowRelease := msg.Revision < revision && msg.isRelease(kind)
-		if msg.Generation != s.tab.control.Refs().annotationSequence() || revision != msg.Revision && !allowRelease {
+		// A resize invalidates coordinates. Keys, text and a held mouse button still belong to this document.
+		afterResize := msg.Revision < revision && msg.validAfterResize(kind)
+		if msg.Generation != s.tab.control.Refs().annotationSequence() || revision != msg.Revision && !afterResize {
 			s.resetCapture()
 			return denied()
 		}
@@ -231,8 +231,8 @@ func (s *Stream) validateFrame(kind string, msg streamInput) error {
 	return nil
 }
 
-func (msg streamInput) isRelease(kind string) bool {
-	return kind == inputMouse && msg.Action == cdpMouseReleased || kind == fieldKey && msg.Action == cdpKeyUp
+func (msg streamInput) validAfterResize(kind string) bool {
+	return kind == fieldKey || kind == fieldText || kind == inputMouse && msg.Action == cdpMouseReleased
 }
 
 func (msg streamInput) passiveInput(kind string) bool {

@@ -311,6 +311,7 @@ func (h *StreamHub) sendControl(attaching *Viewer) error {
 		ControlState: state,
 		Features: []string{
 			"display", "frame_meta", "on_screen", inputPassive, eventContextMenu, "opener_tab_id", eventKeyReport,
+			"resize_keys",
 		},
 	}
 	var first error

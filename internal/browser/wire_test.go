@@ -736,6 +736,39 @@ func TestStreamInput(t *testing.T) {
 			t.Fatal("Expected one answer to close the current challenge.")
 		}
 	})
+	t.Run("Should keep keys and text in order across a resize only for the same document", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := &servicePage{}
+		s := testInputStream(t, AttachOperate, page)
+		control := s.tab.control
+		defer control.Close()
+		requireOK(t, control.Take(ctx, s.viewer.actor))
+		control.Refs().Invalidate()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":800,"height":600}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":640,"height":480}`)))
+		page.resetMethods()
+
+		key := []byte(`{"type":"key","action":"keyDown","key":"a","revision":1,"generation":1}`)
+		text := []byte(`{"type":"text","text":"boxes","revision":1,"generation":1}`)
+		requireOK(t, s.Handle(ctx, key))
+		requireOK(t, s.Handle(ctx, text))
+		for _, input := range []string{
+			`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":1,"generation":1}`,
+			`{"type":"mouse","action":"mouseMoved","revision":1,"generation":1}`,
+			`{"type":"wheel","deltaY":10,"revision":1,"generation":1}`,
+			`{"type":"select_menu","index":0,"revision":1,"generation":1}`,
+			`{"type":"key","action":"keyDown","key":"a","revision":3,"generation":1}`,
+		} {
+			requireCode(t, s.Handle(ctx, []byte(input)), ErrorCodePermissionDenied)
+		}
+		control.Refs().Invalidate()
+		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, text), ErrorCodePermissionDenied)
+		if got := page.recordedMethods(); !slices.Equal(got, []string{cdpDispatchKeyEvent, cdpInsertText}) {
+			t.Fatalf("Unexpected input across a resize and a document change: %v", got)
+		}
+	})
 	t.Run("Should release held input across a resize without reclaiming control", func(t *testing.T) {
 		t.Parallel()
 		var actions []string
@@ -777,6 +810,9 @@ func TestStreamInput(t *testing.T) {
 		}
 		requireOK(t, control.Take(ctx, agent))
 		requireCode(t, s.Handle(ctx, release), ErrorCodePermissionDenied)
+		key := []byte(`{"type":"key","action":"keyDown","key":"a","revision":1}`)
+		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, []byte(`{"type":"text","text":"a","revision":1}`)), ErrorCodePermissionDenied)
 		requireOK(t, control.Release(ctx, agent))
 		want := []string{cdpMousePressed, cdpRawKeyDown, cdpMouseReleased, cdpKeyUp}
 		if !slices.Equal(actions, want) {
