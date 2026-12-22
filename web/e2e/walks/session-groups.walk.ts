@@ -88,6 +88,9 @@ test("group and recover pages", async ({ appPage, runtime, walk }) => {
   const second = [await two.open(site.url("/orders")), await two.open(site.url("/stock"))];
   await parent.window.getByRole("button", { name: /^Browser, 4 tabs/ }).click();
   await expect(stripTabs(browser)).toHaveCount(4);
+  const last = second[1] ?? "";
+  await selectPage(browser, last);
+  await expect(browserStripTab(browser, last)).toBeInViewport({ ratio: 1 });
   const own = await client.open(site.url("/notes"), { session_id: parent.sessionId });
   const sessionTabs = () => client.list({ session_id: parent.sessionId });
   await walk.observe(
@@ -110,6 +113,15 @@ test("group and recover pages", async ({ appPage, runtime, walk }) => {
       expect(new Set(first.map(id => keyOf[id])).size).toBe(1);
       expect(new Set(second.map(id => keyOf[id])).size).toBe(1);
       expect(new Set(Object.values(keyOf)).size).toBe(3);
+    }
+  );
+  await walk.observe(
+    "3 · active",
+    "The active page at the end of the strip stays fully in view after the operator's page enters before it",
+    appPage,
+    async () => {
+      await expect(stripTab(browser, last)).toHaveAttribute("aria-selected", "true");
+      await expect(browserStripTab(browser, last)).toBeInViewport({ ratio: 1 });
     }
   );
 
@@ -182,6 +194,26 @@ test("group and recover pages", async ({ appPage, runtime, walk }) => {
     }
   );
   await appPage.keyboard.press("Escape");
+  const pinned = await client.open(site.url("/journal"), { session_id: parent.sessionId });
+  await expect
+    .poll(() => stripOrder(browser))
+    .toEqual([own, pinned, first[1], first[0], ...second]);
+  await stripTab(browser, pinned).click({ button: "right" });
+  await appPage.getByRole("menuitem", { name: "Pin", exact: true }).click();
+  await walk.observe(
+    "7 · pin own",
+    "The operator's page that was pinned is first, before the operator's other page and the groups",
+    appPage,
+    async () => {
+      await expect(browserStripTab(browser, pinned)).toHaveAttribute("data-pinned", "");
+      await expect
+        .poll(() => stripOrder(browser))
+        .toEqual([pinned, own, first[1], first[0], ...second]);
+      expect(await client.find(pinned)).toMatchObject({ pinned: true });
+    }
+  );
+  await client.close(pinned);
+  await expect(stripTabs(browser)).toHaveCount(5);
 
   const held = second[0] ?? "";
   await selectPage(browser, held);
