@@ -1408,6 +1408,53 @@ func TestBrowserService(t *testing.T) {
 	})
 	t.Run("Should keep a ready popup when control changes before the first resize", func(t *testing.T) {
 		t.Parallel()
+		t.Run("Should accept a click when a viewer reports the inherited size before startup", func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), popupTimeout)
+			defer cancel()
+			m, _, operator, _ := loginService(t)
+			box := Viewport{Mode: viewportFill, Width: 800, Height: 600}
+			view, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeHeadless, Viewport: box})
+			requireOK(t, err)
+			opener, err := m.lookup(ctx, operator, view.TabID)
+			requireOK(t, err)
+			p := &popupPage{
+				opener:  opener,
+				sid:     "child",
+				target:  "popup",
+				waiting: true,
+				subs:    make(map[chan CDPEvent]string),
+			}
+			var clicked string
+			p.PageDriver = mockPage{PageDriver: opener.driver, call: func(
+				work context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				if method == cdpDispatchMouseEvent {
+					clicked = sid
+				}
+				return opener.driver.Call(work, sid, epoch, method, params, result)
+			}}
+			requireOK(t, opener.registerPopup(ctx, p))
+			binding := AttachBinding{operator.ProfileID, operator.WorkspaceID, p.tab.id, AttachOperate}
+			ticket, err := m.MintAttachTicket(ctx, operator, binding)
+			requireOK(t, err)
+			stream, err := m.Attach(ctx, operator, p.tab.id, ticket.Token, wire.NewFrameWindow(nil))
+			requireOK(t, err)
+			requireOK(t, stream.setDisplay(ctx, displayRequest{CSSWidth: 800, CSSHeight: 600, DPR: 2}))
+			requireOK(t, p.resume(ctx, false))
+			if current, revision := p.tab.media.viewport.Current(); current != box || revision != 0 {
+				t.Fatalf("Initial popup viewport = %+v, revision = %d", current, revision)
+			}
+			click := fmt.Sprintf(
+				`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":0,"generation":%d}`,
+				p.tab.control.Refs().annotationSequence(),
+			)
+			requireOK(t, stream.Handle(ctx, []byte(click)))
+			if clicked != p.sid {
+				t.Fatalf("Click reached session %q, want %q", clicked, p.sid)
+			}
+			requireOK(t, stream.Close(ctx))
+		})
 		t.Run("Should keep the operator display after a child takeover", func(t *testing.T) {
 			t.Parallel()
 			testPopupTakeover(t, true)
@@ -2077,6 +2124,102 @@ func TestBrowserService(t *testing.T) {
 		if result.TabID != tab.id || len(page.recordedMethods()) != len(calls) {
 			t.Fatalf("Stop after completion = %+v", result)
 		}
+	})
+	t.Run("Should publish loading changes for page and operator navigation until the tab closes", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			m := NewService(&ServiceConfig{})
+			op := Actor{Kind: ActorHuman, ID: "operator", IsOperator: true, ProfileID: "p", WorkspaceID: "ws"}
+			tab := m.newLiveTab(op, "tab", OpenRequest{URL: blankURL, BrowserProfile: profileIncognito})
+			tab.ready, tab.opening = true, false
+			tab.driver = &servicePage{}
+			tab.control = NewSessionControl(tab.driver)
+			tab.logs = NewLogBuffers(tab.id, tab.values)
+			tab.media.mainFrameID = "root"
+			m.tabs[tab.id] = tab
+			events, err := m.CatalogStream(ctx, op, CatalogRequest{WorkspaceID: op.WorkspaceID})
+			requireOK(t, err)
+			<-events
+			frame := func(method string) {
+				t.Helper()
+				requireOK(
+					t,
+					tab.handle(ctx, &m.cfg, CDPEvent{Method: method, Params: json.RawMessage(`{"frameId":"root"}`)}),
+				)
+			}
+			expectLoading := func(want bool) {
+				t.Helper()
+				time.Sleep(catalogMergeWindow)
+				synctest.Wait()
+				if len(events) != 1 {
+					t.Fatalf("Catalog updates for loading=%t: got %d, want 1", want, len(events))
+				}
+				requireTabUpserts(ctx, t, events, tab.id)
+				page, err := m.List(ctx, op, ListRequest{})
+				requireOK(t, err)
+				if len(page.Tabs) != 1 || page.Tabs[0].Loading != want {
+					t.Fatalf("Expected loading=%t, got %+v", want, page.Tabs)
+				}
+			}
+
+			frame(frameLoading)
+			expectLoading(true)
+			frame(frameStopped)
+			expectLoading(false)
+			frame(frameLoading)
+			frame(frameStopped)
+			expectLoading(false)
+
+			frame(frameLoading)
+			expectLoading(true)
+			document := pageEvent{RequestID: "main", FrameID: "root", Type: resourceDocument}
+			document.Request.URL = "https://example.test/slow"
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: "Network.requestWillBeSent"}, document))
+			document.ErrorText = "net::ERR_CONNECTION_TIMED_OUT"
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkLoadingFailed}, document))
+			expectLoading(false)
+
+			id, err := tab.beginNavigation(ctx)
+			requireOK(t, err)
+			expectLoading(true)
+			_, err = m.Navigate(ctx, op, tab.id, NavigateRequest{Direction: "stop", NavigationID: id})
+			requireOK(t, err)
+			expectLoading(false)
+
+			before := tab.blockedCount()
+			id, err = tab.beginNavigation(ctx)
+			requireOK(t, err)
+			expectLoading(true)
+			request := pageEvent{RequestID: "blocked", ResourceType: resourceDocument}
+			request.Request.URL = "file:///blocked"
+			requireOK(t, tab.continueRequest(ctx, &m.cfg, "", request))
+			_, err = tab.navigationResult(
+				ctx,
+				NavigateRequest{Readiness: readinessNone},
+				NavigateResult{},
+				before,
+				id,
+				nil,
+			)
+			requireCode(t, err, ErrorCodeNavigationBlocked)
+			expectLoading(false)
+
+			frame(frameLoading)
+			requireOK(t, m.closeTab(ctx, tab, CloseByUser))
+			frame(frameStopped)
+			time.Sleep(catalogMergeWindow)
+			synctest.Wait()
+			if len(events) != 2 || (<-events).Kind != "upserted" || (<-events).Kind != catalogRemoved {
+				t.Fatal("The removal must follow the last pending load update.")
+			}
+			page, err := m.List(ctx, op, ListRequest{})
+			requireOK(t, err)
+			if len(page.Tabs) != 0 {
+				t.Fatal("The late frame event restored a closed tab.")
+			}
+		})
 	})
 	t.Run("Should clear the tab strip loading state when a link starts a download", func(t *testing.T) {
 		t.Parallel()

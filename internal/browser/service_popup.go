@@ -257,18 +257,7 @@ func (t *liveTab) detachPopup(child *popupPage) {
 }
 
 func (t *liveTab) retirePopup(reason CloseReason) {
-	m := t.manager
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if !m.closed && m.tabs[t.id] == t && t.ready {
-		m.cleanup.Go(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), popupTimeout)
-			defer cancel()
-			if err := m.closeTab(ctx, t, reason); err != nil && !errors.Is(err, missingTab()) {
-				slog.WarnContext(ctx, "Cannot close the popup.", fieldTabID, t.id)
-			}
-		})
-	}
+	t.retirePopupAt(reason, "")
 }
 
 // Chromium emits windowOpen before target attachment. Only a registered child has a usable tab ID.
