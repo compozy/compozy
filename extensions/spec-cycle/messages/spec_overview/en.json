@@ -7,6 +7,7 @@
     "spec_overview_compare_after": "With this spec",
     "spec_overview_compare_before": "Today",
     "spec_overview_contents": "Contents",
+    "spec_overview_decision_records": "Decision records",
     "spec_overview_decisions": "{count} decisions",
     "spec_overview_decisions_one": "{count} decision",
     "spec_overview_document_title": "{title} · Spec",

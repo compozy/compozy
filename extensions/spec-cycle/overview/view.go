@@ -145,7 +145,8 @@ func (b *builder) blocks(blocks []Block, level int) []blockView {
 			}
 		case block.Delivery != nil:
 			v.Road = newRoad(b.page.Facts)
-		case len(block.Decisions) > 0:
+		case block.Decisions != nil:
+			// An authored block always lists the ADRs, also when it explains none of them.
 			v.Explained, v.Others = b.decisions(block.Decisions)
 		case len(block.Confirm) > 0:
 			for _, item := range block.Confirm {

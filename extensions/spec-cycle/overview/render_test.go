@@ -356,6 +356,30 @@ func TestRenderBlocks(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should list every ADR when a decisions block explains none", func(t *testing.T) {
+		t.Parallel()
+		page := samplePage("en")
+		page.Lead = []overview.Block{{Decisions: []overview.Decision{}}}
+		page.Facts.ADRs = []overview.ADR{
+			{ID: "ADR-001", Title: "Copies live outside the repository", Status: "Accepted", Href: "adrs/adr-001.md"},
+			{ID: "ADR-002", Title: "Rewind has no undo", Status: "Proposed"},
+		}
+		out := render(t, page)
+		for _, want := range []string{
+			"Decision records", "ADR-001", "Copies live outside the repository", "Accepted", "ADR-002", "Proposed",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output does not contain %q", want)
+			}
+		}
+		if strings.Contains(out, "Other decisions") {
+			t.Error("the list heading must not say other when no ADR is explained")
+		}
+		page.Facts.ADRs = nil
+		if out := render(t, page); strings.Contains(out, `class="adrs"`) || strings.Contains(out, "Decision records") {
+			t.Error("a decisions block without ADRs must render nothing")
+		}
+	})
 	t.Run("Should show authored limit labels instead of the base numbers", func(t *testing.T) {
 		t.Parallel()
 		low, high := 65536.0, 67108864.0

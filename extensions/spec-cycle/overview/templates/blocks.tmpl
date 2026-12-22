@@ -10,7 +10,7 @@
 {{- else if .Timeline}}{{template "timeline" .}}
 {{- else if .Limits}}{{template "limits" .}}
 {{- else if .Phases}}{{template "phases" .}}
-{{- else if .Decisions}}{{template "decisions" .}}
+{{- else if or .Explained .Others}}{{template "decisions" .}}
 {{- else if .Tabs}}{{template "tabs" .}}
 {{- else if .Callout}}{{with .Callout}}<div class="call {{tone .Tone}}" role="note">{{icon (toneIcon .Tone "info")}}<div>{{with .Title}}<p class="ct">{{md .}}</p>{{end}}{{with .Text}}<p>{{md .}}</p>{{end}}</div></div>{{end}}
 {{- else if .Excluded}}<ul class="not">{{range .Excluded}}<li>{{icon (or .Icon "ban")}}<span>{{md .Text}}{{with .Why}}<small>{{md .}}</small>{{end}}</span></li>{{end}}</ul>
@@ -58,7 +58,7 @@
 
 {{define "decisions"}}{{$L := .Level}}{{range .Explained}}<div class="dec{{if not .Dropped}} solo{{end}}"><div><span class="tag ok">{{icon "check"}}{{t "spec_overview_chosen"}}</span>{{if .Href}} <a class="adr" href="{{.Href}}">{{.ADR}}</a>{{else if .ADR}} <span class="adr">{{.ADR}}</span>{{end}}{{heading $L false ""}}{{md .Title}}{{heading $L true ""}}<p>{{md .Chosen}}</p>{{with .Why}}<p class="why">{{md .}}</p>{{end}}</div>
 {{- if .Dropped}}<div><span class="tag no">{{icon "x"}}{{t "spec_overview_dropped"}}</span>{{range .Dropped}}<div class="alt">{{heading (add $L 1) false ""}}{{md .Text}}{{heading (add $L 1) true ""}}<p>{{md .Why}}</p></div>{{end}}</div>{{end}}</div>{{end}}
-{{- if .Others}}{{heading $L false "h4 others"}}{{t "spec_overview_other_decisions"}}{{heading $L true ""}}<ul class="adrs">{{range .Others}}<li>{{if .Href}}<a href="{{.Href}}"><code>{{.ID}}</code></a>{{else}}<code>{{.ID}}</code>{{end}}<span>{{.Title}}</span>{{with .Status}}<small>{{.}}</small>{{end}}</li>{{end}}</ul>{{end}}{{end}}
+{{- if .Others}}{{heading $L false "h4 others"}}{{if .Explained}}{{t "spec_overview_other_decisions"}}{{else}}{{t "spec_overview_decision_records"}}{{end}}{{heading $L true ""}}<ul class="adrs">{{range .Others}}<li>{{if .Href}}<a href="{{.Href}}"><code>{{.ID}}</code></a>{{else}}<code>{{.ID}}</code>{{end}}<span>{{.Title}}</span>{{with .Status}}<small>{{.}}</small>{{end}}</li>{{end}}</ul>{{end}}{{end}}
 
 {{define "tabs"}}{{$k := .Key}}<figure class="tabs" role="group" aria-label="{{t "spec_overview_code_samples"}}">{{range $i, $tab := .Tabs}}<input class="sr" type="radio" name="{{$k}}" id="{{$k}}-{{$i}}"{{if eq $i 0}} checked{{end}}>{{end}}
 <div class="tablist">{{range $i, $tab := .Tabs}}<label for="{{$k}}-{{$i}}">{{icon "code"}}<span>{{md $tab.Label}}</span></label>{{end}}</div>
