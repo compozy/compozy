@@ -1,3 +1,13 @@
+## Tool images in phone reads — 2026-12-22
+
+- **Behavior.** A phone gets no bytes of inline images in tool output. Each image block keeps its fields and its media type, and the bytes
+  field is empty. The rule covers the transcript page, the turn history and the session stream (snapshot, delta and raw frames).
+- **Public surfaces.** No new field, route or query. Desktop, local, CLI and native tool reads return the same bytes as before.
+- **User state (SD-013, L-040).** None. Stored events and shared transcript entries do not change: the response copies before it edits.
+- **Native tools, extensibility, hooks, config and isolation.** Not affected.
+- **Web and docs.** The web client and the site do not change. The official skill updates `computers.md`.
+- **QA.** `ET-mobile-transcript-prompt-stop` gets step 35. It is not walked.
+
 ## CompozyOS mobile app (PR #2470) — 2026-12-22
 
 - **Release order.** Deploy the production cloud first, then release the computer, then build the app. The push payload changed.

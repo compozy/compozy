@@ -54,7 +54,7 @@ func (h *BaseHandlers) pollSessionStreamTick(
 		return afterSequence, info, true
 	}
 
-	nextSequence, err := h.writeSessionEventBatch(writer, events, info)
+	nextSequence, err := h.writeSessionEventBatch(c.Request.Context(), writer, events, info)
 	if err != nil {
 		return nextSequence, info, true
 	}

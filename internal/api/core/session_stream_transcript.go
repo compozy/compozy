@@ -123,7 +123,7 @@ func (h *BaseHandlers) initializeTranscriptStream(
 		&first,
 	)
 	if err == nil && nextCursor == cursor && len(first.Entries) == 0 {
-		err = h.writeTranscriptDeltaPage(writer, sessionID, info, first, nextCursor)
+		err = h.writeTranscriptDeltaPage(ctx, writer, sessionID, info, first, nextCursor)
 	}
 	return transcriptStreamState{
 		cursor:      nextCursor,

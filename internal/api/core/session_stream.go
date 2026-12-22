@@ -170,7 +170,7 @@ func (h *BaseHandlers) writeRawCatchUp(
 		if err := ctx.Err(); err != nil {
 			return cursor, terminal, err
 		}
-		next, err := h.writeSessionEventBatch(writer, page, info)
+		next, err := h.writeSessionEventBatch(ctx, writer, page, info)
 		if err != nil {
 			return cursor, terminal, err
 		}
@@ -193,6 +193,7 @@ func (h *BaseHandlers) writeRawCatchUp(
 }
 
 func (h *BaseHandlers) writeSessionEventBatch(
+	ctx context.Context,
 	writer FlushWriter,
 	events []store.SessionEvent,
 	info *session.Info,
@@ -207,7 +208,7 @@ func (h *BaseHandlers) writeSessionEventBatch(
 		if err := WriteSSE(writer, SSEMessage{
 			ID:   strconv.FormatInt(event.Sequence, 10),
 			Name: event.Type,
-			Data: SessionEventPayloadFromEvent(event, payloadInfo),
+			Data: SessionEventPayloadFromEvent(sessionEventFor(ctx, event), payloadInfo),
 		}); err != nil {
 			return afterSequence, err
 		}
@@ -239,7 +240,7 @@ func (h *BaseHandlers) writeRawSequenceGap(
 				break
 			}
 		}
-		next, err := h.writeSessionEventBatch(writer, page[:end], info)
+		next, err := h.writeSessionEventBatch(ctx, writer, page[:end], info)
 		if err != nil {
 			return cursor, err
 		}
@@ -393,7 +394,9 @@ func (h *BaseHandlers) pushAndStreamSessionEvents(
 					return
 				}
 			}
-			nextSequence, err := h.writeSessionEventBatch(writer, []store.SessionEvent{event}, currentInfo)
+			nextSequence, err := h.writeSessionEventBatch(
+				c.Request.Context(), writer, []store.SessionEvent{event}, currentInfo,
+			)
 			if err != nil {
 				return
 			}

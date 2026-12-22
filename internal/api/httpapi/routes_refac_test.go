@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/gin-gonic/gin"
 )
 
@@ -114,6 +116,42 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 				payload.Field != refused.field {
 				t.Fatalf("phone %s %s = HTTP %d %s, want 403 for the field %s",
 					refused.method, refused.path, reply.Code, reply.Body, refused.field)
+			}
+		}
+	})
+
+	t.Run("Should admit a phone to a transcript without the bytes of tool images", func(t *testing.T) {
+		t.Parallel()
+		const imageBytes = "c2NyZWVuc2hvdC1ieXRlcw=="
+		manager := &stubSessionManager{
+			TranscriptPageFn: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
+				return transcript.Page{Entries: []transcript.Entry{{Message: transcript.UIMessage{
+					ID: "turn-1", Role: transcript.UIRoleAssistant,
+					Parts: []transcript.UIMessagePart{{
+						Type: "tool-Read", ToolCallID: "call-1", State: "output-available",
+						Output: []byte(`{"raw":{"raw_output":[{"type":"image","mimeType":"image/png","data":"` +
+							imageBytes + `"}]}}`),
+					}},
+				}}}}, nil
+			},
+		}
+		router := newRemoteOperatorRouter(newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)), false)
+		for _, caller := range []struct {
+			name  string
+			ctx   context.Context
+			bytes bool
+		}{
+			{"phone", apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions), false},
+			{"desktop", apitestutil.RemoteRequestContext(t, remoteproto.ScopeSessions), true},
+		} {
+			reply := httptest.NewRecorder()
+			router.ServeHTTP(reply, httptest.NewRequestWithContext(
+				caller.ctx, http.MethodGet, "/api/workspaces/ws-workspace/sessions/sess-a/transcript", http.NoBody,
+			))
+			body := reply.Body.String()
+			if reply.Code != http.StatusOK || !strings.Contains(body, `"mimeType":"image/png"`) ||
+				strings.Contains(body, imageBytes) != caller.bytes {
+				t.Fatalf("%s transcript = HTTP %d %s, want image bytes %t", caller.name, reply.Code, body, caller.bytes)
 			}
 		}
 	})
