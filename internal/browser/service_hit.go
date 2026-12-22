@@ -17,21 +17,30 @@ func (t *liveTab) nodeBox(ctx context.Context, sid string, epoch uint64, id int6
 	return box.Model, err
 }
 
-// Box quads and input use the session viewport. Blink's getNodeForLocation
-// takes document coordinates. Only the session root's scroll is missing:
-// Blink already accounts for inner scrollers and same-process frames.
-func (t *liveTab) nodeAtPoint(ctx context.Context, sid string, epoch uint64, point cursorPoint) (NodeRef, error) {
+// The visual viewport origin is in document CSS pixels, including at
+// non-default zoom and device scale. Keep fractional offsets for image clips.
+func (t *liveTab) viewportOrigin(ctx context.Context, sid string, epoch uint64) (cursorPoint, error) {
 	var metrics struct {
 		CSSVisualViewport struct{ PageX, PageY float64 }
 	}
 	if err := t.driver.Call(ctx, sid, epoch, "Page.getLayoutMetrics", nil, &metrics); err != nil {
+		return cursorPoint{}, err
+	}
+	viewport := metrics.CSSVisualViewport
+	return cursorPoint{viewport.PageX, viewport.PageY}, nil
+}
+
+// Box quads and input use the session viewport. Blink's getNodeForLocation
+// takes document coordinates. Only the session root's scroll is missing:
+// Blink already accounts for inner scrollers and same-process frames.
+func (t *liveTab) nodeAtPoint(ctx context.Context, sid string, epoch uint64, point cursorPoint) (NodeRef, error) {
+	origin, err := t.viewportOrigin(ctx, sid, epoch)
+	if err != nil {
 		return NodeRef{}, err
 	}
-	// Both values are CSS pixels, including at non-default zoom and device scale.
-	viewport := metrics.CSSVisualViewport
 	args := map[string]int{
-		"x": int(math.Round(point.x + viewport.PageX)),
-		"y": int(math.Round(point.y + viewport.PageY)),
+		"x": int(math.Round(point.x + origin.x)),
+		"y": int(math.Round(point.y + origin.y)),
 	}
 	var hit NodeRef
 	if err := t.driver.Call(ctx, sid, epoch, "DOM.getNodeForLocation", args, &hit); err != nil {
