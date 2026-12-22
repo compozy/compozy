@@ -73,12 +73,16 @@ export function browserWindowInstanceKey(
     : browserHomeKey(home);
 }
 
-/** A page of a Browser, or its Start view without `tabId`. */
+/**
+ * A page of a Browser, or its Start view without `tabId`. Each page belongs to a project or User,
+ * so the Browser of All projects has only Start.
+ */
 export function browserHomeRoute(home: BrowserHome, tabId?: string): OsWindowRoute {
+  const global = home.workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID;
   return {
-    pathname: tabId ? `${BROWSER_START_PATH}/${tabId}` : BROWSER_START_PATH,
+    pathname: tabId && !global ? `${BROWSER_START_PATH}/${tabId}` : BROWSER_START_PATH,
     search: {
-      ...(home.workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID
+      ...(global
         ? {}
         : itemBindingSearch(home.workspaceId === USER_SCOPE_SELECTOR ? "" : home.workspaceId)),
       ...(isRemoteComputerId(home.computerId) ? { computer: home.computerId } : {}),
