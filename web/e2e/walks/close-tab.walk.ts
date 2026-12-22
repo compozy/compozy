@@ -487,8 +487,10 @@ test("pop-ups that close", async ({ appPage, runtime, walk }) => {
     )
   );
   site.serve("/done", browserRowPage(green, `<script>setTimeout(() => close(), 3000)</script>`));
-  const { browser, client, ids } = await openPages(appPage, runtime, "/home");
-  const [home = ""] = ids;
+  // With the opener in the middle, a window that goes to the next or the first page fails.
+  const { browser, client, ids } = await openPages(appPage, runtime, "/orders", "/home", "/note");
+  const [, home = ""] = ids;
+  await selectPage(browser, home);
   await clickBrowserRow(await browserPageOnScreen(browser, blue), 0);
   await expect(browser.getByRole("tab", { name: /^done/ })).toBeVisible();
   await walk.observe(
@@ -508,13 +510,14 @@ test("pop-ups that close", async ({ appPage, runtime, walk }) => {
   await clickBrowserRow(await browserPageOnScreen(browser, blue), 1);
   await walk.observe(
     "18",
-    "A pop-up to an address that the guard denies closes. A mark in the address field names it",
+    "A pop-up to an address that the guard denies closes. Its opener shows, with a mark that names it",
     appPage,
     async () => {
+      await expect(stripTab(browser, home)).toHaveAttribute("aria-selected", "true");
       await browser.getByRole("button", { name: "1 pop-up blocked" }).click();
       const menu = appPage.getByRole("menu").filter({ hasText: "1 pop-up blocked" });
       await expect(menu).toContainText(new URL(daemon).host);
-      await expect(stripOrder(browser)).resolves.toEqual([home]);
+      await expect.poll(() => stripOrder(browser)).toEqual(ids);
     }
   );
   await appPage.keyboard.press("Escape");
