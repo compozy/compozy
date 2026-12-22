@@ -29,6 +29,7 @@ const auditor = "portuguese-auditor";
 const checkout = "portuguese-checkout";
 const blue = "#1d4ed8";
 const green = "#15803d";
+const purple = "#7e22ce";
 const screens = [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
@@ -112,6 +113,23 @@ async function operatorPage(browser: Locator) {
     )
     .toBe(true);
   return canvas;
+}
+
+/** The last row of the page is on screen in its color, also while an agent has control. */
+const showsColor = (browser: Locator, color: string) =>
+  browser.getByLabel(b("browser_page"), { exact: true }).evaluate((element, hex) => {
+    if (!(element instanceof HTMLCanvasElement) || element.height < 8) return false;
+    const pixel = element.getContext("2d")?.getImageData(4, element.height - 4, 1, 1).data;
+    return [1, 3, 5].every(
+      (at, part) => Math.abs(Number.parseInt(hex.slice(at, at + 2), 16) - (pixel?.[part] ?? 0)) < 12
+    );
+  }, color);
+
+/** Waits up to 10 seconds, so a failure gives the real time. The limit is 3 seconds. */
+async function expectInThreeSeconds(ready: () => Promise<boolean>) {
+  const started = Date.now();
+  await expect.poll(ready, { timeout: 10_000, intervals: [50] }).toBe(true);
+  expect(Date.now() - started).toBeLessThan(3_000);
 }
 
 /** The language button of the rail, or of the bar at the bottom of a narrow screen. */
@@ -275,7 +293,7 @@ for (const screen of screens) {
     const alertPage = `<button id="confirm" onclick="alert('Confirm order')">Confirm</button>`;
     site.serve("/orders", browserRowPage(blue, `<p>Order 1</p>`));
     site.serve("/ledger", browserRowPage(green, alertPage));
-    site.serve("/confirm", browserRowPage(green, alertPage));
+    site.serve("/confirm", browserRowPage(purple, alertPage));
     const workspaceId = await openProject(appPage, runtime);
     const parent = await startAgent(appPage, runtime, workspaceId, shopper, "Review the shop");
     const orders = await parent.open(site.url("/orders"));
@@ -362,9 +380,12 @@ for (const screen of screens) {
       action: "click",
       selector: "#confirm",
     });
-    await surface(walk, appPage, "waiting dialog", "The tab asks for the answer", async () => {
+    await walk.observe("open alert · page", "The page shows in 3 s", appPage, async () => {
       expect(toolOutput(answer)).toMatchObject({ dialog_pending: true });
       await selectPage(browser, confirm);
+      await expectInThreeSeconds(() => showsColor(browser, purple));
+    });
+    await surface(walk, appPage, "waiting dialog", "The tab asks for the answer", async () => {
       await expect(browserStripTab(browser, confirm).getByRole("tab")).toHaveAccessibleName(
         new RegExp(b("need_dialog"))
       );
@@ -378,20 +399,15 @@ for (const screen of screens) {
       );
       await browserIcon(window).hover();
     });
-    await surface(walk, appPage, "waiting dialog · page", "The page does not wait", async () => {
-      await showPage(appPage, runtime, confirm);
-      await expect(browser.getByText(b("connecting"))).toHaveCount(0);
+    await showPage(appPage, runtime, confirm);
+    const question = appPage.getByRole("dialog").getByText(/ diz$/);
+    await walk.observe("open alert · answer", "Take control shows it in 3 s", appPage, async () => {
+      await take.first().click();
+      await expectInThreeSeconds(() => question.isVisible());
     });
-    await surface(
-      walk,
-      appPage,
-      "waiting dialog · answer",
-      "The dialog has its answer",
-      async () => {
-        await take.first().click();
-        await expect(appPage.getByRole("dialog").getByText(/ diz$/)).toBeVisible();
-      }
-    );
+    await surface(walk, appPage, "answer the alert", "The dialog has its answer", async () => {
+      await expect(question).toBeVisible();
+    });
   });
 
   test(`downloads and Settings at ${size}`, async ({ appPage, runtime, walk }) => {
