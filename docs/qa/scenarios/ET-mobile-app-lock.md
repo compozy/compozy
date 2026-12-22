@@ -39,6 +39,15 @@ Walk (E2E-008, US-008, Business Rules 34–36):
 7. On a `development` profile build, open a session, then inspect the app container (Xcode → Devices
    → Download Container, or `adb shell run-as <package>`). It holds the encrypted session-list
    snapshot and no transcript text. Sign out. The snapshot is gone.
+8. On the build of step 7, open a session with an image, open the image, and attach a photo to a
+   prompt. Inspect the app container again. The image cache (`com.hackemist.SDImageCache` on iOS,
+   `image_manager_disk_cache` on Android) has neither image. End the app with the photo still
+   attached and start it again. The `ImagePicker` and `ImageManipulator` cache folders are gone or
+   empty.
+9. On the Android phone, open an image of the transcript over the whole screen. Background the app
+   for 6 minutes and return: the lock screen covers the image. Unlock: the image shows again.
+
+QA impact 2026-12-22: steps 8 and 9 added for the images of a session. Not walked.
 
 QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not walked. The walk
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging
