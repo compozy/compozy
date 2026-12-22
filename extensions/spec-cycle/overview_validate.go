@@ -4,6 +4,7 @@ import (
 	"github.com/compozy/compozy/extensions/spec-cycle/overview"
 	"gopkg.in/yaml.v3"
 	"strconv"
+	"strings"
 )
 
 func overviewComponent(b *overview.Block, kind string) any {
@@ -111,7 +112,15 @@ func validateOverviewValues(content string, base int, problems *OverviewValidati
 	visit(&root)
 }
 
-func validateOverviewReferences(page *overview.Page, sections map[string]bool, problems *OverviewValidationError) {
+func validateOverviewReferences(page *overview.Page, sections map[string]bool, source string, problems *OverviewValidationError) {
+	lineOf := func(key, value string) int {
+		for i, line := range strings.Split(source, "\n") {
+			if strings.Contains(line, key+":") && strings.Contains(line, value) {
+				return i + 1
+			}
+		}
+		return 1
+	}
 	slices := make(map[string]int)
 	for i, slice := range page.Facts.Slices {
 		slices[slice.ID] = i
@@ -119,13 +128,13 @@ func validateOverviewReferences(page *overview.Page, sections map[string]bool, p
 	check := func(block overview.Block) {
 		for _, confirm := range block.Confirm {
 			if !sections[confirm.Section] {
-				problems.add(1, "Unknown confirm.section: "+confirm.Section)
+				problems.add(lineOf("section", confirm.Section), "Unknown confirm.section: "+confirm.Section)
 			}
 		}
 		for _, label := range block.Delivery {
 			index, ok := slices[label.Slice]
 			if !ok {
-				problems.add(1, "Unknown delivery.slice: "+label.Slice)
+				problems.add(lineOf("slice", label.Slice), "Unknown delivery.slice: "+label.Slice)
 			} else {
 				page.Facts.Slices[index].Label = label.Label
 				page.Facts.Slices[index].Milestone = label.Milestone
@@ -134,10 +143,10 @@ func validateOverviewReferences(page *overview.Page, sections map[string]bool, p
 		if strip := block.Strip; strip != nil {
 			count := len(strip.Items)
 			if strip.Marker != nil && (strip.Marker.After < 1 || strip.Marker.After > count) {
-				problems.add(1, "Strip marker position exceeds its items")
+				problems.add(lineOf("after", strconv.Itoa(strip.Marker.After)), "Strip marker position exceeds its items")
 			}
 			if arrow := strip.Arrow; arrow != nil && (arrow.From < 1 || arrow.From > count || arrow.To < 0 || arrow.To > count || (arrow.To == 0 && strip.Marker == nil)) {
-				problems.add(1, "Strip arrow position does not resolve")
+				problems.add(lineOf("from", strconv.Itoa(arrow.From)), "Strip arrow position does not resolve")
 			}
 		}
 	}

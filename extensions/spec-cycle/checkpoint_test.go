@@ -33,6 +33,13 @@ func TestSpecCycleCheckpoints(t *testing.T) {
 		}
 	})
 
+	t.Run("Should read tests from the main table and retain pipes in code spans", func(t *testing.T) {
+		t.Parallel()
+		plan, complete := parsePlan("| Slice | Layer | Depends on | Scope | Spec refs | Test IDs |\n| S1 | backend | none | Use `list|read` | US-001 | UT-001 to UT-003 |\n")
+		if !complete || len(plan) != 1 || plan[0].Title != "Use `list|read`" || !plan[0].TestsKnown || overviewTestCount(overviewIDs(plan[0].Tests)).Unit != 3 {
+			t.Fatalf("plan = %+v, complete = %v", plan, complete)
+		}
+	})
 	t.Run("Should parse the plan by column identity", func(t *testing.T) {
 		t.Parallel()
 		plan, complete := parsePlan(twoPartPlan)

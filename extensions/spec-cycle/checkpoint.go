@@ -73,7 +73,7 @@ func parsePlan(data string) ([]partPlan, bool) {
 		if !strings.HasPrefix(strings.TrimSpace(line), "|") {
 			continue
 		}
-		fields := splitFields(strings.Trim(strings.TrimSpace(line), "|"))
+		fields := splitPlanFields(strings.Trim(strings.TrimSpace(line), "|"))
 		if len(fields) != 0 && fields[0] == "Slice" {
 			header = fields
 			continue
@@ -109,6 +109,17 @@ func parsePlan(data string) ([]partPlan, bool) {
 		}
 		seen[id] = true
 		part := partPlan{ID: id, Layer: clip(layer), Title: clip(title), Refs: clip(column("Spec refs"))}
+		for j, name := range header {
+			if strings.Contains(strings.ToLower(name), "test") && j < len(fields) {
+				part.Tests += " " + fields[j]
+				part.TestsKnown = true
+			}
+		}
+		if !part.TestsKnown && len(overviewIDs(column("Spec refs"))) > 0 {
+			part.Tests = column("Spec refs")
+			counts := overviewTestCount(overviewIDs(part.Tests))
+			part.TestsKnown = counts.Unit+counts.Integration+counts.EndToEnd > 0
+		}
 		dependencies, valid := parsePlanDependencies(column("Depends on"))
 		part.Dependencies = dependencies
 		complete = complete && valid

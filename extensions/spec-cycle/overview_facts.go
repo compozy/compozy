@@ -14,7 +14,7 @@ import (
 )
 
 var overviewID = regexp.MustCompile(`\b(?:US|UT|IT|E2E|ADR)-[0-9]+\b`)
-var overviewIDRange = regexp.MustCompile(`\b(UT|IT|E2E)-([0-9]+)\s*[-–—]\s*(UT|IT|E2E)-([0-9]+)\b`)
+var overviewIDRange = regexp.MustCompile(`\b(UT|IT|E2E)-([0-9]+)\s*(?:[-–—]|to)\s*(UT|IT|E2E)-([0-9]+)\b`)
 
 func overviewIDs(text string) map[string]bool {
 	ids := make(map[string]bool)

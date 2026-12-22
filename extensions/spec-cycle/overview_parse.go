@@ -3,6 +3,9 @@ package speccycle
 import (
 	"bytes"
 	"fmt"
+	"io"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/extensions/spec-cycle/overview"
@@ -67,7 +70,7 @@ func parseOverview(data []byte, docs map[string][]byte, facts overview.Facts, id
 		}
 	}
 	body := []byte(strings.Join(lines[offset:], "\n"))
-	root := overviewMarkdown().Parser().Parse(text.NewReader(body))
+	root := goldmark.New(goldmark.WithParserOptions(parser.WithAttribute())).Parser().Parse(text.NewReader(body))
 	sectionIDs := make(map[string]bool)
 	var section *overview.Section
 	blocks := &page.Lead
@@ -144,7 +147,7 @@ func parseOverview(data []byte, docs map[string][]byte, facts overview.Facts, id
 			}
 		}
 	}
-	validateOverviewReferences(page, sectionIDs, problems)
+	validateOverviewReferences(page, sectionIDs, string(data), problems)
 	if len(problems.Problems) > 0 {
 		return nil, problems
 	}
@@ -169,6 +172,9 @@ func overviewNodeBounds(node ast.Node, data []byte) (int, int) {
 	visit(node)
 	if start > end {
 		return 0, 0
+	}
+	for start > 0 && data[start-1] != '\n' {
+		start--
 	}
 	return start, end
 }
@@ -209,13 +215,27 @@ func overviewSourceExists(href string, docs map[string][]byte) bool {
 func decodeOverviewYAML(content string, target any, line int, problems *OverviewValidationError) {
 	decoder := yaml.NewDecoder(strings.NewReader(content))
 	decoder.KnownFields(true)
+	defer func() {
+		var extra yaml.Node
+		if err := decoder.Decode(&extra); err != io.EOF {
+			problems.add(line, "Use one YAML document per block")
+		}
+	}()
 	if err := decoder.Decode(target); err != nil {
 		if typed, ok := err.(*yaml.TypeError); ok {
 			for _, message := range typed.Errors {
-				problems.add(line, message)
+				position := overviewYAMLLine.FindStringSubmatch(message)
+				actual := line
+				if len(position) == 2 {
+					value, _ := strconv.Atoi(position[1])
+					actual += value - 1
+				}
+				problems.add(actual, message)
 			}
 		} else {
 			problems.add(line, err.Error())
 		}
 	}
 }
+
+var overviewYAMLLine = regexp.MustCompile(`line ([0-9]+):`)
