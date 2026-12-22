@@ -73,6 +73,10 @@ func openingCloseView(t *liveTab) TabSnapshot {
 }
 
 func (m *Manager) CloseLife(ctx context.Context, a Actor, id string, life int64) (CloseResult, error) {
+	return m.closeLife(ctx, a, id, life, nil)
+}
+
+func (m *Manager) closeLife(ctx context.Context, a Actor, id string, life int64, home *string) (CloseResult, error) {
 	out := CloseResult{TabID: id}
 	if id == "" || life < 0 {
 		return out, invalidAction()
@@ -101,6 +105,10 @@ func (m *Manager) CloseLife(ctx context.Context, a Actor, id string, life int64)
 		m.mu.Unlock()
 		out.Tab = &target.view
 		return out, nil
+	}
+	if home != nil && target.view.HomeSessionID != *home {
+		m.mu.Unlock()
+		return out, invalidAction()
 	}
 	reason := CloseByAgent
 	if a.Kind == ActorHuman {
