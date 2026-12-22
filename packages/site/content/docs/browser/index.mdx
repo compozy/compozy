@@ -78,6 +78,8 @@ On Start, point to a row and select **Close tab**. Earlier Journal entries remai
 Select × on a tab to close it. On the last tab, this returns you to Start.
 Use Cmd+W on macOS or Ctrl+W on Windows and Linux to close the active tab.
 On the last tab, the shortcut also closes the window.
+When a pop-up closes itself or you close it, Browser returns to the page that opened it.
+If that page has closed, Browser selects a neighboring tab.
 Closing only the window leaves its tabs open.
 Closing a tab ends its monitors, even during a sign-in or an agent action.
 If the close fails, the tab returns to its position. Select **Try again** below the address bar.
@@ -169,9 +171,8 @@ Select **Close PDF** to return to the page.
 
 ## Choose a browser profile
 
-Projects and User share sign-ins and recent addresses in one CompozyOS profile on one computer.
+Projects and User share sign-ins and recent addresses within each browser profile on the same computer.
 Other CompozyOS profiles, computers and Incognito tabs keep separate data.
-Agents use the persistent `default` browser profile unless they request another one.
 
 - In **Settings → Browser**, create a named browser profile for a separate account. You can create up to 24.
 - Select **Browser profile** beside the address field. Choose **Default**, a named profile or **Incognito** before you open a page.
@@ -185,6 +186,29 @@ If Browser cannot verify the count, update CompozyOS on the computer that runs t
 Incognito tabs keep no browser history, Journal entries or saved screenshots.
 Unsaved downloads from a streamed tab expire when you close it. Files in your Downloads folder remain on your computer.
 If you confirm an annotation transfer, the target session keeps the attachment.
+
+### Sign in for agents
+
+When you use the desktop app, agents have a separate browser profile, **Agents** (`compozy_agents`).
+Each CompozyOS profile has its own **Agents** profile. It starts without your sign-ins.
+All pages in **Agents** run in headless Chromium. When you open one yourself, Browser streams it to your window.
+After the upgrade, sign in once for each site your agents need.
+
+1. Ask the agent to open the site and call `compozy__browser_request_login`.
+2. Select **Open tab** in the conversation. Sign in on the site.
+3. Select **Done signing in**. Other agents that use **Agents** can use that account.
+
+On a computer with a cookie import adapter, you can also [import cookies](/docs/browser/settings#import-cookies-for-agents) instead of signing in on each site.
+In **Settings → Browser → Profiles and sign-ins**, select **Import cookies from another browser…**.
+Under **Destination**, select **Agents** as the **Browser profile**. Review the sites before you allow access.
+
+While the local desktop app is connected or runs `default`, agents can omit the browser profile.
+The first persistent tab they open this way creates **Agents**.
+Agents keep using **Agents** after you quit the app. On computers that never used the desktop app, agents keep using `default`.
+
+For a different account, give the agent the ID of a browser profile that can run headless.
+The agent passes that ID in `browser_profile`. A page that opens from another page keeps the original browser profile.
+To remove the sign-ins, select **Agents** under **Settings → Browser → Profiles and sign-ins** and select **Clear cookies and cache**.
 
 ## Share control with an agent
 
@@ -237,12 +261,17 @@ Select **Clear filters** to see all entries again. To export from **All profiles
 
 ## Choose where the page runs
 
-With **Auto**, a new tab uses the same runtime as other open tabs in its browser profile.
+With **Auto**, a tab you open uses the same runtime as other open tabs in its browser profile.
 Otherwise, Browser can use the local desktop app for a visible tab or stream the page from Chromium.
 
+When you open a desktop tab in the background, the strip shows its address. Select the tab to load the page.
+If no window can show a desktop page, the tab can also start asleep. A streamed background tab loads immediately.
+
 A notice can explain why Browser streams a page, for example, on a Remote Computer.
-If an agent needs a desktop feature that the app lacks, the daemon can return `browser_desktop_unavailable` with `cause: "app_outdated"`.
-Update the desktop app before you retry.
+The desktop app hosts only pages on screen. Agent opens use headless Chromium even with `reveal: true`.
+If the agent requests the desktop runtime or a profile active in the app, Browser returns `browser_desktop_unavailable` with `cause: "background_unsupported"`.
+Ask the agent to open the URL without `runtime` or `browser_profile`.
+
 An older desktop app or daemon can still ask you to **Allow** or **Block** a pop-up.
 An older app can omit the sound indicator.
 

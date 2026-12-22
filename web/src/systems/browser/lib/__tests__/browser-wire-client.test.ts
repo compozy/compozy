@@ -358,6 +358,22 @@ describe("BrowserWireClient", () => {
       unmount();
     });
 
+    it.each([
+      { name: "before the page shows", early: true, asks: [takeover] },
+      { name: "while the page shows", early: false, asks: [operate, takeover] },
+    ])("asks one time when Reopen comes $name and the daemon refuses", async ({ early, asks }) => {
+      vi.mocked(browserApi.attachTicket).mockRejectedValue(
+        new BrowserApiError("Tab in use.", 409, "browser_tab_shown_elsewhere")
+      );
+      if (early) await reopenPage();
+      const { result, unmount } = await showPage();
+      if (!early) await reopenPage();
+      await act(() => vi.advanceTimersByTimeAsync(30000));
+      expect(requests()).toEqual(asks);
+      expect(result.current.state).toBe("elsewhere");
+      unmount();
+    });
+
     it("does not take the page in another life of the tab", async () => {
       await reopenPage();
       const { unmount } = await showPage(3);

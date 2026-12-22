@@ -107,11 +107,13 @@ type liveTab struct {
 	mu                      sync.Mutex
 	info                    TabSnapshot
 	frames                  map[string]string
+	frameParents            map[string]string
 	requests                map[string]LogEntry
 	networkAt               time.Time
 	blocked                 uint64
 	status                  int
 	opening, closing        bool
+	slotDeferred            bool        // Manager.mu protects admission to the awake tab limit.
 	loopClose               CloseReason // Manager.mu protects the terminal intent across open and switch reservations.
 	ready                   bool
 	attaching               *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
@@ -227,7 +229,11 @@ func (t *liveTab) snapshotLocked() TabSnapshot {
 	if out.LoadError != nil {
 		out.URL = t.values.Scrub(out.URL)
 	}
-	out.Control = t.control.Observe()
+	if t.control != nil {
+		out.Control = t.control.Observe()
+	} else {
+		out.Control = ControlState{Owner: Unclaimed}
+	}
 	if out.VaultTainted || out.Control.LoginReqID != "" {
 		out.FaviconURL = ""
 	}

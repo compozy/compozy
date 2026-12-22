@@ -14,6 +14,11 @@ import (
 
 type DesktopPolicy func(profileID, workspaceID string) (revision int64, hook NavigationHook)
 
+const desktopAttachTimeout = 10 * time.Second
+
+// ErrDesktopAttachTimeout applies only while the relay waits for the guest after open_tab.
+var ErrDesktopAttachTimeout = errors.New("the desktop guest did not attach in time")
+
 // DesktopNavigationError identifies the failed Chromium loader without exposing page content.
 type DesktopNavigationError struct {
 	LoaderID string
@@ -36,8 +41,6 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
-	AgentOpen                             bool
-	Viewport                              Viewport
 	Activity                              func(context.Context, DesktopActivity) error
 	Incarnation                           uint64
 	Writer                                func() ActorKind
@@ -150,7 +153,7 @@ func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, k
 		if !m.desktopConnected(p.ProfileID) {
 			return DesktopUnavailable("not_connected")
 		}
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		ctx, cancel := context.WithTimeoutCause(ctx, desktopAttachTimeout, ErrDesktopAttachTimeout)
 		defer cancel()
 		m.prepareDesktopAttach(t)
 		driver, err := m.cfg.Runtime.Desktop.Open(ctx, m.desktopTab(t, p))
@@ -201,6 +204,7 @@ func (m *Manager) prepareDesktopAttach(t *liveTab) {
 		source.attachingPage = t.incarnation
 		source.attaching = &TabSnapshot{
 			Life:                t.info.Life,
+			OpenerTabID:         t.info.OpenerTabID,
 			HomeSessionID:       t.info.HomeSessionID,
 			Group:               t.info.Group,
 			Position:            t.info.Position,
@@ -216,6 +220,9 @@ func (m *Manager) prepareDesktopAttach(t *liveTab) {
 			ColorScheme:         t.info.ColorScheme,
 			Control:             ControlState{Owner: Unclaimed, Draining: true},
 			PendingFileChoosers: []FileChooser{},
+		}
+		if source == t && t.restore == nil && t.owner.Kind == ActorHuman {
+			source.attaching.AttachCause = "open"
 		}
 	}
 }

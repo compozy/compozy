@@ -10,6 +10,7 @@ import { useBrowserDevServers } from "./use-browser-dev-servers";
 import { useBrowserEngine } from "./use-browser-engine";
 import { browserQueries } from "../lib/query-options";
 import { useBrowserLoginRequests } from "./use-browser-login-requests";
+import { browserProfileName } from "../lib/browser-profile-name";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserOpenRequest, BrowserWindowAppProps, BrowserStatus } from "../types";
 function storedProfile(key: string) {
@@ -43,7 +44,11 @@ export function useStartController(props: BrowserWindowAppProps & { visible?: bo
   const logins = useBrowserLoginRequests(props, tabs.tabs);
   const choices = [
     { id: "default", name: m.browser_default({}, { locale }) },
-    ...profiles.profiles.filter(p => !["default", "incognito"].includes(p.id)),
+    ...profiles.profiles.flatMap(p =>
+      ["default", "incognito"].includes(p.id)
+        ? []
+        : [{ id: p.id, name: browserProfileName(p.id, p.name, locale) }]
+    ),
     { id: "incognito", name: m.browser_incognito({}, { locale }) },
   ];
   const profile = choices.some(p => p.id === selected) ? selected : "default";

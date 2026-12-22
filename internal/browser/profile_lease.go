@@ -62,6 +62,18 @@ func (p *ProfileLeases) For(key ProcessKey, generation uint64) (*ProfileLease, e
 	return l, nil
 }
 
+func (p *ProfileLeases) usesDesktop(key ProcessKey) bool {
+	p.mu.Lock()
+	l := p.profiles[key]
+	p.mu.Unlock()
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.runtime == RuntimeDesktop
+}
+
 func (l *ProfileLease) State() (RuntimeKind, uint64, []string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -75,7 +75,8 @@ func (m *Manager) writeTab(ctx context.Context, t *liveTab, info *TabSnapshot, f
 		return err
 	}
 	catalog := m.cfg.Runtime.Catalog
-	if catalog != nil && reason != saveDisplay && !failed && !info.VaultTainted && info.Control.LoginReqID == "" {
+	if catalog != nil && t.driver != nil && reason != saveDisplay && !failed && !info.VaultTainted &&
+		info.Control.LoginReqID == "" {
 		url := journalLocation(info.URL, t.values)
 		if url != "" && url != blankURL {
 			visit := browserdata.BrowserVisit{

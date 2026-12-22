@@ -20,6 +20,8 @@ const (
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[browser.OpenRequest](): func(schema *openapi3.Schema) {
+		schema.Properties["background"].Value.Description = "For an operator in the desktop app, " +
+			"save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field."
 		schema.Properties["opener_tab_id"].Value.Description = "ID of the source tab. It must be open in the same Browser."
 	},
 	reflect.TypeFor[browser.NavigateRequest](): func(schema *openapi3.Schema) {
@@ -32,6 +34,9 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	},
 	reflect.TypeFor[browser.TabSnapshot](): func(schema *openapi3.Schema) {
 		setStringEnum(schema.Properties["runtime_reason"].Value, browserRuntimeReasons)
+		cause := schema.Properties["attach_cause"].Value
+		setStringEnum(cause, []string{"open"})
+		cause.Description = "Only a new desktop tab that the operator opens reports open while the guest attaches."
 	},
 	reflect.TypeFor[browser.DownloadInfo](): func(schema *openapi3.Schema) {
 		setStringEnum(schema.Properties["state"].Value, browserDownloadStates)

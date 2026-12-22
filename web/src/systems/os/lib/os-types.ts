@@ -109,13 +109,14 @@ export interface OsOpenTarget {
   navigateMode?: OsNavigateMode;
 }
 
-/** A window that an agent asks for: it opens beside another one and never takes the focus. */
+/** A window that opens beside another one and never takes the focus. */
 export interface OsBackgroundOpen {
   app: OsAppId;
   instanceKey: string;
   route: OsWindowRoute;
   desktopId: string;
-  besideWindowId: string;
+  /** Omitted opens it beside the focused window. */
+  besideWindowId?: string;
 }
 
 /** Where `window.split.right` and `window.split.down` place the new pane. */

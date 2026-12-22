@@ -8,6 +8,7 @@ import { browserApi } from "../adapters/browser-api";
 import type { BrowserScope, BrowserTab, BrowserViewport, BrowserWindowAppProps } from "../types";
 import { fixedBrowserShortcuts, type BrowserShortcutLabels } from "../lib/browser-shortcut-labels";
 import { browserDesktopBridge } from "../lib/browser-desktop";
+import { AGENTS_BROWSER_PROFILE, browserProfileName } from "../lib/browser-profile-name";
 import { BrowserShellContext } from "../lib/browser-shell-keys";
 import { browserKeys } from "../lib/query-keys";
 import { useWindowActions } from "./use-browser-window-actions";
@@ -154,7 +155,8 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       url: address,
       favicon: tab.favicon_url,
       desktop,
-      canUseDesktop: Boolean(bridge),
+      // The pages of the agents' profile always stream, for the operator too.
+      canUseDesktop: Boolean(bridge) && tab.browser_profile !== AGENTS_BROWSER_PROFILE,
       remote,
       profile: profileName,
       incognito,
@@ -314,15 +316,17 @@ function useProfileLabel(scope: BrowserScope, tab: BrowserTab, readOnly: boolean
   const locale = useLocale();
 
   const incognito = tab.browser_profile === "incognito";
-  const profiles = useBrowserProfiles(
-    scope,
-    !incognito && tab.browser_profile !== "default" && !readOnly
-  );
+  const builtIn = ["default", "incognito", AGENTS_BROWSER_PROFILE].includes(tab.browser_profile);
+  const profiles = useBrowserProfiles(scope, !builtIn && !readOnly);
   const profileName = incognito
     ? m.browser_incognito({}, { locale })
     : tab.browser_profile === "default"
       ? undefined
-      : profiles.profiles.find(item => item.id === tab.browser_profile)?.name;
+      : browserProfileName(
+          tab.browser_profile,
+          profiles.profiles.find(item => item.id === tab.browser_profile)?.name,
+          locale
+        );
   return { incognito, profileName };
 }
 function hasOwnCopy(target: EventTarget | null) {

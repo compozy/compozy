@@ -30,7 +30,7 @@ import type { BrowserPageStream } from "../../hooks/use-browser-passive-actions"
 import { browserClientId } from "../../lib/browser-client-id";
 import type { BrowserWireEvent } from "../../lib/browser-wire-client";
 import { browserDownloadsStore } from "../../stores/browser-downloads-store";
-import { browserTabKey } from "../../stores/browser-tab-view-store";
+import { browserTabKey, browserTabViewStore } from "../../stores/browser-tab-view-store";
 import { BrowserInfobar } from "../browser-infobar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browserDesktopBridge, type BrowserDesktopBridge } from "../../lib/browser-desktop";
@@ -43,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   shownPage.stream = undefined;
   browserDownloadsStore.trigger.scopeEvicted();
+  browserTabViewStore.trigger.scopeEvicted();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -773,6 +774,19 @@ it.each([
   displayTab({ ...tab, runtime, runtime_reason: reason });
   await screen.findByLabelText("Page");
   expect(screen.queryByRole("button", { name: "Use this computer" })).toBeNull();
+});
+
+it("names the agents' profile without a profile list and never offers this computer", async () => {
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+  const profiles = vi.spyOn(browserApi, "profiles");
+  displayTab({ ...tab, browser_profile: "compozy_agents", runtime_reason: "attach_failed" });
+  await screen.findByLabelText("Page");
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  const menu = await screen.findByRole("menu");
+  expect(menu).toHaveTextContent("Agents");
+  expect(menu).toHaveTextContent("Clear cookies and cache");
+  expect(screen.queryByText("Use this computer")).toBeNull();
+  expect(profiles).not.toHaveBeenCalled();
 });
 
 it("explains a streamed tab and confirms the switch before moving any tabs", async () => {
@@ -1746,7 +1760,13 @@ it.each([true, false])("opens a link once with daemon opener support set to %s",
   await userEvent.click(await screen.findByRole("menuitem", { name: "Open in new tab" }));
   await waitFor(() => expect(open).toHaveBeenCalledOnce());
   const request = open.mock.calls[0]?.[1];
-  expect(request).toMatchObject({ url, session_id: "team", reveal: false, reuse_existing: false });
+  expect(request).toMatchObject({
+    url,
+    session_id: "team",
+    reveal: false,
+    background: true,
+    reuse_existing: false,
+  });
   if (opener) expect(request?.opener_tab_id).toBe(tab.tab_id);
   else expect(request).not.toHaveProperty("opener_tab_id");
 });

@@ -195,6 +195,10 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 		if p.TargetInfo.Type == targetIFrame {
 			t.mu.Lock()
 			t.frames[p.SessionID] = p.TargetInfo.TargetID
+			if t.frameParents == nil {
+				t.frameParents = make(map[string]string)
+			}
+			t.frameParents[p.SessionID] = sid
 			t.mu.Unlock()
 		}
 		return t.guard(ctx, p.SessionID, p.TargetInfo.Type)
@@ -325,6 +329,7 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	switch e.Method {
 	case cdpTargetDetachedFromTarget:
 		delete(t.frames, p.SessionID)
+		delete(t.frameParents, p.SessionID)
 		for id := range t.requests {
 			if strings.HasPrefix(id, p.SessionID+"/") {
 				delete(t.requests, id)

@@ -163,7 +163,7 @@
     "Read a login request.": "Ler uma solicitação de login.",
     "Read console and network events after the specified sequence number.": "Ler eventos do console e da rede após o número de sequência indicado.",
     "Navigate a tab, reload it, or move through its history.": "Navegar em uma aba, recarregá-la ou percorrer seu histórico.",
-    "Open a tab in this project or User. Use ephemeral for a private tab.": "Abrir uma aba neste projeto ou no escopo do Usuário. Use ephemeral para abrir uma aba privada.",
+    "Open a tab in this project or User. Use ephemeral for a private tab. If no window can show a desktop tab, it returns with state dormant. Select it to load the page.": "Abrir uma aba neste projeto ou no escopo do Usuário. Use ephemeral para abrir uma aba privada. Se nenhuma janela puder exibir uma aba do app de desktop, o comando retorna o estado dormant. Selecione a aba para carregar a página.",
     "Clear data for a browser profile.": "Limpar os dados de um perfil do navegador.",
     "Create a named browser profile.": "Criar um perfil nomeado do navegador.",
     "Delete a named browser profile.": "Excluir um perfil nomeado do navegador.",

@@ -31,6 +31,14 @@ func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*tabMatch, err
 		return nil, denied()
 	}
 	if existing := m.tabs[t.id]; existing != nil {
+		if existing == t && t.slotDeferred {
+			// A background request resolved to headless. It now needs an awake slot.
+			if err := m.capacityLocked(t.owner); err != nil {
+				return nil, err
+			}
+			t.slotDeferred = false
+			return nil, nil
+		}
 		return reserveExisting(existing, t, restore)
 	}
 	if restore && !m.canRestoreLocked(t) {
@@ -41,8 +49,10 @@ func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*tabMatch, err
 			return match, nil
 		}
 	}
-	if err := m.capacityLocked(t.owner); err != nil {
-		return nil, err
+	if !t.slotDeferred {
+		if err := m.capacityLocked(t.owner); err != nil {
+			return nil, err
+		}
 	}
 	m.tabs[t.id] = t
 	return nil, nil
@@ -112,6 +122,9 @@ func (m *Manager) reuseLocked(t *liveTab) *tabMatch {
 
 func (t *liveTab) canReuse(url string, runtime RuntimeKind) bool {
 	requested := t.info.Runtime
+	if t.owner.Kind != ActorHuman && runtime == RuntimeDesktop {
+		return false
+	}
 	return url == t.info.URL && (requested == "" || requested == RuntimeAuto || requested == runtime)
 }
 
@@ -190,10 +203,11 @@ func (m *Manager) prepareAndReserve(
 			m.mu.Unlock()
 		}()
 	}
-	if err := m.prepareOpen(ctx, a, r); err != nil {
+	if err := m.prepareOpen(ctx, a, r, restore); err != nil {
 		return nil, nil, err
 	}
 	tab = m.newLiveTab(a, id, *r)
+	tab.slotDeferred = !restore && a.Kind == ActorHuman && r.Background
 	if restore {
 		tab.restore = &tabRestore{from: r.fromPage, done: make(chan struct{})}
 	}
@@ -241,8 +255,16 @@ func (m *Manager) openReserved(ctx context.Context, t *liveTab, r OpenRequest) (
 			err = m.discardOpening(ctx, t, err)
 		}
 	}()
-	if err := m.startReservedTab(ctx, t, r, restore); err != nil {
-		return TabSnapshot{}, err
+	startErr := m.startReservedTab(ctx, t, r, restore)
+	dormant := errors.Is(startErr, errOpenDormant)
+	if dormant {
+		// Save the opener's login state with the first row, as for an awake tab.
+		if err := m.openLogin(ctx, t, false, t.info.OpenerTabID); err != nil {
+			return TabSnapshot{}, err
+		}
+		defer m.dropLogin(t)
+	} else if startErr != nil {
+		return TabSnapshot{}, startErr
 	}
 	save := saveNewTab
 	if restore {
@@ -269,6 +291,16 @@ func (m *Manager) openReserved(ctx context.Context, t *liveTab, r OpenRequest) (
 		defer cancel()
 		return TabSnapshot{}, errors.Join(closed, m.closeTabLocked(clean, t, t.loopClose))
 	}
+	if dormant {
+		saved := t.sleepingTab()
+		delete(m.tabs, id)
+		m.dormant[id] = saved
+		m.mu.Unlock()
+		view := saved.snapshot(id, m.isLocalOperator(ctx, a))
+		view = m.labelTab(ctx, a, &view)
+		m.opened(ctx, a, &view, false, false)
+		return view, nil
+	}
 	t.ready = true
 	t.activity = time.Now()
 	view := t.viewLocked(ctx, a)
@@ -288,7 +320,7 @@ func (m *Manager) canPublishLocked(t *liveTab) bool {
 		(t.restore == nil || m.canRestoreLocked(t))
 }
 
-func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) error {
+func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest, restore bool) error {
 	if err := m.authorize(ctx, a); err != nil {
 		return err
 	}
@@ -299,11 +331,6 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) erro
 	if err := m.cfg.Guard.CheckURL(ctx, r.URL, true); err != nil {
 		return err
 	}
-	var err error
-	r.BrowserProfile, err = ValidateProfile("", r.BrowserProfile, r.Ephemeral)
-	if err != nil {
-		return err
-	}
 	cfg := m.liveConfig()
 	if r.zoom == 0 {
 		r.zoom = cfg.DefaultZoom
@@ -312,11 +339,9 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) erro
 		}
 	}
 	r.colorScheme = cmp.Or(r.colorScheme, cfg.DefaultAppearance, systemColorScheme)
-	if r.Runtime == "" {
-		r.Runtime = cfg.DefaultRuntime
-	}
 	media := m.cfg.Media
 	media.DefaultViewport = cfg.DefaultViewport
+	var err error
 	r.Viewport, err = media.initialViewport(r.Viewport)
 	if err != nil {
 		return err
@@ -324,7 +349,7 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) erro
 	if !validSize(r.Viewport) {
 		return invalidAction()
 	}
-	return nil
+	return m.selectOpenProfile(ctx, a, r, cfg.DefaultRuntime, restore)
 }
 
 func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenRequest, restore bool) error {
