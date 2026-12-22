@@ -70,7 +70,6 @@ func templateFuncs(lang locale) template.FuncMap {
 		"num":      lang.number,
 		"int":      lang.integer,
 		"tone":     toneClass,
-		"sum":      func(c TestCount) int { return c.Unit + c.Integration + c.EndToEnd },
 		"heading":  heading,
 		"add":      func(a, b int) int { return a + b },
 		"answer":   func(a Answer) string { return lang.text("spec_overview_answer_" + string(a)) },
