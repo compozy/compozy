@@ -475,10 +475,11 @@ export class BrowserWireClient {
           this.meta = event;
           return;
         }
-        // Keep the replacement dialog or an already repainted display interactive.
+        // Keep the page interactive after a stale answer, a refused copy or a repainted display.
         if (
           event.type === "error" &&
           event.code !== "browser_stale_ref" &&
+          event.code !== "browser_result_too_large" &&
           (event.code !== "browser_display_failed" || !this.painted)
         ) {
           onStatus("degraded", browserStreamError(event.message || event.code, getLocale()));

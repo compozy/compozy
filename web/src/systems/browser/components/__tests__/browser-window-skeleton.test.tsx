@@ -1357,6 +1357,13 @@ function pressPage(canvas: HTMLElement) {
   fireEvent.pointerDown(canvas, { button: 0, buttons: 1, pointerType: "mouse", pointerId: 1 });
   fireEvent.mouseDown(canvas, { button: 0, buttons: 1, detail: 1 });
 }
+it("explains a copy that is too large and keeps the page interactive", async () => {
+  const notice = vi.spyOn(toast, "error").mockReturnValue("copy");
+  const { canvas, receive } = await showFreePage();
+  await receive({ type: "error", code: "browser_result_too_large", message: "Daemon text" });
+  expect(notice).toHaveBeenCalledExactlyOnceWith("Select up to 64 KiB of text to copy.");
+  expect(canvas).toHaveAttribute("tabindex", "0");
+});
 it("keeps the first drag and the next keys of the press that takes a free page", async () => {
   const { get, canvas, control, input } = await showFreePage();
   pressPage(canvas);
