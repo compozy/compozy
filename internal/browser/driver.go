@@ -4,6 +4,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 type RuntimeKind string
@@ -26,6 +27,7 @@ const (
 
 // Actor is derived strictly from authenticated transport credentials (see Actor Derivation Table).
 type Actor struct {
+	TurnStartedAt time.Time
 	Kind          ActorKind
 	ID            string // client_id | "operator" | device_id | session_id | ext_id | app_token_id
 	ProfileID     string

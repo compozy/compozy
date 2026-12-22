@@ -3,11 +3,26 @@ package browser
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 	"sync"
 	"time"
 )
+
+type pageKey struct {
+	id          string
+	incarnation uint64
+}
+
+func (t *liveTab) pageKey() pageKey { return pageKey{t.id, t.incarnation} }
+
+func (l *ProfileLease) tabIDsLocked() []string {
+	ids := make([]string, 0, len(l.tabs))
+	for key := range l.tabs {
+		ids = append(ids, key.id)
+	}
+	slices.Sort(ids)
+	return ids
+}
 
 type ProcessKey struct{ ProfileID, BrowserProfile string }
 
@@ -25,7 +40,7 @@ type ProfileLease struct {
 	key             ProcessKey
 	generation      uint64
 	runtime         RuntimeKind
-	tabs            map[string]struct{}
+	tabs            map[pageKey]struct{}
 }
 
 func (p *ProfileLeases) For(key ProcessKey, generation uint64) (*ProfileLease, error) {
@@ -40,7 +55,7 @@ func (p *ProfileLeases) For(key ProcessKey, generation uint64) (*ProfileLease, e
 	if l := p.profiles[key]; l != nil {
 		return l, nil
 	}
-	l := &ProfileLease{key: key, generation: generation, tabs: make(map[string]struct{})}
+	l := &ProfileLease{key: key, generation: generation, tabs: make(map[pageKey]struct{})}
 	p.profiles[key] = l
 	return l, nil
 }
@@ -48,7 +63,7 @@ func (p *ProfileLeases) For(key ProcessKey, generation uint64) (*ProfileLease, e
 func (l *ProfileLease) State() (RuntimeKind, uint64, []string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.runtime, l.generation, slices.Sorted(maps.Keys(l.tabs))
+	return l.runtime, l.generation, l.tabIDsLocked()
 }
 
 func (l *ProfileLease) conflict() error {
@@ -62,7 +77,7 @@ func (l *ProfileLease) conflict() error {
 }
 
 // Acquire reserves the tab before launch. Release the reservation if launch fails.
-func (l *ProfileLease) Acquire(tab string, requested RuntimeKind, interactiveDesktop bool) (RuntimeKind, error) {
+func (l *ProfileLease) Acquire(tab pageKey, requested RuntimeKind, interactiveDesktop bool) (RuntimeKind, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if requested == RuntimeAuto || requested == "" {
@@ -74,7 +89,7 @@ func (l *ProfileLease) Acquire(tab string, requested RuntimeKind, interactiveDes
 			}
 		}
 	}
-	if tab == "" || requested != RuntimeDesktop && requested != RuntimeHeadless {
+	if tab.id == "" || tab.incarnation == 0 || requested != RuntimeDesktop && requested != RuntimeHeadless {
 		return "", invalidAction()
 	}
 	if l.runtime != "" && l.runtime != requested {
@@ -85,7 +100,7 @@ func (l *ProfileLease) Acquire(tab string, requested RuntimeKind, interactiveDes
 	return requested, nil
 }
 
-func (l *ProfileLease) Release(tab string) {
+func (l *ProfileLease) Release(tab pageKey) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.tabs, tab)
@@ -110,7 +125,7 @@ type RuntimeSwitch interface {
 
 func (l *ProfileLease) SwitchRuntime(
 	ctx context.Context,
-	tab string,
+	tab pageKey,
 	req SwitchRuntimeRequest,
 	s CookieSync,
 	op RuntimeSwitch,
@@ -129,7 +144,11 @@ func (l *ProfileLease) SwitchRuntime(
 	if len(l.tabs) > 1 && req.Scope != switchProfileScope {
 		return result, l.conflict()
 	}
-	tabs := slices.Sorted(maps.Keys(l.tabs))
+	tabs := l.tabIDsLocked()
+	// A retiring page still owns its runtime. Wait for its own release.
+	if len(slices.Compact(tabs)) != len(tabs) {
+		return result, l.conflict()
+	}
 	committed := false
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)

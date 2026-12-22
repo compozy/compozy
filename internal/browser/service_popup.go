@@ -339,14 +339,16 @@ func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {
 	defer func() {
 		if err != nil {
 			m.mu.Lock()
-			delete(m.tabs, child.id)
+			if m.tabs[child.id] == child {
+				delete(m.tabs, child.id)
+			}
 			m.mu.Unlock()
 			m.dropLogin(child)
 			err = errors.Join(err, child.stop(ctx))
 		}
 	}()
 	if t.lease != nil {
-		if _, err := t.lease.Acquire(child.id, RuntimeHeadless, false); err != nil {
+		if _, err := t.lease.Acquire(child.pageKey(), RuntimeHeadless, false); err != nil {
 			return err
 		}
 		child.lease = t.lease
@@ -354,7 +356,7 @@ func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {
 	p.tab = child
 	child.driver = p
 	child.control = NewSessionControl(p)
-	child.hub = NewStreamHub(t.owner.ProfileID, t.owner.WorkspaceID, child.id, m.tickets, child.control)
+	child.hub = child.newHub()
 	if err := m.openLogin(ctx, child, false, t.id); err != nil {
 		return err
 	}

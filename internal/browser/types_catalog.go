@@ -60,6 +60,10 @@ type AgentRef struct {
 }
 
 type CatalogEvent struct {
+	Cursor                CatalogCursor
+	EventID               string
+	HomeChanged           bool
+	Reveal                *RevealEvent
 	Kind                  string // "upserted", "removed"
 	ProfileID             string
 	WorkspaceID           string
@@ -127,6 +131,7 @@ type LoginPage struct {
 	Requests []PendingLogin `json:"requests"`
 }
 type CatalogRequest struct {
+	LastEventID   string `json:"last_event_id,omitempty"`
 	WorkspaceID   string `json:"workspace_id,omitempty"`
 	AllWorkspaces bool   `json:"all_workspaces,omitempty"`
 }
