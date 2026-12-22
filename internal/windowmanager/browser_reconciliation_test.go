@@ -210,6 +210,108 @@ func addBrowserView(t *testing.T, s *Snapshot, desktop int, id WindowID, path st
 
 func TestMigrateBrowserLayout(t *testing.T) {
 	t.Parallel()
+	t.Run("Should remove v0.8.13 workspace pins from static views in All projects only once", func(t *testing.T) {
+		t.Parallel()
+		s := DefaultSnapshot(GlobalDesktopWorkspaceID)
+		addBrowserView(t, &s, 0, "first", "/browser")
+		addBrowserView(t, &s, 0, "active", "/browser")
+		addBrowserView(t, &s, 0, "journal", "/browser/journal")
+		addBrowserView(t, &s, 0, "page", "/browser/brw_a")
+		s.Desktops[0].ActiveTabID = s.Windows["active"].TabID
+		for id, w := range s.Windows {
+			w.Route.Search["workspace"] = encodeFixture(t, "ws-a")
+			w.InstanceKey = nil
+			s.Windows[id] = w
+		}
+		s.Windows["first"].Route.Search["workspace"] = encodeFixture(t, "ws-b")
+		s.Windows["journal"].Route.Search["tabId"] = encodeFixture(t, "brw_a")
+		page := s.Windows["page"]
+		page.InstanceKey = new("brw_a")
+		page.NavStack = []RouteIntent{s.Windows["active"].Route, s.Windows["journal"].Route}
+		s.Windows["page"] = page
+		s.ClosedEntries = retainedReferenceSnapshot().ClosedEntries
+		closed := &s.ClosedEntries[0].Windows[0]
+		closed.App, closed.Route = BrowserAppID, cloneRouteIntent(s.Windows["journal"].Route)
+		closed.Route.Search["computer"] = encodeFixture(t, "mac")
+		closed.NavStack = []RouteIntent{s.Windows["first"].Route, page.Route}
+		s.History = History{
+			Undo: []HistoryEntry{{Before: snapshotState(s), After: snapshotState(s)}},
+			Redo: []HistoryEntry{{Before: snapshotState(s), After: snapshotState(s)}},
+		}
+		db := openBrowserLayoutStore(t, filepath.Join(t.TempDir(), "state.db"))
+		raw := putBrowserLayout(t, db, s)
+		lookup := browserLookupFunc(func(ws, _, tab, _ string) (BrowserHome, bool) {
+			if ws != "ws-a" || tab != "brw_a" {
+				t.Fatalf("unexpected lookup for %q in %q", tab, ws)
+			}
+			return BrowserHome{Restorable: true}, true
+		})
+		removed, err := MigrateBrowserLayout(t.Context(), db, "profile", s.WorkspaceID, lookup)
+		if err != nil || removed != 1 {
+			t.Fatalf("migration removed %d windows: %v", removed, err)
+		}
+		got := readBrowserLayout(t, db, s.WorkspaceID)
+		if _, exists := got.Windows["first"]; exists || got.Desktops[0].ActiveTabID != s.Windows["active"].TabID {
+			t.Fatal("the active Start window must survive the collapse")
+		}
+		start := testRoute("/browser")
+		journal := testRoute("/browser/journal")
+		journal.Search["tabId"] = encodeFixture(t, "brw_a")
+		remote := cloneRouteIntent(journal)
+		remote.Search["computer"] = encodeFixture(t, "mac")
+		requireView := func(w Window, key string, route RouteIntent, stack ...RouteIntent) {
+			t.Helper()
+			if valueOrZero(w.InstanceKey) != key || !routeIntentsEqual(w.Route, route) ||
+				!slices.EqualFunc(w.NavStack, stack, routeIntentsEqual) {
+				t.Fatalf("unexpected view for %q: %+v", key, w)
+			}
+		}
+		for i, state := range []State{
+			snapshotState(got), got.History.Undo[0].Before, got.History.Undo[0].After,
+			got.History.Redo[0].Before, got.History.Redo[0].After,
+		} {
+			if i == 0 {
+				requireView(state.Windows["active"], "global", start, start)
+			} else {
+				requireView(state.Windows["first"], "global", start)
+				requireView(state.Windows["active"], "global", start)
+			}
+			requireView(state.Windows["journal"], "global:journal", journal)
+			requireView(state.Windows["page"], "ws-a", page.Route, start, journal)
+			requireView(state.ClosedEntries[0].Windows[0], "mac:global:journal", remote, start, page.Route)
+		}
+		saved := browserLayoutEntry(t, db, s.WorkspaceID, statekeys.Snapshot("profile"))
+		if n, err := MigrateBrowserLayout(t.Context(), db, "profile", s.WorkspaceID, nil); err != nil || n != 0 {
+			t.Fatalf("second migration: %d, %v", n, err)
+		}
+		again := browserLayoutEntry(t, db, s.WorkspaceID, statekeys.Snapshot("profile"))
+		backup := browserLayoutEntry(t, db, s.WorkspaceID, statekeys.BrowserLayoutBackup("profile"))
+		if again.Rev != saved.Rev || !bytes.Equal(again.Value, saved.Value) || !bytes.Equal(backup.Value, raw) {
+			t.Fatal("second migration changed the layout or the original backup")
+		}
+	})
+
+	t.Run("Should keep Start and Journal workspace bindings on a project desktop", func(t *testing.T) {
+		t.Parallel()
+		s := DefaultSnapshot("ws-a")
+		addBrowserView(t, &s, 0, "ws-a", "/browser")
+		addBrowserView(t, &s, 0, "ws-a:journal", "/browser/journal")
+		for _, w := range s.Windows {
+			w.Route.Search["workspace"] = encodeFixture(t, "ws-a")
+		}
+		db := openBrowserLayoutStore(t, filepath.Join(t.TempDir(), "state.db"))
+		raw := putBrowserLayout(t, db, s)
+		lookup := browserLookupFunc(func(ws, _, _, _ string) (BrowserHome, bool) {
+			return BrowserHome{}, ws == "ws-a"
+		})
+		if _, err := MigrateBrowserLayout(t.Context(), db, "profile", s.WorkspaceID, lookup); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(browserLayoutEntry(t, db, s.WorkspaceID, statekeys.Snapshot("profile")).Value, raw) {
+			t.Fatal("migration changed a project desktop")
+		}
+	})
+
 	t.Run("Should preserve pinned and split views and merge only plain views on each desktop", func(t *testing.T) {
 		t.Parallel()
 		s := retainedReferenceSnapshot()
@@ -685,7 +787,8 @@ func TestBrowserLayoutIdentity(t *testing.T) {
 		{"global", "/browser/brw_1", "@user", "", "ses_1", "@user:session:ses_1"},
 		{"ws_a", "/browser/brw_1", "", "c1", "ses_1", "c1:ws_a:session:ses_1"},
 		{"global", "/browser", "", "c1", "", "c1:global"},
-		{"global", "/browser", " ws_a ", "local", "", "ws_a"},
+		{"global", "/browser", " ws_a ", "local", "", "global"},
+		{"global", "/browser/brw_1", " ws_a ", "local", "", "ws_a"},
 	} {
 		t.Run("Should bind "+string(tc.partition)+tc.path+" to "+tc.key, func(t *testing.T) {
 			t.Parallel()
