@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,8 +38,9 @@ func TestCommandTransaction(t *testing.T) {
 		{kind: "subagent", navigate: true},
 		{kind: "web", activate: new(false)},
 		{kind: "cmd_palette", focus: true},
+		{focus: true},
 	} {
-		t.Run("Should respect the session page focus policy for "+tc.kind, func(t *testing.T) {
+		t.Run("Should respect the session page focus policy for actor "+strconv.Quote(tc.kind), func(t *testing.T) {
 			t.Parallel()
 			const ws = GlobalDesktopWorkspaceID
 			repo := browserLinkTestRepository{
