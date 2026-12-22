@@ -30,6 +30,7 @@ import type { BrowserPageStream } from "../../hooks/use-browser-passive-actions"
 import { browserClientId } from "../../lib/browser-client-id";
 import type { BrowserWireEvent } from "../../lib/browser-wire-client";
 import { browserDownloadsStore } from "../../stores/browser-downloads-store";
+import { browserTabViewStore } from "../../stores/browser-tab-view-store";
 import { BrowserInfobar } from "../browser-infobar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browserDesktopBridge, type BrowserDesktopBridge } from "../../lib/browser-desktop";
@@ -42,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   shownPage.stream = undefined;
   browserDownloadsStore.trigger.scopeEvicted();
+  browserTabViewStore.trigger.scopeEvicted();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
