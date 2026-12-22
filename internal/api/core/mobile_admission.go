@@ -26,6 +26,13 @@ func mobileImageUpload(name string, data []byte) bool {
 	return err == nil && kind == attachmentspkg.KindImage && slices.Contains(mobileImageMIMETypes, mime)
 }
 
+// workspaceRegistrationOnly reports whether a workspace read answers without its related collections.
+// A phone always gets the registration, because agent and provider definitions are settings data.
+func workspaceRegistrationOnly(c *gin.Context) (bool, error) {
+	requested, err := parseBoolQuery(c, "registration_only")
+	return requested || MobileRequest(c.Request.Context()), err
+}
+
 // admitMobileUpload refuses a phone upload that is not an image before anything is stored.
 func admitMobileUpload(c *gin.Context, name string, data []byte) bool {
 	if !MobileRequest(c.Request.Context()) || mobileImageUpload(name, data) {

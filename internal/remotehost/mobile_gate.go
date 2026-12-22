@@ -43,10 +43,10 @@ type MobileOperation struct {
 	Fields []string
 	// Nested is the allowlist of each object field. Such a field accepts one JSON object.
 	Nested map[string][]string
-	// Managed marks an operation of Decision D9. It refuses every query parameter outside Query
-	// and every session outside the default profile.
+	// Managed marks an operation of Decision D9. It refuses every session outside the default profile.
 	Managed bool
-	Query   []string
+	// Query is the query allowlist of a mutating or managed operation. Other reads do not check it.
+	Query []string
 	// Upload marks a multipart route. The handler accepts one "file" part and checks its bytes.
 	Upload bool
 }
@@ -192,7 +192,7 @@ func AdmitMobile(p Principal, method, route string, query url.Values, body []byt
 	if !ok {
 		return ErrOperationNotAllowedForDeviceKind
 	}
-	if op.Managed {
+	if op.Managed || op.Method != http.MethodGet {
 		if err := admitMobileNames(slices.Collect(maps.Keys(query)), op.Query, ""); err != nil {
 			return err
 		}

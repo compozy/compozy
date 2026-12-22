@@ -1,3 +1,13 @@
+## Phone request limits — 2026-12-22
+
+- **Public surfaces.** A phone request that changes data accepts no query parameter, except those that its operation lists.
+  `GET /api/workspaces/{workspace_id}` answers a phone with the workspace registration only. The payload keeps its shape, and the other fields stay absent.
+  Desktops, browsers, CLI, UDS and SSH clients do not change.
+- **Released apps (SD-013).** No released app build sends these query parameters or reads the workspace detail.
+- **User state, native tools, hooks, extensions, config, skill, Web and docs.** No change.
+- **Isolation.** A phone starts sessions in the default profile only.
+- **QA.** No visible behavior changes. The gate and handler suites own the checks.
+
 ## CompozyOS mobile app (PR #2470) — 2026-12-22
 
 - **Release order.** Deploy the production cloud first, then release the computer, then build the app. The push payload changed.
