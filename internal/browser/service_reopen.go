@@ -236,3 +236,53 @@ func (c closedCatalog) selectTab(a Actor, id string, home *string) (workspacedb.
 	}
 	return workspacedb.BrowserTab{}, missingTab()
 }
+
+func (m *Manager) listClosed(ctx context.Context, a Actor, r ListRequest) (TabPage, error) {
+	page := TabPage{Tabs: []TabSnapshot{}, Catalog: m.catalogCursor()}
+	if m.cfg.Database == nil {
+		return page, nil
+	}
+	db, _, err := m.storage(ctx, a)
+	if err != nil {
+		return TabPage{}, err
+	}
+	c, err := m.closedCatalog(ctx, a, db)
+	if err != nil {
+		return TabPage{}, err
+	}
+	slices.SortFunc(c.rows, func(x, y workspacedb.BrowserTab) int { return cmp.Compare(x.ID, y.ID) })
+	for _, row := range c.rows {
+		if c.eligibility(a, row) != nil {
+			continue
+		}
+		origin := originOf(row)
+		key := groupID{row.HomeSessionID.String, rowCreator(row)}
+		group := c.groups[key]
+		group.Key = key.key
+		view := TabSnapshot{HomeSessionID: key.home, Origin: &origin, Group: group, State: "closed"}
+		if !matchesTab(a, r, view) {
+			continue
+		}
+		page.Total++
+		if row.ID <= r.Cursor {
+			continue
+		}
+		if len(page.Tabs) >= r.Limit {
+			page.NextCursor = page.Tabs[len(page.Tabs)-1].TabID
+			continue
+		}
+		row.Group = storedGroup(key.home, group)
+		d, err := dormantFromRow(a, row)
+		if err != nil {
+			return TabPage{}, err
+		}
+		v := d.snapshot(row.ID, m.isLocalOperator(ctx, a))
+		v.State, v.ClosedAt = "closed", time.UnixMilli(row.ClosedAt.Int64)
+		v.WorkspaceID, v.Viewer = a.WorkspaceID, &TabViewer{}
+		page.Tabs = append(page.Tabs, v)
+	}
+	if err = m.labelTabs(ctx, actorScope(a), page.Tabs); err != nil {
+		return TabPage{}, err
+	}
+	return page, nil
+}

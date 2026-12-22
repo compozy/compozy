@@ -44,7 +44,7 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 		r.SessionID = &home.ID
 	}
 	if r.Closed {
-		return TabPage{}, pendingOperation()
+		return m.listClosed(ctx, a, r)
 	}
 	if err := m.lockIndexed(ctx, a); err != nil {
 		return TabPage{}, err

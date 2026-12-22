@@ -215,6 +215,109 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Unexpected popup = %+v", list)
 		}
 	})
+	t.Run("Should preserve the operator close in the agent error, monitor and sign-in", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		tab, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		_, err = m.SetControl(ctx, agent, tab.TabID, ControlTake)
+		requireOK(t, err)
+		events, cancel, err := m.SubscribeBrowser(ctx, monitor.Spec{
+			ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID, SessionID: agent.ID,
+			BrowserTabID: tab.TabID, Until: monitor.UntilURLMatch,
+		})
+		requireOK(t, err)
+		defer cancel()
+		<-events
+		login, err := m.RequestLogin(ctx, agent, tab.TabID, LoginRequest{Reason: "Sign in"})
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, operator, tab.TabID))
+		requireOK(t, m.Close(ctx, operator, tab.TabID))
+		event := <-events
+		if event.Condition != monitor.ReasonBrowserClosed || event.CloseReason != string(CloseByUser) {
+			t.Fatalf("Close event = %+v", event)
+		}
+		_, err = m.Execute(ctx, agent, opGet, tab.TabID, nil)
+		requireCloseReason(t, err, CloseByUser)
+		db, _, err := m.storage(ctx, agent)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, agent.ProfileID, tab.TabID)
+		requireOK(t, err)
+		receipt, err := db.GetBrowserLoginRequest(ctx, agent.ProfileID, login.ID)
+		requireOK(t, err)
+		if !row.Closed || row.CloseReason != string(CloseByUser) || receipt.Status != "tab_closed" ||
+			receipt.CloseReason != row.CloseReason {
+			t.Fatalf("Close reason = %q, sign-in = %q, %q", row.CloseReason, receipt.Status, receipt.CloseReason)
+		}
+		_, err = m.Reopen(ctx, agent, tab.TabID, ReopenRequest{})
+		requireCode(t, err, ErrorCodeTabNotReopenable)
+	})
+	t.Run("Should reopen the latest persistent tab in its group and close it while dormant", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		tab, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, agent, tab.TabID))
+		private, err := m.Open(ctx, agent, OpenRequest{Ephemeral: true})
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, operator, private.TabID))
+		_, err = m.Reopen(ctx, operator, private.TabID, ReopenRequest{})
+		requireCode(t, err, ErrorCodeTabNotReopenable)
+		page, err := m.List(ctx, agent, ListRequest{Mine: true, Closed: true})
+		requireOK(t, err)
+		if page.Total != 1 || len(page.Tabs) != 1 || page.Tabs[0].TabID != tab.TabID || page.Tabs[0].ClosedAt.IsZero() {
+			t.Fatalf("Closed list = %+v", page)
+		}
+		next, err := m.Reopen(ctx, operator, "", ReopenRequest{SessionID: &tab.HomeSessionID})
+		requireOK(t, err)
+		if next.State != "dormant" || next.Group.Color == 0 || next.Group != tab.Group ||
+			next.Position != tab.Position {
+			t.Fatalf("Reopened placement = %+v, original = %+v", next, tab)
+		}
+		if next.TabID != tab.TabID || next.URL != tab.URL || next.Zoom != tab.Zoom || next.Viewport != tab.Viewport {
+			t.Fatalf("Reopened tab = %+v, original = %+v", next, tab)
+		}
+		requireOK(t, m.Close(ctx, agent, tab.TabID))
+		next, err = m.Reopen(ctx, agent, tab.TabID, ReopenRequest{})
+		requireOK(t, err)
+		if next.Life != tab.Life+4 {
+			t.Fatalf("Tab life after two closes and reopens = %d", next.Life)
+		}
+	})
+	t.Run("Should exclude an ineligible tab before it can return to the list", func(t *testing.T) {
+		t.Parallel()
+		agent := Actor{Kind: ActorAgent, ID: "creator"}
+		c := closedCatalog{
+			cutoff: time.Now().Add(-reopenWindow).UnixMilli(),
+			limit:  map[string]bool{"old": true},
+			profiles: map[string]int64{
+				"default": 0,
+				"cleared": 2,
+			},
+			homes: map[string]SessionFact{"archived": {Archived: true}},
+		}
+		base := workspacedb.BrowserTab{ID: "recent", BrowserProfile: "default", CreatedAt: 1,
+			CreatorKind: string(agent.Kind), CreatorID: agent.ID, CloseReason: string(CloseByAgent), Closed: true}
+		base.ClosedAt.Valid, base.ClosedAt.Int64 = true, time.Now().UnixMilli()
+		requireOK(t, c.eligibility(agent, base))
+		for _, change := range []func(*workspacedb.BrowserTab){
+			func(r *workspacedb.BrowserTab) { r.BrowserProfile = "cleared" },
+			func(r *workspacedb.BrowserTab) { r.BrowserProfile = "deleted" },
+			func(r *workspacedb.BrowserTab) { r.HomeSessionID.String, r.HomeSessionID.Valid = "archived", true },
+			func(r *workspacedb.BrowserTab) { r.HomeSessionID.String, r.HomeSessionID.Valid = "deleted", true },
+			func(r *workspacedb.BrowserTab) { r.ClosedAt.Int64 = time.Now().Add(-8 * 24 * time.Hour).UnixMilli() },
+			func(r *workspacedb.BrowserTab) { r.ID = "old" },
+		} {
+			row := base
+			change(&row)
+			requireCode(t, c.eligibility(actor, row), ErrorCodeTabNotReopenable)
+		}
+		base.CloseReason = ""
+		requireOK(t, c.eligibility(actor, base))
+		requireCode(t, c.eligibility(agent, base), ErrorCodeTabNotReopenable)
+	})
 	t.Run("Should keep a popup when its opener cannot close and identify a later page close", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
