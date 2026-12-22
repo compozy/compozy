@@ -56,6 +56,7 @@ type BrowserTabPage struct {
 }
 
 type BrowserTabSnapshot struct {
+	AttachCause         string        `json:"attach_cause,omitempty"`
 	HomeSessionID       string        `json:"home_session_id"`
 	Group               TabGroup      `json:"group"`
 	Position            int64         `json:"position"`

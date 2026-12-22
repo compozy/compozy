@@ -270,6 +270,8 @@
     "Start the stream without frames until the viewer resumes it": "Inicie a transmissão sem enviar quadros até que o visualizador a retome",
     "WebSocket upgrade": "Atualização para WebSocket",
     "Browser operation failed": "Falha na operação do navegador",
+    "For an operator in the desktop app, save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field.": "Para um operador no app de desktop, salve a aba como inativa até que ele a selecione. Outros runtimes e chamadores ignoram este campo.",
+    "Only a new desktop tab that the operator opens reports open while the guest attaches.": "Somente uma nova aba que o operador abre no app de desktop informa open durante a conexão da página.",
     "ID of the source tab. It must be open in the same Browser.": "ID da aba de origem. Ela deve estar aberta no mesmo Browser.",
     "Both browser runtimes report the same network codes. Other failures use load_failed.": "Os dois runtimes do navegador informam os mesmos códigos de rede. Outras falhas usam load_failed.",
     "Workspace for server discovery": "Workspace para descoberta de servidores",

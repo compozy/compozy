@@ -93,6 +93,7 @@ type Viewport struct {
 	Height   int    `json:"height"`
 }
 type OpenRequest struct {
+	Background  bool    `json:"background,omitempty"`
 	SessionID   *string `json:"session_id,omitempty"`
 	OpenerTabID *string `json:"opener_tab_id,omitempty"`
 	// Only restoration supplies previous display settings.
@@ -162,6 +163,7 @@ type TabLoadError struct {
 	RetryURL string `json:"retry_url,omitempty"`
 }
 type TabSnapshot struct {
+	AttachCause         string        `json:"attach_cause,omitempty"`
 	HomeSessionID       string        `json:"home_session_id"`
 	Group               TabGroup      `json:"group"`
 	Position            int64         `json:"position"`
