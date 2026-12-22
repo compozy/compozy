@@ -1848,6 +1848,7 @@ func TestBrowserService(t *testing.T) {
 			}
 			input := func(method, event string) {
 				t.Helper()
+				requireOK(t, tab.control.takeInput(ctx, actor, nil))
 				epoch := tab.control.Observe().Epoch
 				params := map[string]any{fieldType: event}
 				if tab.pauseStreamInput(epoch, method, params) {
