@@ -24,6 +24,7 @@ Incognito tabs and tabs from cleared or deleted browser profiles cannot return.
 Restore an archived session before you try to reopen its tabs.
 
 A double click or a triple click now selects text in a streamed page.
+A window that a streamed page opens, such as a sign-in window, now stays open when control of the tab changes during its start.
 
 ## Migration notes
 
