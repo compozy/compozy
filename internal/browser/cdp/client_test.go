@@ -146,6 +146,20 @@ func TestPipe(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should keep the failed command and code without Chromium page data", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		done := async(func() error { return c.Call(ctx, "child", 0, "Page.enable", nil, nil) })
+		m := p.next(t, "Page.enable")
+		p.send(t, fmt.Sprintf(
+			`{"id":%d,"sessionId":"child","error":{"code":-1,"message":"https://example.org/private"}}`, m.ID))
+		err, ok := errors.AsType[*CommandError](<-done)
+		if !ok || err.Error() != "CDP Page.enable failed with code -1" {
+			t.Fatal("The command error lost the method or code, or exposed page data.")
+		}
+	})
 	t.Run("Should reject large requests and disconnect on oversized events", func(t *testing.T) {
 		t.Parallel()
 		c, p := newPeer(t, 16)

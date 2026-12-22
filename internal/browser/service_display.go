@@ -204,8 +204,13 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 		return err
 	}
 	defer state.unlockUpdate()
+	return t.resizeMediaLocked(ctx, epoch, box)
+}
+
+func (t *liveTab) resizeMediaLocked(ctx context.Context, epoch uint64, box Viewport) error {
+	state := &t.media.viewport
 	info := t.snapshot()
-	v = box
+	v := box
 	scale := 1.0
 	if info.Runtime != RuntimeDesktop {
 		v = zoomViewport(box, info.Zoom)

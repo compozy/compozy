@@ -1232,14 +1232,8 @@ func tracePopupClose(t *testing.T, ctx context.Context) context.Context {
 		switch {
 		case start:
 			status = "start"
-		case errors.Is(err, context.DeadlineExceeded):
-			status = "end deadline exceeded"
-		case errors.Is(err, context.Canceled):
-			status = "end canceled"
-		case errors.Is(err, os.ErrClosed):
-			status = "end closed"
 		case err != nil:
-			status = fmt.Sprintf("end error %T", err)
+			status = "end error " + pageFailure(err)
 		}
 		commands = append(commands, fmt.Sprintf("%s %s %s %s", time.Since(started), sid, method, status))
 	})

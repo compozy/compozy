@@ -19,6 +19,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/compozy/compozy/internal/browser/cdp"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/monitor"
@@ -217,6 +218,74 @@ func browserHomes(a Actor) *browserHomeFixture {
 		facts: map[string]SessionFact{
 			"root": {ID: "root", Name: "Main"}, "next": {ID: "next", Name: "Next"}, a.ID: {ID: a.ID, Name: "Reviewer"},
 		},
+	}
+}
+
+func testPopupTakeover(t *testing.T, takeChild bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), popupTimeout)
+	defer cancel()
+	m, agent, operator, _ := loginService(t)
+	view, err := m.Open(ctx, agent, OpenRequest{Runtime: RuntimeHeadless, colorScheme: "light"})
+	requireOK(t, err)
+	opener, err := m.lookup(ctx, operator, view.TabID)
+	requireOK(t, err)
+	page := opener.driver.(*servicePage)
+	page.resetMethods()
+	requireOK(t, opener.guard(ctx, "child", targetPage))
+	p := &popupPage{opener: opener, sid: "child", target: "popup", waiting: true, subs: make(map[chan CDPEvent]string)}
+	var epochs []uint64
+	var theme string
+	p.PageDriver = mockPage{PageDriver: page, call: func(
+		work context.Context, sid string, epoch uint64, method string, params, result any,
+	) error {
+		switch method {
+		case "Emulation.setDeviceMetricsOverride":
+			epochs = append(epochs, epoch)
+			if !takeChild && len(epochs) == 1 {
+				// Change the opener after popupPage.session mapped this command.
+				_, err := m.SetControl(work, operator, opener.id, ControlTake)
+				if err != nil {
+					return err
+				}
+			}
+			if epoch < opener.control.Observe().Epoch {
+				return cdp.ErrControlLost
+			}
+		case "Emulation.setEmulatedMedia":
+			features := params.(map[string]any)["features"].([]map[string]string)
+			theme = features[0][fieldValue]
+		}
+		return page.Call(work, sid, epoch, method, params, result)
+	}}
+	requireOK(t, opener.registerPopup(ctx, p))
+	child, err := m.lookup(ctx, operator, p.tab.id)
+	requireOK(t, err)
+	box, scheme := view.Viewport, view.ColorScheme
+	wantEpochs := []uint64{1, 2}
+	if takeChild {
+		state, err := m.SetControl(ctx, operator, child.id, ControlTake)
+		requireOK(t, err)
+		box, scheme = Viewport{Mode: viewportFreeform, Width: 930, Height: 640}, "dark"
+		requireOK(t, child.resize(ctx, state.Epoch, box))
+		requireOK(t, child.setAppearance(ctx, state.Epoch, scheme, nil))
+		wantEpochs = []uint64{1} // The child still shares the opener's first epoch.
+	}
+	requireOK(t, p.resume(ctx, false))
+	after, err := m.lookup(ctx, operator, child.id)
+	requireOK(t, err)
+	info := after.snapshot()
+	if after != child || info.Viewport != box || info.ColorScheme != scheme || theme != scheme ||
+		!slices.Equal(epochs, wantEpochs) {
+		t.Fatalf("Popup display = %v, theme = %q, resize epochs = %v", info.Viewport, theme, epochs)
+	}
+	methods := page.recordedMethods()
+	for _, method := range []string{"Fetch.enable", "Runtime.runIfWaitingForDebugger", "Runtime.addBinding",
+		"Page.addScriptToEvaluateOnNewDocument", "Page.setInterceptFileChooserDialog"} {
+		i := slices.Index(methods, method)
+		if i < 0 || slices.Contains(methods[i+1:], method) {
+			t.Fatalf("Expected one %s, got %v", method, methods)
+		}
 	}
 }
 
@@ -1333,6 +1402,17 @@ func TestBrowserService(t *testing.T) {
 				t.Fatalf("Copy requests = %d, want %d", len(messages), want)
 			}
 		}
+	})
+	t.Run("Should keep a ready popup when control changes before the first resize", func(t *testing.T) {
+		t.Parallel()
+		t.Run("Should keep the operator display after a child takeover", func(t *testing.T) {
+			t.Parallel()
+			testPopupTakeover(t, true)
+		})
+		t.Run("Should retry the mapped command after an opener takeover", func(t *testing.T) {
+			t.Parallel()
+			testPopupTakeover(t, false)
+		})
 	})
 	t.Run("Should close a rejected popup before it can run", func(t *testing.T) {
 		t.Parallel()

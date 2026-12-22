@@ -365,14 +365,23 @@ func (t *liveTab) startDependent(p *popupPage, resumed bool) {
 	t.workers.Go(func() {
 		boot, stop := context.WithTimeout(t.media.life, popupTimeout)
 		defer stop()
-		if err := p.resume(boot, resumed); err != nil {
+		if err := p.resume(boot, resumed); err != nil && t.media.life.Err() == nil && !p.stopped() {
+			slog.WarnContext(t.media.life, "Cannot start the browser popup.", fieldTabID, p.tab.id,
+				"opener_tab_id", t.id, "error", pageFailure(err))
 			p.tab.retirePopup(CloseCrashed)
 		}
 	})
 }
 
+func (p *popupPage) stopped() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.closed || p.tab.driverStopped()
+}
+
 func (p *popupPage) resume(ctx context.Context, resumed bool) error {
 	t := p.tab
+	generation := p.DriverGeneration()
 	if !resumed {
 		if err := p.runIfWaiting(ctx); err != nil {
 			return err
@@ -381,12 +390,50 @@ func (p *popupPage) resume(ctx context.Context, resumed bool) error {
 	if err := t.enablePage(ctx, ""); err != nil {
 		return err
 	}
-	view := t.snapshot()
-	if err := t.initializeDisplay(ctx, view.Viewport, view.ColorScheme); err != nil {
+	// The child is already visible. A transfer on either tab can fence a
+	// display command. Only repeat display work, never the release or binding.
+	if err := t.until(ctx, func() (bool, error) {
+		if p.stopped() {
+			return false, os.ErrClosed
+		}
+		err := p.initializeDisplay(ctx)
+		if err != nil && errors.Is(driverError(err), controlLost()) && p.DriverGeneration() == generation {
+			return false, nil
+		}
+		return true, err
+	}); err != nil {
 		return err
 	}
 	t.queueMetadata()
 	return nil
+}
+
+// A viewer can set the popup size and theme as soon as it becomes ready.
+// Read both under the writer lock and keep any metrics already published.
+func (p *popupPage) initializeDisplay(ctx context.Context) error {
+	t := p.tab
+	state := &t.media.viewport
+	if err := state.lockUpdate(ctx); err != nil {
+		return err
+	}
+	defer state.unlockUpdate()
+	view := t.snapshot()
+	if view.Control.Draining || p.opener.control.Observe().Draining {
+		return controlLost()
+	}
+	if state.current == (Viewport{}) {
+		box, err := normalizeViewport(view.Viewport)
+		if err != nil {
+			return err
+		}
+		if err := t.resizeMediaLocked(ctx, view.Control.Epoch, box); err != nil {
+			return err
+		}
+	}
+	if view.ColorScheme == systemColorScheme {
+		return nil
+	}
+	return t.applyTheme(ctx, view.Control.Epoch, view.ColorScheme)
 }
 
 func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {

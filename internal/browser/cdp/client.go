@@ -52,6 +52,16 @@ type request struct {
 	releaseObserved bool
 }
 
+// CommandError excludes Chromium's message because it may contain page data.
+type CommandError struct {
+	method string
+	code   int
+}
+
+func (e *CommandError) Error() string {
+	return fmt.Sprintf("CDP %s failed with code %d", e.method, e.code)
+}
+
 type response struct {
 	result json.RawMessage
 	err    error
@@ -200,7 +210,7 @@ func (c *Client) receive(m message) error {
 	delete(c.pending, m.ID)
 	res := response{result: m.Result}
 	if m.Error != nil {
-		res.err = fmt.Errorf("CDP %s failed with code %d", r.method, m.Error.Code)
+		res.err = &CommandError{method: r.method, code: m.Error.Code}
 	}
 	if r.mutation {
 		r.scope.complete(r, &res)
