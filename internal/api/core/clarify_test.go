@@ -246,6 +246,7 @@ func TestClarifyCoreHandlersAuthorizeLiveSessionScope(t *testing.T) {
 					t.Fatalf("%s %s status = %d, want %d; body=%s",
 						request.method, request.path, response.Code, http.StatusNotFound, response.Body.String())
 				}
+				assertClarifyErrorContains(t, response, errWorkspaceScopedResourceNotFound.Error())
 			}
 			if broker.pendingCalls != 0 || broker.requestID != "" {
 				t.Fatalf("broker consulted across scopes: pending=%d answer=%q", broker.pendingCalls, broker.requestID)

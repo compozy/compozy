@@ -84,6 +84,7 @@ interface RenderDockOptions {
   clarificationError?: Error;
   enabled?: boolean;
   expiredInteractions?: ReadonlyMap<string, SessionInteractionRecord>;
+  workspaceId?: string;
 }
 
 function renderDock({
@@ -93,6 +94,7 @@ function renderDock({
   clarificationError,
   enabled = true,
   expiredInteractions,
+  workspaceId = WORKSPACE_ID,
 }: RenderDockOptions = {}) {
   if (clarificationError) {
     vi.mocked(fetchSessionClarifications).mockRejectedValue(clarificationError);
@@ -108,7 +110,7 @@ function renderDock({
       error={null}
       retry={vi.fn()}
     >
-      <SessionDecisionDock enabled={enabled} sessionId={SESSION_ID} workspaceId={WORKSPACE_ID} />
+      <SessionDecisionDock enabled={enabled} sessionId={SESSION_ID} workspaceId={workspaceId} />
     </SessionTranscriptThreadProvider>
   );
   return render(
@@ -117,7 +119,7 @@ function renderDock({
         <SessionRuntimeRenderProvider
           expiredInteractions={expiredInteractions}
           sessionId={SESSION_ID}
-          workspaceId={WORKSPACE_ID}
+          workspaceId={workspaceId}
         >
           {dock}
         </SessionRuntimeRenderProvider>
@@ -575,6 +577,16 @@ describe("SessionDecisionDock", () => {
     const status = await screen.findByTestId("session-decision-dock-error");
     expect(status).toHaveTextContent("Couldn’t load pending questions.");
     expect(within(status).getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("Should dock a User-scope session's pending question, whose workspace id is empty", async () => {
+    renderDock({ workspaceId: "", clarifications: [clarification()] });
+
+    expect(await screen.findByTestId("clarification-dock")).toBeInTheDocument();
+    expect(vi.mocked(fetchSessionClarifications).mock.calls[0]?.slice(0, 2)).toEqual([
+      "",
+      SESSION_ID,
+    ]);
   });
 
   it("Should prioritize a pending permission over pending clarifications", async () => {

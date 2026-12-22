@@ -216,7 +216,8 @@ export function sessionClarificationsOptions(
     queryKey: sessionKeys.forComputer(computerId).clarifications(workspace, id),
     queryFn: ({ signal }) => fetchSessionClarifications(workspace, id, signal, computerId),
     staleTime: 5_000,
-    enabled: !!workspace && !!id && enabled,
+    // A User session reports an empty workspace id; the adapter routes it through `@user`.
+    enabled: !!id && enabled,
   });
 }
 
@@ -276,7 +277,7 @@ export function sessionExpiredInteractionsOptions(
       return false;
     },
     staleTime: 5_000,
-    enabled: !!workspace && !!id && (options.enabled ?? true),
+    enabled: !!id && (options.enabled ?? true),
   });
 }
 
@@ -314,7 +315,7 @@ export function sessionResolvedInteractionsOptions(
     placeholderData: (previousData, previousQuery) =>
       previousQuery && queryKeyHasScope(previousQuery.queryKey, scope) ? previousData : undefined,
     staleTime: SESSION_LIVE_REFETCH_INTERVAL_MS,
-    enabled: !!workspace && !!id && (options.enabled ?? true),
+    enabled: !!id && (options.enabled ?? true),
   });
 }
 
