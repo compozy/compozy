@@ -1793,7 +1793,7 @@ O CompozyOS instala e atualiza o adaptador ACP de alguns provedores integrados. 
 compozy config set provider_adapters.auto_update false
 ```
 
-Uma versão do CompozyOS anterior a esta seção se recusa a carregar um `config.toml` que a contenha. Antes de voltar para uma versão anterior, exclua de `$COMPOZY_HOME/config.toml` toda a seção `[provider_adapters]`, inclusive o cabeçalho. Se você nunca alterou essa configuração, a seção não está no arquivo.
+Uma versão do CompozyOS anterior a esta seção se recusa a carregar um `config.toml` que a contenha. Para voltar a uma dessas versões, restaure um backup completo feito antes da atualização, porque a versão anterior também recusa o banco de dados atualizado. Se você mantiver o `config.toml` atual com esse backup, exclua antes toda a seção `[provider_adapters]`, inclusive o cabeçalho. Se você nunca alterou essa configuração, a seção não está no arquivo.
 
 ## `[provider_usage]`
 

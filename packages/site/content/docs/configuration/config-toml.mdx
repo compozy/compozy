@@ -2236,9 +2236,11 @@ A change applies live.
 compozy config set provider_adapters.auto_update false
 ```
 
-A CompozyOS release from before this section refuses to load a `config.toml` that contains it. Before
-a downgrade, delete the complete `[provider_adapters]` section, with its header, from
-`$COMPOZY_HOME/config.toml`. If you never changed this setting, the section is not in your file.
+A CompozyOS release from before this section refuses to load a `config.toml` that contains it. To go
+back to such a release, restore a complete backup from before the upgrade, because the older release
+also refuses the upgraded database. If you keep the current `config.toml` with that backup, first
+delete the complete `[provider_adapters]` section, with its header. If you never changed this
+setting, the section is not in your file.
 
 ## `[provider_usage]`
 
