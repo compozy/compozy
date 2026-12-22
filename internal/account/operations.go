@@ -112,7 +112,7 @@ func (s *Service) PatchDevice(ctx context.Context, id string, patch remoteproto.
 		// Cloud already committed the name, so a late cancellation must not skip the local copy.
 		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), renameCommitTimeout)
 		defer cancel()
-		if err := s.store.SaveInstallationAccount(save, next.AuthGeneration, next); err != nil {
+		if err := s.store.SaveInstallationAccount(save, next.AuthGeneration, &next); err != nil {
 			return err
 		}
 		s.installation = next

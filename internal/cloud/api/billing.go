@@ -76,7 +76,8 @@ func (r *controlRoutes) stripeWebhook(w http.ResponseWriter, req *http.Request) 
 
 func (r *controlRoutes) billingError(w http.ResponseWriter, req *http.Request, err error) {
 	if f, ok := errors.AsType[*billing.Failure](err); ok && f.Status != http.StatusServiceUnavailable {
-		WriteError(w, f.Status, f.Code, f.Message)
+		w.Header().Set(cacheControl, noStore)
+		WriteJSON(w, f.Status, ErrorResponse{Code: f.Code, Error: f.Message, Source: f.Source})
 		return
 	}
 	r.config.Logger.WarnContext(req.Context(), "Cloud billing request failed", "route", req.Pattern)

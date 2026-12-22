@@ -76,9 +76,10 @@ type AccountDeleteRequest struct {
 
 // AccountDeleteResponse is a daemon API value.
 type AccountDeleteResponse struct {
-	State                 string `json:"state"`
-	SubscriptionCancelled bool   `json:"subscription_cancelled"`
-	Refund                string `json:"refund"`
+	State                   string `json:"state"`
+	SubscriptionCancelled   bool   `json:"subscription_cancelled"`
+	Refund                  string `json:"refund"`
+	StoreSubscriptionActive string `json:"store_subscription_active,omitzero"`
 }
 
 // AccountDevice is a daemon API value.
@@ -89,6 +90,8 @@ type AccountDevice struct {
 	Admin      bool      `json:"admin"`
 	LastSeenAt time.Time `json:"last_seen_at"`
 	ThisDevice bool      `json:"this_device"`
+	Platform   string    `json:"platform,omitzero"`
+	Model      string    `json:"model,omitzero"`
 }
 
 // AccountDevicePatch is a daemon API value.
@@ -204,6 +207,7 @@ type AccountSubscription struct {
 	CurrentPeriodEnd    *time.Time `json:"current_period_end"`
 	CancelAtPeriodEnd   bool       `json:"cancel_at_period_end"`
 	RefundEligibleUntil *time.Time `json:"refund_eligible_until"`
+	Manage              string     `json:"manage,omitzero"`
 }
 
 // AccountToken is a daemon API value.
@@ -432,18 +436,4 @@ type AgentClockPayload struct {
 	Timezone  string `json:"timezone"`
 	UTCOffset string `json:"utc_offset"`
 	Now       string `json:"now"`
-}
-
-// AgentContextPayload is a daemon API value.
-type AgentContextPayload struct {
-	Soul                  AgentSoulSectionPayload          `json:"soul"`
-	Self                  AgentIdentityPayload             `json:"self"`
-	Workspace             AgentWorkspacePayload            `json:"workspace"`
-	Session               AgentSessionPayload              `json:"session"`
-	LoopExecution         AgentLoopExecutionContextPayload `json:"loop_execution"`
-	ActiveExecutionLeases []ExecutionLeaseSummaryPayload   `json:"active_execution_leases,omitempty"`
-	Capabilities          AgentCapabilitySectionPayload    `json:"capabilities"`
-	Limits                AgentLimitsPayload               `json:"limits"`
-	Provenance            AgentContextProvenancePayload    `json:"provenance"`
-	Clock                 *AgentClockPayload               `json:"clock,omitempty"`
 }

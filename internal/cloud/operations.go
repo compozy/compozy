@@ -99,6 +99,13 @@ func (a *App) operationalSamples(ctx context.Context, now time.Time) ([]observe.
 		return nil, err
 	}
 	gauges = append(gauges, observe.Sample{Name: "cloud_control_links", Value: float64(a.Control.ComputersConnected())})
+	if a.Push != nil {
+		depth, err := a.Push.Depth(ctx)
+		if err != nil {
+			return nil, err
+		}
+		gauges = append(gauges, depth)
+	}
 	return append(a.Metrics.Samples(), gauges...), nil
 }
 

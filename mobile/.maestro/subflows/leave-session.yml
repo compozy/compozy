@@ -1,0 +1,19 @@
+# Goes back from a session to the tabs.
+appId: ${MAESTRO_APP_ID}
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 1%, 50%
+          end: 90%, 50%
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+      - back
+- extendedWaitUntil:
+    visible: "Settings"
+    timeout: 10000

@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/mobilepush"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/retention"
 
@@ -21,6 +22,8 @@ type daemonRuntimeWorkers struct {
 	signInRecovery        *ownedWorkerGroup
 	cloud                 *cloudclient.Client
 	remote                *remotehost.Host
+	push                  *mobilepush.Emitter
+	pushWorker            *ownedWorkerGroup
 	computers             *computers.Registry
 	proactiveChecks       *heartbeat.CheckService
 	loopMaintenance       *retention.PeriodicWorker
@@ -55,6 +58,8 @@ func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
 	if w.computers != nil {
 		w.computers.Close()
 	}
+	appendWrappedError(errs, "daemon: stop phone notifications",
+		stopOwnedWorker(ctx, mobilePushWorkerLabel, w.pushWorker))
 	if w.remote != nil {
 		w.remote.Close()
 	}

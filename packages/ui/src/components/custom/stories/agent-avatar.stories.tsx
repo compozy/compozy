@@ -1,10 +1,7 @@
+import type { AgentAvatarAppearance, AgentAvatarState } from "@compozy/client-core/identity";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import {
-  AGENT_AVATAR_STATE_LABEL,
-  type AgentAvatarAppearance,
-  type AgentAvatarState,
-} from "../../../lib/agent-avatar";
+import { AGENT_AVATAR_STATE_LABEL } from "../../../lib/agent-avatar";
 import { AgentAvatar } from "../agent-avatar";
 
 const STATES = Object.keys(AGENT_AVATAR_STATE_LABEL) as AgentAvatarState[];

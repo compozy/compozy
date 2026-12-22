@@ -24,7 +24,7 @@ func (h *BaseHandlers) PatchAccountEmail(c *gin.Context) {
 	result, err := h.Account.SetMarketingConsent(
 		c.Request.Context(), *patch.MarketingOptIn, cmp.Or(patch.Source, "settings"),
 	)
-	h.accountResult(c, http.StatusOK, AccountStatus(result), err)
+	h.accountResult(c, http.StatusOK, AccountStatus(&result), err)
 }
 
 func (h *BaseHandlers) DeleteAccount(c *gin.Context) {

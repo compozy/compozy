@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// ClarifyItemAnswerRequest is a daemon API value.
+type ClarifyItemAnswerRequest struct {
+	ChoiceIndex   *int   `json:"choice_index,omitzero"`
+	ChoiceIndices []int  `json:"choice_indices,omitempty"`
+	Text          string `json:"text,omitempty"`
+}
+
+// ClientID is a daemon API value.
+type ClientID string
+
+// ClientKind is a daemon API value.
+type ClientKind string
+
+// CloseResult is a daemon API value.
+type CloseResult struct {
+	TabID  string `json:"tab_id"`
+	Closed bool   `json:"closed"`
+}
+
 // CloseSessionComponentLiveResponse is a daemon API value.
 type CloseSessionComponentLiveResponse struct {
 	Closed bool `json:"closed"`
@@ -427,17 +446,4 @@ type ComputerMoveRefusal struct {
 	SupersededBy    string                      `json:"superseded_by,omitempty"`
 	CanAddProject   bool                        `json:"can_add_project,omitzero"`
 	OriginURL       string                      `json:"origin_url,omitempty"`
-}
-
-// ComputerMoveReleaseInput is a daemon API value.
-type ComputerMoveReleaseInput struct {
-	WorktreeID    string `json:"worktree_id"`
-	PreviewDigest string `json:"preview_digest"`
-}
-
-// ComputerMoveRequestComputerPayload is a daemon API value.
-type ComputerMoveRequestComputerPayload struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
 }

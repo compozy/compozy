@@ -1,6 +1,6 @@
+import type { AgentEventPayload, RuntimeActivityPayload } from "@compozy/client-core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import type { AgentEventPayload, RuntimeActivityPayload } from "@/systems/session/types";
 import { PanelSurface } from "@/storybook/story-layout";
 
 import { RuntimeActivityNotice } from "../runtime-activity-notice";

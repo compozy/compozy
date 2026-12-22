@@ -181,6 +181,7 @@ type ErrorPayload struct {
 	Blockers        []WorkspaceArchiveBlocker `json:"blockers,omitempty"`
 	Error           string                    `json:"error"`
 	Code            string                    `json:"code,omitempty"`
+	Field           string                    `json:"field,omitempty"`
 	CurrentTurnID   string                    `json:"current_turn_id,omitempty"`
 	CurrentRevision string                    `json:"current_revision,omitempty"`
 	Details         map[string]string         `json:"details,omitempty"`

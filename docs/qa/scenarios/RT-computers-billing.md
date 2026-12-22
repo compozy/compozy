@@ -26,6 +26,9 @@ qa_status: pending
 13. Simulate a Cloud outage during upgrade. Verify the purchase page offers **Try again**.
     Confirm that upgrade, billing, and Account settings offer no **Status** link.
     Confirm that the billing footer still links to Terms, Privacy, and Refunds.
+14. Buy Pro in the phone app with `ET-mobile-purchase-and-guide`. On the desktop with the same account, confirm that the plan is Pro and that a request to `POST /v1/billing/checkout` returns `409 already_pro` with `source` set to the store. IT-012 and IT-026 cover a store purchase that overlaps an active Stripe subscription, because the app shows no paywall to a Pro account. Not walked.
+15. With the store subscription of step 14, open Settings Account on the desktop. Confirm that the plan names the App Store or Google Play and shows no **Manage billing**. Open **Delete account** and confirm that the dialog says the store subscription stays active and offers no refund. Run `compozy account delete` and confirm the same statement, then cancel. Repeat in pt-BR. Not walked.
+16. Tap **Subscribe** in the phone app and leave the store sheet open. On the cloud upgrade page of the same account, continue to checkout. Confirm that the page says a purchase in the app is in progress and offers **Try again**. Not walked.
 
 Use IT-111 for deletion and IT-060 through IT-066, IT-074, IT-082, IT-109, E2E-012, and E2E-013 as the integration evidence.
 

@@ -71,6 +71,67 @@ Para conexões `EventSource` ou WebSocket, chame `POST /remote/v1/stream-tickets
 
 `GET /remote/v1/browser/peers` lista os demais computadores da conta com rotas hospedadas ativas. Abra cada computador no endereço hospedado dele. A ponte `/c/` não está disponível nos navegadores conectados pela rota hospedada. Revogar o dispositivo do navegador encerra as sessões e os fluxos dele em todas as origens hospedadas. Se o plano do computador vencer enquanto a rota hospedada estiver mantida, `GET /remote/v1/browser/status` retorna `plan_required`. A interface básica do app continua disponível.
 
+### Acesso pelo celular
+
+O [app CompozyOS para celular](/docs/computers/phone-app) acessa este computador pela rota hospedada.
+Ative **Rota hospedada** em **Configurações → Computadores** ou execute
+`compozy remote cloud-route enable`. O celular abre dentro da rota hospedada uma conexão
+criptografada com este computador e confere o certificado do computador antes de enviar dados. Cada
+pedido leva uma prova da chave de hardware do celular.
+
+Um celular é um dispositivo do tipo `mobile`. Ele só tem `sessions:operate` e nunca é um dispositivo
+administrador. Este computador só aceita um celular no conjunto de operações móveis: listas e
+leituras de sessões, transcrições e fluxos, prompts, interrupção, novas sessões, anexos de imagem,
+respostas a pedidos de permissão e perguntas e gerenciamento de sessões. Qualquer outra rota remota
+retorna `403 operation_not_allowed_for_device_kind`, inclusive `POST /api/tools/{id}/invoke`. Um campo
+da solicitação fora da lista permitida retorna `403 field_not_allowed_for_device_kind` com o nome do
+campo. Por exemplo, um celular não pode definir `runtime` em um prompt nem uma pasta em uma nova
+sessão.
+
+Um celular só gerencia as sessões do perfil padrão:
+
+| Um celular pode                                                                    | Um celular não pode                                                 |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Renomear, fixar, arquivar e excluir uma sessão, fazer um fork e movê-la para Later | Fazer um fork da sessão em uma worktree                             |
+| Adicionar e remover os labels que o computador define                              | Criar, alterar ou excluir definições de labels                      |
+| Editar, usar como steer e remover uma mensagem na fila                             | Limpar a fila inteira                                               |
+| Selecionar o provider, o modelo, o esforço de raciocínio e a velocidade            | Enviar opções ACP ou ler o catálogo de modelos do computador        |
+| Ler os arquivos alterados de uma sessão, os patches deles e o uso da sessão        | Ler outros arquivos, revelar valores sensíveis ou escolher uma base |
+
+- `GET /api/mobile/runtime-options` lista os providers e modelos que um celular pode selecionar. A
+  resposta não tem credencial, caminho, valor de ambiente nem configuração de provider.
+- Quando um celular altera o runtime e mantém o provider, a sessão mantém as opções ACP que o novo
+  modelo aceita. Outro provider começa sem elas. Se a alteração remover uma opção que limita as
+  permissões da sessão, este computador retorna `403 runtime_change_widens_permissions` e não altera
+  nada. Faça essa alteração no computador.
+- Um celular só lê o patch de um arquivo da lista atual de alterações. Qualquer outro caminho retorna
+  `409 changes_stale`.
+
+- Um celular só envia imagens PNG, JPEG e WebP. Este computador detecta o tipo pelos bytes. Qualquer
+  outro arquivo retorna `403 attachment_type_not_allowed_for_device_kind` e nada é guardado. O
+  limite `session.attachments.max_file_bytes` se aplica.
+- Um celular inicia uma sessão com um projeto registrado e um agente de
+  `GET /api/mobile/session-options`. Com a query `workspace_id`, a lista tem os agentes desse
+  projeto e os agentes globais. Um agente de outro projeto retorna
+  `403 field_not_allowed_for_device_kind`. A sessão usa as configurações padrão do projeto e do
+  agente.
+- Uma resposta enviada pelo celular registra `resolved_by` como `device:<device_id>`. A primeira
+  resposta vale. Uma resposta posterior retorna `200` com `outcome: "already-resolved"`,
+  `resolved_by` e `resolved_at`.
+  `GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions/{request_id}` retorna o
+  status guardado de um pedido por 24 horas.
+
+O Compozy Cloud só emite concessões para celulares a um computador que executa uma versão do
+CompozyOS com suporte ao celular. Um computador mais antigo aparece como **Needs update** no
+celular, porque o cloud retorna `409 computer_update_required`. Atualize o computador. A próxima
+conexão aplica a mudança.
+
+Se este computador ficar mais de 5 minutos sem uma lista de acesso recente do Compozy Cloud, ele
+recusa novas conexões e pedidos de celulares com `503 access_unconfirmed` e fecha os fluxos abertos de
+celulares. A lista de acesso fica recente depois de um snapshot ou de um ping de controle bem-sucedido.
+Depois que o daemon reinicia, os celulares esperam o vínculo de controle ficar pronto. O celular
+mostra **Can't confirm access to \{computer\}** e tenta de novo.
+
 ## Entrada de webhooks
 
 Uma rota hospedada ativa fornece a URL pública de base para receber webhooks. Em um computador vinculado com acesso remoto ativo, você também pode usar seu próprio endpoint HTTPS. Defina `remote.ingress.public_url` e encaminhe as solicitações de webhook para a porta de escuta do túnel em loopback. A URL divulgada mantém o caminho atual do gatilho.
@@ -96,6 +157,142 @@ Um administrador da conta com chave de dispositivo já aprovada no destino pode 
 
 Um navegador que recebe `device_pending_approval` pode consultar periodicamente `GET /remote/v1/browser/approvals/{id}` com uma prova `DPoP` da chave solicitante. Após a aprovação, ele precisa de um novo código de autorização e de um novo verificador PKCE para a mesma chave.
 
+Cada dispositivo em `compozy remote devices list --json` e `GET /api/remote/devices` tem um `kind`
+(`desktop`, `cli`, `browser` ou `mobile`) vindo do snapshot de segurança. `platform` e `model` vêm da
+lista de dispositivos da conta, como `name`. Eles ficam vazios quando o computador não acessa o
+Compozy Cloud. Um celular aparece aqui depois da primeira conexão com este computador. Use
+`compozy account devices list` para ver todos os celulares da conta.
+
+```sh
+compozy remote devices list
+```
+
+```text
+DEVICE          ID                KIND     SCOPES    LAST SEEN
+Studio MacBook  dev_01JF8Z6X2N4Q  desktop  all       now
+iPhone 17 Pro   dev_01JFA3M9K7TR  mobile   sessions  2m ago
+```
+
+A tabela mostra `sessions` para a permissão `sessions:operate`. Um celular só pode ter essa permissão.
+Qualquer outra retorna `403 scope_not_allowed_for_device_kind`, e nada muda:
+
+```sh
+compozy remote devices scopes dev_01JFA3M9K7TR --set sessions:operate,terminal:operate
+```
+
+```text
+Error: Phones can hold only sessions:operate. (scope_not_allowed_for_device_kind)
+```
+
+Para bloquear um celular só neste computador, remova a permissão dele com
+`compozy remote devices scopes <device> --set ""`. O celular mostra **Phone access not allowed**. Para
+liberá-lo de novo, defina `sessions:operate`.
+
 Um dispositivo autenticado com `remote:admin` pode definir as permissões de um dispositivo neste computador com `PATCH /api/remote/devices/{id}`. Para revogar o dispositivo em toda a conta, use `DELETE /api/remote/devices/{id}`. Um computador vinculado pela configuração SSH pode processar essas solicitações com a prova do dispositivo do administrador solicitante.
 
 A revogação e a redução de permissões encerram os fluxos remotos afetados. Se perder contato com o Compozy Cloud, o computador pode respeitar uma concessão válida por até 15 minutos. Após reiniciar, ele aguarda uma concessão mais recente antes de aceitar conexões remotas.
+
+Um celular revogado perde as conexões com este computador em até 60 segundos enquanto o vínculo de
+controle está ativo. Com o vínculo fora do ar, este computador deixa de aceitar celulares em até
+5 minutos, sem a janela de 15 minutos da concessão. Revogar um celular também apaga o registro push
+dele.
+
+## Notificações push
+
+Este computador envia uma notificação aos celulares da conta quando um pedido de permissão ou uma
+pergunta do agente fica pendente e quando alguém responde. Um celular também pode receber uma
+notificação ao fim de um turno em uma sessão do perfil padrão. Os pedidos e as perguntas geram
+notificação em todos os perfis. O computador criptografa o texto para cada celular com uma chave push
+assinada pela chave do dispositivo do celular. O Compozy Cloud repassa a mensagem criptografada à
+Apple ou ao Google. Nenhum deles consegue ler o texto. Eles veem o tipo do evento, o nome do
+computador, o token push, o horário e os IDs do evento, da sessão, do projeto e do pedido. O celular
+mostra as próprias palavras no idioma do app.
+
+Os destinatários são os celulares que este computador aceita agora: não revogados, aprovados quando a
+aprovação é exigida, com `sessions:operate` e com a rota hospedada ativada. Um celular sem uma
+assinatura válida da chave push mostra o texto genérico "\{computer\} precisa de você". Com
+`preview = "none"`, todos os celulares mostram "CompozyOS: uma sessão precisa de você".
+[`[remote.push]`](/docs/configuration/config-toml#remotepush) desativa as notificações e define a
+prévia.
+
+### Status do push
+
+`compozy remote status`, `GET /api/remote` e `compozy__remote_status` informam um objeto `push`:
+
+```sh
+compozy remote status --json
+```
+
+```text
+"push": {
+  "enabled": true,
+  "preview": "full",
+  "recipients": 1,
+  "unattested": 0,
+  "backlog": 0,
+  "last_event_at": "2026-12-12T18:06:40Z",
+  "last_error": null
+}
+```
+
+| Campo           | Significado                                                                                  |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| `enabled`       | O valor de `remote.push.enabled`.                                                            |
+| `preview`       | O valor de `remote.push.preview`.                                                            |
+| `recipients`    | Os celulares que este computador notifica agora.                                             |
+| `unattested`    | Os celulares aceitos sem uma assinatura válida da chave push. Eles recebem o texto genérico. |
+| `backlog`       | Os eventos que este computador guarda para tentar de novo.                                   |
+| `last_event_at` | O horário do último evento de notificação.                                                   |
+| `last_error`    | `null` ou o `code`, a `message` e o `at` do último envio com falha.                          |
+
+Quando o Compozy Cloud não responde, `last_error.code` é `cloud_unreachable` e o computador tenta de
+novo por até 10 minutos. Depois que o daemon reinicia, o computador reenvia os eventos dos últimos
+10 minutos. O Compozy Cloud descarta os eventos repetidos.
+
+### Envie uma notificação de teste
+
+`compozy remote push test` envia uma notificação de teste a cada celular que recebe notificações.
+Adicione `--device <id>` para escolher um celular. O comando espera até 10 segundos pelo resultado do
+serviço push de cada celular:
+
+```sh
+compozy remote push test
+```
+
+```text
+iPhone 17 Pro (dev_01JFA3M9K7TR)  delivered to Apple
+Pixel 10 (dev_01JFB0Q1W8ZD)       dropped: notifications muted for this computer
+Galaxy S26 (dev_01JFB7N3V5PA)     rejected by Google: token no longer valid
+1 of 3 phones: the push service accepted the test notification.
+```
+
+O comando sai com `0` quando pelo menos um serviço push aceitou a notificação, e com `1` nos outros
+casos. "Delivered to Apple" significa que a Apple aceitou a mensagem. Isso não prova que o celular a
+mostrou. A mesma operação é `POST /api/remote/push/test` com um `device_id` opcional e a ferramenta
+nativa `compozy__remote_push_test`. Celulares não podem chamá-la.
+
+Com `--json`, cada resultado tem um `stage` e um `preview`:
+
+| `stage`             | Significado                                                                                                                                                                               |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `queued`            | O Compozy Cloud guarda a mensagem. Nenhum resultado do serviço push chegou em 10 segundos.                                                                                                |
+| `provider_accepted` | O APNs ou o FCM aceitou a mensagem.                                                                                                                                                       |
+| `provider_rejected` | O APNs ou o FCM recusou a mensagem. `provider_code` informa o motivo.                                                                                                                     |
+| `dropped`           | Este computador ou o Compozy Cloud não a enviou. `reason` é `not_eligible`, `device_revoked`, `not_registered`, `kind_disabled`, `computer_muted`, `not_same_account` ou `plan_required`. |
+
+`preview` é `encrypted`, ou `generic` com `preview_reason` `no_attestation` ou `preview_none`.
+
+| Erro                 | Status | Causa e ação                                                                                        |
+| -------------------- | ------ | --------------------------------------------------------------------------------------------------- |
+| `push_no_recipients` | `409`  | Nenhum celular recebe notificações deste computador. Entre em um celular e permita as notificações. |
+| `push_disabled`      | `409`  | As notificações push estão desativadas. Execute `compozy config set remote.push.enabled true`.      |
+| `push_route_off`     | `409`  | A rota hospedada está desativada. Execute `compozy remote cloud-route enable`.                      |
+| `access_unconfirmed` | `503`  | Este computador não confirmou o acesso de celulares no Compozy Cloud por 5 minutos. Tente de novo.  |
+| `device_not_found`   | `404`  | O `device_id` não é um celular que este computador conhece.                                         |
+| `cloud_unreachable`  | `502`  | Este computador não acessa o Compozy Cloud. Tente de novo.                                          |
+
+### Eventos de hook do push
+
+Hooks podem observar `remote.push.sent` e `remote.push.failed` neste computador. Os dois payloads têm
+`event_id`, `kind`, `session_id`, `device_count`, `state` e um `reason` opcional. Eles nunca contêm o
+texto da notificação. Consulte [Eventos de push remoto](/docs/hooks/event-catalog#remote-push-events).

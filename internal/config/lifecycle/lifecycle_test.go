@@ -189,6 +189,13 @@ func TestClassifyPath(t *testing.T) {
 			wantPattern:   "terminal.*",
 		},
 		{
+			name:          "Should classify phone notification settings as live",
+			path:          "remote.push.preview",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+			wantPattern:   "remote.push.*",
+		},
+		{
 			name:          "Should classify the client request budget as live",
 			path:          "client.request_timeout",
 			wantLifecycle: Live,

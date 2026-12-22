@@ -2,8 +2,8 @@
  * Pure data shapes shared by the v1 block catalog renderers.
  * Re-exported from `./catalog-types.ts`.
  */
-import type { PermissionRequest } from "@/systems/session/types";
 
+import type { PermissionRequest } from "@compozy/client-core";
 import type { PanelActionSpec, PanelTextSpan } from "../block-model";
 
 export type CatalogTone = "neutral" | "attn" | "destructive";

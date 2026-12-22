@@ -1,3 +1,4 @@
+import { isAgentEventPayload } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -25,7 +26,6 @@ import {
   sessionOpenUIMessage,
   type SessionOpenUIMessage,
 } from "@/systems/session/lib/session-openui";
-import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
 import type { SessionTurnOutcomes } from "@/systems/session/lib/session-turn-outcomes";
 import { isSessionErrorEvent } from "@/systems/session/lib/runtime-activity-notice";
 import { useSubagentRosterContext } from "@/systems/session/hooks/use-subagent-roster-context";

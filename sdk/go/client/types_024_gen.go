@@ -4,6 +4,38 @@ package client
 
 import "time"
 
+// RuntimeMCPImportRequest is a daemon API value.
+type RuntimeMCPImportRequest struct {
+	Scope       SettingsScopeKind `json:"scope,omitempty"`
+	WorkspaceID string            `json:"workspace_id,omitempty"`
+	Profile     string            `json:"profile,omitempty"`
+	Name        string            `json:"name,omitempty"`
+}
+
+// RuntimeMCPImportResponse is a daemon API value.
+type RuntimeMCPImportResponse struct {
+	MCPServer SettingsMCPServerItemPayload `json:"mcp_server"`
+	Source    Server                       `json:"source"`
+	Notes     []string                     `json:"notes"`
+	Partial   bool                         `json:"partial"`
+	Warnings  []string                     `json:"warnings,omitempty"`
+}
+
+// RuntimeMCPRow is a daemon API value.
+type RuntimeMCPRow struct {
+	Name      string `json:"name"`
+	Scope     string `json:"scope"`
+	Transport string `json:"transport"`
+	State     string `json:"state"`
+}
+
+// RuntimeMatch is a daemon API value.
+type RuntimeMatch struct {
+	ID         string `json:"id,omitempty"`
+	Type       string `json:"type,omitempty"`
+	Complexity string `json:"complexity,omitempty"`
+}
+
 // RuntimeMode is a daemon API value.
 type RuntimeMode struct {
 	Mode       string `json:"mode"`
@@ -279,11 +311,13 @@ type SessionAnnotationPayload struct {
 
 // SessionApprovalResponse is a daemon API value.
 type SessionApprovalResponse struct {
-	Outcome          string `json:"outcome"`
-	InteractionID    string `json:"interaction_id,omitempty"`
-	RequestID        string `json:"request_id"`
-	Decision         string `json:"decision"`
-	ResolvedDecision string `json:"resolved_decision,omitempty"`
+	Outcome          string     `json:"outcome"`
+	InteractionID    string     `json:"interaction_id,omitempty"`
+	RequestID        string     `json:"request_id"`
+	Decision         string     `json:"decision"`
+	ResolvedDecision string     `json:"resolved_decision,omitempty"`
+	ResolvedBy       string     `json:"resolved_by,omitempty"`
+	ResolvedAt       *time.Time `json:"resolved_at,omitempty"`
 }
 
 // SessionArchiveStoppedFailure is a daemon API value.
@@ -405,46 +439,4 @@ type SessionCatalogEventPayload struct {
 	WorkspaceID              string `json:"workspace_id"`
 	SessionID                string `json:"session_id"`
 	SideSessionID            string `json:"side_session_id,omitempty"`
-}
-
-// SessionCatalogFacetsPayload is a daemon API value.
-type SessionCatalogFacetsPayload struct {
-	InstancesNeedingAttention int                       `json:"instances_needing_attention"`
-	Board                     SessionBoardCountsPayload `json:"board"`
-	All                       int                       `json:"all"`
-	NeedsYou                  int                       `json:"needs_you"`
-	Working                   int                       `json:"working"`
-	Finished                  int                       `json:"finished"`
-	Idle                      int                       `json:"idle"`
-	TerminalApprovals         int                       `json:"terminal_approvals"`
-}
-
-// SessionCatalogFacetsResponse is a daemon API value.
-type SessionCatalogFacetsResponse struct {
-	LabelBuckets         []SessionLabelBucket            `json:"label_buckets,omitempty"`
-	LabelCatalogRevision string                          `json:"label_catalog_revision,omitempty"`
-	ByProfile            []SessionProfileFacetsPayload   `json:"by_profile"`
-	Facets               SessionCatalogFacetsPayload     `json:"facets"`
-	ByWorkspace          []SessionWorkspaceFacetsPayload `json:"by_workspace"`
-	Later                int                             `json:"later,omitempty"`
-}
-
-// SessionCatalogPagePayload is a daemon API value.
-type SessionCatalogPagePayload struct {
-	Unit       string `json:"unit,omitempty"`
-	NextCursor string `json:"next_cursor,omitempty"`
-	HasMore    bool   `json:"has_more"`
-	Total      *int   `json:"total,omitzero"`
-	Working    *int   `json:"working,omitzero"`
-	NeedsYou   *int   `json:"needs_you,omitzero"`
-	Limit      int    `json:"limit"`
-}
-
-// SessionCatalogResponse is a daemon API value.
-type SessionCatalogResponse struct {
-	LabelBuckets         []SessionLabelBucket      `json:"label_buckets,omitempty"`
-	LabelCatalogRevision string                    `json:"label_catalog_revision,omitempty"`
-	Sessions             []SessionPayload          `json:"sessions"`
-	Page                 SessionCatalogPagePayload `json:"page"`
-	Ancestors            []SessionPayload          `json:"ancestors,omitempty"`
 }

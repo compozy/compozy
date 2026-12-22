@@ -1,8 +1,8 @@
+import type { SessionCompactionItemData } from "@compozy/client-core";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import type { SessionCompactionItemData } from "../../types";
 import { SessionCompactionItem } from "../session-compaction-item";
 
 // Suite: Compaction timeline item (S18, UT-W10).

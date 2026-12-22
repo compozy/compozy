@@ -50,6 +50,8 @@ An explicit choice uses device storage under `compozy.locale`. The desktop bridg
 A newer local selection supersedes a delayed desktop response.
 A storage failure keeps the selection in memory.
 
+An app without a DOM calls `installLocaleDevice` before its first render. It gives its own storage, system languages and change event.
+
 Use `setLocalePreference` to change the device preference.
 Use `subscribeLocale` outside React when a view must respond to preference or system changes.
 Use `getLocale()` in device event handlers. Pass an explicit locale for server requests, site routes and native menus.
@@ -95,6 +97,7 @@ Use the CI results for the current head. Agents run no local checks.
 
 The lint lane compares changed source files with the first parent of the tested commit.
 It rejects new JSX text, accessible names, placeholders, notification text and static navigation labels.
+In React Native source, it also rejects literal text in `accessibilityLabel`, `accessibilityHint`, screen options and `Alert`.
 Routine PRs scan only changed sources. Full CI, main and changes to the guard also record every existing candidate.
 For a required literal identifier, place `/* i18n-keep: reason */` immediately before the expression. State the contract that requires it.
 Never exempt translatable copy.

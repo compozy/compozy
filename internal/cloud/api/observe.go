@@ -45,6 +45,8 @@ func (w *observedResponse) WriteHeader(status int) {
 	case "POST /v1/billing/stripe-webhook":
 		operation = "stripe_webhook"
 		w.router.metrics.Count("cloud_stripe_webhook_failures_total", nil)
+	case "POST /v1/billing/revenuecat-webhook":
+		operation = "revenuecat_webhook"
 	case "GET /healthz":
 		operation = "readiness"
 	}

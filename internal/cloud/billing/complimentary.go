@@ -34,7 +34,7 @@ func (s *Service) GrantComplimentary(ctx context.Context, accountID, actor strin
 		if err := q.InsertComplimentaryGrant(ctx, id, accountID, actor, now, end); err != nil {
 			return err
 		}
-		if err := q.ApplyAccountPlan(ctx, accountID, plan.Pro, now, true); err != nil {
+		if err := s.reconcileFrom(ctx, q, accountID, plan.Billing{Plan: plan.Free}); err != nil {
 			return err
 		}
 		auditID, err = q.AppendSecurityEventID(ctx, store.SecurityEvent{

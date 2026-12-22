@@ -5767,6 +5767,104 @@ func TestPendingInteractionDescendants(t *testing.T) {
 	})
 }
 
+// Invariant: the phone push replay sees every request that still waits for an answer and every transition of its
+// window. Owner: SQLite catalog; canonical session attention suite.
+func TestSessionAttentionReplay(t *testing.T) {
+	t.Parallel()
+	settle := func(t *testing.T, db *GlobalDB, id, status string, at time.Time) {
+		t.Helper()
+		transition := store.PendingInteractionTransition{InteractionID: id, Status: status, At: at}
+		if status == store.PendingInteractionStatusResolved {
+			transition.Resolution, transition.ResolvedBy = "allow_once", "operator"
+		}
+		if _, err := db.TransitionPendingInteraction(t.Context(), transition); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask := func(t *testing.T, db *GlobalDB, session, id string, at time.Time) {
+		t.Helper()
+		if _, err := db.CreatePendingInteraction(t.Context(), store.PendingInteractionCreate{
+			InteractionID: id, SessionID: session, Kind: store.PendingInteractionKindPermission,
+			ProviderRequestID: "request-" + id, Title: "Run " + id, CreatedAt: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("Should return unanswered requests of any age and recent resolutions", func(t *testing.T) {
+		t.Parallel()
+		db, _, session, now := subagentFixture(t)
+		since := now.Add(5 * time.Minute)
+		for _, id := range []string{"a-pending", "b-orphaned", "c-resolved-before", "d-resolved-after"} {
+			ask(t, db, session, id, now)
+		}
+		settle(t, db, "b-orphaned", store.PendingInteractionStatusOrphaned, now.Add(time.Minute))
+		settle(t, db, "c-resolved-before", store.PendingInteractionStatusResolved, now.Add(4*time.Minute))
+		settle(t, db, "d-resolved-after", store.PendingInteractionStatusResolved, now.Add(6*time.Minute))
+		rows, err := db.ListSessionInteractionsSince(t.Context(), session, since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(map[string]string, len(rows))
+		for _, row := range rows {
+			got[row.InteractionID] = row.Status
+			if !row.CreatedAt.Equal(now) || row.Title != "Run "+row.InteractionID {
+				t.Fatalf("interaction = %#v", row)
+			}
+		}
+		want := map[string]string{"a-pending": "pending", "b-orphaned": "orphaned", "d-resolved-after": "resolved"}
+		if !maps.Equal(got, want) {
+			t.Fatalf("interactions = %v, want %v", got, want)
+		}
+	})
+	t.Run("Should list the sessions that changed in the window, newest first", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, idle, now := subagentFixture(t)
+		since := now.Add(5 * time.Minute)
+		for _, id := range []string{"asked", "answered", "settled"} {
+			registerSubagentSession(t, db, workspace, id, "", "", now)
+		}
+		ask(t, db, idle, "idle", now)
+		ask(t, db, "answered", "answered", now)
+		ask(t, db, "asked", "asked", now.Add(6*time.Minute))
+		settle(t, db, "answered", store.PendingInteractionStatusResolved, now.Add(7*time.Minute))
+		if _, err := db.db.ExecContext(
+			t.Context(),
+			"UPDATE sessions SET attention_changed_at=? WHERE id='settled'",
+			store.FormatTimestamp(now.Add(8*time.Minute)),
+		); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"settled", "answered", "asked"}
+		got, err := db.RecentAttentionSessionIDs(t.Context(), since)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("sessions = %v, %v; want %v", got, err, want)
+		}
+	})
+	t.Run("Should list every session of a busy window", func(t *testing.T) {
+		t.Parallel()
+		// Business Rule 26 replays every transition of the window, so no count of sessions cuts the list.
+		db, workspace, _, now := subagentFixture(t)
+		const busy = 501
+		want := make([]string, 0, busy)
+		for index := range busy {
+			id := fmt.Sprintf("busy-%03d", index)
+			registerSubagentSession(t, db, workspace, id, "", "", now)
+			want = append(want, id)
+		}
+		if _, err := db.db.ExecContext(
+			t.Context(),
+			"UPDATE sessions SET attention_changed_at=? WHERE id LIKE 'busy-%'",
+			store.FormatTimestamp(now.Add(time.Minute)),
+		); err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.RecentAttentionSessionIDs(t.Context(), now.Add(30*time.Second))
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("sessions = %d, %v; want all %d", len(got), err, busy)
+		}
+	})
+}
+
 // Invariant: linked board/search reads fence cached repository facts and use a session-selective index.
 // Owner: SQLite catalog; canonical session catalog suite, on a fresh migrated database without ANALYZE.
 func TestSessionLinkedWorkCatalogReview(t *testing.T) {

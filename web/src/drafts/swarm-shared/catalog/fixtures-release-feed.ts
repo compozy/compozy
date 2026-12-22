@@ -2,8 +2,8 @@
  * Feed and attention fixtures for the "Release checks" extension.
  * Re-exported from `./fixtures-release-rich.ts`.
  */
-import type { PermissionRequest } from "@/systems/session/types";
 
+import type { PermissionRequest } from "@compozy/client-core";
 import { CHECKOUT_AFTER_SVG } from "./catalog-assets";
 import type { CatalogAttentionEntry, CatalogFeedItem } from "./catalog-types";
 import { releaseIsoAgo } from "./fixtures-release-shell";

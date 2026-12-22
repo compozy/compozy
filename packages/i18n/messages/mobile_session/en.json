@@ -1,0 +1,19 @@
+{
+    "mobile_session_title": "Session",
+    "mobile_session_back": "Back",
+    "mobile_session_cancel": "Cancel",
+    "mobile_session_actions": "Session actions",
+    "mobile_session_details": "Session details",
+    "mobile_session_details_hint": "Opens the session details",
+    "mobile_session_changes": "Changes",
+    "mobile_session_loading": "Loading the session",
+    "mobile_session_reconnecting": "Reconnecting…",
+    "mobile_session_reconnecting_spoken": "Reconnecting",
+    "mobile_session_unreachable_title": "Can't open this session",
+    "mobile_session_unreachable_body": "{computer} does not answer. Check that it is online, then try again.",
+    "mobile_session_try_again": "Try again",
+    "mobile_session_moved": "This session moved to {computer}.",
+    "mobile_session_moved_unnamed": "This session moved to another computer.",
+    "mobile_session_gone": "This session no longer exists.",
+    "mobile_session_back_to_sessions": "Back to sessions"
+}

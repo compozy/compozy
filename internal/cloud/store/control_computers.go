@@ -37,6 +37,8 @@ type ControlComputer struct {
 	LinkedAt            time.Time
 	UnlinkedAt          time.Time
 	Endpoints           []string
+	ReportedVersion     string
+	Capabilities        []string
 }
 
 func controlComputer(row sqlcgen.Computer, err error) (ControlComputer, error) {
@@ -54,6 +56,7 @@ func controlComputer(row sqlcgen.Computer, err error) (ControlComputer, error) {
 		BrowserScopes: strings.HasPrefix(row.ControlLinkID.String, BrowserScopeLinkPrefix),
 		LinkID:        row.ControlLinkID.String, LinkedAt: row.LinkedAt.Time, InstallationID: row.InstallationID.String,
 		UnlinkedAt: row.UnlinkedAt.Time, Endpoints: []string{},
+		ReportedVersion: row.ReportedVersion.String, Capabilities: row.Capabilities,
 	}, nil
 }
 

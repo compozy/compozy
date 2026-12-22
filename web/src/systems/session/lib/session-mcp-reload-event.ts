@@ -1,8 +1,7 @@
+import type { AgentEventPayload } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import { z } from "zod";
-
-import type { AgentEventPayload } from "../types";
 
 /** The durable outcome of one MCP reload at a message boundary (`mcp-extension-hot-activation`). */
 export const MCP_RELOADED_EVENT_TYPE = "session.mcp_reloaded";

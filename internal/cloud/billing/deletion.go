@@ -14,7 +14,8 @@ import (
 	"github.com/compozy/compozy/internal/cloud/store"
 )
 
-// CancelForDeletion runs after the account enters deleting and before its tombstone.
+// CancelForDeletion runs after the account enters deleting and before its tombstone. It ends
+// Stripe and complimentary access. CleanupStoreForDeletion ends the store side.
 func (s *Service) CancelForDeletion(ctx context.Context, accountID string) error {
 	if err := s.ExpireCheckouts(ctx, accountID); err != nil {
 		return err
@@ -140,26 +141,36 @@ type stripeInvoicePayment struct {
 }
 
 func (s *Stripe) refundInvoice(ctx context.Context, invoice, subscription string) error {
-	if !validStripeID(invoice, "in_") {
-		return errors.New("stripe invoice for the refundable payment is missing")
-	}
-	params := url.Values{"invoice": {invoice}, "status": {stripeStatusPaid}, stripeLimitParam: {"100"}}
-	var page stripeList[stripeInvoicePayment]
-	if err := s.request(ctx, http.MethodGet, "/v1/invoice_payments", params, "", &page); err != nil {
+	payments, err := s.invoicePayments(ctx, invoice)
+	if err != nil {
 		return err
 	}
-	if len(page.Data) == 0 || page.HasMore {
-		return errors.New("cannot identify all payments for the refundable Stripe invoice")
-	}
-	for _, payment := range page.Data {
-		if err := s.refundPayment(ctx, subscription, payment); err != nil {
+	for _, payment := range payments {
+		key := "delete_refund_" + subscription + "_" + payment.ID
+		if err := s.refundPayment(ctx, key, payment, payment.AmountPaid); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Stripe) refundPayment(ctx context.Context, subscription string, payment stripeInvoicePayment) error {
+func (s *Stripe) invoicePayments(ctx context.Context, invoice string) ([]stripeInvoicePayment, error) {
+	if !validStripeID(invoice, "in_") {
+		return nil, errors.New("stripe invoice for the refundable payment is missing")
+	}
+	params := url.Values{"invoice": {invoice}, "status": {stripeStatusPaid}, stripeLimitParam: {"100"}}
+	var page stripeList[stripeInvoicePayment]
+	if err := s.request(ctx, http.MethodGet, "/v1/invoice_payments", params, "", &page); err != nil {
+		return nil, err
+	}
+	if len(page.Data) == 0 || page.HasMore {
+		return nil, errors.New("cannot identify all payments for the refundable Stripe invoice")
+	}
+	return page.Data, nil
+}
+
+// refundPayment refunds amount of one invoice payment under an idempotency key.
+func (s *Stripe) refundPayment(ctx context.Context, key string, payment stripeInvoicePayment, amount int64) error {
 	params := url.Values{}
 	switch payment.Payment.Type {
 	case "payment_intent":
@@ -169,11 +180,10 @@ func (s *Stripe) refundPayment(ctx context.Context, subscription string, payment
 	default:
 		return errors.New("Stripe invoice payment cannot be refunded through its payment method")
 	}
-	if !validStripeID(payment.ID, "inpay_") || payment.AmountPaid <= 0 {
+	if !validStripeID(payment.ID, "inpay_") || payment.AmountPaid <= 0 || amount <= 0 || amount > payment.AmountPaid {
 		return errors.New("Stripe invoice payment has no refundable amount or identity")
 	}
-	params.Set("amount", strconv.FormatInt(payment.AmountPaid, 10))
-	key := "delete_refund_" + subscription + "_" + payment.ID
+	params.Set("amount", strconv.FormatInt(amount, 10))
 	var refund struct {
 		Status string `json:"status"`
 	}

@@ -6,7 +6,8 @@ import { Button, HelpTip, Spinner } from "@compozy/ui";
 import { RotateCcw } from "@compozy/ui/icons";
 
 import { AgentMark } from "@/systems/agent/components/agent-mark";
-import { agentIdentityOf, humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
+import { agentIdentityOf } from "@/systems/agent/lib/agent-identity";
 import type { AgentPayload } from "@/systems/agent/types";
 import { ProviderLogo } from "@/systems/settings/components/provider-logo";
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/computers/sshsetup"
 	"github.com/compozy/compozy/internal/remotehost"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -15,6 +16,10 @@ func (n *daemonNativeTools) remoteHostBindings() map[toolspkg.ToolID]nativeToolB
 	bindings := map[toolspkg.ToolID]nativeToolBinding{
 		toolspkg.ToolIDRemoteStatus: {
 			call:         n.remoteHostStatus,
+			availability: n.dependencyAvailability(func() bool { return n.deps.Remote != nil }),
+		},
+		toolspkg.ToolIDRemotePushTest: {
+			call:         controllerComputerCall(n.remotePushTest),
 			availability: n.dependencyAvailability(func() bool { return n.deps.Remote != nil }),
 		},
 		toolspkg.ToolIDComputerSetupCancel: {
@@ -80,6 +85,20 @@ func (n *daemonNativeTools) remoteHostStatus(
 		return toolspkg.ToolResult{}, toolspkg.NewToolError(toolspkg.ErrorCodeNotForwardable, req.ToolID,
 			"Remote status is local to this computer.", nil)
 	}
-	status := contract.RemoteStatusResponse(n.deps.Remote.Status())
+	status := core.RemoteStatusPayload(ctx, n.deps.Remote, n.deps.Remote.Status())
 	return structuredResult(status, "Read remote access status")
+}
+
+func (n *daemonNativeTools) remotePushTest(
+	ctx context.Context, _ toolspkg.Scope, req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
+	var input contract.RemotePushTestRequest
+	if err := json.Unmarshal(req.Input, &input); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	result, err := n.deps.Remote.SendTestPush(ctx, input.DeviceID)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	return structuredResult(contract.RemotePushTestResponse(result), "Sent a test notification")
 }

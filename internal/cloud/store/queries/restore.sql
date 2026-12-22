@@ -28,6 +28,13 @@ UPDATE device_sessions SET revoked_at = $1 WHERE revoked_at IS NULL;
 -- name: RevokeRestoreWebSessions :exec
 UPDATE cloud_web_sessions SET revoked_at = $1 WHERE revoked_at IS NULL;
 
+-- name: DeleteRestoredPushRegistrations :exec
+DELETE FROM push_registrations;
+
+-- name: DropRestoredPushAlerts :exec
+UPDATE push_outbox SET state = 'dropped', reason = 'not_registered', payload = NULL, terminal_at = $1
+WHERE state IN ('queued', 'sending');
+
 -- name: RetireRestoredGrantCredentials :exec
 UPDATE device_grants SET state = 'cancelled', pkce_verifier_enc = NULL
 WHERE state IN ('pending', 'authorized');

@@ -28,7 +28,7 @@ func NewMetrics() *Metrics {
 	m := &Metrics{values: make(map[string]Sample)}
 	m.add("cloud_stripe_webhook_failures_total", nil, 0)
 	const providerMetricLabel = "provider"
-	for _, provider := range [...]string{"github", "google"} {
+	for _, provider := range [...]string{"apple", "github", "google"} {
 		for _, outcome := range [...]string{"ok", "error"} {
 			m.add(
 				"cloud_sign_ins_total",

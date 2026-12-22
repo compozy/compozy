@@ -1,0 +1,27 @@
+# E2E-007 (US-006, US-007): a Pro account deletes itself from Settings. It deletes the account of
+# MAESTRO_PURCHASE_EMAIL. Run it after E2E-002, which gives that account Pro.
+# The tag `store` keeps it out of CI. See "Run the purchase flows" in ../README.md.
+appId: ${MAESTRO_APP_ID}
+name: E2E-007 delete a Pro account from Settings
+tags:
+  - store
+---
+- runScript:
+    file: ../scripts/biometrics.js
+    env:
+      ACTION: enroll
+- runFlow: ../subflows/fresh-start.yml
+- runFlow:
+    file: ../subflows/sign-in.yml
+    env:
+      FIXTURE_EMAIL: ${MAESTRO_PURCHASE_EMAIL}
+- tapOn: "Settings"
+- tapOn: ".*Signed in with Google.*"
+- tapOn: "Delete account"
+- extendedWaitUntil:
+    visible: "Your App Store subscription continues"
+    timeout: 15000
+- runFlow:
+    file: ../subflows/delete-account.yml
+    env:
+      ACCOUNT_EMAIL: ${MAESTRO_PURCHASE_EMAIL}

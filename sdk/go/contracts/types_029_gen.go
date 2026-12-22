@@ -4,6 +4,20 @@ package contracts
 
 import "time"
 
+type ViewPayload struct {
+	Panel    *Panel      `json:"panel,omitempty"`
+	View     string      `json:"view"`
+	Chrome   *ViewChrome `json:"chrome,omitempty"`
+	Sections []Section   `json:"sections,omitempty"`
+	Chips    []Chip      `json:"chips,omitempty"`
+	Empty    *EmptyState `json:"empty,omitempty"`
+	Detail   *DetailBody `json:"detail,omitempty"`
+	Form     *FormBody   `json:"form,omitempty"`
+	Grid     *GridBody   `json:"grid,omitempty"`
+}
+
+type ViewSurface string
+
 type Viewport struct {
 	Mode     string `json:"mode"`
 	PresetID string `json:"preset_id,omitempty"`
@@ -188,20 +202,4 @@ type WorktreeControlPatch struct {
 
 type WorktreeLandedIn struct {
 	SessionID string `json:"session_id"`
-}
-
-type WorktreeObservationPatch struct{}
-
-type WorktreeObservationPayload struct {
-	Event         HookEvent `json:"event"`
-	Timestamp     time.Time `json:"timestamp"`
-	ProfileID     string    `json:"profile_id,omitempty"`
-	WorktreeID    string    `json:"worktree_id"`
-	WorkspaceID   string    `json:"workspace_id"`
-	WorkspaceRoot string    `json:"workspace_root,omitempty"`
-	Name          string    `json:"name"`
-	Branch        string    `json:"branch"`
-	Path          string    `json:"path"`
-	Origin        string    `json:"origin"`
-	RunID         string    `json:"run_id,omitempty"`
 }

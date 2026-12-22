@@ -21,6 +21,8 @@ var namedHookTypes = mergeNamedHookTypes(map[string]NamedType{
 	sdkControlPatchValue:            {Name: sdkControlPatchValue, Value: hooks.ControlPatch{}},
 	"BrowserPayload":                {Name: "BrowserPayload", Value: hooks.BrowserPayload{}},
 	"BrowserObservationPatch":       {Name: "BrowserObservationPatch", Value: hooks.BrowserObservationPatch{}},
+	"RemotePushPayload":             {Name: "RemotePushPayload", Value: hooks.RemotePushPayload{}},
+	"RemotePushObservationPatch":    {Name: "RemotePushObservationPatch", Value: hooks.RemotePushObservationPatch{}},
 	sdkSessionLifecyclePayloadValue: {Name: sdkSessionLifecyclePayloadValue, Value: hooks.SessionLifecyclePayload{}},
 	"SessionPreCreatePayload":       {Name: "SessionPreCreatePayload", Value: hooks.SessionPreCreatePayload{}},
 	"SessionPostCreatePayload":      {Name: "SessionPostCreatePayload", Value: hooks.SessionPostCreatePayload{}},

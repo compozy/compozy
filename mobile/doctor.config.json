@@ -1,0 +1,23 @@
+{
+    "ignore": {
+        "overrides": [
+            {
+                "files": [
+                    "src/components/ui/code-block.tsx",
+                    "src/components/ui/face-figure.tsx",
+                    "src/components/ui/markdown-inline.tsx",
+                    "src/components/ui/markdown-table.tsx",
+                    "src/components/ui/markdown.tsx",
+                    "src/components/ui/provider-mark.tsx",
+                    "src/features/needs-you/question-card.tsx",
+                    "src/features/needs-you/request-text.tsx",
+                    "src/features/sessions/provider-message.tsx",
+                    "src/features/sessions/transcript/diff-block.tsx",
+                    "src/features/sessions/transcript/message-cards.tsx",
+                    "src/features/sessions/transcript/plan-card.tsx"
+                ],
+                "rules": ["react-doctor/no-array-index-as-key"]
+            }
+        ]
+    }
+}

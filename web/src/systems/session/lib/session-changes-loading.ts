@@ -1,7 +1,8 @@
+import { flattenTranscriptEntries } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { SessionChangePatch, SessionChangeTarget } from "../adapters/session-changes-api";
-import { flattenTranscriptEntries, type SessionTranscriptData } from "./session-transcript-query";
+import { type SessionTranscriptData } from "./session-transcript-query";
 
 /** The daemon's patch batch caps: 20 paths and 8 KiB of path bytes per request. */
 export const PATCH_BATCH_MAX_PATHS = 20;

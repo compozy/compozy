@@ -1,7 +1,11 @@
+import {
+  agentAvatarAppearance,
+  defaultedAgentAppearance,
+  humanizeAgentSlug,
+} from "@compozy/client-core/identity";
 import type { AgentAvatarAppearance } from "@compozy/ui";
 
 import type { AgentAppearancePayload, AgentPayload } from "../types";
-import { agentAvatarAppearance } from "./agent-instance";
 
 /** What a surface needs to speak about an agent; `name` stays the id for routes and test ids. */
 export interface AgentIdentity {
@@ -16,18 +20,6 @@ export interface AgentIdentity {
 
 export type AgentIdentitySource = Pick<AgentPayload, "name" | "label" | "resolved_appearance">;
 
-/** `AgentDef.Label` in `internal/config` for an agent with no display name; keep them in step. */
-export function humanizeAgentSlug(slug: string): string {
-  return slug
-    .split(/[-_.\s]+/u)
-    .filter(Boolean)
-    .map(word => {
-      const [first = "", ...rest] = Array.from(word);
-      return first.toUpperCase() + rest.join("");
-    })
-    .join(" ");
-}
-
 const INDEXES = new WeakMap<readonly AgentIdentitySource[], Map<string, AgentIdentitySource>>();
 
 /** Every row of a list asks for one catalog, so the lookup is built once per catalog read. */
@@ -40,23 +32,11 @@ function agentIndex(agents: readonly AgentIdentitySource[]) {
   return index;
 }
 
-/**
- * The bootstrap General agent's default face, `defaultAppearance` in `internal/config`; keep them
- * in step. A row draws it before the catalog answers, so no generated face flashes first.
- */
-const GENERAL_AGENT_NAME = "general";
-const GENERAL_AGENT_APPEARANCE: AgentAppearancePayload = {
-  version: 1,
-  avatar: "icon",
-  icon: "sparkles",
-  color: "#8a8f98",
-  background: "none",
-};
-
 function identityOf(name: string, agent: AgentIdentitySource | undefined, loaded: boolean) {
-  const appearance =
-    (agent?.resolved_appearance as AgentAppearancePayload | null | undefined) ??
-    (name === GENERAL_AGENT_NAME ? GENERAL_AGENT_APPEARANCE : undefined);
+  const appearance = defaultedAgentAppearance(
+    agent?.resolved_appearance as AgentAppearancePayload | null | undefined,
+    name
+  );
   return {
     name,
     label: agent?.label?.trim() || humanizeAgentSlug(name),

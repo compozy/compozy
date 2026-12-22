@@ -100,6 +100,8 @@ type Status struct {
 	Entitlement           *EntitlementStatus     `json:"entitlement"`
 	ControlLink           string                 `json:"control_link"`
 	RequireDeviceApproval bool                   `json:"require_device_approval"`
+	// Push is set by the surfaces that report phone notifications. The host itself does not send them.
+	Push *remoteproto.PushStatus `json:"push,omitempty"`
 }
 
 type DirectStatus struct {
@@ -153,6 +155,9 @@ type hostRun struct {
 	handler   func(Listener) http.Handler
 	unlinked  atomic.Bool
 	hosted    atomic.Pointer[hostedRun]
+	startedAt time.Time
+	// accessWarned is owned by the sweep worker. It keeps one warning per stale period.
+	accessWarned bool
 
 	ingressConfig    atomic.Pointer[config.RemoteConfig]
 	syncEndpoint     func(context.Context, ingress.RemoteEndpoint) error

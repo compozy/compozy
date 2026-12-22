@@ -59,6 +59,7 @@ export type AccountDeleteRequest = {
 export type AccountDeleteResponse = {
   refund: string;
   state: string;
+  store_subscription_active?: string;
   subscription_cancelled: boolean;
 };
 
@@ -67,7 +68,9 @@ export type AccountDevice = {
   id: string;
   kind: string;
   last_seen_at: string;
+  model?: string;
   name: string;
+  platform?: string;
   this_device: boolean;
 };
 
@@ -158,6 +161,7 @@ export type AccountSubscription = {
   cancel_at_period_end: boolean;
   current_period_end: string | null;
   interval: string | null;
+  manage?: string;
   refund_eligible_until: string | null;
   source: string;
 };
@@ -1940,6 +1944,8 @@ export type ClarifyAnswer = {
   outcome?: string;
   request_id?: string;
   resolved_answer?: string;
+  resolved_at?: string | null;
+  resolved_by?: string;
   text: string;
 };
 
@@ -3333,6 +3339,7 @@ export type ErrorPayload = {
   };
   diagnostic?: DiagnosticItem | null;
   error: string;
+  field?: string;
   provider_error?: string;
   retryable?: boolean;
   unknown_keys?: Array<string>;
@@ -7050,6 +7057,47 @@ export type MigrationSummary = {
   zoom_desktops_merged: number;
 };
 
+export type MobileAgentOption = {
+  appearance?: {
+    [key: string]: unknown;
+  };
+  default: boolean;
+  display_name: string;
+  model?: string;
+  name: string;
+  provider?: string;
+  reasoning_effort?: string;
+};
+
+export type MobileRuntimeModelOption = {
+  default_reasoning_effort?: string;
+  display_name: string;
+  id: string;
+  reasoning_efforts: Array<string>;
+  speeds: Array<"normal" | "fast">;
+};
+
+export type MobileRuntimeOptionsResponse = {
+  providers: Array<MobileRuntimeProviderOption>;
+};
+
+export type MobileRuntimeProviderOption = {
+  display_name: string;
+  id: string;
+  models: Array<MobileRuntimeModelOption>;
+};
+
+export type MobileSessionOptionsResponse = {
+  agents: Array<MobileAgentOption>;
+  workspaces: Array<MobileWorkspaceOption>;
+};
+
+export type MobileWorkspaceOption = {
+  id: string;
+  last_used_at?: string | null;
+  name: string;
+};
+
 export type ModelCatalogCostPayload = {
   cache_read_per_million?: number | null;
   cache_write_per_million?: number | null;
@@ -8156,6 +8204,7 @@ export type PendingInteractionPayload = {
   interaction_id: string;
   kind: string;
   mode?: string;
+  multiple?: boolean;
   provider_request_id: string;
   questions?: Array<ClarifyItem>;
   recommended?: number | null;
@@ -8701,6 +8750,35 @@ export type ProviderUsageWindow = {
   used_percent: number | null;
 };
 
+export type PushError = {
+  at: string;
+  code: string;
+  message: string;
+};
+
+export type PushStatus = {
+  backlog: number;
+  enabled: boolean;
+  last_error: PushError | null;
+  last_event_at: string | null;
+  last_platform?: string;
+  last_stage?: string;
+  preview: string;
+  recipients: number;
+  unattested: number;
+};
+
+export type PushTestOutcome = {
+  device_id: string;
+  name?: string;
+  platform?: string;
+  preview?: string;
+  preview_reason?: string;
+  provider_code?: string;
+  reason?: string;
+  stage: string;
+};
+
 export type PutLoopAnnotationsRequest = {
   annotations: Array<LoopAnnotationPayload>;
 };
@@ -8971,9 +9049,12 @@ export type RemoteDeviceResponse = {
   admin: boolean;
   approvals?: Array<Approval>;
   id: string;
+  kind: string;
   last_seen_at: string | null;
+  model?: string;
   name: string;
   pending_approval: boolean;
+  platform?: string;
   scopes: Array<string>;
 };
 
@@ -9004,6 +9085,15 @@ export type RemotePatchRequest = {
   require_device_approval?: boolean | null;
 };
 
+export type RemotePushTestRequest = {
+  device_id?: string;
+};
+
+export type RemotePushTestResponse = {
+  event_id: string;
+  results: Array<PushTestOutcome>;
+};
+
 export type RemoteStatusResponse = {
   cloud_route: HostedStatus;
   computer_id: string;
@@ -9013,6 +9103,7 @@ export type RemoteStatusResponse = {
   entitlement: EntitlementStatus | null;
   listener: string;
   name: string;
+  push?: PushStatus | null;
   require_device_approval: boolean;
 };
 
@@ -9813,6 +9904,8 @@ export type SessionApprovalResponse = {
   interaction_id?: string;
   outcome: string;
   request_id: string;
+  resolved_at?: string | null;
+  resolved_by?: string;
   resolved_decision?: string;
 };
 
@@ -10314,6 +10407,7 @@ export type SessionDeriveErrorPayload = {
   };
   diagnostic?: DiagnosticItem | null;
   error: string;
+  field?: string;
   provider_error?: string;
   retryable?: boolean;
   unknown_keys?: Array<string>;
@@ -10685,6 +10779,17 @@ export type SessionInstanceSummary = {
   pending_skill_reviews_count: number;
   state: string;
   unread_failures_count: number;
+};
+
+export type SessionInteractionOutcomeResponse = {
+  answer?: string;
+  decision?: string;
+  kind: string;
+  request?: PendingInteractionPayload | null;
+  request_id: string;
+  resolved_at?: string | null;
+  resolved_by?: string;
+  status: string;
 };
 
 export type SessionInteractionsResponse = {
@@ -11109,6 +11214,7 @@ export type SessionPullRequestErrorPayload = {
   };
   diagnostic?: DiagnosticItem | null;
   error: string;
+  field?: string;
   message: string;
   provider_error?: string;
   retryable?: boolean;
@@ -11973,6 +12079,8 @@ export type SettingsHookDeclarationPayload = {
     | "browser.console_error"
     | "browser.control_taken"
     | "browser.login_requested"
+    | "remote.push.sent"
+    | "remote.push.failed"
     | "agent.instance.proposal.picked"
     | "loop.execution.enqueued"
     | "loop.execution.pre_claim"
@@ -27613,6 +27721,8 @@ export type GetHookCatalogData = {
       | "browser.console_error"
       | "browser.control_taken"
       | "browser.login_requested"
+      | "remote.push.sent"
+      | "remote.push.failed"
       | "agent.instance.proposal.picked"
       | "loop.execution.enqueued"
       | "loop.execution.pre_claim"
@@ -29046,6 +29156,85 @@ export type DismissMigrationNoticeResponses = {
 
 export type DismissMigrationNoticeResponse =
   DismissMigrationNoticeResponses[keyof DismissMigrationNoticeResponses];
+
+export type GetMobileRuntimeOptionsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/mobile/runtime-options";
+};
+
+export type GetMobileRuntimeOptionsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Model catalog unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetMobileRuntimeOptionsError =
+  GetMobileRuntimeOptionsErrors[keyof GetMobileRuntimeOptionsErrors];
+
+export type GetMobileRuntimeOptionsResponses = {
+  /**
+   * OK
+   */
+  200: MobileRuntimeOptionsResponse;
+};
+
+export type GetMobileRuntimeOptionsResponse =
+  GetMobileRuntimeOptionsResponses[keyof GetMobileRuntimeOptionsResponses];
+
+export type GetMobileSessionOptionsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Registered workspace whose agents to list. Without it the list has the global agents
+     */
+    workspace_id?: string;
+  };
+  url: "/api/mobile/session-options";
+};
+
+export type GetMobileSessionOptionsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Workspace not found
+   */
+  404: ErrorPayload;
+  /**
+   * Invalid workspace configuration
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type GetMobileSessionOptionsError =
+  GetMobileSessionOptionsErrors[keyof GetMobileSessionOptionsErrors];
+
+export type GetMobileSessionOptionsResponses = {
+  /**
+   * OK
+   */
+  200: MobileSessionOptionsResponse;
+};
+
+export type GetMobileSessionOptionsResponse =
+  GetMobileSessionOptionsResponses[keyof GetMobileSessionOptionsResponses];
 
 export type ListProviderModelsData = {
   body?: never;
@@ -31471,6 +31660,66 @@ export type LinkRemoteResponses = {
 };
 
 export type LinkRemoteResponse = LinkRemoteResponses[keyof LinkRemoteResponses];
+
+export type TestRemotePushData = {
+  /**
+   * JSON request body
+   */
+  body?: RemotePushTestRequest;
+  path?: never;
+  query?: never;
+  url: "/api/remote/push/test";
+};
+
+export type TestRemotePushErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Compozy Cloud is unreachable
+   */
+  502: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type TestRemotePushError = TestRemotePushErrors[keyof TestRemotePushErrors];
+
+export type TestRemotePushResponses = {
+  /**
+   * Push service result for each phone
+   */
+  200: RemotePushTestResponse;
+};
+
+export type TestRemotePushResponse = TestRemotePushResponses[keyof TestRemotePushResponses];
 
 export type ListResourcesData = {
   body?: never;
@@ -45394,6 +45643,8 @@ export type GetHookRunsData = {
       | "browser.console_error"
       | "browser.control_taken"
       | "browser.login_requested"
+      | "remote.push.sent"
+      | "remote.push.failed"
       | "agent.instance.proposal.picked"
       | "loop.execution.enqueued"
       | "loop.execution.pre_claim"
@@ -51322,6 +51573,67 @@ export type ListSessionInteractionsResponses = {
 
 export type ListSessionInteractionsResponse =
   ListSessionInteractionsResponses[keyof ListSessionInteractionsResponses];
+
+export type GetSessionInteractionData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Provider request id or interaction id
+     */
+    request_id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions/{request_id}";
+};
+
+export type GetSessionInteractionErrors = {
+  /**
+   * Agent identity is denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found, or interaction_not_found for an unknown request or one settled more than 24 hours ago
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session attention is unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetSessionInteractionError =
+  GetSessionInteractionErrors[keyof GetSessionInteractionErrors];
+
+export type GetSessionInteractionResponses = {
+  /**
+   * OK
+   */
+  200: SessionInteractionOutcomeResponse;
+};
+
+export type GetSessionInteractionResponse =
+  GetSessionInteractionResponses[keyof GetSessionInteractionResponses];
 
 export type GetSessionLabelsData = {
   body?: never;

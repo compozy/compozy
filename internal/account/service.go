@@ -104,7 +104,7 @@ func New(ctx context.Context, store Store, cloud Cloud, home string, opts ...Opt
 		}
 		// An in-memory event cursor from an earlier daemon cannot resume this ring.
 		installation.AuthGeneration++
-		if err := store.SaveInstallationAccount(ctx, installation.AuthGeneration-1, installation); err != nil {
+		if err := store.SaveInstallationAccount(ctx, installation.AuthGeneration-1, &installation); err != nil {
 			return nil, err
 		}
 	}
@@ -145,7 +145,7 @@ func (s *Service) Status() Installation {
 	if s.attempt != nil && result.State != SignedIn {
 		result.State = SigningIn
 	}
-	return withVisibleNotices(result, s.clock.Now())
+	return withVisibleNotices(&result, s.clock.Now())
 }
 
 // SessionLifetime ends when the current identity stops owning remote connections.
@@ -165,7 +165,7 @@ func (s *Service) IdentityLifetime() (context.Context, Installation) {
 	return s.generation.ctx, s.installation
 }
 
-func (s *Service) transitionLocked(ctx context.Context, next Installation, session deviceSession) error {
+func (s *Service) transitionLocked(ctx context.Context, next *Installation, session deviceSession) error {
 	previous := s.installation.AuthGeneration
 	next.AuthGeneration = previous + 1
 	if err := s.store.SaveInstallationAccount(ctx, previous, next); err != nil {
@@ -176,7 +176,7 @@ func (s *Service) transitionLocked(ctx context.Context, next Installation, sessi
 	}
 	s.generation.cancel()
 	s.generation = newGeneration(s.ctx, next.AuthGeneration)
-	s.installation = next
+	s.installation = *next
 	s.updateGateLocked()
 	s.wakeGateLocked()
 	s.session = session
@@ -199,7 +199,7 @@ func (s *Service) signedOutLocked(ctx context.Context, state State, reason strin
 	next.State, next.SignedOutReason = state, reason
 	next.Source, next.AccountID, next.TokenName = "", "", ""
 	next.Profile, next.LastValidatedAt = remoteproto.AccountSummary{}, time.Time{}
-	if err := s.transitionLocked(ctx, next, deviceSession{}); err != nil {
+	if err := s.transitionLocked(ctx, &next, deviceSession{}); err != nil {
 		return err
 	}
 	s.sendProgressLocked(SignInEvent{State: string(state), SignedOutReason: reason})
@@ -231,7 +231,7 @@ func (s *Service) Logout(ctx context.Context) error {
 		return nil
 	}
 	if current.State == SignedIn && current.Source == SourceSession {
-		session, err := s.loadSession(current, session)
+		session, err := s.loadSession(&current, session)
 		if err != nil {
 			s.logger.WarnContext(ctx, "Account credential unavailable for cloud sign-out", "error", err)
 		} else if err := s.cloud.Logout(s.ctx, session.refresh, session.key); err != nil && reauthReason(err) == "" {
@@ -247,7 +247,7 @@ func (s *Service) Logout(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) loadSession(current Installation, session deviceSession) (deviceSession, error) {
+func (s *Service) loadSession(current *Installation, session deviceSession) (deviceSession, error) {
 	if session.key != nil {
 		return session, nil
 	}
@@ -351,7 +351,7 @@ func (s *Service) refresh(g *generation, forAccess bool) (cloudclient.Credential
 		}
 		return cloudclient.Credentials{}, retryErr
 	}
-	session, err := s.rotateSession(current, session, now)
+	session, err := s.rotateSession(&current, session, now)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if reason := reauthReason(err); reason != "" {
@@ -382,7 +382,7 @@ func (s deviceSession) usable(now time.Time) bool {
 	return !s.unsaved && s.access != "" && now.Before(s.accessExpires)
 }
 
-func (s *Service) rotateSession(current Installation, session deviceSession, now time.Time) (deviceSession, error) {
+func (s *Service) rotateSession(current *Installation, session deviceSession, now time.Time) (deviceSession, error) {
 	session, err := s.loadSession(current, session)
 	if err != nil || session.unsaved {
 		return session, err
@@ -415,7 +415,7 @@ func (s *Service) saveRefreshLocked(session deviceSession, now time.Time) error 
 		return err
 	}
 	next.LastValidatedAt = now
-	if err := s.store.SaveInstallationAccount(s.ctx, next.AuthGeneration, next); err != nil {
+	if err := s.store.SaveInstallationAccount(s.ctx, next.AuthGeneration, &next); err != nil {
 		return err
 	}
 	s.session.unsaved = false

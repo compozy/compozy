@@ -16,7 +16,7 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 		m.mu.Lock()
 		job := m.runs[id]
 		if job == nil || job.identity != identity {
-			err := m.cancelStored(ctx, identity, installation, id)
+			err := m.cancelStored(ctx, identity, &installation, id)
 			m.mu.Unlock()
 			return err
 		}
@@ -63,7 +63,7 @@ func waitStopped(ctx, identity context.Context, stopped <-chan struct{}) error {
 	}
 }
 
-func (m *Manager) cancelStored(ctx, identity context.Context, installation account.Installation, id string) error {
+func (m *Manager) cancelStored(ctx, identity context.Context, installation *account.Installation, id string) error {
 	row, err := m.load(ctx, installation.AccountID, id)
 	if err != nil || row.Step == Canceled {
 		return err

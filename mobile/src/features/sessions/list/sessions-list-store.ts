@@ -1,0 +1,387 @@
+import { AppState } from "react-native";
+
+import { isSuspended } from "@/data/api-error";
+import { toCachedSummary } from "@/data/session-summary";
+import type {
+  CachedSessionList,
+  SessionListPage,
+  SessionsApi,
+  SessionSummary,
+  StreamHandle,
+} from "@/data/sessions";
+import type { ComputerConnection, ComputerSnapshot } from "@/data/types";
+
+import type { ComputersListState } from "../../computers/computers-list";
+import {
+  computerListAccess,
+  type ComputerListAccess,
+  type SessionsListState,
+} from "./session-list-model";
+
+/** US-012.AC-2: a change shows within 5 seconds, also while the change stream is down. */
+export const SESSIONS_FALLBACK_POLL_MS = 4_000;
+/** Every fourth tick reads every computer, for changes that the stream does not report. */
+const FULL_READ_TICKS = 4;
+/** One turn can change a session many times in a second. One read covers them. */
+const CHANGE_DELAY_MS = 300;
+const CACHE_DELAY_MS = 1_000;
+/** Rows of one computer in the encrypted cache. */
+export const CACHED_ROWS = 50;
+/** The state of a cached computer while the cloud does not list the computers. */
+const CLOUD_UNREACHABLE: ComputerConnection = { state: "grant_error", code: "cloud_unreachable" };
+
+interface ComputerEntry {
+  id: string;
+  computer: ComputerSnapshot;
+  access: ComputerListAccess;
+  sessions: SessionSummary[];
+  /** Parents that the computer sends with their children, such as an archived one. */
+  ancestors: SessionSummary[];
+  /** ISO time of the last answer, or of the cached one. Null without rows. */
+  savedAt: string | null;
+  /** Pages on the screen. A refresh reads all of them again, so no row is lost between pages. */
+  pages: number;
+  nextCursor: string | null;
+  /** The computer answered or failed at least once. */
+  settled: boolean;
+  failed: boolean;
+  loading: Promise<void> | null;
+  /** A change arrived during a read, which may have missed it. */
+  dirty: boolean;
+  watch: StreamHandle | null;
+  changeTimer: ReturnType<typeof setTimeout> | null;
+}
+
+export interface SessionsListSnapshot {
+  list: SessionsListState;
+  loadingMore: boolean;
+}
+
+const FIRST: SessionsListSnapshot = { list: { status: "loading" }, loadingMore: false };
+
+/**
+ * The sessions of every computer (US-012). Each computer has its own read, its own change stream,
+ * and its own failure, so a slow or offline computer never holds back the others.
+ */
+export class SessionsListStore {
+  private snapshot = FIRST;
+  private computers: ComputersListState = { status: "loading" };
+  private readonly entries = new Map<string, ComputerEntry>();
+  private readonly listeners = new Set<() => void>();
+  private cached: Map<string, CachedSessionList> | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private cacheTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopListening: (() => void) | null = null;
+  private ticks = 0;
+
+  constructor(private readonly api: SessionsApi) {}
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    if (this.listeners.size === 1) this.start();
+    return () => {
+      this.listeners.delete(listener);
+      if (this.listeners.size === 0) this.stop();
+    };
+  };
+
+  getSnapshot = () => this.snapshot;
+
+  /** Takes the computers from their one poller. A computer that came online loads at once. */
+  setComputers = (computers: ComputersListState) => {
+    this.computers = computers;
+    if (this.stopListening) this.syncComputers();
+  };
+
+  /** Reads every online computer again. */
+  refresh = async (): Promise<void> => {
+    await Promise.all(
+      [...this.entries.values()].map(async entry => {
+        await entry.loading;
+        await this.load(entry);
+      })
+    );
+  };
+
+  /** Reads one computer again, after the phone changed one of its sessions. */
+  refreshComputer = async (computerId: string): Promise<void> => {
+    const entry = this.entries.get(computerId);
+    if (!entry) return;
+    await entry.loading;
+    await this.load(entry);
+  };
+
+  /** Shows one more page of each computer that has one, or only of the filtered computer. */
+  loadMore = async (computerId: string | null): Promise<void> => {
+    if (this.snapshot.loadingMore) return;
+    const more = [...this.entries.values()].filter(
+      entry =>
+        entry.nextCursor !== null &&
+        !entry.failed &&
+        entry.access === "live" &&
+        (computerId === null || entry.id === computerId)
+    );
+    if (more.length === 0) return;
+    this.publish({ loadingMore: true });
+    await Promise.all(
+      more.map(async entry => {
+        await entry.loading;
+        entry.pages += 1;
+        await this.load(entry);
+      })
+    );
+    this.publish({ loadingMore: false });
+  };
+
+  private start() {
+    const appState = AppState.addEventListener("change", next => {
+      if (next === "active") {
+        // The streams resume by themselves, but the changes of the pause are not in them.
+        void this.refresh();
+        this.startTimer();
+      } else {
+        this.stopTimer();
+      }
+    });
+    this.stopListening = () => appState.remove();
+    this.startTimer();
+    this.syncComputers();
+    void this.readCache();
+  }
+
+  /** The screen left, for example at sign-out. Nothing stays in memory or gets written after it. */
+  private stop() {
+    this.stopTimer();
+    if (this.cacheTimer) clearTimeout(this.cacheTimer);
+    this.cacheTimer = null;
+    this.stopListening?.();
+    this.stopListening = null;
+    for (const entry of this.entries.values()) this.close(entry);
+    this.entries.clear();
+    this.cached = null;
+    // The next account must not load the computers of this one.
+    this.computers = { status: "loading" };
+    this.snapshot = FIRST;
+  }
+
+  private startTimer() {
+    this.timer ??= setInterval(this.tick, SESSIONS_FALLBACK_POLL_MS);
+  }
+
+  private stopTimer() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  private tick = () => {
+    this.ticks += 1;
+    const full = this.ticks % FULL_READ_TICKS === 0;
+    for (const entry of this.entries.values()) {
+      if (entry.access !== "live") continue;
+      if (full || entry.failed || !entry.watch) void this.load(entry);
+      this.watch(entry);
+    }
+  };
+
+  private async readCache() {
+    const lists = await this.api.readCache().catch(() => []);
+    if (!this.stopListening) return;
+    this.cached = new Map(lists.map(list => [list.computer.id, list]));
+    for (const entry of this.entries.values()) this.useCached(entry);
+    this.syncComputers();
+  }
+
+  private useCached(entry: ComputerEntry) {
+    const cached = this.cached?.get(entry.id);
+    if (!cached || entry.savedAt) return;
+    entry.sessions = cached.sessions;
+    entry.savedAt = cached.savedAt;
+  }
+
+  private syncComputers() {
+    if (this.computers.status === "ready") {
+      const snapshots = this.computers.snapshots;
+      const ids = new Set(snapshots.map(({ computer }) => computer.id));
+      for (const entry of this.entries.values()) {
+        if (ids.has(entry.id)) continue;
+        this.close(entry);
+        this.entries.delete(entry.id);
+      }
+      for (const computer of snapshots) this.syncComputer(computer);
+    } else if (this.computers.status === "error") {
+      // An offline launch has no list of computers, so the cache names them.
+      for (const { computer } of this.cached?.values() ?? []) {
+        this.syncComputer({ computer, connection: CLOUD_UNREACHABLE });
+      }
+    }
+    this.publish();
+  }
+
+  private syncComputer(computer: ComputerSnapshot) {
+    const access = computerListAccess(computer);
+    const known = this.entries.get(computer.computer.id);
+    const entry: ComputerEntry = known ?? {
+      id: computer.computer.id,
+      computer,
+      access,
+      sessions: [],
+      ancestors: [],
+      savedAt: null,
+      pages: 1,
+      nextCursor: null,
+      settled: false,
+      failed: false,
+      loading: null,
+      dirty: false,
+      watch: null,
+      changeTimer: null,
+    };
+    const cameOnline = access === "live" && (!known || known.access !== "live");
+    entry.computer = computer;
+    entry.access = access;
+    if (!known) {
+      this.entries.set(entry.id, entry);
+      this.useCached(entry);
+    }
+    if (access !== "live") this.close(entry);
+    if (cameOnline) {
+      void this.load(entry);
+      this.watch(entry);
+    }
+  }
+
+  private watch(entry: ComputerEntry) {
+    if (entry.watch) return;
+    const drop = () => {
+      if (entry.watch !== handle) return;
+      entry.watch = null;
+      handle.close();
+    };
+    const handle: StreamHandle = this.api.watchList(entry.id, {
+      onEvent: () => {
+        entry.changeTimer ??= setTimeout(() => {
+          entry.changeTimer = null;
+          void this.load(entry);
+        }, CHANGE_DELAY_MS);
+      },
+      // The stream reports a change only while it is connected. After a drop the next tick opens
+      // a new one, and until then the ticks read the list.
+      onError: error => {
+        if (!isSuspended(error)) drop();
+      },
+      onClose: drop,
+    });
+    entry.watch = handle;
+  }
+
+  private close(entry: ComputerEntry) {
+    entry.watch?.close();
+    entry.watch = null;
+    if (entry.changeTimer) clearTimeout(entry.changeTimer);
+    entry.changeTimer = null;
+  }
+
+  private load(entry: ComputerEntry): Promise<void> {
+    if (entry.access !== "live") return Promise.resolve();
+    if (entry.loading) {
+      entry.dirty = true;
+      return entry.loading;
+    }
+    entry.loading = this.read(entry).finally(() => {
+      entry.loading = null;
+      if (!entry.dirty) return;
+      entry.dirty = false;
+      if (this.entries.get(entry.id) === entry) void this.load(entry);
+    });
+    return entry.loading;
+  }
+
+  private async read(entry: ComputerEntry): Promise<void> {
+    const rows = new Map<string, SessionSummary>();
+    const ancestors = new Map<string, SessionSummary>();
+    const keep = (page: SessionListPage) => {
+      for (const session of page.sessions) rows.set(session.id, session);
+      for (const session of page.ancestors ?? []) ancestors.set(session.id, session);
+    };
+    let cursor: string | null = null;
+    try {
+      for (let page = 0; page < entry.pages; page += 1) {
+        const result = await this.api.list(entry.id, { cursor });
+        keep(result);
+        cursor = result.nextCursor;
+        if (!cursor) break;
+      }
+      // A pinned session can be older than the pages on the screen.
+      if (cursor) keep(await this.api.list(entry.id, { pinned: true }));
+    } catch (error) {
+      if (this.entries.get(entry.id) !== entry || isSuspended(error)) return;
+      entry.failed = true;
+      entry.settled = true;
+      this.publish();
+      return;
+    }
+    // The computer left the account, or the user signed out during the read.
+    if (this.entries.get(entry.id) !== entry) return;
+    entry.sessions = [...rows.values()];
+    entry.ancestors = [...ancestors.values()];
+    entry.nextCursor = cursor;
+    entry.savedAt = new Date().toISOString();
+    entry.failed = false;
+    entry.settled = true;
+    this.publish();
+    this.saveCache();
+  }
+
+  private saveCache() {
+    this.cacheTimer ??= setTimeout(() => {
+      this.cacheTimer = null;
+      const lists = [...this.entries.values()].flatMap(({ computer, access, sessions, savedAt }) =>
+        savedAt && access !== "none"
+          ? [
+              {
+                computer: computer.computer,
+                sessions: sessions.slice(0, CACHED_ROWS).map(toCachedSummary),
+                savedAt,
+              },
+            ]
+          : []
+      );
+      // The cache only serves the next offline launch. A failed write changes nothing now.
+      this.api.writeCache(lists).catch(() => undefined);
+    }, CACHE_DELAY_MS);
+  }
+
+  private listState(): SessionsListState {
+    if (this.computers.status === "loading" || !this.cached) return { status: "loading" };
+    const shown = [...this.entries.values()].filter(entry => entry.access !== "none");
+    const waiting = shown.some(entry => entry.access === "live" && !entry.settled);
+    const empty = shown.every(entry => entry.sessions.length === 0);
+    if (this.computers.status === "error" && empty) return { status: "error" };
+    if (waiting && empty) return { status: "loading" };
+    return {
+      status: "ready",
+      computers: shown.map(entry => {
+        const { computer, sessions, ancestors, access, failed, savedAt, nextCursor } = entry;
+        const live = access === "live" && !failed;
+        const loaded = savedAt !== null;
+        const cursor = live ? nextCursor : null;
+        return { computer, sessions, ancestors, live, loaded, nextCursor: cursor };
+      }),
+    };
+  }
+
+  private publish(change: Partial<SessionsListSnapshot> = {}) {
+    if (!this.stopListening) return;
+    this.snapshot = { ...this.snapshot, ...change, list: this.listState() };
+    for (const listener of this.listeners) listener();
+  }
+}
+
+const stores = new WeakMap<SessionsApi, SessionsListStore>();
+
+/** Every screen of a data source shares one store, so the app reads each computer once. */
+export function sessionsListStoreFor(api: SessionsApi): SessionsListStore {
+  const store = stores.get(api) ?? new SessionsListStore(api);
+  stores.set(api, store);
+  return store;
+}

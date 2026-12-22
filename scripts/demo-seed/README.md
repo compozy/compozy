@@ -47,6 +47,8 @@ A live restart archives the sessions the previous run created, and only those. `
 
 Flags: `--compozy` (default `bin/compozy`), `--mock-driver` (default `bin/acpmock-driver`), `--web-dist` (default `web/dist`).
 
+Set `COMPOZY_CLOUD_URL` to run the daemon against another cloud. The staging demo computer (`infra/demo-computer`) uses it.
+
 ## Record the Brazil Pix incident
 
 Northstar Pay suspended its Brazil canary after a timeout spike. Six specialists help the operator decide whether to reopen one route.

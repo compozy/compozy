@@ -36,6 +36,7 @@ const (
 	lucideIconsSyncScriptPath = "scripts/sync-lucide-icons.mjs"
 	emojibaseSyncScriptPath   = "scripts/sync-emojibase.mjs"
 	oauthPageSyncScriptPath   = "scripts/sync-mcp-oauth-page-assets.mjs"
+	mobileThemeScriptPath     = "mobile/scripts/generate-theme.ts"
 )
 
 type mageStep struct {

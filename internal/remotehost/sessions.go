@@ -62,12 +62,15 @@ type sessionPolicy struct {
 }
 
 type admissionState struct {
-	snapshot remoteproto.SecuritySnapshot
-	pending  *remoteproto.SecuritySnapshot
-	lease    remoteproto.EntitlementLease
-	policy   sessionPolicy
-	blocked  bool
-	enabled  bool
+	// accessConfirmedAt is the later of the last applied snapshot and the last successful
+	// control ping while the link is ready. It is zero after a restart until the link is ready.
+	accessConfirmedAt time.Time
+	snapshot          remoteproto.SecuritySnapshot
+	pending           *remoteproto.SecuritySnapshot
+	lease             remoteproto.EntitlementLease
+	policy            sessionPolicy
+	blocked           bool
+	enabled           bool
 }
 
 var _ SessionStore = (*Sessions)(nil)
@@ -212,6 +215,13 @@ func (s *Sessions) commitMint(
 	if !ok || s.locallyRevoked[grant.Subject] {
 		return MintResult{}, ErrDeviceRevoked
 	}
+	kind := state.deviceKind(grant.Subject)
+	if err := accessFresh(kind, state.accessConfirmedAt, now); err != nil {
+		return MintResult{}, err
+	}
+	if err := admitMobileRoute(kind, grant.Route); err != nil {
+		return MintResult{}, err
+	}
 	credential, err := GenerateOpaqueSecret(rand.Reader, "rc_")
 	if err != nil {
 		return MintResult{}, err
@@ -312,7 +322,8 @@ func (s *Sessions) authenticate(
 		scopes[scope] = true
 	}
 	return Principal{DeviceID: session.DeviceID, SessionID: session.ID, Scopes: scopes, Route: session.Route,
-		Browser: session.Browser, session: session, epoch: s.admission.snapshot.SecurityEpoch, proof: proof.Token}, nil
+		Browser: session.Browser, Kind: s.admission.deviceKind(session.DeviceID), session: session,
+		epoch: s.admission.snapshot.SecurityEpoch, proof: proof.Token}, nil
 }
 
 func (s *Sessions) emit(kind remoteproto.ControlType, payload any) {
@@ -361,10 +372,16 @@ func (s admissionState) checkState(session Session, now time.Time, allowPending 
 	if err := s.entitled(session.Route, now); err != nil {
 		return err
 	}
+	// A known revocation wins over a stale confirmation: the phone must sign out, not retry.
 	if session.Revoked {
 		return ErrDeviceRevoked
 	}
-	return nil
+	return accessFresh(s.deviceKind(session.DeviceID), s.accessConfirmedAt, now)
+}
+
+// deviceKind reads the device kind from the applied snapshot on every call (missing → mobile).
+func (s admissionState) deviceKind(id remoteproto.DeviceID) remoteproto.DeviceKind {
+	return snapshotDeviceKind(s.snapshot, id)
 }
 
 func (s admissionState) allows(session Session) bool {

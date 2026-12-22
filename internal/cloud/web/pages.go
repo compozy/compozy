@@ -25,6 +25,7 @@ import (
 
 const (
 	activationCookie     = "__Host-compozy_act"
+	appleCallbackCookie  = "__Host-compozy_apple"
 	webSessionCookie     = "__Host-compozy_ws"
 	browserCookie        = "__Host-compozy_bd"
 	activatePath         = "/activate"
@@ -67,6 +68,10 @@ func Register(
 		"GET /v1/auth/callback/{provider}",
 		api.LimitSignIn(service, auth.ActivationRate, p.callback, p.rejectActivation),
 	)
+	mux.HandleFunc(
+		"POST /v1/auth/callback/apple",
+		api.LimitSignIn(service, auth.ActivationRate, p.appleCallback, p.rejectActivation),
+	)
 	authorize := api.LimitSignIn(service, auth.BrowserAuthorizeRate, p.browserAuthorize, p.rejectBrowserAuthorize)
 	mux.HandleFunc("GET "+authorizePath, authorize)
 	mux.HandleFunc("POST "+authorizePath, authorize)
@@ -101,17 +106,42 @@ type signInPage struct {
 
 type providerButton struct{ ID, Name string }
 
-func providerButtons(selected string) []providerButton {
+// providerButtons lists the sign-in providers. Apple appears only when it is configured (Decision D2).
+// providerButtons returns the button of the selected provider, or all buttons. Apple shows only while
+// the cloud has Sign in with Apple configured, also when a link selects it.
+func providerButtons(selected string, apple bool) []providerButton {
 	google := providerButton{auth.Google, "Google"}
 	github := providerButton{auth.GitHub, "GitHub"}
+	appleButton := providerButton{auth.Apple, "Apple"}
 	switch selected {
 	case auth.Google:
 		return []providerButton{google}
 	case auth.GitHub:
 		return []providerButton{github}
-	default:
-		return []providerButton{google, github}
+	case auth.Apple:
+		if apple {
+			return []providerButton{appleButton}
+		}
 	}
+	if apple {
+		return []providerButton{google, github, appleButton}
+	}
+	return []providerButton{google, github}
+}
+
+// bindAppleCallback sets the cookie that Apple's cross-site form_post callback carries back.
+// SameSite=None is required because Apple posts from its own origin. The value is the same
+// browser secret that binds the OAuth attempt.
+func bindAppleCallback(w http.ResponseWriter, provider, value string) {
+	if provider != auth.Apple || value == "" {
+		return
+	}
+	const appleCallbackTTL = 15 * time.Minute
+	// #nosec G124 -- Apple posts the callback from its own origin, so the cookie needs SameSite=None.
+	http.SetCookie(w, &http.Cookie{
+		Name: appleCallbackCookie, Value: value, Path: "/", MaxAge: int(appleCallbackTTL.Seconds()),
+		Secure: true, HttpOnly: true, SameSite: http.SameSiteNoneMode,
+	})
 }
 
 func setPageHeaders(w http.ResponseWriter, formOrigins ...string) {
@@ -119,7 +149,7 @@ func setPageHeaders(w http.ResponseWriter, formOrigins ...string) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Frame-Options", "DENY")
-	formAction := "'self' https://accounts.google.com https://github.com"
+	formAction := "'self' https://accounts.google.com https://github.com https://appleid.apple.com"
 	if len(formOrigins) > 0 {
 		formAction += " " + strings.Join(formOrigins, " ")
 	}

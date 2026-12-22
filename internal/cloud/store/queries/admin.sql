@@ -22,9 +22,10 @@ WHERE computer_id = sqlc.arg(computer_id) AND generation = sqlc.arg(generation);
 UPDATE accounts SET cloud_routes_max = sqlc.arg(cap)
 WHERE id = sqlc.arg(account_id) AND cloud_routes_max IS DISTINCT FROM sqlc.arg(cap);
 
--- name: RevokeAdminDeviceSession :execrows
+-- name: RevokeAdminDeviceSession :one
 UPDATE device_sessions SET revoked_at = sqlc.arg(at)
-WHERE account_id = sqlc.arg(account_id) AND id = sqlc.arg(session_id) AND revoked_at IS NULL;
+WHERE account_id = sqlc.arg(account_id) AND id = sqlc.arg(session_id) AND revoked_at IS NULL
+RETURNING device_id;
 
 -- name: DetachAdminIdentity :execrows
 DELETE FROM identities
@@ -32,7 +33,7 @@ WHERE account_id = sqlc.arg(account_id) AND provider = sqlc.arg(provider) AND su
 
 -- name: InsertComplimentaryGrant :exec
 INSERT INTO subscriptions (id, account_id, source, status, ends_at, granted_by, updated_at)
-VALUES (sqlc.arg(id), sqlc.arg(account_id), 'complimentary', 'active',
+VALUES (sqlc.arg(id), sqlc.arg(account_id)::text, 'complimentary', 'active',
         sqlc.arg(ends_at), sqlc.arg(actor), sqlc.arg(as_of));
 
 -- name: AdminOptedInContacts :many

@@ -18,13 +18,15 @@ O login resolve três problemas práticos sem rastrear o que você cria.
 
 O Compozy Cloud guarda apenas os metadados necessários para identificar sua conta e conectar suas máquinas.
 
-| Categoria        | Campos armazenados                                                                                                                           |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Conta**        | E-mail verificado, nome de exibição, provedor de login (Google ou GitHub) e ID do usuário no provedor                                        |
-| **Preferências** | Consentimento para receber novidades do produto, data e hora, e origem                                                                       |
-| **Dispositivos** | Nome, tipo (desktop, CLI ou navegador), impressão digital da chave pública, indicador de confiança administrativa e horário do último acesso |
-| **Computadores** | Nome, plataforma, versão do CompozyOS e metadados das rotas                                                                                  |
-| **Cobrança**     | ID de cliente da Stripe e estado da assinatura gratuita ou Pro                                                                               |
+| Categoria        | Campos armazenados                                                                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Conta**        | E-mail verificado, nome de exibição, provedor de login (Apple, Google ou GitHub) e ID do usuário no provedor                                          |
+| **Preferências** | Consentimento para receber novidades do produto, data e hora, e origem                                                                                |
+| **Dispositivos** | Nome, tipo (desktop, CLI, navegador ou celular), impressão digital da chave pública, indicador de confiança administrativa e horário do último acesso |
+| **Celulares**    | Plataforma, modelo, token push, chave push pública e preferências de notificação                                                                      |
+| **Acessos**      | Nome, tipo, horário e cidade e país aproximados de um dispositivo novo                                                                                |
+| **Computadores** | Nome, plataforma, versão do CompozyOS e metadados das rotas                                                                                           |
+| **Cobrança**     | ID de cliente da Stripe, registro da assinatura da App Store ou do Google Play e estado do plano gratuito ou Pro                                      |
 
 ## O que o CompozyOS nunca armazena
 
@@ -32,6 +34,7 @@ O Compozy Cloud nunca acessa nem armazena seu trabalho de engenharia.
 
 - Prompts, mensagens de agentes, registros de raciocínio ou transcrições de sessões.
 - Arquivos do projeto, diffs do Git, worktrees ou saída do terminal.
+- O texto legível de uma notificação do celular com conteúdo da sessão.
 - Chaves de API e assinaturas do Claude, da OpenAI, do Cursor ou de outros serviços.
 
 As sessões são executadas no seu próprio hardware. Nas conexões remotas entre seus apps e computadores com CompozyOS, o tráfego das rotas hospedadas usa criptografia de ponta a ponta.
@@ -64,6 +67,6 @@ Você pode excluir a conta a qualquer momento em **Configurações → Conta →
 compozy account delete
 ```
 
-A exclusão encerra o acesso em todas as instalações, desvincula os computadores remotos e cancela imediatamente qualquer assinatura Pro ativa. Se o último pagamento estiver dentro do prazo de 14 dias, você recebe o reembolso integral. O Compozy Cloud remove seus dados pessoais em até 30 dias. **Todas as sessões, os projetos e os arquivos locais ficam no seu computador.**
+A exclusão encerra o acesso em todas as instalações, desvincula os computadores remotos e cancela imediatamente qualquer assinatura Pro ativa. Se o último pagamento estiver dentro do prazo de 14 dias, você recebe o reembolso integral. O Compozy Cloud remove seus dados pessoais em até 30 dias. Uma assinatura da App Store ou do Google Play continua até você cancelá-la na loja. **Todas as sessões, os projetos e os arquivos locais ficam no seu computador.**
 
 Para consultar as condições legais completas, leia a [Política de Privacidade](/legal/privacy), os [Termos de Serviço](/legal/terms) e a [Política de Reembolso](/legal/refunds).

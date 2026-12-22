@@ -1,4 +1,4 @@
-import type { SessionMoveEvent } from "../lib/session-move-events";
+import type { SessionMoveEvent } from "@compozy/client-core";
 import type { EnqueueObject } from "@xstate/store";
 
 import type {

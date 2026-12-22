@@ -29,7 +29,7 @@ const (
 )
 
 var (
-	errStripeSignature      = &Failure{http.StatusBadRequest, "stripe_signature_invalid", "Invalid Stripe signature."}
+	errStripeSignature      = newFailure(http.StatusBadRequest, "stripe_signature_invalid", "Invalid Stripe signature.")
 	errUnrelatedStripeEvent = errors.New("Stripe event is outside Compozy billing")
 )
 
@@ -273,23 +273,13 @@ func (s *Service) saveSubscriptionPlan(
 	if err := q.SaveStripeSubscription(ctx, current, now); err != nil {
 		return err
 	}
-	subscriptions, err := q.Subscriptions(ctx, current.AccountID)
-	if err != nil {
-		return err
-	}
-	before, after := s.status(previous, now), s.status(subscriptions, now)
 	if current.Status == stripeStatusCanceled && old.Status != stripeStatusCanceled && current.PriceID != "" {
 		*ended = current.CancellationReason
 		if *ended == "" {
 			*ended = "unknown"
 		}
 	}
-	if before.Plan == plan.Pro && after.Plan == plan.Free {
-		if err := q.StartProLapse(ctx, current.AccountID, now); err != nil {
-			return err
-		}
-	}
-	return q.ApplyAccountPlan(ctx, current.AccountID, after.Plan, now, before != after)
+	return s.reconcileLocked(ctx, q, current.AccountID, previous)
 }
 
 func bindSubscriptionAccount(current *plan.Subscription, previous, expected string) error {

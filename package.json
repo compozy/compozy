@@ -5,11 +5,13 @@
     "workspaces": [
         "packages/ui",
         "packages/i18n",
+        "packages/client-core",
         "packages/brand",
         "packages/site",
         "packages/launch-video",
         "web",
         "desktop",
+        "mobile",
         "infra/cloud-edge",
         "lint-plugins",
         "sdk/client",

@@ -106,7 +106,7 @@ func ensureEnrolledDevice(
 	case err != nil:
 		return store.AuthDevice{}, err
 	case key.AccountID != token.AccountID || key.State != store.KeyActive || key.DeviceRevoked ||
-		key.Kind == store.BrowserDevice:
+		key.Kind == store.BrowserDevice || key.Kind == string(remoteproto.DeviceKindMobile):
 		return store.AuthDevice{}, errKeyRevoked
 	}
 	device := store.AuthDevice{ID: key.DeviceID, AccountID: key.AccountID, Admin: key.Admin}

@@ -51,6 +51,7 @@ func (p signInPages) browserAuthorize(w http.ResponseWriter, r *http.Request) {
 		var next string
 		next, err = p.service.BeginBrowserOAuth(r.Context(), request, browser)
 		if err == nil {
+			bindAppleCallback(w, request.Provider, browser)
 			setPageHeaders(w)
 			// #nosec G710 -- OAuth uses a configured endpoint and encodes the query parameters.
 			http.Redirect(w, r, next, http.StatusSeeOther)
@@ -58,8 +59,9 @@ func (p signInPages) browserAuthorize(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p.render(w, r, signInPage{
-		Title: signInTitle, Action: authorizePath, Browser: request, Providers: providerButtons(request.Provider),
-		SiteKey: p.service.TurnstileSiteKey(), TurnstileAction: auth.BrowserAction,
+		Title: signInTitle, Action: authorizePath, Browser: request,
+		Providers: providerButtons(request.Provider, p.service.AppleEnabled()),
+		SiteKey:   p.service.TurnstileSiteKey(), TurnstileAction: auth.BrowserAction,
 	}, err)
 }
 

@@ -4,6 +4,25 @@ package client
 
 import "time"
 
+// Block is a daemon API value.
+type Block struct {
+	Block  string `json:"block"`
+	Root   Node   `json:"root"`
+	Footer string `json:"footer,omitempty"`
+}
+
+// Blocker is a daemon API value.
+type Blocker struct {
+	Kind         string     `json:"kind"`
+	NodeID       NodeID     `json:"node_id,omitempty"`
+	GateID       NodeID     `json:"gate_id,omitempty"`
+	ItemIndex    int        `json:"item_index,omitzero"`
+	WaitingSince time.Time  `json:"waiting_since"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	Expired      bool       `json:"expired,omitzero"`
+	Unblocker    string     `json:"unblocker"`
+}
+
 // BoardColumn is a daemon API value.
 type BoardColumn string
 
@@ -407,6 +426,8 @@ type ClarifyAnswer struct {
 	InteractionID  string              `json:"interaction_id,omitempty"`
 	RequestID      string              `json:"request_id,omitempty"`
 	ResolvedAnswer string              `json:"resolved_answer,omitempty"`
+	ResolvedBy     string              `json:"resolved_by,omitempty"`
+	ResolvedAt     *time.Time          `json:"resolved_at,omitempty"`
 }
 
 // ClarifyItem is a daemon API value.
@@ -426,23 +447,4 @@ type ClarifyItemAnswer struct {
 	Choice        *int   `json:"choice"`
 	ChoiceIndices []int  `json:"choice_indices"`
 	Text          string `json:"text"`
-}
-
-// ClarifyItemAnswerRequest is a daemon API value.
-type ClarifyItemAnswerRequest struct {
-	ChoiceIndex   *int   `json:"choice_index,omitzero"`
-	ChoiceIndices []int  `json:"choice_indices,omitempty"`
-	Text          string `json:"text,omitempty"`
-}
-
-// ClientID is a daemon API value.
-type ClientID string
-
-// ClientKind is a daemon API value.
-type ClientKind string
-
-// CloseResult is a daemon API value.
-type CloseResult struct {
-	TabID  string `json:"tab_id"`
-	Closed bool   `json:"closed"`
 }

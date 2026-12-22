@@ -96,6 +96,15 @@ func (q *Queries) BumpRestoreEpochs(ctx context.Context) error {
 	return err
 }
 
+const deleteRestoredPushRegistrations = `-- name: DeleteRestoredPushRegistrations :exec
+DELETE FROM push_registrations
+`
+
+func (q *Queries) DeleteRestoredPushRegistrations(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteRestoredPushRegistrations)
+	return err
+}
+
 const disableRestoredAdmin = `-- name: DisableRestoredAdmin :exec
 UPDATE devices SET admin = false WHERE id = $1 AND account_id = $2
 `
@@ -107,6 +116,16 @@ type DisableRestoredAdminParams struct {
 
 func (q *Queries) DisableRestoredAdmin(ctx context.Context, arg DisableRestoredAdminParams) error {
 	_, err := q.db.Exec(ctx, disableRestoredAdmin, arg.ID, arg.AccountID)
+	return err
+}
+
+const dropRestoredPushAlerts = `-- name: DropRestoredPushAlerts :exec
+UPDATE push_outbox SET state = 'dropped', reason = 'not_registered', payload = NULL, terminal_at = $1
+WHERE state IN ('queued', 'sending')
+`
+
+func (q *Queries) DropRestoredPushAlerts(ctx context.Context, terminalAt pgtype.Timestamptz) error {
+	_, err := q.db.Exec(ctx, dropRestoredPushAlerts, terminalAt)
 	return err
 }
 

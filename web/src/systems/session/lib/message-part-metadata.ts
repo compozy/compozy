@@ -1,4 +1,5 @@
-import type { SessionMessage, ToolMetadata } from "../types";
+import type { ToolMetadata } from "@compozy/client-core";
+import type { SessionMessage } from "../types";
 
 type SessionMessagePart = NonNullable<SessionMessage["parts"]>[number];
 

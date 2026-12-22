@@ -10,3 +10,22 @@ SELECT EXISTS (
  AND settled.provider_request_id = sqlc.arg(request_id) AND settled.turn_id = sqlc.arg(turn_id)
  AND settled.status IN ('resolved', 'timed_out', 'canceled') AND settled.created_at = sqlc.arg(created_at)
 );
+
+-- name: ListRecentAttentionSessionIDs :many
+SELECT id FROM (
+ SELECT id, attention_changed_at AS changed_at FROM sessions WHERE attention_changed_at >= sqlc.arg(since)
+ UNION ALL
+ SELECT session_id AS id, created_at AS changed_at FROM session_pending_interactions
+ WHERE created_at >= sqlc.arg(since)
+ UNION ALL
+ SELECT session_id AS id, resolved_at AS changed_at FROM session_pending_interactions
+ WHERE resolved_at >= sqlc.arg(since)
+)
+GROUP BY id ORDER BY max(changed_at) DESC, id;
+
+-- name: ListSessionInteractionsSince :many
+SELECT interaction_id, session_id, kind, provider_request_id, turn_id, title, payload_json, status, created_at,
+ resolved_at, resolution, resolved_by, expires_at
+FROM session_pending_interactions
+WHERE session_id = sqlc.arg(session_id) AND (status IN ('pending', 'orphaned') OR resolved_at >= sqlc.arg(since))
+ORDER BY created_at, interaction_id;

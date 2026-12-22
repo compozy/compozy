@@ -359,7 +359,7 @@ func applyApproveAllProviderMode(resolved *ResolvedAgent, providerName string, p
 		provider.EffectiveHarness() != ProviderHarnessACP {
 		return
 	}
-	optionID := "mode"
+	optionID := acpModeOptionID
 	var valueID string
 	switch strings.ToLower(provider.RuntimeProviderName(providerName)) {
 	case providerCodexKey:

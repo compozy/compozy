@@ -57,6 +57,16 @@ function LocalDeviceSummary({
           <LocalDeviceBadges admin={device.admin} thisDevice={device.thisDevice} />
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-eyebrow text-faint">
+          {device.kind === "mobile" ? (
+            <>
+              <span>
+                {device.model
+                  ? m.computers_phone_model({ model: device.model }, { locale })
+                  : m.computers_phone({}, { locale })}
+              </span>
+              <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
+            </>
+          ) : null}
           <span>
             {m.computers_last_seen({}, { locale })}
             {device.lastSeenLabel}

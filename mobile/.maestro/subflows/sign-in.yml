@@ -1,0 +1,39 @@
+# Signs in from the sign-in screen. "Continue with Google" reaches the fixture OIDC provider,
+# because the staging cloud replaces the Google endpoints (infra/cloud-edge/src/fixture-oidc.ts).
+# FIXTURE_EMAIL selects the account. SIGNED_IN_TEXT is a text of the first screen: a Free account
+# starts on the paywall. NOTIFICATIONS answers the notification sheet, which shows one time for an
+# account with a computer: `skip` or `allow`. Maestro grants the permission at launch by default, and
+# then no sheet shows.
+appId: ${MAESTRO_APP_ID}
+env:
+  FIXTURE_EMAIL: ${FIXTURE_EMAIL || MAESTRO_FIXTURE_EMAIL}
+  SIGNED_IN_TEXT: ${SIGNED_IN_TEXT || "Sessions"}
+  NOTIFICATIONS: ${NOTIFICATIONS || "skip"}
+---
+- tapOn: "Continue with Google"
+- runFlow:
+    file: fixture-provider.yml
+    env:
+      FIXTURE_EMAIL: ${FIXTURE_EMAIL}
+- extendedWaitUntil:
+    visible: ${SIGNED_IN_TEXT + "|Know when a session needs you"}
+    timeout: 45000
+- runFlow:
+    when:
+      visible: "Know when a session needs you"
+      true: ${NOTIFICATIONS == "skip"}
+    commands:
+      - tapOn: "Not now"
+- runFlow:
+    when:
+      true: ${NOTIFICATIONS == "allow"}
+    commands:
+      - extendedWaitUntil:
+          visible: "Know when a session needs you"
+          timeout: 45000
+      - tapOn: "Turn on notifications"
+      # The prompt of iOS.
+      - tapOn: "Allow"
+      - extendedWaitUntil:
+          notVisible: "Know when a session needs you"
+          timeout: 20000

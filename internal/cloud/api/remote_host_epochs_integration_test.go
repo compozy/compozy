@@ -26,7 +26,8 @@ func TestCloudRemoteHostEpochs(t *testing.T) {
 		f, first, second, relay := remoteFailoverFixture(t)
 		lab := newRemoteHostLab(t, f, t.TempDir())
 		other := enrollRemoteDevice(t, f, remoteFixtureEmail, "remote-lab-epoch-revocation")
-		f.db.Exec(t, "UPDATE %s.accounts SET security_epoch = 10 WHERE id = $1", lab.owner.account)
+		// The first link of a computer with the mobile gate advances the epoch once, so the script starts at 10.
+		f.db.Exec(t, "UPDATE %s.accounts SET security_epoch = 9 WHERE id = $1", lab.owner.account)
 		tunnel := lab.start(t, lab.db, nil)
 		epoch := &remoteEpochScript{
 			ctx: t.Context(), first: make(chan struct{}, 1), missing: make(chan struct{}, 1),

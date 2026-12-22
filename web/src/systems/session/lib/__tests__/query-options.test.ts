@@ -5,6 +5,11 @@
 // re-asked on every event about it (#1184).
 // Boundary IN: TanStack session detail query options.
 // Boundary OUT: HTTP transport and lifecycle persistence, owned by their adapter/runtime suites.
+import {
+  deriveDecidedPermissionRequestIds,
+  derivePendingClarifyRequestIds,
+  derivePendingPermissions,
+} from "@compozy/client-core";
 import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query";
 import type { ThreadMessage } from "@assistant-ui/react";
 import { describe, expect, it, vi } from "vitest";
@@ -20,11 +25,6 @@ import type {
   SessionInteractionRecord,
   SessionPayload,
 } from "../../types";
-import { derivePendingClarifyRequestIds } from "../clarify-event";
-import {
-  deriveDecidedPermissionRequestIds,
-  derivePendingPermissions,
-} from "../pending-permissions";
 import {
   MAX_INACTIVE_ARTIFACT_CACHES,
   MAX_INACTIVE_TRANSCRIPT_CACHES,

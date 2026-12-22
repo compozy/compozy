@@ -203,15 +203,28 @@ func IsUnrestrictedACPMode(provider, mode string) bool {
 	}
 }
 
+// acpModeOptionID is the ACP config option that selects the mode of a provider.
+const acpModeOptionID = "mode"
+
 // IsUnrestrictedACPOption reports ACP config selections that bypass the
 // provider's normal sandbox or approvals: an unrestricted mode, or an
 // approval option switched to approve everything.
 func IsUnrestrictedACPOption(provider, optionID, valueID string) bool {
 	switch strings.ToLower(strings.TrimSpace(optionID)) {
-	case "mode":
+	case acpModeOptionID:
 		return IsUnrestrictedACPMode(provider, valueID)
 	case CopilotAllowAllOptionID:
 		return strings.EqualFold(strings.TrimSpace(valueID), CopilotAllowAllOn)
+	default:
+		return false
+	}
+}
+
+// IsPermissionACPOption reports ACP options whose value decides what the provider may do without approval.
+func IsPermissionACPOption(optionID string) bool {
+	switch strings.ToLower(strings.TrimSpace(optionID)) {
+	case acpModeOptionID, CopilotAllowAllOptionID:
+		return true
 	default:
 		return false
 	}

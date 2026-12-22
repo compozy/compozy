@@ -141,6 +141,20 @@ func (n *hooksNotifier) DispatchSessionAttentionChanged(
 	)
 }
 
+func (n *hooksNotifier) DispatchRemotePushSent(
+	ctx context.Context,
+	payload hookspkg.RemotePushPayload,
+) (hookspkg.RemotePushPayload, error) {
+	return n.dispatchRuntime(ctx, hookspkg.HookRemotePushSent, payload, hookRuntime.DispatchRemotePushSent)
+}
+
+func (n *hooksNotifier) DispatchRemotePushFailed(
+	ctx context.Context,
+	payload hookspkg.RemotePushPayload,
+) (hookspkg.RemotePushPayload, error) {
+	return n.dispatchRuntime(ctx, hookspkg.HookRemotePushFailed, payload, hookRuntime.DispatchRemotePushFailed)
+}
+
 func (n *hooksNotifier) OnAgentEvent(ctx context.Context, sessionID string, event any) {
 	target := strings.TrimSpace(sessionID)
 	n.logger.ErrorContext(

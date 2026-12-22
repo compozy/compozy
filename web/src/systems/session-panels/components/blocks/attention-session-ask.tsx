@@ -1,4 +1,5 @@
 import * as m from "@compozy/i18n/messages/panels";
+import { pendingInteractionPermission } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { AgentAvatar, Skeleton, Time } from "@compozy/ui";
@@ -9,7 +10,6 @@ import { useQuery } from "@tanstack/react-query";
 import { PermissionDock } from "@/systems/session/components/permission-dock";
 import { SessionQuestionnaireDock } from "@/systems/session/components/session-questionnaire";
 import { sessionClarificationsOptions } from "@/systems/session/lib/query-options";
-import { pendingInteractionPermission } from "@/systems/session/lib/session-pending-interactions";
 import type { SessionPendingInteraction } from "@/systems/session/types";
 
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";

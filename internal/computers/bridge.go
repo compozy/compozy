@@ -68,7 +68,7 @@ func (s *registryScope) connection(ctx context.Context, id remoteproto.ComputerI
 	if !entry.view.Enabled {
 		return nil, ErrDisabled
 	}
-	if entry.link == nil || entry.link.mux.IsClosed() {
+	if entry.link == nil || entry.link.IsClosed() {
 		if entry.fault != nil {
 			return nil, entry.fault
 		}
@@ -101,7 +101,7 @@ func (c *connection) bridgeRequest(ctx context.Context, req *http.Request, r *Re
 // bridgeFailure tells why a bridged request failed. Only a closed tunnel means the computer is offline.
 // The supervisor closes the tunnel when the route stops passing health checks.
 func bridgeFailure(link *connection, err error) error {
-	if link.mux.IsClosed() {
+	if link.IsClosed() {
 		return ErrOffline
 	}
 	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {

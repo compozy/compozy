@@ -1,0 +1,11 @@
+@import "tailwindcss";
+@import "uniwind";
+@import "./src/theme/tokens.generated.css";
+@import "./src/theme/phone.css";
+
+/*
+ * Tailwind scans the app sources only. Generated Storybook requires and native
+ * build output never hold class names.
+ */
+@source "./src";
+@source "./.rnstorybook";

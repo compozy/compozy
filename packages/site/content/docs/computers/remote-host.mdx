@@ -82,6 +82,64 @@ For `EventSource` or WebSocket connections, call `POST /remote/v1/stream-tickets
 
 `GET /remote/v1/browser/peers` lists the account's other computers with active hosted routes. Open another computer at its own hosted address. The `/c/` bridge is unavailable to hosted browsers. Revoking the browser device closes its sessions and streams across all its hosted origins. If the computer's plan expires while its hosted route is retained, `GET /remote/v1/browser/status` returns `plan_required` and the app shell remains available.
 
+### Phone access
+
+The [CompozyOS phone app](/docs/computers/phone-app) reaches this computer through the hosted route.
+Turn on **Hosted route** in **Settings → Computers**, or run
+`compozy remote cloud-route enable`. The phone runs an encrypted connection to this computer inside
+the hosted route and checks the computer's certificate before it sends data. Every request carries a
+proof from the phone's hardware key.
+
+A phone is a device of kind `mobile`. It holds only `sessions:operate`, and it is never an admin
+device. This computer admits a phone only for the mobile operation set: session lists and reads,
+transcripts and streams, prompts, stop, new sessions, image attachments, answers to permission
+requests and questions, and session management. Every other remote route returns
+`403 operation_not_allowed_for_device_kind`, `POST /api/tools/{id}/invoke` included. A request field
+outside the allowed list returns `403 field_not_allowed_for_device_kind` with the field name. For
+example, a phone cannot set `runtime` on a prompt or a folder path on a new session.
+
+A phone manages the sessions of the default profile only:
+
+| A phone can                                                                    | A phone cannot                                              |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Rename, pin, archive, fork, and delete a session, and move it to Later         | Fork a session into a worktree                              |
+| Add and remove the labels that the computer defines                            | Create, change, or delete label definitions                 |
+| Edit, steer, and remove a queued message                                       | Clear the whole queue                                       |
+| Select the provider, model, reasoning effort, and speed of a session           | Send ACP options, or read the model catalog of the computer |
+| Read the changed files of a session, their patches, and the usage of a session | Read other files, reveal sensitive values, or select a base |
+
+- `GET /api/mobile/runtime-options` lists the providers and models that a phone can select. The
+  answer has no credential, path, environment value, or provider configuration.
+- When a phone changes the runtime and keeps the provider, the session keeps its ACP options that
+  the new model accepts. Another provider starts without them. If the change would remove an option
+  that limits the permissions of the session, this computer returns
+  `403 runtime_change_widens_permissions` and changes nothing. Make that change on the computer.
+- A phone reads a patch only for a file in the current list of changes. Any other path returns
+  `409 changes_stale`.
+
+- A phone can upload PNG, JPEG, and WebP images only. This computer detects the type from the bytes.
+  Any other file returns `403 attachment_type_not_allowed_for_device_kind`, and nothing is stored.
+  The `session.attachments.max_file_bytes` limit applies.
+- A phone starts a session with a registered project and an agent from
+  `GET /api/mobile/session-options`. With the `workspace_id` query, the list has the agents of that
+  project and the global agents. An agent of another project returns
+  `403 field_not_allowed_for_device_kind`. The session uses the default settings of the project and
+  the agent.
+- An answer from a phone records `resolved_by` as `device:<device_id>`. The first answer wins. A
+  later answer returns `200` with `outcome: "already-resolved"`, `resolved_by`, and `resolved_at`.
+  `GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions/{request_id}` returns the
+  stored status of one request for 24 hours.
+
+Compozy Cloud issues phone grants only for a computer that runs a CompozyOS version with phone
+support. For an older computer, the cloud returns `409 computer_update_required`, and the phone shows **Needs update**. Update the computer. The next connection
+applies the change.
+
+If this computer has no fresh access list from Compozy Cloud for more than 5 minutes, it refuses
+new phone connections and phone requests with `503 access_unconfirmed`, and it closes open phone
+streams. The access list is fresh after a snapshot or a successful control ping. After a daemon
+restart, phones wait until the control link is ready. The phone shows
+**Can't confirm access to \{computer\}** and tries again.
+
 ## Webhook ingress
 
 An active hosted route supplies the public base URL for incoming webhooks. On a linked computer with remote access enabled, you can also run your own HTTPS endpoint. Set `remote.ingress.public_url` and forward webhook requests to the loopback tunnel listener. The advertised URL keeps the trigger's existing path.
@@ -110,6 +168,139 @@ An account admin whose device key is already approved on the target computer can
 
 A browser that receives `device_pending_approval` can poll `GET /remote/v1/browser/approvals/{id}` with a `DPoP` proof from the requesting key. Once approved, it needs a fresh authorization code and PKCE verifier for that same key.
 
+Each device in `compozy remote devices list --json` and `GET /api/remote/devices` has a `kind`
+(`desktop`, `cli`, `browser`, or `mobile`) from the security snapshot. `platform` and `model` come
+from the account device list, like `name`. They are empty when the computer cannot reach
+Compozy Cloud. A phone appears here after its first connection to this computer. Use
+`compozy account devices list` to see every phone of the account.
+
+```sh
+compozy remote devices list
+```
+
+```text
+DEVICE          ID                KIND     SCOPES    LAST SEEN
+Studio MacBook  dev_01JF8Z6X2N4Q  desktop  all       now
+iPhone 17 Pro   dev_01JFA3M9K7TR  mobile   sessions  2m ago
+```
+
+The table shows `sessions` for the scope `sessions:operate`. A phone can hold only this scope. Any
+other scope returns `403 scope_not_allowed_for_device_kind`, and nothing changes:
+
+```sh
+compozy remote devices scopes dev_01JFA3M9K7TR --set sessions:operate,terminal:operate
+```
+
+```text
+Error: Phones can hold only sessions:operate. (scope_not_allowed_for_device_kind)
+```
+
+To stop a phone on this computer only, remove its scope with
+`compozy remote devices scopes <device> --set ""`. The phone shows **Phone access not allowed**. To
+allow it again, set `sessions:operate`.
+
 An authenticated `remote:admin` device can set a device's scopes on this computer with `PATCH /api/remote/devices/{id}` or revoke the device across the account with `DELETE /api/remote/devices/{id}`. A computer linked through SSH setup can handle these requests using the requesting admin's device proof.
 
 Revocation and scope narrowing end affected remote streams. If the computer loses contact with Compozy Cloud, it can honor a valid lease for up to fifteen minutes. After restart it waits for a newer lease before admitting remote connections.
+
+A revoked phone loses its connections to this computer within 60 seconds while the control link is
+up. While the link is down, this computer stops all phones within 5 minutes, without the fifteen-minute
+lease window. Revoking a phone also deletes its push registration.
+
+## Push notifications
+
+This computer sends a notification to the account's phones when a permission request or an agent
+question becomes pending, and when it is answered. A phone can also receive a notification when a
+turn finishes in a session of the default profile. Requests and questions send a notification in every
+profile. The computer encrypts the text for each phone with a push key that the phone's device
+key signed. Compozy Cloud relays the encrypted message to Apple or Google. None of them can read the
+text. They see the type of the event, the computer name, the push token, the time, and IDs of the
+event, session, project, and request. The phone shows its own words in the language of the app.
+
+The recipients are the phones that this computer admits now: not revoked, approved when approval is
+required, with `sessions:operate`, and with the hosted route on. A phone without a valid push key
+signature shows the generic text "\{computer\} needs you". With `preview = "none"`, every phone
+shows "CompozyOS: a session needs you". [`[remote.push]`](/docs/configuration/config-toml#remotepush)
+turns notifications off and sets the preview.
+
+### Push status
+
+`compozy remote status`, `GET /api/remote`, and `compozy__remote_status` report a `push` object:
+
+```sh
+compozy remote status --json
+```
+
+```text
+"push": {
+  "enabled": true,
+  "preview": "full",
+  "recipients": 1,
+  "unattested": 0,
+  "backlog": 0,
+  "last_event_at": "2026-12-12T18:06:40Z",
+  "last_error": null
+}
+```
+
+| Field           | Meaning                                                                                |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `enabled`       | The value of `remote.push.enabled`.                                                    |
+| `preview`       | The value of `remote.push.preview`.                                                    |
+| `recipients`    | The phones that this computer notifies now.                                            |
+| `unattested`    | The admitted phones without a valid push key signature. They receive the generic text. |
+| `backlog`       | The events that this computer holds for retry.                                         |
+| `last_event_at` | The time of the last notification event.                                               |
+| `last_error`    | `null`, or the `code`, `message`, and `at` of the last failed send.                    |
+
+When Compozy Cloud is not reachable, `last_error.code` is `cloud_unreachable` and the computer retries
+for up to 10 minutes. After a daemon restart, the computer sends the events of the last 10 minutes
+again. Compozy Cloud drops the repeated events.
+
+### Send a test notification
+
+`compozy remote push test` sends a test notification to every phone that receives notifications.
+Add `--device <id>` to select one phone. The command waits up to 10 seconds for the result of the
+push service for each phone:
+
+```sh
+compozy remote push test
+```
+
+```text
+iPhone 17 Pro (dev_01JFA3M9K7TR)  delivered to Apple
+Pixel 10 (dev_01JFB0Q1W8ZD)       dropped: notifications muted for this computer
+Galaxy S26 (dev_01JFB7N3V5PA)     rejected by Google: token no longer valid
+1 of 3 phones: the push service accepted the test notification.
+```
+
+The command exits `0` when at least one push service accepted the notification, and `1` in all
+other cases. "Delivered to Apple" means that Apple accepted the message. It does not prove that the
+phone showed it. The same operation is `POST /api/remote/push/test` with an optional `device_id`
+and the native tool `compozy__remote_push_test`. Phones cannot call it.
+
+With `--json`, each result has a `stage` and a `preview`:
+
+| `stage`             | Meaning                                                                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `queued`            | Compozy Cloud holds the message. No push service result arrived in 10 seconds.                                                                                                             |
+| `provider_accepted` | APNs or FCM accepted the message.                                                                                                                                                          |
+| `provider_rejected` | APNs or FCM refused the message. `provider_code` names the reason.                                                                                                                         |
+| `dropped`           | This computer or Compozy Cloud did not send it. `reason` is `not_eligible`, `device_revoked`, `not_registered`, `kind_disabled`, `computer_muted`, `not_same_account`, or `plan_required`. |
+
+`preview` is `encrypted`, or `generic` with `preview_reason` `no_attestation` or `preview_none`.
+
+| Error                | Status | Cause and action                                                                                |
+| -------------------- | ------ | ----------------------------------------------------------------------------------------------- |
+| `push_no_recipients` | `409`  | No phone receives notifications from this computer. Sign in on a phone and allow notifications. |
+| `push_disabled`      | `409`  | Push notifications are off. Run `compozy config set remote.push.enabled true`.                  |
+| `push_route_off`     | `409`  | The hosted route is off. Run `compozy remote cloud-route enable`.                               |
+| `access_unconfirmed` | `503`  | This computer could not confirm phone access with Compozy Cloud for 5 minutes. Try again.       |
+| `device_not_found`   | `404`  | The `device_id` is not a phone that this computer knows.                                        |
+| `cloud_unreachable`  | `502`  | This computer cannot reach Compozy Cloud. Try again.                                            |
+
+### Push hook events
+
+Hooks can observe `remote.push.sent` and `remote.push.failed` on this computer. Both payloads hold
+`event_id`, `kind`, `session_id`, `device_count`, `state`, and an optional `reason`. They never hold
+notification text. See [Remote push events](/docs/hooks/event-catalog#remote-push-events).

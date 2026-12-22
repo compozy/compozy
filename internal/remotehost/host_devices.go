@@ -21,6 +21,12 @@ type Device struct {
 	LastSeenAt      *time.Time           `json:"last_seen_at"`
 	PendingApproval bool                 `json:"pending_approval"`
 	Approvals       []Approval           `json:"approvals,omitempty"`
+	// Kind comes from the applied security snapshot (missing → mobile).
+	Kind remoteproto.DeviceKind `json:"kind"`
+	// Platform and Model come from the cloud account device list. They are empty when the
+	// computer cannot reach the cloud.
+	Platform string `json:"platform,omitempty"`
+	Model    string `json:"model,omitempty"`
 }
 
 type DevicePatch struct {
@@ -65,13 +71,14 @@ func (h *Host) devices(ctx context.Context, includeUnseen remoteproto.DeviceID) 
 	now := h.opts.Now()
 	for _, device := range snapshot.Devices {
 		entry := Device{ID: device.DeviceID, Name: string(device.DeviceID), Admin: device.Admin,
-			Scopes: effectiveScopes(device.Scopes, device, policy)}
+			Scopes: effectiveScopes(device.Scopes, device, policy),
+			Kind:   snapshotDeviceKind(snapshot, device.DeviceID)}
 		lastSeenAt, connected := connections[device.DeviceID]
 		if connected {
 			entry.LastSeenAt = new(lastSeenAt)
 		}
 		if found, ok := byID[device.DeviceID]; ok {
-			entry.Name = found.Name
+			entry.Name, entry.Platform, entry.Model = found.Name, found.Platform, found.Model
 		}
 		entry.Approvals, entry.PendingApproval = approvalsForDevice(approvals, device, entry.Name, now)
 		if !connected && len(entry.Approvals) == 0 && device.DeviceID != includeUnseen {
@@ -147,6 +154,9 @@ func (h *Host) PatchDevice(ctx context.Context, id remoteproto.DeviceID, patch D
 				nil,
 			}
 		}
+		if err := h.checkDeviceScopeCeiling(ctx, identity, run, id, requested); err != nil {
+			return Device{}, err
+		}
 		if err := h.mutateDevice(ctx, identity, run, id, &requested); err != nil {
 			return Device{}, err
 		}
@@ -160,6 +170,32 @@ func (h *Host) PatchDevice(ctx context.Context, id remoteproto.DeviceID, patch D
 		}
 	}
 	return h.updatedDevice(ctx, id, requested)
+}
+
+// checkDeviceScopeCeiling refuses scopes outside the device kind ceiling before any cloud call.
+// The cloud enforces the same ceiling; this keeps the refusal local and deterministic.
+func (h *Host) checkDeviceScopeCeiling(
+	ctx context.Context, identity Identity, run *hostRun, id remoteproto.DeviceID, requested []remoteproto.Scope,
+) error {
+	snapshot, err := h.deviceSnapshot(ctx, identity, run)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(snapshot.Devices, func(device remoteproto.SnapshotDevice) bool {
+		return device.DeviceID == id
+	}) {
+		return nil
+	}
+	kind := snapshotDeviceKind(snapshot, id)
+	if kind != remoteproto.DeviceKindMobile {
+		return nil
+	}
+	for _, scope := range requested {
+		if !remoteproto.ScopeAllowedFor(kind, scope) {
+			return ErrScopeNotAllowedForDeviceKind
+		}
+	}
+	return nil
 }
 
 func (h *Host) mutateDevice(

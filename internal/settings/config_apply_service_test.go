@@ -1833,6 +1833,21 @@ func TestReloadChangedPaths(t *testing.T) {
 		}
 	})
 
+	t.Run("Should classify a phone notification change as live", func(t *testing.T) {
+		t.Parallel()
+
+		current := &compozyconfig.Config{Remote: compozyconfig.DefaultRemoteConfig()}
+		desired := &compozyconfig.Config{Remote: compozyconfig.DefaultRemoteConfig()}
+		desired.Remote.Push.Preview = compozyconfig.PushPreviewNone
+		want := []string{"remote.push.*"}
+		if got := reloadChangedPaths(current, desired); !slices.Equal(got, want) {
+			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
+		}
+		if got := classifyReloadLifecycle(current, desired); got != lifecycle.Live {
+			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.Live)
+		}
+	})
+
 	t.Run("Should classify a client request budget change as live", func(t *testing.T) {
 		t.Parallel()
 

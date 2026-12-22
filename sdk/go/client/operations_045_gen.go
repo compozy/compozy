@@ -360,6 +360,16 @@ func (c *Client) TerminateSessionProcesses(ctx context.Context, params Terminate
 	return &out, nil
 }
 
+// TestRemotePush Send a test notification to the phones of this account
+func (c *Client) TestRemotePush(ctx context.Context, body RemotePushTestRequest) (*RemotePushTestResponse, error) {
+	path := "/api/remote/push/test"
+	var out RemotePushTestResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // TranscribeVoice Transcribe one recording through the configured speech-to-text endpoint
 func (c *Client) TranscribeVoice(ctx context.Context, body *UploadFile) (*VoiceTranscriptionResponse, error) {
 	path := "/api/voice/transcriptions"
@@ -434,9 +444,4 @@ func (c *Client) UnarchiveAgentInstance(ctx context.Context, params UnarchiveAge
 		return nil, err
 	}
 	return &out, nil
-}
-
-// UnarchiveProfileParams carries the path, query, and header parameters.
-type UnarchiveProfileParams struct {
-	Name string `url:"name"`
 }

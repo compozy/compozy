@@ -25,6 +25,7 @@ func newRemoteCommand(deps commandDeps) *cobra.Command {
 		remoteVerb(deps, "unlink", "Unlink this computer from the account", cobra.NoArgs, runRemoteUnlink),
 		newRemoteDevicesCommand(deps),
 		newRemoteCloudRouteCommand(deps),
+		newRemotePushCommand(deps),
 	)
 	return cmd
 }
@@ -153,8 +154,12 @@ func runRemoteStatus(cmd *cobra.Command, client remoteCommandClient, _ []string)
 		if !status.Enabled {
 			return fmt.Sprintf(humanLabel("Remote access is off. Linked as %s."), status.ComputerID), nil
 		}
-		return fmt.Sprintf(humanLabel("Remote access is on. Linked as %s.\nListener   %s\nControl    %s"),
-			status.ComputerID, status.Listener, humanRuntimeState(status.ControlLink)), nil
+		return fmt.Sprintf(
+			humanLabel("Remote access is on. Linked as %s.\nListener   %s\nControl    %s"),
+			status.ComputerID,
+			status.Listener,
+			humanRuntimeState(status.ControlLink),
+		) + remotePushLines(status.Push), nil
 	}})
 }
 

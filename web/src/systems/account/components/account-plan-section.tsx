@@ -8,7 +8,7 @@ import { Button, Pill, buttonVariants } from "@compozy/ui";
 import type { AccountStateFixture } from "@/systems/computers/mocks/remote-computers-types";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
-import { COMPOZY_SUPPORT_MAILTO } from "../lib/account-view";
+import { COMPOZY_SUPPORT_MAILTO, subscriptionStoreName } from "../lib/account-view";
 import { PlanUsageMeter } from "./plan-usage-meter";
 
 function formatDateLabel(iso: string | null, locale: Locale): string | null {
@@ -50,6 +50,7 @@ export function AccountPlanSection({
   const renewsLabel = formatDateLabel(account.renewsAt, locale);
   const endsLabel = formatDateLabel(account.endsAt, locale);
   const isComplimentary = account.plan === "pro" && account.subscriptionSource === "complimentary";
+  const store = account.plan === "pro" ? subscriptionStoreName(account.subscriptionSource) : null;
   const hostedAtCap =
     account.plan === "pro" &&
     account.cloudRoutesLimit > 0 &&
@@ -63,6 +64,20 @@ export function AccountPlanSection({
             { locale }
           )
         : m.account_compozy_pro_complimentary({}, { locale });
+    }
+    if (store) {
+      if (account.cancelAtPeriodEnd && endsLabel) {
+        return m.account_compozy_pro_through_store_ends(
+          { store, ends_label: endsLabel },
+          { locale }
+        );
+      }
+      return renewsLabel
+        ? m.account_compozy_pro_through_store_renews(
+            { store, renews_label: renewsLabel },
+            { locale }
+          )
+        : m.account_compozy_pro_through_store({ store }, { locale });
     }
     if (account.plan === "pro" && account.cancelAtPeriodEnd) {
       return endsLabel
@@ -82,7 +97,8 @@ export function AccountPlanSection({
 
   const headerAction = (() => {
     if (account.plan === "pro") {
-      if (isComplimentary || account.paymentIssue) {
+      // A store subscription is managed in its store. The Stripe portal cannot open it.
+      if (isComplimentary || store || account.paymentIssue) {
         return undefined;
       }
       if (!onManageBilling && !(account.cancelAtPeriodEnd && onUpgrade)) {

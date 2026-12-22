@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// AgentContextPayload is a daemon API value.
+type AgentContextPayload struct {
+	Soul                  AgentSoulSectionPayload          `json:"soul"`
+	Self                  AgentIdentityPayload             `json:"self"`
+	Workspace             AgentWorkspacePayload            `json:"workspace"`
+	Session               AgentSessionPayload              `json:"session"`
+	LoopExecution         AgentLoopExecutionContextPayload `json:"loop_execution"`
+	ActiveExecutionLeases []ExecutionLeaseSummaryPayload   `json:"active_execution_leases,omitempty"`
+	Capabilities          AgentCapabilitySectionPayload    `json:"capabilities"`
+	Limits                AgentLimitsPayload               `json:"limits"`
+	Provenance            AgentContextProvenancePayload    `json:"provenance"`
+	Clock                 *AgentClockPayload               `json:"clock,omitempty"`
+}
+
 // AgentContextProvenancePayload is a daemon API value.
 type AgentContextProvenancePayload struct {
 	GeneratedAt time.Time `json:"generated_at"`
@@ -426,20 +440,4 @@ type AgentMCPServerInput struct {
 	URL                string                        `json:"url,omitempty"`
 	SecretHeaders      map[string]string             `json:"secret_headers,omitempty"`
 	Auth               *SettingsMCPAuthConfigPayload `json:"auth,omitzero"`
-}
-
-// AgentMCPServerJSON is a daemon API value.
-type AgentMCPServerJSON struct {
-	ReadOnlyTools   []string                          `json:"read_only_tools,omitempty"`
-	Reference       bool                              `json:"reference,omitzero"`
-	BrokenReference bool                              `json:"broken_reference,omitzero"`
-	SecretHeaders   map[string]string                 `json:"secret_headers,omitempty"`
-	Name            string                            `json:"name"`
-	Transport       string                            `json:"transport,omitempty"`
-	Command         string                            `json:"command,omitempty"`
-	Args            []string                          `json:"args,omitempty"`
-	Env             map[string]string                 `json:"env,omitempty"`
-	SecretEnv       map[string]string                 `json:"secret_env,omitempty"`
-	URL             string                            `json:"url,omitempty"`
-	Auth            *SettingsMCPAuthConfigViewPayload `json:"auth,omitzero"`
 }

@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/daemon"
@@ -47,6 +48,14 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 	compozyBinary := flags.String("compozy", "bin/compozy", "compozy binary for --live")
 	mockDriver := flags.String("mock-driver", "bin/acpmock-driver", "acpmock driver binary for --live")
 	webDist := flags.String("web-dist", "web/dist", "built web bundle for --live")
+	liveSwarmOn := flags.Bool(
+		"live-swarm",
+		true,
+		"start the Swarm walkthrough in --live; its team also asks a question",
+	)
+	liveRearmDelay := flags.Duration(
+		"live-rearm-delay", 0, "how long an answered --live state stays ended before it starts again",
+	)
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("demo seed: parse flags: %w", err)
 	}
@@ -54,11 +63,8 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 		return fmt.Errorf("demo seed: unexpected arguments: %v", flags.Args())
 	}
 
-	if *maxActive <= 0 {
-		return errors.New("demo seed: the recording instance limit must be positive")
-	}
-	if *port < 0 || *port > 65535 || (*live && *port != 0) {
-		return errors.New("demo seed: use --recording-port with an offline seed and a port from 1 to 65535")
+	if err := validateOptions(*maxActive, *port, *live, *liveRearmDelay); err != nil {
+		return err
 	}
 	paths, err := config.ResolveHomePathsFrom(*homeDir)
 	if err != nil {
@@ -70,6 +76,7 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 		if err != nil {
 			return err
 		}
+		options.swarm, options.rearmDelay = *liveSwarmOn, *liveRearmDelay
 		return runLive(ctx, options, stdout)
 	}
 	lock, err := daemon.AcquireLock(paths.DaemonLock, os.Getpid())
@@ -103,6 +110,19 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 		return nil
 	}
 	return printResult(stdout, result)
+}
+
+func validateOptions(maxActive, port int, live bool, rearmDelay time.Duration) error {
+	if maxActive <= 0 {
+		return errors.New("demo seed: the recording instance limit must be positive")
+	}
+	if port < 0 || port > 65535 || (live && port != 0) {
+		return errors.New("demo seed: use --recording-port with an offline seed and a port from 1 to 65535")
+	}
+	if rearmDelay < 0 {
+		return errors.New("demo seed: --live-rearm-delay must not be negative")
+	}
+	return nil
 }
 
 func defaultDemoHome() (string, error) {

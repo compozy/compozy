@@ -16,7 +16,8 @@ import {
 import { AgentMark } from "./agent-mark";
 import { AgentCommandList } from "./agent-command-list";
 import { formatCategoryLabel } from "../lib/agent-category";
-import { agentIdentityOf, humanizeAgentSlug } from "../lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
+import { agentIdentityOf } from "../lib/agent-identity";
 import type { AgentPayload } from "../types";
 
 /** Chromeless pill sized to its content, matching the composer model picker's 28px `tool` pill geometry. */

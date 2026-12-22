@@ -1,0 +1,105 @@
+import * as m from "@compozy/i18n/messages/mobile_session";
+import { useLocale } from "@compozy/i18n/react";
+import * as Crypto from "expo-crypto";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+
+import { useDataSource } from "@/data/data-source-context";
+import type { SessionRef } from "@/data/sessions";
+
+import { discardImage } from "./composer/prepare-image";
+import { useSessionComposer } from "./composer/use-session-composer";
+import { shareOpenSession } from "./details/open-sessions";
+import { forkSource } from "./details/session-details-model";
+import { useOpenSessionActions } from "./details/use-open-session-actions";
+import { useForkSession } from "./list/use-fork-session";
+import { sessionScreenModel } from "./session-screen-state";
+import { projectName, sessionStatus, sessionTitle, staleStatus } from "./session-status";
+import { SessionStore } from "./session-store";
+
+const createId = () => Crypto.randomUUID();
+
+/** Connects one session to its screen. The route gives it a new instance for each session. */
+export function useSessionScreen(
+  ref: SessionRef,
+  { initialTitle, onClosed }: { initialTitle?: string; onClosed(): void }
+) {
+  const locale = useLocale();
+  const { sessions, storage } = useDataSource();
+  const [store] = useState(
+    () => new SessionStore(ref, { api: sessions, storage, createId, discardImage })
+  );
+  const session = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const [retrying, setRetrying] = useState(false);
+  const fork = useForkSession();
+  const { computerId, workspaceId, sessionId } = ref;
+
+  useEffect(
+    () => shareOpenSession({ computerId, workspaceId, sessionId }, store),
+    [computerId, workspaceId, sessionId, store]
+  );
+
+  const { summary } = session;
+  const project = summary ? projectName(summary, locale) : null;
+  const { computerName, live, staleLabel, listed, verbs, onAction } = useOpenSessionActions({
+    session: ref,
+    store,
+    summary,
+    onClosed,
+  });
+  const model = useMemo(
+    () => sessionScreenModel(session, locale, computerName),
+    [computerName, locale, session]
+  );
+  // The draft lives in this hook, so it stays while a request takes the place of the composer.
+  const composer = useSessionComposer({ session: ref, store, snapshot: session, computerName });
+
+  const canFork = verbs.some(group => group.some(({ action }) => action === "fork"));
+
+  const retry = useCallback(async () => {
+    setRetrying(true);
+    await store.connect().finally(() => setRetrying(false));
+  }, [store]);
+
+  return {
+    /** Null while there is no session to act on. */
+    menu: summary && model.state.status === "ready" ? { verbs, onAction, live } : null,
+    /** The line of the source stands above the first message, so it waits for that message. */
+    source: summary && session.atStart ? forkSource({ computerId, summary, listed, locale }) : null,
+    header: {
+      session: ref,
+      title: summary
+        ? sessionTitle(summary, locale)
+        : (initialTitle ?? m.mobile_session_title({}, { locale })),
+      computerName,
+      projectName: project,
+      agentName: summary?.agent_name ?? null,
+      status:
+        summary && model.state.status === "ready"
+          ? staleLabel
+            ? staleStatus(staleLabel)
+            : sessionStatus(summary, locale)
+          : null,
+    },
+    screen: {
+      state: model.state,
+      computerName,
+      retrying,
+      onRetry: () => void retry(),
+      onLoadOlder: () => void store.loadOlder(),
+      onRetryPrompt: store.retryPrompt,
+      loadAttachment: store.loadAttachment,
+      asks: {
+        session: ref,
+        computerName,
+        place: [project, computerName].filter(Boolean).join(" · "),
+        interactions: model.interactions,
+        permissions: model.permissions,
+        onChanged: store.refresh,
+      },
+      composer: composer.props,
+      onQuote: composer.onQuote,
+      onFork: canFork ? (messageId: string) => void fork(ref, { messageId }) : undefined,
+      forkDisabled: model.interactions.length > 0 || session.queued.length > 0,
+    },
+  };
+}

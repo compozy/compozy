@@ -2992,6 +2992,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/mobile/runtime-options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the providers and models a phone can select for a session */
+    get: operations["getMobileRuntimeOptions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/mobile/session-options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the workspaces and agents a phone can pick for a new session */
+    get: operations["getMobileSessionOptions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/model-catalog/models": {
     parameters: {
       query?: never;
@@ -3726,6 +3760,23 @@ export interface paths {
     post: operations["linkRemote"];
     /** Unlink this computer from the local daemon */
     delete: operations["unlinkRemote"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/remote/push/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Send a test notification to the phones of this account */
+    post: operations["testRemotePush"];
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -8510,6 +8561,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions/{request_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the stored outcome of one session interaction */
+    get: operations["getSessionInteraction"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/labels": {
     parameters: {
       query?: never;
@@ -10469,6 +10537,7 @@ export interface components {
     AccountDeleteResponse: {
       refund: string;
       state: string;
+      store_subscription_active?: string;
       subscription_cancelled: boolean;
     };
     AccountDevice: {
@@ -10477,7 +10546,9 @@ export interface components {
       kind: string;
       /** Format: date-time */
       last_seen_at: string;
+      model?: string;
       name: string;
+      platform?: string;
       this_device: boolean;
     };
     AccountDevicePatch: {
@@ -10574,6 +10645,7 @@ export interface components {
       /** Format: date-time */
       current_period_end: string | null;
       interval: string | null;
+      manage?: string;
       /** Format: date-time */
       refund_eligible_until: string | null;
       source: string;
@@ -12295,6 +12367,9 @@ export interface components {
       outcome?: string;
       request_id?: string;
       resolved_answer?: string;
+      /** Format: date-time */
+      resolved_at?: string | null;
+      resolved_by?: string;
       text: string;
     };
     ClarifyItem: {
@@ -13682,6 +13757,7 @@ export interface components {
       };
       diagnostic?: components["schemas"]["DiagnosticItem"] | null;
       error: string;
+      field?: string;
       provider_error?: string;
       retryable?: boolean;
       unknown_keys?: string[];
@@ -17508,6 +17584,42 @@ export interface components {
       windows: number;
       zoom_desktops_merged: number;
     };
+    MobileAgentOption: {
+      appearance?: {
+        [key: string]: unknown;
+      };
+      default: boolean;
+      display_name: string;
+      model?: string;
+      name: string;
+      provider?: string;
+      reasoning_effort?: string;
+    };
+    MobileRuntimeModelOption: {
+      default_reasoning_effort?: string;
+      display_name: string;
+      id: string;
+      reasoning_efforts: string[];
+      speeds: ("normal" | "fast")[];
+    };
+    MobileRuntimeOptionsResponse: {
+      providers: components["schemas"]["MobileRuntimeProviderOption"][];
+    };
+    MobileRuntimeProviderOption: {
+      display_name: string;
+      id: string;
+      models: components["schemas"]["MobileRuntimeModelOption"][];
+    };
+    MobileSessionOptionsResponse: {
+      agents: components["schemas"]["MobileAgentOption"][];
+      workspaces: components["schemas"]["MobileWorkspaceOption"][];
+    };
+    MobileWorkspaceOption: {
+      id: string;
+      /** Format: date-time */
+      last_used_at?: string | null;
+      name: string;
+    };
     ModelCatalogCostPayload: {
       /** Format: double */
       cache_read_per_million?: number | null;
@@ -18603,6 +18715,7 @@ export interface components {
       interaction_id: string;
       kind: string;
       mode?: string;
+      multiple?: boolean;
       provider_request_id: string;
       questions?: components["schemas"]["ClarifyItem"][];
       recommended?: number | null;
@@ -19166,6 +19279,34 @@ export interface components {
       /** Format: double */
       used_percent: number | null;
     };
+    PushError: {
+      /** Format: date-time */
+      at: string;
+      code: string;
+      message: string;
+    };
+    PushStatus: {
+      backlog: number;
+      enabled: boolean;
+      last_error: components["schemas"]["PushError"] | null;
+      /** Format: date-time */
+      last_event_at: string | null;
+      last_platform?: string;
+      last_stage?: string;
+      preview: string;
+      recipients: number;
+      unattested: number;
+    };
+    PushTestOutcome: {
+      device_id: string;
+      name?: string;
+      platform?: string;
+      preview?: string;
+      preview_reason?: string;
+      provider_code?: string;
+      reason?: string;
+      stage: string;
+    };
     PutLoopAnnotationsRequest: {
       annotations: components["schemas"]["LoopAnnotationPayload"][];
     };
@@ -19424,10 +19565,13 @@ export interface components {
       admin: boolean;
       approvals?: components["schemas"]["Approval"][];
       id: string;
+      kind: string;
       /** Format: date-time */
       last_seen_at: string | null;
+      model?: string;
       name: string;
       pending_approval: boolean;
+      platform?: string;
       scopes: string[];
     };
     RemoteDevicesResponse: {
@@ -19454,6 +19598,13 @@ export interface components {
       name?: string | null;
       require_device_approval?: boolean | null;
     };
+    RemotePushTestRequest: {
+      device_id?: string;
+    };
+    RemotePushTestResponse: {
+      event_id: string;
+      results: components["schemas"]["PushTestOutcome"][];
+    };
     RemoteStatusResponse: {
       cloud_route: components["schemas"]["HostedStatus"];
       computer_id: string;
@@ -19463,6 +19614,7 @@ export interface components {
       entitlement: components["schemas"]["EntitlementStatus"] | null;
       listener: string;
       name: string;
+      push?: components["schemas"]["PushStatus"] | null;
       require_device_approval: boolean;
     };
     RemoveComputerResponse: {
@@ -20250,6 +20402,9 @@ export interface components {
       interaction_id?: string;
       outcome: string;
       request_id: string;
+      /** Format: date-time */
+      resolved_at?: string | null;
+      resolved_by?: string;
       resolved_decision?: string;
     };
     SessionArchiveStoppedFailure: {
@@ -20808,6 +20963,7 @@ export interface components {
       };
       diagnostic?: components["schemas"]["DiagnosticItem"] | null;
       error: string;
+      field?: string;
       provider_error?: string;
       retryable?: boolean;
       unknown_keys?: string[];
@@ -21180,6 +21336,17 @@ export interface components {
       state: string;
       /** Format: int64 */
       unread_failures_count: number;
+    };
+    SessionInteractionOutcomeResponse: {
+      answer?: string;
+      decision?: string;
+      kind: string;
+      request?: components["schemas"]["PendingInteractionPayload"] | null;
+      request_id: string;
+      /** Format: date-time */
+      resolved_at?: string | null;
+      resolved_by?: string;
+      status: string;
     };
     SessionInteractionsResponse: {
       interactions: components["schemas"]["PendingInteractionPayload"][];
@@ -21604,6 +21771,7 @@ export interface components {
       };
       diagnostic?: components["schemas"]["DiagnosticItem"] | null;
       error: string;
+      field?: string;
       message: string;
       provider_error?: string;
       retryable?: boolean;
@@ -22479,6 +22647,8 @@ export interface components {
         | "browser.console_error"
         | "browser.control_taken"
         | "browser.login_requested"
+        | "remote.push.sent"
+        | "remote.push.failed"
         | "agent.instance.proposal.picked"
         | "loop.execution.enqueued"
         | "loop.execution.pre_claim"
@@ -43600,6 +43770,8 @@ export interface operations {
           | "browser.console_error"
           | "browser.control_taken"
           | "browser.login_requested"
+          | "remote.push.sent"
+          | "remote.push.failed"
           | "agent.instance.proposal.picked"
           | "loop.execution.enqueued"
           | "loop.execution.pre_claim"
@@ -45343,6 +45515,112 @@ export interface operations {
       };
       /** @description Operator permission required */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getMobileRuntimeOptions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MobileRuntimeOptionsResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Model catalog unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getMobileSessionOptions: {
+    parameters: {
+      query?: {
+        /** @description Registered workspace whose agents to list. Without it the list has the global agents */
+        workspace_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MobileSessionOptionsResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid workspace configuration */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -48826,6 +49104,112 @@ export interface operations {
       };
       /** @description Too Many Requests */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  testRemotePush: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["RemotePushTestRequest"];
+      };
+    };
+    responses: {
+      /** @description Push service result for each phone */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemotePushTestResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Compozy Cloud is unreachable */
+      502: {
         headers: {
           [name: string]: unknown;
         };
@@ -68232,6 +68616,8 @@ export interface operations {
           | "browser.console_error"
           | "browser.control_taken"
           | "browser.login_requested"
+          | "remote.push.sent"
+          | "remote.push.failed"
           | "agent.instance.proposal.picked"
           | "loop.execution.enqueued"
           | "loop.execution.pre_claim"
@@ -75425,6 +75811,74 @@ export interface operations {
         };
       };
       /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session attention is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getSessionInteraction: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+        /** @description Provider request id or interaction id */
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionInteractionOutcomeResponse"];
+        };
+      };
+      /** @description Agent identity is denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found, or interaction_not_found for an unknown request or one settled more than 24 hours ago */
       404: {
         headers: {
           [name: string]: unknown;

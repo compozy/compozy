@@ -42,6 +42,9 @@ func (s *Service) IssueGrant(
 			if err := admitGrant(computer, tier, route); err != nil {
 				return err
 			}
+			if err := admitMobileGrant(device, computer, route); err != nil {
+				return err
+			}
 			result, err = s.issueGrant(ctx, q, account, device, principal.JKT, computer.ID, route, false, now)
 			return err
 		},
@@ -83,6 +86,7 @@ func (s *Service) issueGrant(
 		Issuer: s.config.Issuer, Audience: computer, Subject: device.ID, AccountID: account.ID,
 		Cnf: remoteproto.Confirmation{JKT: jkt}, Route: route, Browser: browser, Scopes: scopes, JTI: rand.Text(),
 		IssuedAt: now.Unix(), ExpiresAt: now.Add(remoteproto.GrantTTL).Unix(), SecurityEpoch: account.SecurityEpoch,
+		Kind: deviceKind(device),
 	}
 	token, err := s.config.Signer.SignGrant(claims)
 	if err != nil {

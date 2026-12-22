@@ -1,5 +1,5 @@
+import type { ToolMetadata } from "@compozy/client-core";
 import { resolveRegisteredToolName } from "./tool-labels";
-import type { ToolMetadata } from "../types";
 
 const categoryNames = new Map(
   Object.entries({

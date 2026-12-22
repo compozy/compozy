@@ -1,3 +1,11 @@
+import {
+  nextTranscriptPageParam,
+  reconcileRefetchedTranscriptHead,
+  transcriptPageFromResponse,
+  transcriptPageMatchesFence,
+  type TranscriptPageParam,
+  transcriptPageRequest,
+} from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
@@ -19,15 +27,7 @@ import {
   SESSION_HEAVY_CACHE_POLICY,
   SESSION_TRANSCRIPT_STALE_TIME_MS,
 } from "./session-query-policy";
-import {
-  nextTranscriptPageParam,
-  reconcileRefetchedTranscriptHead,
-  transcriptPageFromResponse,
-  transcriptPageMatchesFence,
-  transcriptPageRequest,
-  type SessionTranscriptData,
-  type SessionTranscriptPageParam,
-} from "./session-transcript-query";
+import { type SessionTranscriptData } from "./session-transcript-query";
 import { shareTranscriptData } from "./session-transcript-sharing";
 
 /**
@@ -69,7 +69,7 @@ export function sessionTranscriptOptions(
           )
         : page;
     },
-    initialPageParam: undefined as SessionTranscriptPageParam,
+    initialPageParam: undefined as TranscriptPageParam,
     getNextPageParam: nextTranscriptPageParam,
     // Live entries re-bound the pages; share unchanged entries by sequence, not position.
     structuralSharing: shareTranscriptData,

@@ -1,7 +1,7 @@
+import { leadingCdDir } from "@compozy/client-core";
 import * as tools from "@compozy/i18n/messages/transcript_tools";
 import { CopyIconButton, ToolCallRow } from "@compozy/ui";
 import { toolExitCode } from "../../lib/tool-exit-code";
-import { leadingCdDir } from "../../lib/tool-shell-intent";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";

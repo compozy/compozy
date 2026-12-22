@@ -91,6 +91,7 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | `[goals]`                                                  | Padrões de metas e controles de encaminhamento persistente de eventos de sessão.                                                   | 20 turnos, proporção de contexto de 0,8 e lotes de 50 eventos a cada 100 ms                                                                                           |
 | `[[hooks.declarations]]`                                   | Hooks do runtime definidos na configuração.                                                                                        | lista vazia                                                                                                                                                           |
 | `[computers]`                                              | Execução local de agentes e alocação automática de sessões.                                                                        | execução local ativada, modo automático desativado e peso local `50`                                                                                                  |
+| `[remote.push]`                                            | Notificações deste computador para celulares e o texto delas. Somente global.                                                      | ativado, prévia `full`                                                                                                                                                |
 
 ## Ordem de carregamento e combinação
 
@@ -2343,6 +2344,45 @@ Estas chaves entram em vigor imediatamente a partir do arquivo global `config.to
 | `local_load_balancing_weight` | `50`    | Use `100` para Preferencial, `50` para Normal, `25` para Com menos frequência ou `0` para Apenas manual.                                                                                       |
 
 Gerencie o peso de um computador vinculado na entrada dele no controlador. Consulte [Alocação automática de novas sessões](/docs/computers/controller#place-new-sessions-automatically).
+
+## `[remote.push]`
+
+Controla as notificações que este computador envia ao [app CompozyOS para celular](/docs/computers/phone-app).
+O computador criptografa o texto da notificação para cada celular. A Apple, o Google e o Compozy Cloud
+veem um texto genérico e dados de roteamento, mas não o texto criptografado. Consulte o
+[Modelo de segurança](/docs/computers/phone-app#security-model).
+
+```toml
+[remote.push]
+enabled = true      # false: o computador não envia notificações a nenhum celular
+preview = "full"    # "full": título da sessão e pedido; "title": só o título da sessão; "none": sem texto
+```
+
+| Campo     | Tipo   | Padrão   | Validação                 | Ciclo de vida |
+| --------- | ------ | -------- | ------------------------- | ------------- |
+| `enabled` | bool   | `true`   | —                         | Imediato      |
+| `preview` | string | `"full"` | `full`, `title` ou `none` | Imediato      |
+
+- `enabled` ativa ou desativa as notificações deste computador para celulares. Com `false`, nenhum
+  evento sai do computador e `compozy remote push test` retorna `push_disabled`.
+- `preview` define o conteúdo do texto criptografado. `full` envia o título da sessão e o pedido.
+  `title` envia só o título da sessão. `none` não envia texto criptografado. O celular então mostra
+  "CompozyOS: uma sessão precisa de você", sem o nome do computador.
+
+As duas chaves são somente globais, como as outras chaves `remote.*`. Defina-as no `config.toml`
+global. Uma mudança entra em vigor sem reiniciar o daemon.
+
+```sh
+compozy config set remote.push.preview title
+compozy config set remote.push.preview everything
+```
+
+```text
+Error: remote.push.preview: must be one of full, title, none
+```
+
+Confira o resultado com `compozy remote status --json` (`push.enabled` e `push.preview`). Consulte
+[Notificações push](/docs/computers/remote-host#push-notifications).
 
 ## Páginas relacionadas
 

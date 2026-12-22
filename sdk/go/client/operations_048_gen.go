@@ -9,6 +9,12 @@ import (
 	"strings"
 )
 
+// ValidateAgentHeartbeatParams carries the path, query, and header parameters.
+type ValidateAgentHeartbeatParams struct {
+	Name    string  `url:"name"`
+	Profile *string `url:"profile"`
+}
+
 // ValidateAgentHeartbeat Validate a proposed HEARTBEAT.md body
 func (c *Client) ValidateAgentHeartbeat(ctx context.Context, params ValidateAgentHeartbeatParams, body HeartbeatValidateByPathRequest) (*HeartbeatPolicyPayload, error) {
 	path := "/api/agents/{name}/heartbeat/validate"

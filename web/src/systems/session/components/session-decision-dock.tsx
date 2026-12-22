@@ -1,4 +1,5 @@
 import * as m from "@compozy/i18n/messages/composer";
+import { derivePendingPermissions } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
@@ -8,7 +9,6 @@ import { useSessionClarifications } from "../hooks/use-session-clarifications";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import { useSessionDecisionMessages } from "../hooks/use-session-transcript-thread-messages";
 import { useSettledQuestionnaires } from "@/systems/session/hooks/use-session-questionnaire";
-import { derivePendingPermissions } from "../lib/pending-permissions";
 import { permissionOccurrenceKey } from "../lib/session-pending-interactions";
 import { PermissionDock } from "./permission-dock";
 import { SessionQuestionnaireDock } from "@/systems/session/components/session-questionnaire";

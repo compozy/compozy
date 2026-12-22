@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -368,6 +369,219 @@ func TestPromptRuntimeKeepsRestrictedSessionAfterRuntimeChange(t *testing.T) {
 			configs[0].ACPOptions[0].ID != "thinking" || configs[0].ACPOptions[0].BoolValue == nil ||
 			!*configs[0].ACPOptions[0].BoolValue {
 			t.Fatalf("ConfigureRuntime() configs = %#v, want thinking=true without unrestricted mode", configs)
+		}
+	})
+}
+
+// Invariant: a runtime change from a caller that never sees ACP options keeps the options that the
+// next runtime takes, and never drops one that limits the permissions of the session. The change of
+// any other caller stays a plain replacement.
+// Owning layer: session manager runtime selection.
+func TestRestrictedRuntimeSelectionKeepsPermissions(t *testing.T) {
+	t.Parallel()
+
+	thinking := acp.SessionConfigOptionSelection{ID: "thinking", BoolValue: new(true)}
+	longContext := acp.SessionConfigOptionSelection{ID: "context", ValueID: "long"}
+	planMode := acp.SessionConfigOptionSelection{ID: "mode", ValueID: "plan"}
+	fullAccess := acp.SessionConfigOptionSelection{ID: "mode", ValueID: "bypassPermissions"}
+	contextOption := func(values ...string) modelcatalog.ModelOptionDescriptor {
+		descriptor := modelcatalog.ModelOptionDescriptor{ID: "context", Kind: modelcatalog.ModelOptionKindSelect}
+		for _, value := range values {
+			descriptor.Values = append(descriptor.Values, modelcatalog.ModelOptionValue{ValueID: value})
+		}
+		return descriptor
+	}
+	// newSession starts an approve-all session that runs Claude without approvals, and saves the
+	// options on top of it at revision 1.
+	newSession := func(t *testing.T, saved ...acp.SessionConfigOptionSelection) (*harness, *Session) {
+		t.Helper()
+		h := newHarness(t)
+		h.cfg.Permissions.Mode = compozyconfig.PermissionModeApproveAll
+		claude, err := h.cfg.ResolveProvider(runtimeProviderClaude)
+		if err != nil {
+			t.Fatalf("ResolveProvider() error = %v", err)
+		}
+		workspace, err := h.resolver.Resolve(testutil.Context(t), h.workspaceID)
+		if err != nil {
+			t.Fatalf("Resolve() error = %v", err)
+		}
+		workspace.Config = h.cfg
+		h.resolver.upsert(&workspace)
+		h.manager = newManagerWithHarness(t, h, WithModelCatalog(modelCatalogStub{models: []modelcatalog.Model{
+			{
+				ProviderID: runtimeProviderClaude, ModelID: claude.Models.Default,
+				AvailabilityState: modelcatalog.AvailabilityStateAvailableLive,
+				TransportBindings: []modelcatalog.ModelTransportBinding{{TransportModelID: "default"}},
+				Sources: []modelcatalog.SourceRef{{
+					SourceID:   modelcatalog.SourceKindProviderLiveID(runtimeProviderClaude),
+					SourceKind: modelcatalog.SourceKindProviderLive,
+				}},
+			},
+			{
+				ProviderID: runtimeProviderClaude, ModelID: "claude-wide",
+				ConfigOptions: []modelcatalog.ModelOptionDescriptor{
+					{ID: "thinking", Kind: modelcatalog.ModelOptionKindBoolean}, contextOption("short", "long"),
+				},
+			},
+			{
+				ProviderID: runtimeProviderClaude, ModelID: "claude-narrow",
+				ConfigOptions: []modelcatalog.ModelOptionDescriptor{contextOption("short")},
+			},
+		}}))
+		active := createSession(t, h)
+		t.Cleanup(func() {
+			if err := h.manager.Stop(testutil.Context(t), active.ID); err != nil &&
+				!errors.Is(err, ErrSessionNotFound) {
+				t.Errorf("Stop() cleanup error = %v", err)
+			}
+		})
+		if _, err := h.manager.SetRuntimeSelection(testutil.Context(t), active.ID, RuntimeSelection{
+			Provider: runtimeProviderClaude, Model: "claude-wide", ACPOptions: saved,
+		}, 0); err != nil {
+			t.Fatalf("SetRuntimeSelection() error = %v", err)
+		}
+		return h, active
+	}
+	savedOptions := func(t *testing.T, active *Session) map[string]acp.SessionConfigOptionSelection {
+		t.Helper()
+		meta := readMeta(t, active.MetaPath())
+		selected, _ := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
+		if selected == nil {
+			t.Fatal("the session has no saved runtime")
+		}
+		options := make(map[string]acp.SessionConfigOptionSelection)
+		for _, option := range runtimeSelectionFromSessionStore(selected).ACPOptions {
+			options[option.ID] = option
+		}
+		return options
+	}
+
+	for _, test := range []struct {
+		name  string
+		saved []acp.SessionConfigOptionSelection
+		next  RuntimeSelection
+		want  []string
+	}{
+		{
+			name:  "Should keep every option for a change of effort",
+			saved: []acp.SessionConfigOptionSelection{thinking, longContext, planMode},
+			next:  RuntimeSelection{Provider: "claude", Model: "claude-wide", ReasoningEffort: "high"},
+			want:  []string{"context", "mode", "thinking"},
+		},
+		{
+			name:  "Should drop only the options that the new model does not take",
+			saved: []acp.SessionConfigOptionSelection{thinking, longContext, planMode},
+			next:  RuntimeSelection{Provider: "claude", Model: "claude-narrow"},
+			want:  []string{"mode"},
+		},
+		{
+			name:  "Should not carry the options of the old provider",
+			saved: []acp.SessionConfigOptionSelection{thinking, fullAccess},
+			next:  RuntimeSelection{Provider: "codex", Model: "gpt-5.4"},
+			want:  []string{},
+		},
+		{
+			name:  "Should ignore options that the caller sends",
+			saved: []acp.SessionConfigOptionSelection{planMode},
+			next: RuntimeSelection{
+				Provider: "claude", Model: "claude-wide",
+				ACPOptions: []acp.SessionConfigOptionSelection{fullAccess},
+			},
+			want: []string{"mode"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			h, active := newSession(t, test.saved...)
+			updated, err := h.manager.SetRestrictedRuntimeSelection(testutil.Context(t), active.ID, test.next, 1)
+			if err != nil {
+				t.Fatalf("SetRestrictedRuntimeSelection() error = %v", err)
+			}
+			if updated.RuntimeSelectionRevision != 2 || updated.SelectedRuntime == nil ||
+				updated.SelectedRuntime.Provider != test.next.Provider ||
+				updated.SelectedRuntime.Model != test.next.Model ||
+				updated.SelectedRuntime.ReasoningEffort != test.next.ReasoningEffort {
+				t.Fatalf("selected runtime = %#v, want %#v at revision 2", updated.SelectedRuntime, test.next)
+			}
+			options := savedOptions(t, active)
+			if got := slices.Sorted(maps.Keys(options)); !slices.Equal(got, test.want) {
+				t.Fatalf("saved options = %v, want %v", got, test.want)
+			}
+			if mode, ok := options["mode"]; ok && mode.ValueID != planMode.ValueID {
+				t.Fatalf("saved mode = %q, want %q", mode.ValueID, planMode.ValueID)
+			}
+		})
+	}
+
+	for _, test := range []struct {
+		name   string
+		change func(context.Context, *Manager, string) error
+	}{
+		{
+			name: "Should refuse a provider change that drops the plan mode",
+			change: func(ctx context.Context, manager *Manager, id string) error {
+				next := RuntimeSelection{Provider: "codex", Model: "gpt-5.4"}
+				_, err := manager.SetRestrictedRuntimeSelection(ctx, id, next, 1)
+				return err
+			},
+		},
+		{
+			name: "Should refuse a clear that returns to a runtime without the plan mode",
+			change: func(ctx context.Context, manager *Manager, id string) error {
+				_, err := manager.ClearRestrictedRuntimeSelection(ctx, id, 1)
+				return err
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			h, active := newSession(t, planMode)
+			err := test.change(testutil.Context(t), h.manager, active.ID)
+			if !errors.Is(err, ErrRuntimeSelectionWidensPermissions) {
+				t.Fatalf("restricted change error = %v, want ErrRuntimeSelectionWidensPermissions", err)
+			}
+			if mode := savedOptions(t, active)["mode"]; mode.ValueID != planMode.ValueID {
+				t.Fatalf("saved mode after the refusal = %q, want %q", mode.ValueID, planMode.ValueID)
+			}
+		})
+	}
+
+	t.Run("Should clear a selection that does not limit the session", func(t *testing.T) {
+		t.Parallel()
+		h, active := newSession(t, thinking)
+		cleared, err := h.manager.ClearRestrictedRuntimeSelection(testutil.Context(t), active.ID, 1)
+		if err != nil {
+			t.Fatalf("ClearRestrictedRuntimeSelection() error = %v", err)
+		}
+		if cleared.SelectedRuntime != nil || cleared.RuntimeSelectionRevision != 2 {
+			t.Fatalf("cleared info = %#v, want no selection at revision 2", cleared)
+		}
+	})
+
+	t.Run("Should apply the same rule to a stopped session", func(t *testing.T) {
+		t.Parallel()
+		h, active := newSession(t, planMode)
+		if err := h.manager.Stop(testutil.Context(t), active.ID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
+		_, err := h.manager.SetRestrictedRuntimeSelection(testutil.Context(t), active.ID, RuntimeSelection{
+			Provider: "codex", Model: "gpt-5.4",
+		}, 1)
+		if !errors.Is(err, ErrRuntimeSelectionWidensPermissions) {
+			t.Fatalf("stopped provider change error = %v, want ErrRuntimeSelectionWidensPermissions", err)
+		}
+	})
+
+	t.Run("Should keep a plain replacement for every other caller", func(t *testing.T) {
+		t.Parallel()
+		h, active := newSession(t, thinking, planMode)
+		if _, err := h.manager.SetRuntimeSelection(testutil.Context(t), active.ID, RuntimeSelection{
+			Provider: runtimeProviderClaude, Model: "claude-wide",
+		}, 1); err != nil {
+			t.Fatalf("SetRuntimeSelection() error = %v", err)
+		}
+		if options := savedOptions(t, active); len(options) != 0 {
+			t.Fatalf("saved options = %v, want none", options)
 		}
 	})
 }

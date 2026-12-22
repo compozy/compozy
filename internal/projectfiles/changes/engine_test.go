@@ -498,6 +498,25 @@ func TestEngine(t *testing.T) {
 			t.Fatalf("delete: %v %+v", err, contents)
 		}
 	})
+	t.Run("Should gate a renamed file by both paths of the summary", func(t *testing.T) {
+		t.Parallel()
+		root, e := repo(t)
+		write(t, root, ".env", "first secret\nsecond secret\nthird secret\nfourth secret\n")
+		git(t, root, "add", ".")
+		git(t, root, "commit", "-m", "sensitive fixture")
+		git(t, root, "mv", ".env", "notes.txt")
+		write(t, root, "notes.txt", "first secret\nsecond secret\nthird secret\nnew secret\n")
+		s := summary(t, e, root, Request{Scope: Uncommitted})
+		if len(s.Files) != 1 || s.Files[0].Path != "notes.txt" || s.Files[0].OldPath != ".env" {
+			t.Fatalf("summary = %+v, want one rename of .env", s.Files)
+		}
+		target := PatchTarget{Path: s.Files[0].Path, OldPath: s.Files[0].OldPath}
+		req := Request{Scope: Uncommitted, Revision: s.Revision}
+		patches, err := e.Patches(t.Context(), root, req, []PatchTarget{target})
+		if err != nil || !patches[0].Sensitive || patches[0].Patch != "" {
+			t.Fatalf("renamed sensitive file: %v %+v", err, patches)
+		}
+	})
 	t.Run("Should reject unsafe inputs and enumerate bases", func(t *testing.T) {
 		t.Parallel()
 		root, e := repo(t)

@@ -1,5 +1,5 @@
+import type { PermissionRequest } from "@compozy/client-core";
 import type { SubagentView } from "@/systems/session/components/subagents/types";
-import type { PermissionRequest } from "@/systems/session/types";
 
 import type { SideChatSubagentRecord } from "./types";
 

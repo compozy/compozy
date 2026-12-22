@@ -33,7 +33,7 @@ func (q *Queries) ControlAccount(ctx context.Context, id string) (ControlAccount
 }
 
 const controlDevice = `-- name: ControlDevice :one
-SELECT id, name, kind, admin, last_seen_at
+SELECT id, name, kind, admin, last_seen_at, platform, model, last_fresh_auth_at
 FROM devices
 WHERE account_id = $1 AND id = $2 AND revoked_at IS NULL
 `
@@ -44,11 +44,14 @@ type ControlDeviceParams struct {
 }
 
 type ControlDeviceRow struct {
-	ID         string
-	Name       string
-	Kind       string
-	Admin      bool
-	LastSeenAt pgtype.Timestamptz
+	ID              string
+	Name            string
+	Kind            string
+	Admin           bool
+	LastSeenAt      pgtype.Timestamptz
+	Platform        pgtype.Text
+	Model           pgtype.Text
+	LastFreshAuthAt pgtype.Timestamptz
 }
 
 func (q *Queries) ControlDevice(ctx context.Context, arg ControlDeviceParams) (ControlDeviceRow, error) {
@@ -60,6 +63,9 @@ func (q *Queries) ControlDevice(ctx context.Context, arg ControlDeviceParams) (C
 		&i.Kind,
 		&i.Admin,
 		&i.LastSeenAt,
+		&i.Platform,
+		&i.Model,
+		&i.LastFreshAuthAt,
 	)
 	return i, err
 }
@@ -128,7 +134,7 @@ func (q *Queries) ControlPrincipalActive(ctx context.Context, arg ControlPrincip
 }
 
 const controlSnapshotDevices = `-- name: ControlSnapshotDevices :many
-SELECT device.id, device.admin, array_agg(key.jkt ORDER BY key.jkt)::text[] AS jkts,
+SELECT device.id, device.admin, device.kind, array_agg(key.jkt ORDER BY key.jkt)::text[] AS jkts,
     (global_scope.device_id IS NOT NULL)::boolean AS has_global_scopes, global_scope.scopes AS global_scopes,
     (local_scope.device_id IS NOT NULL)::boolean AS has_local_scopes, local_scope.scopes AS local_scopes
 FROM devices AS device
@@ -137,6 +143,9 @@ LEFT JOIN device_scopes AS global_scope ON global_scope.device_id = device.id AN
 LEFT JOIN device_scopes AS local_scope
     ON local_scope.device_id = device.id AND local_scope.computer_id = $1::text
 WHERE device.account_id = $2 AND device.revoked_at IS NULL
+    AND (device.kind <> 'mobile' OR EXISTS (
+        SELECT 1 FROM device_sessions AS session WHERE session.device_id = device.id AND session.revoked_at IS NULL
+    ))
 GROUP BY device.id, global_scope.device_id, global_scope.scopes, local_scope.device_id, local_scope.scopes
 ORDER BY device.id
 `
@@ -149,6 +158,7 @@ type ControlSnapshotDevicesParams struct {
 type ControlSnapshotDevicesRow struct {
 	ID              string
 	Admin           bool
+	Kind            string
 	Jkts            []string
 	HasGlobalScopes bool
 	GlobalScopes    []string
@@ -168,6 +178,7 @@ func (q *Queries) ControlSnapshotDevices(ctx context.Context, arg ControlSnapsho
 		if err := rows.Scan(
 			&i.ID,
 			&i.Admin,
+			&i.Kind,
 			&i.Jkts,
 			&i.HasGlobalScopes,
 			&i.GlobalScopes,
@@ -185,7 +196,7 @@ func (q *Queries) ControlSnapshotDevices(ctx context.Context, arg ControlSnapsho
 }
 
 const listControlDevices = `-- name: ListControlDevices :many
-SELECT id, name, kind, admin, last_seen_at
+SELECT id, name, kind, admin, last_seen_at, platform, model, last_fresh_auth_at
 FROM devices AS device
 WHERE account_id = $1 AND revoked_at IS NULL AND EXISTS (
     SELECT 1 FROM device_keys WHERE device_id = device.id AND state = 'active'
@@ -194,11 +205,14 @@ ORDER BY lower(name), id
 `
 
 type ListControlDevicesRow struct {
-	ID         string
-	Name       string
-	Kind       string
-	Admin      bool
-	LastSeenAt pgtype.Timestamptz
+	ID              string
+	Name            string
+	Kind            string
+	Admin           bool
+	LastSeenAt      pgtype.Timestamptz
+	Platform        pgtype.Text
+	Model           pgtype.Text
+	LastFreshAuthAt pgtype.Timestamptz
 }
 
 func (q *Queries) ListControlDevices(ctx context.Context, accountID string) ([]ListControlDevicesRow, error) {
@@ -216,6 +230,9 @@ func (q *Queries) ListControlDevices(ctx context.Context, accountID string) ([]L
 			&i.Kind,
 			&i.Admin,
 			&i.LastSeenAt,
+			&i.Platform,
+			&i.Model,
+			&i.LastFreshAuthAt,
 		); err != nil {
 			return nil, err
 		}
@@ -326,7 +343,7 @@ func (q *Queries) SetControlDeviceScopes(ctx context.Context, arg SetControlDevi
 }
 
 const updateControlDevice = `-- name: UpdateControlDevice :exec
-UPDATE devices SET name = $3, admin = $4 WHERE account_id = $1 AND id = $2
+UPDATE devices SET name = $3, admin = $4 WHERE account_id = $1 AND id = $2 AND (NOT $4 OR kind <> 'mobile')
 `
 
 type UpdateControlDeviceParams struct {

@@ -1,6 +1,6 @@
+import type { MergedSessionRow } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
-import type { MergedSessionRow } from "@/systems/computers";
 import { getSessionDisplayTitle, type SessionPayload } from "@/systems/session";
 import {
   sortWorktreeNestEntries,
@@ -37,12 +37,12 @@ export function mergeRemotePaletteSessions(
       title: getSessionDisplayTitle(row.session, undefined, locale),
       agentName,
       workspaceId,
-      workspaceLabel: row.offline
+      workspaceLabel: row.stale
         ? m.shell_commands_offline({ computerName: row.computerName }, { locale })
         : row.computerName,
       computerId: row.computerId,
       computerName: row.computerName,
-      computerOffline: row.offline,
+      computerOffline: row.stale,
       route: {
         pathname: `/agents/${encodeURIComponent(agentName)}/sessions/${encodeURIComponent(row.session.id)}`,
         search: { computer: row.computerId },

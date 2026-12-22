@@ -1,3 +1,8 @@
+import {
+  isAgentEventPayload,
+  messageHasCompactionPart,
+  messageHasReportPart,
+} from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 // What the status row under the scroller needs from the thread messages: whether
@@ -11,11 +16,6 @@ import type {
   SessionStopAttribution,
 } from "@/systems/session/lib/session-working-status";
 import type { SessionPayload } from "@/systems/session/types";
-import {
-  isAgentEventPayload,
-  messageHasCompactionPart,
-  messageHasReportPart,
-} from "@/systems/session/lib/message-parts";
 import {
   isSessionCancellationEvent,
   isSessionErrorEvent,

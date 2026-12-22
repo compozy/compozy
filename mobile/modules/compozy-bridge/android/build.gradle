@@ -1,0 +1,28 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.compozy.bridge'
+version = '0.1.0'
+
+android {
+  namespace 'com.compozy.bridge'
+  defaultConfig {
+    minSdkVersion 26
+  }
+}
+
+dependencies {
+  implementation 'androidx.security:security-crypto:1.1.0'
+  implementation 'androidx.browser:browser:1.9.0'
+  // The same version as expo-notifications, which gives the token to JavaScript.
+  implementation 'com.google.firebase:firebase-messaging:25.0.1'
+  implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+  // mobilebridge.aar is built from sdk/mobilebridge by the mobilebridge CI job and copied to
+  // libs/ by scripts/link-mobilebridge.mjs. The app links it through the config plugin
+  // (plugin/withCompozyBridge.js). The library compiles against the AAR's classes.jar, which the
+  // script extracts, because a library module cannot bundle a local AAR.
+  compileOnly files('libs/mobilebridge-classes.jar')
+}

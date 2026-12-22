@@ -1,3 +1,4 @@
+import type { PermissionRequest } from "@compozy/client-core";
 import type { StateGlyphState } from "@compozy/ui";
 
 import type { RuntimeSpeed } from "@/lib/api-contract";
@@ -5,7 +6,6 @@ import type { RuntimeSelectorValue } from "@/systems/runtime/components/runtime-
 import type { SessionMCPResponse } from "@/systems/session/adapters/session-mcp-api";
 import type { SubagentView } from "@/systems/session/components/subagents/types";
 import type { SessionMCPSummary } from "@/systems/session/lib/session-mcp-view";
-import type { PermissionRequest } from "@/systems/session/types";
 
 export interface SideChatStagedAttachment {
   localId: string;

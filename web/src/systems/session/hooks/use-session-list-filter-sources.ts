@@ -1,6 +1,6 @@
 import { createContext, use } from "react";
 
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import {
   AgentIdentityCatalogContext,
   AgentIdentityScopeContext,

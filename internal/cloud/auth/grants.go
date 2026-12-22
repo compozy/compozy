@@ -30,6 +30,7 @@ func (s *Service) StartDeviceGrant(
 	ctx context.Context, input remoteproto.DeviceFlowRequest, location string,
 ) (remoteproto.DeviceFlowResponse, error) {
 	if (input.Provider != "" && !SupportedProvider(input.Provider)) ||
+		(input.Provider == Apple && !s.AppleEnabled()) ||
 		!validLabel(input.ClientName, 160) || !validLabel(input.ClientPlatform, 80) ||
 		!validLabel(input.InstallationID, 128) {
 		return remoteproto.DeviceFlowResponse{}, ErrInvalidRequest

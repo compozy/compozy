@@ -10,6 +10,7 @@ import { SettingsGroup } from "@/systems/settings/components/settings-group";
 import {
   COMPOZY_REFUNDS_URL,
   describeDeleteAccountProImpact,
+  subscriptionStoreName,
   type AccountDeleteProInfo,
 } from "../lib/account-view";
 
@@ -90,7 +91,7 @@ export function AccountDeleteSection({
     <SettingsGroup data-testid="account-delete" title={m.account_delete_account({}, { locale })}>
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
         <p className="text-small-body text-muted-foreground">
-          {account.plan === "pro"
+          {account.plan === "pro" && !subscriptionStoreName(account.subscriptionSource)
             ? m.account_cancels_pro_unlinks_your_computers_and_signs_out({}, { locale })
             : m.account_unlinks_your_computers_and_signs_out_every_installation({}, { locale })}
         </p>
@@ -192,9 +193,10 @@ export function AccountDeleteDialog({
           { linked_computers_count: linkedComputersCount },
           { locale }
         );
-  const confirmLabel = subscription
-    ? m.account_delete_account_and_cancel_pro({}, { locale })
-    : m.account_delete_account({}, { locale });
+  const confirmLabel =
+    subscription && !subscriptionStoreName(subscription.source)
+      ? m.account_delete_account_and_cancel_pro({}, { locale })
+      : m.account_delete_account({}, { locale });
 
   return (
     <ConfirmDialog

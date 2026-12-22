@@ -38,6 +38,7 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/session/contextusage"
 	"github.com/compozy/compozy/internal/sessionprocess"
@@ -2035,6 +2036,124 @@ func TestWorkspaceSessionRoutesFollowTheSessionProfile(t *testing.T) {
 			"session not found",
 		)
 	})
+
+	t.Run("Should keep the management of a phone inside the default profile", func(t *testing.T) {
+		t.Parallel()
+		fixture, writes := newFixture(t)
+		fixture.Engine.PUT(
+			"/api/workspaces/:workspace_id/sessions/:session_id/runtime",
+			fixture.Handlers.SetSessionRuntime,
+		)
+		const managed = "/api" + route + "/runtime"
+		passedFence(t, "desktop", serve(t, fixture, http.MethodPut, managed, false), http.StatusOK)
+		if len(*writes) != 1 {
+			t.Fatalf("desktop runtime writes = %+v, want one", *writes)
+		}
+		request := httptest.NewRequestWithContext(
+			testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions), http.MethodPut, managed,
+			strings.NewReader(`{"runtime":{"provider":"codex"},"expected_revision":0}`),
+		)
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, request)
+		assertAPIErrorResponse(t, response, http.StatusNotFound, fenced)
+	})
+}
+
+// A phone never sees the ACP options of a session, so its runtime change must not replace them.
+func TestPhoneRuntimeSelectionIsRestricted(t *testing.T) {
+	t.Parallel()
+	const route = "/workspaces/ws-workspace/sessions/sess-a/runtime"
+	for _, tc := range []struct {
+		name, method, path, body string
+		phone                    bool
+		restrictedErr            error
+		wantStatus               int
+		wantCode, wantCall       string
+	}{
+		{
+			name: "Should select a runtime for a phone with the restricted rule", method: http.MethodPut, path: route,
+			body: `{"runtime":{"provider":"codex"},"expected_revision":3}`, phone: true,
+			wantStatus: http.StatusOK, wantCall: "restricted set codex 3",
+		},
+		{
+			name: "Should clear a runtime for a phone with the restricted rule", method: http.MethodDelete,
+			path: route + "?expected_revision=3", phone: true,
+			wantStatus: http.StatusOK, wantCall: "restricted clear 3",
+		},
+		{
+			name: "Should name the refusal of a change that widens permissions", method: http.MethodPut, path: route,
+			body: `{"runtime":{"provider":"codex"},"expected_revision":3}`, phone: true,
+			restrictedErr: session.ErrRuntimeSelectionWidensPermissions,
+			wantStatus:    http.StatusForbidden, wantCode: "runtime_change_widens_permissions",
+			wantCall: "restricted set codex 3",
+		},
+		{
+			name: "Should replace the runtime for a desktop caller", method: http.MethodPut, path: route,
+			body: `{"runtime":{"provider":"codex"},"expected_revision":3}`,
+			// The desktop path must not reach the restricted rule.
+			restrictedErr: session.ErrRuntimeSelectionWidensPermissions,
+			wantStatus:    http.StatusOK, wantCall: "set codex 3",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls []string
+			answer := func(call string, err error) (*session.Info, error) {
+				calls = append(calls, call)
+				if err != nil {
+					return nil, err
+				}
+				return testutil.NewSessionInfo("sess-a"), nil
+			}
+			type selection = session.RuntimeSelection
+			manager := &testutil.StubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					return testutil.NewSessionInfo(id), nil
+				},
+				SetRuntimeSelectionFn: func(
+					_ context.Context, _ string, next selection, revision int64,
+				) (*session.Info, error) {
+					return answer(fmt.Sprintf("set %s %d", next.Provider, revision), nil)
+				},
+				SetRestrictedRuntimeSelectionFn: func(
+					_ context.Context, _ string, next selection, revision int64,
+				) (*session.Info, error) {
+					return answer(fmt.Sprintf("restricted set %s %d", next.Provider, revision), tc.restrictedErr)
+				},
+				ClearRestrictedRuntimeSelectionFn: func(
+					_ context.Context, _ string, revision int64,
+				) (*session.Info, error) {
+					return answer(fmt.Sprintf("restricted clear %d", revision), tc.restrictedErr)
+				},
+			}
+			fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{
+				GetFn: func(context.Context, string) (workspacepkg.Workspace, error) {
+					return workspacepkg.Workspace{ID: "ws-workspace", Name: "Primary workspace"}, nil
+				},
+			})
+			fixture.Handlers.Profiles = sessionProfileServiceStub{}
+			ctx := t.Context()
+			if tc.phone {
+				ctx = testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+			}
+			request := httptest.NewRequestWithContext(ctx, tc.method, tc.path, strings.NewReader(tc.body))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(response, request)
+			if response.Code != tc.wantStatus || !slices.Equal(calls, []string{tc.wantCall}) {
+				t.Fatalf("runtime change = %d %s after %v, want %d after %q",
+					response.Code, response.Body, calls, tc.wantStatus, tc.wantCall)
+			}
+			if tc.wantCode == "" {
+				return
+			}
+			var payload contract.ErrorPayload
+			testutil.DecodeJSONResponse(t, response, &payload)
+			if payload.Code != tc.wantCode {
+				t.Fatalf("error code = %q, want %q", payload.Code, tc.wantCode)
+			}
+		})
+	}
 }
 
 func TestGetSessionOwnerNeverRepairsTheSession(t *testing.T) {

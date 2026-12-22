@@ -55,3 +55,8 @@ SELECT EXISTS (
 
 -- name: CountAllocatedHostedTunnels :one
 SELECT count(*) FROM tunnels WHERE state <> 'deleted' AND (state <> 'failed' OR cf_tunnel_id IS NOT NULL);
+
+-- name: HostedRouteOn :one
+SELECT EXISTS (
+    SELECT 1 FROM tunnels WHERE computer_id = $1 AND state IN ('reserved', 'provisioning', 'active')
+)::boolean;

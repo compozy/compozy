@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/cli"
+	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
@@ -110,6 +111,58 @@ func TestCloudRemoteHostSecurity(t *testing.T) {
 		},
 	)
 
+	t.Run("Should keep a phone admitted while the link confirms its access (IT-019)", func(t *testing.T) {
+		t.Parallel()
+		// Invariant 7. An unrevoked phone returns after a reconnect at the same security epoch.
+		link := newPhoneLink(t)
+		epoch := link.lab.readSnapshot(t).SecurityEpoch
+		link.expectRequest(t, http.StatusOK, "")
+		link.cut(t)
+		link.expectRequest(t, http.StatusOK, "")
+		link.lab.test.clock.Advance(remotehost.MobileFreshness + time.Second)
+		link.expectRequest(t, http.StatusServiceUnavailable, "access_unconfirmed")
+		link.expectMintRefused(t, link.grant(t))
+		link.relay.move(link.upstream)
+		link.awaitAdmitted(t, 5*time.Second)
+		link.mint(t)
+
+		// The link pings on real time. Each window ends only when a ping confirms the access again.
+		for range 2 {
+			link.lab.test.clock.Advance(remotehost.MobileFreshness + time.Second)
+			link.awaitAdmitted(t, 30*time.Second)
+		}
+		if got := link.lab.readSnapshot(t).SecurityEpoch; got != epoch {
+			t.Fatalf("security epoch = %d after an idle link and a reconnect, want %d", got, epoch)
+		}
+	})
+
+	t.Run("Should bound the access of a phone revoked while the link is down (IT-019)", func(t *testing.T) {
+		t.Parallel()
+		// Invariant 7. The confirmation age bounds the access of a revoked phone.
+		link := newPhoneLink(t)
+		epoch := link.lab.readSnapshot(t).SecurityEpoch
+		socket := openRemoteStream(t, link.lab, link.tunnel, remoteFixtureSessionStream, link.phone, link.session)
+		link.cut(t)
+		const beforeLimit = 10 * time.Second
+		link.lab.test.clock.Advance(remotehost.MobileFreshness - beforeLimit)
+		grant := link.grant(t)
+		remoteCloudRequest(
+			t, link.lab.test, link.lab.owner, http.MethodDelete, "/v1/devices/"+string(link.phone.id), nil,
+		).expect(t, http.StatusNoContent, "")
+		link.expectRequest(t, http.StatusOK, "")
+
+		link.lab.test.clock.Advance(beforeLimit + time.Second)
+		link.expectRequest(t, http.StatusServiceUnavailable, "access_unconfirmed")
+		link.expectMintRefused(t, grant)
+		expectTerminalClose(t, socket, 4503)
+
+		link.relay.move(link.upstream)
+		testutil.Eventually(t, "phone revocation applied on reconnect", 5*time.Second, func() bool {
+			return link.lab.readSnapshot(t).SecurityEpoch > epoch
+		})
+		link.expectRequest(t, http.StatusForbidden, "device_revoked")
+	})
+
 	t.Run("Should invalidate a stream and narrow the next session through the CLI", func(t *testing.T) {
 		t.Parallel()
 		// IT-045. Safety Invariants 4, 10 and 23.
@@ -129,6 +182,71 @@ func TestCloudRemoteHostSecurity(t *testing.T) {
 		}
 		expectTerminalClose(t, socket, 4503)
 		assertNarrowedRemoteSession(t, lab, tunnel, lab.member)
+	})
+}
+
+// phoneLink is a linked computer with one phone session and a control link that a test can cut.
+type phoneLink struct {
+	lab      *remoteHostLab
+	relay    *remoteControlRelay
+	upstream string
+	tunnel   *remotetest.Tunnel
+	phone    remoteTestDevice
+	session  remoteproto.MintResponse
+}
+
+func newPhoneLink(t *testing.T) *phoneLink {
+	t.Helper()
+	f, _, second, relay := remoteFailoverFixture(t)
+	lab := newRemoteHostLab(t, f, t.TempDir())
+	phone, _ := enrollRemotePhone(t, f, remoteFixtureEmail, "remote-lab-phone")
+	tunnel := lab.startHosted(t, lab.db, remoteScopeFixture(new(atomic.Bool)))
+	link := &phoneLink{lab: lab, relay: relay, upstream: second.Server.URL, tunnel: tunnel, phone: phone}
+	link.session = link.mint(t)
+	return link
+}
+
+func (l *phoneLink) mint(t *testing.T) remoteproto.MintResponse {
+	t.Helper()
+	return mintRemote(t, l.tunnel, l.phone, l.grant(t), l.lab.test.clock.Now())
+}
+
+func (l *phoneLink) cut(t *testing.T) {
+	t.Helper()
+	l.relay.move("")
+	testutil.Eventually(t, "computer notices the cut control link", 5*time.Second, func() bool {
+		return l.lab.host.Status().ControlLink != "connected"
+	})
+}
+
+func (l *phoneLink) grant(t *testing.T) string {
+	t.Helper()
+	return fetchPhoneGrant(t, l.lab.test, l.phone, l.lab.host.Status().ComputerID)
+}
+
+func (l *phoneLink) request(t *testing.T) authReply {
+	t.Helper()
+	status, body := l.tunnel.Request(t, l.lab.input(t, http.MethodGet, "/api/sessions", nil, l.phone, l.session))
+	return authReply{Response: &http.Response{StatusCode: status}, body: body}
+}
+
+func (l *phoneLink) expectRequest(t *testing.T, status int, contains string) {
+	t.Helper()
+	l.request(t).expect(t, status, contains)
+}
+
+func (l *phoneLink) expectMintRefused(t *testing.T, grant string) {
+	t.Helper()
+	status, body := l.tunnel.Mint(t, l.phone.key, grant, l.lab.test.clock.Now())
+	authReply{Response: &http.Response{StatusCode: status}, body: body}.expect(
+		t, http.StatusServiceUnavailable, "access_unconfirmed",
+	)
+}
+
+func (l *phoneLink) awaitAdmitted(t *testing.T, budget time.Duration) {
+	t.Helper()
+	testutil.Eventually(t, "computer confirms the phone access", budget, func() bool {
+		return l.request(t).StatusCode == http.StatusOK
 	})
 }
 

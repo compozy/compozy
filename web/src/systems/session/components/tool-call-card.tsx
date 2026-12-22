@@ -1,3 +1,10 @@
+import {
+  deriveToolRowStatus,
+  fileDiffStatForTool,
+  hasToolInput,
+  toolResultIsEmpty,
+  type ToolFileDiffStat,
+} from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
@@ -7,9 +14,7 @@ import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
 import { Suspense, useState, lazy } from "react";
 
 import { messagingPreview, messagingToolSummary } from "../lib/messaging-tool";
-import { deriveToolRowStatus, hasToolInput, toolResultIsEmpty } from "../lib/message-parts";
 import { isDeliberateTerminalTool, readSupervisedTerminalId } from "../lib/session-terminal-tools";
-import { fileDiffStatForTool, type ToolFileDiffStat } from "../lib/tool-diff-stat";
 import { resolveToolDisplay, type ToolDisplay } from "../lib/tool-display";
 import { getToolLabel, getToolSettledLabel, toolHeadingName } from "../lib/tool-labels";
 import { ToolCallInspector, type InspectorPermissions } from "./tool-call-inspector";

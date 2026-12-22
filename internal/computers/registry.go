@@ -131,7 +131,7 @@ func (r *Registry) watchIdentity() {
 	for r.ctx.Err() == nil {
 		lifetime, identity := r.account.IdentityLifetime()
 		if identity.State == account.SignedIn && identity.AccountID != "" {
-			s, err := r.activate(lifetime, identity)
+			s, err := r.activate(lifetime, &identity)
 			if err == nil {
 				r.watchScope(s)
 				r.dropScope(s)
@@ -184,10 +184,10 @@ func (r *Registry) current() (*registryScope, error) {
 	if identity.State != account.SignedIn || identity.AccountID == "" {
 		return nil, account.ErrSignInRequired
 	}
-	return r.activate(lifetime, identity)
+	return r.activate(lifetime, &identity)
 }
 
-func (r *Registry) activate(lifetime context.Context, identity account.Installation) (*registryScope, error) {
+func (r *Registry) activate(lifetime context.Context, identity *account.Installation) (*registryScope, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.ctx.Err() != nil || lifetime.Err() != nil {

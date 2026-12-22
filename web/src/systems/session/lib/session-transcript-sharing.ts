@@ -1,6 +1,6 @@
+import { shareTranscriptOrder } from "@compozy/client-core";
 import { replaceEqualDeep } from "@tanstack/react-query";
 
-import { shareTranscriptOrder } from "./session-transcript-merge";
 import type { NormalizedSessionTranscriptEntry, SessionTranscriptPage } from "../types";
 import type { SessionTranscriptData } from "./session-transcript-query";
 

@@ -1,6 +1,7 @@
 // Invariant: a report starts nothing. Picking a proposal goes through the daemon's pick route;
 // its state (picked, auto-accepted, tool calls) reads from the instance's projected reports.
 // A pending pick settles against the computer where it started.
+import type { SessionReportData } from "@compozy/client-core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -19,7 +20,6 @@ import { defaultProfileFixture } from "@/systems/profiles/mocks";
 
 import { newestUnattendedPauses } from "../../../../lib/session-report";
 import { SessionReportSendContext } from "../../../../lib/session-report-send";
-import type { SessionReportData } from "../../../../types";
 import { SessionReportPart } from "../session-report-part";
 
 const reads = vi.hoisted(() => ({

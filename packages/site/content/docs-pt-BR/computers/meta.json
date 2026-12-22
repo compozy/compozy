@@ -1,5 +1,13 @@
 {
     "title": "Computadores",
     "icon": "Monitor",
-    "pages": ["index", "ssh-setup", "controller", "remote-host", "account", "cloud-service"]
+    "pages": [
+        "index",
+        "ssh-setup",
+        "controller",
+        "remote-host",
+        "phone-app",
+        "account",
+        "cloud-service"
+    ]
 }

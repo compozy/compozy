@@ -1,3 +1,10 @@
+import {
+  type CompozyPermissionData,
+  normalizePermissionDecision,
+  permissionCancellationStatus,
+  type PermissionRequest,
+  toPermissionRequest,
+} from "@compozy/client-core";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { Check, RotateCcw, X } from "@compozy/ui/icons";
@@ -6,11 +13,6 @@ import { Receipt, Time } from "@compozy/ui";
 
 import type { PermissionDecision } from "../adapters/session-api";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
-import {
-  normalizePermissionDecision,
-  permissionCancellationStatus,
-  toPermissionRequest,
-} from "../lib/message-parts";
 import {
   permissionExpiredReceiptCopy,
   permissionReceiptCopy,
@@ -21,7 +23,7 @@ import {
   permissionOccurrenceKey,
   type PermissionDecisionActor,
 } from "../lib/session-pending-interactions";
-import type { CompozyPermissionData, PermissionRequest, SessionInteractionRecord } from "../types";
+import type { SessionInteractionRecord } from "../types";
 import { PermissionWaitingLine } from "./permission-waiting-line";
 
 export interface PermissionReceiptProps {

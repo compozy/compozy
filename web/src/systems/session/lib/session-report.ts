@@ -1,3 +1,4 @@
+import type { SessionReportData } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type {
@@ -7,7 +8,6 @@ import type {
   ReadEvidence,
   UnsatisfiedRead,
 } from "@/systems/agent";
-import type { SessionReportData } from "../types";
 import { type ThreadMessageLike } from "./session-report-picks";
 
 export { pickedProposal } from "./session-report-picks";

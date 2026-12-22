@@ -1,9 +1,8 @@
+import { type AgentEventPayload, isAgentEventPayload } from "@compozy/client-core";
 import type { ThreadMessage } from "@assistant-ui/react";
 
-import { isAgentEventPayload } from "./message-parts";
 import { isProviderFailureRecord } from "./provider-error";
 import { createThreadStableValue } from "./thread-stable-value";
-import type { AgentEventPayload } from "../types";
 
 const EMPTY_MESSAGE_IDS: ReadonlySet<string> = new Set();
 const messageIdsByTranscript = new WeakMap<readonly ThreadMessage[], ReadonlySet<string>>();

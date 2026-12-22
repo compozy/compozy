@@ -1,7 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import { EmojiPicker, type Locale as EmojiLocale } from "frimousse";
 
-import { IDENTITY_SURFACE_VALUE, identityColorsFor } from "../../lib/identity-palette";
+import { IDENTITY_SURFACE_VALUE, identityColorsFor } from "@compozy/client-core/identity";
 import type { SymbolPickerLabels } from "../../lib/symbol-palette";
 import { cn } from "../../lib/utils";
 import { Spinner } from "../spinner";

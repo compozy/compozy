@@ -8,6 +8,7 @@ import (
 	"crypto"
 	"crypto/rand"
 	"encoding/json/v2"
+	"fmt"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/auth"
 	cloudstore "github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/cloudclient"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/sse"
@@ -115,13 +117,26 @@ func TestDaemonRemoteApprovalDecisions(t *testing.T) {
 		t.Parallel()
 		reserveDaemonLab(t)
 		// Safety Invariants 3, 4 and 25. The target and deciding controller both use real daemon APIs.
-		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
+		f, _ := newHostedAuthFixture(t)
 		const email = "approval-owner@example.test"
 		home := filepath.Join(root, "host")
-		host, ring := startConfiguredDaemonAccount(t, f, home, daemonAccountBoot{direct: true})
+		hostedListener := fmt.Sprintf("127.0.0.1:%d", testutil.FreeTCPPort(t))
+		host, ring := startConfiguredDaemonAccount(t, f, home, daemonAccountBoot{
+			direct:  true,
+			options: []daemon.Option{daemon.WithCloudflaredInstaller(holdHostedConnector)},
+			edit: func(editor *config.OverlayEditor) error {
+				return editor.SetValue([]string{"remote", "hosted_listener"}, hostedListener)
+			},
+		})
 		progress := host.stream(t, contract.AccountSignInEventsPath, "")
 		signInDaemonAccount(t, f, host, progress, email)
 		progress.cancel()
+		var accountID string
+		if err := f.conn.QueryRow(t.Context(), "SELECT id FROM accounts WHERE email = $1", email).
+			Scan(&accountID); err != nil {
+			t.Fatal(err)
+		}
+		giveHostedPro(t, f, accountID)
 		link := host.uds(t, http.MethodPost, contract.RemoteLinkPath, contract.RemoteLinkRequest{})
 		link.expect(t, http.StatusOK, "computer_id")
 		computer := authJSON[contract.RemoteLinkResponse](t, link).ComputerID
@@ -156,6 +171,20 @@ func TestDaemonRemoteApprovalDecisions(t *testing.T) {
 		decideAccountApproval(t, admin, id, true)
 		awaitAccountApprovalResult(t, events, id, "approved")
 		mintRemote(t, tunnel, waiting, fetchRemoteGrant(t, f, waiting, computer), f.clock.Now())
+
+		// IT-008. The same approval gates a phone.
+		phone, epoch := enrollRemotePhone(t, f, email, "phone-waiting-for-approval")
+		testutil.Eventually(t, "host applies the phone enrollment", 5*time.Second, func() bool {
+			return readRemoteHostSnapshot(t, host).SecurityEpoch >= epoch
+		})
+		hosted := enableHostedTunnel(t, f, host, hostedListener)
+		phoneApproval := pendingGrantApproval(t, f, hosted, phone, fetchPhoneGrant(t, f, phone, computer))
+		waitAccountApproval(t, admin, phoneApproval, func(a remoteproto.AccountApproval) bool { return a.CanDecide })
+		decideAccountApproval(t, admin, phoneApproval, true)
+		awaitAccountApprovalResult(t, events, phoneApproval, "approved")
+		mintRemote(t, hosted, phone, fetchPhoneGrant(t, f, phone, computer), f.clock.Now())
+		host.uds(t, http.MethodPatch, contract.RemotePath, contract.RemotePatchRequest{CloudRoute: new(false)}).
+			expect(t, http.StatusOK, string(computer))
 
 		denied := enrollRemoteDevice(t, f, email, "waiting-for-denial")
 		denialID := pendingDeviceApproval(t, f, tunnel, denied, computer)
@@ -199,11 +228,35 @@ func approvalTunnel(t *testing.T, f authFixture, host daemonAccountFixture) *rem
 	return remotetest.DialTunnel(t, status.Listener, remotetest.TunnelDescriptor(t, status.Listener), f.clock.Now)
 }
 
+// enableHostedTunnel turns the hosted route on and connects to it as a phone does.
+func enableHostedTunnel(t *testing.T, f authFixture, host daemonAccountFixture, listener string) *remotetest.Tunnel {
+	t.Helper()
+	host.uds(t, http.MethodPatch, contract.RemotePath, contract.RemotePatchRequest{CloudRoute: new(true)}).
+		expect(t, http.StatusOK, "cloud_route")
+	var hostname string
+	testutil.Eventually(t, "computer publishes its hosted hostname", 5*time.Second, func() bool {
+		route := readRemoteDaemonStatus(t, host).CloudRoute
+		if route.Hostname == nil {
+			return false
+		}
+		hostname = *route.Hostname
+		return true
+	})
+	return dialHostedListener(t, f, hostname, listener)
+}
+
 func pendingDeviceApproval(
 	t *testing.T, f authFixture, tunnel *remotetest.Tunnel, device remoteTestDevice, computer remoteproto.ComputerID,
 ) string {
 	t.Helper()
-	status, body := tunnel.Mint(t, device.key, fetchRemoteGrant(t, f, device, computer), f.clock.Now())
+	return pendingGrantApproval(t, f, tunnel, device, fetchRemoteGrant(t, f, device, computer))
+}
+
+func pendingGrantApproval(
+	t *testing.T, f authFixture, tunnel *remotetest.Tunnel, device remoteTestDevice, grant string,
+) string {
+	t.Helper()
+	status, body := tunnel.Mint(t, device.key, grant, f.clock.Now())
 	reply := authReply{Response: &http.Response{StatusCode: status}, body: body}
 	reply.expect(t, http.StatusForbidden, "device_pending_approval")
 	id := authJSON[contract.ErrorPayload](t, reply).Details["approval_id"]
@@ -372,10 +425,42 @@ func enrollRemoteDevice(t *testing.T, f authFixture, email, installation string)
 	return remoteTestDevice{key, result.AccessToken, result.DeviceID, token.AccountID}
 }
 
+// enrollRemotePhone turns an enrolled device into a phone and advances the security epoch, so
+// a computer that applied the returned epoch knows the device kind.
+func enrollRemotePhone(t *testing.T, f authFixture, email, installation string) (remoteTestDevice, uint64) {
+	t.Helper()
+	phone := enrollRemoteDevice(t, f, email, installation)
+	f.db.Exec(t, "UPDATE %s.devices SET kind = 'mobile', admin = false WHERE id = $1", phone.id)
+	var epoch uint64
+	if err := f.replica.App.Store.Transaction(t.Context(), func(q *cloudstore.Queries) error {
+		var err error
+		epoch, err = q.AdvanceSecurity(t.Context(), cloudstore.ControlEvent{
+			Type: remoteproto.ControlSnapshot, AccountID: phone.account,
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return phone, epoch
+}
+
 func fetchRemoteGrant(t *testing.T, f authFixture, device remoteTestDevice, computer remoteproto.ComputerID) string {
 	t.Helper()
+	return fetchRouteGrant(t, f, device, computer, remoteproto.RouteSSH)
+}
+
+// fetchPhoneGrant asks for the hosted route, the only route of a phone.
+func fetchPhoneGrant(t *testing.T, f authFixture, phone remoteTestDevice, computer remoteproto.ComputerID) string {
+	t.Helper()
+	return fetchRouteGrant(t, f, phone, computer, remoteproto.RouteCloud)
+}
+
+func fetchRouteGrant(
+	t *testing.T, f authFixture, device remoteTestDevice, computer remoteproto.ComputerID, route remoteproto.RouteKind,
+) string {
+	t.Helper()
 	path := "/v1/computers/" + string(computer) + "/grants"
-	reply := remoteCloudRequest(t, f, device, http.MethodPost, path, map[string]string{"route": "ssh"})
+	reply := remoteCloudRequest(t, f, device, http.MethodPost, path, map[string]string{"route": string(route)})
 	reply.expect(t, http.StatusOK, "grant")
 	return authJSON[struct {
 		Grant string `json:"grant"`

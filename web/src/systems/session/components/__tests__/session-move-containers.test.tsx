@@ -9,6 +9,7 @@
 // `SessionMoveComposerSlot`) over the move and session adapters, the controller's I/O boundary.
 // Canonical suite: this file. Pure views live in session-move-views.test.tsx and read models in
 // lib/__tests__/session-move.test.ts.
+import { entriesSessionMoveEvents } from "@compozy/client-core";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -39,10 +40,7 @@ import type { SessionReleaseCheckoutPreview } from "../../adapters/session-relea
 import { fetchSessionById } from "../../adapters/session-owner-api";
 import { SessionMoveToComputerContext } from "../../contexts/session-move-to-computer-context-value";
 import { useSessionMoveDialog } from "../../hooks/use-session-move-dialog";
-import {
-  applySessionMoveEventsToCache,
-  entriesSessionMoveEvents,
-} from "../../lib/session-move-events";
+import { applySessionMoveEventsToCache } from "../../lib/session-move-events";
 import { sessionMoveKeys } from "../../lib/session-move-query-options";
 import { sideChatStoppedFixture } from "@/systems/session/mocks/side-chat-fixtures";
 import { primarySessionFixture } from "../../mocks/fixtures";

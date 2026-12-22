@@ -1,3 +1,4 @@
+import type { SessionAgentLabelOf } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { sessionWindowRouteComputer } from "../lib/session-window-identity";
@@ -9,7 +10,6 @@ import { useDebouncedValue } from "@/hooks/use-debounced-input";
 import {
   getSessionDisplayTitle,
   useSessionAgentLabelOf,
-  type SessionAgentLabelOf,
   linkNumber,
   useRemoteSessionsFanout,
   useSessionCatalog,

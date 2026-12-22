@@ -3,7 +3,7 @@ import { useSelector } from "@xstate/store-react";
 
 import { useMediaQuery } from "@/hooks/use-media-query";
 
-import { formatClarifyDeadline } from "@/systems/session/lib/clarify-event";
+import { formatClarifyDeadline } from "@/systems/session/lib/clarify-deadline";
 import {
   questionnaireAnswerBody,
   questionnaireAnswerValue,

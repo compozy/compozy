@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { identityColorsFor } from "../../../lib/identity-palette";
+import { identityColorsFor } from "@compozy/client-core/identity";
 import {
   SYMBOL_PICKER_DEFAULT_LABELS,
   type SymbolKind,

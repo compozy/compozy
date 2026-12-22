@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -108,21 +109,27 @@ func normalizePromptRuntimeSelectionFromMeta(
 		return nil, errors.New("session: prompt runtime metadata is required")
 	}
 	if selection == nil {
-		selected, _ := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
-		selection = runtimeSelectionFromSessionStore(selected)
-	}
-	if selection == nil {
-		selection = &RuntimeSelection{
-			Provider: meta.Provider, Model: meta.Model,
-			ReasoningEffort: meta.ReasoningEffort, Speed: meta.Speed,
-			ACPOptions: ACPOptionSelectionsFromStore(meta.ACPOptionsValue()),
-		}
+		selection = nextPromptRuntimeFromMeta(meta)
 	}
 	normalized, err := NormalizeRuntimeSelection(*selection)
 	if err != nil {
 		return nil, err
 	}
 	return &normalized, nil
+}
+
+// nextPromptRuntimeFromMeta returns the saved selection, or else the runtime the session last used.
+func nextPromptRuntimeFromMeta(meta *store.SessionMeta) *RuntimeSelection {
+	selected, _ := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
+	return cmp.Or(runtimeSelectionFromSessionStore(selected), effectiveRuntimeFromMeta(meta))
+}
+
+func effectiveRuntimeFromMeta(meta *store.SessionMeta) *RuntimeSelection {
+	return &RuntimeSelection{
+		Provider: meta.Provider, Model: meta.Model,
+		ReasoningEffort: meta.ReasoningEffort, Speed: meta.Speed,
+		ACPOptions: ACPOptionSelectionsFromStore(meta.ACPOptionsValue()),
+	}
 }
 
 func (s *Session) selectedRuntimeSnapshot() *RuntimeSelection {

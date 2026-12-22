@@ -76,6 +76,7 @@ type Rule struct {
 var Matrix = []Rule{
 	{Pattern: "user_scope.work_dir", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "subagents.result_max_chars", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "remote.push.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "attention.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "provider_adapters.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "provider_usage.*", Lifecycle: Live, DiffClass: DiffClassLive},

@@ -13,10 +13,42 @@ export {
 
 export const localePreferenceKey = "compozy.locale";
 
+/** Where the interface keeps the language choice and reads the languages of the system. */
+export interface LocaleDevice {
+  /** The stored choice, or null. An unknown value counts as "system". */
+  read(): string | null;
+  write(preference: LocalePreference): void;
+  /** Language tags in the order of the user. */
+  languages(): readonly string[];
+  /** Calls the listener after the languages of the system can be different. */
+  subscribe(listener: () => void): () => void;
+}
+
+/** The default device. A server has no choice and no languages, so it gets the base language. */
+const browserDevice: LocaleDevice = {
+  read: () =>
+    typeof window === "undefined" ? null : window.localStorage.getItem(localePreferenceKey),
+  write(preference) {
+    if (typeof window !== "undefined") window.localStorage.setItem(localePreferenceKey, preference);
+  },
+  languages() {
+    if (typeof window === "undefined") return [];
+    // React Native has a window before the app installs its device, but no languages.
+    const { languages, language }: Partial<Navigator> = window.navigator ?? {};
+    if (languages?.length) return languages;
+    return language ? [language] : [];
+  },
+  subscribe(listener) {
+    window.addEventListener("languagechange", listener);
+    return () => window.removeEventListener("languagechange", listener);
+  },
+};
+
+let device = browserDevice;
+
 function readPreference(): LocalePreference {
-  if (typeof window === "undefined") return "system";
   try {
-    const value = window.localStorage.getItem(localePreferenceKey);
+    const value = device.read();
     return isLocalePreference(value) ? value : "system";
   } catch {
     // Storage can be unavailable in private windows.
@@ -25,9 +57,7 @@ function readPreference(): LocalePreference {
 }
 
 function currentLocale(value: LocalePreference): Locale {
-  if (typeof window === "undefined") return resolveLocale(value, []);
-  const { languages, language } = window.navigator;
-  return resolveLocale(value, languages?.length ? languages : [language]);
+  return resolveLocale(value, device.languages());
 }
 
 let revision = 0;
@@ -41,6 +71,11 @@ export function getLocale(): Locale {
 
 export function getLocalePreference(): LocalePreference {
   return preference;
+}
+
+/** The language that "system" gives now. */
+export function getSystemLocale(): Locale {
+  return currentLocale("system");
 }
 
 export function subscribeLocale(listener: () => void): () => void {
@@ -61,14 +96,26 @@ function update(value: LocalePreference) {
 export function setLocalePreference(value: LocalePreference): void {
   if (!isLocalePreference(value)) return;
   revision++;
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(localePreferenceKey, value);
-    } catch {
-      // Keep the choice in memory when the browser blocks storage.
-    }
+  try {
+    device.write(value);
+  } catch {
+    // Keep the choice in memory when the browser blocks storage.
   }
   update(value);
+}
+
+/**
+ * Replaces the browser as the device, for an app without a DOM. Call it before the first render: the
+ * stored choice then applies at once. The returned function gives the browser its place back.
+ */
+export function installLocaleDevice(next: LocaleDevice): () => void {
+  device = next;
+  update(readPreference());
+  const unsubscribe = next.subscribe(() => update(preference));
+  return () => {
+    unsubscribe();
+    if (device === next) device = browserDevice;
+  };
 }
 
 export interface DesktopLocaleBridge {
@@ -110,7 +157,6 @@ export function installLocaleRuntime(bridge?: DesktopLocaleBridge): () => void {
   const apply = () => {
     document.documentElement.lang = getLocale();
   };
-  const onLanguageChange = () => update(preference);
   const onStorage = (event: StorageEvent) => {
     if (event.key !== null && event.key !== localePreferenceKey) return;
     if (event.storageArea && event.storageArea !== window.localStorage) return;
@@ -120,12 +166,12 @@ export function installLocaleRuntime(bridge?: DesktopLocaleBridge): () => void {
   apply();
   const unsubscribe = subscribeLocale(apply);
   const disconnect = bridge && connectDesktop(bridge);
-  window.addEventListener("languagechange", onLanguageChange);
+  const unsubscribeLanguages = browserDevice.subscribe(() => update(preference));
   window.addEventListener("storage", onStorage);
   return () => {
     disconnect?.();
     unsubscribe();
-    window.removeEventListener("languagechange", onLanguageChange);
+    unsubscribeLanguages();
     window.removeEventListener("storage", onStorage);
   };
 }

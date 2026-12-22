@@ -8,7 +8,7 @@ import {
   parseHexColor,
   parseRgbaColor,
   type Rgb,
-} from "../lib/contrast";
+} from "@compozy/client-core/identity";
 import {
   TERMINAL_TOKENS_CSS,
   THEMES,

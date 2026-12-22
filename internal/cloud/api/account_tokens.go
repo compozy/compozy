@@ -37,6 +37,9 @@ func (h authRoutes) accountTokens(w http.ResponseWriter, req *http.Request) {
 	ctx, cancel := controlContext(req)
 	defer cancel()
 	p, err := h.service.AuthenticateDevice(req.WithContext(ctx))
+	if err == nil {
+		err = AdmitMobileOperation(p.Kind, req.Pattern)
+	}
 	if err != nil {
 		WriteAuthError(w, err)
 		return

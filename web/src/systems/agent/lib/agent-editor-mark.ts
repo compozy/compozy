@@ -1,5 +1,5 @@
 import type { AgentAppearancePayload, AgentPayload } from "../types";
-import { agentAvatarAppearance } from "./agent-instance";
+import { agentAvatarAppearance } from "@compozy/client-core/identity";
 
 /** The props every `AgentMark` on an editor page shares. */
 export function agentEditorMark(agent: AgentPayload) {

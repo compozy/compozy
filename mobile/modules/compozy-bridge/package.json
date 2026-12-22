@@ -1,0 +1,15 @@
+{
+    "name": "compozy-bridge",
+    "version": "0.1.0",
+    "private": true,
+    "description": "Native transport, device keys, and cloud token custody for the CompozyOS phone app",
+    "main": "index.ts",
+    "types": "index.ts",
+    "scripts": {
+        "link-mobilebridge": "node scripts/link-mobilebridge.mjs"
+    },
+    "peerDependencies": {
+        "expo": "*",
+        "react-native": "*"
+    }
+}

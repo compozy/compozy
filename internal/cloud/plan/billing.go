@@ -14,7 +14,8 @@ type Billing struct {
 	PaymentIssue bool
 }
 
-// Subscriptions arrive in display order, with Stripe before complimentary grants.
+// Subscriptions arrive in display order: store rows oldest first, then Stripe, then complimentary
+// grants. A store row wins over Stripe (Decision D4) and the older store row wins (Business Rule 13).
 func BillingStatus(subscriptions []Subscription, monthlyPrice, annualPrice string, now time.Time) Billing {
 	result := Billing{Plan: Free}
 	for _, s := range subscriptions {
@@ -42,10 +43,12 @@ func (b Billing) AccountSubscription() *remoteproto.AccountSubscription {
 	}
 	s := b.Subscription
 	end := s.CurrentPeriodEnd
-	if s.Source == "complimentary" {
+	if s.Source == SourceComplimentary {
 		end = s.EndsAt
 	}
-	result := &remoteproto.AccountSubscription{Source: s.Source, CancelAtPeriodEnd: s.CancelAtPeriodEnd}
+	result := &remoteproto.AccountSubscription{
+		Source: s.Source, CancelAtPeriodEnd: s.CancelAtPeriodEnd, Manage: s.Manage(),
+	}
 	if s.Interval != "" {
 		result.Interval = new(s.Interval)
 	}
@@ -56,4 +59,17 @@ func (b Billing) AccountSubscription() *remoteproto.AccountSubscription {
 		result.RefundEligibleUntil = new(until)
 	}
 	return result
+}
+
+// Manage names where the owner manages the subscription. Store rules forbid a purchase link in
+// the app, so a Stripe subscription is managed on compozy.com only.
+func (s Subscription) Manage() string {
+	switch s.Source {
+	case stripeSource:
+		return remoteproto.SubscriptionManageStripePortal
+	case SourceApple, SourceGooglePlay:
+		return remoteproto.SubscriptionManageStore
+	default:
+		return remoteproto.SubscriptionManageNone
+	}
 }

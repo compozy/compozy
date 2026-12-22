@@ -196,6 +196,11 @@ func announceAccountDeletion(
 	if sub == nil {
 		return nil
 	}
+	if store := storeBrand(sub.Source); store != "" {
+		_, err := fmt.Fprintf(writer, commandLabel(cmd, "Your %s subscription stays active. "+
+			"To stop payments, cancel it in that store.\n"), store)
+		return err
+	}
 	lines := []string{commandLabel(cmd, "Deleting your account also cancels Pro.")}
 	if sub.Source == "complimentary" {
 		_, err := fmt.Fprintln(
@@ -232,7 +237,28 @@ func readAccountDeletionConfirmation(cmd *cobra.Command, writer io.Writer) (stri
 	return email, err
 }
 
+// storeBrand returns the brand name of the app store that bills a subscription, or "".
+func storeBrand(source string) string {
+	switch source {
+	case "apple":
+		return "App Store"
+	case "google_play":
+		return "Google Play"
+	default:
+		return ""
+	}
+}
+
 func accountDeletionResult(result contract.AccountDeleteResponse) string {
+	text := accountDeletionSummary(result)
+	if store := storeBrand(result.StoreSubscriptionActive); store != "" {
+		text += "\n" + fmt.Sprintf(humanLabel("Your %s subscription is still active. "+
+			"To stop payments, cancel it in that store."), store)
+	}
+	return text
+}
+
+func accountDeletionSummary(result contract.AccountDeleteResponse) string {
 	switch {
 	case result.SubscriptionCancelled && result.Refund == "full":
 		return humanLabel(

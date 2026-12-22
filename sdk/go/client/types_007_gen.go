@@ -4,6 +4,19 @@ package client
 
 import "time"
 
+// ComputerMoveReleaseInput is a daemon API value.
+type ComputerMoveReleaseInput struct {
+	WorktreeID    string `json:"worktree_id"`
+	PreviewDigest string `json:"preview_digest"`
+}
+
+// ComputerMoveRequestComputerPayload is a daemon API value.
+type ComputerMoveRequestComputerPayload struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
 // ComputerMoveRequestPayload is a daemon API value.
 type ComputerMoveRequestPayload struct {
 	RequestID          string                              `json:"request_id"`

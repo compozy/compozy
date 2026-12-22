@@ -24,18 +24,26 @@ func (m *Manager) SetRuntimeSelection(
 	selection RuntimeSelection,
 	expectedRevision int64,
 ) (*Info, error) {
+	normalized, err := canonicalRuntimeSelection(selection)
+	if err != nil {
+		return nil, err
+	}
+	return m.updateRuntimeSelection(ctx, id, normalized, expectedRevision, false)
+}
+
+func canonicalRuntimeSelection(selection RuntimeSelection) (*RuntimeSelection, error) {
 	normalized, err := NormalizeRuntimeSelection(selection)
 	if err != nil {
 		return nil, err
 	}
 	// One provider identity, so an alias compares equal to the bound provider everywhere.
 	normalized.Provider = compozyconfig.CanonicalProviderName(normalized.Provider)
-	return m.updateRuntimeSelection(ctx, id, &normalized, expectedRevision)
+	return &normalized, nil
 }
 
 // ClearRuntimeSelection removes the durable runtime preference for future prompts.
 func (m *Manager) ClearRuntimeSelection(ctx context.Context, id string, expectedRevision int64) (*Info, error) {
-	return m.updateRuntimeSelection(ctx, id, nil, expectedRevision)
+	return m.updateRuntimeSelection(ctx, id, nil, expectedRevision, false)
 }
 
 func (m *Manager) updateRuntimeSelection(
@@ -43,6 +51,7 @@ func (m *Manager) updateRuntimeSelection(
 	id string,
 	selection *RuntimeSelection,
 	expectedRevision int64,
+	restricted bool,
 ) (*Info, error) {
 	if m == nil {
 		return nil, errors.New("session: manager is required")
@@ -71,15 +80,14 @@ func (m *Manager) updateRuntimeSelection(
 		return nil, err
 	}
 	if active, ok := m.Get(target); ok {
-		if selection != nil {
-			meta := active.Meta()
-			if err := m.validateRuntimeModelAtAdmission(ctx, active, *selection, &meta); err != nil {
-				return nil, err
-			}
+		meta := active.Meta()
+		selection, err = m.admitRuntimeSelection(ctx, active, &meta, selection, restricted)
+		if err != nil {
+			return nil, err
 		}
 		return m.applyActiveRuntimeSelection(ctx, active, selection, expectedRevision)
 	}
-	return m.updateStoppedRuntimeSelection(ctx, target, selection, expectedRevision)
+	return m.updateStoppedRuntimeSelection(ctx, target, selection, expectedRevision, restricted)
 }
 
 func (m *Manager) updateActiveRuntimeSelection(
@@ -138,6 +146,7 @@ func (m *Manager) updateStoppedRuntimeSelection(
 	target string,
 	selection *RuntimeSelection,
 	expectedRevision int64,
+	restricted bool,
 ) (*Info, error) {
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
@@ -149,10 +158,9 @@ func (m *Manager) updateStoppedRuntimeSelection(
 	if err != nil {
 		return nil, err
 	}
-	if selection != nil {
-		if err := m.validateRuntimeModelAtAdmission(ctx, nil, *selection, &meta); err != nil {
-			return nil, err
-		}
+	selection, err = m.admitRuntimeSelection(ctx, nil, &meta, selection, restricted)
+	if err != nil {
+		return nil, err
 	}
 
 	_, selectionRevision := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())

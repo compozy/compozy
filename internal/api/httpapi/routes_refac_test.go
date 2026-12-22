@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	apispec "github.com/compozy/compozy/internal/api/spec"
+	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -66,6 +67,57 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 		}
 	})
 
+	t.Run("Should refuse every route outside the mobile operation set for a phone", func(t *testing.T) {
+		t.Parallel()
+		// IT-030. Safety Invariant 3: a new route without a mobile decision fails this walk.
+		router := newRemoteOperatorRouter(newHandlers(nil), false)
+		phone := apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		registered := make(map[string]bool)
+		for _, route := range router.Routes() {
+			registered[route.Method+" "+route.Path] = true
+			if _, admitted := remotehost.MobileOperationFor(route.Method, route.Path); admitted {
+				continue
+			}
+			path := remoteRouteFixturePath(route.Path)
+			reply := httptest.NewRecorder()
+			router.ServeHTTP(reply, httptest.NewRequestWithContext(phone, route.Method, path, http.NoBody))
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(reply.Body.Bytes(), &payload); err != nil ||
+				reply.Code != http.StatusForbidden || payload.Code != "operation_not_allowed_for_device_kind" {
+				t.Fatalf("phone %s %s = HTTP %d %s, want 403 operation_not_allowed_for_device_kind",
+					route.Method, route.Path, reply.Code, reply.Body)
+			}
+		}
+		for _, op := range remotehost.MobileOperations {
+			if !registered[op.Method+" "+op.Route] {
+				t.Fatalf("mobile operation %s %s is not registered on the remote router", op.Method, op.Route)
+			}
+		}
+	})
+
+	t.Run("Should pass the query and the body of a phone request to the mobile gate", func(t *testing.T) {
+		t.Parallel()
+		router := newRemoteOperatorRouter(newHandlers(nil), false)
+		phone := apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		const path = "/api/workspaces/ws/sessions/sess"
+		for _, refused := range []struct{ method, path, body, field string }{
+			{http.MethodGet, path + "/changes?reveal=true", "", "reveal"},
+			{http.MethodPut, path + "/runtime", `{"runtime":{"acp_options":[]}}`, "runtime.acp_options"},
+		} {
+			reply := httptest.NewRecorder()
+			router.ServeHTTP(reply, httptest.NewRequestWithContext(
+				phone, refused.method, refused.path, strings.NewReader(refused.body),
+			))
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(reply.Body.Bytes(), &payload); err != nil ||
+				reply.Code != http.StatusForbidden || payload.Code != "field_not_allowed_for_device_kind" ||
+				payload.Field != refused.field {
+				t.Fatalf("phone %s %s = HTTP %d %s, want 403 for the field %s",
+					refused.method, refused.path, reply.Code, reply.Body, refused.field)
+			}
+		}
+	})
+
 	t.Run("Should gate session controls and checkpoint recovery on their declared scopes", func(t *testing.T) {
 		t.Parallel()
 		router := newRemoteOperatorRouter(newHandlers(nil), false)
@@ -116,6 +168,19 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 			routes.Group("/api/fixture", "").GET("", func(c *gin.Context) { c.Status(http.StatusOK) })
 		})
 	})
+}
+
+func remoteRouteFixturePath(route string) string {
+	if route == "/api/tools/:id/invoke" {
+		return "/api/tools/compozy__session_list/invoke"
+	}
+	parts := strings.Split(route, "/")
+	for i, part := range parts {
+		if strings.HasPrefix(part, ":") || strings.HasPrefix(part, "*") {
+			parts[i] = "fixture"
+		}
+	}
+	return strings.Join(parts, "/")
 }
 
 func expectRemoteRouteError(

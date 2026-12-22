@@ -373,14 +373,16 @@ func newValidateCommitFixture(t *testing.T) (*Sessions, *stubRemoteStore, time.T
 			{
 				DeviceID: "dev_admin",
 				JKTs:     []string{testStubJKT("dev_admin")},
+				Kind:     remoteproto.DeviceKindDesktop,
 				Admin:    true,
-				Scopes:   remoteproto.DefaultScopes(true),
+				Scopes:   remoteproto.DefaultScopesFor(remoteproto.DeviceKindDesktop, true),
 			},
 			{
 				DeviceID: "dev_member",
 				JKTs:     []string{testStubJKT("dev_member")},
+				Kind:     remoteproto.DeviceKindDesktop,
 				Admin:    false,
-				Scopes:   remoteproto.DefaultScopes(false),
+				Scopes:   remoteproto.DefaultScopesFor(remoteproto.DeviceKindDesktop, false),
 			},
 		},
 	}

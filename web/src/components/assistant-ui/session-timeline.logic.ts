@@ -1,3 +1,4 @@
+import { CLARIFY_EVENT_TYPE, isAgentEventPayload } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import {
   isInterruptedState,
@@ -19,9 +20,7 @@ export {
 // segment; text, visible events, and deliberate terminal interactions bound it.
 // Persisted parts are never changed by presentation grouping.
 
-import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
 import type { SessionTurnOutcomes } from "@/systems/session/lib/session-turn-outcomes";
-import { CLARIFY_EVENT_TYPE } from "@/systems/session/lib/clarify-event";
 import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
 import {
   isRuntimeActivityEvent,

@@ -11483,6 +11483,20 @@ func (f *fakeHookRuntime) DispatchSessionAttentionChanged(
 	return payload, nil
 }
 
+func (f *fakeHookRuntime) DispatchRemotePushSent(
+	_ context.Context,
+	payload hookspkg.RemotePushPayload,
+) (hookspkg.RemotePushPayload, error) {
+	return payload, nil
+}
+
+func (f *fakeHookRuntime) DispatchRemotePushFailed(
+	_ context.Context,
+	payload hookspkg.RemotePushPayload,
+) (hookspkg.RemotePushPayload, error) {
+	return payload, nil
+}
+
 func testHookExecutorResolver(native map[string]hookspkg.Executor) hookspkg.ExecutorResolver {
 	return func(decl hookspkg.HookDecl) (hookspkg.Executor, error) {
 		if decl.ExecutorKind == hookspkg.HookExecutorNative {

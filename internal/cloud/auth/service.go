@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -11,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -27,11 +29,17 @@ const (
 	providerField      = "provider"
 	oauthCodeField     = "code"
 	oauthStateField    = "state"
+	clientIDField      = "client_id"
+	clientSecretField  = "client_secret"
+	redirectURIField   = "redirect_uri"
 	pkceChallengeField = "code_challenge"
 	accountActorPrefix = "account:"
 	systemActor        = "system"
 	deviceIDDetail     = "device_id"
 	reasonDetail       = "reason"
+	resultField        = "result"
+	resultOK           = "ok"
+	resultError        = "error"
 
 	stateActive     = "active"
 	stateSuspended  = "suspended"
@@ -53,6 +61,11 @@ type Config struct {
 	HostedDomain     string
 	MonthlyPriceID   string
 	AnnualPriceID    string
+	// MobileRedirectURIs are the app redirect URIs that may receive mobile sign-in codes.
+	MobileRedirectURIs []string
+	Logger             *slog.Logger
+	// Mailer sends the GitHub re-authentication email code.
+	Mailer Mailer
 }
 
 type TurnstileVerifier interface {
@@ -114,6 +127,7 @@ func New(
 		return nil, err
 	}
 	cfg.EncryptionKey = nil
+	cfg.Logger = cmp.Or(cfg.Logger, slog.Default())
 	return &Service{
 		db: db, issuer: issuer, signer: signer, access: access, proofs: remoteproto.NewDPoPVerifier(),
 		seal: seal, refreshSeal: refreshSeal, refreshNonceKey: nonceKey, signInRateKey: rateKey,
@@ -130,7 +144,7 @@ func (s *Service) Sweep(ctx context.Context) error {
 }
 
 func SupportedProvider(provider string) bool {
-	return provider == Google || provider == GitHub
+	return provider == Google || provider == GitHub || provider == Apple
 }
 
 func Secret() string {

@@ -85,6 +85,10 @@ func scanPendingInteraction(scanner rowScanner) (store.PendingInteraction, error
 	); err != nil {
 		return store.PendingInteraction{}, err
 	}
+	return row.interaction()
+}
+
+func (row pendingInteractionRow) interaction() (store.PendingInteraction, error) {
 	var payload store.PendingInteractionPayload
 	if err := json.Unmarshal([]byte(row.payloadJSON), &payload); err != nil {
 		return store.PendingInteraction{}, fmt.Errorf("store: decode pending interaction payload: %w", err)

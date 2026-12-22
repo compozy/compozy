@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/modelcatalog"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -967,6 +969,162 @@ func TestProviderInventoryEnabled(t *testing.T) {
 		}
 		if probed.Provider != "work" || probed.AuthStatus.Mode != "none" {
 			t.Fatalf("probe work = %+v, want the profile-only definition probed", probed)
+		}
+	})
+}
+
+// Invariant: a phone sees only the providers that can start a session, only the choices that each
+// model takes, and nothing about how the computer runs or signs in to a provider.
+// Owning layer: api/core mobile runtime options.
+func TestMobileRuntimeOptions(t *testing.T) {
+	t.Parallel()
+
+	const secret = "sk-runtime-options-secret"
+	cfg := providerAuthTestConfig(t)
+	disabled := cfg.Providers["native"]
+	disabled.Enabled = new(false)
+	cfg.Providers["disabled"] = disabled
+	absent := cfg.Providers["native"]
+	absent.Command, absent.AuthStatusCmd = "absent-cli acp", "absent-cli auth status"
+	cfg.Providers["absent"] = absent
+	public := cfg.Providers["public"]
+	public.DisplayName = "Public models"
+	public.Command = "public-provider acp --token " + secret
+	cfg.Providers["public"] = public
+
+	low, high := modelcatalog.ReasoningEffortLow, modelcatalog.ReasoningEffortHigh
+	model := func(id string, change func(*modelcatalog.Model)) modelcatalog.Model {
+		entry := modelcatalog.Model{
+			ProviderID: "public", ModelID: id,
+			AvailabilityState: modelcatalog.AvailabilityStateAvailableLive,
+		}
+		if change != nil {
+			change(&entry)
+		}
+		return entry
+	}
+	models := []modelcatalog.Model{
+		model("full", func(entry *modelcatalog.Model) {
+			entry.DisplayName = "Full"
+			entry.ReasoningEfforts = []modelcatalog.ReasoningEffort{low, high}
+			entry.DefaultReasoningEffort = &high
+			entry.LastError = secret
+		}),
+		model("matrix", func(entry *modelcatalog.Model) {
+			entry.ReasoningEfforts = []modelcatalog.ReasoningEffort{low, high}
+			entry.DefaultReasoningEffort = &high
+			entry.TransportBindings = []modelcatalog.ModelTransportBinding{
+				{TransportModelID: secret, ReasoningEffort: &low, Fast: new(false)},
+			}
+		}),
+		model("fast-only", func(entry *modelcatalog.Model) {
+			entry.ReasoningEfforts = []modelcatalog.ReasoningEffort{low}
+			entry.TransportBindings = []modelcatalog.ModelTransportBinding{
+				{TransportModelID: secret, Fast: new(false)}, {TransportModelID: secret, Fast: new(true)},
+			}
+		}),
+		model("hidden", func(entry *modelcatalog.Model) { entry.Hidden = true }),
+		model("gone", func(entry *modelcatalog.Model) {
+			entry.AvailabilityState = modelcatalog.AvailabilityStateUnavailableLive
+		}),
+	}
+	handlers := NewBaseHandlers(&BaseHandlerConfig{
+		Config: cfg,
+		ModelCatalog: &modelCatalogServiceSpy{
+			listModelsFn: func(_ context.Context, opts modelcatalog.ListOptions) ([]modelcatalog.Model, error) {
+				if opts.ExecutionContext.ProfileID != store.DefaultProfileID {
+					t.Errorf("catalog profile = %q, want the default profile", opts.ExecutionContext.ProfileID)
+				}
+				return slices.Clone(models), nil
+			},
+		},
+		ProviderAuthCommandResolver: func(_ context.Context, command string, _ []string, _ string) (string, error) {
+			if strings.HasPrefix(command, "absent-cli") {
+				return "", exec.ErrNotFound
+			}
+			return "/test/bin/" + command, nil
+		},
+	})
+	router := gin.New()
+	router.GET("/mobile/runtime-options", handlers.GetMobileRuntimeOptions)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequestWithContext(
+		t.Context(), http.MethodGet, "/mobile/runtime-options", http.NoBody,
+	))
+	if response.Code != http.StatusOK {
+		t.Fatalf("runtime options = %d %s, want 200", response.Code, response.Body.String())
+	}
+	var payload contract.MobileRuntimeOptionsResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode runtime options: %v", err)
+	}
+	providers := make(map[string]contract.MobileRuntimeProviderOption, len(payload.Providers))
+	for _, provider := range payload.Providers {
+		providers[provider.ID] = provider
+	}
+
+	t.Run("Should list only the providers that can start a session", func(t *testing.T) {
+		t.Parallel()
+		for id, want := range map[string]bool{
+			"public": true, "native": true, "disabled": false, "absent": false,
+		} {
+			if _, listed := providers[id]; listed != want {
+				t.Fatalf("provider %s listed = %t, want %t", id, listed, want)
+			}
+		}
+		if got := providers["public"].DisplayName; got != "Public models" {
+			t.Fatalf("display name = %q, want Public models", got)
+		}
+		if got := providers["native"].DisplayName; got != "native" {
+			t.Fatalf("display name without a configured one = %q, want the provider id", got)
+		}
+		if got := providers["native"].Models; got == nil || len(got) != 0 {
+			t.Fatalf("models of a provider without a catalog = %#v, want an empty list", got)
+		}
+	})
+
+	t.Run("Should offer only the choices that a model takes", func(t *testing.T) {
+		t.Parallel()
+		normal, both := []contract.Speed{
+			contract.SpeedNormal,
+		}, []contract.Speed{
+			contract.SpeedNormal,
+			contract.SpeedFast,
+		}
+		want := []contract.MobileRuntimeModelOption{
+			{
+				ID: "full", DisplayName: "Full", ReasoningEfforts: []contract.ReasoningEffort{low, high},
+				DefaultReasoningEffort: high, Speeds: both,
+			},
+			// The configuration takes "low" only, so the catalog default is not a valid choice.
+			{ID: "matrix", DisplayName: "matrix", ReasoningEfforts: []contract.ReasoningEffort{low}, Speeds: normal},
+			{ID: "fast-only", DisplayName: "fast-only", ReasoningEfforts: []contract.ReasoningEffort{}, Speeds: both},
+		}
+		if got := providers["public"].Models; !reflect.DeepEqual(got, want) {
+			t.Fatalf("models = %#v, want %#v", got, want)
+		}
+	})
+
+	t.Run("Should hold no secret path or command", func(t *testing.T) {
+		t.Parallel()
+		for _, private := range []string{secret, "/test/bin", "provider-cli", "public-provider"} {
+			if strings.Contains(response.Body.String(), private) {
+				t.Fatalf("runtime options hold %q: %s", private, response.Body.String())
+			}
+		}
+	})
+
+	t.Run("Should report an absent model catalog", func(t *testing.T) {
+		t.Parallel()
+		without := NewBaseHandlers(&BaseHandlerConfig{Config: compozyconfig.CloneConfig(&cfg)})
+		engine := gin.New()
+		engine.GET("/mobile/runtime-options", without.GetMobileRuntimeOptions)
+		refused := httptest.NewRecorder()
+		engine.ServeHTTP(refused, httptest.NewRequestWithContext(
+			t.Context(), http.MethodGet, "/mobile/runtime-options", http.NoBody,
+		))
+		if refused.Code != http.StatusServiceUnavailable {
+			t.Fatalf("runtime options = %d %s, want 503", refused.Code, refused.Body.String())
 		}
 	})
 }

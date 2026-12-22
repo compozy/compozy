@@ -1,0 +1,61 @@
+/*
+ * The phone layer over the generated theme: what the phone sets on its own because it holds the
+ * text closer and touches the controls. Colors, durations, and the radius scale stay generated.
+ *
+ * Sizes are in px (pt on the phone). Letter spacing is in px too: Uniwind resolves `em` against
+ * the root size, not against the size of the text.
+ */
+@theme {
+  /* One family per face. The weight picks the cut (`src/theme/fonts.ts`, `app.config.ts`). */
+  --font-sans: "Figtree";
+  --font-mono: "Geist Mono";
+
+  --text-hero: 41px;
+  --text-hero--line-height: 44px;
+  --text-hero--letter-spacing: -1.1px;
+  --text-display-2xl: 30px;
+  --text-display-2xl--line-height: 36px;
+  --text-display-2xl--letter-spacing: -0.75px;
+  --text-detail-h1: 22px;
+  --text-detail-h1--line-height: 28px;
+  --text-detail-h1--letter-spacing: -0.33px;
+  --text-heading: 19px;
+  --text-heading--line-height: 24px;
+  --text-heading--letter-spacing: -0.28px;
+  --text-item-title: 17px;
+  --text-item-title--line-height: 23px;
+  --text-item-title--letter-spacing: -0.17px;
+  --text-body: 17px;
+  --text-body--line-height: 26px;
+  --text-body--letter-spacing: -0.17px;
+  --text-small-body: 16px;
+  --text-small-body--line-height: 22px;
+  --text-small-body--letter-spacing: -0.16px;
+  --text-meta: 15px;
+  --text-meta--line-height: 22px;
+  --text-meta--letter-spacing: -0.15px;
+  --text-xs: 14px;
+  --text-xs--line-height: 20px;
+  --text-xs--letter-spacing: -0.14px;
+  --text-badge: 13px;
+  --text-badge--line-height: 18px;
+  --text-badge--letter-spacing: -0.13px;
+  --text-count: 11.5px;
+  --text-count--line-height: 14px;
+  --text-eyebrow: 13px;
+  --text-eyebrow--line-height: 18px;
+  --text-code-block: 14px;
+  --text-code-block--line-height: 21px;
+  --text-inline-code: 15px;
+  --text-mono-id: 13px;
+  --text-mono-id--line-height: 20px;
+
+  /* Phone corners between the steps of the shared radius scale. */
+  --radius-well: 9px;
+  --radius-field: 12px;
+  --radius-composer: 22px;
+  --radius-sheet: 26px;
+
+  /* A dock floats over the content that scrolls under it. */
+  --shadow-dock: 0 6px 22px #00000014;
+}

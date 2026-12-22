@@ -16,7 +16,7 @@ const REPO_ROOT = resolve(DESKTOP_ROOT, "..");
 const ALLOWED_EXTERNAL_PATHS = new Set([
   "packages/ui/src/tokens.css",
   "packages/ui/src/tokens-light.css",
-  "packages/ui/src/lib/agent-avatar-tones.ts",
+  "packages/client-core/src/identity/agent-avatar-tones.ts",
   "packages/ui/src",
   "packages/brand/public/brand",
 ]);
@@ -24,7 +24,7 @@ const ALLOWED_EXTERNAL_PATHS = new Set([
 const CLASSIFIED_DESKTOP_FILES = [
   "packages/ui/src/tokens.css",
   "packages/ui/src/tokens-light.css",
-  "packages/ui/src/lib/agent-avatar-tones.ts",
+  "packages/client-core/src/identity/agent-avatar-tones.ts",
   "packages/brand/public/brand/png/compozy-symbol-192.png",
   "packages/brand/public/brand/visuals/horizon-1280.jpg",
 ];

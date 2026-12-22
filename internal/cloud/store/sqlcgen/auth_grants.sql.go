@@ -101,7 +101,7 @@ const consumeCloudOAuthAttempt = `-- name: ConsumeCloudOAuthAttempt :one
 UPDATE cloud_oauth_attempts SET consumed_at = $4
 WHERE state_sha256 = $1 AND cookie_sha256 = $2 AND provider = $3
   AND consumed_at IS NULL AND expires_at > $4
-RETURNING state_sha256, device_code_sha256, browser_request, provider, cookie_sha256, pkce_verifier_enc, nonce_sha256, max_age_zero, created_at, expires_at, consumed_at
+RETURNING state_sha256, device_code_sha256, browser_request, provider, cookie_sha256, pkce_verifier_enc, nonce_sha256, max_age_zero, created_at, expires_at, consumed_at, mobile_redirect_uri, mobile_code_challenge, mobile_purpose, mobile_client_state
 `
 
 type ConsumeCloudOAuthAttemptParams struct {
@@ -131,6 +131,10 @@ func (q *Queries) ConsumeCloudOAuthAttempt(ctx context.Context, arg ConsumeCloud
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.ConsumedAt,
+		&i.MobileRedirectUri,
+		&i.MobileCodeChallenge,
+		&i.MobilePurpose,
+		&i.MobileClientState,
 	)
 	return i, err
 }

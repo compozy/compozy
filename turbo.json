@@ -23,6 +23,17 @@
             ],
             "outputs": []
         },
+        "@compozy/mobile#test": {
+            "dependsOn": ["//#codegen-check", "transit"],
+            "inputs": [
+                "$TURBO_DEFAULT$",
+                "$TURBO_ROOT$/packages/ui/src/tokens.css",
+                "$TURBO_ROOT$/packages/ui/src/tokens-light.css",
+                "$TURBO_ROOT$/packages/ui/src/tokens-runtime.css",
+                "$TURBO_ROOT$/packages/ui/src/terminal-tokens.css"
+            ],
+            "outputs": []
+        },
         "//#codegen-check": {
             "cache": false,
             "inputs": ["scripts/codegen-check.sh", "scripts/gate.sh", "scripts/gate_runtime.sh"],
@@ -77,6 +88,10 @@
         },
         "@compozy/i18n#transit": {
             "dependsOn": ["build"],
+            "outputs": []
+        },
+        "@compozy/client-core#typecheck": {
+            "dependsOn": ["//#codegen-check", "^build"],
             "outputs": []
         },
         "@compozy/ui#build": {

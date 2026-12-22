@@ -152,6 +152,34 @@ describe("AccountSettingsPage", () => {
     expect(screen.queryByRole("button", { name: /Manage billing/i })).not.toBeInTheDocument();
   });
 
+  it("names the store on store Pro and hides Manage billing", () => {
+    state.view = makeView({
+      account: {
+        ...ACCOUNT_PRESETS.pro,
+        subscriptionSource: "apple",
+        cancelAtPeriodEnd: false,
+        renewsAt: "2027-06-01T00:00:00Z",
+        endsAt: null,
+      },
+    });
+    const { rerender } = render(<AccountSettingsPage />);
+    expect(screen.getByText(/through App Store · Renews Jun 1, 2027/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Manage billing/i })).not.toBeInTheDocument();
+
+    state.view = makeView({
+      account: {
+        ...ACCOUNT_PRESETS.pro,
+        subscriptionSource: "google_play",
+        cancelAtPeriodEnd: true,
+        renewsAt: null,
+        endsAt: "2027-06-01T00:00:00Z",
+      },
+    });
+    rerender(<AccountSettingsPage />);
+    expect(screen.getByText(/through Google Play · Ends Jun 1, 2027/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Manage billing/i })).not.toBeInTheDocument();
+  });
+
   it("offers a retry in the Cloud outage banner", () => {
     const retry = vi.fn();
     state.view = makeView({

@@ -62,7 +62,7 @@ def select_known(paths, root):
             # Check language inputs for new screens without selecting every other
             # consumer of i18n. Actual catalog edits already select those consumers.
             if selected & {'compozy-web', '@compozy/ui', '@compozy/desktop', '@compozy/site',
-                           '@compozy/extension-react', '@compozy/i18n'}:
+                           '@compozy/mobile', '@compozy/extension-react', '@compozy/i18n'}:
                 selected.update({'@compozy/i18n', '@compozy/lint-plugins'} & packages.keys())
             return sorted(selected)
         selected.update(dependents)

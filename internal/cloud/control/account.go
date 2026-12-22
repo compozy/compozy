@@ -80,3 +80,18 @@ func (s *Service) accountPlan(
 	result.CloudRoutesUsed, err = q.AccountHostedRouteUsage(ctx, account.ID)
 	return result, err
 }
+
+// MobileAccount returns the account summary of a mobile enrollment.
+func (s *Service) MobileAccount(ctx context.Context, accountID string) (remoteproto.MobileAccount, error) {
+	var result remoteproto.MobileAccount
+	err := s.accountTransaction(ctx, accountID, func(q *store.Queries, _ store.ControlAccount) error {
+		identity, err := q.LockAuthAccount(ctx, accountID)
+		if err != nil {
+			return err
+		}
+		entitlement, err := s.accountPlan(ctx, q, identity)
+		result = remoteproto.MobileAccount{ID: identity.ID, Email: identity.Email, AccountPlan: entitlement}
+		return err
+	})
+	return result, err
+}

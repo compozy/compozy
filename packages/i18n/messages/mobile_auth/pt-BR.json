@@ -1,0 +1,18 @@
+{
+    "mobile_auth_headline": "Seus agentes,\nonde você estiver.",
+    "mobile_auth_continue_apple": "Continuar com a Apple",
+    "mobile_auth_continue_google": "Continuar com o Google",
+    "mobile_auth_continue_github": "Continuar com o GitHub",
+    "mobile_auth_signing_in": "Entrando…",
+    "mobile_auth_legal": "Ao continuar, você aceita os {terms} e a {privacy}",
+    "mobile_auth_terms": "Termos",
+    "mobile_auth_privacy": "Privacidade",
+    "mobile_auth_try_again": "Tentar de novo",
+    "mobile_auth_contact_support": "Falar com o suporte",
+    "mobile_auth_offline": "Sem conexão com o CompozyOS.",
+    "mobile_auth_suspended": "Esta conta está suspensa.",
+    "mobile_auth_rate_limited": "Muitas tentativas. Tente de novo em alguns minutos.",
+    "mobile_auth_failed": "Não foi possível entrar.",
+    "mobile_auth_revoked": "Este celular foi desconectado.",
+    "mobile_auth_revoke_failed": "Este celular ainda pode aparecer na lista. Revogue o acesso em outro dispositivo."
+}

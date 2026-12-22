@@ -41,6 +41,9 @@ func (s *Service) BeginDeviceOAuth(
 }
 
 func (s *Service) beginOAuth(ctx context.Context, attempt store.OAuthAttempt) (string, error) {
+	if attempt.Provider == Apple && !s.AppleEnabled() {
+		return "", ErrInvalidRequest
+	}
 	state, verifier, nonce := Secret(), Secret(), Secret()
 	attempt.StateHash = hashSecret(state)
 	attempt.NonceHash = hashSecret(nonce)
@@ -58,6 +61,7 @@ func (s *Service) beginOAuth(ctx context.Context, attempt store.OAuthAttempt) (s
 
 type Callback struct {
 	Provider, State, Cookie, Code string
+	Apple                         AppleForm
 	Denied                        bool
 	BrowserBinding                string
 	UserAgent                     string
@@ -66,6 +70,8 @@ type Callback struct {
 }
 
 type CallbackResult struct {
+	// MobileRedirect is the app redirect URI with the one-time mobile code, for mobile attempts.
+	MobileRedirect string
 	Grant          store.DeviceGrant
 	Account        store.AuthAccount
 	Browser        BrowserResult
@@ -78,16 +84,30 @@ func (s *Service) CompleteOAuth(ctx context.Context, cb Callback) (result Callba
 	if SupportedProvider(cb.Provider) {
 		defer func() {
 			if retErr != nil {
-				s.cfg.Metrics.Count("cloud_sign_ins_total", observe.Labels{
-					providerField: cb.Provider, "result": "error", "new_account": "false",
-				})
+				s.countSignIn(cb.Provider, resultError, false)
 			}
 		}()
 	}
-	if !SupportedProvider(cb.Provider) || !ValidSecret(cb.State) || !ValidSecret(cb.Cookie) ||
-		(!cb.Denied && !validLabel(cb.Code, 2048)) {
+	if !SupportedProvider(cb.Provider) || !ValidSecret(cb.State) || (!cb.Denied && !validLabel(cb.Code, 2048)) {
 		return CallbackResult{}, errOAuthState
 	}
+	if mobile, handled, err := s.completeMobileOAuth(ctx, cb); handled || err != nil {
+		return mobile, err
+	}
+	if !ValidSecret(cb.Cookie) {
+		return CallbackResult{}, errOAuthState
+	}
+	return s.completeCookieOAuth(ctx, cb)
+}
+
+func (s *Service) countSignIn(provider, result string, newAccount bool) {
+	s.cfg.Metrics.Count("cloud_sign_ins_total", observe.Labels{
+		providerField: provider, resultField: result, "new_account": strconv.FormatBool(newAccount),
+	})
+}
+
+// completeCookieOAuth finishes a browser, notice, or desktop activation attempt bound to a cookie.
+func (s *Service) completeCookieOAuth(ctx context.Context, cb Callback) (result CallbackResult, retErr error) {
 	attempt, grant, err := s.claimOAuthAttempt(ctx, cb)
 	result = CallbackResult{Grant: grant}
 	if err != nil {
@@ -107,10 +127,16 @@ func (s *Service) CompleteOAuth(ctx context.Context, cb Callback) (result Callba
 	if err != nil || !ValidSecret(string(verifier)) {
 		return result, errOAuthState
 	}
-	profile, err := s.oauth.exchange(ctx, s.issuer, attempt, cb.Code, string(verifier), s.now())
+	verified, err := s.oauth.exchange(ctx, s.issuer, attempt, cb.Code, string(verifier), cb.Apple, s.now())
 	if err != nil {
 		return result, s.failOAuth(ctx, attempt, err)
 	}
+	defer func() {
+		if retErr == nil {
+			retErr = s.saveProviderCredential(ctx, verified)
+		}
+	}()
+	profile := verified.Identity
 	profile.Locale = cb.Locale
 	if len(attempt.GrantHash) == 0 {
 		if request.NoticeEventID != 0 {
@@ -211,9 +237,7 @@ func (s *Service) signIn(
 		}
 		if !retryIdentity(err) {
 			if err == nil {
-				s.cfg.Metrics.Count("cloud_sign_ins_total", observe.Labels{
-					providerField: identity.Provider, "result": "ok", "new_account": strconv.FormatBool(created),
-				})
+				s.countSignIn(identity.Provider, resultOK, created)
 				if created {
 					s.cfg.Metrics.Count("cloud_new_accounts_total", observe.Labels{providerField: identity.Provider})
 				}

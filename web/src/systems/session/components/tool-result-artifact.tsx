@@ -1,3 +1,4 @@
+import type { ToolArtifactRef, ToolUseResult } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
@@ -7,7 +8,6 @@ import { cn } from "@/lib/utils";
 import { ToolArtifactApiError } from "../adapters/tool-artifact-api";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import { useToolArtifact } from "../hooks/use-tool-artifact";
-import type { ToolArtifactRef, ToolUseResult } from "../types";
 import { DetailPre } from "./tool-renderers/detail-pre";
 
 const TOOL_ARTIFACT_URI_PREFIX = "compozy://tool-artifacts/";

@@ -1,0 +1,63 @@
+# E2E-011 (US-020, US-022): a notification with encrypted text shows the decrypted title, and a tap
+# opens the exact permission card from a cold start. It is iOS only: the host helper encrypts the
+# text for the push key of this install and sends it with `simctl push`.
+appId: ${MAESTRO_APP_ID}
+name: E2E-011 notification opens the card
+tags:
+  - ios
+---
+- runScript:
+    file: ../scripts/push.js
+    env:
+      ACTION: reset
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    permissions:
+      notifications: unset
+- extendedWaitUntil:
+    visible: "Continue with Google"
+    timeout: 30000
+- runFlow:
+    file: ../subflows/sign-in.yml
+    env:
+      NOTIFICATIONS: allow
+
+# E2E-006 can have answered the request. The demo computer creates it again after 3 minutes.
+- tapOn: "Needs you.*"
+- extendedWaitUntil:
+    visible: "Pause the Mexico canary"
+    timeout: 300000
+
+# The app gives the helper its public push key and the IDs of the request (e2e-push.ts).
+- openLink: ${MAESTRO_APP_SCHEME}://e2e/push-target
+- tapOn:
+    text: "Open"
+    optional: true
+- runScript:
+    file: ../scripts/push.js
+    env:
+      ACTION: ready
+
+# The app is not running when the notification arrives.
+- pressKey: Home
+- stopApp
+- runScript:
+    file: ../scripts/push.js
+    env:
+      ACTION: send
+- extendedWaitUntil:
+    visible: ".*E2E decrypted title.*"
+    timeout: 15000
+- tapOn: ".*E2E decrypted title.*"
+
+# The app was away for less than 5 minutes, so it does not lock. E2E-008 covers the lock.
+- extendedWaitUntil:
+    visible: "Allow once"
+    timeout: 60000
+- assertVisible: "Request"
+- assertVisible: ".*Pause the Mexico canary.*"
+
+# The queue is the screen behind the card. The request stays open for the other flows.
+- tapOn: "Needs you.*"
+- runFlow: ../subflows/sign-out.yml

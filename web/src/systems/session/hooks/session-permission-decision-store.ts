@@ -1,3 +1,4 @@
+import type { PermissionRequest } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { createStoreLogic, type EnqueueObject } from "@xstate/store";
@@ -5,7 +6,6 @@ import { createStoreLogic, type EnqueueObject } from "@xstate/store";
 import { notifyUser } from "@/lib/user-feedback";
 
 import { SessionApiError, type PermissionDecision } from "../adapters/session-api";
-import type { PermissionRequest } from "../types";
 
 type PermissionDecisionPhase = "idle" | "submitting" | "resolved" | "unavailable";
 

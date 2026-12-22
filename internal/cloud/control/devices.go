@@ -15,6 +15,7 @@ func viewDevice(device store.ControlDevice, caller remoteproto.DeviceID) remotep
 	return remoteproto.AccountDevice{
 		ID: device.ID, Name: device.Name, Kind: device.Kind, Admin: device.Admin,
 		LastSeenAt: device.LastSeenAt, ThisDevice: device.ID == caller,
+		Platform: device.Platform, Model: device.Model,
 	}
 }
 
@@ -126,6 +127,14 @@ func (s *Service) applyDevicePatch(
 			event.Type = remoteproto.ControlDevicesChanged
 		}
 	}
+	if patch.Admin != nil && *patch.Admin && !deviceKind(*device).AdminEligible() {
+		return errAdminNotAllowedForDeviceKind
+	}
+	for _, scopes := range patch.Scopes {
+		if err := admitDeviceScopes(deviceKind(*device), scopes); err != nil {
+			return err
+		}
+	}
 	if patch.Admin != nil && *patch.Admin != device.Admin {
 		device.Admin = *patch.Admin
 		event.Type = remoteproto.ControlSnapshot
@@ -183,13 +192,17 @@ func (s *Service) RevokeDevice(ctx context.Context, principal DevicePrincipal, i
 		ctx,
 		principal,
 		func(q *store.Queries, account store.ControlAccount, caller store.ControlDevice) error {
-			if id != caller.ID && !caller.Admin {
-				return errAdminRequired
-			}
-			if _, err := findDevice(ctx, q, account.ID, id); err != nil {
+			target, err := findDevice(ctx, q, account.ID, id)
+			if err != nil {
+				if id != caller.ID && !caller.Admin && deviceKind(caller) != remoteproto.DeviceKindMobile {
+					return errAdminRequired
+				}
 				return err
 			}
-			_, err := s.revokeDevice(ctx, q, account.ID, id, auditActor(caller.ID))
+			if err := admitRevoke(caller, target); err != nil {
+				return err
+			}
+			_, err = s.revokeDevice(ctx, q, account.ID, id, auditActor(caller.ID))
 			return err
 		},
 	)

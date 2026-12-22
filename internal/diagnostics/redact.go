@@ -58,7 +58,17 @@ func RedactExactBinaryJSON(raw json.RawMessage) (json.RawMessage, error) {
 // RedactAndBound redacts diagnostic text and caps it to a deterministic byte
 // budget. Callers should use this before storing crash evidence.
 func RedactAndBound(text string, maxBytes int) string {
-	redacted := strings.TrimSpace(Redact(text))
+	return boundRedacted(Redact(text), maxBytes)
+}
+
+// RedactExactAndBound redacts an identity handle and caps it to a deterministic byte budget.
+// The entropy heuristic would replace a random ID, so clients could not tell two actors apart.
+func RedactExactAndBound(text string, maxBytes int) string {
+	return boundRedacted(RedactExact(text), maxBytes)
+}
+
+func boundRedacted(text string, maxBytes int) string {
+	redacted := strings.TrimSpace(text)
 	if maxBytes <= 0 {
 		return ""
 	}

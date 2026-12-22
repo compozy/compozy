@@ -1,0 +1,42 @@
+# E2E-005 (US-016): a new session with a chosen computer, project, and agent opens with its prompt.
+appId: ${MAESTRO_APP_ID}
+name: E2E-005 new session
+tags:
+  - ios
+  - android
+---
+- runFlow: ../subflows/fresh-start.yml
+- runFlow: ../subflows/sign-in.yml
+
+- tapOn: "New session"
+- extendedWaitUntil:
+    visible: "Start session"
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible: ".*, loading"
+    timeout: 20000
+
+- tapOn: "Prompt"
+- inputText: "hello"
+
+# The computer and the project open a native menu. The agents are rows.
+- tapOn: "Computer"
+- tapOn: "demo"
+- tapOn: "Project"
+- tapOn: "risk-engine"
+- scrollUntilVisible:
+    element: "general"
+    direction: DOWN
+- tapOn: "general"
+- tapOn: "Start session"
+
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 45000
+- extendedWaitUntil:
+    visible: "On it\\."
+    timeout: 45000
+- assertVisible: "hello"
+
+- runFlow: ../subflows/leave-session.yml
+- runFlow: ../subflows/sign-out.yml
