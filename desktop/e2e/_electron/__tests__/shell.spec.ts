@@ -2103,12 +2103,15 @@ for (const scale of [1, 2])
           true
         )
       );
-      await expect(product.getByText("Downloading receipt (1).csv", { exact: true })).toBeVisible();
+      await product.getByRole("button", { name: "Downloads, in progress" }).click();
+      await expect(
+        product.getByRole("progressbar", { name: "Downloading receipt (1).csv" })
+      ).toBeVisible();
       finishDownload!();
       await expect(
-        product.getByText("Saved receipt (1).csv to Downloads", { exact: true })
+        product.getByRole("button", { name: "Show receipt (1).csv in its folder" })
       ).toBeVisible();
-      await expect(product.getByRole("button", { name: "Show in folder" })).toBeVisible();
+      await product.keyboard.press("Escape");
       expect(await readFile(join(downloads, "receipt.csv"), "utf8")).toBe("original");
       expect(await readFile(join(downloads, "receipt (1).csv"), "utf8")).toBe(
         "item,quantity\napple,1\n"

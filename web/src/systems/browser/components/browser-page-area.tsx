@@ -1,10 +1,12 @@
 import type { RefObject } from "react";
 import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
 import type { BrowserTab } from "../types";
+import { BrowserAgentLayer } from "./browser-agent-layer";
 import { BrowserAnnotationOverlay } from "./browser-annotation-overlay";
 import { BrowserAnnotationPanel } from "./browser-annotation-panel";
 import { BrowserDeviceToolbar } from "./browser-device-toolbar";
 import { BrowserFindBar } from "./browser-find-bar";
+import { BrowserPageMenuHost } from "./browser-page-menu-host";
 import { BrowserPagePrompts } from "./browser-page-prompts";
 import { BrowserViewportState } from "./browser-viewport-state";
 import { ElectronBrowserHost } from "./electron-browser-host";
@@ -14,10 +16,12 @@ interface PageAreaProps {
   tab: BrowserTab;
   view: BrowserWindowState;
   page: RefObject<HTMLDivElement | null>;
+  /** Takes control and gives the keyboard to the page. */
+  onTake: () => void;
 }
 
 /** The page of a tab and all that covers it. */
-export function BrowserPageArea({ app, tab, view, page }: PageAreaProps) {
+export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps) {
   const { editor } = view;
   return (
     <div className="@container/annotation relative flex size-full min-h-0 min-w-0 overflow-hidden">
@@ -31,9 +35,9 @@ export function BrowserPageArea({ app, tab, view, page }: PageAreaProps) {
           driving={view.driving}
           onClose={() => view.setDevice(false)}
         >
-          <BrowserPageSurface app={app} tab={tab} view={view} page={page} />
+          <BrowserPageSurface app={app} tab={tab} view={view} page={page} onTake={onTake} />
         </BrowserDeviceToolbar>
-        {view.find && !view.locked && !tab.vault_tainted && (
+        {view.find && (!view.locked || view.passive.active) && !tab.vault_tainted && (
           <BrowserFindBar scope={app} tabId={tab.tab_id} onClose={() => view.setFind(false)} />
         )}
       </div>
@@ -61,7 +65,7 @@ function pageInput(app: BrowserWindowOptions, view: BrowserWindowState, native: 
   return { visible, inert, interactive: !inert && (view.interactive || picking) };
 }
 
-function BrowserPageSurface({ app, tab, view, page }: PageAreaProps) {
+function BrowserPageSurface({ app, tab, view, page, onTake }: PageAreaProps) {
   const { editor } = view;
   const native = view.desktop && view.chrome.canUseDesktop;
   const { visible, inert, interactive } = pageInput(app, view, native);
@@ -78,7 +82,6 @@ function BrowserPageSurface({ app, tab, view, page }: PageAreaProps) {
           onFirstPress={view.onFirstPress}
           agentName={view.agentName}
           onPopup={view.openPopup}
-          onReveal={app.onReveal}
           onDevTools={view.refresh}
           annotationSessionId={
             editor.tool === "select" ? editor.session?.annotation_session_id : undefined
@@ -86,6 +89,10 @@ function BrowserPageSurface({ app, tab, view, page }: PageAreaProps) {
           onPick={point => editor.select({ point })}
         />
       </div>
+      {view.agentControls && !inert && !tab.vault_tainted && (
+        <BrowserAgentLayer tab={tab} view={view} onTake={onTake} />
+      )}
+      <BrowserPageMenuHost tab={tab} view={view} page={page} searchUrl={app.searchUrl} />
       {native && interactive && !editor.session && !tab.vault_tainted && (
         <BrowserPagePrompts
           scope={app}

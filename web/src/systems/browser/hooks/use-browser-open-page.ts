@@ -1,0 +1,32 @@
+import type { BrowserTab, BrowserWindowAppProps } from "../types";
+import { useBrowserTabs } from "./use-browser-tabs";
+
+/** Opens a page in the same Browser as `tab`, with its profile and its runtime. */
+export function useBrowserOpenPage(app: BrowserWindowAppProps, tab: BrowserTab) {
+  const { open } = useBrowserTabs(app, false);
+  function openPage(
+    url: string,
+    { background = false, onOpened }: { background?: boolean; onOpened?: () => void } = {}
+  ) {
+    open.mutate(
+      {
+        url,
+        session_id: tab.home_session_id || undefined,
+        browser_profile: tab.browser_profile,
+        ephemeral: tab.browser_profile === "incognito",
+        reuse_existing: false,
+        reveal: !background,
+        runtime: tab.runtime,
+        viewport: tab.viewport,
+      },
+      {
+        onSuccess: result => {
+          onOpened?.();
+          if (!("tab_id" in result)) app.onOpenStart?.();
+          else if (!background) app.onOpenTab(result.tab_id);
+        },
+      }
+    );
+  }
+  return { open, openPage };
+}

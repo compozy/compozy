@@ -20,6 +20,8 @@ interface WindowActions {
   bridge: BrowserDesktopBridge | undefined;
   editor: BrowserAnnotationEditor;
   locked: boolean;
+  /** Find works while an agent has control. */
+  passive: boolean;
   refresh: () => void;
 }
 
@@ -137,7 +139,15 @@ async function clearBrowserData(scope: BrowserScope, profile: string) {
   toast.success(m.browser_browser_data_cleared({}, { locale: getLocale() }), { description });
 }
 
-export function useWindowActions({ props, tab, bridge, editor, locked, refresh }: WindowActions) {
+export function useWindowActions({
+  props,
+  tab,
+  bridge,
+  editor,
+  locked,
+  passive,
+  refresh,
+}: WindowActions) {
   const locale = useLocale();
 
   const client = useQueryClient();
@@ -200,19 +210,20 @@ export function useWindowActions({ props, tab, bridge, editor, locked, refresh }
       (!locked || tab.control.devtools)
     )
       void bridge.toggleDevTools(id).then(refresh).catch(showError);
+    // An image of the page needs no control.
+    if (action === "screenshot" && !props.readOnly && !screenshot.isPending) screenshot.mutate();
+    if (action === "find" && !tab.vault_tainted && (!locked || passive)) setFind(prev => !prev);
     if (locked) return;
     if (action === "annotate") {
       setFind(false);
       setDevice(false);
       editor.start();
     }
-    if (action === "find" && !tab.vault_tainted) setFind(prev => !prev);
     if (!incognito && (action === "switch" || action === "clear")) {
       profileAction.reset();
       setConfirm(action);
     }
     if (action === "device") setDevice(prev => !prev);
-    if (action === "screenshot" && !screenshot.isPending) screenshot.mutate();
   };
   const toggleAnnotation = useEffectEvent(() => more("annotate"));
   useEffect(() => {

@@ -39,6 +39,7 @@ export function BrowserWindowNotice({
         action={view.refresh}
       />
     );
+  if (view.refusedCopy) return <BrowserClipboardNotice {...view.refusedCopy} />;
   if (view.notice) return <BrowserInfobar {...view.notice} />;
   const text = streamReason(tab, locale);
   if (!text || dismissed || tab.vault_tainted) return null;

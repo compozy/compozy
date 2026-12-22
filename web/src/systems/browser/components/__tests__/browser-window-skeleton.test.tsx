@@ -1,5 +1,5 @@
 import { LocaleProvider } from "@compozy/i18n/react";
-import type { ReactNode } from "react";
+import { useContext, useEffect, type ContextType, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 import * as api from "@/lib/api-client";
@@ -19,9 +19,15 @@ import type { BrowserWindowAppProps, BrowserTab } from "../../types";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import {
   BrowserPageContext,
+  dispatchPageEvent,
   useBrowserPageEvents,
   useBrowserPageInbox,
 } from "../../hooks/use-browser-page-events";
+import { useBrowserOpenPage } from "../../hooks/use-browser-open-page";
+import type { BrowserPageStream } from "../../hooks/use-browser-passive-actions";
+import { browserClientId } from "../../lib/browser-client-id";
+import type { BrowserWireEvent } from "../../lib/browser-wire-client";
+import { browserDownloadsStore } from "../../stores/browser-downloads-store";
 import { BrowserInfobar } from "../browser-infobar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browserDesktopBridge, type BrowserDesktopBridge } from "../../lib/browser-desktop";
@@ -32,6 +38,8 @@ beforeEach(() => {
   vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
 });
 afterEach(() => {
+  shownPage.stream = undefined;
+  browserDownloadsStore.trigger.scopeEvicted();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -55,8 +63,23 @@ describe("Browser window integration", () => {
   });
 });
 
+const shownPage = vi.hoisted(
+  (): { stream?: BrowserPageStream; events?: ContextType<typeof BrowserPageContext> } => ({})
+);
+/** Stands for the surface of the page, which gives its stream to the window. */
+function usePageStream() {
+  const events = useContext(BrowserPageContext);
+  const connect = events?.connect;
+  useEffect(() => {
+    shownPage.events = events;
+  }, [events]);
+  useEffect(() => {
+    connect?.(shownPage.stream);
+    return () => connect?.(undefined);
+  }, [connect]);
+}
 vi.mock("../electron-browser-host", () => ({
-  ElectronBrowserHost: ({
+  ElectronBrowserHost: function PageStandIn({
     interactive,
     readOnly,
     onFirstPress,
@@ -66,18 +89,21 @@ vi.mock("../electron-browser-host", () => ({
     readOnly: boolean;
     onFirstPress: () => Promise<boolean>;
     onPopup: (url: string) => void;
-  }) => (
-    <canvas
-      aria-label="Page"
-      tabIndex={0}
-      data-interactive={interactive}
-      data-read-only={readOnly}
-      onPointerDown={() => {
-        if (interactive) void onFirstPress();
-      }}
-      onDoubleClick={() => onPopup("https://payment.example/start")}
-    />
-  ),
+  }) {
+    usePageStream();
+    return (
+      <canvas
+        aria-label="Page"
+        tabIndex={0}
+        data-interactive={interactive}
+        data-read-only={readOnly}
+        onPointerDown={() => {
+          if (interactive) void onFirstPress();
+        }}
+        onDoubleClick={() => onPopup("https://payment.example/start")}
+      />
+    );
+  },
 }));
 const app: BrowserWindowAppProps = {
   workspaceId: "workspace",
@@ -987,7 +1013,7 @@ it("waits for Show here when another window shows the same headless tab", async 
       </QueryClientProvider>
     );
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByRole("status")).toHaveTextContent("Shown in another window");
+    expect(screen.getByRole("status")).toHaveTextContent("This page is in another window");
     expect(screen.getByLabelText("Browser page")).toHaveAttribute("tabindex", "-1");
     fireEvent.focus(window);
     await act(() => vi.advanceTimersByTimeAsync(30000));
@@ -1040,7 +1066,7 @@ it("refreshes only the visible native tab from a paused read viewer and preserve
     pick: vi.fn(),
     on: () => () => {},
   };
-  const page = { notify: vi.fn(), download: vi.fn(), annotationEnded: vi.fn() };
+  const page = { ask: vi.fn(), download: vi.fn(), annotationEnded: vi.fn() };
   const { rerender, unmount } = renderHook(
     (visible: boolean) =>
       useDesktopPage({
@@ -1126,6 +1152,10 @@ it("binds a native file selection to its document and chooser", async () => {
     5
   );
 });
+function usePageInbox(host: BrowserWindowAppProps, current: BrowserTab) {
+  const pages = useBrowserOpenPage(host, current);
+  return useBrowserPageInbox(host, current, { ...pages, interactive: true });
+}
 function PopupInbox({
   children,
   onOpenTab,
@@ -1135,7 +1165,7 @@ function PopupInbox({
   onOpenTab: BrowserWindowAppProps["onOpenTab"];
   opener: BrowserTab;
 }) {
-  const { pageEvents, notice } = useBrowserPageInbox({ ...app, onOpenTab }, opener, true);
+  const { pageEvents, notice } = usePageInbox({ ...app, onOpenTab }, opener);
   return (
     <BrowserPageContext value={pageEvents}>
       {children}
@@ -1152,11 +1182,9 @@ function renderPopupStream() {
   const { result, rerender } = renderHook(
     () =>
       useBrowserPageEvents({
-        scope: app,
         tabId: tab.tab_id,
-        canvas: { current: null },
+        url: opener.url,
         readOnly: false,
-        interactive: true,
         redacted: false,
         onPopup,
       }),
@@ -1267,7 +1295,7 @@ it("keeps a replayed download when the daemon does not implement the list", asyn
   const dismiss = vi.spyOn(browserApi, "dismissDownload");
   const client = new QueryClient();
   const current = { ...tab, viewer: { can_drive: true, can_close: true, driving: true } };
-  const { result } = renderHook(() => useBrowserPageInbox(app, current, true), {
+  const { result } = renderHook(() => usePageInbox(app, current), {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
@@ -1281,6 +1309,133 @@ it("keeps a replayed download when the daemon does not implement the list", asyn
   await waitFor(() => expect(result.current.downloads.items).toEqual([]));
   expect(list).toHaveBeenCalledOnce();
   expect(dismiss).not.toHaveBeenCalled();
+});
+
+function renderPageInbox(current = tab, onOpenTab = vi.fn()) {
+  const client = new QueryClient();
+  vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+  const { result } = renderHook(() => usePageInbox({ ...app, onOpenTab }, current), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const receive = (event: BrowserWireEvent) =>
+    act(async () => dispatchPageEvent(result.current.pageEvents, tab.tab_id, event));
+  return { result, receive, onOpenTab };
+}
+
+it("copies the text of a page once, and offers it again after a refusal (UT-030)", async () => {
+  const own = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const writeText = vi.fn().mockRejectedValueOnce(new Error("Denied")).mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    const { result, receive } = renderPageInbox();
+    await receive({ type: "clipboard", text: "Total 42" });
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("Total 42");
+    await waitFor(() => expect(result.current.refusedCopy).toBeDefined());
+    act(() => result.current.refusedCopy?.onCopy());
+    await waitFor(() => expect(result.current.refusedCopy).toBeUndefined());
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenLastCalledWith("Total 42");
+
+    const hidden = renderPageInbox({ ...tab, vault_tainted: true });
+    await hidden.receive({ type: "clipboard", text: "secret" });
+    expect(writeText).toHaveBeenCalledTimes(2);
+  } finally {
+    if (own) Object.defineProperty(navigator, "clipboard", own);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it("saves the file of the operator's gesture once, and keeps the others for later (UT-030)", async () => {
+  // The page releases the URL in a later task, so the functions stay after this test.
+  Object.assign(URL, { createObjectURL: () => "blob:file", revokeObjectURL: () => {} });
+  const save = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const read = vi.spyOn(browserApi, "download").mockResolvedValue(new Blob(["file"]));
+  const { result, receive } = renderPageInbox();
+  const file = {
+    type: "download",
+    state: "ready",
+    filename: "receipt.csv",
+    download_id: "d1",
+    size: 2048,
+  } as const;
+  await receive({ ...file, download_id: "d0" });
+  expect(read).not.toHaveBeenCalled();
+  await receive({ ...file, auto_save: true });
+  await receive({ ...file, auto_save: true });
+  await receive(file);
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(read).toHaveBeenCalledExactlyOnceWith(expect.anything(), tab.tab_id, "d1");
+  expect(result.current.downloads.items).toContainEqual({
+    id: "d1",
+    name: "receipt.csv",
+    size: 2048,
+    status: "done",
+  });
+});
+
+it("goes to a new page only in the client that clicked, and lists a blocked one", async () => {
+  const { result, receive, onOpenTab } = renderPageInbox();
+  const popup = {
+    type: "popup",
+    opener_tab_id: tab.tab_id,
+    url: "https://pay.example/start",
+    blocked: false,
+    tab_id: "brw_2",
+    foreground: true,
+  } as const;
+  const own = await browserClientId();
+  await receive({ ...popup, client_id: "other" });
+  await receive({ ...popup, client_id: own, foreground: false });
+  expect(onOpenTab).not.toHaveBeenCalled();
+  await receive({ ...popup, client_id: own });
+  await waitFor(() => expect(onOpenTab).toHaveBeenCalledExactlyOnceWith("brw_2"));
+  await receive({ ...popup, blocked: true });
+  await receive({ ...popup, blocked: true });
+  expect(result.current.popups.items.map(item => item.url)).toEqual([popup.url]);
+  expect(result.current.notice).toBeUndefined();
+});
+
+it("scrolls, copies and opens the menu of a page that an agent drives (UT-028)", async () => {
+  const send = vi.fn<BrowserPageStream["send"]>(() => true);
+  shownPage.stream = { send, passive: true, menu: true };
+  const control = vi.spyOn(browserApi, "control");
+  displayTab({ ...tab, control: { ...tab.control, owner: "agent:review" } });
+  const layer = await screen.findByRole("button", { name: /uses this page/ });
+  fireEvent.wheel(layer, { deltaY: 40 });
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "passive_action", action: "wheel" })
+    )
+  );
+  send.mockClear();
+  fireEvent.contextMenu(layer);
+  expect(send.mock.calls.map(([input]) => input)).toEqual([
+    expect.objectContaining({ type: "mouse", action: "mousePressed", button: "right" }),
+    expect.objectContaining({ type: "mouse", action: "mouseReleased", button: "right" }),
+  ]);
+  act(() =>
+    shownPage.events?.menu?.({
+      type: "context_menu",
+      menu_id: "menu-1",
+      x: 10,
+      y: 10,
+      target: "field",
+      selected: true,
+      actions: ["paste"],
+    })
+  );
+  const copy = await screen.findByRole("menuitem", { name: /^Copy/ });
+  expect(screen.getByRole("menuitem", { name: /^Paste/ })).toHaveAttribute("aria-disabled", "true");
+  // The daemon did not name this action.
+  expect(screen.queryByRole("menuitem", { name: /^Select all/ })).toBeNull();
+  send.mockClear();
+  await userEvent.click(copy);
+  expect(send).toHaveBeenCalledExactlyOnceWith({ type: "passive_action", action: "copy" });
+  fireEvent.keyDown(document.body, { key: "c", metaKey: true });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(control).not.toHaveBeenCalled();
 });
 
 const clearPreview: Awaited<ReturnType<typeof browserApi.previewProfileClear>> = {

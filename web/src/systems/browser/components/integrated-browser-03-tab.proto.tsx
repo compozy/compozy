@@ -15,8 +15,6 @@ export const meta = definePrototype({
     { id: "closed", label: "Closed" },
     { id: "downloads", label: "Two downloads" },
     { id: "popup", label: "Popup request" },
-    { id: "pdf", label: "PDF ready" },
-    { id: "clipboard", label: "Clipboard request" },
     { id: "agent", label: "Streamed · Atlas is driving" },
     { id: "human", label: "You are driving" },
     { id: "viewer", label: "Another viewer is driving" },

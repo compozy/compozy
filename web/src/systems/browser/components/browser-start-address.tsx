@@ -67,6 +67,8 @@ function AddressProfile(
   props: Pick<StartProps, "profiles" | "profile" | "readOnly" | "onProfile" | "onSettings">
 ) {
   const locale = useLocale();
+  const name =
+    props.profiles.find(p => p.id === props.profile)?.name ?? m.browser_default({}, { locale });
 
   return (
     <InputGroupAddon>
@@ -77,11 +79,10 @@ function AddressProfile(
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label={m.browser_browser_profile({}, { locale })}
+                aria-label={m.browser_browser_profile_name({ name }, { locale })}
                 disabled={props.readOnly}
               >
-                {props.profiles.find(p => p.id === props.profile)?.name ??
-                  m.browser_default({}, { locale })}
+                {name}
                 <ChevronDown />
               </Button>
             }

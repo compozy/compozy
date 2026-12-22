@@ -31,7 +31,7 @@ export function BrowserChromeMenuItems(p: BrowserChromeBarProps) {
     <>
       <DropdownMenuItem
         onClick={() => more("find")}
-        disabled={!p.active || locked || p.protectedPage}
+        disabled={!p.active || (locked && !p.passive) || p.protectedPage}
       >
         {m.browser_find_on_page({}, { locale })}
         {shortcuts.find && <DropdownMenuShortcut>{shortcuts.find}</DropdownMenuShortcut>}
@@ -138,7 +138,7 @@ function BrowserDesktopItems(p: BrowserChromeBarProps) {
 function BrowserZoomMenu(p: BrowserChromeBarProps) {
   const locale = useLocale();
 
-  const { zoom, locked, shortcuts = fixedBrowserShortcuts } = p;
+  const { zoom, shortcuts = fixedBrowserShortcuts } = p;
   return (
     <div className="flex items-center gap-1 px-2 py-1 text-small-body">
       <span className="mr-auto">{m.browser_zoom({}, { locale })}</span>
@@ -156,7 +156,7 @@ function BrowserZoomMenu(p: BrowserChromeBarProps) {
                   size={delta ? "icon-sm" : "sm"}
                   variant="ghost"
                   aria-label={label}
-                  disabled={locked || value === undefined || value === zoom}
+                  disabled={(p.locked && !p.passive) || value === undefined || value === zoom}
                   onClick={() => {
                     if (value !== undefined) p.setZoom(value);
                   }}

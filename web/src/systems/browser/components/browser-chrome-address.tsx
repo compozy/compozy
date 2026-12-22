@@ -24,11 +24,13 @@ const noPopups: readonly BlockedPopup[] = [];
 export function BrowserChromeAddress({
   url,
   locked,
+  passive,
   zoom,
   viewer,
   incognito,
   favicon,
   addressRef,
+  onAddressFocus,
   places = emptyAddressSources,
   searchUrl,
   popups = noPopups,
@@ -60,6 +62,7 @@ export function BrowserChromeAddress({
       readOnly={locked}
       groupClassName={incognito ? "bg-info-tint" : undefined}
       onFocus={event => {
+        onAddressFocus?.();
         setDraft(event.target.value);
         event.target.select();
       }}
@@ -82,7 +85,7 @@ export function BrowserChromeAddress({
                     <InputGroupButton
                       size="xs"
                       aria-label={m.browser_reset_zoom({}, { locale })}
-                      disabled={locked}
+                      disabled={locked && !passive}
                       onClick={() => setZoom(100)}
                     />
                   }

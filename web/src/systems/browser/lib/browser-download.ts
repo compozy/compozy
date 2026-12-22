@@ -1,3 +1,18 @@
+export interface BrowserDownloadRow {
+  id: string;
+  name: string;
+  /** Bytes of the complete file. */
+  size?: number;
+  /** A file without a status waits for the operator to save it. */
+  status?: "progress" | "done" | "failed" | "kept";
+  /** Bytes that arrived, while the file downloads. */
+  received?: number;
+  /** The agent that downloaded the file. */
+  agent?: string;
+  /** Why the download failed. */
+  error?: string;
+}
+
 export function saveBrowserFile(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   try {
