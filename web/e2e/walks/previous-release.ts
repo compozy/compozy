@@ -20,22 +20,30 @@ import { launchPaths, stopDaemon } from "./browser-steps";
 
 const execFileAsync = promisify(execFile);
 
-/** The workflow downloads the published v0.8.14 and verifies its checksum. */
-function previousBinary(): string {
-  const binary = process.env.COMPOZY_WALK_PREVIOUS_BIN;
-  if (!binary) throw new Error("COMPOZY_WALK_PREVIOUS_BIN must name the v0.8.14 command.");
+export type PreviousRelease = "v0.8.13" | "v0.8.14";
+
+/** The workflow downloads each published release and verifies its checksum. */
+function previousBinary(release: PreviousRelease): string {
+  const variable = `COMPOZY_WALK_${release.replaceAll(".", "_")}`;
+  const binary = process.env[variable];
+  if (!binary) throw new Error(`${variable} must name the ${release} command.`);
   return binary;
 }
 
 /** The previous command serves its own web app, so the repository build must not replace it. */
-async function runPrevious(runtime: BrowserRuntime, ...args: string[]): Promise<void> {
+async function runPrevious(
+  runtime: BrowserRuntime,
+  release: PreviousRelease,
+  ...args: string[]
+): Promise<void> {
+  const binary = previousBinary(release);
   const { cliShim, homeDir, operatorHomeDir, workspaceDir } = launchPaths(runtime);
   const { COMPOZY_WEB_DIST_DIR: _webDist, ...inherited } = process.env;
-  await execFileAsync(previousBinary(), [...args, "-o", "json"], {
+  await execFileAsync(binary, [...args, "-o", "json"], {
     cwd: workspaceDir,
     env: {
       ...inherited,
-      COMPOZY_E2E_CLI_BIN: previousBinary(),
+      COMPOZY_E2E_CLI_BIN: binary,
       COMPOZY_HOME: homeDir,
       HOME: operatorHomeDir,
       PATH: prependPath(path.dirname(cliShim), process.env.PATH),
@@ -46,10 +54,14 @@ async function runPrevious(runtime: BrowserRuntime, ...args: string[]): Promise<
 }
 
 /**
- * Starts v0.8.14 on the isolated home of this test. The fixture already gave that home the schema of
- * this branch, so only the settings, the agents and the commands stay.
+ * Starts a published release on the isolated home of this test. The fixture already gave that home
+ * the schema of this branch, so only the settings, the agents and the commands stay.
  */
-export async function startPreviousRelease(page: Page, runtime: BrowserRuntime) {
+export async function startPreviousRelease(
+  page: Page,
+  runtime: BrowserRuntime,
+  release: PreviousRelease = "v0.8.14"
+) {
   const { homeDir, workspaceDir } = launchPaths(runtime);
   await stopDaemon(runtime);
   const kept = new Set(["config.toml", "agents", "bin"]);
@@ -57,7 +69,7 @@ export async function startPreviousRelease(page: Page, runtime: BrowserRuntime) 
     if (!kept.has(entry)) await rm(path.join(homeDir, entry), { recursive: true, force: true });
   }
   await mkdir(path.join(homeDir, "logs"), { recursive: true });
-  await runPrevious(runtime, "daemon", "start");
+  await runPrevious(runtime, release, "daemon", "start");
   const workspace = await runtime.resolveWorkspace(workspaceDir);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
@@ -66,8 +78,10 @@ export async function startPreviousRelease(page: Page, runtime: BrowserRuntime) 
   return workspace;
 }
 
-export const stopPreviousRelease = (runtime: BrowserRuntime) =>
-  runPrevious(runtime, "daemon", "stop");
+export const stopPreviousRelease = (
+  runtime: BrowserRuntime,
+  release: PreviousRelease = "v0.8.14"
+) => runPrevious(runtime, release, "daemon", "stop");
 
 /** Each page had its own window in v0.8.14. Its link opens that window, or shows it again. */
 export async function showPreviousPage(

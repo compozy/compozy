@@ -70,21 +70,25 @@ jobs:
       - name: Build the web app and the extension SDK
         run: bunx turbo run build --filter=./web --filter=@compozy/extension-react
       # The upgrade steps start from a layout that the published release saved.
-      - name: Download v0.8.14
+      - name: Download v0.8.13 and v0.8.14
         if: matrix.walk == 'restore-window'
         env:
-          RELEASE: https://github.com/compozy/compozy/releases/download/v0.8.14
-          SHA256: d84d328922d3cdc704e9681a34a25e1b831eb718c49defa2debe9b1851de255c
+          RELEASES: https://github.com/compozy/compozy/releases/download
         run: |
-          directory="$RUNNER_TEMP/compozy-v0.8.14"
-          mkdir -p "$directory"
-          curl --fail --silent --show-error --location --retry 3 \
-            --output "$directory/release.tar.gz" "$RELEASE/compozy_linux_x86_64.tar.gz"
-          echo "$SHA256  $directory/release.tar.gz" | sha256sum --check
-          tar -xzf "$directory/release.tar.gz" -C "$directory"
-          binary=$(find "$directory" -type f -name compozy | head -1)
-          test -x "$binary"
-          echo "COMPOZY_WALK_PREVIOUS_BIN=$binary" >> "$GITHUB_ENV"
+          while read -r version sha256; do
+            directory="$RUNNER_TEMP/compozy-$version"
+            mkdir -p "$directory"
+            curl --fail --silent --show-error --location --retry 3 \
+              --output "$directory/release.tar.gz" "$RELEASES/$version/compozy_linux_x86_64.tar.gz"
+            echo "$sha256  $directory/release.tar.gz" | sha256sum --check
+            tar -xzf "$directory/release.tar.gz" -C "$directory"
+            binary=$(find "$directory" -type f -name compozy | head -1)
+            test -x "$binary"
+            echo "COMPOZY_WALK_${version//./_}=$binary" >> "$GITHUB_ENV"
+          done <<'RELEASES'
+          v0.8.13 d434badd0596a7ff9a83b6c7810d939fe0bd61f6a655f08243e76a77da62c7aa
+          v0.8.14 d84d328922d3cdc704e9681a34a25e1b831eb718c49defa2debe9b1851de255c
+          RELEASES
       - name: Walk the scenario
         working-directory: web
         env:

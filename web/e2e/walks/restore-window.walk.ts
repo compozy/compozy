@@ -1,4 +1,7 @@
-import type { Browser, Page, Request } from "@playwright/test";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+
+import type { Browser, Locator, Page, Request } from "@playwright/test";
 
 import {
   browserAgentRuntimeOptions,
@@ -17,8 +20,9 @@ import {
   openCommandPalette,
   paletteRow,
   setGlobalScope,
+  windowID,
 } from "../fixtures/os-navigation";
-import { openPeerPage } from "../fixtures/os-shell-helpers";
+import { addSecondWorkspace, openPeerPage } from "../fixtures/os-shell-helpers";
 import {
   executeWindowManagerCommand,
   nodeWindowIds,
@@ -34,6 +38,7 @@ import { completeOnboardingIfPrompted } from "../fixtures/workspace";
 import {
   addressField,
   browserClient,
+  launchPaths,
   noteField,
   openProject,
   restartDaemon,
@@ -120,6 +125,13 @@ async function runCommand(page: Page, query: string, commandId: string) {
 const windowOn = (page: Page, windowId: string) => page.getByTestId(`os-window-${windowId}`);
 const browserWindows = (snapshot: WindowManagerSnapshot) =>
   Object.values(snapshot.windows).filter(({ app }) => app === "browser");
+/** The Start and Journal windows of a layout, with the project that limits each one. */
+const staticPins = (snapshot: WindowManagerSnapshot) =>
+  Object.fromEntries(
+    browserWindows(snapshot)
+      .filter(({ route }) => ["/browser", "/browser/journal"].includes(route.pathname))
+      .map(({ route }) => [route.pathname, route.search.workspace ?? "no pin"])
+  );
 const windowOrder = (snapshot: WindowManagerSnapshot) =>
   snapshot.desktops.map(desktop => desktop.tabs.map(tab => nodeWindowIds(tab.root)));
 
@@ -587,5 +599,210 @@ test("one page in two windows", async ({ appPage, browser: chromium, runtime, wa
     );
   } finally {
     await peer.context().close();
+  }
+});
+
+test("upgrade the pins of all projects", async ({ browser: chromium, runtime, walk }) => {
+  // v0.8.13 limited Start and Journal of All projects to one project. v0.8.14 cannot save that.
+  const page = await previousPage(chromium);
+  const first = await startPreviousRelease(page, runtime, "v0.8.13");
+  const second = await addSecondWorkspace(runtime, first.id);
+  await browserClient(runtime, first.id).open(site.url("/cart"));
+  await browserClient(runtime, second.id).open(site.url("/stock"));
+  await setGlobalScope(page, true);
+  const layout = () => windowManagerSnapshot(runtime, "global");
+  const dockStart = await windowID(await openAppWindow(page, "Browser", "browser"));
+  await windowOn(page, dockStart).getByRole("button", { name: "Journal", exact: true }).click();
+  await expect
+    .poll(async () => staticPins(await layout()))
+    .toMatchObject({
+      "/browser/journal": first.id,
+    });
+  const journal = browserWindowOn(await layout(), "journal") ?? "";
+  // Start of the dock has no pin. Start that Journal opens has one.
+  await executeWindowManagerCommand(runtime, "global", {
+    commandId: "window.close",
+    payload: { window_id: dockStart },
+  });
+  await expect(windowOn(page, dockStart)).toHaveCount(0);
+  await windowOn(page, journal).getByRole("button", { name: "Browser", exact: true }).click();
+  await expect
+    .poll(async () => staticPins(await layout()))
+    .toEqual({ "/browser": first.id, "/browser/journal": first.id });
+
+  await page.goto("about:blank");
+  await stopPreviousRelease(runtime, "v0.8.13");
+  await restartDaemon(page, runtime);
+  await openShell(page, runtime);
+  await setGlobalScope(page, true);
+  await walk.observe(
+    "Profiles 2",
+    "After the upgrade, Start and Journal of All projects have no project pin",
+    page,
+    async () => {
+      expect(staticPins(await layout())).toEqual({
+        "/browser": "no pin",
+        "/browser/journal": "no pin",
+      });
+    }
+  );
+  const start = Object.values((await layout()).windows).find(
+    ({ route }) => route.pathname === "/browser"
+  );
+  if (!start) throw new Error("The upgrade kept no Start window.");
+  await showTab(page, runtime, "global", start.id);
+  await walk.observe(
+    "Profiles 2 · Start",
+    "The saved Start window lists the pages of both projects",
+    page,
+    async () => {
+      for (const title of ["cart", "stock"]) {
+        await expect(startRow(windowOn(page, start.id), title)).toBeVisible();
+      }
+    }
+  );
+  await page.context().close();
+});
+
+/** A server that the agent of a session left behind. The daemon finds it by the session marker. */
+async function startDevServer(sessionId: string): Promise<{ child: ChildProcess; port: string }> {
+  const child = spawn(
+    process.execPath,
+    [
+      "-e",
+      `require("node:http").createServer((_, response) => response.end("shop"))
+        .listen(0, "127.0.0.1", function () { console.log(this.address().port); });`,
+    ],
+    {
+      detached: true,
+      stdio: ["ignore", "pipe", "ignore"],
+      env: { ...process.env, COMPOZY_SESSION_ID: sessionId },
+    }
+  );
+  const [output] = await once(child.stdout, "data");
+  return { child, port: String(output).trim() };
+}
+
+test("two projects and user", async ({ appPage, runtime, walk }) => {
+  const firstId = await openProject(appPage, runtime);
+  const second = await addSecondWorkspace(runtime, firstId);
+  const first = await runtime.resolveWorkspace(launchPaths(runtime).workspaceDir);
+  const owners = [
+    { id: firstId, name: first.name, title: "cart" },
+    { id: second.id, name: second.name, title: "stock" },
+    { id: "@user", name: "User", title: "notes" },
+  ];
+  const pages = new Map<string, string>();
+  const servers = new Map<string, Awaited<ReturnType<typeof startDevServer>>>();
+  const owned = (row: Locator, name: string) => row.getByText(name, { exact: true });
+  try {
+    for (const { id, title } of owners) {
+      pages.set(id, await browserClient(runtime, id).open(site.url(`/${title}`)));
+      const { session } = await runtime.requestJSON<{ session: { id: string } }>("/api/sessions", {
+        method: "POST",
+        body: JSON.stringify({ agent_name: shopper, workspace: id, name: `Serve ${title}` }),
+      });
+      servers.set(id, await startDevServer(session.id));
+    }
+    // Start reads the servers once, so the daemon must know them before Start opens.
+    await expect
+      .poll(
+        async () =>
+          (await runtime.requestJSON<{ servers: unknown[] }>("/api/browser-servers")).servers
+            .length,
+        { timeout: 45_000 }
+      )
+      .toBe(owners.length);
+
+    await openShell(appPage, runtime);
+    await setGlobalScope(appPage, true);
+    const start = await windowID(await openAppWindow(appPage, "Browser", "browser"));
+    const startWindow = windowOn(appPage, start);
+    const badges = async () => {
+      for (const { name, title } of owners) {
+        await expect(owned(startRow(startWindow, title), name)).toBeVisible();
+      }
+    };
+    await walk.observe(
+      "Profiles 4 · badges",
+      "Start in All projects gives each page the badge of its project or User",
+      appPage,
+      badges
+    );
+    const list = startWindow.locator('[data-slot="list-group"]').filter({ hasText: "Dev servers" });
+    await list.scrollIntoViewIfNeeded();
+    await walk.observe(
+      "Profiles 4 · dev servers",
+      "Each dev server has the badge of the project or User that runs it",
+      appPage,
+      async () => {
+        const rows = list.locator('[data-slot="listing-row"]');
+        await expect(rows).toHaveCount(owners.length);
+        for (const { id, name } of owners) {
+          const row = rows.filter({ hasText: `:${servers.get(id)?.port}` });
+          await expect(owned(row, name)).toBeVisible();
+        }
+      }
+    );
+    await startWindow.getByRole("button", { name: "Journal", exact: true }).click();
+    const journal = appWindow(appPage, "browser");
+    await walk.observe(
+      "Profiles 4 · Journal",
+      "Journal in All projects gives each entry the badge of its project or User",
+      appPage,
+      async () => {
+        await expect(journal).toHaveAttribute("data-instance-key", "global:journal");
+        for (const { name, title } of owners) {
+          const entries = journal
+            .locator('[data-slot="timeline-event-body"]')
+            .filter({ hasText: title });
+          await expect(owned(entries.first(), name)).toBeVisible();
+        }
+      }
+    );
+
+    const windows = new Map<string, string>();
+    for (const { id, name, title } of owners) {
+      await showTab(appPage, runtime, "global", start);
+      await startRow(startWindow, title).getByRole("button", { name: title }).first().click();
+      await walk.observe(
+        `Profiles 3 · ${title}`,
+        `The page opens in the Browser of its owner, ${name}, and its route names that owner`,
+        appPage,
+        async () => {
+          const browser = appWindow(appPage, "browser");
+          await expect(browser).toHaveAttribute("data-instance-key", id);
+          await expect(addressField(browser)).toHaveValue(site.url(`/${title}`));
+          const { windows: saved } = await windowManagerSnapshot(runtime, "global");
+          const route = Object.values(saved).find(window => window.instance_key === id)?.route;
+          expect(route).toMatchObject({
+            pathname: `/browser/${pages.get(id)}`,
+            search: { workspace: id },
+          });
+        }
+      );
+      windows.set(id, await windowID(appWindow(appPage, "browser")));
+    }
+    for (const windowId of windows.values()) {
+      const browser = windowOn(appPage, windowId);
+      await showTab(appPage, runtime, "global", windowId);
+      await browser.getByRole("button", { name: "Close window" }).click();
+      await expect(browser).toHaveCount(0);
+    }
+    await showTab(appPage, runtime, "global", start);
+    await walk.observe(
+      "Profiles 3 · closed windows",
+      "With each window closed, Start still lists each page under its owner",
+      appPage,
+      async () => {
+        await badges();
+        for (const { id } of owners) {
+          const tabs = await browserClient(runtime, id).list();
+          expect(tabs.map(({ tab_id }) => tab_id)).toEqual([pages.get(id)]);
+        }
+      }
+    );
+  } finally {
+    for (const { child } of servers.values()) child.kill("SIGKILL");
   }
 });
