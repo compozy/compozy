@@ -167,15 +167,15 @@ export function useBrowserWindowTabs({
     // The window goes first. The daemon moves a window off a closed page, and that change of the
     // layout refuses the close of the window.
     leaving.current = true;
-    void coordinator.userClose(windowId).then(closed => {
+    const windowClose = coordinator.userClose(windowId);
+    if (page) commands.closeWithWindow(page, windowClose);
+    void windowClose.then(closed => {
       if (!closed) {
         leaving.current = false;
         dropPageNow.current(activeTabId, page);
         return;
       }
-      if (!page) return;
-      commands.closeTabs([page], { leaving: true });
-      browserWindowsStore.trigger.browserEmptied({ home });
+      if (page) browserWindowsStore.trigger.browserEmptied({ home });
     });
     return true;
   }

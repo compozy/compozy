@@ -1,4 +1,6 @@
 import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useSelector } from "@xstate/store-react";
+
 import {
   BrowserWireClient,
   type BrowserWireEvent,
@@ -7,6 +9,8 @@ import {
   type BrowserStreamState,
   type StreamDisplay,
 } from "../lib/browser-wire-client";
+import { pageClose } from "../lib/browser-closing-pages";
+import { browserTabKey, browserTabViewStore } from "../stores/browser-tab-view-store";
 import { BrowserPageContext } from "./use-browser-page-events";
 import type { BrowserPageStream } from "./use-browser-passive-actions";
 
@@ -18,6 +22,7 @@ function documentInUse() {
 export function useBrowserTabStream({
   scope: { workspaceId, computerId, profile },
   tabId,
+  life,
   readOnly,
   onFrame,
   onEvent,
@@ -30,6 +35,8 @@ export function useBrowserTabStream({
   dialogOpen = false,
   enabled = true,
 }: Omit<BrowserWireOptions, "onStatus" | "wake"> & {
+  /** The life of the tab. It names the Reopen that this stream can belong to. */
+  life?: number;
   paused?: boolean;
   /** The page is the selected page of a window on screen. */
   visible?: boolean;
@@ -50,6 +57,11 @@ export function useBrowserTabStream({
   const page = useContext(BrowserPageContext);
   const focused = page?.focused ?? false;
   const connect = page?.connect;
+  const key = browserTabKey({ computerId }, tabId);
+  const reopened = useSelector(
+    browserTabViewStore,
+    state => life !== undefined && state.context.reopened[key] === life
+  );
   const frame = useEffectEvent(onFrame);
   const event = useEffectEvent((message: BrowserWireEvent) => {
     if (message.type === "control") {
@@ -73,6 +85,9 @@ export function useBrowserTabStream({
     connection.pause(document.hidden || paused);
     connection.setOnScreen(!document.hidden && visible, focused && documentInUse());
   });
+  const start = useEffectEvent((connection: BrowserWireClient) =>
+    connection.start(reopened ? { takeover: true } : undefined)
+  );
   useEffect(() => {
     if (!enabled) return;
     let started = false;
@@ -107,13 +122,21 @@ export function useBrowserTabStream({
     document.addEventListener("focusin", update, { signal });
     window.addEventListener("focus", update, { signal });
     window.addEventListener("blur", update, { signal });
-    connection.start();
+    start(connection);
     return () => {
       listening.abort();
       client.current = null;
-      connection.close();
+      const close = pageClose(key);
+      if (close) connection.closeAfter(close);
+      else connection.close();
     };
-  }, [workspaceId, computerId, profile, tabId, readOnly, enabled]);
+  }, [workspaceId, computerId, profile, tabId, key, readOnly, enabled]);
+  useEffect(() => {
+    if (!reopened) return;
+    // Another window was faster. The page belongs where the operator reopened it.
+    if (status.state === "elsewhere") client.current?.start({ takeover: true });
+    else if (features) browserTabViewStore.trigger.tabAttached({ key });
+  }, [reopened, status.state, features, key]);
   useEffect(() => {
     if (client.current) report(client.current);
   }, [focused, paused, visible, loading, dialogOpen]);
