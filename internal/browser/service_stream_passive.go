@@ -149,7 +149,9 @@ func (s *Stream) dispatchPassive(ctx context.Context, epoch uint64, msg *streamI
 		if msg.Zoom < 0.25 || msg.Zoom > 5 {
 			return invalidAction()
 		}
-		if err := t.setAppearance(ctx, epoch, "", &msg.Zoom); err != nil {
+		if err := t.setAppearance(ctx, epoch, "", &msg.Zoom); errors.Is(err, errInputOpenedDialog) {
+			return nil
+		} else if err != nil {
 			return err
 		}
 		return t.manager.persist(ctx, t, saveDisplay)

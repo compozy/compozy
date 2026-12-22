@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -221,6 +222,7 @@ func TestFenceTakeover(t *testing.T) {
 			"Page.handleJavaScriptDialog", "Page.setWebLifecycleState", "Runtime.evaluate", "Runtime.callFunctionOn",
 			"DOM.focus", "DOM.scrollIntoViewIfNeeded", "DOM.setFileInputFiles",
 			"Emulation.setDeviceMetricsOverride", "Emulation.setEmulatedMedia",
+			"Emulation.clearDeviceMetricsOverride", "Emulation.setTouchEmulationEnabled",
 		} {
 			if err := c.Call(ctx, "page", 1, method, nil, nil); !errors.Is(err, ErrControlLost) {
 				t.Fatalf("%s: %v", method, err)
@@ -231,6 +233,118 @@ func TestFenceTakeover(t *testing.T) {
 		if err := <-other; err != nil {
 			t.Fatal(err)
 		}
+	})
+	t.Run("Should release only dialog metrics and discard missing replies when the page ends", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			life, stop := context.WithCancel(t.Context())
+			defer stop()
+			late := make(chan bool, 3)
+			open := InterruptDisplay(life, func(touch bool) { late <- touch })
+			start := time.Now()
+			var touch message
+			for _, method := range []string{
+				"Emulation.setDeviceMetricsOverride",
+				"Emulation.clearDeviceMetricsOverride",
+				"Emulation.setTouchEmulationEnabled",
+			} {
+				ctx, cancel := context.WithCancelCause(life)
+				done := async(func() error { return c.Call(ctx, "page", 1, method, nil, nil) })
+				cmd := p.next(t, method)
+				if method == "Emulation.setTouchEmulationEnabled" {
+					touch = cmd
+				}
+				cancel(open)
+				if err := <-done; !errors.Is(err, context.Canceled) {
+					t.Fatalf("%s cancellation = %v", method, err)
+				}
+			}
+			if err := c.FenceTakeover(life, 2); err != nil || time.Since(start) != 0 {
+				t.Fatalf("Takeover after the dialog took %v with error %v", time.Since(start), err)
+			}
+			p.ack(t, touch)
+			synctest.Wait()
+			if len(late) != 1 || !<-late {
+				t.Fatal("Expected one touch repair after takeover.")
+			}
+			stop()
+			synctest.Wait()
+			c.mu.Lock()
+			pending := len(c.pending)
+			c.mu.Unlock()
+			if pending != 0 || len(late) != 0 {
+				t.Fatalf("The closed page retained %d requests and %d notifications.", pending, len(late))
+			}
+		})
+	})
+	t.Run("Should discard late metrics on a target crash, detach or pipe disconnect", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			const method = "Emulation.setDeviceMetricsOverride"
+			for _, sid := range []string{"crashed", "detached", "live"} {
+				ctx, cancel := context.WithCancelCause(t.Context())
+				done := async(func() error { return c.Call(ctx, sid, 1, method, nil, nil) })
+				p.next(t, method)
+				cancel(InterruptDisplay(t.Context(), func(bool) { t.Error("A retired page requested a repair.") }))
+				if err := <-done; !errors.Is(err, context.Canceled) {
+					t.Fatal(err)
+				}
+			}
+			p.send(t, `{"method":"Inspector.targetCrashed","sessionId":"crashed"}`)
+			p.send(t, `{"method":"Target.detachedFromTarget","params":{"sessionId":"detached"}}`)
+			synctest.Wait()
+			c.mu.Lock()
+			var sessions []string
+			for _, req := range c.pending {
+				sessions = append(sessions, req.session)
+			}
+			c.mu.Unlock()
+			if len(sessions) != 1 || sessions[0] != "live" {
+				t.Fatalf("Remaining sessions = %v", sessions)
+			}
+			if err := c.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if len(c.pending) != 0 {
+				t.Fatal("The closed pipe retained metrics notifications.")
+			}
+		})
+	})
+	t.Run("Should fence other mutations and ordinary metrics timeouts through their replies", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			for _, method := range []string{
+				"Emulation.setEmulatedMedia", "Input.insertText", "Page.navigate", "Runtime.evaluate",
+				"Emulation.setDeviceMetricsOverride",
+			} {
+				page := c.NewSession()
+				ctx, cancel := context.WithCancelCause(t.Context())
+				done := async(func() error { return page.Call(ctx, "page", 1, method, nil, nil) })
+				cmd := p.next(t, method)
+				if method == "Emulation.setDeviceMetricsOverride" {
+					cancel(context.DeadlineExceeded)
+				} else {
+					cancel(InterruptDisplay(t.Context(), func(bool) { t.Error("Unexpected metrics repair.") }))
+				}
+				if err := <-done; !errors.Is(err, context.Canceled) {
+					t.Fatalf("%s cancellation = %v", method, err)
+				}
+				fence := async(func() error { return page.FenceTakeover(t.Context(), 2) })
+				synctest.Wait()
+				select {
+				case err := <-fence:
+					t.Fatalf("Takeover finished before the %s reply with error %v", method, err)
+				default:
+				}
+				p.ack(t, cmd)
+				if err := <-fence; err != nil || page.DriverGeneration() != 1 {
+					t.Fatalf("Takeover after the %s reply = %v", method, err)
+				}
+			}
+		})
 	})
 	t.Run("Should drain a canceled mutation until Chromium replies", func(t *testing.T) {
 		t.Parallel()

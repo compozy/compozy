@@ -350,7 +350,11 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 	case "text":
 		return call(cdpInsertText, map[string]any{fieldText: msg.Text})
 	case actionResize:
-		return t.resize(ctx, epoch, Viewport{Mode: viewportFreeform, Width: msg.Width, Height: msg.Height})
+		err := t.resize(ctx, epoch, Viewport{Mode: viewportFreeform, Width: msg.Width, Height: msg.Height})
+		if errors.Is(err, errInputOpenedDialog) {
+			return nil
+		}
+		return err
 	case opNavigate:
 		_, err := t.navigate(ctx, epoch, NavigateRequest{URL: msg.URL}, s.guard)
 		return err

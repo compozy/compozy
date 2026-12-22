@@ -21,6 +21,9 @@ func (t *liveTab) captureScreenshot(
 	targetScale float64,
 	streamNavigation *uint64,
 ) (string, TabSnapshot, error) {
+	if err := t.waitDisplayReplay(ctx); err != nil {
+		return "", TabSnapshot{}, err
+	}
 	state := &t.media.viewport
 	if err := state.metricsMu.LockContext(ctx); err != nil {
 		return "", TabSnapshot{}, err
@@ -116,6 +119,9 @@ func nativeSnapshot(data []byte, page Viewport) ([]byte, error) {
 func (m *Manager) Snapshot(ctx context.Context, a Actor, id string, r SnapshotRequest) (SnapshotResult, error) {
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
+		return SnapshotResult{}, err
+	}
+	if err := t.waitDisplayReplay(ctx); err != nil {
 		return SnapshotResult{}, err
 	}
 	t.mu.Lock()
