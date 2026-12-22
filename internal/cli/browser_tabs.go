@@ -89,7 +89,21 @@ func browserListOutput(
 				return "", err
 			}
 		}
-		slices.SortFunc(tabs, compareBrowserTabs)
+		if query.Get(browserClosed) == toolBoolTrue {
+			// Match the order in which browser reopen selects closed tabs.
+			slices.SortFunc(tabs, func(a, b *browser.TabSnapshot) int {
+				return cmp.Or(b.ClosedAt.Compare(a.ClosedAt), cmp.Compare(b.TabID, a.TabID))
+			})
+		} else {
+			slices.SortFunc(tabs, compareBrowserTabs)
+		}
+		if cmd.Flags().Changed(listLimitField) {
+			limit, err := cmd.Flags().GetUint64(listLimitField)
+			if err != nil {
+				return "", err
+			}
+			tabs = tabs[:min(limit, uint64(len(tabs)))]
+		}
 		return browserTabTable(tabs), nil
 	}})
 }
