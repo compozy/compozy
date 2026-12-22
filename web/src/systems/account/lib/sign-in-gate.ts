@@ -56,6 +56,14 @@ export function isAccountGateBlocked(status: AccountStatusPayload | undefined): 
   return status.gate === "enforced" && !status.signed_in && status.state !== "signed_in";
 }
 
+/**
+ * True when the daemon admits this account to its account and computer streams. It always refuses an
+ * account token (`account_token_local_only`), and a WebSocket cannot tell that refusal from an outage.
+ */
+export function canOpenAccountStreams(status: AccountStatusPayload | undefined): boolean {
+  return status?.signed_in === true && status.source !== "token";
+}
+
 /** True when the daemon is running inside a policy or offline sign-in grace window. */
 export function isAccountGraceActive(status: AccountStatusPayload | undefined): boolean {
   if (!status) return false;

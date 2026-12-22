@@ -11,6 +11,7 @@ import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import {
   accountKeys,
   accountStatusOptions,
+  canOpenAccountStreams,
   isAccountCloudUnreachableError,
   isAccountGraceActive,
   patchAccountDevice,
@@ -100,6 +101,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
 
   const accountQuery = useQuery(accountStatusOptions());
   const signedIn = Boolean(accountQuery.data?.signed_in);
+  const streamsAllowed = canOpenAccountStreams(accountQuery.data);
   const currentDeviceId = accountQuery.data?.device?.id ?? null;
   const currentDeviceIsAdmin = Boolean(accountQuery.data?.device?.admin);
   const currentDeviceName =
@@ -107,12 +109,13 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
 
   const computersQuery = useComputers({
     enabled: signedIn,
-    stream: signedIn,
+    stream: streamsAllowed,
     withHostResources: true,
   });
   const availableQuery = useQuery(availableComputersOptions(signedIn));
   const localRemote = useLocalRemoteControls({
     signedIn,
+    streamsAllowed,
     currentDeviceId,
     currentDeviceIsAdmin,
     onPlanRequired: () => openUpgrade(),
