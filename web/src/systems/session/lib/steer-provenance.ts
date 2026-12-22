@@ -114,7 +114,8 @@ function isCompozyEventPart(part: Record<string, unknown>): boolean {
 
 interface MarkerVisit {
   key: string;
-  messageIndex: number;
+  /** The content array of the message that holds the marker. */
+  content: readonly unknown[];
   view: SteerMarkerView;
   marker: TranscriptMarkerPayload;
 }
@@ -147,48 +148,109 @@ function eventKey(data: Record<string, unknown>): string | null {
   return steerMarkerKey(marker);
 }
 
-// The position a queued prompt held comes only from the daemon: the accepted
-// marker when it carries one, else the original `prompt_queued` marker for the
-// same queue entry. Never an invented "#1".
-function queuedPositions(messages: readonly ThreadMessageLike[]): ReadonlyMap<string, string> {
-  const positions = new Map<string, string>();
-  for (const message of messages) {
-    if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
-    for (const part of message.content) {
-      if (!isRecord(part) || !isCompozyEventPart(part) || !isRecord(part.data)) continue;
-      const marker = markerOf(part.data);
-      if (!marker || marker.kind !== PROMPT_QUEUED_MARKER) continue;
+interface ContentMarkers {
+  locale: Locale;
+  visits: readonly MarkerVisit[];
+  positions: readonly (readonly [entryId: string, position: string])[];
+}
+
+// Per content array: a stream delta replaces only the growing message, so the rest hit.
+const markersByContent = new WeakMap<readonly unknown[], ContentMarkers>();
+
+function contentMarkers(content: readonly unknown[], locale: Locale): ContentMarkers {
+  const cached = markersByContent.get(content);
+  if (cached?.locale === locale) return cached;
+  const visits: MarkerVisit[] = [];
+  const positions: [string, string][] = [];
+  for (const part of content) {
+    if (!isRecord(part) || !isCompozyEventPart(part) || !isRecord(part.data)) continue;
+    const marker = markerOf(part.data);
+    if (!marker) continue;
+    if (marker.kind === PROMPT_QUEUED_MARKER) {
+      // The position a queued prompt held comes only from the daemon: the accepted
+      // marker when it carries one, else the original `prompt_queued` marker for the
+      // same queue entry. Never an invented "#1".
       const entryId = evidenceString(marker, "queue_entry_id");
       const position = marker.evidence?.queue_position;
       if (entryId && (typeof position === "number" || typeof position === "string")) {
-        positions.set(entryId, String(position));
+        positions.push([entryId, String(position)]);
       }
+      continue;
     }
+    if (
+      marker.kind !== PROMPT_STEERED_MARKER &&
+      marker.kind !== PROMPT_SUPERSEDED_MARKER &&
+      marker.kind !== PROMPT_ACCEPTED_MARKER
+    ) {
+      continue;
+    }
+    const view = steerMarkerView(marker, locale);
+    if (view) visits.push({ key: steerMarkerKey(marker), content, view, marker });
   }
-  return positions;
+  const markers = { locale, visits, positions };
+  markersByContent.set(content, markers);
+  return markers;
 }
 
-function steerMarkerVisits(messages: readonly ThreadMessageLike[], locale: Locale): MarkerVisit[] {
+/** Everything the index is built from: equal facts bind every marker the same way. */
+export interface SteerProvenanceFacts {
+  locale: Locale;
+  visits: readonly MarkerVisit[];
+  /** Recorded queue position per queue entry. */
+  positions: ReadonlyMap<string, string>;
+  /** The identities the markers name whose real user message is loaded. */
+  loadedUserIds: ReadonlySet<string>;
+}
+
+export function steerProvenanceFacts(
+  messages: readonly ThreadMessageLike[],
+  locale: Locale = getLocale()
+): SteerProvenanceFacts {
   const visits: MarkerVisit[] = [];
-  messages.forEach((message, messageIndex) => {
-    if (message.role !== "assistant" || !Array.isArray(message.content)) return;
-    for (const part of message.content) {
-      if (!isRecord(part) || !isCompozyEventPart(part) || !isRecord(part.data)) continue;
-      const marker = markerOf(part.data);
-      if (!marker) continue;
-      if (
-        marker.kind !== PROMPT_STEERED_MARKER &&
-        marker.kind !== PROMPT_SUPERSEDED_MARKER &&
-        marker.kind !== PROMPT_ACCEPTED_MARKER
-      ) {
-        continue;
-      }
-      const view = steerMarkerView(marker, locale);
-      if (!view) continue;
-      visits.push({ key: steerMarkerKey(marker), messageIndex, view, marker });
+  const positions = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
+    const markers = contentMarkers(message.content, locale);
+    visits.push(...markers.visits);
+    for (const [entryId, position] of markers.positions) positions.set(entryId, position);
+  }
+  const loadedUserIds = new Set<string>();
+  if (visits.length > 0) {
+    const named = new Set(visits.map(visit => evidenceString(visit.marker, "message_id")));
+    for (const message of messages) {
+      if (message.role !== "user") continue;
+      const authored = authoredMessageId(message);
+      if (authored !== null && named.has(authored)) loadedUserIds.add(authored);
     }
-  });
-  return visits;
+  }
+  return { locale, visits, positions, loadedUserIds };
+}
+
+export function sameSteerProvenanceFacts(
+  held: SteerProvenanceFacts,
+  next: SteerProvenanceFacts
+): boolean {
+  return (
+    held.locale === next.locale &&
+    held.visits.length === next.visits.length &&
+    held.positions.size === next.positions.size &&
+    held.loadedUserIds.size === next.loadedUserIds.size &&
+    held.visits.every((visit, index) => {
+      const other = next.visits[index]!;
+      return (
+        visit.key === other.key &&
+        visit.marker === other.marker &&
+        sharesMessageWithPrevious(held.visits, index) ===
+          sharesMessageWithPrevious(next.visits, index)
+      );
+    }) &&
+    [...held.positions].every(([entryId, position]) => next.positions.get(entryId) === position) &&
+    [...held.loadedUserIds].every(id => next.loadedUserIds.has(id))
+  );
+}
+
+function sharesMessageWithPrevious(visits: readonly MarkerVisit[], index: number): boolean {
+  return index > 0 && visits[index]!.content === visits[index - 1]!.content;
 }
 
 const EMPTY_INDEX: SteerProvenanceIndex = {
@@ -213,15 +275,16 @@ export function deriveSteerProvenance(
   messages: readonly ThreadMessageLike[],
   locale: Locale = getLocale()
 ): SteerProvenanceIndex {
-  const loadedUserIds = new Set<string>();
-  for (const message of messages) {
-    if (message.role !== "user") continue;
-    const authored = authoredMessageId(message);
-    if (authored !== null) loadedUserIds.add(authored);
-  }
-  const visits = steerMarkerVisits(messages, locale);
+  return steerProvenanceIndex(steerProvenanceFacts(messages, locale));
+}
+
+export function steerProvenanceIndex({
+  locale,
+  visits,
+  positions,
+  loadedUserIds,
+}: SteerProvenanceFacts): SteerProvenanceIndex {
   if (visits.length === 0) return EMPTY_INDEX;
-  const positions = queuedPositions(messages);
 
   const byMessageId = new Map<string, SteerProvenance>();
   const identityByMarker = new Map<string, string>();
@@ -283,14 +346,14 @@ export function deriveSteerProvenance(
     const start = firstKey === null ? -1 : visits.findIndex(visit => visit.key === firstKey);
     if (start < 0) return [];
     const receipts: SteerProvenance[] = [];
-    const messageIndex = visits[start]!.messageIndex;
+    const content = visits[start]!.content;
     for (
       let index = start;
       index < visits.length && index < start + Math.max(1, count);
       index += 1
     ) {
       const visit = visits[index]!;
-      if (visit.messageIndex !== messageIndex) break;
+      if (visit.content !== content) break;
       const render = renderForKey(visit.key);
       if (render?.kind === "receipt") receipts.push(render.provenance);
     }

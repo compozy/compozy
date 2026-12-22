@@ -154,7 +154,7 @@ func (h *BaseHandlers) StreamComputers(c *gin.Context) {
 	if !h.computersReady(c) {
 		return
 	}
-	after := cmp.Or(c.GetHeader("Last-Event-ID"), c.Query("after_sequence"))
+	after := cmp.Or(eventStreamCursor(c), c.Query("after_sequence"))
 	sub, err := h.Computers.Subscribe(c.Request.Context(), after)
 	if err != nil {
 		h.computerResult(c, http.StatusOK, nil, err)

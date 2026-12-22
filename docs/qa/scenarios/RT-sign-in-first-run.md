@@ -46,6 +46,14 @@ Use IT-094, IT-096, IT-098, IT-099, IT-104, and E2E-011 for the related automate
     try to sign in with another account and verify the support link remains available alongside the
     connection notice and **Try again**. Restore the Cloud and lift the suspension. Confirm the
     linked computer recovers on its next revalidation while the device signs in again.
+14. Open the signed-in Web app on the local address and watch its network requests. Confirm that
+    `/api/account/stream` answers with status 101 and stays open as a WebSocket. Rename this device
+    with `compozy account devices rename`. Confirm one `account.changed` message.
+    - Drop the connection after that message. Rename the device again and restore the connection. Confirm that
+      the next request has `last_event_id` and that the second change arrives.
+    - Repeat step 6 with the event ID in `last_event_id`. Expect `stream_reset`, as with `Last-Event-ID`.
+    - Read the stream with an SSE client. Confirm the same events and that `Last-Event-ID` still resumes it.
+    - Open the app on its hosted address. Confirm that the account stream uses SSE there.
 
 The S1b HTTP and Postgres integration suite covers the cloud portion with fake provider and Turnstile endpoints. Keep the staging walk pending until the real OAuth apps, Turnstile widget, and hosted listener are available.
 

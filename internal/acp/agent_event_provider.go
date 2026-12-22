@@ -2,8 +2,23 @@ package acp
 
 import "encoding/json"
 
+var emptyAgentEventPayload agentEventPayload
+
+// currentPayload returns the optional facts for a read. A setter that would store the present value
+// uses it to keep the shared payload, because most events carry few of these facts.
+func (e *AgentEvent) currentPayload() *agentEventPayload {
+	if e.payload == nil {
+		return &emptyAgentEventPayload
+	}
+	return e.payload
+}
+
 // WithProviderToolMetadata preserves provider attribution independently of tool display names.
 func (e AgentEvent) WithProviderToolMetadata(parentToolCallID, providerToolName, status string) AgentEvent {
+	if current := e.currentPayload(); parentToolCallID == current.parentToolCallID &&
+		providerToolName == current.providerToolName && status == current.toolStatus {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.parentToolCallID = parentToolCallID
 	payload.providerToolName = providerToolName
@@ -80,4 +95,28 @@ func (e AgentEvent) SessionMessageCard() json.RawMessage {
 		return nil
 	}
 	return CloneRawMessage(e.payload.sessionMessageCard)
+}
+
+func (e AgentEvent) WithPermissionAttribution(providerToolCallID, originalDenialActor string) AgentEvent {
+	if providerToolCallID == "" && originalDenialActor == "" {
+		return e
+	}
+	payload := e.clonePayload()
+	payload.providerToolCallID, payload.originalDenialActor = providerToolCallID, originalDenialActor
+	e.payload = payload
+	return e
+}
+
+func (e AgentEvent) ProviderToolCallID() string {
+	if e.payload == nil {
+		return ""
+	}
+	return e.payload.providerToolCallID
+}
+
+func (e AgentEvent) OriginalDenialActor() string {
+	if e.payload == nil {
+		return ""
+	}
+	return e.payload.originalDenialActor
 }

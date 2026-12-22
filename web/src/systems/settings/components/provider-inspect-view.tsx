@@ -7,6 +7,7 @@ import { Eyebrow, MetadataList, MetadataListRow, MonoId, Pill, type PillTone } f
 import { providerAuthStateLabel } from "../lib/provider-copy";
 import { providerShowsLogin } from "../lib/provider-state";
 import type { SettingsProviderEntry } from "../types";
+import { ProviderAdapterSection } from "./provider-adapter-section";
 import { ProviderLoginDescriptorView } from "./provider-login-descriptor";
 import { ProviderModelCatalogStatus } from "./provider-model-catalog-status";
 import { ProviderStatusSummary } from "./provider-status-summary";
@@ -31,6 +32,7 @@ export function ProviderInspectView({ provider, onAction }: ProviderInspectViewP
   return (
     <div className="flex flex-col gap-5">
       <ProviderStatusSummary onAction={onAction} provider={provider} />
+      <ProviderAdapterSection providerId={provider.name} />
 
       <SettingsAdvancedFold
         bare

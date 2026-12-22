@@ -18,11 +18,14 @@ project rules (which views exist, where fixtures live, which specs to use) in th
 
 Local authoring, human review in the gallery and static builds are Free. Local `comments *`,
 `screenshot`, `evidence`, the four References agent commands and all local MCP calls require Pro access.
-The same applies to `proto audit run`, `proto audit except`, `proto audit review submit`, `proto audit review run` and `proto rules propose`.
+The same applies to `proto audit except`, `proto audit review submit`, `proto audit review run` and `proto rules propose`.
 Proto Cloud checks each operation online before it runs. An Editor seat in a Pro
 workspace covers unlimited operations. Without a seat, the account has a one-time allowance of 100 free
 operations that never resets. Proto validates audit reports locally before the access check.
 If Proto Cloud cannot confirm access, Proto stops the operation. Starting `proto mcp` uses no operations.
+
+The Free CLI commands `proto design sync`, `proto audit run`, `proto audit show` and `proto audit review <slug>` work offline.
+They use no agent allowance. The local MCP tools for these commands require online access.
 
 Interactive `proto dev`, `proto start`, `proto init` and `proto mcp` startup need a free
 account. Sign in with `proto login` using Google, GitHub or an email link. A stored login lets
@@ -161,19 +164,41 @@ Invoke the binary the way the project does: `bunx proto`, `npx proto`, or a pack
 
 ## Audit and agent review
 
+If the project uses `DESIGN.md`, run `proto design sync` after design changes.
+Use `proto design sync --check` to check the lock without writing it. Commit `proto/design.lock.json`.
+
+An audit has three layers. See the [CLI reference](references/cli.md#prototype-audits) for flags and JSON.
+
+- Layer 1 runs deterministic checks in Chromium. Presets cover layout, a11y, typography, tokens, motion, runtime and anti-slop.
+- Layer 2 is the Pro visual audit. It uses a monthly workspace quota, not the agent allowance. Use `--no-visual` for zero cloud requests.
+- Layer 3 is the agent review of the local packet. Only Layer 1 failures and incomplete runs change the `--strict` exit code.
+
+Use `--no-cdp` to skip forced focus, hover and reduced motion probes. The result is partial and Proto keeps the saved record.
+Mark private content with `data-proto-redact`. Also mark each canvas, image or text that a script fills from private content. Proto discards a tile when it cannot verify the mask.
+
 1. Run `proto audit run <slug> --json` for a full audit in Chromium.
 2. Use `proto audit show <slug>` to read the last complete record.
 3. Inspect each finding at its source. Verify repairs at the affected widths, roles, states and themes.
 4. To propose an eligible exception, use `proto audit except <id> --reason <text> --prototype <slug>`.
-5. For an agent review, open the packet at `file` in the audit's `review` object.
+5. Run `proto audit review <slug> --json` to inspect or generate the local packet.
+   Use `--prototype <slug>` for the names `run` and `submit`.
 6. Inspect every shot and its element map. Compare the shots with the resolved comments and known findings.
 7. Write the report in the [CLI reference format](references/cli.md#audit-review). Use only shot and element IDs from this packet.
 8. For each `guidance` rule you judge, include its `ruleId` and one verdict of `pass`, `fail` or `unsure`.
 9. For `fail` or `unsure`, include the zero-based `shot` index and an `element` ID from that shot.
+   Exception: for a rule in `missingEvidence`, a version 2 report returns `unsure` with `"shot": null` and `"element": null`.
 10. Submit the report with `proto audit review submit <packet> --file <path>` or the local MCP tool `proto_audit_review_submit`.
 
+Inspect the shots in `highPriorityShots` first. For a rule in `missingEvidence`, a version 2 report can return `unsure` with null targets.
+Packet inspection works offline. A missing or stale record causes a full local audit with `visual.skipReason: "offline_review"`.
+If redaction discards all tiles, Proto reports `no_safe_captures`. Check the redaction marks and repeat the audit.
+
 Only a person can accept exceptions, set a baseline or confirm or dismiss suggestions.
-For a connected review, a person selects a provider with `proto agent use <id>` and starts `proto audit review run <slug>`.
+For a connected review, a person can inspect the provider with `proto agent models <id>`.
+The person saves a choice with `proto agent use <id> [--model <value>] [--effort <value>] [--speed <value>]`.
+The same value flags on `proto audit review run <slug>` apply to one review only.
+`--all-shots` attaches every shot instead of only the high-priority shots.
+The agent confirms the values before the prompt. The record shows them in `record.review.by`.
 Do not start another agent to review your packet.
 
 ## Project rules and Origin
@@ -184,9 +209,14 @@ With `audit.owners` in `proto.config.ts`, select **Origin** in **Audit** to insp
 - For a `container` finding, check the direct parent of the repeated components.
 - For a `text-fits` finding, fix the clipped text. No exception or baseline can waive this rule.
 - Read the active `guidance` rules in the review packet. They guide the review and produce no automatic findings.
+- A `decision` rule asks the Pro visual evaluator one `noul`, `choice` or `score` question. A flag creates a suggestion.
 
 For a repeated correction, use `proto rules propose --file <path> [--from <comment-id>]` with a [JSON proposal](references/cli.md#project-rules).
-The local MCP tools are `proto_rules_list` and `proto_rules_propose`. Only a person can approve, reject or retire rules in **Rules**.
+A Pro proposal runs a dry-run on new redacted captures and records the `impact`.
+The local MCP tools are `proto_rules_list` and `proto_rules_propose`. `proto_rules_propose` also takes an inline `proposal` object.
+Only a person can approve, reject or retire rules in **Rules**.
+A reviewer can also create an active decision rule there with **New decision rule**, or from a confirmed visual suggestion.
+The **Built-in audit presets** panel shows the effective Layer 1 presets. Change them in `proto.config.ts`.
 In `proto check`, `rule_invalid` fails the check. The `rule_target_missing` warning identifies a missing source file.
 
 After `proto share`, inspect `audit` in the JSON result for failed assets and console errors from thumbnail renders.

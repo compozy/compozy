@@ -24,7 +24,7 @@ func (process *AgentProcess) sendControlRequest[T any](ctx context.Context, meth
 		if errors.Is(requestCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 			cause = fmt.Errorf("control timeout after %s: %w", budget, cause)
 		}
-		if method == acpsdk.AgentMethodInitialize && isNPX(process.Command) &&
+		if method == acpsdk.AgentMethodInitialize && isNPX(process.Command) && adapterLease(process) == nil &&
 			errors.Is(requestCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil && !IsAuthRequiredError(cause) {
 			cause = npxDiagnostic("initialize", cause)
 		}

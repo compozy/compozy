@@ -17,7 +17,9 @@ func computerOperations() []OperationSpec {
 	stream.Parameters = []ParameterSpec{
 		decimalUint64QueryParam(afterSequenceKey, "Resume from a computer event sequence"),
 		optionalLastEventIDHeaderParam("Resume from the last computer event received"),
+		lastEventIDQueryParam(),
 	}
+	stream.Responses = withEventStreamUpgrade(stream.Responses)
 	placement := computerOperation(http.MethodPost, path+"/placement", "previewComputerPlacement",
 		"Resolve Auto placement for a project", contract.ComputerPlacementRequest{},
 		computerSuccess(http.StatusOK, "Selected computer and workspace", contract.ComputerPlacementResponse{}))

@@ -309,7 +309,9 @@ func promptSection(
 	if filteredProvider, ok := provider.(filteredAgentSessionPromptSectionProvider); ok {
 		var keep func(*skillspkg.Skill) bool
 		if filter != nil {
-			keep = func(skill *skillspkg.Skill) bool { return filter(ctx, skill) }
+			var report func()
+			keep, report = filter(ctx)
+			defer report()
 		}
 		return filteredProvider.PromptAgentSessionFilteredSection(
 			ctx, startup.SessionID, agent, workspace, keep,

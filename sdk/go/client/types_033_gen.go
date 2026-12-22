@@ -7,6 +7,70 @@ import (
 	"time"
 )
 
+// SpawnNewWorktreeRequest is a daemon API value.
+type SpawnNewWorktreeRequest struct {
+	Name    string `json:"name,omitempty"`
+	BaseRef string `json:"base_ref,omitempty"`
+	Branch  string `json:"branch,omitempty"`
+}
+
+// SpawnPermissionPolicyPayload is a daemon API value.
+type SpawnPermissionPolicyPayload struct {
+	Tools          []string `json:"tools"`
+	Skills         []string `json:"skills"`
+	MCPServers     []string `json:"mcp_servers"`
+	WorkspacePaths []string `json:"workspace_paths"`
+}
+
+// SpawnPermissionRequestPayload is a daemon API value.
+type SpawnPermissionRequestPayload struct {
+	Tools          []string `json:"tools,omitzero"`
+	Skills         []string `json:"skills,omitzero"`
+	MCPServers     []string `json:"mcp_servers,omitzero"`
+	WorkspacePaths []string `json:"workspace_paths,omitzero"`
+}
+
+// SpawnPromptPayload is a daemon API value.
+type SpawnPromptPayload struct {
+	MessageID       string `json:"message_id"`
+	Status          string `json:"status"`
+	ReplyWatchID    string `json:"reply_watch_id,omitempty"`
+	ReplyWatchState string `json:"reply_watch_state,omitempty"`
+	Error           string `json:"error,omitempty"`
+}
+
+// SpawnWorktreePayload is a daemon API value.
+type SpawnWorktreePayload struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Branch  string `json:"branch"`
+	Path    string `json:"path"`
+	BaseSHA string `json:"base_sha,omitempty"`
+	Created bool   `json:"created"`
+}
+
+// Speed is a daemon API value.
+type Speed string
+
+// StartBinding is a daemon API value.
+type StartBinding struct {
+	Kind         StartKind         `json:"kind"`
+	Inputs       map[string]any    `json:"inputs,omitempty"`
+	InputMapping map[string]string `json:"input_mapping,omitempty"`
+}
+
+// StartComputerMoveRequest is a daemon API value.
+type StartComputerMoveRequest struct {
+	Source           ComputerMoveSourceInput   `json:"source"`
+	Target           ComputerMoveTargetInput   `json:"target"`
+	Message          string                    `json:"message,omitempty"`
+	AddProject       bool                      `json:"add_project,omitzero"`
+	ReleaseRetained  *ComputerMoveReleaseInput `json:"release_retained,omitempty"`
+	ConfirmedWriters []string                  `json:"confirmed_writers,omitempty"`
+	RequestID        string                    `json:"request_id,omitempty"`
+	IdempotencyKey   string                    `json:"idempotency_key,omitempty"`
+}
+
 // StartComputerMoveResponse is a daemon API value.
 type StartComputerMoveResponse struct {
 	MoveID    string `json:"move_id"`
@@ -377,74 +441,4 @@ type TabPage struct {
 	PendingLogins int           `json:"pending_logins"`
 	Tabs          []TabSnapshot `json:"tabs"`
 	NextCursor    string        `json:"next_cursor"`
-}
-
-// TabSnapshot is a daemon API value.
-type TabSnapshot struct {
-	HomeSessionID       string        `json:"home_session_id"`
-	Group               TabGroup      `json:"group"`
-	Position            int64         `json:"position"`
-	Pinned              bool          `json:"pinned"`
-	Audible             bool          `json:"audible"`
-	Muted               bool          `json:"muted"`
-	Use                 AgentUse      `json:"use"`
-	Life                int64         `json:"life"`
-	ClosedAt            time.Time     `json:"closed_at,omitzero"`
-	WorkspaceID         string        `json:"workspace_id,omitempty"`
-	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
-	NavigationID        uint64        `json:"navigation_id,omitempty"`
-	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
-	State               TabState      `json:"state,omitempty"`
-	CanGoBack           bool          `json:"can_go_back,omitempty"`
-	CanGoForward        bool          `json:"can_go_forward,omitempty"`
-	Loading             bool          `json:"loading,omitempty"`
-	LoadError           *TabLoadError `json:"load_error,omitempty"`
-	FaviconURL          string        `json:"favicon_url,omitempty"`
-	Scale               float64       `json:"scale,omitempty"`
-	LastActivityAt      time.Time     `json:"last_activity_at,omitzero"`
-	Origin              *TabOrigin    `json:"origin,omitempty"`
-	RuntimeReason       string        `json:"runtime_reason,omitempty"`
-	Viewer              *TabViewer    `json:"viewer,omitempty"`
-	Zoom                float64       `json:"zoom,omitempty"`
-	ColorScheme         string        `json:"color_scheme,omitempty"`
-	TabID               string        `json:"tab_id"`
-	BrowserProfile      string        `json:"browser_profile"`
-	URL                 string        `json:"url"`
-	Title               string        `json:"title"`
-	Runtime             RuntimeKind   `json:"runtime"`
-	Viewport            Viewport      `json:"viewport"`
-	Control             ControlState  `json:"control"`
-	VaultTainted        bool          `json:"vault_tainted"`
-	PendingFileChoosers []FileChooser `json:"pending_file_choosers"`
-	PendingDialog       *Dialog       `json:"pending_dialog"`
-}
-
-// TabState is a daemon API value.
-type TabState string
-
-// TabViewer is a daemon API value.
-type TabViewer struct {
-	CanDrive bool `json:"can_drive"`
-	Driving  bool `json:"driving"`
-	CanClose bool `json:"can_close"`
-}
-
-// TargetKind is a daemon API value.
-type TargetKind string
-
-// TerminalActivityPayload is a daemon API value.
-type TerminalActivityPayload struct {
-	State    TerminalActivityState    `json:"state"`
-	Reasons  []TerminalActivityReason `json:"reasons"`
-	Revision string                   `json:"revision"`
-	Cwd      string                   `json:"cwd,omitempty"`
-	Command  string                   `json:"command,omitempty"`
-}
-
-// TerminalActivityReason is a daemon API value.
-type TerminalActivityReason string
-
-// TerminalActivityResponse is a daemon API value.
-type TerminalActivityResponse struct {
-	Activity TerminalActivityPayload `json:"activity"`
 }

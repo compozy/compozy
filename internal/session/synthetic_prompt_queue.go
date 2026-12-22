@@ -11,6 +11,9 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// syntheticPromptWaitMaxInterval also bounds how late a canceled or injected wake closes its stream.
+const syntheticPromptWaitMaxInterval = 250 * time.Millisecond
+
 func (m *Manager) enqueueDurableSyntheticPrompt(
 	ctx context.Context,
 	session *Session,
@@ -39,8 +42,10 @@ func (m *Manager) enqueueDurableSyntheticPrompt(
 // A promoted wake completes its admission stream after confirmed injection into the live turn.
 func (m *Manager) waitSyntheticPromptPersistence(session *Session, admitted *store.SessionInputQueueEntry) bool {
 	ctx := m.fallbackLifecycleContext()
-	ticker := time.NewTicker(promptDeliveryCatchUpInterval)
-	defer ticker.Stop()
+	// A wake can wait for minutes behind a long turn, so the reads slow down to four each second.
+	interval := promptDeliveryCatchUpInterval
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 	for {
 		entry, err := m.inputQueue.Get(ctx, session.ID, admitted.ID)
 		if err != nil {
@@ -62,13 +67,15 @@ func (m *Manager) waitSyntheticPromptPersistence(session *Session, admitted *sto
 				return false
 			}
 		}
-		if session.Info().State != StateActive {
+		if session.currentState() != StateActive {
 			return false
 		}
 		select {
 		case <-ctx.Done():
 			return false
-		case <-ticker.C:
+		case <-timer.C:
+			interval = min(2*interval, syntheticPromptWaitMaxInterval)
+			timer.Reset(interval)
 		}
 	}
 }

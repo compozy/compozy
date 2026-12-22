@@ -346,6 +346,7 @@ func (h *BaseHandlers) providerSummaryPayload(
 		Default:          compozyconfig.CanonicalProviderName(cfg.Defaults.Provider) == providerName,
 		Enabled:          !cfg.IsProviderDisabled(providerName),
 		AuthStatus:       authStatus,
+		Adapter:          h.providerAdapterPayload(provider),
 	}, nil
 }
 

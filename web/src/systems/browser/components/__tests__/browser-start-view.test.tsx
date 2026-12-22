@@ -2,12 +2,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
-import type { BrowserTab, BrowserWindowAppProps } from "../../types";
+import type { BrowserWindowAppProps } from "../../types";
 import { BrowserStartView } from "../browser-start-view";
 import { act, fireEvent, waitFor, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startFixture } from "../../mocks/browser-start";
+import {
+  browserStatusFixture,
+  browserTabFixture,
+  browserTabPageFixture,
+} from "../../mocks/browser-wire-fixtures";
 import { BrowserStartPage } from "../browser-start-page";
 
 describe("Browser start", () => {
@@ -154,7 +159,7 @@ describe("Browser start", () => {
   });
 });
 
-const tab: BrowserTab = {
+const tab = browserTabFixture({
   tab_id: "existing",
   browser_profile: "default",
   url: "http://localhost:5173/",
@@ -168,18 +173,7 @@ const tab: BrowserTab = {
     draining: false,
     devtools: false,
   },
-  home_session_id: "",
-  group: { key: "operator", label: "", color: 0, order: 0 },
-  position: 0,
-  pinned: false,
-  audible: false,
-  muted: false,
-  use: {},
-  life: 1,
-  vault_tainted: false,
-  pending_dialog: null,
-  pending_file_choosers: [],
-};
+});
 function start(state = "installed", tabs = [tab], recentError?: Error, workspaceId = "start-test") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const props: BrowserWindowAppProps = {
@@ -195,7 +189,7 @@ function start(state = "installed", tabs = [tab], recentError?: Error, workspace
     onOpenSession: vi.fn(),
     onOpenVault: vi.fn(),
   };
-  const status = {
+  const status = browserStatusFixture({
     engine: {
       state,
       bytes_downloaded: 20,
@@ -207,10 +201,10 @@ function start(state = "installed", tabs = [tab], recentError?: Error, workspace
     active_tabs: 1,
     desktop_bridge: false,
     dev_servers: [],
-  };
+  });
   vi.spyOn(browserApi, "status").mockResolvedValue(status);
   vi.spyOn(browserApi, "profiles").mockResolvedValue({ profiles: [] });
-  const list = vi.spyOn(browserApi, "list").mockResolvedValue({ tabs, next_cursor: "" });
+  const list = vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture(tabs));
   vi.spyOn(browserApi, "servers").mockResolvedValue({
     servers: [
       { url: "http://localhost:5173", label: "Vite", session_id: "one", workspace_id: "ws_a" },
@@ -392,7 +386,7 @@ describe("Browser start controller", () => {
     const { close, list } = start("installed", tabs);
     const user = userEvent.setup();
     await screen.findByRole("heading", { name: "6 open tabs" });
-    list.mockResolvedValue({ tabs: [], next_cursor: "" });
+    list.mockResolvedValue(browserTabPageFixture());
     close.mockImplementation(async (_, tab_id) => ({ tab_id, closed: true }));
     await user.click(screen.getByRole("button", { name: "Close all" }));
     await waitFor(() => expect(screen.queryByRole("heading", { name: "6 open tabs" })).toBeNull());

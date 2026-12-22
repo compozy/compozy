@@ -100,6 +100,47 @@ export default defineProtoConfig({
   Returning `{}` makes every `spec` unknown. Throwing is `invalid_config`.
 - Environment overrides: `PROTOHQ_PORT`, `PROTOHQ_POLL=1`, `PROTOHQ_TOKEN`, `PROTOHQ_WORKSPACE`, `PROTOHQ_API_URL` (loopback, or exactly `https://staging-api.protohq.design` for staging).
 
+### Audit settings
+
+Every `audit` key is optional. An unknown key returns `invalid_config`.
+
+```ts
+import { defineProtoConfig } from "@protohq/cli/config";
+
+export default defineProtoConfig({
+  title: "Acme",
+  audit: {
+    widths: [390, 834, 1440],
+    theme: "both",
+    design: { colorTolerance: 0.04 },
+    presets: { antiSlop: false },
+    checks: { "tap-target-size": "warn" },
+    capture: { cdpStates: true, maxInteractiveSample: 60, fullPage: "auto" },
+    visual: { enabled: true, runInCi: false, minConfidence: 0.7, escalateBelowScore: 3 },
+  },
+});
+```
+
+| Key                                  | Default             | Meaning                                                          |
+| ------------------------------------ | ------------------- | ---------------------------------------------------------------- |
+| `audit.review`                       | `true`              | Write a local review packet after each complete full audit       |
+| `audit.widths`                       | `[390, 834, 1440]`  | Viewport widths in pixels                                        |
+| `audit.theme`                        | `"light"`           | `"light"`, `"dark"` or `"both"`                                  |
+| `audit.design`                       | automatic discovery | `false` ignores `DESIGN.md`. An object sets `path` and tolerance |
+| `audit.presets.layout`               | `true`              | Layer 1 layout checks. The other presets use the same form       |
+| `audit.checks`                       | `{}`                | Check level: `"fail"`, `"warn"`, `"info"` or `"off"`             |
+| `audit.capture.cdpStates`            | `true`              | Focus, hover and reduced motion probes                           |
+| `audit.capture.maxInteractiveSample` | `60`                | Controls per render, 1–200                                       |
+| `audit.capture.fullPage`             | `"auto"`            | `"auto"` captures up to three tiles. `"viewport"` captures one   |
+| `audit.visual.enabled`               | `true`              | Pro visual audit for eligible seats                              |
+| `audit.visual.runInCi`               | `false`             | Visual audit in CI without `--visual`                            |
+| `audit.visual.minConfidence`         | `0.7`               | Minimum confidence for a visual suggestion, 0.50–0.99            |
+| `audit.visual.escalateBelowScore`    | `3`                 | Craft score, 1–5, below which shots get high review priority     |
+
+The presets are `layout`, `a11y`, `typography`, `tokens`, `motion`, `runtime` and `antiSlop`.
+The visual presets under `audit.visual.presets` are `hierarchy`, `composition`, `textDensity`, `infoShape`, `states`, `designFidelity`, `themeParity` and `referenceContract`.
+A disabled preset ignores the `audit.checks` overrides of its checks.
+
 ### Route inventory
 
 List each page route as an absolute path. Join nested paths, such as `/$ws` and `billing`,

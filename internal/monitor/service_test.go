@@ -1808,6 +1808,68 @@ func TestServiceRecoveryRegistersEveryRecordBeforeAnyOwnerCheck(t *testing.T) {
 	})
 }
 
+// scheduledOwners starts every owner at once and holds each resume until all of them are in flight.
+type scheduledOwners struct {
+	fakeOwners
+	inFlight sync.WaitGroup
+}
+
+func (o *scheduledOwners) ScheduleOwners(
+	ctx context.Context, sessionIDs []string, resume func(context.Context, string),
+) {
+	o.inFlight.Add(len(sessionIDs))
+	var calls sync.WaitGroup
+	for _, sessionID := range sessionIDs {
+		calls.Go(func() { resume(ctx, sessionID) })
+	}
+	calls.Wait()
+}
+
+func (o *scheduledOwners) Resume(ctx context.Context, sessionID, binding string) error {
+	o.inFlight.Done()
+	o.inFlight.Wait()
+	return o.fakeOwners.Resume(ctx, sessionID, binding)
+}
+
+// Invariant: recovery resumes each owner once and rearms all its monitors when owners resume together.
+// Owner: monitor recovery.
+func TestServiceRecoveryResumesScheduledOwnersTogether(t *testing.T) {
+	t.Run("Should resume each owner once and wake all of its monitors", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			store, waker := newMemoryStore(), &recordingWaker{}
+			first := newDurableService(t, store, &fakeOwners{}, nil, &recordingWaker{})
+			sessions := []string{"sess-a", "sess-b", "sess-c"}
+			for _, sessionID := range sessions {
+				for _, description := range []string{"first watch", "second watch"} {
+					spec := timerSpec(sessionID)
+					spec.Description = description
+					if _, err := first.Create(t.Context(), spec); err != nil {
+						t.Fatal(err)
+					}
+				}
+				first.SuspendSession(sessionID)
+			}
+			if err := first.Shutdown(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			owners := &scheduledOwners{}
+			second := newDurableService(t, store, owners, nil, waker)
+			if err := second.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			slices.Sort(owners.resumed)
+			if !slices.Equal(owners.resumed, sessions) {
+				t.Fatalf("resumed owners = %v, want each of %v once", owners.resumed, sessions)
+			}
+			time.Sleep(20 * time.Minute)
+			synctest.Wait()
+			if got := waker.notifications(); len(got) != 2*len(sessions) {
+				t.Fatalf("wakes = %d, want %d", len(got), 2*len(sessions))
+			}
+		})
+	})
+}
+
 func TestServiceRecoveryAnchorsTheOwnerRetryHorizonAcrossBoots(t *testing.T) {
 	t.Run("Should not extend the retry window when restarts keep failing the owner check", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {

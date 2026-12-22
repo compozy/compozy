@@ -17,6 +17,7 @@ import (
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 
 	settingspkg "github.com/compozy/compozy/internal/settings"
+	"github.com/compozy/compozy/internal/store"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 )
 
@@ -173,7 +174,7 @@ func (s *settingsRuntimeSurface) GeneralRuntimeStatus(
 	if err != nil {
 		return settingspkg.DaemonRuntimeStatus{}, fmt.Errorf("daemon: settings general runtime health: %w", err)
 	}
-	sessions, err := s.sessions.ListAll(ctx)
+	totalSessions, err := s.totalSessions(ctx)
 	if err != nil {
 		return settingspkg.DaemonRuntimeStatus{}, fmt.Errorf("daemon: settings general runtime sessions: %w", err)
 	}
@@ -181,9 +182,22 @@ func (s *settingsRuntimeSurface) GeneralRuntimeStatus(
 	status.UptimeSeconds = health.UptimeSeconds
 	status.ActiveSessions = health.ActiveSessions
 	status.ActiveAgents = health.ActiveAgents
-	status.TotalSessions = len(sessions)
+	status.TotalSessions = totalSessions
 	status.Version = strings.TrimSpace(health.Version)
 	return status, nil
+}
+
+// totalSessions uses the count that the daemon status reports. ListAll hydrates every
+// stored session, which costs seconds on a large catalog.
+func (s *settingsRuntimeSurface) totalSessions(ctx context.Context) (int, error) {
+	if reader, ok := s.sessions.(interface {
+		StatusSummary(context.Context) (store.SessionStatusSummary, error)
+	}); ok {
+		summary, err := reader.StatusSummary(ctx)
+		return summary.Total, err
+	}
+	sessions, err := s.sessions.ListAll(ctx)
+	return len(sessions), err
 }
 
 func (s *settingsRuntimeSurface) AutomationRuntimeStatus(

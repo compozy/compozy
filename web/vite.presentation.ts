@@ -29,6 +29,10 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  // The default `iife` worker format cannot split, so it inlines every lazy grammar of the
+  // highlight worker (10 MB, parsed once per pool worker). Pierre sends the resolved grammars
+  // from the page, and `es` leaves the lazy ones in chunks that no worker loads.
+  worker: { format: "es" },
   build: {
     assetsInlineLimit: filePath => (fontAssetPattern.test(filePath) ? false : undefined),
     rolldownOptions: {

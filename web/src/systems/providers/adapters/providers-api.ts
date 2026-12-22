@@ -24,7 +24,7 @@ export class ProvidersApiError extends Error {
   }
 }
 
-function throwProvidersError(response: Response, error: unknown, fallback: string): never {
+export function throwProvidersError(response: Response, error: unknown, fallback: string): never {
   const code = apiErrorCode(error) ?? null;
   const details = apiErrorDetails(error);
   const message = remoteRejectionMessage(

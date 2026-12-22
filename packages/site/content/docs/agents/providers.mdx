@@ -860,6 +860,45 @@ readers of `.agents/skills`, so it injects those skills into their sessions like
 It no longer manages `HERMES_HOME` or `OPENCLAW_STATE_DIR` for isolated provider homes, no longer runs
 live Hermes model discovery, and no longer applies the provider-managed runtime strategy to OpenClaw.
 
+## Managed adapters
+
+Claude, Codex, Qwen Code, and the providers that use the Pi harness need an ACP adapter from npm.
+CompozyOS installs this adapter itself when the provider keeps its built-in `npx` command. A session
+then starts the installed version directly, without npm.
+
+- **Install.** The first start installs the version that your CompozyOS release was tested with. If
+  this install fails, the session starts with `npx`. Installs are in `$COMPOZY_HOME/tools/acp`.
+- **Update.** The daemon checks npm about every six hours. It installs a release that is at least 24
+  hours old and never a version above the npm `latest` tag. The version becomes active only after
+  the adapter completes the ACP `initialize` handshake. If the author moves `latest` back, the next
+  check follows it.
+- **Running sessions.** A session keeps its version until it ends. Only new sessions use a changed
+  version.
+- **Recovery.** If the active version does not start, CompozyOS starts the previous one.
+
+A provider with your own `command` has no managed adapter. This is also true for the built-in command
+with a pinned version, an extra argument, or an npm or Node setting such as `npm_config_registry=…`
+before it. CompozyOS runs these commands unchanged. A prefix that only selects an account, such as
+`CLAUDE_CONFIG_DIR=…`, keeps the managed adapter.
+
+```bash
+compozy provider adapter status claude
+compozy provider adapter check claude
+compozy provider adapter update claude
+compozy provider adapter rollback claude
+```
+
+`update` returns while the install runs. Use `status` to read the result. After a `rollback`,
+automatic updates wait for a newer release or for your next `update`. Settings → Providers has the
+same actions and the switch **Update adapters automatically**. When the switch is off, the daemon
+does no update and no first install in the background. The first session start still installs the
+adapter, and the daemon still repairs an installed version. The
+[`[provider_adapters]`](/docs/configuration/config-toml#provideradapters) section controls the same
+switch.
+
+Agents use `compozy__provider_adapter_status` to read the state. They use
+`compozy__provider_adapter_manage` with the action `check`, `update`, or `rollback`.
+
 ## Command parsing
 
 Provider commands are parsed with shell-style quoting, then launched without a shell. That means:
@@ -867,7 +906,7 @@ Provider commands are parsed with shell-style quoting, then launched without a s
 - quoted arguments are preserved
 - shell expansion is not performed
 - the executable must be available on the daemon process `PATH`
-- `npx`-based built-ins can download and run their adapter package through the local Node toolchain
+- `npx`-based built-ins need a local Node toolchain. See [Managed adapters](#managed-adapters)
 
 For example, this is valid:
 

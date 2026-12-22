@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -91,6 +92,64 @@ func TestCredentialResolverIT036(t *testing.T) {
 		if _, err := resolver.resolve(ctx); !errors.Is(err, context.Canceled) {
 			t.Fatalf("resolve(canceled) error = %v, want context.Canceled", err)
 		}
+	})
+
+	t.Run("Should share a running gh lookup and never keep its result", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			release := make(chan string)
+			var ghCalls atomic.Int32
+			provider := &Provider{credentials: credentialResolver{
+				getenv:   func(string) string { return "" },
+				lookPath: func(string) (string, error) { return "/usr/bin/gh", nil },
+				runGH: func(ctx context.Context, _ string) ([]byte, error) {
+					ghCalls.Add(1)
+					select {
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					case token := <-release:
+						return []byte(token), nil
+					}
+				},
+			}}
+			defer provider.closeBatches()
+
+			type result struct {
+				value credential
+				err   error
+			}
+			ask := func(ctx context.Context) <-chan result {
+				answer := make(chan result, 1)
+				go func() {
+					value, err := provider.sharedCredential(ctx)
+					answer <- result{value, err}
+				}()
+				synctest.Wait()
+				return answer
+			}
+			// The caller that started the lookup leaves, and its siblings still get the token.
+			firstCtx, cancelFirst := context.WithCancel(t.Context())
+			first, second, third := ask(firstCtx), ask(t.Context()), ask(t.Context())
+			cancelFirst()
+			if got := <-first; !errors.Is(got.err, context.Canceled) {
+				t.Fatalf("canceled caller = %#v, want context.Canceled", got)
+			}
+			release <- "token-1"
+			for _, answer := range []<-chan result{second, third} {
+				if got := <-answer; got.err != nil || got.value.token != "token-1" {
+					t.Fatalf("shared lookup = %#v, want token-1", got)
+				}
+			}
+			if calls := ghCalls.Load(); calls != 1 {
+				t.Fatalf("gh calls = %d, want 1 for 3 concurrent requests", calls)
+			}
+
+			next := ask(t.Context())
+			release <- "token-2"
+			if got := <-next; got.err != nil || got.value.token != "token-2" || ghCalls.Load() != 2 {
+				t.Fatalf("later lookup = %#v after %d gh calls, want token-2 from a new call", got, ghCalls.Load())
+			}
+		})
 	})
 }
 

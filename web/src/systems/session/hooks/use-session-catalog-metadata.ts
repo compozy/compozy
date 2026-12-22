@@ -23,6 +23,7 @@ import {
   type SessionRuntimeCatalogEntry,
 } from "../lib/session-runtime-catalog-context";
 import type { SessionPayload } from "../types";
+import { useSharedValue } from "./use-session-list-row-wiring";
 
 export type SessionRuntimeCatalogHook = (
   computerId: ComputerId | undefined,
@@ -188,8 +189,10 @@ export function useSessionCatalogMetadata(
     byKey[entry.key] = agentResults[index]?.data;
   }
 
-  return {
+  // The maps reach every row through context. The query results are a new array per render, so the
+  // maps are shared by value until a catalog changes.
+  return useSharedValue({
     runtimeByComputer,
     agentState: { byKey, currentProfile },
-  };
+  });
 }

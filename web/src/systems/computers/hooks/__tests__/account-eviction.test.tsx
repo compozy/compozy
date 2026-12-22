@@ -22,8 +22,10 @@ import {
 } from "@/systems/session/lib/session-stream-liveness";
 import { createDeferred } from "@/test/event-recorder";
 
+import * as computersStream from "../../adapters/computers-stream";
 import { computerRegistryKeys } from "../../lib/query-keys";
 import { useAccountRemoteEviction } from "../use-account-eviction";
+import { useComputersStream } from "../use-computers";
 
 vi.mock("@tanstack/react-router", async importOriginal => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
@@ -165,6 +167,47 @@ describe("useAccountRemoteEviction (IT-026 web adapter)", () => {
     });
     expect(result.current.signedIn).toBe(false);
     expect(openStreamSpy).not.toHaveBeenCalled();
+  });
+
+  // The daemon always refuses an account token on both streams, so a retry can never succeed.
+  it("Should open the account and computer streams only after an account token becomes a sign-in", async () => {
+    vi.spyOn(accountApi, "fetchAccountStatus").mockResolvedValue(
+      makeAccountStatus({ source: "token", token_name: "CI" })
+    );
+    const openAccount = vi.spyOn(accountApi, "openAccountStream").mockReturnValue(() => {});
+    const openComputers = vi
+      .spyOn(computersStream, "openComputerRegistryStream")
+      .mockReturnValue(() => {});
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(
+      () => {
+        const account = useAccountRemoteEviction();
+        useComputersStream(account.streamsAllowed);
+        return account;
+      },
+      { wrapper }
+    );
+
+    await waitFor(() => {
+      expect(result.current.signedIn).toBe(true);
+    });
+    expect(openAccount).not.toHaveBeenCalled();
+    expect(openComputers).not.toHaveBeenCalled();
+
+    act(() => {
+      queryClient.setQueryData(accountKeys.status(), makeAccountStatus());
+    });
+
+    await waitFor(() => {
+      expect(openAccount).toHaveBeenCalledTimes(1);
+    });
+    expect(openComputers).toHaveBeenCalledTimes(1);
   });
 
   // Regression test for AST-010: switching accounts via SSE must cancel in-flight account queries,

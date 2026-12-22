@@ -12,6 +12,7 @@ import {
 } from "@/systems/settings/hooks/use-settings-providers-page";
 import {
   DisabledProvidersGroup,
+  ProviderAdaptersGroup,
   ProviderCard,
   ProviderCardGrid,
   ProviderDetailDialog,
@@ -67,6 +68,8 @@ export function ProvidersSettingsPage() {
       ) : null}
 
       <ProvidersCatalog page={page} />
+
+      <ProviderAdaptersGroup />
 
       <ProvidersInspector page={page} />
 

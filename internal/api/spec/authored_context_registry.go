@@ -1,6 +1,8 @@
 package spec
 
-var authoredContextOperationRegistry = buildAuthoredContextOperationRegistry()
+import "sync"
+
+var authoredContextOperationRegistry = sync.OnceValue(buildAuthoredContextOperationRegistry)
 
 func buildAuthoredContextOperationRegistry() []OperationSpec {
 	groups := [][]OperationSpec{
