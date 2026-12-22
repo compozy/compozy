@@ -29,6 +29,12 @@ const sheet = browserRowPage(
   `<p id="quote">Invoice total</p><button id="select" onclick="scrollTo(0,0);getSelection().selectAllChildren(document.querySelector('#quote'))">Select amount</button><div style="height:220vh"></div>
 <script>
 addEventListener("scroll",()=>{if(scrollY>0)document.title="Scrolled"})
+addEventListener("resize", () => {
+  const size = innerWidth + "x" + innerHeight;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    document.querySelector("#select").dataset.size = size;
+  }));
+});
 </script>`
 );
 type Tab = {
@@ -36,6 +42,8 @@ type Tab = {
   control: { owner: string; epoch: number };
   use: { waiting?: { session_id: string }[] };
   title: string;
+  viewport: { width: number; height: number };
+  zoom: number;
 };
 type Context = {
   agent: BrowserAgent;
@@ -276,7 +284,7 @@ test("Wait 11 · an operator closes the tab during CLI wait", async ({
     appPage,
     async () => {
       const result = await waiting;
-      expect(result.ok).toBe(false);
+      expect(result.ok, result.output).toBe(false);
       expect(result.output).toContain("browser_tab_not_found");
       expect(result.output).toContain("closed_by_user");
     }
@@ -436,13 +444,29 @@ test("Inspect 15 · read without interrupting the agent", async ({
     await expect(
       appPage.getByRole("menu").getByRole("button", { name: "Reset zoom", exact: true })
     ).toHaveText(/^1[1-9]\d%$/);
+    await expect.poll(async () => (await c.list()).zoom).toBeGreaterThan(1);
   });
   await appPage.keyboard.press("Escape");
   await observe(
     "d",
     "The clipboard contains the selection and control stays with the agent.",
     async () => {
-      toolOutput(await c.agent.call("act", { tab_id: c.id, action: "click", selector: "#select" }));
+      // The rows use viewport units. Let the page paint at the new size before the agent clicks.
+      const { width, height } = (await c.list()).viewport;
+      const ready = await c.agent.call("wait", {
+        tab_id: c.id,
+        selector: `#select[data-size="${width}x${height}"]`,
+        timeout_ms: 5000,
+      });
+      expect(toolOutput(ready)).toMatchObject({ matched: true });
+      const { tree } = await inspect(c.agent, c.id);
+      toolOutput(
+        await c.agent.call("act", {
+          tab_id: c.id,
+          action: "click",
+          ref: ref(tree, "Select amount"),
+        })
+      );
       await clickBrowserRow(shield, 1, { button: "right", timeout: 10_000 });
       await appPage.getByRole("menuitem", { name: "Copy", exact: true }).click({ timeout: 10_000 });
       await expect
