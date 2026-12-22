@@ -1,0 +1,43 @@
+---
+id: BR-browser-subagent-background
+area: BR
+title: Keep the composer focused while a subagent opens pages
+persona: Bruno
+journey: J-integrated-browser
+expected: The operator keeps every character in the composer and can find the subagent pages in the parent Browser.
+entry_points: Session composer; compozy__browser_open
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps: BR-browser-session-groups
+---
+
+Browser UX · S3 · S6 · US-001 · US-003 · US-004 · E2E-003
+
+## Work in the background
+
+1. Open a new session in a test project. Use a separate browser profile with the headless runtime.
+2. Close all Browser windows. Record the active desktop, window order and keyboard focus.
+3. Start a subagent in the same project. Type a known sequence in the parent composer without sending it.
+4. Have the subagent open three fixture pages with `compozy__browser_open`. Omit `reveal`. Record all three tab IDs.
+5. Have it select a field, enter a different sequence and verify the field with a fresh snapshot.
+6. Compare both sequences exactly. Check that the original window order, active desktop and composer focus remain unchanged.
+7. Run `compozy browser list --session "$PARENT_ID" --json`. Match the three IDs and the subagent's creator group.
+8. Select **Browser** in the parent session. Verify that one tab strip contains the three pages.
+9. In another session, open **Browser**. Verify that it has none of those tabs.
+
+## Request a page beside the conversation
+
+1. Start a new turn with the parent visible and its Browser closed. Keep the composer focused.
+2. Have the subagent open another page with `reveal: true`. Verify that the page appears beside the conversation.
+3. Continue typing. Verify that the next characters reach the composer.
+4. Take control of the displayed page. Request another reveal. Verify that the controlled page stays visible.
+5. Release control. Focus the Browser address field. Repeat the request and verify that the address draft remains intact.
+6. Close the Browser window. Repeat the request in the same turn. Verify that the window stays closed.
+7. Start another turn on a different desktop with the parent hidden. Repeat the request and check the active desktop.
+8. Return to the parent and reconnect. Verify that the missed request does not open a window.
+9. Open the session Browser manually. Verify the new pages and close the test tabs.
