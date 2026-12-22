@@ -335,7 +335,7 @@ it("routes address, find and close shortcuts only to the focused visible window"
     </QueryClientProvider>
   );
   const { rerender } = render(windowView(false, true));
-  const address = await screen.findByRole("textbox", { name: "Address" });
+  const address = await screen.findByRole("combobox", { name: "Address" });
   const command = (key: string) => fireEvent.keyDown(window, { key, metaKey: true });
   command("l");
   expect(address).not.toHaveFocus();
@@ -725,7 +725,7 @@ it.each([
     });
     const retry = await screen.findByRole("button", { name: "Retry" });
     const failedAddress = "https://shop.example/order";
-    expect(screen.getByRole("textbox", { name: "Address" })).toHaveValue(
+    expect(screen.getByRole("combobox", { name: "Address" })).toHaveValue(
       retry_url ?? failedAddress
     );
     expect(screen.getByText(failedAddress)).toBeInTheDocument();
