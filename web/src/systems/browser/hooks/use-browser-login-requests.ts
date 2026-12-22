@@ -1,8 +1,26 @@
-import { useQueries, useQueryClient, useMutation } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BrowserScope, BrowserTab, BrowserLoginRequest } from "../types";
 import { browserApi } from "../adapters/browser-api";
-import { browserQueries } from "../lib/query-options";
+import { BROWSER_RECOVERY_INTERVAL_MS, browserQueries } from "../lib/query-options";
 import { browserKeys } from "../lib/query-keys";
+import { useBrowserCatalogStream } from "./use-browser-catalog-stream";
+
+/** The sign-ins that wait for a session and its subagents, on any page of the workspace. */
+export function useBrowserPendingLogins(
+  scope: BrowserScope,
+  sessionId: string,
+  { enabled = true }: { enabled?: boolean } = {}
+) {
+  const active = enabled && Boolean(scope.workspaceId && sessionId);
+  const live = useBrowserCatalogStream(scope, { enabled: active });
+  const query = useQuery({
+    ...browserQueries.pendingLogins(scope, sessionId),
+    enabled: active,
+    refetchInterval: live ? false : BROWSER_RECOVERY_INTERVAL_MS,
+  });
+  return { requests: query.data?.requests ?? [], error: query.error };
+}
+
 export function useBrowserLoginRequests(scope: BrowserScope, tabs: readonly BrowserTab[]) {
   const client = useQueryClient();
   const owner = (id: string) =>
@@ -25,6 +43,9 @@ export function useBrowserLoginRequests(scope: BrowserScope, tabs: readonly Brow
       queryKey: browserKeys.tab(owner(request.tab_id), request.tab_id),
     });
     void client.invalidateQueries({ queryKey: browserKeys.tabs(scope) });
+    void client.invalidateQueries({
+      queryKey: browserKeys.pendingLogins(owner(request.tab_id)),
+    });
   }
   const resolve = useMutation({
     mutationFn: ({

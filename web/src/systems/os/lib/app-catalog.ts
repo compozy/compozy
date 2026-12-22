@@ -119,7 +119,6 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
     paths: ["/browser"],
     dock: { group: 1 },
     badge: "browser",
-    matchInstance: matchBrowserInstance,
   },
   "new-tab": {
     id: "new-tab",

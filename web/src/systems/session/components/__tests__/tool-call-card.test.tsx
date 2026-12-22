@@ -8,6 +8,8 @@ import {
   DEV_SERVER_TERMINAL,
   SSH_STAGING_TERMINAL,
 } from "@/systems/terminal/mocks/terminal-fixtures";
+import { browserKeys } from "@/systems/browser";
+import { browserTabFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { terminalCatalogQuery, terminalScope, type TerminalInfo } from "@/systems/terminal/parts";
 
@@ -178,9 +180,17 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     vi.restoreAllMocks();
   });
 
-  it("opens the Browser tab from a nested artifact in the transcript project", async () => {
+  it("opens the page of a nested artifact in the Browser of its session", async () => {
     const userOpen = vi.fn().mockResolvedValue("browser-window");
-    const shell = { coordinator: { userOpen } } as unknown as OsShellHandle;
+    const shell = {
+      coordinator: { userOpen },
+      projection: { get: () => ({ windows: {}, client: { workspaceId: "ws-atlas" } }) },
+    } as unknown as OsShellHandle;
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(
+      browserKeys.tab({ workspaceId: "ws-atlas" }, "brw_image"),
+      browserTabFixture({ tab_id: "brw_image", home_session_id: "ses_build" })
+    );
     const message = makeToolMessage({
       toolName: "compozy__browser_screenshot",
       toolInput: {},
@@ -188,14 +198,21 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
         rawOutput: { structuredContent: { browser_artifact: { tab_id: "brw_image" } } },
       },
     });
-    render(<OsShellContext value={shell}>{artifactRow("ws-atlas", message)}</OsShellContext>);
+    render(
+      <OsShellContext value={shell}>{artifactRow("ws-atlas", message, queryClient)}</OsShellContext>
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Open in Browser" }));
-    expect(userOpen).toHaveBeenCalledWith(
-      expect.objectContaining({
-        app: "browser",
-        instanceKey: "brw_image",
-        route: { pathname: "/browser/brw_image", search: { workspace: "ws-atlas" } },
-      })
+    await waitFor(() =>
+      expect(userOpen).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          app: "browser",
+          instanceKey: "ws-atlas:session:ses_build",
+          route: {
+            pathname: "/browser/brw_image",
+            search: { workspace: "ws-atlas", session: "ses_build" },
+          },
+        })
+      )
     );
   });
 

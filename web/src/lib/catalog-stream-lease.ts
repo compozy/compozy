@@ -1,10 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { createStreamEventSource, type StreamEventSource } from "@/lib/ticketed-event-source";
+import { createStreamEventSource, type StreamEventSource } from "./ticketed-event-source";
 
 type EventSourceFactory = (url: string) => StreamEventSource;
 
-/** The ticketed browser source every terminal catalog stream opens by default. */
+/** The ticketed browser source every catalog stream opens by default. */
 export function defaultEventSourceFactory(url: string): StreamEventSource {
   return createStreamEventSource(url, { transport: "websocket", resumeWithLastEventId: true });
 }
@@ -33,7 +33,7 @@ const leasesByClient = new WeakMap<QueryClient, Map<string, CatalogStreamLease>>
 /**
  * One EventSource per query client and scope, shared across subscribers.
  *
- * Session blocks and the Terminal app read the same cache. Opening a socket
+ * Several surfaces read the same cache. Opening a socket
  * per hook instance would fan the same frames out N times and drop the last
  * subscriber's cache on the first unmount.
  */

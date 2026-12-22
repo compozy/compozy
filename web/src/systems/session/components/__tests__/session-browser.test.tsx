@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   browserApi,
@@ -27,6 +27,7 @@ const tab = browserTabFixture({
   title: "Preview",
   url: "http://localhost:5173",
   browser_profile: "default",
+  home_session_id: sessionId,
   control: {
     annotating: false,
     devtools: false,
@@ -41,6 +42,11 @@ const tab = browserTabFixture({
   vault_tainted: false,
   viewport: { mode: "fill", width: 800, height: 600 },
 });
+const browserRoute = (pathname: string) => ({
+  pathname,
+  search: { workspace: scope.workspaceId, session: sessionId },
+});
+const browserKey = "ws_project:session:sess-one";
 const login: BrowserLoginRequest = {
   request_id: "login-one",
   tab_id: tab.tab_id,
@@ -61,7 +67,11 @@ function renderInShell(view: ReactNode, windows: Record<string, unknown> = {}) {
   const userOpen = vi.fn().mockResolvedValue("browser-window");
   const userClose = vi.fn().mockResolvedValue(true);
   const shell = {
-    projection: createAtom({ windows }),
+    projection: createAtom({
+      windows,
+      activeDesktopId: "desk",
+      client: { workspaceId: scope.workspaceId, focusOrder: [] },
+    }),
     coordinator: { userOpen, userClose },
   } as unknown as OsShellHandle;
   render(
@@ -72,6 +82,9 @@ function renderInShell(view: ReactNode, windows: Record<string, unknown> = {}) {
   return { user: userEvent.setup(), userOpen, userClose };
 }
 
+beforeEach(() => {
+  vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
+});
 afterEach(() => {
   vi.restoreAllMocks();
   pendingBrowserAnnotationsStore.clear(sessionId, scope);
@@ -116,27 +129,31 @@ describe("Session Browser controls", () => {
     const open = vi.spyOn(browserApi, "open").mockResolvedValue(tab);
     const { user, userOpen } = renderInShell(<SessionBrowserActions {...props} windowId="main" />);
     await user.click(screen.getByRole("button", { name: "Open Browser split" }));
-    expect(userOpen).toHaveBeenCalledWith(
-      expect.objectContaining({
+    await waitFor(() =>
+      expect(userOpen).toHaveBeenCalledWith({
         app: "browser",
+        instanceKey: browserKey,
         placement: "split",
-        route: { pathname: "/browser", search: { workspace: scope.workspaceId } },
+        route: browserRoute("/browser"),
       })
     );
     await user.click(await screen.findByRole("button", { name: `Open ${tab.url} in Browser` }));
-    expect(open).toHaveBeenCalledWith(scope, expect.objectContaining({ url: tab.url }));
+    expect(open).toHaveBeenCalledWith(
+      scope,
+      expect.objectContaining({ url: tab.url, session_id: sessionId })
+    );
     await waitFor(() =>
       expect(userOpen).toHaveBeenCalledWith(
         expect.objectContaining({
           placement: "split",
-          instanceKey: tab.tab_id,
-          route: { pathname: "/browser/brw_test", search: { workspace: scope.workspaceId } },
+          instanceKey: browserKey,
+          route: browserRoute("/browser/brw_test"),
         })
       )
     );
   });
 
-  it("closes only the matching split window and keeps the browser tab alive", async () => {
+  it("closes only the window of the session's Browser and keeps its pages alive", async () => {
     const { user, userClose } = renderInShell(
       <SessionBrowserActions {...props} windowId="main" readOnly />,
       {
@@ -148,13 +165,17 @@ describe("Session Browser controls", () => {
         },
         foreign: {
           id: "other",
-          tabId: "group",
+          app: "browser",
+          shown: true,
+          desktopId: "desk",
           route: { pathname: "/browser", search: { workspace: "ws_other" } },
         },
         peer: {
           id: "preview",
-          tabId: "group",
-          route: { pathname: "/browser/brw_test", search: { workspace: scope.workspaceId } },
+          app: "browser",
+          shown: true,
+          desktopId: "desk",
+          route: browserRoute("/browser/brw_test"),
         },
       }
     );
@@ -176,7 +197,14 @@ describe("Session Browser controls", () => {
     );
     expect(await screen.findByText(login.reason)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Open tab" }));
-    expect(userOpen).toHaveBeenCalledWith(expect.objectContaining({ instanceKey: tab.tab_id }));
+    await waitFor(() =>
+      expect(userOpen).toHaveBeenCalledWith(
+        expect.objectContaining({
+          instanceKey: browserKey,
+          route: browserRoute("/browser/brw_test"),
+        })
+      )
+    );
     await user.click(screen.getByRole("button", { name: label }));
     expect(resolve).toHaveBeenCalledWith(scope, tab.tab_id, login.request_id, { outcome });
     await waitFor(() => expect(screen.queryByText(login.reason)).toBeNull());

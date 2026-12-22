@@ -40,7 +40,6 @@ export interface StartProps {
   loading?: boolean;
   noProject?: boolean;
   opening?: boolean;
-  closing?: boolean;
   listError?: boolean;
   error?: string;
   openError?: string;
@@ -53,7 +52,7 @@ export interface StartProps {
   closeFailures?: number;
   onProfile: (value: string) => void;
   onOpen: (url: string, owner?: string) => void;
-  onClose: (ids: string[]) => Promise<void>;
+  onClose: (ids: string[]) => void;
   onOpenTab: (id: string) => void;
   onJournal: (tabId?: string, kind?: string) => void;
   onSettings: () => void;
