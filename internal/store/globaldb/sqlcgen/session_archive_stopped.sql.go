@@ -9,12 +9,51 @@ import (
 	"context"
 )
 
+const isArchiveStoppedCandidate = `-- name: IsArchiveStoppedCandidate :one
+WITH RECURSIVE predecessors(id) AS (
+ SELECT CAST(?1 AS TEXT) AS id
+ UNION
+ SELECT edge.source_session_id AS id
+ FROM predecessors CROSS JOIN session_replacements edge ON edge.child_session_id = predecessors.id
+)
+SELECT CAST(EXISTS (
+ SELECT 1 FROM sessions root
+ WHERE root.id = ?1 AND root.profile_id = ?2 AND root.archived_at IS NULL
+  AND ((?3 <> '' AND root.workspace_id = ?3)
+   OR (?3 = '' AND root.workspace_id IN (SELECT w.id FROM workspaces w WHERE w.archived_at IS NULL)))
+  AND LOWER(TRIM(COALESCE(root.spawn_role,''))) <> 'auto-title'
+  AND NOT EXISTS (SELECT 1 FROM session_replacements edge WHERE edge.source_session_id = root.id)
+) AND NOT EXISTS (
+ SELECT 1 FROM predecessors
+ CROSS JOIN sessions child INDEXED BY sqlite_autoindex_sessions_1 ON child.id = predecessors.id
+ CROSS JOIN sessions parent INDEXED BY sqlite_autoindex_sessions_1 ON parent.id = child.parent_session_id
+ WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
+  AND child.profile_id = ?2
+  AND (?3 = '' OR child.workspace_id = ?3)
+  AND child.lineage_kind NOT IN ('continue','fork')
+) AS BOOLEAN) AS candidate
+`
+
+type IsArchiveStoppedCandidateParams struct {
+	RootID      string `json:"root_id"`
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID any    `json:"workspace_id"`
+}
+
+// Apply the root rules of ListArchiveStoppedMembers to one session through its replacement chain.
+func (q *Queries) IsArchiveStoppedCandidate(ctx context.Context, arg IsArchiveStoppedCandidateParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isArchiveStoppedCandidate, arg.RootID, arg.ProfileID, arg.WorkspaceID)
+	var candidate bool
+	err := row.Scan(&candidate)
+	return candidate, err
+}
+
 const listArchiveStoppedMembers = `-- name: ListArchiveStoppedMembers :many
 WITH RECURSIVE replacement_chain(source_id, successor_id) AS (
  SELECT edge.source_session_id AS source_id, edge.child_session_id AS successor_id
  FROM session_replacements edge JOIN sessions source ON source.id = edge.source_session_id
- WHERE source.profile_id = ?2
-  AND (?3 = '' OR source.workspace_id = ?3)
+ WHERE source.profile_id = ?1
+  AND (?2 = '' OR source.workspace_id = ?2)
  UNION
  SELECT chain.source_id AS source_id, edge.child_session_id AS successor_id
  FROM replacement_chain chain JOIN session_replacements edge ON edge.source_session_id = chain.successor_id
@@ -26,27 +65,24 @@ WITH RECURSIVE replacement_chain(source_id, successor_id) AS (
   COALESCE(move_child.successor_id, child.id) AS child_id,
   child.lineage_kind = 'side' AS child_is_side,
   LOWER(TRIM(COALESCE(child.spawn_role,''))) = 'auto-title' AS child_is_auto_title
- FROM sessions child JOIN sessions parent ON parent.id = child.parent_session_id
+ FROM sessions child CROSS JOIN sessions parent ON parent.id = child.parent_session_id
  LEFT JOIN current_successors move_parent ON move_parent.source_id = parent.id
  LEFT JOIN current_successors move_child ON move_child.source_id = child.id
  WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
-  AND child.profile_id = ?2
-  AND (?3 = '' OR child.workspace_id = ?3)
+  AND child.profile_id = ?1
+  AND (?2 = '' OR child.workspace_id = ?2)
   AND child.lineage_kind NOT IN ('continue','fork')
+ LIMIT -1
 ), thread(root_id,id,parent_id,in_side,depth,path) AS (
  SELECT root.id AS root_id,root.id AS id,'' AS parent_id,root.lineage_kind = 'side' AS in_side,
   0 AS depth,json_array(root.id) AS path FROM sessions root
- WHERE root.profile_id = ?2
+ WHERE root.profile_id = ?1
   AND NOT EXISTS (SELECT 1 FROM session_replacements edge WHERE edge.source_session_id = root.id)
-  AND (
-   (?1 = 1 AND root.id = ?4 AND root.workspace_id = ?3)
-   OR (?1 = 0 AND root.archived_at IS NULL
-    AND ((?3 <> '' AND root.workspace_id = ?3)
-     OR (?3 = '' AND root.workspace_id IN (SELECT w.id FROM workspaces w WHERE w.archived_at IS NULL)))
-    AND (?4 = '' OR root.id = ?4)
-    AND LOWER(TRIM(COALESCE(root.spawn_role,''))) <> 'auto-title'
-    AND NOT EXISTS (SELECT 1 FROM archive_edges edge WHERE edge.child_id = root.id))
-  )
+  AND root.archived_at IS NULL
+  AND ((?2 <> '' AND root.workspace_id = ?2)
+   OR (?2 = '' AND root.workspace_id IN (SELECT w.id FROM workspaces w WHERE w.archived_at IS NULL)))
+  AND LOWER(TRIM(COALESCE(root.spawn_role,''))) <> 'auto-title'
+  AND NOT EXISTS (SELECT 1 FROM archive_edges edge WHERE edge.child_id = root.id)
  UNION
  SELECT thread.root_id,edge.child_id,edge.parent_id,thread.in_side OR edge.child_is_side,
   thread.depth + 1,json_insert(thread.path,'$[#]',edge.child_id)
@@ -55,7 +91,6 @@ WITH RECURSIVE replacement_chain(source_id, successor_id) AS (
   AND NOT EXISTS (SELECT 1 FROM json_each(thread.path) AS visited WHERE visited.value = edge.child_id)
 )
 SELECT CAST(thread.root_id AS TEXT) AS root_id,member.id,member.workspace_id,
- CAST(thread.parent_id AS TEXT) AS tree_parent_id,
  CAST(COALESCE(member.name,'') AS TEXT) AS name,member.state,
  CAST(EXISTS(SELECT 1 FROM agent_instances a WHERE a.main_session_id = member.id AND a.archived_at IS NULL) AS BOOLEAN) AS instance_main,
  CAST(member.pending_permission_count > 0 OR member.pending_clarify_count > 0 OR EXISTS(
@@ -64,23 +99,20 @@ SELECT CAST(thread.root_id AS TEXT) AS root_id,member.id,member.workspace_id,
  CAST(member.pinned_at IS NOT NULL AS BOOLEAN) AS pinned,
  CAST(member.parked_at IS NOT NULL AS BOOLEAN) AS later,
  CAST(COALESCE(member.spawn_role,'') = 'subagent' AS BOOLEAN) AS subagent
-FROM thread JOIN sessions member ON member.id = thread.id
-WHERE ?1 = 1 OR member.archived_at IS NULL
+FROM thread CROSS JOIN sessions member ON member.id = thread.id
+WHERE member.archived_at IS NULL
 ORDER BY thread.root_id,thread.depth,member.id
 `
 
 type ListArchiveStoppedMembersParams struct {
-	ExplicitTree any    `json:"explicit_tree"`
-	ProfileID    string `json:"profile_id"`
-	WorkspaceID  any    `json:"workspace_id"`
-	RootID       string `json:"root_id"`
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID any    `json:"workspace_id"`
 }
 
 type ListArchiveStoppedMembersRow struct {
 	RootID       string `json:"root_id"`
 	ID           string `json:"id"`
 	WorkspaceID  string `json:"workspace_id"`
-	TreeParentID string `json:"tree_parent_id"`
 	Name         string `json:"name"`
 	State        string `json:"state"`
 	InstanceMain bool   `json:"instance_main"`
@@ -91,14 +123,11 @@ type ListArchiveStoppedMembersRow struct {
 	Subagent     bool   `json:"subagent"`
 }
 
-// Traverse the archive tree with visible replacement successors at their predecessors' positions.
+// Read every candidate thread, with visible replacement successors at their predecessors' positions.
+// LIMIT -1 keeps the edges as one materialized list, because sqlc cannot parse AS MATERIALIZED. With the
+// fixed join order, statistics from a small table cannot make each session scan all sessions again.
 func (q *Queries) ListArchiveStoppedMembers(ctx context.Context, arg ListArchiveStoppedMembersParams) ([]ListArchiveStoppedMembersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listArchiveStoppedMembers,
-		arg.ExplicitTree,
-		arg.ProfileID,
-		arg.WorkspaceID,
-		arg.RootID,
-	)
+	rows, err := q.db.QueryContext(ctx, listArchiveStoppedMembers, arg.ProfileID, arg.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +139,6 @@ func (q *Queries) ListArchiveStoppedMembers(ctx context.Context, arg ListArchive
 			&i.RootID,
 			&i.ID,
 			&i.WorkspaceID,
-			&i.TreeParentID,
 			&i.Name,
 			&i.State,
 			&i.InstanceMain,

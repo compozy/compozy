@@ -162,3 +162,21 @@ func BenchmarkRuntimeSessionLineage(b *testing.B) {
 		}
 	}
 }
+
+// One archive reads its thread inside the write transaction, so the cost must not follow the workspace.
+func BenchmarkRuntimeSessionTree(b *testing.B) {
+	ctx := b.Context()
+	db := runtimeCatalogFixture(b)
+	if _, err := db.db.ExecContext(ctx, `UPDATE sessions
+ SET parent_session_id = printf('perf-session-%04d', rowid - 2), lineage_kind = 'spawn'
+ WHERE (rowid - 1) % 4 <> 0`); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		descendants, err := db.ListProjectedSessionDescendants(ctx, "ws-perf", "perf-session-1024")
+		if err != nil || len(descendants) != 3 || descendants[2].ID != "perf-session-1027" {
+			b.Fatalf("descendants=%d error=%v", len(descendants), err)
+		}
+	}
+}
