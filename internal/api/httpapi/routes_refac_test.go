@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
@@ -185,8 +186,9 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 		}
 		const path = "/api/workspaces/ws-workspace/sessions/sess-a/transcript"
 		plain := read(phone, path, "")
-		if plain.Code != http.StatusOK || !strings.Contains(plain.Body.String(), text) {
-			t.Fatalf("phone transcript = HTTP %d %s, want the plain page", plain.Code, plain.Body)
+		if plain.Code != http.StatusOK || plain.Header().Get("Content-Encoding") != "" ||
+			!strings.Contains(plain.Body.String(), text) {
+			t.Fatalf("phone transcript = HTTP %d %v %s, want the plain page", plain.Code, plain.Header(), plain.Body)
 		}
 		for _, reply := range []*httptest.ResponseRecorder{
 			read(desktop, path, "gzip"), read(phone, path, "gzip;q=0"),
@@ -243,7 +245,10 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 		server.Config.BaseContext = func(net.Listener) context.Context { return phone }
 		server.Start()
 		t.Cleanup(server.Close)
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/stream", http.NoBody)
+		// A lost flush blocks both sides, so the deadline turns it into a failure of this test.
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		t.Cleanup(cancel)
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/stream", http.NoBody)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -260,16 +265,16 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 		if !response.Uncompressed {
 			t.Fatalf("stream headers = %v, want a compressed stream", response.Header)
 		}
-		lines := bufio.NewReader(response.Body)
-		for _, want := range []string{"id: 1\n", "id: 2\n"} {
-			line, err := lines.ReadString('\n')
-			for err == nil && !strings.HasPrefix(line, "id: ") {
-				line, err = lines.ReadString('\n')
+		frames := bufio.NewReader(response.Body)
+		for _, want := range []string{"id: 1\ndata: \"x\"\n\n", "id: 2\ndata: \"x\"\n\n"} {
+			if frame := readExtensionSSEFrame(t, frames); frame != want {
+				t.Fatalf("stream frame = %q, want %q", frame, want)
 			}
-			if err != nil || line != want {
-				t.Fatalf("stream line = %q, error %v, want %q", line, err, want)
+			select {
+			case next <- struct{}{}:
+			case <-ctx.Done():
+				t.Fatalf("the stream handler left before event %q", want)
 			}
-			next <- struct{}{}
 		}
 	})
 
