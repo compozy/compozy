@@ -16,6 +16,9 @@ type DesktopPolicy func(profileID, workspaceID string) (revision int64, hook Nav
 
 const desktopAttachTimeout = 10 * time.Second
 
+// AttachCauseOpen identifies a new tab that the operator opened in the desktop app.
+const AttachCauseOpen = "open"
+
 // ErrDesktopAttachTimeout applies only while the relay waits for the guest after open_tab.
 var ErrDesktopAttachTimeout = errors.New("the desktop guest did not attach in time")
 
@@ -222,7 +225,7 @@ func (m *Manager) prepareDesktopAttach(t *liveTab) {
 			PendingFileChoosers: []FileChooser{},
 		}
 		if source == t && t.restore == nil && t.owner.Kind == ActorHuman {
-			source.attaching.AttachCause = "open"
+			source.attaching.AttachCause = AttachCauseOpen
 		}
 	}
 }

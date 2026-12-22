@@ -9,7 +9,10 @@ import (
 	"strings"
 )
 
-const tabReady = "ready"
+const (
+	tabReady   = "ready"
+	tabDormant = "dormant"
+)
 
 func matchesTab(a Actor, r ListRequest, v *TabSnapshot) bool {
 	if v.WorkspaceID != "" && v.WorkspaceID != a.WorkspaceID {
@@ -24,7 +27,7 @@ func matchesTab(a Actor, r ListRequest, v *TabSnapshot) bool {
 	if r.CreatorSessionID != "" && (v.Origin == nil || v.Origin.SessionID != r.CreatorSessionID) {
 		return false
 	}
-	return r.State == "" || r.State == "asleep" && v.State == "dormant" || r.State == "awake" && v.State == tabReady
+	return r.State == "" || r.State == "asleep" && v.State == tabDormant || r.State == "awake" && v.State == tabReady
 }
 
 func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, error) {

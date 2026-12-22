@@ -24,6 +24,10 @@ func operatorOpen(kind ActorKind, restore bool) bool {
 	return kind == ActorHuman || restore && kind == ActorSystem
 }
 
+func (m *Manager) needsAgentProfile(a Actor, r *OpenRequest, restore bool) bool {
+	return !restore && a.Kind != ActorHuman && r.BrowserProfile == "" && !r.Ephemeral && m.cfg.Runtime.Catalog != nil
+}
+
 // Resolve the profile before reuse and capacity checks. An opener or a
 // sleeping tab already carries its own profile, even when it is default.
 func (m *Manager) selectOpenProfile(
@@ -42,7 +46,7 @@ func (m *Manager) selectOpenProfile(
 		return DesktopUnavailable("background_unsupported")
 	}
 	s := m.cfg.Runtime.state
-	if !operator && !restore && r.BrowserProfile == "" && !r.Ephemeral && m.cfg.Runtime.Catalog != nil {
+	if m.needsAgentProfile(a, r, restore) {
 		s.gate.RLock()
 		defer s.gate.RUnlock()
 		desktop := m.desktopConnected(a.ProfileID) || s.leases.usesDesktop(ProcessKey{a.ProfileID, profileDefault})
@@ -214,6 +218,15 @@ func (cfg *RuntimeConfig) openProfile(ctx context.Context, t *liveTab, r OpenReq
 	return cfg.state.profiles.OpenProfile(ctx, t.owner, r)
 }
 
+// Only a restore can carry a saved runtime that predates the active lease.
+func (t *liveTab) shouldAdoptRuntime(l *ProfileLease, kind RuntimeKind) bool {
+	if t.restore == nil || !operatorOpen(t.owner.Kind, true) || l.key.BrowserProfile == profileAgents {
+		return false
+	}
+	active, _, _ := l.State()
+	return active != "" && kind != active
+}
+
 func (m *Manager) openProfilePage(
 	ctx context.Context, t *liveTab, p ProfileRecord, kind RuntimeKind, auto, desktop, background bool,
 ) (wait <-chan struct{}, openErr error) {
@@ -231,12 +244,9 @@ func (m *Manager) openProfilePage(
 		if err != nil {
 			return nil, err
 		}
-		// Only a restore can carry a saved runtime that predates the active lease.
-		if t.restore != nil && operatorOpen(t.owner.Kind, true) && p.BrowserProfile != profileAgents {
-			if active, _, _ := l.State(); active != "" && kind != active {
-				kind = RuntimeAuto
-				auto = true
-			}
+		if t.shouldAdoptRuntime(l, kind) {
+			kind = RuntimeAuto
+			auto = true
 		}
 		kind, wait, err = l.tryAcquire(t.pageKey(), kind, desktop)
 		if err != nil {
@@ -259,23 +269,31 @@ func (m *Manager) openProfilePage(
 	if err := m.reconcileRuntimeChoice(ctx, t, kind, auto && !first); err != nil {
 		return nil, err
 	}
-	if kind == RuntimeDesktop && background && t.restore == nil && t.owner.Kind == ActorHuman {
-		return nil, errOpenDormant
-	}
-	if t.slotDeferred {
-		return nil, errNeedsSlot
-	}
-	if err := m.launchPage(ctx, t, p, kind); err != nil {
-		if errors.Is(err, ErrDesktopAttachTimeout) && ctx.Err() == nil && t.restore == nil &&
-			t.owner.Kind == ActorHuman && m.desktopConnected(p.ProfileID) {
-			return nil, errOpenDormant
-		}
+	if err := m.launchProfilePage(ctx, t, p, kind, background); err != nil {
 		return nil, err
 	}
 	if first && !t.profile.Ephemeral {
 		return nil, m.restoreProfileCookies(ctx, t, p)
 	}
 	return nil, nil
+}
+
+func (m *Manager) launchProfilePage(
+	ctx context.Context, t *liveTab, p ProfileRecord, kind RuntimeKind, background bool,
+) error {
+	newOperatorTab := t.restore == nil && t.owner.Kind == ActorHuman
+	if kind == RuntimeDesktop && background && newOperatorTab {
+		return errOpenDormant
+	}
+	if t.slotDeferred {
+		return errNeedsSlot
+	}
+	err := m.launchPage(ctx, t, p, kind)
+	if errors.Is(err, ErrDesktopAttachTimeout) && ctx.Err() == nil && newOperatorTab &&
+		m.desktopConnected(p.ProfileID) {
+		return errOpenDormant
+	}
+	return err
 }
 
 func (m *Manager) reconcileRuntimeChoice(ctx context.Context, t *liveTab, kind RuntimeKind, leased bool) error {
