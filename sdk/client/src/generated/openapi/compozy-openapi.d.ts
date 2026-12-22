@@ -28673,6 +28673,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Sign-in progress and account state */
       200: {
         headers: {
@@ -28754,6 +28761,8 @@ export interface operations {
       query?: {
         /** @description Last account event ID in this auth generation */
         after_sequence?: string;
+        /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
+        last_event_id?: string;
       };
       header?: never;
       path?: never;
@@ -28761,6 +28770,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Account changes and stream resets */
       200: {
         headers: {
@@ -41048,6 +41064,8 @@ export interface operations {
       query?: {
         /** @description Resume from a computer event sequence */
         after_sequence?: string;
+        /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
+        last_event_id?: string;
       };
       header?: {
         /** @description Resume from the last computer event received */
@@ -41058,6 +41076,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Computer changes and resets */
       200: {
         headers: {
