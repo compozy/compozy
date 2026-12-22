@@ -38,6 +38,14 @@ type installRequest struct {
 	niceness     int
 }
 
+// privateInstall keeps an install in its directory and makes npm write a lockfile
+// with a package list. An .npmrc file can change each of these settings. Settings
+// that limit the versions, such as min-release-age, stay with the user.
+var privateInstall = []string{
+	"--global=false", "--location=project", "--dry-run=false", "--save=true",
+	"--package-lock=true", "--package-lock-only=false", "--lockfile-version=3",
+}
+
 type npmCLI struct {
 	environment func() []string
 	niceness    int
@@ -51,6 +59,7 @@ func (n npmCLI) install(ctx context.Context, dir string, req installRequest) err
 	if req.locked {
 		args = []string{"ci", "--prefer-offline"}
 	}
+	args = append(args, privateInstall...)
 	args = append(args, "--no-audit", "--no-fund", "--loglevel=error")
 	if req.omitOptional {
 		args = append(args, "--omit=optional")

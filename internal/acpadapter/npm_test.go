@@ -90,6 +90,35 @@ func TestNPMRegistryAnswers(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should own the lockfile settings and leave the version policy to the user", func(t *testing.T) {
+		t.Parallel()
+		// npm reads a flag before an .npmrc file.
+		bin, dir := t.TempDir(), t.TempDir()
+		script := "#!/bin/sh\necho \"$@\" > arguments\n"
+		if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		client := client
+		client.environment = func() []string { return []string{"PATH=" + bin} }
+		if err := client.install(t.Context(), dir, installRequest{}); err != nil {
+			t.Fatalf("install() error = %v", err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "arguments"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		arguments := strings.Fields(string(data))
+		for _, want := range []string{"--save=true", "--package-lock=true", "--package-lock-only=false"} {
+			if !slices.Contains(arguments, want) {
+				t.Errorf("npm arguments = %v, want %s", arguments, want)
+			}
+		}
+		for _, argument := range arguments {
+			if strings.HasPrefix(argument, "--before") || strings.HasPrefix(argument, "--min-release-age") {
+				t.Errorf("npm argument %s overrides the version policy of the user", argument)
+			}
+		}
+	})
 	t.Run("Should report an npm failure", func(t *testing.T) {
 		t.Parallel()
 		if _, err := client.releases(t.Context(), "unknown"); err == nil {
