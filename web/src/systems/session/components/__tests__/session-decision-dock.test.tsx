@@ -26,6 +26,7 @@ import {
   answerSessionClarification,
   fetchSessionClarifications,
 } from "../../adapters/session-clarification-api";
+import { sessionQuestionnaireStore } from "../../stores/session-questionnaire-store";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
 import type { ClarificationPending, SessionInteractionRecord } from "../../types";
@@ -157,6 +158,8 @@ describe("SessionDecisionDock", () => {
     // Clear call HISTORY too — module-mock vi.fn instances keep their recorded
     // calls across tests otherwise, chaining one test's calls into the next.
     vi.clearAllMocks();
+    // Settled requests live in a module store; a sent answer must not leak into the next case.
+    sessionQuestionnaireStore.trigger.reset();
     vi.mocked(approveSession).mockResolvedValue(undefined);
     vi.mocked(answerSessionClarification).mockResolvedValue(
       {} as Awaited<ReturnType<typeof answerSessionClarification>>
