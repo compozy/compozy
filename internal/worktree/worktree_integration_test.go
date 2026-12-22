@@ -4124,7 +4124,8 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			"[submodule \"module\"]\npath = module\nurl = https://example.invalid/module.git\n",
 			0o644,
 		)
-		f.git(root, "config", "filter.fixture.clean", "cat")
+		// The clean command reverses smudge. Otherwise plain Git also reports the file as modified.
+		f.git(root, "config", "filter.fixture.clean", "sed s/smudged/filter/")
 		f.git(root, "config", "filter.fixture.smudge", "sed s/filter/smudged/")
 		// Add the encoding fixture as UTF-16LE, then restore raw donor bytes.
 		writeCloneFixture(t, root, "encoded", "e\x00n\x00c\x00o\x00d\x00e\x00d\x00\n\x00", 0o644)
