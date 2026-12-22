@@ -172,10 +172,11 @@ func (m *Manager) storePendingPlacement(ctx context.Context, t *liveTab, archive
 	})
 }
 
+// clearSavedMute skips a tab whose session was archived during the switch. That tab did not move.
 func (m *Manager) clearSavedMute(ctx context.Context, t *liveTab) error {
 	return m.updatePendingPlacement(ctx, t, func(row *workspacedb.BrowserTab) bool {
-		changed := row.Muted
-		row.Muted = false
+		changed := row.Muted && !row.ShelvedAt.Valid
+		row.Muted = row.Muted && !changed
 		return changed
 	})
 }
