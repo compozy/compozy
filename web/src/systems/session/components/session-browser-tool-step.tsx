@@ -42,7 +42,7 @@ function StepImage({ scope, id, page }: { scope: BrowserScope; id: string; page:
 }
 
 /** Adds the page link and the page image to the transcript line of a browser call. */
-export function SessionBrowserToolStep({
+function SessionBrowserToolStep({
   step,
   children,
 }: {
@@ -67,4 +67,16 @@ export function SessionBrowserToolStep({
       {children}
     </BrowserStepFrame>
   );
+}
+
+/** A tool line. A browser call also gets its page link and its page image. */
+export function SessionToolCallFrame({
+  browserStep,
+  children,
+}: {
+  browserStep: BrowserToolStep | null;
+  children: ReactNode;
+}) {
+  if (!browserStep) return children;
+  return <SessionBrowserToolStep step={browserStep}>{children}</SessionBrowserToolStep>;
 }

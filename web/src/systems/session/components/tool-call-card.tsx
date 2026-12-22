@@ -2,7 +2,8 @@ import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { browserStepDisplay, browserStepHost, browserToolStep } from "../lib/browser-tool-step";
-import { SessionToolCallFrame, SessionToolCallPreview } from "./session-tool-call-preview";
+import { SessionToolCallFrame } from "./session-browser-tool-step";
+import { SessionToolCallPreview } from "./session-tool-call-preview";
 import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
 import { Suspense, useState, lazy } from "react";
 
