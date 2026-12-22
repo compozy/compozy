@@ -65,7 +65,7 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
       {cursor && !redacted && tab.control.owner.startsWith("agent:") && (
         <AgentBrowserCursor point={cursor} viewport={viewport} label={agentName} />
       )}
-      <StreamStatus stream={stream} redacted={redacted} />
+      <StreamStatus stream={stream} redacted={redacted} dialogOpen={Boolean(tab.pending_dialog)} />
       {pdf && !redacted && (
         <BrowserPdfPage
           key={pdf.id}
@@ -92,11 +92,21 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
 
 type BrowserStream = ReturnType<typeof useHeadlessBrowserSurface>["stream"];
 
-function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: boolean }) {
+function StreamStatus({
+  stream,
+  redacted,
+  dialogOpen,
+}: {
+  stream: BrowserStream;
+  redacted: boolean;
+  dialogOpen: boolean;
+}) {
   const locale = useLocale();
 
   const [delayed, setDelayed] = useState(false);
-  const retrying = stream.state === "reconnecting";
+  // An open dialog stops the pictures, so an attached page does not wait for one.
+  const waits = !(stream.attached && dialogOpen);
+  const retrying = waits && stream.state === "reconnecting";
   useEffect(() => {
     if (!retrying) return;
     const timer = setTimeout(() => setDelayed(true), 2000);
@@ -118,7 +128,7 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
       </div>
     );
   const stopped = stream.state === "error";
-  const connecting = stream.state === "connecting" || stream.state === "reconnecting";
+  const connecting = retrying || (waits && stream.state === "connecting");
   return (
     <>
       {stream.state === "degraded" && (
