@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDocumentVisible } from "@/hooks/use-document-visible";
 import { isRemoteComputerId } from "@/lib/computer-scope";
-import { browserApi } from "../adapters/browser-api";
 import { browserDesktopBridge, subscribeToBrowser } from "../lib/browser-desktop";
+import { readAttachingView } from "../lib/desktop-wake";
 import { browserQueries } from "../lib/query-options";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserTab } from "../types";
@@ -34,18 +34,10 @@ function useAttachingView(app: BrowserWindowOptions, id: string, waiting: boolea
     const bridge = waiting && shown ? browserDesktopBridge() : undefined;
     if (!bridge) return;
     const scope = { workspaceId, profile, computerId };
-    const queryKey = browserKeys.tab(scope, id);
     const read = new AbortController();
     const stop = subscribeToBrowser(bridge, id, "open_tab", () => {
-      browserApi.get(scope, id, read.signal).then(
-        view => {
-          // The first read can end before this one. Its answer is the final one.
-          const waking = client.getQueryState(queryKey)?.fetchStatus === "fetching";
-          if (waking && view.state === "attaching") client.setQueryData(queryKey, view);
-        },
-        // The read that wakes the page reports the failure.
-        () => undefined
-      );
+      // The read that wakes the page reports the failure.
+      readAttachingView(client, scope, id, read.signal).catch(() => undefined);
     });
     return () => {
       stop();
@@ -61,8 +53,10 @@ export function useSavedTab(app: BrowserWindowOptions, id: string) {
   const inspect = !cached.data && !cached.error && !cached.isFetching;
   const pages = useBrowserTabs(app, inspect);
   const listed = pages.tabs.find(page => page.tab_id === id);
+  // The daemon lists a page as asleep until it is ready, so a newer list does not end the wake.
+  const waking = cached.isFetching && cached.data?.state === "attaching";
   const latest =
-    listed?.state === "dormant" && pages.dataUpdatedAt > cached.dataUpdatedAt
+    !waking && listed?.state === "dormant" && pages.dataUpdatedAt > cached.dataUpdatedAt
       ? listed
       : (cached.data ?? listed);
   const snapshot = useResumeSnapshot(latest, cached.fetchStatus !== "idle", cached.isError);

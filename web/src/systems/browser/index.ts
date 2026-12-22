@@ -37,6 +37,7 @@ export {
 } from "./lib/browser-shell-keys";
 export { browserLandingTab, nextBrowserTab, orderBrowserTabs } from "./lib/browser-tab-order";
 export { browserWindowHead } from "./lib/browser-window-head";
+export { firstBrowserTab, isBrowserTabRead, readAttachingView } from "./lib/desktop-wake";
 export { browserKeys } from "./lib/query-keys";
 export { BROWSER_RECOVERY_INTERVAL_MS, browserQueries } from "./lib/query-options";
 export {
