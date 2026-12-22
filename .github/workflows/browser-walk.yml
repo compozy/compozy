@@ -131,7 +131,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - uses: actions/upload-artifact@v7
-        if: failure()
+        # The trace also shows the order of events in a walk that passes.
+        if: always()
         with:
           name: walk-failure-${{ matrix.walk }}
           path: .tmp/playwright/walk-results
