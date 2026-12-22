@@ -267,6 +267,33 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 
 func TestBrowserDesktopTransport(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse agent opens on an old app and preserve the old operator frame", func(t *testing.T) {
+		t.Parallel()
+		s := &browserRelaySession{tabs: make(map[relayPage]*browserRelayBinding)}
+		d := &browserDesktop{sessions: map[string]*browserRelaySession{"alpha": s}}
+		tab := browser.DesktopTab{AgentOpen: true, ProfileID: "alpha", ID: "page", Incarnation: 5,
+			Viewport: browser.Viewport{Mode: "fill", Width: 1650, Height: 1000}}
+		_, err := d.Open(t.Context(), tab)
+		var detail *browser.Error
+		if !errors.As(err, &detail) || detail.Code != browser.ErrorCodeDesktopUnavailable ||
+			detail.Cause != "app_outdated" ||
+			len(s.tabs) != 0 {
+			t.Fatalf("Legacy open = %v, bindings = %d", err, len(s.tabs))
+		}
+		tab.AgentOpen = false
+		b := &browserRelayBinding{tab: tab, generation: 5}
+		if frame := s.openTab(b); frame.Width != 0 || frame.Height != 0 {
+			t.Fatal("An old app received a viewport.")
+		}
+		s.cfg.Capabilities = []string{"background_guest"}
+		if frame := s.openTab(b); frame.Width != 1280 || frame.Height != 720 {
+			t.Fatalf("Hidden viewport = %+v", frame)
+		}
+		b.tab.Viewport = browser.Viewport{Mode: "freeform", Width: 390, Height: 844}
+		if frame := s.openTab(b); frame.Width != 390 || frame.Height != 844 {
+			t.Fatalf("Explicit viewport = %+v", frame)
+		}
+	})
 	t.Run("Should send scoped purges and bind the guest to the daemon partition", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

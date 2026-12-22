@@ -263,7 +263,7 @@ func (d *browserDesktop) Serve(
 	worker, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	workers.Go(func() { s.handleNotices(worker) })
-	if cfg.Restore != nil {
+	if cfg.Restore != nil && s.backgroundGuests() {
 		workers.Go(func() { cfg.Restore(worker) })
 	}
 	defer func() {
@@ -356,6 +356,9 @@ func (d *browserDesktop) Open(ctx context.Context, tab browser.DesktopTab) (brow
 	if closed || s == nil {
 		return nil, relayUnavailable()
 	}
+	if tab.AgentOpen && !s.backgroundGuests() {
+		return nil, browser.DesktopUnavailable("app_outdated")
+	}
 	s.mu.Lock()
 	key := relayPage{tab.ID, tab.Incarnation}
 	if key.generation == 0 || s.tabs[key] != nil {
@@ -382,6 +385,26 @@ func (s *browserRelaySession) forget(b *browserRelayBinding) {
 	if s.tabs[key] == b {
 		delete(s.tabs, key)
 	}
+}
+
+// The v0.8.14 app can send hidden guest input to the composer. Do not park a guest there.
+func (s *browserRelaySession) backgroundGuests() bool {
+	return slices.Contains(s.cfg.Capabilities, "background_guest")
+}
+
+func (s *browserRelaySession) openTab(b *browserRelayBinding) desktoprelay.Envelope {
+	frame := desktoprelay.Envelope{
+		Type: "open_tab", TabID: b.tab.ID, WorkspaceID: b.tab.WorkspaceID,
+		ProductWCID: s.cfg.ProductWCID, DriverGen: b.generation,
+	}
+	if s.backgroundGuests() {
+		v := b.tab.Viewport
+		frame.Width, frame.Height = v.Width, v.Height
+		if v.Mode == "fill" || v.Width <= 0 || v.Height <= 0 {
+			frame.Width, frame.Height = 1280, 720
+		}
+	}
+	return frame
 }
 
 func (s *browserRelaySession) attach(
@@ -412,15 +435,7 @@ func (s *browserRelaySession) attach(
 			attachErr = errors.Join(attachErr, s.relay.Release(transport, binding), s.refreshPolicy(transport))
 		}
 	}()
-	line, err := json.Marshal(
-		desktoprelay.Envelope{
-			Type:        "open_tab",
-			TabID:       b.tab.ID,
-			WorkspaceID: b.tab.WorkspaceID,
-			ProductWCID: s.cfg.ProductWCID,
-			DriverGen:   b.generation,
-		},
-	)
+	line, err := json.Marshal(s.openTab(b))
 	if err != nil {
 		return nil, err
 	}
