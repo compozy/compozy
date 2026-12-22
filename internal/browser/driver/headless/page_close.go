@@ -94,6 +94,11 @@ func ClosePausedPage(ctx context.Context, page pageCaller, sid string, closeTarg
 	}
 	if err != nil {
 		slog.DebugContext(ctx, "A rejected browser page did not finish its guarded release.")
+		// A blank popup can have no Fetch event. If the release timed out
+		// or cancellation failed, stop any navigation before dropping Fetch.
+		if stopErr := guard("Page.stopLoading", nil); stopErr != nil {
+			slog.DebugContext(ctx, "Cannot stop the rejected browser page before close.")
+		}
 	}
 	closeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
