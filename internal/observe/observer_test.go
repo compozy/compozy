@@ -1304,7 +1304,8 @@ func TestHealthSessionDBSizeCacheInvalidation(t *testing.T) {
 				t.Fatalf("first.SessionDBSizeBytes = %d, want 10", first.SessionDBSizeBytes)
 			}
 
-			// Within TTL and unchanged directory mtime, Health reuses the cached measurement.
+			// The next status poll, 10 seconds later, reuses the measurement of an unchanged directory.
+			clock = clock.Add(11 * time.Second)
 			if err := os.WriteFile(db1Path, []byte("12345678901234567890"), 0o644); err != nil {
 				t.Fatal(err)
 			}

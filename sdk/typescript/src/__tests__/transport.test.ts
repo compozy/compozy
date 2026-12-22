@@ -142,6 +142,24 @@ describe("StdioTransport", () => {
     expect(frames).toHaveLength(0);
   });
 
+  it("decodes messages that arrive split across chunks", async () => {
+    const { input, transport } = createTransport();
+    const first = transport.call("sessions/list", {});
+    const second = transport.call("sessions/list", {});
+
+    const wire = Buffer.from(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: "olá" })}\n${JSON.stringify({ jsonrpc: "2.0", id: 2, result: "b" })}\n`
+    );
+    const split = wire.indexOf(Buffer.from("á")) + 1;
+    input.write(wire.subarray(0, 5));
+    input.write(wire.subarray(5, split));
+    input.write(wire.subarray(split, wire.length - 3));
+    input.write(wire.subarray(wire.length - 3));
+
+    await expect(first).resolves.toBe("olá");
+    await expect(second).resolves.toBe("b");
+  });
+
   it("rejects messages over 10 MiB", async () => {
     const { transport } = createTransport();
 

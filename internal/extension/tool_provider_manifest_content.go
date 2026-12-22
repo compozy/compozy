@@ -5,6 +5,7 @@ import (
 	"strings"
 )
 
+// extensionManifestContentState is shared by every catalog that has the manifest, and never changes.
 type extensionManifestContentState struct {
 	descriptors []ManifestToolDescriptor
 	err         error
@@ -38,7 +39,7 @@ func (p *ExtensionToolProvider) manifestToolDescriptors(
 		}
 	}
 	p.storeManifestContentState(contentKey, state)
-	return cloneExtensionManifestContentState(state).descriptors, state.err
+	return state.descriptors, state.err
 }
 
 func (p *ExtensionToolProvider) claimManifestToolWarning(source *extensionManifestToolSource) bool {
@@ -66,7 +67,7 @@ func (p *ExtensionToolProvider) cachedManifestContentState(
 	defer p.mu.RUnlock()
 
 	state, ok := p.cache.manifestContentStates[contentKey]
-	return cloneExtensionManifestContentState(state), ok
+	return state, ok
 }
 
 func (p *ExtensionToolProvider) storeManifestContentState(
@@ -79,7 +80,7 @@ func (p *ExtensionToolProvider) storeManifestContentState(
 	if p.cache.manifestContentStates == nil {
 		p.cache.manifestContentStates = make(map[extensionManifestContentKey]extensionManifestContentState)
 	}
-	p.cache.manifestContentStates[contentKey] = cloneExtensionManifestContentState(state)
+	p.cache.manifestContentStates[contentKey] = state
 }
 
 func (p *ExtensionToolProvider) pruneManifestContentStatesLocked() {
@@ -109,15 +110,4 @@ func extensionManifestContentKeyForSource(source *extensionManifestToolSource) e
 		path:        filepath.Clean(source.info.ManifestPath),
 		fingerprint: source.snapshot.fingerprint,
 	}
-}
-
-func cloneExtensionManifestContentState(
-	src extensionManifestContentState,
-) extensionManifestContentState {
-	cloned := extensionManifestContentState{err: src.err}
-	cloned.descriptors = make([]ManifestToolDescriptor, len(src.descriptors))
-	for i := range src.descriptors {
-		cloned.descriptors[i] = cloneManifestToolDescriptor(&src.descriptors[i])
-	}
-	return cloned
 }

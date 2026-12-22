@@ -30,6 +30,12 @@ type extensionScopedToolRuntime interface {
 	CallToolForInstance(context.Context, InstanceKey, toolspkg.ExtensionToolCallRequest) (toolspkg.ToolResult, error)
 }
 
+// extensionToolStateRuntime reads lifecycle state without a copy of the whole extension. The daemon wraps the
+// Manager in its own runtime type, so callers assert this method instead of the concrete type.
+type extensionToolStateRuntime interface {
+	toolRuntimeState(InstanceKey) (ExtensionToolRuntimeState, error)
+}
+
 // ExtensionToolRuntimeResolver returns the current live extension runtime.
 type ExtensionToolRuntimeResolver func() ExtensionToolRuntime
 
@@ -288,6 +294,13 @@ func (h *extensionToolHandle) runtimeState() (ExtensionToolRuntimeState, Extensi
 	runtime := h.runtimeInstance()
 	if runtime == nil {
 		return state, nil
+	}
+	if reader, ok := runtime.(extensionToolStateRuntime); ok {
+		live, err := reader.toolRuntimeState(h.manifest.key)
+		if err != nil {
+			return state, runtime
+		}
+		return live, runtime
 	}
 	var snapshot *Extension
 	var err error

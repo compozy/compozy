@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/runtimemcp"
@@ -23,6 +26,7 @@ import (
 	"github.com/compozy/compozy/internal/vault"
 	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
+	compozysdk "github.com/compozy/compozy/sdk/go"
 )
 
 // Count actual SQLite reads at the resolver boundary, including failed root probes.
@@ -81,6 +85,64 @@ func runtimeRootFixture(
 		}
 	}
 	return registry, resolver, home, rows
+}
+
+// Streamed text reaches the notifier for each chunk and has no hook family.
+func BenchmarkRuntimeStreamedTextNotification(b *testing.B) {
+	notifier := newHooksNotifier(discardLogger(), nil)
+	notifier.setRuntime(&fakeHookRuntime{}, nil)
+	sess := unitIntegrationSession()
+	event := acp.AgentEvent{Type: acp.EventTypeAgentMessage, SessionID: "acp-1", TurnID: "turn-1", Text: "chunk"}
+	b.ReportAllocs()
+	for b.Loop() {
+		notifier.OnAgentEventForSession(b.Context(), sess, event)
+	}
+}
+
+// A bundled extension reads one page of sessions through its SDK transport.
+func BenchmarkRuntimeExtensionResponse(b *testing.B) {
+	page := []byte("[" + strings.Repeat(`{"id":"sess-0000","state":"stopped","agent":"codex"},`, 1000) + "0]")
+	requests, output := io.Pipe()
+	input, responses := io.Pipe()
+	served := make(chan error, 1)
+	go func() {
+		decoder := json.NewDecoder(requests)
+		for {
+			var request struct {
+				ID json.RawMessage `json:"id"`
+			}
+			if err := decoder.Decode(&request); err != nil {
+				served <- err
+				return
+			}
+			line := bytes.Join(
+				[][]byte{[]byte(`{"jsonrpc":"2.0","id":`), request.ID, []byte(`,"result":`), page, []byte("}\n")},
+				nil,
+			)
+			if _, err := responses.Write(line); err != nil {
+				served <- err
+				return
+			}
+		}
+	}()
+	transport := compozysdk.NewStdioTransport(compozysdk.StdioTransportOptions{Input: input, Output: output})
+	b.ReportAllocs()
+	for b.Loop() {
+		var result json.RawMessage
+		if err := transport.Call(b.Context(), "sessions/list", nil, &result); err != nil {
+			b.Fatal(err)
+		}
+		if len(result) != len(page) {
+			b.Fatalf("result = %d bytes, want %d", len(result), len(page))
+		}
+	}
+	b.StopTimer()
+	if err := errors.Join(output.Close(), responses.Close(), transport.Close()); err != nil {
+		b.Fatal(err)
+	}
+	if err := <-served; !errors.Is(err, io.EOF) {
+		b.Fatalf("responder stopped with %v, want EOF", err)
+	}
 }
 
 func BenchmarkRuntimeWorkspaceHookRebuild(b *testing.B) {
