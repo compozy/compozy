@@ -19,15 +19,19 @@ function pageAddress(raw: string): string {
   return /^https?:$/u.test(protocol) && !username && !password ? raw : "";
 }
 
-function selection({ formControlType, selectionText }: ContextMenuParams): string {
-  const readable = formControlType !== "input-password";
-  return readable && Buffer.byteLength(selectionText) <= textLimit ? selectionText : "";
+function hasSelection({ formControlType, selectionText }: ContextMenuParams): boolean {
+  return formControlType !== "input-password" && selectionText !== "";
+}
+
+/** The limit applies only to the text. Without it, the web shell offers Copy but not Search. */
+function reportedText({ selectionText }: ContextMenuParams): string {
+  return Buffer.byteLength(selectionText) <= textLimit ? selectionText : "";
 }
 
 // The same order as the menu of a streamed page.
-function menuTarget(params: ContextMenuParams, text: string, link: string) {
+function menuTarget(params: ContextMenuParams, selected: boolean, link: string) {
   if (params.isEditable) return "field";
-  if (text) return "selection";
+  if (selected) return "selection";
   if (params.mediaType === "image") return "image";
   return link ? "link" : "page";
 }
@@ -44,9 +48,9 @@ export class GuestMenu {
     this.#guest = guest;
     guest.on("did-start-navigation", () => this.cancel());
     guest.on("context-menu", (_event, params) => {
-      const text = selection(params);
+      const selected = hasSelection(params);
       const link = pageAddress(params.linkURL);
-      const target = menuTarget(params, text, link);
+      const target = menuTarget(params, selected, link);
       const image = target === "image" ? pageAddress(params.srcURL) : "";
       const actions: GuestMenuAction[] = ["copy", "select_all", "inspect"];
       if (target === "field") actions.push("paste");
@@ -61,8 +65,8 @@ export class GuestMenu {
         y,
         target,
         actions,
-        selected: text !== "",
-        text: target === "selection" ? text : "",
+        selected,
+        text: target === "selection" ? reportedText(params) : "",
         url: target === "link" ? link : image,
         link_url: around,
       });

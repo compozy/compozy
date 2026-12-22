@@ -10,6 +10,7 @@ export type BrowserPageTarget =
   | { kind: "link"; url: string }
   /** `link` is the address of the link around the image or the selection. */
   | { kind: "image"; url: string; link?: string }
+  /** `text` is empty when the runtime does not report it, for example because it is too long. */
   | { kind: "selection"; text: string; link?: string }
   /** `selected` is true when some of the field's text is selected. */
   | { kind: "field"; selected?: boolean };
@@ -114,6 +115,9 @@ export function browserPageMenu(
     if (!can.has(action)) return false;
     // A script or mail link has no page to open.
     if (action === "openLink") return Boolean(link && browserLocation(link).href);
+    // These two use the text. Copy uses the selection in the page.
+    if (action === "search" || action === "addToConversation")
+      return target.kind === "selection" && target.text !== "";
     return action !== "copyLink" || Boolean(link);
   };
   const nodes = pageMenus[target.kind].flatMap((actions, index): MenuTreeNode[] => [
