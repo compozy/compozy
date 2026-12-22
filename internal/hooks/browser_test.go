@@ -12,14 +12,15 @@ import (
 func TestBrowserHooks(t *testing.T) {
 	t.Parallel()
 	payload := BrowserPayload{
-		WorkspaceID: "ws",
-		ProfileID:   "profile",
-		TabID:       "brw_1",
-		URL:         "https://user:pass@example.org/path?token=secret#fragment",
-		Actor:       "human",
-		FromURL:     "https://user:pass@source.example/a%2Fb?token=secret#fragment",
-		ToURL:       "https://user:pass@target.example:8443/next?token=secret#fragment",
-		IsRedirect:  true,
+		WorkspaceID:   "ws",
+		ProfileID:     "profile",
+		TabID:         "brw_1",
+		HomeSessionID: "parent",
+		URL:           "https://user:pass@example.org/path?token=secret#fragment",
+		Actor:         "human",
+		FromURL:       "https://user:pass@source.example/a%2Fb?token=secret#fragment",
+		ToURL:         "https://user:pass@target.example:8443/next?token=secret#fragment",
+		IsRedirect:    true,
 	}
 	decl := HookDecl{
 		Name:         "guard",
@@ -101,7 +102,7 @@ func TestBrowserHooks(t *testing.T) {
 				t.Fatalf("policy = %+v", p)
 			}
 			got, err := h.DispatchBrowserPreNavigate(t.Context(), payload)
-			if err != nil || got.URL != "https://example.org/path" || calls != 2 {
+			if err != nil || got.URL != "https://example.org" || calls != 2 {
 				t.Fatalf("navigation = %+v, calls = %d, error = %v", got, calls, err)
 			}
 		})
@@ -116,13 +117,12 @@ func TestBrowserHooks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			legacy, from, to := "https://example.org", "https://source.example", "https://target.example:8443"
+			from, to := "https://source.example", "https://target.example:8443"
 			if !tainted {
-				legacy += "/path"
 				from += "/a%2Fb"
 				to += "/next"
 			}
-			if got.URL != legacy || got.FromURL != from || got.ToURL != to ||
+			if got.URL != "https://example.org" || got.FromURL != from || got.ToURL != to ||
 				got.Actor != request.Actor || !got.IsRedirect {
 				t.Fatalf("navigation (tainted = %t) = %+v", tainted, got)
 			}
@@ -147,13 +147,13 @@ func TestBrowserHooks(t *testing.T) {
 			t.Fatalf("denied request calls = %d, error = %v", calls, err)
 		}
 	})
-	t.Run("Should publish only scrubbed observations at all four call sites", func(t *testing.T) {
+	t.Run("Should publish only scrubbed observations for page and tab events", func(t *testing.T) {
 		t.Parallel()
 		events := []HookEvent{
 			HookBrowserNavigated,
 			HookBrowserConsoleError,
 			HookBrowserControlTaken,
-			HookBrowserLoginRequested,
+			HookBrowserLoginRequested, HookBrowserTabOpened, HookBrowserTabClosed,
 		}
 		seen := make(chan map[string]any, len(events))
 		var decls []HookDecl
@@ -174,10 +174,17 @@ func TestBrowserHooks(t *testing.T) {
 		if err := h.Rebuild(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		for _, dispatch := range []func(context.Context, BrowserPayload) (BrowserPayload, error){
-			h.DispatchBrowserNavigated, h.DispatchBrowserConsoleError, h.DispatchBrowserControlTaken, h.DispatchBrowserLoginRequested,
+		for i, dispatch := range []func(context.Context, BrowserPayload) (BrowserPayload, error){
+			h.DispatchBrowserNavigated, h.DispatchBrowserConsoleError, h.DispatchBrowserControlTaken, h.DispatchBrowserLoginRequested, h.DispatchBrowserTabOpened, h.DispatchBrowserTabClosed,
 		} {
-			if _, err := dispatch(t.Context(), payload); err != nil {
+			request := payload
+			if events[i] == HookBrowserTabOpened || events[i] == HookBrowserTabClosed {
+				request.Origin = &BrowserTabOrigin{CreatorKind: "agent", CreatorID: "child", SessionID: "child"}
+			}
+			if events[i] == HookBrowserTabClosed {
+				request.Reason = "closed_by_user"
+			}
+			if _, err := dispatch(t.Context(), request); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -185,7 +192,20 @@ func TestBrowserHooks(t *testing.T) {
 		for _, event := range events {
 			select {
 			case got := <-seen:
-				if got["event"] != event.String() || got["url"] != "https://example.org" {
+				if got["home_session_id"] != "parent" || got["event"] != event.String() {
+					t.Fatalf("observation = %+v", got)
+				}
+				if event == HookBrowserTabOpened || event == HookBrowserTabClosed {
+					origin, ok := got["origin"].(map[string]any)
+					if !ok || origin["session_id"] != "child" {
+						t.Fatalf("tab origin = %+v", got)
+					}
+				}
+				if event == HookBrowserTabClosed {
+					if got["url"] != nil || got["reason"] != "closed_by_user" {
+						t.Fatalf("closed observation = %+v", got)
+					}
+				} else if got["url"] != "https://example.org" {
 					t.Fatalf("observation = %+v", got)
 				}
 			default:

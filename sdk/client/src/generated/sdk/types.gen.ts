@@ -8229,6 +8229,7 @@ export type PendingInteractionPayload = {
 };
 
 export type PendingLogin = {
+  agent: AgentRef;
   close_reason?:
     | "closed_by_user"
     | "closed_by_agent"
@@ -12033,6 +12034,8 @@ export type SettingsHookDeclarationPayload = {
     | "browser.console_error"
     | "browser.control_taken"
     | "browser.login_requested"
+    | "browser.tab_opened"
+    | "browser.tab_closed"
     | "agent.instance.proposal.picked"
     | "loop.execution.enqueued"
     | "loop.execution.pre_claim"
@@ -27667,6 +27670,8 @@ export type GetHookCatalogData = {
       | "browser.console_error"
       | "browser.control_taken"
       | "browser.login_requested"
+      | "browser.tab_opened"
+      | "browser.tab_closed"
       | "agent.instance.proposal.picked"
       | "loop.execution.enqueued"
       | "loop.execution.pre_claim"
@@ -45624,6 +45629,8 @@ export type GetHookRunsData = {
       | "browser.console_error"
       | "browser.control_taken"
       | "browser.login_requested"
+      | "browser.tab_opened"
+      | "browser.tab_closed"
       | "agent.instance.proposal.picked"
       | "loop.execution.enqueued"
       | "loop.execution.pre_claim"

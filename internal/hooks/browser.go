@@ -13,6 +13,8 @@ const (
 	HookBrowserConsoleError   HookEvent = "browser.console_error"
 	HookBrowserControlTaken   HookEvent = "browser.control_taken"
 	HookBrowserLoginRequested HookEvent = "browser.login_requested"
+	HookBrowserTabOpened      HookEvent = "browser.tab_opened"
+	HookBrowserTabClosed      HookEvent = "browser.tab_closed"
 )
 
 func browserHookEventDefinitions() []hookEventDefinition {
@@ -22,6 +24,8 @@ func browserHookEventDefinitions() []hookEventDefinition {
 		{event: HookBrowserConsoleError, family: HookEventFamilyBrowser},
 		{event: HookBrowserControlTaken, family: HookEventFamilyBrowser},
 		{event: HookBrowserLoginRequested, family: HookEventFamilyBrowser},
+		{event: HookBrowserTabOpened, family: HookEventFamilyBrowser},
+		{event: HookBrowserTabClosed, family: HookEventFamilyBrowser},
 	}
 }
 
@@ -43,20 +47,30 @@ func browserHookEventDescriptors() map[HookEvent]EventDescriptor {
 	return out
 }
 
+type BrowserTabOrigin struct {
+	CreatorKind string `json:"creator_kind"`
+	CreatorID   string `json:"creator_id,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
+	Background  bool   `json:"background"`
+}
+
 // BrowserPayload excludes cookies, request headers, console text, login reasons and DOM content.
 type BrowserPayload struct {
 	PayloadBase
-	WorkspaceID  string `json:"workspace_id"`
-	ProfileID    string `json:"profile_id"`
-	TabID        string `json:"tab_id"`
-	SessionID    string `json:"session_id,omitempty"`
-	URL          string `json:"url,omitempty"`
-	Actor        string `json:"actor,omitempty"`
-	FromURL      string `json:"from_url,omitempty"`
-	ToURL        string `json:"to_url,omitempty"`
-	IsRedirect   bool   `json:"is_redirect,omitempty"`
-	TopLevel     bool   `json:"top_level,omitempty"`
-	VaultTainted bool   `json:"vault_tainted,omitempty"`
+	HomeSessionID string            `json:"home_session_id"`
+	Origin        *BrowserTabOrigin `json:"origin,omitempty"`
+	Reason        string            `json:"reason,omitempty"`
+	WorkspaceID   string            `json:"workspace_id"`
+	ProfileID     string            `json:"profile_id"`
+	TabID         string            `json:"tab_id"`
+	SessionID     string            `json:"session_id,omitempty"`
+	URL           string            `json:"url,omitempty"`
+	Actor         string            `json:"actor,omitempty"`
+	FromURL       string            `json:"from_url,omitempty"`
+	ToURL         string            `json:"to_url,omitempty"`
+	IsRedirect    bool              `json:"is_redirect,omitempty"`
+	TopLevel      bool              `json:"top_level,omitempty"`
+	VaultTainted  bool              `json:"vault_tainted,omitempty"`
 }
 
 type BrowserObservationPatch struct{}
@@ -70,7 +84,7 @@ func matchBrowser(m HookMatcher, p BrowserPayload) bool {
 func (p BrowserPayload) scrub(event HookEvent) BrowserPayload {
 	p.Event = event
 	keepPath := event == HookBrowserPreNavigate && !p.VaultTainted
-	p.URL = scrubURL(p.URL, keepPath)
+	p.URL = scrubURL(p.URL, false)
 	p.FromURL = scrubURL(p.FromURL, keepPath)
 	p.ToURL = scrubURL(p.ToURL, keepPath)
 	return p
@@ -169,4 +183,13 @@ func (h *Hooks) DispatchBrowserControlTaken(ctx context.Context, p BrowserPayloa
 }
 func (h *Hooks) DispatchBrowserLoginRequested(ctx context.Context, p BrowserPayload) (BrowserPayload, error) {
 	return h.dispatchBrowserObservation(ctx, HookBrowserLoginRequested, p)
+}
+
+func (h *Hooks) DispatchBrowserTabOpened(ctx context.Context, p BrowserPayload) (BrowserPayload, error) {
+	return h.dispatchBrowserObservation(ctx, HookBrowserTabOpened, p)
+}
+
+func (h *Hooks) DispatchBrowserTabClosed(ctx context.Context, p BrowserPayload) (BrowserPayload, error) {
+	p.URL = ""
+	return h.dispatchBrowserObservation(ctx, HookBrowserTabClosed, p)
 }

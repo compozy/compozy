@@ -30036,6 +30036,9 @@
       },
       "PendingLogin": {
         "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentRef"
+          },
           "close_reason": {
             "enum": [
               "closed_by_user",
@@ -30090,6 +30093,7 @@
           }
         },
         "required": [
+          "agent",
           "deadline_at",
           "delivery_mode",
           "delivery_state",
@@ -44037,6 +44041,8 @@
               "browser.console_error",
               "browser.control_taken",
               "browser.login_requested",
+              "browser.tab_opened",
+              "browser.tab_closed",
               "agent.instance.proposal.picked",
               "loop.execution.enqueued",
               "loop.execution.pre_claim",
@@ -82848,6 +82854,8 @@
                 "browser.console_error",
                 "browser.control_taken",
                 "browser.login_requested",
+                "browser.tab_opened",
+                "browser.tab_closed",
                 "agent.instance.proposal.picked",
                 "loop.execution.enqueued",
                 "loop.execution.pre_claim",
@@ -118852,6 +118860,8 @@
                 "browser.console_error",
                 "browser.control_taken",
                 "browser.login_requested",
+                "browser.tab_opened",
+                "browser.tab_closed",
                 "agent.instance.proposal.picked",
                 "loop.execution.enqueued",
                 "loop.execution.pre_claim",

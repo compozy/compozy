@@ -75,6 +75,7 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		Journal:     journal,
 		PreNavigate: s.browserPreNavigate,
 		Observe:     s.browserObservation,
+		ObserveTab:  s.browserTabObservation,
 	}
 	options.Runtime.Cipher = newBrowserCookieCipher(d.homePaths.HomeDir)
 	s.configureRuntime(&options)

@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+type HeartbeatDeleteRequest struct {
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	AgentName      string `json:"agent_name"`
+	ExpectedDigest string `json:"expected_digest"`
+}
+
 type HeartbeatFrontmatterPayload struct {
 	Actions     []ActionDecl                           `json:"actions"`
 	CheckIns    CheckInsPolicy                         `json:"check_ins"`
@@ -213,5 +219,3 @@ type HeartbeatWakeResponse struct {
 }
 
 type HeartbeatWakeResult string
-
-type HeartbeatWakeSource string

@@ -89,6 +89,8 @@ func TestSyncEligibleClassification(t *testing.T) {
 			HookBrowserConsoleError:             {},
 			HookBrowserControlTaken:             {},
 			HookBrowserLoginRequested:           {},
+			HookBrowserTabOpened:                {},
+			HookBrowserTabClosed:                {},
 			HookTerminalOpened:                  {},
 			HookTerminalClosed:                  {},
 			HookTerminalCommandStarted:          {},
