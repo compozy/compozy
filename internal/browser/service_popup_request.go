@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -158,4 +159,57 @@ func (t *liveTab) popupRequestPaused(p *popupPage, e CDPEvent) bool {
 		t.resolvePopup(p, tab.TabID)
 	})
 	return true
+}
+
+func (t *liveTab) retirePopupAt(reason CloseReason, address string) {
+	m := t.manager
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.tabs[t.id] != t || !t.ready {
+		return
+	}
+	var opener *liveTab
+	var open windowOpen
+	if reason == CloseBlocked {
+		opener, open = t.blockedPopupLocked(address)
+	}
+	m.cleanup.Go(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), popupTimeout)
+		defer cancel()
+		err := m.closeTab(ctx, t, reason)
+		// Only the request that closed this page can notify its opener.
+		if errors.Is(err, missingTab()) {
+			return
+		}
+		if opener != nil {
+			opener.popupNotice(open, "")
+		}
+		if err != nil {
+			slog.WarnContext(ctx, "Cannot close the popup.", fieldTabID, t.id)
+		}
+	})
+}
+
+// Manager.mu protects the page lookup. The opener checks its own privacy and
+// document again when the notice arrives, even if the close took a long time.
+func (t *liveTab) blockedPopupLocked(address string) (*liveTab, windowOpen) {
+	t.mu.Lock()
+	opener := t.manager.tabs[t.info.OpenerTabID]
+	hidden := t.info.VaultTainted || t.loginPinned() || !t.safePageAddress(address)
+	t.mu.Unlock()
+	if hidden || opener == nil || !opener.ready || !opener.same(t.owner) || opener.profile != t.profile {
+		return nil, windowOpen{}
+	}
+	open := windowOpen{address: address}
+	if p, ok := t.driver.(*popupPage); ok {
+		if p.opener != opener || p.window.reported {
+			return nil, windowOpen{}
+		}
+		open.document = p.window.document
+	} else {
+		opener.mu.Lock()
+		open.document = opener.media.document
+		opener.mu.Unlock()
+	}
+	return opener, open
 }

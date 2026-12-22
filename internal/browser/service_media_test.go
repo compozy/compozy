@@ -445,6 +445,55 @@ func TestBrowserMediaEvents(t *testing.T) {
 		tab.values.Register("personal")
 		replay()
 	})
+	t.Run("Should notify the opener once when the guard closes a private popup", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		journal := &serviceJournal{}
+		m.cfg.Journal = journal
+		m.cfg.Guard.Origins = []string{"https://example.com"}
+		view, err := m.Open(ctx, operator, OpenRequest{Ephemeral: true})
+		requireOK(t, err)
+		opener, err := m.lookup(ctx, operator, view.TabID)
+		requireOK(t, err)
+		binding := AttachBinding{operator.ProfileID, operator.WorkspaceID, view.TabID, AttachRead}
+		ticket, err := m.MintAttachTicket(ctx, operator, binding)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		stream, err := m.Attach(ctx, operator, view.TabID, ticket.Token, window)
+		requireOK(t, err)
+
+		block := func(address string) {
+			t.Helper()
+			tab, err := m.openFromOpener(ctx, operator, opener, OpenRequest{URL: blankURL})
+			requireOK(t, err)
+			child, err := m.lookup(ctx, operator, tab.TabID)
+			requireOK(t, err)
+			event := pageEvent{ResourceType: resourceDocument, RequestID: "popup"}
+			event.Request.URL = address
+			requireOK(t, child.continueRequest(ctx, &m.cfg, "", event))
+			event.RequestID = "repeated"
+			requireOK(t, child.continueRequest(ctx, &m.cfg, "", event))
+			m.cleanup.Wait()
+			_, err = m.Get(ctx, operator, tab.TabID)
+			if failure, ok := errors.AsType[*Error](err); !ok || failure.Reason != CloseBlocked {
+				t.Fatalf("Expected a blocked popup, got %v", err)
+			}
+		}
+		const address = "https://example.com/checkout"
+		block(address)
+		requireBlockedPopups(t, window, view.TabID, address)
+		block(address + "?token=hidden")
+		requireBlockedPopups(t, window, view.TabID)
+		requireOK(t, opener.replayMedia(stream.viewer))
+		requireBlockedPopups(t, window, view.TabID, address)
+		_, err = m.openFromOpener(ctx, operator, opener, OpenRequest{URL: address})
+		requireCode(t, err, ErrorCodeNavigationBlocked)
+		requireOK(t, stream.Close(ctx))
+		if len(journal.operations) != 0 {
+			t.Fatal("A private popup wrote a journal entry.")
+		}
+	})
 	t.Run("Should retain a POST target and open an independent link from that popup", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
