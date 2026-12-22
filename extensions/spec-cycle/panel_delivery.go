@@ -359,7 +359,7 @@ func (m *panelModel) mergedCard() contracts.PanelBlock {
 	if len(m.delivery.checks) > 0 {
 		body = m.locale.format(
 			"spec_cycle_checks_summary",
-			map[string]any{"summary": m.locale.checkSummary(m.delivery.checks, "spec_cycle_passed_status")},
+			map[string]any{summaryKey: m.locale.checkSummary(m.delivery.checks, "spec_cycle_passed_status")},
 		)
 	}
 	return panel.Section(contracts.PanelBlock{
