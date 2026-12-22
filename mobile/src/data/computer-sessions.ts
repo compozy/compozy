@@ -64,7 +64,8 @@ export interface SessionCacheStore {
 }
 
 const LIST_PAGE_LIMIT = 50;
-const TRANSCRIPT_PAGE_LIMIT = 80;
+/** Small, because the output of one tool call can hold megabytes of images. */
+const TRANSCRIPT_PAGE_LIMIT = 20;
 const TRANSCRIPT_SNAPSHOT_EVENT = "transcript_snapshot";
 const TRANSCRIPT_DELTA_EVENT = "transcript_delta";
 /** Catalog events that change a list row. Notices of other features do not. */
@@ -242,7 +243,7 @@ export function createComputerSessionsApi(
           ...(cursor ? { cursor } : {}),
         })
       );
-      const { sessions, ancestors = [], page, label_catalog_revision: labelRevision } = response;
+      const { sessions, ancestors = [], page } = response;
       const names = await namesFor(computerId, [...sessions, ...ancestors]);
       const summaries = (rows: readonly SessionPayload[]) =>
         rows.map(row => {
@@ -253,7 +254,6 @@ export function createComputerSessionsApi(
         sessions: summaries(sessions),
         ancestors: summaries(ancestors),
         nextCursor: page.has_more ? (page.next_cursor ?? null) : null,
-        ...(labelRevision ? { labelRevision } : {}),
         // A removed project has an empty name.
         projects: [...names].flatMap(([id, name]) => (name ? [{ id, name }] : [])),
       };

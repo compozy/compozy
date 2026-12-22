@@ -186,14 +186,25 @@ describe("SessionsListStore", () => {
     stop();
   });
 
+  it("Should read the label groups with each read of the list", async () => {
+    const { store, stop, computer } = setup();
+    const groups = () => {
+      const { list } = store.getSnapshot();
+      return list.status === "ready" ? list.computers[0]!.labelCatalog?.groups : undefined;
+    };
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(groups()).toEqual(fixtureLabelCatalog.groups);
+
+    computer.catalog = { ...fixtureLabelCatalog, revision: "labels-2", groups: [] };
+    await store.refresh();
+    await advance(0);
+    expect(groups()).toEqual([]);
+    stop();
+  });
+
   it("Should keep the newest label catalog when an older read answers last", async () => {
-    const { store, stop, computer, list, labelCatalog } = setup();
-    const revisions = ["labels-1", "labels-2"];
-    list.mockImplementation(async () => ({
-      sessions: fixtureStudioSessions,
-      nextCursor: null,
-      labelRevision: revisions.shift() ?? "labels-2",
-    }));
+    const { store, stop, computer, labelCatalog } = setup();
     let answerFirst: () => void = () => undefined;
     labelCatalog.mockImplementationOnce(
       () =>

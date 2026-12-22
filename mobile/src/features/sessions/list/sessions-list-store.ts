@@ -340,7 +340,6 @@ export class SessionsListStore {
       for (const session of page.ancestors ?? []) ancestors.set(session.id, session);
     };
     let cursor: string | null = null;
-    let labelRevision: string | undefined;
     let moreActive = false;
     try {
       // The label that sorts the pages has another ID on each computer. A failed read can mean that
@@ -371,7 +370,6 @@ export class SessionsListStore {
         last = [active, pinned];
       }
       for (const page of [...first, ...pages, ...last]) keep(page);
-      labelRevision = pages.at(-1)?.labelRevision;
       entry.projects = pages.at(-1)?.projects ?? entry.projects;
     } catch (error) {
       if (this.entries.get(entry.id) !== entry || isSuspended(error)) return;
@@ -393,12 +391,10 @@ export class SessionsListStore {
     entry.settled = true;
     this.publish();
     this.saveCache();
-    if (labelRevision && labelRevision !== entry.labelCatalog?.revision) {
-      void this.refreshLabels(entry);
-    }
+    void this.refreshLabels(entry);
   }
 
-  /** The labels of the computer changed. The rows do not wait for them. */
+  /** The list does not tell when the label catalog changes. The rows do not wait for this read. */
   private async refreshLabels(entry: ComputerEntry): Promise<void> {
     const before = listOrderOn(entry.labelCatalog, this.order);
     await this.readLabels(entry);

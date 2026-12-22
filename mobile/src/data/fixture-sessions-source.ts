@@ -7,7 +7,6 @@ import {
   type LiveSession,
   type QueuedSend,
 } from "./fixture-session-actions";
-import { fixtureLabelCatalog } from "./fixture-session-details";
 import {
   fixtureCommands,
   fixtureHomeSessions,
@@ -247,7 +246,7 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
         .filter(row => !waiting || row.pending_interactions.length > 0)
         .filter(row => !pinned || row.pinned_at);
       // One page holds every fixture session, so the list sorts and filters it on the phone.
-      return { sessions: rows, nextCursor: null, labelRevision: fixtureLabelCatalog.revision };
+      return { sessions: rows, nextCursor: null };
     },
     watchList(_computerId, handlers) {
       watchers.add(handlers);

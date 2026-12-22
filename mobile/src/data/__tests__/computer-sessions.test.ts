@@ -83,7 +83,7 @@ describe("createComputerSessionsApi", () => {
   it("Should send the order and each facet as the computer reads them", async () => {
     const { api, sent } = setup({
       "GET /api/sessions": {
-        body: { sessions: [], page: { has_more: false }, label_catalog_revision: "labels-2" },
+        body: { sessions: [], page: { has_more: false } },
       },
     });
     const query = async (options: Parameters<typeof api.list>[1]) => {
@@ -115,7 +115,6 @@ describe("createComputerSessionsApi", () => {
     expect(byLabel.get("sort")).toBe("label");
     expect(byLabel.get("label_sort_group")).toBe("grp_priority");
     expect(byLabel.get("subagents")).toBe("exclude");
-    await expect(api.list(REF.computerId)).resolves.toMatchObject({ labelRevision: "labels-2" });
   });
 
   it("Should send only the runtime fields that a phone can set", async () => {

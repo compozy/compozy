@@ -38,8 +38,6 @@ export interface SessionListPage {
   /** Parents of the listed sessions that are not on this page. They give the rows their thread. */
   ancestors?: SessionSummary[];
   nextCursor: string | null;
-  /** Revision of the label catalog. A change means that `labelCatalog` has another answer. */
-  labelRevision?: string;
   /** The projects of the computer, in the order of its project list. */
   projects?: SessionProjectOption[];
 }
