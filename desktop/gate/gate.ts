@@ -405,7 +405,8 @@ try {
     () => existsSync(join(home, "app.sock")) || existsSync(join(home, "app.json")),
     90_000
   );
-  await sleep(12_000);
+  await until("desktop relay", async () => (await run(["lsappinfo", "info", "-only", "name", String(app!.pid)])).stdout && (await osa(`tell application "System Events" to count windows of (first process whose unix id is ${app!.pid})`)) !== "0", 60_000);
+  await sleep(3_000);
   report.launch = { ms: Date.now() - launched, front: await front() };
   await shot("launched");
   await cli(["app", "open", `/session/${operator}?workspace=${workspace}`]);

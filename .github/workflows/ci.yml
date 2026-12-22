@@ -8,7 +8,8 @@ on:
         description: Run ID whose build artifact to reuse
         default: ""
       rows:
-        default: "G1,G2,G3,G4,G5,G6"
+        description: JSON list of row groups, one runner for each
+        default: '["G1,G3,G5,G4", "G2,G6"]'
 
 env:
   CGO_ENABLED: 0
@@ -54,7 +55,7 @@ jobs:
           retention-days: 3
 
   measure:
-    name: Gate ${{ matrix.variant }}
+    name: Gate ${{ matrix.variant }} (${{ matrix.rows }})
     needs: build
     if: always() && (needs.build.result == 'success' || inputs.build_run != '')
     runs-on: macos-15
@@ -63,6 +64,7 @@ jobs:
       fail-fast: false
       matrix:
         variant: [new, new-unthrottled, released]
+        rows: ${{ fromJSON(inputs.rows) }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -88,7 +90,7 @@ jobs:
       - name: Measure
         env:
           GATE_VARIANT: ${{ matrix.variant }}
-          GATE_ROWS: ${{ inputs.rows }}
+          GATE_ROWS: ${{ matrix.rows }}
         run: |
           [ "$GATE_VARIANT" = new-unthrottled ] && export COMPOZY_GATE_UNTHROTTLED=1
           export GATE_APP="$PWD/.tmp/app/CompozyOS.app/Contents/MacOS/CompozyOS"
@@ -98,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: gate-${{ matrix.variant }}
+          name: gate-${{ matrix.variant }}-${{ strategy.job-index }}
           path: .tmp/out
           include-hidden-files: true
           retention-days: 7
