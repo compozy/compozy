@@ -4035,6 +4035,41 @@ func assertCloneTrees(t *testing.T, f *realGitFixture, left, right string) {
 
 func TestCloneCheckoutIntegration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should omit hook overrides for a symlinked workspace root", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		root := f.workspace.Root
+		alias := filepath.Join(t.TempDir(), "repository")
+		if err := os.Symlink(root, alias); err != nil {
+			t.Fatal(err)
+		}
+		hookLog := filepath.Join(t.TempDir(), "hook-log")
+		writeCloneFixture(t, root, ".git/hooks/post-checkout",
+			"#!/bin/sh\nprintf '%s\\n' \"$PWD\" >> '"+hookLog+"'\n", 0o755)
+		hookCalls := 0
+		runner := &cloneCommandRunner{RealGitRunner: f.runner}
+		runner.before = func(_ context.Context, _ string, args []string) error {
+			if !strings.Contains(strings.Join(args, " "), "hook run --ignore-missing post-checkout") {
+				return nil
+			}
+			hookCalls++
+			for _, arg := range args {
+				if strings.HasPrefix(arg, "core.hooksPath=") {
+					t.Errorf("unexpected hook override: %s", arg)
+				}
+			}
+			return nil
+		}
+		f.workspace.Root = alias
+		f.service = f.newService(runner)
+		f.service.cloneFile = copyCloneFixture
+		cloned := createCloneFixture(t, f, "AliasHooks", alias)
+		if hookCalls != 1 {
+			t.Fatalf("hook calls = %d, want 1", hookCalls)
+		}
+		assertFileContent(t, hookLog, cloned.Path+"\n")
+	})
+
 	t.Run("Should use the absolute hook path configured only for the root branch", func(t *testing.T) {
 		t.Parallel()
 		f, _ := newCloneIntegrationFixture(t)

@@ -340,7 +340,7 @@ func runCloneHook(workspace Workspace, item Worktree, run cloneCheckoutCommand) 
 		return err
 	}
 	args := []string{}
-	if rootHooks != childHooks {
+	if !sameCloneHooks(rootHooks, childHooks) {
 		args = append(args, "-c", "core.hooksPath="+rootHooks)
 	}
 	head, err := run(item.Path, cloneRevParseCommand, removalHeadRef)
@@ -353,6 +353,21 @@ func runCloneHook(workspace Workspace, item Worktree, run cloneCheckoutCommand) 
 	)
 	_, err = run(item.Path, args...)
 	return err
+}
+
+func sameCloneHooks(root, child string) bool {
+	if root == child {
+		return true
+	}
+	rootInfo, err := os.Stat(root)
+	if err != nil {
+		return false
+	}
+	childInfo, err := os.Stat(child)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(rootInfo, childInfo)
 }
 
 func resolveCloneHooks(dir string, run cloneCheckoutCommand) (string, error) {

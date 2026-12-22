@@ -98,7 +98,8 @@ func TestCloneIndex(t *testing.T) {
 			t.Fatalf("entries=%v error=%v", entries, err)
 		}
 		if !entries[0].regular || entries[1].regular || entries[2].regular ||
-			entries[1].path != "link" || entries[2].path != "module" {
+			entries[1].path != "link" || entries[2].path != "module" ||
+			entries[0].gitlink || entries[1].gitlink || !entries[2].gitlink {
 			t.Fatalf("entries=%v", entries)
 		}
 	})

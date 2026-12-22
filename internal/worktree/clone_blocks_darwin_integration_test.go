@@ -61,6 +61,7 @@ func TestCloneCheckoutSharesBlocks(t *testing.T) {
 	t.Run("Should match Git for case colliding index paths", testCloneCaseCollision)
 	t.Run("Should leave append only files to Git", testCloneAppendFlag)
 	t.Run("Should preserve Git parent directory spelling", testCloneParentSpelling)
+	t.Run("Should preserve Git gitlink directory spelling", testCloneGitlinkSpelling)
 
 }
 
@@ -302,11 +303,41 @@ func testCloneParentSpelling(t *testing.T) {
 		return err
 	}
 	cloned := createCloneFixture(t, f, "ParentCloned", root)
-	want, err := os.ReadDir(plain.Path)
+	assertCloneDirectoryNames(t, plain.Path, cloned.Path)
+	for _, path := range []string{"A/one", "a/two"} {
+		assertFileContent(t, filepath.Join(cloned.Path, path), "content\n")
+	}
+}
+
+func testCloneGitlinkSpelling(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	f, _ := newCloneIntegrationFixture(t)
+	root := f.workspace.Root
+	requireCaseInsensitiveVolume(t, root)
+	f.git(root, "config", "core.ignorecase", "false")
+	commit := f.git(root, "rev-parse", "HEAD")
+	blobs := t.TempDir()
+	writeCloneFixture(t, blobs, "child", "gitlink child\n", 0o644)
+	blob := f.git(root, "hash-object", "-w", filepath.Join(blobs, "child"))
+	f.git(root, "update-index", "--add", "--cacheinfo", "160000,"+commit+",A")
+	f.git(root, "update-index", "--add", "--cacheinfo", "100644,"+blob+",a/child")
+	f.git(root, "commit", "-m", "gitlink spelling")
+	writeCloneFixture(t, root, "a/child", "gitlink child\n", 0o644)
+	plain := createCloneFixture(t, f, "GitlinkPlain", "")
+	f.service.cloneFile = cloneFile
+	cloned := createCloneFixture(t, f, "GitlinkCloned", root)
+	assertCloneDirectoryNames(t, plain.Path, cloned.Path)
+	assertFileContent(t, filepath.Join(cloned.Path, "a/child"), "gitlink child\n")
+}
+
+func assertCloneDirectoryNames(t *testing.T, plain, cloned string) {
+	t.Helper()
+	want, err := os.ReadDir(plain)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadDir(cloned.Path)
+	got, err := os.ReadDir(cloned)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,8 +348,5 @@ func testCloneParentSpelling(t *testing.T) {
 		if got[i].Name() != want[i].Name() {
 			t.Fatalf("name = %q, want %q", got[i].Name(), want[i].Name())
 		}
-	}
-	for _, path := range []string{"A/one", "a/two"} {
-		assertFileContent(t, filepath.Join(cloned.Path, path), "content\n")
 	}
 }
