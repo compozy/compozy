@@ -17,7 +17,72 @@ import (
 	"testing"
 )
 
+type browserLinkTestRepository struct {
+	*MemoryRepository
+	lookup BrowserHomeLookup
+}
+
+func (r browserLinkTestRepository) BrowserLinkLookup(context.Context) BrowserHomeLookup {
+	return r.lookup
+}
+
 func TestCommandTransaction(t *testing.T) {
+	t.Run("Should isolate page links by owner and prevent an agent from taking focus", func(t *testing.T) {
+		t.Parallel()
+		const ws = GlobalDesktopWorkspaceID
+		repo := browserLinkTestRepository{
+			MemoryRepository: NewMemoryRepository(),
+			lookup: browserLookupFunc(func(owner, computer, page, session string) (BrowserHome, bool) {
+				if owner != "workspace-a" || computer != "" || page != "brw_link" {
+					t.Fatalf("unexpected lookup for %s %s %s", owner, computer, page)
+				}
+				return BrowserHome{SessionID: "team", Restorable: true}, true
+			}),
+		}
+		manager, err := NewService(repo, NewMemoryWorkspaceResolver(ws, "workspace-a"), nil, DefaultConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		client := registerTestClient(t, manager, ws, "operator")
+		openTestWindow(t, manager, ws, &client.ClientID, "work", "desktop-default")
+		link := testRoute("/browser/brw_link")
+		link.Search["workspace"] = encodeFixture(t, "workspace-a")
+		open := OpenWindowCommand{Window: WindowSpec{
+			ID: "linked", App: BrowserAppID, InstanceKey: new("workspace-a"), Route: link,
+		}}
+		request := CommandRequest{WorkspaceID: ws, ClientID: &client.ClientID, ExpectedRevision: 1, Payload: open}
+		for _, kind := range []string{"agent", "subagent"} {
+			request.Actor.Kind = kind
+			if _, err := manager.Execute(t.Context(), request); !errors.Is(err, ErrInvalidCommand) {
+				t.Fatalf("%s activated an operator link: %v", kind, err)
+			}
+		}
+		open.Activate = new(false)
+		request.Actor.Kind, request.Payload = "web", open
+		background, err := manager.Execute(t.Context(), request)
+		if err != nil || !background.Applied || background.Client == nil ||
+			valueOrZero(background.Client.FocusedWindowID) != "work" {
+			t.Fatalf("background open = %+v, error = %v", background, err)
+		}
+		linked := background.Snapshot.Windows["linked"]
+		if valueOrZero(linked.InstanceKey) != "workspace-a:session:team" ||
+			string(linked.Route.Search["workspace"]) != `"workspace-a"` ||
+			string(linked.Route.Search["session"]) != `"team"` {
+			t.Fatalf("link lost its owner: %+v", linked)
+		}
+		request.ExpectedRevision = background.Snapshot.Revision
+		again, err := manager.Execute(t.Context(), request)
+		if err != nil || again.Applied || again.Client == nil || valueOrZero(again.Client.FocusedWindowID) != "work" ||
+			len(repo.Commits(ws)) != 2 {
+			t.Fatalf("repeated reveal = %+v, error = %v", again, err)
+		}
+	})
+
 	// Invariant: retired public app inputs execute as canonical apps; service transaction suite owns command admission.
 	t.Run("Should reject unregistered apps before execute or preview mutates state", func(t *testing.T) {
 		t.Parallel()
