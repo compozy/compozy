@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // stripGap is the column gap of a strip in pixels. page.css uses the same value.
@@ -31,13 +32,63 @@ type arrowView struct {
 	Left bool
 }
 
+// glyphChars and glyphWidths give the advance of each character of Figtree in hundredths of an em.
+// The bold, regular and semibold advances differ by less than 3%, so one table serves all three.
+// Other letters, such as accented ones, count as 0.6 em.
+const glyphChars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+var glyphWidths = [...]uint8{
+	65, 42, 58, 56, 63, 58, 58, 55, 61, 58, 71, 61, 73, 70, 59, 55, 74, 75, 29, 55, 66, 54, 86, 77, 79, 60,
+	79, 64, 61, 58, 70, 72, 98, 67, 64, 63, 53, 60, 55, 59, 55, 39, 60, 57, 26, 29, 53, 24, 87, 57, 58, 60,
+	59, 38, 47, 40, 57, 55, 83, 53, 57, 48,
+}
+
+// maxWordEm limits the counted word. A longer token, such as a path, may wrap.
+const maxWordEm = 8.0
+
+// stripFit returns the narrowest strip, in pixels, that shows the cards side by side without a
+// broken word, and the longest label word in em. Below that width, page.css stacks the cards. The
+// label shrinks from 24px to 18px before the strip stacks.
+func stripFit(items []StripItem) (int, float64) {
+	var title, text, caption float64
+	for _, item := range items {
+		title = max(title, longestWord(item.Label, -0.01)) // The label has -0.01em letter spacing.
+		text = max(text, longestWord(item.Text, 0))
+		caption = max(caption, longestWord(item.Caption, 0))
+	}
+	content := max(title*18, text*15.5, caption*14)
+	card := content + 2*18 + 3 + 4 // Padding, border and a small margin.
+	n := float64(len(items))
+	return int(math.Ceil(n*card + (n-1)*stripGap)), max(title, 1)
+}
+
+// longestWord returns the width in em of the longest run of letters and digits in s. spacing is
+// the letter spacing in em.
+func longestWord(s string, spacing float64) float64 {
+	longest, run := 0.0, 0.0
+	for _, r := range s {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			run = 0
+			continue
+		}
+		width := 0.6
+		if i := strings.IndexRune(glyphChars, r); i >= 0 {
+			width = float64(glyphWidths[i]) / 100
+		}
+		run += width + spacing
+		longest = max(longest, run)
+	}
+	return min(longest, maxWordEm)
+}
+
 func newStrip(strip *Strip) *stripView {
 	n := len(strip.Items)
 	if n == 0 {
 		return nil
 	}
-	//nolint:gosec // Built from a number only.
-	v := &stripView{Columns: template.CSS(fmt.Sprintf("--n:%d", n))}
+	fit, title := stripFit(strip.Items)
+	//nolint:gosec // Built from numbers only.
+	v := &stripView{Columns: template.CSS(fmt.Sprintf("--n:%d;--fit:%dpx;--tw:%s", n, fit, cssNumber(title)))}
 	cut := 0
 	if strip.Marker != nil && strip.Marker.After >= 1 && strip.Marker.After < n {
 		cut = strip.Marker.After

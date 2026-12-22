@@ -40,9 +40,6 @@
   .road > li {
     grid-template-columns: 44px minmax(0, 1fr) 240px;
   }
-  .strip li > b {
-    font-size: 20px;
-  }
 }
 @media (max-width: 700px) {
   body {
@@ -80,52 +77,11 @@
   }
   .strip {
     padding: 20px 16px;
+    /* A narrow screen always stacks the cards. */
+    font-size: 200px;
   }
-  .strip ol {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-  }
-  .strip li.mark::after {
-    top: auto;
-    left: -8px;
-    right: -8px;
-    bottom: -14px;
-    width: auto;
-    height: 4px;
-  }
-  .strip .sw.arrowed {
-    margin-top: 0;
-  }
-  .strip ol.seq > li:not(:last-child)::after {
-    top: auto;
-    right: auto;
-    left: 50%;
-    bottom: -18px;
-    transform: translateX(-50%) rotate(135deg);
-  }
-  .arc {
-    position: static;
-    height: auto;
-    border: 0;
-    margin: 0 0 16px;
-    width: auto !important;
-  }
-  .arc::after {
-    display: none;
-  }
-  .arc > span {
-    position: static;
-    transform: none;
-    width: auto;
-    max-width: none;
-    justify-content: flex-start;
-    background: var(--keep-bg);
-    border-radius: 10px;
-    padding: 8px 12px;
-    text-align: left;
-  }
-  .arc > span > .i {
-    display: block;
+  .strip li > b {
+    font-size: 20px;
   }
   .lane {
     grid-template-columns: minmax(0, 1fr);
@@ -236,6 +192,55 @@
   }
   .tp {
     padding: 16px;
+  }
+}
+/* The cards stack when the strip is narrower than --fit (50em, see .strip). */
+@container strip (max-width: 50em) {
+  .strip ol {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .strip li.mark::after {
+    top: auto;
+    left: -8px;
+    right: -8px;
+    bottom: -14px;
+    width: auto;
+    height: 4px;
+  }
+  .strip .sw.arrowed {
+    margin-top: 0;
+  }
+  .strip ol.seq > li:not(:last-child)::after {
+    top: auto;
+    right: auto;
+    left: 50%;
+    bottom: -18px;
+    transform: translateX(-50%) rotate(135deg);
+  }
+  .arc {
+    position: static;
+    height: auto;
+    border: 0;
+    margin: 0 0 16px;
+    width: auto !important;
+  }
+  .arc::after {
+    display: none;
+  }
+  .arc > span {
+    position: static;
+    transform: none;
+    width: auto;
+    max-width: none;
+    justify-content: flex-start;
+    background: var(--keep-bg);
+    border-radius: 10px;
+    padding: 8px 12px;
+    text-align: left;
+  }
+  .arc > span > .i {
+    display: block;
   }
 }
 @media (prefers-reduced-motion: reduce) {
