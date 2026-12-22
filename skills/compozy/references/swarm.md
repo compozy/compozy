@@ -8,7 +8,7 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
   A member starts to read the feed after its brief. Its first prompt states the path, branch, and base commit of an `own` working copy.
   An assignment label over 120 characters is shortened with a warning. If `add` returns `add_timeout`, `daemon_starting`, or `daemon_draining`,
   check status. If the member is not live, call `add` again with the same request ID.
-- `ext__swarm__status` reads the roster, usage, and limits. Each member reports `last_turn_at`, `last_message_seq`, `provider_error`, `unread`, `unread_mentions`, and the state of its outstanding `wake`. Pass `compact: true` to omit the objective text and retired or failed members. Check `usage.complete` and `usage.missing_members` before treating the token total as complete. Supply `swarm_id` if your session is outside the swarm. An operator can also select a participant with `compozy tool invoke ... --session <id>`.
+- `ext__swarm__status` reads the roster, usage, and limits. Each member reports `last_turn_at`, `last_message_seq`, `provider_error`, `unread`, `unread_mentions`, and the state of its outstanding `wake`. Pass `compact: true` to omit the objective text and the members in state `retired` or `add_failed`. A live member with `failed` activity stays. Empty fields are absent. Check `usage.complete` and `usage.missing_members` before treating the token total as complete. Supply `swarm_id` if your session is outside the swarm. An operator can also select a participant with `compozy tool invoke ... --session <id>`.
 - `ext__swarm__list` returns open, paused, then finished swarms in the current workspace and profile. Each group lists the newest first. It returns 50 by default. Pass `cursor: next_cursor` with the same filters to continue.
 - Check `wakes.failed` for admitted wakes whose turns failed. Check the member's `rate_limit` for a provider delay before you retry.
 - `ext__swarm__panel_read` returns the experimental panel tree for a lead or member `session_id`.
@@ -26,7 +26,7 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
   Pass `view: "focus"` to receive full text only for messages that mention, name, or are cited to the participant, or come from the operator.
   Other messages are cut to 500 bytes with `excerpt: true`. Read one in full with `seq`.
 - `ext__swarm__done` records a finished assignment, attempts to alert the lead, and returns `next` guidance to end the turn. Land the member's work before retiring its working copy. From the CLI, `done` with `--session <member-session-id>` records the report as that member. A CLI `post` records the operator as the author.
-- `post` and `done` return `unread_mentions` when messages that address the caller are unread. Read them before you end the turn.
+- `post` and `done` return `unread_mentions` when messages that address the caller are unread. The list has the 16 oldest numbers. Read them before you end the turn.
 
 For both `post` and `done`, `seq` identifies the saved feed entry. Check `not_woken`
 for notification issues. A `pending` or `uncertain` wake can still arrive. A
@@ -73,7 +73,7 @@ Pass `captures: [{ path, caption, series }]` to `ext__swarm__post` or
 `ext__swarm__done`. Use a file in your working copy or the workspace. Swarm
 keeps a copy and a thumbnail with the message, so removing the working copy
 does not remove the capture. Use the same series name for successive captures
-of the same screen. `series` is optional and defaults to the caption.
+of the same screen. `series` is optional and defaults to the first 64 bytes of the caption.
 
 Use up to eight captures, 500 bytes per caption and 64 bytes per series name.
 This release preserves larger legacy values and returns a warning. These

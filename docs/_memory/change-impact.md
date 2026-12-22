@@ -19,8 +19,9 @@ The `hosted-mcp-split` spec owns this entry. S1 covers catalog mode for Codex an
 ## Swarm coordination reliability (PR #2429) — 2026-12-21
 
 - **User state (SD-013, L-040).** No SQLite migration and no new configuration key. The Swarm schema version does not change.
-  A pending wake from an older version keeps its idempotency key and attempt count.
-- **Public surfaces.** Prompt admission refusals over the extension Host API keep the `unavailable` code and add the data codes
+  A prompt that v0.8.14 reserved keeps its key. If the host refuses the new text, Swarm repeats the old text. Remove this in v0.9.0.
+  A wake that the daemon refused without a receipt goes out as a Swarm notice and starts a new hop chain, as a lost-wake notice does.
+- **Public surfaces.** Prompt admission refusals over the extension Host API keep the `-32603` envelope and add the data codes
   `daemon_starting` and `daemon_draining`. HTTP, UDS and OpenAPI do not change.
 - **Tools, CLI and extensions.** Changes to `ext__swarm__*` inputs are additive: `view` on read, `compact` on status, nullable `runtime` on add,
   optional `series` on a capture, and an accepted `request_id` on retire. Read by a participant accepts the ID of another swarm.

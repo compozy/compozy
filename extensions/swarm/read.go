@@ -211,7 +211,22 @@ func loadReadPage(
 // concerns also matches a plain name, because authors discuss a member's work without a mention.
 func (m *feedMessage) concerns(name string) bool {
 	return m.Author.Kind == roleOperator || slices.Contains(m.Mentions, name) ||
-		m.Author.Name != name && strings.Contains(m.Text, name)
+		m.Author.Name != name && namesMember(m.Text, name)
+}
+
+func namesMember(text, name string) bool {
+	for start := 0; ; {
+		found := strings.Index(text[start:], name)
+		if found < 0 {
+			return false
+		}
+		begin := start + found
+		end := begin + len(name)
+		if referenceBoundary(text, begin, end) && !strings.HasSuffix(text[:begin], "-") {
+			return true
+		}
+		start = end
+	}
 }
 
 // citedForMember lists the messages that unread messages to the member cite.
@@ -219,13 +234,15 @@ func citedForMember(ctx context.Context, q feedQuery, a actor, after int) ([]int
 	var encoded string
 	err := q.QueryRowContext(ctx, `SELECT json_group_array(DISTINCT c.value)
 		FROM messages f, json_each(f.cites_json) c WHERE f.swarm_id = ? AND f.seq > ? AND f.author_name <> ?
+			AND f.cites_json <> '[]' AND f.mentions_json <> '[]'
 			AND EXISTS (SELECT 1 FROM json_each(f.mentions_json) WHERE value = ?)`,
 		a.swarmID, after, a.name, a.name).Scan(&encoded)
 	if err != nil {
 		return nil, fmt.Errorf("swarm %s: list messages cited for %s: %w", a.swarmID, a.name, err)
 	}
 	var cited []int
-	return cited, jsonv2.Unmarshal([]byte(encoded), &cited)
+	err = jsonv2.Unmarshal([]byte(encoded), &cited)
+	return cited, err
 }
 
 func collectReadPage(rows *sql.Rows, result *readResult, project func(*feedMessage)) error {

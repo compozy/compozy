@@ -46,7 +46,7 @@ func reserveWake(
 	}
 	// The operator writes the feed post. Swarm writes the pointer delivered to the session.
 	origin := invocationWakeOrigin
-	if source.role == roleOperator {
+	if source.role == roleOperator || source.selectedByOperator {
 		origin = extensionWakeOrigin
 	}
 	var id int64
@@ -143,6 +143,19 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 		return applyWakeSettlement(ctx, tx, w, result)
 	})
 	return updated, err
+}
+
+// recordWakeTurn marks that a queued wake started its turn. The host keeps the queue
+// entry in the receipt, so the entry alone does not tell a waiting wake from a running one.
+func recordWakeTurn(ctx context.Context, db *swarmStore, w wake, turnID string) error {
+	_, err := db.ExecContext(ctx, `UPDATE outbox SET turn_id = ?
+		WHERE id = ? AND state = 'admitted' AND attempt = ? AND idempotency_key = ?
+			AND COALESCE(turn_id, '') = '' AND COALESCE(last_error, '') <> ?`,
+		turnID, w.id, w.attempt, w.key, pauseCancelPending)
+	if err != nil {
+		return fmt.Errorf("swarm %s: record the turn of wake %d: %w", w.swarmID, w.id, err)
+	}
+	return nil
 }
 
 func applyWakeSettlement(ctx context.Context, tx *sql.Tx, w wake, result wakeSettlement) error {

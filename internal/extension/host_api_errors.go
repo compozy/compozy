@@ -35,6 +35,9 @@ func decodeJSONValue(raw string) any {
 	return trimmed
 }
 
+// hostAPIInternalErrorCode is the JSON-RPC code that the transport uses for an uncoded error.
+const hostAPIInternalErrorCode = -32603
+
 func hostAPICodedError(code int, message, reason string, err error) error {
 	return hostAPIStatusRPCError(code, message, map[string]string{
 		hostAPIErrorCodeKey: reason, extensionStateError: err.Error(),
@@ -159,10 +162,11 @@ func normalizeHostAPIRPCError(method string, err error) error {
 func sessionHostAPIError(err error) error {
 	var code string
 	switch {
+	// Keep the envelope that the transport gives an uncoded error. Only data.code is new.
 	case errors.Is(err, admission.ErrStarting):
-		return hostAPICodedError(HostAPIUnavailableCode, "Daemon starting", admission.StartingCode, err)
+		return hostAPICodedError(hostAPIInternalErrorCode, "Internal error", admission.StartingCode, err)
 	case errors.Is(err, admission.ErrDraining):
-		return hostAPICodedError(HostAPIUnavailableCode, "Daemon draining", admission.DrainingCode, err)
+		return hostAPICodedError(hostAPIInternalErrorCode, "Internal error", admission.DrainingCode, err)
 	case errors.Is(err, session.ErrSessionArchived):
 		code = "session_archived"
 	case errors.Is(err, session.ErrSessionInLater):

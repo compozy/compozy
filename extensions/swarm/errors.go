@@ -10,6 +10,7 @@ import (
 
 const (
 	fieldLimit           = "limit"
+	fieldName            = "name"
 	fieldReason          = "reason"
 	codeWorktreeNotFound = "worktree_not_found"
 )

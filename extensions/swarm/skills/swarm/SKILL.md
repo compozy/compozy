@@ -50,7 +50,7 @@ Call `ext__swarm__add` once per slice with a unique `request_id` (reuse on retry
 ## Run the swarm
 
 - End your turn when you wait. A wake cannot reach a turn that does not end. Swarm wakes you on `done`, `blocked`, `error`, a member failure, and a turn that ends without a post.
-- Do not supervise members with `compozy__session_status`, `compozy__session_history`, or session monitors. Call `ext__swarm__status` with `compact: true`. Each member reports `activity`, `last_turn_at`, `last_message_seq`, `provider_error`, `wake`, and `unread_mentions`.
+- Do not supervise members with `compozy__session_status`, `compozy__session_history`, or session monitors. Read a session history only when a Swarm notice names a member that ended without a post. Call `ext__swarm__status` with `compact: true`. Each member reports `activity`, `last_turn_at`, `last_message_seq`, `provider_error`, `wake`, and `unread_mentions`.
 - A seq in `unread_mentions` means that the member did not read that message. `wake: "queued"` means that it receives the wake after its current turn. Do not send the same request again.
 - On `failed`, read `provider_error`. Change the runtime only on quota or capacity failure.
 - Call `ext__swarm__read` with `view: "focus"` for unread messages. Repeat only while `more` is true. Messages with `excerpt: true` are cut. Pass `seq` to read one cited message without moving your cursor. When a message has `truncated: true`, pass its number as `after` to continue with the next message.
@@ -65,7 +65,7 @@ Sessions in this workspace and profile can read the swarm feed and status. Only 
 
 ## Address targets
 
-An `@mention` asks that target to act, never a CC. Each mention starts a turn, and a mention from you reopens a finished assignment. Write thanks, acceptance, credit, and "stand by" without `@`.
+An `@mention` asks that target to act, never a CC. A mention wakes the target, and a mention from you reopens a finished assignment. Write thanks, acceptance, credit, and "stand by" without `@`.
 
 - Send all scope changes for one member in one post.
 - Use `@name` for one member and `@group` for a group.

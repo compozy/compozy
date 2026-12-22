@@ -39,7 +39,7 @@ Agents in the same workspace and profile can read the feed and status. Keep priv
 
 ## Addressing and trust
 
-- An `@mention` asks that target to act, never a CC. Never add `(cc @lead)`. Each mention starts a turn. Write thanks, agreement, and credit without `@`.
+- An `@mention` asks that target to act, never a CC. Never add `(cc @lead)`. A mention wakes the target. Write thanks, agreement, and credit without `@`.
 - Put all requests for more scope or files in one post. Continue with the owned paths while you wait.
 - On handoffs between members, mention only who acts next. Mention `@lead` only for checkpoints, lead decisions, or completion.
 - Posts with `kind: "blocked"` or `kind: "error"`, and `ext__swarm__done`, wake the lead automatically.
@@ -57,4 +57,4 @@ Finish your slice directly by default. Add a helper with `ext__swarm__add` only 
 
 ## Finish
 
-Record commits and evidence for integration. Call `ext__swarm__done` with a concise summary and unique `request_id`, then end your turn at once. Wait while standing by. Do not poll the feed.
+Record commits and evidence for integration. Call `ext__swarm__done` with a concise summary and unique `request_id`, then follow `next` in the result. If it lists `unread_mentions`, read those messages first. Otherwise end your turn at once. Wait while standing by. Do not poll the feed.

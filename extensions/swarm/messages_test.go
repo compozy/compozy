@@ -422,7 +422,8 @@ func testFocusedRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	long := strings.Repeat("detail ", 200)
-	plain := requirePost(t, docs, postInput{Text: long, RequestID: "plain"})
+	unrelated := "A rapid check of web-api. " + long
+	plain := requirePost(t, docs, postInput{Text: unrelated, RequestID: "plain"})
 	cited := requirePost(t, docs, postInput{Text: long, RequestID: "cited"})
 	named := requirePost(t, docs, postInput{Text: "The api parser fails. " + long, RequestID: "named"})
 	addressed := requirePost(t, c, postInput{
@@ -440,7 +441,7 @@ func testFocusedRead(t *testing.T) {
 		}
 	}
 	full, err := read(t.Context(), api, readInput{View: viewFocus, Seq: new(plain.Seq)})
-	if err != nil || len(full.Messages) != 1 || full.Messages[0].Excerpt || full.Messages[0].Text != long {
+	if err != nil || len(full.Messages) != 1 || full.Messages[0].Excerpt || full.Messages[0].Text != unrelated {
 		t.Fatalf("message by number = %+v, %v", full, err)
 	}
 	empty, err := read(t.Context(), api, readInput{})
@@ -464,7 +465,7 @@ func testReportUnreadMentions(t *testing.T) {
 		t.Fatalf("note = %+v, report = %+v, %v", note, report, err)
 	}
 	roster, err := status(t.Context(), c, statusInput{SwarmID: id, Compact: true})
-	if err != nil || roster.Objective != "" || len(roster.Members) != 2 ||
+	if err != nil || roster.Objective != nil || len(roster.Members) != 2 ||
 		!slices.Equal(roster.Members[1].UnreadMentions, []int{change.Seq}) || roster.Members[1].Unread != 1 ||
 		roster.Members[1].LastMessageSeq != int64(report.Seq) {
 		t.Fatalf("member delivery state = %+v, %v", roster.Members, err)
@@ -480,12 +481,17 @@ func testReportUnreadMentions(t *testing.T) {
 
 func testSelectedMemberReport(t *testing.T) {
 	t.Parallel()
-	c, _, _ := messageFixture(t, "api")
+	c, _, host := messageFixture(t, "api")
 	c.caller, c.subject = sdk.ToolCaller{Kind: callerHuman}, "sess-api"
 	report, err := done(t.Context(), c, doneInput{Summary: "Finished", RequestID: "cli"})
 	if err != nil || number(t, c.db, "SELECT COUNT(*) FROM messages WHERE seq = ? AND author_name = 'api'",
 		report.Seq) != 1 {
 		t.Fatalf("CLI report = %+v, %v", report, err)
+	}
+	// The host has no sender session for this call. The human stop policy of a member still applies.
+	if len(host.prompts) != 1 || !host.prompts[0].ExtensionNotice ||
+		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman}) {
+		t.Fatalf("wake for the CLI report = %+v", host.prompts)
 	}
 	c.subject = "sess-lead"
 	_, err = done(t.Context(), c, doneInput{Summary: "Finished", RequestID: "cli-lead"})

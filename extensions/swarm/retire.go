@@ -73,7 +73,7 @@ func controlTarget(ctx context.Context, db *swarmStore, a actor, name string) (l
 	}
 	m, err := readLifecycleMember(ctx, db, a.swarmID, name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return m, invalid("name", "use a member name from the swarm roster")
+		return m, invalid(fieldName, "use a member name from the swarm roster")
 	}
 	if err != nil {
 		return m, err

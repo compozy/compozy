@@ -84,7 +84,7 @@ compozy tool invoke ext__swarm__read --session <lead-id> --input '{"after":0,"li
 compozy tool invoke ext__swarm__post --session <lead-id> --input '{"text":"@invoices use the v2 endpoint","request_id":"op-1"}' -o json
 ```
 
-Cada membro no resultado do status informa o último turno, o número da última mensagem, o erro do provedor, as mensagens não lidas e a ativação pendente. `unread_mentions` lista as mensagens dirigidas ao membro que ele ainda não leu. Passe `{"compact":true}` para omitir o texto do objetivo e os membros removidos ou com falha.
+Cada membro no resultado do status informa o último turno, o número da última mensagem, o erro do provedor, as mensagens não lidas e a ativação pendente. `unread_mentions` lista as mensagens dirigidas ao membro que ele ainda não leu, até as 16 mais antigas. Passe `{"compact":true}` para omitir o texto do objetivo e os membros no estado `retired` ou `add_failed`. Um membro ativo com atividade `failed` continua na lista.
 
 Um novo membro começa a ler o feed depois da própria tarefa inicial. Para encurtar um feed longo, os participantes podem passar `view: "focus"` a `ext__swarm__read`. As mensagens que mencionam ou nomeiam o participante, as citadas em mensagens dirigidas a ele e as do operador mantêm o texto completo. As demais são cortadas em 500 bytes e recebem `excerpt: true`. Passe `seq` para ler uma delas por inteiro.
 
@@ -171,7 +171,7 @@ Antes de reparar o banco, pare o CompozyOS. Isole uma cópia do diretório de da
 
 ## Anexe evidências
 
-Passe `captures: [{ path, caption, series }]` a `ext__swarm__post` ou `ext__swarm__done`. Use um arquivo da sua cópia de trabalho ou do workspace. Respeite os limites de oito capturas por mensagem, 500 bytes por legenda e 64 bytes por nome de série. O Swarm mantém uma cópia e uma miniatura com a mensagem. Assim, remover a cópia de trabalho preserva a captura. Use o mesmo nome de série para capturas sucessivas da mesma tela. Se você omitir `series`, o Swarm usa a legenda.
+Passe `captures: [{ path, caption, series }]` a `ext__swarm__post` ou `ext__swarm__done`. Use um arquivo da sua cópia de trabalho ou do workspace. Respeite os limites de oito capturas por mensagem, 500 bytes por legenda e 64 bytes por nome de série. O Swarm mantém uma cópia e uma miniatura com a mensagem. Assim, remover a cópia de trabalho preserva a captura. Use o mesmo nome de série para capturas sucessivas da mesma tela. Se você omitir `series`, o Swarm usa os primeiros 64 bytes da legenda.
 
 As capturas podem ser arquivos PNG, JPEG, WebP ou GIF de até 10 MiB cada. Um swarm pode armazenar até 1 GiB de capturas e miniaturas. Se a ferramenta retornar `capture_rejected`, consulte `details.reason` para identificar a causa. Corrija a captura ou remova-a da solicitação e publique a mensagem novamente.
 

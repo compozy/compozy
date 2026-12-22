@@ -1190,7 +1190,7 @@ func TestHostAPIHandlerSessionsArchiveRoundTrip(t *testing.T) {
 		}
 	})
 
-	t.Run("Should identify temporary admission refusals as unavailable", func(t *testing.T) {
+	t.Run("Should add a code to admission refusals without changing their envelope", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
 			err  error
@@ -1202,8 +1202,9 @@ func TestHostAPIHandlerSessionsArchiveRoundTrip(t *testing.T) {
 			err := normalizeHostAPIRPCError("sessions/prompt", fmt.Errorf("submit prompt: %w", tc.err))
 			rpc, ok := errors.AsType[*subprocess.RPCError](err)
 			var data map[string]any
-			if !ok || rpc.Code != HostAPIUnavailableCode || json.Unmarshal(rpc.Data, &data) != nil ||
-				data["code"] != tc.code {
+			if !ok || rpc.Code != -32603 || rpc.Message != "Internal error" ||
+				json.Unmarshal(rpc.Data, &data) != nil || data["code"] != tc.code ||
+				data["error"] != "submit prompt: "+tc.err.Error() {
 				t.Errorf("%v normalized to %v with data %v, want %q", tc.err, err, data, tc.code)
 			}
 		}

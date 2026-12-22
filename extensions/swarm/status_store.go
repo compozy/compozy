@@ -16,6 +16,7 @@ import (
 func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult, err error) {
 	r.SwarmID = id
 	r.ReadOnly = db.readOnly
+	r.Objective = new("")
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return r, err
@@ -33,7 +34,7 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 			AND text = ?
 			ORDER BY seq DESC LIMIT 1), '')
 		FROM swarms WHERE id = ? AND state <> 'starting'`, spendLimitMessage, id).
-		Scan(&r.Title, &r.State, &r.LeadSessionID, &r.Objective, &r.ObjectiveLine,
+		Scan(&r.Title, &r.State, &r.LeadSessionID, r.Objective, &r.ObjectiveLine,
 			&r.Limits.LiveMembers, &r.Limits.SpendTokens, &r.Limits.Helpers, &r.Stalled, &r.PauseCause,
 			&r.createdAt, &r.finalSummary, &r.stalledSince, &r.lastMessageAt, &r.spendSince)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -102,6 +103,7 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 			AND f.seq > m.read_seq AND f.author_name <> m.name) ELSE 0 END,
 		CASE WHEN m.state = 'live' THEN `+unreadMentionsSQL+` ELSE '[]' END,
 		COALESCE((SELECT CASE WHEN o.state = 'admitted' AND COALESCE(o.queue_entry_id, '') <> ''
+				AND COALESCE(o.turn_id, '') = ''
 			THEN 'queued' ELSE o.state END FROM outbox o WHERE o.id = m.outstanding_wake_id), '')
 		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
 			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
@@ -199,7 +201,7 @@ func compactRuntimeLabel(label string) string {
 // unreadMentionsSQL lists the oldest unread messages that address the member in row m.
 const unreadMentionsSQL = `(SELECT json_group_array(seq) FROM (SELECT f.seq FROM messages f
 	WHERE f.swarm_id = m.swarm_id AND f.seq > m.read_seq AND f.author_name <> m.name
-		AND EXISTS (SELECT 1 FROM json_each(f.mentions_json) WHERE value = m.name)
+		AND f.mentions_json <> '[]' AND EXISTS (SELECT 1 FROM json_each(f.mentions_json) WHERE value = m.name)
 	ORDER BY f.seq LIMIT 16))`
 
 func unreadMentions(ctx context.Context, q rowQuery, a actor) ([]int, error) {
@@ -213,7 +215,8 @@ func unreadMentions(ctx context.Context, q rowQuery, a actor) ([]int, error) {
 		return nil, fmt.Errorf("swarm %s: list unread mentions of %s: %w", a.swarmID, a.name, err)
 	}
 	var mentions []int
-	return mentions, json.Unmarshal([]byte(encoded), &mentions)
+	err = json.Unmarshal([]byte(encoded), &mentions)
+	return mentions, err
 }
 
 func (r *statusResult) countMember(m *memberSummary, work *assignment) {

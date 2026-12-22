@@ -337,7 +337,7 @@ func (r *panelRoster) actions(m memberSummary) []contracts.PanelAction {
 func (r *panelRoster) action(name, tool, label string) contracts.PanelAction {
 	action := swarmAction(&r.statusResult, tool, label)
 	action.ID += "-" + name
-	action.Input["name"] = panelJSON(name)
+	action.Input[fieldName] = panelJSON(name)
 	return action
 }
 

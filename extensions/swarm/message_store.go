@@ -57,6 +57,13 @@ func recordPost(
 	if err != nil {
 		return postReceipt{}, nil, err
 	}
+	if a.role != roleLead {
+		// Work from anybody but the lead ends a quiet period, also without a new turn.
+		if _, err := tx.ExecContext(ctx, `UPDATE swarms SET quiet_since_ms = NULL, last_stall_notice_at = NULL,
+			stalled_since = NULL WHERE id = ?`, a.swarmID); err != nil {
+			return postReceipt{}, nil, fmt.Errorf("swarm %s: reset the stall timer: %w", a.swarmID, err)
+		}
+	}
 	if draft.kind == kindDone {
 		if err := finishAssignment(ctx, tx, a, seq); err != nil {
 			return postReceipt{}, nil, err

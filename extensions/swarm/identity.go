@@ -35,6 +35,9 @@ type actor struct {
 	name        string
 	swarmID     string
 	memberState string
+	// selectedByOperator marks a member that a human caller selected. The host has no
+	// sender session for that call, so Swarm sends the wakes as its own notices.
+	selectedByOperator bool
 }
 
 func (c call) actor(ctx context.Context) (actor, error) {

@@ -137,7 +137,7 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": false,
-                "description": "Report a finished assignment with working copy branch stats and wake the lead. End your turn after you call this tool.",
+                "description": "Report a finished assignment with working copy branch stats and wake the lead. If the result lists unread_mentions, read those messages first. Otherwise end your turn.",
                 "destructive": false,
                 "handler": "done",
                 "input_schema": {

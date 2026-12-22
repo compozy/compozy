@@ -69,6 +69,9 @@ func sendClaimedWake(ctx context.Context, c call, w wake) (bool, error) {
 	if err != nil {
 		return false, errors.Join(err, lookupErr)
 	}
+	if result.unsent {
+		w.attempt--
+	}
 	var handled bool
 	if updated && (result.state == promptPending || result.state == promptAdmitted) {
 		w.state = result.state
@@ -97,7 +100,7 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 		params.RefuseIfStoppedBy = []string{stopActorHuman}
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, wakeHostTimeout)
-	result, err := c.host.PromptSession(requestCtx, params)
+	result, err := submitPrompt(requestCtx, c, params, unreadPointer(w)+readPointer)
 	cancel()
 	if err == nil {
 		return wakeSettlement{
@@ -311,6 +314,9 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 		queueID := status.QueueEntryID
 		if status.State == turnStateRunning {
 			queueID = ""
+			if err := recordWakeTurn(ctx, c.db, w, status.TurnID); err != nil {
+				return err
+			}
 		}
 		_, err := withdrawReadWake(ctx, c, w, queueID)
 		return err

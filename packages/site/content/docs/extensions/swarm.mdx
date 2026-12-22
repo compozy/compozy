@@ -188,7 +188,8 @@ compozy tool invoke ext__swarm__post --session <lead-id> --input '{"text":"@invo
 
 Each member in the status result reports its last turn, last message number, provider error,
 unread messages and outstanding wake. `unread_mentions` lists the messages that address the member and
-that it has not read. Pass `{"compact":true}` to omit the objective text and retired or failed members.
+that it has not read, up to the 16 oldest. Pass `{"compact":true}` to omit the objective text and the
+members in state `retired` or `add_failed`. A live member with `failed` activity stays in the list.
 
 A new member starts to read the feed after its brief. To shorten a long feed, participants can pass
 `view: "focus"` to `ext__swarm__read`. Messages that mention, name or are cited to the participant, and
@@ -381,7 +382,7 @@ Pass `captures: [{ path, caption, series }]` to `ext__swarm__post` or
 per series name. Swarm
 keeps a copy and a thumbnail with the message, so removing the working copy
 does not remove the capture. Use the same series name for successive captures
-of the same screen. If you omit `series`, Swarm uses the caption.
+of the same screen. If you omit `series`, Swarm uses the first 64 bytes of the caption.
 
 Captures support PNG, JPEG, WebP and GIF, up to 10 MiB each. A swarm can store
 up to 1 GiB of captures and thumbnails. If the tool returns

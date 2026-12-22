@@ -176,6 +176,7 @@ func selectedReporter(ctx context.Context, c call, operator actor) (actor, error
 	if err != nil || (member.role != roleMember && member.role != roleHelper) {
 		return operator, err
 	}
+	member.selectedByOperator = true
 	return member, nil
 }
 

@@ -48,7 +48,7 @@ type statusResult struct {
 	swarmSummary
 	PauseCause    string           `json:"pause_cause,omitempty"`
 	Stalled       bool             `json:"stalled"`
-	Objective     string           `json:"objective,omitempty"`
+	Objective     *string          `json:"objective,omitempty"` // Set, unless the caller asks for a compact status.
 	ObjectiveLine string           `json:"objective_line"`
 	Groups        []group          `json:"groups"`
 	Limits        limits           `json:"limits"`
@@ -174,7 +174,7 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 // compact drops the parts that do not change between two checks. The counts still
 // include every member.
 func (r *statusResult) compact() {
-	r.Objective = ""
+	r.Objective = nil
 	r.Members = slices.DeleteFunc(r.Members, func(m memberSummary) bool {
 		return m.State == stateRetired || m.State == stateAddFailed
 	})
@@ -182,7 +182,7 @@ func (r *statusResult) compact() {
 
 func readOnlySwarmStatus(id string) statusResult {
 	summary := swarmSummary{SwarmID: id, Title: swarmTitle, State: "read_only", ReadOnly: true}
-	return statusResult{swarmSummary: summary}
+	return statusResult{swarmSummary: summary, Objective: new("")}
 }
 
 func (r *statusResult) applySessionActivity(catalog map[string]contracts.AnnotatedSessionSummary) {

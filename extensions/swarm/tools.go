@@ -148,7 +148,7 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 			false, read),
 		register(ext, p, "done",
 			"Report a finished assignment with working copy branch stats and wake the lead. "+
-				"End your turn after you call this tool.",
+				"If the result lists unread_mentions, read those messages first. Otherwise end your turn.",
 			json.RawMessage(schemaObjectStart+`"required":["summary","request_id"],"properties":{`+
 				`"summary":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Concise completion report, up to 32,768 bytes, `+
 				`with outcome, changed paths, key signatures, commits, and check results."},`+
