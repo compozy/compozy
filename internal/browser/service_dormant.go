@@ -90,7 +90,7 @@ func (d dormantTab) systemActor() Actor {
 func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dormantTab, reason CloseReason) error {
 	var err error
 	if !tab.request.Ephemeral {
-		err = m.markClosed(ctx, a, id)
+		err = m.closeStoredLife(ctx, a, id, tab.request.placement.life, reason)
 	}
 	m.mu.Lock()
 	if current, ok := m.dormant[id]; ok && current.closing {
@@ -107,6 +107,9 @@ func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dorm
 		}
 	}
 	m.mu.Unlock()
+	if err == nil && reason != "" {
+		m.notifyClosed(ctx, a, tab.snapshot(id, false), reason)
+	}
 	if err != nil || tab.request.Ephemeral || m.cfg.Journal == nil {
 		return err
 	}
