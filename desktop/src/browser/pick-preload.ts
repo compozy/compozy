@@ -1,8 +1,9 @@
 import { ipcRenderer } from "electron";
 
-import { reportPageKeys } from "./guest-key-report";
+import { reportPageKeys, reportPaste } from "./guest-key-report";
 
 reportPageKeys(ipcRenderer);
+reportPaste(ipcRenderer);
 
 interface PickSession {
   tab_id: string;

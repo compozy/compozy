@@ -205,10 +205,18 @@ for (const scale of [1, 2])
       await expect(pageTab).toHaveAttribute("aria-selected", "true");
       await expect(guest).toBeInViewport();
       expect((await metrics()).values.start).toEqual(initial.values.start);
+      // A download belongs to the app. It continues when its page stops, for a close or for sleep.
+      await clickPage(desktop, pageId, "#receipt");
+      await expect(product.getByRole("button", { name: "Downloads, in progress" })).toBeVisible();
       // The button of the last page releases its guest, and the same window shows Start.
       await head.getByRole("button", { name: "Close tab", exact: true }).click();
       await expect(guest).toHaveCount(0);
       await expect(pageTab).toHaveCount(0);
+      finishDownload!();
+      await expect(product.getByText("Saved receipt (2).csv to Downloads")).toBeVisible();
+      expect(await readFile(join(downloads, "receipt (2).csv"), "utf8")).toBe(
+        "item,quantity\napple,1\n"
+      );
       await expect(windowTab).toHaveAttribute("aria-selected", "true");
       await expect(browser.getByText("Recent", { exact: true })).toBeVisible();
       await expect(address).toBeFocused();

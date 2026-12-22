@@ -13,6 +13,20 @@ function formatsText(event: KeyboardEvent): boolean {
 }
 
 /**
+ * Tells the app that the operator pasted. The page menu and the Edit menu of the system paste
+ * without a key, and a page can cancel the event and insert the text itself.
+ */
+export function reportPaste(ipc: Pick<IpcRenderer, "send">): void {
+  window.addEventListener(
+    "paste",
+    event => {
+      if (event.isTrusted) ipc.send("browser:paste");
+    },
+    { capture: true }
+  );
+}
+
+/**
  * Tells the app whether the page used a key with a modifier. It runs in the isolated world of each
  * frame, before the page's own listeners exist.
  */

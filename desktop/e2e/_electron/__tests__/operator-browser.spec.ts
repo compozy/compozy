@@ -368,7 +368,12 @@ test("saves the operator's download from an app page, holds the agent's, and cop
   site.serve("/invoice.csv", { file: invoice });
   site.serve(
     "/files",
-    browserRowPage(blue, `<a href="/invoice.csv">Invoice</a>`, `<p>Total 42 EUR</p>`)
+    browserRowPage(
+      blue,
+      `<a href="/invoice.csv">Invoice</a>`,
+      `<p>Total 42 EUR</p>`,
+      `<textarea></textarea>`
+    )
   );
   const { desktop, page, product, subagent, tabId } = await openSessionPage(
     launchDesktop,
@@ -393,6 +398,26 @@ test("saves the operator's download from an app page, holds the agent's, and cop
   await clickPage(desktop, page, "p", { button: "right" });
   await product.getByRole("menuitem", { name: /^Copy/ }).click();
   await expect.poll(() => clipboardText(desktop)).toBe("Total 42 EUR");
+
+  // The daemon must know this text, or the page can sleep and lose it.
+  await desktop.app.evaluate(({ webContents }, id) => {
+    const reported = new Promise<boolean>(done => {
+      webContents.fromId(id)?.ipc.once("browser:paste", () => done(true));
+    });
+    Reflect.set(globalThis, "pasteReported", reported);
+  }, page);
+  await clickPage(desktop, page, "textarea", { button: "right" });
+  await product.getByRole("menuitem", { name: /^Paste/ }).click();
+  expect(await desktop.app.evaluate(() => Reflect.get(globalThis, "pasteReported"))).toBe(true);
+  await expect
+    .poll(() =>
+      desktop.app.evaluate(
+        ({ webContents }, id) =>
+          webContents.fromId(id)?.executeJavaScript("document.querySelector('textarea').value"),
+        page
+      )
+    )
+    .toBe("Total 42 EUR");
 
   toolOutput(
     await subagent.call("wait", { tab_id: tabId, control_available: true, timeout_ms: 60_000 })
