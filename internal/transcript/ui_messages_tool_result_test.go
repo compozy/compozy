@@ -547,6 +547,11 @@ func TestOmitToolImages(t *testing.T) {
 			`{"stdout":"\nFAILED","wrapped":"\nFAILED"}`,
 		},
 		{
+			"Should keep the line after encoded image bytes without padding",
+			`{"stderr":"` + png[:44] + `\n` + png[44:] + `\nFAILED","stdout":"` + png[:44] + `\n` + png[44:] + `\nDone: 1"}`,
+			`{"stderr":"\nFAILED","stdout":"\nDone: 1"}`,
+		},
+		{
 			"Should empty a data URI with an uppercase media type",
 			`{"stdout":"data:IMAGE/PNG;BASE64,` + data + `"}`,
 			`{"stdout":"data:IMAGE/PNG;BASE64,"}`,

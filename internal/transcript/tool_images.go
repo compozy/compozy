@@ -243,17 +243,20 @@ func encodedImageLength(text string) int {
 }
 
 // wrappedBase64Length also counts the next lines of a value that an encoder wrapped. Such lines
-// have one length, and only the last one can be shorter. Other text after the value stays.
+// have one length, and only the last one can be shorter. Each one is a full line of 4-character
+// groups, so a line of other text after the value stays.
 func wrappedBase64Length(text string) int {
 	first := base64Length(text)
 	end := first
 	for first <= maxBase64Line && end > 0 && text[end-1] != '=' {
 		start := len(text) - len(strings.TrimLeft(text[end:], "\r\n"))
 		size := base64Length(text[start:])
-		if start == end || size == 0 || size > first {
+		next := start + size
+		fullLine := next == len(text) || text[next] == '\r' || text[next] == '\n'
+		if start == end || size == 0 || size > first || size%4 != 0 || !fullLine {
 			break
 		}
-		end = start + size
+		end = next
 		if size < first {
 			break
 		}
