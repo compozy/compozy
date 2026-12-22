@@ -114,7 +114,9 @@ export type BrowserCatalogPayload = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   tab_id?: string;
   turn_age_ms?: number | null;
   workspace_id?: string;
@@ -152,7 +154,9 @@ export type BrowserError = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   release_after_seconds?: number;
   remediation_command?: string;
   retryable?: boolean | null;

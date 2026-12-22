@@ -496,6 +496,8 @@
     "browser_the_browser_blocked_this_popup": "The browser blocked this popup.",
     "browser_this_tab_closed_after_a_period_of_inactivity": "This tab closed after a period of inactivity.",
     "browser_the_loop_stopped": "The loop stopped.",
+    "browser_this_tab_closed_when_its_session_was_archived": "This tab closed when its session was archived.",
+    "browser_this_tab_closed_when_its_session_was_deleted": "This tab closed when its session was deleted.",
     "browser_the_browser_profile_was_cleared": "The browser profile was cleared.",
     "browser_this_tab_moved_to_another_runtime": "This tab moved to another runtime.",
     "browser_the_browser_stopped_unexpectedly": "The browser stopped unexpectedly.",
