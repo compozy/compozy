@@ -103,16 +103,37 @@ func (d *DB) closeBrowserTab(
 	return result, err
 }
 
-func (d *DB) ReopenBrowserTab(ctx context.Context, tab BrowserTab) error {
+func (d *DB) ReopenBrowserTab(ctx context.Context, tab BrowserTab, peers []BrowserTab) error {
 	return store.ExecuteWrite(ctx, d.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
 		if err := putBrowserGroup(ctx, q, tab); err != nil {
 			return err
 		}
-		return browserRevisionResult(q.ReopenBrowserTab(ctx, sqlcgen.ReopenBrowserTabParams{
+		err := browserRevisionResult(q.ReopenBrowserTab(ctx, sqlcgen.ReopenBrowserTabParams{
 			ProfileID: tab.ProfileID, ID: tab.ID, Revision: tab.Revision, UpdatedAt: time.Now().UnixMilli(),
 		}))
+		if err != nil {
+			return err
+		}
+		for _, peer := range peers {
+			if peer.ProfileID != tab.ProfileID || peer.HomeSessionID.String != tab.HomeSessionID.String ||
+				peer.Closed || peer.ShelvedAt.Valid {
+				return ErrBrowserRevision
+			}
+			if err := updateBrowserPlacement(ctx, q, peer); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
+}
+
+func updateBrowserPlacement(ctx context.Context, q *sqlcgen.Queries, tab BrowserTab) error {
+	return browserRevisionResult(q.UpdateBrowserTabPlacement(ctx, sqlcgen.UpdateBrowserTabPlacementParams{
+		ProfileID: tab.ProfileID, ID: tab.ID, Revision: tab.Revision, AnchorSessionID: tab.AnchorSessionID,
+		HomeSessionID: tab.HomeSessionID, Position: tab.Position, Muted: boolInteger(tab.Muted),
+		Pinned: boolInteger(tab.Pinned), ShelvedAt: tab.ShelvedAt,
+	}))
 }
 
 func putBrowserGroup(ctx context.Context, q *sqlcgen.Queries, tab BrowserTab) error {
@@ -144,12 +165,7 @@ func (d *DB) SaveBrowserPlacements(ctx context.Context, profile string, tabs []B
 				}
 				groupsChanged = true
 			}
-			err := browserRevisionResult(q.UpdateBrowserTabPlacement(ctx, sqlcgen.UpdateBrowserTabPlacementParams{
-				ProfileID: profile, ID: tab.ID, Revision: tab.Revision, AnchorSessionID: tab.AnchorSessionID,
-				HomeSessionID: tab.HomeSessionID, Position: tab.Position, Muted: boolInteger(tab.Muted),
-				Pinned: boolInteger(tab.Pinned), ShelvedAt: tab.ShelvedAt,
-			}))
-			if err != nil {
+			if err := updateBrowserPlacement(ctx, q, tab); err != nil {
 				return err
 			}
 		}

@@ -288,6 +288,43 @@ func (m *Manager) reopenPlacementLocked(a Actor, row workspacedb.BrowserTab) wor
 	return row
 }
 
+// Keep the saved position. Move only the occupied positions up to the next gap.
+func (m *Manager) reopenPeersLocked(a Actor, target *TabSnapshot) []tabUpdate {
+	changes := []tabUpdate{{view: target}}
+	last := target.Position
+	for _, peer := range m.groupPeersLocked(a, target) {
+		if peer.Position < target.Position {
+			continue
+		}
+		if peer.Position > last {
+			break
+		}
+		last++
+		peer.Position = last
+		changes = append(changes, tabUpdate{view: peer})
+	}
+	return changes
+}
+
+// Use the revisions from the same read that selected the closed tab.
+// Private peers move only in memory after the transaction commits.
+func (c closedCatalog) peerRows(peers []tabUpdate) ([]workspacedb.BrowserTab, error) {
+	var rows []workspacedb.BrowserTab
+	for _, change := range peers {
+		peer := change.view
+		if peer.BrowserProfile == profileIncognito {
+			continue
+		}
+		row := c.open[peer.TabID]
+		if row == nil || row.Life != peer.Life || row.HomeSessionID.String != peer.HomeSessionID {
+			return nil, missingTab()
+		}
+		row.Position = peer.Position
+		rows = append(rows, *row)
+	}
+	return rows, nil
+}
+
 func (m *Manager) popupRequest(opener *liveTab, a Actor, r OpenRequest) (Actor, OpenRequest) {
 	opener.mu.Lock()
 	defer opener.mu.Unlock()

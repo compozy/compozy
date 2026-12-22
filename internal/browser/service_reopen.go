@@ -22,6 +22,7 @@ func cannotReopen(why string) error {
 
 type closedCatalog struct {
 	rows     []workspacedb.BrowserTab
+	open     map[string]*workspacedb.BrowserTab
 	groups   groupHistory
 	profiles map[string]int64
 	homes    map[string]SessionFact
@@ -44,10 +45,14 @@ func (m *Manager) closedCatalog(ctx context.Context, a Actor, db *workspacedb.DB
 		return c, err
 	}
 	c.groups.load(groups)
+	c.open = make(map[string]*workspacedb.BrowserTab)
 	var homes []string
 	found := map[string]bool{}
-	for _, row := range rows {
+	for i, row := range rows {
 		if !row.Closed {
+			if !row.ShelvedAt.Valid {
+				c.open[row.ID] = &rows[i]
+			}
 			continue
 		}
 		c.rows = append(c.rows, row)
@@ -202,7 +207,15 @@ func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r Reop
 		if err != nil {
 			return TabSnapshot{}, err
 		}
-		if err = db.ReopenBrowserTab(ctx, row); errors.Is(err, workspacedb.ErrBrowserRevision) {
+		view := d.snapshot(row.ID, m.isLocalOperator(ctx, a))
+		m.mu.Lock()
+		changes := m.reopenPeersLocked(a, &view)
+		m.mu.Unlock()
+		peers, err := catalog.peerRows(changes[1:])
+		if err != nil {
+			return TabSnapshot{}, err
+		}
+		if err = db.ReopenBrowserTab(ctx, row, peers); errors.Is(err, workspacedb.ErrBrowserRevision) {
 			continue
 		}
 		if err != nil {
@@ -215,8 +228,8 @@ func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r Reop
 			return c.id == row.ID && c.profile == a.ProfileID && c.workspace == a.WorkspaceID
 		})
 		m.dormant[row.ID] = d
+		m.applyPlacementsLocked(a, changes)
 		m.mu.Unlock()
-		view := d.snapshot(row.ID, m.isLocalOperator(ctx, a))
 		view.WorkspaceID = a.WorkspaceID
 		return view, nil
 	}

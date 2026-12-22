@@ -2030,6 +2030,46 @@ func TestBrowserService(t *testing.T) {
 		_, err = m.Get(ctx, agent, tab.TabID)
 		requireOK(t, err)
 	})
+	t.Run("Should restore a reused position and move sleeping and live peers on reopen", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		m, _, op, _ := loginService(t)
+		events, err := m.CatalogStream(ctx, op, CatalogRequest{WorkspaceID: op.WorkspaceID})
+		requireOK(t, err)
+		first, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		closed, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		requireTabUpserts(ctx, t, events, first.TabID, closed.TabID)
+		requireOK(t, m.Close(ctx, op, closed.TabID))
+		sleeping, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, op, sleeping.TabID))
+		requireSleepingPage(t, m, op, sleeping.TabID)
+		live, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		requireTabUpserts(ctx, t, events, sleeping.TabID, live.TabID)
+		requireGroupPositions(t, m, op, first.TabID, sleeping.TabID, live.TabID)
+		reopened, err := m.Reopen(ctx, op, closed.TabID, ReopenRequest{})
+		requireOK(t, err)
+		if reopened.Position != closed.Position || reopened.TabID != closed.TabID {
+			t.Fatal("The reopened tab lost its position.")
+		}
+		ids := []string{first.TabID, closed.TabID, sleeping.TabID, live.TabID}
+		requireGroupPositions(t, m, op, ids...)
+		requireSleepingPage(t, m, op, sleeping.TabID)
+		requireTabUpserts(ctx, t, events, closed.TabID, sleeping.TabID, live.TabID)
+		db, _, err := m.storage(ctx, op)
+		requireOK(t, err)
+		for i, id := range ids {
+			row, err := db.GetBrowserTab(ctx, op.ProfileID, id)
+			requireOK(t, err)
+			if row.Closed || row.Position != int64(i+1) {
+				t.Fatalf("Stored tab %s is closed or at position %d, want %d.", id, row.Position, i+1)
+			}
+		}
+	})
 	t.Run("Should reopen the latest persistent tab in its group and close it while dormant", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
