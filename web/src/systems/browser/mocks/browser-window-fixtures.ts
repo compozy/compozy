@@ -78,7 +78,7 @@ export const downloadStates: Record<string, readonly BrowserDownloadRow[]> = {
       id: "archive",
       name: "northstar-assets.zip",
       status: "failed",
-      error: "There is not enough space on this disk.",
+      error: "Not enough disk space",
     },
   ],
   agent: [

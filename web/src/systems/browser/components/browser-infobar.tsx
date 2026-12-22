@@ -142,12 +142,10 @@ export function BrowserCloseNotice({
   titles,
   onRetry,
   onDismiss,
-  pending,
 }: {
   titles: readonly string[];
   onRetry: () => void;
   onDismiss: () => void;
-  pending?: boolean;
 }) {
   const locale = useLocale();
 
@@ -168,7 +166,6 @@ export function BrowserCloseNotice({
       label={m.browser_try_again({}, { locale })}
       action={onRetry}
       dismiss={onDismiss}
-      pending={pending}
     />
   );
 }
