@@ -3,6 +3,7 @@ package speccycle
 import (
 	"context"
 	"errors"
+	"github.com/compozy/compozy/extensions/spec-cycle/overview"
 	"os"
 	"path/filepath"
 	"slices"
@@ -165,6 +166,32 @@ func TestOverviewGeneration(t *testing.T) {
 		adr := readOverviewADR("adrs/adr-002-choice.md", "# ADR-002: Keep the files\n\n## Status\n\nAccepted\n\n## Context\n\nA decision.\n")
 		if adr.ID != "ADR-002" || adr.Title != "Keep the files" || adr.Status != "Accepted" {
 			t.Fatalf("ADR = %+v", adr)
+		}
+	})
+	t.Run("Should accept turn rows and labeled limits with numeric positions", func(t *testing.T) {
+		t.Parallel()
+		problems := &OverviewValidationError{}
+		var change overview.Change
+		decodeOverviewYAML("before: {items: [{turn: true, text: Prompt, detail: Reply}]}\n", &change, 1, "spec:change", problems)
+		limitsYAML := "- {label: Size, value: 2048, min: 64, max: 65536, value_label: 2 MB, min_label: 64 KB, max_label: 64 MB}\n"
+		var limits []overview.Limit
+		decodeOverviewYAML(limitsYAML, &limits, 1, "spec:limits", problems)
+		validateOverviewValues(limitsYAML, 1, problems)
+		if len(problems.Problems) != 0 || !change.Before.Items[0].Turn || limits[0].ValueLabel != "2 MB" {
+			t.Fatalf("result = %+v, %+v, %v", change, limits, problems)
+		}
+	})
+	t.Run("Should reject limit labels without numbers and nonboolean turns together", func(t *testing.T) {
+		t.Parallel()
+		problems := &OverviewValidationError{}
+		validateOverviewValues("min_label: Small\nmax_label: Large\nvalue_label: Current\nturn: yes\n", 10, problems)
+		if len(problems.Problems) != 4 {
+			t.Fatalf("problems = %v", problems)
+		}
+		for _, problem := range problems.Problems {
+			if problem.Line < 10 || problem.Line > 13 {
+				t.Fatalf("line = %d", problem.Line)
+			}
 		}
 	})
 	t.Run("Should retain the baseline until the summary changes or review accepts it", func(t *testing.T) {
