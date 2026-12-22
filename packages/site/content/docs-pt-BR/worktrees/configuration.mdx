@@ -80,7 +80,7 @@ Isso vale apenas para esses checkouts filhos. As worktrees que você cria, adota
 | Linux com btrfs ou XFS com reflink     | Compartilha arquivos inalterados. Ainda sem medições no Linux. |
 | Outros sistemas e sistemas de arquivos | Usa um checkout Git comum.                                     |
 
-Os dois checkouts precisam estar no mesmo volume. As alterações sem commit e os arquivos não rastreados do chamador nunca chegam ao checkout filho. `copy_list` não se aplica a checkouts filhos.
+Os dois checkouts precisam estar no mesmo volume. As alterações sem commit e os arquivos não rastreados do chamador nunca chegam ao checkout filho. `copy_list` não se aplica a checkouts filhos. No macOS, um arquivo compartilhado também mantém a data de modificação e os atributos estendidos do arquivo do chamador.
 
 `du` conta o tamanho completo de cada checkout, porque não detecta blocos compartilhados. Para avaliar o uso real, compare o espaço livre do volume.
 

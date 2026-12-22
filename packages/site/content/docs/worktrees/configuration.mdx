@@ -94,7 +94,8 @@ base do not change.
 | Other systems and filesystems        | Uses a plain Git checkout.                         |
 
 Both checkouts must be on the same volume. The caller's uncommitted changes and untracked files never
-reach the child. `copy_list` does not apply to child checkouts.
+reach the child. `copy_list` does not apply to child checkouts. On macOS, a shared file also keeps the
+modification time and extended attributes of the caller's file.
 
 `du` counts the full size of each checkout, because it does not detect shared blocks. Compare the free
 space of the volume instead.

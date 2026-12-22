@@ -62,7 +62,8 @@ A child checkout with base `caller_head`, such as an `own` Swarm member, can sha
 unchanged files with the caller's checkout. This works on macOS with APFS, and on Linux with btrfs or
 XFS with reflink (not measured on Linux). Other systems, other bases and all other worktrees use plain
 Git. The content always equals the commit: uncommitted changes and untracked files of the caller are
-not shared. `du` counts the full size because it does not detect shared blocks.
+not shared. On macOS, a shared file keeps the modification time and extended attributes of the caller's
+file. `du` counts the full size because it does not detect shared blocks.
 
 Each such creation logs `worktree child checkout ready` at INFO. `method` is `clone` (with
 `cloned_files` and `git_files`) or `git` (with `reason`): `disabled`, `unsupported_platform`,
