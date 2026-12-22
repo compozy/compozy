@@ -35,14 +35,16 @@ func (m *Manager) UpdateTab(ctx context.Context, a Actor, id string, r UpdateTab
 		}
 		var driver muteDriver
 		if r.Muted != nil && live != nil {
-			driver, _ = live.driver.(muteDriver)
+			if audio, ok := live.driver.(muteDriver); ok {
+				driver = audio
+			}
 		}
 		if driver != nil {
-			if err = driver.SetMuted(ctx, *r.Muted); err != nil {
+			if err := driver.SetMuted(ctx, *r.Muted); err != nil {
 				return TabSnapshot{}, err
 			}
 		}
-		if err = m.writePlacements(ctx, a, changes); err != nil {
+		if err := m.writePlacements(ctx, a, changes); err != nil {
 			if driver != nil {
 				clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				undo := driver.SetMuted(clean, changes[0].previousMute)
@@ -57,8 +59,8 @@ func (m *Manager) UpdateTab(ctx context.Context, a Actor, id string, r UpdateTab
 			return TabSnapshot{}, err
 		}
 		m.mu.Lock()
-		for _, change := range changes {
-			m.applyPlacementLocked(a, change)
+		for i := range changes {
+			m.applyPlacementLocked(a, &changes[i])
 		}
 		view, ok := m.placementViewLocked(ctx, a, id)
 		m.mu.Unlock()
@@ -127,7 +129,8 @@ func (m *Manager) planUpdateLocked(ctx context.Context, a Actor, id string, r Up
 		}
 	}
 	changes[0].view.Position = int64(index + 1)
-	for i, peer := range peers {
+	for i := range peers {
+		peer := peers[i]
 		pos := int64(i + 1)
 		if i >= index {
 			pos++
@@ -143,8 +146,8 @@ func (m *Manager) planUpdateLocked(ctx context.Context, a Actor, id string, r Up
 func (m *Manager) writePlacements(ctx context.Context, a Actor, changes []tabUpdate) error {
 	var rows []workspacedb.BrowserTab
 	var db *workspacedb.DB
-	for _, change := range changes {
-		v := change.view
+	for i := range changes {
+		v := &changes[i].view
 		if v.BrowserProfile == profileIncognito {
 			continue
 		}
@@ -171,7 +174,7 @@ func (m *Manager) writePlacements(ctx context.Context, a Actor, changes []tabUpd
 	return db.SaveBrowserPlacements(ctx, a.ProfileID, rows)
 }
 
-func (m *Manager) applyPlacementLocked(a Actor, change tabUpdate) {
+func (m *Manager) applyPlacementLocked(a Actor, change *tabUpdate) {
 	v := change.view
 	if t := m.tabs[v.TabID]; t != nil && t.same(a) {
 		t.mu.Lock()

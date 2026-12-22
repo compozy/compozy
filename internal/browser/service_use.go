@@ -14,7 +14,7 @@ type agentActivity struct {
 	tail         *time.Timer
 }
 
-func (t *liveTab) useLocked() AgentUse {
+func (t *liveTab) useLocked() *AgentUse {
 	var out AgentUse
 	for _, id := range slices.Sorted(maps.Keys(t.agents)) {
 		use := t.agents[id]
@@ -26,7 +26,7 @@ func (t *liveTab) useLocked() AgentUse {
 			out.Acting = append(out.Acting, ref)
 		}
 	}
-	return out
+	return &out
 }
 
 func (m *Manager) trackUse(a Actor, id, op string, raw []byte) func() {

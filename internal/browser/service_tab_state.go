@@ -74,7 +74,7 @@ func (t *liveTab) viewLocked(ctx context.Context, a Actor) TabSnapshot {
 	out.Use = t.useLocked()
 	out.LastActivityAt = t.activity
 	out.MonitorPinned = t.watches.pinned()
-	out.State = "ready"
+	out.State = tabReady
 	out.Viewer = &TabViewer{}
 	if !t.ready {
 		out.State = "switching"

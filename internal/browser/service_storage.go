@@ -3,7 +3,6 @@ package browser
 import (
 	"bytes"
 	"cmp"
-
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -177,7 +176,7 @@ func (m *Manager) reconcileTabProfile(ctx context.Context, a Actor, r *workspace
 	if profile.RequestedRuntime != "" && r.CreatedAt <= profile.RuntimeSwitchedAt &&
 		r.RequestedRuntime != profile.RequestedRuntime {
 		r.RequestedRuntime = profile.RequestedRuntime
-		if err := m.storeTabRuntime(ctx, a, r.ID, r.BrowserProfile, r.RequestedRuntime); err != nil {
+		if err := m.storeTabRuntime(ctx, a, r.ID, r.BrowserProfile, r.RequestedRuntime, r.Life); err != nil {
 			return false, err
 		}
 	}

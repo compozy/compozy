@@ -73,7 +73,7 @@ func (d *DB) CloseBrowserTabLife(
 		}); err != nil {
 			return err
 		}
-		result.Closed = true
+		result.Closed, result.CloseApplied = true, true
 		result.ClosedAt, result.UpdatedAt, result.CloseReason = now, now.Int64, reason
 		result.Revision++
 		result.Life++
@@ -127,7 +127,7 @@ func (d *DB) SaveBrowserPlacements(ctx context.Context, profile string, tabs []B
 				return err
 			}
 		}
-		return nil
+		return q.PruneUnusedBrowserTabGroups(ctx, profile)
 	})
 }
 

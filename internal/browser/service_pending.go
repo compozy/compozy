@@ -93,7 +93,7 @@ func (m *Manager) savePending(ctx context.Context, t *liveTab, save tabSave) err
 	}
 	m.mu.Unlock()
 	if save == saveNewTab || !home.Archived {
-		if err = m.persist(ctx, t, save); err != nil {
+		if err := m.persist(ctx, t, save); err != nil {
 			return err
 		}
 	}
@@ -102,8 +102,9 @@ func (m *Manager) savePending(ctx context.Context, t *liveTab, save tabSave) err
 		if readErr != nil {
 			if create && !t.profile.Ephemeral {
 				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				defer cancel()
-				return errors.Join(readErr, m.closePending(cleanup, t))
+				closeErr := m.closePending(cleanup, t)
+				cancel()
+				return errors.Join(readErr, closeErr)
 			}
 			return readErr
 		}
@@ -121,7 +122,7 @@ func (m *Manager) savePending(ctx context.Context, t *liveTab, save tabSave) err
 			return nil
 		}
 		m.mu.Unlock()
-		if err = m.storePendingPlacement(ctx, t, latest.Archived); err != nil {
+		if err := m.storePendingPlacement(ctx, t, latest.Archived); err != nil {
 			return err
 		}
 		home = latest

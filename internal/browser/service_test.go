@@ -143,6 +143,7 @@ func (j *serviceJournal) requireTabClose(t *testing.T, tab TabSnapshot, actor Ac
 }
 
 type browserHomeFixture struct {
+	unreadable   string
 	scope        SessionScope
 	homes        map[string]string
 	facts        map[string]SessionFact
@@ -151,7 +152,7 @@ type browserHomeFixture struct {
 }
 
 func (d *browserHomeFixture) Home(_ context.Context, scope SessionScope, id string) (SessionFact, error) {
-	if d.fail != nil {
+	if d.fail != nil && (d.unreadable == "" || id == d.unreadable) {
 		return SessionFact{}, d.fail
 	}
 	root, ok := d.homes[id]
@@ -217,7 +218,21 @@ func TestBrowserService(t *testing.T) {
 			if !errors.Is(m.refreshSessionTabs(ctx, dir.scope), dir.fail) {
 				t.Fatal("The directory error was lost.")
 			}
+			partial, err := m.List(ctx, op, ListRequest{})
+			requireOK(t, err)
+			if partial.Total != 1 || partial.Tabs[0].Group.Label != "" {
+				t.Fatal(partial)
+			}
 			dir.fail = nil
+			dir.facts["root"] = SessionFact{}
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+			shifted, err := m.List(ctx, op, ListRequest{})
+			requireOK(t, err)
+			if shifted.Total != 1 || shifted.Tabs[0].HomeSessionID != "" {
+				t.Fatal(shifted)
+			}
+			dir.facts["root"] = SessionFact{ID: "root"}
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
 			delete(dir.homes, a.ID)
 			delete(dir.facts, a.ID)
 			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
@@ -325,6 +340,16 @@ func TestBrowserService(t *testing.T) {
 			t.Fatal(g, b.choose(deleted))
 		}
 		delete(b.listed, groupID{"home", "agent:4"})
+		m := NewService(&ServiceConfig{})
+		a := Actor{ProfileID: "profile", WorkspaceID: "ws"}
+		m.groups = map[SessionScope]groupHistory{actorScope(a): history}
+		row := workspacedb.BrowserTab{ID: "closed", CreatorKind: "agent", CreatorID: "2"}
+		row.HomeSessionID.Valid = true
+		row.HomeSessionID.String = "home"
+		restored := m.reopenPlacementLocked(a, row)
+		if restored.Group.Color != 2 || restored.Group.Seq != 2 {
+			t.Fatal(restored.Group)
+		}
 		if b.choose(deleted).Color != 4 {
 			t.Fatal("The returning group took a color in use.")
 		}

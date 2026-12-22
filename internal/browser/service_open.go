@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -69,7 +70,13 @@ func reserveExisting(existing, t *liveTab, restore bool) (*liveTab, error) {
 
 func (m *Manager) canRestoreLocked(t *liveTab) bool {
 	d, ok := m.dormant[t.id]
-	return ok && max(1, d.request.placement.life) == t.info.Life && !d.closing && d.workspace == t.owner.WorkspaceID &&
+	if !ok || d.closing {
+		return false
+	}
+	if t.opening && t.restore != nil && t.restore.from != d.request.fromPage {
+		return false
+	}
+	return max(1, d.request.placement.life) == t.info.Life && d.workspace == t.owner.WorkspaceID &&
 		d.profile == t.owner.ProfileID
 }
 
@@ -111,7 +118,7 @@ func (m *Manager) prepareAndReserve(
 	}
 	tab = m.newLiveTab(a, id, *r)
 	if restore {
-		tab.restore = &tabRestore{done: make(chan struct{}), viewer: r.forViewer}
+		tab.restore = &tabRestore{from: r.fromPage, done: make(chan struct{}), viewer: r.forViewer}
 	}
 	existing, err = m.reserve(ctx, tab, r.ReuseExisting, restore)
 	return tab, existing, err
@@ -137,18 +144,7 @@ func (m *Manager) open(
 	}
 	defer func() {
 		if err != nil && t.opening {
-			m.mu.Lock()
-			delete(m.pending, t.pageKey())
-			if m.tabs[id] == t {
-				delete(m.tabs, id)
-			}
-			m.mu.Unlock()
-			m.dropLogin(t)
-			childErr := m.retireMatching(ctx, func(child *liveTab) bool {
-				p, ok := child.driver.(*popupPage)
-				return ok && p.opener == t
-			}, CloseCrashed)
-			err = errors.Join(driverError(err), childErr, t.stop(ctx))
+			err = m.discardOpening(ctx, t, err)
 		}
 		if t.restore != nil {
 			t.restore.err = err
@@ -248,7 +244,7 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 	}
 	if driver, ok := t.driver.(muteDriver); ok && t.info.Muted {
 		if err := driver.SetMuted(ctx, true); err != nil {
-			return err
+			slog.WarnContext(ctx, "Cannot restore browser audio.", fieldTabID, t.id, "error", err)
 		}
 	}
 	if err := m.openLogin(ctx, t, restore, opener); err != nil {
@@ -315,4 +311,19 @@ func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
 	}
 	p.apply(&t.info)
 	return t
+}
+
+func (m *Manager) discardOpening(ctx context.Context, t *liveTab, err error) error {
+	m.mu.Lock()
+	delete(m.pending, t.pageKey())
+	if m.tabs[t.id] == t {
+		delete(m.tabs, t.id)
+	}
+	m.mu.Unlock()
+	m.dropLogin(t)
+	childErr := m.retireMatching(ctx, func(child *liveTab) bool {
+		p, ok := child.driver.(*popupPage)
+		return ok && p.opener == t
+	}, CloseCrashed)
+	return errors.Join(driverError(err), childErr, t.stop(ctx))
 }

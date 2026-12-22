@@ -62,10 +62,14 @@ func DeleteBrowserJournalArtifact(ctx context.Context, tx *sql.Tx, profile, id s
 }
 
 func PruneClosedBrowserTabs(ctx context.Context, tx *sql.Tx, profile string, cutoff int64) error {
-	_, err := sqlcgen.New(tx).PruneClosedBrowserTabs(ctx, sqlcgen.PruneClosedBrowserTabsParams{
+	q := sqlcgen.New(tx)
+	_, err := q.PruneClosedBrowserTabs(ctx, sqlcgen.PruneClosedBrowserTabsParams{
 		ProfileID: profile, Cutoff: cutoff,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return q.PruneUnusedBrowserTabGroups(ctx, profile)
 }
 
 type BrowserVisit struct {

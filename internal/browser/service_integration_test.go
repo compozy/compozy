@@ -74,6 +74,63 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 }
 
 func TestBrowserPersistence(t *testing.T) {
+	t.Run("Should migrate readable tabs and record each deleted home once across boot retries", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		dir := browserHomes(a)
+		m.cfg.Sessions = dir
+		db, _, err := m.storage(ctx, op)
+		requireOK(t, err)
+		for _, id := range []string{a.ID, "restricted"} {
+			r := workspacedb.BrowserTab{
+				ID:             id,
+				ProfileID:      a.ProfileID,
+				BrowserProfile: profileDefault,
+				CreatorKind:    "agent",
+				CreatorID:      id,
+				OwnerSessionID: id,
+				LastURL:        blankURL,
+				ViewportJSON:   "{}",
+			}
+			requireOK(t, db.SaveBrowserTab(ctx, r, true))
+		}
+		dir.unreadable = "restricted"
+		dir.fail = errors.New("cannot resolve session")
+		if !errors.Is(m.ReconcileBrowserHomes(ctx, dir.scope), dir.fail) {
+			t.Fatal("Missing partial boot error.")
+		}
+		good, err := db.GetBrowserTab(ctx, a.ProfileID, a.ID)
+		requireOK(t, err)
+		kept, err := db.GetBrowserTab(ctx, a.ProfileID, dir.unreadable)
+		requireOK(t, err)
+		if good.HomeSessionID.String != "root" || kept.HomeSessionID.Valid || kept.Revision != 1 {
+			t.Fatal(good, kept)
+		}
+		dir.fail = nil
+		dir.facts[dir.unreadable] = SessionFact{ID: dir.unreadable}
+		delete(dir.facts, "root")
+		journal := &serviceJournal{}
+		m.cfg.Journal = journal
+		hooks := 0
+		m.cfg.ObserveTab = func(_ context.Context, _ Actor, v TabSnapshot, reason CloseReason) {
+			if v.TabID != a.ID || reason != CloseSessionDeleted {
+				t.Fatal(v, reason)
+			}
+			hooks++
+		}
+		requireOK(t, m.ReconcileBrowserHomes(ctx, dir.scope))
+		requireOK(t, m.ReconcileBrowserHomes(ctx, dir.scope))
+		if hooks != 1 || len(journal.operations) != 1 {
+			t.Fatal(hooks, journal.operations)
+		}
+		closed, err := db.GetBrowserTab(ctx, a.ProfileID, a.ID)
+		requireOK(t, err)
+		if !closed.Closed || closed.CloseReason != string(CloseSessionDeleted) {
+			t.Fatal(closed)
+		}
+	})
+
 	t.Run("Should retain origin, placement, display choices and icon across a Manager restart", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
