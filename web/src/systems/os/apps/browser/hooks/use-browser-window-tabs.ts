@@ -191,7 +191,8 @@ export function useBrowserWindowTabs({
         dropPageNow.current(activeTabId, page);
         return;
       }
-      if (page) browserWindowsStore.trigger.browserEmptied({ home });
+      if (page)
+        browserWindowsStore.trigger.browserEmptied({ home, partition, profile: scope.profile });
     });
     return true;
   }

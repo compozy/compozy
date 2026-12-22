@@ -14,7 +14,7 @@ import { useOsShell } from "./use-os-shell";
 
 /**
  * Returns what the operator closed last: a page of the Browser on screen, a Browser that closed
- * with its last page, else a window.
+ * with its last page on this desktop and in this profile, else a window.
  */
 export function useReopenClosed() {
   const { coordinator, manager } = useOsShell();
@@ -27,18 +27,22 @@ export function useReopenClosed() {
       return;
     }
     const { emptied } = browserWindowsStore.getSnapshot().context;
-    if (!emptied) {
+    const partition = manager.getState().client?.workspaceId ?? null;
+    if (!emptied || emptied.partition !== partition || emptied.profile !== profile) {
       void manager.reopenWindow().completion;
       return;
     }
+    const { home } = emptied;
     browserWindowsStore.trigger.emptiedRestored();
-    void reopenLastBrowserTab(client, browserHomeScope(emptied, profile), emptied.sessionId)
+    void reopenLastBrowserTab(client, browserHomeScope(home, profile), home.sessionId)
       .then(tab => {
         if (tab)
           return coordinator.userOpen({
             app: "browser",
-            route: browserHomeRoute(emptied, tab.tab_id),
+            route: browserHomeRoute(home, tab.tab_id),
           });
+        // A private page does not return, so the press goes to the last closed window.
+        return manager.reopenWindow().completion;
       })
       .catch(() =>
         notifyUser({
