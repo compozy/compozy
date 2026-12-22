@@ -172,7 +172,7 @@
                                     },
                                     "series": {
                                         "type": "string",
-                                        "description": "Groups captures of the same screen in the Progress tab. Defaults to the caption. Names longer than 64 bytes will be rejected from v0.9.0."
+                                        "description": "Groups captures of the same screen in the Progress tab. Defaults to the caption, cut to at most 64 bytes. Names longer than 64 bytes will be rejected from v0.9.0."
                                     }
                                 }
                             }
@@ -451,7 +451,7 @@
                                     },
                                     "series": {
                                         "type": "string",
-                                        "description": "Groups captures of the same screen in the Progress tab. Defaults to the caption. Names longer than 64 bytes will be rejected from v0.9.0."
+                                        "description": "Groups captures of the same screen in the Progress tab. Defaults to the caption, cut to at most 64 bytes. Names longer than 64 bytes will be rejected from v0.9.0."
                                     }
                                 }
                             }
@@ -734,7 +734,7 @@
                     "properties": {
                         "compact": {
                             "type": "boolean",
-                            "description": "Set true to omit the objective text and retired or failed members. The counts still include them."
+                            "description": "Set true to omit the objective text and members in state retired or add_failed. The counts still include them."
                         },
                         "swarm_id": {
                             "type": "string",

@@ -24,7 +24,7 @@ If a member added you, that member replaces the lead in these reporting rules. Y
 ## Feed and posting
 
 - On a wake for unread messages, call `ext__swarm__read` with `view: "focus"`. Repeat only while `more` is true. If you review or verify the work of other members, omit `view` to receive every message in full.
-- Your unread feed starts after your brief. Read an earlier message only when somebody cites it.
+- Your unread feed starts after your brief. If a message addressed you while your session started, the feed starts at that message. Read an earlier message only when somebody cites it.
 - Pass `seq` to read a cited message, or one with `excerpt: true`, without moving your cursor. If a message has `truncated: true`, pass its number as `after` to continue. Ignore your own posts.
 - Cite earlier messages by `#seq`. Do not quote or paste their text.
 - No greetings or acknowledgments (`hello`, `ready`). Your first post is a claim, question, checkpoint, blocker, or result.

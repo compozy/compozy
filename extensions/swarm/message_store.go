@@ -63,6 +63,11 @@ func recordPost(
 			stalled_since = NULL WHERE id = ?`, a.swarmID); err != nil {
 			return postReceipt{}, nil, fmt.Errorf("swarm %s: reset the stall timer: %w", a.swarmID, err)
 		}
+		// Keep the event, because it identifies the last reminder. Do not deliver it after this post.
+		if _, err := tx.ExecContext(ctx, `UPDATE provider_notice_events SET batched = 1
+			WHERE swarm_id = ? AND batched = 0 AND event_key GLOB 'stall:*'`, a.swarmID); err != nil {
+			return postReceipt{}, nil, fmt.Errorf("swarm %s: retire the stall reminder: %w", a.swarmID, err)
+		}
 	}
 	if draft.kind == kindDone {
 		if err := finishAssignment(ctx, tx, a, seq); err != nil {

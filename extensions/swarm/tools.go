@@ -165,8 +165,8 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 			"Read the swarm roster, assignment progress, wake counts, token usage, kept working copies, and limits. "+
 				"Each member reports its activity, last turn, last message, unread messages, and provider error.",
 			json.RawMessage(schemaObjectStart+`"properties":{`+
-				`"compact":{"type":"boolean","description":"Set true to omit the objective text and retired or failed `+
-				`members. The counts still include them."},`+
+				`"compact":{"type":"boolean","description":"Set true to omit the objective text and members in state `+
+				`retired or add_failed. The counts still include them."},`+
 				`"swarm_id":{"type":"string","description":"Required when calling from outside a `+
 				`participant session without a selected participant. The runtime infers it for `+
 				`participants."}}}`),

@@ -382,7 +382,7 @@ Pass `captures: [{ path, caption, series }]` to `ext__swarm__post` or
 per series name. Swarm
 keeps a copy and a thumbnail with the message, so removing the working copy
 does not remove the capture. Use the same series name for successive captures
-of the same screen. If you omit `series`, Swarm uses the first 64 bytes of the caption.
+of the same screen. If you omit `series`, Swarm uses the caption, cut to at most 64 bytes.
 
 Captures support PNG, JPEG, WebP and GIF, up to 10 MiB each. A swarm can store
 up to 1 GiB of captures and thumbnails. If the tool returns

@@ -1249,6 +1249,9 @@ func testStallNoticeProgress(t *testing.T) {
 	if stalled() != 0 {
 		t.Fatal("a member post left the swarm stalled")
 	}
+	if number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events WHERE batched = 0") != 0 {
+		t.Fatal("the reminder stayed pending after a member post")
+	}
 	if got := stay(3); got != 2 {
 		t.Fatalf("reminders after a member post = %d, want 2", got)
 	}
@@ -1331,5 +1334,14 @@ func testSilentMember(t *testing.T) {
 	endTurn("fourth")
 	if got := reported(now.Add(15 * time.Minute)); got != 2 || delivered(now.Add(15*time.Minute)) != 2 {
 		t.Fatalf("notices for an unread instruction = %d, want 2", got)
+	}
+	// Another instruction can join the wake after its turn ended and before Swarm settles it.
+	requirePost(t, c, postInput{Text: "@api Continue", RequestID: "covered"})
+	last := requirePost(t, c, postInput{Text: "@api Use v2", RequestID: "joined"})
+	endTurn("fifth")
+	applySQL(t, c.db, "UPDATE messages SET time = ? WHERE seq = ?",
+		now.Add(2*time.Minute).UTC().Format(time.RFC3339Nano), last.Seq)
+	if got := reported(now.Add(20 * time.Minute)); got != 3 {
+		t.Fatalf("notices for an instruction after the turn = %d, want 3", got)
 	}
 }

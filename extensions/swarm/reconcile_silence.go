@@ -68,7 +68,8 @@ func openAssignments(ctx context.Context, tx *sql.Tx, id string) (text string, e
 // silentMembersSQL selects each member m that ended its turn after instruction i, still
 // has an open assignment, and did not post since. The member got the instruction when it
 // read it, or when the turn that ended came from its brief or from a wake that covers it.
-// Parameters: swarm ID, latest turn end.
+// A wake can also cover an instruction that arrived after that turn. No other wake follows.
+// Parameters: swarm ID, latest time for the turn end and the instruction.
 const silentMembersSQL = `
 	FROM members m JOIN swarms s ON s.id = m.swarm_id AND s.state = 'open'
 	JOIN turn_spans t ON t.swarm_id = m.swarm_id AND t.member_name = m.name AND t.turn_id = m.latest_turn_id
@@ -79,11 +80,12 @@ const silentMembersSQL = `
 	WHERE m.swarm_id = ?1 AND m.kind <> 'lead' AND m.state = 'live' AND m.assignment_state = 'open'
 		AND m.activity = 'standing_by' AND m.pending_questions = 0 AND m.pending_approvals = 0
 		AND m.outstanding_wake_id IS NULL
-		AND (m.read_seq >= i.seq OR m.brief_seq = i.seq OR EXISTS (SELECT 1 FROM outbox o
-			WHERE o.swarm_id = m.swarm_id AND o.target_name = m.name AND o.state = 'consumed'
-				AND o.turn_id = t.turn_id AND COALESCE(o.last_error, '') = ''
-				AND MAX(o.first_unread_seq, o.covered_seq) >= i.seq))
-		AND julianday(t.ended_at) > julianday(i.time) AND julianday(t.ended_at) <= julianday(?2)
+		AND (((m.read_seq >= i.seq OR m.brief_seq = i.seq) AND julianday(t.ended_at) > julianday(i.time))
+			OR EXISTS (SELECT 1 FROM outbox o
+				WHERE o.swarm_id = m.swarm_id AND o.target_name = m.name AND o.state = 'consumed'
+					AND o.turn_id = t.turn_id AND COALESCE(o.last_error, '') = ''
+					AND MAX(o.first_unread_seq, o.covered_seq) >= i.seq))
+		AND julianday(t.ended_at) <= julianday(?2) AND julianday(i.time) <= julianday(?2)
 		AND NOT EXISTS (SELECT 1 FROM messages f WHERE f.swarm_id = m.swarm_id
 			AND f.author_name = m.name AND f.seq > i.seq)`
 

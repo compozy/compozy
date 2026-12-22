@@ -60,7 +60,7 @@ func unreadPointer(w wake) string {
 
 // submitPrompt repeats a refused prompt with the text that Swarm v0.8.14 used for the
 // same key. A prompt reserved before an upgrade keeps its original text in the host.
-// The host admits a key once, so the second request cannot start a second turn.
+// It does this only while the host still holds a reservation without an admission.
 // Remove previous in v0.9.0.
 func submitPrompt(
 	ctx context.Context, c call, params contracts.SessionsPromptParams, previous string,
@@ -70,6 +70,16 @@ func submitPrompt(
 		return result, err
 	}
 	if code, _ := hostError(err); code != wakeIdentityConflict {
+		return result, err
+	}
+	status, statusErr := c.host.SessionPromptStatus(ctx, contracts.SessionPromptStatusParams{
+		WorkspaceID: params.WorkspaceID, SessionID: params.SessionID, IdempotencyKey: params.IdempotencyKey,
+	})
+	if statusErr != nil {
+		// The caller checks the status again and reports a lookup that still fails.
+		return result, err
+	}
+	if status.State != promptStateUnknown || !status.ReservationRetryable {
 		return result, err
 	}
 	params.Message = previous

@@ -73,7 +73,7 @@ Pass `captures: [{ path, caption, series }]` to `ext__swarm__post` or
 `ext__swarm__done`. Use a file in your working copy or the workspace. Swarm
 keeps a copy and a thumbnail with the message, so removing the working copy
 does not remove the capture. Use the same series name for successive captures
-of the same screen. `series` is optional and defaults to the first 64 bytes of the caption.
+of the same screen. `series` is optional and defaults to the caption, cut to at most 64 bytes.
 
 Use up to eight captures, 500 bytes per caption and 64 bytes per series name.
 This release preserves larger legacy values and returns a warning. These

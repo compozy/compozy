@@ -142,24 +142,31 @@ type memberSummary struct {
 }
 
 func status(ctx context.Context, c call, input statusInput) (statusResult, error) {
+	unavailable := func(id string) statusResult {
+		r := readOnlySwarmStatus(id)
+		if input.Compact {
+			r.compact()
+		}
+		return r
+	}
 	a, err := c.actor(ctx)
 	if err != nil {
 		if c.db.readOnly {
-			return readOnlySwarmStatus(input.SwarmID), nil
+			return unavailable(input.SwarmID), nil
 		}
 		return statusResult{}, err
 	}
 	_, id, err := resolveReadableSwarm(a, input.SwarmID)
 	if err != nil {
 		if c.db.readOnly {
-			return readOnlySwarmStatus(input.SwarmID), nil
+			return unavailable(input.SwarmID), nil
 		}
 		return statusResult{}, err
 	}
 	r, err := readStatus(ctx, c.db, id)
 	if err != nil {
 		if c.db.readOnly {
-			return readOnlySwarmStatus(id), nil
+			return unavailable(id), nil
 		}
 		return statusResult{}, err
 	}

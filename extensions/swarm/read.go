@@ -23,7 +23,7 @@ const (
 	viewFull         = "full"
 	viewFocus        = "focus"
 	focusExcerpt     = 500
-	emptyReadHint    = "No new messages. Do not poll. A message that addresses you starts a new turn."
+	emptyReadHint    = "No new messages. Do not poll. Swarm wakes you when a message addresses you."
 )
 
 type readInput struct {

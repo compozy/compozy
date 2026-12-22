@@ -127,6 +127,9 @@ func TestAddInputs(t *testing.T) {
 			}
 			return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
 		}
+		h.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+			return contracts.SessionPromptStatusResult{State: promptStateUnknown, ReservationRetryable: true}, nil
+		}
 		_, err := p.add(t.Context(), c, addTestInput("api"))
 		if err != nil || len(h.prompts) != 2 || h.prompts[0].IdempotencyKey != h.prompts[1].IdempotencyKey {
 			t.Fatalf("upgraded first prompt = %+v, %v", h.prompts, err)

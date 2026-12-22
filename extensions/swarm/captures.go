@@ -43,7 +43,7 @@ var captureSchema = `{"type":"array","description":"Optional image captures atta
 	`the workspace root. The lead and operator must pass paths in the workspace root, or ` +
 	`Swarm rejects them with outside_root."},` +
 	`"caption":{"type":"string","description":"Short caption shown in the feed and Progress tab. Captions longer than 500 bytes will be rejected from v0.9.0."},` +
-	`"series":{"type":"string","description":"Groups captures of the same screen in the Progress tab. Defaults to the caption. Names longer than 64 bytes will be rejected from v0.9.0."}}}}`
+	`"series":{"type":"string","description":"Groups captures of the same screen in the Progress tab. Defaults to the caption, cut to at most 64 bytes. Names longer than 64 bytes will be rejected from v0.9.0."}}}}`
 
 type captureInput struct {
 	Path    string `json:"path"`
