@@ -34,6 +34,11 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if err := m.WaitForPromptDrains(ctx); err != nil {
 		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: wait for prompt drains during shutdown: %w", err))
 	}
+	if m.checkpoints != nil {
+		if err := m.checkpoints.shadow.Shutdown(ctx); err != nil {
+			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down checkpoint seeds: %w", err))
+		}
+	}
 	if err := m.shutdownProcessWatchers(ctx); err != nil {
 		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down process watchers: %w", err))
 	}
