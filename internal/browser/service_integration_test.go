@@ -5,9 +5,12 @@ package browser
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -71,6 +74,133 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 }
 
 func TestBrowserPersistence(t *testing.T) {
+	t.Run("Should migrate readable tabs and record each deleted home once across boot retries", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		dir := browserHomes(a)
+		m.cfg.Sessions = dir
+		db, _, err := m.storage(ctx, op)
+		requireOK(t, err)
+		for _, id := range []string{a.ID, "restricted"} {
+			r := workspacedb.BrowserTab{
+				ID:                    id,
+				ProfileID:             a.ProfileID,
+				BrowserProfile:        profileDefault,
+				CreatorKind:           "agent",
+				CreatorID:             id,
+				OwnerSessionID:        id,
+				LastURL:               blankURL,
+				ViewportJSON:          "{}",
+				TaintedSecretRefsJSON: "[]",
+			}
+			requireOK(t, db.SaveBrowserTab(ctx, r, true))
+		}
+		dir.unreadable = "restricted"
+		dir.fail = errors.New("cannot resolve session")
+		if !errors.Is(m.ReconcileBrowserHomes(ctx, dir.scope), dir.fail) {
+			t.Fatal("Missing partial boot error.")
+		}
+		good, err := db.GetBrowserTab(ctx, a.ProfileID, a.ID)
+		requireOK(t, err)
+		kept, err := db.GetBrowserTab(ctx, a.ProfileID, dir.unreadable)
+		requireOK(t, err)
+		if good.HomeSessionID.String != "root" || kept.HomeSessionID.Valid || kept.Revision != 1 {
+			t.Fatal(good, kept)
+		}
+		dir.fail = nil
+		dir.facts[dir.unreadable] = SessionFact{ID: dir.unreadable}
+		delete(dir.facts, "root")
+		journal := &serviceJournal{}
+		m.cfg.Journal = journal
+		hooks := 0
+		m.cfg.ObserveTab = func(_ context.Context, _ Actor, v *TabSnapshot, reason CloseReason) {
+			if v.TabID != a.ID || reason != CloseSessionDeleted {
+				t.Fatal(v, reason)
+			}
+			hooks++
+		}
+		requireOK(t, m.ReconcileBrowserHomes(ctx, dir.scope))
+		requireOK(t, m.ReconcileBrowserHomes(ctx, dir.scope))
+		if hooks != 1 || len(journal.operations) != 1 {
+			t.Fatal(hooks, journal.operations)
+		}
+		closed, err := db.GetBrowserTab(ctx, a.ProfileID, a.ID)
+		requireOK(t, err)
+		if !closed.Closed || closed.CloseReason != string(CloseSessionDeleted) {
+			t.Fatal(closed)
+		}
+	})
+
+	t.Run("Should retain origin, placement, display choices and icon across a Manager restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		dir := browserHomes(a)
+		m.cfg.Sessions = dir
+		first, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		second, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		pin, mute, start := true, true, ""
+		updated, err := m.UpdateTab(
+			ctx,
+			op,
+			second.TabID,
+			UpdateTabRequest{Pinned: &pin, Muted: &mute, AfterTabID: &start},
+		)
+		requireOK(t, err)
+		if updated.Position != 1 || first.Group != second.Group {
+			t.Fatal(updated)
+		}
+		live, err := m.lookup(ctx, op, second.TabID)
+		requireOK(t, err)
+		var buf bytes.Buffer
+		requireOK(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8))))
+		icon := iconPrefix + base64.StdEncoding.EncodeToString(buf.Bytes())
+		live.handlePageMessage(pageMessage{Type: "icon", Text: icon})
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		next := NewService(&ServiceConfig{Database: m.cfg.Database, OpenPage: m.cfg.OpenPage, Sessions: dir})
+		t.Cleanup(func() { requireOK(t, next.Shutdown(context.WithoutCancel(ctx))) })
+		requireOK(t, next.ReconcileBrowserHomes(ctx, dir.scope))
+		db, _, err := next.storage(ctx, op)
+		requireOK(t, err)
+		before, err := db.GetBrowserTab(ctx, a.ProfileID, second.TabID)
+		requireOK(t, err)
+		requireOK(t, next.ReconcileBrowserHomes(ctx, dir.scope))
+		after, err := db.GetBrowserTab(ctx, a.ProfileID, second.TabID)
+		requireOK(t, err)
+		if after.Revision != before.Revision || after.Life != 1 {
+			t.Fatal(before, after)
+		}
+		requireOK(t, next.ReconcileWorkspace(ctx, op, func() (map[string]bool, error) { return nil, nil }, nil))
+		page, err := next.List(ctx, a, ListRequest{Mine: true, State: "asleep"})
+		requireOK(t, err)
+		if page.Total != 2 {
+			t.Fatal(page)
+		}
+		for i := range page.Tabs {
+			v := &page.Tabs[i]
+			if v.HomeSessionID != "root" || v.Group != second.Group || v.Origin.CreatorID != a.ID ||
+				v.Origin.SessionID != a.ID {
+				t.Fatal(v)
+			}
+			if v.TabID == first.TabID {
+				if v.Position != 2 || v.Pinned || v.Muted {
+					t.Fatal(v)
+				}
+			} else if v.Position != 1 || !v.Pinned || !v.Muted || v.FaviconURL != icon {
+				t.Fatal(v)
+			}
+		}
+		restored, err := next.Get(ctx, op, second.TabID)
+		requireOK(t, err)
+		if restored.Group != second.Group || restored.Position != 1 || !restored.Pinned || !restored.Muted ||
+			restored.Origin.CreatorID != a.ID {
+			t.Fatal(restored)
+		}
+	})
+
 	t.Run("Should hold window requests until the workspace index is complete", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -519,8 +649,29 @@ func TestBrowserInteractions(t *testing.T) {
 		requireOK(t, err)
 		defer func() { requireOK(t, stream.Close(ctx)) }()
 		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
-		_, err = m.Act(ctx, human, view.TabID, ActRequest{Action: actionClick, Selector: "button"})
-		requireOK(t, err)
+		requireOK(
+			t,
+			stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"copy","on_screen":true,"focused":true}`)),
+		)
+		var point struct{ X, Y float64 }
+		requireOK(t, stream.tab.read(ctx, `(() => {
+		 const r = document.querySelector("button").getBoundingClientRect();
+		 return {x:r.left+r.width/2,y:r.top+r.height/2};
+		})()`, &point))
+		for _, action := range []string{cdpMousePressed, cdpMouseReleased} {
+			raw, encodeErr := json.Marshal(
+				map[string]any{
+					fieldType:    inputMouse,
+					"action":     action,
+					"button":     "left",
+					"clickCount": 1,
+					"x":          point.X,
+					"y":          point.Y,
+				},
+			)
+			requireOK(t, encodeErr)
+			requireOK(t, stream.Handle(ctx, raw))
+		}
 		requireOK(t, stream.tab.until(ctx, func() (bool, error) {
 			messages, err := stream.window.Flush(time.Now())
 			for _, event := range messages {

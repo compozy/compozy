@@ -1641,7 +1641,9 @@ export type BrowserError = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   release_after_seconds?: number;
   remediation_command?: string;
   retryable?: boolean | null;
@@ -5563,7 +5565,9 @@ export type LoginResult = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   deadline_at: string;
   delivery_mode: string;
   delivery_state: string;
@@ -8229,6 +8233,7 @@ export type PendingInteractionPayload = {
 };
 
 export type PendingLogin = {
+  agent: AgentRef;
   close_reason?:
     | "closed_by_user"
     | "closed_by_agent"
@@ -8239,7 +8244,9 @@ export type PendingLogin = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   deadline_at: string;
   delivery_mode: string;
   delivery_state: string;
@@ -8518,6 +8525,32 @@ export type ProvenancePayload = {
   version?: string;
 };
 
+export type ProviderAdapterErrorPayload = {
+  at: string;
+  message: string;
+  version?: string;
+};
+
+export type ProviderAdapterPayload = {
+  auto_update: boolean;
+  available_version?: string;
+  baseline_version: string;
+  can_roll_back: boolean;
+  can_update: boolean;
+  held: boolean;
+  installed_version?: string;
+  last_check_at?: string | null;
+  last_error?: ProviderAdapterErrorPayload | null;
+  package: string;
+  previous_version?: string;
+  state: "not_installed" | "current" | "update_available" | "installing" | "failed" | "blocked";
+};
+
+export type ProviderAdapterResponse = {
+  adapter: ProviderAdapterPayload;
+  provider: string;
+};
+
 export type ProviderAuthProbeResponse = {
   auth_status: ProviderAuthStatusPayload;
   probe?: ProviderAuthProbeResult | null;
@@ -8651,6 +8684,7 @@ export type ProviderStatusPayload = {
 };
 
 export type ProviderSummaryPayload = {
+  adapter?: ProviderAdapterPayload | null;
   auth_status: ProviderAuthStatusPayload;
   default: boolean;
   display_name?: string;
@@ -8970,6 +9004,7 @@ export type RelayTicketRequest = {
 };
 
 export type RelayTicketResult = {
+  capabilities?: Array<string>;
   protected_origins: Array<string>;
   ticket: string;
 };
@@ -11624,6 +11659,7 @@ export type SettingsApplyResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace"
@@ -11669,6 +11705,7 @@ export type SettingsAttentionResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -11701,6 +11738,7 @@ export type SettingsAutomationResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -11769,6 +11807,7 @@ export type SettingsCmdPaletteResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -11912,6 +11951,7 @@ export type SettingsGeneralResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -12033,6 +12073,8 @@ export type SettingsHookDeclarationPayload = {
     | "browser.console_error"
     | "browser.control_taken"
     | "browser.login_requested"
+    | "browser.tab_opened"
+    | "browser.tab_closed"
     | "agent.instance.proposal.picked"
     | "loop.execution.enqueued"
     | "loop.execution.pre_claim"
@@ -12082,6 +12124,7 @@ export type SettingsHooksExtensionsResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -12353,6 +12396,7 @@ export type SettingsMarketplaceResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -12383,6 +12427,7 @@ export type SettingsObservabilityResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -12430,10 +12475,42 @@ export type SettingsPersonaResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
   workspace_id?: string;
+};
+
+export type SettingsProviderAdaptersPayload = {
+  auto_update: boolean;
+};
+
+export type SettingsProviderAdaptersResponse = {
+  available_scopes: Array<"user">;
+  config: SettingsProviderAdaptersPayload;
+  revision?: string;
+  scope: "user";
+  section:
+    | "general"
+    | "persona"
+    | "roles"
+    | "skills"
+    | "automation"
+    | "window-manager"
+    | "cmd-palette"
+    | "attention"
+    | "shell"
+    | "provider-usage"
+    | "provider-adapters"
+    | "observability"
+    | "hooks-extensions"
+    | "marketplace";
+};
+
+export type SettingsProviderAdaptersUpdateRequest = {
+  config: SettingsProviderAdaptersPayload;
+  expected_revision?: string;
 };
 
 export type SettingsProviderAuthStatusPayload = {
@@ -12594,6 +12671,7 @@ export type SettingsProviderUsageResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -12681,6 +12759,7 @@ export type SettingsRolesResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -12727,6 +12806,7 @@ export type SettingsShellMutationResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace"
@@ -12770,6 +12850,7 @@ export type SettingsShellResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -12873,6 +12954,7 @@ export type SettingsSkillsMutationResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -12921,6 +13003,7 @@ export type SettingsSkillsResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13093,6 +13176,7 @@ export type SettingsUpdateResponse = {
   app: SettingsUpdateAppPayload | null;
   operation: SettingsUpdateOperationPayload | null;
   runtime: SettingsUpdateRuntimePayload;
+  runtime_restart?: RuntimeRestartPayload | null;
 };
 
 export type SettingsUpdateRuntimePayload = {
@@ -13268,6 +13352,7 @@ export type SettingsWindowManagerMutationResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13303,6 +13388,7 @@ export type SettingsWindowManagerResponse = {
     | "attention"
     | "shell"
     | "provider-usage"
+    | "provider-adapters"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13969,7 +14055,7 @@ export type TabSnapshot = {
     | "profile_lease"
     | "runtime_switch";
   scale?: number;
-  state?: "ready" | "attaching" | "switching" | "closing" | "dormant";
+  state?: "ready" | "attaching" | "switching" | "closing" | "dormant" | "closed";
   tab_id: string;
   title: string;
   url: string;
@@ -27667,6 +27753,8 @@ export type GetHookCatalogData = {
       | "browser.console_error"
       | "browser.control_taken"
       | "browser.login_requested"
+      | "browser.tab_opened"
+      | "browser.tab_closed"
       | "agent.instance.proposal.picked"
       | "loop.execution.enqueued"
       | "loop.execution.pre_claim"
@@ -30956,6 +31044,142 @@ export type GetProviderResponses = {
 };
 
 export type GetProviderResponse = GetProviderResponses[keyof GetProviderResponses];
+
+export type CheckProviderAdapterData = {
+  body?: never;
+  path: {
+    /**
+     * CompozyOS provider id
+     */
+    provider_id: string;
+  };
+  query?: never;
+  url: "/api/providers/{provider_id}/adapter/check";
+};
+
+export type CheckProviderAdapterErrors = {
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Provider not found
+   */
+  404: ErrorPayload;
+  /**
+   * The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * npm registry check failed
+   */
+  502: ErrorPayload;
+};
+
+export type CheckProviderAdapterError =
+  CheckProviderAdapterErrors[keyof CheckProviderAdapterErrors];
+
+export type CheckProviderAdapterResponses = {
+  /**
+   * Adapter status after the action
+   */
+  200: ProviderAdapterResponse;
+};
+
+export type CheckProviderAdapterResponse =
+  CheckProviderAdapterResponses[keyof CheckProviderAdapterResponses];
+
+export type RollbackProviderAdapterData = {
+  body?: never;
+  path: {
+    /**
+     * CompozyOS provider id
+     */
+    provider_id: string;
+  };
+  query?: never;
+  url: "/api/providers/{provider_id}/adapter/rollback";
+};
+
+export type RollbackProviderAdapterErrors = {
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Provider not found
+   */
+  404: ErrorPayload;
+  /**
+   * The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type RollbackProviderAdapterError =
+  RollbackProviderAdapterErrors[keyof RollbackProviderAdapterErrors];
+
+export type RollbackProviderAdapterResponses = {
+  /**
+   * Adapter status after the action
+   */
+  200: ProviderAdapterResponse;
+};
+
+export type RollbackProviderAdapterResponse =
+  RollbackProviderAdapterResponses[keyof RollbackProviderAdapterResponses];
+
+export type UpdateProviderAdapterData = {
+  body?: never;
+  path: {
+    /**
+     * CompozyOS provider id
+     */
+    provider_id: string;
+  };
+  query?: never;
+  url: "/api/providers/{provider_id}/adapter/update";
+};
+
+export type UpdateProviderAdapterErrors = {
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Provider not found
+   */
+  404: ErrorPayload;
+  /**
+   * The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type UpdateProviderAdapterError =
+  UpdateProviderAdapterErrors[keyof UpdateProviderAdapterErrors];
+
+export type UpdateProviderAdapterResponses = {
+  /**
+   * Adapter status after the action
+   */
+  202: ProviderAdapterResponse;
+};
+
+export type UpdateProviderAdapterResponse =
+  UpdateProviderAdapterResponses[keyof UpdateProviderAdapterResponses];
 
 export type ProbeProviderAuthData = {
   body?: never;
@@ -37468,6 +37692,75 @@ export type UpdateSettingsPersonaResponses = {
 export type UpdateSettingsPersonaResponse =
   UpdateSettingsPersonaResponses[keyof UpdateSettingsPersonaResponses];
 
+export type GetSettingsProviderAdaptersData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/settings/provider-adapters";
+};
+
+export type GetSettingsProviderAdaptersErrors = {
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type GetSettingsProviderAdaptersError =
+  GetSettingsProviderAdaptersErrors[keyof GetSettingsProviderAdaptersErrors];
+
+export type GetSettingsProviderAdaptersResponses = {
+  /**
+   * OK
+   */
+  200: SettingsProviderAdaptersResponse;
+};
+
+export type GetSettingsProviderAdaptersResponse =
+  GetSettingsProviderAdaptersResponses[keyof GetSettingsProviderAdaptersResponses];
+
+export type UpdateSettingsProviderAdaptersData = {
+  /**
+   * JSON request body
+   */
+  body: SettingsProviderAdaptersUpdateRequest;
+  path?: never;
+  query?: never;
+  url: "/api/settings/provider-adapters";
+};
+
+export type UpdateSettingsProviderAdaptersErrors = {
+  /**
+   * Invalid settings payload
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Conflicting settings change
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type UpdateSettingsProviderAdaptersError =
+  UpdateSettingsProviderAdaptersErrors[keyof UpdateSettingsProviderAdaptersErrors];
+
+export type UpdateSettingsProviderAdaptersResponses = {
+  /**
+   * OK
+   */
+  200: SettingsApplyResponse;
+};
+
+export type UpdateSettingsProviderAdaptersResponse =
+  UpdateSettingsProviderAdaptersResponses[keyof UpdateSettingsProviderAdaptersResponses];
+
 export type GetSettingsProviderUsageData = {
   body?: never;
   path?: never;
@@ -40897,6 +41190,10 @@ export type GetWorkspaceData = {
      * Include providers resolved for the selected profile
      */
     include_profile_providers?: boolean;
+    /**
+     * Include the workspace sessions. The default is true.
+     */
+    include_sessions?: boolean;
     /**
      * Read one profile's rows by name
      */
@@ -45624,6 +45921,8 @@ export type GetHookRunsData = {
       | "browser.console_error"
       | "browser.control_taken"
       | "browser.login_requested"
+      | "browser.tab_opened"
+      | "browser.tab_closed"
       | "agent.instance.proposal.picked"
       | "loop.execution.enqueued"
       | "loop.execution.pre_claim"

@@ -4,6 +4,15 @@ package contracts
 
 import "encoding/json"
 
+type ModelSourceTransportBinding struct {
+	TransportModelID string                       `json:"transport_model_id"`
+	Label            string                       `json:"label,omitempty"`
+	ReasoningEffort  *Effort                      `json:"reasoning_effort,omitempty"`
+	Fast             *bool                        `json:"fast,omitempty"`
+	Thinking         *bool                        `json:"thinking,omitempty"`
+	OptionSelections []ModelSourceOptionSelection `json:"option_selections,omitempty"`
+}
+
 type ModelsListParams struct {
 	ProviderID   string `json:"provider_id,omitempty"`
 	SourceID     string `json:"source_id,omitempty"`
@@ -252,9 +261,4 @@ type PanelFileEdits struct {
 	Edits      []PanelFileEdit `json:"edits"`
 	ResolvedBy string          `json:"resolved_by,omitempty"`
 	Recorded   bool            `json:"recorded,omitzero"`
-}
-
-type PanelFilter struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
 }

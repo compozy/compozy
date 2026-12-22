@@ -21,9 +21,19 @@ type extensionManifestTool struct {
 
 const extensionManifestDisabledFingerprint = "disabled"
 
+// extensionManifestToolScopes bounds the resolved catalogs that the provider keeps, one per profile and workspace.
+const extensionManifestToolScopes = 64
+
+// extensionManifestCatalog is one scope's resolved catalog. Its tools are shared by every reader and never change.
+type extensionManifestCatalog struct {
+	fingerprint string
+	tools       []extensionManifestTool
+	used        uint64
+}
+
 type extensionToolProviderCache struct {
-	fingerprint                  string
-	tools                        []extensionManifestTool
+	catalogs                     map[string]*extensionManifestCatalog
+	catalogUse                   uint64
 	manifestSnapshots            map[string]extensionManifestSnapshot
 	manifestContentStates        map[extensionManifestContentKey]extensionManifestContentState
 	manifestWarnings             map[extensionManifestWarningKey]struct{}
@@ -63,6 +73,7 @@ func (p *ExtensionToolProvider) manifestTool(
 	return extensionManifestTool{}, false, nil
 }
 
+// manifestTools returns the shared catalog of a scope. Callers must not change the tools or their nested values.
 func (p *ExtensionToolProvider) manifestTools(
 	ctx context.Context,
 	scope toolspkg.Scope,
@@ -124,7 +135,7 @@ func (p *ExtensionToolProvider) manifestToolsWithFingerprint(
 		return nil, "", err
 	}
 	fingerprint := extensionToolManifestFingerprint(profileID, profileName, workspaceID, sources)
-	if cached, ok := p.cachedManifestTools(fingerprint); ok {
+	if cached, ok := p.cachedManifestTools(scopeID, fingerprint); ok {
 		return cached, fingerprint, nil
 	}
 
@@ -132,7 +143,7 @@ func (p *ExtensionToolProvider) manifestToolsWithFingerprint(
 	if err := extensionProviderContextErr(ctx); err != nil {
 		return nil, "", err
 	}
-	p.storeManifestTools(fingerprint, tools)
+	p.storeManifestTools(scopeID, fingerprint, tools)
 	return tools, fingerprint, nil
 }
 
@@ -277,6 +288,7 @@ func (p *ExtensionToolProvider) resolveManifestTools(
 			}
 			continue
 		}
+		info := cloneExtensionInfo(&source.info)
 		for j := range descriptors {
 			if profileName != "" && !manifestPlacementVisible(descriptors[j].Profile, profileName) {
 				continue
@@ -285,9 +297,9 @@ func (p *ExtensionToolProvider) resolveManifestTools(
 				continue
 			}
 			manifestTools = append(manifestTools, extensionManifestTool{
-				info:       cloneExtensionInfo(&source.info),
+				info:       info,
 				key:        source.key,
-				descriptor: cloneManifestToolDescriptor(&descriptors[j]),
+				descriptor: descriptors[j],
 			})
 		}
 	}
@@ -308,22 +320,48 @@ func (p *ExtensionToolProvider) logInvalidToolManifest(name string, err error) {
 	)
 }
 
-func (p *ExtensionToolProvider) cachedManifestTools(fingerprint string) ([]extensionManifestTool, bool) {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-
-	if p.cache.fingerprint != fingerprint {
-		return nil, false
-	}
-	return cloneExtensionManifestTools(p.cache.tools), true
-}
-
-func (p *ExtensionToolProvider) storeManifestTools(fingerprint string, tools []extensionManifestTool) {
+func (p *ExtensionToolProvider) cachedManifestTools(
+	scopeID string,
+	fingerprint string,
+) ([]extensionManifestTool, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	p.cache.fingerprint = fingerprint
-	p.cache.tools = cloneExtensionManifestTools(tools)
+	catalog := p.cache.catalogs[scopeID]
+	if catalog == nil || catalog.fingerprint != fingerprint {
+		return nil, false
+	}
+	p.cache.catalogUse++
+	catalog.used = p.cache.catalogUse
+	return catalog.tools, true
+}
+
+func (p *ExtensionToolProvider) storeManifestTools(
+	scopeID string,
+	fingerprint string,
+	tools []extensionManifestTool,
+) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.cache.catalogs == nil {
+		p.cache.catalogs = make(map[string]*extensionManifestCatalog)
+	}
+	if _, exists := p.cache.catalogs[scopeID]; !exists && len(p.cache.catalogs) >= extensionManifestToolScopes {
+		oldest := ""
+		for id, catalog := range p.cache.catalogs {
+			if oldest == "" || catalog.used < p.cache.catalogs[oldest].used {
+				oldest = id
+			}
+		}
+		delete(p.cache.catalogs, oldest)
+	}
+	p.cache.catalogUse++
+	p.cache.catalogs[scopeID] = &extensionManifestCatalog{
+		fingerprint: fingerprint,
+		tools:       tools,
+		used:        p.cache.catalogUse,
+	}
 }
 
 func (p *ExtensionToolProvider) cachedManifestSnapshot(
@@ -426,25 +464,4 @@ func extensionToolManifestFingerprint(
 		builder.WriteByte(0)
 	}
 	return builder.String()
-}
-
-func cloneManifestToolDescriptor(src *ManifestToolDescriptor) ManifestToolDescriptor {
-	cloned := *src
-	cloned.Profile = strings.TrimSpace(src.Profile)
-	cloned.Tool = src.Tool.Descriptor().Tool()
-	cloned.RuntimeDescriptor.Capabilities = slices.Clone(src.RuntimeDescriptor.Capabilities)
-	cloned.RuntimeDescriptor.Command = cloneExtensionCommandSpec(src.RuntimeDescriptor.Command)
-	return cloned
-}
-
-func cloneExtensionManifestTools(src []extensionManifestTool) []extensionManifestTool {
-	cloned := make([]extensionManifestTool, len(src))
-	for i := range src {
-		cloned[i] = extensionManifestTool{
-			info:       cloneExtensionInfo(&src[i].info),
-			key:        src[i].key,
-			descriptor: cloneManifestToolDescriptor(&src[i].descriptor),
-		}
-	}
-	return cloned
 }

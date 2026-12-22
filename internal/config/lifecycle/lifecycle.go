@@ -77,6 +77,7 @@ var Matrix = []Rule{
 	{Pattern: "user_scope.work_dir", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "subagents.result_max_chars", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "attention.*", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "provider_adapters.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "provider_usage.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "provider_usage.providers.*.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "shell.*.*", Lifecycle: Live, DiffClass: DiffClassLive},
@@ -199,6 +200,8 @@ func DiffClassForRoot(root string) DiffClass {
 		"cmd-palette",
 		"attention",
 		"shell",
+		"provider-adapters",
+		"provider_adapters",
 		"provider-usage",
 		"provider_usage":
 		return DiffClassLive

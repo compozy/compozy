@@ -117,6 +117,10 @@ func (i *instanceAdmissionInputs) InstanceCaller(context.Context, string) (agent
 	return i.caller, nil
 }
 
+func (i *instanceAdmissionInputs) OriginatingInstanceID(context.Context, string) (string, error) {
+	return i.caller.InstanceID, nil
+}
+
 func (i *instanceAdmissionInputs) AuthorizeInstanceWorkspace(
 	context.Context,
 	workspaceaccess.ActorRef,

@@ -1,10 +1,10 @@
 import { expect, it, onTestFinished, vi } from "vitest";
 import { acceptsDesktopInput, type BrowserDesktopBridge } from "../browser-desktop";
 import { leaseDesktopGuest } from "../desktop-guest-layer";
-import type { BrowserTab } from "../../types";
+import { browserTabFixture } from "../../mocks/browser-wire-fixtures";
 
 it("rejects a stale driving flag while an agent controls the native page", () => {
-  const tab: BrowserTab = {
+  const tab = browserTabFixture({
     tab_id: "checkout",
     title: "Shop",
     url: "https://shop.example",
@@ -22,7 +22,7 @@ it("rejects a stale driving flag while an agent controls the native page", () =>
     vault_tainted: false,
     pending_dialog: null,
     pending_file_choosers: [],
-  };
+  });
   expect(acceptsDesktopInput(tab, true)).toBe(false);
   const free = { ...tab, control: { ...tab.control, owner: "unclaimed" } };
   expect(acceptsDesktopInput(free, false)).toBe(false);

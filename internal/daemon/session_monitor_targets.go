@@ -22,7 +22,7 @@ type monitorTargetManager interface {
 }
 
 // monitorSessionTargets gives session monitors read access to their targets. Every state comes from a
-// fresh Status read; catalog events only say when to read again.
+// fresh stored status read; catalog events only say when to read again.
 type monitorSessionTargets struct {
 	sessions func() any
 }
@@ -63,7 +63,7 @@ func readMonitorTarget(
 ) monitorpkg.TargetStatus {
 	status := monitorpkg.TargetStatus{SessionID: target, State: monitorpkg.TargetStateUnknown}
 	for check := 1; ; check++ {
-		info, err := manager.Status(ctx, target)
+		info, err := storedSessionStatus(ctx, manager, target)
 		switch {
 		case errors.Is(err, session.ErrSessionNotFound),
 			errors.Is(err, store.ErrSessionNotFound),

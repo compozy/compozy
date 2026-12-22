@@ -214,8 +214,16 @@ func (r *Resolver) ResolveRegistration(ctx context.Context, idOrNameOrPath strin
 }
 
 // resolveRegistration rechecks the canonical root and durable identity for every registration lookup.
+// It warns only when it is the first read of a missing root, because Resolve does not repeat that warning.
+// Frequent reads repeat the other failures, so those stay at debug level and Resolve still warns about them.
 func (r *Resolver) resolveRegistration(ctx context.Context, ref string) (Workspace, Identity, error) {
-	ws, identity, _, err := r.resolveRegistrationObserved(ctx, ref)
+	start := r.now()
+	ws, identity, suppressed, err := r.resolveRegistrationObserved(ctx, ref)
+	if err != nil {
+		cacheHit := false
+		suppressed = suppressed || !errors.Is(err, ErrWorkspaceRootMissing)
+		r.observeResolveWithSuppressed(start, &ws.ID, &cacheHit, suppressed, &ResolvedWorkspace{}, &err)
+	}
 	return ws, identity, err
 }
 

@@ -2,7 +2,6 @@ import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "@compozy/ui";
 import { useBrowserTabs } from "./use-browser-tabs";
 import { useBrowserProfiles } from "./use-browser-profiles";
 import { useBrowserDevServers } from "./use-browser-dev-servers";
@@ -97,19 +96,17 @@ export function useStartController(props: BrowserWindowAppProps) {
     ready();
   }
   const [closing, setClosing] = useState(false);
+  const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
+  // A tab that closed in another way is no longer a failure.
+  const failedCloses = tabs.tabs.flatMap(tab => (refused.has(tab.tab_id) ? tab.tab_id : []));
   async function close(ids: string[]) {
     if (props.readOnly || closing) return;
     setClosing(true);
+    setRefused(new Set());
     const failed = await tabs.closeBatch(ids);
     setClosing(false);
+    setRefused(new Set(failed));
     if (failed.length < ids.length && tabs.open.isError) tabs.open.reset();
-    if (failed.length)
-      toast.error(
-        failed.length === 1
-          ? m.browser_could_not_close_the_tab({}, { locale })
-          : m.browser_could_not_close_count_tabs({ count: failed.length }, { locale }),
-        { action: { label: m.browser_retry({}, { locale }), onClick: () => void close(failed) } }
-      );
   }
   return {
     tabs,
@@ -120,6 +117,7 @@ export function useStartController(props: BrowserWindowAppProps) {
     open,
     close,
     closing,
+    failedCloses,
     status,
     installing,
     engine,

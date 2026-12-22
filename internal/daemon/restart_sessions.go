@@ -50,11 +50,13 @@ func WithCheckpointBootRetry(attempts int, baseDelay time.Duration) Option {
 // behind this step, including when sign-in defers the entire boot sequence.
 func (d *Daemon) recoverBootCheckpointRewinds(ctx context.Context, state *bootState) *session.CheckpointResumeFilter {
 	manager, ok := state.sessions.(interface {
-		RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error)
+		RecoverCheckpointRewinds(context.Context, func(string) bool) (*session.CheckpointResumeFilter, error)
 	})
 	if !ok {
 		return session.NewCheckpointResumeFilter()
 	}
+	watermarks := state.sessionWatermarks
+	state.sessionWatermarks = nil
 	attempts, delay := d.checkpointBootAttempts, d.checkpointBootBaseDelay
 	if attempts <= 0 {
 		attempts = 4
@@ -71,7 +73,7 @@ func (d *Daemon) recoverBootCheckpointRewinds(ctx context.Context, state *bootSt
 			case <-time.After(delay):
 			}
 		}
-		blocked, err := manager.RecoverCheckpointRewinds(ctx)
+		blocked, err := manager.RecoverCheckpointRewinds(ctx, watermarks.rewindClear)
 		if err != nil {
 			state.logger.ErrorContext(ctx, "session checkpoint recovery failed", "attempt", attempt+1, "error", err)
 		}

@@ -103,6 +103,7 @@ type PendingLogin struct {
 	Reason             string      `json:"reason"`
 	ExpectedURLPattern string      `json:"expected_url_pattern"`
 	TimeoutSeconds     int         `json:"timeout_seconds"`
+	Agent              AgentRef    `json:"agent"`
 	HomeSessionID      string      `json:"home_session_id"`
 	Tab                TabSnapshot `json:"tab"`
 }
@@ -413,30 +414,34 @@ type ProvenancePayload struct {
 	ShadowedBy             []SkillShadowEntryPayload `json:"shadowed_by,omitempty"`
 }
 
-// ProviderAuthProbeResponse is a daemon API value.
-type ProviderAuthProbeResponse struct {
-	Provider   string                    `json:"provider"`
-	AuthStatus ProviderAuthStatusPayload `json:"auth_status"`
-	Probe      *ProviderAuthProbeResult  `json:"probe,omitzero"`
+// ProviderAdapterErrorPayload is a daemon API value.
+type ProviderAdapterErrorPayload struct {
+	Version string    `json:"version,omitempty"`
+	Message string    `json:"message"`
+	At      time.Time `json:"at"`
 }
 
-// ProviderAuthProbeResult is a daemon API value.
-type ProviderAuthProbeResult struct {
-	ExitCode   int    `json:"exit_code"`
-	Stdout     string `json:"stdout,omitempty"`
-	Stderr     string `json:"stderr,omitempty"`
-	DurationMs int64  `json:"duration_ms"`
+// ProviderAdapterPayload is a daemon API value.
+type ProviderAdapterPayload struct {
+	Package          string                       `json:"package"`
+	State            ProviderAdapterState         `json:"state"`
+	InstalledVersion string                       `json:"installed_version,omitempty"`
+	PreviousVersion  string                       `json:"previous_version,omitempty"`
+	AvailableVersion string                       `json:"available_version,omitempty"`
+	BaselineVersion  string                       `json:"baseline_version"`
+	AutoUpdate       bool                         `json:"auto_update"`
+	Held             bool                         `json:"held"`
+	LastCheckAt      *time.Time                   `json:"last_check_at,omitempty"`
+	LastError        *ProviderAdapterErrorPayload `json:"last_error,omitempty"`
+	CanUpdate        bool                         `json:"can_update"`
+	CanRollBack      bool                         `json:"can_roll_back"`
 }
 
-// ProviderAuthStatusPayload is a daemon API value.
-type ProviderAuthStatusPayload struct {
-	Mode        string                         `json:"mode"`
-	EnvPolicy   string                         `json:"env_policy"`
-	HomePolicy  string                         `json:"home_policy"`
-	State       string                         `json:"state"`
-	Code        string                         `json:"code,omitempty"`
-	Message     string                         `json:"message,omitempty"`
-	StatusCmd   string                         `json:"status_command,omitempty"`
-	Login       ProviderLoginDescriptorPayload `json:"login"`
-	LastProbeAt *time.Time                     `json:"last_probe_at,omitempty"`
+// ProviderAdapterResponse is a daemon API value.
+type ProviderAdapterResponse struct {
+	Provider string                 `json:"provider"`
+	Adapter  ProviderAdapterPayload `json:"adapter"`
 }
+
+// ProviderAdapterState is a daemon API value.
+type ProviderAdapterState string

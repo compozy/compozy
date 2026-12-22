@@ -9,6 +9,8 @@ import {
   defaultApiErrorMessage,
   requireResponseData,
 } from "@/lib/api-client";
+import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
+import { createStreamEventSource } from "@/lib/ticketed-event-source";
 
 import { AccountApiError } from "./account-api-error";
 
@@ -392,7 +394,8 @@ export interface AccountStreamHandlers {
 }
 
 /**
- * Opens the local controller's `/api/account/stream` SSE subscription.
+ * Opens the local controller's `/api/account/stream` subscription. The shell keeps it for the life
+ * of the page, so a local one uses a WebSocket and stays out of the browser's request pool.
  * Emits `account.changed` events (including `evict_remote: true` on sign-out/switch).
  */
 export function openAccountStream(
@@ -402,8 +405,12 @@ export function openAccountStream(
   if (typeof EventSource === "undefined") {
     return () => undefined;
   }
-  const source = new EventSource(options.url ?? "/api/account/stream");
-  const onChanged = (event: MessageEvent<string>) => {
+  const url = options.url ?? "/api/account/stream";
+  const source = isHostedBrowserMode()
+    ? new EventSource(url)
+    : createStreamEventSource(url, { transport: "websocket", resumeWithLastEventId: true });
+  const onChanged = (event: Event) => {
+    if (!(event instanceof MessageEvent)) return;
     try {
       const parsed = JSON.parse(event.data) as
         | AccountChangedEventData

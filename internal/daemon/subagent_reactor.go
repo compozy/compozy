@@ -52,9 +52,16 @@ var _ session.SubagentSettledDispatcher = subagentSettledBridge{}
 
 func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row *store.SessionSubagent) error {
 	if b.state.browser != nil && row.ChildSessionID != nil {
-		child, err := (browserSessionDirectory{b.state}).read(ctx, *row.ChildSessionID)
+		child, err := browserSessionDirectory(b).read(ctx, *row.ChildSessionID)
 		if err != nil {
-			b.state.logger.WarnContext(ctx, "Cannot read the settled browser session", "session_id", *row.ChildSessionID, "error", err)
+			b.state.logger.WarnContext(
+				ctx,
+				"Cannot read the settled browser session",
+				"session_id",
+				*row.ChildSessionID,
+				"error",
+				err,
+			)
 		} else {
 			b.state.browser.changes.enqueue(browserSessionScope(child.ProfileID, child.WorkspaceID), child.ID)
 		}

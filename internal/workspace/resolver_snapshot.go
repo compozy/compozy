@@ -86,7 +86,6 @@ func (r *Resolver) reuseValidatedCacheEntry(
 	}
 	cached.lastAccess = now
 	cached.validatedAt = now
-	cached.skillSources = scan.skillSources
 	resolved := cloneResolvedWorkspace(&cached.resolved)
 	resolved.Workspace = cloneWorkspace(ws)
 	resolved.WorkspaceID = workspaceID
@@ -106,12 +105,11 @@ func (r *Resolver) storeResolvedCacheEntry(
 	r.evictExpiredLocked(now)
 	if generation == r.agentConfigGeneration {
 		r.cache[cacheKey] = &cachedEntry{
-			workspace:    cloneWorkspace(ws),
-			resolved:     cloneResolvedWorkspace(resolved),
-			snapshots:    cloneSnapshots(scan.snapshots),
-			skillSources: scan.skillSources,
-			lastAccess:   now,
-			validatedAt:  now,
+			workspace:   cloneWorkspace(ws),
+			resolved:    cloneResolvedWorkspace(resolved),
+			snapshots:   cloneSnapshots(scan.snapshots),
+			lastAccess:  now,
+			validatedAt: now,
 		}
 	}
 }
@@ -190,6 +188,7 @@ func (r *Resolver) evictExpiredLocked(now time.Time) {
 	cutoff := now.Add(-r.cacheTTL)
 	r.evictAgentConfigCacheLocked(cutoff)
 	r.evictSkillsConfigCacheLocked(cutoff)
+	r.evictSkillSourceCacheLocked(cutoff)
 	for workspaceID, entry := range r.cache {
 		if entry.lastAccess.Before(cutoff) {
 			r.logger.Debug("workspace.cache.evict",

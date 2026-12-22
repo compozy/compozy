@@ -151,15 +151,6 @@ func windowManagerReconciliationAudit(snapshot windowmanager.Snapshot) ([]string
 	return apps, rewritten
 }
 
-func hasBrowserWindow(snapshot windowmanager.Snapshot) bool {
-	for _, w := range snapshot.Windows {
-		if w.App == windowmanager.BrowserAppID {
-			return true
-		}
-	}
-	return false
-}
-
 func (r *windowManagerRepository) pendingBrowserLinks(ws windowmanager.WorkspaceID) map[string]bool {
 	value, _ := r.liveBrowserLayouts.Load(ws)
 	links, ok := value.(map[string]bool)
@@ -221,7 +212,7 @@ func (r *windowManagerRepository) reconcileBrowserWindows(
 	snapshot windowmanager.Snapshot,
 	lookup windowmanager.BrowserHomeLookup,
 ) (windowmanager.Snapshot, bool, error) {
-	if _, deferred := r.deferredBrowserLayouts.Load(workspaceID); deferred || !hasBrowserWindow(snapshot) {
+	if _, deferred := r.deferredBrowserLayouts.Load(workspaceID); deferred {
 		return snapshot, false, nil
 	}
 	if lookup == nil {

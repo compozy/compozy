@@ -77,6 +77,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The workloads import the message modules, and Git does not track the generated output.
+          for directory in .benchmark-base .; do
+            (cd "$directory/packages/i18n" && bun run build)
+          done
           measure_web() {
             local revision=$1
             local directory=$2

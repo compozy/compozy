@@ -2,7 +2,7 @@ package browser
 
 import (
 	"bytes"
-
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -57,7 +57,7 @@ func (m *Manager) writeTab(ctx context.Context, t *liveTab, info *TabSnapshot, f
 	}
 	row.Life, row.FaviconURL = info.Life, info.FaviconURL
 	if create {
-		placementOf(t.anchor, *info).store(&row)
+		placementOf(t.anchor, info).store(&row)
 		row.OpenerTabID = info.OpenerTabID
 		row.ShelvedAt = sql.NullInt64{Int64: t.shelvedAt, Valid: t.shelvedAt != 0}
 		if info.Origin != nil {
@@ -176,7 +176,7 @@ func (m *Manager) reconcileTabProfile(ctx context.Context, a Actor, r *workspace
 	if profile.RequestedRuntime != "" && r.CreatedAt <= profile.RuntimeSwitchedAt &&
 		r.RequestedRuntime != profile.RequestedRuntime {
 		r.RequestedRuntime = profile.RequestedRuntime
-		if err := m.storeTabRuntime(ctx, a, r.ID, r.BrowserProfile, r.RequestedRuntime); err != nil {
+		if err := m.storeTabRuntime(ctx, a, r.ID, r.BrowserProfile, r.RequestedRuntime, r.Life); err != nil {
 			return false, err
 		}
 	}
@@ -205,28 +205,14 @@ func (m *Manager) reconcileTab(
 		}
 		stopped = !live
 	}
-	var v Viewport
-	if err := json.Unmarshal([]byte(r.ViewportJSON), &v); err != nil {
+	tab, err := dormantFromRow(a, r)
+	if err != nil {
 		return err
 	}
-	tab := dormantTab{
-		// A partial layout cannot establish that a tab has no window.
-		idleEligible: layoutComplete && !visible && !tracked,
-		closing:      stopped,
-		publicURL:    dormantPublicURL(r.LastURL, r.LastURLFailed),
-		activity:     time.UnixMilli(r.UpdatedAt),
-		title:        r.Title,
-		tainted:      r.VaultTainted,
-		loopRunID:    r.OwnerLoopRunID,
-		profile:      a.ProfileID,
-		workspace:    a.WorkspaceID,
-		request: OpenRequest{
-			Runtime: RuntimeKind(r.RequestedRuntime),
-			Reveal:  visible, origin: originOf(r),
-			BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v,
-			zoom: r.Zoom, colorScheme: r.ColorScheme,
-		},
-	}
+	tab.request.Reveal = visible
+	// A partial layout cannot establish that a tab has no window.
+	tab.idleEligible = layoutComplete && !visible && !tracked
+	tab.closing = stopped
 	m.mu.Lock()
 	if m.tabs[r.ID] != nil || m.dormant[r.ID].closing {
 		m.mu.Unlock()
@@ -289,16 +275,11 @@ func (m *Manager) SaveScreenshot(ctx context.Context, a Actor, id string) (SaveS
 			"Private tabs cannot save screenshots.",
 		)
 	}
-	var out SaveScreenshotResult
-	err = t.control.Mutate(ctx, a, func(ctx context.Context, _ uint64) error {
-		data, err := t.capture(ctx, 0)
-		if err != nil {
-			return err
-		}
-		out, err = m.storeMedia(ctx, a, id, "screenshot", "", "image/png", bytes.NewReader(data))
-		return err
-	})
-	return out, err
+	data, err := t.capture(ctx, 0)
+	if err != nil {
+		return SaveScreenshotResult{}, err
+	}
+	return m.storeMedia(ctx, a, id, "screenshot", "", "image/png", bytes.NewReader(data))
 }
 
 func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (ArtifactHandle, error) {
@@ -403,4 +384,30 @@ func pendingTabClosed(ctx context.Context, q *workspacedb.DB, profile, id string
 		return false, fmt.Errorf("resolve pending browser tab: %w", err)
 	}
 	return row.Closed, nil
+}
+
+func dormantFromRow(a Actor, r workspacedb.BrowserTab) (dormantTab, error) {
+	var v Viewport
+	if err := json.Unmarshal([]byte(r.ViewportJSON), &v); err != nil {
+		return dormantTab{}, err
+	}
+	tab := dormantTab{
+		publicURL: dormantPublicURL(r.LastURL, r.LastURLFailed),
+		activity:  time.UnixMilli(r.UpdatedAt),
+		title:     r.Title,
+		tainted:   r.VaultTainted,
+		loopRunID: r.OwnerLoopRunID,
+		profile:   a.ProfileID,
+		workspace: a.WorkspaceID,
+		request: OpenRequest{
+			Runtime:        RuntimeKind(r.RequestedRuntime),
+			origin:         originOf(r),
+			BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v,
+			zoom: r.Zoom, colorScheme: r.ColorScheme,
+		},
+	}
+
+	g := TabGroup{Key: cmp.Or(r.Group.CreatorKey, rowCreator(r)), Color: int(r.Group.Color), Order: int(r.Group.Seq)}
+	tab.request.placement = placementFromRow(r, g)
+	return tab, nil
 }

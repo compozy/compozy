@@ -123,8 +123,9 @@ func (d *Daemon) indexBrowserWorkspace(
 	if err != nil {
 		return nil, err
 	}
-	if err := s.browser.ReconcileBrowserHomes(ctx, scope); err != nil {
-		return nil, err
+	homeErr := s.browser.ReconcileBrowserHomes(ctx, scope)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	actor := browser.Actor{
 		Kind:        browser.ActorSystem,
@@ -132,12 +133,19 @@ func (d *Daemon) indexBrowserWorkspace(
 		ProfileID:   scope.ProfileID,
 		WorkspaceID: scope.WorkspaceID,
 	}
-	if err := s.browser.ReconcileWorkspace(
+	loopWorkspace, err := normalizeLoopWorkspaceID(scope.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	restoreErr := s.browser.ReconcileWorkspace(
 		ctx,
 		actor,
 		func() (map[string]bool, error) { return nil, nil },
-		s.browserLoopRunLive(ctx, scope.ProfileID, scope.WorkspaceID),
-	); err != nil {
+		s.browserLoopRunLive(ctx, scope.ProfileID, string(loopWorkspace)),
+	)
+	// Keep the readable pages available. A stored home can be stale after a
+	// failed lineage read, so it cannot authorize a permanent layout rewrite.
+	if err := errors.Join(homeErr, restoreErr); err != nil {
 		return nil, err
 	}
 	return s.browserLayoutIndex(ctx, scope.ProfileID, scope.WorkspaceID)

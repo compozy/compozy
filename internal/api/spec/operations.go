@@ -7,7 +7,7 @@ import (
 
 // Operations returns the complete transport-neutral operation registry.
 func Operations() []OperationSpec {
-	ops := cloneOperationSpecs(operationRegistry)
+	ops := cloneOperationSpecs(operationRegistry())
 	ops = append(ops, agentInstanceOperations()...)
 	ops = append(ops, appTokenOperations()...)
 	ops = append(ops, openAPIDocumentOperation())
@@ -32,6 +32,7 @@ func Operations() []OperationSpec {
 	ops = append(ops, checkSettingsMCPOperationSpec(), setSettingsMCPServerEnabledOperationSpec())
 	ops = append(ops, settingsMCPApprovalOperations()...)
 	ops = append(ops, providerOperations()...)
+	ops = append(ops, providerAdapterOperations()...)
 	ops = append(ops, windowManagerOperations()...)
 	ops = append(ops, browserOperations()...)
 	ops = append(ops, terminalOperations()...)

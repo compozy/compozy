@@ -48,6 +48,19 @@ type hookAgentPermissionPayload struct {
 
 const hookPermissionDecisionDenied = "denied"
 
+// agentEventHasHook reports whether dispatchACPAgentHookEvent has a hook family for the event.
+func agentEventHasHook(event any) bool {
+	agentEvent, ok := normalizeHookAgentEvent(event)
+	if !ok {
+		return false
+	}
+	switch agentEvent.Type {
+	case acp.EventTypeToolCall, acp.EventTypeToolResult, acp.EventTypePermission:
+		return true
+	}
+	return false
+}
+
 func dispatchACPAgentHookEvent(
 	ctx context.Context,
 	logger *slog.Logger,

@@ -41,11 +41,14 @@ function isUnlinkedRemoteHostError(error: unknown) {
 
 export function useLocalRemoteControls({
   signedIn,
+  streamsAllowed = signedIn,
   currentDeviceId,
   currentDeviceIsAdmin = false,
   onPlanRequired,
 }: {
   signedIn: boolean;
+  /** False for an account that the daemon refuses on `/api/account/stream`. */
+  streamsAllowed?: boolean;
   currentDeviceId: string | null;
   currentDeviceIsAdmin?: boolean;
   onPlanRequired?: () => void;
@@ -88,7 +91,7 @@ export function useLocalRemoteControls({
 
   // Keep pending browser/device approvals and local device list live via `/api/account/stream`.
   useEffect(() => {
-    if (!signedIn || !remoteEnabled) return;
+    if (!streamsAllowed || !remoteEnabled) return;
     return openAccountStream({
       onAccountChanged: event => {
         if (event.evict_remote) {
@@ -106,7 +109,7 @@ export function useLocalRemoteControls({
         void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteStatus() });
       },
     });
-  }, [queryClient, remoteEnabled, signedIn]);
+  }, [queryClient, remoteEnabled, streamsAllowed]);
 
   const accountDevicesById = new Map<string, AccountDevicePayload>(
     (accountDevicesQuery.data?.devices ?? []).map(device => [device.id, device])

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"strings"
@@ -95,6 +96,93 @@ func TestBrowserCommands(t *testing.T) {
 		}
 		t.Fatal("missing open command")
 	})
+	t.Run("Should preserve selectors, false flags and the first position on the wire", func(t *testing.T) {
+		t.Parallel()
+		deps := commandDeps{getenv: func(string) string { return "caller" }}
+		for _, tc := range []struct {
+			op, args, flags, method, path, body, query string
+		}{
+			{"list", "", "--mine --session= --group agent:child --creator-session-id child --state asleep --closed", "GET",
+				"browsers", "null", "closed=true&creator_session_id=child&group=agent%3Achild&mine=true&session_id=&state=asleep"},
+			{"close", "a", "", "DELETE", "browsers/a", "null", ""},
+			{"close", "a b", "", "POST", "browser-close", `{"tab_ids":["a","b"]}`, ""},
+			{"close", "", "--mine", "POST", "browser-close", `{"mine":true}`, ""},
+			{"close", "", "--group agent:child --session team", "POST", "browser-close",
+				`{"group":"agent:child","session_id":"team"}`, ""},
+			{"reopen", "", "", "POST", "browser-reopen", `{"session_id":""}`, ""},
+			{"reopen", "", "--session team", "POST", "browser-reopen", `{"session_id":"team"}`, ""},
+			{"reopen", "a", "", "POST", "browsers/a/reopen", "{}", ""},
+			{"update", "a", "--pinned=false --muted=true --after=", "PATCH", "browsers/a",
+				`{"after_tab_id":"","muted":true,"pinned":false}`, ""},
+		} {
+			var spec browserCommandSpec
+			for _, candidate := range browserCommands {
+				if candidate.op == tc.op {
+					spec = candidate
+					break
+				}
+			}
+			cmd := newBrowserOperation(deps, spec)
+			if err := cmd.ParseFlags(strings.Fields(tc.flags)); err != nil {
+				t.Fatal(err)
+			}
+			args := strings.Fields(tc.args)
+			spec, err := selectBrowserOperation(cmd, deps, spec, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, query, err := browserArguments(cmd, spec, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path, err := browserRequestPath(cmd, spec.op, spec.path, args)
+			if err != nil || spec.method != tc.method || path != "/api/workspaces/:workspace_id/"+tc.path ||
+				string(raw) != tc.body || query.Encode() != tc.query {
+				t.Fatalf("%s %s = %s %s %s %s, %v", tc.op, tc.flags, spec.method, path, raw, query.Encode(), err)
+			}
+		}
+	})
+	t.Run("Should reject ambiguous closes and mine outside a session before a request", func(t *testing.T) {
+		t.Parallel()
+		client, calls := newRenameDaemonClient(t, nil)
+		for _, args := range []string{"list --mine", "close --mine", "close", "close --group agent:a", "close a --session b", "reopen a --session b"} {
+			_, _, err := executeRootCommand(
+				t,
+				newTestDeps(t, client),
+				append([]string{"browser"}, strings.Fields(args)...)...)
+			if err == nil || cliExitCodeForError(err) != 2 || len(calls()) != 0 {
+				t.Fatalf("%s = %v, calls = %+v", args, err, calls())
+			}
+			if strings.Contains(args, "--mine") && err.Error() != "--mine needs a session. Use --session or a tab id." {
+				t.Fatalf("Missing session = %v", err)
+			}
+		}
+	})
+	t.Run("Should print each failed close and preserve the JSON body on exit one", func(t *testing.T) {
+		t.Parallel()
+		raw := json.RawMessage(
+			`{"closed":["a"],"failed":[{"tab_id":"b","code":"bad","message":"First"},{"tab_id":"c","code":"bad","message":"Second"}]}`,
+		)
+		for _, mode := range []OutputFormat{OutputHuman, OutputJSON} {
+			cmd, out := newOutputTestCommand(t, mode)
+			err := browserOperationOutput(cmd, browserBulkCloseOp, raw)
+			if err == nil || cliExitCodeForError(err) != 1 {
+				t.Fatalf("Partial close error = %v", err)
+			}
+			if mode == OutputJSON {
+				var compact bytes.Buffer
+				if err := json.Compact(&compact, out.Bytes()); err != nil || !bytes.Equal(compact.Bytes(), raw) {
+					t.Fatalf("JSON result = %s, %v", out, err)
+				}
+			} else if !strings.Contains(out.String(), "b  bad  First") || !strings.Contains(out.String(), "c  bad  Second") {
+				t.Fatalf("Close failures = %s", out)
+			}
+		}
+	})
 	t.Run("Should preserve journal filters and runtime scope", func(t *testing.T) {
 		t.Parallel()
 		for _, spec := range browserCommands {
@@ -121,6 +209,21 @@ func TestBrowserCommands(t *testing.T) {
 }
 
 func TestBrowserLanguage(t *testing.T) {
+	t.Run("Should translate tab state and preserve group names and addresses", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd, out := newOutputTestCommand(t, OutputHuman)
+		raw := json.RawMessage(
+			`{"tabs":[{"tab_id":"a","group":{"label":"Checkout"},"state":"dormant","url":"https://example.test/awake"}]}`,
+		)
+		if err := browserOperationOutput(cmd, cliListVerb, raw); err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range []string{"ABA", "GRUPO", "em suspensão", "Checkout", "https://example.test/awake"} {
+			if !strings.Contains(out.String(), text) {
+				t.Fatalf("Missing %q in %s", text, out)
+			}
+		}
+	})
 	t.Run("Should keep the host failure code and remediation command intact", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		err := headless.ClassifyHostFailure("linux", "amd64", 1000, "no usable sandbox")
@@ -150,4 +253,35 @@ func TestBrowserLanguage(t *testing.T) {
 			t.Fatalf("browser output = %q, %v", out.String(), err)
 		}
 	})
+}
+
+func TestBrowserWaitControlAvailable(t *testing.T) {
+	t.Parallel()
+	for _, spec := range browserCommands {
+		if spec.op != "wait" {
+			continue
+		}
+		cmd := newBrowserOperation(commandDeps{}, spec)
+		if err := cmd.ParseFlags([]string{"--control-available", "--timeout-ms", "23"}); err != nil {
+			t.Fatal(err)
+		}
+		params, _, err := browserArguments(cmd, spec, []string{"brw_test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(
+			raw,
+			&fields,
+		); err != nil || fields["control_available"] != true || fields["timeout_ms"] != float64(23) ||
+			len(fields) != 2 {
+			t.Fatalf("Wait payload = %s, error = %v", raw, err)
+		}
+		return
+	}
+	t.Fatal("The browser wait command is absent.")
 }

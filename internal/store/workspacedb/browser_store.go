@@ -12,6 +12,8 @@ import (
 
 // BrowserTab contains the fields needed to persist and restore a tab.
 type BrowserTab struct {
+	// Only the transaction that closed the tab sets CloseApplied.
+	CloseApplied                                           bool
 	AnchorSessionID, OpenerTabID, FaviconURL, CloseReason  string
 	HomeSessionID                                          sql.NullString
 	ClosedAt, ShelvedAt                                    sql.NullInt64
@@ -86,39 +88,7 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 	return store.ExecuteWrite(ctx, d.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
 		if create {
-			if err := putBrowserGroup(ctx, q, tab); err != nil {
-				return err
-			}
-			return q.InsertBrowserTab(ctx, sqlcgen.InsertBrowserTabParams{
-				AnchorSessionID:       tab.AnchorSessionID,
-				HomeSessionID:         tab.HomeSessionID,
-				OpenerTabID:           browserOptionalString(tab.OpenerTabID),
-				Position:              tab.Position,
-				Pinned:                boolInteger(tab.Pinned),
-				Muted:                 boolInteger(tab.Muted),
-				FaviconUrl:            tab.FaviconURL,
-				ShelvedAt:             tab.ShelvedAt,
-				ID:                    tab.ID,
-				ProfileID:             tab.ProfileID,
-				BrowserProfile:        tab.BrowserProfile,
-				CreatorKind:           tab.CreatorKind,
-				CreatorID:             tab.CreatorID,
-				OwnerSessionID:        tab.OwnerSessionID,
-				OwnerLoopRunID:        tab.OwnerLoopRunID,
-				Autonomous:            boolInteger(tab.Autonomous),
-				Background:            sql.NullInt64{Int64: boolInteger(tab.Background), Valid: true},
-				VaultTainted:          boolInteger(tab.VaultTainted),
-				TaintedSecretRefsJson: tab.TaintedSecretRefsJSON,
-				LastUrl:               tab.LastURL,
-				LastUrlFailed:         failed,
-				RequestedRuntime:      sql.NullString{String: tab.RequestedRuntime, Valid: tab.RequestedRuntime != ""},
-				Title:                 tab.Title,
-				ViewportJson:          tab.ViewportJSON,
-				Zoom:                  tab.Zoom,
-				ColorScheme:           tab.ColorScheme,
-				CreatedAt:             now,
-				UpdatedAt:             now,
-			})
+			return insertBrowserTab(ctx, q, tab, now)
 		}
 		current, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: tab.ProfileID, ID: tab.ID})
 		if err != nil {
@@ -143,6 +113,43 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 			UpdatedAt:     now,
 		})
 		return browserRevisionResult(n, err)
+	})
+}
+
+func insertBrowserTab(ctx context.Context, q *sqlcgen.Queries, tab BrowserTab, now int64) error {
+	failed := sql.NullInt64{Int64: boolInteger(tab.LastURLFailed), Valid: true}
+	if err := putBrowserGroup(ctx, q, tab); err != nil {
+		return err
+	}
+	return q.InsertBrowserTab(ctx, sqlcgen.InsertBrowserTabParams{
+		AnchorSessionID:       tab.AnchorSessionID,
+		HomeSessionID:         tab.HomeSessionID,
+		OpenerTabID:           browserOptionalString(tab.OpenerTabID),
+		Position:              tab.Position,
+		Pinned:                boolInteger(tab.Pinned),
+		Muted:                 boolInteger(tab.Muted),
+		FaviconUrl:            tab.FaviconURL,
+		ShelvedAt:             tab.ShelvedAt,
+		ID:                    tab.ID,
+		ProfileID:             tab.ProfileID,
+		BrowserProfile:        tab.BrowserProfile,
+		CreatorKind:           tab.CreatorKind,
+		CreatorID:             tab.CreatorID,
+		OwnerSessionID:        tab.OwnerSessionID,
+		OwnerLoopRunID:        tab.OwnerLoopRunID,
+		Autonomous:            boolInteger(tab.Autonomous),
+		Background:            sql.NullInt64{Int64: boolInteger(tab.Background), Valid: true},
+		VaultTainted:          boolInteger(tab.VaultTainted),
+		TaintedSecretRefsJson: tab.TaintedSecretRefsJSON,
+		LastUrl:               tab.LastURL,
+		LastUrlFailed:         failed,
+		RequestedRuntime:      sql.NullString{String: tab.RequestedRuntime, Valid: tab.RequestedRuntime != ""},
+		Title:                 tab.Title,
+		ViewportJson:          tab.ViewportJSON,
+		Zoom:                  tab.Zoom,
+		ColorScheme:           tab.ColorScheme,
+		CreatedAt:             now,
+		UpdatedAt:             now,
 	})
 }
 

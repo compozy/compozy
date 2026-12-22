@@ -188,16 +188,19 @@ func (v *Viewer) handle(
 	switch kind {
 	case inputTakeControl:
 		defer v.mu.Unlock()
-		return c.Take(ctx, v.actor)
+		return c.take(ctx, v.actor, v)
 	case inputReleaseControl:
 		defer v.mu.Unlock()
 		return c.Release(ctx, v.actor)
-	case inputMouse, inputWheel, fieldKey, "text":
+	case inputWheel:
+		v.mu.Unlock()
+		return c.passive(ctx, &passiveInput{viewer: v, action: inputWheel, dispatch: dispatch})
+	case inputMouse, fieldKey, "text":
 		// A hover or late release must not claim the page, even if its owner just left.
 		if passive {
 			break
 		}
-		if err := c.takeInput(ctx, v.actor); err != nil {
+		if err := c.takeInput(ctx, v.actor, v); err != nil {
 			v.mu.Unlock()
 			return err
 		}
@@ -229,7 +232,7 @@ func (v *Viewer) handle(
 }
 
 // Direct input can claim a free page. Only an explicit Take can interrupt its owner.
-func (c *SessionControl) takeInput(ctx context.Context, a Actor) error {
+func (c *SessionControl) takeInput(ctx context.Context, a Actor, viewer *Viewer) error {
 	if err := c.lockAdmission(ctx); err != nil {
 		return err
 	}
@@ -238,10 +241,13 @@ func (c *SessionControl) takeInput(ctx context.Context, a Actor) error {
 		return denied()
 	}
 	if c.owns(a) {
+		if a.Kind == ActorHuman {
+			c.humanInputLocked(viewer)
+		}
 		c.mu.Unlock()
 		return nil
 	}
-	return c.transfer(ctx, a)
+	return c.transferFrom(ctx, a, viewer)
 }
 
 // Disconnect runs the same fence as explicit release. The driver releases
@@ -258,10 +264,14 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 		h.control.admission.Lock()
 	}
 	v.closed = true
+	departed := v.forgetScreen(false)
 	h.mu.Lock()
 	delete(h.viewers, v)
 	if v.mode != AttachOperate {
 		h.mu.Unlock()
+		if departed {
+			return h.control.expireHuman(ctx, 0)
+		}
 		return nil
 	}
 	// A reconnect with the same identity must observe the release fence.
@@ -270,7 +280,7 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 	c.mu.Lock()
 	h.mu.Unlock()
 	c.admission.Unlock()
-	if !c.owns(v.actor) {
+	if !c.owns(v.actor) || c.owner.Kind == ActorHuman && !departed {
 		c.mu.Unlock()
 		return nil
 	}
@@ -280,6 +290,10 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 		c.state.Owner = Unclaimed
 		c.mu.Unlock()
 		return nil
+	}
+	if c.owner.Kind == ActorHuman {
+		c.mu.Unlock()
+		return c.expireHuman(ctx, 0)
 	}
 	return c.transfer(ctx, Actor{})
 }
@@ -297,7 +311,7 @@ func (h *StreamHub) sendControl(attaching *Viewer) error {
 		Type string `json:"type"`
 		ControlState
 		Features []string `json:"features"`
-	}{opControl, h.control.Observe(), []string{"display", "frame_meta"}})
+	}{opControl, h.control.Observe(), []string{"display", "frame_meta", "on_screen", inputPassive}})
 	if err != nil {
 		return err
 	}

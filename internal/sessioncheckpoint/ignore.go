@@ -100,10 +100,8 @@ func (c checkout) excludes(ctx context.Context, rules *[]string) error {
 		return err
 	}
 	start := len(*rules)
-	if c.source.excludes != os.DevNull {
-		if err := appendRule(rules, "", c.source.excludes, c.excludesConfigured); err != nil {
-			return err
-		}
+	if err := c.globalExcludes(rules); err != nil {
+		return err
 	}
 	// The first unnamed rule is global. Reserve its position when only info/exclude exists.
 	if len(*rules) == start {
@@ -112,9 +110,43 @@ func (c checkout) excludes(ctx context.Context, rules *[]string) error {
 	return appendRule(rules, "", exclude, false)
 }
 
+func (c checkout) globalExcludes(rules *[]string) error {
+	file := c.source.excludes
+	if file == os.DevNull {
+		return nil
+	}
+	err := appendRule(rules, "", file, c.excludesConfigured)
+	if !errors.Is(err, fileutil.ErrSymlink) {
+		return err
+	}
+	// Git follows links to this user-owned file. The target is then read without
+	// links, so a later swap of any path component cannot select another file.
+	target, resolveErr := filepath.EvalSymlinks(file)
+	if resolveErr == nil {
+		return appendRule(rules, "", target, true)
+	}
+	if !c.excludesConfigured && absent(file) {
+		return nil
+	}
+	return errors.Join(err, resolveErr)
+}
+
+// absent separates a missing file from a dangling link in its path.
+func absent(file string) bool {
+	for {
+		if _, err := os.Lstat(file); err == nil {
+			_, err = os.Stat(file)
+			return err == nil
+		} else if !errors.Is(err, os.ErrNotExist) || filepath.Dir(file) == file {
+			return false
+		}
+		file = filepath.Dir(file)
+	}
+}
+
 func appendRule(rules *[]string, name, file string, required bool) error {
 	data, _, err := fileutil.ReadRegularFile(file)
-	// Git skips symlinked .gitignore files but follows an external excludes file.
+	// Git skips symlinked .gitignore files.
 	if (!required && errors.Is(err, os.ErrNotExist)) || (name != "" && errors.Is(err, fileutil.ErrSymlink)) {
 		return nil
 	}

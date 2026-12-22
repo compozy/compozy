@@ -63,6 +63,9 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 		name: name, pdf: pdf, generation: t.driver.DriverGeneration(),
 		document: t.frameGeneration(r.FrameID),
 	}
+	if !pdf && !t.profile.Ephemeral {
+		job.cause = t.control.effect(effectDownload, nil)
+	}
 	if !t.queueTransfer(job) {
 		return true, t.abortTransfer(ctx, job)
 	}
@@ -71,6 +74,7 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 
 // Keep only the paused request IDs and sanitized names. Chromium retains the bodies.
 type mediaTransfer struct {
+	cause                                 *pageCause
 	session, request, frame, loader, name string
 	generation, document                  uint64
 	pdf                                   bool
@@ -155,11 +159,37 @@ func (t *liveTab) transfer(job mediaTransfer) error {
 		t.media.capturedLoaderID = job.loader
 	}
 	t.mu.Unlock()
-	t.broadcastMedia(event)
+	t.sendDownload(event, job.cause)
 	clean, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer stop()
 	return t.driver.Call(clean, job.session, 0, "Fetch.fulfillRequest",
 		map[string]any{fieldRequestID: job.request, "responseCode": 204, "body": ""}, nil)
+}
+
+// Delivery metadata lives only on the original socket. Replays read mediaNotice alone.
+func (t *liveTab) sendDownload(event mediaNotice, cause *pageCause) {
+	if cause == nil || cause.actor.Kind != ActorHuman || t.profile.Ephemeral || event.DownloadID == "" {
+		t.broadcastMedia(event)
+		return
+	}
+	for _, v := range t.hub.Viewers() {
+		var msg any = event
+		if v == cause.viewer {
+			msg = struct {
+				mediaNotice
+				Client   string `json:"client_id"`
+				Gesture  string `json:"gesture_id"`
+				AutoSave bool   `json:"auto_save"`
+			}{event, cause.client, cause.id, true}
+		}
+		data, err := json.Marshal(msg)
+		if err == nil {
+			err = v.window.Control(data)
+		}
+		if err != nil {
+			slog.Debug("Cannot send the download.", fieldTabID, t.id)
+		}
+	}
 }
 
 type mediaNotice struct {

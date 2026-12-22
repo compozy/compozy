@@ -30,16 +30,16 @@ func (m *Manager) FenceSessionOpens(scope SessionScope) {
 	}
 }
 
-// BrowserLayoutGroup returns the same creator key that the strip uses.
-func BrowserLayoutGroup(row workspacedb.BrowserTab) string {
+// LayoutGroup returns the same creator key that the strip uses.
+func LayoutGroup(row workspacedb.BrowserTab) string {
 	return rowCreator(row)
 }
 
 // BrowserLayoutTabs adds views that do not have a durable row yet or are private.
-func (m *Manager) BrowserLayoutTabs(scope SessionScope) map[string]TabSnapshot {
+func (m *Manager) BrowserLayoutTabs(scope SessionScope) map[string]*TabSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := make(map[string]TabSnapshot)
+	out := make(map[string]*TabSnapshot)
 	for id, t := range m.tabs {
 		if t.closing || actorScope(t.owner) != scope {
 			continue
@@ -55,7 +55,7 @@ func (m *Manager) BrowserLayoutTabs(scope SessionScope) map[string]TabSnapshot {
 		default:
 			continue
 		}
-		out[id] = TabSnapshot{
+		out[id] = &TabSnapshot{
 			TabID: id, HomeSessionID: v.HomeSessionID, Group: v.Group,
 			Pinned: v.Pinned, Position: v.Position, LastActivityAt: v.LastActivityAt,
 		}

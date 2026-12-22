@@ -19,12 +19,11 @@ import { tabSessionIds, useTabSessions } from "../hooks/use-os-tab-bar";
 import { useDesktop } from "../hooks/use-desktop";
 import { useOsShell } from "../hooks/use-os-shell";
 import { useOsSplitSeam } from "../hooks/use-os-split-seam";
-import { useOsTabDrag } from "../hooks/use-os-tab-drag";
+import { useOsTabDragPreviewTab, useOsTabDropTarget } from "../hooks/use-os-tab-drag-view";
 import type { OsWindow } from "../lib/os-types";
 import { sessionWindowLookupKey } from "../lib/session-window-identity";
 import type { WindowPaneHosts } from "../lib/window-pane-hosts";
 import type { LayoutTab, TabProjection } from "../lib/window-manager-types";
-import type { TabDragState } from "../stores/os-tab-drag-store";
 import { OsDestinationPrompt } from "./os-destination-prompt";
 import { OsDropZone, OsRootDropZone } from "./os-drop-zone";
 import type { DesktopTransitionIntent } from "../stores/window-manager-store";
@@ -137,15 +136,12 @@ const renderSeam = (slot: OsSplitSeamSlot) => (
 /** The drop zone a drag shows over this tab's content, if its target is here. */
 function DropZones({
   tabId,
-  drag,
   projection,
 }: {
   tabId: string;
-  drag: TabDragState | null;
   projection: TabProjection | undefined;
 }) {
-  if (drag === null || drag.contentTabId !== tabId) return null;
-  const target = drag.target;
+  const target = useOsTabDropTarget(tabId);
   if (target === null) return null;
   if (target.kind === "root")
     return target.tabId === tabId ? <OsRootDropZone edge={target.edge} /> : null;
@@ -165,13 +161,11 @@ function DeskTabContent({
   active,
   hosts,
   sessionOf,
-  drag,
 }: {
   tab: LayoutTab;
   active: boolean;
   hosts: WindowPaneHosts;
   sessionOf: (win: OsWindow) => SessionPayload | undefined;
-  drag: TabDragState | null;
 }) {
   const { coordinator } = useOsShell();
   const windows = useDeskTabWindows(tab);
@@ -196,7 +190,7 @@ function DeskTabContent({
         onShowMember={windowId => void coordinator.userFocus(windowId)}
         gaps={gaps}
       >
-        <DropZones tabId={tab.id} drag={drag} projection={projection} />
+        <DropZones tabId={tab.id} projection={projection} />
       </OsSplitView>
     </div>
   );
@@ -225,15 +219,11 @@ function DeskLayer({
     viewportReady,
     transition,
   });
-  const drag = useOsTabDrag();
+  const previewTabId = useOsTabDragPreviewTab(model.desktop.id);
   const tabs = model.desktop.tabs;
   // A drag shows another tab's content as its drop target; nothing activates until the drop.
-  const previewing =
-    drag !== null &&
-    drag.session?.desktopId === model.desktop.id &&
-    drag.contentTabId !== null &&
-    tabs.some(tab => tab.id === drag.contentTabId);
-  const shownTabId = previewing ? drag.contentTabId : model.activeTabId;
+  const previewing = previewTabId !== null && tabs.some(tab => tab.id === previewTabId);
+  const shownTabId = previewing ? previewTabId : model.activeTabId;
   const windows = useDesktop(state => state.windows);
   const { visited, paneWindowIds, hosts } = useDeskTabPanes(
     tabs,
@@ -281,7 +271,6 @@ function DeskLayer({
             active={tabId === shownTabId}
             hosts={hosts}
             sessionOf={sessionOf}
-            drag={drag?.contentTabId === tabId ? drag : null}
           />
         );
       })}

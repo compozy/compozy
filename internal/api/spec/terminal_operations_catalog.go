@@ -16,11 +16,7 @@ func terminalCatalogOperation(transports []Transport, workspace ParameterSpec) O
 		Parameters: withProfileScope(
 			workspace,
 			optionalLastEventIDHeaderParam("Resume after the last terminal catalog event"),
-			queryParam(
-				"last_event_id",
-				"Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
-				false,
-			),
+			lastEventIDQueryParam(),
 		),
 		Responses: terminalResponseMatrix([]ResponseSpec{
 			{Status: 101, Description: specEventStreamUpgrade},

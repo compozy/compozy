@@ -167,6 +167,55 @@ func TestConfigLoadCacheInvalidationAndIsolation(t *testing.T) {
 		}
 	})
 
+	t.Run("Should reuse a load with a warning sink and keep each sink with its caller", func(t *testing.T) {
+		homePaths, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := EnsureHomeLayout(homePaths); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, homePaths.ConfigFile, "[defaults]\nagent = \"cached\"\n")
+		load := func(warned *int) Config {
+			t.Helper()
+			cfg, err := LoadForHome(homePaths, WithWindowManagerWarning(func(string, bool) { *warned++ }))
+			if err != nil {
+				t.Fatalf("LoadForHome() error = %v", err)
+			}
+			return cfg
+		}
+
+		var first, second int
+		load(&first)
+		key := configLoadCacheKey{homePaths: homePaths, warningSink: true}
+		stored, ok := defaultConfigLoadCache.get(key)
+		if !ok || stored.Defaults.Agent != "cached" {
+			t.Fatalf("cached load = %q, %t, want a reusable entry", stored.Defaults.Agent, ok)
+		}
+		if stored.WindowManager.retiredKeyWarning != nil {
+			t.Fatal("cached config keeps the sink of the first caller")
+		}
+		cfg := load(&second)
+		cfg.WindowManager.warnRetiredKey("raise_on_focus", false)
+		if first != 0 || second != 1 {
+			t.Fatalf("warnings = first %d, second %d, want 0 and 1", first, second)
+		}
+
+		// A retired key that appears after a hit must warn on every load, and removal must be visible.
+		writeFile(t, homePaths.ConfigFile, "[defaults]\nagent = \"retired\"\n[window_manager]\nraise_on_focus = true\n")
+		for i := range 2 {
+			var warned int
+			if cfg := load(&warned); cfg.Defaults.Agent != "retired" || warned != 1 {
+				t.Fatalf("load %d = agent %q, warnings %d, want retired and 1", i, cfg.Defaults.Agent, warned)
+			}
+		}
+		writeFile(t, homePaths.ConfigFile, "[defaults]\nagent = \"clean\"\n")
+		var warned int
+		if cfg := load(&warned); cfg.Defaults.Agent != "clean" || warned != 0 {
+			t.Fatalf("load after removal = agent %q, warnings %d, want clean and 0", cfg.Defaults.Agent, warned)
+		}
+	})
+
 	t.Run("Should be safe under concurrent reads and updates", func(t *testing.T) {
 		homeRoot := filepath.Join(t.TempDir(), "home")
 		homePaths, err := ResolveHomePathsFrom(homeRoot)

@@ -18,11 +18,13 @@ type RelayTicketRequest struct {
 }
 
 type RelayTicketResult struct {
+	Capabilities     []string `json:"capabilities,omitempty"`
 	Ticket           string   `json:"ticket"`
 	ProtectedOrigins []string `json:"protected_origins"`
 }
 
 type relayTicket struct {
+	capabilities    []string
 	client, profile string
 	product         int64
 	expires         time.Time
@@ -36,7 +38,7 @@ func WithRelayReplacement(ctx context.Context) context.Context {
 
 func (m *Manager) relayOperator(ctx context.Context, a Actor) error {
 	cfg := m.cfg.Runtime
-	if cfg.Remote != nil && cfg.Remote(ctx) || a.ID != "operator" || cfg.Desktop == nil || cfg.Purges == nil {
+	if cfg.Remote != nil && cfg.Remote(ctx) || a.ID != operatorGroup || cfg.Desktop == nil || cfg.Purges == nil {
 		return denied()
 	}
 	return profileOperator(a)
@@ -65,14 +67,16 @@ func (m *Manager) relayTicket(ctx context.Context, a Actor, raw []byte) (any, er
 	if len(s.tickets) >= attachCapacity {
 		return nil, denied()
 	}
+	advertised, negotiated := desktopCapabilities(ctx)
 	token := "rtkt-" + rand.Text()
 	s.tickets[sha256.Sum256([]byte(token))] = relayTicket{
-		client:  req.DesktopClientID,
-		product: req.ProductWCID,
-		profile: a.ProfileID,
-		expires: now.Add(AttachTicketTTL),
+		capabilities: negotiated,
+		client:       req.DesktopClientID,
+		product:      req.ProductWCID,
+		profile:      a.ProfileID,
+		expires:      now.Add(AttachTicketTTL),
 	}
-	return RelayTicketResult{Ticket: token, ProtectedOrigins: m.cfg.Guard.Origins}, nil
+	return RelayTicketResult{Ticket: token, ProtectedOrigins: m.cfg.Guard.Origins, Capabilities: advertised}, nil
 }
 
 func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string, conn io.ReadWriteCloser) error {
@@ -94,7 +98,8 @@ func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string,
 	}
 	replace, ok := ctx.Value(relayReplacement{}).(bool)
 	return cfg.Desktop.Serve(ctx, DesktopConnection{
-		OperatorID: a.ID, Restore: func(ctx context.Context) { m.restoreDesktop(ctx, a) },
+		Capabilities: t.capabilities,
+		OperatorID:   a.ID, Restore: func(ctx context.Context) { m.restoreDesktop(ctx, a) },
 		ProfileID: t.profile, ClientID: t.client, ProductWCID: t.product, Replace: ok && replace,
 		Policy: cfg.Policy, Hooks: m.cfg.Hooks, Pending: cfg.Purges.Pending, Acknowledge: s.profiles.AcknowledgePurge,
 	}, conn)
@@ -114,6 +119,9 @@ func (m *Manager) access(ctx context.Context, owner Actor) error {
 
 func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string, bool) error {
 	return func(ctx context.Context, url, resource string, top bool) error {
+		if !m.currentPage(t) {
+			return missingTab()
+		}
 		if err := m.runtimeAccess(ctx, t.owner); err != nil {
 			return err
 		}
@@ -125,9 +133,23 @@ func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string,
 	}
 }
 
+func (m *Manager) desktopCapturedDocument(t *liveTab) func(string) bool {
+	return func(loader string) bool {
+		if !m.currentPage(t) {
+			return false
+		}
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		return loader != "" && t.media.capturedLoaderID == loader
+	}
+}
+
 func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 	return DesktopTab{
+		AgentOpen:   t.owner.Kind == ActorAgent,
 		Incarnation: t.incarnation,
+		Viewport:    t.info.Viewport,
+		Activity:    t.desktopActivity,
 		ProfileID:   p.ProfileID,
 		WorkspaceID: t.owner.WorkspaceID,
 		ID:          t.id,
@@ -143,68 +165,80 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 			defer t.control.mu.Unlock()
 			return t.control.owner.Kind
 		},
-		ViewerSize: t.nativeViewerSize,
-		LoadFailed: t.desktopLoadFailed,
-		CapturedDocument: func(loader string) bool {
-			t.mu.Lock()
-			defer t.mu.Unlock()
-			return loader != "" && t.media.capturedLoaderID == loader
-		},
-		Guard: m.desktopGuard(t),
-		Notify: func(ctx context.Context, kind string, open bool, epoch uint64, client string) error {
-			m.mu.Lock()
-			ready := m.tabs[t.id] == t && t.ready && !m.closed && m.removing[t.owner.WorkspaceID] == ""
-			m.mu.Unlock()
-			if !ready {
-				// A failed close can restore this guest. It needs a decision for
-				// every press, even when the tab cannot start a takeover.
-				if kind == "human_input" {
-					return failure(ErrorCodeProfileRuntimeConflict, "The browser tab is not ready for input.")
-				}
+		ViewerSize: func(ctx context.Context, w, h int) error {
+			if !m.currentPage(t) {
 				return nil
 			}
-			switch kind {
-			case "fence_drained":
-				c := t.control
-				c.mu.Lock()
-				if !c.invalid || c.state.Epoch != epoch {
-					c.mu.Unlock()
-					return nil
-				}
-				c.invalid = false
-				c.state.Draining = false
-				c.mu.Unlock()
-			case "devtools":
-				t.control.Refs().Invalidate()
-				t.control.mu.Lock()
-				t.control.state.DevTools = open
-				t.control.mu.Unlock()
-			case "human_input":
-				c := t.control
-				c.mu.Lock()
-				if c.owner.Kind == ActorAgent || c.state.Draining || c.state.Epoch+1 != epoch {
-					c.mu.Unlock()
-					return controlLost()
-				}
-				a := Actor{
-					Kind:        ActorHuman,
-					ID:          client,
-					ProfileID:   t.owner.ProfileID,
-					WorkspaceID: t.owner.WorkspaceID,
-					IsOperator:  true,
-				}
-				if err := c.transfer(ctx, a); err != nil {
-					return err
-				}
-				t.observe(opControl, "", 0)
-			case "crashed", "disconnected":
-				return m.desktopDetached(ctx, t)
-			default:
-				return nil
-			}
-			return t.hub.BroadcastControl()
+			return t.nativeViewerSize(ctx, w, h)
 		},
+		LoadFailed: func(raw string, code int) {
+			if m.currentPage(t) {
+				t.desktopLoadFailed(raw, code)
+			}
+		},
+		CapturedDocument: m.desktopCapturedDocument(t),
+		Guard:            m.desktopGuard(t),
+		Notify:           t.notifyDesktop,
 	}
+}
+
+func (t *liveTab) notifyDesktop(ctx context.Context, kind string, open bool, epoch uint64, client string) error {
+	m := t.manager
+
+	m.mu.Lock()
+	ready := m.tabs[t.id] == t && t.ready && !m.closed && m.removing[t.owner.WorkspaceID] == ""
+	m.mu.Unlock()
+	if !ready {
+		// A failed close can restore this guest. It needs a decision for
+		// every press, even when the tab cannot start a takeover.
+		if kind == "human_input" {
+			return failure(ErrorCodeProfileRuntimeConflict, "The browser tab is not ready for input.")
+		}
+		return nil
+	}
+	switch kind {
+	case "fence_drained":
+		c := t.control
+		c.mu.Lock()
+		if !c.invalid || c.state.Epoch != epoch {
+			c.mu.Unlock()
+			return nil
+		}
+		c.invalid = false
+		c.state.Draining = false
+		c.signalLocked()
+		c.startIdle()
+		c.mu.Unlock()
+	case "devtools":
+		t.control.Refs().Invalidate()
+		t.control.mu.Lock()
+		t.control.state.DevTools = open
+		t.control.signalLocked()
+		t.control.mu.Unlock()
+	case "human_input":
+		c := t.control
+		c.mu.Lock()
+		if c.owner.Kind == ActorAgent || c.state.Draining || c.state.Epoch+1 != epoch {
+			c.mu.Unlock()
+			return controlLost()
+		}
+		a := Actor{
+			Kind:        ActorHuman,
+			ID:          client,
+			ProfileID:   t.owner.ProfileID,
+			WorkspaceID: t.owner.WorkspaceID,
+			IsOperator:  true,
+		}
+		if err := c.transfer(ctx, a); err != nil {
+			return err
+		}
+		t.observe(opControl, "", 0)
+	case "crashed", "disconnected":
+		return m.desktopDetached(ctx, t)
+	default:
+		return nil
+	}
+	return t.hub.BroadcastControl()
 }
 
 // The transport has already retired this binding. A temporary slot removal never
@@ -221,15 +255,14 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 // The caller owns the current tab. desktopDetachedLocked releases Manager.mu.
 func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	info, failed := t.restoreState()
-	req := OpenRequest{
-		placement:      placementOf(t.anchor, info),
+	req := OpenRequest{fromPage: t.incarnation,
+		placement:      placementOf(t.anchor, &info),
 		BrowserProfile: info.BrowserProfile,
 		URL:            info.URL,
 		Viewport:       info.Viewport,
 		zoom:           info.Zoom,
 		colorScheme:    info.ColorScheme,
 		Runtime:        RuntimeDesktop,
-		Reveal:         true,
 		Ephemeral:      t.profile.Ephemeral,
 	}
 	if info.Origin != nil {
@@ -284,6 +317,7 @@ func (m *Manager) restoreDesktop(ctx context.Context, operator Actor) {
 		}
 		operator.WorkspaceID = d.workspace
 		operator.LoopRunID = d.loopRunID
+		d.request.Reveal = false
 		if _, err := m.open(ctx, operator, id, d.request, true); err != nil {
 			slog.WarnContext(ctx, "Cannot restore the desktop browser tab.", fieldTabID, id)
 		}

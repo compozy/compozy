@@ -50,6 +50,8 @@ function gitMetadata(format: string): string {
 const commit = process.env.COMPOZY_BUILD_COMMIT?.trim() || gitMetadata("%h");
 const buildDate = process.env.COMPOZY_BUILD_DATE?.trim() || gitMetadata("%cI");
 const ldflags = [
+  // Omit the symbol table and DWARF, as the CLI release does. Panic traces and pprof do not need them.
+  "-s -w",
   `-X github.com/compozy/compozy/internal/version.Version=${version}`,
   `-X github.com/compozy/compozy/internal/version.Commit=${commit}`,
   `-X github.com/compozy/compozy/internal/version.BuildDate=${buildDate}`,

@@ -362,7 +362,7 @@ func TestCheckpointInterruptedWriter(t *testing.T) {
 		h.manager.checkpoints.liveProcesses = func(context.Context) (sessionprocess.Snapshot, error) {
 			return sessionprocess.Snapshot{Supported: true, Incomplete: true}, nil
 		}
-		filter, err := h.manager.RecoverCheckpointRewinds(ctx)
+		filter, err := h.manager.RecoverCheckpointRewinds(ctx, nil)
 		if err != nil || filter == nil || filter.blocks(ctx, parent.ID) || filter.blocks(ctx, child.ID) {
 			t.Fatalf("unverified writer filter = %+v, error = %v", filter, err)
 		}
@@ -405,14 +405,14 @@ func TestCheckpointInterruptedWriter(t *testing.T) {
 					t.Fatalf("open writers = %+v, %v, want %d", open, err, count)
 				}
 			}
-			if _, err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
+			if _, err := h.manager.RecoverCheckpointRewinds(ctx, nil); err != nil {
 				t.Fatal(err)
 			}
 			requireWriters(1)
 			snapshot = sessionprocess.Snapshot{Supported: true, Processes: []sessionprocess.Process{{
 				Owner: sessionprocess.Owner{SessionID: child.ID},
 			}}}
-			if _, err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
+			if _, err := h.manager.RecoverCheckpointRewinds(ctx, nil); err != nil {
 				t.Fatal(err)
 			}
 			requireWriters(1)

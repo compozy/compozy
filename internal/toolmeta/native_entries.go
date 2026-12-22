@@ -209,6 +209,8 @@ var nativeEntries = map[string]Entry{
 	"compozy__observe_search":                         nativeEntry("Searching", " for ", false, "🔭", previewHintQuery),
 	"compozy__profile_current":                        nativeEntry("Reading", " ", false, "👤", "auto"),
 	"compozy__profile_list":                           nativeEntry("Reading", " ", false, "👤", "auto"),
+	"compozy__provider_adapter_status":                nativeEntry("Reading", " ", false, "🤖", "auto"),
+	"compozy__provider_adapter_manage":                nativeEntry("Updating", " ", false, "🤖", "auto"),
 	"compozy__provider_models_curate":                 nativeEntry("Curating", " ", false, "🤖", "auto"),
 	"compozy__provider_usage_list":                    nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__provider_usage_refresh":                 nativeEntry("Refreshing", " ", false, "🤖", "auto"),

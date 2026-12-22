@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
@@ -283,7 +284,7 @@ func (m *Manager) publishSessionCatalogWakeForEvent(session *Session, event acp.
 	if session == nil || !catalogWakeEventType(event.Type) {
 		return
 	}
-	change := sessionCatalogEventFromInfo(CatalogEventUpserted, session.Info())
+	change := sessionCatalogEventFromInfo(CatalogEventUpserted, session.IdentityInfo())
 	change.ActivityOnly = event.Type != acp.EventTypeDone && event.Type != acp.EventTypeError
 	m.publishSessionCatalogEvent(change)
 }
@@ -303,6 +304,12 @@ func (m *Manager) PublishHistoryCleanupChanged(profileID string) {
 // session record. An unknown or deleted session publishes nothing.
 func (m *Manager) PublishSessionCatalogChanged(ctx context.Context, sessionID string) {
 	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	if session, ok := m.Get(strings.TrimSpace(sessionID)); ok {
+		change := sessionCatalogEventFromInfo(CatalogEventUpserted, session.IdentityInfo())
+		change.ActivityOnly = true
+		m.publishSessionCatalogEvent(change)
 		return
 	}
 	info, err := m.StoredStatus(ctx, sessionID)
@@ -348,6 +355,18 @@ func catalogWakeEventType(eventType string) bool {
 	default:
 		return false
 	}
+}
+
+// PublishBrowserLoginAttention signals one committed child request to the parent.
+// The child retains the pending interaction and its attention counters.
+func (m *Manager) PublishBrowserLoginAttention(ctx context.Context, parent *Info, at time.Time) {
+	if !m.shouldPublishOperatorAttentionEvent(ctx, parent) {
+		return
+	}
+	m.publishSessionCatalogEvent(sessionAttentionCatalogEvent(AttentionEvent{
+		SessionID: parent.ID, ProfileID: parent.ProfileID, WorkspaceID: parent.WorkspaceID,
+		From: BadgeForInfo(parent), To: BadgeWaitingForInput, Class: AttentionNeedsYou, At: at,
+	}))
 }
 
 func sessionAttentionCatalogEvent(event AttentionEvent) CatalogEvent {

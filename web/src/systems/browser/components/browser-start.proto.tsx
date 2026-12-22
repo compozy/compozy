@@ -4,14 +4,16 @@ import { BrowserStartPage } from "./browser-start-page";
 
 export const meta = definePrototype({
   title: "Browser start",
-  spec: "integrated-browser",
+  spec: "browser-ux",
   surface: "S2",
   route: "/browser",
   roles: ["operator", "viewer"],
   states: [
-    { id: "idle", label: "Open tabs and sign-in" },
-    { id: "empty", label: "First visit" },
+    { id: "idle", label: "Needs you, then the groups of the strip" },
+    { id: "empty", label: "Empty Browser" },
+    { id: "servers", label: "Empty session Browser with dev servers" },
     { id: "scale", label: "50 tabs" },
+    { id: "close-failed", label: "Two tabs could not close" },
     { id: "loading", label: "Loading tabs" },
     { id: "installing", label: "Installing Chromium" },
     { id: "setup", label: "Host setup" },

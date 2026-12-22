@@ -114,7 +114,9 @@ export type BrowserCatalogPayload = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   tab_id?: string;
   turn_age_ms?: number | null;
   workspace_id?: string;
@@ -152,7 +154,9 @@ export type BrowserError = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   release_after_seconds?: number;
   remediation_command?: string;
   retryable?: boolean | null;
@@ -1719,6 +1723,10 @@ export type StreamAccountData = {
      * Last account event ID in this auth generation
      */
     after_sequence?: string;
+    /**
+     * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
+     */
+    last_event_id?: string;
   };
   url: "/api/account/stream";
 };
@@ -1999,6 +2007,10 @@ export type StreamComputersData = {
      * Resume from a computer event sequence
      */
     after_sequence?: string;
+    /**
+     * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
+     */
+    last_event_id?: string;
   };
   url: "/api/computers/stream";
 };

@@ -35,6 +35,8 @@ func TestToolConfigPathPolicy(t *testing.T) {
 			path: "provider_usage.providers.claude.keychain_access", denial: ConfigPathForbidden},
 		{name: "Should allow provider usage enablement",
 			path: "provider_usage.enabled", kind: ConfigValueBool},
+		{name: "Should allow the adapter update policy",
+			path: "provider_adapters.auto_update", kind: ConfigValueBool},
 		{name: "Should allow provider usage refresh interval",
 			path: "provider_usage.refresh_interval", kind: ConfigValueDuration},
 		{name: "Should allow Claude usage enablement",

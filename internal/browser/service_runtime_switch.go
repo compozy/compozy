@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"time"
@@ -10,12 +11,14 @@ import (
 const switchProfileScope = "profile"
 
 type runtimeSwitch struct {
+	requested      string
 	manager        *Manager
 	actor          Actor
 	profile        ProfileRecord
 	source, target []*liveTab
 	paused         []*liveTab
 	retiring       []*liveTab
+	discarded      []*liveTab
 	dormant        map[string]dormantTab
 	whole          bool
 }
@@ -55,7 +58,7 @@ func (m *Manager) SwitchRuntime(
 	if err != nil {
 		return empty, err
 	}
-	op := &runtimeSwitch{manager: m, actor: a, profile: profile, whole: r.Scope == switchProfileScope}
+	op := &runtimeSwitch{requested: id, manager: m, actor: a, profile: profile, whole: r.Scope == switchProfileScope}
 	defer func() {
 		if op.source != nil {
 			m.cleanup.Done()
@@ -65,6 +68,7 @@ func (m *Manager) SwitchRuntime(
 	// Finish holds the lease. Only now can the selected driver save its final cookies and release it.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
 	defer cancel()
+	err = errors.Join(err, op.stopDiscarded(cleanup))
 	for _, t := range op.retiring {
 		m.mu.Lock()
 		err = errors.Join(err, m.closeTabLocked(cleanup, t, t.loopClose))
@@ -72,23 +76,50 @@ func (m *Manager) SwitchRuntime(
 	if len(result.MigratedTabs) == 0 {
 		return result, err
 	}
-	for _, t := range op.target {
-		err = errors.Join(err, m.storeTabRuntime(cleanup, t.owner, t.id, profile.BrowserProfile, string(r.Runtime)))
-	}
-	for id, d := range op.dormant {
-		result.MigratedTabs = append(result.MigratedTabs, id)
-		err = errors.Join(
-			err,
-			m.storeTabRuntime(cleanup, d.systemActor(), id, profile.BrowserProfile, string(r.Runtime)),
-		)
-	}
-	slices.Sort(result.MigratedTabs)
+	err = errors.Join(err, op.saveRuntimes(cleanup, &result))
 	// A popup worker can wait in Acquire. Join it after the lease unlocks.
 	// The replacements retain the lease, so stop only the old drivers.
 	for _, old := range op.source {
+		if slices.Contains(op.discarded, old) {
+			continue
+		}
 		err = errors.Join(err, old.stopDriver(cleanup))
 	}
 	return result, err
+}
+
+// A close can commit after Finish releases the Manager lock. Only the
+// requested page must survive for the switch to succeed.
+func (op *runtimeSwitch) saveRuntimes(ctx context.Context, result *SwitchRuntimeResult) error {
+	m := op.manager
+	result.MigratedTabs = result.MigratedTabs[:0]
+	var issues error
+	save := func(a Actor, id string, life int64) {
+		err := m.storeTabRuntime(ctx, a, id, op.profile.BrowserProfile, string(result.Runtime), life)
+		if errors.Is(err, sql.ErrNoRows) {
+			if id == op.requested {
+				issues = errors.Join(issues, missingTab())
+			}
+			return
+		}
+		issues = errors.Join(issues, err)
+		result.MigratedTabs = append(result.MigratedTabs, id)
+	}
+	for _, t := range op.target {
+		m.mu.Lock()
+		current := m.tabs[t.id] == t
+		m.mu.Unlock()
+		if current {
+			save(t.owner, t.id, t.info.Life)
+		} else if t.id == op.requested && !slices.Contains(op.retiring, t) && !slices.Contains(op.discarded, t) {
+			issues = errors.Join(issues, missingTab())
+		}
+	}
+	for id, d := range op.dormant {
+		save(d.systemActor(), id, d.request.placement.life)
+	}
+	slices.Sort(result.MigratedTabs)
+	return issues
 }
 
 func (op *runtimeSwitch) reserve(ids []string) error {
@@ -217,8 +248,8 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 		info.PendingFileChoosers = []FileChooser{}
 		info.PendingDialog = nil
 		t := &liveTab{
-			incarnation: m.nextPage.Add(1),
-			anchor:      old.anchor, homeKnown: true,
+			incarnation: m.nextPage.Add(1), switchSource: old.incarnation,
+			anchor: old.anchor, homeKnown: true,
 			requestedRuntime:  target,
 			profileGeneration: old.profileGeneration + 1,
 			createdAfter:      old.createdAfter,
@@ -296,52 +327,13 @@ func (op *runtimeSwitch) ImportCookies(ctx context.Context, cookies []Cookie) (C
 func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 	m := op.manager
 	if !commit {
-		var err error
-		for _, t := range op.target {
-			err = errors.Join(err, t.stop(ctx))
-		}
-		for _, t := range op.paused {
-			if t.driverStopped() {
-				continue
-			}
-			c := t.control
-			e := t.driver.Call(
-				ctx,
-				"",
-				c.Observe().Epoch,
-				"Page.setWebLifecycleState",
-				map[string]string{"state": "active"},
-				nil,
-			)
-			err = errors.Join(err, e)
-			c.mu.Lock()
-			c.state.Draining = c.invalid || e != nil
-			if !c.state.Draining {
-				c.startIdle()
-			}
-			c.mu.Unlock()
-		}
-		m.mu.Lock()
-		for _, t := range op.source {
-			t.attaching = nil
-			switch {
-			case t.loopClose != "":
-				t.closing = true
-				op.retiring = append(op.retiring, t)
-			case t.driverStopped():
-				m.retireFailedTabLocked(ctx, t)
-			default:
-				t.ready = true
-			}
-		}
-		m.mu.Unlock()
-		return err
+		return op.rollback(ctx)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var err error
-	for id := range op.dormant {
-		if d, ok := m.dormant[id]; ok {
+	for id, saved := range op.dormant {
+		if d, ok := m.dormant[id]; ok && !d.closing && d.request.placement.life == saved.request.placement.life {
 			d.request.Runtime = op.target[0].info.Runtime
 			d.relayLost = false
 			m.dormant[id] = d
@@ -349,6 +341,13 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 	}
 	for i, t := range op.target {
 		old := op.source[i]
+		if m.tabs[old.id] != old || old.closing {
+			op.discarded = append(op.discarded, old, t)
+			if old.id == op.requested {
+				err = missingTab()
+			}
+			continue
+		}
 		old.hub.retire()
 		t.lease = old.lease
 		// SwitchRuntime holds the lease lock until Finish returns.
@@ -383,10 +382,67 @@ func (op *runtimeSwitch) canSwitch(workspace string) bool {
 	return op.actor.WorkspaceID != "" && op.actor.WorkspaceID == workspace
 }
 
-func (m *Manager) storeTabRuntime(ctx context.Context, a Actor, id, slug, runtime string) error {
+func (m *Manager) storeTabRuntime(ctx context.Context, a Actor, id, slug, runtime string, life int64) error {
 	db, _, err := m.storage(ctx, a)
 	if err != nil {
 		return err
 	}
-	return db.SetBrowserRuntime(ctx, a.ProfileID, slug, id, runtime)
+	return db.SetBrowserRuntime(ctx, a.ProfileID, slug, id, runtime, life)
+}
+
+func (op *runtimeSwitch) stopDiscarded(cleanup context.Context) error {
+	var err error
+	for _, t := range op.discarded {
+		err = errors.Join(err, t.stop(cleanup))
+	}
+	return err
+}
+
+func (op *runtimeSwitch) rollback(ctx context.Context) error {
+	m := op.manager
+
+	var err error
+	for _, t := range op.target {
+		err = errors.Join(err, t.stop(ctx))
+	}
+	for _, t := range op.paused {
+		if t.driverStopped() {
+			continue
+		}
+		c := t.control
+		e := t.driver.Call(
+			ctx,
+			"",
+			c.Observe().Epoch,
+			"Page.setWebLifecycleState",
+			map[string]string{"state": "active"},
+			nil,
+		)
+		err = errors.Join(err, e)
+		c.mu.Lock()
+		c.state.Draining = c.invalid || e != nil
+		if !c.state.Draining {
+			c.startIdle()
+		}
+		c.mu.Unlock()
+	}
+	m.mu.Lock()
+	for _, t := range op.source {
+		if m.tabs[t.id] != t || t.closing {
+			op.discarded = append(op.discarded, t)
+			continue
+		}
+		t.attaching = nil
+		switch {
+		case t.loopClose != "":
+			t.closing = true
+			op.retiring = append(op.retiring, t)
+		case t.driverStopped():
+			m.retireFailedTabLocked(ctx, t)
+		default:
+			t.ready = true
+		}
+	}
+	m.mu.Unlock()
+	return err
 }

@@ -16,6 +16,7 @@ export const BROWSER_WIRE = {
     "select_menu",
     "download",
     "clipboard",
+    "find_result",
     "popup",
     "login_request",
     "host_setup",
@@ -27,6 +28,8 @@ export const BROWSER_WIRE = {
     "resume",
     "frame_cap",
     "display",
+    "on_screen",
+    "passive_action",
     "take_control",
     "release_control",
     "mouse",
@@ -39,7 +42,7 @@ export const BROWSER_WIRE = {
     "select_menu",
     "probe",
   ],
-  read: ["ack", "pause", "resume", "frame_cap", "display", "probe"],
+  read: ["ack", "pause", "resume", "frame_cap", "display", "on_screen", "passive_action", "probe"],
   limits: { max_buffered_bytes: 8388608, max_in_flight: 6, still_delay_ms: 200, motion_scale: 0.5 },
 } as const;
 

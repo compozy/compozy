@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/toolmeta"
@@ -1232,6 +1234,123 @@ func TestPromptMCPActivationDecision(t *testing.T) {
 			launcher.setCatalog() // auth loss or removal withdraws the catalog.
 			if changed, _ := h.manager.needsActivationReload(t.Context(), active); !changed {
 				t.Fatal("withdrawn entitlement did not reload")
+			}
+		})
+	}
+}
+
+// currentConfigFakeResolver separates configuration reads from resolutions that discover skills.
+type currentConfigFakeResolver struct {
+	*fakeWorkspaceResolver
+	full, config atomic.Int64
+}
+
+func (r *currentConfigFakeResolver) ResolveForProfile(
+	ctx context.Context, ref, profileName string,
+) (workspacepkg.ResolvedWorkspace, error) {
+	r.full.Add(1)
+	return r.fakeWorkspaceResolver.ResolveForProfile(ctx, ref, profileName)
+}
+
+func (r *currentConfigFakeResolver) ResolveCurrentAgentConfig(
+	ctx context.Context, ref, profileName string,
+) (workspacepkg.ResolvedAgentConfig, error) {
+	r.config.Add(1)
+	resolved, err := r.fakeWorkspaceResolver.ResolveForProfile(ctx, ref, profileName)
+	return workspacepkg.ResolvedAgentConfig{
+		Workspace: resolved.Workspace, WorkspaceID: resolved.WorkspaceID,
+		ProfileName: resolved.ProfileName, Config: resolved.Config, Agents: resolved.Agents,
+	}, err
+}
+
+// Invariant: one snapshot compares the accepted launch with the inventory it returns, and observes later edits.
+// Owner: session MCP read context; canonical suite: provider lifecycle snapshots.
+func TestMCPReadSnapshotReadsOnce(t *testing.T) {
+	t.Parallel()
+	t.Run("Should read one inventory and no skills for each snapshot", func(t *testing.T) {
+		t.Parallel()
+		h, launcher := newActivationHarness(t)
+		resolver := &currentConfigFakeResolver{fakeWorkspaceResolver: h.resolver}
+		h.manager.workspace = resolver
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		root, reads := t.TempDir(), 0
+		h.manager.runtimeMCPInventory = runtimeMCPFileInventory{systemRoot: t.TempDir(), calls: &reads}
+		native := filepath.Join(root, ".claude.json")
+		writeRuntimeMCPFixture(t, native, `{"mcpServers":{"native":{"command":"echo"}}}`)
+		active.mu.Lock()
+		active.activation = activationState{runtimeRequest: &runtimemcp.Request{
+			Runtime: "claude", Context: runtimemcp.ReadContext{Home: root, CWD: root},
+		}}
+		active.hostedMCPRequiresReload = true
+		active.mu.Unlock()
+		read := func() MCPRuntimeSnapshot {
+			t.Helper()
+			full, config, before := resolver.full.Load(), resolver.config.Load(), reads
+			result, err := h.manager.MCPReadSnapshot(t.Context(), active.ID, launcher.catalog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reads != before+1 || resolver.full.Load() != full || resolver.config.Load() != config+1 {
+				t.Fatalf("snapshot used %d inventory reads, %d full and %d configuration resolutions",
+					reads-before, resolver.full.Load()-full, resolver.config.Load()-config)
+			}
+			return result
+		}
+		accepted := read()
+		if !accepted.Pending || accepted.Inventory.ActivationDigest == "" {
+			t.Fatalf("snapshot without an accepted digest = %+v", accepted)
+		}
+		active.mu.Lock()
+		active.activation.runtimeMCP = accepted.Mode
+		active.activation.runtimeDigest = accepted.Inventory.ActivationDigest
+		active.mu.Unlock()
+		if unchanged := read(); unchanged.Pending {
+			t.Fatalf("accepted inventory is pending: %+v", unchanged)
+		}
+		writeRuntimeMCPFixture(t, native, `{"mcpServers":{"native":{"command":"changed-command"}}}`)
+		if changed := read(); !changed.Pending {
+			t.Fatalf("changed inventory is not pending: %+v", changed)
+		}
+	})
+	const profileID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	archived := time.Unix(1_700_000_000, 0).UTC()
+	for _, tc := range []struct {
+		name, profile, workspace string
+		sessionType              Type
+		archivedAt               *time.Time
+	}{
+		{name: "the default profile"},
+		{name: "a named profile", profile: profileID},
+		{name: "an unknown profile", profile: "removed"},
+		{name: "a removed workspace", workspace: "ws-removed"},
+		{name: "an archived workspace", archivedAt: &archived},
+		{name: "a retired coordinator", sessionType: SessionTypeCoordinator},
+	} {
+		t.Run("Should agree with the resume resolution for "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, WithProfileNameResolver(profileNameResolverMap{profileID: "marketing"}))
+			workspace := h.resolver.byRef[h.workspaceID]
+			workspace.ArchivedAt = tc.archivedAt
+			h.resolver.byRef[h.workspaceID] = workspace
+			workspace.Name = "marketing layer"
+			h.resolver.byProfile["marketing"] = workspace
+			h.manager.workspace = &currentConfigFakeResolver{fakeWorkspaceResolver: h.resolver}
+			meta := store.SessionMeta{
+				ID: "sess-config", ProfileID: tc.profile, SessionType: string(tc.sessionType),
+				WorkspaceID: cmp.Or(tc.workspace, h.workspaceID),
+			}
+			want, wantErr := h.manager.resolveResumeWorkspace(t.Context(), &meta)
+			got, err := h.manager.resolveStoredSessionConfig(t.Context(), &meta)
+			if fmt.Sprint(err) != fmt.Sprint(wantErr) ||
+				errors.Is(err, store.ErrWorkspaceArchived) != errors.Is(wantErr, store.ErrWorkspaceArchived) ||
+				errors.Is(err, workspacepkg.ErrWorkspaceNotFound) !=
+					errors.Is(wantErr, workspacepkg.ErrWorkspaceNotFound) {
+				t.Fatalf("configuration error = %v, want %v", err, wantErr)
+			}
+			if got.ID != want.ID || got.Name != want.Name || got.RootDir != want.RootDir ||
+				got.ProfileName != want.ProfileName {
+				t.Fatalf("configuration identity = %+v, want %+v", got.Workspace, want.Workspace)
 			}
 		})
 	}

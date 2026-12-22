@@ -66,7 +66,7 @@ func (m *Manager) commandCatalogTarget(
 			Type:               normalizeSessionType(s.Type),
 			Lineage:            store.NormalizeSessionLineage(s.ID, s.Lineage),
 			State:              s.State,
-			AdvertisedCommands: store.CloneSessionAdvertisedCommands(s.AdvertisedCommands),
+			AdvertisedCommands: s.advertisedCommandsViewLocked(),
 		}
 		agent := compozyconfig.CloneAgentDef(s.agentDef)
 		if agent.Name == "" {

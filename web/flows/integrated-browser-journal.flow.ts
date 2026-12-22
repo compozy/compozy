@@ -15,7 +15,7 @@ export const flow = defineFlow({
     "journal-all": { proto: "integrated-browser-06-journal", state: "idle" },
     "journal-exporting": { proto: "integrated-browser-06-journal", state: "exporting", end: true },
     "journal-filtered": { proto: "integrated-browser-06-journal", state: "filtered" },
-    "start-idle": { proto: "integrated-browser-02-start", state: "idle" },
+    "start-idle": { proto: "browser-start", state: "idle" },
   },
   edges: [
     ["tab-journal", "tab-logs", { on: "Logs", kind: "overlay" }],

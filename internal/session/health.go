@@ -238,7 +238,7 @@ func (m *Manager) persistSessionHealthForSession(
 	if err != nil {
 		return heartbeat.SessionHealth{}, err
 	}
-	info := session.Info()
+	info := session.summaryInfo()
 	if m.instanceCeiling != nil && info.Type == SessionTypeUser && info.RuntimeStatus == RuntimeStatusUnbound &&
 		info.RuntimeTransition == RuntimeTransitionNone && info.RuntimeGeneration == 0 && AttachableForInfo(info, at) {
 		instance, err := m.instanceCeiling(ctx, info.ID, "")

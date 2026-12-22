@@ -85,6 +85,7 @@ type RuntimeDeps struct {
 	Remote              core.RemoteHostService
 	Computers           core.ComputersService
 	ProviderUsage       core.ProviderUsageService
+	ProviderAdapters    core.ProviderAdapterService
 	MarketplaceCatalog  core.MarketplaceCatalogService
 	VoiceModels         *localmodel.Store
 	AgentContext        *situation.Service

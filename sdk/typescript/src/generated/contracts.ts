@@ -194,6 +194,8 @@ export type HookEvent =
   | "browser.console_error"
   | "browser.control_taken"
   | "browser.login_requested"
+  | "browser.tab_opened"
+  | "browser.tab_closed"
   | "agent.instance.proposal.picked"
   | "loop.execution.enqueued"
   | "loop.execution.pre_claim"
@@ -1537,9 +1539,19 @@ export interface BrowserOpenParams {
   reuse_existing?: boolean;
 }
 
+export interface BrowserTabOrigin {
+  creator_kind: string;
+  creator_id?: string;
+  session_id?: string;
+  background: boolean;
+}
+
 export interface BrowserPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  home_session_id: string;
+  origin?: BrowserTabOrigin;
+  reason?: string;
   workspace_id: string;
   profile_id: string;
   tab_id: string;
@@ -7534,6 +7546,8 @@ export interface HookPayloadByEvent {
   "browser.console_error": BrowserPayload;
   "browser.control_taken": BrowserPayload;
   "browser.login_requested": BrowserPayload;
+  "browser.tab_opened": BrowserPayload;
+  "browser.tab_closed": BrowserPayload;
   "agent.instance.proposal.picked": AgentInstancePayload;
   "loop.execution.enqueued": LoopExecutionEnqueuedPayload;
   "loop.execution.pre_claim": LoopExecutionPreClaimPayload;
@@ -7641,6 +7655,8 @@ export interface HookPatchByEvent {
   "browser.console_error": BrowserObservationPatch;
   "browser.control_taken": BrowserObservationPatch;
   "browser.login_requested": BrowserObservationPatch;
+  "browser.tab_opened": BrowserObservationPatch;
+  "browser.tab_closed": BrowserObservationPatch;
   "agent.instance.proposal.picked": AgentInstanceObservationPatch;
   "loop.execution.enqueued": LoopObservationPatch;
   "loop.execution.pre_claim": LoopExecutionPreClaimPatch;

@@ -77,22 +77,6 @@ func (q *Queries) DeleteBrowserTab(ctx context.Context, arg DeleteBrowserTabPara
 	return result.RowsAffected()
 }
 
-const deleteBrowserTabGroup = `-- name: DeleteBrowserTabGroup :exec
-DELETE FROM browser_tab_groups WHERE profile_id = ?1
-  AND home_session_id = ?2 AND creator_key = ?3
-`
-
-type DeleteBrowserTabGroupParams struct {
-	ProfileID     string `json:"profile_id"`
-	HomeSessionID string `json:"home_session_id"`
-	CreatorKey    string `json:"creator_key"`
-}
-
-func (q *Queries) DeleteBrowserTabGroup(ctx context.Context, arg DeleteBrowserTabGroupParams) error {
-	_, err := q.db.ExecContext(ctx, deleteBrowserTabGroup, arg.ProfileID, arg.HomeSessionID, arg.CreatorKey)
-	return err
-}
-
 const getBrowserTab = `-- name: GetBrowserTab :one
 SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at, background, last_url_failed, requested_runtime, anchor_session_id, home_session_id, position, pinned, muted, favicon_url, shelved_at, close_reason, revision, life FROM browser_tabs WHERE profile_id = ?1 AND id = ?2
 `
@@ -395,6 +379,37 @@ func (q *Queries) PruneClosedBrowserTabs(ctx context.Context, arg PruneClosedBro
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const pruneUnusedBrowserTabGroups = `-- name: PruneUnusedBrowserTabGroups :exec
+DELETE FROM browser_tab_groups
+WHERE browser_tab_groups.profile_id = ?1 AND NOT EXISTS (
+    SELECT 1 FROM browser_tabs AS t
+    WHERE t.profile_id = browser_tab_groups.profile_id
+      AND t.home_session_id = browser_tab_groups.home_session_id
+      AND (t.closed_at IS NULL OR (
+          t.closed_at >= (unixepoch('now') - 604800) * 1000 AND t.id IN (
+              SELECT candidate.id FROM browser_tabs AS candidate
+              WHERE candidate.profile_id = t.profile_id
+                AND candidate.home_session_id = t.home_session_id
+                AND candidate.closed_at >= (unixepoch('now') - 604800) * 1000
+              ORDER BY candidate.closed_at DESC, candidate.id DESC LIMIT 50
+          )
+      ))
+      AND browser_tab_groups.creator_key = CASE
+        WHEN t.background IS NULL OR t.creator_kind IN ('human', 'system', '') THEN 'operator'
+        WHEN t.creator_kind = 'agent' AND t.owner_loop_run_id <> '' THEN 'loop:' || t.owner_loop_run_id
+        WHEN t.creator_kind = 'agent' THEN 'agent:' || coalesce(nullif(t.owner_session_id, ''), t.creator_id)
+        ELSE t.creator_kind || ':' || t.creator_id
+      END
+)
+`
+
+// Listed and shelved tabs always keep their group. A closed tab keeps it
+// only while it is within the reopen window of its home.
+func (q *Queries) PruneUnusedBrowserTabGroups(ctx context.Context, profileID string) error {
+	_, err := q.db.ExecContext(ctx, pruneUnusedBrowserTabGroups, profileID)
+	return err
 }
 
 const putBrowserTabGroup = `-- name: PutBrowserTabGroup :exec

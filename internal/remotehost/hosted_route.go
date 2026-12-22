@@ -21,6 +21,7 @@ const (
 	hostedRefresh       = time.Minute
 	hostedStartTimeout  = 35 * time.Second
 	hostedProbeInterval = 250 * time.Millisecond
+	hostedReadyInterval = time.Second
 	hostedEdgeStartup   = 10 * time.Second
 	hostedEdgeRetry     = 2 * time.Second
 	hostedEdgeInterval  = 15 * time.Second
@@ -193,10 +194,15 @@ func (h *hostedRun) observeProcess(
 			return everReady, process.diagnostics.diagnosis(), errors.New("hosted connector did not become ready")
 		case <-probe.C:
 			ready, err := process.ready(ctx, client)
+			interval := hostedProbeInterval
 			if err == nil && ready {
 				everReady = true
 				readyDeadline = nil
 				h.observeEdge(ctx, credentials, &edge)
+				// Process exit has its own signal, so a settled route needs only a slow connection check.
+				if h.settled() {
+					interval = hostedReadyInterval
+				}
 			} else {
 				edge = hostedEdgeObservation{}
 				diagnosis := process.diagnostics.diagnosis()
@@ -204,6 +210,7 @@ func (h *hostedRun) observeProcess(
 					h.publish(ctx, credentials.Hostname, credentials.Mode, hostedStateRetrying, diagnosis)
 				}
 			}
+			probe.Reset(interval)
 			continue
 		case <-h.refresh:
 		case <-refresh.C:
@@ -226,10 +233,16 @@ func (h *hostedRun) observeProcess(
 			if next.Mode == remoteproto.HostedTunnelActive {
 				// Publish the active mode so the listener can serve the descriptor to the edge probe.
 				h.publish(ctx, next.Hostname, next.Mode, hostedStateStarting, "")
+				probe.Reset(hostedProbeInterval)
 			}
 		}
 		credentials = next
 	}
+}
+
+func (h *hostedRun) settled() bool {
+	state := h.view.Load().status.State
+	return state == remoteproto.HostedRouteReady || state == remoteproto.HostedTunnelEntitlementOnly
 }
 
 func (h *hostedRun) observeEdge(

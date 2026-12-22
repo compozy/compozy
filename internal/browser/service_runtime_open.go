@@ -166,7 +166,14 @@ func (m *Manager) reconcileRuntimeChoice(ctx context.Context, t *liveTab, kind R
 	if leased {
 		t.info.RuntimeReason = runtimeLeased
 		if t.restore != nil && t.requestedRuntime != RuntimeAuto && t.requestedRuntime != kind {
-			if err := m.storeTabRuntime(ctx, t.owner, t.id, t.profile.BrowserProfile, string(kind)); err != nil {
+			if err := m.storeTabRuntime(
+				ctx,
+				t.owner,
+				t.id,
+				t.profile.BrowserProfile,
+				string(kind),
+				t.info.Life,
+			); err != nil {
 				return err
 			}
 			t.requestedRuntime = kind

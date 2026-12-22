@@ -47,13 +47,14 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			string(browser.ActorAgent), string(browser.ActorHuman), string(browser.ActorExtension),
 			string(browser.ActorApp), string(browser.ActorSystem),
 		},
-		reflect.TypeFor[browser.TabState]():      {"ready", "attaching", "switching", "closing", "dormant"},
+		reflect.TypeFor[browser.TabState]():      {"ready", "attaching", "switching", "closing", "dormant", "closed"},
 		reflect.TypeFor[browser.ActionOutcome](): {"ok", specFailedKey, "interrupted", "applied_unrecorded"},
 		reflect.TypeFor[browser.CloseReason](): {
 			string(browser.CloseByUser), string(browser.CloseByAgent), string(browser.CloseByPage),
 			string(browser.CloseBlocked), string(browser.CloseIdle),
 			string(browser.CloseLoopCanceled), string(browser.CloseLoopEnded), string(browser.CloseProfileCleared),
 			string(browser.CloseRuntimeSwitch), string(browser.CloseCrashed),
+			string(browser.CloseSessionArchived), string(browser.CloseSessionDeleted),
 		},
 		reflect.TypeFor[agentinstance.ProposalDispositionState](): {"dismissed", "snoozed"},
 		reflect.TypeFor[contract.AutoAcceptStatus](): {
@@ -287,6 +288,14 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			string(contract.ProviderRuntimeStrategySessionConfig),
 			string(contract.ProviderRuntimeStrategyLaunchArg),
 			string(contract.ProviderRuntimeStrategyProviderManaged),
+		},
+		reflect.TypeFor[contract.ProviderAdapterState](): {
+			string(contract.ProviderAdapterStateNotInstalled),
+			string(contract.ProviderAdapterStateCurrent),
+			string(contract.ProviderAdapterStateUpdateAvailable),
+			string(contract.ProviderAdapterStateInstalling),
+			string(contract.ProviderAdapterStateFailed),
+			string(contract.ProviderAdapterStateBlocked),
 		},
 		reflect.TypeFor[contract.ProviderRuntimeLiveApply](): {
 			string(contract.ProviderRuntimeLiveApplyNextStep),

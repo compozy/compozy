@@ -9,8 +9,11 @@ import {
   browserApi,
   pendingBrowserAnnotationsStore,
   type BrowserLoginRequest,
-  type BrowserTab,
 } from "@/systems/browser";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { SessionBrowserActions } from "../session-browser-actions";
 import { SessionBrowserAnnotationRail } from "../session-browser-annotation-chip";
@@ -19,7 +22,7 @@ import { SessionBrowserNeedsYouBanner } from "../session-browser-needs-you-banne
 const scope = { workspaceId: "ws_project", profile: "work", computerId: "local" };
 const sessionId = "sess-one";
 const props = { scope, sessionId, readOnly: false };
-const tab: BrowserTab = {
+const tab = browserTabFixture({
   tab_id: "brw_test",
   title: "Preview",
   url: "http://localhost:5173",
@@ -37,7 +40,7 @@ const tab: BrowserTab = {
   runtime: "headless",
   vault_tainted: false,
   viewport: { mode: "fill", width: 800, height: 600 },
-};
+});
 const login: BrowserLoginRequest = {
   request_id: "login-one",
   tab_id: tab.tab_id,
@@ -163,7 +166,7 @@ describe("Session Browser controls", () => {
     ["Mark resolved", "completed"],
     ["Cancel", "canceled"],
   ] as const)("opens a scoped login and sends %s", async (label, outcome) => {
-    vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [tab], next_cursor: "" });
+    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([tab]));
     vi.spyOn(browserApi, "getLogin").mockResolvedValue(login);
     const resolve = vi
       .spyOn(browserApi, "resolveLogin")
@@ -190,10 +193,7 @@ describe("Session Browser controls", () => {
       tab_id: "brw_done",
       control: { ...tab.control, login_req_id: "login-done" },
     };
-    vi.spyOn(browserApi, "list").mockResolvedValue({
-      tabs: [other, settled, tab],
-      next_cursor: "",
-    });
+    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([other, settled, tab]));
     vi.spyOn(browserApi, "getLogin").mockImplementation(async (_scope, tabId, requestId) => {
       const request = { ...login, tab_id: tabId, request_id: requestId };
       if (tabId === settled.tab_id)

@@ -57,13 +57,14 @@ func (b browserMonitorSource) SubscribeBrowser(
 
 func browserPayload(r browser.NavigationRequest, tainted bool) hooks.BrowserPayload {
 	p := hooks.BrowserPayload{
-		Timestamp:    time.Now().UTC(),
-		ProfileID:    r.Actor.ProfileID,
-		WorkspaceID:  r.Actor.WorkspaceID,
-		TabID:        r.TabID,
-		URL:          r.URL,
-		TopLevel:     r.TopLevel,
-		VaultTainted: tainted,
+		Timestamp:     time.Now().UTC(),
+		ProfileID:     r.Actor.ProfileID,
+		WorkspaceID:   r.Actor.WorkspaceID,
+		TabID:         r.TabID,
+		HomeSessionID: r.HomeSessionID,
+		URL:           r.URL,
+		TopLevel:      r.TopLevel,
+		VaultTainted:  tainted,
 	}
 	if r.Actor.Kind == browser.ActorAgent {
 		p.SessionID = r.Actor.ID
@@ -128,5 +129,40 @@ func (s *bootState) browserLoopRunLive(ctx context.Context, profile, ws string) 
 			return false, errors.New("the Loop run and the browser tab have different profiles")
 		}
 		return !run.Status.Terminal(), nil
+	}
+}
+
+func (s *bootState) browserTabObservation(
+	ctx context.Context,
+	a browser.Actor,
+	tab *browser.TabSnapshot,
+	reason browser.CloseReason,
+) {
+	h := s.hookDispatcher
+	if h == nil {
+		return
+	}
+	p := hooks.BrowserPayload{
+		Timestamp: time.Now().UTC(), ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID,
+		TabID: tab.TabID, HomeSessionID: tab.HomeSessionID,
+	}
+	if o := tab.Origin; o != nil {
+		p.Origin = &hooks.BrowserTabOrigin{
+			CreatorKind: string(o.CreatorKind),
+			CreatorID:   o.CreatorID,
+			SessionID:   o.SessionID,
+			Background:  o.Background,
+		}
+	}
+	var err error
+	if reason == "" {
+		p.URL = tab.URL
+		_, err = h.DispatchBrowserTabOpened(ctx, p)
+	} else {
+		p.Reason = string(reason)
+		_, err = h.DispatchBrowserTabClosed(ctx, p)
+	}
+	if err != nil {
+		s.logger.WarnContext(ctx, "Cannot dispatch the Browser tab hook", "tab_id", tab.TabID, "error", err)
 	}
 }

@@ -130,6 +130,7 @@ type Observer struct {
 	agentProbeSource      AgentProbeTargetSource
 	agentProbeTimeout     time.Duration
 	usageWindowPageSize   int
+	borrowUsageLedger     UsageLedgerLender
 	eventMetrics          EventMetrics
 	toolCalls             toolCallDedup
 	sessionDBSizeMu       sync.Mutex
