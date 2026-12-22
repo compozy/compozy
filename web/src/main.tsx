@@ -7,6 +7,7 @@ import * as m from "@compozy/i18n/messages/runtime_language";
 import { TooltipProvider, UIProvider } from "@compozy/ui";
 
 import { restoreScrollOutsideShell } from "@/lib/router-scroll-restoration";
+import { installDesktopRoutes } from "@/systems/os";
 import { ThemeToaster, installThemeRuntime } from "@/systems/theme";
 import type { TopbarRouteContext } from "@/types/topbar";
 import { routeTree } from "./routeTree.gen";
@@ -49,6 +50,7 @@ declare module "@tanstack/react-router" {
 
 // Keeps <html> painted with the resolved theme (the boot script set it pre-paint).
 installThemeRuntime();
+const disposeDesktopRoutes = installDesktopRoutes(router.history);
 const disposeLocale = installLocaleRuntime(window.compozyShell?.locale);
 function updateDescription() {
   document
@@ -61,6 +63,7 @@ if (import.meta.hot)
   import.meta.hot.dispose(() => {
     disposeDescription();
     disposeLocale();
+    disposeDesktopRoutes();
   });
 
 const rootElement = document.getElementById("app");

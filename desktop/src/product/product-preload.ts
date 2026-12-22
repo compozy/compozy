@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { createBrowserBridge } from "../browser/renderer-bridge";
 import { pageZoomForKey, PRODUCT_ZOOM_CHANNEL } from "../window/zoom-policy";
 
+import { createProductRoutes } from "./product-routes";
 import {
   PRODUCT_IPC_CHANNEL,
   isProductEvent,
@@ -76,6 +77,7 @@ contextBridge.exposeInMainWorld("compozyShell", {
     ipcRenderer.on(event, wrapped);
     return () => ipcRenderer.removeListener(event, wrapped);
   },
+  routes: createProductRoutes(ipcRenderer),
   globalShortcuts: {
     async sync(bindings: GlobalShortcutBinding[]): Promise<GlobalShortcutRegistration[]> {
       return await invoke("global_shortcuts.sync", { bindings });

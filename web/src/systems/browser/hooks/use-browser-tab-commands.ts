@@ -3,6 +3,8 @@ import * as m from "@compozy/i18n/messages/browser";
 import { toast } from "@compozy/ui";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
+import { normalizeComputerId } from "@/lib/computer-scope";
+
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserTabUpdate } from "../adapters/browser-home-api";
 import { refreshBrowserCatalog, writeBrowserTab } from "../lib/query-catalog";
@@ -23,7 +25,24 @@ function tabOwner(scope: BrowserScope, tab: Pick<BrowserTab, "workspace_id">): B
   return { ...scope, workspaceId: tab.workspace_id || scope.workspaceId };
 }
 
-async function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure[]> {
+/** The closes that no answer ended yet, each with its computer. */
+const unanswered = new Map<Promise<unknown>, string>();
+
+/** Which tab closed last is not known while its computer still closes one. */
+async function closesAnswered({ computerId }: BrowserScope) {
+  const computer = normalizeComputerId(computerId);
+  await Promise.all([...unanswered].flatMap(([close, of]) => (of === computer ? [close] : [])));
+}
+
+function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure[]> {
+  const close: Promise<TabFailure[]> = requestClose(scope, tabs).finally(() =>
+    unanswered.delete(close)
+  );
+  unanswered.set(close, normalizeComputerId(scope.computerId));
+  return close;
+}
+
+async function requestClose(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure[]> {
   try {
     const [only] = tabs;
     if (only && tabs.length === 1) {
@@ -136,6 +155,7 @@ export async function reopenLastBrowserTab(
   scope: BrowserScope,
   home: BrowserHomeId
 ) {
+  await closesAnswered(scope);
   const tab = await browserApi.reopenLast(scope, home);
   return tab && restored(client, scope, tab);
 }

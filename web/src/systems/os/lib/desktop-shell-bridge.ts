@@ -91,6 +91,13 @@ export interface CompozyShellBridge {
     status(): Promise<GlobalShortcutRegistrationWire[]>;
   };
   /**
+   * Product paths that the app asks the page to open. While a listener exists, the app does not
+   * reload the page for them. Absent on desktop shells that predate it.
+   */
+  readonly routes?: {
+    onOpen(listener: (path: string) => void): () => void;
+  };
+  /**
    * Reports the theme preference so native chrome and window backgrounds follow
    * it. Absent on desktop shells that predate theming.
    */

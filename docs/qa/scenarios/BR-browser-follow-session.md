@@ -6,7 +6,7 @@ persona: Marina
 journey: J-integrated-browser
 expected: The conversation shows what the agents browse, returns to each page with one click, and takes the image or the text of a page into a message.
 entry_points: session header, session conversation, Browser window
-qa_status: pending
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:

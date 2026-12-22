@@ -6,7 +6,7 @@ persona: Ada
 journey: J-integrated-browser
 expected: The agent receives a receipt, a saved PNG and two consecutive log pages without duplicate entries.
 entry_points: compozy browser open; compozy__browser_snapshot
-qa_status: pending
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:

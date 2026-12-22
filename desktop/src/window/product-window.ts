@@ -1,15 +1,15 @@
-import { getLocale } from "@compozy/i18n";
 import * as bootMessages from "@compozy/i18n/messages/desktop_boot";
 import { DesktopBootError } from "../boot/desktop-failure";
-import * as m from "@compozy/i18n/messages/desktop_menu";
 import { BrowserWindow, clipboard, dialog, Menu } from "electron";
 
 import { productDeepLink, productNavigationURL, type DeepLinkQueue } from "../deep-links/deep-link";
 import { writeWindowState, readWindowState, type StoredWindowState } from "./window-state-store";
+import { showCrashLoopDialog } from "./crash-loop-dialog";
 import { CrashRecoveryBudget } from "./crash-recovery-policy";
 import { installWebviewGate } from "../browser/webview-gate";
 import { guardWindowNavigation } from "./security";
 import { linuxWindowIcon, productWindowChrome } from "./product-window-chrome";
+import { ShellRoutes } from "./shell-routes";
 import { presentWindow, type WindowPresentation } from "./window-presentation";
 import type { WindowTheme } from "./window-theme";
 import { WindowPlacement } from "./window-placement";
@@ -35,20 +35,6 @@ const CLOSE_ANSWER_DEADLINE_MS = 2_000;
 // previous release's bundle, so every shell load skips the HTTP cache (#742).
 const SHELL_LOAD_OPTIONS = { extraHeaders: "pragma: no-cache\n" };
 
-async function showCrashLoopDialog(window: BrowserWindow): Promise<void> {
-  const observer = Reflect.get(globalThis, "__compozyCrashDialogObserver");
-  if (process.env.COMPOZY_DESKTOP_E2E === "1" && typeof observer === "function") {
-    observer();
-    return;
-  }
-  await dialog.showMessageBox(window, {
-    type: "error",
-    title: "CompozyOS",
-    message: m.desktop_menu_crash({}, { locale: getLocale() }),
-    detail: m.desktop_menu_crash_detail({}, { locale: getLocale() }),
-  });
-}
-
 function asError(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
 }
@@ -67,6 +53,7 @@ export class ProductWindow {
   readonly #crashes = new CrashRecoveryBudget();
   #window: BrowserWindow | null = null;
   #placement?: WindowPlacement;
+  #routes: ShellRoutes | null = null;
   #ready = false;
   /** The last main-frame load failed, so the window shows an error page instead of the product. */
   #loadFailed = false;
@@ -308,6 +295,9 @@ export class ProductWindow {
   }
 
   #wireLifecycle(window: BrowserWindow): void {
+    this.#routes = new ShellRoutes(window.webContents, event =>
+      isProductMainFrame(event, this.current())
+    );
     window.webContents.on("context-menu", (_event, params) => {
       const template = productContextMenu(
         params,
@@ -467,6 +457,8 @@ export class ProductWindow {
     if (!path) return;
     const target = productNavigationURL(this.#origin, path);
     if (window.webContents.getURL() === target) return;
+    // A shell that listens changes its own route, so its pages and unsaved edits stay.
+    if (this.#routes?.open(target)) return;
     this.#navigating = true;
     void this.#loadOver(window, target)
       .catch(this.#onError)

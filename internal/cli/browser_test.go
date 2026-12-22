@@ -4,14 +4,49 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
 func TestBrowserCommands(t *testing.T) {
 	t.Parallel()
+	t.Run("Should list User tabs for a User agent with an explicit workspace selector", func(t *testing.T) {
+		t.Parallel()
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/api/profiles":
+					return newHTTPResponse(http.StatusOK, `[{"name":"default","state":"active"}]`), nil
+				case "/api/profiles/selection":
+					return newHTTPResponse(http.StatusOK, `[]`), nil
+				case "/api/sessions/sess-user":
+					return newHTTPResponse(http.StatusOK, `{"session":{
+						"id":"sess-user","profile_id":"default","workspace_id":"","state":"active","agent_name":"coder"
+					}}`), nil
+				case "/api/workspaces/@user/browsers":
+					if r.Method != http.MethodGet || r.Header.Get(agentidentity.HeaderSessionID) != "sess-user" ||
+						r.Header.Get(agentidentity.HeaderAgent) != "coder" {
+						t.Fatal("expected a User-scoped GET with the calling agent credentials")
+					}
+					return newHTTPResponse(http.StatusOK, `{"tabs":[{"tab_id":"brw_user"}]}`), nil
+				default:
+					t.Fatalf("unexpected request: %s", r.URL)
+					return nil, nil
+				}
+			})},
+		}
+		deps := newTestDeps(t, client)
+		deps.getenv = testAgentIdentityEnv("sess-user", "coder")
+		stdout, _, err := executeRootCommand(t, deps, "browser", "list", "--workspace", "@user", "-o", "json")
+		if err != nil || !strings.Contains(stdout, "brw_user") {
+			t.Fatalf("browser list = %q, %v", stdout, err)
+		}
+	})
 	t.Run("Should list profiles without a workspace and warn about the old flag", func(t *testing.T) {
 		t.Parallel()
 		for _, legacy := range []bool{false, true} {

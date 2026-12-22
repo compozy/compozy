@@ -1684,6 +1684,7 @@ test("E2E-004 E2E-013 E2E-014: running deep links reject hostile paths and launc
 }) => {
   const desktop = await launchDesktop();
   const product = await desktop.product();
+  const loadedAt = await product.evaluate(() => performance.timeOrigin);
   await test.step("E2E-013 E2E-014: running deep links preserve the validation boundary", async () => {
     await desktop.spawnSecondary(["compozyos://open/agents"]);
     await expect(product).toHaveURL(/\/agents(?:\?|$)/u);
@@ -1728,6 +1729,8 @@ test("E2E-004 E2E-013 E2E-014: running deep links reject hostile paths and launc
         BrowserWindow.getAllWindows().some(window => window.isVisible())
       )
     ).toBe(true);
+    // Each link opened in the router of the same document.
+    expect(await product.evaluate(() => performance.timeOrigin)).toBe(loadedAt);
   });
 });
 
@@ -1752,6 +1755,51 @@ test("E2E-015 E2E-025: cold-start deep links and CLI paths preserve the validati
   await expect(product).toHaveURL(/\/sessions(?:\?|$)/u);
   for (const invalid of ["../etc", "/../etc", "//host", "/http://evil.com", "/bad\\path"]) {
     expect(await invalidAppOpenCode(hostile, invalid)).toBe("invalid_target_path");
+  }
+});
+
+test("E2E-015: an app link keeps an open Browser page loaded", async ({ launchDesktop }) => {
+  const desktop = await launchDesktop();
+  const product = await desktop.product();
+  await completeOnboarding(product);
+  const workspace = await ensureProjectWorkspaceID(desktop, product);
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html" });
+    response.end("<title>Kept page</title><h1>Kept page</h1>");
+  });
+  await new Promise<void>(resolveListen => server.listen(0, "127.0.0.1", resolveListen));
+  try {
+    await desktop.cli(["app", "open", `/browser?workspace=${workspace}`]);
+    const address = appWindow(product, "browser").getByRole("combobox", {
+      name: "Address",
+      exact: true,
+    });
+    await address.fill(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+    await address.press("Enter");
+    const guest = product.locator("[data-browser-guest] webview");
+    const page = async () =>
+      await guest.evaluate(async node => {
+        const view = node as Electron.WebviewTag;
+        return (await view.executeJavaScript("[document.title, performance.timeOrigin]")) as [
+          string,
+          number,
+        ];
+      });
+    // The guest rejects a script until its first page is ready.
+    await expect
+      .poll(async () => (await page().catch(() => [""]))[0], { timeout: 30_000 })
+      .toBe("Kept page");
+    const loaded = await page();
+    const opened = new URL(product.url());
+
+    await desktop.cli(["app", "open", "/settings/general"]);
+    await expect(product.getByTestId("settings-shell")).toBeVisible();
+    await desktop.cli(["app", "open", `${opened.pathname}${opened.search}`]);
+    await expect(guest).toBeInViewport();
+    expect(await page()).toEqual(loaded);
+  } finally {
+    server.closeAllConnections();
+    server.close();
   }
 });
 
