@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   BrowserWireClient,
   type BrowserWireOptions,
@@ -6,6 +6,12 @@ import {
   type BrowserStreamState,
   type StreamDisplay,
 } from "../lib/browser-wire-client";
+import { BrowserPageContext } from "./use-browser-page-events";
+
+/** The keyboard is in this document, or in the guest page that a desktop window embeds in it. */
+function documentInUse() {
+  return document.hasFocus() || document.activeElement?.localName === "webview";
+}
 
 export function useBrowserTabStream({
   scope: { workspaceId, computerId, profile },
@@ -16,9 +22,12 @@ export function useBrowserTabStream({
   onTabMissing,
   display,
   paused = false,
+  visible = false,
   enabled = true,
 }: Omit<BrowserWireOptions, "onStatus" | "wake"> & {
   paused?: boolean;
+  /** The page is the selected page of a window on screen. */
+  visible?: boolean;
   enabled?: boolean;
   display?: StreamDisplay;
 }) {
@@ -26,10 +35,14 @@ export function useBrowserTabStream({
     state: "connecting",
   });
   const client = useRef<BrowserWireClient | null>(null);
+  const focused = useContext(BrowserPageContext)?.focused ?? false;
   const frame = useEffectEvent(onFrame);
   const event = useEffectEvent(onEvent);
   const tabMissing = useEffectEvent(() => onTabMissing?.());
-  const isPaused = useEffectEvent(() => paused);
+  const report = useEffectEvent((connection: BrowserWireClient) => {
+    connection.pause(document.hidden || paused);
+    connection.setOnScreen(!document.hidden && visible, focused && documentInUse());
+  });
   useEffect(() => {
     if (!enabled) return;
     const connection = new BrowserWireClient({
@@ -45,19 +58,24 @@ export function useBrowserTabStream({
         ),
     });
     client.current = connection;
-    const visibility = () => connection.pause(document.hidden || isPaused());
-    visibility();
-    document.addEventListener("visibilitychange", visibility);
+    const listening = new AbortController();
+    const { signal } = listening;
+    const update = () => report(connection);
+    update();
+    document.addEventListener("visibilitychange", update, { signal });
+    document.addEventListener("focusin", update, { signal });
+    window.addEventListener("focus", update, { signal });
+    window.addEventListener("blur", update, { signal });
     connection.start();
     return () => {
-      document.removeEventListener("visibilitychange", visibility);
+      listening.abort();
       client.current = null;
       connection.close();
     };
   }, [workspaceId, computerId, profile, tabId, readOnly, enabled]);
   useEffect(() => {
-    client.current?.pause(document.hidden || paused);
-  }, [paused]);
+    if (client.current) report(client.current);
+  }, [focused, paused, visible]);
   useEffect(() => {
     if (display) client.current?.setDisplay(display);
   }, [display, workspaceId, computerId, profile, tabId, readOnly, enabled]);

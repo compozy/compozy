@@ -157,7 +157,7 @@ func (d browserSessionDirectory) CreatorLabels(
 			continue
 		}
 		switch kind {
-		case string(browser.ActorExtension):
+		case string(extensionResourceOwnerKind):
 			// The Host API uses the authenticated extension name as its actor ID.
 			labels[key] = id
 		case "app":

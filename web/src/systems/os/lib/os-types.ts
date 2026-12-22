@@ -109,6 +109,15 @@ export interface OsOpenTarget {
   navigateMode?: OsNavigateMode;
 }
 
+/** A window that an agent asks for: it opens beside another one and never takes the focus. */
+export interface OsBackgroundOpen {
+  app: OsAppId;
+  instanceKey: string;
+  route: OsWindowRoute;
+  desktopId: string;
+  besideWindowId: string;
+}
+
 /** Where `window.split.right` and `window.split.down` place the new pane. */
 export type OsSplitEdge = "right" | "bottom";
 
@@ -214,6 +223,7 @@ export interface WindowManagerController extends OsDesktopRuntime {
   setConnectionStatus(status: WindowManagerConnectionStatus): void;
   setLoadError(error: Error | null): void;
   openOrFocus(target: OsOpenTarget): WindowManagerOpenOutcome;
+  openInBackground(target: OsBackgroundOpen): WindowManagerCommandOutcome;
   closeWindow(id: string, viewOnly?: boolean): Promise<boolean>;
   focusWindow(id: string, options?: FocusWindowOptions): WindowManagerCommandOutcome;
   moveWindow(

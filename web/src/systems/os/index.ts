@@ -10,6 +10,12 @@ export { OsRouteNotFound } from "./components/os-route-not-found";
 export { OsShellContext, type OsShellHandle } from "./contexts/os-shell-context";
 export { useOsShell } from "./hooks/use-os-shell";
 export { useOpenFilesApp, useOpenProjectFiles } from "./hooks/use-open-files-app";
+export {
+  useOpenBrowserHome,
+  type OpenBrowserHome,
+  type OpenBrowserOptions,
+} from "./hooks/use-open-browser-home";
+export { browserHomeWindows, type BrowserHome } from "./lib/browser-window-identity";
 export { useOpenOsApp } from "./hooks/use-open-os-app";
 export { useShellFocusedSessionId } from "./hooks/use-focused-session-id";
 export { useDesktop } from "./hooks/use-desktop";

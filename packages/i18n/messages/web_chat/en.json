@@ -240,5 +240,7 @@
     "web_chat_internal_reads_many": "{count} internal setup reads",
     "web_chat_turn_permissions_audit": "Turn permissions audit ({count})",
     "web_chat_subagent_steps_one": "{count} subagent step",
-    "web_chat_subagent_steps_many": "{count} subagent steps"
+    "web_chat_subagent_steps_many": "{count} subagent steps",
+    "web_chat_browser_one": "{count} browser step",
+    "web_chat_browser_many": "{count} browser steps"
 }

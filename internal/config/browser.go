@@ -32,6 +32,7 @@ type BrowserConfig struct {
 	MaxTabsDaemon        int                 `toml:"max_tabs_daemon"`
 	MaxBrowserProcesses  int                 `toml:"max_browser_processes"`
 	HumanControlTimeout  time.Duration       `toml:"human_control_timeout"`
+	FinishedTabTimeout   time.Duration       `toml:"finished_tab_timeout"`
 	IdleTabTimeout       time.Duration       `toml:"idle_tab_timeout"`
 	IdleBrowserTimeout   time.Duration       `toml:"idle_browser_timeout"`
 	DefaultViewport      string              `toml:"default_viewport"`
@@ -64,6 +65,7 @@ func DefaultBrowserConfig() BrowserConfig {
 		MaxTabsPerWorkspace:  16,
 		MaxTabsDaemon:        32,
 		MaxBrowserProcesses:  8,
+		FinishedTabTimeout:   2 * time.Minute,
 		IdleTabTimeout:       30 * time.Minute,
 		HumanControlTimeout:  30 * time.Second,
 		IdleBrowserTimeout:   5 * time.Minute,
@@ -83,6 +85,8 @@ func (c *BrowserConfig) Validate() error {
 		return ValidationError{Path: "browser.max_browser_processes", Message: "must be between 1 and 16"}
 	case c.HumanControlTimeout < 5*time.Second || c.HumanControlTimeout > time.Hour:
 		return ValidationError{Path: "browser.human_control_timeout", Message: "must be between 5s and 1h"}
+	case c.FinishedTabTimeout < 0 || c.FinishedTabTimeout > 24*time.Hour:
+		return ValidationError{Path: "browser.finished_tab_timeout", Message: "must be between 0s and 24h"}
 	case c.IdleTabTimeout <= 0:
 		return ValidationError{Path: "browser.idle_tab_timeout", Message: positiveValueMessage}
 	}
@@ -161,6 +165,7 @@ type browserOverlay struct {
 	MaxTabsDaemon        *int                  `toml:"max_tabs_daemon"`
 	MaxBrowserProcesses  *int                  `toml:"max_browser_processes"`
 	HumanControlTimeout  *time.Duration        `toml:"human_control_timeout"`
+	FinishedTabTimeout   *time.Duration        `toml:"finished_tab_timeout"`
 	IdleTabTimeout       *time.Duration        `toml:"idle_tab_timeout"`
 	IdleBrowserTimeout   *time.Duration        `toml:"idle_browser_timeout"`
 	DefaultViewport      *string               `toml:"default_viewport"`
@@ -184,6 +189,7 @@ func (o browserOverlay) Apply(dst *BrowserConfig) {
 	applyOptional(o.MaxTabsPerWorkspace, &dst.MaxTabsPerWorkspace)
 	applyOptional(o.MaxTabsDaemon, &dst.MaxTabsDaemon)
 	applyOptional(o.MaxBrowserProcesses, &dst.MaxBrowserProcesses)
+	applyOptional(o.FinishedTabTimeout, &dst.FinishedTabTimeout)
 	applyOptional(o.IdleTabTimeout, &dst.IdleTabTimeout)
 	applyOptional(o.HumanControlTimeout, &dst.HumanControlTimeout)
 	applyOptional(o.IdleBrowserTimeout, &dst.IdleBrowserTimeout)

@@ -31,11 +31,13 @@ export function segment(id: string) {
 
 type Params = Record<string, string | number | boolean | undefined>;
 type Options = {
-  method?: "POST" | "PUT" | "DELETE";
+  method?: "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   params?: Params;
   signal?: AbortSignal;
 };
+// An empty session names the workspace Browser here, so it must reach the daemon.
+const homeFilterPaths = ["/browsers", "/browser-login-requests"];
 export function browserPath(
   scope: BrowserProfileScope & { workspaceId?: string },
   path: string,
@@ -59,7 +61,8 @@ export function browserPath(
   const query = new URLSearchParams();
   if (aggregate) query.set("all_workspaces", "true");
   for (const [key, value] of Object.entries({ ...params, profile: scope.profile })) {
-    if (value !== undefined && value !== "") query.set(key, String(value));
+    const home = key === "session_id" && homeFilterPaths.includes(path);
+    if (value !== undefined && (value !== "" || home)) query.set(key, String(value));
   }
   return root + path + (query.size ? "?" + query.toString() : "");
 }

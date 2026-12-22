@@ -23,6 +23,7 @@ import {
 
 import { compactSessionSummary } from "./session-summary";
 import type { SessionToolKind } from "./session-tool-visual-state";
+import { browserStepDisplay } from "./browser-tool-step";
 import { inferShellIntent, commandPreview } from "./tool-shell-intent";
 import {
   getToolCompactSummary,
@@ -409,6 +410,11 @@ export function resolveToolDisplay(
     base.verb = imperative.get(name)?.({}, { locale }) ?? getToolLabel(name, "declined", locale);
   }
   if (presentation?.source === "descriptor" && presentation.label) base.verb = presentation.label;
+  // "Opened ui.example.com": a page address is prose, and its verb needs no "page" after it.
+  if (native && !declined) {
+    const page = browserStepDisplay(name, args, stringArg(args, "url"), tense, locale);
+    if (page) return { ...base, ...page };
+  }
   const normalizedCommand = command ? command.replace(/\s+/gu, " ").trim() : "";
   if (
     target &&

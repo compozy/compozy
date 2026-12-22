@@ -7,19 +7,27 @@ import (
 	"time"
 )
 
-func (m *Manager) cleanupClosedTab(ctx context.Context, t *liveTab) {
-	// Reserve the final cookie export before a new page can acquire the profile.
-	release, err := m.holdLastCheckpoint(ctx, t)
-	if err != nil {
-		m.reportCloseCleanup(ctx, t, "cookie_checkpoint", err)
+func (m *Manager) cleanupClosedTab(ctx context.Context, t *liveTab, unloading bool) {
+	if !unloading {
+		// Reserve the final cookie export before a new page can acquire the profile.
+		release, err := m.holdLastCheckpoint(ctx, t)
+		if err != nil {
+			m.reportCloseCleanup(ctx, t, "cookie_checkpoint", err)
+		}
+		if release != nil {
+			release()
+		}
 	}
-	if release != nil {
-		release()
+	if err := t.stopPage(ctx); err != nil {
+		m.reportCloseCleanup(ctx, t, "page_stop", err)
+	}
+	if unloading {
+		return
 	}
 	m.cleanup.Go(func() {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.cfg.Runtime.CleanupTimeout)
 		defer cancel()
-		if err := t.stop(clean); err != nil {
+		if err := t.stopLeasedDriver(clean); err != nil {
 			m.reportCloseCleanup(clean, t, "driver_stop", err)
 		}
 	})

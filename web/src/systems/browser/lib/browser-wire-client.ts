@@ -5,7 +5,21 @@ import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { acquireHostedStreamTicket, appendHostedStreamTicket } from "@/lib/hosted-stream-auth";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError, browserStreamUrl } from "../adapters/browser-http";
-import type { BrowserScope, BrowserTab, BrowserControl, BrowserViewport } from "../types";
+import { browserClientId } from "./browser-client-id";
+import type {
+  BrowserFrameViewport,
+  BrowserWireEvent,
+  BrowserWireInput,
+  FrameMeta,
+} from "./browser-wire-messages";
+import type { BrowserScope } from "../types";
+
+export type {
+  BrowserFrameViewport,
+  BrowserPoint,
+  BrowserWireEvent,
+  BrowserWireInput,
+} from "./browser-wire-messages";
 
 export interface StreamDisplay {
   dpr: number;
@@ -14,78 +28,6 @@ export interface StreamDisplay {
   deviceWidth: number;
   theme?: string;
 }
-type FrameMeta = { revision: number; generation: number; scale: number };
-export type BrowserFrameViewport = BrowserViewport & { zoom?: number };
-export type BrowserPoint = { x: number; y: number };
-export type BrowserWireInput =
-  | { type: "ack" | "pause" | "resume" | "probe" | "take_control" | "release_control" }
-  | { type: "display"; dpr: number; css_width: number; css_height: number; theme?: string }
-  | { type: "frame_cap"; max_fps?: number; max_width?: number; max_quality?: number }
-  | ({
-      type: "mouse";
-      action: "mouseMoved" | "mousePressed" | "mouseReleased";
-      button: string;
-      buttons: number;
-      clickCount: number;
-      modifiers: number;
-    } & BrowserPoint)
-  | ({ type: "wheel"; deltaX: number; deltaY: number; modifiers: number } & BrowserPoint)
-  | {
-      type: "key";
-      action: "rawKeyDown" | "keyUp" | "keyDown";
-      key: string;
-      code: string;
-      windowsVirtualKeyCode?: number;
-      text: string;
-      modifiers: number;
-    }
-  | { type: "text"; text: string }
-  | { type: "resize"; width: number; height: number }
-  | { type: "navigate"; url: string }
-  | {
-      type: "dialog";
-      dialog_id: string;
-      document_gen: number;
-      accept: boolean;
-      prompt_text?: string;
-      username?: string;
-      password?: string;
-    }
-  | ({ type: "select_menu"; selector?: string } & (
-      | { index: number; value?: string }
-      | { value: string; index?: number }
-    ));
-
-export type BrowserWireEvent =
-  | ({ type: "control"; features?: string[] } & BrowserControl)
-  | {
-      type: "viewport";
-      viewport: BrowserViewport;
-      width?: number;
-      height?: number;
-      revision?: number;
-      scale?: number;
-      zoom?: number;
-    }
-  | ({ type: "frame_meta" } & FrameMeta)
-  | { type: "navigation" }
-  | { type: "annotation_ended"; annotation_session_id: string; document_seq: number }
-  | { type: "cursor"; css: string }
-  | { type: "pointer"; x?: number; y?: number; active?: boolean; owner?: string; action?: string }
-  | { type: "dialog"; dialog: BrowserTab["pending_dialog"] }
-  | ({ type: "file_chooser" } & BrowserTab["pending_file_choosers"][number])
-  | {
-      type: "select_menu";
-      options: { label: string; value?: string; disabled?: boolean; selected?: boolean }[];
-      selector?: string;
-      x?: number;
-      y?: number;
-    }
-  | { type: "download"; filename: string; download_id?: string; doc_id?: string }
-  | { type: "popup"; url: string; tab_id?: string; opener_tab_id?: string }
-  | { type: "clipboard"; text: string }
-  | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };
-
 const shownElsewhere = "browser_tab_shown_elsewhere";
 export type BrowserStreamState =
   | "connecting"
@@ -140,6 +82,8 @@ export class BrowserWireClient {
   private display?: StreamDisplay;
   private supportsDisplay = false;
   private awaitingControl = false;
+  private onScreen = { on_screen: false, focused: false };
+  private supportsOnScreen = false;
   private painted = false;
   private paint = new AbortController();
   private meta?: FrameMeta;
@@ -160,6 +104,23 @@ export class BrowserWireClient {
       return;
     this.display = next;
     this.publishDisplay();
+  }
+  /**
+   * Tells the daemon whether this client shows the page, and whether the operator works in it.
+   * Only a focused client gets what the page copies. The end of the stream clears both.
+   */
+  setOnScreen(shown: boolean, inFocus: boolean) {
+    const next = { on_screen: shown, focused: shown && inFocus };
+    if (next.on_screen === this.onScreen.on_screen && next.focused === this.onScreen.focused)
+      return;
+    this.onScreen = next;
+    void this.publishOnScreen();
+  }
+  private async publishOnScreen() {
+    const signal = this.controller?.signal;
+    if (!this.supportsOnScreen || !signal) return;
+    const client_id = await browserClientId();
+    if (!signal.aborted) this.send({ type: "on_screen", client_id, ...this.onScreen });
   }
   private publishDisplay() {
     const display = this.display;
@@ -217,6 +178,7 @@ export class BrowserWireClient {
     this.revision = 0;
     this.scale = undefined;
     this.supportsDisplay = false;
+    this.supportsOnScreen = false;
     this.awaitingControl = false;
     this.socket?.close();
     this.socket = undefined;
@@ -229,7 +191,9 @@ export class BrowserWireClient {
       socket.close(4000, "Backpressure");
       return false;
     }
-    const pageInput = ["mouse", "wheel", "text", "key"].includes(input.type);
+    const pageInput =
+      ["mouse", "wheel", "text", "key"].includes(input.type) ||
+      (input.type === "passive_action" && input.action === "wheel");
     if (pageInput && (!this.painted || this.paused)) return false;
     const stamp = pageInput ? this.meta : undefined;
     socket.send(
@@ -390,6 +354,10 @@ export class BrowserWireClient {
           if (event.features?.includes("display") && !this.supportsDisplay) {
             this.supportsDisplay = true;
             this.sendDisplay();
+          }
+          if (event.features?.includes("on_screen") && !this.supportsOnScreen) {
+            this.supportsOnScreen = true;
+            void this.publishOnScreen();
           }
           if (this.awaitingControl) {
             this.awaitingControl = false;

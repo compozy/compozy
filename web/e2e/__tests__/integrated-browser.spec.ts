@@ -2,6 +2,7 @@ import { appWindow } from "../fixtures/os-navigation";
 import { settingsOperatorSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
+import { browserTabFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 
 test("the Browser window opens its start screen and links to Browser settings", async ({
@@ -72,15 +73,13 @@ test.describe("Browser tab window", () => {
           },
         });
       return route.fulfill({
-        json: {
+        json: browserTabFixture({
           viewer: { can_drive: true, driving: true, can_close: true },
           origin: { creator_kind: "human", background: false },
           state: "ready",
           tab_id: "brw_window",
           title: "Checkout",
           url: "https://shop.example/checkout",
-          browser_profile: "default",
-          runtime: "headless",
           control: {
             owner: "human:operator",
             epoch: 1,
@@ -88,17 +87,14 @@ test.describe("Browser tab window", () => {
             draining: false,
             annotating: false,
           },
-          pending_dialog: null,
-          pending_file_choosers: [],
-          vault_tainted: false,
           viewport: { mode: "fill", width: 900, height: 600 },
-        },
+        }),
       });
     });
     await appPage.goto(runtime.url("/browser/brw_window"), { waitUntil: "domcontentloaded" });
     await completeOnboardingIfPrompted(appPage);
     const pane = appWindow(appPage, "browser");
-    const address = pane.getByRole("textbox", { name: "Address" });
+    const address = pane.getByRole("combobox", { name: "Address" });
     await expect(address).toBeEditable({ timeout: 20000 });
     await address.click();
     await appPage.keyboard.press("Control+l");
@@ -156,19 +152,14 @@ test.describe("Streamed browser scale", () => {
     const firstDisplay = createDeferred<{ dpr: number; theme?: string }>();
     await appPage.route(/\/browsers\/brw_stream(?:\?.*)?$/, route =>
       route.fulfill({
-        json: {
+        json: browserTabFixture({
           tab_id: "brw_stream",
           title: "Stream",
           url: "https://shop.example/",
-          browser_profile: "default",
-          runtime: "headless",
           control,
-          pending_dialog: null,
-          pending_file_choosers: [],
-          vault_tainted: false,
           viewport,
           scale: dpr,
-        },
+        }),
       })
     );
     await appPage.route(/\/browsers\/brw_stream\/attach-ticket(?:\?.*)?$/, route =>

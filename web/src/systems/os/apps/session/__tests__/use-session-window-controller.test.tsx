@@ -80,6 +80,7 @@ vi.mock("../use-session-window-sidebar", () => ({
 
 vi.mock("@/systems/session", () => ({
   sessionSuccessorId: () => null,
+  sessionTreeRootId: (session: { id: string }) => session.id,
   useSessionLinkedWork: () => ({
     items: [],
     lead: null,

@@ -9,10 +9,6 @@ const (
 	opUpdate       = "update"
 )
 
-func pendingOperation() error {
-	return failure(ErrorCodeNotImplemented, "This browser operation is not implemented.")
-}
-
 func (m *Manager) executeCatalog(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	if op == "catalog-stream" {
 		var r CatalogRequest

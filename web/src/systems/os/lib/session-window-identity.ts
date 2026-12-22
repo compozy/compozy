@@ -2,7 +2,9 @@ import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/
 
 import type { OsWindow, OsWindowRoute } from "./os-types";
 
-export function sessionWindowRouteComputer(route: OsWindowRoute | undefined): ComputerId {
+export function sessionWindowRouteComputer(
+  route: Pick<OsWindowRoute, "search"> | undefined
+): ComputerId {
   const computer = route?.search?.computer;
   return normalizeComputerId(typeof computer === "string" ? computer : undefined);
 }

@@ -17,7 +17,7 @@ import {
   acquireCatalogStreamLease,
   defaultEventSourceFactory,
   factoryIdentity,
-} from "../lib/terminal-stream-lease";
+} from "@/lib/catalog-stream-lease";
 import type { TerminalInfo } from "../types";
 
 export type TerminalAggregateEventSourceFactory = (url: string) => StreamEventSource;

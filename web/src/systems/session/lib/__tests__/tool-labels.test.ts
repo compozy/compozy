@@ -98,6 +98,33 @@ describe("getToolLabel", () => {
   });
 });
 
+// UT-027
+describe("browser step labels", () => {
+  it.each([
+    ["compozy__browser_open", "Opening", "Opened"],
+    ["compozy__browser_navigate", "Opening", "Opened"],
+  ])("Should read %s as an open of its address", (toolName, active, past) => {
+    const input = { toolName, args: { url: "https://ui.example.com/radio" } };
+    expect(resolveToolDisplay(input, "active", "en")).toMatchObject({
+      verb: active,
+      target: "ui.example.com/radio",
+      fullTarget: "https://ui.example.com/radio",
+    });
+    expect(resolveToolDisplay(input, "past", "en")).toMatchObject({ verb: past });
+    expect(resolveToolDisplay(input, "past", "pt-BR")).toMatchObject({ verb: "Abriu" });
+    expect(resolveToolDisplay({ ...input, toolOutcome: "declined" }, "past", "en").verb).toBe(
+      "Open page"
+    );
+  });
+
+  it("Should keep a complete phrase when the call names no page", () => {
+    expect(getToolLabel("compozy__browser_open", "past")).toBe("Opened page");
+    expect(getToolLabel("compozy__browser_close", "past")).toBe("Closed browser tab");
+    expect(getToolLabel("compozy__browser_reopen", "active")).toBe("Reopening browser tab");
+    expect(getToolLabel("compozy__browser_reopen", "past")).toBe("Reopened browser tab");
+  });
+});
+
 describe("humanizeToolId", () => {
   it("Should read an uncatalogued tool id as plain words, never the raw id", () => {
     expect(humanizeToolId("compozy__config_set")).toBe("config set");

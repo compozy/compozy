@@ -10,7 +10,9 @@
 // session, terminal, pinned agent and automation windows another profile owns, finishing a
 // desk's interrupted or partly unread sweep and stopping on a rolled-back switch (#1184, #1194);
 // a re-registration refocuses the window this page had focused until that applies, the window is
-// gone or focus moved elsewhere meanwhile, retrying a refused focus on the next revision (#1655).
+// gone or focus moved elsewhere meanwhile, retrying a refused focus on the next revision (#1655);
+// an agent's request to show a page acts only beside a session in view, never on the route that
+// other clients share, on the keyboard, or on a page the operator controls (UT-022).
 // Boundary IN: chrome hook projection reads and provider ownership.
 // Boundary OUT: window-manager stream, client registration, and rendered DesktopShell.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -148,6 +150,16 @@ vi.mock("@/systems/profiles", async importOriginal => {
   };
 });
 
+const catalogSources = vi.hoisted(() => [] as EventTarget[]);
+vi.mock("@/lib/ticketed-event-source", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/ticketed-event-source")>()),
+  createStreamEventSource: () => {
+    const source = Object.assign(new EventTarget(), { close: () => undefined });
+    catalogSources.push(source);
+    return source;
+  },
+}));
+
 vi.mock("../use-window-manager-client", () => ({
   useWindowManagerClient: () => ({
     clientId: "client:test",
@@ -180,10 +192,16 @@ import {
   settleProfileSwitch,
 } from "@/systems/profiles/stores/profile-view-store";
 
+// The hook under test loads first. Behind another module of its cycle, it binds to the real
+// session system instead of the mock above.
+import { useDesktopChrome } from "../use-desktop-chrome";
+import { browserKeys, browserTabKey, browserTabViewStore } from "@/systems/browser";
+import { browserTabFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
 import type { OsShellHandle } from "../../contexts/os-shell-context";
 import type { OsDesktopRuntimeStore, OsWindow } from "../../lib/os-types";
 import type { WindowManagerSnapshot } from "../../lib/window-manager-types";
-import { useDesktopChrome } from "../use-desktop-chrome";
+import { browserWindowsStore } from "../../stores/browser-windows-store";
+import { useBrowserReveals } from "../use-browser-reveals";
 import { useWindowManagerStream } from "../use-window-manager-stream";
 import { useProfileSwitchWindowSweep } from "../use-profile-switch-window-sweep";
 import {
@@ -805,5 +823,191 @@ describe("useRestoredClientFocus", () => {
     harness.rerender({ revision: 2 });
     expect(harness.focusWindow).toHaveBeenCalledOnce();
     expect(harness.settle).toHaveBeenCalledWith("win-w");
+  });
+});
+
+describe("useBrowserReveals (UT-022)", () => {
+  const scope = { workspaceId: "ws_a", profile: "yankee" };
+  // This client remembers what it did with a Browser, so each case has its own session.
+  let run = 0;
+  let home = "";
+  let browserWindow: OsWindow;
+  let sessionWindow: OsWindow;
+
+  beforeEach(() => {
+    vi.stubGlobal("EventSource", EventTarget);
+    catalogSources.length = 0;
+    run += 1;
+    home = `s_reveal_${run}`;
+    sessionWindow = {
+      id: "w_session",
+      app: "session",
+      shown: true,
+      desktopId: "desk",
+      route: { pathname: `/agents/builder/sessions/${home}`, search: {} },
+    } as unknown as OsWindow;
+    browserWindow = {
+      id: `w_browser_${run}`,
+      app: "browser",
+      shown: true,
+      desktopId: "desk",
+      route: { pathname: "/browser/brw_shown", search: { session: home } },
+    } as unknown as OsWindow;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    browserTabViewStore.trigger.scopeEvicted();
+    document.body.replaceChildren();
+  });
+
+  function mount(windows: OsWindow[]) {
+    const client = new QueryClient();
+    const openInBackground = vi.fn();
+    const navigateWindow = vi.fn();
+    const state = {
+      windows: Object.fromEntries(windows.map(window => [window.id, window])),
+      activeDesktopId: "desk",
+      client: { workspaceId: "ws_a", focusOrder: windows.map(window => window.id) },
+    };
+    const shell = {
+      manager: { getState: () => state, openInBackground, navigateWindow },
+    } as unknown as OsShellHandle;
+    renderHook(() => useBrowserReveals(shell, { ...scope, enabled: true }), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    return {
+      client,
+      openInBackground,
+      navigateWindow,
+      reveal: (event: Record<string, unknown> = {}) => {
+        const data = JSON.stringify({
+          workspace_id: "ws_a",
+          profile_id: "p_yankee",
+          tab_id: "brw_new",
+          home_session_id: home,
+          turn_age_ms: 5_000,
+          expires_in_ms: 10_000,
+          ...event,
+        });
+        act(() => {
+          catalogSources.at(-1)?.dispatchEvent(new MessageEvent("browser_reveal", { data }));
+        });
+      },
+      selected: () => browserWindowsStore.getSnapshot().context.selections[browserWindow.id]?.tabId,
+      unseen: () =>
+        browserTabViewStore.getSnapshot().context.unseen[
+          browserTabKey({ computerId: "local" }, "brw_new")
+        ] === true,
+    };
+  }
+
+  function closeBrowser(at: number) {
+    browserWindowsStore.trigger.windowsClosed({
+      windowIds: [],
+      browsers: [`ws_a:session:${home}`],
+      at,
+    });
+  }
+
+  it("Should open the page beside the session without navigating a window", () => {
+    // The operator closed this Browser before the turn that asks for it began.
+    closeBrowser(Date.now() - 60_000);
+    const { reveal, openInBackground, navigateWindow, unseen } = mount([sessionWindow]);
+    reveal();
+    expect(openInBackground).toHaveBeenCalledExactlyOnceWith({
+      app: "browser",
+      instanceKey: `ws_a:session:${home}`,
+      route: { pathname: "/browser/brw_new", search: { workspace: "ws_a", session: home } },
+      desktopId: "desk",
+      besideWindowId: "w_session",
+    });
+    expect(navigateWindow).not.toHaveBeenCalled();
+    expect(unseen()).toBe(true);
+  });
+
+  it("Should select the page in this client when any client opened the Browser already", () => {
+    const { reveal, openInBackground, navigateWindow, selected } = mount([
+      sessionWindow,
+      browserWindow,
+    ]);
+    reveal();
+    expect(selected()).toBe("brw_new");
+    // Every client reads the route, so another one keeps the page it shows.
+    expect(navigateWindow).not.toHaveBeenCalled();
+    expect(openInBackground).not.toHaveBeenCalled();
+    // The page is on screen now. A second request has nothing to tell.
+    browserTabViewStore.trigger.scopeEvicted();
+    reveal();
+    expect(browserTabViewStore.getSnapshot().context.unseen).toEqual({});
+  });
+
+  it.each([
+    {
+      name: "the session is on another desktop",
+      windows: () => [{ ...sessionWindow, desktopId: "other" }],
+    },
+    {
+      name: "the session is behind another tab",
+      windows: () => [{ ...sessionWindow, shown: false }],
+    },
+    { name: "no window shows the session", windows: () => [browserWindow] },
+    {
+      name: "the request expired",
+      windows: () => [sessionWindow],
+      event: { expires_in_ms: 0 },
+    },
+    {
+      name: "the page is in the workspace Browser",
+      windows: () => [sessionWindow],
+      event: { home_session_id: "" },
+    },
+    {
+      name: "the operator closed the Browser in the same turn, before its first request",
+      windows: () => [sessionWindow],
+      arrange: () => closeBrowser(Date.now() - 1_000),
+    },
+    {
+      name: "an operator controls the page on screen",
+      windows: () => [sessionWindow, browserWindow],
+      arrange: (client: QueryClient) =>
+        client.setQueryData(
+          browserKeys.tab(scope, "brw_shown"),
+          browserTabFixture({
+            tab_id: "brw_shown",
+            control: {
+              owner: "human:other-client",
+              epoch: 2,
+              annotating: false,
+              devtools: false,
+              draining: false,
+            },
+          })
+        ),
+    },
+    {
+      name: "the keyboard is in the Browser",
+      windows: () => [sessionWindow, browserWindow],
+      arrange: () => {
+        const field = document.createElement("input");
+        const frame = document.createElement("div");
+        frame.dataset.windowId = browserWindow.id;
+        frame.append(field);
+        document.body.append(frame);
+        field.focus();
+      },
+    },
+  ])("Should only mark the page when $name", ({ windows, event, arrange }) => {
+    const desk = mount(windows());
+    arrange?.(desk.client);
+    const focused = document.activeElement;
+    desk.reveal(event);
+    expect(desk.openInBackground).not.toHaveBeenCalled();
+    expect(desk.navigateWindow).not.toHaveBeenCalled();
+    expect(desk.selected()).toBeUndefined();
+    expect(desk.unseen()).toBe(true);
+    expect(document.activeElement).toBe(focused);
   });
 });
