@@ -1,11 +1,11 @@
 ---
 title: "compozy browser wait"
-description: "Wait for an element, text, URL fragment, or an idle network."
+description: "Wait for page content, network activity to stop, or available control."
 ---
 
 ## compozy browser wait
 
-Wait for an element, text, URL fragment, or an idle network.
+Wait for page content, network activity to stop, or available control.
 
 ```
 compozy browser wait <tab_id> [flags]
@@ -14,6 +14,7 @@ compozy browser wait <tab_id> [flags]
 ### Options
 
 ```
+      --control-available     control available
   -h, --help                  help for wait
       --network-idle          network idle
       --ref string            ref
