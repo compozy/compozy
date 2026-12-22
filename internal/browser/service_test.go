@@ -750,18 +750,74 @@ func TestBrowserService(t *testing.T) {
 			requireOK(t, err)
 			requireOK(t, m.Sleep(ctx, op, last.TabID))
 			requireSleepingPage(t, m, op, last.TabID)
-			requireTabUpserts(t, ctx, events, first.TabID, last.TabID)
+			requireTabUpserts(ctx, t, events, first.TabID, last.TabID)
 			source, err := m.lookup(ctx, op, first.TabID)
 			requireOK(t, err)
 			one, err := m.openFromOpener(ctx, op, source, OpenRequest{})
 			requireOK(t, err)
 			two, err := m.openFromOpener(ctx, op, source, OpenRequest{})
 			requireOK(t, err)
-			requireTabUpserts(t, ctx, events, one.TabID, two.TabID, last.TabID)
+			requireTabUpserts(ctx, t, events, one.TabID, two.TabID, last.TabID)
 			requireGroupPositions(t, m, op, first.TabID, one.TabID, two.TabID, last.TabID)
 			requireSleepingPage(t, m, op, last.TabID)
 		},
 	)
+	t.Run("Should retry a page insertion when a sibling closes during the placement write", func(t *testing.T) {
+		t.Parallel()
+		for _, state := range []string{"awake", "asleep"} {
+			t.Run(state, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				m, _, op, _ := loginService(t)
+				first, err := m.Open(ctx, op, OpenRequest{})
+				requireOK(t, err)
+				peer, err := m.Open(ctx, op, OpenRequest{})
+				requireOK(t, err)
+				if state == "asleep" {
+					requireOK(t, m.Sleep(ctx, op, peer.TabID))
+					requireSleepingPage(t, m, op, peer.TabID)
+				}
+				source, err := m.lookup(ctx, op, first.TabID)
+				requireOK(t, err)
+				database := m.cfg.Database
+				closed := false
+				m.cfg.Database = func(call context.Context, ws string) (*workspacedb.DB, error) {
+					db, err := database(call, ws)
+					if err != nil || call != ctx || closed {
+						return db, err
+					}
+					// The initial insert runs before the group move acquires the placement lock.
+					if m.placements.TryLock() {
+						m.placements.Unlock()
+						return db, nil
+					}
+					closed = true
+					if state == "awake" {
+						return db, m.Close(ctx, op, peer.TabID)
+					}
+					// Hold the sleeping peer in the index until after the retry.
+					_, err = db.CloseBrowserTabLife(ctx, op.ProfileID, peer.TabID, peer.Life, string(CloseByUser))
+					return db, err
+				}
+				child, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+				requireOK(t, err)
+				if !closed || child.Position != first.Position+1 {
+					t.Fatalf("Sibling closed = %t, child position = %d.", closed, child.Position)
+				}
+				if state == "asleep" {
+					requireOK(t, m.Close(ctx, op, peer.TabID))
+				}
+				requireGroupPositions(t, m, op, first.TabID, child.TabID)
+				db, err := database(ctx, op.WorkspaceID)
+				requireOK(t, err)
+				row, err := db.GetBrowserTab(ctx, op.ProfileID, child.TabID)
+				requireOK(t, err)
+				if row.Closed || row.Position != child.Position {
+					t.Fatal("The database lost the new tab or its position.")
+				}
+			})
+		}
+	})
 	t.Run("Should keep a pending direct open last when a link takes its reserved position", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -2981,7 +3037,7 @@ func requireGroupPositions(t *testing.T, m *Manager, a Actor, ids ...string) {
 	}
 }
 
-func requireTabUpserts(t *testing.T, ctx context.Context, events <-chan CatalogEvent, ids ...string) {
+func requireTabUpserts(ctx context.Context, t *testing.T, events <-chan CatalogEvent, ids ...string) {
 	t.Helper()
 	for len(ids) > 0 {
 		select {

@@ -209,6 +209,7 @@ func (m *Manager) orderPendingLocked(ctx context.Context, t *liveTab) (bool, err
 		}
 	}
 	defer m.placements.Unlock()
+	stale := make(map[TabLife]bool)
 	for version == t.homeVersion && m.pending[t.pageKey()] == t {
 		t.mu.Lock()
 		v := t.info
@@ -220,13 +221,23 @@ func (m *Manager) orderPendingLocked(ctx context.Context, t *liveTab) (bool, err
 				return true, nil
 			}
 		}
-		changes := pendingInsertion(&v, m.groupPeersLocked(t.owner, &v))
+		peers := m.groupPeersLocked(t.owner, &v)
+		peers = slices.DeleteFunc(peers, func(p *TabSnapshot) bool {
+			return stale[TabLife{TabID: p.TabID, Life: p.Life}]
+		})
+		changes := pendingInsertion(&v, peers)
 		if len(changes) == 0 {
 			return true, nil
 		}
 		m.mu.Unlock()
-		err := m.writePlacements(ctx, t.owner, changes)
+		lost, err := m.writePlacements(ctx, t.owner, changes)
 		m.mu.Lock()
+		if lost.TabID != "" && lost.TabID != t.id {
+			// The close can commit before the sleeping tab leaves the index.
+			// Exclude only that life, even if a retry still sees it in memory.
+			stale[lost] = true
+			continue
+		}
 		if errors.Is(err, workspacedb.ErrBrowserRevision) {
 			continue
 		}
@@ -264,7 +275,7 @@ func pendingInsertion(v *TabSnapshot, peers []*TabSnapshot) []tabUpdate {
 		}
 		index = j + 1
 	}
-	if index == len(peers) && v.Position > peers[index-1].Position {
+	if index == len(peers) && v.Position == peers[index-1].Position+1 {
 		return nil
 	}
 	return insertTab(target, peers, index)
