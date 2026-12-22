@@ -44,8 +44,8 @@ func TestCloneIndex(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, entry := range entries {
-			if entry.path == "link" {
-				t.Fatal("symlink accepted")
+			if !entry.regular {
+				continue
 			}
 			file, err := os.Open(filepath.Join(f.source, entry.path))
 			if err != nil {
@@ -80,6 +80,26 @@ func TestCloneIndex(t *testing.T) {
 		raw, err := os.ReadFile(index + ".lock")
 		if err != nil || string(raw) != "other writer" {
 			t.Fatalf("foreign lock=%s error=%v", raw, err)
+		}
+	})
+
+	t.Run("Should retain symlink and gitlink paths without cloning them", func(t *testing.T) {
+		t.Parallel()
+		raw := makeCloneIndexFixture("file", "link", "module")
+		entries, err := parseIndexFiles(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		binary.BigEndian.PutUint32(raw[entries[1].offset+24:], 0o120000)
+		binary.BigEndian.PutUint32(raw[entries[2].offset+24:], 0o160000)
+		sealIndex(raw)
+		entries, err = parseIndexFiles(raw)
+		if err != nil || len(entries) != 3 {
+			t.Fatalf("entries=%v error=%v", entries, err)
+		}
+		if !entries[0].regular || entries[1].regular || entries[2].regular ||
+			entries[1].path != "link" || entries[2].path != "module" {
+			t.Fatalf("entries=%v", entries)
 		}
 	})
 

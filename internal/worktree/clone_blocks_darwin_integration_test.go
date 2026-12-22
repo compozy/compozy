@@ -95,6 +95,18 @@ func clonePrivateSize(path string) (uint64, error) {
 func testCloneCaseCollision(t *testing.T) {
 	t.Helper()
 	t.Parallel()
+	t.Run("Should match Git when lowercase is cloned first", func(t *testing.T) {
+		t.Parallel()
+		testCloneCaseOrder(t, true)
+	})
+	t.Run("Should match Git when uppercase is removed first", func(t *testing.T) {
+		t.Parallel()
+		testCloneCaseOrder(t, false)
+	})
+}
+
+func testCloneCaseOrder(t *testing.T, lowerFirst bool) {
+	t.Helper()
 	f, _ := newCloneIntegrationFixture(t)
 	root := f.workspace.Root
 	requireCaseInsensitiveVolume(t, root)
@@ -110,21 +122,7 @@ func testCloneCaseCollision(t *testing.T) {
 	f.git(root, "commit", "-m", "case collision")
 	f.git(root, "checkout-index", "--all", "--force")
 	plain := createCloneFixture(t, f, "CasePlain", "")
-	lowerCloned := make(chan struct{})
-	f.service.cloneFile = func(src, dst string) error {
-		if filepath.Base(dst) == "A" {
-			select {
-			case <-lowerCloned:
-			case <-time.After(10 * time.Second):
-				return errors.New("lowercase clone did not finish")
-			}
-		}
-		err := cloneFile(src, dst)
-		if filepath.Base(dst) == "a" {
-			close(lowerCloned)
-		}
-		return err
-	}
+	f.service.cloneFile = orderedCaseCloner(t, lowerFirst)
 	cloned := createCloneFixture(t, f, "CaseCloned", root)
 	for _, name := range []string{"A", "a"} {
 		want, err := os.ReadFile(filepath.Join(plain.Path, name))
@@ -190,6 +188,11 @@ func requireCaseInsensitiveVolume(t *testing.T, root string) {
 	if err := os.WriteFile(probe, []byte("probe"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	defer func() {
+		if err := os.Remove(probe); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Error(err)
+		}
+	}()
 	lower, err := os.Stat(probe)
 	if err != nil {
 		t.Fatal(err)
@@ -206,5 +209,58 @@ func requireCaseInsensitiveVolume(t *testing.T, root string) {
 	}
 	if err := os.Remove(probe); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func orderedCaseCloner(t *testing.T, lowerFirst bool) fileCloner {
+	t.Helper()
+	firstDone := make(chan struct{})
+	first, second := "A", "a"
+	if lowerFirst {
+		first, second = second, first
+	}
+	return func(src, dst string) error {
+		name := filepath.Base(dst)
+		if name == second {
+			select {
+			case <-firstDone:
+			case <-time.After(10 * time.Second):
+				t.Error("first clone did not finish")
+				return errors.New("first clone did not finish")
+			}
+			if !lowerFirst {
+				if err := waitForRejectedClone(filepath.Join(filepath.Dir(dst), first)); err != nil {
+					t.Error(err)
+					return err
+				}
+			}
+		}
+		err := cloneFile(src, dst)
+		if name == first {
+			if err != nil {
+				t.Errorf("first clone failed: %v", err)
+			}
+			close(firstDone)
+		}
+		return err
+	}
+}
+
+func waitForRejectedClone(path string) error {
+	timeout := time.NewTimer(10 * time.Second)
+	defer timeout.Stop()
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for {
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		select {
+		case <-timeout.C:
+			return errors.New("rejected clone was not removed")
+		case <-tick.C:
+		}
 	}
 }

@@ -14,6 +14,7 @@ var errIndexUnsupported = errors.New("worktree: unsupported index")
 type indexEntry struct {
 	offset     int
 	executable bool
+	regular    bool
 	objectID   [sha1.Size]byte
 	path       string
 }
@@ -52,11 +53,12 @@ func parseIndexFiles(raw []byte) ([]indexEntry, error) {
 			return nil, errIndexUnsupported
 		}
 		mode := binary.BigEndian.Uint32(raw[offset+24 : offset+28])
-		if mode == 0o100644 || mode == 0o100755 {
-			entry := indexEntry{offset: offset, executable: mode == 0o100755, path: name}
-			copy(entry.objectID[:], raw[offset+40:offset+60])
-			entries = append(entries, entry)
+		entry := indexEntry{
+			offset: offset, executable: mode == 0o100755, path: name,
+			regular: mode == 0o100644 || mode == 0o100755,
 		}
+		copy(entry.objectID[:], raw[offset+40:offset+60])
+		entries = append(entries, entry)
 		offset += (62 + length + 1 + 7) &^ 7
 		if offset > end {
 			return nil, errIndexUnsupported

@@ -27,7 +27,6 @@ func (s *Service) cloneEntries(
 	defer cancel()
 	var next atomic.Int64
 	accepted := make([]bool, len(entries))
-	collisions := make([]bool, len(entries))
 	var group sync.WaitGroup
 	for range 4 {
 		group.Go(func() {
@@ -37,11 +36,10 @@ func (s *Service) cloneEntries(
 					return
 				}
 				entry := entries[i]
-				if excluded[entry.path] {
+				if !entry.regular || excluded[entry.path] {
 					continue
 				}
 				stat, ok, err := s.cloneEntry(ctx, donor, target, modes, entry)
-				collisions[i] = errors.Is(err, os.ErrExist)
 				if err != nil && cloneUnavailable(err) {
 					cancel()
 					return
@@ -54,7 +52,7 @@ func (s *Service) cloneEntries(
 		})
 	}
 	group.Wait()
-	return clearCloneCollisions(target, entries, accepted, collisions, raw)
+	return clearCloneCollisions(target, entries, accepted, raw)
 }
 
 func (s *Service) cloneEntry(

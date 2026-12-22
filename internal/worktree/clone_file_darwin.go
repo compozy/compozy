@@ -3,6 +3,7 @@ package worktree
 import (
 	"errors"
 	"os"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -50,4 +51,15 @@ func openCloneFile(path string) (*os.File, error) {
 		return nil, errors.Join(errCloneNotRegular, file.Close())
 	}
 	return file, nil
+}
+
+func cloneIdentity(info os.FileInfo) (cloneFileIdentity, bool) {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return cloneFileIdentity{}, false
+	}
+	return cloneFileIdentity{
+		dev: uint64(stat.Dev), // #nosec G115 -- Preserve the device identity bits for equality comparisons.
+		ino: uint64(stat.Ino),
+	}, true
 }

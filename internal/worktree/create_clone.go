@@ -293,7 +293,11 @@ func (s *Service) cloneAndRecord(
 		return result, ctx.Err()
 	}
 	entries, err := parseIndexFiles(raw)
-	result.Git = len(entries)
+	for _, entry := range entries {
+		if entry.regular {
+			result.Git++
+		}
+	}
 	if err != nil {
 		if errors.Is(err, errIndexUnsupported) {
 			result.Reason = "index_version"

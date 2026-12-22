@@ -10,3 +10,5 @@ func readIndexStat(*os.File) (indexStat, error) { return indexStat{}, errCloneUn
 func cloneUnavailable(err error) bool           { return err != nil }
 
 func openCloneFile(string) (*os.File, error) { return nil, errCloneUnsupported }
+
+func cloneIdentity(os.FileInfo) (cloneFileIdentity, bool) { return cloneFileIdentity{}, false }
