@@ -1095,6 +1095,18 @@ describe("useBrowserTabOpens (UT-021)", () => {
     expect(openInBackground).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { opener: "brw_shown", kept: "brw_shown", name: "keep the opener that the window shows" },
+    { opener: "brw_other", kept: undefined, name: "not keep the opener of another window" },
+  ])("Should $name with the new page", async ({ opener, kept }) => {
+    vi.spyOn(browserApi, "get").mockResolvedValue({ ...opening, opener_tab_id: opener });
+    const { receive, selected } = mount([otherWindow, browserWindow]);
+    await receive();
+    await waitFor(() => expect(selected(browserWindow)).toBe("brw_new"));
+    const { selections } = browserWindowsStore.getSnapshot().context;
+    expect(selections[browserWindow.id]?.openerId).toBe(kept);
+  });
+
   it("Should open the Browser of a new page without activation when no window shows it", async () => {
     vi.spyOn(browserApi, "get").mockResolvedValue(opening);
     const { receive, selected, openInBackground } = mount([otherWindow]);

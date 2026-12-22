@@ -51,6 +51,7 @@ import { matchBrowserInstance } from "../../../lib/app-catalog";
 import { subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
 import { useBrowserWindowKeys } from "../hooks/use-browser-window-keys";
 import { useReopenClosed } from "../../../hooks/use-reopen-closed";
+import { browserWindowsStore } from "../../../stores/browser-windows-store";
 import { BrowserWindow } from "../browser-window";
 
 const harness = vi.hoisted(() => ({
@@ -1160,6 +1161,25 @@ describe("Closing Browser pages (UT-026)", () => {
       present({ shown: true, pathname: "/browser/brw_9" });
       await readList(first, second, third);
       expect(paths()).toEqual(["/browser/brw_3"]);
+    });
+
+    it("returns to the opener when the desktop app selected the pop-up first", async () => {
+      const { third, popup, readList, present, current } = await followPopup({ direct: true });
+      present({ shown: true, pathname: "/browser/brw_2" });
+      act(() =>
+        browserWindowsStore.trigger.pageRevealed({
+          windowId: "browser",
+          tabId: popup.tab_id,
+          pathname: "/browser/brw_2",
+          openerId: second.tab_id,
+        })
+      );
+      expect(current().activeTabId).toBe(popup.tab_id);
+      await readList(first, second, popup, third);
+      await readList(first, second, third);
+      // The route names the opener still, so the window returns without a new route.
+      await waitFor(() => expect(current().activeTabId).toBe(second.tab_id));
+      expect(paths()).toEqual([]);
     });
 
     it("keeps a direct link to a blocked pop-up", async () => {

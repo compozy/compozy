@@ -1,7 +1,7 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { browserQueries } from "@/systems/browser";
+import { browserQueries, type BrowserTab } from "@/systems/browser";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
 import type { OsShellHandle } from "../contexts/os-shell-context";
@@ -19,7 +19,11 @@ function isShown(shell: OsShellHandle, tabId: string) {
 }
 
 /** Shows a new page in the Browser of its home. No window gets the focus or a new route. */
-function showPage(shell: OsShellHandle, home: BrowserHome, tabId: string) {
+function showPage(
+  shell: OsShellHandle,
+  home: BrowserHome,
+  { tab_id: tabId, opener_tab_id: openerId }: BrowserTab
+) {
   const state = shell.manager.getState();
   const window = browserHomeWindow(home, { state, partition: state.client?.workspaceId ?? null });
   if (window) {
@@ -27,6 +31,8 @@ function showPage(shell: OsShellHandle, home: BrowserHome, tabId: string) {
       windowId: window.id,
       tabId,
       pathname: window.route.pathname,
+      // The window leaves the opener now, so it does not get the opener's own message.
+      openerId: openerId && shownPage(window) === openerId ? openerId : undefined,
     });
     return;
   }
@@ -60,7 +66,7 @@ async function receiveTabOpen(
     .catch(() => undefined);
   // The answer to the open can show the page before this read ends.
   if (tab?.attach_cause !== "open" || !isCurrent() || isShown(shell, tabId)) return;
-  showPage(shell, { ...place, sessionId: tab.home_session_id }, tabId);
+  showPage(shell, { ...place, sessionId: tab.home_session_id }, tab);
 }
 
 /** Follows the desktop app's requests for a page. */

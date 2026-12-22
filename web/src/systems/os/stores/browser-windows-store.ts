@@ -8,6 +8,8 @@ interface LocalSelection {
   tabId: string;
   /** The selection ends when the window's route is no longer this one. */
   pathname: string;
+  /** The page of this window that opened the selected one. Its close returns there. */
+  openerId?: string;
 }
 
 interface BrowserWindowsContext {
@@ -35,12 +37,12 @@ export const browserWindowsStore = createStore({
     emptied: null,
   } as BrowserWindowsContext,
   on: {
-    pageRevealed: (context, event: { windowId: string; tabId: string; pathname: string }) => ({
+    pageRevealed: (
+      context,
+      { windowId, tabId, pathname, openerId }: LocalSelection & { windowId: string }
+    ) => ({
       ...context,
-      selections: {
-        ...context.selections,
-        [event.windowId]: { tabId: event.tabId, pathname: event.pathname },
-      },
+      selections: { ...context.selections, [windowId]: { tabId, pathname, openerId } },
     }),
     pageSelected: (context, event: { windowId: string }) => ({
       ...context,
