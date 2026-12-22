@@ -2,12 +2,20 @@ package overview_test
 
 import (
 	"bytes"
+	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/compozy/compozy/extensions/spec-cycle/overview"
+	"github.com/compozy/compozy/sdk/go/panel"
 )
+
+// messages loads the extension catalogs, as the extension root package embeds them.
+var messages = sync.OnceValue(func() *panel.Messages {
+	return panel.MustLoadMessages(os.DirFS(".."))
+})
 
 const hostile = `<script>alert(1)</script><img src=x onerror=alert(2)><iframe src="https://evil.test"></iframe>` +
 	`<style>body{display:none}</style> [run](javascript:alert(3)) [data](data:text/html,x) ` +
@@ -16,7 +24,7 @@ const hostile = `<script>alert(1)</script><img src=x onerror=alert(2)><iframe sr
 func render(t *testing.T, page *overview.Page) string {
 	t.Helper()
 	var out bytes.Buffer
-	if err := overview.Render(&out, page); err != nil {
+	if err := overview.Render(&out, messages(), page); err != nil {
 		t.Fatalf("Render() error = %v", err)
 	}
 	return out.String()
@@ -231,10 +239,13 @@ func TestKnownIcon(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should reject a nil page", func(t *testing.T) {
+	t.Run("Should reject a nil page or catalog", func(t *testing.T) {
 		t.Parallel()
-		if err := overview.Render(&bytes.Buffer{}, nil); err == nil {
-			t.Fatal("Render(nil) error = nil")
+		if err := overview.Render(&bytes.Buffer{}, messages(), nil); err == nil {
+			t.Fatal("Render with a nil page error = nil")
+		}
+		if err := overview.Render(&bytes.Buffer{}, nil, &overview.Page{}); err == nil {
+			t.Fatal("Render with nil messages error = nil")
 		}
 	})
 }
