@@ -212,6 +212,16 @@ test.describe("Browser steps", () => {
     const secret = steps.filter({ hasText: "Opened" }).filter({ hasText: "secret" });
     const captured = steps.filter({ hasText: "Captured" });
     const image = captured.getByRole("button", { name: /^Open the image of/ });
+    /** The answer of the agent folds the steps before it. A new page folds them again. */
+    const unfoldSteps = async () => {
+      const group = reader.getByTestId("work-summary-row");
+      await expect(group).toBeVisible();
+      if ((await group.getAttribute("data-open")) !== "true") {
+        await group.getByRole("button").first().click();
+      }
+      await expect(steps).toHaveCount(4);
+    };
+    await unfoldSteps();
 
     await walk.observe(
       "7 open",
@@ -297,6 +307,7 @@ test.describe("Browser steps", () => {
       toolOutput(await shopper.call("close", { tab_id: tabId }));
     }
     await appPage.reload({ waitUntil: "domcontentloaded" });
+    await unfoldSteps();
     await opened.getByRole("button", { name: "Open in new tab" }).click();
     await walk.observe(
       "10 open in new tab",
@@ -327,6 +338,7 @@ test.describe("Browser steps", () => {
     expect(stored).not.toEqual([]);
     await Promise.all(stored.map(name => rm(name)));
     await appPage.reload({ waitUntil: "domcontentloaded" });
+    await unfoldSteps();
     await walk.observe(
       "12 image expired",
       "The step says that its image expired after the artifact is gone.",
@@ -336,6 +348,7 @@ test.describe("Browser steps", () => {
 
     await appPage.setViewportSize({ width: 390, height: 844 });
     await openSession(appPage, runtime, readerAgent, session.id);
+    await unfoldSteps();
     await walk.observe(
       "13 narrow window",
       "At 390 px the title stays readable, and the host is absent or has more than one letter.",

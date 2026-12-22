@@ -50,7 +50,7 @@ function readerFixture({ tabId, url, privateUrl }: StepPages): string {
                 raw_input: input,
               })),
               { kind: "assistant", text: readPagesDone },
-              // A turn that ends folds its steps. The walk reads them open.
+              // The agent keeps its turn, so the steps stay in one group that the walk opens.
               { kind: "driver_control", driver_control: { action: "block_until_cancel" } },
             ],
           },
