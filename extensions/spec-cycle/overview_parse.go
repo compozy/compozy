@@ -57,7 +57,7 @@ func parseOverview(data []byte, docs map[string][]byte, facts overview.Facts, id
 		if end == len(lines) {
 			problems.add(1, "Close the frontmatter with ---")
 		} else {
-			decodeOverviewYAML(strings.Join(lines[1:end], "\n"), &front, 2, problems)
+			decodeOverviewYAML(strings.Join(lines[1:end], "\n"), &front, 2, "frontmatter", problems)
 			offset = end + 1
 		}
 	} else {
@@ -125,7 +125,10 @@ func parseOverview(data []byte, docs map[string][]byte, facts overview.Facts, id
 			if target == nil {
 				problems.add(line, "Unknown component: "+kind)
 			} else {
-				decodeOverviewYAML(content.String(), target, line, problems)
+				decodeOverviewYAML(content.String(), target, line, "spec:"+kind, problems)
+				if kind == "delivery" && block.Delivery == nil {
+					block.Delivery = []overview.SliceLabel{}
+				}
 				validateOverviewValues(content.String(), line, problems)
 				*blocks = append(*blocks, block)
 			}
@@ -212,7 +215,7 @@ func overviewSourceExists(href string, docs map[string][]byte) bool {
 	})
 	return found
 }
-func decodeOverviewYAML(content string, target any, line int, problems *OverviewValidationError) {
+func decodeOverviewYAML(content string, target any, line int, location string, problems *OverviewValidationError) {
 	decoder := yaml.NewDecoder(strings.NewReader(content))
 	decoder.KnownFields(true)
 	defer func() {
@@ -230,6 +233,10 @@ func decodeOverviewYAML(content string, target any, line int, problems *Overview
 					value, _ := strconv.Atoi(position[1])
 					actual += value - 1
 				}
+				message = strings.TrimSpace(overviewYAMLLine.ReplaceAllString(message, ""))
+				if unknown := overviewYAMLUnknown.FindStringSubmatch(message); len(unknown) == 2 {
+					message = fmt.Sprintf("Unknown key %q in %s. Quote values that contain commas.", unknown[1], location)
+				}
 				problems.add(actual, message)
 			}
 		} else {
@@ -239,3 +246,5 @@ func decodeOverviewYAML(content string, target any, line int, problems *Overview
 }
 
 var overviewYAMLLine = regexp.MustCompile(`line ([0-9]+):`)
+
+var overviewYAMLUnknown = regexp.MustCompile(`field (.+) not found in type .+`)
