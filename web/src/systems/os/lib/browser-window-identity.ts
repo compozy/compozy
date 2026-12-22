@@ -50,6 +50,11 @@ export function browserRouteHome(
   };
 }
 
+/** The workspace Browser of the desktop of `partition`: no session, on this computer. */
+export function desktopBrowserHome(partition: string | null | undefined): BrowserHome | null {
+  return browserRouteHome({ search: {} }, partition);
+}
+
 /**
  * The instance key of a Browser's window. The daemon writes the same keys when it migrates saved
  * layouts (`internal/windowmanager`), so both sides keep one table of examples in their tests.
