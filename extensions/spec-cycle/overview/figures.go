@@ -162,7 +162,7 @@ func newRoad(facts Facts) *roadView {
 	road := &roadView{
 		OK:       facts.PlanOK && len(facts.Slices) > 0,
 		Count:    len(facts.Slices),
-		Known:    true,
+		Known:    facts.TestsKnown,
 		Unlinked: facts.Unlinked,
 	}
 	if !road.OK {

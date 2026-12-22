@@ -15,6 +15,7 @@ type view struct {
 	PlanOK   bool
 	ADRs     int
 	Tests    int
+	TestsOK  bool
 }
 
 type groupView struct {
@@ -101,6 +102,7 @@ func newView(page *Page, lang locale) view {
 		Slices:   len(page.Facts.Slices),
 		PlanOK:   page.Facts.PlanOK,
 		ADRs:     len(page.Facts.ADRs),
+		TestsOK:  page.Facts.TestsKnown,
 		Tests:    page.Facts.Tests.Unit + page.Facts.Tests.Integration + page.Facts.Tests.EndToEnd,
 	}
 	num = 0

@@ -35,8 +35,10 @@ func samplePage(lang string) *overview.Page {
 			{ID: "delivery", Title: "Delivery", Blocks: []overview.Block{{Delivery: []overview.SliceLabel{}}}},
 		}}},
 		Facts: overview.Facts{
-			Slug:   "2026-12-17-rewind",
-			PlanOK: true,
+			Slug:       "2026-12-17-rewind",
+			PlanOK:     true,
+			TestsKnown: true,
+			Tests:      overview.TestCount{Unit: 3},
 			Slices: []overview.Slice{
 				{ID: "S1", Label: "Rewind the chat", Wave: 1, TestsKnown: true, Tests: overview.TestCount{Unit: 1}},
 				{ID: "S2", Label: "Restore files", Wave: 2, TestsKnown: true, Tests: overview.TestCount{Unit: 2}},
@@ -152,6 +154,19 @@ func TestRenderUnknownFacts(t *testing.T) {
 		}
 		if strings.Contains(out, "0 tests") {
 			t.Error("unknown tests are shown as zero")
+		}
+	})
+	t.Run("Should not count tests when the test plan could not be read", func(t *testing.T) {
+		t.Parallel()
+		page := samplePage("en")
+		page.Facts.TestsKnown = false
+		page.Facts.Tests = overview.TestCount{}
+		out := render(t, page)
+		if !strings.Contains(out, "the total is not known") {
+			t.Error("missing unknown total notice")
+		}
+		if strings.Contains(out, "0 tests") || strings.Contains(out, "tests in total") {
+			t.Error("an unknown test plan is shown as a count")
 		}
 	})
 	t.Run("Should show a number instead of squares above the square limit", func(t *testing.T) {
