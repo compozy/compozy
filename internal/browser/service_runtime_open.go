@@ -18,8 +18,59 @@ const (
 	runtimeSwitched     = "runtime_switch"
 )
 
+// System restores of saved windows act for the operator. A fresh system
+// open follows the same rules as an agent, app or extension.
+func operatorOpen(kind ActorKind, restore bool) bool {
+	return kind == ActorHuman || restore && kind == ActorSystem
+}
+
+// Resolve the profile before reuse and capacity checks. An opener or a
+// sleeping tab already carries its own profile, even when it is default.
+func (m *Manager) selectOpenProfile(
+	ctx context.Context, a Actor, r *OpenRequest, fallback RuntimeKind, restore bool,
+) error {
+	operator := operatorOpen(a.Kind, restore)
+	profile, err := ValidateProfile("", r.BrowserProfile, r.Ephemeral)
+	if err != nil {
+		return err
+	}
+	kind := r.Runtime
+	if kind != "" && kind != RuntimeAuto && kind != RuntimeHeadless && kind != RuntimeDesktop {
+		return invalidAction()
+	}
+	if kind == RuntimeDesktop && (!operator || profile == profileAgents) {
+		return DesktopUnavailable("background_unsupported")
+	}
+	s := m.cfg.Runtime.state
+	if !operator && !restore && r.BrowserProfile == "" && !r.Ephemeral && m.cfg.Runtime.Catalog != nil {
+		s.gate.RLock()
+		defer s.gate.RUnlock()
+		desktop := m.desktopConnected(a.ProfileID) || s.leases.usesDesktop(ProcessKey{a.ProfileID, profileDefault})
+		profile, err = s.profiles.agentProfile(ctx, a, desktop)
+		if err != nil {
+			return err
+		}
+	}
+	if !operator && s.leases.usesDesktop(ProcessKey{a.ProfileID, profile}) {
+		return DesktopUnavailable("background_unsupported")
+	}
+	r.BrowserProfile = profile
+	if kind == "" {
+		r.Runtime = fallback
+		if fallback == RuntimeDesktop && (!operator || profile == profileAgents) {
+			r.Runtime = RuntimeAuto
+		}
+	}
+	return nil
+}
+
+var (
+	errOpenDormant = errors.New("the new desktop tab has no window")
+	errNeedsSlot   = errors.New("the new headless tab needs an awake slot")
+)
+
 func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) error {
-	wait, err := m.tryOpenRuntime(ctx, t, r)
+	wait, err := m.openWithSlot(ctx, t, r)
 	if wait == nil || r.Runtime == RuntimeAuto || r.Runtime == "" {
 		return err
 	}
@@ -33,8 +84,28 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 		return err
 	}
 	// Retry once with the current profile, lease and cookie checkpoint.
-	_, err = m.tryOpenRuntime(ctx, t, r)
+	_, err = m.openWithSlot(ctx, t, r)
 	return err
+}
+
+// Check a background request before evicting a page. Only a headless
+// driver needs a slot. Sleeping a sibling can take the profile's open lock.
+func (m *Manager) openWithSlot(ctx context.Context, t *liveTab, r OpenRequest) (<-chan struct{}, error) {
+	wait, err := m.tryOpenRuntime(ctx, t, r)
+	if !errors.Is(err, errNeedsSlot) {
+		return wait, err
+	}
+	m.mu.Lock()
+	if !m.canPublishLocked(t) || m.pending[t.pageKey()] != t {
+		m.mu.Unlock()
+		return nil, missingTab()
+	}
+	_, err = m.makeRoomLocked(ctx, t, false, false)
+	m.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return m.tryOpenRuntime(ctx, t, r)
 }
 
 func (m *Manager) tryOpenRuntime(ctx context.Context, t *liveTab, r OpenRequest) (<-chan struct{}, error) {
@@ -83,7 +154,7 @@ func (m *Manager) tryOpenRuntime(ctx context.Context, t *liveTab, r OpenRequest)
 	}
 	t.profileGeneration = int64(p.Generation)
 	t.createdAfter = p.lastDecision
-	return m.openProfilePage(ctx, t, p, kind, auto, desktop)
+	return m.openProfilePage(ctx, t, p, kind, auto, desktop, r.Background)
 }
 
 func (m *Manager) requestedRuntime(ctx context.Context, t *liveTab, r OpenRequest) (RuntimeKind, bool, error) {
@@ -99,6 +170,16 @@ func (m *Manager) requestedRuntime(ctx context.Context, t *liveTab, r OpenReques
 		return "", false, invalidAction()
 	}
 	intent := m.desktopRestoreIntent(t)
+	if !operatorOpen(t.owner.Kind, t.restore != nil) || r.BrowserProfile == profileAgents {
+		if intent.relayLost {
+			return "", false, DesktopUnavailable("background_unsupported")
+		}
+		t.info.RuntimeReason = runtimeUnattended
+		if kind == RuntimeHeadless {
+			t.info.RuntimeReason = runtimeRequested
+		}
+		return RuntimeHeadless, false, nil
+	}
 	if intent.relayLost {
 		if cfg.Remote != nil && cfg.Remote(ctx) {
 			return "", false, denied()
@@ -134,7 +215,7 @@ func (cfg *RuntimeConfig) openProfile(ctx context.Context, t *liveTab, r OpenReq
 }
 
 func (m *Manager) openProfilePage(
-	ctx context.Context, t *liveTab, p ProfileRecord, kind RuntimeKind, auto, desktop bool,
+	ctx context.Context, t *liveTab, p ProfileRecord, kind RuntimeKind, auto, desktop, background bool,
 ) (wait <-chan struct{}, openErr error) {
 	s := m.cfg.Runtime.state
 	first := true
@@ -151,7 +232,7 @@ func (m *Manager) openProfilePage(
 			return nil, err
 		}
 		// Only a restore can carry a saved runtime that predates the active lease.
-		if t.restore != nil {
+		if t.restore != nil && operatorOpen(t.owner.Kind, true) && p.BrowserProfile != profileAgents {
 			if active, _, _ := l.State(); active != "" && kind != active {
 				kind = RuntimeAuto
 				auto = true
@@ -159,6 +240,10 @@ func (m *Manager) openProfilePage(
 		}
 		kind, wait, err = l.tryAcquire(t.pageKey(), kind, desktop)
 		if err != nil {
+			if conflict, ok := errors.AsType[*Error](err); ok && conflict.ActiveRuntime == RuntimeDesktop &&
+				!operatorOpen(t.owner.Kind, t.restore != nil) {
+				return nil, DesktopUnavailable("background_unsupported")
+			}
 			return wait, err
 		}
 		t.lease = l
@@ -174,7 +259,17 @@ func (m *Manager) openProfilePage(
 	if err := m.reconcileRuntimeChoice(ctx, t, kind, auto && !first); err != nil {
 		return nil, err
 	}
+	if kind == RuntimeDesktop && background && t.restore == nil && t.owner.Kind == ActorHuman {
+		return nil, errOpenDormant
+	}
+	if t.slotDeferred {
+		return nil, errNeedsSlot
+	}
 	if err := m.launchPage(ctx, t, p, kind); err != nil {
+		if errors.Is(err, ErrDesktopAttachTimeout) && ctx.Err() == nil && t.restore == nil &&
+			t.owner.Kind == ActorHuman && m.desktopConnected(p.ProfileID) {
+			return nil, errOpenDormant
+		}
 		return nil, err
 	}
 	if first && !t.profile.Ephemeral {
@@ -242,9 +337,6 @@ func (cfg *RuntimeConfig) desktopChoice(ctx context.Context, t *liveTab, reveal,
 	}
 	a := t.owner
 	if restored && !reveal && t.info.Origin != nil && t.info.Origin.Background {
-		return false, runtimeUnattended
-	}
-	if !reveal && a.Kind != ActorHuman {
 		return false, runtimeUnattended
 	}
 	if cfg.Desktop == nil || !cfg.Desktop.Connected(a.ProfileID, "") {

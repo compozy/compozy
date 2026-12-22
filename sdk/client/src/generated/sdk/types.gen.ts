@@ -7504,6 +7504,10 @@ export type OpenAppEffect = {
 };
 
 export type OpenRequest = {
+  /**
+   * For an operator in the desktop app, save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field.
+   */
+  background?: boolean;
   browser_profile: string;
   ephemeral: boolean;
   /**
@@ -14027,6 +14031,10 @@ export type TabPage = {
 };
 
 export type TabSnapshot = {
+  /**
+   * Only a new desktop tab that the operator opens reports open while the guest attaches.
+   */
+  attach_cause?: "open";
   audible: boolean;
   browser_profile: string;
   can_go_back?: boolean;

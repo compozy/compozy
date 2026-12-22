@@ -1331,6 +1331,7 @@ export interface Dialog {
 }
 
 export interface BrowserTabSnapshot {
+  attach_cause?: string;
   home_session_id: string;
   group: TabGroup;
   position: number;

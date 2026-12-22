@@ -99,14 +99,17 @@ func (p *browserDesktopPage) Supports(capability string) bool {
 
 func (p *browserDesktopPage) SetMuted(ctx context.Context, muted bool) error {
 	if !p.Supports("audio_state") {
-		return browser.DesktopUnavailable("app_outdated")
+		return &browser.Error{
+			Code:    browser.ErrorCodeUnsupportedPlatform,
+			Message: "This desktop app cannot mute a browser tab.",
+		}
 	}
 	return p.Driver.SetMuted(ctx, muted)
 }
 
 func (p *browserDesktopPage) LastInput(ctx context.Context) (browser.DesktopActivity, error) {
 	if !p.Supports(relayInputActivity) {
-		return browser.DesktopActivity{}, browser.DesktopUnavailable("app_outdated")
+		return browser.DesktopActivity{}, errors.ErrUnsupported
 	}
 	b := p.binding
 	req := &unloadRequest{id: rand.Text(), result: make(chan browser.DesktopActivity, 1)}

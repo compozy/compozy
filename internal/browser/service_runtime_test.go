@@ -155,6 +155,18 @@ func (d *runtimeTestDesktop) Serve(_ context.Context, c DesktopConnection, _ io.
 	return nil
 }
 
+func showRuntimeGuest(t *testing.T, m *Manager, a Actor, id string) {
+	t.Helper()
+	page, err := m.lookup(t.Context(), a, id)
+	requireOK(t, err)
+	c := page.control
+	c.mu.Lock()
+	c.page.desktopClient = "desktop"
+	c.mu.Unlock()
+	_, err = c.setScreen(&Viewer{actor: a, mode: AttachRead}, clientView{id: "desktop", visible: true}, false)
+	requireOK(t, err)
+}
+
 func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profileFixture) {
 	t.Helper()
 	ctx := t.Context()
@@ -1002,7 +1014,7 @@ func TestServiceRuntime(t *testing.T) {
 			first.TabID,
 			SwitchRuntimeRequest{Runtime: RuntimeDesktop, Scope: "profile"},
 		)
-		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		requireCode(t, err, ErrorCodeDesktopUnavailable)
 		switched, err := m.SwitchRuntime(
 			ctx,
 			a,
@@ -1068,6 +1080,150 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		_, err = m.Get(ctx, a, other.TabID)
 		requireOK(t, err)
+	})
+	t.Run("Should choose a persistent agent profile before reuse", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name              string
+			connected, leased bool
+			request, want     string
+		}{
+			{"no app", false, false, "", profileDefault},
+			{"connected app", true, false, "", profileAgents},
+			{"desktop lease during disconnect", false, true, "", profileAgents},
+			{"named profile", true, false, "qa", "qa"},
+			{"explicit default", true, false, profileDefault, profileDefault},
+			{"private", true, false, profileIncognito, profileIncognito},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ctx := t.Context()
+				m, operator, desktop, _ := runtimeService(t)
+				agent := Actor{Kind: ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+					ProfileID: operator.ProfileID, WorkspaceID: operator.WorkspaceID}
+				if tc.leased {
+					_, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeDesktop})
+					requireOK(t, err)
+				}
+				if tc.request == "qa" {
+					_, err := m.CreateProfile(ctx, operator, CreateProfileRequest{ID: "qa", Name: "QA"})
+					requireOK(t, err)
+				}
+				desktop.offline = !tc.connected
+				req := OpenRequest{BrowserProfile: tc.request, Reveal: true, ReuseExisting: true}
+				view, err := m.Open(ctx, agent, req)
+				requireOK(t, err)
+				if view.BrowserProfile != tc.want || view.Runtime != RuntimeHeadless {
+					t.Fatalf("Unexpected profile %q or runtime %q", view.BrowserProfile, view.Runtime)
+				}
+				if tc.want == profileIncognito {
+					return
+				}
+				desktop.offline = true
+				again, err := m.Open(ctx, agent, req)
+				requireOK(t, err)
+				if again.TabID != view.TabID {
+					t.Fatal("The agent lost the original profile after disconnect.")
+				}
+				profiles, err := m.ListProfiles(ctx, operator)
+				requireOK(t, err)
+				agents := ProfileSummary{ID: profileAgents, Name: "Agents", Kind: "persistent"}
+				if slices.Contains(profiles, agents) != (tc.want == profileAgents) {
+					t.Fatalf("Unexpected profiles: %+v", profiles)
+				}
+			})
+		}
+	})
+	t.Run("Should preserve the opener profile and isolate an implicit agent open", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, op, desktop, _ := runtimeService(t)
+		agent := Actor{Kind: ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+			ProfileID: op.ProfileID, WorkspaceID: op.WorkspaceID}
+		desktop.offline = true
+		first, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		desktop.offline = false
+		child, err := m.Open(ctx, agent, OpenRequest{OpenerTabID: &first.TabID})
+		requireOK(t, err)
+		if child.BrowserProfile != profileDefault || child.OpenerTabID != first.TabID {
+			t.Fatal("The child left its opener profile.")
+		}
+		next, err := m.Open(ctx, agent, OpenRequest{ReuseExisting: true})
+		requireOK(t, err)
+		if next.BrowserProfile != profileAgents || next.TabID == first.TabID || next.TabID == child.TabID {
+			t.Fatal("Reuse selected an operator profile tab.")
+		}
+		desktop.offline = true
+		for _, kind := range []ActorKind{ActorExtension, ActorApp, ActorSystem} {
+			actor := agent
+			actor.Kind, actor.AppAllowed = kind, true
+			view, err := m.Open(ctx, actor, OpenRequest{})
+			requireOK(t, err)
+			if view.BrowserProfile != profileAgents || view.Runtime != RuntimeHeadless {
+				t.Fatalf("Unexpected profile for %s: %q", kind, view.BrowserProfile)
+			}
+		}
+	})
+	t.Run("Should keep the Agents profile headless and support clear and delete", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, op, desktop, _ := runtimeService(t)
+		agent := Actor{Kind: ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+			ProfileID: op.ProfileID, WorkspaceID: op.WorkspaceID}
+		m.cfg.Runtime.Default = RuntimeDesktop
+		tab, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		_, err = m.SwitchRuntime(ctx, op, tab.TabID, SwitchRuntimeRequest{Runtime: RuntimeDesktop})
+		requireCode(t, err, ErrorCodeDesktopUnavailable)
+		_, err = m.Open(ctx, op, OpenRequest{BrowserProfile: profileAgents, Runtime: RuntimeDesktop})
+		requireCode(t, err, ErrorCodeDesktopUnavailable)
+		requireOK(t, m.ClearProfile(ctx, op, profileAgents))
+		view, err := m.Open(ctx, op, OpenRequest{BrowserProfile: profileAgents, Reveal: true})
+		requireOK(t, err)
+		if view.Runtime != RuntimeHeadless || len(desktop.pages) != 0 {
+			t.Fatal("The operator opened the Agents profile in the desktop runtime.")
+		}
+		requireOK(t, m.DeleteProfile(ctx, op, profileAgents))
+		_, err = m.Open(ctx, op, OpenRequest{BrowserProfile: profileAgents})
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		tab, err = m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		if tab.BrowserProfile != profileAgents || tab.Runtime != RuntimeHeadless {
+			t.Fatal("The next agent open did not recreate the profile.")
+		}
+	})
+	t.Run("Should leave a sleeping tab dormant until the operator joins the desktop lease", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, op, desktop, _ := runtimeService(t)
+		agent := Actor{Kind: ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+			ProfileID: op.ProfileID, WorkspaceID: op.WorkspaceID}
+		tab, err := m.Open(ctx, agent, OpenRequest{BrowserProfile: profileDefault, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, op, tab.TabID))
+		_, err = m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		for _, open := range []func() (TabSnapshot, error){
+			func() (TabSnapshot, error) { return m.Get(ctx, agent, tab.TabID) },
+			func() (TabSnapshot, error) { return m.Open(ctx, agent, OpenRequest{Runtime: RuntimeDesktop}) },
+			func() (TabSnapshot, error) {
+				return m.Open(ctx, agent, OpenRequest{BrowserProfile: profileDefault, ReuseExisting: true})
+			},
+		} {
+			_, err := open()
+			if detail, ok := errors.AsType[*Error](err); !ok || detail.Code != ErrorCodeDesktopUnavailable ||
+				detail.Cause != "background_unsupported" {
+				t.Fatalf("Unexpected background error: %v", err)
+			}
+		}
+		if len(desktop.pages) != 1 {
+			t.Fatal("A background operation requested another desktop guest.")
+		}
+		view, err := m.Get(ctx, op, tab.TabID)
+		requireOK(t, err)
+		if view.Runtime != RuntimeDesktop || len(desktop.pages) != 2 {
+			t.Fatal("The operator did not wake the page in the current desktop runtime.")
+		}
 	})
 	t.Run("Should explain each automatic runtime choice without exposing a client ID", func(t *testing.T) {
 		t.Parallel()
@@ -1213,6 +1369,107 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, m.RollbackWorkspaceRemoval(ctx, handle))
 		requireOK(t, request())
 	})
+	t.Run("Should save a background link without a guest, a visit or an awake slot", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, op, desktop, _ := runtimeService(t)
+		m.cfg.WorkspaceTabs = 1
+		owner, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		page, err := m.lookup(ctx, op, owner.TabID)
+		requireOK(t, err)
+		child, err := page.openIndependent(ctx, &pageCause{actor: op}, firstVisitURL)
+		requireOK(t, err)
+		if child.State != "dormant" || child.URL != firstVisitURL || child.OpenerTabID != owner.TabID ||
+			child.AttachCause != "" || len(desktop.pages) != 1 || desktop.pages[0].isClosed() {
+			t.Fatalf("Unexpected background tab: %+v", child)
+		}
+		list, err := m.List(ctx, op, ListRequest{})
+		requireOK(t, err)
+		if list.Total != 2 || list.Awake != 1 {
+			t.Fatalf("Total = %d, awake = %d", list.Total, list.Awake)
+		}
+		db, _, err := m.storage(ctx, op)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, op.ProfileID, child.TabID)
+		requireOK(t, err)
+		if row.LastURL != firstVisitURL || row.OpenerTabID != owner.TabID {
+			t.Fatal("The stored tab lost its address or opener.")
+		}
+		visits, err := m.cfg.Runtime.Catalog.Visits(ctx, op.ProfileID)
+		requireOK(t, err)
+		if len(visits) != 0 {
+			t.Fatal("The browser recorded a visit before the page loaded.")
+		}
+	})
+
+	t.Run("Should report a fresh open and its opener only while the new guest attaches", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, op, desktop, _ := runtimeService(t)
+		owner, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		var attaching TabSnapshot
+		var getErr error
+		desktop.onAttach = func(ctx context.Context, tab DesktopTab) {
+			attaching, getErr = m.Get(ctx, op, tab.ID)
+		}
+		child, err := m.Open(ctx, op, OpenRequest{OpenerTabID: &owner.TabID})
+		requireOK(t, err)
+		requireOK(t, getErr)
+		if child.AttachCause != "" || attaching.State != "attaching" || attaching.AttachCause != "open" ||
+			attaching.TabID != child.TabID || attaching.OpenerTabID != owner.TabID {
+			t.Fatalf("Unexpected attaching view: %+v", attaching)
+		}
+		saved, err := m.Open(ctx, op, OpenRequest{OpenerTabID: &owner.TabID, Background: true})
+		requireOK(t, err)
+		if saved.State != "dormant" || len(desktop.pages) != 2 {
+			t.Fatal("The background request did not honor the desktop lease.")
+		}
+		woke, err := m.Get(ctx, op, saved.TabID)
+		requireOK(t, err)
+		requireOK(t, getErr)
+		if woke.State != tabReady || attaching.State != "attaching" || attaching.AttachCause != "" ||
+			attaching.TabID != saved.TabID || attaching.OpenerTabID != owner.TabID || len(desktop.pages) != 3 {
+			t.Fatalf("Unexpected wake: %+v", attaching)
+		}
+	})
+
+	t.Run("Should publish a dormant tab only when the guest misses its attachment deadline", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, op, desktop, _ := runtimeService(t)
+		m.cfg.WorkspaceTabs = 1
+		events, err := m.CatalogStream(ctx, op, CatalogRequest{WorkspaceID: op.WorkspaceID})
+		requireOK(t, err)
+		<-events
+		desktop.attachErr = context.DeadlineExceeded
+		_, err = m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop})
+		requireCode(t, err, ErrorCodeTimeout)
+		desktop.attachErr = errors.Join(DesktopUnavailable("attach_failed"), ErrDesktopAttachTimeout)
+		view, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop, URL: firstVisitURL})
+		requireOK(t, err)
+		if view.State != "dormant" || view.URL != firstVisitURL || view.AttachCause != "" {
+			t.Fatalf("Unexpected result for an unmounted guest: %+v", view)
+		}
+		select {
+		case event := <-events:
+			if event.Kind != "upserted" || event.TabID != view.TabID || event.Reveal != nil {
+				t.Fatal(event)
+			}
+		default:
+			t.Fatal("The attaching window did not receive the catalog update.")
+		}
+		_, err = m.Get(ctx, op, view.TabID)
+		requireCode(t, err, ErrorCodeDesktopUnavailable)
+		desktop.attachErr = nil
+		live, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless, Background: true})
+		requireOK(t, err)
+		if live.State != tabReady || live.Runtime != RuntimeHeadless {
+			t.Fatal("The dormant tab retained a slot or the desktop lease.")
+		}
+	})
+
 	t.Run("Should let the local renderer mount a desktop guest before the driver accepts commands", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -1267,9 +1524,7 @@ func TestServiceRuntime(t *testing.T) {
 		ctx := t.Context()
 		m, operator, desktop, _ := runtimeService(t)
 		owner := operator
-		owner.Kind, owner.ID, owner.LoopRunID = ActorAgent, "agent", "loop"
-		owner.IsOperator = false
-		owner.RunID, owner.RunGeneration = "turn", 1
+		owner.LoopRunID = "loop"
 		attached := false
 		desktop.onAttach = func(ctx context.Context, tab DesktopTab) {
 			attached = true
@@ -1717,7 +1972,7 @@ func TestServiceRuntime(t *testing.T) {
 				Kind: ActorAgent, ID: "agent", RunID: "turn", RunGeneration: 1, LoopRunID: "finished",
 				ProfileID: operator.ProfileID, WorkspaceID: operator.WorkspaceID,
 			}
-			tab, err := m.Open(ctx, agent, OpenRequest{Runtime: RuntimeHeadless})
+			tab, err := m.Open(ctx, agent, OpenRequest{BrowserProfile: profileDefault, Runtime: RuntimeHeadless})
 			requireOK(t, err)
 			other, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeHeadless})
 			requireOK(t, err)
@@ -1848,18 +2103,19 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		j := new(serviceJournal)
 		m.cfg.Journal = j
-		var id string
-		desktop.onAttach = func(ctx context.Context, binding DesktopTab) {
-			id = binding.ID
+		id := newTabID()
+		page := &runtimeTestPage{runtime: RuntimeHeadless}
+		m.cfg.OpenPage = func(ctx context.Context, _ headless.Profile) (PageDriver, error) {
 			requireOK(t, m.CloseLoopRunTabs(ctx, agent.LoopRunID, CloseLoopEnded))
+			return page, nil
 		}
-		_, err := m.Open(ctx, agent, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		_, err := m.openNew(ctx, agent, id, OpenRequest{Reveal: true})
 		requireCloseReason(t, err, CloseLoopEnded)
 		_, err = m.Get(ctx, operator, id)
 		requireCloseReason(t, err, CloseLoopEnded)
 		j.requireClose(t, &TabSnapshot{TabID: id, URL: blankURL}, ActorSystem, CloseLoopEnded)
-		if len(desktop.pages) != 1 || !desktop.pages[0].isClosed() {
-			t.Fatal("The unpublished desktop driver remained open.")
+		if len(desktop.pages) != 0 || !page.isClosed() {
+			t.Fatal("The unpublished page retained a driver.")
 		}
 	})
 	t.Run("Should retire a failed source instead of resuming it on rollback", func(t *testing.T) {
@@ -1974,7 +2230,7 @@ func TestServiceRuntime(t *testing.T) {
 			Kind: ActorAgent, ID: "agent", RunID: "turn", RunGeneration: 1,
 			ProfileID: operator.ProfileID, WorkspaceID: operator.WorkspaceID,
 		}
-		tab, err := m.Open(ctx, agent, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		tab, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
 		requireOK(t, err)
 		control, err := m.SetControl(ctx, agent, tab.TabID, ControlTake)
 		requireOK(t, err)
@@ -2053,8 +2309,11 @@ func TestServiceRuntime(t *testing.T) {
 			Kind: ActorAgent, ID: "agent", RunID: "turn", RunGeneration: 1,
 			ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID,
 		}
-		initial, err := m.Open(ctx, agent, OpenRequest{Reveal: true, Viewport: Viewport{Mode: viewportFill}})
+		initial, err := m.Open(ctx, a, OpenRequest{
+			origin: creatorOf(agent), Reveal: true, Viewport: Viewport{Mode: viewportFill},
+		})
 		requireOK(t, err)
+		showRuntimeGuest(t, m, a, initial.TabID)
 		page := desktop.pages[0]
 		beforeSize := page.recordedMethods()
 		if slices.Contains(beforeSize, "Emulation.setDeviceMetricsOverride") {
@@ -2239,6 +2498,7 @@ func TestServiceRuntime(t *testing.T) {
 			requireOK(t, err)
 			sibling, err := m.lookup(ctx, a, second.TabID)
 			requireOK(t, err)
+			showRuntimeGuest(t, m, a, first.TabID)
 			requireOK(t, m.desktopDetached(ctx, source))
 			current, err := m.lookup(ctx, a, second.TabID)
 			requireOK(t, err)
@@ -2448,8 +2708,11 @@ func TestServiceRuntime(t *testing.T) {
 			value, err := m.relayTicket(req, a, raw)
 			requireOK(t, err)
 			result := value.(RelayTicketResult)
-			if (tc.header == "") != (result.Capabilities == nil) || slices.Contains(result.Capabilities, "unknown") ||
-				tc.header != "" && !slices.Contains(result.Capabilities, "background_guest") {
+			want := []string{"input_activity", dependentWindow, "page_open", "gesture", "audio_state"}
+			if tc.header == "" {
+				want = nil
+			}
+			if (tc.header == "") != (result.Capabilities == nil) || !slices.Equal(result.Capabilities, want) {
 				t.Fatalf("Capabilities = %v", result.Capabilities)
 			}
 			client, server := net.Pipe()
@@ -2460,7 +2723,7 @@ func TestServiceRuntime(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should restore three desktop guests without another reveal", func(t *testing.T) {
+	t.Run("Should recover only the guest on screen without another reveal", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		m, operator, desktop, _ := runtimeService(t)
@@ -2474,13 +2737,20 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		var bindings []DesktopTab
 		desktop.onAttach = func(_ context.Context, b DesktopTab) { bindings = append(bindings, b) }
+		var agentTab string
 		for range 3 {
 			view, err := m.Open(ctx, agent, OpenRequest{Reveal: true})
 			requireOK(t, err)
-			if view.Runtime != RuntimeDesktop {
-				t.Fatalf("Runtime = %s", view.Runtime)
+			if view.Runtime != RuntimeHeadless || view.BrowserProfile != profileAgents || len(bindings) != 0 {
+				t.Fatalf("Unexpected runtime %s in %s", view.Runtime, view.BrowserProfile)
 			}
+			agentTab = view.TabID
 		}
+		for range 2 {
+			_, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeDesktop})
+			requireOK(t, err)
+		}
+		showRuntimeGuest(t, m, operator, bindings[0].ID)
 		events, err := m.CatalogStream(ctx, operator, CatalogRequest{WorkspaceID: operator.WorkspaceID})
 		requireOK(t, err)
 		<-events
@@ -2493,15 +2763,18 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		desktop.offline = false
 		m.restoreDesktop(ctx, operator)
-		if len(bindings) != 6 {
-			t.Fatalf("Guest count = %d", len(bindings))
+		if len(bindings) != 3 || bindings[2].ID != bindings[0].ID {
+			t.Fatal("Recovery must restore only the visible desktop guest.")
+		}
+		if !m.dormant[bindings[1].ID].listed(operator) {
+			t.Fatal("Recovery lost the dormant tab.")
 		}
 		for len(events) > 0 {
 			if e := <-events; e.Reveal != nil {
 				t.Fatal("Recovery emitted a reveal.")
 			}
 		}
-		requireOK(t, m.Reveal(ctx, agent, RevealEvent{TabID: bindings[3].ID, TurnAge: 41 * time.Second}))
+		requireOK(t, m.Reveal(ctx, agent, RevealEvent{TabID: agentTab, TurnAge: 41 * time.Second}))
 		for {
 			select {
 			case e := <-events:
@@ -2533,7 +2806,7 @@ func TestServiceRuntime(t *testing.T) {
 			RunGeneration: 1,
 		}
 		desktop.attachErr = DesktopUnavailable("attach_failed")
-		_, err = m.Open(ctx, agent, OpenRequest{})
+		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
 		if failure, ok := errors.AsType[*Error](
 			err,
 		); !ok || failure.Code != ErrorCodeDesktopUnavailable ||
@@ -2550,8 +2823,8 @@ func TestServiceRuntime(t *testing.T) {
 		desktop.attachErr = nil
 		view, err := m.Open(ctx, agent, OpenRequest{})
 		requireOK(t, err)
-		if view.Runtime != RuntimeDesktop || view.RuntimeReason != runtimeLeased {
-			t.Fatalf("Runtime = %s, reason = %s", view.Runtime, view.RuntimeReason)
+		if view.Runtime != RuntimeHeadless || view.BrowserProfile != profileAgents {
+			t.Fatalf("Runtime = %s, profile = %s", view.Runtime, view.BrowserProfile)
 		}
 	})
 	t.Run("Should bind a single use relay ticket to the operator profile and product window", func(t *testing.T) {
