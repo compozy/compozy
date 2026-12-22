@@ -45,6 +45,7 @@ func overviewComponent(b *overview.Block, kind string) any {
 	case "confirm":
 		return &b.Confirm
 	case "delivery":
+		b.Delivery = []overview.SliceLabel{}
 		return &b.Delivery
 	}
 	return nil

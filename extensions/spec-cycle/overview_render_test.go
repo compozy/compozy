@@ -47,6 +47,29 @@ func TestOverviewGeneration(t *testing.T) {
 			t.Fatalf("problems = %v", problems)
 		}
 	})
+	t.Run("Should retain an empty delivery component for the derived roadmap", func(t *testing.T) {
+		t.Parallel()
+		dir := overviewFixture(t)
+		docs, err := overviewDocuments(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		facts, ids := collectOverviewFacts(dir, docs)
+		summary, err := os.ReadFile(filepath.Join(dir, "_overview.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		summary = append(summary, []byte("\n```spec:delivery\n[]\n```\n")...)
+		page, err := parseOverview(summary, docs, facts, ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sections := page.Groups[0].Sections
+		blocks := sections[len(sections)-1].Blocks
+		if blocks[len(blocks)-1].Delivery == nil {
+			t.Fatal("delivery component was lost")
+		}
+	})
 	t.Run("Should report all problems and preserve the existing page", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)

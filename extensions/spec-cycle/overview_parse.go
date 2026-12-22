@@ -126,6 +126,9 @@ func parseOverview(data []byte, docs map[string][]byte, facts overview.Facts, id
 				problems.add(line, "Unknown component: "+kind)
 			} else {
 				decodeOverviewYAML(content.String(), target, line, "spec:"+kind, problems)
+				if kind == "delivery" && block.Delivery == nil {
+					block.Delivery = []overview.SliceLabel{}
+				}
 				validateOverviewValues(content.String(), line, problems)
 				*blocks = append(*blocks, block)
 			}
