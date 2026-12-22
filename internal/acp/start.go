@@ -123,7 +123,7 @@ func (d *Driver) failedStartProcessExited(process *AgentProcess) bool {
 	}
 }
 
-func (d *Driver) startSessionAttempt(ctx context.Context, normalized StartOpts) (*AgentProcess, error) {
+func (d *Driver) startInitializedProcess(ctx context.Context, normalized StartOpts) (*AgentProcess, error) {
 	stageStartedAt := time.Now()
 	process, err := d.launchAgentProcess(ctx, normalized)
 	d.logStartStage(normalized, process, "process_launch", stageOutcome(err, false), stageStartedAt)
@@ -133,10 +133,18 @@ func (d *Driver) startSessionAttempt(ctx context.Context, normalized StartOpts) 
 	stageStartedAt = time.Now()
 	err = d.initializeConnection(ctx, process, normalized.AgentName, normalized.ProviderConfig)
 	d.logStartStage(normalized, process, "initialize", stageOutcome(err, false), stageStartedAt)
+	return process, err
+}
+
+func (d *Driver) startSessionAttempt(ctx context.Context, normalized StartOpts) (*AgentProcess, error) {
+	process, err := d.startInitializedProcess(ctx, normalized)
+	if err != nil {
+		process, err = d.replaceAdapter(ctx, normalized, process, err)
+	}
 	if err != nil {
 		return process, err
 	}
-	stageStartedAt = time.Now()
+	stageStartedAt := time.Now()
 	err = activateMCPServers(ctx, normalized)
 	d.logStartStage(
 		normalized,

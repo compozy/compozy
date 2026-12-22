@@ -90,7 +90,7 @@ func TestCheckpointRecoveryRetention(t *testing.T) {
 			t.Fatalf("shadow directories = %v, %v", dirs, err)
 		}
 		checkpointGit(t, dirs[0], "gc", "--quiet", "--prune=now")
-		if _, err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
+		if _, err := h.manager.RecoverCheckpointRewinds(ctx, nil); err != nil {
 			t.Fatal(err)
 		}
 		requireCheckpointFile(t, root, "tracked.txt", "before restore")
@@ -137,7 +137,11 @@ func TestCheckpointBootIsolation(t *testing.T) {
 		h := newIsolationHarness(t)
 		failure := errors.New("writer list unavailable")
 		h.manager.checkpoints.history = unreadableCheckoutWriters{h.db, failure}
-		if filter, err := h.manager.RecoverCheckpointRewinds(t.Context()); filter != nil || !errors.Is(err, failure) {
+		if filter, err := h.manager.RecoverCheckpointRewinds(
+			t.Context(),
+			nil,
+		); filter != nil ||
+			!errors.Is(err, failure) {
 			t.Fatalf("writer scan returned filter %+v, error %v", filter, err)
 		}
 	})
@@ -149,7 +153,7 @@ func TestCheckpointBootIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 		h.manager.homePaths.SessionsDir = path
-		filter, err := h.manager.RecoverCheckpointRewinds(t.Context())
+		filter, err := h.manager.RecoverCheckpointRewinds(t.Context(), nil)
 		pathErr, ok := errors.AsType[*os.PathError](err)
 		if filter != nil || !errors.Is(err, errCheckpointEnumeration) || !ok || pathErr.Path != path {
 			t.Fatalf("receipt scan returned filter %+v, error %v", filter, err)
@@ -168,7 +172,7 @@ func TestCheckpointBootIsolation(t *testing.T) {
 		catalog := h.manager.sessionCatalog
 		h.manager.sessionCatalog = unavailableCheckpointGuard{SessionCatalog: catalog, err: failure}
 		defer func() { h.manager.sessionCatalog = catalog }()
-		filter, err := h.manager.RecoverCheckpointRewinds(ctx)
+		filter, err := h.manager.RecoverCheckpointRewinds(ctx, nil)
 		if !errors.Is(err, failure) || filter == nil || !filter.blocks(ctx, s.ID) {
 			t.Fatalf("receipt guard returned filter %+v, error %v", filter, err)
 		}
@@ -184,12 +188,12 @@ func TestCheckpointBootIsolation(t *testing.T) {
 		}
 		other := h.stoppedSource(t, h.worktrees.add(t, store.DefaultProfileID), "")
 		h.manager.checkpoints.recovery = unreadableCheckoutJournal{h.db, s.CWD}
-		filter, err := h.manager.RecoverCheckpointRewinds(ctx)
+		filter, err := h.manager.RecoverCheckpointRewinds(ctx, nil)
 		if err == nil || filter == nil || !filter.blocks(ctx, s.ID) || filter.blocks(ctx, other.ID) {
 			t.Fatalf("scoped decode failure = %+v, %v", filter, err)
 		}
 		h.manager.checkpoints.recovery = unreadableCheckoutJournal{h.db, "unknown"}
-		if filter, err := h.manager.RecoverCheckpointRewinds(ctx); err == nil || filter != nil {
+		if filter, err := h.manager.RecoverCheckpointRewinds(ctx, nil); err == nil || filter != nil {
 			t.Fatalf("unscoped decode failure = %+v, %v", filter, err)
 		}
 	})
@@ -226,7 +230,7 @@ func TestCheckpointBootIsolation(t *testing.T) {
 				t.Fatal(err)
 			}
 			other := h.stoppedSource(t, h.worktrees.add(t, store.DefaultProfileID), "")
-			filter, err := h.manager.RecoverCheckpointRewinds(ctx)
+			filter, err := h.manager.RecoverCheckpointRewinds(ctx, nil)
 			if err == nil || filter == nil || filter.blocks(ctx, s.ID) == tc.release || filter.blocks(ctx, other.ID) {
 				t.Fatalf("boot checkout filter = %+v, error = %v", filter, err)
 			}

@@ -287,7 +287,11 @@ func accountOperation(method, path, id, summary string, request any, success Res
 	if id == "streamAccount" {
 		operation.Parameters = []ParameterSpec{
 			queryParam("after_sequence", "Last account event ID in this auth generation", false),
+			lastEventIDQueryParam(),
 		}
+	}
+	if id == "streamAccount" || id == "streamAccountSignIn" {
+		operation.Responses = withEventStreamUpgrade(operation.Responses)
 	}
 	return operation
 }

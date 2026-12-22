@@ -87,6 +87,9 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	if a.state.providerUsage != nil {
 		a.state.providerUsage.ApplyConsent(ctx, previous.ProviderUsage, next.ProviderUsage)
 	}
+	if a.state.providerAdapters != nil {
+		a.state.providerAdapters.SetAutoUpdate(next.ProviderAdapters.AutoUpdate)
+	}
 	if a.state.toolProjectionEpoch != nil {
 		a.state.toolProjectionEpoch.Advance()
 	}

@@ -10,6 +10,26 @@ import (
 	"strings"
 )
 
+// DrainDaemon Stop admitting new work
+func (c *Client) DrainDaemon(ctx context.Context) (*DrainStatusResponse, error) {
+	path := "/api/drain"
+	var out DrainStatusResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DrainScheduler Pause the scheduler and wait for active Loop execution claims to drain
+func (c *Client) DrainScheduler(ctx context.Context, body SchedulerDrainRequest) (*SchedulerDrainResponse, error) {
+	path := "/api/scheduler/drain"
+	var out SchedulerDrainResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // DuplicateAgentParams carries the path, query, and header parameters.
 type DuplicateAgentParams struct {
 	Name    string  `url:"name"`
@@ -422,28 +442,6 @@ func (c *Client) ForkSessionToWorktree(ctx context.Context, params ForkSessionTo
 	}
 	var out SessionResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetAccountParams carries the path, query, and header parameters.
-type GetAccountParams struct {
-	Refresh *bool `url:"refresh"`
-}
-
-// GetAccount Read the installation account
-func (c *Client) GetAccount(ctx context.Context, params GetAccountParams) (*AccountStatusResponse, error) {
-	path := "/api/account"
-	query := url.Values{}
-	if params.Refresh != nil {
-		query.Set("refresh", strconv.FormatBool(*params.Refresh))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AccountStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"reflect"
 
-	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/tools"
@@ -154,16 +153,6 @@ func (s *Session) mcpPolicyIdentityLocked() MCPPolicyIdentity {
 		instance:    s.InstanceID,
 		access:      s.EffectiveWorkspaceAccess,
 	}
-}
-
-func (s *Session) permissionModeDegradedLocked() bool {
-	if s.process == nil {
-		return s.ACPCaps.PermissionModeDegraded
-	}
-	if proc, ok := s.process.native.(*acp.AgentProcess); ok {
-		return proc.PermissionModeDegraded()
-	}
-	return s.process.CapsSnapshot().PermissionModeDegraded
 }
 
 func (m *Manager) MCPProjectionSessionScope(id string) (tools.Scope, string, bool) {

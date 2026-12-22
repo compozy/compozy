@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,9 @@ import (
 const (
 	defaultReadOnlyPoolTTL         = 30 * time.Second
 	defaultReadOnlyPoolOpenTimeout = 30 * time.Second
+	// defaultReadOnlyPoolMaxIdle bounds the handles that a sweep over the whole session
+	// catalog can leave open for one TTL.
+	defaultReadOnlyPoolMaxIdle = 64
 )
 
 var (
@@ -35,15 +39,18 @@ type ReadOnlyPoolOpener func(
 
 // ReadOnlyPoolConfig customizes read-only recorder pooling.
 type ReadOnlyPoolConfig struct {
-	TTL  time.Duration
-	Now  func() time.Time
-	Open ReadOnlyPoolOpener
+	TTL time.Duration
+	// MaxIdle bounds the idle handles that stay open. Zero selects the default.
+	MaxIdle int
+	Now     func() time.Time
+	Open    ReadOnlyPoolOpener
 }
 
 // ReadOnlyPool reuses short-lived read-only session database handles for hot inactive sessions.
 type ReadOnlyPool struct {
 	mu          sync.Mutex
 	ttl         time.Duration
+	maxIdle     int
 	openTimeout time.Duration
 	now         func() time.Time
 	open        ReadOnlyPoolOpener
@@ -133,6 +140,10 @@ func NewReadOnlyPool(config ReadOnlyPoolConfig) *ReadOnlyPool {
 	if ttl <= 0 {
 		ttl = defaultReadOnlyPoolTTL
 	}
+	maxIdle := config.MaxIdle
+	if maxIdle <= 0 {
+		maxIdle = defaultReadOnlyPoolMaxIdle
+	}
 	now := config.Now
 	if now == nil {
 		now = func() time.Time {
@@ -147,6 +158,7 @@ func NewReadOnlyPool(config ReadOnlyPoolConfig) *ReadOnlyPool {
 	}
 	return &ReadOnlyPool{
 		ttl:         ttl,
+		maxIdle:     maxIdle,
 		openTimeout: defaultReadOnlyPoolOpenTimeout,
 		now:         now,
 		open:        open,
@@ -176,7 +188,7 @@ func (p *ReadOnlyPool) Open(
 	if err := p.checkOpenAdmission(key); err != nil {
 		return nil, err
 	}
-	if err := p.closeExpired(ctx); err != nil {
+	if err := p.closeExpired(ctx, key); err != nil {
 		return nil, err
 	}
 	return p.openLease(ctx, key)
@@ -371,16 +383,19 @@ func (p *ReadOnlyPool) CloseExpired(ctx context.Context) error {
 	if ctx == nil {
 		return errors.New("store: close expired read-only pool context is required")
 	}
-	return p.closeExpired(ctx)
+	return p.closeExpired(ctx, readOnlyPoolKey{})
 }
 
-func (p *ReadOnlyPool) closeExpired(ctx context.Context) error {
+// closeExpired closes expired handles, then the longest-idle handles above the idle limit.
+// It keeps the handle for the key that the caller opens next.
+func (p *ReadOnlyPool) closeExpired(ctx context.Context, keep readOnlyPoolKey) error {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
 		return nil
 	}
 	closeOps := p.detachExpiredLocked(ctx, p.now())
+	closeOps = append(closeOps, p.detachSurplusIdleLocked(ctx, keep)...)
 	p.mu.Unlock()
 	p.runCloseAll(closeOps)
 	return p.waitForCloseOperations(ctx, closeOps)
@@ -401,6 +416,32 @@ func (p *ReadOnlyPool) detachExpiredLocked(ctx context.Context, now time.Time) [
 			closeOps,
 			p.startEntryCloseLocked(ctx, key, entry, "close expired read-only recorder"),
 		)
+	}
+	return closeOps
+}
+
+func (p *ReadOnlyPool) detachSurplusIdleLocked(ctx context.Context, keep readOnlyPoolKey) []*readOnlyPoolClose {
+	if len(p.entries) <= p.maxIdle {
+		return nil
+	}
+	idle := make([]readOnlyPoolKey, 0, len(p.entries))
+	for key, entry := range p.entries {
+		if entry != nil && entry.recorder != nil && entry.refs == 0 && !entry.expiresAt.IsZero() && key != keep {
+			idle = append(idle, key)
+		}
+	}
+	surplus := len(idle) - p.maxIdle
+	if surplus <= 0 {
+		return nil
+	}
+	slices.SortFunc(idle, func(a, b readOnlyPoolKey) int {
+		return p.entries[a].expiresAt.Compare(p.entries[b].expiresAt)
+	})
+	closeOps := make([]*readOnlyPoolClose, 0, surplus)
+	for _, key := range idle[:surplus] {
+		entry := p.entries[key]
+		delete(p.entries, key)
+		closeOps = append(closeOps, p.startEntryCloseLocked(ctx, key, entry, "close surplus read-only recorder"))
 	}
 	return closeOps
 }

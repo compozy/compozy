@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"strings"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/skillscan"
@@ -16,15 +18,44 @@ type workspaceSkillScan struct {
 	names     map[string]string
 }
 
-// cachedSkillSources exposes immutable discovery evidence only while the owning workspace cache entry is live.
-func (r *Resolver) cachedSkillSources(workspaceID, profileName string) map[string]workspaceSkillScan {
+// cachedSkillSources keeps the discovery evidence of one workspace and profile between resolutions.
+// The evidence is never trusted by age: scanSkillSource compares it with the filesystem on each scan.
+type cachedSkillSources struct {
+	sources    map[string]workspaceSkillScan
+	lastAccess time.Time
+}
+
+func (r *Resolver) skillSources(key string) map[string]workspaceSkillScan {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	cached := r.cache[workspaceProfileCacheKey(workspaceID, profileName)]
-	if cached != nil && !cached.lastAccess.Before(r.now().Add(-r.cacheTTL)) {
-		return cached.skillSources
+	if cached := r.skillSourceCache[key]; cached != nil && !cached.lastAccess.Before(r.now().Add(-r.cacheTTL)) {
+		return cached.sources
 	}
 	return nil
+}
+
+func (r *Resolver) storeSkillSources(key string, sources map[string]workspaceSkillScan) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.skillSourceCache[key] = &cachedSkillSources{sources: sources, lastAccess: r.now()}
+}
+
+// deleteSkillSourcesLocked drops the evidence of one workspace while the resolver mutex is held.
+func (r *Resolver) deleteSkillSourcesLocked(workspaceID string) {
+	for key := range r.skillSourceCache {
+		if key == workspaceID || strings.HasPrefix(key, workspaceID+"\x00") {
+			delete(r.skillSourceCache, key)
+		}
+	}
+}
+
+// evictSkillSourceCacheLocked removes evidence not used since cutoff while the resolver mutex is held.
+func (r *Resolver) evictSkillSourceCacheLocked(cutoff time.Time) {
+	for key, cached := range r.skillSourceCache {
+		if cached.lastAccess.Before(cutoff) {
+			delete(r.skillSourceCache, key)
+		}
+	}
 }
 
 // scanSkillSource reuses validated discovery and names while refreshing skill directory and sidecar snapshots.

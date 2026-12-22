@@ -165,6 +165,7 @@ func openSQLiteHandleWithStmtCache(
 	db := sql.OpenDB(&sqliteFileConnector{Connector: wrapped, identity: identity})
 	db.SetMaxOpenConns(defaultMaxOpenConns)
 	db.SetMaxIdleConns(defaultMaxIdleConns)
+	db.SetConnMaxIdleTime(defaultConnMaxIdleTime)
 	if err := db.PingContext(ctx); err != nil {
 		primaryErr := fmt.Errorf("store: ping sqlite database %q: %w", path, err)
 		return nil, closeSQLiteAfterError(

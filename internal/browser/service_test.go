@@ -29,15 +29,19 @@ type servicePage struct {
 	PageDriver
 	mu      sync.Mutex
 	methods []string
+	network any
 	fail    string
 	closed  bool
 }
 
 func (p *servicePage) DriverGeneration() uint64 { return 1 }
-func (p *servicePage) Call(_ context.Context, _ string, _ uint64, method string, _, _ any) error {
+func (p *servicePage) Call(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.methods = append(p.methods, method)
+	if method == "Network.enable" {
+		p.network = params
+	}
 	if method == p.fail {
 		return errors.New("CDP unavailable")
 	}
@@ -1969,6 +1973,11 @@ func TestBrowserService(t *testing.T) {
 		methods := page.recordedMethods()
 		if err == nil || !page.isClosed() || len(methods) == 0 || methods[0] != "Fetch.enable" {
 			t.Fatalf("open failure = %v, calls %v", err, methods)
+		}
+		limits, err := json.Marshal(page.network)
+		requireOK(t, err)
+		if string(limits) != `{"maxPostDataSize":0,"maxResourceBufferSize":0,"maxTotalBufferSize":0}` {
+			t.Fatalf("the page keeps response bodies: %s", limits)
 		}
 		list, err := m.List(t.Context(), actor, ListRequest{})
 		requireOK(t, err)

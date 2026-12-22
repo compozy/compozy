@@ -9,12 +9,13 @@ import { browserApi } from "../../adapters/browser-api";
 import { useBrowserTab } from "../../hooks/use-browser-tabs";
 import { browserKeys } from "../../lib/query-keys";
 import { promptFixtures } from "../../mocks/browser-window-fixtures";
+import { browserTabFixture } from "../../mocks/browser-wire-fixtures";
 import type { BrowserTab } from "../../types";
 import { BrowserProfileConfirm } from "../browser-page-prompt-views";
 import { BrowserPagePrompts } from "../browser-page-prompts";
 
 const scope = { workspaceId: "orders", profile: "work" };
-const tab: BrowserTab = {
+const tab = browserTabFixture({
   tab_id: "checkout",
   title: "Shop",
   url: "https://shop.example",
@@ -31,7 +32,7 @@ const tab: BrowserTab = {
   vault_tainted: false,
   pending_dialog: null,
   pending_file_choosers: [],
-};
+});
 const auth = { ...promptFixtures.auth, message: "https://accounts.example:8443/private?state=1" };
 const answered = {
   action: "dialog",

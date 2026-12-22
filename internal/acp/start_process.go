@@ -41,6 +41,7 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		Cwd:                normalized.Cwd,
 		AdditionalDirs:     append([]string(nil), normalized.AdditionalDirs...),
 		Env:                launchEnv(ctx, normalized),
+		adapter:            identity.spec.adapter,
 	})
 	if err != nil {
 		return nil, fmt.Errorf(

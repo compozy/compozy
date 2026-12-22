@@ -5,7 +5,17 @@ import (
 	"errors"
 
 	"github.com/compozy/compozy/internal/observe"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 )
+
+type usageLedgerLender interface {
+	BorrowEventWindowReader(
+		context.Context, store.SessionDBOwner,
+	) (reader store.EventWindowReader, release func() error, ok bool)
+}
+
+var _ usageLedgerLender = (*session.Manager)(nil)
 
 func (d *Daemon) applyObserverFactoryDefault() {
 	if d.newObserver != nil {
@@ -36,6 +46,9 @@ func (d *Daemon) applyObserverFactoryDefault() {
 				agentProbeTargetSource(configState, deps.AgentCatalog, deps.Logger),
 				activeConfig.Observability.AgentProbeTimeoutOrDefault(),
 			),
+		}
+		if lender, ok := deps.Sessions.(usageLedgerLender); ok {
+			opts = append(opts, observe.WithUsageLedgerLender(lender.BorrowEventWindowReader))
 		}
 		return observe.New(ctx, opts...)
 	}

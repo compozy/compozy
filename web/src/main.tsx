@@ -14,7 +14,7 @@ import { routeTree } from "./routeTree.gen";
 import { getContext } from "./integrations/tanstack-query/root-context";
 import { Provider as TanStackQueryProvider } from "./integrations/tanstack-query/root-provider";
 
-import "./styles.css";
+import "./app.css";
 
 const TanStackQueryProviderContext = getContext();
 // No `defaultViewTransition`: the router cannot tell an in-window drill from a

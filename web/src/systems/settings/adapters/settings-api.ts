@@ -28,6 +28,10 @@ export {
   updateSettingsProviderUsage,
 } from "./settings-provider-usage-api";
 export {
+  getSettingsProviderAdapters,
+  updateSettingsProviderAdapters,
+} from "./settings-provider-adapters-api";
+export {
   deleteSettingsHook,
   deleteSettingsMCPServer,
   deleteSettingsProvider,

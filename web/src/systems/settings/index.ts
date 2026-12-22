@@ -205,6 +205,7 @@ export {
   ProviderInspectView,
   ProviderLogo,
   ProviderModelCatalogStatus,
+  ProviderAdaptersGroup,
   ProviderUsageCollectionSection,
   ProviderUsageKeychainSection,
   ProviderUsageProvidersSection,

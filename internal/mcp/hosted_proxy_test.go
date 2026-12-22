@@ -2566,6 +2566,35 @@ func TestHostedProxyBudgetedToolList(t *testing.T) {
 		}
 	})
 
+	// Invariant: the proxy returns memory once after a burst of projection work and stays silent while idle.
+	// Owner: hosted proxy catalog; canonical suite: TestHostedProxyBudgetedToolList.
+	t.Run("Should trim memory once after each burst of projection work", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var trims atomic.Int32
+			server, proxy := newHostedProxyTestServer(), &hostedProxyClientStub{}
+			catalog := newHostedProxyCatalog(HostedProxyOptions{TrimMemory: func() { trims.Add(1) }})
+			settle := func(elapsed time.Duration, want int32) {
+				t.Helper()
+				time.Sleep(elapsed)
+				synctest.Wait()
+				if got := trims.Load(); got != want {
+					t.Fatalf("trims = %d, want %d", got, want)
+				}
+			}
+			update := HostedProjectionResponse{Tools: []tools.ToolView{hostedToolView("compozy__hosted_echo")}}
+			settle(time.Hour, 0)
+			for range 3 {
+				catalog.apply(server, proxy, "bind-trim", update)
+				settle(hostedMemoryTrimDelay/2, 0)
+			}
+			settle(time.Hour, 1)
+			catalog.apply(server, proxy, "bind-trim", update)
+			catalog.memory.stop()
+			settle(time.Hour, 1)
+		})
+	})
+
 	t.Run("Should retain the full list without a callable search tool", func(t *testing.T) {
 		t.Parallel()
 		server := newHostedProxyTestServer()
