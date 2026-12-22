@@ -242,6 +242,11 @@ func (t *liveTab) resizeMediaLocked(ctx context.Context, epoch uint64, box Viewp
 func (t *liveTab) applyResize(ctx context.Context, epoch uint64, box Viewport) error {
 	state := &t.media.viewport
 	info := t.snapshot()
+	// A web toolbar can select Fill, but only the guest measures the desktop page.
+	// Keep the last page dimensions until the guest reports its layout after a mode change.
+	if info.Runtime == RuntimeDesktop && box.Mode == viewportFill && validSize(state.current) {
+		box.Width, box.Height = state.current.Width, state.current.Height
+	}
 	v := box
 	scale := 1.0
 	if info.Runtime != RuntimeDesktop {
