@@ -351,6 +351,36 @@ it("delivers the first free press once after the daemon confirms a human writer"
   expect(event.preventDefault).not.toHaveBeenCalled();
 });
 
+it.each([
+  { platform: "linux", character: true },
+  { platform: "win32", character: true },
+  { platform: "darwin", character: false },
+])(
+  "replays a first Control and Alt key as a character on $platform: $character",
+  async ({ platform, character }) => {
+    const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...original, value: platform });
+    onTestFinished(() => {
+      Object.defineProperty(process, "platform", original);
+    });
+    const { driver, contents } = makeGuest(vi.fn());
+    const event = { preventDefault: vi.fn() };
+    const press = (key: string, held: object) =>
+      contents.emit("before-input-event", event, { type: "keyDown", key, ...held });
+    press("@", { control: true, alt: true });
+    press("b", { control: true });
+    press("b", { meta: true });
+    await driver.drain(2, { human: true });
+    const modifiers = ["control", "alt"];
+    expect(contents.sendInputEvent.mock.calls.flat()).toEqual([
+      { type: "keyDown", keyCode: "@", modifiers },
+      ...(character ? [{ type: "char", keyCode: "@", modifiers }] : []),
+      { type: "keyDown", keyCode: "b", modifiers: ["control"] },
+      { type: "keyDown", keyCode: "b", modifiers: ["meta"] },
+    ]);
+  }
+);
+
 it("blocks input after the agent fence acknowledgement without waiting for a turn message", async () => {
   const { driver, contents, emit } = makeGuest(vi.fn());
   const event = { preventDefault: vi.fn() };
@@ -599,6 +629,20 @@ it("reports the first input and the first text of a document at once, then once 
     typed,
     { epoch: 2, document: "second", typed: false },
     { epoch: 2, document: "second", typed: true },
+  ]);
+
+  // A shortcut is not text. An AltGr character is.
+  navigate("third");
+  contents.emit("before-input-event", event, { type: "keyDown", key: "b", control: true });
+  contents.emit("before-input-event", event, {
+    type: "keyDown",
+    key: "@",
+    control: true,
+    alt: true,
+  });
+  expect(reports()).toEqual([
+    { epoch: 2, document: "third", typed: false },
+    { epoch: 2, document: "third", typed: true },
   ]);
 
   // The last input goes before the page detaches.
