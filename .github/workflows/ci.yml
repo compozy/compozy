@@ -9,7 +9,7 @@ on:
         default: ""
       grep:
         description: Scenario titles to run
-        default: "gives a page and a frame|saves the operator's download|opens a link and copies|shares an app page"
+        default: "gives a page and a frame|saves the operator's download|opens a link and copies|probe the keys"
       repeat:
         description: Times to run each scenario
         default: "2"

@@ -1,10 +1,13 @@
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { chromium, type Locator, type Page } from "@playwright/test";
 
 import {
+  typeAtFocus,
   desktopRuntime,
   focusProduct,
   openAgentConversation,
@@ -12,6 +15,7 @@ import {
   waitForDesktopPages,
 } from "../browser-agents";
 import {
+  choosePageMenuItem,
   clickPage,
   desktopPageOnScreen,
   openDesktopPage,
@@ -415,7 +419,7 @@ test("saves the operator's download from an app page, holds the agent's, and cop
   // The menu copies on each system. A synthetic key does not reach the Edit menu of macOS.
   await clickPage(desktop, page, "p", { clickCount: 3 });
   await clickPage(desktop, page, "p", { button: "right" });
-  await product.getByRole("menuitem", { name: /^Copy/ }).click();
+  await choosePageMenuItem(product.getByRole("menuitem", { name: /^Copy/ }));
   await expect.poll(() => clipboardText(desktop)).toBe("Total 42 EUR");
 
   // The daemon must know this text, or the page can sleep and lose it.
@@ -426,7 +430,7 @@ test("saves the operator's download from an app page, holds the agent's, and cop
     Reflect.set(globalThis, "pasteReported", reported);
   }, page);
   await clickPage(desktop, page, "textarea", { button: "right" });
-  await product.getByRole("menuitem", { name: /^Paste/ }).click();
+  await choosePageMenuItem(product.getByRole("menuitem", { name: /^Paste/ }));
   expect(await desktop.app.evaluate(() => Reflect.get(globalThis, "pasteReported"))).toBe(true);
   await expect
     .poll(() =>
@@ -464,7 +468,9 @@ test("opens a link and copies its address from the menu of an app page", async (
   const { browser, product, pages } = await openWorkspacePages(desktop, "/home");
   const [home = ""] = pages;
   const page = await showDesktopPage(product, browser, home, "/home");
-  const menuItems = product.getByRole("menuitem");
+  // The system bar of the shell has menu items too.
+  const menu = product.locator('[data-slot="context-menu-content"]');
+  const menuItems = menu.getByRole("menuitem");
   // On macOS, a right-click also selects the text of the link.
   const selection = process.platform === "darwin" ? ["Copy", "Search DuckDuckGo"] : [];
   const linkMenu = ["Open in new tab", "Copy link address", ...selection, "Inspect"];
@@ -497,15 +503,15 @@ test("opens a link and copies its address from the menu of an app page", async (
       await expect(menuItems).toHaveCount(0, { timeout: 3_000 });
       const point = await clickPage(desktop, page, "a", { button: "right" });
       await expect(menuItems).toHaveText(linkMenu, { timeout: 3_000 });
-      const distance = await guest.evaluate(
+      const expected = await guest.evaluate(
         (node, at) => {
           const area = node.getBoundingClientRect();
-          const menu = document.querySelector('[role="menu"]')?.getBoundingClientRect();
-          if (!menu) return Infinity;
-          return Math.max(Math.abs(menu.x - area.x - at.x), Math.abs(menu.y - area.y - at.y));
+          return { x: area.x + at.x, y: area.y + at.y };
         },
         { x: point.x / zoom, y: point.y / zoom }
       );
+      const box = await menu.evaluate(node => node.getBoundingClientRect().toJSON());
+      const distance = Math.max(Math.abs(box.x - expected.x), Math.abs(box.y - expected.y));
       expect(distance).toBeLessThanOrEqual(12);
     };
     await expect(() =>
@@ -523,7 +529,7 @@ test("opens a link and copies its address from the menu of an app page", async (
     await product.keyboard.press("Escape");
     await expect(menuItems).toHaveCount(0);
   }
-  await menuItems.filter({ hasText: "Open in new tab" }).click();
+  await choosePageMenuItem(menuItems.filter({ hasText: "Open in new tab" }));
   await expect(stripTabs(browser)).toHaveCount(2);
   await expect(browserStripTab(browser, home).getByRole("tab")).toHaveAttribute(
     "aria-selected",
@@ -531,7 +537,7 @@ test("opens a link and copies its address from the menu of an app page", async (
   );
 
   await clickPage(desktop, page, "a", { button: "right" });
-  await menuItems.filter({ hasText: "Copy link address" }).click();
+  await choosePageMenuItem(menuItems.filter({ hasText: "Copy link address" }));
   await expect.poll(() => clipboardText(desktop)).toBe(site.url("/report"));
 
   await stripTabs(browser).nth(1).getByRole("tab").click();
@@ -615,5 +621,112 @@ test("shares an app page with a web client and keeps the size of the app", async
     throw error;
   } finally {
     await web.close();
+  }
+});
+
+const run = promisify(execFile);
+
+test("probe the keys of an app page", async ({ launchDesktop }, testInfo) => {
+  test.setTimeout(600_000);
+  site.serve("/orders", browserRowPage(blue, `<p>Orders</p>`));
+  const address = new URL(site.url("/orders"));
+  address.hostname = "localhost";
+  site.serve(
+    "/orders-frame",
+    `<iframe src="${address}" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`
+  );
+  const desktop = await launchDesktop({ environment: foreground });
+  const { browser, product, pages } = await openWorkspacePages(desktop, "/orders", "/orders-frame");
+  const palette = product.getByTestId("os-command-palette");
+  const window = await desktop.app.browserWindow(product);
+  const lines: string[] = [];
+  const add = (text: string) => lines.push(`${Date.now()} ${text}`);
+  const pause = (time: number) => new Promise(done => setTimeout(done, time));
+  const state = async () => ({
+    windowFocused: await window.evaluate((target: Electron.BrowserWindow) => target.isFocused()),
+    guest: await desktop.app.evaluate(({ webContents }) =>
+      webContents.getFocusedWebContents()?.getType()
+    ),
+    active: await product.evaluate(
+      () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.localName
+    ),
+    palette: await palette.count(),
+  });
+  const mac = process.platform === "darwin";
+  let watching = mac;
+  const watch = (async () => {
+    let shown = "";
+    while (watching) {
+      const front = await run("lsappinfo", ["front"]).catch(error => ({ stdout: String(error) }));
+      const name = await run("lsappinfo", ["info", "-only", "name", front.stdout.trim()]).catch(
+        error => ({ stdout: String(error) })
+      );
+      if (name.stdout !== shown)
+        add(`FRONT ${front.stdout.trim()} ${(shown = name.stdout).trim()}`);
+      await pause(50);
+    }
+  })();
+  const contents = (id: string) =>
+    product
+      .locator(`[data-browser-guest="${id}"] webview`)
+      .evaluate(node => (node as Electron.WebviewTag).getWebContentsId());
+  const presses: Record<string, (letter: "K" | "T", id: string) => Promise<unknown>> = {
+    command: letter => pressCommand(product, letter),
+    ...(mac
+      ? {
+          system: (letter: string) =>
+            run("osascript", [
+              "-e",
+              `tell application "System Events" to keystroke "${letter.toLowerCase()}" using command down`,
+            ]),
+        }
+      : {}),
+    native: async (letter, id) =>
+      desktop.app.evaluate(
+        ({ webContents }, { id, letter, modifiers }) => {
+          const page = webContents.fromId(id);
+          page?.sendInputEvent({ type: "keyDown", keyCode: letter, modifiers });
+          page?.sendInputEvent({ type: "keyUp", keyCode: letter, modifiers });
+        },
+        { id: await contents(id), letter, modifiers: [primaryModifier] }
+      ),
+  };
+  try {
+    for (const round of [1, 2])
+      for (const [press, send] of Object.entries(presses))
+        for (const letter of ["T", "K"] as const)
+          for (const [index, pathname] of ["/orders", "/orders-frame"].entries())
+            for (const wait of [0, 1_000]) {
+              const id = pages[index] ?? "";
+              const name = `${round} ${press} ${letter} ${pathname} wait ${wait}`;
+              try {
+                await focusProduct(desktop, product);
+                if (await palette.count()) await product.keyboard.press("Escape");
+                await expect(palette).toHaveCount(0, { timeout: 5_000 });
+                await showDesktopPage(product, browser, id, pathname);
+                await product.locator(`[data-browser-guest="${id}"] webview`).click();
+                await pause(wait);
+                add(`START ${name}`);
+                await send(letter, id);
+                await pause(1_200);
+                const after = await state();
+                let typed = "";
+                if (letter === "T" && after.windowFocused) {
+                  await typeAtFocus(desktop, "abc");
+                  await pause(200);
+                  typed = await addressOf(browser)
+                    .inputValue({ timeout: 1_000 })
+                    .catch(() => "no field");
+                }
+                add(`RESULT ${name} ${JSON.stringify({ ...after, typed })}`);
+              } catch (error) {
+                add(`FAILED ${name} ${String(error).slice(0, 600)}`);
+              }
+            }
+  } finally {
+    watching = false;
+    await watch;
+    await writeFile(testInfo.outputPath("probe.log"), lines.join("\n"));
+    await saveInputLog(desktop, product, testInfo);
   }
 });

@@ -169,3 +169,17 @@ export async function clickPage(
     { contentsId, selector, button, modifiers, clickCount }
   );
 }
+
+/**
+ * Clicks an item of the page menu. The menu covers the page, and Chromium sends the mouse to the
+ * page until the frame with the menu is on the screen. The item shows when the shell has the mouse.
+ */
+export async function choosePageMenuItem(item: Locator): Promise<void> {
+  await expect(async () => {
+    // Two points, because the item reacts to a move and not to the position.
+    await item.hover({ position: { x: 8, y: 8 } });
+    await item.hover();
+    await expect(item).toHaveAttribute("data-highlighted", { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+  await item.click();
+}
