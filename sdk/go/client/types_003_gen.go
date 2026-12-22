@@ -188,6 +188,12 @@ type AgentProbeHealthPayload struct {
 	DurationMS int64     `json:"duration_ms"`
 }
 
+// AgentRef is a daemon API value.
+type AgentRef struct {
+	SessionID string `json:"session_id"`
+	Label     string `json:"label"`
+}
+
 // AgentResponse is a daemon API value.
 type AgentResponse struct {
 	Warnings []string     `json:"warnings,omitempty"`
@@ -428,23 +434,4 @@ type AgentSoulRollbackByPathRequest struct {
 	RevisionID     string `json:"revision_id"`
 	ExpectedDigest string `json:"expected_digest"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
-}
-
-// AgentSoulSectionPayload is a daemon API value.
-type AgentSoulSectionPayload struct {
-	Enabled          bool                     `json:"enabled"`
-	Present          bool                     `json:"present"`
-	Active           bool                     `json:"active"`
-	Valid            bool                     `json:"valid"`
-	ValidationStatus AuthoredValidationStatus `json:"validation_status,omitempty"`
-	SnapshotID       string                   `json:"snapshot_id,omitempty"`
-	Digest           string                   `json:"digest,omitempty"`
-	ConfigDigest     string                   `json:"config_digest,omitempty"`
-	SourcePath       string                   `json:"source_path,omitempty"`
-	Role             string                   `json:"role,omitempty"`
-	Tone             []string                 `json:"tone"`
-	Principles       []string                 `json:"principles"`
-	Truncated        bool                     `json:"truncated,omitempty"`
-	MaxBytes         int64                    `json:"max_bytes,omitempty"`
-	MaxBodyBytes     int64                    `json:"max_body_bytes,omitempty"`
 }

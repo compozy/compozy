@@ -8,6 +8,8 @@ import (
 type ErrorCode string
 
 const (
+	ErrorCodeTabNotReopenable           ErrorCode = "browser_tab_not_reopenable"
+	ErrorCodeNotImplemented             ErrorCode = "not_implemented"
 	ErrorCodeDisabled                   ErrorCode = "browser_disabled"
 	ErrorCodeOperatorOnly               ErrorCode = "browser_operator_only"
 	ErrorCodeTabNotFound                ErrorCode = "browser_tab_not_found"
@@ -66,7 +68,9 @@ func HTTPStatus(code ErrorCode) int {
 		return 403
 	case ErrorCodeTabNotFound:
 		return 404
-	case ErrorCodeTabLimitReached,
+	case ErrorCodeNotImplemented:
+		return http.StatusNotImplemented
+	case ErrorCodeTabNotReopenable, ErrorCodeTabLimitReached,
 		ErrorCodeTabShownElsewhere,
 		ErrorCodeProcessLimitReached,
 		ErrorCodeStaleRef,
@@ -103,6 +107,14 @@ func HTTPStatus(code ErrorCode) int {
 }
 
 type Error struct {
+	Limit               int      `json:"limit,omitempty"`
+	Scope               string   `json:"scope,omitempty"`
+	Awake               *int     `json:"awake,omitempty"`
+	OwnTabIDs           []string `json:"own_tab_ids,omitempty"`
+	ReleaseAfterSeconds int      `json:"release_after_seconds,omitempty"`
+	HeldBy              string   `json:"held_by,omitempty"`
+	Cause               string   `json:"cause,omitempty"`
+
 	ActiveRuntime          RuntimeKind         `json:"active_runtime,omitempty"`
 	ClearResult            *ProfileClearResult `json:"clear_result,omitempty"`
 	Reason                 CloseReason         `json:"reason,omitempty"`

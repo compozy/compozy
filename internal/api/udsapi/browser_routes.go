@@ -14,6 +14,13 @@ func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 	api.GET("/workspaces/:workspace_id/browsers", handlers.BrowserOperation("list"))
 	api.GET("/workspaces/:workspace_id/browsers/:tab_id", handlers.BrowserOperation("get"))
 	api.DELETE("/workspaces/:workspace_id/browsers/:tab_id", handlers.BrowserOperation("close"))
+	api.PATCH("/workspaces/:workspace_id/browsers/:tab_id", handlers.BrowserOperation("update"))
+	api.POST("/workspaces/:workspace_id/browser-close", handlers.BrowserOperation("bulk-close"))
+	api.POST("/workspaces/:workspace_id/browsers/:tab_id/reopen", handlers.BrowserOperation("reopen"))
+	api.POST("/workspaces/:workspace_id/browser-reopen", handlers.BrowserOperation("reopen-latest"))
+	api.GET("/workspaces/:workspace_id/browser-login-requests", handlers.BrowserOperation("login-list"))
+	api.GET("/browsers/catalog-stream", handlers.BrowserOperation("catalog-stream"))
+
 	api.POST("/workspaces/:workspace_id/browsers/:tab_id/navigate", handlers.BrowserOperation("navigate"))
 	api.POST("/workspaces/:workspace_id/browsers/:tab_id/control", handlers.BrowserOperation("control"))
 	api.POST("/workspaces/:workspace_id/browsers/:tab_id/attach-ticket", handlers.BrowserOperation("attach-ticket"))

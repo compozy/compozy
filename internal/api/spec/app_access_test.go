@@ -16,7 +16,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"browserOpen",
 			"browserList",
 			"browserGet",
-			"browserClose",
+			"browserClose", "browserUpdate", "browserBulkClose", "browserReopen", "browserReopenLatest",
 			"browserNavigate",
 			"browserAttachTicket",
 			"browserStream",
@@ -244,7 +244,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
-			"browserListAll", "browserServersAll", "browserJournalListAll", "browserJournalFacetsAll",
+			"browserCatalogStream", "browserLoginList", "browserListAll", "browserServersAll", "browserJournalListAll", "browserJournalFacetsAll",
 			"browserProfileCreateForProfile", "browserProfileClearForProfile", "browserProfileClearPreviewForProfile",
 			"browserProfileDeleteForProfile", "browserProfileImportForProfile", "browserCookieBatchForProfile",
 			"browserVaultPoliciesForProfile", "browserVaultPutForProfile", "browserVaultDeleteForProfile",

@@ -62,6 +62,7 @@ func TestNativeBrowser(t *testing.T) {
 			toolspkg.ToolIDBrowserList:           toolspkg.RiskRead,
 			toolspkg.ToolIDBrowserGet:            toolspkg.RiskRead,
 			toolspkg.ToolIDBrowserClose:          toolspkg.RiskMutating,
+			toolspkg.ToolIDBrowserReopen:         toolspkg.RiskMutating,
 			toolspkg.ToolIDBrowserNavigate:       toolspkg.RiskOpenWorld,
 			toolspkg.ToolIDBrowserControl:        toolspkg.RiskMutating,
 			toolspkg.ToolIDBrowserSnapshot:       toolspkg.RiskRead,

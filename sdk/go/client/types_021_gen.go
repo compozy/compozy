@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// ProviderErrorDiagnostic is a daemon API value.
+type ProviderErrorDiagnostic struct {
+	Code            string                `json:"code"`
+	Provider        string                `json:"provider"`
+	NextAction      ProviderFailureAction `json:"next_action"`
+	Guidance        string                `json:"guidance"`
+	OccurrenceCount uint64                `json:"occurrence_count"`
+	FirstSeenAt     time.Time             `json:"first_seen_at"`
+	LastSeenAt      time.Time             `json:"last_seen_at"`
+}
+
+// ProviderFailureAction is a daemon API value.
+type ProviderFailureAction string
+
+// ProviderListResponse is a daemon API value.
+type ProviderListResponse struct {
+	Providers []ProviderSummaryPayload `json:"providers"`
+}
+
 // ProviderLoginDescriptorPayload is a daemon API value.
 type ProviderLoginDescriptorPayload struct {
 	Configured        bool                      `json:"configured"`
@@ -424,27 +443,4 @@ type Ref struct {
 	Kind   string          `json:"kind,omitempty"`
 	Script string          `json:"script,omitempty"`
 	With   json.RawMessage `json:"with,omitempty"`
-}
-
-// RejectPolicy is a daemon API value.
-type RejectPolicy struct {
-	Route NodeID `json:"route"`
-}
-
-// RelayTicketRequest is a daemon API value.
-type RelayTicketRequest struct {
-	DesktopClientID string `json:"desktop_client_id"`
-	ProductWCID     int64  `json:"product_wc_id"`
-}
-
-// RelayTicketResult is a daemon API value.
-type RelayTicketResult struct {
-	Ticket           string   `json:"ticket"`
-	ProtectedOrigins []string `json:"protected_origins"`
-}
-
-// ReleaseCheckoutDifference is a daemon API value.
-type ReleaseCheckoutDifference struct {
-	Path   string `json:"path"`
-	Change string `json:"change"`
 }

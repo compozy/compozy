@@ -17,6 +17,13 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 	r.GET("/workspaces/:workspace_id/browsers", handlers.BrowserOperation("list"))
 	r.GET("/workspaces/:workspace_id/browsers/:tab_id", handlers.BrowserOperation("get"))
 	w.DELETE("/workspaces/:workspace_id/browsers/:tab_id", handlers.BrowserOperation("close"))
+	w.PATCH("/workspaces/:workspace_id/browsers/:tab_id", handlers.BrowserOperation("update"))
+	w.POST("/workspaces/:workspace_id/browser-close", handlers.BrowserOperation("bulk-close"))
+	w.POST("/workspaces/:workspace_id/browsers/:tab_id/reopen", handlers.BrowserOperation("reopen"))
+	w.POST("/workspaces/:workspace_id/browser-reopen", handlers.BrowserOperation("reopen-latest"))
+	r.GET("/workspaces/:workspace_id/browser-login-requests", handlers.BrowserOperation("login-list"))
+	r.GET("/browsers/catalog-stream", handlers.BrowserOperation("catalog-stream"))
+
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/navigate", handlers.BrowserOperation("navigate"))
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/control", handlers.BrowserOperation("control"))
 	r.POST("/workspaces/:workspace_id/browsers/:tab_id/attach-ticket", handlers.BrowserOperation("attach-ticket"))

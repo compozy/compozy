@@ -44,7 +44,7 @@ func TestBrowserStorage(t *testing.T) {
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
 		status, err := store.Status(ctx, db.DB(), MigrationStream())
-		if err != nil || status.Version != 9 || status.AppliedCount != 9 {
+		if err != nil || status.Version != 10 || status.AppliedCount != 10 {
 			t.Fatalf("workspace status = %+v, error = %v", status, err)
 		}
 		q := sqlcgen.New(db.DB())
@@ -102,9 +102,20 @@ func TestBrowserStorage(t *testing.T) {
 			if _, err := stepper.UpTo(ctx, 8); err != nil {
 				return err
 			}
-			_, err = db.ExecContext(ctx, `INSERT INTO browser_tabs
+			if _, err = db.ExecContext(ctx, `INSERT INTO browser_tabs
 				(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at,last_url_failed)
-				VALUES ('retry','owner','default','human','operator','{}',1,1,1)`)
+				VALUES ('retry','owner','default','human','operator','{}',1,1,1)`); err != nil {
+				return err
+			}
+			if _, err := stepper.UpTo(ctx, 9); err != nil {
+				return err
+			}
+			_, err = db.ExecContext(ctx, `INSERT INTO browser_tabs
+   (id,profile_id,browser_profile,creator_kind,creator_id,owner_session_id,viewport_json,created_at,updated_at,requested_runtime,closed_at,background)
+   VALUES ('closed','owner','default','agent','agent','child','{}',1,4,'desktop',4,1);
+   INSERT INTO browser_login_requests (id,tab_id,profile_id,requester_actor_kind,requester_actor_id,
+   reason,status,delivery_mode,created_at,deadline_at)
+   VALUES ('login','closed','owner','agent','agent','approval','tab_closed','wake',1,3)`)
 			return err
 		})
 		if err != nil {
@@ -115,10 +126,20 @@ func TestBrowserStorage(t *testing.T) {
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
 		status, err := store.Status(ctx, db.DB(), MigrationStream())
-		if err != nil || status.Version != 9 || status.AppliedCount != 9 {
+		if err != nil || status.Version != 10 || status.AppliedCount != 10 {
 			t.Fatalf("workspace status = %+v, error = %v", status, err)
 		}
 		q := sqlcgen.New(db.DB())
+		closed, err := db.GetBrowserTab(ctx, "owner", "closed")
+		if err != nil || !closed.Closed || closed.ClosedAt.Int64 != 4 || closed.CloseReason != "" ||
+			closed.HomeSessionID.Valid || closed.OwnerSessionID != "child" || closed.Revision != 1 || closed.Life != 1 ||
+			closed.RequestedRuntime != "desktop" || !closed.Background {
+			t.Fatalf("upgraded tab = %+v, error = %v", closed, err)
+		}
+		login, err := db.GetBrowserLoginRequest(ctx, "owner", "login")
+		if err != nil || login.CloseReason != "" || login.Status != "tab_closed" || login.Reason != "approval" {
+			t.Fatalf("upgraded login = %+v, error = %v", login, err)
+		}
 		retry, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: "owner", ID: "retry"})
 		if err != nil || retry.RequestedRuntime.Valid || !browserTab(retry).LastURLFailed {
 			t.Fatalf("version eight tab after upgrade = %+v, error = %v", retry, err)
@@ -182,6 +203,7 @@ func TestBrowserStorage(t *testing.T) {
 		for _, tc := range []struct{ table, values string }{
 			{"browser_profiles", `(profile_id,id,name,kind,partition_hash,created_at,updated_at)
 				VALUES ('a','default','Default','persistent','hash',1,1)`},
+			{"browser_tab_groups", `(profile_id,home_session_id,creator_key,color,seq) VALUES ('a','','operator',0,0)`},
 			{"browser_tabs", `(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at)
 				VALUES ('tab','a','default','human','operator','{}',1,1)`},
 			{"browser_artifacts", `(id,profile_id,kind,filename,mime_type,digest,path,bytes,created_at,expires_at)

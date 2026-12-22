@@ -710,6 +710,23 @@
         "result": {
             "name": "BrowserCloseResult",
             "value": "apicontract.BrowserCloseResult{}"
+        },
+        "alternate_result": {
+            "name": "BrowserBulkCloseResult",
+            "value": "apicontract.BrowserBulkCloseResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserReopen",
+        "wire": "browser/reopen",
+        "family": "core",
+        "params": {
+            "name": "BrowserReopenParams",
+            "value": "BrowserReopenParams{}"
+        },
+        "result": {
+            "name": "BrowserTabSnapshot",
+            "value": "apicontract.BrowserTabSnapshot{}"
         }
     },
     {

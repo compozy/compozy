@@ -4,6 +4,52 @@ package contracts
 
 import "time"
 
+type SessionRuntimeSelectionPayload struct {
+	Provider        string                    `json:"provider"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
+type SessionRuntimeSetParams struct {
+	WorkspaceID      string                         `json:"workspace_id"`
+	SessionID        string                         `json:"session_id"`
+	Runtime          SessionRuntimeSelectionPayload `json:"runtime"`
+	ExpectedRevision *int64                         `json:"expected_revision"`
+}
+
+type SessionRuntimeStatus string
+
+type SessionRuntimeTransition string
+
+type SessionSoulRefreshParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
+type SessionSoulRefreshRequest struct {
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
+type SessionStatus struct {
+	SessionID   string                `json:"session_id"`
+	Name        string                `json:"name,omitempty"`
+	Agent       string                `json:"agent"`
+	Runtime     SessionRuntimePayload `json:"runtime"`
+	WorkspaceID string                `json:"workspace_id,omitempty"`
+	Workspace   string                `json:"workspace,omitempty"`
+	State       State                 `json:"state"`
+	ArchivedAt  *time.Time            `json:"archived_at"`
+	StopReason  StopReason            `json:"stop_reason,omitempty"`
+	StopDetail  string                `json:"stop_detail,omitempty"`
+	CreatedAt   time.Time             `json:"created_at"`
+	UpdatedAt   time.Time             `json:"updated_at"`
+}
+
 type SessionStatusGetParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	SessionID   string `json:"session_id"`
@@ -156,50 +202,4 @@ type SessionsUsageSummaryParams struct {
 type SessionsUsageSummaryResult struct {
 	Sessions []SessionUsageRow `json:"sessions"`
 	Complete bool              `json:"complete"`
-}
-
-type SessionsVerdictParams struct {
-	Workspace    string                         `json:"workspace,omitempty"`
-	Agent        string                         `json:"agent"`
-	Prompt       string                         `json:"prompt"`
-	Contract     string                         `json:"contract,omitempty"`
-	Runtime      *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	TimeoutMS    int64                          `json:"timeout_ms,omitempty"`
-	MaxTokens    int64                          `json:"max_tokens,omitempty"`
-	InvocationID string                         `json:"invocation_id,omitempty"`
-}
-
-type SessionsVerdictResult struct {
-	SessionID      string `json:"session_id"`
-	Text           string `json:"text"`
-	Tokens         *int64 `json:"tokens,omitempty"`
-	TokensReported bool   `json:"tokens_reported"`
-	Status         string `json:"status"`
-	StopReason     string `json:"stop_reason"`
-	StopError      string `json:"stop_error,omitempty"`
-	ArchiveError   string `json:"archive_error,omitempty"`
-	DurationMS     int64  `json:"duration_ms"`
-}
-
-type ShutdownRequest struct {
-	Reason     string `json:"reason"`
-	DeadlineMS int64  `json:"deadline_ms"`
-}
-
-type ShutdownResponse struct {
-	Acknowledged bool `json:"acknowledged"`
-}
-
-type SkillActivationPayload struct {
-	Active  bool                           `json:"active"`
-	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
-}
-
-type SkillActivationReasonCode string
-
-type SkillActivationReasonPayload struct {
-	Gate    string                    `json:"gate"`
-	Code    SkillActivationReasonCode `json:"code"`
-	Missing []string                  `json:"missing,omitempty"`
-	Message string                    `json:"message"`
 }
