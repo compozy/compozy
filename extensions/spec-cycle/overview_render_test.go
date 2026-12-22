@@ -3,6 +3,7 @@ package speccycle
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -309,6 +310,63 @@ func TestOverviewGeneration(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.message) || strings.Contains(err.Error(), "one YAML document") {
 				t.Fatalf("error = %v", err)
 			}
+		}
+	})
+	t.Run("Should resolve Unicode anchors and suggest valid duplicate anchors", func(t *testing.T) {
+		t.Parallel()
+		docs := map[string][]byte{"_spec.md": []byte("## Regras de negócio\n## Regras de negócio\n## API_v2 - 日本語!\n")}
+		for _, anchor := range []string{"regras-de-negócio", "regras-de-negócio-1", "api_v2---日本語"} {
+			if problem := overviewSourceProblem("_spec.md#"+anchor, docs); problem != "" {
+				t.Fatal(problem)
+			}
+		}
+		if problem := overviewSourceProblem(
+			"_spec.md#wrong",
+			docs,
+		); !strings.Contains(
+			problem,
+			"#regras-de-negócio-1",
+		) {
+			t.Fatalf("problem = %s", problem)
+		}
+		var headings string
+		for i := 0; i < 25; i++ {
+			headings += fmt.Sprintf("## Heading %d\n", i)
+		}
+		docs["many.md"] = []byte(headings)
+		if problem := overviewSourceProblem(
+			"many.md#heading-24x",
+			docs,
+		); !strings.Contains(problem, "Nearest valid anchors") ||
+			!strings.Contains(problem, "#heading-24") {
+			t.Fatalf("problem = %s", problem)
+		}
+	})
+	t.Run("Should require bounded limit values and at most eight tabs", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ kind, body, message string }{
+			{"limits", "- {label: Missing, text: Unknown}", "Set value for each limit"},
+			{"limits", "- {value: 11, min: 1, max: 10}", "Keep value between min and max"},
+			{"limits", "- {value: 0, min: 1, max: 10}", "Keep value between min and max"},
+			{"tabs", strings.Repeat("- {label: Tab, code: sample}\n", 9), "Use at most 8 tabs"},
+		} {
+			problems := &OverviewValidationError{}
+			validateOverviewComponent(tc.kind, tc.body, 20, problems)
+			if len(problems.Problems) != 1 || !strings.Contains(problems.Error(), tc.message) ||
+				problems.Problems[0].Line < 20 {
+				t.Fatalf("problems = %v", problems)
+			}
+		}
+		problems := &OverviewValidationError{}
+		validateOverviewComponent(
+			"limits",
+			"- {value: 0, min: 0, max: 10}\n- {value: 10, min: 0, max: 10}",
+			1,
+			problems,
+		)
+		validateOverviewComponent("tabs", strings.Repeat("- {label: Tab}\n", 8), 1, problems)
+		if len(problems.Problems) > 0 {
+			t.Fatal(problems)
 		}
 	})
 	t.Run("Should retain the baseline until the summary changes or review accepts it", func(t *testing.T) {

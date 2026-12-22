@@ -129,8 +129,8 @@ func parseOverview(
 				problems.add(line, "Add a source to this section")
 			}
 			for _, href := range strings.Fields(source) {
-				if !overviewSourceExists(href, docs) {
-					problems.add(line, "Source does not resolve: "+href)
+				if problem := overviewSourceProblem(href, docs); problem != "" {
+					problems.add(line, problem)
 				}
 				section.Sources = append(section.Sources, overview.Source{Label: href, Href: href})
 			}
@@ -159,6 +159,7 @@ func parseOverview(
 					block.Delivery = []overview.SliceLabel{}
 				}
 				validateOverviewValues(content.String(), line+1, problems)
+				validateOverviewComponent(kind, content.String(), line+1, problems)
 				*blocks = append(*blocks, block)
 			}
 			continue
@@ -196,27 +197,6 @@ func overviewAttribute(n ast.Node, name string) string {
 		return v
 	}
 	return ""
-}
-func overviewSourceExists(href string, docs map[string][]byte) bool {
-	file, anchor, _ := strings.Cut(href, "#")
-	data, ok := docs[file]
-	if !ok {
-		return false
-	}
-	if anchor == "" {
-		return true
-	}
-	root := overviewMarkdown().Parser().Parse(text.NewReader(data))
-	found := false
-	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if entering {
-			if _, ok := n.(*ast.Heading); ok && overviewAttribute(n, "id") == anchor {
-				found = true
-			}
-		}
-		return ast.WalkContinue, nil
-	})
-	return found
 }
 func decodeOverviewYAML(content string, target any, line int, location string, problems *OverviewValidationError) {
 	decoder := yaml.NewDecoder(strings.NewReader(content))
