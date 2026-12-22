@@ -96,8 +96,8 @@ func TestBrowserMediaEvents(t *testing.T) {
 			Features []string
 		}
 		if len(initial) != 1 || json.Unmarshal(initial[0].Data, &control) != nil || control.Type != opControl ||
-			!slices.Contains(control.Features, eventContextMenu) {
-			t.Fatal("The stream did not advertise page menus.")
+			!slices.Contains(control.Features, eventContextMenu) || !slices.Contains(control.Features, eventKeyReport) {
+			t.Fatal("The stream did not advertise page menus and shortcut reports.")
 		}
 		otherWindow := wire.NewFrameWindow(nil)
 		other := &Viewer{mode: AttachOperate, actor: s.viewer.actor, hub: s.tab.hub, window: otherWindow}
@@ -190,7 +190,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 		pasted = ""
 		stale(s, next)
 		navigateDuringLookup = func() {
-			c.invalidateMenu(CDPEvent{Method: cdpPageFrameNavigated}, pageEvent{FrameID: "child"})
+			c.invalidateFrameInput(CDPEvent{Method: cdpPageFrameNavigated}, pageEvent{FrameID: "child"})
 		}
 		requireOK(t, s.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"right","x":20,"y":30}`)))
 	})
