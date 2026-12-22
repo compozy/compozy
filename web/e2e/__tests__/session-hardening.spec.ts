@@ -1555,6 +1555,32 @@ async function openSessionWindow(
   return { session, sessionWin, ui: sessionWindowSelectors(sessionWin, page) };
 }
 
+async function createNamedSession(
+  runtime: BrowserRuntime,
+  workspaceID: string,
+  name: string
+): Promise<string> {
+  const payload = await runtime.requestJSON<{ session: { id: string } }>(
+    "/api/sessions?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({ agent_name: silentContextAgent, workspace: workspaceID, name }),
+    }
+  );
+  return payload.session.id;
+}
+
+/** The given sessions in the order that the list draws them; other rows are ignored. */
+async function drawnSessionOrder(
+  list: import("@playwright/test").Locator,
+  sessionIDs: readonly string[]
+): Promise<string[]> {
+  const drawn = await list
+    .locator('[data-slot="session-row-target"]')
+    .evaluateAll(rows => rows.map(row => row.getAttribute("data-session-id") ?? ""));
+  return drawn.filter(id => sessionIDs.includes(id));
+}
+
 test.describe("native compaction E2E-005 / E2E-006", () => {
   test.use({
     runtimeOptions: {
@@ -2553,6 +2579,158 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
     await expect(settingsWin.getByRole("button", { name: "Edit Urgent" })).toBeVisible();
     await expect(appPage).toHaveURL(/\/settings\/labels/);
     await browserArtifacts.captureScreenshot("e2e-empty-sessions-manage-labels", appPage);
+  });
+
+  test("a list drag reorders a session and moves it into a folder, and both survive a reload", async ({
+    appPage,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const first = await createNamedSession(runtime, workspace.id, "Drag first");
+    const second = await createNamedSession(runtime, workspace.id, "Drag second");
+    const { folder } = await runtime.requestJSON<{ folder: { id: string } }>(
+      `/api/workspaces/${workspace.id}/session-folders?profile=default`,
+      { method: "POST", body: JSON.stringify({ name: "Drag target" }) }
+    );
+    const opened = await openSessionWindow(runtime, appPage, silentContextAgent, workspace.id);
+    const ids = [first, second, opened.session.id];
+    const sidebar = opened.sessionWin.getByTestId("session-sidebar");
+    const root = sidebar.getByTestId("session-sidebar-root");
+    const row = (id: string) => sidebar.getByTestId(`session-sidebar-session-${id}`);
+    const served = async () => {
+      const page = await runtime.requestJSON<{
+        sessions: Array<{ id: string; folder_id?: string | null }>;
+      }>(`/api/workspaces/${workspace.id}/sessions?profile=default&sort=manual`);
+      return page.sessions
+        .filter(session => ids.includes(session.id))
+        .map(session => ({ id: session.id, folder: session.folder_id ?? null }));
+    };
+
+    // Rows reorder only under the Manual sort. The reload makes the first drag start from it.
+    await sidebar.getByTestId("session-sidebar-view-options-trigger").click();
+    await appPage.getByTestId("session-sidebar-sort-manual").click();
+    await appPage.keyboard.press("Escape");
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(() => drawnSessionOrder(root, ids)).toHaveLength(3);
+    const [top, middle, last] = (await drawnSessionOrder(root, ids)) as [string, string, string];
+
+    // The top edge of a row means "before it". Its middle third would nest the session instead.
+    const topRow = sidebar
+      .locator('[data-slot="session-list-row"]')
+      .filter({ has: appPage.getByTestId(`session-sidebar-session-${top}`) });
+    await row(last).dragTo(topRow, { targetPosition: { x: 80, y: 3 } });
+    const reordered = [last, top, middle];
+    await expect.poll(() => drawnSessionOrder(root, ids)).toEqual(reordered);
+    await expect.poll(served).toEqual(reordered.map(id => ({ id, folder: null })));
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(() => drawnSessionOrder(root, ids)).toEqual(reordered);
+
+    const folderZone = sidebar.getByTestId(`session-sidebar-folder-${folder.id}`);
+    await row(top).dragTo(sidebar.getByTestId(`session-sidebar-folder-${folder.id}-header`));
+    await expect.poll(() => drawnSessionOrder(folderZone, ids)).toEqual([top]);
+    await expect
+      .poll(async () => (await served()).find(session => session.id === top)?.folder)
+      .toBe(folder.id);
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(() => drawnSessionOrder(folderZone, ids)).toEqual([top]);
+    await expect.poll(() => drawnSessionOrder(root, ids)).toEqual([last, middle]);
+  });
+
+  test("an open row menu stays open and acts on its own session while the list refreshes", async ({
+    appPage,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const target = await createNamedSession(runtime, workspace.id, "Menu target");
+    const neighbor = await createNamedSession(runtime, workspace.id, "Menu neighbor");
+    const { sessionWin, ui } = await openSessionWindow(
+      runtime,
+      appPage,
+      silentContextAgent,
+      workspace.id
+    );
+    const sidebar = sessionWin.getByTestId("session-sidebar");
+    const row = (id: string) => sidebar.getByTestId(`session-sidebar-session-${id}`);
+    await expect(row(target)).toBeVisible();
+    await expect(row(neighbor)).toBeVisible();
+
+    await row(target).hover();
+    await ui.sessionRowActions(target).click();
+    const rename = ui.sessionRowMenuItem("rename", target);
+    await expect(rename).toBeVisible();
+
+    // The list refreshes under the open menu: one row changes and a new row moves the target down.
+    await runtime.requestJSON(`${sessionAPIPath(workspace.id, neighbor)}?profile=default`, {
+      method: "PATCH",
+      body: JSON.stringify({ name: "Menu neighbor renamed" }),
+    });
+    const added = await createNamedSession(runtime, workspace.id, "Menu newcomer");
+    await expect(row(neighbor)).toContainText("Menu neighbor renamed");
+    await expect
+      .poll(() => drawnSessionOrder(sidebar, [added, neighbor, target]))
+      .toEqual([added, neighbor, target]);
+
+    await expect(rename).toBeVisible();
+    await rename.click();
+    await expect(appPage.getByTestId("session-rename-name")).toHaveValue("Menu target");
+    await appPage.getByTestId("session-rename-name").fill("Menu target renamed");
+    await appPage.getByTestId("session-rename-confirm").click();
+    await expect(appPage.getByTestId("session-rename-dialog")).toHaveCount(0);
+    await expect(row(target)).toContainText("Menu target renamed");
+    const names = await Promise.all(
+      [target, neighbor, added].map(async id => {
+        const { session } = await runtime.requestJSON<{ session: { name?: string } }>(
+          `${sessionAPIPath(workspace.id, id)}?profile=default`
+        );
+        return session.name;
+      })
+    );
+    expect(names).toEqual(["Menu target renamed", "Menu neighbor renamed", "Menu newcomer"]);
+  });
+
+  test("the first open of Clean up history counts the archive, and Cancel returns the focus and deletes nothing", async ({
+    appPage,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const archived = await createNamedSession(runtime, workspace.id, "Archived for cleanup");
+    await runtime.requestJSON(
+      `${sessionAPIPath(workspace.id, archived, "/archive")}?profile=default&stop=true`,
+      { method: "POST" }
+    );
+    const { sessionWin } = await openSessionWindow(
+      runtime,
+      appPage,
+      silentContextAgent,
+      workspace.id
+    );
+    const sidebar = sessionWin.getByTestId("session-sidebar");
+    await sidebar.getByTestId("session-sidebar-archived").click();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${archived}`)).toBeVisible();
+
+    const open = sidebar.getByTestId("session-sidebar-archived-cleanup-open");
+    const dialog = appPage.getByTestId("archived-cleanup-dialog");
+    await expect(dialog).toHaveCount(0);
+    await open.click();
+    await expect(dialog).toBeVisible();
+    // The default range keeps a session archived today. "Any time" counts it.
+    await expect(dialog.getByTestId("archived-cleanup-preview")).toContainText("Nothing to delete");
+    await expect(dialog.getByTestId("archived-cleanup-confirm")).toBeDisabled();
+    await dialog.getByTestId("archived-cleanup-range-all").click();
+    await expect(dialog.getByTestId("archived-cleanup-confirm")).toBeEnabled();
+    await expect(dialog.getByTestId("archived-cleanup-confirm")).toContainText("1");
+
+    await dialog.getByTestId("archived-cleanup-cancel").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(open).toBeFocused();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${archived}`)).toBeVisible();
+    const kept = await runtime.requestJSON<{ session: { archived_at: string | null } }>(
+      `${sessionAPIPath(workspace.id, archived)}?profile=default`
+    );
+    expect(kept.session.archived_at).not.toBeNull();
   });
 });
 
