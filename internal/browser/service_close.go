@@ -174,11 +174,18 @@ func (m *Manager) commitCloseLocked(
 		}
 		if err == nil {
 			current, readErr := m.closeTargetLocked(ctx, a, id)
-			err = readErr
+			m.mu.Unlock()
+			if readErr != nil {
+				return out, readErr
+			}
+			if current.view.TabID == "" {
+				return m.closedResult(ctx, a, id)
+			}
 			out.Tab = &current.view
+			return out, nil
 		}
 		m.mu.Unlock()
-		if err != nil && target.ready {
+		if target.ready {
 			t.recordFailedClose(ctx, a, reason, started, err)
 		}
 		return out, err
