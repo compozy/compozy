@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
 import { useSelector } from "@xstate/store-react";
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
 import { SearchInput } from "@compozy/ui";
 
@@ -27,9 +27,7 @@ import {
 } from "../../hooks/use-session-sidebar-state";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
-import type { SessionListTopTab } from "../../lib/session-list-needs-you";
 import { sessionListPinnedToggleCount } from "../../lib/session-list-pinned";
-import { sessionListShelfListsAlone } from "../../lib/session-list-shelf";
 import { getSessionListNewFolderMultiComputerNote } from "../../lib/session-list-view-helpers";
 import { SessionListLookContext } from "../../lib/session-list-look";
 import { sessionThreadFolds } from "../../lib/session-sidebar-scope";
@@ -52,10 +50,9 @@ import { SessionListSubagentActionsHost } from "./session-list-subagent-actions"
 import {
   listComputerControls,
   openToolbarSession,
-  resolvePriorityTopTabState,
   sessionListVisibleCount,
 } from "./session-list-core-helpers";
-import { useAlwaysOnShelfAgents } from "../../hooks/use-always-on-shelf-agents";
+import { useSessionListTopShelf } from "../../hooks/use-session-list-top-shelf";
 
 export interface SessionListProps {
   sessions: readonly SessionPayload[];
@@ -250,16 +247,9 @@ function SessionListCore({
   } = listComputerControls(multi, view);
 
   // The Pinned and Always-on shelves list the one read alone, flat across computers.
-  const pinnedShelf = sessionListShelfListsAlone(view.shelf);
-  const alwaysOnAgents = useAlwaysOnShelfAgents(view, multi);
+  const { pinnedShelf, alwaysOnAgents, topTab, setTopTab, needsYouRead, excludedBodyRowKeys } =
+    useSessionListTopShelf(view, multi, pinnedRead);
   const facetsMatchNothing = filterMatchesNothing(view, pinnedRead, multi, scopedRemoteSource);
-  const [topTab, setTopTab] = useState<SessionListTopTab>("needs_you");
-  const { needsYouRead, excludedBodyRowKeys } = resolvePriorityTopTabState(
-    view,
-    pinnedRead,
-    pinnedShelf,
-    topTab
-  );
   const pinnedSection = (
     <SessionListPriorityTabs
       activeTab={topTab}

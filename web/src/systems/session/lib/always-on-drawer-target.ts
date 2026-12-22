@@ -28,13 +28,32 @@ export function groupAlwaysOnDrawerTarget(group: SessionListGroupSpec): AlwaysOn
     lens: group.lens,
     computerId,
     matchedWorkspaceIds: group.matchedWorkspaceIds,
-    select: instances =>
+    select:
       group.kind === "profile"
-        ? instances.filter(instance => instance.profile_id === ownerId)
-        : target.workspaceId === null
-          ? []
-          : instancesInScope(instances, target.workspaceId),
+        ? instances =>
+            inListScope(instances, group.scope, group.matchedWorkspaceIds).filter(
+              instance => instance.profile_id === ownerId
+            )
+        : instances =>
+            target.workspaceId === null ? [] : instancesInScope(instances, target.workspaceId),
   };
+}
+
+/**
+ * The instances inside a list's workspace scope: on a remote computer the workspaces matched to
+ * it, else the focused project or User scope, or every scope under All projects (BR-3).
+ */
+function inListScope(
+  instances: readonly AgentInstancePayload[],
+  scope: DataScope | null | undefined,
+  matchedWorkspaceIds: readonly string[] | null | undefined
+): readonly AgentInstancePayload[] {
+  if (matchedWorkspaceIds) {
+    const matched = new Set(matchedWorkspaceIds);
+    return instances.filter(instance => matched.has(instance.workspace_id));
+  }
+  const place = scope ? workspaceSelectorOrAll(scope) : null;
+  return place === null ? instances : instancesInScope(instances, place);
 }
 
 /**
@@ -49,19 +68,12 @@ export function topAlwaysOnDrawerTarget(input: {
 }): AlwaysOnDrawerTarget {
   const { computerId, matchedWorkspaceIds, scope } = input;
   const remote = isRemoteComputerId(computerId);
-  const place = scope ? workspaceSelectorOrAll(scope) : null;
-  const matched = matchedWorkspaceIds ? new Set(matchedWorkspaceIds) : null;
   return {
     key: remote ? `project:${computerId}:always-on` : "always-on",
     scope: scope ?? { kind: "all" },
     lens: input.lens ?? { all_profiles: true },
     computerId,
     matchedWorkspaceIds,
-    select: instances =>
-      matched
-        ? instances.filter(instance => matched.has(instance.workspace_id))
-        : place === null
-          ? instances
-          : instancesInScope(instances, place),
+    select: instances => inListScope(instances, scope, matchedWorkspaceIds),
   };
 }

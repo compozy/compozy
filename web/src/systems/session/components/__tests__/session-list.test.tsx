@@ -6208,7 +6208,9 @@ describe("SessionList breadth and Group by", () => {
     expect(within(beta).queryByRole("img", { name: "2 need you" })).not.toBeInTheDocument();
     const alpha = screen.getByTestId("session-sidebar-group-project:ws-alpha");
     expect(
-      within(alpha.firstElementChild as HTMLElement).getByRole("img", { name: "1 session working" })
+      within(alpha.firstElementChild as HTMLElement).getByRole("img", {
+        name: "1 session working",
+      })
     ).toBeInTheDocument();
   });
 
@@ -8092,7 +8094,12 @@ describe("Always-on strip (#2471)", () => {
     expect(seatsIn("user")).toEqual(["always-on-seat-user-agent"]);
   });
 
-  it("UT-051: Should put one strip in each profile group with that profile's agents", async () => {
+  it("UT-051: Should put one strip in each profile group with that profile's agents in scope", async () => {
+    // The same profile's agents in User scope and in another project stay out (R1-01, BR-3).
+    mockListAgentInstances.mockResolvedValue([
+      ...AGENTS,
+      agentInstanceFixture({ id: "beta-agent", workspace_id: "ws-beta", label: "Beta agent" }),
+    ]);
     const owners = [
       { id: "default", name: "default", archived: false },
       { id: "prof-ops", name: "ops", archived: false },
@@ -8114,10 +8121,7 @@ describe("Always-on strip (#2471)", () => {
     await waitFor(() =>
       expect(screen.getAllByRole("toolbar", { name: "Always-on agents" })).toHaveLength(2)
     );
-    expect(seatsIn("profile:default")).toEqual([
-      "always-on-seat-alpha-agent",
-      "always-on-seat-user-agent",
-    ]);
+    expect(seatsIn("profile:default")).toEqual(["always-on-seat-alpha-agent"]);
     expect(seatsIn("profile:prof-ops")).toEqual(["always-on-seat-ops-agent"]);
   });
 
@@ -8210,7 +8214,8 @@ describe("Always-on shelf (#2471)", () => {
         { needs_attention: true },
         { activity: "working" },
         {},
-        { state: "archived" },
+        // An archived row the wire may still carry (the payload type omits it) never counts.
+        { state: "archived" as AgentInstancePayload["state"] },
         { workspace_id: "ws-other" },
       ])
     );

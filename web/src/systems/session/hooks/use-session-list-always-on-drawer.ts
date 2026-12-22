@@ -6,7 +6,7 @@ import { useAgentInstancesState } from "@/systems/agent";
 import type { AlwaysOnDrawerTarget } from "../lib/always-on-drawer-target";
 import { alwaysOnSignal, type AlwaysOnScopeSignal } from "../lib/always-on-scope";
 import type { SessionListViewModel } from "./session-list-view-types";
-import { useAlwaysOnCurrentId } from "./use-always-on-row";
+import { useAlwaysOnCurrentId } from "./use-always-on-current";
 
 /** What a drawer's header toggle shows and does. */
 export interface AlwaysOnDrawerState {

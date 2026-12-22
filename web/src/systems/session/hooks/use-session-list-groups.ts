@@ -320,7 +320,9 @@ function resolveSessionListTotalsValue(input: {
 
 /**
  * The footer's totals over the list's whole scope — exact facet counts, never a
- * loaded page. Grouped lists read the same facets query as their groups.
+ * loaded page. Grouped lists share their groups' facets query only under Inline:
+ * under Strip/Drawer the groups read with `instance_threads=exclude` while the
+ * footer keeps counting the agents' threads, so this is a second facets request.
  */
 export function useSessionListTotals({
   scope,

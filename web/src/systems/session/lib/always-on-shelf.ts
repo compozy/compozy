@@ -8,11 +8,14 @@ const ALWAYS_ON_KIND_SINCE = [0, 8, 6] as const;
 
 /**
  * Whether a computer's catalog can list the Always-on shelf. An older daemon ignores an unknown
- * `kind` and would return its whole catalog, so it is never read (spec Key Decisions). A version
- * that is not a release number (unknown, a dev build) is read.
+ * `kind` and would return its whole catalog, so it is never read (spec Key Decisions). A remote
+ * computer that reports no version is unknown and is not read; a non-release version (a dev build)
+ * is read, and so is a local daemon that reports none.
  */
-export function computerReadsAlwaysOnShelf(version: string | undefined): boolean {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version?.trim() ?? "");
+export function computerReadsAlwaysOnShelf(version: string | undefined, remote = true): boolean {
+  const trimmed = version?.trim() ?? "";
+  if (trimmed === "") return !remote;
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(trimmed);
   if (!match) return true;
   for (let index = 0; index < ALWAYS_ON_KIND_SINCE.length; index += 1) {
     const part = Number(match[index + 1]);
@@ -33,8 +36,8 @@ export function alwaysOnShelfInstances(
   if (scope === null) return [];
   if (scope.kind === "user") return instances.filter(instance => instance.workspace_id === "");
   if (scope.kind === "all") return [...instances];
-  const ids = matchedWorkspaceIds ?? [scope.workspaceId];
-  return instances.filter(instance => ids.includes(instance.workspace_id));
+  const ids = new Set(matchedWorkspaceIds ?? [scope.workspaceId]);
+  return instances.filter(instance => ids.has(instance.workspace_id));
 }
 
 /** BR-9: the toolbar's count and signal over every computer's agents in scope. */

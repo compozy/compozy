@@ -7,7 +7,9 @@ import { describe, expect, it } from "vitest";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
 import type { AgentInstancePayload } from "@/systems/agent";
 
-import { alwaysOnScopeSignal } from "../always-on-scope";
+import { groupAlwaysOnDrawerTarget } from "../always-on-drawer-target";
+import { alwaysOnScopeSignal, alwaysOnSignal } from "../always-on-scope";
+import { profileSessionGroups } from "../session-list-groups";
 import {
   alwaysOnShelfInstances,
   alwaysOnShelfSignal,
@@ -97,9 +99,83 @@ describe("Always-on shelf scope", () => {
     { version: "0.8.6", reads: true },
     { version: "0.10.0", reads: true },
     { version: "1.0.0-rc.1", reads: true },
-    { version: "", reads: true },
+    { version: "", reads: false },
+    { version: "  ", reads: false },
     { version: "dev", reads: true },
-  ])("UT-039: Should read $version: $reads", ({ version, reads }) => {
+  ])("UT-039: Should read a remote computer at $version: $reads", ({ version, reads }) => {
     expect(computerReadsAlwaysOnShelf(version)).toBe(reads);
+  });
+
+  it("UT-039: Should read the local daemon even when it reports no version", () => {
+    expect(computerReadsAlwaysOnShelf("", false)).toBe(true);
+    expect(computerReadsAlwaysOnShelf("0.8.5", false)).toBe(false);
+  });
+});
+
+describe("profile group drawer target", () => {
+  const owners = [{ id: "alice", name: "alice", archived: false }];
+  const facets = {
+    by_profile: [
+      {
+        profile_id: "alice",
+        facets: {
+          terminal_approvals: 0,
+          instances_needing_attention: 0,
+          all: 1,
+          working: 0,
+          needs_you: 0,
+          finished: 0,
+          idle: 1,
+          board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+        },
+      },
+    ],
+  };
+  const instances = [
+    instance("in-scope", { profile_id: "alice", workspace_id: "ws-docs" }),
+    instance("elsewhere-a", { profile_id: "alice", workspace_id: "ws-api", needs_attention: true }),
+    instance("elsewhere-b", { profile_id: "alice", workspace_id: "ws-api", activity: "working" }),
+    instance("user", { profile_id: "alice", workspace_id: "" }),
+    instance("other-profile", { profile_id: "bob", workspace_id: "ws-docs" }),
+  ];
+
+  it("UT-051: Should count and signal only the profile's agents in the list's project", () => {
+    const [group] = profileSessionGroups(facets, {
+      profiles: owners,
+      scope: { kind: "project", workspaceId: "ws-docs" },
+    });
+    const selected = groupAlwaysOnDrawerTarget(group!).select(instances);
+    expect(selected.map(agent => agent.id)).toEqual(["in-scope"]);
+    expect(alwaysOnSignal(selected)).toEqual({
+      count: 1,
+      signal: null,
+      needsYou: 0,
+      working: 0,
+    });
+  });
+
+  it("UT-051: Should narrow a remote profile group to its matched workspaces", () => {
+    const [group] = profileSessionGroups(facets, {
+      profiles: owners,
+      scope: { kind: "project", workspaceId: "ws-docs" },
+      matchedWorkspaceIds: ["ws-docs", "ws-docs-2"],
+      computerId: "cmp_devbox",
+    });
+    const selected = groupAlwaysOnDrawerTarget(group!).select([
+      ...instances,
+      instance("matched", { profile_id: "alice", workspace_id: "ws-docs-2" }),
+    ]);
+    expect(selected.map(agent => agent.id)).toEqual(["in-scope", "matched"]);
+  });
+
+  it("UT-051: Should read every scope under All projects and only User agents in User scope", () => {
+    const all = profileSessionGroups(facets, { profiles: owners, scope: { kind: "all" } });
+    expect(groupAlwaysOnDrawerTarget(all[0]!).select(instances)).toHaveLength(4);
+    const user = profileSessionGroups(facets, { profiles: owners, scope: { kind: "user" } });
+    expect(
+      groupAlwaysOnDrawerTarget(user[0]!)
+        .select(instances)
+        .map(agent => agent.id)
+    ).toEqual(["user"]);
   });
 });

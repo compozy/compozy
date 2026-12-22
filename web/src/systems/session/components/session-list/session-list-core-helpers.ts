@@ -6,44 +6,11 @@ import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-s
 import type { useSessionListComputers } from "../../hooks/use-session-list-computers";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
-import {
-  resolveEffectiveTopTab,
-  sessionListActiveTopExcludedKeys,
-  sessionListShowNeedsYouTab,
-  type SessionListTopTab,
-} from "../../lib/session-list-needs-you";
-import {
-  SESSION_LIST_PINNED_FOLD_KEY,
-  sessionListPinnedToggleCount,
-} from "../../lib/session-list-pinned";
+import { sessionListPinnedToggleCount } from "../../lib/session-list-pinned";
 import { sessionListShelfListsAlone } from "../../lib/session-list-shelf";
 import { buildSessionListThreads, countThreadSessions } from "../../lib/session-list-threads";
 
 type MultiComputerListState = ReturnType<typeof useSessionListComputers>;
-
-/** The top tabs' Needs-you read and the rows they take out of the body; no tab on a lone shelf. */
-export function resolvePriorityTopTabState(
-  view: SessionListViewModel,
-  pinnedRead: SessionListViewModel["pinned"],
-  pinnedShelf: boolean,
-  topTab: SessionListTopTab
-) {
-  const showNeedsYouTab = !pinnedShelf && sessionListShowNeedsYouTab(view.shelf, view.sort);
-  const needsYouRead = showNeedsYouTab ? view.needsYou : undefined;
-  const hasNeedsYou = Boolean(
-    needsYouRead && !needsYouRead.loading && (needsYouRead.sessions.length > 0 || needsYouRead.more)
-  );
-  const hasPinned = Boolean(
-    pinnedRead && !pinnedRead.loading && (pinnedRead.sessions.length > 0 || pinnedRead.more)
-  );
-  const effectiveTopTab = resolveEffectiveTopTab(topTab, hasNeedsYou, hasPinned);
-  const excludedBodyRowKeys = sessionListActiveTopExcludedKeys({
-    collapsed: view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY),
-    activeTab: effectiveTopTab,
-    needsYouSessions: needsYouRead?.sessions ?? [],
-  });
-  return { needsYouRead, excludedBodyRowKeys };
-}
 
 /** Which computers the list shows, and where its toolbar creates. */
 export function listComputerControls(

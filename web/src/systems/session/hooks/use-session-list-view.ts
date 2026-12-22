@@ -285,6 +285,8 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     read.listed && (flat || read.hasLabelGrouping),
     search
   );
+  // The footer counts the whole scope, always-on threads included, so it reads without
+  // `placementParams`: under Strip/Drawer that is one more facets request than the groups make.
   const totals = useSessionListTotals({
     scope,
     lens: read.effectiveLens,

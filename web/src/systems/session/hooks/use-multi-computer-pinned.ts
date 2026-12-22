@@ -197,11 +197,14 @@ export function useMultiComputerPinned(options: {
   } = options;
   const agents = shelf === "always_on";
   const omitted = agents
-    ? options.sources.filter(source => !computerReadsAlwaysOnShelf(source.computer.version))
+    ? options.sources.filter(
+        source => !computerReadsAlwaysOnShelf(source.computer.version, !source.isLocal)
+      )
     : [];
+  const omittedSet = new Set(omitted);
   const sources =
     omitted.length > 0
-      ? options.sources.filter(source => !omitted.includes(source))
+      ? options.sources.filter(source => !omittedSet.has(source))
       : options.sources;
   const active = enabled && contextClient !== undefined && scope !== null;
   const hasLabelFilters = labelView !== undefined && hasActiveLabelFilters(labelView);
