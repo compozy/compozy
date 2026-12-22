@@ -1159,8 +1159,8 @@ async function showFreePage() {
   const receive = (event: object) =>
     act(async () => {
       socket.onmessage?.({ data: JSON.stringify(event) });
-      // Query observers render in the next timer task.
-      await new Promise(resolve => setTimeout(resolve));
+      // TanStack Query tells the page about the new tab in a later task.
+      await new Promise(resolve => setTimeout(resolve, 0));
     });
   const control = (event: { owner: string; epoch: number; driving?: boolean }) =>
     receive({ type: "control", ...tab.control, ...event });
