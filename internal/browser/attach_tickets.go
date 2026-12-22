@@ -26,7 +26,7 @@ func NewAttachTickets() *AttachTickets {
 	return &AttachTickets{tickets: make(map[[sha256.Size]byte]AttachTicket), now: time.Now}
 }
 
-func (r *AttachTickets) Mint(actor Actor, b AttachBinding, takeover bool) (AttachTicket, error) {
+func (r *AttachTickets) Mint(actor Actor, b AttachBinding, takeover bool, incarnation uint64) (AttachTicket, error) {
 	if !validActor(actor) || b.ProfileID == "" || b.TabID == "" || actor.ProfileID != b.ProfileID ||
 		actor.WorkspaceID != b.WorkspaceID ||
 		(b.Mode != AttachRead && b.Mode != AttachOperate) ||
@@ -57,14 +57,20 @@ func (r *AttachTickets) Mint(actor Actor, b AttachBinding, takeover bool) (Attac
 	if len(r.tickets) >= attachCapacity {
 		delete(r.tickets, oldest)
 	}
-	t := AttachTicket{Binding: b, Actor: actor, ExpiresAt: now.Add(AttachTicketTTL), takeover: takeover}
+	t := AttachTicket{
+		incarnation: incarnation,
+		Binding:     b,
+		Actor:       actor,
+		ExpiresAt:   now.Add(AttachTicketTTL),
+		takeover:    takeover,
+	}
 	r.tickets[sha256.Sum256([]byte(token))] = t
 	t.Token = token
 	return t, nil
 }
 
 // Claim consumes the token before any subsequent stream setup can fail.
-func (r *AttachTickets) Claim(token string, b AttachBinding) (AttachTicket, error) {
+func (r *AttachTickets) Claim(token string, b AttachBinding, incarnation uint64) (AttachTicket, error) {
 	if len(token) != 52 || !strings.HasPrefix(token, "tkt-") {
 		return AttachTicket{}, denied()
 	}
@@ -72,7 +78,7 @@ func (r *AttachTickets) Claim(token string, b AttachBinding) (AttachTicket, erro
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t, ok := r.tickets[digest]
-	if !ok || t.Binding != b {
+	if !ok || t.incarnation != incarnation || t.Binding != b {
 		return AttachTicket{}, denied()
 	}
 	delete(r.tickets, digest)
@@ -82,12 +88,13 @@ func (r *AttachTickets) Claim(token string, b AttachBinding) (AttachTicket, erro
 	return t, nil
 }
 
-func (r *AttachTickets) InvalidateTab(profileID, workspaceID, tabID string) {
+func (r *AttachTickets) InvalidateTab(profileID, workspaceID string, page pageKey) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for k, t := range r.tickets {
 		b := t.Binding
-		if b.ProfileID == profileID && b.WorkspaceID == workspaceID && b.TabID == tabID {
+		if b.ProfileID == profileID && b.WorkspaceID == workspaceID && b.TabID == page.id &&
+			t.incarnation == page.incarnation {
 			delete(r.tickets, k)
 		}
 	}

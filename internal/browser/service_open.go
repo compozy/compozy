@@ -127,7 +127,9 @@ func (m *Manager) open(
 	defer func() {
 		if err != nil && t.opening {
 			m.mu.Lock()
-			delete(m.tabs, id)
+			if m.tabs[id] == t {
+				delete(m.tabs, id)
+			}
 			m.mu.Unlock()
 			m.dropLogin(t)
 			childErr := m.retireMatching(ctx, func(child *liveTab) bool {
@@ -152,7 +154,8 @@ func (m *Manager) open(
 		return TabSnapshot{}, err
 	}
 	m.mu.Lock()
-	if m.closed || t.driverStopped() || m.removing[a.WorkspaceID] != "" || restore && !m.canRestoreLocked(t) {
+	if m.tabs[id] != t || m.closed || t.driverStopped() || m.removing[a.WorkspaceID] != "" ||
+		restore && !m.canRestoreLocked(t) {
 		m.mu.Unlock()
 		if !restore && !t.profile.Ephemeral {
 			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -225,7 +228,7 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 	}
 	t.control = NewSessionControl(t.driver)
 
-	t.hub = NewStreamHub(t.owner.ProfileID, t.owner.WorkspaceID, t.id, m.tickets, t.control)
+	t.hub = t.newHub()
 	if err := m.openLogin(ctx, t, restore, ""); err != nil {
 		return err
 	}
@@ -251,6 +254,7 @@ func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
 		origin = TabOrigin{CreatorKind: a.Kind, Background: a.Kind == ActorAgent}
 	}
 	return &liveTab{
+		incarnation:      m.nextPage.Add(1),
 		requestedRuntime: cmp.Or(r.Runtime, RuntimeAuto),
 		opening:          true,
 		manager:          m,
