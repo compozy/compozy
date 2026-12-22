@@ -1139,6 +1139,9 @@ func TestBrowserSessionBoot(t *testing.T) {
 	}
 	q.observe(ev)
 	ev.ActivityOnly = false
+	ev.NameChanged = true
+	q.observe(ev)
+	ev.NameChanged = false
 	q.observe(ev)
 	ev.Kind = session.CatalogEventDeleted
 	ev.SessionID = "deleted"
@@ -1412,6 +1415,15 @@ func TestBrowserSessionEvents(t *testing.T) {
 	}
 	drainBrowserSessionChange(t, state.browser)
 	wantDormant()
+	if _, err := sessions.Rename(ctx, ws, managed.ID, "Release notes"); err != nil {
+		t.Fatal(err)
+	}
+	drainBrowserSessionChange(t, state.browser)
+	page, err := state.browser.List(ctx, op, browser.ListRequest{})
+	if err != nil || len(page.Tabs) != 1 || page.Tabs[0].Group.Label != "Release notes" ||
+		page.Tabs[0].State != "dormant" || page.Tabs[0].Life != tab.Life {
+		t.Fatalf("renamed session must keep its dormant tab and update the group label: %+v, %v", page, err)
+	}
 	if err := sessions.Delete(ctx, managed.ID); err != nil {
 		t.Fatal(err)
 	}
