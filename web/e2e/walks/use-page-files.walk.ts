@@ -405,24 +405,14 @@ async function showFreePage(appPage: Page, runtime: BrowserRuntime, row: string)
   await appPage.context().grantPermissions(["clipboard-read", "clipboard-write"], {
     origin: new URL(runtime.url("/")).origin,
   });
-  return { browser, tabId };
+  return browser;
 }
 
 const expectClipboard = (page: Page, text: string) =>
   expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(text);
 
 test("Copy of one word", async ({ appPage, runtime, walk }) => {
-  const { browser, tabId } = await showFreePage(appPage, runtime, orderLine);
-
-  // The first click takes control, and the page accepts no key until the client knows that.
-  const page = await browserPageOnScreen(browser, blue);
-  const driving = appPage.waitForResponse(async response => {
-    if (!new URL(response.url()).pathname.endsWith(`/browsers/${tabId}`)) return false;
-    const tab = (await response.json()) as { viewer?: { driving: boolean } };
-    return tab.viewer?.driving === true;
-  });
-  await clickBrowserRow(page, 3);
-  await driving;
+  const browser = await showFreePage(appPage, runtime, orderLine);
   await clickBrowserRow(await browserPageOnScreen(browser, blue), 0, { clickCount: 2 });
   await appPage.keyboard.press("ControlOrMeta+c");
   await walk.observe(
@@ -435,7 +425,7 @@ test("Copy of one word", async ({ appPage, runtime, walk }) => {
 
 test("Keys straight after the first click", async ({ appPage, runtime, walk }) => {
   const field = `<input aria-label="Quantity" style="display:block;box-sizing:border-box;width:100%;height:20vh;border:0;font:32px sans-serif">`;
-  const { browser } = await showFreePage(appPage, runtime, field);
+  const browser = await showFreePage(appPage, runtime, field);
   // This click takes control. No wait comes between it and the keys.
   await clickBrowserRow(await browserPageOnScreen(browser, blue), 0);
   await appPage.keyboard.type("42 boxes");
@@ -450,7 +440,7 @@ test("Keys straight after the first click", async ({ appPage, runtime, walk }) =
 });
 
 test("First drag on a free page", async ({ appPage, runtime, walk }) => {
-  const { browser } = await showFreePage(appPage, runtime, orderLine);
+  const browser = await showFreePage(appPage, runtime, orderLine);
   const canvas = await browserPageOnScreen(browser, blue);
   const box = await canvas.boundingBox();
   if (!box) throw new Error("The Browser page has no bounds.");
