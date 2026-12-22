@@ -120,6 +120,14 @@ describe("browserApi", () => {
       expect.objectContaining({ method: "POST" })
     );
   });
+  it("reads a tab without the HTTP cache, which holds a second read during a wake", async () => {
+    const request = respond({ tab_id: "tab" });
+    await browserApi.get(scope, "tab");
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("/browsers/tab?"),
+      expect.objectContaining({ cache: "no-store" })
+    );
+  });
   it("keeps the close reason when a tab no longer exists", async () => {
     respond({ code: "browser_tab_not_found", message: "Tab closed.", reason: "idle" }, 404);
     await expect(browserApi.get(scope, "tab")).rejects.toMatchObject({
