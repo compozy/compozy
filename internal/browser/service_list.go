@@ -42,7 +42,7 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 	}
 	if r.SessionID != nil && *r.SessionID != "" {
 		home, err := m.resolveHome(ctx, actorScope(a), *r.SessionID)
-		if errors.Is(err, ErrSessionUnknown) || home.Archived {
+		if errors.Is(err, ErrSessionUnknown) || err == nil && (home.ID == "" || home.Archived) {
 			return TabPage{Tabs: []TabSnapshot{}, Catalog: m.catalogCursor()}, nil
 		}
 		if err != nil {

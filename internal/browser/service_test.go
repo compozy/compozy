@@ -1263,6 +1263,32 @@ func TestBrowserService(t *testing.T) {
 			t.Fatal(page.Total, page.Awake)
 		}
 	})
+	t.Run("Should exclude workspace tabs from lists for unknown and foreign sessions", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		dir := browserHomes(a)
+		dir.facts["foreign"] = SessionFact{}
+		m.cfg.Sessions = dir
+		tab, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		for _, closed := range []bool{false, true} {
+			if closed {
+				requireOK(t, m.Close(ctx, op, tab.TabID))
+			}
+			for _, id := range []string{"foreign", "unknown", ""} {
+				page, err := m.List(ctx, op, ListRequest{SessionID: &id, Closed: closed})
+				requireOK(t, err)
+				if id == "" {
+					if page.Total != 1 || len(page.Tabs) != 1 || page.Tabs[0].TabID != tab.TabID {
+						t.Fatal(page)
+					}
+				} else if page.Total != 0 || page.Tabs == nil || len(page.Tabs) != 0 || page.NextCursor != "" {
+					t.Fatalf("List for %q (closed %t) = %+v", id, closed, page)
+				}
+			}
+		}
+	})
 	t.Run("Should report a missing tab when an update loses its stored row", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
