@@ -5,6 +5,7 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -12,9 +13,11 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
+	"github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
+	"github.com/jonboulle/clockwork"
 )
 
 const (
@@ -48,7 +51,7 @@ func TestDaemonComputersS7(t *testing.T) {
 				filepath.Join(root, "switch-host-a"),
 				s7AccountAEmail,
 				false,
-				false,
+				nil,
 			)
 			c1 := linkSessionComputer(t, hostA)
 			addAccountComputer(t, controller, c1)
@@ -66,7 +69,7 @@ func TestDaemonComputersS7(t *testing.T) {
 				filepath.Join(root, "switch-host-b"),
 				s7AccountBEmail,
 				false,
-				false,
+				nil,
 			)
 			c2 := linkSessionComputer(t, hostB)
 			if jktA == jktB {
@@ -156,8 +159,9 @@ func TestDaemonComputersS7(t *testing.T) {
 	t.Run("Should store and run a remote automation job on devbox while the controller is stopped", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
+		scheduler := clockwork.NewFakeClockAt(f.clock.Now())
 		devbox, _ := startSessionComputerForEmail(
-			t, f, filepath.Join(root, "automation-devbox"), registryTestEmail, true, true,
+			t, f, filepath.Join(root, "automation-devbox"), registryTestEmail, true, scheduler,
 		)
 		devboxID := linkSessionComputer(t, devbox)
 
@@ -201,12 +205,19 @@ func TestDaemonComputersS7(t *testing.T) {
 			t.Fatalf("controller local jobs = %+v, want empty", localJobs)
 		}
 
-		// Stop the controller; devbox's scheduler still fires the job independently.
+		// Advance only the remote scheduler. A second dispatch must not race daemon shutdown.
 		controller.stop()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := scheduler.BlockUntilContext(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+		scheduler.Advance(2 * time.Second)
+		var completedID string
 		runsPath := s7JobsPath + "/" + createdJob.ID + "/runs"
 		testutil.Eventually(
 			t,
-			"devbox scheduler fires remote job while controller is stopped",
+			"devbox completes the remote job while the controller is stopped",
 			12*time.Second,
 			func() bool {
 				reply := devbox.uds(t, http.MethodGet, runsPath, nil)
@@ -214,7 +225,11 @@ func TestDaemonComputersS7(t *testing.T) {
 					return false
 				}
 				runs := authJSON[contract.RunsResponse](t, reply).Runs
-				return len(runs) > 0
+				if len(runs) != 1 || runs[0].Status != automationpkg.RunCompleted {
+					return false
+				}
+				completedID = runs[0].ID
+				return completedID != ""
 			},
 		)
 
@@ -239,17 +254,20 @@ func TestDaemonComputersS7(t *testing.T) {
 		remoteRuns := authJSON[contract.RunsResponse](
 			t, restarted.uds(t, http.MethodGet, bridgeAPI(devboxID, runsPath), nil),
 		).Runs
-		if len(remoteRuns) == 0 {
-			t.Fatal("expected recorded scheduler run for remote automation job after controller restart")
+		if len(remoteRuns) != 1 || remoteRuns[0].ID != completedID || remoteRuns[0].Status != automationpkg.RunCompleted {
+			t.Fatalf("remote runs after restart = %+v, want completed run %s", remoteRuns, completedID)
 		}
 	})
 }
 
 func startSessionComputerForEmail(
-	t *testing.T, f authFixture, home, email string, withACP, withAutomation bool,
+	t *testing.T, f authFixture, home, email string, withACP bool, scheduler clockwork.Clock,
 ) (daemonAccountFixture, *daemonAccountKeyring) {
 	t.Helper()
-	boot := daemonAccountBoot{direct: true, automation: withAutomation}
+	boot := daemonAccountBoot{direct: true, automation: scheduler != nil}
+	if scheduler != nil {
+		boot.options = []daemon.Option{daemon.WithAutomationSchedulerClock(scheduler)}
+	}
 	if withACP {
 		configureComputerACP(t, home)
 	}
