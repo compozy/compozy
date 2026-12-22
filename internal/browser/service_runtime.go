@@ -83,7 +83,7 @@ type RuntimeConfig struct {
 }
 
 type runtimeState struct {
-	gate     sync.RWMutex
+	gate     runtimeGate
 	profiles ProfileManager
 	leases   ProfileLeases
 	store    runtimeProfiles
@@ -101,6 +101,7 @@ func (cfg *ServiceConfig) initRuntime() {
 	}
 	db := runtimeProfiles{catalog: r.Catalog}
 	r.state = &runtimeState{
+		gate:     newRuntimeGate(),
 		profiles: ProfileManager{Profiles: db, Purges: r.Purges},
 		store:    db,
 		cookies:  CookieSync{Cipher: r.Cipher, Store: db},
@@ -232,7 +233,9 @@ func (m *Manager) prepareDesktopAttach(t *liveTab) {
 
 func (m *Manager) ListProfiles(ctx context.Context, a Actor) ([]ProfileSummary, error) {
 	s := m.cfg.Runtime.state
-	s.gate.RLock()
+	if err := s.gate.RLock(ctx); err != nil {
+		return nil, err
+	}
 	defer s.gate.RUnlock()
 	if err := m.runtimeAccess(ctx, a); err != nil {
 		return nil, err
@@ -242,7 +245,9 @@ func (m *Manager) ListProfiles(ctx context.Context, a Actor) ([]ProfileSummary, 
 
 func (m *Manager) CreateProfile(ctx context.Context, a Actor, r CreateProfileRequest) (ProfileSummary, error) {
 	s := m.cfg.Runtime.state
-	s.gate.RLock()
+	if err := s.gate.RLock(ctx); err != nil {
+		return ProfileSummary{}, err
+	}
 	defer s.gate.RUnlock()
 	if err := m.runtimeAccess(ctx, a); err != nil {
 		return ProfileSummary{}, err
@@ -269,7 +274,9 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 		return invalidAction()
 	}
 	s := m.cfg.Runtime.state
-	s.gate.Lock()
+	if err := s.gate.Lock(ctx); err != nil {
+		return err
+	}
 	defer s.gate.Unlock()
 	if err := m.runtimeAccess(ctx, a); err != nil {
 		return err
@@ -333,7 +340,9 @@ func (m *Manager) dispatchPurges(ctx context.Context) error {
 func (m *Manager) closeRuntime() error {
 	gate := &m.cfg.Runtime.state.gate
 	// Wait for active runtime operations, then release the gate before closing the relay.
-	gate.Lock()
+	if err := gate.Lock(context.Background()); err != nil {
+		return err
+	}
 	desktop := m.cfg.Runtime.Desktop
 	gate.Unlock()
 	if desktop == nil {
@@ -379,7 +388,9 @@ func (m *Manager) saveRuntime(ctx context.Context, t *liveTab, now time.Time) er
 	if l == nil || s.cookies.Cipher == nil {
 		return nil
 	}
-	s.gate.RLock()
+	if err := s.gate.RLock(ctx); err != nil {
+		return err
+	}
 	defer s.gate.RUnlock()
 	l.mu.Lock()
 	defer l.mu.Unlock()

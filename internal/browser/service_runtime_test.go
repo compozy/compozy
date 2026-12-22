@@ -2381,6 +2381,116 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("The switch left the old or failed driver open.")
 		}
 	})
+	for _, tc := range []struct {
+		name  string
+		clear bool
+	}{
+		{name: "Should cancel a middle-click open when a runtime switch retires the opener"},
+		{name: "Should cancel a middle-click open when a profile clear retires the opener", clear: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			m, a, desktop, _ := runtimeService(t)
+			entered, resume, waiting := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			worker := &wakeWaitContext{joined: sync.OnceFunc(func() { close(waiting) })}
+			// The opener is still live at selection. Reserve the child only after
+			// the writer has selected the tabs it will retire.
+			signalEntry := sync.OnceFunc(func() { close(entered) })
+			m.cfg.Authorize = func(call context.Context, _ Actor) error {
+				if call == worker {
+					signalEntry()
+					select {
+					case <-resume:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+				return call.Err()
+			}
+			tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+			requireOK(t, err)
+			source, err := m.lookup(ctx, a, tab.TabID)
+			requireOK(t, err)
+			work, stop := context.WithTimeout(source.media.life, 10*time.Second)
+			defer stop()
+			worker.Context = work
+			finished := make(chan error, 1)
+			source.workers.Go(func() {
+				_, err := source.openIndependent(worker, &pageCause{actor: a}, blankURL)
+				finished <- err
+			})
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			var childID string
+			waitForReader := func() {
+				close(resume)
+				// The gate reads Done after the child enters both maps.
+				select {
+				case <-waiting:
+				case <-ctx.Done():
+					t.Error(ctx.Err())
+					return
+				}
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				for _, child := range m.pending {
+					if m.tabs[child.id] == child && child.info.OpenerTabID == tab.TabID {
+						childID = child.id
+					}
+				}
+			}
+			if tc.clear {
+				m.cfg.ObserveTab = func(_ context.Context, _ Actor, view *TabSnapshot, reason CloseReason) {
+					if reason == CloseProfileCleared && view.TabID == tab.TabID {
+						waitForReader()
+					}
+				}
+				err = m.ClearProfile(ctx, a, tab.BrowserProfile)
+				requireOK(t, err)
+				_, err = m.Get(ctx, a, tab.TabID)
+				requireCloseReason(t, err, CloseProfileCleared)
+			} else {
+				desktop.onAttach = func(context.Context, DesktopTab) { waitForReader() }
+				result, err := m.SwitchRuntime(ctx, a, tab.TabID, SwitchRuntimeRequest{Runtime: RuntimeDesktop})
+				requireOK(t, err)
+				if !slices.Equal(result.MigratedTabs, []string{tab.TabID}) {
+					t.Fatalf("Migrated tabs = %v", result.MigratedTabs)
+				}
+			}
+			if childID == "" {
+				t.Fatal("The worker did not reserve a child before the opener stopped.")
+			}
+			select {
+			case err := <-finished:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("Middle-click open error = %v", err)
+				}
+			default:
+				t.Fatal("The writer returned before the opener worker stopped.")
+			}
+			m.mu.Lock()
+			_, dormant := m.dormant[childID]
+			reserved := len(m.pending) != 0 || m.tabs[childID] != nil || dormant
+			m.mu.Unlock()
+			if reserved {
+				t.Fatal("The canceled child still has a reservation or a catalog entry.")
+			}
+			db, _, err := m.storage(ctx, a)
+			requireOK(t, err)
+			rows, err := db.ListOpenBrowserTabs(ctx, a.ProfileID)
+			requireOK(t, err)
+			for _, row := range rows {
+				if row.ID == childID {
+					t.Fatal("The canceled child has a saved open tab.")
+				}
+			}
+		})
+	}
 	t.Run("Should release the profile lease before joining a popup worker during a runtime switch", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
