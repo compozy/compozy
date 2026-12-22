@@ -69,6 +69,16 @@ jobs:
           install-playwright: "true"
       - name: Build the web app and the extension SDK
         run: bunx turbo run build --filter=./web --filter=@compozy/extension-react
+      # The web E2E lane also builds these first. If not, the setup of the first test builds them.
+      - name: Build the binaries of the fixtures
+        run: |
+          build() {
+            go build -o "$RUNNER_TEMP/walk-bin/$2" "$3"
+            echo "$1=$RUNNER_TEMP/walk-bin/$2" >> "$GITHUB_ENV"
+          }
+          build COMPOZY_TEST_DAEMON_BIN compozy ./cmd/compozy
+          build COMPOZY_TEST_ACPMOCK_DRIVER_BIN acpmock-driver ./internal/testutil/acpmock/cmd/acpmock-driver
+          build COMPOZY_TEST_DATABASE_SEEDER_BIN database-seeder ./web/e2e/fixtures/runtime-database-seeder
       # The upgrade steps start from a layout that the published release saved.
       - name: Download v0.8.13 and v0.8.14
         if: matrix.walk == 'restore-window'
