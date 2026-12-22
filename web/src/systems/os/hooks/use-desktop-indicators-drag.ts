@@ -1,7 +1,7 @@
 import { useSelector } from "@xstate/store-react";
 
 import { osTabDragStore } from "../stores/os-tab-drag-store";
-import { useOsTabDragDesktopTarget, useOsTabDragSourceDesktop } from "./use-os-tab-drag";
+import { useOsTabDragDesktopTarget, useOsTabDragSourceDesktop } from "./use-os-tab-drag-view";
 
 /** What a tab drag moves: a whole tab, or one window leaving its split (a window head). */
 export function useOsTabDragKind(): "tab" | "window" {

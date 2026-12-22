@@ -65,6 +65,7 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | `[[mcp_servers]]`                                          | Servidores MCP de nível superior fornecidos aos agentes.                                                                           | lista vazia                                                                                                                                                           |
 | `[providers.<name>]`                                       | Substituição de um provedor integrado ou definição de um provedor personalizado.                                                   | mapa vazio e provedores integrados                                                                                                                                    |
 | `[model_catalog.sources.models_dev]`                       | Fonte de dados adicionais de `models.dev` para vários provedores.                                                                  | ativada, `https://models.dev/api.json`, validade de 24 h e tempo limite de 10 s                                                                                       |
+| `[provider_adapters]`                                      | Atualizações automáticas dos adaptadores ACP que o CompozyOS instala para provedores integrados.                                   | ativadas                                                                                                                                                              |
 | `[provider_usage]`                                         | Frequência experimental da consulta de uso de provedores, desativação por provedor e consentimento para acesso ao Chaves.          | ativada, atualização a cada `5m`, todos os provedores compatíveis e sem acesso ao Chaves                                                                              |
 | `[marketplace.catalog]`                                    | Local do catálogo selecionado do marketplace e intervalos de consulta.                                                             | catálogo `main` do CompozyOS, validade de 1 h e tempo limite de 10 s                                                                                                  |
 | `[[marketplace.plugin_sources]]`                           | Registros de marketplaces de plugins e seleção de predefinições.                                                                   | valores das predefinições e registros personalizados ativados por padrão                                                                                              |
@@ -509,6 +510,10 @@ enabled = true
 endpoint = "https://models.dev/api.json"
 ttl = "24h"
 timeout = "10s"
+
+[provider_adapters]
+# Update the ACP adapters of built-in providers in the background.
+auto_update = true
 
 [provider_usage]
 # Experimental. Topbar usage meter and daemon-owned usage collection.
@@ -1775,6 +1780,20 @@ timeout = "10s"
 As entradas `models.dev` registram o status no escopo do provedor. Uma única atualização de `models.dev` grava uma entrada de status `(source_id="models_dev", provider_id)` para cada provedor mapeado do CompozyOS. Ela nunca usa um registro global com provedor vazio. Fontes desativadas ainda mostram o status, mas não fazem chamadas externas. O daemon controla a duração das atualizações. As requisições as iniciam e o daemon executa o trabalho de forma independente, com prazo explícito. Ao encerrar, ele aguarda as atualizações em andamento.
 
 Configure a descoberta de modelos em tempo de execução para cada provedor por `[providers.<id>.models.discovery]`. O sistema executa uma atualização por vez para cada `provider_id`, antes de iniciar subprocessos ou preparar o diretório do provedor. Solicitações simultâneas para o mesmo provedor compartilham a atualização em andamento. O comando de descoberta padrão do Cursor é `cursor-agent models`. O comando de início de sessão continua sendo `cursor-agent acp`. Um comando personalizado de descoberta deve produzir o mesmo formato de lista de modelos.
+
+## `[provider_adapters]`
+
+O CompozyOS instala e atualiza o adaptador ACP de alguns provedores integrados. Consulte [Adaptadores gerenciados](/docs/agents/providers#managed-adapters). A seção pertence exclusivamente à configuração do usuário na máquina. Um arquivo `config.toml` de workspace que a defina falha no carregamento com `provider_adapters settings are global-only`. A alteração entra em vigor sem reiniciar.
+
+| Campo         | Tipo     | Padrão | Validação         | Descrição                                                                                                                                                                                                                                                                                        |
+| ------------- | -------- | ------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `auto_update` | booleano | `true` | `true` ou `false` | Instala em segundo plano as versões do adaptador que atendem aos critérios. Com `false`, as atualizações e a primeira instalação em segundo plano param. O daemon ainda verifica, informa as atualizações e repara uma versão instalada. A primeira sessão ainda instala o adaptador ao iniciar. |
+
+```bash
+compozy config set provider_adapters.auto_update false
+```
+
+Uma versão do CompozyOS anterior a esta seção se recusa a carregar um `config.toml` que a contenha. Para voltar a uma dessas versões, restaure um backup completo feito antes da atualização, porque a versão anterior também recusa o banco de dados atualizado. Se você mantiver o `config.toml` atual com esse backup, exclua antes toda a seção `[provider_adapters]`, inclusive o cabeçalho. Se você nunca alterou essa configuração, a seção não está no arquivo.
 
 ## `[provider_usage]`
 

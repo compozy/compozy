@@ -15,7 +15,8 @@ import {
   type AgentPayload,
 } from "@/systems/agent";
 
-import { AgentDetailLoading, AgentNotFound } from "./agent-detail-location";
+import { AgentDetailLoading } from "./agent-detail-loading";
+import { AgentNotFound } from "./agent-detail-location";
 import { AGENT_PAGE_SCROLL_CLASS } from "./agent-page-frame";
 import { useAgentDetail, type UseAgentDetailResult } from "./use-agent-detail";
 import { useAgentPageTitle } from "../../hooks/use-agent-page-title";

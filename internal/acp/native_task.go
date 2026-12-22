@@ -110,6 +110,9 @@ func (o *NativeTaskObservation) Terminal() bool {
 
 // WithNativeTask returns an event carrying an isolated native task observation.
 func (e AgentEvent) WithNativeTask(observation *NativeTaskObservation) AgentEvent {
+	if observation == nil && e.currentPayload().nativeTask == nil {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.nativeTask = observation.Clone()
 	e.payload = normalizeAgentEventPayload(payload)

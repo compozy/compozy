@@ -42,7 +42,7 @@ O CompozyOS salva os registros de workspaces no banco do catálogo global em `~/
 
 O ID é aleatório e estável. O nome padrão vem do último componente do caminho da raiz. Se outro workspace já tiver o mesmo nome, o CompozyOS acrescenta um sufixo numérico, como em `repo-2`.
 
-Em HTTP ou UDS, use `GET /api/workspaces/{id}?registration_only=true` para consultar o registro. A resposta contém um objeto `workspace` com o ID, o diretório raiz e os campos do registro. Omita o parâmetro para incluir sessões do perfil selecionado, agentes, skills e providers configurados.
+Em HTTP ou UDS, use `GET /api/workspaces/{id}?registration_only=true` para consultar o registro. A resposta contém um objeto `workspace` com o ID, o diretório raiz e os campos do registro. Omita o parâmetro para incluir sessões do perfil selecionado, agentes, skills e providers configurados. Use `include_sessions=false` para ler os mesmos detalhes sem as sessões.
 
 ## Estrutura típica de `.compozy/`
 

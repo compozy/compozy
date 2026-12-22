@@ -110,6 +110,7 @@ type configLoadCacheKey struct {
 	skipWorkspaceOverlayFiles bool
 	skipValidate              bool
 	skipDotEnv                bool
+	warningSink               bool
 }
 
 type configLoadCacheEntry struct {
@@ -209,6 +210,8 @@ func (c *configLoadCache) put(
 		envObserved: envObserved,
 		cfg:         CloneConfig(cfg),
 	}
+	// The sink belongs to one caller. Each hit attaches the sink of its own caller.
+	entry.cfg.WindowManager.retiredKeyWarning = nil
 	entry.accessSeq.Store(c.seq.Add(1))
 
 	c.mu.Lock()

@@ -34,3 +34,8 @@ func WithContextWindowResolver(resolver core.ContextWindowResolver) Option {
 func WithProviderUsageService(service core.ProviderUsageService) Option {
 	return func(server *Server) { server.providerUsage = service }
 }
+
+// WithProviderAdapterService injects the managed ACP adapters.
+func WithProviderAdapterService(service core.ProviderAdapterService) Option {
+	return func(server *Server) { server.providerAdapters = service }
+}

@@ -7,8 +7,12 @@ import (
 
 // WithResolvedBy returns an event carrying the normalized interaction actor.
 func (e AgentEvent) WithResolvedBy(resolvedBy string) AgentEvent {
+	resolvedBy = strings.TrimSpace(resolvedBy)
+	if resolvedBy == e.currentPayload().resolvedBy {
+		return e
+	}
 	payload := e.clonePayload()
-	payload.resolvedBy = strings.TrimSpace(resolvedBy)
+	payload.resolvedBy = resolvedBy
 	e.payload = normalizeAgentEventPayload(payload)
 	return e
 }

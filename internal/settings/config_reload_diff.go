@@ -36,6 +36,7 @@ func reloadChangedPaths(current *compozyconfig.Config, desired *compozyconfig.Co
 		changed = append(changed, "log.*")
 	}
 	changed = append(changed, diffProviderUsageSettings(current.ProviderUsage, desired.ProviderUsage)...)
+	changed = append(changed, diffProviderAdaptersSettings(current.ProviderAdapters, desired.ProviderAdapters)...)
 	if current.Subagents.ResultMaxChars != desired.Subagents.ResultMaxChars {
 		changed = append(changed, "subagents.result_max_chars")
 	}

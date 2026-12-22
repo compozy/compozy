@@ -83,8 +83,10 @@ func (s *session) finalize(exit Exit) {
 		for _, subscriber := range subscribers {
 			subscriber.finish(exit)
 		}
-		if err := s.vt.Close(); err != nil {
-			s.manager.logger.Debug("terminal: close emulator", "terminal_id", s.info.ID, "error", err)
+		if s.vt != nil {
+			if err := s.vt.Close(); err != nil {
+				s.manager.logger.Debug("terminal: close emulator", "terminal_id", s.info.ID, "error", err)
+			}
 		}
 		if err := s.proc.Close(); err != nil {
 			s.manager.logger.Debug("terminal: close process resources", "terminal_id", s.info.ID, "error", err)

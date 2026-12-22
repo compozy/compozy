@@ -12,6 +12,7 @@ import {
   getSettingsObservability,
   getSettingsPersona,
   getSettingsProvider,
+  getSettingsProviderAdapters,
   getSettingsProviderUsage,
   getSettingsRestartStatus,
   getSettingsRoles,
@@ -94,7 +95,8 @@ export function settingsAttentionFilterForProfile(profile: string): SettingsAtte
   return profile === "default" ? { scope: "user" } : { scope: "profile", profile };
 }
 
-export function settingsUpdateOptions() {
+/** `restingInterval` applies while no update runs. */
+export function settingsUpdateOptions(restingInterval = SECTION_REFETCH_INTERVAL) {
   return queryOptions({
     queryKey: settingsKeys.updateStatus(),
     queryFn: ({ signal }) => getSettingsUpdate(signal),
@@ -102,7 +104,7 @@ export function settingsUpdateOptions() {
     // At rest this is a section read; a live operation makes it the progress
     // feed, so it tightens to 2s until the operation clears.
     refetchInterval: query =>
-      query.state.data?.operation ? UPDATE_OPERATION_POLL_INTERVAL : SECTION_REFETCH_INTERVAL,
+      query.state.data?.operation ? UPDATE_OPERATION_POLL_INTERVAL : restingInterval,
     retry: shouldRetrySettingsQuery,
   });
 }
@@ -152,6 +154,19 @@ export function settingsProviderUsageOptions() {
   return queryOptions({
     queryKey: settingsKeys.section("provider-usage"),
     queryFn: ({ signal }) => getSettingsProviderUsage(signal),
+    // The local daemon can answer while the browser is offline. Reread on reconnect.
+    networkMode: "always",
+    refetchOnReconnect: true,
+    staleTime: SECTION_STALE_TIME,
+    refetchInterval: SECTION_REFETCH_INTERVAL,
+    retry: shouldRetrySettingsQuery,
+  });
+}
+
+export function settingsProviderAdaptersOptions() {
+  return queryOptions({
+    queryKey: settingsKeys.section("provider-adapters"),
+    queryFn: ({ signal }) => getSettingsProviderAdapters(signal),
     // The local daemon can answer while the browser is offline. Reread on reconnect.
     networkMode: "always",
     refetchOnReconnect: true,

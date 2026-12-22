@@ -904,6 +904,13 @@
             "resource": "sessions",
             "app_access": "denied"
         },
+        "checkProviderAdapter": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.checkProviderAdapter({ path: { \"provider_id\": \"provider_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.CheckProviderAdapter(ctx, client.CheckProviderAdapterParams{ProviderID: \"provider_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "providers",
+            "app_access": "denied"
+        },
         "checkSessionMCP": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.checkSessionMCP({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\", \"name\": \"name\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.CheckSessionMCP(ctx, client.CheckSessionMCPParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\", Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -2342,6 +2349,13 @@
         "getSettingsProvider": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.getSettingsProvider({ path: { \"name\": \"name\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetSettingsProvider(ctx, client.GetSettingsProviderParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "settings",
+            "app_access": "denied"
+        },
+        "getSettingsProviderAdapters": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.getSettingsProviderAdapters();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetSettingsProviderAdapters(ctx)\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "settings",
             "app_access": "denied"
@@ -4390,6 +4404,13 @@
             "resource": "agents",
             "app_access": "denied"
         },
+        "rollbackProviderAdapter": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.rollbackProviderAdapter({ path: { \"provider_id\": \"provider_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RollbackProviderAdapter(ctx, client.RollbackProviderAdapterParams{ProviderID: \"provider_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "providers",
+            "app_access": "denied"
+        },
         "runLoop": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.loops.runLoop({ path: { \"workspace_id\": \"workspace_id\", \"name\": \"name\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RunLoop(ctx, client.RunLoopParams{WorkspaceID: \"workspace_id\", Name: \"name\"}, client.RunLoopRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -4957,6 +4978,13 @@
             "resource": "profiles",
             "app_access": "denied"
         },
+        "updateProviderAdapter": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.updateProviderAdapter({ path: { \"provider_id\": \"provider_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UpdateProviderAdapter(ctx, client.UpdateProviderAdapterParams{ProviderID: \"provider_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "providers",
+            "app_access": "denied"
+        },
         "updateSessionLabels": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.updateSessionLabels({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UpdateSessionLabels(ctx, client.UpdateSessionLabelsParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"}, client.RootLabelChange{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -5023,6 +5051,13 @@
         "updateSettingsPersona": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.updateSettingsPersona({ body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UpdateSettingsPersona(ctx, client.UpdateSettingsPersonaParams{}, client.UpdateSettingsPersonaRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "settings",
+            "app_access": "denied"
+        },
+        "updateSettingsProviderAdapters": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.updateSettingsProviderAdapters({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UpdateSettingsProviderAdapters(ctx, client.SettingsProviderAdaptersUpdateRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "settings",
             "app_access": "denied"

@@ -698,5 +698,10 @@
     "Reopen a tab": "Reabrir uma aba",
     "Reopen the last closed tab": "Reabrir a última aba fechada",
     "Stream browser catalog changes": "Transmitir mudanças do catálogo do Browser",
-    "Update a tab": "Atualizar uma aba"
+    "Update a tab": "Atualizar uma aba",
+    "Read the managed ACP adapter settings section": "Consultar as configurações dos adapters ACP gerenciados",
+    "Update the managed ACP adapter settings section": "Atualizar as configurações dos adapters ACP gerenciados",
+    "Read the npm registry for a newer adapter release without an install": "Consultar o registry npm em busca de uma versão mais nova do adapter, sem instalar",
+    "Use the previous adapter version for new sessions": "Usar a versão anterior do adapter nas novas sessões",
+    "Start an install of the newest adapter release for new sessions": "Iniciar a instalação da versão mais nova do adapter para novas sessões"
 }

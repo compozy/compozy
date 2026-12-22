@@ -22,13 +22,9 @@ func advanceLineageUnattended(
 	ctx context.Context, exec globalSQLExecutor, entry *store.SessionInputQueueEntry, limit int64, now time.Time,
 ) (*store.InstancePauseTrip, error) {
 	q := sqlcgen.New(exec)
-	caller, err := q.GetInstanceCaller(ctx, entry.SessionID)
+	id, err := q.GetOriginatingInstanceID(ctx, entry.SessionID)
 	if err != nil {
 		return nil, err
-	}
-	id, ok := caller.OriginatingInstanceID.(string)
-	if !ok {
-		return nil, errors.New("store: invalid originating instance")
 	}
 	if id == "" {
 		return nil, nil
@@ -117,13 +113,9 @@ func advanceInstanceUnattended(
 }
 
 func resetLineageUnattended(ctx context.Context, q *sqlcgen.Queries, sessionID, now string) error {
-	caller, err := q.GetInstanceCaller(ctx, sessionID)
+	id, err := q.GetOriginatingInstanceID(ctx, sessionID)
 	if err != nil {
 		return err
-	}
-	id, ok := caller.OriginatingInstanceID.(string)
-	if !ok {
-		return errors.New("store: invalid originating instance")
 	}
 	if id == "" {
 		return nil

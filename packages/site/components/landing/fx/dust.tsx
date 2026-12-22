@@ -24,7 +24,6 @@ export function Dust({ count = 140, className }: { count?: number; className?: s
     if (!canvas || !context) return;
     let width = 0;
     let height = 0;
-    let visible = true;
     let frame = 0;
     const pointer = { x: -9999, y: -9999 };
     const dpr = Math.min(window.devicePixelRatio, 2);
@@ -53,7 +52,6 @@ export function Dust({ count = 140, className }: { count?: number; className?: s
     };
     const draw = (time: number) => {
       frame = requestAnimationFrame(draw);
-      if (!visible) return;
       context.clearRect(0, 0, width, height);
       context.globalCompositeOperation = "lighter";
       for (const mote of motes) {
@@ -79,19 +77,29 @@ export function Dust({ count = 140, className }: { count?: number; className?: s
       pointer.x = event.clientX - box.left;
       pointer.y = event.clientY - box.top;
     };
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
+    const wake = () => {
+      if (frame !== 0) return;
+      window.addEventListener("pointermove", move);
+      frame = requestAnimationFrame(draw);
+    };
+    const sleep = () => {
+      window.removeEventListener("pointermove", move);
+      cancelAnimationFrame(frame);
+      frame = 0;
+      pointer.x = -9999;
+      pointer.y = -9999;
+    };
+    const observer = new IntersectionObserver(entries => {
+      if (entries.at(-1)?.isIntersecting) wake();
+      else sleep();
     });
     observer.observe(canvas);
     resize();
     window.addEventListener("resize", resize);
-    window.addEventListener("pointermove", move);
-    frame = requestAnimationFrame(draw);
     return () => {
-      cancelAnimationFrame(frame);
+      sleep();
       observer.disconnect();
       window.removeEventListener("resize", resize);
-      window.removeEventListener("pointermove", move);
     };
   }, [count]);
   return <canvas ref={ref} aria-hidden className={className} />;

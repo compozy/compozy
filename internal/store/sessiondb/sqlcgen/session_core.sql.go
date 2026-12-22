@@ -224,7 +224,7 @@ func (q *Queries) DeleteTranscriptToolRoutesInRange(ctx context.Context, arg Del
 const eventWindowSequences = `-- name: EventWindowSequences :one
 SELECT CAST(COALESCE(MIN(sequence), 0) AS INTEGER) AS first_sequence,
        CAST(COALESCE(MAX(sequence), 0) AS INTEGER) AS last_sequence
-FROM events INDEXED BY idx_events_timestamp
+FROM events INDEXED BY idx_events_type
 WHERE type = ?1
   AND timestamp >= ?2 AND timestamp < ?3
 `
@@ -240,6 +240,8 @@ type EventWindowSequencesRow struct {
 	LastSequence  int64 `json:"last_sequence"`
 }
 
+// The type index reads one row per matching event. The timestamp index reads every row in the
+// window to test its type, and a window usually covers the whole session.
 func (q *Queries) EventWindowSequences(ctx context.Context, arg EventWindowSequencesParams) (EventWindowSequencesRow, error) {
 	row := q.db.QueryRowContext(ctx, eventWindowSequences, arg.EventType, arg.Since, arg.Until)
 	var i EventWindowSequencesRow

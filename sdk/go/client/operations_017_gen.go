@@ -11,6 +11,29 @@ import (
 	"strings"
 )
 
+// GetLoopExecution Inspect one Loop execution
+func (c *Client) GetLoopExecution(ctx context.Context, params GetLoopExecutionParams) (*Detail, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
+	path = strings.ReplaceAll(path, "{execution_id}", url.PathEscape(params.ExecutionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out Detail
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetLoopInputDefaultParams carries the path, query, and header parameters.
 type GetLoopInputDefaultParams struct {
 	WorkspaceID string `url:"workspace_id"`
@@ -423,21 +446,4 @@ func (c *Client) GetPeerComputerMove(ctx context.Context, params GetPeerComputer
 // GetPeerComputerMoveChainLocationParams carries the path, query, and header parameters.
 type GetPeerComputerMoveChainLocationParams struct {
 	MoveID string `url:"move_id"`
-}
-
-// GetPeerComputerMoveChainLocation Computer move peer operation. Required scopes: sessions:operate Experimental: pin the exact SDK version.
-func (c *Client) GetPeerComputerMoveChainLocation(ctx context.Context, params GetPeerComputerMoveChainLocationParams) (*ChainLocation, error) {
-	path := "/api/session-moves/peer/{move_id}/chain-location"
-	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
-	var out ChainLocation
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetPeerComputerMovePayloadParams carries the path, query, and header parameters.
-type GetPeerComputerMovePayloadParams struct {
-	MoveID  string `url:"move_id"`
-	Attempt int    `url:"attempt"`
 }

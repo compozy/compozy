@@ -217,7 +217,8 @@ func (s *bootState) browserAccess(ctx context.Context, a browser.Actor, profileO
 		if err != nil {
 			return browserResolutionError(err, denied)
 		}
-		resolved, err := s.workspaceResolver.ResolveForProfile(ctx, a.WorkspaceID, name)
+		// Access needs no skill catalog, but a direct edit of browser.enabled must apply to the next call.
+		resolved, err := s.workspaceResolver.ResolveCurrentAgentConfig(ctx, a.WorkspaceID, name)
 		if err != nil {
 			return browserResolutionError(err, denied)
 		}

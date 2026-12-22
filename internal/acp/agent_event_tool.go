@@ -121,6 +121,9 @@ func (e AgentEvent) AvailableCommandSet() *AvailableCommandSet {
 
 // WithSkillInvocations returns an event carrying isolated admitted slash metadata.
 func (e AgentEvent) WithSkillInvocations(invocations []commandpkg.Invocation) AgentEvent {
+	if len(invocations) == 0 && len(e.currentPayload().skillInvocations) == 0 {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.skillInvocations = append([]commandpkg.Invocation(nil), invocations...)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -137,6 +140,9 @@ func (e AgentEvent) SkillInvocations() []commandpkg.Invocation {
 
 // WithMentions returns an event carrying isolated verified mention metadata.
 func (e AgentEvent) WithMentions(mentions []mention.Mention) AgentEvent {
+	if len(mentions) == 0 && len(e.currentPayload().mentions) == 0 {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.mentions = append([]mention.Mention(nil), mentions...)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -152,6 +158,9 @@ func (e AgentEvent) Mentions() []mention.Mention {
 }
 
 func (e AgentEvent) WithBrowserAnnotations(raw json.RawMessage) AgentEvent {
+	if len(raw) == 0 && len(e.currentPayload().browserAnnotations) == 0 {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.browserAnnotations = CloneRawMessage(raw)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -167,6 +176,9 @@ func (e AgentEvent) BrowserAnnotations() json.RawMessage {
 
 // WithAttachments returns an event carrying isolated attachment metadata.
 func (e AgentEvent) WithAttachments(attachments []EventAttachment) AgentEvent {
+	if len(attachments) == 0 && len(e.currentPayload().attachments) == 0 {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.attachments = append([]EventAttachment(nil), attachments...)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -215,8 +227,12 @@ func (e *AgentEvent) MessageIDValue() string {
 
 // WithRequestID returns an event carrying its externally addressable request identity.
 func (e AgentEvent) WithRequestID(requestID string) AgentEvent {
+	requestID = strings.TrimSpace(requestID)
+	if e.Type != EventTypePermission && requestID == e.currentPayload().requestID {
+		return e
+	}
 	payload := e.clonePayload()
-	payload.requestID = strings.TrimSpace(requestID)
+	payload.requestID = requestID
 	// The ACP emitter builds the receipt before assigning its request ID.
 	if e.Type == EventTypePermission && len(e.Raw) > 0 {
 		var receipt struct {
@@ -252,6 +268,9 @@ func (e AgentEvent) WithToolDetail(
 	failed bool,
 	errorDetail string,
 ) AgentEvent {
+	if name == "" && len(input) == 0 && !failed && errorDetail == "" && !e.currentPayload().hasTool {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.toolName = name
 	payload.toolInput = CloneRawMessage(input)
@@ -290,8 +309,12 @@ func (e AgentEvent) ToolResultUpdate() bool {
 
 // WithToolKind returns an event carrying the normalized tool kind.
 func (e AgentEvent) WithToolKind(kind string) AgentEvent {
+	kind = strings.TrimSpace(kind)
+	if current := e.currentPayload(); kind == current.toolKind && (kind == "" || current.hasTool) {
+		return e
+	}
 	payload := e.clonePayload()
-	payload.toolKind = strings.TrimSpace(kind)
+	payload.toolKind = kind
 	payload.hasTool = payload.hasTool || payload.toolKind != ""
 	e.payload = normalizeAgentEventPayload(payload)
 	return e
@@ -341,6 +364,9 @@ func (e AgentEvent) HasToolPayload() bool {
 
 // WithDelivery returns an event carrying an isolated confirmed delivery receipt.
 func (e AgentEvent) WithDelivery(manifest *DeliveryManifest) AgentEvent {
+	if manifest == nil && e.currentPayload().delivery == nil {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.delivery = cloneDeliveryManifest(manifest)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -356,6 +382,9 @@ func (e AgentEvent) DeliveryManifest() *DeliveryManifest {
 }
 
 func (e AgentEvent) WithGoalPromptMeta(goal *GoalPromptMeta) AgentEvent {
+	if goal == nil && e.currentPayload().goal == nil {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.goal = CloneGoalPromptMeta(goal)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -370,6 +399,9 @@ func (e AgentEvent) GoalPromptMeta() *GoalPromptMeta {
 }
 
 func (e AgentEvent) WithPromptOrigin(origin *PromptOriginMeta) AgentEvent {
+	if origin == nil && e.currentPayload().origin == nil {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.origin = ClonePromptOriginMeta(origin)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -444,28 +476,4 @@ func (e AgentEvent) ProviderMCPServer() string {
 		return ""
 	}
 	return e.payload.providerMCPServer
-}
-
-func (e AgentEvent) WithPermissionAttribution(providerToolCallID, originalDenialActor string) AgentEvent {
-	if providerToolCallID == "" && originalDenialActor == "" {
-		return e
-	}
-	payload := e.clonePayload()
-	payload.providerToolCallID, payload.originalDenialActor = providerToolCallID, originalDenialActor
-	e.payload = payload
-	return e
-}
-
-func (e AgentEvent) ProviderToolCallID() string {
-	if e.payload == nil {
-		return ""
-	}
-	return e.payload.providerToolCallID
-}
-
-func (e AgentEvent) OriginalDenialActor() string {
-	if e.payload == nil {
-		return ""
-	}
-	return e.payload.originalDenialActor
 }

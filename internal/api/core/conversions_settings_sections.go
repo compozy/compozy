@@ -31,6 +31,8 @@ func SettingsSectionResponseFromEnvelope(envelope settingspkg.SectionEnvelope) (
 		return settingsAttentionSectionResponse(envelope)
 	case settingspkg.SectionProviderUsage:
 		return settingsProviderUsageSectionResponse(envelope)
+	case settingspkg.SectionProviderAdapters:
+		return settingsProviderAdaptersSectionResponse(envelope)
 	case settingspkg.SectionShell:
 		return settingsShellSectionResponse(envelope)
 	case settingspkg.SectionObservability:
@@ -172,6 +174,7 @@ func SettingsSectionMutationResultPayloadFromResult(result settingspkg.MutationR
 	case settingspkg.SectionGeneral,
 		settingspkg.SectionAutomation,
 		settingspkg.SectionProviderUsage,
+		settingspkg.SectionProviderAdapters,
 		settingspkg.SectionShell,
 		settingspkg.SectionObservability,
 		settingspkg.SectionHooksExtensions, settingspkg.SectionMarketplace:

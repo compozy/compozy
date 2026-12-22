@@ -4,6 +4,32 @@ package client
 
 import "time"
 
+// SessionLabelGroup is a daemon API value.
+type SessionLabelGroup struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	NameKey  string `json:"name_key"`
+	Mode     string `json:"mode"`
+	Position int    `json:"position"`
+}
+
+// SessionLabelPage is a daemon API value.
+type SessionLabelPage struct {
+	Limit      int    `json:"limit"`
+	HasMore    bool   `json:"has_more"`
+	NextCursor string `json:"next_cursor,omitzero"`
+}
+
+// SessionLabelResult is a daemon API value.
+type SessionLabelResult struct {
+	Revision  string             `json:"revision"`
+	Label     *SessionLabel      `json:"label,omitzero"`
+	Group     *SessionLabelGroup `json:"group,omitzero"`
+	LabelIDs  []string           `json:"label_ids,omitzero"`
+	GroupIDs  []string           `json:"group_ids,omitzero"`
+	Ungrouped *int               `json:"ungrouped,omitzero"`
+}
+
 // SessionLabelSortKey is a daemon API value.
 type SessionLabelSortKey struct {
 	RootID    string    `json:"root_id"`
@@ -418,28 +444,4 @@ type SessionPullRequestChecksPayload struct {
 	Failed      int         `json:"failed"`
 	Pending     int         `json:"pending"`
 	FailedNames []string    `json:"failed_names"`
-}
-
-// SessionPullRequestLookupPayload is a daemon API value.
-type SessionPullRequestLookupPayload struct {
-	State      LookupState `json:"state"`
-	Cause      string      `json:"cause"`
-	ObservedAt *time.Time  `json:"observed_at"`
-	Stale      bool        `json:"stale"`
-	RetryAfter *time.Time  `json:"retry_after,omitempty"`
-}
-
-// SessionPullRequestPayload is a daemon API value.
-type SessionPullRequestPayload struct {
-	Title          string                          `json:"title,omitempty"`
-	Provider       string                          `json:"provider"`
-	Number         int                             `json:"number"`
-	URL            string                          `json:"url"`
-	State          PullRequestState                `json:"state"`
-	Draft          *bool                           `json:"draft"`
-	HeadSHA        string                          `json:"head_sha"`
-	Checks         SessionPullRequestChecksPayload `json:"checks"`
-	ReviewDecision SessionReviewDecision           `json:"review_decision"`
-	Mergeable      Mergeable                       `json:"mergeable"`
-	ReadyToMerge   bool                            `json:"ready_to_merge"`
 }

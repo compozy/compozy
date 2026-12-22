@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -253,30 +254,23 @@ func (g *ObserveRepo) queryFinishedSessionSummary(
 func (g *ObserveRepo) queryEventHourWeekdays(
 	ctx context.Context,
 	query store.OverviewSinceQuery,
-) (buckets []store.EventHourWeekdayBucket, err error) {
-	statement, args := store.BuildAndQuery(
-		`SELECT CAST(strftime('%w', timestamp, 'localtime') AS INTEGER),
-			CAST(strftime('%H', timestamp, 'localtime') AS INTEGER), COUNT(1)
-		FROM event_summaries WHERE timestamp >= ? AND session_id <> ''`,
-		` GROUP BY 1, 2 ORDER BY 1, 2`,
-		store.ReadScopeClause("profile_id", query.ReadScope),
-		eventSummaryNonEmptyClause("workspace_id", query.WorkspaceID),
-		store.ActiveWorkspaceClause("workspace_id", query.WorkspaceID),
-	)
-	args = append([]any{store.FormatTimestamp(query.Since)}, args...)
-	rows, err := g.readDB.QueryContext(ctx, statement, args...)
+) ([]store.EventHourWeekdayBucket, error) {
+	tallies, err := g.visibleEventSummaryTallies(ctx, query)
 	if err != nil {
-		return nil, fmt.Errorf("store: query events by hour and weekday: %w", err)
+		return nil, err
 	}
-	defer func() { err = joinRowsCloseError(rows, err, "event pulse") }()
-	for rows.Next() {
-		var bucket store.EventHourWeekdayBucket
-		if scanErr := rows.Scan(&bucket.Weekday, &bucket.Hour, &bucket.Events); scanErr != nil {
-			return nil, fmt.Errorf("store: scan event pulse: %w", scanErr)
+	buckets := make([]store.EventHourWeekdayBucket, 0, len(tallies))
+	for slot, tally := range tallies {
+		if tally.sessionEvents > 0 {
+			buckets = append(buckets, store.EventHourWeekdayBucket{
+				Weekday: slot[0], Hour: slot[1], Events: tally.sessionEvents,
+			})
 		}
-		buckets = append(buckets, bucket)
 	}
-	return buckets, rows.Err()
+	slices.SortFunc(buckets, func(a, b store.EventHourWeekdayBucket) int {
+		return cmp.Or(cmp.Compare(a.Weekday, b.Weekday), cmp.Compare(a.Hour, b.Hour))
+	})
+	return buckets, nil
 }
 
 func (g *ObserveRepo) queryLatestEventSummaryAt(
@@ -314,18 +308,14 @@ func (g *ObserveRepo) queryHookDispatchCounts(
 	ctx context.Context,
 	query store.OverviewSinceQuery,
 ) (store.HookDispatchCounts, error) {
-	statement, args := store.BuildAndQuery(
-		`SELECT COUNT(1), CAST(COALESCE(SUM(CASE WHEN outcome = 'failure' THEN 1 ELSE 0 END), 0) AS INTEGER)
-		FROM event_summaries WHERE type = 'hook.dispatch.complete' AND timestamp >= ?`,
-		"",
-		store.ReadScopeClause("profile_id", query.ReadScope),
-		eventSummaryNonEmptyClause("workspace_id", query.WorkspaceID),
-		store.ActiveWorkspaceClause("workspace_id", query.WorkspaceID),
-	)
-	args = append([]any{store.FormatTimestamp(query.Since)}, args...)
+	tallies, err := g.visibleEventSummaryTallies(ctx, query)
+	if err != nil {
+		return store.HookDispatchCounts{}, err
+	}
 	var counts store.HookDispatchCounts
-	if err := g.readDB.QueryRowContext(ctx, statement, args...).Scan(&counts.Runs, &counts.Failures); err != nil {
-		return store.HookDispatchCounts{}, fmt.Errorf("store: count hook dispatches: %w", err)
+	for _, tally := range tallies {
+		counts.Runs += tally.hookRuns
+		counts.Failures += tally.hookFailures
 	}
 	return counts, nil
 }

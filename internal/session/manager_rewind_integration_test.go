@@ -296,6 +296,88 @@ func TestManagerCheckpointCommitRecovery(t *testing.T) {
 			t.Fatalf("pending receipt after resume = %t, %v", pending, err)
 		}
 	})
+	t.Run(
+		"Should recover a receipt committed after the boot proof and keep proven databases closed",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, s, _ := newCheckpointHarness(t)
+			stopCheckpointHarness(t, h, s.ID)
+			checkpointPrompts(t, h, s.ID, "target")
+			if err := h.manager.Stop(ctx, s.ID); err != nil {
+				t.Fatal(err)
+			}
+			cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+			req := checkpointRequest(checkpointPreviewFor(t, h.manager, s.ID, cp.MessageID), "after-proof")
+			if pending, err := h.manager.HasPendingRewind(ctx, s.ID); err != nil || pending {
+				t.Fatalf("pending rewind before the cut = %t, %v", pending, err)
+			}
+			sessionDir := filepath.Join(h.homePaths.SessionsDir, s.ID)
+			proof, found, err := store.StatSessionFiles(sessionDir)
+			if err != nil || !found {
+				t.Fatalf("StatSessionFiles() = %t, %v", found, err)
+			}
+			open := h.manager.openStore
+			var attempts atomic.Int32
+			failure := errors.New("crash before the receipt is final")
+			h.manager.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+				recorder, err := open(ctx, owner, path)
+				if db, ok := recorder.(*sessiondb.SessionDB); ok && err == nil {
+					return &interruptedRewindFinalization{db, &attempts, failure}, nil
+				}
+				return recorder, err
+			}
+			if _, err := h.manager.RewindConversation(ctx, s.ID, req); !errors.Is(err, failure) {
+				t.Fatalf("interrupted rewind error = %v", err)
+			}
+			if err := h.manager.Stop(ctx, s.ID); err != nil {
+				t.Fatal(err)
+			}
+			if pending, err := h.manager.HasPendingRewind(ctx, s.ID); err != nil || !pending {
+				t.Fatalf("pending rewind after the crash = %t, %v", pending, err)
+			}
+			if _, err := h.manager.RecoverCheckpointRewinds(ctx, func(string) bool {
+				current, found, err := store.StatSessionFiles(sessionDir)
+				return err == nil && found && proof.Equal(current)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if pending, err := h.manager.HasPendingRewind(ctx, s.ID); err != nil || pending || attempts.Load() != 2 {
+				t.Fatalf(
+					"pending rewind after recovery = %t, %v, finalization attempts = %d",
+					pending,
+					err,
+					attempts.Load(),
+				)
+			}
+			if err := h.manager.Stop(ctx, s.ID); err != nil {
+				t.Fatal(err)
+			}
+			query := h.manager.openQueryStore
+			var opened atomic.Int32
+			h.manager.openQueryStore = func(
+				ctx context.Context, owner store.SessionDBOwner, path string,
+			) (EventReadCloser, error) {
+				opened.Add(1)
+				return query(ctx, owner, path)
+			}
+			for _, tc := range []struct {
+				clear bool
+				want  int32
+			}{{clear: true, want: 0}, {clear: false, want: 1}} {
+				opened.Store(0)
+				if _, err := h.manager.RecoverCheckpointRewinds(
+					ctx,
+					func(string) bool { return tc.clear },
+				); err != nil {
+					t.Fatal(err)
+				}
+				if opened.Load() != tc.want {
+					t.Fatalf("recovery with proof %t opened %d databases, want %d", tc.clear, opened.Load(), tc.want)
+				}
+			}
+		},
+	)
 	t.Run("Should retain the exact retry after an unknown commit outcome", func(t *testing.T) {
 		t.Parallel()
 		h, s, root := newCheckpointHarness(t)
@@ -399,7 +481,7 @@ func TestRewindPreparedJournalRecovery(t *testing.T) {
 					},
 				),
 			)
-			_, err := h.manager.RecoverCheckpointRewinds(t.Context())
+			_, err := h.manager.RecoverCheckpointRewinds(t.Context(), nil)
 			if tc.phase == "rolled_back" && err != nil ||
 				tc.phase == "recovery_incomplete" && !errors.Is(err, ErrRewindRecoveryIncomplete) {
 				t.Fatalf("reconciliation = %v", err)

@@ -80,7 +80,7 @@ export interface SessionTransportSnapshot {
   reconnectAttempt: number;
   /** The reopened stream is still replaying the gap since the drop. */
   catchingUp: boolean;
-  /** When the last frame applied; `null` before the first. */
+  /** When the last frame arrived, or when a live stream reached its live edge; `null` before the first. */
   lastLiveAt: number | null;
   /** When the stream stopped being live (or started connecting); `null` while live. */
   degradedAt: number | null;

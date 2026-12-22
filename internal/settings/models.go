@@ -97,6 +97,8 @@ const (
 	// SectionShell exposes operator shell preferences.
 	SectionShell         SectionName = "shell"
 	SectionProviderUsage SectionName = "provider-usage"
+	// SectionProviderAdapters exposes the managed ACP adapter policy.
+	SectionProviderAdapters SectionName = "provider-adapters"
 	// SectionObservability exposes observe and transcript settings.
 	SectionObservability SectionName = "observability"
 	// SectionHooksExtensions exposes hook declarations plus extension policy.
@@ -222,6 +224,7 @@ type SectionUpdateRequest struct {
 	Attention                      *AttentionSettings
 	ReplaceAttentionWorkspaceMutes bool
 	ProviderUsage                  *compozyconfig.ProviderUsageConfig
+	ProviderAdapters               *compozyconfig.ProviderAdaptersConfig
 	Shell                          *compozyconfig.ShellConfig
 	Observability                  *compozyconfig.ObservabilityConfig
 	HooksExtensions                *compozyconfig.ExtensionsConfig
@@ -275,28 +278,29 @@ type CollectionItemDeleteRequest struct {
 
 // SectionEnvelope returns one typed section payload.
 type SectionEnvelope struct {
-	Marketplace     *compozyconfig.MarketplaceCatalogConfig
-	Section         SectionName
-	Scope           ScopeKind
-	Revision        string
-	WorkspaceID     string
-	ProfileName     string
-	AgentName       string
-	ClientID        string
-	ClientProfile   cmdpalette.ProfileLens
-	AvailableScopes []ScopeKind
-	General         *GeneralSection
-	Persona         *PersonaSection
-	Roles           *RolesSection
-	Skills          *SkillsSection
-	Automation      *AutomationSection
-	WindowManager   *WindowManagerSection
-	CmdPalette      *CmdPaletteSection
-	Attention       *AttentionSection
-	ProviderUsage   *ProviderUsageSection
-	Shell           *ShellSection
-	Observability   *ObservabilitySection
-	HooksExtensions *HooksExtensionsSection
+	Marketplace      *compozyconfig.MarketplaceCatalogConfig
+	Section          SectionName
+	Scope            ScopeKind
+	Revision         string
+	WorkspaceID      string
+	ProfileName      string
+	AgentName        string
+	ClientID         string
+	ClientProfile    cmdpalette.ProfileLens
+	AvailableScopes  []ScopeKind
+	General          *GeneralSection
+	Persona          *PersonaSection
+	Roles            *RolesSection
+	Skills           *SkillsSection
+	Automation       *AutomationSection
+	WindowManager    *WindowManagerSection
+	CmdPalette       *CmdPaletteSection
+	Attention        *AttentionSection
+	ProviderUsage    *ProviderUsageSection
+	ProviderAdapters *ProviderAdaptersSection
+	Shell            *ShellSection
+	Observability    *ObservabilitySection
+	HooksExtensions  *HooksExtensionsSection
 }
 
 // CollectionEnvelope returns one typed collection payload.

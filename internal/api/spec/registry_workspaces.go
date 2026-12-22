@@ -70,6 +70,7 @@ func getWorkspaceOperationSpec() OperationSpec {
 		Parameters: withProfileScope(pathParam("id", "Workspace id or path"),
 			boolQueryParam("registration_only", "Return the workspace registration without related collections"),
 			boolQueryParam("include_profile_providers", "Include providers resolved for the selected profile"),
+			boolQueryParam("include_sessions", "Include the workspace sessions. The default is true."),
 		),
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.WorkspaceDetailPayload{}},

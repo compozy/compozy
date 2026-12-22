@@ -1,0 +1,18 @@
+/* Entry stylesheet of the app bundle. Tailwind scans the whole package, so it also emits the
+   utilities of files that no production route renders. Storybook and the prototype gallery do
+   render those files and import `styles.css` directly. */
+@import "./styles.css";
+
+@source not "./drafts";
+@source not "./**/__tests__";
+@source not "./**/mocks";
+@source not "./**/*.stories.tsx";
+@source not "../e2e";
+@source not "../flows";
+@source not "../proto";
+@source not "../../packages/ui/src/**/__tests__";
+@source not "../../packages/ui/src/**/*.stories.tsx";
+
+/* The streamdown path in `styles.css` matches no file, so these utilities of its elements came
+   only from excluded files that use the same names. Keep them. */
+@source inline("min-h-28 border-border bg-sidebar text-2xl text-xl backdrop-blur-sm");

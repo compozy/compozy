@@ -30,10 +30,21 @@ import { modelCatalogKeys } from "@/systems/model-catalog";
 
 import { sessionStore } from "@/systems/session/stores/session-store";
 import {
+  useSessionTranscriptHasMessages,
   useSessionTranscriptThreadMessages,
   useSessionTranscriptThreadStatus,
 } from "@/systems/session/hooks/use-session-transcript-thread-messages";
-import { mergeSessionThreadReadModel } from "@/systems/session/lib/session-thread-read-model";
+import {
+  mergeSessionThreadReadModel,
+  transcriptMessageIDs,
+} from "@/systems/session/lib/session-thread-read-model";
+import { useSessionContextActivity } from "@/systems/session/hooks/use-session-context-activity";
+import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
+import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
+import { SteerProvenanceProvider } from "@/systems/session/lib/steer-provenance-context";
+import { SessionTurnOutcomesProvider } from "@/systems/session/lib/session-turn-outcomes-context";
+import { SessionTurnOutcomesContext } from "@/systems/session/lib/session-turn-outcomes-context-value";
+import { assistantMessagePlacement } from "@/components/assistant-ui/session-assistant-message.logic";
 import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-repository";
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import type { SessionTranscriptThreadStatus } from "@/systems/session/lib/session-transcript-thread-context-value";
@@ -344,6 +355,14 @@ function TranscriptStateProbe() {
 const TranscriptMessagesSubscriptionProbe = vi.fn(function TranscriptMessagesSubscriptionProbe() {
   const messages = useSessionTranscriptThreadMessages();
   return <output data-testid="transcript-messages-subscription-probe">{messages.length}</output>;
+});
+
+const TranscriptPresenceSubscriptionProbe = vi.fn(function TranscriptPresenceSubscriptionProbe() {
+  return (
+    <output data-testid="transcript-presence-subscription-probe">
+      {String(useSessionTranscriptHasMessages())}
+    </output>
+  );
 });
 
 const TranscriptStatusSubscriptionProbe = vi.fn(function TranscriptStatusSubscriptionProbe() {
@@ -664,6 +683,7 @@ describe("SessionChatRuntimeProvider", () => {
     const nextMessages = toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 2));
     TranscriptMessagesSubscriptionProbe.mockClear();
     TranscriptStatusSubscriptionProbe.mockClear();
+    TranscriptPresenceSubscriptionProbe.mockClear();
     const messageCommits = TranscriptMessagesSubscriptionProbe;
     const statusCommits = TranscriptStatusSubscriptionProbe;
     const retry = vi.fn();
@@ -682,6 +702,7 @@ describe("SessionChatRuntimeProvider", () => {
       const [children] = useState(() => (
         <>
           <TranscriptMessagesSubscriptionProbe />
+          <TranscriptPresenceSubscriptionProbe />
           <TranscriptStatusSubscriptionProbe />
         </>
       ));
@@ -749,6 +770,204 @@ describe("SessionChatRuntimeProvider", () => {
     );
     await waitFor(() => expect(messageCommits).toHaveBeenCalledTimes(2));
     expect(statusCommits).toHaveBeenCalledTimes(2);
+    // A caller that asks only whether messages exist wakes when that answer changes.
+    expect(TranscriptPresenceSubscriptionProbe).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      <TranscriptSubscriptionHarness messages={[]} status="pending" hasOlder isFetchingOlder />
+    );
+    await waitFor(() => expect(TranscriptPresenceSubscriptionProbe).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("transcript-presence-subscription-probe")).toHaveTextContent("false");
+  });
+
+  // Invariant: a delta that only grows the live message keeps every thread-wide value the mounted
+  // messages read (durable ids, turn outcomes, steer index, settled placements), so it wakes no
+  // settled row; a delta that changes one of those facts publishes a new value.
+  // Owning layer: provider/thread integration. Canonical suite: this file.
+  it("Should keep thread-wide message facts while a delta grows only the live message", () => {
+    const event = (id: string, data: Record<string, unknown>): TranscriptMessage =>
+      ({
+        id,
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-event",
+            data: { session_id: primarySessionFixture.id, turn_id: "turn-1", ...data },
+          },
+        ],
+      }) as TranscriptMessage;
+    const answer = (id: string, text: string): TranscriptMessage => ({
+      id,
+      role: "assistant",
+      parts: [{ type: "text", text, state: "done" }],
+    });
+    const settled: TranscriptMessage[] = [
+      {
+        id: "guided",
+        role: "user",
+        parts: [{ type: "text", text: "Guidance", state: "done" }],
+      },
+      event("steer", {
+        type: "transcript_marker",
+        marker: {
+          kind: "transcript_marker.prompt_steered",
+          occurred_at: "2026-10-23T17:03:37Z",
+          severity: "info",
+          summary: "Steered",
+          evidence: { message_id: "guided", steer_delivery: "injected" },
+        },
+      }),
+      event("interrupted", {
+        type: "session.turn_quiesced",
+        timestamp: "2026-10-23T17:04:00Z",
+        raw: { scope: "turn", turn_id: "turn-1", verified: true },
+      }),
+      answer("settled", "Settled answer"),
+    ];
+    const facts: {
+      outcomes: unknown;
+      steer: SteerProvenanceIndex;
+      messages: readonly ThreadMessage[];
+    }[] = [];
+    function FactsProbe() {
+      const outcomes = use(SessionTurnOutcomesContext);
+      const steer = useSteerProvenance();
+      const messages = useSessionTranscriptThreadMessages();
+      useLayoutEffect(() => {
+        facts.push({ outcomes, steer, messages });
+      });
+      return null;
+    }
+    // Stands in for a settled row: one element, so only the facts that it reads can wake it.
+    const SettledRowProbe = vi.fn(function SettledRowProbe() {
+      use(SessionTurnOutcomesContext);
+      useSteerProvenance();
+      return null;
+    });
+    const settledRow = <SettledRowProbe />;
+    const tree = (messages: TranscriptMessage[]) => (
+      <SessionTranscriptThreadProvider
+        messages={toReadonlyThreadMessages(messages)}
+        status="success"
+        error={null}
+        retry={() => {}}
+      >
+        <SessionTurnOutcomesProvider>
+          <SteerProvenanceProvider>
+            <FactsProbe />
+            {settledRow}
+          </SteerProvenanceProvider>
+        </SessionTurnOutcomesProvider>
+      </SessionTranscriptThreadProvider>
+    );
+    const placed = (sample: (typeof facts)[number]) =>
+      assistantMessagePlacement(sample.messages, "settled", sample.steer);
+
+    const view = render(tree([...settled, answer("live", "Growing")]));
+    view.rerender(tree([...settled, answer("live", "Growing answer")]));
+    const [before, after] = facts;
+    expect(after!.messages).not.toBe(before!.messages);
+    expect(after!.outcomes).toBe(before!.outcomes);
+    expect(after!.steer).toBe(before!.steer);
+    expect(placed(after!)).toBe(placed(before!));
+    expect(placed(after!)).toMatchObject({ joinsNext: true, isTail: false, renders: true });
+    expect(transcriptMessageIDs(after!.messages)).toBe(transcriptMessageIDs(before!.messages));
+    expect(SettledRowProbe).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      tree([
+        ...settled,
+        event("stopped", { type: "session_stopped", turn_id: "turn-2" }),
+        event("superseded", {
+          type: "transcript_marker",
+          marker: {
+            kind: "transcript_marker.prompt_superseded",
+            occurred_at: "2026-10-23T17:05:00Z",
+            severity: "info",
+            summary: "Superseded",
+            evidence: { message_id: "replaced", authored_text: "Old guidance" },
+          },
+        }),
+      ])
+    );
+    expect(SettledRowProbe).toHaveBeenCalledTimes(2);
+    const changed = facts.at(-1)!;
+    expect(changed.outcomes).not.toBe(before!.outcomes);
+    expect(changed.steer).not.toBe(before!.steer);
+    expect(changed.steer.byMessageId.get("replaced")?.kind).toBe("superseded");
+    expect(transcriptMessageIDs(changed.messages).has("superseded")).toBe(true);
+    expect(transcriptMessageIDs(changed.messages).has("live")).toBe(false);
+  });
+
+  // Invariant: the right panel totals cover the settled and the live messages after each delta, and
+  // the warning is the latest one in transcript order. A delta reads only the message it changes.
+  // Owning layer: provider/thread integration. Canonical suite: this file.
+  it("Should total the session activity over settled and streamed messages", () => {
+    const warning = (text: string) => ({
+      type: "data-compozy-event",
+      data: {
+        type: "runtime_warning",
+        session_id: primarySessionFixture.id,
+        turn_id: "turn-1",
+        timestamp: "2026-10-23T17:03:37Z",
+        text,
+        runtime: {},
+      },
+    });
+    const tool = (id: string) => ({
+      type: "tool-Bash",
+      toolCallId: id,
+      state: "output-available",
+      input: { command: "ls" },
+      output: { type: "tool_result", title: "Bash", raw: { stdout: "ok" } },
+    });
+    const message = (id: string, parts: unknown[]) =>
+      ({ id, role: "assistant", parts }) as TranscriptMessage;
+    const session = { ...primarySessionFixture, workspace_id: "" };
+    function ActivityProbe() {
+      const view = useSessionContextActivity(session, true, false, undefined, null);
+      return (
+        <output data-testid="activity-probe">
+          {[view.tools, view.thoughts, view.warning].join(" / ")}
+        </output>
+      );
+    }
+    const queryClient = createQueryClient();
+    const [settledMessage] = toReadonlyThreadMessages([
+      message("settled", [
+        { type: "reasoning", text: "First thought", state: "done" },
+        tool("t1"),
+        warning("Early warning"),
+      ]),
+    ]);
+    const settledContent = vi.fn(() => settledMessage!.content);
+    const settled = Object.defineProperty({ ...settledMessage! }, "content", {
+      get: settledContent,
+    }) as ThreadMessage;
+    const tree = (live: unknown[]) => (
+      <QueryClientProvider client={queryClient}>
+        <SessionTranscriptThreadProvider
+          messages={[settled, ...toReadonlyThreadMessages([message("live", live)])]}
+          status="success"
+          error={null}
+          retry={() => {}}
+        >
+          <ActivityProbe />
+        </SessionTranscriptThreadProvider>
+      </QueryClientProvider>
+    );
+
+    const view = render(tree([tool("t2")]));
+    expect(screen.getByTestId("activity-probe")).toHaveTextContent(
+      "2 tools / 1 thought / Early warning"
+    );
+    expect(settledContent).toHaveBeenCalled();
+    settledContent.mockClear();
+    view.rerender(tree([tool("t2"), tool("t3"), warning("Late warning")]));
+    expect(screen.getByTestId("activity-probe")).toHaveTextContent(
+      "3 tools / 1 thought / Late warning"
+    );
+    expect(settledContent).not.toHaveBeenCalled();
   });
 
   let transcriptMessages = sessionTranscriptFixture.slice(0, 2);

@@ -6,7 +6,7 @@ persona: Dora
 journey: J-operate-skill-sources-headless
 expected: Each source, scan, and exposure lifecycle path leaves exactly its own durable event with correlation keys, a discarded generation is recorded as superseded and never as applied, and per-suppression decisions never enter the ledger
 entry_points: compozy logs --type skills.sources.applied|skills.sources.superseded|skills.sources.apply_failed --component skill; compozy logs --type skills.scan.truncated|skills.scan.link_skipped --component skill; compozy logs --type skills.exposure.created|skills.exposure.removed|skills.exposure.operation_failed|skills.exposure.broken_detected|skills.exposure.cleanup_failed --component skill; GET /api/logs over HTTP or UDS; harness suppression diagnostics
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260825-skill-source-event-omits-custom-roots
 fix_status: fixed
 retest_status: pass
@@ -36,11 +36,15 @@ change is workspace-scoped — and that the durable append happened before the l
 broadcast derived from the same change, not after.
 
 Then confirm the deliberate absence. Per-suppression decisions are high-cadence and session-scoped:
-`skills.injection.suppressed` is a log record carrying `session_id`, `skill`, `source`, and
-`provider`, readable in harness diagnostics. It must not appear in the durable ledger. A suppression
+`skills.injection.suppressed` is one log record per turn carrying `session_id`, `provider`, `count`, and
+a `skills` list with the `skill`, `source`, and `reason` of each suppressed skill, readable in harness
+diagnostics. A turn that suppresses nothing writes no record. It must not appear in the durable ledger. A suppression
 record found through the event query is a contract violation, not a bonus — the ledger would grow
 without bound and the operator meter would stop being readable.
 
 There is no `compozy observe` verb for these events on this branch; `compozy observe overview` is a
 different read model. Read them through `compozy logs --type … --component skill -o json` and
 `GET /api/logs`, and compare the CLI and the route for the same window.
+
+QA impact 2026-12-21 (#2408): the suppression record changed from one record per skill to one record per turn.
+The earlier pass covers the old record. Walk the suppression step again.

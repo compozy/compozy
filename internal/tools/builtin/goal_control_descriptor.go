@@ -2,11 +2,12 @@ package builtin
 
 import (
 	"encoding/json"
+	"sync"
 
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
-var goalControlDescriptor = func() toolspkg.Descriptor {
+var goalControlDescriptor = sync.OnceValue(func() toolspkg.Descriptor {
 	descriptor := nativeLoopDescriptor(
 		toolspkg.ToolIDGoalControl,
 		"goal_control",
@@ -21,7 +22,7 @@ var goalControlDescriptor = func() toolspkg.Descriptor {
 	)
 	descriptor.OutputSchema = json.RawMessage(goalControlOutputSchema)
 	return withGoalResultViews(descriptor)
-}()
+})
 
 const goalControlInputSchema = `{
 	"type":"object",

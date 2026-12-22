@@ -1294,7 +1294,15 @@ func TestInstanceCallerLineage(t *testing.T) {
 				!reflect.DeepEqual(caller.PermissionPolicy, expected) {
 				t.Fatalf("descendant authority: %#v, %v", caller, err)
 			}
+			if origin, err := db.Instances().
+				OriginatingInstanceID(t.Context(), id); err != nil ||
+				origin != instance.ID {
+				t.Fatalf("descendant origin: %q, %v", origin, err)
+			}
 			parent = id
+		}
+		if _, err := db.Instances().OriginatingInstanceID(t.Context(), "sess-unknown"); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("unknown session origin: %v, want sql.ErrNoRows", err)
 		}
 		attention, err := db.Instances().NeedsAttention(t.Context(), instance.ID)
 		if err != nil || attention {

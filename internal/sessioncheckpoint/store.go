@@ -70,10 +70,11 @@ type RestorePlan struct {
 type Store struct {
 	dir   string
 	locks *worktree.RepositoryLocks
+	seeds *seeder
 }
 
 func NewStore(dir string) *Store {
-	return &Store{dir: dir, locks: worktree.NewRepositoryLocks(math.MaxInt)}
+	return &Store{dir: dir, locks: worktree.NewRepositoryLocks(math.MaxInt), seeds: newSeeder()}
 }
 
 func checksum(value string) string {
@@ -216,36 +217,4 @@ func (s *Store) UnpinRefs(ctx context.Context, checkoutRoot string, refNames []s
 	_, err := s.shadow(checkoutRoot).
 		input(ctx, strings.NewReader(commands.String()), "update-ref", "--no-deref", "-z", "--stdin")
 	return err
-}
-
-func (s *Store) Prune(ctx context.Context, retention time.Duration) error {
-	entries, err := os.ReadDir(s.dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	cutoff := time.Now().Add(-retention).UTC().Format(time.RFC3339)
-	var result error
-	for _, entry := range entries {
-		name, ok := strings.CutSuffix(entry.Name(), ".git")
-		if !entry.IsDir() || !ok || len(name) != 64 || !validOID(name) {
-			continue
-		}
-		if err := ctx.Err(); err != nil {
-			return errors.Join(result, err)
-		}
-		dir := filepath.Join(s.dir, entry.Name())
-		release, err := s.locks.Acquire(ctx, dir)
-		if err != nil {
-			return errors.Join(result, err)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "HEAD")); !errors.Is(err, os.ErrNotExist) {
-			_, gcErr := (gitRepo{dir: dir, gitDir: dir}).run(ctx, "gc", "--quiet", "--prune="+cutoff)
-			result = errors.Join(result, gcErr)
-		}
-		release()
-	}
-	return result
 }
