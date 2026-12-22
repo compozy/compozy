@@ -41,12 +41,12 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 3. Set a viewport, dark appearance and zoom. Open another tab in the same workspace.
 4. Try an unreachable URL and a blocked scheme there. Return to the fixture after each error.
 5. Restart the daemon and focus the original window. Compare its URL and display settings.
-6. Close the sibling tab. Confirm the first page still responds.
+6. Select **×** on the sibling tab. Verify that only that page closes and the first page still responds.
 7. Repeat from All projects with a project tab and a separate Browser start window.
 8. Restart with both windows open. Confirm the original project tab still responds.
 9. Hover over a truncated page title. Read its full text in the tooltip.
-10. Check that the address row follows the tab strip. Close the Browser window with its window control.
-    Open **Browser** again from the session. Verify that the tab remains available with the same ID.
+10. Check that the address row follows the tab strip. Select **Close window** in the window header.
+    Verify that the window closes. Open **Browser** again from the session. Check that all tabs keep their IDs.
 11. At 566 pixels, check both controls before you click or scroll.
     **More** must fit in the toolbar. **Close window** must fit in the window header.
 12. Click the center of More. The menu must open and the page must remain visible.
@@ -72,7 +72,8 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 
 - Focus a project. Switch to All Projects and open Browser from the dock. Expect Start without a workspace parameter.
 - Restore a global layout with old workspace pins on Start and Journal. Confirm both pins disappear.
-- Verify project and User tab routes retain their owners. Close the windows and verify both pages remain listed.
+- Verify that the project and User tab routes retain their owners.
+  Close each window. Check that both tabs stay listed under their original owners.
 - Compare project badges, dev servers and Journal entries with both projects and User. Test a second page and an unavailable store.
 
 ## Previous evidence
