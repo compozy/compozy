@@ -93,7 +93,7 @@ it.skipIf(process.platform === "win32")(
           JSON.stringify({
             ticket: "rtkt-fixture",
             protected_origins: ["https://host.invalid"],
-            capabilities: ["input_activity", "future_message"],
+            capabilities: ["input_activity", "page_open", "future_message"],
           })
         );
       });
@@ -129,8 +129,14 @@ it.skipIf(process.platform === "win32")(
         "GET /api/browser/desktop-relay?ticket=rtkt-fixture",
       ]);
       expect(connection.origins).toEqual(["https://host.invalid"]);
-      expect(declared).toBe("input_activity");
-      expect(connection.capabilities).toEqual(["input_activity"]);
+      expect(String(declared).split(/,\s*/u)).toEqual([
+        "input_activity",
+        "dependent_window",
+        "page_open",
+        "gesture",
+        "audio_state",
+      ]);
+      expect(connection.capabilities).toEqual(["input_activity", "page_open"]);
     } finally {
       vi.unstubAllEnvs();
       relay?.destroy();

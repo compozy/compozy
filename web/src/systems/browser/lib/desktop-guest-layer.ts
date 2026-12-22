@@ -65,6 +65,23 @@ class DesktopGuest {
       subscribeToBrowser(bridge, id, "shortcut", data => {
         if (this.#stage.inert || typeof data.key !== "string" || typeof data.meta !== "boolean")
           return;
+        if (typeof data.code === "string") {
+          // The shell's listeners are on the document and on the window.
+          (this.#stage.querySelector("webview") ?? document.body).dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: data.key,
+              code: data.code,
+              altKey: data.alt === true,
+              ctrlKey: data.control === true,
+              metaKey: data.meta,
+              shiftKey: data.shift === true,
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+          return;
+        }
+        // An app without a keymap sends the key alone.
         window.dispatchEvent(
           new KeyboardEvent("keydown", {
             key: data.key,
@@ -271,6 +288,11 @@ export function leaseDesktopGuest(bridge: BrowserDesktopBridge, id: string, slot
     guest.attach();
   }
   return guest.lease(slot);
+}
+
+/** The native page, which stays in its own stage when its window changes panes. */
+export function desktopGuestElement(id: string) {
+  return document.querySelector<HTMLElement>(`[data-browser-guest="${CSS.escape(id)}"] webview`);
 }
 
 export function retryDesktopGuest(id: string) {

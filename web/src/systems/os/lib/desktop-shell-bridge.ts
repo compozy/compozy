@@ -51,10 +51,28 @@ export interface DesktopShellEventMap {
   "shell:summon": { command_id: string };
 }
 
+/** A key that the web shell uses while a page of the desktop app has the keyboard. */
+export interface DesktopBrowserChord {
+  /** The physical key of a shell command. */
+  code?: string;
+  /** The character of a Browser key. */
+  key?: string;
+  alt: boolean;
+  control: boolean;
+  meta: boolean;
+  shift: boolean;
+  /** The page gets the key first. */
+  page: boolean;
+}
+
 interface DesktopBrowserBridge {
   authorize(tabId: string): Promise<{ src: string; partition: string }>;
   setDisplay(tabId: string, fill: boolean, zoom: number): Promise<void>;
+  /** Absent on older desktop apps, which take a fixed set of keys. */
+  setKeymap?(keymap: DesktopBrowserChord[]): Promise<void>;
   showDownload(id: string): Promise<void>;
+  /** Absent on older desktop apps, which keep no file for the operator. */
+  saveDownload?(id: string): Promise<void>;
   pick(tabId: string, annotationId: string | null): Promise<void>;
   on(
     event:
@@ -69,7 +87,8 @@ interface DesktopBrowserBridge {
       | "pointer"
       | "pick"
       | "pick_cancelled"
-      | "devtools",
+      | "devtools"
+      | "context_menu",
     listener: (data: Record<string, unknown>) => void
   ): () => void;
   toggleDevTools(tabId: string): Promise<void>;

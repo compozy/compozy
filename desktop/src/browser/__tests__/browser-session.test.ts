@@ -84,7 +84,10 @@ function attachedSession() {
     window: electron.browserWindow,
     check: vi.fn(async () => true),
     prompt: vi.fn(async () => true),
-    popup: vi.fn(),
+    open: vi.fn(),
+    dependent: vi.fn(() => true),
+    dependents: vi.fn(),
+    pressed: vi.fn(),
     download: vi.fn(() => true),
   };
   session.attach(electron.contents, guestPolicy);
@@ -189,7 +192,7 @@ describe("Electron partition handlers", () => {
     expect(preventDefault).toHaveBeenCalledOnce();
     expect(popup("javascript:void(0)")).toEqual({ action: "deny" });
     expect(popup(b)).toEqual({ action: "deny" });
-    expect(guestPolicy.popup).toHaveBeenCalledExactlyOnceWith(b);
+    expect(guestPolicy.open).toHaveBeenCalledExactlyOnceWith(b, true);
   });
 
   it("loads only bundled inspector resources for Electron tooling in the active partition", async () => {
@@ -287,6 +290,8 @@ it("keeps the opener for guarded popups and routes downloads to the bound guest"
     outlivesOpener: false,
   });
   expect(open({ url: origin, disposition: "new-window" })).toEqual({ action: "deny" });
+  guestPolicy.dependent.mockReturnValueOnce(false);
+  expect(open({ url: b, disposition: "new-window" })).toEqual({ action: "deny" });
   const event = { preventDefault: vi.fn() };
   const item = { getURL: () => b, setSaveDialogOptions: vi.fn() };
   partition.emit("will-download", event, item, contents);

@@ -7,15 +7,19 @@ import {
   contextActions,
   contextMenuActions,
   contextMenuTarget,
-  type BrowserContextMenuEvent,
+  type BrowserPageMenuEvent,
 } from "../lib/browser-context-menu";
+import type { BrowserContextAction } from "../lib/browser-wire-messages";
 import { targetLink, type BrowserPageAction, type BrowserPageTarget } from "../lib/browser-menus";
+import type { BrowserDesktopBridge } from "../lib/browser-desktop";
 import type { BrowserTab, BrowserWindowAppProps } from "../types";
 import type { useBrowserOpenPage } from "./use-browser-open-page";
 import type { BrowserPassiveActions } from "./use-browser-passive-actions";
 
 interface PageMenuOptions {
   passive: BrowserPassiveActions;
+  /** Set for a page of the desktop app, which does the actions of its menu itself. */
+  bridge?: BrowserDesktopBridge;
   openPage: ReturnType<typeof useBrowserOpenPage>["openPage"];
   history: { back?: () => void; forward?: () => void; reload: () => void };
 }
@@ -24,15 +28,16 @@ interface PageMenuOptions {
 export function useBrowserPageMenu(
   app: BrowserWindowAppProps,
   tab: BrowserTab,
-  { passive, openPage, history }: PageMenuOptions
+  { passive, openPage, bridge, history }: PageMenuOptions
 ) {
-  const [menu, setMenu] = useState<{ page: string; event: BrowserContextMenuEvent }>();
+  const [menu, setMenu] = useState<{ page: string; event: BrowserPageMenuEvent }>();
   const event = menu?.page === tab.url && !app.readOnly && !tab.vault_tainted && menu.event;
   const addSelection = app.addSelection?.(tab);
 
   async function daemonAction(id: string, action: BrowserPageAction) {
     const wire = contextActions[action];
     if (!wire) return;
+    if (bridge) return void appAction(id, wire);
     let text: string | undefined;
     if (wire === "paste") {
       try {
@@ -47,6 +52,15 @@ export function useBrowserPageMenu(
     }
     passive.stream?.send({ type: "context_action", menu_id: id, action: wire, text });
   }
+  async function appAction(id: string, action: BrowserContextAction | "copy") {
+    try {
+      await bridge?.menuAction?.(tab.tab_id, id, action);
+    } catch {
+      toast.error(
+        m.browser_the_browser_could_not_complete_this_action({}, { locale: getLocale() })
+      );
+    }
+  }
   function run(id: string, action: BrowserPageAction, target: BrowserPageTarget) {
     const link = targetLink(target);
     switch (action) {
@@ -57,7 +71,7 @@ export function useBrowserPageMenu(
       case "reload":
         return history.reload();
       case "copy":
-        return void passive.copy();
+        return void (bridge ? appAction(id, "copy") : passive.copy());
       case "openLink":
         if (link) openPage(link, { background: true });
         return;
@@ -77,15 +91,16 @@ export function useBrowserPageMenu(
     }
   }
   return {
-    receive: (next: BrowserContextMenuEvent) => setMenu({ page: tab.url, event: next }),
+    receive: (next: BrowserPageMenuEvent) => setMenu({ page: tab.url, event: next }),
     close: () => setMenu(undefined),
     open: event
       ? {
           id: event.menu_id,
           point: { x: event.x, y: event.y },
+          client: event.client,
           target: contextMenuTarget(event),
           can: contextMenuActions(event, {
-            copy: passive.supported,
+            copy: passive.supported || Boolean(bridge),
             addToConversation: Boolean(addSelection),
           }),
           history: { back: Boolean(history.back), forward: Boolean(history.forward) },

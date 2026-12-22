@@ -7,9 +7,10 @@ import { browserApi } from "../adapters/browser-api";
 import type { BrowserNotice } from "../components/browser-infobar";
 import { browserAddress, browserLocation } from "../lib/browser-address";
 import { browserClientId } from "../lib/browser-client-id";
-import type { BrowserContextMenuEvent } from "../lib/browser-context-menu";
+import type { BrowserPageMenuEvent } from "../lib/browser-context-menu";
 import type { BrowserDownloadRow } from "../lib/browser-download";
 import type { BrowserWireEvent } from "../lib/browser-wire-client";
+import { desktopGuestElement } from "../lib/desktop-guest-layer";
 import { refreshBrowserCatalog } from "../lib/query-catalog";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserTab, BrowserWindowAppProps } from "../types";
@@ -36,7 +37,7 @@ interface PageEvents {
   popup?: (event: PopupEvent) => void;
   copy?: (text: string) => void;
   download: (file: BrowserDownloadRow, autoSave?: boolean) => void;
-  menu?: (event: BrowserContextMenuEvent) => void;
+  menu?: (event: BrowserPageMenuEvent) => void;
 }
 export const BrowserPageContext = createContext<PageEvents | null>(null);
 
@@ -46,10 +47,9 @@ export function useBrowserPageFocus(take: () => Promise<boolean>, guestId?: stri
     const trigger = document.activeElement;
     if (!(await take()) || !page.current || page.current.closest("[inert]")) return;
     if (document.activeElement !== trigger && document.activeElement !== document.body) return;
-    // The native guest stays in its own stage when its window changes panes.
     const target = guestId
-      ? document.querySelector<HTMLElement>(`[data-browser-guest="${CSS.escape(guestId)}"] webview`)
-      : page.current.querySelector("canvas");
+      ? desktopGuestElement(guestId)
+      : page.current.querySelector<HTMLElement>("canvas");
     target?.focus({ preventScroll: true });
   }
   return { page, takeControl };

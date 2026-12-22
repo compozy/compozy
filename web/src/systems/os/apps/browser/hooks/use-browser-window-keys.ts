@@ -3,8 +3,13 @@ import { useEffect, useEffectEvent } from "react";
 import type { BrowserShell } from "@/systems/browser";
 
 import { usePaletteRegistry } from "../../../hooks/use-palette-registry";
-import { browserPageStep, browserShellKey } from "../../../lib/browser-shell-key";
-import { paletteKeyBindings } from "../../../lib/cmd-palette-keymap";
+import {
+  browserDesktopKeymap,
+  browserPageStep,
+  browserShellKey,
+} from "../../../lib/browser-shell-key";
+import { desktopBrowserBridge } from "../../../lib/desktop-shell-bridge";
+import { paletteKeyBindings, type PaletteKeyBinding } from "../../../lib/cmd-palette-keymap";
 import { raisePaletteCommand } from "../../../lib/raise-palette-command";
 import { primaryShortcutModifier } from "../../../lib/window-manager-shortcuts";
 
@@ -50,5 +55,21 @@ export function useBrowserWindowKeys({
     window.addEventListener("keydown", event => keepShell(event), { signal });
     return () => listening.abort();
   }, []);
+  useDesktopKeymap(bindings);
   return match;
+}
+
+/** Gives the desktop app the keys of the shell, again after each change of the keymap. */
+function useDesktopKeymap(bindings: readonly PaletteKeyBinding[]) {
+  const keymap = desktopBrowserBridge()?.setKeymap
+    ? JSON.stringify(browserDesktopKeymap(bindings, primaryShortcutModifier(navigator.platform)))
+    : undefined;
+  useEffect(() => {
+    if (!keymap) return;
+    void desktopBrowserBridge()
+      ?.setKeymap?.(JSON.parse(keymap))
+      .catch((error: unknown) => {
+        console.warn("Failed to give the keymap to the desktop app", error);
+      });
+  }, [keymap]);
 }

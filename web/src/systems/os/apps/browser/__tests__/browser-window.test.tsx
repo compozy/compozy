@@ -1298,6 +1298,44 @@ describe("Keys of a Browser window (UT-023)", () => {
     expect(kind(key("KeyW"))).toBeUndefined();
   });
 
+  it("gives the desktop app the keys that a page does not get, or gets first", () => {
+    const setKeymap = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("compozyDesktop", { browser: { on: () => () => {}, setKeymap } });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    let keymap = registry({
+      "window.close": ["meta+KeyW"],
+      "palette.open": ["meta+KeyK"],
+      "layout.undo": ["meta+KeyZ"],
+    });
+    const { rerender } = renderHook(() => useBrowserWindowKeys({ active: true, onStep: vi.fn() }), {
+      wrapper: ({ children }) => (
+        <CmdPaletteRegistryProvider registry={keymap}>{children}</CmdPaletteRegistryProvider>
+      ),
+    });
+    const meta = { alt: false, control: false, meta: true, shift: false };
+    const sent = () => setKeymap.mock.lastCall?.[0];
+    expect(sent()).toEqual(
+      expect.arrayContaining([
+        { ...meta, code: "KeyW", page: false },
+        { ...meta, code: "KeyK", page: true },
+        { ...meta, code: "ArrowRight", alt: true, page: false },
+        { ...meta, key: "l", page: false },
+        { ...meta, key: "+", shift: true, page: false },
+      ])
+    );
+    // An editing key belongs to the page.
+    expect(sent()).not.toContainEqual(expect.objectContaining({ code: "KeyZ" }));
+    rerender();
+    expect(setKeymap).toHaveBeenCalledOnce();
+
+    keymap = registry({ "window.close": ["meta+KeyK"] });
+    rerender();
+    expect(sent()).toContainEqual({ ...meta, code: "KeyK", page: false });
+    expect(sent()).not.toContainEqual(expect.objectContaining({ code: "KeyW" }));
+  });
+
   it("shows the next and the previous page with ⌥⌘ and an arrow, around the ends", async () => {
     const pages = ["brw_1", "brw_2", "brw_3"].map((tab_id, position) => ({
       ...live,

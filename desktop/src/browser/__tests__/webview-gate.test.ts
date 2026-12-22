@@ -1,11 +1,11 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { app, session, shell, type WebPreferences } from "electron";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { openBrowserTransport } from "../uds-transport";
+import { openBrowserTransport, type DesktopCapability } from "../uds-transport";
 import {
   attachURL,
   bindBrowserRelay,
@@ -13,7 +13,7 @@ import {
   validateWebviewAttach,
   type AttachGrant,
 } from "../webview-gate";
-import { electronFixture, grant as approved, origin, relayPeer } from "./browser-fixture";
+import { electronFixture, grant as approved, origin, relayPeer, site } from "./browser-fixture";
 
 vi.mock("electron", () => ({
   app: { getPath: vi.fn(() => "") },
@@ -54,7 +54,7 @@ describe("validateWebviewAttach", () => {
       contextIsolation: true,
       webSecurity: true,
       nodeIntegration: false,
-      nodeIntegrationInSubFrames: false,
+      nodeIntegrationInSubFrames: true,
       webviewTag: false,
     });
     expect(prefs.additionalArguments).toBeUndefined();
@@ -93,12 +93,12 @@ it.each([{ partition: "persist:other" }, { tab_id: "" }, { driver_gen: 0 }, { dr
   }
 );
 
-function gateFixture() {
+function gateFixture(capabilities: DesktopCapability[] = []) {
   const f = electronFixture();
   const peer = relayPeer();
   vi.mocked(session.fromPartition).mockReturnValue(f.session);
   const connect = vi.mocked(openBrowserTransport);
-  connect.mockReset().mockResolvedValue({ stream: peer.stream, origins: [], capabilities: [] });
+  connect.mockReset().mockResolvedValue({ stream: peer.stream, origins: [], capabilities });
   installWebviewGate(f.browserWindow, origin, join("preloads", "product.cjs"));
   onTestFinished(() => {
     f.product.emit("destroyed");
@@ -149,8 +149,8 @@ function gateFixture() {
   };
 }
 
-async function attachedGate() {
-  const f = gateFixture();
+async function attachedGate(capabilities?: DesktopCapability[]) {
+  const f = gateFixture(capabilities);
   f.product.emit("did-finish-load");
   const params = await f.authorize();
   expect(f.connect).toHaveBeenCalledOnce();
@@ -272,6 +272,64 @@ describe("product webview gate", () => {
     expect(third.item.listenerCount("updated")).toBe(0);
   });
 
+  it("keeps a file that the operator did not cause until the operator saves it", async () => {
+    const f = await attachedGate(["gesture"]);
+    const folder = mkdtempSync(join(tmpdir(), "browser-downloads-"));
+    onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+    vi.mocked(app.getPath).mockReturnValue(folder);
+    onTestFinished(() => {
+      vi.mocked(app.getPath).mockReturnValue("");
+    });
+    const files = () => readdirSync(folder).filter(name => name.endsWith(".csv"));
+    const download = () => {
+      let path = "";
+      const item = Object.assign(new EventEmitter(), {
+        getFilename: () => "report.csv",
+        setSavePath: (target: string) => (path = target),
+        getReceivedBytes: () => 4,
+        getTotalBytes: () => 4,
+      });
+      f.partition.emit("will-download", { preventDefault: vi.fn() }, item, f.contents);
+      writeFileSync(path, "data");
+      item.emit("done", {}, "completed");
+      const notice = f.product.send.mock.lastCall?.[1] as { download_id: string; state: string };
+      return { path, id: notice.download_id, state: notice.state };
+    };
+    const save = f.handlers.get("browser:save-download")!;
+    const show = f.handlers.get("browser:show-download")!;
+
+    const kept = download();
+    expect(kept.state).toBe("kept");
+    expect(files()).toEqual([]);
+    expect(() => show(f.event, kept.id)).toThrow("unavailable");
+    expect(() => save({ ...f.event, senderFrame: {} }, kept.id)).toThrow("denied");
+    await save(f.event, kept.id);
+    expect(f.product.send).toHaveBeenLastCalledWith(
+      "browser:download",
+      expect.objectContaining({ download_id: kept.id, filename: "report.csv", state: "completed" })
+    );
+    expect(readFileSync(join(folder, "report.csv"), "utf8")).toBe("data");
+    expect(existsSync(kept.path)).toBe(false);
+    show(f.event, kept.id);
+    expect(shell.showItemInFolder).toHaveBeenLastCalledWith(join(folder, "report.csv"));
+    await expect(save(f.event, kept.id)).rejects.toThrow("unavailable");
+
+    // The menu of the app is a direct request, also in a private page.
+    const click = { mediaType: "image", srcURL: site + "/a.png", linkURL: "", selectionText: "" };
+    f.guest.emit("context-menu", {}, { ...click, x: 1, y: 1 });
+    const menu = f.product.send.mock.lastCall?.[1] as { menu_id: string };
+    f.handlers.get("browser:menu-action")!(f.event, approved.tab_id, menu.menu_id, "save_image");
+    expect(download().state).toBe("completed");
+    expect(files()).toHaveLength(2);
+
+    // This page is private, so its file goes away with it.
+    const left = download();
+    expect(existsSync(left.path)).toBe(true);
+    f.guest.close();
+    expect(existsSync(left.path)).toBe(false);
+    await expect(save(f.event, left.id)).rejects.toThrow("unavailable");
+  });
+
   it("changes page zoom on the bound guest and retains it after navigation", async () => {
     const f = await attachedGate();
     const display = f.handlers.get("browser:display")!;
@@ -308,6 +366,9 @@ describe("product webview gate", () => {
     expect(() => f.toggle(f.event, "../tab")).toThrow("denied");
     expect(() => f.pick(child, approved.tab_id, "pick")).toThrow("denied");
     expect(() => f.pick(f.event, "../tab", "pick")).toThrow("denied");
+    const keymap = f.handlers.get("browser:keymap")!;
+    expect(() => keymap(child, [])).toThrow("denied");
+    expect(() => keymap(f.event, [{ code: "KeyK" }])).toThrow("denied");
     expect(() => f.pick(f.event, approved.tab_id, "../pick")).toThrow("denied");
     expect(() => f.pick(f.event, approved.tab_id, null)).toThrow("unavailable");
     expect(() => f.toggle(f.event, approved.tab_id)).toThrow("unavailable");
@@ -331,6 +392,27 @@ describe("product webview gate", () => {
     expect(f.connect.mock.calls[0]![1].aborted).toBe(true);
     expect(f.stream.destroyed).toBe(true);
     expect(f.guest.close).toHaveBeenCalledOnce();
+  });
+
+  it("takes the keys of the current product document from a page of this window", async () => {
+    const f = await attachedGate();
+    const chord = { alt: false, control: true, meta: false, shift: false, code: "KeyJ" };
+    f.handlers.get("browser:keymap")!(f.event, [{ ...chord, page: false }]);
+    const press = () => {
+      const event = { preventDefault: vi.fn() };
+      f.guest.emit("before-input-event", event, { type: "keyDown", ...chord, key: "j" });
+      return event.preventDefault.mock.calls.length > 0;
+    };
+    expect(press()).toBe(true);
+    expect(f.product.send).toHaveBeenLastCalledWith("browser:shortcut", {
+      ...chord,
+      key: "j",
+      tab_id: approved.tab_id,
+    });
+    f.product.send.mockClear();
+    f.navigate();
+    press();
+    expect(f.product.send).not.toHaveBeenCalled();
   });
 
   it("rejects foreign senders, replaced nonces and expired grants without connecting twice", async () => {
@@ -428,6 +510,96 @@ describe("product webview gate", () => {
     const next = (await waiting) as Record<string, string>;
     f.product.mainFrame.origin = "https://other.invalid";
     expect(f.attempt(next).preventDefault).toHaveBeenCalledOnce();
+  });
+});
+
+describe("page menu", () => {
+  const click = {
+    x: 300,
+    y: 150,
+    linkURL: "",
+    srcURL: "",
+    mediaType: "none",
+    hasImageContents: false,
+    isEditable: false,
+    selectionText: "",
+    formControlType: "none",
+  };
+  async function menuGate() {
+    const f = await attachedGate();
+    f.product.send.mockClear();
+    const act = f.handlers.get("browser:menu-action")!;
+    return {
+      ...f,
+      /** Right-clicks the page and returns the menu that the shell gets. */
+      open(params: Partial<typeof click>) {
+        f.guest.emit("context-menu", {}, { ...click, ...params });
+        const [channel, menu] = f.product.send.mock.lastCall ?? [];
+        f.product.send.mockClear();
+        return channel === "browser:context_menu" ? menu : undefined;
+      },
+      act: (menu: { menu_id: string }, action: string, event: unknown = f.event) =>
+        act(event, approved.tab_id, menu.menu_id, action),
+    };
+  }
+
+  it.each([
+    [{ linkURL: site + "/a" }, { target: "link", url: site + "/a", text: "", link_url: "" }],
+    [{ linkURL: "javascript:run()" }, { target: "page", url: "" }],
+    [{ linkURL: "https://user:pass@a.invalid" }, { target: "page", url: "" }],
+    [
+      { mediaType: "image", srcURL: site + "/a.png", linkURL: site + "/a", hasImageContents: true },
+      {
+        target: "image",
+        url: site + "/a.png",
+        link_url: site + "/a",
+        actions: ["copy", "select_all", "inspect", "copy_image", "save_image"],
+      },
+    ],
+    [{ selectionText: "Total" }, { target: "selection", text: "Total", selected: true }],
+    [
+      { isEditable: true, selectionText: "Total" },
+      { target: "field", text: "", selected: true, actions: expect.arrayContaining(["paste"]) },
+    ],
+    [
+      { isEditable: true, selectionText: "secret", formControlType: "input-password" },
+      { target: "field", text: "", selected: false },
+    ],
+  ])("reports the element under a right-click %j", async (params, menu) => {
+    const f = await menuGate();
+    expect(f.open(params)).toMatchObject({ tab_id: approved.tab_id, ...menu });
+  });
+
+  it("gives the point in the zoomed window and does one action at the original point", async () => {
+    const f = await menuGate();
+    f.product.getZoomFactor.mockReturnValue(1.5);
+    const menu = f.open({ mediaType: "image", srcURL: site + "/a.png", hasImageContents: true });
+    expect(menu).toMatchObject({ x: 200, y: 100 });
+    f.act(menu, "copy_image");
+    expect(f.guest.copyImageAt).toHaveBeenCalledExactlyOnceWith(300, 150);
+    expect(() => f.act(menu, "copy_image")).toThrow("no longer");
+  });
+
+  it("does nothing for an old menu, an action it does not have, or a foreign sender", async () => {
+    const f = await menuGate();
+    const page = f.open({});
+    expect(() => f.act(page, "paste")).toThrow("no longer");
+    expect(() => f.act(page, "close")).toThrow("denied");
+    expect(() => f.act(page, "copy", { ...f.event, senderFrame: { origin } })).toThrow("denied");
+
+    const field = f.open({ isEditable: true });
+    expect(() => f.act(page, "select_all")).toThrow("no longer");
+    f.receive({ ...approved, type: "turn", active: true });
+    expect(() => f.act(field, "paste")).toThrow("no longer");
+
+    const left = f.open({ isEditable: true });
+    f.guest.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    expect(() => f.act(left, "paste")).toThrow("no longer");
+    expect(f.guest.paste).not.toHaveBeenCalled();
+    expect(f.guest.selectAll).not.toHaveBeenCalled();
+
+    f.guest.isFocused.mockReturnValue(false);
+    expect(f.open({})).toBeUndefined();
   });
 });
 
