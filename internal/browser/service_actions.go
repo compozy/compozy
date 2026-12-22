@@ -62,18 +62,15 @@ func (t *liveTab) until(ctx context.Context, check func() (bool, error)) error {
 }
 
 func (m *Manager) Wait(ctx context.Context, a Actor, id string, r WaitRequest) (WaitResult, error) {
+	if r.TimeoutMS < 0 || r.ControlAvailable == r.hasPageCondition() {
+		return WaitResult{}, invalidAction()
+	}
 	if r.ControlAvailable {
-		if r.TimeoutMS < 0 || r.NetworkIdle || r.Selector != "" || r.Text != "" || r.Ref != "" || r.URLIncludes != "" {
-			return WaitResult{}, invalidAction()
-		}
 		return m.WaitControl(ctx, a, id, r)
 	}
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
 		return WaitResult{}, err
-	}
-	if r.TimeoutMS < 0 || r.Ref == "" && r.Selector == "" && r.Text == "" && r.URLIncludes == "" && !r.NetworkIdle {
-		return WaitResult{}, invalidAction()
 	}
 	start := time.Now()
 	if r.TimeoutMS == 0 {

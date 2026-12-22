@@ -1,0 +1,182 @@
+package browser
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"slices"
+)
+
+const (
+	inputPassive   = "passive_action"
+	inputCopy      = "copy"
+	inputFind      = "find"
+	inputZoom      = "zoom"
+	clipboardEvent = "clipboard"
+)
+
+type passiveInput struct {
+	viewer   *Viewer
+	wheel    *streamInput
+	dispatch func(context.Context, uint64) error
+}
+
+// Insert after the running action and older passive requests. Only waiting steps
+// can merge. Closing ready publishes their accumulated deltas to the consumer.
+func (c *SessionControl) passive(ctx context.Context, p *passiveInput) error {
+	if err := c.lockAdmission(ctx); err != nil {
+		return err
+	}
+	v := p.viewer
+	writer := v.mode == AttachOperate && v.actor.Kind == ActorHuman && validActor(v.actor) && c.sameScope(v.actor)
+	if !writer || c.state.Draining || c.state.DevTools || c.state.Annotating || c.state.LoginReqID != "" {
+		c.mu.Unlock()
+		return denied()
+	}
+	pos := min(len(c.queue), 1)
+	for pos < len(c.queue) && c.queue[pos].passive != nil {
+		pending := c.queue[pos].passive
+		if p.wheel != nil && pending.viewer == v && pending.wheel != nil {
+			old, next := pending.wheel, p.wheel
+			if old.Modifiers != next.Modifiers || old.Revision != next.Revision || old.Generation != next.Generation {
+				c.mu.Unlock()
+				return denied()
+			}
+			old.DeltaX += next.DeltaX
+			old.DeltaY += next.DeltaY
+			old.X, old.Y = next.X, next.Y
+			c.mu.Unlock()
+			return nil
+		}
+		pos++
+	}
+	work, cancel := context.WithCancel(ctx)
+	m := &mutation{ready: make(chan struct{}), cancel: cancel, passive: p}
+	epoch := c.state.Epoch
+	c.queue = slices.Insert(c.queue, pos, m)
+	if pos == 0 {
+		close(m.ready)
+	}
+	c.mu.Unlock()
+	if p.wheel == nil || pos == 0 {
+		return c.runMutation(work, m, epoch, p.dispatch)
+	}
+	// Keep the single WebSocket reader free to merge later steps.
+	go func() {
+		err := c.runMutation(work, m, epoch, p.dispatch)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			slog.DebugContext(ctx, "Cannot scroll the browser page.", "error", err)
+		}
+	}()
+	return nil
+}
+
+func (s *Stream) passiveAction(ctx context.Context, msg *streamInput) error {
+	v := s.viewer
+	v.mu.Lock()
+	closed := v.closed
+	v.mu.Unlock()
+	if closed {
+		return denied()
+	}
+	p := &passiveInput{viewer: v}
+	if msg.Action == inputWheel {
+		p.wheel = msg
+	}
+	p.dispatch = func(ctx context.Context, epoch uint64) error {
+		if err := v.input.LockContext(ctx); err != nil {
+			return err
+		}
+		defer v.input.Unlock()
+		v.mu.Lock()
+		closed := v.closed
+		v.mu.Unlock()
+		if closed {
+			return denied()
+		}
+		if err := s.validateFrame(inputPassive, *msg); err != nil {
+			return err
+		}
+		return s.dispatchPassive(ctx, epoch, msg)
+	}
+	return v.hub.control.passive(ctx, p)
+}
+
+func (s *Stream) dispatchPassive(ctx context.Context, epoch uint64, msg *streamInput) error {
+	t := s.tab
+	switch msg.Action {
+	case inputWheel:
+		return s.dispatch(ctx, epoch, inputWheel, *msg)
+	case inputZoom:
+		if msg.Zoom < 0.25 || msg.Zoom > 5 {
+			return invalidAction()
+		}
+		if err := t.setAppearance(ctx, epoch, "", &msg.Zoom); err != nil {
+			return err
+		}
+		return t.manager.persist(ctx, t, saveDisplay)
+	case inputFind:
+		result, err := t.manager.Find(
+			ctx,
+			s.viewer.actor,
+			t.id,
+			FindRequest{Query: msg.Query, Direction: msg.Direction},
+		)
+		if err != nil {
+			return err
+		}
+		return s.sendPassive(struct {
+			Type string `json:"type"`
+			FindResult
+		}{"find_result", result})
+	case inputCopy:
+		return s.copySelection(ctx)
+	default:
+		return invalidAction()
+	}
+}
+
+func (s *Stream) sendPassive(msg any) error {
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	return s.window.Control(data)
+}
+
+// Read the selection without a synthetic key or a focus change.
+func (s *Stream) copySelection(ctx context.Context) error {
+	t := s.tab
+	if t.snapshot().VaultTainted || t.loginPinned() {
+		return denied()
+	}
+	var text string
+	if err := t.read(ctx, selectedText, &text); err != nil {
+		return err
+	}
+	if text == "" || len(text) > 8192 || t.values.Scrub(text) != text {
+		return nil
+	}
+	c := t.control
+	c.mu.Lock()
+	view := c.page.views[s.viewer]
+	c.mu.Unlock()
+	if !view.focused || t.snapshot().VaultTainted || t.loginPinned() {
+		return denied()
+	}
+	return s.sendPassive(
+		map[string]string{fieldType: clipboardEvent, fieldText: text, "client_id": view.id, "gesture_id": rand.Text()},
+	)
+}
+
+const selectedText = `(() => {
+ let el = document.activeElement;
+ while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+ if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+  if (el.type === "password" || el.selectionStart === null || el.selectionEnd === null) return "";
+  return el.value.slice(el.selectionStart, el.selectionEnd).slice(0, 8193);
+ }
+ return (getSelection()?.toString() || "").slice(0, 8193);
+})()`

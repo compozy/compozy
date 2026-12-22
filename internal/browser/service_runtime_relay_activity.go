@@ -34,6 +34,8 @@ type pageActivity struct {
 	desktopClient string
 	legacy        bool
 	lastInput     time.Time
+	client        string
+	departed      bool
 }
 
 func (c *SessionControl) bindPage(t *liveTab) {
@@ -43,6 +45,9 @@ func (c *SessionControl) bindPage(t *liveTab) {
 	if guest, ok := t.driver.(desktopInput); ok {
 		c.page.desktopClient = guest.DesktopClient()
 		c.page.legacy = !guest.Supports("input_activity")
+	}
+	if c.owner.Kind == ActorHuman {
+		c.humanInputLocked()
 	}
 }
 
@@ -105,7 +110,8 @@ func (t *liveTab) desktopActivity(ctx context.Context, e DesktopActivity) error 
 			return nil
 		}
 		c.page.typed = c.page.typed || e.Typed
-		if c.state.Epoch == e.Epoch && c.owner.Kind == ActorHuman && !c.state.Draining {
+		if c.state.Epoch == e.Epoch && c.owner.Kind == ActorHuman && !c.state.Draining && c.page.client == e.ClientID &&
+			!c.page.departed {
 			c.page.lastInput = time.Now()
 		}
 	default:

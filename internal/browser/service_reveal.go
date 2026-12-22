@@ -7,6 +7,9 @@ import (
 )
 
 func (m *Manager) Reveal(ctx context.Context, a Actor, event RevealEvent) error {
+	if a.Kind != ActorAgent {
+		return denied()
+	}
 	if err := m.authorize(ctx, a); err != nil {
 		return err
 	}
@@ -18,6 +21,9 @@ func (m *Manager) Reveal(ctx context.Context, a Actor, event RevealEvent) error 
 	}
 	home := t.snapshot().HomeSessionID
 	m.mu.Unlock()
+	if event.HomeSessionID != "" && home != event.HomeSessionID {
+		return missingTab()
+	}
 	if home != "" && m.cfg.Sessions != nil {
 		scope := SessionScope{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
 		facts, err := m.cfg.Sessions.Describe(ctx, scope, []string{home})

@@ -2,6 +2,8 @@ package browser
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -24,6 +26,206 @@ func TestSessionControl(t *testing.T) {
 	t.Parallel()
 	agent := Actor{Kind: ActorAgent, ID: "a", RunID: "r", RunGeneration: 1}
 	human := Actor{Kind: ActorHuman, ID: "h"}
+	t.Run("Should expire a paused desktop viewer after its last current input", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			s := testInputStream(t, AttachOperate, mockPage{})
+			c := s.tab.control
+			defer c.Close()
+			c.bindPage(s.tab)
+			c.page.desktopClient = "desk"
+			s.window.Pause(true)
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","on_screen":true,"client_id":"desk"}`)))
+			requireOK(t, c.Take(ctx, s.viewer.actor))
+			time.Sleep(29 * time.Second)
+			requireOK(t, c.takeInput(ctx, s.viewer.actor))
+			time.Sleep(29 * time.Second)
+			if c.Observe().Owner == Unclaimed {
+				t.Fatal("Input did not renew the lease.")
+			}
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if c.Observe().Owner != Unclaimed {
+				t.Fatal("A visible viewer kept the idle lease.")
+			}
+		})
+	})
+	t.Run("Should honor each hold and release when the last hold ends", func(t *testing.T) {
+		t.Parallel()
+		for _, hold := range []string{"login", "devtools", "annotation", "dialog", "file_chooser"} {
+			t.Run(hold, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					c := NewSessionControl(fenceDriver{})
+					defer c.Close()
+					tab := &liveTab{control: c}
+					c.bindPage(tab)
+					requireOK(t, c.Take(t.Context(), human))
+					switch hold {
+					case "login":
+						c.state.LoginReqID = "sign-in"
+					case "devtools":
+						c.state.DevTools = true
+					case "annotation":
+						c.state.Annotating = true
+					case "dialog":
+						tab.info.PendingDialog = &Dialog{}
+					case "file_chooser":
+						tab.info.PendingFileChoosers = []FileChooser{{}}
+					}
+					time.Sleep(31 * time.Second)
+					synctest.Wait()
+					err := c.Take(t.Context(), agent)
+					var detail *Error
+					if !errors.As(err, &detail) || detail.Code != ErrorCodeControlHuman || detail.HeldBy != hold ||
+						detail.ReleaseAfterSeconds != 0 {
+						t.Fatalf("Held conflict = %+v", err)
+					}
+					c.state.LoginReqID = ""
+					c.state.DevTools = false
+					c.state.Annotating = false
+					tab.info.PendingDialog = nil
+					tab.info.PendingFileChoosers = nil
+					time.Sleep(time.Second)
+					synctest.Wait()
+					if c.Observe().Owner != Unclaimed {
+						t.Fatal("The expired hold kept control.")
+					}
+				})
+			})
+		}
+	})
+	t.Run("Should release only the departing controller even on a legacy desktop", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			s := testInputStream(t, AttachOperate, mockPage{})
+			c := s.tab.control
+			defer c.Close()
+			c.page.legacy = true
+			c.page.views = map[*Viewer]clientView{{mode: AttachRead}: {id: "other", visible: true}}
+			show := []byte(`{"type":"on_screen","client_id":"main","on_screen":true}`)
+			requireOK(t, s.Handle(ctx, show))
+			requireOK(t, c.Take(ctx, s.viewer.actor))
+			time.Sleep(time.Minute)
+			if c.Observe().Owner == Unclaimed || !c.page.typed {
+				t.Fatal("The legacy client expired by time or lost its typed hold.")
+			}
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"main","on_screen":false}`)))
+			if c.Observe().Owner != Unclaimed || !c.sleepHeld() {
+				t.Fatal("The other viewer kept control or lost its visibility hold.")
+			}
+			requireOK(t, s.Handle(ctx, show))
+			requireOK(t, c.Take(ctx, s.viewer.actor))
+			requireOK(t, s.viewer.Disconnect(ctx))
+			if c.Observe().Owner != Unclaimed {
+				t.Fatal("The disconnected client retained control.")
+			}
+		})
+	})
+	t.Run("Should merge wheel steps between two agent actions", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var order []int
+			ctx := t.Context()
+			s := testInputStream(
+				t,
+				AttachOperate,
+				mockPage{call: func(_ context.Context, _ string, _ uint64, _ string, params, _ any) error {
+					order = append(order, int(params.(map[string]any)["deltaY"].(float64)))
+					return nil
+				}},
+			)
+			c := s.tab.control
+			defer c.Close()
+			a := agent
+			a.ProfileID, a.WorkspaceID = s.viewer.actor.ProfileID, s.viewer.actor.WorkspaceID
+			start := make(chan struct{})
+			done := make(chan error, 2)
+			for i := 1; i <= 2; i++ {
+				go func() {
+					done <- c.Mutate(ctx, a, func(context.Context, uint64) error {
+						order = append(order, i)
+						if i == 1 {
+							<-start
+						}
+						return nil
+					})
+				}()
+				synctest.Wait()
+			}
+			before := c.Observe()
+			for range 3 {
+				requireOK(t, s.Handle(ctx, []byte(`{"type":"passive_action","action":"wheel","deltaY":5}`)))
+			}
+			close(start)
+			requireOK(t, <-done)
+			requireOK(t, <-done)
+			if !slices.Equal(order, []int{1, 15, 2}) || before != c.Observe() {
+				t.Fatalf("Action order = %v, state = %+v", order, c.Observe())
+			}
+			reader := testInputStream(t, AttachRead, mockPage{})
+			for _, action := range []string{"wheel", "copy", "zoom", "find"} {
+				requireCode(
+					t,
+					reader.Handle(ctx, []byte(`{"type":"passive_action","action":"`+action+`"}`)),
+					ErrorCodePermissionDenied,
+				)
+			}
+		})
+	})
+	t.Run("Should notify both waiters on release and return the close reason or timeout", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			c := NewSessionControl(fenceDriver{})
+			a := agent
+			a.ProfileID, a.WorkspaceID = "p", "ws"
+			owner := human
+			owner.ProfileID, owner.WorkspaceID = a.ProfileID, a.WorkspaceID
+			tab := &liveTab{id: "tab", owner: owner, ready: true, control: c}
+			m := &Manager{tabs: map[string]*liveTab{"tab": tab}}
+			requireOK(t, c.Take(ctx, owner))
+			request := WaitRequest{ControlAvailable: true, TimeoutMS: 500}
+			result, err := m.Wait(ctx, a, tab.id, request)
+			requireOK(t, err)
+			if result.Matched || result.ElapsedMS != 500 || result.Condition != "control_available" {
+				t.Fatal(result)
+			}
+			_, err = m.Wait(ctx, a, tab.id, WaitRequest{ControlAvailable: true, Selector: "body"})
+			requireCode(t, err, ErrorCodeInvalidRequest)
+			done := make(chan error, 2)
+			wait := func() {
+				r, err := m.Wait(ctx, a, tab.id, request)
+				if err == nil && !r.Matched {
+					err = errors.New("wait timed out")
+				}
+				done <- err
+			}
+			go wait()
+			go wait()
+			synctest.Wait()
+			requireOK(t, c.Release(ctx, owner))
+			requireOK(t, <-done)
+			requireOK(t, <-done)
+			if c.Observe().Owner != Unclaimed {
+				t.Fatal("A waiter took control.")
+			}
+			requireOK(t, c.Take(ctx, owner))
+			go wait()
+			synctest.Wait()
+			m.mu.Lock()
+			m.rememberCloseLocked(owner, tab.id, CloseByUser)
+			delete(m.tabs, tab.id)
+			m.mu.Unlock()
+			c.Close()
+			err = <-done
+			var detail *Error
+			if !errors.As(err, &detail) || detail.Code != ErrorCodeTabNotFound || detail.Reason != CloseByUser {
+				t.Fatalf("Close error = %v", err)
+			}
+		})
+	})
 	t.Run("Should derive driving rights for each viewer without claiming control at open", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -77,7 +279,7 @@ func TestSessionControl(t *testing.T) {
 		requireCode(t, stream.Handle(ctx, []byte(`{"type":"mouse","action":"mouseMoved"}`)), ErrorCodePermissionDenied)
 		press := []byte(`{"type":"mouse","action":"mousePressed","button":"left"}`)
 		for _, input := range [][]byte{
-			press, []byte(`{"type":"wheel","deltaY":1}`),
+			press,
 			[]byte(`{"type":"key","action":"keyDown","key":"a"}`), []byte(`{"type":"text","text":"a"}`),
 		} {
 			requireCode(t, stream.Handle(ctx, input), ErrorCodePermissionDenied)
@@ -85,9 +287,13 @@ func TestSessionControl(t *testing.T) {
 		if after := control.Observe(); after.Owner != before.Owner || after.Epoch != before.Epoch || calls != 0 {
 			t.Fatalf("Operator input changed agent control = %+v, calls = %d", after, calls)
 		}
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"wheel","deltaY":1}`)))
+		if calls != 1 || control.Observe() != before {
+			t.Fatal("A wheel step interrupted automation.")
+		}
 		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
 		requireOK(t, stream.Handle(ctx, press))
-		if calls != 1 || control.Observe().Owner != stream.viewer.actor.OwnerKey() {
+		if calls != 2 || control.Observe().Owner != stream.viewer.actor.OwnerKey() {
 			t.Fatal("The explicit takeover did not admit the operator press.")
 		}
 	})

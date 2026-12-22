@@ -105,6 +105,7 @@ func (t *liveTab) controlTransferred(ctx context.Context, epoch uint64) {
 		slog.WarnContext(ctx, "Cannot send the browser control change.", fieldTabID, t.id, "error", err)
 	}
 	t.resumeFill(ctx, epoch)
+	t.publishActivity(true)
 }
 
 func (s *Stream) SetRemote(remote bool) { s.remote = remote }
@@ -137,6 +138,8 @@ type streamInput struct {
 	Generation uint64 `json:"generation"`
 	menuSelection
 	DialogAnswer
+	Query, Direction                              string
+	Zoom                                          float64
 	MaxWidth                                      *int `json:"max_width"`
 	MaxQuality                                    *int `json:"max_quality"`
 	MaxFPS                                        *int `json:"max_fps"`
@@ -177,6 +180,12 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if err := s.validateFrame(kind, msg); err != nil {
 		return err
 	}
+	if kind == inputWheel || kind == inputPassive {
+		if kind == inputWheel {
+			msg.Action = inputWheel
+		}
+		return s.passiveAction(ctx, &msg)
+	}
 	err = s.handleInput(ctx, kind, msg)
 	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
 		// A replacement dialog can arrive while the previous answer is in transit.
@@ -205,9 +214,9 @@ func (msg streamInput) isRelease(kind string) bool {
 func (msg streamInput) passiveInput(kind string) bool {
 	switch kind {
 	case inputMouse:
-		return msg.Action != cdpMousePressed
+		return msg.Action != cdpMousePressed && (msg.Action != cdpMouseMoved || msg.Buttons == 0)
 	case fieldKey:
-		return msg.Action == cdpKeyUp
+		return msg.Action != cdpKeyDown && msg.Action != cdpRawKeyDown
 	default:
 		return false
 	}

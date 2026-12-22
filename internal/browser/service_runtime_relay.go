@@ -180,11 +180,14 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 				}
 				c.invalid = false
 				c.state.Draining = false
+				c.signalLocked()
+				c.startIdle()
 				c.mu.Unlock()
 			case "devtools":
 				t.control.Refs().Invalidate()
 				t.control.mu.Lock()
 				t.control.state.DevTools = open
+				t.control.signalLocked()
 				t.control.mu.Unlock()
 			case "human_input":
 				c := t.control

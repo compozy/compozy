@@ -23,6 +23,8 @@ type mediaPage struct {
 
 func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
 	switch method {
+	case "Page.captureScreenshot":
+		return json.Unmarshal([]byte(`{"data":"cG5n"}`), out)
 	case "Page.getFrameTree":
 		return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"main"}}}`), out)
 	case "Fetch.takeResponseBodyAsStream":
@@ -45,6 +47,34 @@ func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method s
 
 func TestBrowserMediaEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should save a screenshot under either owner without claiming or releasing control", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return &mediaPage{}, nil }
+		for _, private := range []bool{false, true} {
+			tab, err := m.Open(ctx, operator, OpenRequest{Ephemeral: private})
+			requireOK(t, err)
+			live, err := m.lookup(ctx, agent, tab.TabID)
+			requireOK(t, err)
+			for _, owner := range []Actor{agent, operator} {
+				requireOK(t, live.control.Take(ctx, owner))
+				before := live.control.Observe()
+				result, err := m.SaveScreenshot(ctx, agent, tab.TabID)
+				if private {
+					requireCode(t, err, ErrorCodeIncognitoPersistenceDenied)
+				} else {
+					requireOK(t, err)
+					if result.TabID != tab.TabID {
+						t.Fatalf("Screenshot = %+v", result)
+					}
+				}
+				if live.control.Observe() != before {
+					t.Fatal("A capture changed control.")
+				}
+			}
+		}
+	})
 	t.Run("Should reject a repeated answer and keep the next dialog open", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

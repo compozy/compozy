@@ -192,7 +192,10 @@ func (v *Viewer) handle(
 	case inputReleaseControl:
 		defer v.mu.Unlock()
 		return c.Release(ctx, v.actor)
-	case inputMouse, inputWheel, fieldKey, "text":
+	case inputWheel:
+		v.mu.Unlock()
+		return c.passive(ctx, &passiveInput{viewer: v, dispatch: dispatch})
+	case inputMouse, fieldKey, "text":
 		// A hover or late release must not claim the page, even if its owner just left.
 		if passive {
 			break
@@ -238,6 +241,9 @@ func (c *SessionControl) takeInput(ctx context.Context, a Actor) error {
 		return denied()
 	}
 	if c.owns(a) {
+		if a.Kind == ActorHuman {
+			c.humanInputLocked()
+		}
 		c.mu.Unlock()
 		return nil
 	}
@@ -258,7 +264,7 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 		h.control.admission.Lock()
 	}
 	v.closed = true
-	v.forgetScreen()
+	departed := v.forgetScreen()
 	h.mu.Lock()
 	delete(h.viewers, v)
 	if v.mode != AttachOperate {
@@ -271,7 +277,7 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 	c.mu.Lock()
 	h.mu.Unlock()
 	c.admission.Unlock()
-	if !c.owns(v.actor) {
+	if !c.owns(v.actor) || c.owner.Kind == ActorHuman && !departed {
 		c.mu.Unlock()
 		return nil
 	}
@@ -281,6 +287,10 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 		c.state.Owner = Unclaimed
 		c.mu.Unlock()
 		return nil
+	}
+	if c.owner.Kind == ActorHuman {
+		c.mu.Unlock()
+		return c.expireHuman(ctx, 0)
 	}
 	return c.transfer(ctx, Actor{})
 }
@@ -298,7 +308,7 @@ func (h *StreamHub) sendControl(attaching *Viewer) error {
 		Type string `json:"type"`
 		ControlState
 		Features []string `json:"features"`
-	}{opControl, h.control.Observe(), []string{"display", "frame_meta", "on_screen"}})
+	}{opControl, h.control.Observe(), []string{"display", "frame_meta", "on_screen", inputPassive}})
 	if err != nil {
 		return err
 	}
