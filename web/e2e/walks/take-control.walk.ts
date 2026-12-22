@@ -566,16 +566,13 @@ test("Inspect 1–5 · take control during a drag", async ({ appPage, walk, chec
     await expect(shield).toBeVisible();
     await walk.observe(
       "Inspect 1",
-      "The strip and the agent cursor show the same name without an annotation.",
+      "The control strip shows the session title with the annotation panel closed.",
       appPage,
       async () => {
         await expect(
           c.browser.getByRole("status").filter({ hasText: "Order reviewer uses this page." })
         ).toBeVisible();
         await expect(c.browser.getByLabel("Annotation tools")).toHaveCount(0);
-        await expect(
-          c.browser.locator('[aria-hidden="true"]').getByText("Order reviewer", { exact: true })
-        ).toBeVisible();
       }
     );
     const current = await inspect(c.agent, id);

@@ -6,6 +6,7 @@ Use the [scenario files](../../../docs/qa/scenarios/) at `d89caeb90`. For page f
 Each name below omits `BR-browser-`. Step numbers restart in each section. Profiles refers to the final profile checks in file order.
 
 The runner uses Linux, Chromium, the current daemon, the web app and a mock agent.
+The restore-window job also uses the published v0.8.14 command and web app to save a layout for the upgrade.
 **Q6** is the decision about a desktop host. The web runner has no Electron guest, desktop relay or native DevTools.
 Only the specified part of a mixed step requires that environment. A second virtual desktop does not require two displays.
 
@@ -27,20 +28,22 @@ Only the specified part of a mixed step requires that environment. A second virt
 | prepare-engine          | 1–9                                                            | Unchanged engine setup.                                                                                                                                           |
 | reconnect-remote-viewer | 1–22, 24–37, Profiles 1–3                                      | Unchanged. The full journey needs linked computers, separate grants and an older host.                                                                            |
 | reconnect-remote-viewer | 23                                                             | Use a linked viewer with `browsers:operate`. Check passive scroll and blocked presses and typing after reconnect. A local reader cannot prove remote permissions. |
-| resolve-login           | Single request 1–4, 6–8, 10–15, Profiles 1–2                   | Unchanged. The mock agent and the fixture challenge suffice for the new local requests.                                                                           |
+| resolve-login           | Single request 1–4, 6–8, 10–15                                 | Unchanged. The local fixture can test sign-in and the dock counts for Profiles 1–2.                                                                               |
 | resolve-login           | Request of a subagent 10                                       | Repeat with a Remote Computer on the previous release. Check that only the session's own requests appear.                                                         |
-| restore-window          | Upgrade 1–12, actual version change                            | The runner lacks v0.8.14. The saved layout fixture can exercise migration and restart. It cannot prove how v0.8.14 saved that layout.                             |
-| restore-window          | Display 3–5, 7–9, 12–20, 23–25, Profiles 1–4                   | Unchanged. Display 13–18 also need Q6. Step 18 needs a remote client.                                                                                             |
+| restore-window          | Display 13–18                                                  | Q6. Step 18 also needs a remote client.                                                                                                                           |
 | restrict-vault-fill     | 1–9, Profiles 1–3                                              | Unchanged Vault rules. Keep all fixture values synthetic.                                                                                                         |
 | review-style-preview    | 1–58                                                           | Unchanged. The native parts of 5 and 21–23 need Q6. The display move in 44–45 requires two displays.                                                              |
 | send-annotation         | 1–15, Profiles 1–3                                             | Unchanged. The Electron repeat needs Q6. A mock can record delivery to a session. Only a live provider can confirm receipt by that provider.                      |
 | switch-runtime          | 1–26, Profiles 1–3                                             | Q6. The changes cover relay reconnection in 12–14, downloads in 16 and concurrent closes in 25–26. Other steps are unchanged.                                     |
-| take-control            | Inspect 8–10, 12–14                                            | Unchanged. The reader and profile checks in 8 need separate access. Step 12 requires native DevTools.                                                             |
+| take-control            | Inspect 8–10, 12–14                                            | The reader and profile checks in 8 need separate access. Step 12 requires native DevTools. The remaining checks are unchanged.                                    |
 | take-control            | Wait 9–10 for DevTools, Visible desktop 1–19, Previous app 1–3 | Q6. Check native focus, event counts and paused viewers. Use a real AltGr keyboard and compare the previous desktop app with the current app.                     |
 | use-page-files          | 1–9, 11–13, 18–21, 23–39                                       | Unchanged. Step 6 needs a linked computer. The native parts of 19, 25–28, 30 and 38–39 need Q6.                                                                   |
 | use-page-files          | 22, legacy and native parts                                    | Use the older daemon for **Allow** and **Block**. Use Q6 for the native popup. A current streamed page covers only the current protocol.                          |
 | use-page-files          | 40, Windows part of 41, 43                                     | Use macOS for Command-click and Control-click. Use Windows for its Control-click. Linux supports its own Control-click and the middle button in 42.               |
 | wake-on-error           | 1–2, HTTP response in 3, 4, 6–11                               | Unchanged thresholds, filters and recovery. The walk checks only the idle pin in 3 and the close reason for the remaining monitor in 5.                           |
+
+The streamed agent cursor fails in the current version and v0.8.14. Track it separately from the other observations in each step.
+This affects take-control Inspect 1 and 8, review-style-preview 11, 52, 54 and 58, and move-between-displays 5.
 
 The session-groups and subagent-background scenarios have no hardware exclusion. A delegated mock subagent must still run in its own session.
 No changed local sign-in step needs a personal provider account. A fixture cannot prove a real provider's sign-in or second factor.
