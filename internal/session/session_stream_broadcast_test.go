@@ -786,8 +786,6 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 					Kind:        CatalogEventUpserted,
 					WorkspaceID: "ws-attention",
 					SessionID:   "sess-attention",
-					// A request to the operator changes only the activity of the session.
-					ActivityOnly: eventType == acp.EventTypePermission || eventType == acp.EventTypeClarify,
 				}
 				if event != want {
 					t.Fatalf("catalog event for %q = %#v, want %#v", eventType, event, want)
