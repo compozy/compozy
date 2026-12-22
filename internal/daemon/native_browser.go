@@ -219,6 +219,7 @@ func (n *daemonNativeTools) browserActor(
 		return browser.Actor{}, browserSessionDenied()
 	}
 	a.LoopRunID = run.LoopRunID
+	a.TurnStartedAt = run.StartedAt
 	a.Kind, a.ID, a.RunID, a.RunGeneration = browser.ActorAgent, run.SessionID, run.RunID, uint64(generation)
 	return a, nil
 }
