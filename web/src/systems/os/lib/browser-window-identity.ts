@@ -157,7 +157,7 @@ export function browserOpenTarget(
   return {
     ...focus,
     instanceKey,
-    ...(view && view !== existing ? { windowId: view.id } : {}),
+    ...(view ? { windowId: view.id } : {}),
     ...(route.pathname === BROWSER_START_PATH ? {} : { route }),
   };
 }
