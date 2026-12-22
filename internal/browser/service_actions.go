@@ -174,16 +174,8 @@ func (t *liveTab) point(ctx context.Context, node NodeRef, epoch uint64) (float6
 		return 0, 0, err
 	}
 	var prev []float64
-	for range 2 {
-		box, err := t.nodeBox(ctx, node.CDPSessionID, epoch, node.BackendNodeID)
-		if err != nil {
-			return 0, 0, err
-		}
-		quad := box.Content
-		if len(quad) != 8 || prev != nil && !slices.Equal(prev, quad) {
-			return 0, 0, staleRef()
-		}
-		if prev == nil {
+	for frame := range 10 {
+		if frame > 0 {
 			if err := call(
 				cdpEvaluate,
 				map[string]any{
@@ -195,13 +187,28 @@ func (t *liveTab) point(ctx context.Context, node NodeRef, epoch uint64) (float6
 				return 0, 0, err
 			}
 		}
-		prev = quad
+		if err := ctx.Err(); err != nil {
+			return 0, 0, err
+		}
+		box, err := t.nodeBox(ctx, node.CDPSessionID, epoch, node.BackendNodeID)
+		if err != nil {
+			return 0, 0, err
+		}
+		quad := box.Content
+		if len(quad) != 8 {
+			return 0, 0, staleRef()
+		}
+		if !slices.Equal(prev, quad) {
+			prev = quad
+			continue
+		}
+		x, y := (quad[0]+quad[4])/2, (quad[1]+quad[5])/2
+		if err := t.checkHit(ctx, node, epoch, cursorPoint{x, y}); err != nil {
+			return 0, 0, err
+		}
+		return x, y, nil
 	}
-	x, y := (prev[0]+prev[4])/2, (prev[1]+prev[5])/2
-	if err := t.checkHit(ctx, node, epoch, cursorPoint{x, y}); err != nil {
-		return 0, 0, err
-	}
-	return x, y, nil
+	return 0, 0, staleRef()
 }
 
 func validSize(v Viewport) bool {
