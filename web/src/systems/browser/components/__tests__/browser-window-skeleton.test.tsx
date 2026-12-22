@@ -652,23 +652,26 @@ it("releases an operator tab from More without showing the agent strip", async (
     { action: "release" }
   );
 });
-it("keeps a native tab quiet when it shares a profile with other native tabs", async () => {
+it.each([
+  ["desktop", "profile_lease"],
+  ["headless", "profile_lease"],
+  ["headless", "unattended"],
+] as const)("keeps a %s tab quiet when its runtime reason is %s", async (runtime, reason) => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
-  displayTab({ ...tab, runtime: "desktop", runtime_reason: "profile_lease" });
+  displayTab({ ...tab, runtime, runtime_reason: reason });
   await screen.findByLabelText("Page");
-  expect(screen.queryByText(/streamed browser/i)).toBeNull();
   expect(screen.queryByRole("button", { name: "Use this computer" })).toBeNull();
 });
 
-it("explains a streamed profile and confirms the switch before moving any tabs", async () => {
+it("explains a streamed tab and confirms the switch before moving any tabs", async () => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
   const change = vi.spyOn(browserApi, "runtime");
   vi.mocked(browserApi.list).mockResolvedValue({
     next_cursor: "",
     tabs: [tab, { ...tab, tab_id: "brw_2" }],
   });
-  displayTab({ ...tab, runtime_reason: "profile_lease" });
-  await screen.findByText(/shares the streamed browser/);
+  displayTab({ ...tab, runtime_reason: "desktop_unavailable" });
+  await screen.findByText(/desktop app was unavailable/);
   await userEvent.click(screen.getByRole("button", { name: "Use this computer" }));
   await screen.findByText(/reloads 2 tabs in Default/);
   expect(
@@ -680,7 +683,7 @@ it("explains a streamed profile and confirms the switch before moving any tabs",
   expect(change).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await userEvent.click(await screen.findByRole("button", { name: "Dismiss notice" }));
-  expect(screen.queryByText(/shares the streamed browser/)).toBeNull();
+  expect(screen.queryByText(/desktop app was unavailable/)).toBeNull();
   expect(change).not.toHaveBeenCalled();
 });
 
@@ -1240,7 +1243,7 @@ it("keeps a page popup and the download list in the current window", async () =>
   expect(close).not.toHaveBeenCalled();
   await userEvent.click(await screen.findByRole("button", { name: "Downloads (1)" }));
   await screen.findByRole("button", { name: "Save Receipt.pdf" });
-  await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+  await userEvent.click(screen.getByRole("button", { name: "Clear list" }));
   expect(dismiss).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ workspaceId: app.workspaceId }),
     tab.tab_id,

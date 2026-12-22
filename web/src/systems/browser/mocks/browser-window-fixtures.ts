@@ -1,4 +1,5 @@
 import type { BrowserChromeBarProps } from "../components/browser-chrome-bar";
+import type { BrowserDownloadRow } from "../components/browser-downloads";
 import type { AddressSources } from "../lib/browser-address-suggestions";
 import { goneTabText, tabLimitText } from "../lib/browser-page-status";
 import { checkout } from "./browser-fixtures";
@@ -60,6 +61,31 @@ export const downloadFixtures = [
   { id: "receipt", name: "Order receipt.pdf", size: 68493 },
   { id: "items", name: "Items.csv", size: 827 },
 ];
+export const downloadStates: Record<string, readonly BrowserDownloadRow[]> = {
+  progress: [
+    {
+      id: "archive",
+      name: "northstar-assets.zip",
+      size: 25165824,
+      received: 15602811,
+      status: "progress",
+    },
+    { id: "receipt", name: "receipt-4102.pdf", size: 43008, status: "done" },
+  ],
+  done: [{ id: "receipt", name: "receipt-4102.pdf", size: 43008, status: "done" }],
+  failed: [
+    {
+      id: "archive",
+      name: "northstar-assets.zip",
+      status: "failed",
+      error: "There is not enough space on this disk.",
+    },
+  ],
+  agent: [
+    { id: "report", name: "axe-report.json", size: 43008, agent: "Accessibility reviewer" },
+    { id: "export", name: "orders-2026-12.csv", size: 3250586 },
+  ],
+};
 export const stripFixtures = {
   idle: { state: "idle" },
   dormant: { state: "dormant", detail: "Checkout" },
@@ -81,7 +107,7 @@ export const noticeFixtures = {
   pdf: { text: "PDF ready", label: "Open" },
   clipboard: { text: "Copy the page's selected text", label: "Copy" },
   streamed: {
-    text: "This tab shares the streamed browser with other tabs in this profile.",
+    text: "The desktop app was unavailable when this tab opened. The page is streamed.",
     label: "Use this computer",
   },
   reconnecting: { text: "Reconnecting…" },

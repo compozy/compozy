@@ -16,6 +16,8 @@ export type FilePdfPreviewProps = Omit<React.ComponentProps<"div">, "children"> 
     workerFactory: () => Worker;
     /** Accessible name of the document region, such as the file name. */
     title: string;
+    /** Percent of the width that fits the pane. */
+    zoom?: number;
     /** Rendered when the document cannot be loaded or parsed. */
     fallback?: React.ReactNode;
   };
@@ -70,6 +72,7 @@ function FilePdfPreview({
   blob,
   workerFactory,
   title,
+  zoom = 100,
   fallback = null,
   className,
   ...props
@@ -77,7 +80,8 @@ function FilePdfPreview({
   const load = usePdfDocument(blob ?? url, workerFactory);
   const [scrollRef, measured] = useElementWidth();
   const available = measured - PAGE_PADDING * 2;
-  const width = Math.min(MAX_PAGE_WIDTH, Math.max(0, available));
+  const fitted = Math.min(MAX_PAGE_WIDTH, Math.max(0, available));
+  const width = Math.round((fitted * zoom) / 100);
   if (load.status === "error") return fallback;
   const pageNumbers =
     load.status === "ready" ? Array.from({ length: load.pdf.numPages }, (_, i) => i + 1) : [];
@@ -89,7 +93,10 @@ function FilePdfPreview({
       aria-busy={load.status === "loading"}
       data-slot="file-pdf-preview"
       data-page-count={load.status === "ready" ? load.pdf.numPages : undefined}
-      className={cn("flex min-h-0 flex-1 flex-col items-center overflow-auto bg-sunken", className)}
+      className={cn(
+        "flex min-h-0 flex-1 flex-col items-center-safe overflow-auto bg-sunken",
+        className
+      )}
       style={{ gap: PAGE_GAP, padding: PAGE_PADDING }}
       {...props}
     >

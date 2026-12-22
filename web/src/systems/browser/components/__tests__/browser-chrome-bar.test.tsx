@@ -1,16 +1,28 @@
 import { BrowserControlLayer } from "../browser-control-layer";
 import { BrowserControlStrip } from "../browser-control-strip";
 import { BrowserDownloads } from "../browser-downloads";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { describe, it, expect, vi } from "vitest";
 import {
   addressFixtures,
   downloadFixtures,
   windowChrome,
 } from "../../mocks/browser-window-fixtures";
+import {
+  allGroupActions,
+  allTabActions,
+  desktopPageActions,
+  menuTargets,
+  streamedPageActions,
+} from "../../mocks/browser-menus";
+import type { BrowserPageTarget } from "../../lib/browser-menus";
 import { nextBrowserZoom } from "../../lib/browser-zoom";
 import { BrowserChromeBar } from "../browser-chrome-bar";
+import { BrowserPageMenuContent } from "../browser-page-menu";
+import { BrowserGroupMenuContent, BrowserTabMenuContent } from "../browser-tab-menu";
+import { ContextMenu, ContextMenuTrigger } from "@compozy/ui";
 
 describe("Browser chrome", () => {
   it("preserves the address draft through redirects and restores the latest location on Escape", async () => {
@@ -138,6 +150,33 @@ it("offers a single list of downloads and saves the selected file", async () => 
   await userEvent.click(await screen.findByRole("button", { name: "Save Items.csv" }));
   expect(save).toHaveBeenCalledExactlyOnceWith(downloadFixtures[1]);
 });
+it("shows one action for each download and keeps files in progress when it clears", async () => {
+  const actions = { onSave: vi.fn(), onCancel: vi.fn(), onRetry: vi.fn(), onShow: vi.fn() };
+  const items = [
+    { id: "a", name: "a.zip", size: 1000, received: 620, status: "progress" as const },
+    { id: "b", name: "b.pdf", size: 2048, status: "done" as const },
+    { id: "c", name: "c.zip", status: "failed" as const, error: "The disk is full." },
+    { id: "d", name: "d.json", size: 2048, agent: "Atlas" },
+  ];
+  const clear = vi.fn();
+  const { rerender } = render(<BrowserDownloads items={items} {...actions} onClear={clear} />);
+  await userEvent.click(screen.getByRole("button", { name: "Downloads, in progress" }));
+  expect(await screen.findByText("62% of 1000 B")).toBeInTheDocument();
+  expect(screen.getByText("The disk is full.")).toBeInTheDocument();
+  expect(screen.getByText("2 KB · From Atlas")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel the download of a.zip" }));
+  await userEvent.click(screen.getByRole("button", { name: "Show b.pdf in its folder" }));
+  await userEvent.click(screen.getByRole("button", { name: "Retry the download of c.zip" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save d.json" }));
+  expect(actions.onCancel).toHaveBeenCalledExactlyOnceWith(items[0]);
+  expect(actions.onShow).toHaveBeenCalledExactlyOnceWith(items[1]);
+  expect(actions.onRetry).toHaveBeenCalledExactlyOnceWith(items[2]);
+  expect(actions.onSave).toHaveBeenCalledExactlyOnceWith(items[3]);
+  await userEvent.click(screen.getByRole("button", { name: "Clear list" }));
+  expect(clear).toHaveBeenCalledOnce();
+  rerender(<BrowserDownloads items={items.slice(0, 1)} {...actions} onClear={clear} />);
+  expect(screen.queryByRole("button", { name: "Clear list" })).toBeNull();
+});
 it("keeps private profile actions out of the menu while preserving narrow toolbar actions", async () => {
   const user = userEvent.setup();
   const more = vi.fn();
@@ -152,4 +191,145 @@ it("keeps private profile actions out of the menu while preserving narrow toolba
   );
   await user.click(screen.getByRole("menuitem", { name: "Device toolbar" }));
   expect(more).toHaveBeenCalledExactlyOnceWith("device");
+});
+
+async function openMenu(content: ReactNode) {
+  const { unmount } = render(
+    <ContextMenu>
+      <ContextMenuTrigger>Page area</ContextMenuTrigger>
+      {content}
+    </ContextMenu>
+  );
+  fireEvent.contextMenu(screen.getByText("Page area"));
+  await screen.findByRole("menu");
+  return { names: screen.getAllByRole("menuitem").map(item => item.textContent), unmount };
+}
+describe("Browser menus", () => {
+  it.each<[BrowserPageTarget["kind"], string[], string[]]>([
+    [
+      "page",
+      ["Back", "Forward", "Reload", "Copy", "Paste", "Select all", "Inspect"],
+      ["Back", "Forward", "Reload", "Copy", "Paste", "Select all"],
+    ],
+    [
+      "link",
+      ["Open in new tab", "Copy link address", "Inspect"],
+      ["Open in new tab", "Copy link address"],
+    ],
+    ["image", ["Copy image", "Save image", "Inspect"], []],
+    [
+      "selection",
+      ["Copy", "Search DuckDuckGo", "Add to conversation", "Inspect"],
+      ["Copy", "Search DuckDuckGo", "Add to conversation"],
+    ],
+    ["field", ["Copy", "Paste", "Select all", "Inspect"], ["Copy", "Paste", "Select all"]],
+  ])(
+    "offers only the actions that the runtime supports on a %s",
+    async (kind, desktop, streamed) => {
+      const options = { target: menuTargets[kind], onAction: vi.fn() };
+      const { names, unmount } = await openMenu(
+        <BrowserPageMenuContent {...options} can={desktopPageActions} />
+      );
+      expect(names).toEqual(desktop);
+      unmount();
+      if (!streamed.length) {
+        const { container } = render(
+          <BrowserPageMenuContent {...options} can={streamedPageActions} />
+        );
+        expect(container).toBeEmptyDOMElement();
+        return;
+      }
+      const stream = await openMenu(
+        <BrowserPageMenuContent {...options} can={streamedPageActions} />
+      );
+      expect(stream.names).toEqual(streamed);
+    }
+  );
+  it("shows the keys of the keymap, and disables what an agent's control prevents", async () => {
+    const action = vi.fn();
+    await openMenu(
+      <BrowserPageMenuContent
+        target={{ kind: "field", selected: true }}
+        can={desktopPageActions}
+        locked
+        shortcuts={{ copy: "Ctrl+Shift+C" }}
+        onAction={action}
+      />
+    );
+    expect(screen.getByRole("menuitem", { name: /^Paste/ })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    const copy = screen.getByRole("menuitem", { name: /^Copy/ });
+    expect(copy).toHaveTextContent("Ctrl+Shift+C");
+    await userEvent.click(copy);
+    expect(action).toHaveBeenCalledExactlyOnceWith("copy", { kind: "field", selected: true });
+  });
+  it("does not offer to open a link that has no page", async () => {
+    const { names } = await openMenu(
+      <BrowserPageMenuContent
+        target={{ kind: "link", url: "mailto:orders@shop.example" }}
+        can={streamedPageActions}
+        onAction={vi.fn()}
+      />
+    );
+    expect(names).toEqual(["Copy link address"]);
+  });
+  it("offers Pin on the operator's tab and Close group on an agent's tab", async () => {
+    const action = vi.fn();
+    const own = await openMenu(
+      <BrowserTabMenuContent
+        tab={{ pinned: true, sound: "muted", group: { key: "operator" } }}
+        can={allTabActions}
+        onAction={action}
+      />
+    );
+    expect(own.names).toEqual([
+      "Reload",
+      "Duplicate",
+      "Copy address",
+      "Open in split",
+      "Unpin",
+      "Unmute",
+      "Close",
+      "Close others",
+      "Reopen closed tab",
+    ]);
+    expect(screen.getByRole("menuitem", { name: "Close others" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Unpin" }));
+    expect(action).toHaveBeenCalledExactlyOnceWith("unpin");
+    own.unmount();
+    const agent = await openMenu(
+      <BrowserTabMenuContent
+        tab={{ pinned: false, group: { key: "session:checkout" } }}
+        can={allTabActions}
+        hasOthers
+        hasClosed
+        onAction={action}
+      />
+    );
+    expect(agent.names).toEqual([
+      "Reload",
+      "Duplicate",
+      "Copy address",
+      "Open in split",
+      "Close",
+      "Close others",
+      "Close group",
+      "Reopen closed tab",
+    ]);
+  });
+  it("leaves the session out of the menu of a group that has none", async () => {
+    const { names } = await openMenu(
+      <BrowserGroupMenuContent
+        collapsed
+        can={new Set([...allGroupActions].filter(action => action !== "openSession"))}
+        onAction={vi.fn()}
+      />
+    );
+    expect(names).toEqual(["Expand group", "Close group"]);
+  });
 });
