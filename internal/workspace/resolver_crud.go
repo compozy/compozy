@@ -205,9 +205,15 @@ func (r *Resolver) Get(ctx context.Context, idOrNameOrPath string) (Workspace, e
 }
 
 // ResolveRegistration validates the current workspace root and identity without loading runtime resources.
+// It warns only when it is the first read of a missing root, because Resolve does not repeat that warning.
+// Frequent reads repeat the other failures, so those stay at debug level and Resolve still warns about them.
 func (r *Resolver) ResolveRegistration(ctx context.Context, idOrNameOrPath string) (Workspace, error) {
-	ws, _, err := r.resolveRegistration(ctx, idOrNameOrPath)
+	start := r.now()
+	ws, _, suppressed, err := r.resolveRegistrationObserved(ctx, idOrNameOrPath)
 	if err != nil {
+		cacheHit := false
+		suppressed = suppressed || !errors.Is(err, ErrWorkspaceRootMissing)
+		r.observeResolveWithSuppressed(start, &ws.ID, &cacheHit, suppressed, &ResolvedWorkspace{}, &err)
 		return Workspace{}, err
 	}
 	return cloneWorkspace(ws), nil

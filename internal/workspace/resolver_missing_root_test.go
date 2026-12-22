@@ -203,6 +203,69 @@ func TestResolveMissingRootStatCacheAndImmediateRestoration(t *testing.T) {
 	}
 }
 
+// Invariant: a registration read never uses up the only warning of a missing root, and its other failures
+// leave the warning to Resolve. Owner: workspace resolver; canonical suite: missing-root logging.
+func TestResolveRegistrationFailureLogging(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name              string
+		fail              func(*testing.T, string)
+		want              error
+		registrationWarns int
+	}{
+		{
+			name: "Should warn once when a registration read finds the missing root first",
+			fail: func(t *testing.T, root string) {
+				t.Helper()
+				if err := os.RemoveAll(root); err != nil {
+					t.Fatalf("RemoveAll(root) error = %v", err)
+				}
+			},
+			want:              ErrWorkspaceRootMissing,
+			registrationWarns: 1,
+		},
+		{
+			name: "Should leave the warning of an invalid identity to the full resolution",
+			fail: func(t *testing.T, root string) {
+				t.Helper()
+				writeFile(t, identityPath(root), `workspace_id = "invalid"`)
+			},
+			want: ErrWorkspaceIdentityInvalid,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			ws := Workspace{ID: "ws_registration_log", RootDir: root, Name: "repo"}
+			logs := &testLogCaptureHandler{}
+			resolver := newTestResolver(t, newMockWorkspaceStore(ws),
+				WithHomePaths(newTestHomePaths(t)), WithLogger(slog.New(logs)),
+			)
+			if _, err := resolver.ResolveRegistration(t.Context(), ws.ID); err != nil {
+				t.Fatalf("ResolveRegistration(healthy) error = %v", err)
+			}
+			tc.fail(t, root)
+			for range 3 {
+				if _, err := resolver.ResolveRegistration(t.Context(), ws.ID); !errors.Is(err, tc.want) {
+					t.Fatalf("ResolveRegistration(failed) error = %v, want %v", err, tc.want)
+				}
+			}
+			warns := logs.count(slog.LevelWarn, "workspace.resolve.error")
+			debugs := logs.count(slog.LevelDebug, "workspace.resolve.error")
+			if warns != tc.registrationWarns || warns+debugs != 3 {
+				t.Fatalf("registration failures = %d WARN and %d DEBUG, want %d WARN of 3", warns, debugs,
+					tc.registrationWarns)
+			}
+			if _, err := resolver.Resolve(t.Context(), ws.ID); !errors.Is(err, tc.want) {
+				t.Fatalf("Resolve(failed) error = %v, want %v", err, tc.want)
+			}
+			if got := logs.count(slog.LevelWarn, "workspace.resolve.error"); got != 1 {
+				t.Fatalf("WARN count after the full resolution = %d, want 1", got)
+			}
+		})
+	}
+}
+
 func TestPollAgentConfigInvalidatesOnlyAffectedWorkspace(t *testing.T) {
 	ctx := t.Context()
 	homePaths := newTestHomePaths(t)
