@@ -1057,6 +1057,146 @@ func TestBrowserInteractions(t *testing.T) {
 			t.Fatalf("opener navigation = %+v, extra guard calls = %d", nav, len(guarded))
 		}
 	})
+	t.Run("Should click visible targets by ref after scrolling and reject a covering label", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><style>
+				body { margin:0; width:3200px; height:3000px }
+				main { position:absolute; left:1740px; top:1840px; width:200px }
+				button, label, #host { display:block; width:200px; height:44px }
+				span { display:block; line-height:32px }
+			</style><main>
+				<button id="plain">Plain</button>
+				<button id="nested"><span>Nested</span></button>
+				<label for="check" id="label"><span>Choose</span></label><input type="checkbox" id="check">
+				<div id="host"></div>
+				<div style="position:relative"><button id="blocked">Blocked</button>
+					<label for="blocked" style="position:absolute;inset:0">Cover</label></div>
+			</main><script>
+				document.querySelector("#host").attachShadow({mode:"closed"}).innerHTML =
+					'<span style="display:block;height:44px">Inside</span>';
+				window.clicks = [];
+				for (const node of document.querySelectorAll("button,#host,label")) {
+					node.onclick = () => clicks.push(node.id);
+				}
+			</script>`)
+		}))
+		defer site.Close()
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		id := tab.TabID
+		_, err = m.Wait(ctx, a, id, WaitRequest{Selector: "#blocked", NetworkIdle: true})
+		requireOK(t, err)
+		zoom := 1.25
+		_, err = m.Act(ctx, a, id, ActRequest{Action: actionSetAppearance, Zoom: &zoom})
+		requireOK(t, err)
+		_, err = m.Evaluate(ctx, a, id, EvaluateRequest{Expression: "scrollTo(1700, 1800)"})
+		requireOK(t, err)
+		snap, err := m.Snapshot(ctx, a, id, SnapshotRequest{})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, id)
+		requireOK(t, err)
+		plain := formRef(t, snap, "Plain")
+		want, err := live.control.Refs().Resolve(a, plain)
+		requireOK(t, err)
+		picked, err := live.pickPoint(ctx, cursorPoint{140, 62})
+		requireOK(t, err)
+		if picked != want {
+			t.Fatalf("Picked %v after scroll, want %v", picked, want)
+		}
+		for _, action := range []ActRequest{
+			{Action: actionClick, Ref: plain},
+			{Action: actionClick, Ref: formRef(t, snap, "Nested")},
+			{Action: actionClick, Selector: "#label"},
+			{Action: actionClick, Selector: "#host"},
+		} {
+			_, err := m.Act(ctx, a, id, action)
+			if err != nil {
+				t.Fatalf("Click ref %q selector %q: %v", action.Ref, action.Selector, err)
+			}
+		}
+		_, err = m.Act(ctx, a, id, ActRequest{Action: actionClick, Selector: "#blocked"})
+		requireCode(t, err, ErrorCodeStaleRef)
+		got, err := m.Evaluate(ctx, a, id, EvaluateRequest{
+			Expression: `[scrollX > 0, scrollY > 0, document.querySelector("#check").checked, ...clicks]`,
+		})
+		requireOK(t, err)
+		if string(got.Value) != `[true,true,true,"plain","nested","label","host"]` {
+			t.Fatalf("Unexpected scroll, checkbox or click results: %s", got.Value)
+		}
+	})
+	t.Run("Should pick and click inside scrolled frames and reject an overlay in the parent", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/" {
+				fmt.Fprintf(w, `<!doctype html><style>
+					body { margin:0 }
+					iframe { display:block; width:270px; height:120px; margin-left:40px; border:4px solid }
+					#overlay { position:absolute; left:40px; top:128px; width:278px; height:128px }
+				</style><body><script>onmessage = e => document.body.setAttribute("data-"+e.data, "")</script>
+				<iframe src="/local"></iframe><iframe src="http://%s/remote"></iframe><div id="overlay" hidden></div>`,
+					strings.Replace(r.Host, "127.0.0.1", "localhost", 1))
+				return
+			}
+			name := "local"
+			if r.URL.Path == "/remote" {
+				name = "remote"
+			}
+			fmt.Fprintf(w, `<!doctype html><style>
+				body { margin:0; height:1500px }
+				section { position:absolute; top:700px; left:20px; height:70px; width:200px; overflow:auto }
+				button { display:block; width:140px; height:40px; margin-top:360px }
+			</style><section><button onclick="parent.postMessage(this.textContent, '*')">%s</button>
+			<div style="height:90px"></div></section>
+			<script>document.querySelector("section").scrollTop = 360; scrollTo(0, 680)</script>`, name)
+		}))
+		defer site.Close()
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		id := tab.TabID
+		_, err = m.Wait(ctx, a, id, WaitRequest{Selector: "#overlay", NetworkIdle: true})
+		requireOK(t, err)
+		snap, err := m.Snapshot(ctx, a, id, SnapshotRequest{})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, id)
+		requireOK(t, err)
+		for i, name := range []string{"local", "remote"} {
+			ref := formRef(t, snap, `button "`+name+`"`)
+			want, err := live.control.Refs().Resolve(a, ref)
+			requireOK(t, err)
+			if (want.CDPSessionID != "") != (name == "remote") {
+				t.Fatalf("Unexpected CDP session for the %s frame: %q", name, want.CDPSessionID)
+			}
+			x, y := 100.0, float64(i*128+44)
+			nodes, err := live.pickNodes(ctx, MediaPick{X: &x, Y: &y})
+			requireOK(t, err)
+			if len(nodes) != 1 || nodes[0] != want {
+				t.Fatalf("Picked %v in %s frame, want %v", nodes, name, want)
+			}
+			quad, err := live.mediaQuad(ctx, want.CDPSessionID, want.BackendNodeID)
+			requireOK(t, err)
+			if x < quad[0] || x > quad[4] || y < quad[1] || y > quad[5] {
+				t.Fatalf("The %s annotation missed the pointer: %v", name, quad)
+			}
+			_, err = m.Act(ctx, a, id, ActRequest{Action: actionClick, Ref: ref})
+			requireOK(t, err)
+			_, err = m.Wait(ctx, a, id, WaitRequest{Selector: "body[data-" + name + "]"})
+			requireOK(t, err)
+		}
+		_, err = m.Evaluate(
+			ctx,
+			a,
+			id,
+			EvaluateRequest{Expression: `document.querySelector("#overlay").hidden = false`},
+		)
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, id, ActRequest{Action: actionClick, Ref: formRef(t, snap, `button "remote"`)})
+		requireCode(t, err, ErrorCodeStaleRef)
+	})
 	t.Run(
 		"Should keep observations separate from persisted artifacts and mutations",
 		func(t *testing.T) { // IT-009, IT-010, IT-011

@@ -107,6 +107,7 @@ type liveTab struct {
 	mu                      sync.Mutex
 	info                    TabSnapshot
 	frames                  map[string]string
+	frameParents            map[string]string
 	requests                map[string]LogEntry
 	networkAt               time.Time
 	blocked                 uint64
