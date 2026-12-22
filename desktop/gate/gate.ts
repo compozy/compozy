@@ -420,7 +420,7 @@ try {
     accessibility: await osa(
       `tell application "System Events" to count windows of (first process whose unix id is ${app.pid})`
     ),
-    daemon: await cli(["daemon", "status"]).catch(error => String(error)),
+    daemon: await cli(["status"]).catch(error => String(error)),
   };
   save();
 
@@ -430,6 +430,7 @@ try {
     return { usage: await usage(5_000) };
   });
 
+  await until("desktop relay", async () => (await browser(["status"]).catch(() => undefined))?.desktop_bridge, 60_000);
   report["G1"] = { error: "not run" };
   rows.add("G1");
   await row("G1", async () => {

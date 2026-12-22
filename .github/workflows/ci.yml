@@ -54,10 +54,35 @@ jobs:
           include-hidden-files: true
           retention-days: 3
 
+  runtime:
+    name: Gate runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-race
+      - env:
+          GOOS: darwin
+          GOARCH: arm64
+        run: |
+          mkdir -p .tmp/runtime
+          V=github.com/compozy/compozy/internal/version
+          go build -trimpath -ldflags "-X $V.Version=0.8.14 -X $V.MinAppVersion=0.3.0" -o .tmp/runtime/compozy ./cmd/compozy
+          go build -o .tmp/runtime/acpmock-driver ./internal/testutil/acpmock/cmd/acpmock-driver
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gate-runtime
+          path: .tmp/runtime
+          include-hidden-files: true
+          retention-days: 3
+
   measure:
     name: Gate ${{ matrix.variant }} (${{ matrix.rows }})
-    needs: build
-    if: always() && (needs.build.result == 'success' || inputs.build_run != '')
+    needs: [build, runtime]
+    if: always() && needs.runtime.result == 'success' && (needs.build.result == 'success' || inputs.build_run != '')
     runs-on: macos-15
     timeout-minutes: 40
     strategy:
@@ -76,8 +101,10 @@ jobs:
         run: |
           mkdir -p .tmp/build .tmp/app .tmp/out
           gh run download "${{ inputs.build_run || github.run_id }}" -n gate-build -D .tmp/build
-          chmod +x .tmp/build/compozy .tmp/build/acpmock-driver
+          gh run download "${{ github.run_id }}" -n gate-runtime -D .tmp/runtime
+          chmod +x .tmp/runtime/*
           tar -xzf .tmp/build/dist.tgz -C .tmp
+          cp web/public/gate-shell.js .tmp/dist/gate-shell.js
           swiftc -O desktop/gate/native.swift -o .tmp/native
           if [ "${{ matrix.variant }}" = released ]; then
             gh release download v0.8.14 -p CompozyOS-0.8.14-mac-arm64.zip -D .tmp/app
@@ -94,7 +121,7 @@ jobs:
         run: |
           [ "$GATE_VARIANT" = new-unthrottled ] && export COMPOZY_GATE_UNTHROTTLED=1
           export GATE_APP="$PWD/.tmp/app/CompozyOS.app/Contents/MacOS/CompozyOS"
-          export GATE_RUNTIME="$PWD/.tmp/build/compozy" GATE_ACPMOCK="$PWD/.tmp/build/acpmock-driver"
+          export GATE_RUNTIME="$PWD/.tmp/runtime/compozy" GATE_ACPMOCK="$PWD/.tmp/runtime/acpmock-driver"
           export GATE_NATIVE="$PWD/.tmp/native" GATE_DIST="$PWD/.tmp/dist" GATE_OUT="$PWD/.tmp/out"
           bun desktop/gate/gate.ts
       - uses: actions/upload-artifact@v7
