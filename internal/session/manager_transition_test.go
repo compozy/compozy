@@ -1576,7 +1576,11 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 			err,
 			toolspkg.ErrClarifyNotFound,
 		) {
-			t.Fatalf("ResolveOrphanedClarification(project scope) error = %v, want %v", err, toolspkg.ErrClarifyNotFound)
+			t.Fatalf(
+				"ResolveOrphanedClarification(project scope) error = %v, want %v",
+				err,
+				toolspkg.ErrClarifyNotFound,
+			)
 		}
 		user := project
 		user.WorkspaceID = ""
