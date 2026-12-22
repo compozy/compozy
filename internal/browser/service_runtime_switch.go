@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"slices"
 	"time"
 )
@@ -344,13 +345,16 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 	if !commit {
 		return op.rollback(ctx)
 	}
-	// A failed import must leave the source's mute setting intact.
-	var err error
+	// A failed import must leave the source's mute setting intact. The switch is complete here, and a
+	// tab can close during it, so a mute that stays saved does not fail the switch.
 	for _, t := range op.unmuted {
-		err = errors.Join(err, m.clearSavedMute(ctx, t))
+		if err := m.clearSavedMute(ctx, t); err != nil {
+			slog.WarnContext(ctx, "Cannot clear the saved browser mute.", fieldTabID, t.id, "error", err)
+		}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	var err error
 	for id, saved := range op.dormant {
 		if d, ok := m.dormant[id]; ok && !d.closing && d.request.placement.life == saved.request.placement.life {
 			d.request.Runtime = op.target[0].info.Runtime
