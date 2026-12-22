@@ -416,8 +416,10 @@ for (const screen of screens) {
       await take.first().click();
       await expectInThreeSeconds(() => question.isVisible());
     });
-    await surface(walk, appPage, "answer the alert", "The dialog has its answer", async () => {
+    // `surface` closes the layers that it finds, and this alert must stay open for the next step.
+    await walk.observe("answer the alert", "The dialog has its answer", appPage, async () => {
       await expect(question).toBeVisible();
+      await expectPortuguese(appPage);
     });
     await walk.observe("after the answer", "The page shows in 3 s", appPage, async () => {
       await button(appPage.getByRole("dialog"), "OK").click();
