@@ -55,6 +55,36 @@ func TestNativeBrowser(t *testing.T) {
 			t.Fatalf("anonymous list = %v", err)
 		}
 	})
+	t.Run("Should require exactly one selector for a native close", func(t *testing.T) {
+		t.Parallel()
+		m := browser.NewService(&browser.ServiceConfig{})
+		t.Cleanup(func() {
+			if err := m.Shutdown(t.Context()); err != nil {
+				t.Error(err)
+			}
+		})
+		n := &daemonNativeTools{deps: &daemonNativeToolsDeps{Browser: func() core.BrowserService { return m }}}
+		scope := toolspkg.Scope{Operator: true, ProfileID: "profile", WorkspaceID: "workspace"}
+		for _, input := range []string{`{}`, `{"mine":false}`, `{"tab_id":"brw_a","mine":true}`} {
+			req := toolspkg.CallRequest{ToolID: toolspkg.ToolIDBrowserClose, Input: json.RawMessage(input)}
+			_, err := n.browserCall(t.Context(), scope, req)
+			failure, ok := errors.AsType[*browser.Error](err)
+			if !ok || failure.Code != browser.ErrorCodeInvalidRequest ||
+				failure.Message != "Provide exactly one of tab_id or mine." {
+				t.Fatalf("Close with %s = %v", input, err)
+			}
+		}
+		req := toolspkg.CallRequest{ToolID: toolspkg.ToolIDBrowserClose, Input: json.RawMessage(`{"mine":true}`)}
+		got, err := n.browserCall(t.Context(), scope, req)
+		if err != nil || string(got.Structured) != `{"closed":[],"failed":[]}` {
+			t.Fatalf("Close with mine = %s, %v", got.Structured, err)
+		}
+		req.Input = json.RawMessage(`{"tab_id":"brw_a","mine":false}`)
+		_, err = n.browserCall(t.Context(), scope, req)
+		if !errors.Is(err, &browser.Error{Code: browser.ErrorCodeTabNotFound}) {
+			t.Fatalf("Close with an unknown tab = %v", err)
+		}
+	})
 	t.Run("Should keep check-in observations read-only", func(t *testing.T) {
 		t.Parallel()
 		want := map[toolspkg.ToolID]toolspkg.RiskClass{

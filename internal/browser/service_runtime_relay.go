@@ -133,6 +133,17 @@ func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string,
 	}
 }
 
+func (m *Manager) desktopCapturedDocument(t *liveTab) func(string) bool {
+	return func(loader string) bool {
+		if !m.currentPage(t) {
+			return false
+		}
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		return loader != "" && t.media.capturedLoaderID == loader
+	}
+}
+
 func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 	return DesktopTab{
 		AgentOpen:   t.owner.Kind == ActorAgent,
@@ -165,16 +176,9 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 				t.desktopLoadFailed(raw, code)
 			}
 		},
-		CapturedDocument: func(loader string) bool {
-			if !m.currentPage(t) {
-				return false
-			}
-			t.mu.Lock()
-			defer t.mu.Unlock()
-			return loader != "" && t.media.capturedLoaderID == loader
-		},
-		Guard:  m.desktopGuard(t),
-		Notify: t.notifyDesktop,
+		CapturedDocument: m.desktopCapturedDocument(t),
+		Guard:            m.desktopGuard(t),
+		Notify:           t.notifyDesktop,
 	}
 }
 

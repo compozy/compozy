@@ -1,20 +1,23 @@
 ---
 title: "compozy browser close"
-description: "Close the specified browser tab."
+description: "Close tabs by ID, session, group or creator."
 ---
 
 ## compozy browser close
 
-Close the specified browser tab.
+Close tabs by ID, session, group or creator.
 
 ```
-compozy browser close <tab_id> [flags]
+compozy browser close [tab_id...] [flags]
 ```
 
 ### Options
 
 ```
+      --group string       group
   -h, --help               help for close
+      --mine               mine
+      --session string     session
       --workspace string   Workspace ID, name or path
 ```
 
@@ -41,5 +44,5 @@ The root `-o, --output` flag accepts these values. A renderer is supported only 
 Example:
 
 ```bash
-compozy browser close <tab_id> -o json
+compozy browser close [tab_id...] -o json
 ```

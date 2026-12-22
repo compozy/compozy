@@ -1,0 +1,42 @@
+package browser
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+)
+
+func (m *Manager) cleanupClosedTab(ctx context.Context, t *liveTab) {
+	// Reserve the final cookie export before a new page can acquire the profile.
+	release, err := m.holdLastCheckpoint(ctx, t)
+	if err != nil {
+		m.reportCloseCleanup(ctx, t, "cookie_checkpoint", err)
+	}
+	if release != nil {
+		release()
+	}
+	m.cleanup.Go(func() {
+		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.cfg.Runtime.CleanupTimeout)
+		defer cancel()
+		if err := t.stop(clean); err != nil {
+			m.reportCloseCleanup(clean, t, "driver_stop", err)
+		}
+	})
+}
+
+func (m *Manager) reportCloseCleanup(ctx context.Context, t *liveTab, phase string, err error) {
+	slog.WarnContext(ctx, "Browser close cleanup failed.", fieldTabID, t.id, "phase", phase, "error", err)
+	if t.profile.Ephemeral || m.cfg.Journal == nil {
+		return
+	}
+	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	entry := JournalEntry{Kind: "cleanup", Outcome: journalFailed, ErrorCode: browserCloseFailed,
+		Summary: "The tab closed. The daemon could not finish cleanup.", Detail: &JournalDetail{Action: phase}}
+	info := t.snapshot()
+	info.URL, info.Title = "", ""
+	if err := t.recordAt(clean, t.systemActor(), &info, entry); err != nil && !errors.Is(err, context.Canceled) {
+		slog.WarnContext(clean, "Cannot record browser cleanup failure.", fieldTabID, t.id, "error", err)
+	}
+}

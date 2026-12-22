@@ -146,10 +146,11 @@ func (m *Manager) storePendingPlacement(ctx context.Context, t *liveTab, archive
 		if row.Closed || row.Life != p.life {
 			return missingTab()
 		}
-		if row.HomeSessionID.Valid && row.HomeSessionID.String == p.home && row.ShelvedAt.Valid == archived {
+		if !row.HomeSessionID.Valid || row.HomeSessionID.String != p.home {
+			p.store(&row)
+		} else if row.ShelvedAt.Valid == archived {
 			return nil
 		}
-		p.store(&row)
 		row.ShelvedAt = sql.NullInt64{}
 		if archived {
 			row.ShelvedAt = sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}
