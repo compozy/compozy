@@ -22,36 +22,42 @@ func (r *windowManagerRepository) reconcileLoadedSnapshot(
 	snapshot windowmanager.Snapshot,
 	entry clientstate.Entry,
 	lookup windowmanager.BrowserHomeLookup,
-) (windowmanager.Snapshot, error) {
+) (windowmanager.Snapshot, []windowmanager.WindowID, error) {
 	// Decoding already applied any snapshot-version migration, so reconciliation
 	// sees retired app ids only after they were rewritten to their replacements.
 	reconciled, changed := windowmanager.ReconcileRegisteredApps(snapshot, corecmds.RegisteredApp)
 	reconciled, repaired, err := r.reconcileBrowserWindows(ctx, workspaceID, reconciled, lookup)
 	if err != nil {
-		return windowmanager.Snapshot{}, err
+		return windowmanager.Snapshot{}, nil, err
 	}
-	changed = changed || repaired
 	pending, err := r.emptyDesktopsPending(ctx, workspaceID)
 	if err != nil {
-		return windowmanager.Snapshot{}, err
+		return windowmanager.Snapshot{}, nil, err
 	}
 	retired := false
 	if pending {
 		reconciled, retired = windowmanager.RetireEmptyDesktopPlaceholders(reconciled)
 	}
+	// Only boot and the one-time retirement must save hidden changes before the next commit.
+	var visible []windowmanager.WindowID
+	changed = changed || repaired || retired
+	if changed {
+		visible = windowmanager.RepairedWindowIDs(snapshot, reconciled)
+	}
+	persist := retired || len(visible) > 0 || (lookup != nil && changed)
 	var ops []clientstate.Op
-	if changed || retired {
+	if persist {
 		revision, err := windowmanager.NextTopologyRevision(snapshot.Revision)
 		if err != nil {
-			return windowmanager.Snapshot{}, fmt.Errorf("reconciled snapshot revision: %w", err)
+			return windowmanager.Snapshot{}, nil, fmt.Errorf("reconciled snapshot revision: %w", err)
 		}
 		reconciled.Revision = revision
 		if err := windowmanager.ValidateSnapshot(reconciled); err != nil {
-			return windowmanager.Snapshot{}, fmt.Errorf("daemon: validate reconciled snapshot: %w", err)
+			return windowmanager.Snapshot{}, nil, fmt.Errorf("daemon: validate reconciled snapshot: %w", err)
 		}
 		encoded, err := json.Marshal(reconciled)
 		if err != nil {
-			return windowmanager.Snapshot{}, fmt.Errorf("daemon: encode reconciled snapshot: %w", err)
+			return windowmanager.Snapshot{}, nil, fmt.Errorf("daemon: encode reconciled snapshot: %w", err)
 		}
 		ops = append(ops, clientstate.Op{Kind: clientstate.OpPut, Key: windowManagerSnapshotKey(r.profileID),
 			Value: encoded, IfRev: entry.Rev})
@@ -60,21 +66,21 @@ func (r *windowManagerRepository) reconcileLoadedSnapshot(
 		ops = append(ops, r.emptyDesktopsMarker())
 	}
 	if len(ops) == 0 {
-		return snapshot, nil
+		return reconciled, nil, nil
 	}
 	if _, err := r.service.Apply(ctx, clientstate.WorkspaceID(workspaceID), windowManagerStateDomain, ops,
 		clientstate.ApplyOptions{Origin: "window-manager.snapshot.reconcile"}); err != nil {
-		return windowmanager.Snapshot{}, mapWindowManagerStoreError("persist reconciled snapshot", err)
+		return windowmanager.Snapshot{}, nil, mapWindowManagerStoreError("persist reconciled snapshot", err)
 	}
 	r.emptyDesktopsSettled.Store(workspaceID, struct{}{})
-	if !changed && !retired {
-		return snapshot, nil
+	if !persist {
+		return reconciled, nil, nil
 	}
 	droppedApps, rewrittenRoutes := windowManagerReconciliationAudit(snapshot)
 	r.logger.Info("windowmanager.snapshot_reconciled", "workspace_id", workspaceID,
 		"profile_id", r.profileID, "dropped_apps", droppedApps, "rewritten_routes", rewrittenRoutes,
 		"retired_placeholders", retired, "revision", reconciled.Revision)
-	return reconciled, nil
+	return reconciled, visible, nil
 }
 
 // emptyDesktopsPending reports whether this profile's aggregate in the workspace may still hold the
@@ -262,6 +268,6 @@ func (r *windowManagerRepository) migrateBrowserLayout(
 			removed,
 		)
 	}
-	_, err = r.loadBrowserLayout(ctx, ws, lookup)
+	_, _, err = r.loadBrowserLayout(ctx, ws, lookup)
 	return err
 }

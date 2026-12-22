@@ -144,7 +144,7 @@ func (c *activeCoalescer) flushLocked(
 	if len(pending) == 0 {
 		return tabActiveFlushResult{}, nil
 	}
-	snapshot, err := c.manager.repository.Load(ctx, workspaceID)
+	snapshot, err := c.manager.readRepository(ctx, workspaceID)
 	if errors.Is(err, ErrSnapshotNotFound) {
 		c.clearMatching(workspaceID, pending)
 		return tabActiveFlushResult{}, nil
