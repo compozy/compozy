@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	errorCodeKey  = "code"
-	limitKey      = "limit"
-	downloadIDKey = "download_id"
+	browserStateKey = "state"
+	errorCodeKey    = "code"
+	limitKey        = "limit"
+	downloadIDKey   = "download_id"
 )
 
 type BrowserService interface {
@@ -59,7 +60,8 @@ func browserError(c *gin.Context, err error) {
 }
 
 func browserInput(c *gin.Context) ([]byte, error) {
-	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch {
+	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut ||
+		c.Request.Method == http.MethodPatch {
 		if c.Request.Body == nil {
 			return nil, nil
 		}
@@ -67,7 +69,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	}
 	fields := map[string]any{}
 	for _, key := range []string{
-		"mine", "group", "state", "creator_session_id", "closed", "life",
+		"mine", "group", browserStateKey, "creator_session_id", "closed", "life",
 		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
 		"tab_id", "session_id", "since", "until", "format", "actor_kind", "q", "outcome",
 	} {
