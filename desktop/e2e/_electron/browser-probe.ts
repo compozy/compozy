@@ -19,6 +19,8 @@ export interface ProbeBeat {
   readonly value: string;
   readonly clicks: number;
   readonly enters: number;
+  /** The answers that the page received from its dialogs. */
+  readonly answers: readonly string[];
   /** Identifies the document. It changes only if the page loads again. */
   readonly document: number;
 }
@@ -43,12 +45,13 @@ function probePage(name: string, hostile: boolean): string {
   <div id="band">${"<i></i>".repeat(bandCells)}</div>
   <input id="field" ${hostile ? "autofocus" : ""}><button id="press">Press</button>
   <button id="alert">Alert</button><button id="popup">Popup</button>
+  <button id="confirm">Confirm</button><button id="prompt">Prompt</button><button id="unload">Unload</button>
   <button id="print">Print</button><select id="select"><option>One<option>Two</select>
   <a id="blank" target="_blank" href="/page/${name}-blank">Blank</a>
   <p id="count">clicks:0</p><div id="spin"></div>
   <script>
     const cells=[...document.querySelectorAll("#band i")],field=document.getElementById("field");
-    let frames=0,timers=0,nonce=0,clicks=0,enters=0;const documentID=performance.timeOrigin;
+    let frames=0,timers=0,nonce=0,clicks=0,enters=0;const answers=[];const documentID=performance.timeOrigin;
     const bits=(value,count)=>Array.from({length:count},(_,i)=>(value>>>(count-1-i))&1);
     function paint(){
       const tick=Math.floor(Date.now()/100)%(2**${tickBits});
@@ -58,7 +61,10 @@ function probePage(name: string, hostile: boolean): string {
     setInterval(()=>{timers++;paint()},50);
     document.getElementById("press").onclick=()=>{document.getElementById("count").textContent="clicks:"+ ++clicks};
     addEventListener("keydown",event=>{if(event.isTrusted&&event.key==="Enter")enters++});
-    document.getElementById("alert").onclick=()=>setTimeout(()=>alert("probe"),0);
+    document.getElementById("alert").onclick=()=>setTimeout(()=>answers.push("alert:"+alert("probe")),0);
+    document.getElementById("confirm").onclick=()=>setTimeout(()=>answers.push("confirm:"+confirm("probe")),0);
+    document.getElementById("prompt").onclick=()=>setTimeout(()=>answers.push("prompt:"+prompt("probe","default")),0);
+    document.getElementById("unload").onclick=()=>addEventListener("beforeunload",event=>event.preventDefault());
     document.getElementById("print").onclick=()=>setTimeout(()=>print(),0);
     document.getElementById("popup").onclick=()=>window.open("/page/${name}-popup","probe-popup","width=300,height=200");
     ${hostile ? "setInterval(()=>{window.focus();field.focus()},100);" : ""}
@@ -67,7 +73,7 @@ function probePage(name: string, hostile: boolean): string {
     setInterval(async()=>{
       if(sending)return;sending=true;
       try{
-        const reply=await fetch("/beat/${name}",{method:"POST",body:JSON.stringify({frames,timers,nonce,visibility:document.visibilityState,focused:document.hasFocus(),width:innerWidth,height:innerHeight,value:field.value,clicks,enters,document:documentID})});
+        const reply=await fetch("/beat/${name}",{method:"POST",body:JSON.stringify({frames,timers,nonce,visibility:document.visibilityState,focused:document.hasFocus(),width:innerWidth,height:innerHeight,value:field.value,clicks,enters,answers,document:documentID})});
         nonce=(await reply.json()).nonce;paint();
       }catch{}finally{sending=false}
     },200);

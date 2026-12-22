@@ -8,6 +8,7 @@ import {
   existsSync,
   readFileSync,
 } from "node:fs";
+import { loadavg } from "node:os";
 import { join } from "node:path";
 import { readProbeImage, startProbeServer, type ProbeBeat } from "../e2e/_electron/browser-probe";
 
@@ -214,8 +215,22 @@ async function processes() {
     renderers: own.filter(row => row.comm.includes("Renderer")).length,
     rssMB: Math.round(own.reduce((total, row) => total + row.rss, 0) / 1024),
     cpuSeconds: own.reduce((total, row) => total + row.time, 0),
+    byProcess: Object.fromEntries(
+      own.map(row => [`${row.comm.split("/").at(-1)} ${row.pid}`, row.time])
+    ) as Record<string, number>,
   };
 }
+type Processes = Awaited<ReturnType<typeof processes>>;
+/** CPU percent of each app process that used more than 1%. */
+const busy = (before: Processes, after: Processes, ms: number) =>
+  Object.fromEntries(
+    Object.entries(after.byProcess)
+      .map(([name, time]) => [
+        name,
+        Math.round(((time - (before.byProcess[name] ?? 0)) / (ms / 1000)) * 100),
+      ])
+      .filter(([, percent]) => (percent as number) > 1)
+  );
 const usage = async (ms: number) => {
   const before = await processes();
   const start = Date.now();
@@ -226,6 +241,7 @@ const usage = async (ms: number) => {
     cpuPercent: Math.round(
       ((after.cpuSeconds - before.cpuSeconds) / ((Date.now() - start) / 1000)) * 100
     ),
+    byProcess: busy(before, after, Date.now() - start),
   };
 };
 const brief = (beat: ProbeBeat | undefined) =>
@@ -237,6 +253,7 @@ const brief = (beat: ProbeBeat | undefined) =>
     value: beat.value,
     clicks: beat.clicks,
     enters: beat.enters,
+    answers: beat.answers,
     document: beat.document,
   };
 const rate = async (name: string, ms = 5_000) => {
@@ -270,6 +287,13 @@ let workspace = "";
 let worker = "";
 let operator = "";
 const tabs: { id: string; name: string }[] = [];
+/** The steps of the page host after `start`, from the output of the app. */
+const timeline = (id: string, start: number) =>
+  readFileSync(join(out, "app.err"), "utf8")
+    .split("\n")
+    .map(line => new RegExp(`^gate: ${id} (.+) (\\d+)$`).exec(line))
+    .filter(match => !!match)
+    .map(match => [match[1]!, Number(match[2]) - start] as const);
 async function open(name: string, options?: { hostile?: boolean }) {
   const start = Date.now();
   const opened = await browser(["open", probe.url(name, options), "--runtime", "desktop"]);
@@ -282,6 +306,7 @@ async function open(name: string, options?: { hostile?: boolean }) {
     id,
     commandMs: returned - start,
     firstBeatMs: first.receivedAt - start,
+    timeline: timeline(id, start),
     runtime: opened.runtime ?? opened.tab?.runtime,
     reason: opened.runtime_reason,
   };
@@ -305,10 +330,12 @@ async function typed(length: number, interval = 0.03) {
   await osa(`tell application "System Events" to key code 51`);
   await sleep(300);
   const before = await shell("reset");
+  const load = await processes();
   const start = Date.now();
   const text = phrase(length);
   const osascript = await type(text, interval);
   const end = Date.now();
+  const cpu = busy(load, await processes(), end - start);
   await sleep(500);
   const after = await shell("collect");
   const value: string = after.composer ?? "";
@@ -329,6 +356,8 @@ async function typed(length: number, interval = 0.03) {
     activations: activations(start, end),
     latencyMs: quantiles(after.latencies),
     longTasks: after.longTasks,
+    cpu,
+    loadavg: loadavg()[0],
   };
 }
 
@@ -523,7 +552,7 @@ async function originalShell() {
     await row("visible beside " + round, async () => {
       if (round === 1) await split(id);
       await sleep(2_500);
-      return deliverAt("beside-" + round, origin[0]! + 280, origin[1]! + 606);
+      return deliverAt("beside-" + round, origin[0]! + 200, origin[1]! + 573);
     });
   // The same input while another app has the keyboard. The first click sets the last focus in CompozyOS.
   const away = async (label: string, x: number, y: number) => {
@@ -579,7 +608,7 @@ async function originalShell() {
   };
   for (const round of [1, 2]) {
     await row("other app in front, composer last " + round, () =>
-      away("away-composer-" + round, origin[0]! + 280, origin[1]! + 606)
+      away("away-composer-" + round, origin[0]! + 200, origin[1]! + 573)
     );
     await row("other app in front, page last " + round, () =>
       away("away-page-" + round, origin[0]! + 800, origin[1]! + 500)
@@ -736,26 +765,78 @@ try {
   });
   log("workspace", workspace, "worker", worker, "operator", operator);
 
+  const launch = async (extra: Record<string, string> = {}) => {
+    app = Bun.spawn([executable, ...(process.env.GATE_ARGS?.split(" ") ?? [])], {
+      env: { ...environment, COMPOZY_GATE_PROBE: probe.origin, ...extra },
+      stdout: openSync(join(out, "app.log"), "a"),
+      stderr: openSync(join(out, "app.err"), "a"),
+    });
+    await until(
+      "app control",
+      () => existsSync(join(home, "app.sock")) || existsSync(join(home, "app.json")),
+      90_000
+    );
+    await until(
+      "app window",
+      async () => {
+        const count = await osa(
+          `tell application "System Events" to count windows of (first process whose unix id is ${app!.pid})`
+        );
+        return Number(count) > 0;
+      },
+      60_000
+    );
+  };
+  const relay = () =>
+    until(
+      "desktop relay",
+      async () => (await browser(["status"]).catch(() => undefined))?.desktop_bridge,
+      60_000
+    );
+  if (rows.has("G1c")) {
+    // The first page after a cold start of the app, hidden and visible, on one runner.
+    const attempts: Record<string, unknown>[] = [];
+    report["G1c"] = attempts;
+    for (const [index, mode] of [
+      "visible",
+      "hidden",
+      "hidden",
+      "visible",
+      "visible",
+      "hidden",
+    ].entries()) {
+      const name = `cold-${index}-${mode}`;
+      const attempt: Record<string, unknown> = { mode };
+      attempts.push(attempt);
+      try {
+        const start = Date.now();
+        await launch(mode === "visible" ? { COMPOZY_GATE_FIRST: "visible" } : {});
+        attempt.launchMs = Date.now() - start;
+        await sleep(3_000);
+        await cli(["app", "open", `/session/${operator}?workspace=${workspace}`]);
+        await sleep(4_000);
+        await relay();
+        attempt.loadavg = loadavg()[0];
+        attempt.first = await open(name);
+        attempt.rate = await rate(name, 3_000);
+        await shot(name);
+        attempt.second = await open(name + "-second");
+      } catch (error) {
+        attempt.error = String(error).slice(0, 600);
+        await shot(name + "-error");
+      }
+      save();
+      for (const tab of tabs.splice(0))
+        await browser(["close", tab.id]).catch(error => (attempt.close = String(error)));
+      app!.kill();
+      await app!.exited;
+      await sleep(2_000);
+    }
+    throw new Error("The cold start rows are complete.");
+  }
+
   const launched = Date.now();
-  app = Bun.spawn([executable, ...(process.env.GATE_ARGS?.split(" ") ?? [])], {
-    env: { ...environment, COMPOZY_GATE_PROBE: probe.origin },
-    stdout: openSync(join(out, "app.log"), "a"),
-    stderr: openSync(join(out, "app.err"), "a"),
-  });
-  await until(
-    "app control",
-    () => existsSync(join(home, "app.sock")) || existsSync(join(home, "app.json")),
-    90_000
-  );
-  await until(
-    "desktop relay",
-    async () =>
-      (await run(["lsappinfo", "info", "-only", "name", String(app!.pid)])).stdout &&
-      (await osa(
-        `tell application "System Events" to count windows of (first process whose unix id is ${app!.pid})`
-      )) !== "0",
-    60_000
-  );
+  await launch();
   await sleep(3_000);
   report.launch = { ms: Date.now() - launched, front: await front() };
   await shot("launched");
@@ -775,7 +856,7 @@ try {
   save();
 
   if (original) {
-    for (const name of ["shell", "background", "visible"]) rows.add(name);
+    for (const name of ["shell", "background", "visible", "other"]) rows.add(name);
     await until(
       "desktop relay",
       async () => {
@@ -795,11 +876,7 @@ try {
     return { usage: await usage(5_000) };
   });
 
-  await until(
-    "desktop relay",
-    async () => (await browser(["status"]).catch(() => undefined))?.desktop_bridge,
-    60_000
-  );
+  await relay();
   report["G1"] = { error: "not run" };
   rows.add("G1");
   await row("G1", async () => {
@@ -965,10 +1042,11 @@ try {
       );
     await shot("g3v-start");
     const input = await deliver("beside", page.id, () => shell("focus"));
-    const alone = await typed(200);
+    const alone = await typed(500);
     const first = await together("beside", page.id);
     await shot("g3v-first");
     const second = await together("beside", page.id);
+    const aloneAfter = await typed(500);
     return {
       shown: start.browserShown,
       windows: start.windows,
@@ -978,6 +1056,7 @@ try {
       alone,
       first,
       second,
+      aloneAfter,
     };
   });
 
@@ -1017,22 +1096,129 @@ try {
     };
     await act("#popup");
     await act("#blank");
-    await act("#alert");
-    const pending = await browser(["get", opened.id]).catch(error => String(error).slice(0, 300));
-    const dismissed = await browser(
-      ["act", opened.id, "--action", "dialog", "--dialog", '{"accept":true}'],
-      20_000
-    ).catch(error => String(error).slice(0, 300));
+    const id = opened.id;
+    const pendingDialog = async (tab: string) => {
+      const info = await browser(["get", tab]).catch(error => ({ error: String(error) }) as any);
+      return info.error ?? info.pending_dialog ?? info.tab?.pending_dialog ?? null;
+    };
+    const answer = async (tab: string, dialog: object) => {
+      const result = await browser(
+        ["act", tab, "--action", "dialog", "--dialog", JSON.stringify(dialog)],
+        20_000
+      ).then(
+        () => "ok",
+        error => String(error).slice(0, 300)
+      );
+      await sleep(1_000);
+      return result;
+    };
+    const dialogs: unknown[] = [];
+    report["G4 dialogs"] = dialogs;
+    for (const [selector, reply] of [
+      ["#alert", { accept: true }],
+      ["#confirm", { accept: true }],
+      ["#confirm", { accept: false }],
+      ["#prompt", { accept: true, prompt_text: "from the agent" }],
+      ["#prompt", { accept: false }],
+    ] as const) {
+      const count = probe.latest("hostile")!.answers.length;
+      await act(selector);
+      const pending = await pendingDialog(id);
+      const result = await answer(id, reply);
+      dialogs.push({
+        selector,
+        reply,
+        pending,
+        result,
+        page: probe.latest("hostile")!.answers.slice(count),
+        after: await pendingDialog(id),
+      });
+      save();
+    }
+    await act("#unload");
+    const leaving = Date.now();
+    const navigated = await browser(["navigate", id, probe.url("left")], 20_000).then(
+      () => "ok",
+      error => String(error).slice(0, 300)
+    );
+    await sleep(1_500);
+    const unloadPending = await pendingDialog(id);
+    await shot("g4-beforeunload");
+    const unload = {
+      navigated,
+      ms: Date.now() - leaving,
+      pending: unloadPending,
+      left: !!probe.latest("left"),
+      answer: unloadPending ? await answer(id, { accept: true }) : "no dialog",
+      leftAfter: !!probe.latest("left"),
+      typing: await typed(20),
+    };
+    report["G4 beforeunload"] = unload;
+    save();
     const after = await shell("collect");
     const page = brief(probe.latest("hostile"));
     const typing = await typed(200);
+
+    // The operator answers the dialog of a page that is on screen.
+    const asked = await open("asked");
+    await shell("go", { path: `/browser/${asked.id}?workspace=${workspace}` });
+    await sleep(3_000);
+    const shownDialogs: unknown[] = [];
+    report["G4 shown dialogs"] = shownDialogs;
+    for (const kind of ["submit", "button"]) {
+      const count = probe.latest("asked")!.answers.length;
+      const clicked = await browser(
+        ["act", asked.id, "--action", "click", "--selector", "#confirm"],
+        20_000
+      ).then(
+        () => "ok",
+        error => String(error).slice(0, 300)
+      );
+      await sleep(2_000);
+      const seen = await shell("dialog");
+      await shot("g4-shown-" + kind);
+      const target = seen.buttons.find((button: any) => button.type === kind);
+      const origin = (
+        await osa(
+          `tell application "System Events" to get position of window 1 of (first process whose unix id is ${app!.pid})`
+        )
+      )
+        .split(",")
+        .map(Number);
+      if (target)
+        await run([
+          native,
+          "click",
+          String(origin[0]! + target.box[0] + target.box[2] / 2),
+          String(origin[1]! + target.box[1] + target.box[3] / 2),
+        ]);
+      await sleep(2_500);
+      const done = await shell("dialog");
+      await shot("g4-shown-" + kind + "-answered");
+      shownDialogs.push({
+        kind,
+        clicked,
+        dialog: { open: seen.open, hasFocus: seen.hasFocus, text: seen.text, target },
+        stillOpen: done.open,
+        stillText: done.text,
+        page: probe.latest("asked")!.answers.slice(count),
+        pending: await pendingDialog(asked.id),
+        rate: await rate("asked", 2_000),
+      });
+      save();
+      if (done.open) await answer(asked.id, { accept: false });
+    }
+    await shell("go", { path: `/session/${operator}?workspace=${workspace}` });
+    await sleep(1_500);
+    const native_ = await open("native");
+    const last = opened.id;
+    opened.id = native_.id;
     await act("#select");
     await act("#print");
+    opened.id = last;
     return {
       opened,
       steps,
-      pending: JSON.stringify(pending).slice(0, 700),
-      dismissed: JSON.stringify(dismissed).slice(0, 300),
       focusEvents: after.events,
       inComposer: after.inComposer,
       page,

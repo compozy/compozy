@@ -138,6 +138,20 @@
     },
     collect: () => ({ ...state(), events: events.slice(), latencies: latencies.slice() }),
   };
+  actions.dialog = () => {
+    const node = document.querySelector('[data-slot="dialog-content"]');
+    return {
+      open: !!node,
+      hasFocus: !!node?.contains(document.activeElement),
+      text: node?.innerText.slice(0, 200),
+      buttons: [...(node?.querySelectorAll("button") ?? [])].map(button => ({
+        type: button.type,
+        text: button.innerText,
+        box: box(button),
+      })),
+      ...state(),
+    };
+  };
   setInterval(async () => {
     try {
       const reply = await fetch("/gate/cmd.json?" + Date.now(), { cache: "no-store" });
@@ -161,6 +175,9 @@
       '[data-slot="os-window-surface"][data-app="browser"][data-shown]'
     );
     const slot = surface?.querySelector("[data-scroll-owner].size-full");
+    // A native page draws above web content, so a dialog of the shell needs the page out of the way.
+    if (document.querySelector('[data-slot="dialog-content"]'))
+      return { items: outbox.splice(0), slot: undefined };
     const id = /^\/browser\/([^/]+)/.exec(location.pathname)?.[1] ?? window.__gatePage;
     window.__gatePage = id;
     const r = slot?.getBoundingClientRect();

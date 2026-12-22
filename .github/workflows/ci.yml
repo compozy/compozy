@@ -9,10 +9,10 @@ on:
         default: ""
       rows:
         description: JSON list of row groups, one runner for each
-        default: '["G1,G3,G5,G4", "G2,G6"]'
+        default: '["G1c", "G1,G3,G5", "G3v,G4", "G2,G6"]'
       variants:
         description: JSON list of hosts to measure
-        default: '["view-offset", "view-window"]'
+        default: '["view-window", "view-window-switch"]'
 
 env:
   CGO_ENABLED: 0
@@ -134,7 +134,6 @@ jobs:
           case "$GATE_VARIANT" in
             webview) export COMPOZY_GATE_DIRECT=1 ;;
             webview-unthrottled) export COMPOZY_GATE_DIRECT=1 COMPOZY_GATE_UNTHROTTLED=1 ;;
-            view-offset) export COMPOZY_GATE_VIEW=offset COMPOZY_GATE_UNTHROTTLED=1 ;;
             view-window) export COMPOZY_GATE_VIEW=window ;;
             view-window-switch) export COMPOZY_GATE_VIEW=window GATE_ARGS=--disable-renderer-backgrounding ;;
           esac

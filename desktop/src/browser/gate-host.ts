@@ -4,14 +4,13 @@ import type { CdpRelay } from "./cdp-relay";
 import type { AttachGrant } from "./webview-gate";
 
 export const gate = {
-  /**
-   * "window": a never-shown window is the parent while hidden.
-   * "offset": the app window is the parent, and the page is outside its visible area.
-   */
+  /** "window": a never-shown window is the parent while hidden. */
   view: process.env.COMPOZY_GATE_VIEW,
   direct: process.env.COMPOZY_GATE_DIRECT === "1",
   unthrottled: process.env.COMPOZY_GATE_UNTHROTTLED === "1",
   probe: process.env.COMPOZY_GATE_PROBE,
+  /** The control for the first attach: the page starts in the visible area of the app window. */
+  visible: process.env.COMPOZY_GATE_FIRST === "visible",
 };
 
 /** Mouse events from CDP reach `before-mouse-event`, where the turn lock drops them. */
@@ -83,14 +82,8 @@ interface Page {
 const pages = new Map<string, Page>();
 let parking: BaseWindow | undefined;
 const size = { x: 0, y: 0, width: 1280, height: 720 };
-const outside = { ...size, x: 20_000 };
 
 function park(window: BrowserWindow, page: Page) {
-  if (gate.view === "offset") {
-    if (!window.isDestroyed()) window.contentView.addChildView(page.view);
-    page.view.setBounds(outside);
-    return;
-  }
   if (!window.isDestroyed()) window.contentView.removeChildView(page.view);
   if (gate.view === "window") {
     parking ??= new BaseWindow({ show: false, width: 1280, height: 720, focusable: false });
@@ -107,8 +100,8 @@ export async function openGateView(
   preload: string,
   address: (grant: AttachGrant) => string
 ) {
-  const start = Date.now();
-  const time = (label: string) => console.error("gate:", tab, label, Date.now() - start, "ms");
+  const time = (label: string) => console.error("gate:", tab, label, Date.now());
+  time("open request");
   const grant = await relay.authorize(tab, window.webContents.id);
   time("authorized");
   const view = new WebContentsView({
@@ -127,7 +120,19 @@ export async function openGateView(
   // hidden window. CDP already reports the dialog and gives the answer.
   const events = view.webContents as unknown as NodeJS.EventEmitter;
   events.removeAllListeners("-run-dialog");
-  events.on("-run-dialog", () => time("dialog"));
+  const answers = new Set<(accept: boolean, text: string) => void>();
+  events.on("-run-dialog", (_info: unknown, answer: (accept: boolean, text: string) => void) => {
+    time("dialog");
+    // Without CDP nobody can answer, and the page would stop.
+    if (view.webContents.debugger.isAttached()) answers.add(answer);
+    else answer(false, "");
+  });
+  events.on("-cancel-dialogs", () => answers.clear());
+  view.webContents.debugger.on("detach", () => {
+    for (const answer of answers) answer(false, "");
+    answers.clear();
+  });
+  view.webContents.on("will-prevent-unload", () => time("prevented unload"));
   // After the view has a parent, this shows the widget without a visible window. A hidden widget
   // starts its renderer with a low priority, and the first load is slow on a busy computer.
   const wake = () => {
@@ -136,8 +141,16 @@ export async function openGateView(
   const page = { view, shown: false };
   pages.get(tab)?.view.webContents.close();
   pages.set(tab, page);
-  park(window, page);
-  view.webContents.on("did-navigate", wake);
+  if (gate.visible) {
+    window.contentView.addChildView(view);
+    view.setBounds({ x: 160, y: 120, width: 800, height: 480 });
+  } else park(window, page);
+  time("placed");
+  view.webContents.on("did-navigate", () => {
+    time("did-navigate");
+    wake();
+  });
+  view.webContents.on("did-finish-load", () => time("did-finish-load"));
   view.webContents.once("destroyed", () => {
     if (!window.isDestroyed()) window.contentView.removeChildView(view);
     if (parking && !parking.isDestroyed()) parking.contentView.removeChildView(view);
@@ -161,7 +174,7 @@ export async function openGateView(
   if (!relay.attach(window, view.webContents, grant)) {
     console.error("gate: attach failed", tab);
     view.webContents.close();
-  }
+  } else time("attach reply");
 }
 
 /** Follows the slot of the shown page and carries the shell results to the probe server. */
