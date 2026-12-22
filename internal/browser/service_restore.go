@@ -116,7 +116,8 @@ func (h *StreamHub) hasViewerOrTicket(now time.Time) bool {
 	defer h.tickets.mu.Unlock()
 	for _, ticket := range h.tickets.tickets {
 		b := ticket.Binding
-		if b.TabID == h.tabID && b.ProfileID == h.profileID && b.WorkspaceID == h.workspaceID &&
+		if ticket.incarnation == h.incarnation && b.TabID == h.tabID && b.ProfileID == h.profileID &&
+			b.WorkspaceID == h.workspaceID &&
 			now.Before(ticket.ExpiresAt) {
 			return true
 		}

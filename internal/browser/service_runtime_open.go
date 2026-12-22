@@ -132,14 +132,14 @@ func (m *Manager) openProfilePage(
 				auto = true
 			}
 		}
-		kind, err = l.Acquire(t.id, kind, desktop)
+		kind, err = l.Acquire(t.pageKey(), kind, desktop)
 		if err != nil {
 			return err
 		}
 		t.lease = l
 		defer func() {
 			if openErr != nil {
-				l.Release(t.id)
+				l.Release(t.pageKey())
 				t.lease = nil
 			}
 		}()

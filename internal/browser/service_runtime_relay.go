@@ -130,7 +130,12 @@ func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string,
 }
 
 func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
-	return DesktopTab{ProfileID: p.ProfileID, WorkspaceID: t.owner.WorkspaceID, ID: t.id, Partition: p.Partition(),
+	return DesktopTab{
+		Incarnation: t.incarnation,
+		ProfileID:   p.ProfileID,
+		WorkspaceID: t.owner.WorkspaceID,
+		ID:          t.id,
+		Partition:   p.Partition(),
 		Writer: func() ActorKind {
 			m.mu.Lock()
 			ready := m.tabs[t.id] == t && t.ready
@@ -202,7 +207,8 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 				return nil
 			}
 			return t.hub.BroadcastControl()
-		}}
+		},
+	}
 }
 
 // The transport has already retired this binding. A temporary slot removal never
@@ -249,7 +255,7 @@ func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 		request:   req,
 	}
 	m.mu.Unlock()
-	m.tickets.InvalidateTab(t.owner.ProfileID, t.owner.WorkspaceID, t.id)
+	m.tickets.InvalidateTab(t.owner.ProfileID, t.owner.WorkspaceID, t.pageKey())
 	cleanup := errors.Join(m.closeLogin(ctx, t, false), t.stop(ctx))
 	m.mu.Lock()
 	if m.tabs[t.id] == t {
@@ -337,7 +343,7 @@ func (t *liveTab) desktopLoadFailed(raw string, code int) {
 	// The desktop can report a failure before the manager installs the stream hub.
 	if m := t.manager; m != nil {
 		m.mu.Lock()
-		ready := t.ready
+		ready := m.tabs[t.id] == t && t.ready
 		m.mu.Unlock()
 		if ready {
 			t.notifyNavigation()

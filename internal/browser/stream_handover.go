@@ -9,7 +9,7 @@ func (h *StreamHub) claim(token, mode string, window ViewerWindow) (*Viewer, *Vi
 		return nil, nil, missingTab()
 	}
 	b := AttachBinding{ProfileID: h.profileID, WorkspaceID: h.workspaceID, TabID: h.tabID, Mode: mode}
-	t, err := h.tickets.Claim(token, b)
+	t, err := h.tickets.Claim(token, b, h.incarnation)
 	if err != nil {
 		return nil, nil, err
 	}
