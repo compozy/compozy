@@ -167,10 +167,10 @@ func (m *Manager) recordCommandHistory(
 	commandID CommandID,
 	workspaceDefaults Config,
 ) error {
-	// A page link can open a new Browser or navigate an existing one.
-	_, navigation := request.Payload.(NavigateWindowCommand)
-	if isSessionDeletionCommand(request.Payload) || navigation ||
-		commandID == CommandLayoutUndo || commandID == CommandLayoutRedo || commandID == CommandWindowTabActivate {
+	// A Browser link can resolve to an open or a navigation.
+	// Lifecycle repairs also use window.navigate with private payload types.
+	switch request.Payload.CommandID() {
+	case CommandWindowNavigate, CommandLayoutUndo, CommandLayoutRedo, CommandWindowTabActivate:
 		return nil
 	}
 	config, err := effectiveConfig(workspaceDefaults, working.Overrides)
