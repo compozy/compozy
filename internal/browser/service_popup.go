@@ -137,35 +137,41 @@ func (p *popupPage) Close(ctx context.Context) error {
 		return nil
 	}
 	p.closed = true
-	waiting := p.waiting
+	if p.waiting {
+		// Register before runIfWaiting can observe closed and exit. That
+		// worker or the attaching event worker still holds the group open.
+		p.opener.workers.Go(func() {
+			err := headless.ClosePausedPage(context.WithoutCancel(ctx), p.targetDriver(), p.sid, p.closeTarget)
+			if err != nil && !errors.Is(err, os.ErrClosed) {
+				slog.WarnContext(ctx, "Cannot close the rejected browser popup.", fieldTabID, p.opener.id)
+				p.opener.failEventWorker(p.opener.media.life)
+			}
+		})
+		p.mu.Unlock()
+		return nil
+	}
 	p.mu.Unlock()
-	if waiting {
-		// Closing a paused target queues an unload in the same renderer as
-		// window.open. Block requests and scripts before releasing that pause.
-		if err := headless.BlockPageExecution(ctx, p.PageDriver, p.sid); err != nil {
-			waiting = false
-			slog.DebugContext(ctx, "Cannot isolate the paused popup.", fieldTabID, p.opener.id)
-		}
-	}
 	err := p.closeTarget(ctx)
-	if waiting && err == nil {
-		p.opener.workers.Go(p.releaseOnClose)
-	}
 	if errors.Is(err, os.ErrClosed) {
 		return nil
 	}
 	return err
 }
 
-func (p *popupPage) closeTarget(ctx context.Context) error {
+func (p *popupPage) targetDriver() PageDriver {
 	driver := p.PageDriver
 	if parent, ok := driver.(*popupPage); ok {
 		driver = parent.PageDriver
 	}
+	return driver
+}
+
+func (p *popupPage) closeTarget(ctx context.Context) error {
+	driver := p.targetDriver()
 	if page, ok := driver.(*headlessPage); ok {
 		return page.ClosePopup(ctx, p.sid, p.target)
 	}
-	return driver.Call(ctx, "", 0, "Target.closeTarget", map[string]string{"targetId": p.target}, nil)
+	return headless.ClosePageTarget(ctx, driver, p.target)
 }
 
 func (p *popupPage) runIfWaiting(ctx context.Context) error {
@@ -179,16 +185,6 @@ func (p *popupPage) runIfWaiting(ctx context.Context) error {
 	p.waiting = false
 	p.mu.Unlock()
 	return p.PageDriver.Call(ctx, p.sid, 0, "Runtime.runIfWaitingForDebugger", nil, nil)
-}
-
-func (p *popupPage) releaseOnClose() {
-	ctx, cancel := context.WithTimeout(p.opener.media.life, popupTimeout)
-	defer cancel()
-	// Detach can win the race with the reply. Keep the opener's event worker free.
-	err := p.PageDriver.Call(ctx, p.sid, 0, "Runtime.runIfWaitingForDebugger", nil, nil)
-	if err != nil && !errors.Is(err, os.ErrClosed) && ctx.Err() == nil {
-		slog.DebugContext(ctx, "Cannot release the closing popup.", fieldTabID, p.opener.id)
-	}
 }
 
 // Only the opener's event worker changes the routing table. Never deliver child events to the opener.
@@ -369,14 +365,23 @@ func (t *liveTab) startDependent(p *popupPage, resumed bool) {
 	t.workers.Go(func() {
 		boot, stop := context.WithTimeout(t.media.life, popupTimeout)
 		defer stop()
-		if err := p.resume(boot, resumed); err != nil {
+		if err := p.resume(boot, resumed); err != nil && t.media.life.Err() == nil && !p.stopped() {
+			slog.WarnContext(t.media.life, "Cannot start the browser popup.", fieldTabID, p.tab.id,
+				"opener_tab_id", t.id, "error", pageFailure(err))
 			p.tab.retirePopup(CloseCrashed)
 		}
 	})
 }
 
+func (p *popupPage) stopped() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.closed || p.tab.driverStopped()
+}
+
 func (p *popupPage) resume(ctx context.Context, resumed bool) error {
 	t := p.tab
+	generation := p.DriverGeneration()
 	if !resumed {
 		if err := p.runIfWaiting(ctx); err != nil {
 			return err
@@ -385,12 +390,50 @@ func (p *popupPage) resume(ctx context.Context, resumed bool) error {
 	if err := t.enablePage(ctx, ""); err != nil {
 		return err
 	}
-	view := t.snapshot()
-	if err := t.initializeDisplay(ctx, view.Viewport, view.ColorScheme); err != nil {
+	// The child is already visible. A transfer on either tab can fence a
+	// display command. Only repeat display work, never the release or binding.
+	if err := t.until(ctx, func() (bool, error) {
+		if p.stopped() {
+			return false, os.ErrClosed
+		}
+		err := p.initializeDisplay(ctx)
+		if err != nil && errors.Is(driverError(err), controlLost()) && p.DriverGeneration() == generation {
+			return false, nil
+		}
+		return true, err
+	}); err != nil {
 		return err
 	}
 	t.queueMetadata()
 	return nil
+}
+
+// A viewer can set the popup size and theme as soon as it becomes ready.
+// Read both under the writer lock and keep any metrics already published.
+func (p *popupPage) initializeDisplay(ctx context.Context) error {
+	t := p.tab
+	state := &t.media.viewport
+	if err := state.lockUpdate(ctx); err != nil {
+		return err
+	}
+	defer state.unlockUpdate()
+	view := t.snapshot()
+	if view.Control.Draining || p.opener.control.Observe().Draining {
+		return controlLost()
+	}
+	if state.current == (Viewport{}) {
+		box, err := normalizeViewport(view.Viewport)
+		if err != nil {
+			return err
+		}
+		if err := t.resizeMediaLocked(ctx, view.Control.Epoch, box); err != nil {
+			return err
+		}
+	}
+	if view.ColorScheme == systemColorScheme {
+		return nil
+	}
+	return t.applyTheme(ctx, view.Control.Epoch, view.ColorScheme)
 }
 
 func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {

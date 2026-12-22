@@ -17,6 +17,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -853,6 +854,7 @@ func TestBrowserInteractions(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
+		ctx = tracePopupClose(ctx, t)
 		m, agent, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/" {
@@ -884,6 +886,7 @@ func TestBrowserInteractions(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
+		ctx = tracePopupClose(ctx, t)
 		m, agent, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
@@ -1207,6 +1210,33 @@ func requirePageTargets(ctx context.Context, t *testing.T, tab *liveTab, want in
 	if err != nil {
 		t.Fatalf("Got %d Chromium pages, want %d: %v", got, want, err)
 	}
+}
+
+func tracePopupClose(ctx context.Context, t *testing.T) context.Context {
+	t.Helper()
+	started := time.Now()
+	var mu sync.Mutex
+	var commands []string
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		t.Log("Popup close commands:", strings.Join(commands, "\n"))
+	})
+	return headless.WithCloseTrace(ctx, func(sid, method string, start bool, err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		status := "end ok"
+		switch {
+		case start:
+			status = "start"
+		case err != nil:
+			status = "end error " + pageFailure(err)
+		}
+		commands = append(commands, fmt.Sprintf("%s %s %s %s", time.Since(started), sid, method, status))
+	})
 }
 
 func requirePopupReplay(ctx context.Context, t *testing.T, m *Manager, agent Actor, id string, urls ...string) {

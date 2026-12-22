@@ -234,8 +234,8 @@ func TestDriverEvents(t *testing.T) {
 		d, calls := scriptedPage(t, []step{
 			{"Fetch.enable", "{}"},
 			{"Emulation.setScriptExecutionDisabled", "{}"},
-			{"Target.closeTarget", "{}"},
 			{"Runtime.runIfWaitingForDebugger", "{}"},
+			{"Target.closeTarget", "{}"},
 		})
 		d.proc.pages.begin()
 		d.proc.pages.begin()
@@ -258,7 +258,7 @@ func TestDriverEvents(t *testing.T) {
 		}
 		seen := <-calls
 		if len(seen) != 4 || seen[0].Session != "orphan" || seen[1].Session != "orphan" ||
-			seen[2].Session != "" || seen[2].Params["targetId"] != "unclaimed" || seen[3].Session != "orphan" {
+			seen[2].Session != "orphan" || seen[3].Session != "" || seen[3].Params["targetId"] != "unclaimed" {
 			t.Fatalf("Unexpected target cleanup: %v", seen)
 		}
 	})
@@ -442,15 +442,15 @@ func testPageObserverBacklog(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader := bufio.NewReader(peer)
-	next := func(method string) command {
+	next := func() command {
 		t.Helper()
 		data, err := reader.ReadBytes(0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var cmd command
-		if err := json.Unmarshal(data[:len(data)-1], &cmd); err != nil || cmd.Method != method {
-			t.Fatalf("Got %s, want %s. Decode error: %v", cmd.Method, method, err)
+		if err := json.Unmarshal(data[:len(data)-1], &cmd); err != nil {
+			t.Fatal(err)
 		}
 		return cmd
 	}
@@ -491,14 +491,24 @@ func testPageObserverBacklog(t *testing.T) {
 		driver, err = openDriver(ctx, p, false)
 		created <- err
 	}()
-	create := next("Target.createTarget")
+	create := next()
+	if create.Method != "Target.createTarget" {
+		t.Fatalf("Unexpected first command: %s", create.Method)
+	}
+	attach("orphan-0")
 	attach("root")
 	burst()
 	send(fmt.Sprintf(`{"id":%d,"result":{"targetId":"root"}}`, create.ID))
+	// Once the reply identifies the root, its setup and the orphan close can race.
+	var held [4]command
 	for _, method := range []string{"Target.setAutoAttach", "Page.enable", "Runtime.runIfWaitingForDebugger"} {
-		cmd := next(method)
-		if cmd.Session != "root" {
-			t.Fatalf("Unexpected session for %s: %s", method, cmd.Session)
+		cmd := next()
+		if cmd.Method == "Target.closeTarget" && held[0].ID == 0 {
+			held[0] = cmd
+			cmd = next()
+		}
+		if cmd.Method != method || cmd.Session != "root" {
+			t.Fatalf("Got %s/%s, want root/%s", cmd.Session, cmd.Method, method)
 		}
 		send(fmt.Sprintf(`{"id":%d,"sessionId":"root","result":{}}`, cmd.ID))
 	}
@@ -509,22 +519,30 @@ func testPageObserverBacklog(t *testing.T) {
 		driver.cancel()
 		<-driver.eventsDone
 	}()
-	for i := range 5 {
+	if held[0].ID == 0 {
+		held[0] = next()
+	}
+	if held[0].Method != "Target.closeTarget" || held[0].Params["targetId"] != "orphan-0" {
+		t.Fatalf("Unexpected cleanup after the create reply: %+v", held[0])
+	}
+	for i := 1; i < 5; i++ {
 		attach(fmt.Sprintf("orphan-%d", i))
 	}
-	var held [4]command
-	for i := range held {
-		held[i] = next("Target.closeTarget")
+	for i := 1; i < len(held); i++ {
+		held[i] = next()
 	}
 	burst()
+	remaining := map[string]bool{"orphan-0": true, "orphan-1": true, "orphan-2": true, "orphan-3": true}
 	for _, cmd := range held {
-		if cmd.Params["targetId"] == "root" {
-			t.Fatal("The observer closed a page before its create reply.")
+		id, _ := cmd.Params["targetId"].(string)
+		if cmd.Method != "Target.closeTarget" || !remaining[id] {
+			t.Fatalf("Unexpected or duplicate close: %+v", cmd)
 		}
+		delete(remaining, id)
 		send(fmt.Sprintf(`{"id":%d,"result":{}}`, cmd.ID))
 	}
-	last := next("Target.closeTarget")
-	if last.Params["targetId"] != "orphan-4" {
+	last := next()
+	if last.Method != "Target.closeTarget" || last.Params["targetId"] != "orphan-4" {
 		t.Fatalf("Unexpected deferred close: %v", last.Params)
 	}
 	send(fmt.Sprintf(`{"id":%d,"result":{}}`, last.ID))

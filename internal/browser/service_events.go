@@ -3,9 +3,14 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 const targetAttached = "Target.attachedToTarget"
@@ -60,6 +65,13 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 				return
 			case e, ok := <-events:
 				if !ok {
+					if life.Err() == nil {
+						reason := "driver event stream closed"
+						if _, popup := t.driver.(*popupPage); popup {
+							reason = "popup event queue overflow"
+						}
+						slog.WarnContext(life, "The browser event stream stopped.", fieldTabID, t.id, "error", reason)
+					}
 					t.failEventWorker(life)
 					return
 				}
@@ -69,6 +81,10 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 				t.control.Refs().HandleEvent(e)
 				t.loginEvent(e)
 				if err := t.handle(life, cfg, e); err != nil {
+					if life.Err() == nil {
+						slog.WarnContext(life, "Cannot process the browser event.", fieldTabID, t.id,
+							"method", e.Method, "error", pageFailure(err))
+					}
 					t.failEventWorker(life)
 					return
 				}
@@ -363,6 +379,26 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 		return t.logs.Append(entry)
 	}
 	return nil
+}
+
+// Page errors can include URLs and script output. Log only known codes,
+// transport errors and command names, even for wrapped errors.
+func pageFailure(err error) string {
+	if cmd, ok := errors.AsType[*cdp.CommandError](err); ok {
+		return cmd.Error()
+	}
+	for _, known := range []error{
+		cdp.ErrDisconnected, cdp.ErrEventOverflow, cdp.ErrFrameTooLarge,
+		context.Canceled, context.DeadlineExceeded, os.ErrClosed,
+	} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	if e, ok := errors.AsType[*Error](driverError(err)); ok {
+		return string(e.Code)
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 // The manager owns cleanup because stopping the driver joins this worker.
