@@ -1,7 +1,9 @@
+import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-identity-view";
 import { useProfileReadScopeParams } from "@/systems/profiles";
 
 import { useOpenSessionBrowser } from "../hooks/use-open-session-browser";
 import { useSessionSignInRequests } from "../hooks/use-session-sign-in-requests";
+import { useSessionSubagents } from "../hooks/use-session-subagents";
 import type { SessionBrowserProps } from "./session-browser-actions";
 import { SessionSignInList } from "./session-sign-in-list";
 
@@ -12,7 +14,10 @@ export function SessionBrowserNeedsYouBanner({
   homeSessionId = sessionId,
   readOnly,
   agentName,
-}: SessionBrowserProps & { agentName: string }) {
+}: SessionBrowserProps & {
+  /** The slug of the agent of the session. */
+  agentName: string;
+}) {
   const openBrowser = useOpenSessionBrowser(scope, homeSessionId);
   const enabled = !useProfileReadScopeParams().all_profiles && Boolean(openBrowser);
   const { items, decline, dismiss } = useSessionSignInRequests({
@@ -21,11 +26,29 @@ export function SessionBrowserNeedsYouBanner({
     agentName,
     enabled,
   });
+  const identityOf = useAgentIdentityResolverView({
+    computerId: scope.computerId,
+    workspace: scope.workspaceId,
+    profile: scope.profile,
+  });
+  // The conversation already reads this roster, and it says which agent runs in each subagent.
+  const { subagents } = useSessionSubagents(scope.workspaceId, sessionId, {
+    computerId: scope.computerId,
+    enabled: items.some(({ request }) => request.sessionId !== sessionId),
+  });
+  const appearanceOf = (asking: string) => {
+    const slug =
+      asking === sessionId
+        ? agentName
+        : subagents.find(item => item.child_session_id === asking)?.runtime.agent;
+    return slug ? identityOf(slug).appearance : undefined;
+  };
   if (!openBrowser || !enabled) return null;
   return (
     <SessionSignInList
       items={items}
       readOnly={readOnly}
+      appearanceOf={appearanceOf}
       onOpenTab={item => openBrowser(item.tabId)}
       onDecline={decline}
       onDismiss={dismiss}

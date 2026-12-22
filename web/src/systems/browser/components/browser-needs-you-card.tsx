@@ -1,7 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
-import { Button } from "@compozy/ui";
+import { Button, type AgentAvatarAppearance } from "@compozy/ui";
 import { useEffect, useState } from "react";
 
 import { AgentMark } from "@/systems/agent/components/agent-mark";
@@ -10,6 +10,8 @@ import { browserSignInTitle, type BrowserSignInRequest } from "../lib/browser-si
 
 export interface BrowserNeedsYouCardProps {
   request: BrowserSignInRequest;
+  /** The face of the agent that asks. Without it, the card draws a face from the session. */
+  appearance?: AgentAvatarAppearance;
   /** The place of this request in a list of requests, for example "1 of 3". */
   countLabel?: string | null;
   readOnly?: boolean;
@@ -48,6 +50,7 @@ function sentence(reason: string): string {
  */
 export function BrowserNeedsYouCard({
   request,
+  appearance,
   countLabel,
   readOnly,
   pending,
@@ -66,7 +69,7 @@ export function BrowserNeedsYouCard({
       className="flex flex-wrap items-center gap-x-3 gap-y-2.5 rounded-lg border border-line bg-canvas-soft p-3 text-small-body"
     >
       <AgentMark
-        appearance={{ avatar: "generated", seed: request.sessionId }}
+        appearance={appearance ?? { avatar: "generated", seed: request.sessionId }}
         label={request.agentName}
         size={28}
         state={active ? "needs-you" : "idle"}
