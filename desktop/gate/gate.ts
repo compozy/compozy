@@ -328,7 +328,7 @@ async function layout(scope: string, path: string, body?: object): Promise<any> 
 /** Puts the operator session and the page side by side. */
 async function split(id: string) {
   const seen: unknown[] = [];
-  for (const scope of ["global", workspace]) {
+  for (const scope of new Set(["global", workspace])) {
     const read = await layout(scope, "");
     const snapshot = read.snapshot ?? read;
     const windows: any[] = Object.values(snapshot.windows ?? {});
@@ -638,12 +638,11 @@ try {
     (entry: any) =>
       (entry.root_dir ?? entry.path ?? "").includes("project") || entry.name === "gate"
   ).id;
-  worker = (
-    await cli(["session", "new", "--agent", "gate", "--name", "worker", "--workspace", workspace])
-  ).id;
-  operator = (
-    await cli(["session", "new", "--agent", "gate", "--name", "operator", "--workspace", workspace])
-  ).id;
+  // The original shell opens pages in the User scope, so its sessions belong to that scope too.
+  const scope = original ? ["--user"] : ["--workspace", workspace];
+  if (original) workspace = "@user";
+  worker = (await cli(["session", "new", "--agent", "gate", "--name", "worker", ...scope])).id;
+  operator = (await cli(["session", "new", "--agent", "gate", "--name", "operator", ...scope])).id;
   Bun.spawn([runtime, "session", "prompt", worker, "hold turn"], {
     env: environment,
     stdout: openSync(join(out, "hold.log"), "a"),
