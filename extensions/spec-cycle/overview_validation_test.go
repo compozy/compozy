@@ -103,6 +103,8 @@ func TestOverviewValidation(t *testing.T) {
 			{"Copyright &copy", "Copyright &copy", "copyright-copy"},
 			{"Copyright &copy;", "Copyright ©", "copyright-"},
 			{"Costs &#38; limits", "Costs & limits", "costs--limits"},
+			{"&#38;copy; limits", "&copy; limits", "copy-limits"},
+			{`\# &#38;copy; limits`, "# &copy; limits", "-copy-limits"},
 			{`Costs \* limits`, "Costs * limits", "costs--limits"},
 			{"`&amp;` limits", "&amp; limits", "amp-limits"},
 			{`Costs \&amp; limits`, "Costs &amp; limits", "costs-amp-limits"},

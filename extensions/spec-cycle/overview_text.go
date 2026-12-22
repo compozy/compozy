@@ -2,10 +2,13 @@ package speccycle
 
 import (
 	"bytes"
+	"regexp"
 
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/util"
 )
+
+var overviewCharacterReference = regexp.MustCompile(`&#?[0-9A-Za-z]+;`)
 
 // overviewInlineText collects text through emphasis, links, and code spans.
 func overviewInlineText(node ast.Node, source []byte) string {
@@ -46,12 +49,22 @@ func overviewNormalText(source []byte) string {
 	start := 0
 	for i := 0; i+1 < len(source); i++ {
 		if source[i] == '\\' && util.IsPunct(source[i+1]) {
-			output.WriteString(string(util.ResolveEntityNames(util.ResolveNumericReferences(source[start:i]))))
+			output.Write(overviewDecodeReferences(source[start:i]))
 			i++
 			output.WriteByte(source[i])
 			start = i + 1
 		}
 	}
-	output.WriteString(string(util.ResolveEntityNames(util.ResolveNumericReferences(source[start:]))))
+	output.Write(overviewDecodeReferences(source[start:]))
 	return output.String()
+}
+
+// overviewDecodeReferences decodes each reference once. It does not read the decoded output again.
+func overviewDecodeReferences(source []byte) []byte {
+	return overviewCharacterReference.ReplaceAllFunc(source, func(reference []byte) []byte {
+		if reference[1] == '#' {
+			return util.ResolveNumericReferences(reference)
+		}
+		return util.ResolveEntityNames(reference)
+	})
 }
