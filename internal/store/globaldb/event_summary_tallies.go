@@ -184,10 +184,10 @@ func (g *ObserveRepo) hiddenEventSummaryScopes(
 	}
 	profiles, workspaces = make(map[string]bool), make(map[string]bool)
 	for _, scope := range scopes {
-		if scope.Kind == "profile" {
-			profiles[scope.ScopeID] = true
-		} else {
+		if scope.Kind == "workspace" {
 			workspaces[scope.ScopeID] = true
+		} else {
+			profiles[scope.ScopeID] = true
 		}
 	}
 	if strings.TrimSpace(workspaceID) != "" {
