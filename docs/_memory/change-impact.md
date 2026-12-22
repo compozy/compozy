@@ -28,6 +28,7 @@ The `Managed ACP adapters (#2408)` entry owns the adapter store, its tools, its 
   The daemon does not write the default, so this affects only a user who set the key. The user removes the section before the downgrade.
 - **HTTP and UDS.** Additive only. `GET /api/settings/update` and `POST /api/settings/update/check` can return `runtime_restart`, with the shape that `GET /api/status` uses.
   `GET /api/account/stream` and `GET /api/computers/stream` also accept a WebSocket upgrade and the `last_event_id` query.
+  `GET /api/account/sign-in/events` also accepts the upgrade. It has no replay, so it reads no cursor.
   SSE, `Last-Event-ID` and `after_sequence` keep their behavior. Workspace detail accepts `include_sessions`.
 - **Logs.** `skills.injection.suppressed` is now one record per turn with `session_id`, `provider`, `count` and `skills[{skill, source, reason}]`.
   The old record had one `skill` and one `source`. A consumer of those fields must read the list. There is no release with both shapes. The operator approved this change.
