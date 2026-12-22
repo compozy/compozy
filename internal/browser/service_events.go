@@ -150,7 +150,7 @@ func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) er
 		cdpPageFrameNavigated,
 		cdpPageNavigatedWithinDocument,
 		"Runtime.consoleAPICalled",
-		"Network.requestWillBeSent",
+		cdpNetworkRequestWillBeSent,
 		cdpNetworkResponseReceived,
 		cdpNetworkLoadingFailed,
 		"Network.loadingFinished":
@@ -184,7 +184,7 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 		if err := cfg.Guard.checkResponse(ctx, p.Response.URL, p.Response.RemoteIPAddress); err != nil {
 			t.mu.Lock()
 			t.blocked++
-			delete(t.requests, sid+"/"+p.RequestID)
+			delete(t.requests, t.requestKeyLocked(e, p.RequestID))
 			t.mu.Unlock()
 			return t.driver.Call(ctx, sid, 0, "Page.stopLoading", nil, nil)
 		}
@@ -297,23 +297,67 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	}
 }
 
+type pendingRequest struct {
+	LogEntry
+	documentFrame string
+}
+
+// Chromium can start a frame document in the parent session and finish it in
+// the new renderer. Other requests with the same ID belong to their own session.
+func (t *liveTab) requestKeyLocked(e CDPEvent, id string) string {
+	key := e.SessionID + "/" + id
+	if e.SessionID == "" || id == "" || e.Method == cdpNetworkRequestWillBeSent {
+		return key
+	}
+	if _, ok := t.requests[key]; ok {
+		return key
+	}
+	parent, attached := t.frameParents[e.SessionID]
+	frame := t.frames[e.SessionID]
+	if attached && frame != "" {
+		parentKey := parent + "/" + id
+		if t.requests[parentKey].documentFrame == frame {
+			return parentKey
+		}
+	}
+	return key
+}
+
 func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 	t.networkAt = time.Now()
-	if sid == "" && p.Type == resourceDocument && p.FrameID != "" && p.FrameID == t.media.mainFrameID {
-		t.nav.documentRequest = key
-	}
-	t.requests[key] = LogEntry{
+	entry := pendingRequest{LogEntry: LogEntry{
 		Kind:      logNetwork,
 		Method:    p.Request.Method,
 		URL:       p.Request.URL,
 		Timestamp: t.networkAt,
+	}}
+	if p.Type == resourceDocument && p.FrameID != "" {
+		entry.documentFrame = p.FrameID
+		if sid == "" && p.FrameID == t.media.mainFrameID {
+			t.nav.documentRequest = key
+		}
+	}
+	t.requests[key] = entry
+}
+
+func (t *liveTab) detachFrameLocked(sid string) {
+	frame := t.frames[sid]
+	parent, attached := t.frameParents[sid]
+	delete(t.frames, sid)
+	delete(t.frameParents, sid)
+	for id, request := range t.requests {
+		document := attached && frame != "" && request.documentFrame == frame && strings.HasPrefix(id, parent+"/")
+		if document || strings.HasPrefix(id, sid+"/") {
+			delete(t.requests, id)
+			t.networkAt = time.Now()
+		}
 	}
 }
 
 func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
-	key := sid + "/" + p.RequestID
 	t.mu.Lock()
+	key := t.requestKeyLocked(e, p.RequestID)
 	switch e.Method {
 	case frameLoading, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		defer t.notifyNavigation()
@@ -328,27 +372,23 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	defer t.mu.Unlock()
 	switch e.Method {
 	case cdpTargetDetachedFromTarget:
-		delete(t.frames, p.SessionID)
-		delete(t.frameParents, p.SessionID)
-		for id := range t.requests {
-			if strings.HasPrefix(id, p.SessionID+"/") {
-				delete(t.requests, id)
-				t.networkAt = time.Now()
-			}
-		}
+		t.detachFrameLocked(p.SessionID)
 	case frameLoading:
 		t.startFrameLocked()
 	case frameStopped:
 		t.queueMetadata()
 	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		t.trackNavigationLocked(e, p)
-	case "Network.requestWillBeSent":
+	case cdpNetworkRequestWillBeSent:
 		t.startRequestLocked(sid, key, p)
 	case cdpNetworkResponseReceived:
 		entry := t.requests[key]
 		entry.Kind = logNetwork
 		entry.Status = p.Response.Status
 		entry.URL = p.Response.URL
+		if p.Type == resourceDocument && p.FrameID != "" {
+			entry.documentFrame = p.FrameID
+		}
 		t.requests[key] = entry
 		if sid == "" && p.Type == resourceDocument {
 			t.status = entry.Status
@@ -363,8 +403,8 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 		entry.DurationMS = t.networkAt.Sub(entry.Timestamp).Milliseconds()
 		entry.Failed = e.Method == cdpNetworkLoadingFailed || entry.Status >= 400
 		entry.ErrorText = p.ErrorText
-		t.finishRequestLocked(key, entry)
-		return t.logs.Append(entry)
+		t.finishRequestLocked(key, entry.LogEntry)
+		return t.logs.Append(entry.LogEntry)
 	}
 	return nil
 }

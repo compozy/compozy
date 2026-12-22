@@ -270,7 +270,7 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 			info:              info,
 			activity:          time.Now(),
 			frames:            map[string]string{"": ""},
-			requests:          make(map[string]LogEntry),
+			requests:          make(map[string]pendingRequest),
 		}
 		t.manager = m
 		t.media.manager = m
