@@ -38,18 +38,18 @@ func TestToUIMessagesToolResultContract(t *testing.T) {
 				t.Fatalf("prompt decode restored provider data or failed: %v", err)
 			}
 			if identity.ToolName != name {
-				if live.BrowserToolResult() != nil {
+				if live.BrowserToolResult(id) != nil {
 					t.Fatalf("unexpected Browser result for %v", identity)
 				}
 				continue
 			}
 			replay, err := UnmarshalAgentEvent(row.Content)
-			if err != nil || replay.Raw != nil || replay.BrowserToolResult() != nil {
+			if err != nil || replay.Raw != nil || replay.BrowserToolResult(id) != nil {
 				t.Fatalf("ordinary decode changed: %v", err)
 			}
-			clear(live.BrowserToolResult())
+			clear(live.BrowserToolResult(id))
 			var got map[string]any
-			if err := json.Unmarshal(live.BrowserToolResult(), &got); err != nil {
+			if err := json.Unmarshal(live.BrowserToolResult(id), &got); err != nil {
 				t.Fatal(err)
 			}
 			want := map[string]any{"raw_output": map[string]any{"browser_artifact": map[string]any{
@@ -72,8 +72,10 @@ func TestToUIMessagesToolResultContract(t *testing.T) {
 			`{"tab_id":"brw_registeredprivatetab","url":"https://example.org"}`,
 			`{"tab_id":"brw_bad/id","artifact_id":"bart_valid"}`,
 			`{"tab_id":"brw_compozy_claim_secret"}`,
+			`{"result":{"metadata":{"tab_id":"brw_private"}}}`,
+			`{"result":{"result":{"result":{"result":{"result":{"result":{"tab_id":"brw_deep"}}}}}}}`,
 		} {
-			if event.WithBrowserToolResult([]byte(raw), "", "").BrowserToolResult() != nil {
+			if event.WithBrowserToolResult([]byte(raw), "", "").BrowserToolResult(id) != nil {
 				t.Fatal("invalid tab exposed a Browser result")
 			}
 		}
@@ -81,7 +83,7 @@ func TestToUIMessagesToolResultContract(t *testing.T) {
 			"bart_RegisteredSensitiveHandle", "bart_invalid-id", "bart_", "bart_compozy_claim_secret",
 		} {
 			raw := json.RawMessage(`{"tab_id":"brw_ok","artifact_id":"` + handle + `"}`)
-			got := event.WithBrowserToolResult(raw, "", "").BrowserToolResult()
+			got := event.WithBrowserToolResult(raw, "", "").BrowserToolResult(id)
 			if string(got) != `{"raw_output":{"tab_id":"brw_ok"}}` {
 				t.Fatal("the result must retain only the valid tab")
 			}

@@ -98,7 +98,7 @@ func (e *PromptStreamEncoder) emitToolResult(writer FlushWriter, event acp.Agent
 		return err
 	}
 	output := promptAgentEventPayloadFromEvent(event)
-	if result := event.BrowserToolResult(); len(result) > 0 {
+	if result := event.BrowserToolResult(e.tools[toolCallID].ToolIdentity()); len(result) > 0 {
 		output.Raw = result
 	}
 	if err := WriteSSE(writer, SSEMessage{
@@ -337,7 +337,13 @@ func (e *PromptStreamEncoder) mergeTool(callID string, event acp.AgentEvent) {
 }
 
 func promptToolIdentity(name string, event acp.AgentEvent) toolmeta.ToolIdentity {
-	if event.ToolIdentityEnriched() {
+	// ACP can copy a display title into tool_name. Let the provider facts identify the Browser call.
+	canonical := toolmeta.NormalizeHostedToolName(name)
+	if name == strings.TrimSpace(event.Title) && event.ProviderToolName() == "" &&
+		strings.HasPrefix(canonical, "compozy__browser_") &&
+		(!event.ToolIdentityEnriched() || event.ToolIdentity().CanonicalToolID == canonical) {
+		name = ""
+	} else if event.ToolIdentityEnriched() {
 		return event.ToolIdentity()
 	}
 	input := event.ToolInput()
@@ -356,7 +362,13 @@ func promptToolIdentity(name string, event acp.AgentEvent) toolmeta.ToolIdentity
 	if facts.IsResult {
 		facts.RawResult = event.Raw
 	}
-	return toolmeta.InferCanonicalIdentity(facts)
+	inferred := toolmeta.InferCanonicalIdentity(facts)
+	if event.ToolIdentityEnriched() && inferred.CanonicalToolID == canonical {
+		id := event.ToolIdentity()
+		id.Strength = min(id.Strength, inferred.Strength)
+		return id
+	}
+	return inferred
 }
 
 func (e *PromptStreamEncoder) toolMetadata(callID string) *promptProviderMetadata {

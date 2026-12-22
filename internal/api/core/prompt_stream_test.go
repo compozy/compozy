@@ -952,6 +952,36 @@ func TestPromptStreamToolMetadata(t *testing.T) {
 		ToolCallID: "id",
 		Title:      "MCP Tool compozy__tool_search",
 	}
+	t.Run("Should match a nameless Browser result only to its hosted call", func(t *testing.T) {
+		t.Parallel()
+		anonymous := acp.AgentEvent{Type: acp.EventTypeToolResult, ToolCallID: "id", TurnID: "one"}
+		result := anonymous.WithBrowserToolResult([]byte(`{"error":null,"result":{"content":[
+			{"type":"text","text":"Opened."},
+			{"type":"text","text":"{\"tab_id\":\"brw_page\",\"title\":\"Checkout\",\"owner\":\"hidden\"}"}
+		]}}`), "", "")
+		label := call
+		label.Title = "compozy__browser_open"
+		copied := label.WithTool(label.Title, nil, false).WithToolIdentity(
+			toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ToolName: label.Title}), nil,
+		)
+		browser := label.WithTool(label.Title, json.RawMessage(
+			`{"server":"compozy-hosted-tools","tool":"compozy__browser_open","arguments":{}}`,
+		), false)
+		other := browser
+		other.ToolCallID = "other"
+		for _, start := range []acp.AgentEvent{
+			label, copied, other, label.WithTool("compozy__session_list", nil, false),
+			label.WithTool("mcp__external__browser_open", nil, false),
+		} {
+			if output := emit(t, nil, start, result)["tool-output-available"].Output; len(output.Raw) != 0 {
+				t.Fatalf("unexpected Browser fields for %q on %q", start.ToolName(), start.ToolCallID)
+			}
+		}
+		output := emit(t, nil, browser, result)["tool-output-available"].Output
+		if string(output.Raw) != `{"raw_output":{"tab_id":"brw_page","title":"Checkout"}}` {
+			t.Fatalf("missing Browser page from the JSON text block: %s", output.Raw)
+		}
+	})
 	input := json.RawMessage(
 		`{"ServerName":"compozy-hosted-tools","ToolName":"compozy__tool_search","Arguments":{"query":"schedule"}}`,
 	)

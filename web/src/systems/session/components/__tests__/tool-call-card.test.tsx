@@ -214,7 +214,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
 
     function renderStep(
       toolName: string,
-      result: Record<string, unknown> = page,
+      rawOutput: Record<string, unknown> = { structuredContent: page },
       toolInput: Record<string, unknown> = {}
     ) {
       const userOpen = vi.fn().mockResolvedValue("browser-window");
@@ -226,7 +226,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
         role: "tool_result",
         toolName,
         toolInput,
-        toolResult: { rawOutput: { structuredContent: result } },
+        toolResult: { rawOutput },
       });
       render(<OsShellContext value={shell}>{artifactRow("ws-atlas", message)}</OsShellContext>);
       return { userOpen };
@@ -304,6 +304,15 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     it.each([
       ["call", { ephemeral: true }, page],
       ["result", {}, { ...page, browser_profile: "incognito" }],
+      [
+        "Codex call",
+        {
+          server: "compozy-hosted-tools",
+          tool: "compozy__browser_open",
+          arguments: { ephemeral: true },
+        },
+        { raw_output: { result: { structuredContent: page } } },
+      ],
     ])(
       "links a private page of the %s only while its tab is open",
       async (_source, input, result) => {
@@ -340,33 +349,77 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       );
     });
 
-    it("opens the full image of a screenshot and releases both", async () => {
-      const createObjectURL = vi.fn(() => "blob:page");
-      const revokeObjectURL = vi.fn();
-      vi.stubGlobal(
-        "URL",
-        class extends URL {
-          static createObjectURL = createObjectURL;
-          static revokeObjectURL = revokeObjectURL;
-        }
-      );
-      const thumbnail = new Blob(["small"], { type: "image/png" });
-      const full = new Blob(["full"], { type: "image/png" });
-      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
-      vi.spyOn(browserApi, "thumbnail").mockResolvedValue(thumbnail);
-      const artifact = vi.spyOn(browserApi, "artifact").mockResolvedValue(full);
-      renderStep("compozy__browser_save_screenshot", { ...page, artifact_id: "bart_ABC234" });
-      const trigger = await screen.findByRole("button", { name: "Open the image of Checkout" });
-      expect(artifact).not.toHaveBeenCalled();
-      fireEvent.click(trigger);
-      expect(await screen.findByRole("img", { name: "Checkout" })).toHaveAttribute(
-        "src",
-        "blob:page"
-      );
-      expect(createObjectURL).toHaveBeenCalledWith(full);
-      cleanup();
-      expect(revokeObjectURL).toHaveBeenCalledTimes(createObjectURL.mock.calls.length);
+    const capture = { ...page, artifact_id: "bart_ABC234" };
+    const blocks = [
+      { type: "text", text: "Captured." },
+      { type: "text", text: JSON.stringify(capture) },
+    ];
+    it.each([
+      ["another tool", "compozy__session_list", { result: { structuredContent: capture } }],
+      ["metadata", "compozy__browser_open", { result: { metadata: capture } }],
+      ["a padded ID", "compozy__browser_open", { result: { ...capture, tab_id: " brw_image" } }],
+      [
+        "excessive nesting",
+        "compozy__browser_open",
+        { result: { result: { result: { result: { result: { result: capture } } } } } },
+      ],
+    ] as const)("ignores a screenshot from %s", (_reason, name, value) => {
+      const list = mockLists([openTab]);
+      const thumbnail = vi.spyOn(browserApi, "thumbnail").mockResolvedValue(new Blob());
+      renderStep(name, { raw_output: value });
+      expect(list).not.toHaveBeenCalled();
+      expect(thumbnail).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ["a structured result", { structuredContent: capture }],
+      ["a live result", { raw_output: capture }],
+      [
+        "Codex",
+        {
+          raw_output: {
+            error: null,
+            result: {
+              structuredContent: capture,
+              content: [{ type: "text", text: JSON.stringify({ ...page, title: "Ignored" }) }],
+            },
+          },
+        },
+      ],
+      ["Codex text", { raw_output: { error: null, result: { content: blocks } } }],
+      ["Claude JSON", { raw_output: JSON.stringify(capture) }],
+      ["Claude text", { raw_output: blocks }],
+    ] as const)(
+      "opens the full screenshot from %s and releases both images",
+      async (_source, result) => {
+        const createObjectURL = vi.fn(() => "blob:page");
+        const revokeObjectURL = vi.fn();
+        vi.stubGlobal(
+          "URL",
+          class extends URL {
+            static createObjectURL = createObjectURL;
+            static revokeObjectURL = revokeObjectURL;
+          }
+        );
+        const thumbnail = new Blob(["small"], { type: "image/png" });
+        const full = new Blob(["full"], { type: "image/png" });
+        vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
+        vi.spyOn(browserApi, "thumbnail").mockResolvedValue(thumbnail);
+        const artifact = vi.spyOn(browserApi, "artifact").mockResolvedValue(full);
+        renderStep("compozy__browser_save_screenshot", result);
+        expect(queryPreview()).toHaveTextContent("Checkout localhost:3000");
+        const trigger = await screen.findByRole("button", { name: "Open the image of Checkout" });
+        expect(artifact).not.toHaveBeenCalled();
+        fireEvent.click(trigger);
+        expect(await screen.findByRole("img", { name: "Checkout" })).toHaveAttribute(
+          "src",
+          "blob:page"
+        );
+        expect(createObjectURL).toHaveBeenCalledWith(full);
+        cleanup();
+        expect(revokeObjectURL).toHaveBeenCalledTimes(createObjectURL.mock.calls.length);
+      }
+    );
 
     it("says that an image expired and offers a retry only for a failed read", async () => {
       vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));

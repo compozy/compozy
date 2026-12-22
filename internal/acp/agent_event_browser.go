@@ -30,26 +30,28 @@ type browserPromptOutput struct {
 	BrowserArtifact browserPromptPage `json:"browser_artifact,omitzero"`
 }
 
-// WithBrowserToolResult retains only the page fields the live transcript can display.
+func hostedBrowserTool(id toolmeta.ToolIdentity) bool {
+	// Rank 4 comes from a registry name or provider metadata. A presentation title ranks at most 2.
+	return id.Strength == 4 && id.MCPServer == toolmeta.HostedServerName &&
+		strings.HasPrefix(id.CanonicalToolID, "compozy__browser_")
+}
+
+// WithBrowserToolResult keeps only display fields. Codex can send the call ID without the tool name.
 func (e AgentEvent) WithBrowserToolResult(rawOutput []byte, content, stdout string) AgentEvent {
 	id := e.ToolIdentity()
-	// Presentation titles can suggest a tool name but cannot establish a hosted tool identity.
-	if e.Type != EventTypeToolResult || id.Strength != 4 || id.MCPServer != toolmeta.HostedServerName ||
-		!strings.HasPrefix(id.CanonicalToolID, "compozy__browser_") {
+	anonymous := id.CanonicalToolID == "" && strings.TrimSpace(e.ToolCallID) != "" &&
+		e.ToolName() == "" && e.ProviderToolName() == "" && e.Title == ""
+	if e.Type != EventTypeToolResult || !anonymous && !hostedBrowserTool(id) {
 		return e
-	}
-	rawOutput = bytes.TrimSpace(rawOutput)
-	if len(rawOutput) != 0 && rawOutput[0] == '"' {
-		var text string
-		if json.Unmarshal(rawOutput, &text) == nil {
-			rawOutput = []byte(text)
-		}
 	}
 	data := browserPromptResult(rawOutput)
 	for _, text := range []string{content, stdout} {
-		if len(data) == 0 && strings.HasPrefix(strings.TrimSpace(text), "{") {
+		if len(data) == 0 && strings.Contains(text, "tab_id") {
 			data = browserPromptResult([]byte(text))
 		}
+	}
+	if len(data) == 0 {
+		return e
 	}
 	payload := e.clonePayload()
 	payload.browserToolResult = data
@@ -57,18 +59,23 @@ func (e AgentEvent) WithBrowserToolResult(rawOutput []byte, content, stdout stri
 	return e
 }
 
-func (e AgentEvent) BrowserToolResult() []byte {
+// BrowserToolResult requires the identity that the prompt encoder merged for this call ID.
+func (e AgentEvent) BrowserToolResult(call toolmeta.ToolIdentity) []byte {
+	if !hostedBrowserTool(call) {
+		return nil
+	}
 	return CloneRawMessage(e.currentPayload().browserToolResult)
 }
 
+const browserResultSearchDepth = 6
+
 func browserPromptResult(raw []byte) []byte {
-	var output browserPromptOutput
-	if len(raw) == 0 || json.Unmarshal(raw, &output) != nil {
+	var value any
+	if !bytes.Contains(raw, []byte("tab_id")) || json.Unmarshal(raw, &value) != nil {
 		return nil
 	}
-	output.browserPromptPage.filter()
-	output.BrowserArtifact.filter()
-	if output.TabID == "" && output.BrowserArtifact.TabID == "" {
+	output, ok := findBrowserPromptOutput(value, browserResultSearchDepth)
+	if !ok {
 		return nil
 	}
 	data, err := json.Marshal(struct {
@@ -78,6 +85,63 @@ func browserPromptResult(raw []byte) []byte {
 		return nil
 	}
 	return data
+}
+
+// Search only provider envelopes. Prefer structured MCP data over its text copy.
+func findBrowserPromptOutput(value any, depth int) (browserPromptOutput, bool) {
+	if depth == 0 {
+		return browserPromptOutput{}, false
+	}
+	switch v := value.(type) {
+	case string:
+		text := strings.TrimSpace(v)
+		var decoded any
+		if (strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[")) &&
+			json.Unmarshal([]byte(text), &decoded) == nil {
+			return findBrowserPromptOutput(decoded, depth-1)
+		}
+	case []any:
+		for _, item := range v {
+			if output, ok := findBrowserPromptOutput(item, depth-1); ok {
+				return output, true
+			}
+		}
+	case map[string]any:
+		if v["tab_id"] != nil || v["browser_artifact"] != nil {
+			output := browserPromptOutput{
+				browserPromptPage: browserPageFields(v),
+				BrowserArtifact:   browserPageFields(v["browser_artifact"]),
+			}
+			if output.TabID != "" || output.BrowserArtifact.TabID != "" {
+				return output, true
+			}
+		}
+		keys := [...]string{"structuredContent", "structured", "raw_output", "rawOutput", "result", "content", "text"}
+		for _, key := range keys {
+			if output, ok := findBrowserPromptOutput(v[key], depth-1); ok {
+				return output, true
+			}
+		}
+	}
+	return browserPromptOutput{}, false
+}
+
+func browserPageFields(value any) browserPromptPage {
+	record, _ := value.(map[string]any)
+	if text, ok := value.(string); ok && json.Unmarshal([]byte(text), &record) != nil {
+		return browserPromptPage{}
+	}
+	var page browserPromptPage
+	page.TabID, _ = record["tab_id"].(string)
+	page.Title, _ = record["title"].(string)
+	page.URL, _ = record["url"].(string)
+	page.ArtifactID, _ = record["artifact_id"].(string)
+	page.BrowserProfile, _ = record["browser_profile"].(string)
+	if ephemeral, ok := record["ephemeral"].(bool); ok {
+		page.Ephemeral = &ephemeral
+	}
+	page.filter()
+	return page
 }
 
 func (p *browserPromptPage) filter() {
