@@ -44,6 +44,8 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
 
 14. Close the visible page from an agent. Verify that the window stays open and shows the next page, or Start.
 15. Open a link to that closed page. Verify that the window gives the close reason. Select **Reopen** and verify the same tab ID.
+    With a second client on the same window, the page opens in the client where you selected **Reopen**.
+    The other client shows **This page is in another window**.
 16. Archive a session that has its own Browser. Verify that its window closes.
 17. Open a popup that closes itself. Verify that only the popup goes away, without a closure notice.
 18. Block a popup navigation with a guard. Verify that Browser explains why the popup closed.
