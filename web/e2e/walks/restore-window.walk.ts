@@ -529,6 +529,14 @@ test("all projects", async ({ appPage, runtime, walk }) => {
       expect((await client.find(cart))?.url).toBe(site.url("/orders"));
     }
   );
+  await walk.observe(
+    "Display 7–8 · title",
+    "The strip gives the new page its name within five seconds",
+    appPage,
+    async () => {
+      await expect(stripTab(browser, cart)).toContainText("orders", { timeout: 5_000 });
+    }
+  );
 });
 
 test("one page in two windows", async ({ appPage, browser: chromium, runtime, walk }) => {
