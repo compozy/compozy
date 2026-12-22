@@ -5,6 +5,7 @@ import {
   AA_TEXT_CONTRAST,
   compositeOver,
   contrastRatio,
+  mixColors,
   parseHexColor,
   parseRgbaColor,
   type Rgb,
@@ -172,6 +173,28 @@ describe.each(THEMES)("non-text indicator contrast floor (%s theme)", theme => {
       ratio,
       `--color-brand-ink on --color-brand = ${ratio.toFixed(2)}:1`
     ).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
+  });
+});
+
+/**
+ * Group identity floor, per theme. A tab group's name is `TabStripGroupLabel` ink (80% group
+ * color, 20% `fg`) on the group's 12% tint, on a window head or in a popover. It is text, so
+ * each of the eight colors must clear AA there.
+ */
+const GROUP_COLORS = [1, 2, 3, 4, 5, 6, 7, 8].map(slot => `color-group-${slot}`);
+const GROUP_SURFACES = ["color-canvas", "color-elevated"] as const;
+
+describe.each(THEMES)("group name contrast floor (%s theme)", theme => {
+  it.each(GROUP_COLORS)(`Should hold ≥${AA_TEXT_CONTRAST}:1 for a name in --%s`, color => {
+    const group = readHex(color, theme);
+    const ink = mixColors(group, readHex("color-fg", theme), 0.2);
+    for (const surface of GROUP_SURFACES) {
+      const ratio = contrastRatio(ink, compositeOver(group, 0.12, readHex(surface, theme)));
+      expect(
+        ratio,
+        `--${color} name on --${surface} = ${ratio.toFixed(2)}:1`
+      ).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
+    }
   });
 });
 
