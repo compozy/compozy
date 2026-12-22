@@ -24,7 +24,7 @@ const (
 )
 
 func blocksOnDialog(method string) bool {
-	return method != answerDialog && !displayMetrics(method) && !strings.HasPrefix(method, inputPrefix)
+	return method != answerDialog && !displayMetrics(method)
 }
 
 // A script can continue after its alert. Suspend its fence entry only while
@@ -43,7 +43,7 @@ func (c *Client) dialogChangedLocked(sid string, open bool) {
 		delete(c.dialogs, sid)
 	}
 	for _, r := range c.pending {
-		if r.session != sid || !r.mutation || !blocksOnDialog(r.method) {
+		if r.session != sid || !r.mutation || !blocksOnDialog(r.method) || strings.HasPrefix(r.method, inputPrefix) {
 			continue
 		}
 		if open {
@@ -248,16 +248,15 @@ func (s *Session) startMutation() {
 	s.active++
 }
 
-// recordInput reports whether the release must wait for the dialog answer.
-func (s *Session) recordInput(r *request) bool {
+func (s *Session) recordInput(r *request, blocked bool) {
 	if r.method != "Input.dispatchKeyEvent" && r.method != "Input.dispatchMouseEvent" {
-		return false
+		return
 	}
 	var msg struct {
 		Params release `json:"params"`
 	}
 	if err := json.Unmarshal(r.frame[:len(r.frame)-1], &msg); err != nil {
-		return false
+		return
 	}
 	p := msg.Params
 	key := inputKey{r.session, r.method, p.Button}
@@ -267,6 +266,16 @@ func (s *Session) recordInput(r *request) bool {
 			key.name = p.Key
 		}
 	}
+	if blocked {
+		// The pipe saw the dialog before the tab. Only a press already
+		// sent to this session needs a release after the answer.
+		if held, ok := s.held[key]; ok && held.Type == p.Type {
+			held.deferred = true
+			held.X, held.Y = p.X, p.Y
+			s.held[key] = held
+		}
+		return
+	}
 	switch p.Type {
 	case "keyDown", "rawKeyDown":
 		p.Type = keyUp
@@ -275,16 +284,8 @@ func (s *Session) recordInput(r *request) bool {
 		p.Type = "mouseReleased"
 		s.held[key] = p
 	case "mouseReleased", keyUp:
-		// The pipe can see the dialog before the tab does. Chromium can
-		// acknowledge a release during that interval without delivering it.
-		if s.client.dialogs[r.session] {
-			p.deferred = true
-			s.held[key] = p
-			return true
-		}
 		delete(s.held, key)
 	}
-	return false
 }
 
 func (s *Session) complete(r *request, res *response) {

@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/compozy/compozy/internal/browser/cdp"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
 )
@@ -799,6 +800,26 @@ func TestBrowserMediaEvents(t *testing.T) {
 		requireOK(t, s.setDisplay(t.Context(), displayRequest{DPR: 1, CSSWidth: 1280, CSSHeight: 800, Theme: "dark"}))
 		if strings.Join(schemes, ",") != "dark,light,dark" {
 			t.Fatal(schemes)
+		}
+	})
+	t.Run("Should leave a release with CDP when the stream has not received the dialog", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var releases int
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			if method == cdpDispatchKeyEvent && params.(map[string]any)[fieldType] == cdpKeyUp {
+				releases++
+				return cdp.ErrDialogPending
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		defer s.tab.control.Close()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"rawKeyDown","key":"Enter","code":"Enter"}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"keyUp","key":"Enter","code":"Enter"}`)))
+		if releases != 1 || len(s.tab.media.dialogReleases) != 0 {
+			t.Fatalf("CDP releases = %d, tab queue = %v", releases, s.tab.media.dialogReleases)
 		}
 	})
 	t.Run("Should finish input after the dialog answer cancels its caller", func(t *testing.T) {

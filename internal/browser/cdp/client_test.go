@@ -317,8 +317,15 @@ func TestFenceTakeover(t *testing.T) {
 				}
 				p.send(t, `{"method":"Page.javascriptDialogOpening","sessionId":"page"}`)
 				synctest.Wait()
-				if err := c.Call(ctx, "page", 1, tc.method, tc.up, nil); err != nil {
+				if err := c.Call(ctx, "page", 1, tc.method, tc.up, nil); !errors.Is(err, ErrDialogPending) {
 					t.Fatalf("Release during the alert = %v", err)
+				}
+				unmatched := release{Type: tc.up.Type, Code: "Escape"}
+				if tc.up.Button != "" {
+					unmatched = release{Type: tc.up.Type, Button: "right"}
+				}
+				if err := c.Call(ctx, "page", 1, tc.method, unmatched, nil); !errors.Is(err, ErrDialogPending) {
+					t.Fatalf("Unmatched release during the alert = %v", err)
 				}
 				answer := async(func() error { return c.Call(ctx, "page", 1, "Page.handleJavaScriptDialog", nil, nil) })
 				cmd := p.next(t, "Page.handleJavaScriptDialog")
