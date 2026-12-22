@@ -36,7 +36,7 @@ func (m *Manager) reportCloseCleanup(ctx context.Context, t *liveTab, phase stri
 		Summary: "The tab closed. The daemon could not finish cleanup.", Detail: &JournalDetail{Action: phase}}
 	info := t.snapshot()
 	info.URL, info.Title = "", ""
-	if err := t.recordAt(clean, t.systemActor(), info, entry); err != nil && !errors.Is(err, context.Canceled) {
+	if err := t.recordAt(clean, t.systemActor(), &info, entry); err != nil && !errors.Is(err, context.Canceled) {
 		slog.WarnContext(clean, "Cannot record browser cleanup failure.", fieldTabID, t.id, "error", err)
 	}
 }

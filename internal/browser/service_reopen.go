@@ -153,7 +153,7 @@ func (m *Manager) Reopen(ctx context.Context, a Actor, id string, r ReopenReques
 	if err == nil {
 		m.publishCatalogNow(catalogUpsert(a, view.TabID, view.HomeSessionID))
 		if m.cfg.ObserveTab != nil {
-			m.cfg.ObserveTab(ctx, a, view, "")
+			m.cfg.ObserveTab(ctx, a, &view, "")
 		}
 	}
 	return view, err
@@ -260,7 +260,7 @@ func (m *Manager) listClosed(ctx context.Context, a Actor, r ListRequest) (TabPa
 		group := c.groups[key]
 		group.Key = key.key
 		view := TabSnapshot{HomeSessionID: key.home, Origin: &origin, Group: group, State: "closed"}
-		if !matchesTab(a, r, view) {
+		if !matchesTab(a, r, &view) {
 			continue
 		}
 		page.Total++

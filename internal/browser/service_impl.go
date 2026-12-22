@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"slices"
-
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,7 +14,7 @@ import (
 )
 
 type ServiceConfig struct {
-	ObserveTab             func(context.Context, Actor, TabSnapshot, CloseReason)
+	ObserveTab             func(context.Context, Actor, *TabSnapshot, CloseReason)
 	Sessions               SessionDirectory
 	LiveConfig             func() LiveConfig
 	Runtime                RuntimeConfig
@@ -58,6 +57,7 @@ type Manager struct {
 type liveTab struct {
 	agents            map[string]*agentActivity
 	incarnation       uint64
+	switchSource      uint64
 	anchor            string
 	homeVersion       uint64 // Manager.mu protects the pending-open fence.
 	homeKnown         bool

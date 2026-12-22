@@ -35,14 +35,16 @@ func (m *Manager) UpdateTab(ctx context.Context, a Actor, id string, r UpdateTab
 		}
 		var driver muteDriver
 		if r.Muted != nil && live != nil {
-			driver, _ = live.driver.(muteDriver)
+			if audio, ok := live.driver.(muteDriver); ok {
+				driver = audio
+			}
 		}
 		if driver != nil {
-			if err = driver.SetMuted(ctx, *r.Muted); err != nil {
+			if err := driver.SetMuted(ctx, *r.Muted); err != nil {
 				return TabSnapshot{}, err
 			}
 		}
-		if err = m.writePlacements(ctx, a, changes); err != nil {
+		if err := m.writePlacements(ctx, a, changes); err != nil {
 			if driver != nil {
 				clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				undo := driver.SetMuted(clean, changes[0].previousMute)
@@ -57,8 +59,8 @@ func (m *Manager) UpdateTab(ctx context.Context, a Actor, id string, r UpdateTab
 			return TabSnapshot{}, err
 		}
 		m.mu.Lock()
-		for _, change := range changes {
-			m.applyPlacementLocked(a, change)
+		for i := range changes {
+			m.applyPlacementLocked(a, &changes[i])
 		}
 		view, ok := m.placementViewLocked(ctx, a, id)
 		m.mu.Unlock()
@@ -66,12 +68,12 @@ func (m *Manager) UpdateTab(ctx context.Context, a Actor, id string, r UpdateTab
 			return TabSnapshot{}, missingTab()
 		}
 		m.publishCatalog(catalogUpsert(a, id, view.HomeSessionID))
-		return m.labelTab(ctx, a, view), nil
+		return m.labelTab(ctx, a, &view), nil
 	}
 }
 
 type tabUpdate struct {
-	view         TabSnapshot
+	view         *TabSnapshot
 	previousMute bool
 }
 
@@ -96,7 +98,7 @@ func (m *Manager) planUpdateLocked(ctx context.Context, a Actor, id string, r Up
 	if (a.Kind == ActorApp || a.Kind == ActorExtension) && !ownsOrigin(a, v.Origin) {
 		return nil, denied()
 	}
-	changes := []tabUpdate{{view: v, previousMute: v.Muted}}
+	changes := []tabUpdate{{view: &v, previousMute: v.Muted}}
 	if r.Pinned != nil {
 		changes[0].view.Pinned = *r.Pinned
 	}
@@ -106,28 +108,29 @@ func (m *Manager) planUpdateLocked(ctx context.Context, a Actor, id string, r Up
 	if r.AfterTabID == nil {
 		return changes, nil
 	}
-	var peers []TabSnapshot
+	var peers []*TabSnapshot
 	for _, key := range m.listedTabsLocked(a) {
 		if key == id {
 			continue
 		}
 		peer, ok := m.placementViewLocked(ctx, a, key)
 		if ok && peer.Group.Key == v.Group.Key && peer.HomeSessionID == v.HomeSessionID {
-			peers = append(peers, peer)
+			peers = append(peers, &peer)
 		}
 	}
-	slices.SortFunc(peers, func(a, b TabSnapshot) int {
+	slices.SortFunc(peers, func(a, b *TabSnapshot) int {
 		return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(a.TabID, b.TabID))
 	})
 	index := 0
 	if *r.AfterTabID != "" {
-		index = slices.IndexFunc(peers, func(peer TabSnapshot) bool { return peer.TabID == *r.AfterTabID }) + 1
+		index = slices.IndexFunc(peers, func(peer *TabSnapshot) bool { return peer.TabID == *r.AfterTabID }) + 1
 		if index == 0 {
 			return nil, failure(ErrorCodeInvalidRequest, "Select an open tab in the same group and home.")
 		}
 	}
 	changes[0].view.Position = int64(index + 1)
-	for i, peer := range peers {
+	for i := range peers {
+		peer := peers[i]
 		pos := int64(i + 1)
 		if i >= index {
 			pos++
@@ -143,8 +146,8 @@ func (m *Manager) planUpdateLocked(ctx context.Context, a Actor, id string, r Up
 func (m *Manager) writePlacements(ctx context.Context, a Actor, changes []tabUpdate) error {
 	var rows []workspacedb.BrowserTab
 	var db *workspacedb.DB
-	for _, change := range changes {
-		v := change.view
+	for i := range changes {
+		v := changes[i].view
 		if v.BrowserProfile == profileIncognito {
 			continue
 		}
@@ -171,7 +174,7 @@ func (m *Manager) writePlacements(ctx context.Context, a Actor, changes []tabUpd
 	return db.SaveBrowserPlacements(ctx, a.ProfileID, rows)
 }
 
-func (m *Manager) applyPlacementLocked(a Actor, change tabUpdate) {
+func (m *Manager) applyPlacementLocked(a Actor, change *tabUpdate) {
 	v := change.view
 	if t := m.tabs[v.TabID]; t != nil && t.same(a) {
 		t.mu.Lock()

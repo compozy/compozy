@@ -107,12 +107,13 @@ func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dorm
 		}
 	}
 	m.mu.Unlock()
+	view := tab.snapshot(id, false)
 	if err == nil && reason != "" {
-		m.notifyClosed(ctx, a, tab.snapshot(id, false), reason)
+		m.notifyClosed(ctx, a, &view, reason)
 	}
 	if err != nil || tab.request.Ephemeral || m.cfg.Journal == nil {
 		return err
 	}
 	a.LoopRunID = tab.loopRunID
-	return m.recordClose(ctx, a, tab.snapshot(id, false), nil, reason)
+	return m.recordClose(ctx, a, &view, nil, reason)
 }

@@ -83,7 +83,7 @@ func (t *liveTab) viewLocked(ctx context.Context, a Actor) TabSnapshot {
 	out.Use = t.useLocked()
 	out.LastActivityAt = t.activity
 	out.MonitorPinned = t.watches.pinned()
-	out.State = "ready"
+	out.State = tabReady
 	out.Viewer = &TabViewer{}
 	if !t.ready {
 		out.State = "switching"
@@ -133,7 +133,7 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 		if !t.opening {
 			view := t.viewLocked(ctx, a)
 			m.mu.Unlock()
-			return m.labelTab(ctx, a, view), nil
+			return m.labelTab(ctx, a, &view), nil
 		}
 	}
 	dormant, found := m.dormant[id]
@@ -259,13 +259,14 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 	m.rememberCloseLocked(t.owner, t.id, reason)
 	m.mu.Unlock()
 	t.watches.send(monitor.BrowserEvent{Condition: monitor.ReasonBrowserClosed, CloseReason: string(reason)})
+	view := t.snapshot()
 	if reason != "" {
-		m.notifyClosed(ctx, a, t.snapshot(), reason)
+		m.notifyClosed(ctx, a, &view, reason)
 	}
 	if reason != "" && !t.profile.Ephemeral && m.cfg.Journal != nil {
 		a.LoopRunID = t.owner.LoopRunID
 		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		if err := m.recordClose(save, a, t.snapshot(), t.values, reason); err != nil {
+		if err := m.recordClose(save, a, &view, t.values, reason); err != nil {
 			recordErr = err
 		}
 		cancel()

@@ -3,11 +3,15 @@ package browser
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 )
 
-func matchesTab(a Actor, r ListRequest, v TabSnapshot) bool {
+const tabReady = "ready"
+
+func matchesTab(a Actor, r ListRequest, v *TabSnapshot) bool {
 	if v.WorkspaceID != "" && v.WorkspaceID != a.WorkspaceID {
 		return false
 	}
@@ -20,7 +24,7 @@ func matchesTab(a Actor, r ListRequest, v TabSnapshot) bool {
 	if r.CreatorSessionID != "" && (v.Origin == nil || v.Origin.SessionID != r.CreatorSessionID) {
 		return false
 	}
-	return r.State == "" || r.State == "asleep" && v.State == "dormant" || r.State == "awake" && v.State == "ready"
+	return r.State == "" || r.State == "asleep" && v.State == "dormant" || r.State == "awake" && v.State == tabReady
 }
 
 func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, error) {
@@ -74,14 +78,14 @@ func (m *Manager) tabPageLocked(ctx context.Context, a Actor, r ListRequest) Tab
 			v = m.dormant[id].snapshot(id, m.isLocalOperator(ctx, a))
 		}
 		v.WorkspaceID = a.WorkspaceID
-		if !matchesTab(a, r, v) {
+		if !matchesTab(a, r, &v) {
 			continue
 		}
 		page.Total++
 		if v.Control.LoginReqID != "" {
 			page.PendingLogins++
 		}
-		if v.State == "ready" {
+		if v.State == tabReady {
 			page.Awake++
 		}
 		if v.Audible {
@@ -119,15 +123,24 @@ func (m *Manager) listedTabsLocked(a Actor) []string {
 	return ids
 }
 
+// SessionDirectory adapters can also resolve non-session group names.
+type creatorDirectory interface {
+	CreatorLabels(context.Context, SessionScope, []string) (map[string]string, error)
+}
+
 func (m *Manager) labelTabs(ctx context.Context, s SessionScope, tabs []TabSnapshot) error {
-	if m.cfg.Sessions == nil || len(tabs) == 0 {
-		return nil
+	if len(tabs) == 0 {
+		return ctx.Err()
 	}
 	ids := make(map[string]bool)
+	creators := make(map[string]bool)
 	for i := range tabs {
 		v := &tabs[i]
 		if v.Origin != nil {
 			ids[v.Origin.SessionID] = true
+		}
+		if v.Group.Key != "" && v.Group.Key != operatorGroup && !strings.HasPrefix(v.Group.Key, "agent:") {
+			creators[v.Group.Key] = true
 		}
 		for _, agent := range v.Use.Acting {
 			ids[agent.SessionID] = true
@@ -137,31 +150,44 @@ func (m *Manager) labelTabs(ctx context.Context, s SessionScope, tabs []TabSnaps
 		}
 	}
 	delete(ids, "")
-	if len(ids) == 0 {
-		return nil
+	var facts map[string]SessionFact
+	var labels map[string]string
+	var err error
+	if m.cfg.Sessions != nil && len(ids) > 0 {
+		facts, err = m.cfg.Sessions.Describe(ctx, s, slices.Sorted(maps.Keys(ids)))
+		if err != nil {
+			facts = nil
+			slog.WarnContext(ctx, "Cannot read browser session labels.", "error", err)
+		}
 	}
-	facts, err := m.cfg.Sessions.Describe(ctx, s, slices.Sorted(maps.Keys(ids)))
-	if err != nil {
-		return err
+	if dir, ok := m.cfg.Sessions.(creatorDirectory); ok && len(creators) > 0 {
+		labels, err = dir.CreatorLabels(ctx, s, slices.Sorted(maps.Keys(creators)))
+		if err != nil {
+			slog.WarnContext(ctx, "Cannot read browser creator labels.", "error", err)
+		}
 	}
 	for i := range tabs {
-		v := &tabs[i]
-		if v.Origin != nil && v.Origin.SessionID != "" {
-			v.Group.Label = facts[v.Origin.SessionID].Name
-		}
-		for _, refs := range [][]AgentRef{v.Use.Acting, v.Use.Waiting} {
-			for j := range refs {
-				refs[j].Label = facts[refs[j].SessionID].Name
-			}
-		}
+		labelSnapshot(&tabs[i], facts, labels)
 	}
-	return nil
+	return ctx.Err()
 }
 
-func (m *Manager) labelTab(ctx context.Context, a Actor, v TabSnapshot) TabSnapshot {
-	views := []TabSnapshot{v}
+func labelSnapshot(v *TabSnapshot, facts map[string]SessionFact, labels map[string]string) {
+	v.Group.Label = labels[v.Group.Key]
+	if v.Group.Label == "" && v.Origin != nil && v.Origin.SessionID != "" {
+		v.Group.Label = facts[v.Origin.SessionID].Name
+	}
+	for _, refs := range [][]AgentRef{v.Use.Acting, v.Use.Waiting} {
+		for j := range refs {
+			refs[j].Label = facts[refs[j].SessionID].Name
+		}
+	}
+}
+
+func (m *Manager) labelTab(ctx context.Context, a Actor, v *TabSnapshot) TabSnapshot {
+	views := []TabSnapshot{*v}
 	if err := m.labelTabs(ctx, actorScope(a), views); err != nil {
-		return v
+		return *v
 	}
 	return views[0]
 }

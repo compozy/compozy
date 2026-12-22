@@ -41,9 +41,6 @@ func (m *Manager) closeTargetLocked(ctx context.Context, a Actor, id string) (cl
 			}
 		} else {
 			target.view = t.viewLocked(ctx, a)
-			if !canCloseTab(a, target.view.Control.Owner) {
-				return closeTarget{}, denied()
-			}
 		}
 	case saved && d.listed(a):
 		target.view = d.snapshot(id, m.isLocalOperator(ctx, a))
@@ -54,6 +51,9 @@ func (m *Manager) closeTargetLocked(ctx context.Context, a Actor, id string) (cl
 	target.view.WorkspaceID = a.WorkspaceID
 	if a.Kind == ActorApp && !ownsOrigin(a, target.view.Origin) {
 		return closeTarget{}, missingTab()
+	}
+	if t != nil && !target.opening && !canCloseTab(a, target.view.Control.Owner) {
+		return closeTarget{}, denied()
 	}
 	return target, nil
 }
@@ -237,7 +237,7 @@ func (m *Manager) finishClose(
 		)
 	}
 	if m.cfg.ObserveTab != nil {
-		m.cfg.ObserveTab(clean, a, target.view, reason)
+		m.cfg.ObserveTab(clean, a, &target.view, reason)
 	}
 	var values *RedactedValues
 	if t != nil && !target.opening {
@@ -245,7 +245,7 @@ func (m *Manager) finishClose(
 		a.LoopRunID = t.owner.LoopRunID
 	}
 	if !target.private && m.cfg.Journal != nil {
-		err = m.recordClose(clean, a, target.view, values, reason)
+		err = m.recordClose(clean, a, &target.view, values, reason)
 	}
 	if target.ready {
 		m.cleanupClosedTab(clean, t)
@@ -282,7 +282,7 @@ func (m *Manager) storeClose(ctx context.Context, a Actor, target *closeTarget, 
 }
 
 func openingRow(target *closeTarget) (workspacedb.BrowserTab, error) {
-	t, v := target.tab, target.view
+	t, v := target.tab, &target.view
 	viewport, err := json.Marshal(v.Viewport)
 	if err != nil {
 		return workspacedb.BrowserTab{}, err
@@ -333,7 +333,7 @@ func (m *Manager) closeStoredLife(ctx context.Context, a Actor, id string, life 
 	return nil
 }
 
-func (m *Manager) notifyClosed(ctx context.Context, a Actor, view TabSnapshot, reason CloseReason) {
+func (m *Manager) notifyClosed(ctx context.Context, a Actor, view *TabSnapshot, reason CloseReason) {
 	m.publishCatalog(
 		CatalogEvent{
 			Kind:          catalogRemoved,
