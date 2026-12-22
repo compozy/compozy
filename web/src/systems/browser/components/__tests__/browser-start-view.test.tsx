@@ -366,7 +366,9 @@ describe("Browser start controller", () => {
   });
   it("keeps a tab that the daemon refuses to close, with one message until a later close succeeds", async () => {
     const { close } = start("installed", [tab, { ...tab, tab_id: "other", title: "Orders" }]);
-    vi.spyOn(browserApi, "closeTabs").mockResolvedValue([{ tab_id: "other", message: "Refused" }]);
+    vi.spyOn(browserApi, "closeTabs").mockResolvedValue([
+      { tab_id: "other", code: "browser_failed", message: "Refused" },
+    ]);
     await userEvent.click(await screen.findByRole("button", { name: "Close all" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("1 tab could not close.");
     expect(screen.getByRole("button", { name: "Orders" })).toBeVisible();
