@@ -558,6 +558,19 @@ test("one page in two windows", async ({ appPage, browser: chromium, runtime, wa
   const count = (request: Request) => {
     if (request.url().includes("/attach-ticket")) tickets.push(request.url());
   };
+  const resizes = { first: 0, second: 0 };
+  const countResizes = (client: keyof typeof resizes) => (request: Request) => {
+    if (request.method() !== "POST" || !new URL(request.url()).pathname.endsWith("/act")) return;
+    if (request.postDataJSON()?.action === "resize") resizes[client] += 1;
+  };
+  /** The resize actions of both clients in 10 seconds. */
+  const resizesInTenSeconds = async () => {
+    Object.assign(resizes, { first: 0, second: 0 });
+    await appPage.waitForTimeout(10_000);
+    return { ...resizes };
+  };
+  appPage.on("request", countResizes("first"));
+  peer.on("request", countResizes("second"));
   try {
     const second = await showPage(peer, runtime, note);
     const away = (window: typeof first) => window.locator('[data-state="elsewhere"]');
@@ -582,6 +595,18 @@ test("one page in two windows", async ({ appPage, browser: chromium, runtime, wa
       async () => {
         await browserPageOnScreen(first, purple);
         await expect(away(second)).toBeVisible();
+      }
+    );
+
+    await appPage.waitForTimeout(3_000);
+    await walk.observe(
+      "Display 21 · size",
+      "Two windows of different sizes send no size while the page stays in one of them",
+      appPage,
+      async () => {
+        expect(await resizesInTenSeconds()).toEqual({ first: 0, second: 0 });
+        // Only a client that has control sends a size, so without control the count proves nothing.
+        expect(await owner()).toMatch(/^human/);
       }
     );
 
@@ -614,6 +639,7 @@ test("one page in two windows", async ({ appPage, browser: chromium, runtime, wa
     );
 
     await peer.setViewportSize({ width: 1000, height: 640 });
+    resizes.second = 0;
     await away(second).getByRole("button", { name: "Show here" }).click();
     await walk.observe(
       "Display 23",
@@ -622,6 +648,17 @@ test("one page in two windows", async ({ appPage, browser: chromium, runtime, wa
       async () => {
         await browserPageOnScreen(second, purple);
         await expect(browserStripTab(second, note)).toContainText("Note lamp shade");
+        expect(await owner()).toMatch(/^human/);
+      }
+    );
+    await peer.waitForTimeout(3_000);
+    await walk.observe(
+      "Display 23 · size",
+      "Show here sends the size of the second window one time at most, and then no client sends one",
+      peer,
+      async () => {
+        expect(resizes.second).toBeLessThanOrEqual(1);
+        expect(await resizesInTenSeconds()).toEqual({ first: 0, second: 0 });
         expect(await owner()).toMatch(/^human/);
       }
     );
