@@ -457,6 +457,8 @@ async function originalShell() {
         typed: beat.value.includes(word),
         enters: beat.enters - page.enters,
         prompts: promptRequests() - prompts,
+        pageHasFocus: beat.focused,
+        pageVisibility: beat.visibility,
       };
     };
     await act("click", ["--action", "click", "--selector", "#press"]);
@@ -499,6 +501,66 @@ async function originalShell() {
       await sleep(2_500);
       return deliverAt("beside-" + round, origin[0]! + 280, origin[1]! + 606);
     });
+  // The same input while another app has the keyboard. The first click sets the last focus in CompozyOS.
+  const away = async (label: string, x: number, y: number) => {
+    const clicked = await click(x, y);
+    await sleep(600);
+    const other = Bun.spawn([native, "front"], { stdout: "ignore", stderr: "ignore" });
+    try {
+      await sleep(2_500);
+      const frontApp = await front();
+      const start = Date.now();
+      const page = probe.latest("beside")!;
+      const prompts = promptRequests();
+      const word = "away" + (Date.now() % 1e5);
+      const effects: Record<string, unknown> = {};
+      for (const [name, args] of [
+        ["click", ["--action", "click", "--selector", "#press"]],
+        ["type", ["--action", "type", "--selector", "#field", "--text", word]],
+        ["enter", ["--action", "press", "--selector", "#field", "--key", "Enter"]],
+      ] as const) {
+        const result = await browser(["act", id, ...args]).then(
+          () => "ok",
+          error => String(error).slice(0, 300)
+        );
+        await sleep(1_200);
+        const beat = probe.latest("beside")!;
+        effects[name] = {
+          result,
+          clicks: beat.clicks - page.clicks,
+          typed: beat.value.includes(word),
+          enters: beat.enters - page.enters,
+          prompts: promptRequests() - prompts,
+          pageHasFocus: beat.focused,
+          pageVisibility: beat.visibility,
+        };
+      }
+      await shot(label + "-end");
+      return {
+        clicked,
+        frontBefore: frontApp,
+        frontAfter: await front(),
+        activations: activations(start, Date.now()),
+        pageHadFocus: page.focused,
+        effects,
+      };
+    } finally {
+      other.kill();
+      await osa(
+        `tell application "System Events" to set frontmost of (first process whose unix id is ${app!.pid}) to true`
+      );
+      await sleep(1_500);
+      await shot(label + "-back");
+    }
+  };
+  for (const round of [1, 2]) {
+    await row("other app in front, composer last " + round, () =>
+      away("away-composer-" + round, origin[0]! + 280, origin[1]! + 606)
+    );
+    await row("other app in front, page last " + round, () =>
+      away("away-page-" + round, origin[0]! + 800, origin[1]! + 500)
+    );
+  }
 }
 
 /** One agent click, type and fill, with the effect on the page and on the shell. */
