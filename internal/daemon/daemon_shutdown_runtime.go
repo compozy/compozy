@@ -127,6 +127,9 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	if targets.providerUsage != nil {
 		appendWrappedError(errs, "daemon: shutdown provider usage", targets.providerUsage.Shutdown(ctx))
 	}
+	if targets.providerAdapters != nil {
+		appendWrappedError(errs, "daemon: shutdown provider adapters", targets.providerAdapters.Shutdown(ctx))
+	}
 	if targets.modelCatalog != nil {
 		appendWrappedError(errs, "daemon: shutdown model catalog", targets.modelCatalog.Shutdown(ctx))
 	}

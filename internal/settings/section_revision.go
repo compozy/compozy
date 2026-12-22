@@ -135,6 +135,10 @@ func sectionRevisionFeatureState(envelope SectionEnvelope) any {
 		if envelope.ProviderUsage != nil {
 			return envelope.ProviderUsage.Config
 		}
+	case SectionProviderAdapters:
+		if envelope.ProviderAdapters != nil {
+			return envelope.ProviderAdapters.Config
+		}
 	case SectionShell:
 		if envelope.Shell != nil {
 			return struct {

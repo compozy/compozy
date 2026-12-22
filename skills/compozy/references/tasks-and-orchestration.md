@@ -188,7 +188,10 @@ wake path. The alarm asks the parent to review the answer without assuming code 
 A queued alarm is discarded if the child starts another turn or its early-stop occurrence is
 cleared or replaced. Viewing the child alone does not cancel the parent's alarm. Prompt the child
 again or stop it; its next prompt clears the mark. Subagents report through
-`compozy__subagent_status` instead and are never marked.
+`compozy__subagent_status` instead and are never marked. Continued, forked, and side sessions owe
+their source no delivery and are never marked. Swarm members and helpers report through the Swarm
+feed and are never marked; read `ext__swarm__status` for a member that ended its turn without
+`ext__swarm__done`.
 Read `references/native-tools.md` for reply outcomes and truncation. A reply is communication and
 does not confer a Loop execution lease, permission, or approval.
 

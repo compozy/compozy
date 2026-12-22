@@ -263,7 +263,7 @@ func (m *Manager) publishSessionCatalogWakeForEvent(session *Session, event acp.
 	if session == nil || !catalogWakeEventType(event.Type) {
 		return
 	}
-	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.identityInfo()))
+	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.IdentityInfo()))
 }
 
 // PublishHistoryCleanupChanged wakes every catalog subscriber of one profile
@@ -284,7 +284,7 @@ func (m *Manager) PublishSessionCatalogChanged(ctx context.Context, sessionID st
 		return
 	}
 	if session, ok := m.Get(strings.TrimSpace(sessionID)); ok {
-		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.identityInfo()))
+		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.IdentityInfo()))
 		return
 	}
 	info, err := m.StoredStatus(ctx, sessionID)

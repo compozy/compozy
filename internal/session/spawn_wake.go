@@ -329,6 +329,11 @@ func (m *Manager) validateAttentionWake(
 		m.spawnWakeCovered(creatorID, info, badge) {
 		return fmt.Errorf("%w: child attention changed or a session monitor covers it", errSpawnWakeStale)
 	}
+	if meta.Kind == SpawnWakeKindEndedEarly {
+		if err := m.checkEarlyStopOwner(ctx, info); err != nil {
+			return err
+		}
+	}
 	if held {
 		return errSpawnWakeInputPending
 	}

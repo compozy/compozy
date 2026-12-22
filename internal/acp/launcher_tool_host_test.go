@@ -20,6 +20,7 @@ import (
 	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
+	"github.com/compozy/compozy/internal/acpadapter"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
@@ -1629,4 +1630,197 @@ func TestLocalLauncherEnvironmentInheritance(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Owner: local launcher. A built-in adapter starts from the store of CompozyOS,
+// and npx stays the way for everything that the store cannot start.
+func TestLocalLauncherManagedAdapter(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture; Windows subprocess parity is cross-built")
+	}
+	const id, next = "pi-acp", "1.0.0"
+	adapters, err := acpadapter.Adapters()
+	if err != nil {
+		t.Fatalf("Adapters() error = %v", err)
+	}
+	baseline := adapters[slices.IndexFunc(adapters, func(a acpadapter.Adapter) bool { return a.ID == id })].Baseline
+
+	type fixture struct {
+		root     string
+		manager  *acpadapter.Manager
+		launcher *localLauncher
+		start    func(*testing.T) *AgentProcess
+		calls    func(*testing.T) []string
+	}
+	newFixture := func(t *testing.T, files ...string) fixture {
+		t.Helper()
+		root := mustCanonicalDir(t, t.TempDir())
+		scripts := map[string]string{
+			"npm": `echo "npm $1" >> ROOT/calls
+if [ "$1" = view ]; then
+  case "$2" in
+  pi-acp) echo '{"versions":["NEXT"],"time":{"NEXT":"2026-01-01T00:00:00Z"},"dist-tags":{"latest":"NEXT"}}';;
+  *) echo '"NEXT"';;
+  esac
+  exit 0
+fi
+test ! -f ROOT/offline || exit 1
+while test -f ROOT/hang; do sleep 0.1; done
+version=BASELINE
+if [ "$1" = install ]; then
+  version=NEXT
+  echo '{"packages":{"node_modules/pi-acp":{"version":"NEXT","integrity":"sha512-test"}}}' > package-lock.json
+fi
+mkdir -p node_modules/pi-acp
+echo '{"name":"pi-acp","version":"'$version'","bin":{"pi-acp":"index.js"}}' > node_modules/pi-acp/package.json
+: > node_modules/pi-acp/index.js
+`,
+			"node": `if [ "$1" = --version ]; then echo v24.0.0; exit 0; fi
+echo "node $1" >> ROOT/calls
+case "$1" in */NEXT/*) test ! -f ROOT/broken || exit 1;; esac
+exec HELPER
+`,
+			"npx": `echo npx >> ROOT/calls
+case "$*" in *'--call exit 0'*) exit 0;; esac
+exec HELPER
+`,
+		}
+		bin := filepath.Join(root, "bin")
+		if err := os.Mkdir(bin, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		values := strings.NewReplacer("ROOT", root, "NEXT", next, "BASELINE", baseline, "HELPER", helperCommand(t))
+		for name, script := range scripts {
+			if err := os.WriteFile(
+				filepath.Join(bin, name),
+				[]byte("#!/bin/sh\n"+values.Replace(script)),
+				0o700,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range files {
+			if err := os.WriteFile(filepath.Join(root, name), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		env := setEnvValue(
+			helperEnv("initialize_contract", ""),
+			"PATH",
+			bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		)
+		manager, err := acpadapter.New(acpadapter.Options{
+			Root: filepath.Join(root, "tools"), Handshake: VerifyAdapter, Logger: testDiscardLogger(),
+			Environment: func() []string { return env },
+		})
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := manager.Shutdown(ctx); err != nil {
+				t.Errorf("Shutdown() error = %v", err)
+			}
+		})
+		launcher := newLocalLauncher(testDiscardLogger(), 3*time.Second, 0)
+		launcher.adapters = func() *acpadapter.Manager { return manager }
+		driver := New(WithLogger(testDiscardLogger()))
+		driver.launcher = launcher
+		return fixture{
+			root: root, manager: manager, launcher: launcher,
+			start: func(t *testing.T) *AgentProcess {
+				t.Helper()
+				process, err := driver.Start(t.Context(), StartOpts{
+					AgentName:  "managed-adapter",
+					Command:    "npx -y pi-acp@latest",
+					Cwd:        root,
+					Env:        env,
+					Inspection: true,
+				})
+				if err != nil {
+					t.Fatalf("Start() error = %v", err)
+				}
+				t.Cleanup(func() { stopProcess(t, driver, process) })
+				return process
+			},
+			calls: func(t *testing.T) []string {
+				t.Helper()
+				data, err := os.ReadFile(filepath.Join(root, "calls"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return strings.Fields(strings.ReplaceAll(string(data), "npm ", "npm:"))
+			},
+		}
+	}
+
+	t.Run("Should install one time and start without npm or npx", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		entry := filepath.Join(f.root, "tools", id, baseline, "node_modules", id, "index.js")
+		for range 2 {
+			process := f.start(t)
+			if !isNPX(process.Command) {
+				t.Errorf("Command = %q, want the configured runner", process.Command)
+			}
+		}
+		if got, want := f.calls(t), []string{"npm:ci", "node", entry, "node", entry}; !slices.Equal(got, want) {
+			t.Fatalf("processes = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should start with npx when the first install fails", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, "offline")
+		f.start(t)
+		if got, want := f.calls(t), []string{"npm:ci", "npx", "npx"}; !slices.Equal(got, want) {
+			t.Fatalf("processes = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should start with npx while an install does not end", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, "hang")
+		f.launcher.prepareBudget = testutil.Scaled(t, 5*time.Second)
+		f.start(t)
+		if got, want := f.calls(t), []string{"npm:ci", "npx", "npx"}; !slices.Equal(got, want) {
+			t.Fatalf("processes = %q, want %q", got, want)
+		}
+		if err := os.Remove(filepath.Join(f.root, "hang")); err != nil {
+			t.Fatal(err)
+		}
+		testutil.Eventually(t, "the background install", 30*time.Second, func() bool {
+			status, _ := f.manager.Status(id)
+			return status.Installed == baseline
+		})
+	})
+
+	t.Run("Should replace and block a version that stops to initialize", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.start(t)
+		if err := f.manager.Update(id); err != nil {
+			t.Fatalf("Update() error = %v", err)
+		}
+		testutil.Eventually(t, "adapter update", 30*time.Second, func() bool {
+			status, _ := f.manager.Status(id)
+			return status.State != acpadapter.StateInstalling
+		})
+		if status, _ := f.manager.Status(id); status.Installed != next {
+			t.Fatalf("Status() = %+v, want version %s", status, next)
+		}
+		if err := os.WriteFile(filepath.Join(f.root, "broken"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		process := f.start(t)
+		if lease := adapterLease(process); lease == nil || lease.Version != baseline {
+			t.Fatalf("lease = %+v, want version %s", lease, baseline)
+		}
+		status, _ := f.manager.Status(id)
+		if status.Installed != baseline || status.State != acpadapter.StateBlocked {
+			t.Fatalf("Status() = %+v, want %s and a blocked version", status, baseline)
+		}
+	})
 }

@@ -828,8 +828,10 @@ The parent receives one warning if that turn still needs attention.
 The alarm asks the parent to review the answer without assuming a code or PR deliverable. A queued
 alarm is discarded when the child starts another turn or its early-stop occurrence is cleared or
 replaced. Viewing the child alone does not cancel the parent's alarm. The mark
-survives runtime release and daemon restarts, and the child's next prompt clears it. Subagents and
-top-level sessions are never marked. A pull request opened during the turn, including on a branch
+survives runtime release and daemon restarts, and the child's next prompt clears it. Subagents,
+top-level sessions, continued or forked sessions, and side chats are never marked. Swarm members and
+helpers are never marked either: they report through the Swarm feed and stand by between messages,
+and Swarm tells the lead when the whole swarm goes quiet. A pull request opened during the turn, including on a branch
 the turn just created, counts as delivery. An answer after the latest creator message consumed
 by that turn also counts, including a follow-up sent without `notify_on_complete`. Earlier-turn
 answers do not cover an unanswered follow-up. When the pull request lookup fails for a transient

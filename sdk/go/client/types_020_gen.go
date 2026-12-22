@@ -396,6 +396,38 @@ type ProvenancePayload struct {
 	ShadowedBy             []SkillShadowEntryPayload `json:"shadowed_by,omitempty"`
 }
 
+// ProviderAdapterErrorPayload is a daemon API value.
+type ProviderAdapterErrorPayload struct {
+	Version string    `json:"version,omitempty"`
+	Message string    `json:"message"`
+	At      time.Time `json:"at"`
+}
+
+// ProviderAdapterPayload is a daemon API value.
+type ProviderAdapterPayload struct {
+	Package          string                       `json:"package"`
+	State            ProviderAdapterState         `json:"state"`
+	InstalledVersion string                       `json:"installed_version,omitempty"`
+	PreviousVersion  string                       `json:"previous_version,omitempty"`
+	AvailableVersion string                       `json:"available_version,omitempty"`
+	BaselineVersion  string                       `json:"baseline_version"`
+	AutoUpdate       bool                         `json:"auto_update"`
+	Held             bool                         `json:"held"`
+	LastCheckAt      *time.Time                   `json:"last_check_at,omitempty"`
+	LastError        *ProviderAdapterErrorPayload `json:"last_error,omitempty"`
+	CanUpdate        bool                         `json:"can_update"`
+	CanRollBack      bool                         `json:"can_roll_back"`
+}
+
+// ProviderAdapterResponse is a daemon API value.
+type ProviderAdapterResponse struct {
+	Provider string                 `json:"provider"`
+	Adapter  ProviderAdapterPayload `json:"adapter"`
+}
+
+// ProviderAdapterState is a daemon API value.
+type ProviderAdapterState string
+
 // ProviderAuthProbeResponse is a daemon API value.
 type ProviderAuthProbeResponse struct {
 	Provider   string                    `json:"provider"`
@@ -409,36 +441,4 @@ type ProviderAuthProbeResult struct {
 	Stdout     string `json:"stdout,omitempty"`
 	Stderr     string `json:"stderr,omitempty"`
 	DurationMs int64  `json:"duration_ms"`
-}
-
-// ProviderAuthStatusPayload is a daemon API value.
-type ProviderAuthStatusPayload struct {
-	Mode        string                         `json:"mode"`
-	EnvPolicy   string                         `json:"env_policy"`
-	HomePolicy  string                         `json:"home_policy"`
-	State       string                         `json:"state"`
-	Code        string                         `json:"code,omitempty"`
-	Message     string                         `json:"message,omitempty"`
-	StatusCmd   string                         `json:"status_command,omitempty"`
-	Login       ProviderLoginDescriptorPayload `json:"login"`
-	LastProbeAt *time.Time                     `json:"last_probe_at,omitempty"`
-}
-
-// ProviderErrorDiagnostic is a daemon API value.
-type ProviderErrorDiagnostic struct {
-	Code            string                `json:"code"`
-	Provider        string                `json:"provider"`
-	NextAction      ProviderFailureAction `json:"next_action"`
-	Guidance        string                `json:"guidance"`
-	OccurrenceCount uint64                `json:"occurrence_count"`
-	FirstSeenAt     time.Time             `json:"first_seen_at"`
-	LastSeenAt      time.Time             `json:"last_seen_at"`
-}
-
-// ProviderFailureAction is a daemon API value.
-type ProviderFailureAction string
-
-// ProviderListResponse is a daemon API value.
-type ProviderListResponse struct {
-	Providers []ProviderSummaryPayload `json:"providers"`
 }

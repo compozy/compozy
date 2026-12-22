@@ -2839,6 +2839,10 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		if addProviderEnabledFields(baseline) == 0 {
 			t.Fatal("approved provider enabled addition: no historical provider payload schemas found")
 		}
+		// Provider summaries describe the ACP adapter that CompozyOS installs.
+		if addProviderAdapterField(baseline) == 0 {
+			t.Fatal("approved provider adapter addition: no historical provider summary schema found")
+		}
 		// #1326: launches on a disabled provider return their own tool error code.
 		if addToolErrorCode(baseline, string(tools.ErrorCodeProviderDisabled)) == 0 {
 			t.Fatal("approved provider_disabled tool error: no historical tool error enums found")
@@ -5176,7 +5180,7 @@ func addProviderUsageSettingsSection(t *testing.T, baseline map[string]any) {
 				values[8] == "shell" &&
 				values[9] == "observability" {
 				next := append([]any{}, values[:9]...)
-				next = append(next, "provider-usage")
+				next = append(next, "provider-usage", "provider-adapters")
 				node["enum"] = append(next, values[9:]...)
 				changes++
 			}
@@ -6554,6 +6558,56 @@ func addSettingsProviderLastProbeAt(value any) int {
 			properties["last_probe_at"] = map[string]any{"type": "string", "format": "date-time", "nullable": true}
 			count++
 		}
+	}
+	return count
+}
+
+// addProviderAdapterField adds the optional managed adapter status to provider summaries.
+func addProviderAdapterField(value any) int {
+	count := 0
+	switch node := value.(type) {
+	case []any:
+		for _, child := range node {
+			count += addProviderAdapterField(child)
+		}
+	case map[string]any:
+		for child := range maps.Values(node) {
+			count += addProviderAdapterField(child)
+		}
+		properties, ok := node["properties"].(map[string]any)
+		if !ok || properties["reviewer_mode"] == nil || properties["runtime_strategy"] == nil ||
+			properties["auth_status"] == nil || properties["adapter"] != nil {
+			return count
+		}
+		text := func() map[string]any { return map[string]any{"type": "string"} }
+		flag := func() map[string]any { return map[string]any{"type": "boolean"} }
+		properties["adapter"] = map[string]any{
+			"type": "object", "nullable": true,
+			"required": []any{
+				"auto_update", "baseline_version", "can_roll_back", "can_update", "held", "package", "state",
+			},
+			"properties": map[string]any{
+				"auto_update": flag(), "available_version": text(), "baseline_version": text(),
+				"can_roll_back": flag(), "can_update": flag(), "held": flag(), "installed_version": text(),
+				"last_check_at": map[string]any{"type": "string", "format": "date-time", "nullable": true},
+				"last_error": map[string]any{
+					"type": "object", "nullable": true, "required": []any{"at", "message"},
+					"properties": map[string]any{
+						"at": map[string]any{
+							"type":   "string",
+							"format": "date-time",
+						},
+						"message": text(),
+						"version": text(),
+					},
+				},
+				"package": text(), "previous_version": text(),
+				"state": map[string]any{"type": "string", "enum": []any{
+					"not_installed", "current", "update_available", "installing", "failed", "blocked",
+				}},
+			},
+		}
+		count++
 	}
 	return count
 }

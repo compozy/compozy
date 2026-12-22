@@ -1,3 +1,20 @@
+## Managed ACP adapters (#2408) — 2026-12-21
+
+- **User state (SD-013, L-040).** No SQLite migration. `$COMPOZY_HOME/tools/acp` is new and can be rebuilt.
+  A home without it installs the baseline at the first start. An older release ignores the directory.
+- **Public surfaces.** Additive only. Provider reads have an optional `adapter`. HTTP and UDS add
+  `POST /api/providers/{provider_id}/adapter/{check|update|rollback}` and `/api/settings/provider-adapters`.
+  The CLI adds `compozy provider adapter status|check|update|rollback`.
+- **Native tools.** `compozy__provider_adapter_status` reads. `compozy__provider_adapter_manage` is mutating and open world.
+  Both are in the toolset `compozy__provider_adapters`.
+- **Extensibility, hooks and config.** `provider_adapters.auto_update` is global and live. Hooks and extension permissions do not change.
+  Custom commands keep their bytes, environment, and `npx` behavior.
+- **Isolation.** The install is shared by all profiles and workspaces of one home. It has no credential, project path, or account data.
+  The adapter process keeps the environment, home, and working directory of its session.
+- **Web and docs.** Settings → Providers shows the adapter and the switch. Both site locales, the CLI reference, and the official skill
+  (`native-tools.md`, `configuration.md`, `runtime-operations.md`) describe the behavior.
+- **QA.** `RT-managed-acp-adapters` is new. `RT-acp-adapter-cold-start` now covers custom `npx` commands and the fallback.
+
 ## Hosted MCP split and exposure modes
 
 The `hosted-mcp-split` spec owns this entry. S1 covers catalog mode for Codex and agy.
@@ -8231,3 +8248,14 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **Web and docs.** S3 covers prototypes. S4 uses the metadata for live and settled tool rows, grouped activity and permission receipts.
   Product text uses English and Brazilian Portuguese. Descriptor labels retain their original language.
   S5 owns `packages/site/content/docs/sessions/events.mdx`, session QA scenarios and end-to-end verification.
+
+## Early-stop supervision skips group members and derived sessions — 2026-12-21
+
+- **User state.** No migration. Supervision clears a mark that an earlier daemon left on an exempt active session.
+- **Public surfaces.** No route, DTO, CLI, config, hook or tool ID change. `attention: "ended_early"` keeps its meaning for other children.
+  Swarm members, Swarm helpers, and continued, forked or side sessions settle as `done` or `idle`. Their parent receives no early-stop wake.
+- **Extensibility.** The rule reads the session annotation. It applies to every annotated group member except kind `lead`.
+  The group extension owns member supervision. Swarm keeps its stall, unread-report and failed-wake notices.
+  `extensions/develop.mdx` states this duty for extension authors. A failed annotation read defers the decision to the next supervision pass.
+- **Workspace isolation.** The annotation lookup matches the session's profile and workspace.
+- **Web, docs, skill and QA.** No Web code change. Both site locales, `tasks-and-orchestration.md` and `RT-session-spawn-wake` describe the exemption.

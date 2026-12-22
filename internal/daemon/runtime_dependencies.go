@@ -65,6 +65,7 @@ func (d *Daemon) runtimeDeps(
 		ModelCatalog:          state.modelCatalog,
 		Account:               accountRuntimeService(state),
 		ProviderUsage:         state.providerUsage,
+		ProviderAdapters:      providerAdapterAPI(state.providerAdapters),
 		MarketplaceCatalog:    state.marketplace,
 		AgentCatalog:          agentCatalog,
 		AgentResolver:         agentCatalog,

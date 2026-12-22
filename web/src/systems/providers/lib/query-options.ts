@@ -7,6 +7,8 @@ import { providerKeys } from "./query-keys";
 
 const STALE_TIME = 30_000;
 const REFETCH_INTERVAL = 60_000;
+/** An adapter update answers at once, so the page follows it until the state changes. */
+const ADAPTER_INSTALL_REFETCH_INTERVAL = 2_000;
 const RETRY_LIMIT = 2;
 
 function shouldRetry(failureCount: number, error: Error): boolean {
@@ -57,7 +59,10 @@ export function providerDetailOptions(args: ProviderDetailOptionsArgs) {
         : getProvider(providerId, signal),
     enabled: providerId.length > 0 && (args.enabled ?? true),
     staleTime: STALE_TIME,
-    refetchInterval: REFETCH_INTERVAL,
+    refetchInterval: query =>
+      query.state.data?.adapter?.state === "installing"
+        ? ADAPTER_INSTALL_REFETCH_INTERVAL
+        : REFETCH_INTERVAL,
     retry: shouldRetry,
   });
 }

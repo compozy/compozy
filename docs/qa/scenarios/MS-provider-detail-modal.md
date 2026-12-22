@@ -71,3 +71,17 @@ QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/
 3. In Advanced, choose `pi_acp`. The runtime provider input becomes required and its visible description explains why. Switch back to `acp` and verify that requirement clears.
 4. Select **Key saved in CompozyOS**. Each slot has individually named help. Check that key sources, storage consequences, and missing credential warnings remain visible without opening help. Tab to both alternative sign-in modes and verify that the warning about clearing draft credentials is visible and announced before switching. Check that the launch command explains its effect even when filled in.
 5. In Overview, expand Technical details. Compare each model source with its last update, count, and state. An unsuccessful first refresh shows the time of the attempt. Check that a stale source shows one warning and a failed refresh leaves its recovery message visible. Refreshing disables the action until it completes.
+
+## Managed adapter
+
+Use an isolated QA home and a provider whose adapter CompozyOS installs.
+
+1. Open the provider Overview. The Adapter section shows the package, the state, the installed version, and the last check. The available version appears only when it differs from the installed version.
+2. Select **Check for updates**. The last check changes. When a newer release exists, the state is "Update available" and an "Update to" button shows its version.
+3. Select the update button. The state changes to "Installing", then to "Up to date", without a page reload. The running sessions continue.
+4. Select **Roll back to** the previous version. The installed version changes, and the section says that automatic updates wait.
+5. Disconnect the network and select **Check for updates**. The section shows the reason and keeps the installed version.
+6. Open a provider that uses its own command. No Adapter section appears.
+7. Repeat step 1 with the app in Portuguese.
+
+Validation status: component tests cover the states and the actions. The rendered application walk is pending.

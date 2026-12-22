@@ -8,6 +8,7 @@ import type {
   SettingsHookEntry,
   SettingsHooksExtensionsSection,
   SettingsMarketplaceSection,
+  SettingsProviderAdaptersSection,
   SettingsProviderUsageSection,
   SettingsMCPServerCollection,
   SettingsMCPServerEntry,
@@ -91,6 +92,13 @@ export const settingsProviderUsageSectionFixture: SettingsProviderUsageSection =
       claude: { enabled: true, keychain_access: false },
     },
   },
+};
+
+export const settingsProviderAdaptersSectionFixture: SettingsProviderAdaptersSection = {
+  section: "provider-adapters",
+  scope: "user",
+  available_scopes: ["user"],
+  config: { auto_update: true },
 };
 
 export const settingsAttentionSectionFixture: SettingsAttentionSection = {

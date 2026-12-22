@@ -4,12 +4,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -29,13 +29,6 @@ const (
 	endedEarlyRetryDelay         = 50 * time.Millisecond
 )
 
-// Lookup causes that prove the session cannot have a hosted pull request, as opposed
-// to a transient failure that leaves delivery unknown.
-const (
-	endedEarlyLookupUnsupportedRemote = "unsupported_remote"
-	endedEarlyLookupProviderDisabled  = "provider_disabled"
-)
-
 // recordTurnEndedEarly marks a settled child turn that stopped on its own without
 // delivering. The mark is part of the durable attention projection, so the badge
 // survives idle runtime release and daemon restarts until the next prompt clears it.
@@ -47,10 +40,19 @@ func (m *Manager) recordTurnEndedEarly(ctx context.Context, target *Session, tur
 	turnID := strings.TrimSpace(turnState.turnID)
 	m.clearEndedEarly(ctx, target)
 	info, held := earlyStopSnapshot(target.Info())
-	if turnID == "" || !m.turnEndedEarly(ctx, target, info, turnState) {
+	if turnID == "" || !endedEarlyCandidate(info) {
 		return
 	}
-	if held {
+	exempt, err := m.earlyStopExempt(ctx, info)
+	if exempt || !m.turnEndedEarly(ctx, target, info, turnState) {
+		return
+	}
+	// Unknown ownership defers the decision. Supervision checks it again for this turn.
+	if err != nil {
+		m.sessionLogger(target).WarnContext(ctx, "session: early-stop ownership lookup failed",
+			"turn_id", turnID, "error", err)
+	}
+	if held || err != nil {
 		m.updateEarlyStopRetry(ctx, target, turnID)
 		return
 	}
@@ -179,12 +181,26 @@ func (m *Manager) persistEarlyStopRetry(ctx context.Context, target *Session, tu
 func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Session) bool {
 	target.mu.RLock()
 	pending := target.earlyStopRetry
+	marked := target.EndedEarlyTurnID != ""
 	busy := target.currentTurnID != ""
 	target.mu.RUnlock()
-	if pending.TurnID == "" || busy {
+	if busy || (pending.TurnID == "" && !marked) {
 		return false
 	}
 	info, held := earlyStopSnapshot(target.Info())
+	exempt, err := m.earlyStopExempt(ctx, info)
+	if err != nil {
+		m.sessionLogger(target).WarnContext(ctx, "session: early-stop ownership lookup failed", "error", err)
+		return false
+	}
+	// A session can join a group, or keep a mark from an older daemon, after it settles.
+	if exempt {
+		m.clearEndedEarly(ctx, target)
+		return marked
+	}
+	if pending.TurnID == "" {
+		return false
+	}
 	if info.Supervision == nil || supervisionSourceUnknown(info.Supervision) {
 		return false
 	}
@@ -203,6 +219,11 @@ func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Sess
 		if EndedEarlyAttention(info, BadgeForInfo(info)) {
 			m.dispatchSpawnWake(ctx, info, BadgeNeedsAttention)
 		}
+		return false
+	}
+	// A pull request can appear while the decision waits. Look it up only when nothing else blocks.
+	if m.checkEarlyStopQueue(ctx, info.ID) == nil && m.deliveredSinceSettlement(ctx, info) {
+		m.updateEarlyStopRetry(ctx, target, "")
 		return false
 	}
 	return m.classifyEarlyStopQueue(ctx, target, pending.TurnID)
@@ -261,10 +282,10 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endedEarlyAnswerTimeout)
 	defer cancel()
 	query := store.EventQuery{TurnID: turnID, Limit: 200, Forward: true, TopLevelOnly: true,
-		Types: []string{acp.EventTypeUserMessage, acp.EventTypeAgentMessage, acp.EventTypeToolResult}}
+		Types: []string{acp.EventTypeUserMessage, acp.EventTypeAgentMessage}}
 	target.mu.RLock()
 	inputs := make(map[string]int64, len(target.creatorSteerInputs))
-	var latestInput, latestAnswer, completedAssignment int64
+	var latestInput, latestAnswer int64
 	if target.creatorSteerTurnID == turnID {
 		for _, input := range target.creatorSteerInputs {
 			inputs[input.messageID] = input.afterSequence
@@ -286,12 +307,6 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 			if decoded.ParentToolCallID() != "" {
 				continue
 			}
-			if event.Type == acp.EventTypeToolResult {
-				if completedSwarmAssignment(decoded) {
-					completedAssignment = event.Sequence
-				}
-				continue
-			}
 			if event.Type == acp.EventTypeUserMessage {
 				origin := decoded.PromptOrigin()
 				if origin != nil && origin.Kind == "session" && origin.SessionID == creatorID {
@@ -307,21 +322,10 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 			}
 		}
 		if len(page) < query.Limit {
-			return completedAssignment > latestInput || consumed && latestAnswer > latestInput, nil
+			return consumed && latestAnswer > latestInput, nil
 		}
 		query.AfterSequence = page[len(page)-1].Sequence
 	}
-}
-
-func completedSwarmAssignment(event acp.AgentEvent) bool {
-	name := cmp.Or(strings.TrimSpace(event.ProviderToolName()), strings.TrimSpace(event.ToolName()))
-	name = strings.TrimPrefix(name, "MCP Tool ")
-	if name == "" || toolmeta.NormalizeHostedToolName(name) == toolmeta.RouterToolID ||
-		name == toolmeta.HostedServerName+": "+toolmeta.RouterToolID {
-		name = event.ToolIdentity().CanonicalToolID
-	}
-	return toolmeta.NormalizeHostedToolName(name) == "ext__swarm__done" &&
-		!event.ToolError() && event.ToolStatus() == "completed"
 }
 
 type creatorSteerInput struct {
@@ -364,6 +368,37 @@ func (s *Session) forgetCreatorSteerInput(entryID string) {
 	delete(s.creatorSteerInputs, entryID)
 }
 
+// earlyStopExempt reports sessions that owe their parent no delivery at the end of a turn.
+// A continued, forked, or side session answers the operator. An extension group reports
+// through its own channel, and its members stand by between messages from any member.
+func (m *Manager) earlyStopExempt(ctx context.Context, info *Info) (bool, error) {
+	if info == nil {
+		return false, nil
+	}
+	if info.Lineage != nil && info.Lineage.Kind.Derivation() {
+		return true, nil
+	}
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endedEarlyAnswerTimeout)
+	defer cancel()
+	snapshot := *info
+	if err := m.overlaySessionAnnotations(readCtx, []*Info{&snapshot}); err != nil {
+		return false, err
+	}
+	return snapshot.Annotation.Subordinate(), nil
+}
+
+// checkEarlyStopOwner guards delivery, because a session can join a group after its mark.
+func (m *Manager) checkEarlyStopOwner(ctx context.Context, info *Info) error {
+	exempt, err := m.earlyStopExempt(ctx, info)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
+	}
+	if exempt {
+		return fmt.Errorf("%w: child owes its parent no delivery", errSpawnWakeStale)
+	}
+	return nil
+}
+
 // endedEarlyCandidate limits the trigger to live sessions with a parent session.
 // Subagents and daemon-internal children report through their own result paths.
 func endedEarlyCandidate(info *Info) bool {
@@ -390,48 +425,6 @@ func supervisionProvesNoOpenWork(state *SupervisionState) bool {
 		}
 	}
 	return true
-}
-
-// sessionHasPullRequest records the branch the turn left checked out, reads the cached
-// pull request, and refreshes the branch once, so a pull request opened during the turn
-// counts as delivery. known is false when a transient failure leaves delivery unproven.
-func (m *Manager) sessionHasPullRequest(ctx context.Context, info *Info) (delivered bool, known bool) {
-	lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endedEarlyPullRequestTimeout)
-	defer cancel()
-	if err := m.saveSessionBranch(lookupCtx, info); err != nil {
-		m.logger.WarnContext(ctx, "session: early-stop branch snapshot failed",
-			"session_id", info.ID, "error", err)
-		return false, false
-	}
-	views, err := m.SessionPullRequests(lookupCtx, []*Info{info})
-	if err == nil && views[info.ID].PullRequest != nil {
-		return true, true
-	}
-	if err == nil && views[info.ID].Branch == "" {
-		return false, true
-	}
-	refreshed, refreshErr := m.RefreshSessionPullRequest(lookupCtx, info)
-	if refreshErr != nil {
-		known = pullRequestLookupConclusive(refreshErr, refreshed.Lookup.Cause)
-		m.logger.WarnContext(ctx, "session: early-stop pull request lookup failed",
-			"session_id", info.ID, "cause", refreshed.Lookup.Cause, "conclusive", known, "error", refreshErr)
-		return false, known
-	}
-	return refreshed.PullRequest != nil, true
-}
-
-// pullRequestLookupConclusive accepts a failure that proves no hosted pull request can
-// exist (no supported remote, no forge provider); timeouts and forge errors stay unknown.
-func pullRequestLookupConclusive(err error, cause string) bool {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return false
-	}
-	switch strings.TrimSpace(cause) {
-	case endedEarlyLookupUnsupportedRemote, endedEarlyLookupProviderDisabled:
-		return true
-	default:
-		return false
-	}
 }
 
 // EndedEarlyAttention reports whether a needs-attention badge is the early-stop case:
