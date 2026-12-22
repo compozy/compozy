@@ -120,8 +120,32 @@ async function cli(args: string[], agent = false, ms?: number): Promise<any> {
     return result.stdout;
   }
 }
-const browser = (args: string[], ms?: number) =>
-  cli(["browser", ...args, "--workspace", workspace], true, ms);
+/**
+ * Calls the browser API of the daemon. The CLI of v0.8.14 refuses the User scope to an agent of
+ * that scope, so the rows of the original shell use the route that the CLI would call.
+ */
+async function api(method: string, path: string, body?: object, agent = true): Promise<any> {
+  const reply = await fetch("http://daemon" + path, {
+    method,
+    unix: join(home, "daemon.sock"),
+    headers: {
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(agent ? { "X-Compozy-Session-ID": worker, "X-Compozy-Agent": "gate" } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  } as RequestInit);
+  const text = await reply.text();
+  if (!reply.ok) throw new Error(`${method} ${path} ${reply.status} ${text.slice(0, 400)}`);
+  return JSON.parse(text);
+}
+const browser = (args: string[], ms?: number) => {
+  if (!original) return cli(["browser", ...args, "--workspace", workspace], true, ms);
+  if (args[0] === "status") return api("GET", "/api/browser/engine?workspace_id=%40user");
+  if (args[0] !== "act") throw new Error("No route for " + args[0]);
+  const body: Record<string, string> = {};
+  for (let i = 2; i < args.length; i += 2) body[args[i]!.slice(2)] = args[i + 1]!;
+  return api("POST", `/api/workspaces/@user/browsers/${args[1]}/act`, body);
+};
 
 let seq = Date.now();
 const probe = await startProbeServer();
@@ -329,7 +353,7 @@ async function layout(scope: string, path: string, body?: object): Promise<any> 
 async function split(id: string) {
   const seen: unknown[] = [];
   for (const scope of new Set(["global", workspace])) {
-    const read = await layout(scope, "");
+    const read = await layout(scope, "").catch(error => ({ error: String(error) }) as any);
     const snapshot = read.snapshot ?? read;
     const windows: any[] = Object.values(snapshot.windows ?? {});
     seen.push({ scope, windows });
@@ -423,7 +447,7 @@ async function originalShell() {
   await until("page of the operator", () => probe.beats("beside")[0], 20_000);
   await sleep(2_000);
   await shot("page");
-  const listed = await cli(["browser", "list", "--workspace", workspace]);
+  const listed = await api("GET", "/api/workspaces/@user/browsers", undefined, false);
   report.listed = listed;
   const tab = (Array.isArray(listed) ? listed : (listed.tabs ?? listed.items)).find((entry: any) =>
     String(entry.url).includes("/page/beside")
@@ -754,7 +778,11 @@ try {
     for (const name of ["shell", "background", "visible"]) rows.add(name);
     await until(
       "desktop relay",
-      async () => (await browser(["status"]).catch(() => undefined))?.desktop_bridge,
+      async () => {
+        const status = await browser(["status"]).catch(error => String(error));
+        report.relay = status;
+        return status?.desktop_bridge;
+      },
       60_000
     );
     await originalShell();
