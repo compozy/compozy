@@ -33,6 +33,21 @@ The `hosted-mcp-split` spec owns this entry. S1 covers catalog mode for Codex an
 - **QA.** S1 updates RT-agy-acp-provider. The integrated walk includes ET-compozy-native-tool-invocation, ET-048, ET-mcp-protocol-interop,
   ET-session-mcp-control-states, RT-mcp-hot-activation-next-message, RT-copilot-acp-provider and RT-hosted-mcp-large-catalog.
 
+## Spec page of the Spec Cycle extension — 2026-12-22
+
+- **User state (SD-013, L-040).** No SQLite, configuration or layout migration. The tool writes only `_overview.html` in the spec directory.
+  Existing specs stay valid without `_overview.md`. The first render of such a spec needs an agent that writes the text.
+- **Public surfaces.** The extension adds the tool `ext__spec_cycle__render_overview` and the skill `cy-spec-page`. Existing IDs do not change.
+  HTTP, UDS, OpenAPI and the CLI do not change.
+- **Tools, hooks and config.** The tool is mutating and follows the usual approval policy. It takes `spec_dir` and optional `summary_reviewed`.
+  It adds no hook, no configuration key and no permission of the extension.
+- **Isolation.** The tool requires a workspace session. It resolves the spec directory and each source file inside the trusted workspace root.
+  It refuses an output path that is not a regular file. Authored text cannot add markup, scripts, styles or network loads to the page.
+- **Panel.** The Spec Cycle panel shares the slice parser. It now accepts dependency ranges such as `S1–S5` and a second slice table with test columns.
+- **Web, skill and docs.** The Web interface does not change. The Files app shows the page with its present HTML preview.
+  The official skill updates `tools-and-skills.md` and `loops.md`. Both site locales document the page in the spec delivery guide.
+- **QA.** New ET-spec-overview-page. ET-spec-authoring-slices-review and ET-spec-cycle-skill-bundle carry an impact note.
+
 ## Performance and resource sweep (PR #2408) — 2026-12-21
 
 The `Managed ACP adapters (#2408)` entry owns the adapter store, its tools, its routes and its setting. This entry owns the other changes.

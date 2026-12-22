@@ -92,7 +92,7 @@ func (f *locatedFinding) readDetail(line string) bool {
 		f.setLocation(value)
 	case "evidence":
 		f.value.Evidence = clip(value)
-	case "summary":
+	case summaryKey:
 		f.value.Summary = clip(value)
 	case "requirement", "ref":
 		f.value.Ref = clip(value)

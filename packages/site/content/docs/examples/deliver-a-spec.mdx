@@ -54,9 +54,11 @@ sess-3a10
 compozy session prompt sess-3a10 "Use cy-create-spec to write a spec for billing export"
 ```
 
-The skill saves the spec under `.compozy/tasks/billing-export/`, adds `_slices.md`, and offers an
-optional peer review once you approve the spec. It then asks whether to deliver now; to stay in chat,
-see [Deliver a spec from chat](#deliver-a-spec-from-chat). Steps 2 and 3 start delivery yourself.
+The skill saves the spec under `.compozy/tasks/billing-export/`, adds `_slices.md`, and writes
+`_overview.html`, one page that explains the spec. Read that page before you approve the spec. See
+[Read the spec page](#read-the-spec-page). The skill offers an optional peer review once you approve
+the spec. It then asks whether to deliver now; to stay in chat, see
+[Deliver a spec from chat](#deliver-a-spec-from-chat). Steps 2 and 3 start delivery yourself.
 
 ### Step 2: Start the conductor
 
@@ -186,6 +188,24 @@ compozy session panel read sess-9c4d ext.spec-cycle.spec-cycle --tab overview -o
 The result has the block tree and a text rendering. Use `--tab` for one tab. On the Activity tab,
 the activity log returns 60 entries by default and at most 120.
 
+## Read the spec page
+
+A spec has many long files. Before you approve it, read `_overview.html` in the spec directory.
+The page explains the problem, what changes, the rules, the decisions, what stays out and the
+delivery order, in about 2,000 words. Open it in the Files app or in a browser. It needs no network.
+
+- The agent writes `_overview.md` with the `cy-spec-page` skill, in the language of your chat.
+  The `ext__spec_cycle__render_overview` tool checks it and writes the HTML. Counts, slices, tests
+  and the list of decisions come from the spec files.
+- The spec files stay the authority. The page is only a reading aid. Each section links to the
+  spec text it explains.
+- **What to confirm** lists points that the agent wants you to check. They are the agent's
+  reading, not text of the spec.
+- The page is a static file. When a spec file changes after the page text, the next render adds an
+  amber notice with the changed files. Ask the agent to update the page and render it again.
+
+For an existing spec, ask any session: `Use cy-spec-page to make the page for .compozy/tasks/billing-export`.
+
 ## Deliver a spec from chat
 
 When you approve the spec and its `_slices.md`, and any peer review is done or declined,
@@ -227,13 +247,14 @@ gives you the session ID, and also prints the steps for `b`.
 
 ## Common problems
 
-| What you see                              | What it means                            | What to do                                                  |
-| ----------------------------------------- | ---------------------------------------- | ----------------------------------------------------------- |
-| The conductor proposes a `_slices.md`     | The spec had no slices file              | Review the proposal and accept it so dispatch can start     |
-| It reports another active owner and stops | A conductor is already running this spec | Keep that session, or stop it before starting a replacement |
-| A not found error for `spec_conductor`    | `spec-cycle` is disabled                 | Enable the extension, then start the session again          |
-| No **Spec Cycle** toggle on the conductor | The conductor did not attach the spec    | Ask it in chat to call `ext__spec_cycle__attach`            |
-| `Unavailable · Run ownership changed`     | Another conductor took over the run      | Open the session that `_run.md` names as the owner          |
+| What you see                              | What it means                            | What to do                                                     |
+| ----------------------------------------- | ---------------------------------------- | -------------------------------------------------------------- |
+| The conductor proposes a `_slices.md`     | The spec had no slices file              | Review the proposal and accept it so dispatch can start        |
+| It reports another active owner and stops | A conductor is already running this spec | Keep that session, or stop it before starting a replacement    |
+| A not found error for `spec_conductor`    | `spec-cycle` is disabled                 | Enable the extension, then start the session again             |
+| No **Spec Cycle** toggle on the conductor | The conductor did not attach the spec    | Ask it in chat to call `ext__spec_cycle__attach`               |
+| `Unavailable · Run ownership changed`     | Another conductor took over the run      | Open the session that `_run.md` names as the owner             |
+| No `_overview.html` in the spec directory | The page tool is not available           | Enable `spec-cycle`, then ask for the page with `cy-spec-page` |
 
 ## Next steps
 
