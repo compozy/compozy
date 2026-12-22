@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -408,6 +409,59 @@ func TestReadOnlyPoolLifecycle(t *testing.T) {
 		}
 		if err := pool.Close(ctx); err != nil {
 			t.Fatalf("Close(pool) error = %v", err)
+		}
+	})
+
+	t.Run("Should close the longest idle handles above the idle limit", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		now := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
+		var opened, closed []string
+		pool := NewReadOnlyPool(ReadOnlyPoolConfig{
+			MaxIdle: 2,
+			Now:     func() time.Time { return now },
+			Open: func(_ context.Context, owner store.SessionDBOwner, _ string) (store.EventReadCloser, error) {
+				opened = append(opened, owner.SessionID)
+				return &readOnlyPoolTestReader{onClose: func(context.Context) error {
+					closed = append(closed, owner.SessionID)
+					return nil
+				}}, nil
+			},
+		})
+		open := func(sessionID string) store.EventReadCloser {
+			t.Helper()
+			lease, err := pool.Open(ctx, testSessionDBOwner(sessionID), sessionID+".db")
+			if err != nil {
+				t.Fatalf("Open(%s) error = %v", sessionID, err)
+			}
+			return lease
+		}
+		release := func(lease store.EventReadCloser) {
+			t.Helper()
+			now = now.Add(time.Millisecond)
+			if err := lease.Close(ctx); err != nil {
+				t.Fatalf("Close(lease) error = %v", err)
+			}
+		}
+		leased := open("sess-leased")
+		for _, sessionID := range []string{"sess-a", "sess-b", "sess-c"} {
+			release(open(sessionID))
+		}
+		release(open("sess-a"))
+		if len(closed) != 0 || len(opened) != 4 {
+			t.Fatalf("reopened oldest handle: opened = %v, closed = %v, want reuse", opened, closed)
+		}
+		release(open("sess-d"))
+		if want := []string{"sess-b"}; !slices.Equal(closed, want) {
+			t.Fatalf("closed handles = %v, want %v", closed, want)
+		}
+		release(leased)
+		if err := pool.Close(ctx); err != nil {
+			t.Fatalf("Close(pool) error = %v", err)
+		}
+		if len(closed) != len(opened) {
+			t.Fatalf("closed handles = %v, want every opened handle %v", closed, opened)
 		}
 	})
 

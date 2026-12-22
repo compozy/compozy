@@ -141,14 +141,31 @@ func (s *Session) selectedRuntimeWithRevision() (*RuntimeSelection, int64) {
 // promptRuntimeForEventTurn attributes an event to the runtime its turn actually used.
 func (s *Session) promptRuntimeForEventTurn(turnID string) RuntimeSelection {
 	s.mu.RLock()
+	defer s.mu.RUnlock()
 	held := s.liveTurnRuntime
-	s.mu.RUnlock()
 	if held != nil && strings.TrimSpace(turnID) != "" && held.turnID == strings.TrimSpace(turnID) {
 		selection := held.selection
 		selection.ACPOptions = acp.CloneSessionConfigOptionSelections(held.selection.ACPOptions)
 		return selection
 	}
-	return s.Info().EffectiveRuntime()
+	return s.effectiveRuntimeLocked()
+}
+
+// effectiveRuntimeLocked equals Info().EffectiveRuntime() without the rest of the snapshot. It copies
+// the capabilities only for providers whose runtime comes from the session config.
+func (s *Session) effectiveRuntimeLocked() RuntimeSelection {
+	info := Info{
+		Provider: s.Provider, Model: s.Model, ReasoningEffort: s.ReasoningEffort, Speed: s.Speed,
+		ACPOptions: s.ACPOptions, runtimeStrategy: s.runtimeStrategyLocked(),
+	}
+	if info.runtimeStrategy == acp.RuntimeApplicationSessionConfig {
+		info.ACPCaps, info.ACPCapsKnown = s.capabilitiesSnapshotLocked()
+		info.SpeedResolution = s.SpeedResolution
+		if info.ACPCaps.SpeedResolution != nil {
+			info.SpeedResolution = s.speedResolutionForCapsLocked(info.ACPCaps)
+		}
+	}
+	return info.EffectiveRuntime()
 }
 
 func (s *Session) refreshLiveProcessCapsLocked(proc *AgentProcess, adoptCurrentModel bool, now time.Time) {

@@ -27,6 +27,7 @@ directories. The user home defaults to `~/.compozy` and can be changed with `COM
 | `$COMPOZY_HOME/logs/compozy.log`                                                   | Global                  | Structured daemon log file.                                                                                    |
 | `$COMPOZY_HOME/support-bundles/`                                                   | Global                  | Daemon-created support bundle archives and operation downloads.                                                |
 | `$COMPOZY_HOME/providers/<provider>/`                                              | Provider                | Isolated provider home when `home_policy` is set.                                                              |
+| `$COMPOZY_HOME/tools/acp/`                                                         | Global                  | ACP adapters that CompozyOS installs for built-in providers.                                                   |
 | `$COMPOZY_HOME/sessions/<session-id>/events.db`                                    | Session                 | Per-session event database during the live session.                                                            |
 | `$COMPOZY_HOME/sessions/<session-id>/meta.json`                                    | Session                 | Per-session metadata.                                                                                          |
 | `$COMPOZY_HOME/agents/<name>/AGENT.md`                                             | Global agent            | User-wide agent definition.                                                                                    |
@@ -71,6 +72,7 @@ matches the active profile; unmatched directories stay dormant.
 | `$COMPOZY_HOME/logs/`             | yes                    | Parent directory for daemon logs.                                             |
 | `$COMPOZY_HOME/extensions/`       | no                     | Managed installed extension root. Created when installing managed extensions. |
 | `$COMPOZY_HOME/support-bundles/`  | no                     | Created when the daemon builds or the CLI downloads a support bundle.         |
+| `$COMPOZY_HOME/tools/acp/`        | no                     | Managed ACP adapters. Created when the daemon starts.                         |
 
 `EnsureHomeLayout` creates the root, `agents`, `skills`, `loops`, `profiles`, the `default` profile
 directory, `sessions`, and `logs` directories. Individual files

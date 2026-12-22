@@ -631,6 +631,20 @@ func (r *daemonWorktreeResolverStub) List(context.Context) ([]workspacepkg.Works
 	return append([]workspacepkg.Workspace(nil), r.listed...), nil
 }
 
+type daemonWorktreeRegistrationStub struct {
+	daemonWorktreeResolverStub
+	registrationCalls int
+	registrationErr   error
+	registered        workspacepkg.Workspace
+}
+
+func (r *daemonWorktreeRegistrationStub) ResolveRegistration(
+	context.Context, string,
+) (workspacepkg.Workspace, error) {
+	r.registrationCalls++
+	return r.registered, r.registrationErr
+}
+
 // Terminal root authority belongs to the daemon's active session/worktree binding.
 func TestDaemonTerminalExecutionRoot(t *testing.T) {
 	t.Parallel()
@@ -1238,6 +1252,38 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		}
 		if registry.reads != 1 {
 			t.Fatalf("detail workspace reads after root restoration = %d, want 1", registry.reads)
+		}
+	})
+
+	// Invariant: a catalog read needs only the validated root, so it never loads config, agents, or skills.
+	t.Run("Should resolve catalog roots without loading workspace resources", func(t *testing.T) {
+		t.Parallel()
+		stub := &daemonWorktreeRegistrationStub{registered: workspacepkg.Workspace{ID: "ws", RootDir: t.TempDir()}}
+		git, err := worktree.NewRealGitRunner(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prs := worktree.NewPullRequestService(t.Context(), nil, nil, git, nil)
+		t.Cleanup(prs.Close)
+		adapter := sessionPullRequestAdapter{service: prs, resolver: daemonWorktreeWorkspaceResolver{
+			resolver: stub, homePaths: testHomePaths(t),
+		}}
+		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+		keys, defaults := adapter.CatalogRepositories(t.Context(), scope, []string{"ws"})
+		if keys["ws"] != "local:ws" || len(defaults["ws"]) == 0 {
+			t.Fatalf("keys = %v, defaults = %v, want the registered root", keys, defaults)
+		}
+		if stub.registrationCalls != 1 || stub.resolveCalls != 0 {
+			t.Fatalf("registration reads = %d, resource resolutions = %d, want 1 and 0",
+				stub.registrationCalls, stub.resolveCalls)
+		}
+		stub.registrationErr = workspacepkg.ErrWorkspaceRootMissing
+		if keys, _ = adapter.CatalogRepositories(t.Context(), scope, []string{"ws"}); len(keys) != 0 {
+			t.Fatalf("missing root keys = %v, want none", keys)
+		}
+		if stub.registrationCalls != 2 || stub.resolveCalls != 0 {
+			t.Fatalf("missing root read %d registrations and %d resources, want 2 and 0",
+				stub.registrationCalls, stub.resolveCalls)
 		}
 	})
 

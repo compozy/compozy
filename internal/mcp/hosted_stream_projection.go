@@ -94,6 +94,27 @@ func (s *HostedService) StreamProjection(
 	peer PeerInfo,
 	lastDigest string,
 ) (HostedProjectionResponse, error) {
+	response, err := s.streamAcknowledgedProjection(ctx, bindID, peer, lastDigest)
+	return hostedStreamProjectionAfter(response, lastDigest), err
+}
+
+// StreamProjectionDigest is StreamProjection for a caller that reads the snapshot separately.
+func (s *HostedService) StreamProjectionDigest(
+	ctx context.Context,
+	bindID string,
+	peer PeerInfo,
+	lastDigest string,
+) (HostedProjectionResponse, error) {
+	response, err := s.streamAcknowledgedProjection(ctx, bindID, peer, lastDigest)
+	return HostedProjectionResponse{Digest: response.Digest}, err
+}
+
+func (s *HostedService) streamAcknowledgedProjection(
+	ctx context.Context,
+	bindID string,
+	peer PeerInfo,
+	lastDigest string,
+) (HostedProjectionResponse, error) {
 	record, err := s.recordForBind(ctx, bindID, peer)
 	if err != nil {
 		return HostedProjectionResponse{}, err
@@ -109,7 +130,7 @@ func (s *HostedService) StreamProjection(
 	} else {
 		s.acknowledgeHostedBind(record)
 	}
-	return hostedStreamProjectionAfter(response, lastDigest), err
+	return response, err
 }
 
 func (s *HostedService) streamProjection(

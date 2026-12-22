@@ -46,7 +46,7 @@ func registerOperatorRoutes(api operatorRouteGroups, handlers *Handlers) {
 	registerExtensionRoutes(api.group("", remoteproto.ScopeSettings), handlers)
 	registerSettingsRoutes(api.group("", remoteproto.ScopeSettings), handlers)
 	registerVaultRoutes(api, handlers)
-	registerProviderRoutes(api.group("", remoteproto.ScopeSessions), handlers)
+	registerProviderRoutes(api, handlers)
 	registerModelCatalogRoutes(api, handlers)
 	registerProviderUsageRoutes(api.group("", remoteproto.ScopeSettings), handlers)
 	registerOpenAIModelRoutes(api.group("", remoteproto.ScopeSessions), handlers)

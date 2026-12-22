@@ -63,16 +63,34 @@ func (d *Daemon) shutdownPrelude(ctx context.Context, targets *shutdownTargets, 
 
 // shutdownSessionDependencies closes what an in-flight tool call or a stopping session still uses.
 // It runs only after every session has stopped, so those calls are not failed by the teardown itself.
-func shutdownSessionDependencies(ctx context.Context, targets *shutdownTargets, errs *[]error) {
+// The runtimes close together: a stdio MCP child that ignores its closed stdin can spend the whole
+// budget, and the terminals still need theirs to store their exits before the database closes.
+func (d *Daemon) shutdownSessionDependencies(ctx context.Context, targets *shutdownTargets, errs *[]error) {
+	var mcpErr, browserErr, terminalErr error
+	var closing sync.WaitGroup
 	if targets.stdioMCP != nil {
-		appendWrappedError(errs, "daemon: close stdio MCP sessions", targets.stdioMCP.Close(ctx))
+		closing.Go(func() {
+			d.timeConcurrentShutdownStep(ctx, "close_stdio_mcp", func() { mcpErr = targets.stdioMCP.Close(ctx) })
+		})
 	}
 	if targets.browser != nil {
-		appendWrappedError(errs, "daemon: shutdown browser runtime", targets.browser.shutdown(ctx))
+		closing.Go(func() {
+			d.timeConcurrentShutdownStep(ctx, "close_browser", func() { browserErr = targets.browser.shutdown(ctx) })
+		})
 	}
 	if targets.terminals != nil {
-		appendWrappedError(errs, "daemon: shutdown terminal runtime", targets.terminals.Shutdown(ctx))
+		closing.Go(func() {
+			d.timeConcurrentShutdownStep(
+				ctx,
+				"close_terminals",
+				func() { terminalErr = targets.terminals.Shutdown(ctx) },
+			)
+		})
 	}
+	closing.Wait()
+	appendWrappedError(errs, "daemon: close stdio MCP sessions", mcpErr)
+	appendWrappedError(errs, "daemon: shutdown browser runtime", browserErr)
+	appendWrappedError(errs, "daemon: shutdown terminal runtime", terminalErr)
 }
 
 // stopResourceWatchers stops the skills and loops watchers; both are a cancel and a short join.
@@ -108,6 +126,9 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	}
 	if targets.providerUsage != nil {
 		appendWrappedError(errs, "daemon: shutdown provider usage", targets.providerUsage.Shutdown(ctx))
+	}
+	if targets.providerAdapters != nil {
+		appendWrappedError(errs, "daemon: shutdown provider adapters", targets.providerAdapters.Shutdown(ctx))
 	}
 	if targets.modelCatalog != nil {
 		appendWrappedError(errs, "daemon: shutdown model catalog", targets.modelCatalog.Shutdown(ctx))

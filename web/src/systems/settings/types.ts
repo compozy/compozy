@@ -9,6 +9,9 @@ export type SettingsGeneralSection = OperationResponse<"getSettingsGeneral", 200
 export type SettingsProviderUsageSection = OperationResponse<"getSettingsProviderUsage", 200>;
 export type SettingsUpdateProviderUsageRequest =
   OperationRequestBody<"updateSettingsProviderUsage">;
+export type SettingsProviderAdaptersSection = OperationResponse<"getSettingsProviderAdapters", 200>;
+export type SettingsUpdateProviderAdaptersRequest =
+  OperationRequestBody<"updateSettingsProviderAdapters">;
 export type SettingsPersonaSection = OperationResponse<"getSettingsPersona", 200>;
 export type SettingsPersonaFilter = NonNullable<OperationQuery<"getSettingsPersona">>;
 export type SettingsLayeredScope = SettingsPersonaFilter["scope"];
@@ -226,6 +229,7 @@ export type SettingsMutationResult =
   | OperationResponse<"updateSettingsMarketplace", 200>
   | OperationResponse<"updateSettingsAutomation", 200>
   | OperationResponse<"updateSettingsProviderUsage", 200>
+  | OperationResponse<"updateSettingsProviderAdapters", 200>
   | OperationResponse<"updateSettingsAttention", 200>
   | OperationResponse<"updateSettingsShell", 200>
   | OperationResponse<"updateSettingsObservability", 200>
@@ -247,6 +251,7 @@ export type SettingsSectionName =
   | SettingsMarketplaceSection["section"]
   | SettingsAutomationSection["section"]
   | SettingsProviderUsageSection["section"]
+  | SettingsProviderAdaptersSection["section"]
   | SettingsAttentionSection["section"]
   | SettingsShellSection["section"]
   | SettingsObservabilitySection["section"]

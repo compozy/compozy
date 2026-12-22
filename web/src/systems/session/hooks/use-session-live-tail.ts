@@ -108,7 +108,7 @@ export function useSessionLiveTail({
 
   const transport = useSelector(
     store,
-    snapshot => transportSnapshot(snapshot.context),
+    snapshot => transportSnapshot(snapshot.context, canOpenStream),
     shallowEqual
   );
   const streamLive = transport.phase === "live" && !transport.catchingUp;
@@ -152,21 +152,31 @@ export function useSessionLiveTail({
   };
 }
 
-function transportSnapshot(context: {
-  catchingUp: boolean;
-  degradedAt: number | null;
-  failure: SessionTransportSnapshot["failure"];
-  historyReset: SessionTransportSnapshot["historyReset"];
-  lastLiveAt: number | null;
-  reconnectAttempt: number;
-  transportPhase: SessionTransportSnapshot["phase"];
-}): SessionTransportSnapshot {
+/**
+ * A live stream keeps one snapshot from frame to frame: its frames move only the store's
+ * `lastLiveAt`, which no surface reads until the stream stops being live. A drop, a stop or a
+ * paused window publishes the exact instant of the last frame.
+ */
+function transportSnapshot(
+  context: {
+    catchingUp: boolean;
+    degradedAt: number | null;
+    failure: SessionTransportSnapshot["failure"];
+    historyReset: SessionTransportSnapshot["historyReset"];
+    lastLiveAt: number | null;
+    liveEdgeAt: number | null;
+    reconnectAttempt: number;
+    transportPhase: SessionTransportSnapshot["phase"];
+  },
+  streamEnabled: boolean
+): SessionTransportSnapshot {
+  const live = streamEnabled && context.transportPhase === "live";
   return {
     catchingUp: context.catchingUp,
     degradedAt: context.degradedAt,
     failure: context.failure,
     historyReset: context.historyReset,
-    lastLiveAt: context.lastLiveAt,
+    lastLiveAt: live ? (context.liveEdgeAt ?? context.lastLiveAt) : context.lastLiveAt,
     phase: context.transportPhase,
     reconnectAttempt: context.reconnectAttempt,
   };

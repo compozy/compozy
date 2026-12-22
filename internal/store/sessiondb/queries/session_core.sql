@@ -57,9 +57,11 @@ SELECT CAST(COALESCE(MAX(sequence), 0) AS INTEGER) FROM events
 WHERE archived = 0 AND type <> 'session.mcp_changed';
 
 -- name: EventWindowSequences :one
+-- The type index reads one row per matching event. The timestamp index reads every row in the
+-- window to test its type, and a window usually covers the whole session.
 SELECT CAST(COALESCE(MIN(sequence), 0) AS INTEGER) AS first_sequence,
        CAST(COALESCE(MAX(sequence), 0) AS INTEGER) AS last_sequence
-FROM events INDEXED BY idx_events_timestamp
+FROM events INDEXED BY idx_events_type
 WHERE type = sqlc.arg(event_type)
   AND timestamp >= sqlc.arg(since) AND timestamp < sqlc.arg(until);
 

@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/compozy/compozy/internal/fileutil"
+	"github.com/compozy/compozy/internal/filesnap"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -21,15 +21,23 @@ type source struct{ path, scope string }
 type reader struct {
 	digestKey []byte
 	context   ReadContext
-	paths     map[string]struct{}
-	files     []string
-	failure   string
+	documents *documentCache
+	// held keeps the shared entries of this read alive, so a concurrent read of another context finds them.
+	held    []*document
+	paths   map[string]struct{}
+	files   []string
+	failure string
 }
 
 func (r *reader) load(path string) (any, bool) {
 	path = filepath.Clean(path)
 	r.paths[path] = struct{}{}
-	data, err := readRuntimeFile(path)
+	if shared, ok := r.documents.lookup(path); ok {
+		r.files = append(r.files, path)
+		r.held = append(r.held, shared)
+		return shared.value, true
+	}
+	data, info, err := readStampedRuntimeFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false
 	}
@@ -42,6 +50,7 @@ func (r *reader) load(path string) (any, bool) {
 		len(bytes.TrimSpace(data)) == 0 {
 		return object{}, true
 	}
+	stamp := filesnap.FromInfo(path, info)
 	var value any
 	if strings.HasSuffix(path, ".toml") {
 		var table object
@@ -52,6 +61,7 @@ func (r *reader) load(path string) (any, bool) {
 		err = json.Unmarshal(data, &value)
 		if err != nil { // Runtime files may be replaced while they are being read.
 			if retry, readErr := readRuntimeFile(path); readErr == nil {
+				stamp = filesnap.Uncacheable()
 				err = json.Unmarshal(stripJSONComments(retry), &value)
 			}
 		}
@@ -60,6 +70,9 @@ func (r *reader) load(path string) (any, bool) {
 		r.failure = "Couldn't read " + r.label(path) + ": invalid configuration"
 		return nil, false
 	}
+	decoded := &document{value: value}
+	r.held = append(r.held, decoded)
+	r.documents.store(path, stamp, decoded)
 	return value, true
 }
 
@@ -187,13 +200,4 @@ func sources(c ReadContext, id string) []source {
 		}
 	}
 	return list
-}
-
-func readRuntimeFile(path string) ([]byte, error) {
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return nil, err
-	}
-	data, _, err := fileutil.ReadRegularFile(resolved, maxFileBytes)
-	return data, err
 }

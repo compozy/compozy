@@ -77,6 +77,7 @@ export {
   type SessionCatalogStreamStatus,
 } from "./use-session-catalog-streams";
 export {
+  useSessionTranscriptHasMessages,
   useSessionTranscriptThreadMessages,
   useSessionTranscriptThreadState,
   useSessionTransportState,

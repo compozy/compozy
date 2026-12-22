@@ -108,7 +108,7 @@ func daemonSessionProfileResolver(
 	unavailableMessage string,
 ) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, sessionID string) (string, error) {
-		info, err := sessions.Status(ctx, sessionID)
+		info, err := storedSessionStatus(ctx, sessions, sessionID)
 		if err != nil {
 			return "", err
 		}

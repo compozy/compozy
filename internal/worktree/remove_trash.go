@@ -277,6 +277,7 @@ func (s *Service) collectTrashRoot(
 	if err := errors.Join(readErr, dir.Close()); err != nil {
 		return err
 	}
+	canonicalRoot := canonicalComparablePath(path)
 	var sweepErr error
 	for _, entry := range entries {
 		if entry.Name() == trashOwnerFile {
@@ -297,18 +298,23 @@ func (s *Service) collectTrashRoot(
 		if protected {
 			continue
 		}
-		if err := s.deleteTrashEntry(ctx, root, entry.Name(), pressured); !errors.Is(err, errTrashRegisteredCheckout) {
+		err = s.deleteTrashEntry(ctx, root, entry.Name(), filepath.Join(canonicalRoot, entry.Name()), pressured)
+		if !errors.Is(err, errTrashRegisteredCheckout) {
 			sweepErr = errors.Join(sweepErr, err)
 		}
 	}
 	return sweepErr
 }
 
-func (s *Service) deleteTrashEntry(ctx context.Context, root *os.Root, path string, pressured func() bool) error {
+// deleteTrashEntry deletes one name directly under parent. path is the canonical location of that name:
+// parent is already canonical and a directory entry is never a link, so the lineage needs no lookup.
+func (s *Service) deleteTrashEntry(
+	ctx context.Context, parent *os.Root, name, path string, pressured func() bool,
+) error {
 	if err := yieldTrash(ctx, pressured); err != nil {
 		return err
 	}
-	info, err := root.Lstat(path)
+	info, err := parent.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -316,36 +322,45 @@ func (s *Service) deleteTrashEntry(ctx context.Context, root *os.Root, path stri
 		return err
 	}
 	if info.IsDir() {
-		owned, err := s.store.PathOwnedByAnyWorkspace(ctx, canonicalComparablePath(filepath.Join(root.Name(), path)))
+		owned, err := s.store.PathOwnedByAnyWorkspace(ctx, path)
 		if err != nil {
 			return err
 		}
 		if owned {
 			return errTrashRegisteredCheckout
 		}
-		if err := s.deleteTrashDirectory(ctx, root, path, pressured); err != nil {
+		if err := s.deleteTrashDirectory(ctx, parent, name, path, pressured); err != nil {
 			return err
 		}
 	}
-	return root.Remove(path)
+	return parent.Remove(name)
 }
 
-func (s *Service) deleteTrashDirectory(ctx context.Context, root *os.Root, path string, pressured func() bool) error {
+// deleteTrashDirectory keeps one handle for the directory. Resolving each entry from the trash root
+// would open and close every ancestor for every file of a deep dependency tree.
+func (s *Service) deleteTrashDirectory(
+	ctx context.Context, parent *os.Root, name, path string, pressured func() bool,
+) (err error) {
+	directory, err := parent.OpenRoot(name)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, directory.Close()) }()
 	for {
 		// Reopen after each batch: deleting through an advancing handle can skip entries on APFS.
-		dir, err := root.Open(path)
+		listing, err := directory.Open(".")
 		if err != nil {
 			return err
 		}
-		names, readErr := dir.Readdirnames(64)
-		if err := errors.Join(dir.Close(), nonEOFError(readErr)); err != nil {
+		names, readErr := listing.Readdirnames(64)
+		if err := errors.Join(listing.Close(), nonEOFError(readErr)); err != nil {
 			return err
 		}
 		if len(names) == 0 {
 			return nil
 		}
 		for _, name := range names {
-			if err := s.deleteTrashEntry(ctx, root, filepath.Join(path, name), pressured); err != nil {
+			if err := s.deleteTrashEntry(ctx, directory, name, filepath.Join(path, name), pressured); err != nil {
 				return err
 			}
 		}

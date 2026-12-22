@@ -4,12 +4,21 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// GetToolsetParams carries the path, query, and header parameters.
+type GetToolsetParams struct {
+	ID          string  `url:"id"`
+	WorkspaceID *string `url:"workspace_id"`
+	Workspace   *string `url:"workspace"`
+	SessionID   *string `url:"session_id"`
+	AgentName   *string `url:"agent_name"`
+	Profile     *string `url:"profile"`
+}
 
 // GetToolset Inspect one named toolset expansion
 func (c *Client) GetToolset(ctx context.Context, params GetToolsetParams) (*ToolsetResponse, error) {
@@ -134,6 +143,7 @@ type GetWorkspaceParams struct {
 	ID                      string  `url:"id"`
 	RegistrationOnly        *bool   `url:"registration_only"`
 	IncludeProfileProviders *bool   `url:"include_profile_providers"`
+	IncludeSessions         *bool   `url:"include_sessions"`
 	Profile                 *string `url:"profile"`
 	AllProfiles             *bool   `url:"all_profiles"`
 }
@@ -148,6 +158,9 @@ func (c *Client) GetWorkspace(ctx context.Context, params GetWorkspaceParams) (*
 	}
 	if params.IncludeProfileProviders != nil {
 		query.Set("include_profile_providers", strconv.FormatBool(*params.IncludeProfileProviders))
+	}
+	if params.IncludeSessions != nil {
+		query.Set("include_sessions", strconv.FormatBool(*params.IncludeSessions))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -435,13 +448,3 @@ type InvokeToolParams struct {
 	ID      string  `url:"id"`
 	Profile *string `url:"profile"`
 }
-
-// InvokeToolFrame preserves each response payload; select its variant using the event name or HTTP status.
-type InvokeToolFrame struct {
-	Raw        json.RawMessage
-	StatusCode int `json:"-"`
-}
-
-var _ json.Unmarshaler = (*InvokeToolFrame)(nil)
-
-var _ json.Marshaler = InvokeToolFrame{}

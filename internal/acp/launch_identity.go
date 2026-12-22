@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/acpadapter"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/procutil"
 	authproviders "github.com/compozy/compozy/internal/providers"
@@ -144,6 +145,7 @@ func cloneLaunchSpec(spec LaunchSpec) LaunchSpec {
 	clone.Args = append([]string(nil), spec.Args...)
 	clone.AdditionalDirs = append([]string(nil), spec.AdditionalDirs...)
 	clone.Env = slices.Clone(spec.Env)
+	clone.adapter.args = slices.Clone(spec.adapter.args)
 	return clone
 }
 
@@ -180,6 +182,9 @@ func (l *localLauncher) PrepareLaunch(
 	parsed, err := compozyconfig.ParseLaunchCommand(next.Command)
 	if err != nil {
 		return next, fmt.Errorf("acp: %w", err)
+	}
+	if adapter, args, ok := acpadapter.Match(next.Command); ok {
+		next.adapter = managedAdapter{id: adapter.ID, args: args}
 	}
 	for _, assignment := range parsed.Environment {
 		key, value, _ := strings.Cut(assignment, "=")

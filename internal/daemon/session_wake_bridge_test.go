@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -645,6 +647,15 @@ func (stub *monitorTargetManagerStub) SubscribeSessionCatalogEvents(
 	return stub.events, func() {}, nil
 }
 
+type countingMCPAuthority struct{ reads atomic.Int64 }
+
+func (c *countingMCPAuthority) EffectiveMCPAuthority(
+	context.Context, string,
+) (store.SessionPermissionPolicy, error) {
+	c.reads.Add(1)
+	return store.SessionPermissionPolicy{}, nil
+}
+
 func TestMonitorSessionTargets(t *testing.T) {
 	t.Parallel()
 
@@ -789,6 +800,59 @@ func TestMonitorSessionTargets(t *testing.T) {
 		got := targets.ReadTargets(testutil.Context(t), monitorpkg.Spec{Targets: []string{"sess-a"}})
 		if got[0].State != monitorpkg.TargetStateUnknown {
 			t.Fatalf("state = %q, want unknown", got[0].State)
+		}
+	})
+
+	// Invariant: daemon decisions about a session never pay for its display-only MCP authority.
+	t.Run("Should read session state without resolving display authority", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		homePaths := testHomePaths(t)
+		now := time.Now().UTC()
+		if err := store.WriteSessionMeta(
+			store.SessionMetaFile(filepath.Join(homePaths.SessionsDir, "sess-stored")),
+			&store.SessionMeta{
+				ID: "sess-stored", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
+				AgentName: "coder", Provider: "mock", State: string(session.StateStopped),
+				RuntimeStatus:            store.SessionRuntimeUnbound,
+				EffectiveWorkspaceAccess: workspaceaccess.Unrestricted,
+				CreatedAt:                now, UpdatedAt: now,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		manager, err := session.NewManager(session.WithHomePaths(homePaths), session.WithLogger(discardLogger()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Shutdown(context.Background()); err != nil {
+				t.Errorf("shutdown manager: %v", err)
+			}
+		})
+		authority := &countingMCPAuthority{}
+		manager.SetMCPAuthorityResolver(authority)
+
+		targets := monitorSessionTargets{sessions: func() any { return manager }}
+		got := targets.ReadTargets(ctx, monitorpkg.Spec{
+			WorkspaceID: "ws-1", ProfileID: store.DefaultProfileID, Targets: []string{"sess-stored"},
+		})
+		if len(got) != 1 || got[0].State != monitorpkg.TargetStateStopped {
+			t.Fatalf("targets = %+v, want one stopped target", got)
+		}
+		profileID, err := daemonSessionProfileResolver(manager, "unavailable")(ctx, "sess-stored")
+		if err != nil || profileID != store.DefaultProfileID {
+			t.Fatalf("profile = %q, %v; want %q", profileID, err, store.DefaultProfileID)
+		}
+		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: manager}}
+		if err := native.requireWorkspaceLayoutAuthority(
+			ctx, "compozy__workspace_move", toolspkg.Scope{SessionID: "sess-stored"},
+		); err != nil {
+			t.Fatalf("layout authority error = %v, want the stored unrestricted access", err)
+		}
+		if reads := authority.reads.Load(); reads != 0 {
+			t.Fatalf("display authority reads = %d, want 0", reads)
 		}
 	})
 

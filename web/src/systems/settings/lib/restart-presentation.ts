@@ -1,8 +1,7 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
-import type { DaemonStatusPayload } from "@/systems/status";
 
-import type { SettingsRestartStatusName } from "../types";
+import type { SettingsRestartStatusName, SettingsUpdateStatus } from "../types";
 import { isFailedRestart, isSuccessfulRestart, isTerminalRestartStatus } from "./restart-status";
 
 export interface SettingsRestartViewState {
@@ -20,7 +19,7 @@ export interface SettingsRestartViewState {
   dismiss: () => void;
 }
 
-export type RuntimeRestartNoticeContext = NonNullable<DaemonStatusPayload["runtime_restart"]> & {
+export type RuntimeRestartNoticeContext = NonNullable<SettingsUpdateStatus["runtime_restart"]> & {
   runningVersion?: string;
 };
 

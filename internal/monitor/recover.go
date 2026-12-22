@@ -23,6 +23,13 @@ func (e *OwnerIneligibleError) Error() string {
 // recoveredMinTerminalWait keeps a re-armed terminal wait from starting already expired.
 const recoveredMinTerminalWait = time.Second
 
+// OwnerScheduler is an optional Owners extension that knows which owners can resume at the same time.
+// ScheduleOwners calls resume exactly once for each session, also after ctx ends, and returns when
+// every call has returned. Without it, recovery resumes one owner after another.
+type OwnerScheduler interface {
+	ScheduleOwners(ctx context.Context, sessionIDs []string, resume func(context.Context, string))
+}
+
 // Recover restores durable monitors after a daemon restart. It never reruns a
 // command: a timer resumes on its original deadline, a monitor that had already
 // fired is re-delivered under its stable message id, and a terminal that no
@@ -39,7 +46,6 @@ func (s *Service) Recover(ctx context.Context) error {
 	}
 	touched := make(map[string]struct{})
 	restored := make(map[string]struct{})
-	verdicts := make(map[string]error)
 	var occupying []*entry
 	for _, record := range records {
 		item, cursorErr := s.entryFromRecord(record)
@@ -62,11 +68,7 @@ func (s *Service) Recover(ctx context.Context) error {
 	// Every record is registered before the first owner check, so an owner stopped at any point of the
 	// recovery cancels all of its monitors through the normal stop path instead of racing the pass.
 	retryCtxs := s.registerRecovering(occupying)
-	for _, item := range occupying {
-		if retryCtx, ok := retryCtxs[item]; ok {
-			s.recoverOne(ctx, retryCtx, item, verdicts)
-		}
-	}
+	s.recoverOwners(ctx, occupying, retryCtxs)
 	s.capRestoredHistory(restored)
 	s.pruneStore()
 	for sessionID := range touched {
@@ -128,6 +130,36 @@ func (s *Service) bucketLocked(sessionID string) map[string]*entry {
 		s.sessions[sessionID] = bucket
 	}
 	return bucket
+}
+
+// recoverOwners checks each owner once per binding. One owner's monitors stay in order, while
+// different owners can resume together, because each resume can start a provider process.
+func (s *Service) recoverOwners(ctx context.Context, items []*entry, retryCtxs map[*entry]context.Context) {
+	owned := make(map[string][]*entry)
+	var sessionIDs []string
+	for _, item := range items {
+		if _, ok := retryCtxs[item]; !ok {
+			continue
+		}
+		sessionID := item.state.SessionID
+		if len(owned[sessionID]) == 0 {
+			sessionIDs = append(sessionIDs, sessionID)
+		}
+		owned[sessionID] = append(owned[sessionID], item)
+	}
+	recoverOwner := func(ctx context.Context, sessionID string) {
+		verdicts := make(map[string]error)
+		for _, item := range owned[sessionID] {
+			s.recoverOne(ctx, retryCtxs[item], item, verdicts)
+		}
+	}
+	if scheduler, ok := s.owners.(OwnerScheduler); ok && len(sessionIDs) > 1 {
+		scheduler.ScheduleOwners(ctx, sessionIDs, recoverOwner)
+		return
+	}
+	for _, sessionID := range sessionIDs {
+		recoverOwner(ctx, sessionID)
+	}
 }
 
 func (s *Service) recoverOne(

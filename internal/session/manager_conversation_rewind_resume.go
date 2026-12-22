@@ -237,6 +237,12 @@ func (m *Manager) pendingRewind(
 	return readPendingRewind(ctx, r)
 }
 
+// HasPendingRewind reports whether a stored session holds a rewind that waits for recovery.
+func (m *Manager) HasPendingRewind(ctx context.Context, id string) (bool, error) {
+	_, found, err := m.pendingRewind(ctx, id)
+	return found, err
+}
+
 func readPendingRewind(ctx context.Context, r EventReadCloser) (store.ConversationRewindResult, bool, error) {
 	reader, ok := r.(store.CheckpointReader)
 	if !ok {

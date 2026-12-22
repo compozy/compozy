@@ -42,6 +42,7 @@ import { ProcessesLeftRunningHost, SessionParentPickerHost } from "@/systems/ses
 
 import {
   DesktopAboutDialogHost,
+  DesktopAgentCreateHost,
   DesktopCommandPaletteHost,
   DesktopShortcutsDialogHost,
   DesktopWorkspacesOverviewHost,
@@ -52,7 +53,7 @@ import { OsWallpaper } from "./os-wallpaper";
 import { TerminalCloseDialog } from "./terminal-close-dialog";
 import { LiveOsDeskLayer } from "./os-desk-layer";
 import { OsTabBar } from "./os-tab-bar";
-import { AgentCreateHostProvider, AgentCreateScreen } from "@/systems/agent";
+import { AgentCreateHostProvider } from "@/systems/agent";
 import { useOnboardingStatus } from "@/systems/onboarding";
 import {
   ProfileLifecycleHost,
@@ -464,7 +465,7 @@ function DesktopShellScopedBody({
       <FocusedWindowScope>
         <DesktopWorktreeDialogs model={model} worktreeDialogs={worktreeDialogs} />
       </FocusedWindowScope>
-      <AgentCreateScreen
+      <DesktopAgentCreateHost
         instanceCapacity={model.agentCreate.instanceCapacity}
         draft={model.agentCreate.draft}
         duplicateSourceName={model.agentCreate.duplicateSourceName}

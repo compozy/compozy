@@ -124,6 +124,36 @@ func TestSettingsRuntimeInstalledExtensionsPalette(t *testing.T) {
 	})
 }
 
+// Invariant: the general section reports the daemon status count without hydrating the session catalog.
+func TestSettingsRuntimeGeneralStatus(t *testing.T) {
+	t.Parallel()
+	listErr := errors.New("full catalog read")
+	manager := &settingsStatusSummaryStub{fakeSessionManager: &fakeSessionManager{listAllErr: listErr}, total: 7}
+	surface := &settingsRuntimeSurface{sessions: manager, observer: &fakeObserver{}}
+	status, err := surface.GeneralRuntimeStatus(t.Context())
+	if err != nil || status.TotalSessions != 7 {
+		t.Fatalf("GeneralRuntimeStatus() = %+v, %v; want 7 sessions from the status summary", status, err)
+	}
+	manager.err = errors.New("summary failed")
+	if _, err := surface.GeneralRuntimeStatus(t.Context()); !errors.Is(err, manager.err) {
+		t.Fatalf("GeneralRuntimeStatus() error = %v, want wrapped %v", err, manager.err)
+	}
+	surface.sessions = manager.fakeSessionManager
+	if _, err := surface.GeneralRuntimeStatus(t.Context()); !errors.Is(err, listErr) {
+		t.Fatalf("GeneralRuntimeStatus() fallback error = %v, want wrapped %v", err, listErr)
+	}
+}
+
+type settingsStatusSummaryStub struct {
+	*fakeSessionManager
+	total int
+	err   error
+}
+
+func (s *settingsStatusSummaryStub) StatusSummary(context.Context) (store.SessionStatusSummary, error) {
+	return store.SessionStatusSummary{Total: s.total}, s.err
+}
+
 type settingsExtensionListStub struct {
 	items []contract.ExtensionPayload
 	err   error
