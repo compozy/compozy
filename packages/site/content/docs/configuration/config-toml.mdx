@@ -2228,9 +2228,9 @@ CompozyOS installs and updates the ACP adapter of some built-in providers. See
 A workspace `config.toml` that sets it fails to load with `provider_adapters settings are global-only`.
 A change applies live.
 
-| Field         | Type    | Default | Validation        | Description                                                                                               |
-| ------------- | ------- | ------- | ----------------- | --------------------------------------------------------------------------------------------------------- |
-| `auto_update` | boolean | `true`  | `true` or `false` | Installs eligible adapter releases in the background. `false` still checks and reports available updates. |
+| Field         | Type    | Default | Validation        | Description                                                                                                                                                                                                                                             |
+| ------------- | ------- | ------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto_update` | boolean | `true`  | `true` or `false` | Installs eligible adapter releases in the background. `false` stops updates and the first background install. The daemon still checks, reports available updates, and repairs an installed version. The first session start still installs the adapter. |
 
 ```bash
 compozy config set provider_adapters.auto_update false

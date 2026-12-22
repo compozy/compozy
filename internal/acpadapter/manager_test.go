@@ -352,6 +352,56 @@ func TestAcquire(t *testing.T) {
 		}
 	})
 
+	t.Run("Should leave the first install to a session start when updates are off", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, t.TempDir(), &fakeNPM{})
+		f.wanted = func() string { return testAdapter }
+		f.SetAutoUpdate(false)
+		<-f.wake
+		f.check()
+		if got := f.installs(t); got != 0 {
+			t.Fatalf("background installs = %d, want 0", got)
+		}
+		f.start(t, f.baseline)
+		if got := f.installs(t); got != 1 {
+			t.Fatalf("installs after a session start = %d, want 1", got)
+		}
+	})
+
+	t.Run("Should do the first install in the background after updates change to on", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, t.TempDir(), &fakeNPM{})
+		f.wanted = func() string { return testAdapter }
+		f.SetAutoUpdate(false)
+		<-f.wake
+		f.SetAutoUpdate(true)
+		select {
+		case <-f.wake:
+		default:
+			t.Fatal("the changed setting did not wake the background pass")
+		}
+		f.maintain(f.unit)
+		if got := f.installs(t); got != 1 {
+			t.Fatalf("background installs = %d, want 1", got)
+		}
+	})
+
+	t.Run("Should repair the active version in the background when updates are off", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, t.TempDir(), &fakeNPM{})
+		f.start(t, f.baseline)
+		f.publish(testNext, 48*time.Hour)
+		f.check()
+		f.SetAutoUpdate(false)
+		f.publish(testLatest, 48*time.Hour)
+		if err := os.Remove(filepath.Join(f.unit.versionDir(testNext), receiptFile)); err != nil {
+			t.Fatal(err)
+		}
+		f.start(t, f.baseline)
+		f.check()
+		f.start(t, testNext)
+	})
+
 	t.Run("Should reject a package without its entry point", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, t.TempDir(), &fakeNPM{omitEntry: true})
@@ -666,6 +716,25 @@ func TestUpdates(t *testing.T) {
 		}
 		f.breakVersion(testNext, false)
 		f.update(t)
+		f.start(t, testNext)
+	})
+
+	t.Run("Should activate a release after the host failed more handshakes than the limit", func(t *testing.T) {
+		t.Parallel()
+		f := installed(t, &fakeNPM{})
+		f.breakVersion(testNext, true)
+		f.breakVersion(f.baseline, true)
+		f.publish(testNext, 48*time.Hour)
+		for range maxAttempts + 1 {
+			f.check()
+			f.start(t, f.baseline)
+		}
+		if state := f.status(t).State; state != StateFailed {
+			t.Fatalf("State = %q, want %q", state, StateFailed)
+		}
+		f.breakVersion(testNext, false)
+		f.breakVersion(f.baseline, false)
+		f.check()
 		f.start(t, testNext)
 	})
 

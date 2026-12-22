@@ -6,7 +6,7 @@ const ProviderAdaptersConfigKey = "provider_adapters"
 // ProviderAdaptersConfig controls the ACP adapters that CompozyOS installs for built-in providers.
 type ProviderAdaptersConfig struct {
 	// AutoUpdate installs eligible adapter releases in the background. When it is off,
-	// CompozyOS still reports an available release.
+	// CompozyOS still reports an available release and repairs an installed version.
 	AutoUpdate bool `toml:"auto_update"`
 }
 

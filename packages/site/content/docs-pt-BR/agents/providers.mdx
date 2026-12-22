@@ -548,7 +548,7 @@ compozy provider adapter update claude
 compozy provider adapter rollback claude
 ```
 
-`update` retorna enquanto a instalação ocorre. Use `status` para consultar o resultado. Depois de `rollback`, as atualizações automáticas esperam uma versão mais nova ou o seu próximo `update`. Configurações → Provedores oferece as mesmas ações e a opção de atualizar os adaptadores automaticamente. A seção [`[provider_adapters]`](/docs/configuration/config-toml#provideradapters) controla a mesma opção.
+`update` retorna enquanto a instalação ocorre. Use `status` para consultar o resultado. Depois de `rollback`, as atualizações automáticas esperam uma versão mais nova ou o seu próximo `update`. Configurações → Provedores oferece as mesmas ações e a opção de atualizar os adaptadores automaticamente. Com a opção desligada, o daemon não atualiza nem faz a primeira instalação em segundo plano. A primeira sessão ainda instala o adaptador ao iniciar, e o daemon ainda repara uma versão instalada. A seção [`[provider_adapters]`](/docs/configuration/config-toml#provideradapters) controla a mesma opção.
 
 Agentes usam `compozy__provider_adapter_status` para consultar o estado. Eles usam `compozy__provider_adapter_manage` com a ação `check`, `update` ou `rollback`.
 
