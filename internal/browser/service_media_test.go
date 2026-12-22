@@ -126,9 +126,13 @@ func TestBrowserMediaEvents(t *testing.T) {
 			Type     string
 			Features []string
 		}
-		if len(initial) != 1 || json.Unmarshal(initial[0].Data, &control) != nil || control.Type != opControl ||
-			!slices.Contains(control.Features, eventContextMenu) || !slices.Contains(control.Features, eventKeyReport) {
-			t.Fatal("The stream did not advertise page menus and shortcut reports.")
+		if len(initial) != 1 || json.Unmarshal(initial[0].Data, &control) != nil || control.Type != opControl {
+			t.Fatal("The stream did not send its initial control event.")
+		}
+		for _, feature := range []string{eventContextMenu, eventKeyReport, "resize_keys"} {
+			if !slices.Contains(control.Features, feature) {
+				t.Fatalf("The control event did not include %q.", feature)
+			}
 		}
 		otherWindow := wire.NewFrameWindow(nil)
 		other := &Viewer{mode: AttachOperate, actor: s.viewer.actor, hub: s.tab.hub, window: otherWindow}

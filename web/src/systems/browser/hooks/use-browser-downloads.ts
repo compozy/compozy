@@ -56,11 +56,11 @@ export function useBrowserDownloads(scope: BrowserScope, tab: BrowserTab, blocke
   useEffect(() => () => operation.current?.abort(), [id, blocked]);
   const own = supported ? rows.filter(row => row.status) : rows;
   const waiting = supported
-    ? (list.data?.downloads ?? [])
-        .flatMap(({ download_id: file, filename: name, size }): BrowserDownloadRow[] =>
+    ? // The daemon sends the newest file first, as the store of this client does.
+      (list.data?.downloads ?? []).flatMap(
+        ({ download_id: file, filename: name, size }): BrowserDownloadRow[] =>
           own.some(row => row.id === file) ? [] : [{ id: file, name, size }]
-        )
-        .reverse()
+      )
     : noRows;
   const refresh = () =>
     void client.invalidateQueries({ queryKey: browserKeys.downloads(scope, id) });

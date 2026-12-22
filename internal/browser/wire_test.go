@@ -41,6 +41,28 @@ func (w *heldReleaseWindow) Control(data []byte) error {
 	return w.FrameWindow.Control(data)
 }
 
+func requireStreamDriving(t *testing.T, s *Stream, state ControlState, want bool) {
+	t.Helper()
+	messages, err := s.window.Flush(time.Now())
+	requireOK(t, err)
+	for _, msg := range messages {
+		var event struct {
+			Type string
+			ControlState
+			Driving *bool
+		}
+		requireOK(t, json.Unmarshal(msg.Data, &event))
+		if event.Type != opControl {
+			continue
+		}
+		if event.ControlState != state || event.Driving == nil || *event.Driving != want {
+			t.Fatalf("The %s viewer received %s, want %+v with driving=%t.", s.viewer.mode, msg.Data, state, want)
+		}
+		return
+	}
+	t.Fatalf("The %s viewer received no control event for epoch %d.", s.viewer.mode, state.Epoch)
+}
+
 func TestStreamHub(t *testing.T) {
 	t.Parallel()
 	actor := Actor{Kind: ActorHuman, ID: "a", ProfileID: "p", WorkspaceID: "ws"}
@@ -105,6 +127,41 @@ func TestStreamHub(t *testing.T) {
 		requireOK(t, err)
 		requireOK(t, next.Close(t.Context()))
 	})
+	t.Run("Should report the first press and release to each stream of the same operator", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		tab, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		attach := func(mode string) *Stream {
+			t.Helper()
+			ticket, err := m.MintAttachTicket(ctx, op, AttachBinding{op.ProfileID, op.WorkspaceID, tab.TabID, mode})
+			requireOK(t, err)
+			s, err := m.Attach(ctx, op, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+			requireOK(t, err)
+			return s
+		}
+		driver, reader := attach(AttachOperate), attach(AttachRead)
+		requireStreamDriving(t, driver, tab.Control, false)
+		requireStreamDriving(t, reader, tab.Control, false)
+
+		press := []byte(`{"type":"mouse","action":"mousePressed","button":"left","buttons":1}`)
+		requireOK(t, driver.Handle(ctx, press))
+		claimed := driver.tab.control.Observe()
+		if claimed.Owner != op.OwnerKey() || claimed.Epoch != tab.Control.Epoch+1 {
+			t.Fatalf("The first press did not claim the free page: %+v", claimed)
+		}
+		requireStreamDriving(t, driver, claimed, true)
+		requireStreamDriving(t, reader, claimed, false)
+		requireCode(t, reader.Handle(ctx, press), ErrorCodePermissionDenied)
+
+		requireOK(t, driver.Handle(ctx, []byte(`{"type":"release_control"}`)))
+		released := ControlState{Owner: Unclaimed, Epoch: claimed.Epoch + 1}
+		requireStreamDriving(t, driver, released, false)
+		requireStreamDriving(t, reader, released, false)
+		requireOK(t, reader.Close(ctx))
+		requireOK(t, driver.Close(ctx))
+	})
 	t.Run("Should move an operate viewer only on request and preserve control and Fill", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -136,10 +193,12 @@ func TestStreamHub(t *testing.T) {
 		requireCode(t, err, ErrorCodePermissionDenied)
 		reader, err := attach(mint(`{"mode":"read"}`))
 		requireOK(t, err)
+		requireStreamDriving(t, reader, control, false)
 		token := mint(`{"mode":"operate","takeover":true}`)
 		requireOK(t, first.Handle(ctx, []byte(`{"type":"ack"}`)))
 		next, err := attach(token)
 		requireOK(t, err)
+		requireStreamDriving(t, next, control, true)
 		select {
 		case <-first.Replaced():
 		default:
@@ -677,6 +736,39 @@ func TestStreamInput(t *testing.T) {
 			t.Fatal("Expected one answer to close the current challenge.")
 		}
 	})
+	t.Run("Should keep keys and text in order across a resize only for the same document", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := &servicePage{}
+		s := testInputStream(t, AttachOperate, page)
+		control := s.tab.control
+		defer control.Close()
+		requireOK(t, control.Take(ctx, s.viewer.actor))
+		control.Refs().Invalidate()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":800,"height":600}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":640,"height":480}`)))
+		page.resetMethods()
+
+		key := []byte(`{"type":"key","action":"keyDown","key":"a","revision":1,"generation":1}`)
+		text := []byte(`{"type":"text","text":"boxes","revision":1,"generation":1}`)
+		requireOK(t, s.Handle(ctx, key))
+		requireOK(t, s.Handle(ctx, text))
+		for _, input := range []string{
+			`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":1,"generation":1}`,
+			`{"type":"mouse","action":"mouseMoved","revision":1,"generation":1}`,
+			`{"type":"wheel","deltaY":10,"revision":1,"generation":1}`,
+			`{"type":"select_menu","index":0,"revision":1,"generation":1}`,
+			`{"type":"key","action":"keyDown","key":"a","revision":3,"generation":1}`,
+		} {
+			requireCode(t, s.Handle(ctx, []byte(input)), ErrorCodePermissionDenied)
+		}
+		control.Refs().Invalidate()
+		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, text), ErrorCodePermissionDenied)
+		if got := page.recordedMethods(); !slices.Equal(got, []string{cdpDispatchKeyEvent, cdpInsertText}) {
+			t.Fatalf("Unexpected input across a resize and a document change: %v", got)
+		}
+	})
 	t.Run("Should release held input across a resize without reclaiming control", func(t *testing.T) {
 		t.Parallel()
 		var actions []string
@@ -718,6 +810,9 @@ func TestStreamInput(t *testing.T) {
 		}
 		requireOK(t, control.Take(ctx, agent))
 		requireCode(t, s.Handle(ctx, release), ErrorCodePermissionDenied)
+		key := []byte(`{"type":"key","action":"keyDown","key":"a","revision":1}`)
+		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
+		requireCode(t, s.Handle(ctx, []byte(`{"type":"text","text":"a","revision":1}`)), ErrorCodePermissionDenied)
 		requireOK(t, control.Release(ctx, agent))
 		want := []string{cdpMousePressed, cdpRawKeyDown, cdpMouseReleased, cdpKeyUp}
 		if !slices.Equal(actions, want) {

@@ -24,7 +24,8 @@ Integrated Browser · US-006, US-017, US-018, US-025 · E2E-012, E2E-013
 2. Have two subagents open three pages. Verify that the button shows 3 in one second, with no window change.
 3. Verify that the button names the agents that browse. Stop them and verify that the mark goes away.
 4. Play sound on a page that is not on screen. Verify the sound mark. Show that page and verify that the mark goes away.
-5. Stop the daemon. Verify that the button shows a dash and not an old number. Start it and verify the correct number.
+5. Stop the daemon. Verify that a dash replaces the old number on the button within 45 seconds.
+   Start the daemon. Verify the correct number after the client reconnects.
 6. Connect to a Remote Computer that runs the previous release. Verify that the button works and shows no number.
 
 **Browser steps**
