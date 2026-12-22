@@ -1,6 +1,6 @@
 ---
 title: Added a one-page overview to every new spec
-type: feat
+type: feature
 ---
 
 A spec from the bundled Spec Cycle extension has many long files. A new spec now also gets

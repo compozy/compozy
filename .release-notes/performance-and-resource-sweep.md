@@ -1,6 +1,6 @@
 ---
 title: Less repeated work in the daemon, the web app and commands
-type: perf
+type: highlight
 ---
 
 This release removes repeated work from many paths of CompozyOS. The times below are CI medians of
