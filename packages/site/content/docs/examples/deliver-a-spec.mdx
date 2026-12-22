@@ -247,13 +247,13 @@ gives you the session ID, and also prints the steps for `b`.
 
 ## Common problems
 
-| What you see                              | What it means                            | What to do                                                  |
-| ----------------------------------------- | ---------------------------------------- | ----------------------------------------------------------- |
-| The conductor proposes a `_slices.md`     | The spec had no slices file              | Review the proposal and accept it so dispatch can start     |
-| It reports another active owner and stops | A conductor is already running this spec | Keep that session, or stop it before starting a replacement |
-| A not found error for `spec_conductor`    | `spec-cycle` is disabled                 | Enable the extension, then start the session again          |
-| No **Spec Cycle** toggle on the conductor | The conductor did not attach the spec    | Ask it in chat to call `ext__spec_cycle__attach`            |
-| `Unavailable · Run ownership changed`     | Another conductor took over the run      | Open the session that `_run.md` names as the owner          |
+| What you see                              | What it means                            | What to do                                                     |
+| ----------------------------------------- | ---------------------------------------- | -------------------------------------------------------------- |
+| The conductor proposes a `_slices.md`     | The spec had no slices file              | Review the proposal and accept it so dispatch can start        |
+| It reports another active owner and stops | A conductor is already running this spec | Keep that session, or stop it before starting a replacement    |
+| A not found error for `spec_conductor`    | `spec-cycle` is disabled                 | Enable the extension, then start the session again             |
+| No **Spec Cycle** toggle on the conductor | The conductor did not attach the spec    | Ask it in chat to call `ext__spec_cycle__attach`               |
+| `Unavailable · Run ownership changed`     | Another conductor took over the run      | Open the session that `_run.md` names as the owner             |
 | No `_overview.html` in the spec directory | The page tool is not available           | Enable `spec-cycle`, then ask for the page with `cy-spec-page` |
 
 ## Next steps
