@@ -100,11 +100,22 @@ test("BR-browser-wake-on-error · an idle pin and an operator close", async ({
       await expect(browser).toHaveCount(0);
       const receipt = await appPage.context().newPage();
       try {
+        await receipt.goto(runtime.url(`${root}/browsers`));
         await walk.observe(
           "3",
           "The unattended tab with a monitor stays awake when its newer peer sleeps.",
           receipt,
           async () => {
+            const unattendedSince = Date.now();
+            await expect
+              .poll(async () => {
+                expect((await readTabs()).find(t => t.tab_id === id)).toMatchObject({
+                  state: "ready",
+                  monitor_pinned: true,
+                });
+                return Date.now() - unattendedSince;
+              })
+              .toBeGreaterThanOrEqual(10_000);
             await expect
               .poll(async () => (await readTabs()).find(t => t.tab_id === other)?.state)
               .toBe("dormant");

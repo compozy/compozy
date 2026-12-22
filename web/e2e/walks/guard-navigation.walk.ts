@@ -92,6 +92,14 @@ test("BR-browser-guard-navigation · 50 · a persistent tab sleeps without a clo
 
       // Listing is passive. A read of one tab would wake it.
       await walk.observe("50c", "One sleeping tab retains the original ID.", appPage, async () => {
+        const hiddenSince = Date.now();
+        await expect
+          .poll(async () => {
+            expect(await read()).toHaveLength(1);
+            return Date.now() - hiddenSince;
+          })
+          .toBeGreaterThanOrEqual(idleSeconds * 1000);
+        // The first sweep after the idle threshold puts the page to sleep.
         await expect
           .poll(read)
           .toEqual([expect.objectContaining({ tab_id: id, state: "dormant" })]);
