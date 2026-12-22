@@ -102,6 +102,7 @@ type CatalogEvent struct {
 	DeletedSession           *Info
 	InstanceID               string
 	NameChanged              bool
+	ActivityOnly             bool
 	ExecutionLocationChanged bool
 	Sequence                 int64
 	Name                     CatalogEventName
@@ -282,7 +283,9 @@ func (m *Manager) publishSessionCatalogWakeForEvent(session *Session, event acp.
 	if session == nil || !catalogWakeEventType(event.Type) {
 		return
 	}
-	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.Info()))
+	change := sessionCatalogEventFromInfo(CatalogEventUpserted, session.Info())
+	change.ActivityOnly = event.Type != acp.EventTypeDone && event.Type != acp.EventTypeError
+	m.publishSessionCatalogEvent(change)
 }
 
 // PublishHistoryCleanupChanged wakes every catalog subscriber of one profile
@@ -306,7 +309,9 @@ func (m *Manager) PublishSessionCatalogChanged(ctx context.Context, sessionID st
 	if err != nil || info == nil {
 		return
 	}
-	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, info))
+	change := sessionCatalogEventFromInfo(CatalogEventUpserted, info)
+	change.ActivityOnly = true
+	m.publishSessionCatalogEvent(change)
 }
 
 func sessionCatalogEventFromInfo(kind CatalogEventKind, info *Info) CatalogEvent {

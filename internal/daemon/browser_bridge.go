@@ -6,11 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,7 +18,6 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
-	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -33,6 +30,7 @@ type browserRuntime struct {
 	*browser.Manager
 	settings        browserSettings
 	changes         browserSessionChanges
+	db              *workspacedb.Pool
 	cancel          context.CancelFunc
 	stopped         chan struct{}
 	sessionRecovery atomic.Pointer[session.CheckpointResumeFilter]
@@ -48,7 +46,7 @@ func (s *bootState) browserService() core.BrowserService {
 func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCleanup, db *workspacedb.Pool) error {
 	cfg := s.cfg.Browser
 	// Keep the service registered while disabled so a live enable can admit tabs.
-	b := &browserRuntime{stopped: make(chan struct{})}
+	b := &browserRuntime{db: db, stopped: make(chan struct{})}
 	b.changes.wake = make(chan struct{}, 1)
 	installer := headless.NewInstaller("", "")
 	b.settings.download = installer
@@ -93,17 +91,22 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	mgr := browser.NewService(&options)
 	worker, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	b.Manager, b.cancel = mgr, cancel
+	b.changes.fence = mgr.FenceSessionOpens
 	s.browser = b
 	cleanup.add(b.shutdown)
 	go func() {
 		defer close(b.stopped)
 		ticker := time.NewTicker(b.settings.sweepInterval())
 		defer ticker.Stop()
+		var drain <-chan time.Time
 		for {
 			select {
 			case <-worker.Done():
 				return
 			case <-b.changes.wake:
+				drain = time.After(100 * time.Millisecond)
+			case <-drain:
+				drain = nil
 				if err := b.changes.drain(worker, mgr); err != nil && worker.Err() == nil {
 					s.logger.WarnContext(worker, "Cannot update browser sessions", "error", err)
 				}
@@ -167,97 +170,6 @@ func browserWindowWorkspace(
 		return ""
 	}
 	return windowmanager.WorkspaceID(ws)
-}
-
-func collectBrowserWindows(snap windowmanager.Snapshot, desktop windowmanager.WorkspaceID, ids map[string]bool) {
-	for _, w := range snap.Windows {
-		if w.App != windowmanager.BrowserAppID || browserWindowWorkspace(snap.WorkspaceID, w.Route) != desktop {
-			continue
-		}
-		if id, ok := strings.CutPrefix(w.Route.Pathname, "/browser/"); ok && strings.HasPrefix(id, "brw_") {
-			ids[id] = true
-		}
-	}
-}
-
-// Reconcile only existing stores after profile recovery. Keep daemon startup independent of Chromium.
-func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
-	if s.browser == nil {
-		return
-	}
-	if source, ok := s.sessions.(interface {
-		AddSessionCatalogObserver(func(session.CatalogEvent))
-	}); ok {
-		source.AddSessionCatalogObserver(s.browser.changes.observe)
-	}
-	if s.profiles == nil || s.windowManagers == nil {
-		return
-	}
-	profiles, err := s.profiles.ListIdentities(ctx)
-	if err != nil {
-		s.logger.WarnContext(ctx, "Cannot list browser profiles", "error", err)
-		return
-	}
-	workspaces, err := s.workspaceResolver.List(ctx)
-	if err != nil {
-		s.logger.WarnContext(ctx, "Cannot list browser workspaces", "error", err)
-		return
-	}
-	ids := []string{workspaceaccess.UserSelector}
-	for _, ws := range workspaces {
-		ids = append(ids, ws.ID)
-	}
-	for _, p := range profiles {
-		global := sync.OnceValues(func() (windowmanager.Snapshot, error) {
-			wm, err := s.windowManagers.For(p.ID)
-			if err != nil {
-				return windowmanager.Snapshot{}, err
-			}
-			return wm.Snapshot(ctx, windowmanager.GlobalDesktopWorkspaceID)
-		})
-		for _, ws := range ids {
-			if ctx.Err() != nil {
-				return
-			}
-			key := browser.WorkspaceStorageID(p.ID, ws)
-			desktop := windowmanager.WorkspaceID(ws)
-			if ws == workspaceaccess.UserSelector {
-				desktop = windowmanager.UserDesktopWorkspaceID
-			}
-			if _, err := os.Stat(
-				filepath.Join(d.homePaths.HomeDir, "workspaces", key, store.GlobalDatabaseName),
-			); errors.Is(
-				err,
-				os.ErrNotExist,
-			) {
-				continue
-			}
-			a := browser.Actor{
-				Kind: browser.ActorSystem, ID: browserSystemActorID,
-				WorkspaceID: ws, ProfileID: p.ID,
-			}
-			err := s.browser.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
-				wm, err := s.windowManagers.For(p.ID)
-				if err != nil {
-					return nil, err
-				}
-				snap, err := wm.Snapshot(ctx, desktop)
-				if err != nil {
-					return nil, err
-				}
-				windows := map[string]bool{}
-				collectBrowserWindows(snap, desktop, windows)
-				all, err := global()
-				if err == nil {
-					collectBrowserWindows(all, desktop, windows)
-				}
-				return windows, err
-			}, s.browserLoopRunLive(ctx, p.ID, ws))
-			if err != nil {
-				s.logger.WarnContext(ctx, "Cannot reconcile browser tabs", "workspace_id", ws, "error", err)
-			}
-		}
-	}
 }
 
 func (s *bootState) authorizeBrowserProfile(ctx context.Context, a browser.Actor) error {

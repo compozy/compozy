@@ -70,7 +70,11 @@ func (d browserSessionDirectory) fact(ctx context.Context, info *session.Info) (
 	return fact, nil
 }
 
-func (d browserSessionDirectory) Home(ctx context.Context, scope browser.SessionScope, id string) (browser.SessionFact, error) {
+func (d browserSessionDirectory) Home(
+	ctx context.Context,
+	scope browser.SessionScope,
+	id string,
+) (browser.SessionFact, error) {
 	seen := make(map[string]bool)
 	var home *session.Info
 	for id != "" {
@@ -92,15 +96,19 @@ func (d browserSessionDirectory) Home(ctx context.Context, scope browser.Session
 		id = store.HierarchyParentSessionID(info.Lineage)
 	}
 	if home == nil {
-		return browser.SessionFact{}, errors.New("browser: session outside the requested scope")
+		return browser.SessionFact{}, nil
 	}
 	return d.fact(ctx, home)
 }
 
-func (d browserSessionDirectory) Describe(ctx context.Context, scope browser.SessionScope, ids []string) (map[string]browser.SessionFact, error) {
+func (d browserSessionDirectory) Describe(
+	ctx context.Context,
+	scope browser.SessionScope,
+	ids []string,
+) (map[string]browser.SessionFact, error) {
 	out := make(map[string]browser.SessionFact, len(ids))
 	for _, id := range ids {
-		if id == "" || out[id].ID != "" {
+		if _, known := out[id]; id == "" || known {
 			continue
 		}
 		info, err := d.read(ctx, id)
@@ -111,6 +119,7 @@ func (d browserSessionDirectory) Describe(ctx context.Context, scope browser.Ses
 			return nil, err
 		}
 		if browserSessionScope(info.ProfileID, info.WorkspaceID) != scope {
+			out[id] = browser.SessionFact{}
 			continue
 		}
 		fact, err := d.fact(ctx, info)
@@ -122,15 +131,11 @@ func (d browserSessionDirectory) Describe(ctx context.Context, scope browser.Ses
 	return out, nil
 }
 
-type browserSessionKey struct {
-	scope browser.SessionScope
-	id    string
-}
-
 // Session mutations publish while holding lineage locks. The Browser worker reads after publication.
 type browserSessionChanges struct {
 	mu      sync.Mutex
-	pending map[browserSessionKey]struct{}
+	pending map[browser.SessionScope]string
+	fence   func(browser.SessionScope)
 	wake    chan struct{}
 }
 
@@ -138,12 +143,19 @@ func (q *browserSessionChanges) enqueue(scope browser.SessionScope, id string) {
 	if id == "" || scope.ProfileID == "" || q.wake == nil {
 		return
 	}
-	q.mu.Lock()
-	if q.pending == nil {
-		q.pending = make(map[browserSessionKey]struct{})
+	if q.fence != nil {
+		q.fence(scope)
 	}
-	q.pending[browserSessionKey{scope, id}] = struct{}{}
+	q.mu.Lock()
+	first := q.pending == nil
+	if first {
+		q.pending = make(map[browser.SessionScope]string)
+	}
+	q.pending[scope] = id
 	q.mu.Unlock()
+	if !first {
+		return
+	}
 	select {
 	case q.wake <- struct{}{}:
 	default:
@@ -151,6 +163,10 @@ func (q *browserSessionChanges) enqueue(scope browser.SessionScope, id string) {
 }
 
 func (q *browserSessionChanges) observe(event session.CatalogEvent) {
+	if event.Kind != session.CatalogEventDeleted &&
+		(event.Kind != session.CatalogEventUpserted || event.ActivityOnly || event.NameChanged || event.ExecutionLocationChanged) {
+		return
+	}
 	q.enqueue(browserSessionScope(event.ProfileID, event.WorkspaceID), cmp.Or(event.SideSessionID, event.SessionID))
 }
 
@@ -160,12 +176,12 @@ func (q *browserSessionChanges) drain(ctx context.Context, manager browser.Sessi
 	q.pending = nil
 	q.mu.Unlock()
 	var result error
-	for key := range batch {
+	for scope, id := range batch {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(result, err)
 		}
-		if err := manager.SessionChanged(ctx, key.scope, key.id); err != nil {
-			result = errors.Join(result, fmt.Errorf("browser: reconcile session %q: %w", key.id, err))
+		if err := manager.SessionChanged(ctx, scope, id); err != nil {
+			result = errors.Join(result, fmt.Errorf("browser: reconcile session %q: %w", id, err))
 		}
 	}
 	return result
