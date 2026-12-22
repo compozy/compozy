@@ -249,3 +249,30 @@ func TestKnownIcon(t *testing.T) {
 		}
 	})
 }
+
+func TestRenderDelivery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should group slices by wave and keep the plan order inside a wave", func(t *testing.T) {
+		t.Parallel()
+		page := samplePage("en")
+		page.Facts.Slices = []overview.Slice{
+			{ID: "S1", Label: "First", Wave: 2, TestsKnown: true},
+			{ID: "S2", Label: "Second", Wave: 1, TestsKnown: true},
+			{ID: "S3", Label: "Third", Wave: 2, TestsKnown: true},
+			{ID: "S4", Label: "Fourth", Wave: 1, TestsKnown: true},
+		}
+		out := render(t, page)
+		if strings.Count(out, "Wave 1") != 1 || strings.Count(out, "Wave 2") != 1 {
+			t.Fatal("each wave must have one label")
+		}
+		order := []string{"Wave 1", "Second", "Fourth", "Wave 2", "First", "Third"}
+		last := -1
+		for _, text := range order {
+			index := strings.Index(out, text)
+			if index <= last {
+				t.Fatalf("%q is out of order", text)
+			}
+			last = index
+		}
+	})
+}
