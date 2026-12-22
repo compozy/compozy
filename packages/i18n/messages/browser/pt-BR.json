@@ -189,6 +189,7 @@
     "browser_save_artifact": "Salvar artefato",
     "browser_save_this_private_image_in_the_session": "Salvar esta imagem privada na sessão",
     "browser_screenshot": "Captura de tela",
+    "browser_add_screenshot_to_conversation": "Adicionar captura à conversa",
     "browser_screenshot_saved": "Captura de tela salva",
     "browser_search_covers_loaded_entries_clear_the_search_to": "A busca inclui os registros carregados. Limpe a busca para exportar todos os registros filtrados.",
     "browser_search_loaded_entries": "Buscar nos registros carregados",

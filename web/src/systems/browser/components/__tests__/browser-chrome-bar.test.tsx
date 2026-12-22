@@ -207,6 +207,21 @@ it("keeps private profile actions out of the menu while preserving narrow toolba
   expect(more).toHaveBeenCalledExactlyOnceWith("device");
 });
 
+it("adds a screenshot to the conversation while an agent has control, and only with a composer", async () => {
+  const user = userEvent.setup();
+  const add = vi.fn();
+  const { rerender } = render(<BrowserChromeBar {...windowChrome} locked onAddScreenshot={add} />);
+  await user.click(screen.getByRole("button", { name: "More" }));
+  const names = (await screen.findAllByRole("menuitem")).map(item => item.textContent);
+  expect(names.indexOf("Add screenshot to conversation")).toBe(names.indexOf("Screenshot") + 1);
+  await user.click(screen.getByRole("menuitem", { name: "Add screenshot to conversation" }));
+  expect(add).toHaveBeenCalledOnce();
+  rerender(<BrowserChromeBar {...windowChrome} />);
+  await user.click(screen.getByRole("button", { name: "More" }));
+  await screen.findByRole("menuitem", { name: "Screenshot" });
+  expect(screen.queryByRole("menuitem", { name: "Add screenshot to conversation" })).toBeNull();
+});
+
 async function openMenu(content: ReactNode) {
   const { unmount } = render(
     <ContextMenu>
