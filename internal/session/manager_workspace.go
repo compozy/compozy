@@ -163,6 +163,69 @@ func (m *Manager) resolveResumeWorkspace(
 	return resolveStoredSessionWorkspace(ctx, meta, resolver, m.profileNames)
 }
 
+// currentConfigResolver resolves identity and current configuration without discovering skills.
+type currentConfigResolver interface {
+	ResolveCurrentAgentConfig(ctx context.Context, ref, profileName string) (workspacepkg.ResolvedAgentConfig, error)
+}
+
+// resolveStoredSessionConfig is resolveResumeWorkspace for callers that read only identity and configuration.
+func (m *Manager) resolveStoredSessionConfig(
+	ctx context.Context,
+	meta *store.SessionMeta,
+) (workspacepkg.ResolvedAgentConfig, error) {
+	workspaceID := strings.TrimSpace(meta.WorkspaceID)
+	resolver, ok := m.workspace.(currentConfigResolver)
+	if !ok || workspaceID == "" || workspacepkg.ParseRef(workspaceID).Kind == workspacepkg.RefUser {
+		// User scope takes its root directory from the full resolution.
+		resolved, err := m.resolveResumeWorkspace(ctx, meta)
+		if err != nil {
+			return workspacepkg.ResolvedAgentConfig{}, err
+		}
+		return workspacepkg.ResolvedAgentConfig{
+			Workspace: resolved.Workspace, WorkspaceID: resolved.WorkspaceID,
+			ProfileID: resolved.ProfileID, ProfileName: resolved.ProfileName,
+			Config: resolved.Config, Agents: resolved.Agents,
+		}, nil
+	}
+	if err := ValidateSessionResumable(Type(meta.SessionType)); err != nil {
+		return workspacepkg.ResolvedAgentConfig{}, err
+	}
+	resolved, err := resolveConfigForProfile(ctx, resolver, m.profileNames, workspaceID, meta.ProfileID)
+	if err != nil {
+		return workspacepkg.ResolvedAgentConfig{}, fmt.Errorf(
+			"session: resolve workspace %q for session %q: %w",
+			workspaceID,
+			meta.ID,
+			err,
+		)
+	}
+	return resolved, nil
+}
+
+func resolveConfigForProfile(
+	ctx context.Context,
+	resolver currentConfigResolver,
+	profileNames ProfileNameResolver,
+	workspaceID string,
+	profileID string,
+) (workspacepkg.ResolvedAgentConfig, error) {
+	profileName := sessionDefaultProfileName
+	if profileID = strings.TrimSpace(profileID); profileID != "" && profileID != store.DefaultProfileID {
+		var err error
+		if profileName, err = resolveProfileName(ctx, profileNames, profileID); err != nil {
+			return workspacepkg.ResolvedAgentConfig{}, err
+		}
+	}
+	resolved, err := resolver.ResolveCurrentAgentConfig(ctx, workspaceID, profileName)
+	if err != nil {
+		return workspacepkg.ResolvedAgentConfig{}, err
+	}
+	if resolved.ArchivedAt != nil {
+		return workspacepkg.ResolvedAgentConfig{}, store.ErrWorkspaceArchived
+	}
+	return resolved, nil
+}
+
 func resolveWorkspaceForProfile(
 	ctx context.Context,
 	resolver workspacepkg.RuntimeResolver,

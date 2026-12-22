@@ -135,7 +135,7 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
   expect(sendCommand.mock.calls).toEqual([
     ["Page.enable", {}],
     ["Page.getFrameTree"],
-    ["Network.enable", {}],
+    ["Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 }],
     ["Runtime.enable", {}],
     ["Runtime.addBinding", binding],
     [method, script],

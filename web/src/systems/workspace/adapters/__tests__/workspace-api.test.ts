@@ -58,14 +58,14 @@ describe("fetchWorkspaces", () => {
 });
 
 describe("fetchWorkspace", () => {
-  it("loads the resolved workspace detail payload", async () => {
+  it("loads the resolved workspace detail payload without its sessions", async () => {
     mockJsonResponse(mockWorkspaceDetail);
 
     const result = await fetchWorkspace("ws_alpha");
 
     expect(result).toEqual(mockWorkspaceDetail);
     await expectFetchRequest({
-      path: "/api/workspaces/ws_alpha",
+      path: "/api/workspaces/ws_alpha?include_sessions=false",
     });
   });
 
@@ -76,7 +76,7 @@ describe("fetchWorkspace", () => {
     await fetchWorkspace("ws_alpha", controller.signal);
 
     await expectFetchRequest({
-      path: "/api/workspaces/ws_alpha",
+      path: "/api/workspaces/ws_alpha?include_sessions=false",
       signal: controller.signal,
     });
   });

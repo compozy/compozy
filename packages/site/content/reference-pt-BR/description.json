@@ -983,6 +983,7 @@
     "Removal held by a desktop layout that could not be read; retry finishes it": "A remoção aguarda a leitura de um layout do desktop. Tente novamente para concluí-la",
     "Return the workspace registration without related collections": "Retornar o registro do workspace sem as coleções relacionadas",
     "Include providers resolved for the selected profile": "Incluir providers identificados para o perfil selecionado",
+    "Include the workspace sessions. The default is true.": "Incluir as sessões do workspace. O padrão é true.",
     "Workspace or requested profile not found": "Workspace ou perfil solicitado não encontrado",
     "Invalid workspace update": "Atualização de workspace inválida",
     "Workspace name or id": "Nome ou ID do workspace",

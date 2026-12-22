@@ -2,6 +2,7 @@ package sessiondb
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -208,4 +210,66 @@ func BenchmarkRuntimeHistoryPage(b *testing.B) {
 			}
 		})
 	}
+}
+
+// Usage summaries locate the finished turns of a window in each session, and each reader open
+// checks the compacted entries. Both must stay cheap when the session holds large events.
+func BenchmarkRuntimeSessionScans(b *testing.B) {
+	const events, eventsPerTurn = 2048, 64
+	ctx := b.Context()
+	db := openBenchmarkSessionDB(b, "sess-session-scans")
+	// A chunk of the maximum size does not coalesce, so each event keeps its own sequence.
+	text := strings.Repeat("x", sessionEventCoalesceMaxTextBytes)
+	from := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	batch := make([]store.SessionEvent, events)
+	for i := range batch {
+		event := acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, TurnID: fmt.Sprintf("turn-%03d", i/eventsPerTurn),
+			Text: text, Timestamp: from.Add(time.Duration(i) * time.Second),
+		}
+		switch {
+		case i == events-1:
+			event.Type, event.Text = "session.compaction_fired", ""
+			event.Raw = json.RawMessage(`{"from_sequence":1,"to_sequence":1024}`)
+		case i%eventsPerTurn == eventsPerTurn-1:
+			event.Type, event.Text = acp.EventTypeDone, ""
+		}
+		content, err := transcript.MarshalAgentEvent(event)
+		if err != nil {
+			b.Fatal(err)
+		}
+		batch[i] = store.SessionEvent{
+			TurnID: event.TurnID, Type: event.Type, AgentName: "coder", Content: content, Timestamp: event.Timestamp,
+		}
+	}
+	if _, err := db.RecordPersistedBatch(ctx, batch); err != nil {
+		b.Fatal(err)
+	}
+	reader, err := OpenSessionDBReadOnly(ctx, testSessionDBOwner("sess-session-scans"), db.Path())
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := reader.Close(context.WithoutCancel(ctx)); err != nil {
+			b.Error(err)
+		}
+	})
+	b.Run("UsageWindow", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			first, last, err := reader.EventWindowSequences(ctx, acp.EventTypeDone, from, from.Add(time.Hour))
+			if err != nil || first != eventsPerTurn || last != events-eventsPerTurn {
+				b.Fatalf("window = %d..%d, error = %v", first, last, err)
+			}
+		}
+	})
+	b.Run("CompactionCheck", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			keys, err := sqlcgen.New(reader.db).ListMissingUnarchivedCompactionEntries(ctx)
+			if err != nil || len(keys) != 0 {
+				b.Fatalf("missing entries = %v, error = %v", keys, err)
+			}
+		}
+	})
 }

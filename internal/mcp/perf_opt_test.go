@@ -1,12 +1,15 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"testing"
 	"time"
+	"weak"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/redact"
@@ -347,31 +350,46 @@ func BenchmarkHostedProjectionFleetWithExtension(b *testing.B) {
 	})
 }
 
-type hostedExtensionProvider struct {
-	descriptors  []tools.Descriptor
-	availability map[tools.ToolID]tools.Availability
-}
-
-func (hostedExtensionProvider) ID() tools.SourceRef {
-	return tools.SourceRef{Kind: tools.SourceExtension, Owner: "extensions"}
-}
-
-func (hostedExtensionProvider) ProjectionScope(scope tools.Scope) tools.Scope {
-	return tools.Scope{ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID}
-}
-
-func (p hostedExtensionProvider) List(context.Context, tools.Scope) ([]tools.Descriptor, error) {
-	return p.descriptors, nil
-}
-
-func (hostedExtensionProvider) Resolve(
-	context.Context, tools.Scope, tools.ToolID,
-) (tools.Handle, bool, error) {
-	return nil, false, nil
-}
-
-func (p hostedExtensionProvider) ProjectionAvailability(
-	context.Context, tools.Scope, []tools.ToolID,
-) map[tools.ToolID]tools.Availability {
-	return p.availability
+// Invariant: sessions share the JSON of one immutable snapshot, and never the JSON of a different snapshot.
+// Owner: hosted projection snapshots; canonical suite: hosted projection sharing.
+func TestEncodeSnapshotSharesOnlyIdenticalSnapshots(t *testing.T) {
+	t.Parallel()
+	service := new(HostedService)
+	encode := func(response HostedProjectionResponse) []byte {
+		t.Helper()
+		body, err := service.EncodeSnapshot(response)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := json.Marshal(response)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(body, want) {
+			t.Fatalf("snapshot JSON = %s, want %s", body, want)
+		}
+		return body
+	}
+	snapshot := func(views ...tools.ToolView) HostedProjectionResponse {
+		return new(hostedProjectionDigestMemo).snapshot(views)
+	}
+	full := snapshot(hostedToolView("compozy__alpha"), hostedToolView("compozy__beta"))
+	// Hold the weak entry as a concurrent reader does, so a collection cannot end the sharing here.
+	held := service.snapshotEncodings.entry(hostedSnapshotKey{
+		first: weak.Make(&full.Tools[0]), count: len(full.Tools), digest: full.Digest,
+	})
+	first := encode(full)
+	if second := encode(full); &second[0] != &first[0] {
+		t.Fatal("an identical snapshot was encoded again")
+	}
+	narrow := encode(snapshot(hostedToolView("compozy__alpha")))
+	prefix := full
+	prefix.Tools = full.Tools[:1]
+	for name, body := range map[string][]byte{"separate": narrow, "prefix": encode(prefix)} {
+		if bytes.Contains(body, []byte("compozy__beta")) {
+			t.Fatalf("%s snapshot exposed a tool that it does not contain", name)
+		}
+	}
+	encode(HostedProjectionResponse{Digest: full.Digest})
+	runtime.KeepAlive(held)
 }

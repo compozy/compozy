@@ -44,7 +44,7 @@ func SessionFailurePayloadFromStore(failure *store.SessionFailure) *contract.Ses
 // SessionEventPayloadFromEvent converts a session event into the shared payload.
 func SessionEventPayloadFromEvent(event store.SessionEvent, info *session.Info) contract.SessionEventPayload {
 	ref := workref.NewPath(sessionWorkspaceFromInfo(info))
-	origin, syntheticKind := sessionEventInputMetadata(event.Content)
+	metadata := decodeSessionEventMetadata(event)
 	payload := contract.SessionEventPayload{
 		ID:               event.ID,
 		SessionID:        event.SessionID,
@@ -56,14 +56,17 @@ func SessionEventPayloadFromEvent(event store.SessionEvent, info *session.Info) 
 		WorkspacePath:    ref.WorkspacePath,
 		EventCorrelation: sessionEventCorrelation(event),
 		Content:          PayloadJSON(transcript.DisplayEventContent(event)),
-		Goal:             sessionEventGoalPromptMeta(event.Content),
-		Origin:           origin,
-		SyntheticKind:    syntheticKind,
-		ProviderError:    sessionEventProviderError(event),
+		Goal:             metadata.goal,
+		Origin:           metadata.origin,
+		SyntheticKind:    metadata.syntheticKind,
+		ProviderError:    metadata.providerError,
 		Timestamp:        event.Timestamp,
 	}
 	if info != nil && info.Lineage != nil {
-		lineage := store.NormalizeSessionLineage(event.SessionID, info.Lineage)
+		// The page reads only the family identity, so skip the clone of the permission policy.
+		identity := *info.Lineage
+		identity.PermissionPolicy = store.SessionPermissionPolicy{}
+		lineage := store.NormalizeSessionLineage(event.SessionID, &identity)
 		payload.ParentSessionID = lineage.ParentSessionID
 		payload.RootSessionID = lineage.RootSessionID
 		payload.SpawnDepth = lineage.SpawnDepth
@@ -259,15 +262,28 @@ func parseSessionEventCorrelationTimestamp(value string) (*time.Time, error) {
 	return &normalized, nil
 }
 
-func sessionEventProviderError(event store.SessionEvent) *acp.ProviderErrorDiagnostic {
-	if event.Type != acp.EventTypeError {
-		return nil
-	}
+type sessionEventMetadata struct {
+	origin        *contract.PromptOriginMeta
+	goal          *contract.GoalPromptMeta
+	providerError *acp.ProviderErrorDiagnostic
+	syntheticKind string
+}
+
+// decodeSessionEventMetadata reads every envelope-derived field from one decode of the content.
+func decodeSessionEventMetadata(event store.SessionEvent) sessionEventMetadata {
 	decoded, err := transcript.UnmarshalAgentEvent(event.Content)
 	if err != nil {
-		return nil
+		return sessionEventMetadata{}
 	}
-	return decoded.ProviderError
+	metadata := sessionEventMetadata{
+		origin:        promptOriginPayload(decoded.PromptOrigin()),
+		goal:          goalPromptMetaPayload(decoded.GoalPromptMeta()),
+		syntheticKind: decoded.Synthetic.InputKind(),
+	}
+	if event.Type == acp.EventTypeError {
+		metadata.providerError = decoded.ProviderError
+	}
+	return metadata
 }
 
 type displayTranscriptReader interface {
@@ -335,9 +351,10 @@ func EnrichDisplayEventPage(
 		if result == nil {
 			result = slices.Clone(events)
 		}
+		display := transcript.NewDisplayToolEvent(event)
 		var parts []transcript.UIMessagePart
 		if reader != nil && !event.Archived && event.Sequence > 0 && ctx.Err() == nil {
-			callID := transcript.ToolCallID(event)
+			callID := display.ToolCallID()
 			for idx := range cached {
 				if part, ok := cached[idx].lookup(event, callID); ok {
 					parts = []transcript.UIMessagePart{part}
@@ -360,7 +377,7 @@ func EnrichDisplayEventPage(
 				}
 			}
 		}
-		result[i].Content = transcript.DisplayToolContent(event, parts)
+		result[i].Content = display.Content(parts)
 	}
 	if result == nil {
 		return events

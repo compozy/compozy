@@ -53,7 +53,7 @@ func (s *Service) attribute(
 	terminals []Terminal,
 	full bool,
 ) (*attributionScan, map[int]Terminal, error) {
-	scan := newAttributionScan(snap, owners)
+	scan := newAttributionScan(snap, owners, len(s.observations))
 	if err := scan.retain(ctx, s.source, s.observations); err != nil {
 		return nil, nil, err
 	}
@@ -67,13 +67,13 @@ func (s *Service) attribute(
 	return scan, groups, nil
 }
 
-func newAttributionScan(snap procutil.ProcessSnapshot, owners []Owner) *attributionScan {
+func newAttributionScan(snap procutil.ProcessSnapshot, owners []Owner, retained int) *attributionScan {
 	selfPID := os.Getpid()
 	scan := &attributionScan{
 		selfPID: selfPID,
 		byPID:   make(map[int]procutil.ScannedProcess, len(snap.Processes)), leaders: make(map[int]Owner),
 		protectedGroups: make(map[int]bool), known: make(map[string]Owner, len(owners)),
-		next: make(map[Identity]Observation), groups: make(map[int]Observation),
+		next: make(map[Identity]Observation, retained), groups: make(map[int]Observation),
 	}
 	for _, p := range snap.Processes {
 		if !p.Zombie {

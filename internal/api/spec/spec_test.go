@@ -552,6 +552,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				workspace := operationFor(t, doc, "/api/workspaces/{id}", http.MethodGet)
 				assertParameter(t, workspace, "registration_only", openapi3.ParameterInQuery, false)
 				assertParameter(t, workspace, "include_profile_providers", openapi3.ParameterInQuery, false)
+				assertParameter(t, workspace, "include_sessions", openapi3.ParameterInQuery, false)
 				missing := jsonResponseSchema(t, workspace, http.StatusNotFound)
 				if len(missing.OneOf) != 2 {
 					t.Fatalf("workspace 404 variants = %d, want workspace and profile errors", len(missing.OneOf))
@@ -3698,6 +3699,7 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 	workspace["parameters"] = append(workspace["parameters"].([]any),
 		parameter("registration_only", "boolean"),
 		parameter("include_profile_providers", "boolean"),
+		parameter("include_sessions", "boolean"),
 		parameter("profile", "string"), parameter("all_profiles", "boolean"))
 	workspace404 := workspace["responses"].(map[string]any)["404"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
 	profile404 := paths["/api/profiles/{name}"].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["404"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
@@ -4173,22 +4175,26 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	}
 }
 
-// Daemon status and update apply expose optional restart fields while a replacement is pending.
+// Daemon status, update status, and update apply expose optional restart fields while a replacement is pending.
 func addRuntimeRestartSchemas(baseline map[string]any) {
 	paths := baseline["paths"].(map[string]any)
 	status := paths["/api/status"].(map[string]any)["get"].(map[string]any)
+	update := paths["/api/settings/update"].(map[string]any)["get"].(map[string]any)
 	apply := paths["/api/settings/update/apply"].(map[string]any)["post"].(map[string]any)
 	for _, key := range []string{"responses", "200", "content", "application/json", "schema", "properties"} {
 		status = status[key].(map[string]any)
+		update = update[key].(map[string]any)
 		apply = apply[key].(map[string]any)
 	}
 	daemon := status["daemon"].(map[string]any)["properties"].(map[string]any)
-	daemon["runtime_restart"] = map[string]any{
-		"type": "object", "nullable": true, "required": []any{"replacement_available"},
-		"properties": map[string]any{
-			"installed_version":     map[string]any{"type": "string"},
-			"replacement_available": map[string]any{"type": "boolean"},
-		},
+	for _, properties := range []map[string]any{daemon, update} {
+		properties["runtime_restart"] = map[string]any{
+			"type": "object", "nullable": true, "required": []any{"replacement_available"},
+			"properties": map[string]any{
+				"installed_version":     map[string]any{"type": "string"},
+				"replacement_available": map[string]any{"type": "boolean"},
+			},
+		}
 	}
 	apply["restart_operation_id"] = map[string]any{"type": "string"}
 }
