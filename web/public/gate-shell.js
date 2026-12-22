@@ -119,6 +119,12 @@
         focusedAddress: !!input && document.activeElement === input,
       };
     },
+    find: ({ text }) => ({
+      found: [...document.querySelectorAll("input,textarea,[contenteditable=true],p,span,div")]
+        .filter(node => (node.value ?? node.textContent ?? "").includes(text))
+        .slice(-2)
+        .map(name),
+    }),
     blur: () => {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       return state();

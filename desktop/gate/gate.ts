@@ -305,12 +305,36 @@ async function typed(length: number, interval = 0.03) {
   };
 }
 
+/** Reads or changes the window layout of All projects. */
+async function layout(path: string, body?: object): Promise<any> {
+  const reply = await fetch("http://daemon/api/workspaces/global/window-manager" + path, {
+    unix: join(home, "daemon.sock"),
+    ...(body
+      ? {
+          method: "POST",
+          body: JSON.stringify(body),
+          headers: { "Content-Type": "application/json" },
+        }
+      : {}),
+  } as RequestInit);
+  const text = await reply.text();
+  if (!reply.ok) throw new Error(`layout${path} ${reply.status} ${text.slice(0, 400)}`);
+  return JSON.parse(text);
+}
+
 /** One agent click, type and fill, with the effect on the page and on the shell. */
 async function deliver(name: string, id: string, before: () => Promise<unknown>) {
   await before();
   await shell("reset");
   const start = await shell("collect");
   const page = probe.latest(name)!;
+  const others = () =>
+    tabs
+      .filter(tab => tab.name !== name)
+      .map(tab => ({ name: tab.name, beat: probe.latest(tab.name) }))
+      .map(tab => `${tab.name}:${tab.beat?.clicks}/${tab.beat?.enters}/${tab.beat?.value.length}`)
+      .join(" ");
+  const othersBefore = others();
   const word = "agent" + (Date.now() % 1e5);
   const results: string[] = [];
   for (const args of [
@@ -327,6 +351,7 @@ async function deliver(name: string, id: string, before: () => Promise<unknown>)
   await sleep(700);
   const end = await shell("collect");
   const after = probe.latest(name)!;
+  const found = await shell("find", { text: word });
   const address = end.browserShown ? await shell("address") : undefined;
   return {
     results,
@@ -335,7 +360,9 @@ async function deliver(name: string, id: string, before: () => Promise<unknown>)
       typed: after.value.includes(word),
       enters: after.enters - page.enters,
     },
+    otherPagesChanged: othersBefore === others() ? false : [othersBefore, others()],
     shell: {
+      textInDocument: found.found,
       wasInComposer: start.inComposer,
       inComposer: end.inComposer,
       active: end.active,
@@ -645,7 +672,10 @@ try {
     const page = await open("beside");
     await shell("go", { path: `/browser/${page.id}?workspace=${workspace}` });
     await until("shown", async () => (await shell("state")).browserShown > 0, 8_000);
-    const windows: any[] = await cli(["window", "list", "--workspace", workspace]);
+    // The shell starts in All projects, whose layout has the id "global".
+    const read = await layout("");
+    const snapshot = read.snapshot ?? read;
+    const windows: any[] = Object.values(snapshot.windows);
     const pair = ["session", "browser"].map(name =>
       windows.findLast(
         entry =>
@@ -653,33 +683,35 @@ try {
       )
     );
     if (!pair[0] || !pair[1]) throw new Error("windows " + JSON.stringify(windows).slice(0, 700));
-    await cli([
-      "layout",
-      "arrange",
-      "--workspace",
-      workspace,
-      "--desktop",
-      pair[0].desktop_id,
-      "--window",
-      pair[0].id,
-      "--window",
-      pair[1].id,
-      "--arrangement",
-      "horizontal",
-    ]);
+    const arranged = await layout("/commands", {
+      workspace_id: "global",
+      command_id: "layout.arrange",
+      expected_revision: snapshot.revision,
+      actor: { kind: "user", id: "gate" },
+      origin: "gate",
+      payload: {
+        desktop_id: pair[0].desktop_id,
+        window_ids: [pair[0].id, pair[1].id],
+        arrangement: "horizontal",
+      },
+    });
     await sleep(1_500);
     await shell("go", { path: `/session/${operator}?workspace=${workspace}` });
     await sleep(1_500);
-    const layout = await shell("focus");
+    const start = await shell("focus");
+    if (start.browserShown === 0)
+      throw new Error(
+        "no split " + JSON.stringify({ arranged, windows: start.windows }).slice(0, 700)
+      );
     await shot("g3v-start");
     const input = await deliver("beside", page.id, () => shell("focus"));
     const first = await together("beside", page.id);
     await shot("g3v-first");
     const second = await together("beside", page.id);
     return {
-      shown: layout.browserShown,
-      windows: layout.windows,
-      inComposer: layout.inComposer,
+      shown: start.browserShown,
+      windows: start.windows,
+      inComposer: start.inComposer,
       rate: await rate("beside", 5_000),
       input,
       first,
@@ -688,6 +720,8 @@ try {
   });
 
   await row("G4", async () => {
+    await shell("go", { path: `/session/${operator}?workspace=${workspace}` });
+    await sleep(1_500);
     await shell("focus");
     await sleep(300);
     const start = Date.now();
