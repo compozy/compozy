@@ -69,7 +69,7 @@ SELECT CAST(thread.root_id AS TEXT) AS root_id,member.id,member.workspace_id,
  CAST(member.parked_at IS NOT NULL AS BOOLEAN) AS later,
  CAST(member.archived_at IS NOT NULL AS BOOLEAN) AS archived,
  CAST(COALESCE(member.spawn_role,'') = 'subagent' AS BOOLEAN) AS subagent
-FROM thread CROSS JOIN sessions member ON member.id = thread.id
+FROM thread CROSS JOIN sessions member INDEXED BY sqlite_autoindex_sessions_1 ON member.id = thread.id
 WHERE NOT EXISTS (SELECT 1 FROM json_each(thread.path) AS visited WHERE visited.value = thread.id)
 ORDER BY thread.root_id,thread.depth,member.id`
 

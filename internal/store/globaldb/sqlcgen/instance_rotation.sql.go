@@ -151,7 +151,7 @@ WITH RECURSIVE descendants(id) AS (
 )
 SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=?1
  AND s.state='active' AND trim(COALESCE(json_extract(CASE WHEN json_valid(s.activity_json) THEN s.activity_json ELSE '{}' END, '$.turn_id'), ''))='' AND s.archived_at IS NULL)
-AND NOT EXISTS(SELECT 1 FROM sessions s JOIN descendants d ON s.id=d.id WHERE s.state NOT IN ('stopped','failed','crashed'))
+AND NOT EXISTS(SELECT 1 FROM descendants d CROSS JOIN sessions s INDEXED BY sqlite_autoindex_sessions_1 ON s.id=d.id WHERE s.state NOT IN ('stopped','failed','crashed'))
 AND NOT EXISTS(SELECT 1 FROM session_subagents WHERE parent_session_id=?1
  AND origin='delegated' AND delivery NOT IN ('delivered','acknowledged','disposed'))
 AND NOT EXISTS(SELECT 1 FROM session_subagent_wakes WHERE parent_session_id=?1 AND state IN ('open','dispatched'))

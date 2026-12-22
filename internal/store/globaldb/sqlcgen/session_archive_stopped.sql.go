@@ -99,7 +99,7 @@ SELECT CAST(thread.root_id AS TEXT) AS root_id,member.id,member.workspace_id,
  CAST(member.pinned_at IS NOT NULL AS BOOLEAN) AS pinned,
  CAST(member.parked_at IS NOT NULL AS BOOLEAN) AS later,
  CAST(COALESCE(member.spawn_role,'') = 'subagent' AS BOOLEAN) AS subagent
-FROM thread CROSS JOIN sessions member ON member.id = thread.id
+FROM thread CROSS JOIN sessions member INDEXED BY sqlite_autoindex_sessions_1 ON member.id = thread.id
 WHERE member.archived_at IS NULL
 ORDER BY thread.root_id,thread.depth,member.id
 `

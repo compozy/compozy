@@ -71,14 +71,14 @@ WITH RECURSIVE family_parents(id) AS (
   FROM family_parents JOIN session_replacements AS edge ON edge.child_session_id = family_parents.id
 ), family_children(id) AS (
   SELECT child.id AS id FROM family_parents
-  CROSS JOIN sessions AS parent ON parent.id = family_parents.id
+  CROSS JOIN sessions AS parent INDEXED BY sqlite_autoindex_sessions_1 ON parent.id = family_parents.id
   CROSS JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
   WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
     AND child.lineage_kind NOT IN ('continue','fork')
   UNION
   SELECT child.id AS id
   FROM family_children
-  CROSS JOIN sessions AS parent ON parent.id = family_children.id
+  CROSS JOIN sessions AS parent INDEXED BY sqlite_autoindex_sessions_1 ON parent.id = family_children.id
   CROSS JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
   WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
     AND child.lineage_kind = 'continue'
@@ -110,7 +110,8 @@ SELECT CAST(CASE
     WHERE sender_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'replies'
   WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
     WHERE target_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'reply_owed'
-  WHEN EXISTS (SELECT 1 FROM family_children JOIN sessions AS child ON child.id = family_children.id
+  WHEN EXISTS (SELECT 1 FROM family_children
+    CROSS JOIN sessions AS child INDEXED BY sqlite_autoindex_sessions_1 ON child.id = family_children.id
     WHERE child.state IN ('starting','active','stopping')
       AND (child.lineage_kind <> 'continue' OR EXISTS (
         SELECT 1 FROM session_replacements AS edge WHERE edge.child_session_id = child.id))
