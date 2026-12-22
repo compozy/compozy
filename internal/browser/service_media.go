@@ -105,6 +105,19 @@ func (t *liveTab) broadcastMedia(msg any) {
 	}
 }
 
+func (t *liveTab) waitingForInputLocked() bool {
+	return t.info.PendingDialog != nil || len(t.info.PendingFileChoosers) != 0
+}
+
+// The catalog also serves hidden tabs. Its manager lock must follow the tab unlock.
+func (t *liveTab) unlockAndNotifyInputWait(wasWaiting bool) {
+	changed := t.waitingForInputLocked() != wasWaiting
+	t.mu.Unlock()
+	if changed {
+		t.publishActivity(true)
+	}
+}
+
 func (t *liveTab) clearChooserLocked() {
 	if c := t.media.chooser; c != nil {
 		c.files.Set(FileChooser{})
@@ -149,10 +162,11 @@ func (t *liveTab) openChooser(ctx context.Context, sid string, p pageEvent) {
 	c := &mediaChooser{info: info, node: NodeRef{CDPSessionID: sid, FrameID: p.FrameID, BackendNodeID: p.BackendNodeID}}
 	c.files.Set(info)
 	t.mu.Lock()
+	wasWaiting := t.waitingForInputLocked()
 	t.clearChooserLocked()
 	t.media.chooser = c
 	t.info.PendingFileChoosers = []FileChooser{info}
-	t.mu.Unlock()
+	t.unlockAndNotifyInputWait(wasWaiting)
 	t.broadcastMedia(struct {
 		Type string `json:"type"`
 		FileChooser
@@ -246,6 +260,7 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	}
 	t.media.answering = nil
 	resume := t.pageDialogLocked() && dialog == nil
+	wasWaiting := t.waitingForInputLocked()
 	t.info.PendingDialog = dialog
 	t.media.dialogReleases = nil
 	t.media.dialogSession = e.SessionID
@@ -259,7 +274,7 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	if resume {
 		t.scheduleDisplayReplay(false, false)
 	}
-	t.mu.Unlock()
+	t.unlockAndNotifyInputWait(wasWaiting)
 	t.broadcastMedia(map[string]any{fieldType: actionDialog, actionDialog: dialog})
 	return true, nil
 }
@@ -315,12 +330,13 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 		return err
 	}
 	t.mu.Lock()
+	wasWaiting := t.waitingForInputLocked()
 	if t.info.PendingDialog == dialog {
 		t.info.PendingDialog = nil
 		t.media.answering = nil
 		t.media.authRequest = ""
 	}
-	t.mu.Unlock()
+	t.unlockAndNotifyInputWait(wasWaiting)
 	return nil
 }
 
@@ -339,6 +355,7 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 		slog.WarnContext(ctx, "Cannot restore browser styles after navigation", fieldTabID, t.id)
 	}
 	t.mu.Lock()
+	wasWaiting := t.waitingForInputLocked()
 	if main || e.Method == cdpPageNavigatedWithinDocument && e.SessionID == "" {
 		t.media.pdf.Invalidate()
 	}
@@ -364,6 +381,6 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 	if resume {
 		t.scheduleDisplayReplay(false, false)
 	}
-	t.mu.Unlock()
+	t.unlockAndNotifyInputWait(wasWaiting)
 	return false, nil
 }

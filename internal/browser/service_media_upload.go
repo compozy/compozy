@@ -43,13 +43,7 @@ func (t *liveTab) actMedia(ctx context.Context, a Actor, epoch uint64, r ActRequ
 		return err
 	}
 	return c.files.WithFiles(ctx, id, roots, r.Paths, func(ctx context.Context, files []UploadFile) error {
-		defer func() {
-			t.mu.Lock()
-			defer t.mu.Unlock()
-			if t.media.chooser == c {
-				t.clearChooserLocked()
-			}
-		}()
+		defer t.consumeChooser(c)
 		return t.sendUpload(ctx, c, epoch, func() (UploadFile, error) {
 			if len(files) == 0 {
 				return UploadFile{}, io.EOF
@@ -59,6 +53,18 @@ func (t *liveTab) actMedia(ctx context.Context, a Actor, epoch uint64, r ActRequ
 			return f, nil
 		})
 	})
+}
+
+func (t *liveTab) consumeChooser(c *mediaChooser) bool {
+	t.mu.Lock()
+	if t.media.chooser != c {
+		t.mu.Unlock()
+		return false
+	}
+	wasWaiting := t.waitingForInputLocked()
+	t.clearChooserLocked()
+	t.unlockAndNotifyInputWait(wasWaiting)
+	return true
 }
 
 // Upload consumes one bounded multipart stream under the same control fence as act.
@@ -194,13 +200,7 @@ func (t *liveTab) sendUpload(
 	if err := streamUploadFiles(ctx, c.info.Multiple, next, invoke); err != nil {
 		return err
 	}
-	t.mu.Lock()
-	live := t.media.chooser == c
-	if live {
-		t.clearChooserLocked()
-	}
-	t.mu.Unlock()
-	if !live {
+	if !t.consumeChooser(c) {
 		return noMediaChooser()
 	}
 	return t.commitUpload(ctx, c, world.ExecutionContextID, upload)
