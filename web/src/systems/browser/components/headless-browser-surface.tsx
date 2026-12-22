@@ -7,7 +7,7 @@ import {
   type BrowserSurfaceProps as StreamSurfaceProps,
 } from "../hooks/use-headless-browser-surface";
 import { AgentBrowserCursor } from "./agent-browser-cursor";
-import { BrowserPdfDialog } from "./browser-pdf-dialog";
+import { BrowserPdfPage } from "./browser-pdf-page";
 import { BrowserPagePrompts } from "./browser-page-prompts";
 
 export interface BrowserSurfaceProps extends StreamSurfaceProps {
@@ -65,7 +65,7 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
       )}
       <StreamStatus stream={stream} redacted={redacted} />
       {pdf && !redacted && (
-        <BrowserPdfDialog
+        <BrowserPdfPage
           key={pdf.id}
           scope={scope}
           tabId={tab.tab_id}

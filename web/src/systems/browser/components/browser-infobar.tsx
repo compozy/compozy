@@ -10,14 +10,10 @@ import type { BrowserTab } from "../types";
 function streamReason(tab: BrowserTab, locale: Locale = getLocale()) {
   if (tab.runtime !== "headless") return;
   switch (tab.runtime_reason) {
-    case "profile_lease":
-      return m.browser_this_tab_shares_the_streamed_browser_with_other({}, { locale });
     case "desktop_unavailable":
       return m.browser_the_desktop_app_was_unavailable_when_this_tab({}, { locale });
     case "attach_failed":
       return m.browser_the_browser_could_not_start_on_this_computer({}, { locale });
-    case "unattended":
-      return m.browser_this_tab_opened_in_the_background_the_page({}, { locale });
     case "remote":
       return m.browser_this_page_streams_from_a_remote_computer({}, { locale });
   }
@@ -115,5 +111,64 @@ export function BrowserInfobar({
           </Tooltip>
         ))}
     </div>
+  );
+}
+
+/** The manual step when the operator's browser does not let the page copy. */
+export function BrowserClipboardNotice({
+  onCopy,
+  onDismiss,
+  pending,
+}: {
+  onCopy: () => void;
+  onDismiss: () => void;
+  pending?: boolean;
+}) {
+  const locale = useLocale();
+
+  return (
+    <BrowserInfobar
+      text={m.browser_your_browser_refused_access_to_the_clipboard({}, { locale })}
+      label={m.browser_copy({}, { locale })}
+      action={onCopy}
+      dismiss={onDismiss}
+      pending={pending}
+    />
+  );
+}
+
+/** The tabs that returned because the daemon could not close them. */
+export function BrowserCloseNotice({
+  titles,
+  onRetry,
+  onDismiss,
+  pending,
+}: {
+  titles: readonly string[];
+  onRetry: () => void;
+  onDismiss: () => void;
+  pending?: boolean;
+}) {
+  const locale = useLocale();
+
+  if (!titles.length) return null;
+  const text =
+    titles.length === 1
+      ? m.browser_title_could_not_close(
+          { title: titles[0] || m.browser_untitled_page({}, { locale }) },
+          { locale }
+        )
+      : m.browser_count_tabs_could_not_close(
+          { count: titles.length.toLocaleString(locale) },
+          { locale }
+        );
+  return (
+    <BrowserInfobar
+      text={text}
+      label={m.browser_try_again({}, { locale })}
+      action={onRetry}
+      dismiss={onDismiss}
+      pending={pending}
+    />
   );
 }

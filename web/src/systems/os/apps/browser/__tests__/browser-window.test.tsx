@@ -248,13 +248,18 @@ describe("Browser window", () => {
     expect(login).not.toHaveBeenCalled();
   });
 
-  it("names the paused driver when its scoped detail arrives after Take control", async () => {
+  it("names the waiting driver when its scoped detail arrives after Take control", async () => {
     harness.renderTab = true;
     const client = new QueryClient();
     const tabKey = browserKeys.tab(scope, page.tab_id);
     const agent = { ...page, control: { ...page.control, owner: "agent:driver" } };
     const control = { ...page.control, owner: "human:operator", epoch: 2 };
-    const human = { ...page, control, viewer: { can_drive: true, can_close: true, driving: true } };
+    const human = {
+      ...page,
+      control,
+      viewer: { can_drive: true, can_close: true, driving: true },
+      use: { waiting: [{ session_id: "driver", label: "" }] },
+    };
     client.setQueryData(tabKey, agent);
     const detail = createDeferred<SessionPayload>();
     const read = vi.spyOn(sessionOwnerApi, "fetchSessionById").mockReturnValue(detail.promise);
@@ -273,7 +278,7 @@ describe("Browser window", () => {
     );
     get.mockResolvedValue(human);
     await userEvent.click(take);
-    await screen.findByText("You are driving. Agent is paused.");
+    await screen.findByText("Agent is waiting.");
     detail.resolve({
       ...primarySessionFixture,
       id: "driver",
@@ -281,14 +286,16 @@ describe("Browser window", () => {
       profile_name: scope.profile,
       name: "Review changes",
     });
-    await screen.findByText("You are driving. Review changes is paused.");
+    await screen.findByText("Review changes is waiting.");
     expect(read).toHaveBeenCalledOnce();
     expect(harness.catalog).not.toHaveBeenCalledWith(true);
     const release = { ...page.control, epoch: 3 };
     get.mockResolvedValue({ ...page, control: release });
     change.mockResolvedValue({ tab_id: page.tab_id, control: release });
-    await userEvent.click(screen.getByRole("button", { name: "Hand back" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "Return to agent" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Return to agent" })).toBeNull()
+    );
     await waitFor(() => expect(harness.app.mock.calls.at(-1)?.[0].tabSessions).toEqual([]));
   });
 
