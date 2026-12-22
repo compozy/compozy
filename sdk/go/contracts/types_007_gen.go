@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+type CmdPaletteExecutionPolicy struct {
+	SingleFlight *bool `json:"single_flight,omitempty"`
+	RetrySafe    *bool `json:"retry_safe,omitempty"`
+}
+
 type CmdPaletteView struct {
 	ID      string                `json:"id"`
 	Title   string                `json:"title"`
@@ -243,8 +248,4 @@ type CoordinatorSpawnPatch struct {
 	AgentName  *string `json:"agent_name,omitempty"`
 	Provider   *string `json:"provider,omitempty"`
 	Model      *string `json:"model,omitempty"`
-}
-
-type CopyEffect struct {
-	Content string `json:"content"`
 }

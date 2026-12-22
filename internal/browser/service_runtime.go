@@ -23,6 +23,7 @@ type DesktopNavigationError struct {
 func (*DesktopNavigationError) Error() string { return "Chromium could not load the page." }
 
 type DesktopConnection struct {
+	Capabilities        []string
 	OperatorID          string
 	Restore             func(context.Context)
 	Policy              DesktopPolicy
@@ -35,6 +36,9 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
+	AgentOpen                             bool
+	Viewport                              Viewport
+	Activity                              func(context.Context, DesktopActivity) error
 	Incarnation                           uint64
 	Writer                                func() ActorKind
 	ViewerSize                            func(context.Context, int, int) error
@@ -144,7 +148,7 @@ func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, k
 			}
 		}
 		if !m.desktopConnected(p.ProfileID) {
-			return failure(ErrorCodeDesktopUnavailable, "Connect the desktop before you open this tab.")
+			return DesktopUnavailable("not_connected")
 		}
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
@@ -427,18 +431,6 @@ func (t *liveTab) driverStopped() bool {
 	default:
 		return false
 	}
-}
-
-func (m *Manager) prepareTabClose(ctx context.Context, t *liveTab) (func(), error) {
-	release, err := m.holdLastCheckpoint(ctx, t)
-	if err != nil {
-		return nil, err
-	}
-	if err := m.markClosed(ctx, t.owner, t.id); err != nil {
-		release()
-		return nil, err
-	}
-	return release, nil
 }
 
 // Workspace removal can retire the last driver after the workspace store has gone.

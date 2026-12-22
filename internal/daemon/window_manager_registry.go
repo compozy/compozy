@@ -38,13 +38,13 @@ type windowManagerProfileRuntime struct {
 // set separate by construction — two profiles share the underlying store and
 // nothing else, so neither can ever observe the other's arrangement.
 type windowManagerRegistry struct {
-	browserTabs browserRestorer
-	engine      clientstate.Service
-	authorizer  windowmanager.WorkspaceResolver
-	layouts     windowmanager.LayoutResourceRegistry
-	workspaces  windowManagerWorkspaceLister
-	options     []windowmanager.Option
-	logger      *slog.Logger
+	browserHomes browserLayoutSource
+	engine       clientstate.Service
+	authorizer   windowmanager.WorkspaceResolver
+	layouts      windowmanager.LayoutResourceRegistry
+	workspaces   windowManagerWorkspaceLister
+	options      []windowmanager.Option
+	logger       *slog.Logger
 
 	mu       sync.Mutex
 	closed   bool
@@ -134,7 +134,7 @@ func (r *windowManagerRegistry) buildLocked(profileID string) (*windowManagerPro
 	if err != nil {
 		return nil, err
 	}
-	repository.browserTabs = r.browserTabs
+	repository.browserHomes = r.browserHomes
 	manager, err := windowmanager.NewService(
 		repository,
 		r.authorizer,

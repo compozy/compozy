@@ -9,6 +9,13 @@ A project desktop shows only that project's tabs, servers and journal.
 
 ## Open a page
 
+Open **Browser** in a session to see its pages and the pages of its subagents.
+A new page from an agent changes the count on the session button. It does not take keyboard focus.
+The dock opens the workspace Browser. Each Browser has its own tab strip and Start view.
+
+Pinned tabs come first. Your tabs follow them. Select a group name to hide or show that agent's tabs.
+Use the arrow keys to move between tabs. Press Enter to select a tab or Shift+F10 to open its menu.
+
 Enter a URL or search terms in **Search or enter an address**. Select a suggestion or press Enter.
 The start view also lists pages you can open directly.
 
@@ -26,14 +33,20 @@ On a Remote Computer, `localhost` refers to that computer.
 Point to a row on Start and select **Close tab**. Browser removes the closed tab from the list.
 Its earlier Journal entries remain available.
 
-Select **Close idle tabs** to close the tabs that are asleep, or **Close all** to close every tab that you can close.
-Each close acts at once, also when an agent uses the page or a monitor watches it.
-If a tab cannot close, it stays in the list. Select **Retry** in the message to try again.
+Select **Close idle tabs** to close the tabs that are asleep. **Close all** closes every available tab in this Browser.
+You can also click × on a tab or press Cmd+W. Cmd+W on the last tab closes the window.
+Browser closes the tab immediately, even during a sign-in or an agent action. Closing the tab also ends its monitors.
+If the close fails, the tab returns to its position. Use **Try again** below the address bar.
 
-When you close the last window for a tab you control, Browser normally closes that tab.
-Browser keeps the tab open if it runs in the background, awaits sign-in, or has another user or agent in control.
-Select **Close anyway** in the **Tab kept open** notice to stop that tab.
-This can interrupt an agent or a sign-in.
+## Reopen a tab
+
+Press Cmd+Shift+T to reopen the last eligible tab in this Browser. Repeat the shortcut to recover earlier tabs.
+The tab keeps its ID, group, position, address, zoom and viewport.
+The page loads again. Form entries and page history do not return.
+
+Each Browser can reopen up to 50 recent tabs for seven days. Incognito tabs cannot return.
+Clearing or deleting a browser profile prevents recovery of its tabs.
+You cannot reopen a tab while its home session is archived or after you delete that session.
 
 ## Inspect a development server
 
@@ -100,7 +113,7 @@ Agents use the persistent `default` browser profile unless they request another 
 - Use `--ephemeral` for an isolated incognito tab. Leave the browser profile unspecified.
 - To change the browser profile, open a new tab. **Clear cookies and cache** removes data for the selected browser profile.
 
-Review the tab count before you select **Clear data**. The count includes dormant tabs.
+Review the tab count before you select **Clear data**. The count includes tabs that are asleep.
 If Browser cannot verify the count, update CompozyOS on the computer that runs the browser.
 
 Incognito tabs keep no browser history, Journal entries or saved screenshots.
@@ -109,9 +122,13 @@ If you confirm an annotation transfer, the target session keeps the attachment.
 
 ## Share control with an agent
 
-Select the agent's tab in **Open tabs** or select **Open in Browser** in the session.
+Select the agent's tab in its group or open **Browser** in the session.
 The control bar shows who drives the page.
 Select **Take control** to interrupt agent input. Select **Return to agent** when you finish.
+You can scroll, search, zoom and copy text while an agent controls the page.
+A click on that page shows **Take control** at the pointer.
+If no agent controls the page, a click or keystroke gives you control. By default, control ends after 30 seconds without input.
+A pending sign-in, dialog, file chooser, annotation or DevTools session keeps control with you.
 The agent needs new page references before it resumes.
 
 If an agent requests a [login handoff](/docs/browser/automation#login-handoff-and-vault), select **Sign in** under **Needs you** in the start view.

@@ -50,6 +50,10 @@ func runBrowserOperation(
 		)
 		cmd.PrintErrln(warning)
 	}
+	spec, err := selectBrowserOperation(cmd, deps, spec, args)
+	if err != nil {
+		return err
+	}
 	client, err := browserClientForOperation(deps, spec.op)
 	if err != nil {
 		return err
@@ -99,7 +103,7 @@ func runBrowserOperation(
 	if err := client.doJSON(cmd.Context(), spec.method, path, query, params, &raw); err != nil {
 		return err
 	}
-	return browserOutput(cmd, raw)
+	return browserOperationOutput(cmd, spec.op, raw)
 }
 
 func resolveBrowserWorkspace(
@@ -187,6 +191,12 @@ func browserArguments(cmd *cobra.Command, spec browserCommandSpec, args []string
 			continue
 		}
 		s := f.Value.String()
+		switch name {
+		case browserSessionFlag:
+			name = automationSessionIDKey
+		case "after":
+			name = "after_tab_id"
+		}
 		if spec.method == http.MethodGet {
 			if name == browserTabField {
 				name = "tab_id"
@@ -210,7 +220,7 @@ func browserArguments(cmd *cobra.Command, spec browserCommandSpec, args []string
 			fields[name] = json.RawMessage(s)
 		}
 	}
-	if spec.method != http.MethodPost && spec.method != http.MethodPut {
+	if spec.method != http.MethodPost && spec.method != http.MethodPut && spec.method != http.MethodPatch {
 		return nil, query, nil
 	}
 	applyBrowserArguments(fields, spec.op, args)
@@ -219,6 +229,14 @@ func browserArguments(cmd *cobra.Command, spec browserCommandSpec, args []string
 
 func applyBrowserArguments(fields map[string]any, op string, args []string) {
 	switch op {
+	case browserBulkCloseOp:
+		if len(args) > 0 {
+			fields["tab_ids"] = args
+		}
+	case browserReopenOp:
+		if len(args) == 0 && fields[automationSessionIDKey] == nil {
+			fields[automationSessionIDKey] = ""
+		}
 	case cliRuntimeKey:
 		fields[cliRuntimeKey] = args[1]
 		if fields[cliOutputScopeKey] == nil {

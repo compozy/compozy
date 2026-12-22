@@ -62,18 +62,15 @@ func (t *liveTab) until(ctx context.Context, check func() (bool, error)) error {
 }
 
 func (m *Manager) Wait(ctx context.Context, a Actor, id string, r WaitRequest) (WaitResult, error) {
+	if r.TimeoutMS < 0 || r.ControlAvailable == r.hasPageCondition() {
+		return WaitResult{}, invalidAction()
+	}
 	if r.ControlAvailable {
-		if r.TimeoutMS < 0 || r.NetworkIdle || r.Selector != "" || r.Text != "" || r.Ref != "" || r.URLIncludes != "" {
-			return WaitResult{}, invalidAction()
-		}
 		return m.WaitControl(ctx, a, id, r)
 	}
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
 		return WaitResult{}, err
-	}
-	if r.TimeoutMS < 0 || r.Ref == "" && r.Selector == "" && r.Text == "" && r.URLIncludes == "" && !r.NetworkIdle {
-		return WaitResult{}, invalidAction()
 	}
 	start := time.Now()
 	if r.TimeoutMS == 0 {
@@ -82,23 +79,7 @@ func (m *Manager) Wait(ctx context.Context, a Actor, id string, r WaitRequest) (
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer cancel()
 	err = t.until(ctx, func() (bool, error) {
-		if r.NetworkIdle && !t.idle() {
-			return false, nil
-		}
-		if r.Selector != "" || r.Ref != "" {
-			node, err := t.resolve(ctx, a, r.Ref, r.Selector)
-			if err != nil && r.Ref != "" {
-				return false, err
-			}
-			if node.BackendNodeID == 0 {
-				return false, nil
-			}
-		}
-		if r.Text == "" && r.URLIncludes == "" {
-			return true, nil
-		}
-		page, err := t.metadata(ctx)
-		return strings.Contains(page.VisibleText, r.Text) && strings.Contains(page.URL, r.URLIncludes), err
+		return t.matchesPage(ctx, a, r)
 	})
 	return WaitResult{
 		Condition: "page",
@@ -107,6 +88,26 @@ func (m *Manager) Wait(ctx context.Context, a Actor, id string, r WaitRequest) (
 		URL:       t.snapshot().URL,
 		ElapsedMS: time.Since(start).Milliseconds(),
 	}, err
+}
+
+func (t *liveTab) matchesPage(ctx context.Context, a Actor, r WaitRequest) (bool, error) {
+	if r.NetworkIdle && !t.idle() {
+		return false, nil
+	}
+	if r.Selector != "" || r.Ref != "" {
+		node, err := t.resolve(ctx, a, r.Ref, r.Selector)
+		if err != nil && r.Ref != "" {
+			return false, err
+		}
+		if node.BackendNodeID == 0 {
+			return false, nil
+		}
+	}
+	if r.Text == "" && r.URLIncludes == "" {
+		return true, nil
+	}
+	page, err := t.metadata(ctx)
+	return strings.Contains(page.VisibleText, r.Text) && strings.Contains(page.URL, r.URLIncludes), err
 }
 
 func (t *liveTab) resolve(ctx context.Context, a Actor, ref, selector string) (NodeRef, error) {
@@ -328,6 +329,7 @@ func (t *liveTab) actOnTarget(ctx context.Context, a Actor, epoch uint64, r ActR
 		if err := focus(); err != nil {
 			return err
 		}
+		t.control.operatorAction(a, epoch, target.modifiers)
 		return pressKey(r, target.modifiers, call)
 	case actionScroll:
 		return call(
@@ -397,6 +399,7 @@ func (t *liveTab) pointerAction(ctx context.Context, a Actor, epoch uint64, r Ac
 			return err
 		}
 	}
+	t.control.operatorAction(a, epoch, input.modifiers)
 	for j := 1; j <= count; j++ {
 		if err := mouse(cdpMousePressed, mouseButtonLeft, j); err != nil {
 			return err

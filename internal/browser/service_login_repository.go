@@ -65,6 +65,7 @@ func storedLogin(workspace string, row workspacedb.BrowserLoginRequest) LoginRec
 		TabID:              row.TabID,
 		SessionID:          row.SessionID,
 		Status:             row.Status,
+		CloseReason:        CloseReason(row.CloseReason),
 		DeliveryMode:       row.DeliveryMode,
 		DeliveryState:      row.DeliveryState,
 		DeadlineAt:         time.UnixMilli(row.DeadlineAt).UTC(),

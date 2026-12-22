@@ -557,6 +557,8 @@
     "browser_the_browser_blocked_this_popup": "O navegador bloqueou este pop-up.",
     "browser_this_tab_closed_after_a_period_of_inactivity": "Esta aba foi fechada após um período de inatividade.",
     "browser_the_loop_stopped": "O Loop parou.",
+    "browser_this_tab_closed_when_its_session_was_archived": "Esta aba foi fechada quando a sessão dela foi arquivada.",
+    "browser_this_tab_closed_when_its_session_was_deleted": "Esta aba foi fechada quando a sessão dela foi excluída.",
     "browser_the_browser_profile_was_cleared": "Os dados do perfil do navegador foram apagados.",
     "browser_this_tab_moved_to_another_runtime": "Esta aba mudou para outro runtime.",
     "browser_the_browser_stopped_unexpectedly": "O navegador parou inesperadamente.",

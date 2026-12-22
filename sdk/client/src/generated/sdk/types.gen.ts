@@ -1641,7 +1641,9 @@ export type BrowserError = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   release_after_seconds?: number;
   remediation_command?: string;
   retryable?: boolean | null;
@@ -5563,7 +5565,9 @@ export type LoginResult = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   deadline_at: string;
   delivery_mode: string;
   delivery_state: string;
@@ -8229,6 +8233,7 @@ export type PendingInteractionPayload = {
 };
 
 export type PendingLogin = {
+  agent: AgentRef;
   close_reason?:
     | "closed_by_user"
     | "closed_by_agent"
@@ -8239,7 +8244,9 @@ export type PendingLogin = {
     | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
-    | "crashed";
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
   deadline_at: string;
   delivery_mode: string;
   delivery_state: string;
@@ -8997,6 +9004,7 @@ export type RelayTicketRequest = {
 };
 
 export type RelayTicketResult = {
+  capabilities?: Array<string>;
   protected_origins: Array<string>;
   ticket: string;
 };
@@ -12065,6 +12073,8 @@ export type SettingsHookDeclarationPayload = {
     | "browser.console_error"
     | "browser.control_taken"
     | "browser.login_requested"
+    | "browser.tab_opened"
+    | "browser.tab_closed"
     | "agent.instance.proposal.picked"
     | "loop.execution.enqueued"
     | "loop.execution.pre_claim"
@@ -14045,7 +14055,7 @@ export type TabSnapshot = {
     | "profile_lease"
     | "runtime_switch";
   scale?: number;
-  state?: "ready" | "attaching" | "switching" | "closing" | "dormant";
+  state?: "ready" | "attaching" | "switching" | "closing" | "dormant" | "closed";
   tab_id: string;
   title: string;
   url: string;
@@ -27743,6 +27753,8 @@ export type GetHookCatalogData = {
       | "browser.console_error"
       | "browser.control_taken"
       | "browser.login_requested"
+      | "browser.tab_opened"
+      | "browser.tab_closed"
       | "agent.instance.proposal.picked"
       | "loop.execution.enqueued"
       | "loop.execution.pre_claim"
@@ -45909,6 +45921,8 @@ export type GetHookRunsData = {
       | "browser.console_error"
       | "browser.control_taken"
       | "browser.login_requested"
+      | "browser.tab_opened"
+      | "browser.tab_closed"
       | "agent.instance.proposal.picked"
       | "loop.execution.enqueued"
       | "loop.execution.pre_claim"

@@ -48,7 +48,8 @@ func browserToolFailure(err error, phase string, mutating bool) *browser.Error {
 		retry = true
 	case browser.ErrorCodeDisabled, browser.ErrorCodeInvalidRequest, browser.ErrorCodePermissionDenied,
 		browser.ErrorCodeControlAgentConflict, browser.ErrorCodeControlHuman, browser.ErrorCodeLoginRequestPending,
-		browser.ErrorCodeAnnotating, browser.ErrorCodeDevToolsOpen, browser.ErrorCodeTabNotFound, browser.ErrorCodeTabNotReopenable,
+		browser.ErrorCodeAnnotating, browser.ErrorCodeDevToolsOpen, browser.ErrorCodeTabNotFound,
+		browser.ErrorCodeTabNotReopenable,
 		browser.ErrorCodeTabLimitReached, browser.ErrorCodeNoFileChooser,
 		browser.ErrorCodeProfileRuntimeConflict, browser.ErrorCodeSecretOriginMismatch:
 		committed = false
@@ -219,6 +220,7 @@ func (n *daemonNativeTools) browserActor(
 		return browser.Actor{}, browserSessionDenied()
 	}
 	a.LoopRunID = run.LoopRunID
+	a.TurnStartedAt = run.StartedAt
 	a.Kind, a.ID, a.RunID, a.RunGeneration = browser.ActorAgent, run.SessionID, run.RunID, uint64(generation)
 	return a, nil
 }

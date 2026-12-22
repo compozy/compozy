@@ -51,6 +51,9 @@ var browserSpecs = []struct {
 		`{"type":"object","properties":{"cursor":{"type":"string"},"limit":{"type":"integer"},` +
 			`"mine":{"type":"boolean","description":"List only tabs that you opened."},` +
 			`"session_id":{"type":"string","description":"Select the session Browser. Use an empty string for the workspace."},` +
+			`"creator_session_id":{"type":"string","description":"Select tabs that this session opened."},` +
+			`"group":{"type":"string","description":"Select tabs by creator group key."},` +
+			`"closed":{"type":"boolean","description":"List closed tabs that you can reopen."},` +
 			`"state":{"type":"string","enum":["awake","asleep"]}},` +
 			`"additionalProperties":false}`,
 		`{"type":"object","properties":{"tabs":{"type":"array","items":` + browserTabOutputSchema +
