@@ -26,7 +26,9 @@ const next = `<button id="next" onclick="document.title='Order '+ ++window.actio
 const sheet = browserRowPage(
   blue,
   next,
-  `<p id="quote">Invoice total</p><button id="select" onclick="scrollTo(0,0);getSelection().selectAllChildren(document.querySelector('#quote'))">Select amount</button><div style="height:220vh"></div>
+  `<p id="quote" style="line-height:20vh">Invoice total</p>
+<button id="select" onclick="window.scrollTo(0,0);getSelection().selectAllChildren(document.querySelector('#quote'))">Select amount</button>
+<div style="height:220vh"></div>
 <script>
 addEventListener("scroll",()=>{if(scrollY>0)document.title="Scrolled"})
 addEventListener("resize", () => {
@@ -394,6 +396,31 @@ test("Inspect 6 and 11 · claim a free page and release it from More", async ({
   );
 });
 
+// After the wheel, the blue quote is at the top and the light button crosses the first quarter.
+// A displaced frame shows blue at both points. A later frame can hide that failure.
+async function expectScrolledRows(canvas: Locator) {
+  await canvas.evaluate(async element => {
+    const context = element instanceof HTMLCanvasElement && element.getContext("2d");
+    if (!context) throw new Error("The Browser page has no picture.");
+    const isLight = (y: number) => (context.getImageData(8, y, 1, 1).data[0] ?? 0) > 128;
+    const start = performance.now();
+    let scrolledAt: number | undefined;
+    do {
+      const now = await new Promise<number>(resolve => {
+        requestAnimationFrame(resolve);
+      });
+      const topIsLight = isLight(8);
+      if (scrolledAt === undefined && topIsLight) continue;
+      scrolledAt ??= now;
+      if (topIsLight || !isLight(context.canvas.height / 4)) {
+        throw new Error("The picture does not show Select amount below the scrolled quote.");
+      }
+      if (now - scrolledAt >= 2_000) return;
+    } while (performance.now() - start < 5_000);
+    throw new Error("The scrolled rows did not appear for two seconds.");
+  });
+}
+
 test("Inspect 15 · read without interrupting the agent", async ({
   appPage,
   runtime,
@@ -415,7 +442,7 @@ test("Inspect 15 · read without interrupting the agent", async ({
       await check();
       expect((await c.list()).control).toMatchObject({ owner: before.owner, epoch: before.epoch });
     });
-  await observe("a", "Wheel input scrolls the page without a control change.", async () => {
+  await observe("a", "The picture scrolls without a blank band.", async () => {
     await expect(c.browser.getByText("You can scroll, find, zoom and copy.")).toBeVisible();
     // The control bar reduces the page height. The viewer rejects wheel input until the next paint.
     await expect
@@ -429,6 +456,7 @@ test("Inspect 15 · read without interrupting the agent", async ({
     await shield.hover({ timeout: 10_000 });
     await appPage.mouse.wheel(0, 180);
     await expect(tab).toContainText("Scrolled");
+    await expectScrolledRows(c.canvas);
   });
   await observe("b", "Find reports one match and the agent retains control.", async () => {
     await appPage.keyboard.press("ControlOrMeta+f");
