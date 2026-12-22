@@ -896,7 +896,9 @@ describe("useBrowserReveals (UT-022)", () => {
       },
       selected: () => browserWindowsStore.getSnapshot().context.selections[browserWindow.id]?.tabId,
       unseen: () =>
-        browserTabViewStore.getSnapshot().context.unseen[browserTabKey(scope, "brw_new")] === true,
+        browserTabViewStore.getSnapshot().context.unseen[
+          browserTabKey({ computerId: "local" }, "brw_new")
+        ] === true,
     };
   }
 
