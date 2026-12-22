@@ -306,8 +306,10 @@ func testHarnessContextIntegrationResolverStableAcrossResume(t *testing.T) {
 	if beforeFilter == nil || afterFilter == nil {
 		t.Fatal("resume policy must retain skill filtering")
 	}
+	keepBefore, _ := beforeFilter(t.Context())
+	keepAfter, _ := afterFilter(t.Context())
 	for _, skill := range daemonInstance.skillsRegistry.List() {
-		if beforeFilter(t.Context(), skill) != afterFilter(t.Context(), skill) {
+		if keepBefore(skill) != keepAfter(skill) {
 			t.Fatalf("resume changed filtering for skill %q", skill.Meta.Name)
 		}
 	}

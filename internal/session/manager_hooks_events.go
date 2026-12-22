@@ -97,7 +97,7 @@ func (m *Manager) dispatchSessionMessagePersisted(
 }
 
 func messagePersistedLineage(session *Session) (string, string, string, string) {
-	info := session.Info()
+	info := session.IdentityInfo()
 	if info == nil {
 		return "", "", "", ""
 	}

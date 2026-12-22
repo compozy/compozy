@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"runtime/debug"
 	"strings"
 
 	mcppkg "github.com/compozy/compozy/internal/mcp"
@@ -73,6 +74,8 @@ func newToolMCPCommand(deps commandDeps) *cobra.Command {
 				Version:           version.Current().Version,
 				ToolListThreshold: toolListThreshold,
 				Catalog:           catalog,
+				// One bridge runs for each session, so its idle memory multiplies.
+				TrimMemory: debug.FreeOSMemory,
 			})
 		},
 	}

@@ -5,10 +5,12 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 // archiveStoppedThreadBlocks classifies every listed thread by its first blocking rule.
@@ -297,6 +299,111 @@ func TestArchiveStoppedSessionTree(t *testing.T) {
 			}
 		})
 	}
+
+	// Invariant: the thread read and the candidate read apply the same tree rules.
+	// Owner: archive tree selection. Suite: TestArchiveStoppedSessionTree.
+	t.Run("Should read one thread with the members of the candidate read", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		for _, member := range []struct{ id, parent, role string }{
+			{"child", parent, "worker"},
+			{"grandchild", "child", "worker"},
+			{"title", parent, "auto-title"},
+			{"forked", parent, "worker"},
+			{"side", parent, "worker"},
+			{"side-title", "side", " Auto-Title "},
+			{"first", parent, "worker"},
+			{"second", "first", "worker"},
+			{"third", "second", "worker"},
+			{"worker-a", "first", "worker"},
+			{"worker-b", "second", "worker"},
+			{"unrelated", "", ""},
+			{"unrelated-child", "unrelated", "worker"},
+		} {
+			registerSubagentSession(t, db, workspace, member.id, member.parent, member.role, now)
+		}
+		execArchiveStoppedFixture(ctx, t, db,
+			`UPDATE sessions SET lineage_kind='fork', origin_agent_name='worker' WHERE id='forked'`,
+			`UPDATE sessions SET lineage_kind='side', origin_agent_name='worker' WHERE id='side'`,
+			`UPDATE sessions SET lineage_kind='continue', origin_agent_name='worker' WHERE id IN ('second','third')`,
+			`UPDATE sessions SET archived_at='2026-11-20T12:00:00Z' WHERE id='child'`,
+			`INSERT INTO session_replacements VALUES ('first','second'), ('second','third')`)
+		readTree := func() []string {
+			t.Helper()
+			descendants, err := db.ListProjectedSessionDescendants(ctx, workspace, parent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]string, 0, len(descendants))
+			for i := range descendants {
+				got = append(got, descendants[i].ID+" under "+descendants[i].TreeParentID)
+			}
+			return got
+		}
+		want := []string{
+			"child under parent", "side under parent", "third under parent", "grandchild under child",
+			"side-title under side", "worker-a under third", "worker-b under third",
+		}
+		if got := readTree(); !slices.Equal(got, want) {
+			t.Fatalf("thread = %v, want %v", got, want)
+		}
+		candidates, err := db.ListArchiveStoppedMembers(ctx, store.ArchiveStoppedQuery{
+			ProfileID: store.DefaultProfileID, WorkspaceID: workspace,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var members []string
+		for i := range candidates {
+			if candidates[i].RootID == parent {
+				members = append(members, candidates[i].SessionID)
+			}
+		}
+		if want := []string{
+			parent, "side", "third", "grandchild", "side-title", "worker-a", "worker-b",
+		}; !slices.Equal(members, want) {
+			t.Fatalf("candidate members = %v, want %v without the archived child", members, want)
+		}
+
+		// A corrupt parent cycle ends at the root, and a session with a parent is no candidate.
+		execArchiveStoppedFixture(ctx, t, db, `UPDATE sessions SET parent_session_id='grandchild',
+			root_session_id='unrelated', lineage_kind='spawn', spawn_depth=1 WHERE id='parent'`)
+		if got := readTree(); !slices.Equal(got, want) {
+			t.Fatalf("thread with a parent cycle = %v, want %v", got, want)
+		}
+		if _, err := db.ArchiveStoppedSessionTree(ctx, workspace, parent); !errors.Is(
+			err, store.ErrArchiveStoppedNotCandidate,
+		) {
+			t.Fatalf("archive of a nested thread error = %v, want not a candidate", err)
+		}
+	})
+
+	// Invariant: statistics from a one-session table do not make the archive reads quadratic.
+	// Owner: archive tree selection. Suite: TestArchiveStoppedSessionTree.
+	t.Run("Should keep indexed plans with statistics from one session", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, _ := subagentFixture(t)
+		execArchiveStoppedFixture(ctx, t, db, `ANALYZE`)
+		tree := explainQueryPlan(t, db.db, archiveTreeMembersQuery, parent, store.DefaultProfileID, workspace)
+		for _, table := range []string{"root", "parent", "child", "member"} {
+			if strings.Contains(tree, "SCAN "+table) || !strings.Contains(tree, "SEARCH "+table) {
+				t.Fatalf("thread plan does not search %s by index:\n%s", table, tree)
+			}
+		}
+		recorder := &sessionFamilyQueryRecorder{DB: db.db}
+		if _, err := sqlcgen.New(recorder).ListArchiveStoppedMembers(ctx, sqlcgen.ListArchiveStoppedMembersParams{
+			ProfileID: store.DefaultProfileID, WorkspaceID: workspace,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		candidates := explainQueryPlan(t, db.db, recorder.query, store.DefaultProfileID, workspace)
+		if !strings.Contains(candidates, "MATERIALIZE archive_edges") ||
+			!strings.Contains(candidates, "SEARCH member") {
+			t.Fatalf("candidate plan reads the edges or members again for each session:\n%s", candidates)
+		}
+	})
 
 	// Invariant: the archive transaction re-checks every rule, so a thread that
 	// changed after the candidate read is refused whole.

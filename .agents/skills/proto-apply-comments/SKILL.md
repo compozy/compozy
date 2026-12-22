@@ -143,6 +143,7 @@ the CLI result. A trailing `[Proto]` allowance notice may follow.
 
 When you apply a repeated local review correction, check `proto rules list` for an existing rule.
 If no rule covers the correction, you can propose a [project rule](../proto/references/cli.md#project-rules).
+Use a `decision` rule for a visual question that a measurement cannot answer.
 Use `proto rules propose --file <path> --from <comment-id>` to link the proposal to the original comment.
 This command uses one agent operation. Leave the rule at `proposed`.
 Never approve, reject or retire a rule. A person makes these decisions on the gallery **Rules** page.
@@ -152,7 +153,8 @@ Never approve, reject or retire a rule. A person makes these decisions on the ga
 If the user requests an audit after a local change, run `proto audit run <slug> --json`.
 Inspect the affected state and element before you resolve the comment.
 For an agent review, follow the packet and report steps in the `proto` skill.
-An agent suggestion does not resolve a comment. Leave exception, baseline and suggestion decisions to a person.
+Use `--no-visual` when the comment needs only a local check. This option sends no cloud requests.
+An agent or visual suggestion does not resolve a comment. Leave exception, baseline and suggestion decisions to a person.
 
 ## Optional evidence and related screens
 

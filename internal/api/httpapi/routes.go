@@ -276,6 +276,8 @@ func registerSettingsRoutes(api gin.IRouter, handlers *Handlers) {
 	settings.PATCH("/attention", privileged, handlers.UpdateSettingsAttention)
 	settings.GET("/provider-usage", handlers.GetSettingsProviderUsage)
 	settings.PATCH("/provider-usage", privileged, handlers.UpdateSettingsProviderUsage)
+	settings.GET("/provider-adapters", handlers.GetSettingsProviderAdapters)
+	settings.PATCH("/provider-adapters", privileged, handlers.UpdateSettingsProviderAdapters)
 	settings.GET("/shell", handlers.GetSettingsShell)
 	settings.PATCH("/shell", privileged, handlers.UpdateSettingsShell)
 
@@ -328,11 +330,17 @@ func registerVaultRoutes(api operatorRouteGroups, handlers *Handlers) {
 	values.DELETE("/secrets", privileged, handlers.DeleteVaultSecret)
 }
 
-func registerProviderRoutes(api gin.IRouter, handlers *Handlers) {
-	providers := api.Group("/providers")
+func registerProviderRoutes(api operatorRouteGroups, handlers *Handlers) {
+	providers := api.group("/providers", remoteproto.ScopeSessions)
 	providers.GET("", handlers.ListProviders)
 	providers.GET("/:provider_id", handlers.GetProvider)
 	providers.POST("/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+
+	privileged := handlers.privilegedMutationGuard()
+	adapters := api.group("/providers/:provider_id/adapter", remoteproto.ScopeSettings)
+	adapters.POST("/check", privileged, handlers.CheckProviderAdapter)
+	adapters.POST("/update", privileged, handlers.UpdateProviderAdapter)
+	adapters.POST("/rollback", privileged, handlers.RollbackProviderAdapter)
 }
 
 func registerModelCatalogRoutes(api operatorRouteGroups, handlers *Handlers) {

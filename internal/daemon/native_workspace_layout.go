@@ -71,7 +71,7 @@ func (n *daemonNativeTools) requireWorkspaceLayoutAuthority(
 		return nil
 	}
 	if n.deps.Sessions != nil && strings.TrimSpace(scope.SessionID) != "" {
-		info, err := n.deps.Sessions.Status(ctx, scope.SessionID)
+		info, err := storedSessionStatus(ctx, n.deps.Sessions, scope.SessionID)
 		if err != nil {
 			return err
 		}

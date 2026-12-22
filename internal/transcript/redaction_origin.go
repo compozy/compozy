@@ -56,14 +56,25 @@ func DisplayEventContent(event store.SessionEvent) string {
 	return string(content)
 }
 
-// ToolCallID returns the decoded tool call identifier for a stored tool event, if any.
-func ToolCallID(event store.SessionEvent) string {
-	return strings.TrimSpace(decodeStoredEvent(event).parsed.ToolCallID)
+// DisplayToolEvent holds one decode of a stored tool event for its identifier and display content.
+type DisplayToolEvent struct {
+	event   store.SessionEvent
+	decoded *decodedStoredEvent
 }
 
-// DisplayToolContent adds display facts to a copy of the envelope. Raw streams never call it.
-func DisplayToolContent(event store.SessionEvent, parts []UIMessagePart) string {
-	decoded := decodeStoredEvent(event)
+// NewDisplayToolEvent decodes a stored tool event.
+func NewDisplayToolEvent(event store.SessionEvent) DisplayToolEvent {
+	return DisplayToolEvent{event: event, decoded: decodeStoredEvent(event)}
+}
+
+// ToolCallID returns the decoded tool call identifier, if any.
+func (e DisplayToolEvent) ToolCallID() string {
+	return strings.TrimSpace(e.decoded.parsed.ToolCallID)
+}
+
+// Content adds display facts to a copy of the envelope. Raw streams never call it.
+func (e DisplayToolEvent) Content(parts []UIMessagePart) string {
+	event, decoded := e.event, e.decoded
 	var fields map[string]json.RawMessage
 	if json.Unmarshal([]byte(event.Content), &fields) != nil || fields == nil {
 		return event.Content

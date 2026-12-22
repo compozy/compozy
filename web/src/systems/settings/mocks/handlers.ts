@@ -18,6 +18,7 @@ import {
   settingsMCPServerFixtures,
   settingsMCPServersCollectionFixture,
   settingsMarketplaceSectionFixture,
+  settingsProviderAdaptersSectionFixture,
   settingsProviderUsageSectionFixture,
   settingsObservabilitySectionFixture,
   settingsProvidersCollectionFixture,
@@ -216,6 +217,13 @@ export const handlers: HttpHandler[] = [
   ),
   compozyApiMock.patch("/api/settings/provider-usage", () =>
     HttpResponse.json(mutationResult("provider-usage"))
+  ),
+
+  compozyApiMock.get("/api/settings/provider-adapters", () =>
+    HttpResponse.json(settingsProviderAdaptersSectionFixture)
+  ),
+  compozyApiMock.patch("/api/settings/provider-adapters", () =>
+    HttpResponse.json(mutationResult("provider-adapters"))
   ),
 
   compozyApiMock.get("/api/settings/attention", () =>

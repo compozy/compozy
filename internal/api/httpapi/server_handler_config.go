@@ -62,6 +62,7 @@ func (s *Server) handlerDependencies() handlerConfig {
 		account:               s.account, remote: s.remote, computers: s.computers,
 		moveCoordinator:       s.moveCoordinator,
 		providerUsage:         s.providerUsage,
+		providerAdapters:      s.providerAdapters,
 		marketplaceCatalog:    s.marketplaceCatalog,
 		voiceModels:           s.voiceModels,
 		agentContext:          s.agentContext,

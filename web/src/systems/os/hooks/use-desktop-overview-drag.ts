@@ -1,8 +1,5 @@
-import {
-  useOsTabDragDesktopTarget,
-  useOsTabDragSourceDesktop,
-  useOsTabDragStart,
-} from "./use-os-tab-drag";
+import { useOsTabDragStart } from "./use-os-tab-drag";
+import { useOsTabDragDesktopTarget, useOsTabDragSourceDesktop } from "./use-os-tab-drag-view";
 import { useOsTabDragKind } from "./use-desktop-indicators-drag";
 
 /**

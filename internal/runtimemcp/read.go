@@ -14,13 +14,15 @@ type entry struct {
 	definition object
 }
 
-func read(c ReadContext, descriptor Descriptor, key []byte) (Snapshot, []string) {
-	snapshot, paths, _ := readDefinitions(c, descriptor, key)
+func read(c ReadContext, descriptor Descriptor, key []byte, documents *documentCache) (Snapshot, []string) {
+	snapshot, paths, _ := readDefinitions(c, descriptor, key, documents)
 	return snapshot, paths
 }
 
-func readDefinitions(c ReadContext, descriptor Descriptor, key []byte) (Snapshot, []string, map[string]entry) {
-	r := reader{context: c, paths: map[string]struct{}{}, digestKey: key}
+func readDefinitions(
+	c ReadContext, descriptor Descriptor, key []byte, documents *documentCache,
+) (Snapshot, []string, map[string]entry) {
+	r := reader{context: c, documents: documents, paths: map[string]struct{}{}, digestKey: key}
 	snapshot := Snapshot{
 		Runtime:     descriptor.Runtime,
 		DisplayName: descriptor.DisplayName,

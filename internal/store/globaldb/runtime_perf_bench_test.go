@@ -2,8 +2,11 @@ package globaldb
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -100,5 +103,82 @@ func BenchmarkRuntimeCatalogFacets(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// Home repeats this read while it is open. The ledger does not change between two iterations.
+func BenchmarkRuntimeOverviewPoll(b *testing.B) {
+	const rows = 8000
+	ctx := b.Context()
+	db := runtimeCatalogFixture(b)
+	since := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	summaries := make([]store.EventSummary, rows)
+	for i := range summaries {
+		eventType := "agent.message"
+		if i%4 == 0 {
+			eventType = "hook.dispatch.complete"
+		}
+		summaries[i] = store.EventSummary{
+			ID: fmt.Sprintf("overview-%05d", i), ProfileID: store.DefaultProfileID,
+			SessionID: "perf-session-0000", WorkspaceID: "ws-perf", Type: eventType, AgentName: "coder",
+			Outcome: "success", Summary: "event", Timestamp: since.Add(time.Duration(i) * 2 * time.Minute),
+		}
+	}
+	if err := db.WriteEventSummaries(ctx, summaries); err != nil {
+		b.Fatal(err)
+	}
+	query := store.OverviewSinceQuery{ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, Since: since}
+	b.ReportAllocs()
+	for b.Loop() {
+		buckets, err := db.CountEventsByHourWeekday(ctx, query)
+		if err != nil {
+			b.Fatal(err)
+		}
+		events := 0
+		for _, bucket := range buckets {
+			events += bucket.Events
+		}
+		hooks, err := db.CountHookDispatchesSince(ctx, query)
+		if err != nil || events != rows || hooks.Runs != rows/4 {
+			b.Fatalf("events=%d hooks=%+v error=%v", events, hooks, err)
+		}
+	}
+}
+
+// The prompt gate and each catalog event resolve the owning instance of one session.
+func BenchmarkRuntimeSessionLineage(b *testing.B) {
+	ctx := b.Context()
+	db := runtimeCatalogFixture(b)
+	policy := `{"tools":["` + strings.Repeat("x", 8192) + `"]}`
+	if _, err := db.db.ExecContext(ctx,
+		"UPDATE sessions SET permission_policy_json = ? WHERE id = 'perf-session-0000'", policy,
+	); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if id, err := db.SessionLineageInstanceID(ctx, "perf-session-0000"); err != nil || id != "" {
+			b.Fatalf("lineage=%q error=%v", id, err)
+		}
+	}
+}
+
+// One archive reads its thread inside the write transaction, so the cost must not follow the workspace.
+func BenchmarkRuntimeSessionTree(b *testing.B) {
+	ctx := b.Context()
+	db := runtimeCatalogFixture(b)
+	if _, err := db.db.ExecContext(ctx, `UPDATE sessions
+ SET parent_session_id = printf('perf-session-%04d', rowid - 2),
+ root_session_id = printf('perf-session-%04d', rowid - 1 - (rowid - 1) % 4),
+ lineage_kind = 'spawn', spawn_depth = (rowid - 1) % 4
+ WHERE (rowid - 1) % 4 <> 0`); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		descendants, err := db.ListProjectedSessionDescendants(ctx, "ws-perf", "perf-session-1024")
+		if err != nil || len(descendants) != 3 || descendants[2].ID != "perf-session-1027" {
+			b.Fatalf("descendants=%d error=%v", len(descendants), err)
+		}
 	}
 }

@@ -23,7 +23,7 @@ func (g *SessionRepo) ListArchiveStoppedMembers(
 	if profileID == "" {
 		return nil, errors.New("store: archive stopped requires a profile id")
 	}
-	members, err := listArchiveStoppedMembers(ctx, g.readQueries, profileID, strings.TrimSpace(query.WorkspaceID), "")
+	members, err := listArchiveStoppedMembers(ctx, g.readQueries, profileID, strings.TrimSpace(query.WorkspaceID))
 	if err != nil {
 		return nil, fmt.Errorf("store: list archive stopped members: %w", err)
 	}
@@ -38,27 +38,38 @@ func (g *SessionRepo) ArchiveStoppedSessionTree(
 	workspaceID string,
 	rootID string,
 ) (store.SessionTreeArchive, error) {
-	return g.archiveSessionTree(ctx, workspaceID, rootID, func(
-		ctx context.Context,
-		exec globalSQLExecutor,
-		root *store.SessionInfo,
-	) (map[string]bool, error) {
-		members, err := listArchiveStoppedMembers(ctx, sqlcgen.New(exec), root.ProfileID, root.WorkspaceID, root.ID)
-		if err != nil {
-			return nil, err
-		}
-		if len(members) == 0 {
-			return nil, fmt.Errorf("%w: %s", store.ErrArchiveStoppedNotCandidate, root.ID)
-		}
-		if block := store.ArchiveStoppedThreadBlock(members); block != store.ArchiveStoppedBlockNone {
-			return nil, &store.ArchiveStoppedIneligibleError{RootID: root.ID, Block: block}
-		}
-		archivable := make(map[string]bool, len(members))
-		for i := range members {
-			archivable[members[i].SessionID] = true
-		}
-		return archivable, nil
+	return g.archiveSessionTree(ctx, workspaceID, rootID, recheckArchiveStoppedTree)
+}
+
+// recheckArchiveStoppedTree keeps the unarchived members of a thread that still satisfies every rule.
+func recheckArchiveStoppedTree(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	root *store.SessionInfo,
+	members []archiveTreeMember,
+) ([]archiveTreeMember, error) {
+	candidate, err := q.IsArchiveStoppedCandidate(ctx, sqlcgen.IsArchiveStoppedCandidateParams{
+		RootID: root.ID, ProfileID: root.ProfileID, WorkspaceID: root.WorkspaceID,
 	})
+	if err != nil {
+		return nil, err
+	}
+	if !candidate {
+		return nil, fmt.Errorf("%w: %s", store.ErrArchiveStoppedNotCandidate, root.ID)
+	}
+	archivable := make([]archiveTreeMember, 0, len(members))
+	facts := make([]store.ArchiveStoppedMember, 0, len(members))
+	for i := range members {
+		if members[i].Archived {
+			continue
+		}
+		archivable = append(archivable, members[i])
+		facts = append(facts, members[i].ArchiveStoppedMember)
+	}
+	if block := store.ArchiveStoppedThreadBlock(facts); block != store.ArchiveStoppedBlockNone {
+		return nil, &store.ArchiveStoppedIneligibleError{RootID: root.ID, Block: block}
+	}
+	return archivable, nil
 }
 
 func listArchiveStoppedMembers(
@@ -66,10 +77,9 @@ func listArchiveStoppedMembers(
 	q *sqlcgen.Queries,
 	profileID string,
 	workspaceID string,
-	rootID string,
 ) ([]store.ArchiveStoppedMember, error) {
 	rows, err := q.ListArchiveStoppedMembers(ctx, sqlcgen.ListArchiveStoppedMembersParams{
-		ProfileID: profileID, WorkspaceID: workspaceID, RootID: rootID, ExplicitTree: 0,
+		ProfileID: profileID, WorkspaceID: workspaceID,
 	})
 	if err != nil {
 		return nil, err

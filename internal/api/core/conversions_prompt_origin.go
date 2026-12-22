@@ -22,14 +22,6 @@ func promptOriginPayload(origin *acp.PromptOriginMeta) *contract.PromptOriginMet
 	}
 }
 
-func sessionEventInputMetadata(content string) (*contract.PromptOriginMeta, string) {
-	event, err := transcript.UnmarshalAgentEvent(content)
-	if err != nil {
-		return nil, ""
-	}
-	return promptOriginPayload(event.PromptOrigin()), event.Synthetic.InputKind()
-}
-
 func storedPromptOriginPayload(raw json.RawMessage) *contract.PromptOriginMeta {
 	if len(raw) == 0 {
 		return nil

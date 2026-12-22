@@ -3,7 +3,9 @@ package sessioncheckpoint
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -516,38 +518,191 @@ func TestConditionalApply(t *testing.T) {
 	})
 }
 
+// This test puts a Git wrapper on the process-wide PATH.
+func TestCheckpointHeadMovesDuringCapture(t *testing.T) {
+	t.Run("Should refuse a baseline when a commit lands before the status", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the wrapper is a shell script")
+		}
+		f := newFixture(t)
+		f.write("a", "old")
+		f.commit()
+		f.write("a", "edited")
+		git, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		wrapper := fmt.Sprintf(`#!/bin/sh
+case " $* " in *" --porcelain=v1 "*)
+	if mkdir '%[1]s/moved' 2>/dev/null; then
+		'%[2]s' -C '%[3]s' commit --quiet --all -m moved || exit 1
+	fi ;;
+esac
+exec '%[2]s' "$@"
+`, dir, git, f.root)
+		if err := os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		ref := BaselineRef("session", "moved")
+		base, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
+		if !errors.Is(err, errHeadMoved) || base.TreeOID != "" {
+			t.Fatalf("baseline during a commit = %+v, %v", base, err)
+		}
+		base, err = f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
+		if err != nil || base.TreeOID != f.git(f.root, "rev-parse", "HEAD:") {
+			t.Fatalf("baseline after the commit = %+v, %v", base, err)
+		}
+	})
+}
+
 // This test changes the process-wide Git config location.
 func TestCheckpointGlobalExcludes(t *testing.T) {
-	t.Run("Should refuse a baseline when a symlink hides the effective excludes file", func(t *testing.T) {
+	setExcludes := func(f fixture, file string) {
+		f.t.Helper()
+		config := filepath.Join(f.t.TempDir(), "config")
+		f.git(f.root, "config", "--file", config, "core.excludesFile", file)
+		f.t.Setenv("GIT_CONFIG_GLOBAL", config)
+	}
+	linked := func(t *testing.T, target, link string) {
+		t.Helper()
+		if err := os.Symlink(target, link); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	t.Run("Should capture and restore with a linked global excludes file", func(t *testing.T) {
+		for _, configured := range []bool{true, false} {
+			t.Run(fmt.Sprintf("configured=%t", configured), func(t *testing.T) {
+				f := newFixtureWithGlobalExcludes(t)
+				f.write("tracked", "base")
+				f.commit()
+				dotfiles, home := t.TempDir(), t.TempDir()
+				rules := filepath.Join(dotfiles, "ignore")
+				if err := os.WriteFile(rules, []byte("*.private\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if configured {
+					linked(t, rules, filepath.Join(home, "ignore"))
+					setExcludes(f, filepath.Join(home, "ignore"))
+				} else {
+					linked(t, dotfiles, filepath.Join(home, "git"))
+					t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+					t.Setenv("XDG_CONFIG_HOME", home)
+				}
+				f.write("notes.private", "pre-existing")
+				base := f.capture("")
+				f.write("tracked", "agent")
+				f.write("created", "agent")
+				if err := os.WriteFile(rules, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				defer f.lock(base)()
+				plan := f.plan(base)
+				for _, file := range plan.Diff.Files {
+					if file.Path == "notes.private" {
+						t.Fatalf("previously ignored file in plan = %+v", file)
+					}
+				}
+				if err := os.WriteFile(rules, []byte("*.private\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				f.restore(f.plan(base))
+				if f.read("tracked") != "base" || f.read("notes.private") != "pre-existing" {
+					t.Fatal("restore did not keep the ignored file or recover the tracked file")
+				}
+				if _, err := os.Stat(filepath.Join(f.root, "created")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("created file after restore = %v", err)
+				}
+			})
+		}
+	})
+
+	t.Run("Should refuse a baseline when the effective excludes are unavailable", func(t *testing.T) {
+		for name, target := range map[string]func(t *testing.T, link string) string{
+			"dangling link":    func(t *testing.T, _ string) string { return filepath.Join(t.TempDir(), "missing") },
+			"link loop":        func(_ *testing.T, link string) string { return link },
+			"directory target": func(t *testing.T, _ string) string { return t.TempDir() },
+		} {
+			for _, configured := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s, configured=%t", name, configured), func(t *testing.T) {
+					f := newFixtureWithGlobalExcludes(t)
+					f.write("tracked", "base")
+					f.commit()
+					home := t.TempDir()
+					link := filepath.Join(home, "git", "ignore")
+					if err := os.Mkdir(filepath.Dir(link), 0o700); err != nil {
+						t.Fatal(err)
+					}
+					linked(t, target(t, link), link)
+					if configured {
+						setExcludes(f, link)
+					} else {
+						t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+						t.Setenv("XDG_CONFIG_HOME", home)
+					}
+					ref := BaselineRef("session", "unsafe")
+					base, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
+					if err == nil || base.TreeOID != "" || base.RefName != "" {
+						t.Fatalf("unsafe baseline = %+v, %v", base, err)
+					}
+					got := f.git(f.store.shadow(f.root).dir, "for-each-ref", "--format=%(refname)", ref)
+					if got != "" {
+						t.Fatalf("restore could use a baseline without its excludes: %s", got)
+					}
+				})
+			}
+		}
+	})
+
+	t.Run("Should capture when a linked config directory has no excludes file", func(t *testing.T) {
 		f := newFixtureWithGlobalExcludes(t)
 		f.write("tracked", "base")
 		f.commit()
-		configDir := t.TempDir()
-		link := filepath.Join(t.TempDir(), "linked-config")
-		if err := os.Symlink(configDir, link); err != nil {
-			t.Skipf("symlinks unavailable: %v", err)
+		home := t.TempDir()
+		linked(t, t.TempDir(), filepath.Join(home, "git"))
+		t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+		t.Setenv("XDG_CONFIG_HOME", home)
+		f.capture("")
+	})
+
+	// Git resolves this link when it reports the path, and it follows the link for its own rules.
+	t.Run("Should honor a linked exclude file of the repository", func(t *testing.T) {
+		f := newFixture(t)
+		f.write("tracked", "base")
+		f.commit()
+		f.write("notes.private", "private")
+		exclude := filepath.Join(f.root, ".git", "info", "exclude")
+		if err := os.MkdirAll(filepath.Dir(exclude), 0o700); err != nil {
+			t.Fatal(err)
 		}
-		config := filepath.Join(configDir, "config")
-		rules := filepath.Join(configDir, "ignore")
-		f.git(f.root, "config", "--file", config, "core.excludesFile", filepath.Join(link, "ignore"))
-		t.Setenv("GIT_CONFIG_GLOBAL", config)
+		rules := filepath.Join(t.TempDir(), "rules")
 		if err := os.WriteFile(rules, []byte("*.private\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		f.write("notes.private", "pre-existing")
-		ref := BaselineRef("session", "unsafe")
-		base, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
-		if !errors.Is(err, fileutil.ErrSymlink) || base.TreeOID != "" || base.RefName != "" {
-			t.Fatalf("unsafe baseline = %+v, %v", base, err)
-		}
-		if err := os.WriteFile(rules, nil, 0o600); err != nil {
+		// A Git template can already have created this file.
+		if err := os.Remove(exclude); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
-		if got := f.git(f.store.shadow(f.root).dir, "for-each-ref", "--format=%(refname)", ref); got != "" {
-			t.Fatalf("restore could use a baseline without its excludes: %s", got)
+		linked(t, rules, exclude)
+		base := f.capture("")
+		if err := os.Remove(exclude); err != nil {
+			t.Fatal(err)
 		}
-		if f.read("notes.private") != "pre-existing" {
-			t.Fatal("capture changed an ignored file")
+		defer f.lock(base)()
+		for _, file := range f.plan(base).Diff.Files {
+			if file.Path == "notes.private" {
+				t.Fatalf("ignored file in plan = %+v", file)
+			}
+		}
+		if names := f.git(
+			f.store.shadow(f.root).dir,
+			"ls-tree",
+			"-r",
+			"--name-only",
+			base.TreeOID,
+		); names != "tracked" {
+			t.Fatalf("baseline files = %q, want only the tracked file", names)
 		}
 	})
 

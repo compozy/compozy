@@ -317,6 +317,13 @@ func TestResolveCacheHitInvalidateAndEviction(t *testing.T) {
 		assertNames("added")
 		writeFile(t, filepath.Join(added, skillDefinitionFile), "---\nname: renamed\ndescription: test\n---\nBody.\n")
 		assertNames("renamed")
+		// Discovery evidence outlives InvalidateAll, so an edit just before it must still be found.
+		writeFile(t, filepath.Join(added, skillDefinitionFile), "---\nname: revised\ndescription: test\n---\nBody.\n")
+		resolver.InvalidateAll()
+		assertNames("revised")
+		resolver.InvalidateAll()
+		assertNames("revised")
+		writeFile(t, filepath.Join(added, skillDefinitionFile), "---\nname: renamed\ndescription: test\n---\nBody.\n")
 		writeSkill(t, filepath.Dir(invalid))
 		assertNames("broken", "renamed")
 		if err := os.Remove(filepath.Join(added, skillDefinitionFile)); err != nil {

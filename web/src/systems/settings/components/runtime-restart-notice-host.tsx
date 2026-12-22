@@ -1,5 +1,4 @@
 import { useLocale } from "@compozy/i18n/react";
-import { useStatus } from "@/systems/status";
 
 import { useSettingsRestart } from "../hooks/use-settings-restart";
 import { useSettingsUpdate } from "../hooks/use-settings-sections";
@@ -8,21 +7,22 @@ import { isTerminalRestartStatus } from "../lib/restart-status";
 import { settingsProductUpdate } from "../lib/update-product";
 import { SettingsRestartNotice } from "./settings-restart-notice";
 
+/** A replaced executable is noticed within this time. */
+const RUNTIME_RESTART_REFETCH_INTERVAL_MS = 10_000;
+
 export function RuntimeRestartNoticeHost() {
   const locale = useLocale();
 
-  const { data } = useStatus();
-  const update = useSettingsUpdate();
-  const daemon = data?.daemon;
-  if (!daemon?.runtime_restart) return null;
-  const operation = update.data?.operation;
+  const update = useSettingsUpdate(RUNTIME_RESTART_REFETCH_INTERVAL_MS);
+  if (!update.data?.runtime_restart) return null;
+  const { operation, runtime, runtime_restart: runtimeRestart } = update.data;
   const dormantRestart = operation?.phase === "restarting" && operation.holder === null;
   return (
     <RuntimeRestartNotice
       canRestart={
         update.isSuccess && (dormantRestart || !settingsProductUpdate(update.data, locale).updating)
       }
-      runtime={{ ...daemon.runtime_restart, runningVersion: daemon.version }}
+      runtime={{ ...runtimeRestart, runningVersion: runtime.current_version }}
     />
   );
 }
@@ -36,7 +36,8 @@ function RuntimeRestartNotice({
 }) {
   const restart = useSettingsRestart();
   const tracking = restart.operationId !== null && !isTerminalRestartStatus(restart.status);
-  if (!canRestart && !tracking) return null;
+  // The notice warns about the sessions that a restart interrupts, so it waits for their count.
+  if (!tracking && !(canRestart && restart.isActiveSessionCountKnown)) return null;
   return (
     <SettingsRestartNotice
       className="rounded-none"

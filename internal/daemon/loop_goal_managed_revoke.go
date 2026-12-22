@@ -21,7 +21,7 @@ func (l *loopGoalManagedInputLifecycle) Revoke(
 	if err != nil {
 		entry, lookupErr := l.store.GetSessionInputQueueEntryByID(ctx, owner.QueueEntryID)
 		if lookupErr == nil && managedGoalEntrySettled(&entry) {
-			l.clearUsageReporter(owner.QueueEntryID)
+			l.promptSettled(owner.QueueEntryID)
 			return nil
 		}
 		return errors.Join(err, lookupErr)
@@ -42,7 +42,7 @@ func (l *loopGoalManagedInputLifecycle) Revoke(
 		RevokedAt:            l.currentTime(),
 	})
 	if err == nil {
-		l.clearUsageReporter(owner.QueueEntryID)
+		l.promptSettled(owner.QueueEntryID)
 	}
 	if err != nil {
 		return fmt.Errorf("daemon: revoke managed Goal prompt %q: %w", owner.PromptID, err)

@@ -30,12 +30,9 @@ func (p *Provider) batchedPullPages(ctx context.Context, repo repository, branch
 		return [2]graphPage{}, err
 	}
 	p.batchMu.Lock()
-	if p.batchClosed {
+	if !p.openBatchesLocked() {
 		p.batchMu.Unlock()
 		return [2]graphPage{}, context.Canceled
-	}
-	if p.batchCtx == nil {
-		p.batchCtx, p.batchCancel = context.WithCancel(context.Background())
 	}
 	if p.batches == nil {
 		p.batches = make(map[pullBatchKey]*pullBatch)
@@ -152,6 +149,17 @@ func pullBatchQuery(repo repository, branches []string) (string, map[string]any)
 	}
 	return "query($owner:String!,$name:String!" + declarations.String() +
 		"){repository(owner:$owner,name:$name){" + fields.String() + "}}", variables
+}
+
+// openBatchesLocked prepares the lifetime of shared work and reports whether new work may start.
+func (p *Provider) openBatchesLocked() bool {
+	if p.batchClosed {
+		return false
+	}
+	if p.batchCtx == nil {
+		p.batchCtx, p.batchCancel = context.WithCancel(context.Background())
+	}
+	return true
 }
 
 func (p *Provider) closeBatches() {

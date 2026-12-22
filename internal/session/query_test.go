@@ -3686,6 +3686,65 @@ func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 		assertMetadata()
 	})
 
+	t.Run("Should lend open handles to event window reads only for the exact owner", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		sess := createSession(t, h)
+		at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+		if err := h.manager.recordEvent(t.Context(), sess, acp.AgentEvent{
+			Type: acp.EventTypeDone, TurnID: "window", Timestamp: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		owner := store.SessionDBOwner{SessionID: sess.ID, WorkspaceID: sess.WorkspaceID}
+		assertWindow := func() store.EventWindowReader {
+			t.Helper()
+			reader, release, ok := h.manager.BorrowEventWindowReader(t.Context(), owner)
+			if !ok {
+				t.Fatal("BorrowEventWindowReader() lent no reader")
+			}
+			first, last, err := reader.EventWindowSequences(t.Context(), acp.EventTypeDone, at, at.Add(time.Minute))
+			if releaseErr := release(); err != nil || releaseErr != nil || first == 0 || first != last {
+				t.Fatalf("window = %d..%d, error = %v, release = %v", first, last, err, releaseErr)
+			}
+			return reader
+		}
+		assertRefused := func(sessionID, workspaceID string) {
+			t.Helper()
+			refused := store.SessionDBOwner{SessionID: sessionID, WorkspaceID: workspaceID}
+			if _, _, ok := h.manager.BorrowEventWindowReader(t.Context(), refused); ok {
+				t.Fatalf("BorrowEventWindowReader(%+v) lent a reader", refused)
+			}
+		}
+		if reader := assertWindow(); any(reader) != any(sess.recorderHandle()) {
+			t.Fatalf("live reader = %T, want the session recorder", reader)
+		}
+		assertRefused(sess.ID, "ws-foreign")
+		if err := h.manager.Stop(t.Context(), sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		opens := 0
+		pool := sessiondb.NewReadOnlyPool(sessiondb.ReadOnlyPoolConfig{
+			Open: func(ctx context.Context, owner store.SessionDBOwner, path string) (store.EventReadCloser, error) {
+				opens++
+				return sessiondb.OpenSessionDBReadOnly(ctx, owner, path)
+			},
+		})
+		t.Cleanup(func() {
+			if err := pool.Close(context.WithoutCancel(t.Context())); err != nil {
+				t.Error(err)
+			}
+		})
+		h.manager.openQueryStore = pool.Open
+		assertWindow()
+		assertWindow()
+		if opens != 1 {
+			t.Fatalf("two windows of a stored session opened %d handles, want 1", opens)
+		}
+		assertRefused(sess.ID, "ws-foreign")
+		assertRefused("sess-missing", sess.WorkspaceID)
+	})
+
 	t.Run("Should read a settled context snapshot through one stopped recorder", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
