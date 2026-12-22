@@ -188,7 +188,7 @@ Rows of events on shared columns. Events with the same `at` line up across rows.
     - { at: 3, icon: camera, text: Copy after }
 ```
 
-Fields: `label`, `events` (`at` as a 1-based column, `icon`, `text`, `tone`).
+Fields: `label`, `events` (`at` as a required 1-based column, `icon`, `text`, `tone`).
 
 ### `spec:limits`
 
@@ -202,7 +202,7 @@ Numbers with their default and allowed range. Use it for configurable limits tha
 
 Fields: `label`, `value`, `unit`, `min`, `max`, `value_label`, `min_label`, `max_label`, `text`.
 
-- `value` is required. Set `min` and `max` together or omit both. When they are set, `value` must be between `min` and `max`.
+- `value` is required. Set `min` and `max` together or omit both. When they are set, `value` must be between `min` and `max`. Each number must be between -1e15 and 1e15.
 - `value`, `min` and `max` share one base unit. They only place the point on the slider.
 - When a raw number reads badly, such as 336 hours, add `value_label`, `min_label` and `max_label`. Each label replaces its shown number. A `min_label` or `max_label` without its number is an error.
 - A range of 100 times or more uses a log scale.
