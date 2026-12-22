@@ -279,6 +279,7 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 		if err := m.launchPage(ctx, t, op.profile, target); err != nil {
 			return driverError(err)
 		}
+		t.restoreMute(ctx)
 		t.control = NewSessionControl(t.driver)
 		old.control.mu.Lock()
 		t.control.owner = old.control.owner
