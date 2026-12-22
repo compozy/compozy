@@ -184,6 +184,7 @@ test("PDF in the page area", async ({ appPage, runtime, walk }) => {
         await browserPageOnScreen(browser, green);
         await expect(receipt).toHaveCount(0);
         await expect(addressField(browser)).toHaveValue(site.url("/shipping"));
+        await expect(stripTabs(browser)).toContainText(["shipping"]);
       }
     );
   } finally {
@@ -398,6 +399,27 @@ const orderLine = `<p style="line-height:20vh">Order confirmed today</p>`;
 
 const field = `<input aria-label="Quantity" style="display:block;box-sizing:border-box;width:100%;height:20vh;border:0;font:32px sans-serif">`;
 
+/**
+ * The clipboard proves the text of the page. The operator sees only a picture, so this waits for
+ * the picture of the text in the first row. The caret of an empty field is left of the area.
+ */
+const expectFieldText = (browser: Locator) =>
+  expect
+    .poll(() =>
+      browser.getByLabel("Browser page", { exact: true }).evaluate(element => {
+        if (!(element instanceof HTMLCanvasElement)) return 0;
+        const scale = element.width / element.getBoundingClientRect().width;
+        const row = element.height / 5;
+        const area = element
+          .getContext("2d")
+          ?.getImageData(8 * scale, row / 4, 64 * scale, row / 2).data;
+        let ink = 0;
+        for (let i = 0; area && i < area.length; i += 4) if ((area[i] ?? 255) < 128) ink++;
+        return ink;
+      })
+    )
+    .toBeGreaterThan(100);
+
 const allowClipboard = (page: Page, runtime: BrowserRuntime) =>
   page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
     origin: new URL(runtime.url("/")).origin,
@@ -439,7 +461,10 @@ test("Keys straight after the first click", async ({ appPage, runtime, walk }) =
     "45 type straight after the first click on a free page",
     "The field has all the characters in order, and the clipboard has the same text",
     appPage,
-    () => expectClipboard(appPage, "42 boxes")
+    async () => {
+      await expectClipboard(appPage, "42 boxes");
+      await expectFieldText(browser);
+    }
   );
 });
 
@@ -467,6 +492,7 @@ test("Keys on a page that an agent used", async ({ appPage, runtime, walk }) => 
       async () => {
         await expect(browser.getByRole("button", { name: "Return to agent" })).toBeVisible();
         await expectClipboard(appPage, text);
+        await expectFieldText(browser);
       }
     );
   } finally {
