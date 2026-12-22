@@ -1,8 +1,9 @@
 package speccycle
 
 import (
+	"errors"
 	"fmt"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -63,7 +64,7 @@ func overviewDocuments(dir string) (map[string][]byte, error) {
 	for _, name := range names {
 		data, _, err := fileutil.ReadRegularFile(filepath.Join(dir, name))
 		if err != nil {
-			if os.IsNotExist(err) || (name == "_tests.md" && os.IsPermission(err)) {
+			if errors.Is(err, fs.ErrNotExist) || (name == "_tests.md" && errors.Is(err, fs.ErrPermission)) {
 				continue
 			}
 			return nil, fmt.Errorf("read source %s: %w", name, err)
@@ -122,6 +123,7 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 				Wave:       waves[part.ID],
 				Tests:      overviewTestCount(ids),
 				TestsKnown: part.TestsKnown,
+				TestsNote:  overviewTestsNote(part),
 			},
 		)
 	}
@@ -139,4 +141,12 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 		}
 	}
 	return facts, all
+}
+
+func overviewTestsNote(part partPlan) string {
+	count := overviewTestCount(overviewIDs(part.Tests))
+	if part.TestsUnknown && count.Unit+count.Integration+count.EndToEnd == 0 {
+		return strings.TrimSpace(part.Tests)
+	}
+	return ""
 }

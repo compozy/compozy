@@ -234,6 +234,43 @@ func TestOverviewGeneration(t *testing.T) {
 			t.Fatalf("facts = %+v", facts)
 		}
 	})
+	t.Run("Should render for the first time with missing optional documents", func(t *testing.T) {
+		t.Parallel()
+		for _, missingTests := range []bool{false, true} {
+			dir := overviewFixture(t)
+			if missingTests {
+				if err := os.Remove(filepath.Join(dir, "_tests.md")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, err := RenderOverview(context.Background(), dir, dir, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(result.Path); err != nil {
+				t.Fatal(err)
+			}
+			if missingTests && !slices.Contains(result.Warnings, "The test document is missing or unreadable") {
+				t.Fatalf("warnings = %v", result.Warnings)
+			}
+		}
+	})
+	t.Run("Should preserve unknown test cell notes without inventing a count", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			cell, note string
+			known      bool
+		}{{"Integrated QA walk (`RT-conversation-rewind`)", "Integrated QA walk (`RT-conversation-rewind`)", false}, {"TBD", "TBD", false}, {"none", "", true}, {"UT-001", "", true}} {
+			docs := map[string][]byte{
+				"_tests.md":  []byte("UT-001"),
+				"_slices.md": []byte(twoPartPlan + "\n| Slice | Tests |\n| S1 | " + tc.cell + " |\n"),
+			}
+			facts, _ := collectOverviewFacts("spec", docs)
+			if facts.Slices[0].TestsNote != tc.note || facts.Slices[0].TestsKnown != tc.known {
+				t.Fatalf("cell %q: %+v", tc.cell, facts.Slices[0])
+			}
+		}
+	})
 	t.Run("Should retain the baseline until the summary changes or review accepts it", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)

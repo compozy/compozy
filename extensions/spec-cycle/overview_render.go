@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -71,7 +73,7 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 		stamp.Sources[name] = overviewHash(data)
 	}
 	oldData, oldInfo, readErr := fileutil.ReadRegularFile(result.Path)
-	if readErr != nil && !os.IsNotExist(readErr) {
+	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
 		return result, fmt.Errorf("read previous overview: %w", readErr)
 	}
 	match := overviewStampPattern.FindSubmatch(oldData)
@@ -131,7 +133,7 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 			return result, fmt.Errorf("overview output must be a regular file")
 		}
 		mode = info.Mode().Perm()
-	} else if !os.IsNotExist(statErr) {
+	} else if !errors.Is(statErr, fs.ErrNotExist) {
 		return result, fmt.Errorf("read overview permissions: %w", statErr)
 	}
 	if err := fileutil.AtomicWriteFile(result.Path, output.Bytes(), mode); err != nil {
