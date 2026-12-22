@@ -3405,12 +3405,16 @@ describe("WindowManagerRuntime", () => {
       rebasedFrom: null,
     });
 
+    // The page left this session, or the session is archived.
+    const formerLink = { pathname: "/browser/brw_1", search: { session: "ses_old" } };
+
     it.each([
-      ["shows the page there", "/browser/brw_2", true],
-      ["only moves the focus there", "/browser/brw_1", false],
+      ["shows the page there", link, "window.navigate", "/browser/brw_2", true],
+      ["only moves the focus there", link, "window.navigate", "/browser/brw_1", false],
+      ["corrects the session of the link", formerLink, "window.open", "/browser/brw_1", false],
     ])(
       "Should take the URL and the keyboard to the session's window when the daemon %s",
-      async (_answer, sessionPath, applied) => {
+      async (_answer, followed, command, sessionPath, applied) => {
         const { answers, waitForCommand } = deferCommandAnswers();
         const runtime = startBrowsers(sessionPath);
         const router = { navigate: vi.fn(), replace: vi.fn() };
@@ -3422,9 +3426,9 @@ describe("WindowManagerRuntime", () => {
           return true;
         });
 
-        coordinator.reportRouteMatch(link);
+        coordinator.reportRouteMatch(followed);
         await waitForCommand(1);
-        expect(sentCommands()).toEqual(["window.navigate"]);
+        expect(sentCommands()).toEqual([command]);
         // The page can belong to another window, so this one keeps its page until the answer.
         expect(runtime.getState().windows["w-workspace"]?.route).toEqual(workspaceRoute);
         answers[0]!(answer("w-session", applied));

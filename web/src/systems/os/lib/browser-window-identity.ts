@@ -93,7 +93,7 @@ export function browserHomeRoute(home: BrowserHome, tabId?: string): OsWindowRou
 
 /** Whether a route shows a Browser (its pages or Start), rather than the Journal. */
 export function isBrowserHomeRoute(route: Pick<OsWindowRoute, "pathname">): boolean {
-  return route.pathname === BROWSER_START_PATH || matchBrowserInstance(route.pathname) !== null;
+  return route.pathname === BROWSER_START_PATH || isBrowserPageRoute(route);
 }
 
 /**
@@ -138,9 +138,14 @@ export function browserOpenTarget(
   };
 }
 
+/** Whether a route names a page, rather than Start or the Journal. */
+export function isBrowserPageRoute(route: Pick<OsWindowRoute, "pathname">): boolean {
+  return matchBrowserInstance(route.pathname) !== null;
+}
+
 /** Whether a route names a page and not the session of its Browser. The daemon finds that Browser. */
 export function isBrowserPageLink(route: OsWindowRoute): boolean {
-  return matchBrowserInstance(route.pathname) !== null && browserRouteSession(route) === "";
+  return isBrowserPageRoute(route) && browserRouteSession(route) === "";
 }
 
 /**
