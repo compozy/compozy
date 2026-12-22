@@ -13001,6 +13001,7 @@ export type SettingsUpdateResponse = {
   app: SettingsUpdateAppPayload | null;
   operation: SettingsUpdateOperationPayload | null;
   runtime: SettingsUpdateRuntimePayload;
+  runtime_restart?: RuntimeRestartPayload | null;
 };
 
 export type SettingsUpdateRuntimePayload = {
@@ -40767,6 +40768,10 @@ export type GetWorkspaceData = {
      * Include providers resolved for the selected profile
      */
     include_profile_providers?: boolean;
+    /**
+     * Include the workspace sessions. The default is true.
+     */
+    include_sessions?: boolean;
     /**
      * Read one profile's rows by name
      */

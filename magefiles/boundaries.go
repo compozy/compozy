@@ -248,6 +248,7 @@ func Boundaries(ctx context.Context) error {
 			"github.com/compozy/compozy/internal/config":           {},
 			"github.com/compozy/compozy/internal/definitiondigest": {},
 			"github.com/compozy/compozy/internal/providerenv":      {},
+			"github.com/compozy/compozy/internal/filesnap":         {},
 			"github.com/compozy/compozy/internal/fileutil":         {},
 			"github.com/compozy/compozy/internal/mcppolicy":        {},
 			"github.com/kballard/go-shellquote":                    {},

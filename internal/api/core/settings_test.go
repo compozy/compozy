@@ -414,9 +414,14 @@ type stubSettingsUpdateController struct {
 	GetFn       func(context.Context) (compozyupdate.MultiState, error)
 	ApplyFn     func(context.Context, []compozyupdate.Target) (core.SettingsUpdateApply, error)
 	CancelFn    func(context.Context) (core.SettingsUpdateCancel, error)
+	RestartInfo *contract.RuntimeRestartPayload
 	GetCalls    int
 	ApplyCalls  int
 	CancelCalls int
+}
+
+func (s *stubSettingsUpdateController) RuntimeRestartStatus(context.Context) *contract.RuntimeRestartPayload {
+	return s.RestartInfo
 }
 
 func (s *stubSettingsUpdateController) CheckUpdate(ctx context.Context) (compozyupdate.MultiState, error) {
@@ -1350,6 +1355,30 @@ func TestGetSettingsUpdateReturnsCurrentSnapshot(t *testing.T) {
 		}
 		if fixture.Update.GetCalls != 1 {
 			t.Fatalf("GetCalls = %d, want 1", fixture.Update.GetCalls)
+		}
+		if strings.Contains(resp.Body.String(), "runtime_restart") {
+			t.Fatalf("update payload = %s, want no restart guidance", resp.Body.String())
+		}
+	})
+
+	t.Run("Should report a displaced executable on the read and on the check", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newSettingsHandlerFixture(t, "api-core-http", &stubSettingsService{}, nil)
+		want := contract.RuntimeRestartPayload{ReplacementAvailable: true, InstalledVersion: "1.2.3"}
+		fixture.Update.RestartInfo = &want
+		for method, path := range map[string]string{
+			http.MethodGet:  "/api/settings/update",
+			http.MethodPost: "/api/settings/update/check",
+		} {
+			resp := performRequest(t, fixture.Engine, method, path, nil)
+			var payload contract.SettingsUpdateResponse
+			if err := json.Unmarshal(resp.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("%s %s error = %v", method, path, err)
+			}
+			if payload.RuntimeRestart == nil || *payload.RuntimeRestart != want {
+				t.Fatalf("%s %s runtime_restart = %#v, want %#v", method, path, payload.RuntimeRestart, want)
+			}
 		}
 	})
 

@@ -9,8 +9,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
 )
@@ -605,6 +607,69 @@ func TestRuntimeContextAndDigests(t *testing.T) {
 		if groupFor(t, isolated, "claude").ActivationDigest == ga.ActivationDigest {
 			t.Fatal("provider home ignored")
 		}
+	})
+	// Invariant: contexts that share a decoded file see each edit and never see another context's normalization.
+	// Owner: runtime inventory reader; canonical suite: TestRuntimeContextAndDigests.
+	t.Run("Should share one decoded file between contexts without retaining a stale revision", func(t *testing.T) {
+		t.Parallel()
+		reader, err := NewReader([]byte("shared-document-key"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := fixtureContext(t)
+		other := c
+		other.CWD = filepath.Join(c.CWD, "nested")
+		path := filepath.Join(c.Home, ".gemini", "config", "mcp_config.json")
+		list := func(c ReadContext) Snapshot {
+			t.Helper()
+			inventory, _, err := reader.List(t.Context(), Request{Context: c, Runtime: "agy"})
+			if err != nil || len(inventory.Runtimes) != 1 {
+				t.Fatalf("list = %+v, %v", inventory, err)
+			}
+			return inventory.Runtimes[0]
+		}
+		putFile(t, path, `{"mcpServers":{"remote":{"serverUrl":"https://one.test/mcp"}}}`)
+		written := func(at time.Time) {
+			t.Helper()
+			if err := os.Chtimes(path, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		written(time.Now().Add(time.Hour))
+		first := list(c)
+		if _, ok := reader.documents.lookup(path); ok {
+			t.Fatal("a file that can still change within one clock tick was shared")
+		}
+		written(time.Now().Add(-time.Hour))
+		// A garbage collection can free the weak entry between the read and the lookup.
+		var shared *document
+		for attempt := 0; shared == nil && attempt < 100; attempt++ {
+			list(c)
+			shared, _ = reader.documents.lookup(path)
+		}
+		if shared == nil {
+			t.Fatal("the decoded file was not shared")
+		}
+		if again, ok := reader.documents.lookup(path); !ok || again != shared {
+			t.Fatal("an unchanged file was decoded again")
+		}
+		for _, snapshot := range []Snapshot{first, list(other), list(c)} {
+			server := serverFor(t, snapshot, "remote")
+			if server.Target != "one.test" || !server.Copyable ||
+				server.DefinitionDigest != first.Servers[0].DefinitionDigest {
+				t.Fatalf("shared read = %+v, want %+v", server, first.Servers[0])
+			}
+		}
+		if definition := obj(obj(obj(shared.value)["mcpServers"])["remote"]); definition["serverUrl"] == nil {
+			t.Fatalf("a read changed the shared document: %+v", definition)
+		}
+		putFile(t, path, `{"mcpServers":{"remote":{"serverUrl":"https://two.test/mcp"}}}`)
+		for _, context := range []ReadContext{other, c} {
+			if target := serverFor(t, list(context), "remote").Target; target != "two.test" {
+				t.Fatalf("edited target = %q", target)
+			}
+		}
+		runtime.KeepAlive(shared)
 	})
 	t.Run("Should hash values states approvals and sources without hashing unrelated config", func(t *testing.T) {
 		t.Parallel()

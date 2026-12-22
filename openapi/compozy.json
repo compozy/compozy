@@ -47332,6 +47332,19 @@
           },
           "runtime": {
             "$ref": "#/components/schemas/SettingsUpdateRuntimePayload"
+          },
+          "runtime_restart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeRestartPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
@@ -108571,6 +108584,14 @@
             "description": "Include providers resolved for the selected profile",
             "in": "query",
             "name": "include_profile_providers",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include the workspace sessions. The default is true.",
+            "in": "query",
+            "name": "include_sessions",
             "schema": {
               "type": "boolean"
             }

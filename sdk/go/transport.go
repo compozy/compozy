@@ -62,6 +62,17 @@ type responseFrame struct {
 	Error   *JSONRPCErrorObject `json:"error,omitzero"`
 }
 
+// responseErrorField keeps the presence of an error member, so a null error stays distinct from an absent one.
+type responseErrorField struct {
+	present bool
+	object  *JSONRPCErrorObject
+}
+
+func (f *responseErrorField) UnmarshalJSON(raw []byte) error {
+	f.present = true
+	return json.Unmarshal(raw, &f.object)
+}
+
 type cancelRequestParams struct {
 	ID json.RawMessage `json:"id"`
 }
@@ -287,19 +298,14 @@ func (t *StdioTransport) processLine(ctx context.Context, line []byte) {
 	}
 
 	var envelope struct {
-		JSONRPC string              `json:"jsonrpc"`
-		ID      json.RawMessage     `json:"id,omitempty"`
-		Method  string              `json:"method,omitempty"`
-		Params  json.RawMessage     `json:"params,omitempty"`
-		Result  json.RawMessage     `json:"result,omitempty"`
-		Error   *JSONRPCErrorObject `json:"error,omitzero"`
+		JSONRPC string             `json:"jsonrpc"`
+		ID      json.RawMessage    `json:"id"`
+		Method  string             `json:"method"`
+		Params  json.RawMessage    `json:"params"`
+		Result  json.RawMessage    `json:"result"`
+		Error   responseErrorField `json:"error"`
 	}
 	if err := json.Unmarshal(trimmed, &envelope); err != nil {
-		t.fail(NewRPCError(-32700, "Parse error", map[string]any{transportErrorKey: err.Error()}))
-		return
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &fields); err != nil {
 		t.fail(NewRPCError(-32700, "Parse error", map[string]any{transportErrorKey: err.Error()}))
 		return
 	}
@@ -326,9 +332,10 @@ func (t *StdioTransport) processLine(ctx context.Context, line []byte) {
 		return
 	}
 	if len(envelope.ID) > 0 {
-		_, hasResult := fields["result"]
-		_, hasError := fields[transportErrorKey]
-		t.dispatchResponse(envelope.ID, envelope.Result, envelope.Error, hasResult, hasError)
+		// A present null result decodes to the raw bytes "null", so only an absent result is nil.
+		t.dispatchResponse(
+			envelope.ID, envelope.Result, envelope.Error.object, envelope.Result != nil, envelope.Error.present,
+		)
 		return
 	}
 	t.fail(NewInvalidRequestError("invalid json-rpc envelope"))

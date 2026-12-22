@@ -43,6 +43,8 @@ type Provider struct {
 	batchCtx    context.Context
 	batchCancel context.CancelFunc
 	batchClosed bool
+	// credentialFlight is the running native lookup. batchMu guards it.
+	credentialFlight *credentialFlight
 }
 
 type repositoryPayload struct {
@@ -93,7 +95,7 @@ func (p *Provider) Capabilities(
 		SupportsDraft:       true, CompareURLTemplate: repo.url + "/compare/{base}...{head}",
 		TemplatePaths: append([]string(nil), githubTemplatePaths...),
 	}
-	credential, err := p.credentials.resolve(ctx)
+	credential, err := p.sharedCredential(ctx)
 	if err != nil {
 		return response, err
 	}
@@ -128,7 +130,7 @@ func (p *Provider) Status(
 	if !ok {
 		return extensioncontract.ForgeStatusResponse{Cause: extensioncontract.ForgeCauseUnsupportedRemote}, nil
 	}
-	credential, err := p.credentials.resolve(ctx)
+	credential, err := p.sharedCredential(ctx)
 	if err != nil {
 		return extensioncontract.ForgeStatusResponse{}, err
 	}
@@ -191,7 +193,7 @@ func (p *Provider) CreatePR(
 	if !ok {
 		return extensioncontract.ForgePRCreateResponse{Cause: extensioncontract.ForgeCauseUnsupportedRemote}, nil
 	}
-	credential, err := p.credentials.resolve(ctx)
+	credential, err := p.sharedCredential(ctx)
 	if err != nil {
 		return extensioncontract.ForgePRCreateResponse{}, err
 	}
