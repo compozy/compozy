@@ -345,13 +345,14 @@ func (c *SessionControl) transferFrom(ctx context.Context, to Actor, viewer *Vie
 	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), DrainTimeout)
 	defer cancel()
 	err := driver.FenceTakeover(drain, epoch)
+	// CDP can prove a dialog interrupted the press during emergency release.
+	if page, ok := driver.(PageDriver); err == nil && drain.Err() != nil && (!ok || page.Runtime() != RuntimeHeadless) {
+		err = drain.Err()
+	}
 	c.mu.Lock()
 	if c.state.Epoch != epoch {
 		c.mu.Unlock()
 		return controlLost()
-	}
-	if err == nil {
-		err = drain.Err()
 	}
 	if err != nil {
 		c.invalid = true

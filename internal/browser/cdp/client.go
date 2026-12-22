@@ -49,6 +49,7 @@ type request struct {
 	reply           chan response
 	mutation        bool
 	dialogPaused    bool
+	fenceRelease    *inputKey
 	releaseForClose bool
 	releaseObserved bool
 	pausedRequestID string
@@ -366,6 +367,9 @@ func (c *Client) admit(r *request) error {
 	if r.scope.invalid {
 		return ErrControlLost
 	}
+	if key := r.fenceRelease; key != nil && (c.dialogs[r.session] || r.scope.held[*key].dialog != nil) {
+		return ErrDialogPending
+	}
 	if r.mutation {
 		if r.scope.reject(r.epoch) {
 			return ErrControlLost
@@ -380,7 +384,11 @@ func (c *Client) admit(r *request) error {
 }
 
 func (s *Session) Call(ctx context.Context, session string, epoch uint64, method string, params, result any) error {
-	return s.call(ctx, session, epoch, method, params, result, isMutation(method))
+	err := s.call(ctx, session, epoch, method, params, result, isMutation(method))
+	if err == nil && method == "Page.handleJavaScriptDialog" {
+		return s.releaseDeferred(ctx, session, epoch)
+	}
+	return err
 }
 
 func (s *Session) call(

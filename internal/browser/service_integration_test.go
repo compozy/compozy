@@ -1514,6 +1514,8 @@ func TestBrowserDelayedFence(t *testing.T) {
 		_, err = m.Wait(ctx, agent, tab.TabID, WaitRequest{Text: "Next"})
 		requireDialog(err)
 		answer(operator, *view.PendingDialog)
+		_, err = m.Act(ctx, operator, tab.TabID, ActRequest{Action: actionClick, Selector: "#next"})
+		requireOK(t, err)
 		_, err = m.SetControl(ctx, operator, tab.TabID, ControlRelease)
 		requireOK(t, err)
 
@@ -1532,7 +1534,7 @@ func TestBrowserDelayedFence(t *testing.T) {
 		answer(operator, dialog)
 		got, err := m.Evaluate(ctx, operator, tab.TabID, EvaluateRequest{Expression: "window.effects"})
 		requireOK(t, err)
-		if string(got.Value) != `["next","keyUp","mouseUp"]` {
+		if string(got.Value) != `["next","next","keyUp","mouseUp"]` {
 			t.Fatalf("Input after the alerts = %s", got.Value)
 		}
 	})

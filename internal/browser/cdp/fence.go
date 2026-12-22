@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"time"
 )
@@ -31,6 +32,7 @@ func (c *Client) dialogChangedLocked(sid string, open bool) {
 			c.dialogs = make(map[string]bool)
 		}
 		c.dialogs[sid] = true
+		c.interruptInputsLocked(sid)
 	} else {
 		delete(c.dialogs, sid)
 	}
@@ -46,6 +48,35 @@ func (c *Client) dialogChangedLocked(sid string, open bool) {
 			r.scope.startMutation()
 		}
 	}
+}
+
+func (c *Client) interruptInputsLocked(sid string) {
+	// An ordinary takeover can cancel the caller before the tab sees the alert.
+	// First identify any interrupted presses, independent of map order.
+	for _, r := range c.pending {
+		if r.session == sid && r.mutation && r.fenceRelease == nil && strings.HasPrefix(r.method, "Input.") &&
+			(r.scope.fencing || r.ctx.Err() != nil) {
+			r.scope.deferInputLocked(sid, nil)
+			c.retireInputLocked(r)
+		}
+	}
+	for id, r := range c.pending {
+		if r.session == sid && r.fenceRelease != nil {
+			// The release itself opened the dialog. Never send it twice.
+			delete(c.pending, id)
+			if r.mutation {
+				r.scope.finishMutation()
+			}
+			r.reply <- response{err: ErrInputInterrupted}
+		}
+	}
+}
+
+func (c *Client) retireInputLocked(r *request) {
+	delete(c.pending, r.id)
+	r.dialogPaused = true
+	r.scope.finishMutation()
+	r.reply <- response{err: ErrControlLost}
 }
 
 type inputDialog struct {
@@ -91,15 +122,13 @@ func (c *Client) cancelRequest(r *request) {
 		return
 	}
 	cause := context.Cause(r.ctx)
-	if dialog, ok := errors.AsType[*inputDialog](cause); ok && strings.HasPrefix(r.method, "Input.") {
-		for key, p := range r.scope.held {
-			if key.session == r.session {
-				p.dialog = dialog
-				r.scope.held[key] = p
-			}
+	if strings.HasPrefix(r.method, "Input.") {
+		if dialog, ok := errors.AsType[*inputDialog](cause); ok {
+			r.scope.deferInputLocked(r.session, dialog)
+			c.retireInputLocked(r)
+		} else if c.dialogs[r.session] {
+			c.retireInputLocked(r)
 		}
-		delete(c.pending, r.id)
-		r.scope.complete(r, &response{})
 		return
 	}
 	dialog, ok := errors.AsType[*displayDialog](cause)
@@ -116,6 +145,23 @@ func (c *Client) cancelRequest(r *request) {
 		defer c.mu.Unlock()
 		delete(c.pending, id)
 	})
+}
+
+func (s *Session) deferInputLocked(sid string, dialog *inputDialog) {
+	for key, p := range s.held {
+		if key.session == sid {
+			p.dialog = dialog
+			s.held[key] = p
+		}
+	}
+	// The press opened the dialog while the fence was sending its release.
+	// Chromium can acknowledge this release without delivering it to the page.
+	for id, r := range s.client.pending {
+		if r.scope == s && r.session == sid && r.fenceRelease != nil && !r.mutation {
+			delete(s.client.pending, id)
+			r.reply <- response{err: ErrDialogPending}
+		}
+	}
 }
 
 func displayMetrics(method string) bool {
@@ -142,6 +188,7 @@ type Session struct {
 type inputKey struct{ session, kind, name string }
 type release struct {
 	dialog     *inputDialog
+	deferred   bool
 	Type       string  `json:"type"`
 	Key        string  `json:"key,omitempty"`
 	Code       string  `json:"code,omitempty"`
@@ -271,29 +318,129 @@ func (s *Session) FenceTakeover(ctx context.Context, newEpoch uint64) error {
 			failure = c.err
 		}
 	}
-	if failure != nil {
-		// A canceled request must not suppress emergency cleanup.
-		rescue, stop := context.WithTimeout(context.WithoutCancel(ctx), 100*time.Millisecond)
-		defer stop()
-		deadline = rescue
-		for session := range s.interrupt() {
-			failure = errors.Join(failure, s.call(deadline, session, 0, "Runtime.terminateExecution", nil, nil, false))
-		}
-	}
-	for key, p := range s.held {
-		if p.afterDialog(key.kind) {
-			continue
-		}
-		failure = errors.Join(failure, s.call(deadline, key.session, 0, key.kind, p, nil, false))
-	}
+	failure = s.finishDrain(deadline, failure)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	clear(s.held)
 	s.fencing = false
 	if failure != nil || c.err != nil {
+		clear(s.held)
 		s.invalid = true
 		s.generation++
 		return errors.Join(ErrControlLost, failure, c.err)
+	}
+	return nil
+}
+
+func (s *Session) finishDrain(ctx context.Context, failure error) error {
+	c := s.client
+	c.mu.Lock()
+	held := maps.Clone(s.held)
+	// Only a new cancellation can now change the release decision at admission.
+	for key, p := range held {
+		if p.dialog != nil {
+			p.dialog = nil
+			s.held[key] = p
+		}
+	}
+	var stalled []*request
+	if errors.Is(failure, context.DeadlineExceeded) && len(held) != 0 {
+		for _, r := range c.pending {
+			if r.scope == s && r.mutation && !r.dialogPaused {
+				stalled = append(stalled, r)
+			}
+		}
+	}
+	c.mu.Unlock()
+	if failure == nil {
+		return s.releaseHeld(ctx, held)
+	}
+	// Keep the press registered while the emergency release can still meet
+	// its dialog. Reserve part of the cleanup deadline for a real renderer hang.
+	rescue, stop := context.WithTimeout(context.WithoutCancel(ctx), 100*time.Millisecond)
+	defer stop()
+	if len(stalled) != 0 {
+		release, cancel := context.WithTimeout(rescue, 50*time.Millisecond)
+		err := s.releaseHeld(release, held)
+		cancel()
+		if err == nil && s.stoppedForDialog(stalled) {
+			return nil
+		}
+		failure = errors.Join(failure, err)
+		held = nil
+	}
+	for session := range s.interrupt() {
+		failure = errors.Join(failure, s.call(rescue, session, 0, "Runtime.terminateExecution", nil, nil, false))
+	}
+	return errors.Join(failure, s.releaseHeld(rescue, held))
+}
+
+// A late reply alone cannot recover a timeout. Each outstanding operation
+// must have stopped for a dialog during the emergency release.
+func (s *Session) stoppedForDialog(stalled []*request) bool {
+	s.client.mu.Lock()
+	defer s.client.mu.Unlock()
+	for _, r := range stalled {
+		if !r.dialogPaused {
+			return false
+		}
+	}
+	return len(stalled) != 0
+}
+
+func (s *Session) releaseHeld(ctx context.Context, held map[inputKey]release) error {
+	var failure error
+	for key, p := range held {
+		// The callback takes the tab lock. Never call it under the client lock.
+		if !p.afterDialog(key.kind) {
+			r := &request{ctx: ctx, scope: s, session: key.session, method: key.kind, fenceRelease: &key}
+			err := s.send(r, p, nil)
+			switch {
+			case errors.Is(err, ErrDialogPending):
+				s.client.mu.Lock()
+				current := s.held[key]
+				s.client.mu.Unlock()
+				if !current.afterDialog(key.kind) {
+					// The wire event can precede the tab's cancellation callback.
+					current.deferred = true
+					current.dialog = nil
+					s.client.mu.Lock()
+					s.held[key] = current
+					s.client.mu.Unlock()
+					continue
+				}
+			case !errors.Is(err, ErrInputInterrupted):
+				failure = errors.Join(failure, err)
+			}
+		}
+		s.client.mu.Lock()
+		delete(s.held, key)
+		s.client.mu.Unlock()
+	}
+	return failure
+}
+
+func (s *Session) releaseDeferred(ctx context.Context, sid string, epoch uint64) error {
+	s.client.mu.Lock()
+	due := maps.Clone(s.held)
+	s.client.mu.Unlock()
+	for key, p := range due {
+		if key.session != sid || !p.deferred {
+			continue
+		}
+		r := &request{
+			ctx:          ctx,
+			scope:        s,
+			session:      sid,
+			epoch:        epoch,
+			method:       key.kind,
+			mutation:     true,
+			fenceRelease: &key,
+		}
+		if err := s.send(r, p, nil); errors.Is(err, ErrInputInterrupted) {
+			return nil
+		} else if err != nil {
+			return err
+		}
 	}
 	return nil
 }
