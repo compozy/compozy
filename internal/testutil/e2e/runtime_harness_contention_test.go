@@ -1059,9 +1059,15 @@ func seedWorkspaceProfileHistory(t *testing.T, h *RuntimeHarness, agent string) 
 		}); err != nil {
 			t.Fatal(err)
 		}
+		// Archive each member by itself. In versions before #2433, the tree archive can read the complete
+		// workspace several times and use the time limit of the test before the first measurement.
 		if i%8 == 3 {
-			if _, err := db.ArchiveSessionTree(ctx, h.WorkspaceID, lineage.RootSessionID); err != nil {
-				t.Fatal(err)
+			for member := i - 3; member <= i; member++ {
+				if _, err := db.SetSessionArchived(
+					ctx, h.WorkspaceID, fmt.Sprintf("sess-history-%04d", member), true,
+				); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 	}
