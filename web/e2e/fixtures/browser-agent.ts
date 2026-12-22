@@ -194,23 +194,44 @@ export function browserRowPage(color: string, ...rows: string[]): string {
   return `<style>body{margin:0;background:${color}}a,button,p{${row};font:32px/2 sans-serif;text-align:center}</style>${rows.join("")}`;
 }
 
-/** Waits until the operator sees the page of this color at its final size and can use it. */
-export async function browserPageOnScreen(browser: Locator, color: string): Promise<Locator> {
+/**
+ * Waits until the operator sees the page of this color at its final size and can use it. While an
+ * agent has control, the page takes no input and keeps the size that the agent uses. With
+ * `agentControl`, the operator must see all of that page in the window.
+ */
+export async function browserPageOnScreen(
+  browser: Locator,
+  color: string,
+  { agentControl = false } = {}
+): Promise<Locator> {
   const canvas = browser.getByLabel("Browser page", { exact: true });
-  const expected = [1, 3, 5].map(index => Number.parseInt(color.slice(index, index + 2), 16));
+  const rgb = [1, 3, 5].map(index => Number.parseInt(color.slice(index, index + 2), 16));
   await expect
     .poll(() =>
-      canvas.evaluate((element, rgb) => {
-        if (!(element instanceof HTMLCanvasElement) || element.tabIndex !== 0) return false;
-        const page = element.getBoundingClientRect();
-        const area = element.parentElement?.getBoundingClientRect();
-        // The Browser ignores clicks from a size change until it shows a picture of the new size.
-        if (!area || Math.abs(area.width - page.width) > 2) return false;
-        if (Math.abs(area.height - page.height) > 2) return false;
-        const pixel = element.getContext("2d")?.getImageData(4, element.height - 4, 1, 1).data;
-        // A frame is a JPEG image, so a color is not exact.
-        return pixel !== undefined && rgb.every((part, i) => Math.abs(part - (pixel[i] ?? 0)) < 12);
-      }, expected)
+      canvas.evaluate(
+        (element, expected) => {
+          if (!(element instanceof HTMLCanvasElement)) return false;
+          if (element.tabIndex !== (expected.agentControl ? -1 : 0)) return false;
+          const page = element.getBoundingClientRect();
+          const area = element.parentElement?.getBoundingClientRect();
+          if (!area) return false;
+          if (expected.agentControl) {
+            if (page.left < area.left - 2 || page.right > area.right + 2) return false;
+            if (page.top < area.top - 2 || page.bottom > area.bottom + 2) return false;
+          } else {
+            // The Browser ignores clicks from a size change until it shows a picture of the new size.
+            if (Math.abs(area.width - page.width) > 2) return false;
+            if (Math.abs(area.height - page.height) > 2) return false;
+          }
+          const pixel = element.getContext("2d")?.getImageData(4, element.height - 4, 1, 1).data;
+          // A frame is a JPEG image, so a color is not exact.
+          return (
+            pixel !== undefined &&
+            expected.rgb.every((part, i) => Math.abs(part - (pixel[i] ?? 0)) < 12)
+          );
+        },
+        { rgb, agentControl }
+      )
     )
     .toBe(true);
   return canvas;

@@ -1446,6 +1446,72 @@ func (p *stalledServicePage) FenceTakeover(ctx context.Context, _ uint64) error 
 }
 
 func TestBrowserDelayedFence(t *testing.T) {
+	t.Run("Should keep an alert through takeover and release held input after the answer", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		operator := Actor{Kind: ActorHuman, ID: "operator", ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><script>window.effects = []</script>
+				<button id="click" onclick="alert('click')">Click</button>
+				<button id="key" onkeydown="alert('key')" onkeyup="effects.push('keyUp')">Key</button>
+				<button id="down" onmousedown="alert('down')" onmouseup="effects.push('mouseUp')">Press</button>
+				<button id="next" onclick="effects.push('next')">Next</button>`)
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, agent, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		open := func(actor Actor, request ActRequest) Dialog {
+			t.Helper()
+			result, err := m.Act(ctx, actor, tab.TabID, request)
+			requireOK(t, err)
+			view, err := m.Get(ctx, actor, tab.TabID)
+			requireOK(t, err)
+			if result.OK || !result.DialogPending || !result.HumanActionRequired || view.PendingDialog == nil {
+				t.Fatalf("Interrupted %s = %+v, dialog = %+v", request.Action, result, view.PendingDialog)
+			}
+			return *view.PendingDialog
+		}
+		answer := func(actor Actor, dialog Dialog) {
+			t.Helper()
+			control, err := m.SetControl(ctx, actor, tab.TabID, ControlTake)
+			requireOK(t, err)
+			view, err := m.Get(ctx, actor, tab.TabID)
+			requireOK(t, err)
+			if control.Draining || control.Owner != actor.OwnerKey() || view.PendingDialog == nil ||
+				*view.PendingDialog != dialog {
+				t.Fatalf("Control and alert after takeover = %+v, %+v", control, view.PendingDialog)
+			}
+			result, err := m.Act(ctx, actor, tab.TabID, ActRequest{
+				Action: actionDialog,
+				Dialog: &DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true},
+			})
+			requireOK(t, err)
+			if !result.OK || result.DialogPending {
+				t.Fatalf("Answer from %s = %+v", actor.Kind, result)
+			}
+		}
+
+		dialog := open(agent, ActRequest{Action: actionClick, Selector: "#click"})
+		answer(operator, dialog)
+		_, err = m.Act(ctx, operator, tab.TabID, ActRequest{Action: actionClick, Selector: "#next"})
+		requireOK(t, err)
+
+		dialog = open(operator, ActRequest{Action: actionPress, Selector: "#key", Key: "Enter"})
+		_, err = m.SetControl(ctx, operator, tab.TabID, ControlRelease)
+		requireOK(t, err)
+		answer(agent, dialog)
+
+		dialog = open(agent, ActRequest{Action: actionClick, Selector: "#down"})
+		requireOK(t, m.SessionStopped(ctx, agent.ID))
+		answer(operator, dialog)
+		got, err := m.Evaluate(ctx, operator, tab.TabID, EvaluateRequest{Expression: "window.effects"})
+		requireOK(t, err)
+		if string(got.Value) != `["next","keyUp","mouseUp"]` {
+			t.Fatalf("Input after the alerts = %s", got.Value)
+		}
+	})
 	t.Run("Should reject late references and gate input after a timed out drain", func(t *testing.T) { // IT-012
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

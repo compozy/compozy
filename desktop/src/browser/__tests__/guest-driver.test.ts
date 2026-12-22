@@ -454,6 +454,91 @@ it("releases only held buttons and keys and clears the input state after a fence
   ]);
 });
 
+// Chromium answers a command that opened a page dialog only after the dialog closes.
+describe("a takeover while a page dialog is open", () => {
+  const opened = "Page.javascriptDialogOpening";
+  const closed = "Page.javascriptDialogClosed";
+  const press = { type: "mousePressed", button: "left", x: 1, y: 2, buttons: 1 };
+  const release = { type: "mouseReleased", button: "left", x: 1, y: 2, buttons: 0 };
+  const mouse = { ...command, method: "Input.dispatchMouseEvent" };
+  const script = { ...command, method: "Runtime.evaluate", params: { expression: "alert()" } };
+
+  function dialogGuest() {
+    const replies: { resolve: (value: unknown) => void }[] = [];
+    const send = vi.fn((_method: string, _params: unknown, _session?: string) => {
+      const reply = Promise.withResolvers<unknown>();
+      replies.push(reply);
+      return reply.promise;
+    });
+    const guest = makeGuest(send);
+    const dialog = (method: string) =>
+      guest.contents.debugger.emit("message", {}, method, { type: "alert" });
+    return { ...guest, send, replies, dialog };
+  }
+
+  it.each([
+    { name: "a press", input: { ...mouse, params: press }, late: [[mouse.method, release]] },
+    { name: "a release", earlier: press, input: { ...mouse, params: release }, late: [] },
+    { name: "a script", input: script, late: [] },
+  ])("does not wait for $name that opened the dialog", async ({ earlier, input, late }) => {
+    const { driver, emit, send, replies, dialog } = dialogGuest();
+    if (earlier) {
+      const done = driver.call({ ...mouse, params: earlier });
+      replies[0]!.resolve({});
+      await done;
+      emit.mockClear();
+      send.mockClear();
+    }
+    const call = driver.call(input);
+    const drain = driver.drain(2, { human: true });
+    dialog(opened);
+    await drain;
+    expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+    expect(send).toHaveBeenCalledOnce();
+
+    send.mockClear();
+    dialog(closed);
+    expect(send.mock.calls).toEqual(late);
+    for (const reply of replies) reply.resolve({});
+    await call;
+    expect(emit).not.toHaveBeenCalledWith(
+      "cdp_reply",
+      expect.objectContaining({ result: expect.anything() })
+    );
+    await driver.drain(3);
+    expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 3 });
+    expect(send.mock.calls).toEqual(late);
+  });
+
+  it("keeps a command that starts during the dialog in the fence", async () => {
+    const { driver, emit, replies, dialog } = dialogGuest();
+    dialog(opened);
+    const call = driver.call(script);
+    const drain = driver.drain(2);
+    const later = new Promise(resolve => setImmediate(resolve, "waiting"));
+    expect(await Promise.race([drain, later])).toBe("waiting");
+    expect(emit).not.toHaveBeenCalledWith("fence_drained", expect.anything());
+    replies[0]!.resolve({});
+    await Promise.all([call, drain]);
+    expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+  });
+
+  it("sends a release that opens the dialog one time", async () => {
+    const { driver, emit, send, replies, dialog } = dialogGuest();
+    const call = driver.call({ ...mouse, params: press });
+    replies[0]!.resolve({});
+    await call;
+    send.mockImplementationOnce(() => {
+      dialog(opened);
+      return new Promise(() => {});
+    });
+    await driver.drain(2);
+    expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+    dialog(closed);
+    expect(send.mock.calls.slice(1)).toEqual([[mouse.method, release]]);
+  });
+});
+
 it("closes once when a held key cannot be released and suppresses later events", async () => {
   const send = vi.fn().mockResolvedValue({});
   const { driver, contents, emit } = makeGuest(send);

@@ -440,7 +440,7 @@ func TestSessionControl(t *testing.T) {
 			tab := m.newLiveTab(a, "tab", OpenRequest{BrowserProfile: profileIncognito})
 			tab.ready, tab.opening = true, false
 			tab.control = NewSessionControl(fenceDriver{})
-			tab.requests["pending"] = LogEntry{}
+			tab.requests["pending"] = pendingRequest{}
 			m.tabs[tab.id] = tab
 			req := WaitRequest{NetworkIdle: true, TimeoutMS: 500}
 			_, err := m.Wait(ctx, a, tab.id, req)

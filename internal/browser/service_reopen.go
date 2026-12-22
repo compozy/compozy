@@ -161,8 +161,13 @@ func (m *Manager) Reopen(ctx context.Context, a Actor, id string, r ReopenReques
 	// Clear must either invalidate the profile before selection or retire the published dormant tab.
 	// Take placements first: a session update that holds it can wait for a tab worker that needs the gate.
 	gate := &m.cfg.Runtime.state.gate
-	m.placements.Lock()
-	gate.RLock()
+	if err := m.placements.LockContext(ctx); err != nil {
+		return TabSnapshot{}, err
+	}
+	if err := gate.RLock(ctx); err != nil {
+		m.placements.Unlock()
+		return TabSnapshot{}, err
+	}
 	view, err := m.reopenSelected(ctx, a, id, r)
 	m.placements.Unlock()
 	if err == nil {
@@ -190,6 +195,7 @@ func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r Reop
 	release := m.closeFenceLocked(a)
 	m.mu.Unlock()
 	defer func() { m.mu.Lock(); release(); m.mu.Unlock() }()
+	peerRetries := 2
 	for {
 		catalog, err := m.closedCatalog(ctx, a, db)
 		if err != nil {
@@ -218,6 +224,11 @@ func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r Reop
 		m.mu.Unlock()
 		peers, err := catalog.peerRows(changes[1:])
 		if err != nil {
+			// A peer can become visible after the catalog read. Refresh its life and position together.
+			if peerRetries > 0 && errors.Is(err, missingTab()) {
+				peerRetries--
+				continue
+			}
 			return TabSnapshot{}, err
 		}
 		if err = db.ReopenBrowserTab(ctx, row, peers); errors.Is(err, workspacedb.ErrBrowserRevision) {

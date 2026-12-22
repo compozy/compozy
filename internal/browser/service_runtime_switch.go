@@ -39,7 +39,9 @@ func (m *Manager) SwitchRuntime(
 		return empty, invalidAction()
 	}
 	s := m.cfg.Runtime.state
-	s.gate.Lock()
+	if err := s.gate.Lock(ctx); err != nil {
+		return empty, err
+	}
 	defer s.gate.Unlock()
 	tab, err := m.lookup(ctx, a, id)
 	if err != nil {
@@ -268,7 +270,7 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 			info:              info,
 			activity:          time.Now(),
 			frames:            map[string]string{"": ""},
-			requests:          make(map[string]LogEntry),
+			requests:          make(map[string]pendingRequest),
 		}
 		t.manager = m
 		t.media.manager = m

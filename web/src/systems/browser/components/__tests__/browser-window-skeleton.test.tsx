@@ -12,6 +12,7 @@ import { BrowserWindowApp } from "../browser-window-app";
 import { HeadlessBrowserSurface } from "../headless-browser-surface";
 import { BrowserPagePrompts } from "../browser-page-prompts";
 import { useBrowserRecentlyClosed } from "../../hooks/use-browser-home";
+import { useBrowserCatalogStream } from "../../hooks/use-browser-catalog-stream";
 import { useDesktopPage } from "../../hooks/use-desktop-page";
 import { promptFixtures } from "../../mocks/browser-window-fixtures";
 import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
@@ -445,6 +446,68 @@ it.each([
     expect(get).toHaveBeenCalledTimes(3);
   }
 });
+
+it.each(["ready", "failed"])(
+  "keeps the wake of a page that an event names until it is %s",
+  async outcome => {
+    vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+    const saved: BrowserTab = { ...tab, state: "dormant", runtime: "desktop" };
+    vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([saved]));
+    const wake = createDeferred<BrowserTab>();
+    const get = vi
+      .spyOn(browserApi, "get")
+      .mockReturnValueOnce(wake.promise)
+      .mockResolvedValueOnce({ ...saved, state: "attaching" })
+      .mockResolvedValue({ ...saved, state: "ready", position: 7 });
+    const client = new QueryClient();
+    void client.prefetchQuery(browserQueries.tab(app, saved.tab_id));
+    await readAttachingView(client, app, saved.tab_id);
+    const source = new EventTarget();
+    const eventSourceFactory = () =>
+      Object.assign(source, { close: () => {}, onmessage: null, onerror: null, onopen: null });
+    function LiveWindow() {
+      useBrowserCatalogStream(app, { eventSourceFactory });
+      return <BrowserWindowApp {...app} focused visible />;
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <LiveWindow />
+      </QueryClientProvider>
+    );
+    await screen.findByLabelText("Page");
+
+    // The operator moves another page of the group while this one wakes.
+    const data = JSON.stringify({
+      catalog: { epoch: "one", seq: 1 },
+      kind: "upserted",
+      workspace_id: app.workspaceId,
+      profile_id: "p_default",
+      tab_id: saved.tab_id,
+      home_session_id: "",
+    });
+    await act(async () => {
+      source.dispatchEvent(new MessageEvent("browser_catalog_changed", { data }));
+    });
+    expect(get).toHaveBeenCalledTimes(2);
+    if (outcome === "ready") {
+      wake.resolve({ ...saved, state: "ready", position: 1 });
+      // The answer of the wake can be older than the event, so the page is read one more time.
+      const detail = browserKeys.tab(app, saved.tab_id);
+      await waitFor(() =>
+        expect(client.getQueryData<BrowserTab>(detail)).toMatchObject({
+          state: "ready",
+          position: 7,
+        })
+      );
+      expect(get).toHaveBeenCalledTimes(3);
+    } else {
+      wake.reject(new Error("Offline"));
+      expect(await screen.findByRole("button", { name: "Retry" })).toBeVisible();
+      // Another read would wake the page again without the operator.
+      expect(get).toHaveBeenCalledTimes(2);
+    }
+  }
+);
 
 it("keeps a background page asleep while its window is hidden and wakes the same page when it shows", async () => {
   const client = new QueryClient();

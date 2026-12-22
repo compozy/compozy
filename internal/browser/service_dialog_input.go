@@ -8,6 +8,7 @@ import (
 )
 
 type dialogRelease struct {
+	// Epoch zero reserves a physical release for whoever answers the dialog.
 	epoch  uint64
 	method string
 	params map[string]any
@@ -29,12 +30,30 @@ func (r dialogRelease) inputName() string {
 // Keep the order of physical releases, including modifiers held across the
 // dialog. Repeated events for the same input must not produce another release.
 func (m *tabMedia) queueRelease(r dialogRelease) {
-	for _, pending := range m.dialogReleases {
-		if pending.epoch == r.epoch && pending.method == r.method && pending.inputName() == r.inputName() {
+	for i, pending := range m.dialogReleases {
+		if pending.method != r.method || pending.inputName() != r.inputName() {
+			continue
+		}
+		if r.epoch == 0 {
+			// Keep the position but discard any payload from the previous owner.
+			m.dialogReleases[i] = r
+			return
+		}
+		if pending.epoch == 0 || pending.epoch == r.epoch {
 			return
 		}
 	}
 	m.dialogReleases = append(m.dialogReleases, r)
+}
+
+func (t *liveTab) deferTakeoverRelease(dialog *Dialog, method string, params map[string]any) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.PendingDialog != dialog {
+		return false
+	}
+	t.media.queueRelease(dialogRelease{method: method, params: params})
+	return true
 }
 
 // A stream sends the release separately. Chromium can acknowledge it while
@@ -113,7 +132,7 @@ func (t *liveTab) answerPageDialog(
 		return err
 	}
 	for i, release := range releases {
-		if release.epoch != epoch {
+		if release.epoch != 0 && release.epoch != epoch {
 			continue
 		}
 		err := t.dispatchInput(ctx, sid, epoch, release.method, release.params)

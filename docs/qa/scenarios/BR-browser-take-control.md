@@ -84,6 +84,9 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 17. With an empty session cache, delay the agent name response. Take control before the response arrives.
 18. Deliver the response. Verify that the control strip still shows the correct owner.
 19. Repeat and select **Return to agent** before the response arrives. Verify that the late response cannot change ownership.
+20. Have the agent press a button that opens an alert as the button goes down. Leave the alert open.
+    Select **Take control** and verify that you own the tab. Answer the alert.
+    Verify that the page receives one release of the button and that no button stays pressed.
 
 ## Check the previous desktop app with the new daemon
 

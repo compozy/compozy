@@ -3627,9 +3627,49 @@ func TestBrowserService(t *testing.T) {
 			t.Fatal("A closed tab remains open.")
 		}
 	})
+	t.Run("Should reach network idle when a child renderer completes the frame document", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			m := NewService(&ServiceConfig{})
+			for _, tc := range []struct{ parent, response, completion string }{
+				{"", "", "Network.loadingFinished"},
+				{"nested", "child", cdpNetworkLoadingFailed},
+			} {
+				tab := m.newLiveTab(actor, "tab", OpenRequest{})
+				tab.logs = NewLogBuffers(tab.id, tab.values)
+				tab.frames["child"], tab.frames["sibling"] = "frame", "other"
+				tab.frameParents = map[string]string{"child": tc.parent, "sibling": tc.parent}
+				event := func(sid, method string, p pageEvent) {
+					t.Helper()
+					p.RequestID = "doc"
+					requireOK(t, tab.updatePageEvent(CDPEvent{SessionID: sid, Method: method}, p))
+				}
+				doc := pageEvent{FrameID: "frame", Type: resourceDocument}
+				doc.Request.Method, doc.Request.URL = "GET", "https://example.test/frame"
+				event(tc.parent, cdpNetworkRequestWillBeSent, doc)
+				event("sibling", "Network.loadingFinished", pageEvent{})
+				doc.Response.Status, doc.Response.URL = 200, doc.Request.URL
+				event(tc.response, cdpNetworkResponseReceived, doc)
+				event("child", tc.completion, pageEvent{})
+				time.Sleep(500 * time.Millisecond)
+				logs, err := tab.logs.Read(LogsRequest{Kind: logNetwork})
+				requireOK(t, err)
+				if !tab.idle() || len(logs.Entries) != 1 || logs.Entries[0].Method != "GET" ||
+					logs.Entries[0].Status != 200 || logs.Entries[0].Failed != (tc.completion == cdpNetworkLoadingFailed) {
+					t.Fatalf("%s: pending = %v, network log = %+v", tc.completion, tab.requests, logs.Entries)
+				}
+			}
+		})
+	})
 	t.Run("Should discard only requests from the detached frame", func(t *testing.T) {
 		t.Parallel()
-		tab := &liveTab{requests: map[string]LogEntry{"a/1": {}, "a/2": {}, "ab/1": {}, "/1": {}}}
+		tab := &liveTab{
+			frames:       map[string]string{"a": "frame"},
+			frameParents: map[string]string{"a": ""},
+			requests: map[string]pendingRequest{
+				"a/1": {}, "a/2": {}, "ab/1": {}, "/1": {documentFrame: "other"}, "/2": {documentFrame: "frame"},
+			},
+		}
 		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpTargetDetachedFromTarget}, pageEvent{SessionID: "a"}))
 		_, root := tab.requests["/1"]
 		_, sibling := tab.requests["ab/1"]

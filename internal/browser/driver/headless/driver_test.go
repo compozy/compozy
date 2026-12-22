@@ -235,6 +235,7 @@ func TestDriverEvents(t *testing.T) {
 			{"Fetch.enable", "{}"},
 			{"Emulation.setScriptExecutionDisabled", "{}"},
 			{"Runtime.runIfWaitingForDebugger", "{}"},
+			{"Page.stopLoading", "{}"},
 			{"Target.closeTarget", "{}"},
 		})
 		d.proc.pages.begin()
@@ -257,8 +258,9 @@ func TestDriverEvents(t *testing.T) {
 			t.Fatal("An attachment went to the wrong driver.")
 		}
 		seen := <-calls
-		if len(seen) != 4 || seen[0].Session != "orphan" || seen[1].Session != "orphan" ||
-			seen[2].Session != "orphan" || seen[3].Session != "" || seen[3].Params["targetId"] != "unclaimed" {
+		if len(seen) != 5 || seen[0].Session != "orphan" || seen[1].Session != "orphan" ||
+			seen[2].Session != "orphan" || seen[3].Session != "orphan" ||
+			seen[4].Session != "" || seen[4].Params["targetId"] != "unclaimed" {
 			t.Fatalf("Unexpected target cleanup: %v", seen)
 		}
 	})

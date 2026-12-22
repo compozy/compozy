@@ -509,6 +509,12 @@ func TestBrowserMediaEvents(t *testing.T) {
 		requireOK(t, err)
 		opener, err := m.lookup(ctx, operator, view.TabID)
 		requireOK(t, err)
+		binding := AttachBinding{operator.ProfileID, operator.WorkspaceID, view.TabID, AttachRead}
+		ticket, err := m.MintAttachTicket(ctx, operator, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, operator, view.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true}`)))
 		act := func(tab *liveTab) {
 			t.Helper()
 			requireOK(t, tab.control.Mutate(ctx, agent, func(context.Context, uint64) error { return nil }))
@@ -542,6 +548,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 		requireCode(t, err, ErrorCodePermissionDenied)
 		_, err = m.OpenFromPage(ctx, agent, child.tab.id, child.tab.incarnation+1, OpenRequest{URL: blankURL})
 		requireCode(t, err, ErrorCodeTabNotFound)
+		requireOK(t, stream.Close(ctx))
 	})
 	t.Run("Should bind desktop effects to the original client and document", func(t *testing.T) {
 		t.Parallel()

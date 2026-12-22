@@ -76,7 +76,9 @@ export const browserApi = {
     });
   },
   get(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
-    return json<BrowserTab>(scope, tab(tabId), { signal }).then(readBrowserTab);
+    // Chromium holds a second read of one URL in its HTTP cache until the first read ends. The read
+    // that wakes a page of the desktop app ends only after a second read mounts the page.
+    return json<BrowserTab>(scope, tab(tabId), { signal, cache: "no-store" }).then(readBrowserTab);
   },
   navigate(
     scope: BrowserScope,

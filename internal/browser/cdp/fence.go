@@ -12,6 +12,21 @@ var ErrControlLost = errors.New("browser_control_lost")
 
 var ErrDisplayInterrupted = errors.New("browser display update interrupted by a JavaScript dialog")
 
+var ErrInputInterrupted = errors.New("browser input opened a dialog")
+
+type inputDialog struct {
+	deferRelease func(method string, params map[string]any) bool
+}
+
+func (*inputDialog) Error() string { return ErrInputInterrupted.Error() }
+func (*inputDialog) Unwrap() error { return ErrInputInterrupted }
+
+// InterruptInput identifies the dialog that stopped this input. During takeover,
+// the page can accept releases for that dialog without waiting for Chromium.
+func InterruptInput(deferRelease func(method string, params map[string]any) bool) error {
+	return &inputDialog{deferRelease: deferRelease}
+}
+
 type displayDialog struct {
 	afterClose func(func()) func() bool
 	replay     func(touch bool)
@@ -29,8 +44,8 @@ func InterruptDisplay(life context.Context, replay func(touch bool)) error {
 	}
 }
 
-// Ordinary cancellation keeps the mutation in its takeover fence. A dialog
-// can release a metrics call, but Chromium can still apply it to this target.
+// Ordinary cancellation keeps the mutation in its takeover fence. An input
+// that opened a dialog already reached the page. Its reply can wait for the answer.
 func (c *Client) cancelRequest(r *request) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -41,7 +56,19 @@ func (c *Client) cancelRequest(r *request) {
 		delete(c.pending, r.id)
 		return
 	}
-	dialog, ok := errors.AsType[*displayDialog](context.Cause(r.ctx))
+	cause := context.Cause(r.ctx)
+	if dialog, ok := errors.AsType[*inputDialog](cause); ok && strings.HasPrefix(r.method, "Input.") {
+		for key, p := range r.scope.held {
+			if key.session == r.session {
+				p.dialog = dialog
+				r.scope.held[key] = p
+			}
+		}
+		delete(c.pending, r.id)
+		r.scope.complete(r, &response{})
+		return
+	}
+	dialog, ok := errors.AsType[*displayDialog](cause)
 	if !ok || !displayMetrics(r.method) {
 		return
 	}
@@ -80,6 +107,7 @@ type Session struct {
 
 type inputKey struct{ session, kind, name string }
 type release struct {
+	dialog     *inputDialog
 	Type       string  `json:"type"`
 	Key        string  `json:"key,omitempty"`
 	Code       string  `json:"code,omitempty"`
@@ -87,6 +115,19 @@ type release struct {
 	Button     string  `json:"button,omitempty"`
 	X          float64 `json:"x"`
 	Y          float64 `json:"y"`
+}
+
+func (p release) afterDialog(method string) bool {
+	if p.dialog == nil || p.dialog.deferRelease == nil {
+		return false
+	}
+	params := map[string]any{"type": p.Type}
+	if p.Type == "keyUp" {
+		params["key"], params["code"], params["windowsVirtualKeyCode"] = p.Key, p.Code, p.WindowsKey
+	} else {
+		params["button"], params["x"], params["y"] = p.Button, p.X, p.Y
+	}
+	return p.dialog.deferRelease(method, params)
 }
 
 func isMutation(method string) bool {
@@ -198,6 +239,9 @@ func (s *Session) FenceTakeover(ctx context.Context, newEpoch uint64) error {
 		}
 	}
 	for key, p := range s.held {
+		if p.afterDialog(key.kind) {
+			continue
+		}
 		failure = errors.Join(failure, s.call(deadline, key.session, 0, key.kind, p, nil, false))
 	}
 	c.mu.Lock()

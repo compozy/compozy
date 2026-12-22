@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -173,11 +174,11 @@ func (t *liveTab) openChooser(ctx context.Context, sid string, p pageEvent) {
 	}{"file_chooser", info})
 }
 
-var errInputOpenedDialog = errors.New("browser input opened a dialog")
+var errInputOpenedDialog = cdp.ErrInputInterrupted
 
 // Chromium can defer an Input reply until the page dialog closes. Release the
 // session's mutation queue so the next operation can answer that dialog.
-// The driver retains the original command in its epoch fence until its reply.
+// Only this dialog can interrupt the driver's wait for the original reply.
 func (t *liveTab) dispatchInput(ctx context.Context, session string, epoch uint64, method string, params any) error {
 	if method != cdpDispatchMouseEvent && method != cdpDispatchKeyEvent && method != cdpInsertText {
 		return t.driver.Call(ctx, session, epoch, method, params, nil)
@@ -269,7 +270,9 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		t.media.displayCancel(cdp.InterruptDisplay(t.media.life, t.lateDisplayReply))
 	}
 	if dialog != nil && auth == "" && t.media.inputCancel != nil && e.SessionID == t.media.inputSession {
-		t.media.inputCancel(errInputOpenedDialog)
+		t.media.inputCancel(cdp.InterruptInput(func(method string, params map[string]any) bool {
+			return t.deferTakeoverRelease(dialog, method, params)
+		}))
 	}
 	if resume {
 		t.scheduleDisplayReplay(false, false)
@@ -285,7 +288,7 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 	}
 	t.mu.Lock()
 	dialog, sid, auth := t.info.PendingDialog, t.media.dialogSession, t.media.authRequest
-	releases := t.media.dialogReleases
+	releases := slices.Clone(t.media.dialogReleases)
 	identified := answer.DialogID != "" || answer.DocumentGen != 0
 	if dialog == nil || t.media.answering == dialog ||
 		identified && (answer.DialogID != dialog.DialogID || answer.DocumentGen != dialog.DocumentGen) {

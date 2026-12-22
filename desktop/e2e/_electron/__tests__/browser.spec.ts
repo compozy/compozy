@@ -350,7 +350,7 @@ test.describe("Agent work beside the operator", () => {
     await expect(browser.getByRole("button", { name: /^Checkout reviewer, 3 tabs/ })).toBeVisible();
     await expect(conversation).toBeVisible();
     await browser.getByRole("tab", { name: /^receipt/ }).click();
-    await browserPageOnScreen(browser, green);
+    await browserPageOnScreen(browser, green, { agentControl: true });
     const receipt = browser.locator('[data-slot="tab-strip-tab"]').filter({ hasText: "receipt" });
     await receipt.hover();
     await receipt.getByRole("button", { name: "Close tab" }).click();
@@ -389,6 +389,6 @@ test.describe("Agent work beside the operator", () => {
     await window.evaluate((target: Electron.BrowserWindow) => target.restore());
     await conversation.getByRole("button", { name: /^Browser, 2 tabs/ }).click();
     await browserStripTab(browser, receipt).getByRole("tab").click();
-    await browserPageOnScreen(browser, green);
+    await browserPageOnScreen(browser, green, { agentControl: true });
   });
 });
