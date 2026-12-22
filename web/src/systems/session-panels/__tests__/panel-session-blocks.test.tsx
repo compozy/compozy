@@ -687,21 +687,20 @@ describe("attention block [UT-051]", () => {
       delivery_state: "sent",
     } satisfies BrowserLoginRequest;
     const page = createDeferred<BrowserLoginRequest>();
-    vi.spyOn(browserApi, "list").mockResolvedValue(
-      browserTabPageFixture([
-        browserTabFixture({
-          tab_id: login.tab_id,
-          control: {
-            annotating: false,
-            devtools: false,
-            draining: false,
-            epoch: 1,
-            owner: "human",
-            login_req_id: login.request_id,
-          },
-        }),
-      ])
-    );
+    const tab = browserTabFixture({
+      tab_id: login.tab_id,
+      home_session_id: "sess-api",
+      control: {
+        annotating: false,
+        devtools: false,
+        draining: false,
+        epoch: 1,
+        owner: "human",
+        login_req_id: login.request_id,
+      },
+    });
+    vi.spyOn(browserApi, "get").mockResolvedValue(tab);
+    vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([tab]));
     vi.spyOn(browserApi, "getLogin").mockReturnValue(page.promise);
     const resolve = vi
       .spyOn(browserApi, "resolveLogin")
@@ -725,7 +724,14 @@ describe("attention block [UT-051]", () => {
       )
     );
     render(
-      <OsShellContext value={{ coordinator: { userOpen } } as unknown as OsShellHandle}>
+      <OsShellContext
+        value={
+          {
+            coordinator: { userOpen },
+            projection: { get: () => ({ windows: {}, client: { workspaceId: WORKSPACE } }) },
+          } as unknown as OsShellHandle
+        }
+      >
         <PanelBlockList blocks={[{ type: "attention", sessions: ["sess-api"], items: [] }]} />
       </OsShellContext>,
       { wrapper: Providers }
@@ -741,7 +747,14 @@ describe("attention block [UT-051]", () => {
       await screen.findByText("api needs you to sign in to staging.shop.example")
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Open tab" }));
-    expect(userOpen).toHaveBeenCalledWith(expect.objectContaining({ app: "browser" }));
+    await waitFor(() =>
+      expect(userOpen).toHaveBeenCalledWith(
+        expect.objectContaining({
+          app: "browser",
+          route: expect.objectContaining({ pathname: "/browser/brw_staging" }),
+        })
+      )
+    );
     await userEvent.click(screen.getByRole("button", { name: "Decline" }));
     await waitFor(() => expect(screen.queryByTestId("panel-attention-ask-int-1")).toBeNull());
     expect(resolve).toHaveBeenCalledWith(
