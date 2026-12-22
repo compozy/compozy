@@ -1,7 +1,147 @@
 package browser
 
-import "context"
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+)
 
-func (m *Manager) Sleep(context.Context, Actor, string) error {
-	return pendingOperation()
+const (
+	sleepIdle     = "idle"
+	sleepFinished = "finished"
+	sleepLimit    = "limit"
+)
+
+type pageUnload struct {
+	tab              *liveTab
+	done             chan struct{}
+	stopping, failed bool
+	processDone      <-chan struct{}
+}
+
+func (m *Manager) Sleep(ctx context.Context, a Actor, id string) error {
+	if err := m.authorize(ctx, a); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.tabs[id]
+	if t == nil || !t.same(a) {
+		if m.dormant[id].listed(a) {
+			return nil
+		}
+		return m.missingLocked(a, id)
+	}
+	now := time.Now()
+	if t.profile.Ephemeral || !m.canSleepLocked(t, now) {
+		return nil
+	}
+	if _, dependent := t.driver.(*popupPage); dependent {
+		return nil
+	}
+	return m.unloadLocked(ctx, t, sleepIdle, now)
+}
+
+func (m *Manager) canSleepLocked(t *liveTab, now time.Time) bool {
+	return m.unloads[t.pageKey()] == nil && !m.sleepBlockedLocked(t, now)
+}
+
+func (m *Manager) sleepBlockedLocked(t *liveTab, now time.Time) bool {
+	if m.closed || !t.ready || t.closing || m.removing[t.owner.WorkspaceID] != "" ||
+		t.calls != 0 || t.watches.pinned() || t.loopClose != "" {
+		return true
+	}
+	for _, use := range t.agents {
+		if use.calls != 0 || use.waits != 0 {
+			return true
+		}
+	}
+	if len(m.popupChildrenLocked(t)) > 0 {
+		return true
+	}
+	t.mu.Lock()
+	busy := t.info.Audible || t.info.PendingDialog != nil || len(t.info.PendingFileChoosers) > 0 ||
+		t.media.chooser != nil || t.media.transfers != nil || t.media.authRequest != "" || t.media.answering != nil
+	t.mu.Unlock()
+	if busy || t.hub.hasViewerOrTicket(now) {
+		return true
+	}
+	c := t.control
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.state.Owner != Unclaimed || c.state.Draining || c.state.LoginReqID != "" ||
+		c.state.Annotating || c.state.DevTools || len(c.queue) > 0
+}
+
+// The caller holds Manager.mu on entry and on return. Keep the old page
+// listed until the driver stops. A close may remove it at any point.
+func (m *Manager) unloadLocked(ctx context.Context, t *liveTab, cause string, now time.Time) error {
+	u := &pageUnload{tab: t, done: make(chan struct{})}
+	m.unloads[t.pageKey()] = u
+	m.cleanup.Add(1)
+	defer m.cleanup.Done()
+	defer close(u.done)
+	m.mu.Unlock()
+	release, err := m.prepareSleep(ctx, t)
+	m.mu.Lock()
+	if release != nil {
+		defer release()
+	}
+	current := m.tabs[t.id] == t
+	canceled := cause != sleepLimit && cause != sleepIdle && t.due(now, m.liveConfig()) != cause
+	if current && (err != nil || ctx.Err() != nil || canceled || m.sleepBlockedLocked(t, now)) {
+		delete(m.unloads, t.pageKey())
+		return errors.Join(err, ctx.Err())
+	}
+	u.stopping = true
+	m.mu.Unlock()
+	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
+	stopErr := t.stop(stop)
+	cancel()
+	m.mu.Lock()
+	if t.driverCloseErr == nil {
+		delete(m.unloads, t.pageKey())
+	} else {
+		u.failed = true
+		if driver, ok := t.driver.(interface{ ProcessDone() <-chan struct{} }); ok {
+			u.processDone = driver.ProcessDone()
+		}
+	}
+	if m.tabs[t.id] == t {
+		saved := t.sleepingTab()
+		delete(m.tabs, t.id)
+		m.dormant[t.id] = saved
+		m.publishCatalog(catalogUpsert(t.owner, t.id, saved.request.placement.home))
+		slog.InfoContext(ctx, "browser.tab.slept", fieldTabID, t.id, "cause", cause)
+	}
+	return errors.Join(err, stopErr)
+}
+
+func (m *Manager) prepareSleep(ctx context.Context, t *liveTab) (func(), error) {
+	release, err := m.holdLastCheckpoint(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.persist(ctx, t, saveDisplay); err != nil {
+		return release, err
+	}
+	if page, ok := any(t).(interface{ prepareUnload(context.Context) error }); ok {
+		return release, page.prepareUnload(ctx)
+	}
+	return release, nil
+}
+
+func (t *liveTab) sleepingTab() dormantTab {
+	view, failed := t.restoreState()
+	return dormantTab{
+		activity: t.activity, workspace: t.owner.WorkspaceID, profile: t.owner.ProfileID,
+		loopRunID: t.owner.LoopRunID, title: t.values.Scrub(view.Title), tainted: view.VaultTainted,
+		publicURL: dormantPublicURL(view.URL, failed),
+		request: OpenRequest{
+			origin: *view.Origin, placement: placementOf(t.anchor, &view), fromPage: t.incarnation,
+			BrowserProfile: view.BrowserProfile, URL: view.URL, Runtime: t.requestedRuntime,
+			Viewport: view.Viewport, zoom: view.Zoom, colorScheme: view.ColorScheme,
+		},
+	}
 }

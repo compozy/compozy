@@ -30,15 +30,13 @@ func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*liveTab, erro
 	if restore && !m.canRestoreLocked(t) {
 		return nil, missingTab()
 	}
-	count := 0
 	var best *liveTab
 	bestRank := 3
 	for _, old := range m.tabs {
 		if !old.same(t.owner) {
 			continue
 		}
-		count++
-		if reuse && old.canReuse(t) {
+		if reuse && m.unloads[old.pageKey()] == nil && old.canReuse(t) {
 			view := old.snapshotForRestore()
 			rank := reuseRank(t.owner, t.info.HomeSessionID, &view)
 			if rank < bestRank || rank == bestRank && old.id < best.id {
@@ -49,9 +47,8 @@ func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*liveTab, erro
 	if best != nil {
 		return best, nil
 	}
-	cfg := m.liveConfig()
-	if len(m.tabs) >= cfg.MaxTabs || count >= cfg.WorkspaceTabs {
-		return nil, failure(ErrorCodeTabLimitReached, "Tab limit reached. Close a tab in Browser and try again.")
+	if err := m.capacityLocked(t.owner); err != nil {
+		return nil, err
 	}
 	m.tabs[t.id] = t
 	return nil, nil

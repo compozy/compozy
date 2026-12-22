@@ -42,7 +42,7 @@ func (m *Manager) reserve(ctx context.Context, t *liveTab, reuse, restore bool) 
 		return nil, err
 	}
 	defer m.mu.Unlock()
-	existing, err := m.reserveLocked(t, reuse && !fact.Archived, restore)
+	existing, err := m.makeRoomLocked(ctx, t, reuse && !fact.Archived, restore)
 	if existing != nil || err != nil {
 		delete(m.pending, t.pageKey())
 	}

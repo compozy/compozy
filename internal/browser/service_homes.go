@@ -41,7 +41,6 @@ func (m *Manager) refreshSessionTabs(ctx context.Context, s SessionScope) error 
 	}
 	m.mu.Unlock()
 	m.placements.Lock()
-	defer m.placements.Unlock()
 	tabs, result := m.reconcileHomes(ctx, s, true)
 	for i := range tabs {
 		if tabs[i].unresolved {
@@ -51,7 +50,8 @@ func (m *Manager) refreshSessionTabs(ctx context.Context, s SessionScope) error 
 			result = errors.Join(result, e)
 		}
 	}
-	return result
+	m.placements.Unlock()
+	return errors.Join(result, m.sweepPages(ctx, time.Now(), &s))
 }
 
 func (m *Manager) reconcileHomes(ctx context.Context, s SessionScope, live bool) ([]sessionTab, error) {
