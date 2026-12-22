@@ -14,6 +14,10 @@ The tab strip groups their pages by the session that opened them.
 Agent pages open in the background by default. They leave keyboard focus where it is.
 The workspace Browser has its own tab strip and Start view.
 
+Select **Browser** in the session header to show or hide its pages.
+The count includes sleeping tabs and tabs that subagents opened.
+An activity mark shows when an agent uses a page. A sign-in request takes priority over activity.
+
 Pinned tabs come first. Your tabs follow them. Select a group name to hide or show that agent's tabs.
 Use the arrow keys to move between tabs. Press Enter to select a tab or Shift+F10 to open its menu.
 
@@ -44,9 +48,14 @@ If a link opens a new tab, a click selects the new tab.
 Use Cmd+click on macOS, Ctrl+click on Windows or Linux, or the middle mouse button to stay on the original page.
 An agent's click opens the new tab in the background.
 
+When a page opens a tab in the same group, the new tab appears beside the original tab.
+Tabs from the same page keep their opening order.
+If the original tab is pinned, the new tabs appear first among the unpinned tabs in that group.
+
 One click can open one window without confirmation. Browser blocks extra windows and windows that open without an action.
 If the address field shows a blocked pop-up, select the icon. Review the addresses and select one to open it.
-The list clears when you visit another page.
+When you return to the page, blocked addresses can appear again, including ones the page tried to open while loading.
+None opens automatically. Visiting another page clears the list.
 A sign-in window that depends on the original page keeps that page awake. Closing the original tab closes the window.
 
 ## Use the tab menu
@@ -164,7 +173,12 @@ If you confirm an annotation transfer, the target session keeps the attachment.
 
 ## Share control with an agent
 
-Select the agent's tab in its group.
+In the conversation, select **Show tab** on a Browser step to see the page.
+For a closed tab, select **Reopen** to recover it.
+If the tab cannot return and the address is available, select **Open in new tab**.
+Select a screenshot thumbnail to see the full image.
+
+You can also select the tab in the agent's group.
 The control bar shows who drives the page.
 Select **Take control** to interrupt agent input. Select **Return to agent** when you finish.
 You can scroll, search, zoom and copy text while an agent controls the page.
@@ -177,6 +191,13 @@ If an agent requests a [login handoff](/docs/browser/automation#login-handoff-an
 Complete the challenge in the browser tab. Select **Done signing in** or **Decline**.
 
 ## Send visual feedback
+
+Select **More → Add screenshot to conversation** to attach the page image and address to the session composer.
+In the workspace Browser, this action requires a session in the same desktop tab.
+If several sessions share that tab, the last one you used receives the image.
+The action is unavailable in Incognito tabs and on pages with Vault values.
+
+Use an annotation to mark specific elements.
 
 1. Select **Annotate**. Pick an element or drag a rectangle around up to 20 elements.
 2. Draw or erase marks, preview a style change or dictate a note.
