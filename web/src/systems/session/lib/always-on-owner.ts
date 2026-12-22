@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import type { ComputerId } from "@/lib/computer-scope";
+import { computerQueryKey, type ComputerId } from "@/lib/computer-scope";
 import type { AgentInstancePayload } from "@/systems/agent";
 import type { ProfileScopeParams } from "@/systems/profiles";
 
@@ -54,13 +54,14 @@ export function alwaysOnThreadOwnerOptions(input: {
   const mains = instances.map(instance => `${instance.id}:${instance.main_session_id}`).sort();
   const lineage = session.lineage;
   return queryOptions({
-    queryKey: [
+    queryKey: computerQueryKey(
+      computerId,
       "always-on-thread-owner",
       ...detail(session.id).queryKey,
       lineage?.kind ?? "",
       lineage?.parent_session_id ?? "",
       mains,
-    ],
+    ),
     queryFn: async ({ client }) => {
       const owner = await alwaysOnThreadOwner(instances, session, async id => {
         const ancestor = await client.fetchQuery(detail(id)).catch(() => null);
