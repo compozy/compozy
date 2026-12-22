@@ -15,6 +15,7 @@ export const BROWSER_WIRE = {
     "navigation",
     "select_menu",
     "context_menu",
+    "key_report",
     "download",
     "clipboard",
     "find_result",

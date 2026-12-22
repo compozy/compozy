@@ -54,6 +54,9 @@ func (c *SessionControl) setScreen(v *Viewer, view clientView, remote bool) (boo
 		c.page.views = make(map[*Viewer]clientView)
 	}
 	c.page.views[v] = view
+	if !view.focused && c.page.gestures.operator != nil && c.page.gestures.operator.viewer == v {
+		c.cancelShortcutLocked()
+	}
 	if !view.visible && c.page.menu != nil && c.page.menu.viewer == v {
 		c.page.menu = nil
 	}

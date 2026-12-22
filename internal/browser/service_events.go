@@ -120,7 +120,7 @@ func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) er
 		isMain := e.SessionID == "" && frame.FrameID != "" && frame.FrameID == t.media.mainFrameID
 		t.mu.Unlock()
 		if !isMain {
-			t.control.invalidateMenu(e, pageEvent{FrameID: frame.FrameID})
+			t.control.invalidateFrameInput(e, pageEvent{FrameID: frame.FrameID})
 			return nil
 		}
 	}
