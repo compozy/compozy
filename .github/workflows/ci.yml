@@ -947,6 +947,9 @@ jobs:
       - name: Run the Browser scenarios in the packaged app
         env:
           CI: "true"
+          # electron-builder skips signing in pull requests, and macOS then rejects the
+          # modified app. This build uses an ad-hoc signature, and the job has no certificate.
+          CSC_FOR_PULL_REQUEST: "true"
         run: |
           bunx turbo run build --filter=compozy-web
           bun run --cwd desktop test:e2e:browser
