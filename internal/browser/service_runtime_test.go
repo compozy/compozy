@@ -62,6 +62,12 @@ type runtimeTestPage struct {
 }
 
 func (p *runtimeTestPage) Runtime() RuntimeKind { return p.runtime }
+func (p *runtimeTestPage) SetMuted(_ context.Context, muted bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.methods = append(p.methods, fmt.Sprintf("SetMuted(%t)", muted))
+	return nil
+}
 func (p *runtimeTestPage) ExportCookies(ctx context.Context) ([]Cookie, error) {
 	if p.onExport != nil {
 		p.onExport(ctx)
@@ -2177,6 +2183,9 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		second, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 		requireOK(t, err)
+		muted := true
+		_, err = m.UpdateTab(ctx, a, first.TabID, UpdateTabRequest{Muted: &muted})
+		requireOK(t, err)
 		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
 		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 		req := SwitchRuntimeRequest{Runtime: RuntimeDesktop}
@@ -2225,6 +2234,17 @@ func TestServiceRuntime(t *testing.T) {
 			if switched.RuntimeReason != runtimeSwitched || switched.State != "ready" ||
 				!switched.Viewer.CanDrive || !switched.Viewer.CanClose {
 				t.Fatalf("Tab after the runtime switch = %+v", switched)
+			}
+			live, err := m.lookup(ctx, a, id)
+			requireOK(t, err)
+			methods := live.driver.(*runtimeTestPage).recordedMethods()
+			wantMuted := id == first.TabID
+			muteIndex := slices.Index(methods, "SetMuted(true)")
+			if switched.Muted != wantMuted || (muteIndex >= 0) != wantMuted {
+				t.Fatalf("Tab %s muted = %t, want %t. Driver calls = %v", id, switched.Muted, wantMuted, methods)
+			}
+			if wantMuted && muteIndex >= slices.Index(methods, "Page.enable") {
+				t.Fatalf("The new driver must mute the tab before page startup. Calls = %v", methods)
 			}
 			saved, err := db.GetBrowserTab(ctx, a.ProfileID, id)
 			requireOK(t, err)
