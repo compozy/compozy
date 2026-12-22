@@ -2016,6 +2016,36 @@ func TestBrowserService(t *testing.T) {
 			requireOK(t, err)
 		}
 	})
+	t.Run("Should never follow a new parent during a bulk close", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		dir := browserHomes(a)
+		m.cfg.Sessions = dir
+		root, next := "root", "next"
+		_, err := m.Open(ctx, op, OpenRequest{SessionID: &root})
+		requireOK(t, err)
+		_, err = m.Open(ctx, op, OpenRequest{SessionID: &next})
+		requireOK(t, err)
+		dir.beforeReturn = func() {
+			dir.beforeReturn = nil
+			dir.homes[root] = next
+			requireOK(t, m.refreshSessionTabs(ctx, dir.scope))
+		}
+		req := BulkCloseRequest{SessionID: &root}
+		result, err := m.BulkClose(ctx, op, req)
+		requireOK(t, err)
+		if len(result.Closed) != 0 {
+			t.Fatal(result)
+		}
+		_, err = m.BulkClose(ctx, op, req)
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		page, err := m.List(ctx, op, ListRequest{SessionID: &next})
+		requireOK(t, err)
+		if page.Total != 2 {
+			t.Fatal(page)
+		}
+	})
 	t.Run("Should limit app close and reopen to tabs that the token created", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

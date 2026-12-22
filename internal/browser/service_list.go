@@ -68,19 +68,24 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 	return page, nil
 }
 
+func (m *Manager) listedTabLocked(ctx context.Context, a Actor, id string) TabSnapshot {
+	var v TabSnapshot
+	if t := m.tabs[id]; t != nil && t.ready {
+		v = t.viewLocked(ctx, a)
+	} else {
+		v = m.dormant[id].snapshot(id, m.isLocalOperator(ctx, a))
+	}
+	v.WorkspaceID = a.WorkspaceID
+	return v
+}
+
 // Apply selectors before totals and pagination. Only the immutable tab id
 // participates in the cursor, including when the user moves a group.
 func (m *Manager) tabPageLocked(ctx context.Context, a Actor, r ListRequest) TabPage {
 	page := TabPage{Tabs: []TabSnapshot{}, Catalog: m.catalogCursor()}
 	active := make(map[string]bool)
 	for _, id := range m.listedTabsLocked(a) {
-		var v TabSnapshot
-		if t := m.tabs[id]; t != nil && t.ready {
-			v = t.viewLocked(ctx, a)
-		} else {
-			v = m.dormant[id].snapshot(id, m.isLocalOperator(ctx, a))
-		}
-		v.WorkspaceID = a.WorkspaceID
+		v := m.listedTabLocked(ctx, a, id)
 		if !matchesTab(a, r, &v) {
 			continue
 		}
