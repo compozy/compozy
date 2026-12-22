@@ -244,7 +244,7 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 	if r.NavigationID != 0 {
 		return out, invalidAction()
 	}
-	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
+	err = t.mutatePage(ctx, a, func(ctx context.Context, epoch uint64) error {
 		var err error
 		out, err = t.navigate(ctx, epoch, r, m.cfg.Guard)
 		if err != nil {

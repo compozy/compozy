@@ -325,12 +325,12 @@ func (t *liveTab) requestKeyLocked(e CDPEvent, id string) string {
 
 func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 	t.networkAt = time.Now()
-	entry := pendingRequest{LogEntry: LogEntry{
+	entry := pendingRequest{
 		Kind:      logNetwork,
 		Method:    p.Request.Method,
 		URL:       p.Request.URL,
 		Timestamp: t.networkAt,
-	}}
+	}
 	if p.Type == resourceDocument && p.FrameID != "" {
 		entry.documentFrame = p.FrameID
 		if sid == "" && p.FrameID == t.media.mainFrameID {

@@ -252,6 +252,329 @@ func TestFenceTakeover(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("Should pause a script fence only until its dialog closes", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx := t.Context()
+			var replies []<-chan error
+			var old []message
+			for _, method := range []string{"Runtime.evaluate", "Runtime.callFunctionOn", "Page.navigate"} {
+				replies = append(replies, async(func() error { return c.Call(ctx, "page", 1, method, nil, nil) }))
+				old = append(old, p.next(t, method))
+			}
+			p.send(t, `{"method":"Page.javascriptDialogOpening","sessionId":"page"}`)
+			synctest.Wait()
+			start := time.Now()
+			if err := c.FenceTakeover(ctx, 2); err != nil || time.Since(start) != 0 {
+				t.Fatalf("Takeover took %v with error %v", time.Since(start), err)
+			}
+			if err := c.Call(ctx, "page", 2, "Runtime.evaluate", nil, nil); !errors.Is(err, ErrDialogPending) {
+				t.Fatalf("Script during the dialog = %v", err)
+			}
+			answer := async(func() error { return c.Call(ctx, "page", 2, "Page.handleJavaScriptDialog", nil, nil) })
+			cmd := p.next(t, "Page.handleJavaScriptDialog")
+			p.send(t, `{"method":"Page.javascriptDialogClosed","sessionId":"page"}`)
+			p.ack(t, cmd)
+			if err := <-answer; err != nil {
+				t.Fatal(err)
+			}
+			fence := async(func() error { return c.FenceTakeover(ctx, 3) })
+			synctest.Wait()
+			select {
+			case err := <-fence:
+				t.Fatalf("Takeover ignored a resumed script: %v", err)
+			default:
+			}
+			for i, command := range old {
+				p.ack(t, command)
+				if err := <-replies[i]; !errors.Is(err, ErrControlLost) {
+					t.Fatalf("Old %s reply = %v", command.Method, err)
+				}
+			}
+			if err := <-fence; err != nil || c.DriverGeneration() != 1 {
+				t.Fatalf("Takeover after the answer = %v, generation = %d", err, c.DriverGeneration())
+			}
+		})
+	})
+	t.Run("Should retire a popup press without invalidating its opener", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			opener, other := c.NewSession(), c.NewSession()
+			const key = "Input.dispatchKeyEvent"
+			press := func(s *Session, sid string) {
+				t.Helper()
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := async(
+					func() error { return s.Call(ctx, sid, 1, key, release{Type: "keyDown", Code: "Enter"}, nil) },
+				)
+				down := p.next(t, key)
+				if sid == "popup" {
+					cancel()
+					if err := <-done; !errors.Is(err, context.Canceled) {
+						t.Fatal(err)
+					}
+					return
+				}
+				p.ack(t, down)
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+			}
+			press(opener, "popup")
+			press(other, "popup")
+			press(other, "live")
+			p.send(t, `{"method":"Page.javascriptDialogOpening","sessionId":"popup"}`)
+			synctest.Wait()
+			if err := opener.FenceTakeover(t.Context(), 2); err != nil {
+				t.Fatal(err)
+			}
+			p.send(t, `{"method":"Target.detachedFromTarget","params":{"sessionId":"popup"}}`)
+			synctest.Wait()
+			if err := opener.FenceTakeover(t.Context(), 3); err != nil || opener.DriverGeneration() != 1 {
+				t.Fatalf("Opener takeover = %v, generation = %d", err, opener.DriverGeneration())
+			}
+			fence := async(func() error { return other.FenceTakeover(t.Context(), 2) })
+			up := p.next(t, key)
+			if up.SessionID != "live" {
+				t.Fatalf("Release sent to %q", up.SessionID)
+			}
+			p.ack(t, up)
+			if err := <-fence; err != nil || other.DriverGeneration() != 1 {
+				t.Fatalf("Other takeover = %v, generation = %d", err, other.DriverGeneration())
+			}
+		})
+	})
+	t.Run("Should keep a release when the pipe sees the alert before the tab", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			for _, tc := range []struct {
+				method   string
+				down, up release
+			}{
+				{"Input.dispatchKeyEvent", release{Type: "keyDown", Code: "Enter"}, release{Type: "keyUp", Code: "Enter"}},
+				{"Input.dispatchMouseEvent", release{Type: "mousePressed", Button: "left"},
+					release{Type: "mouseReleased", Button: "left", X: 7, Y: 8}},
+			} {
+				c, p := newPeer(t, MaxFrameSize)
+				ctx := t.Context()
+				press := async(func() error { return c.Call(ctx, "page", 1, tc.method, tc.down, nil) })
+				p.ack(t, p.next(t, tc.method))
+				if err := <-press; err != nil {
+					t.Fatal(err)
+				}
+				p.send(t, `{"method":"Page.javascriptDialogOpening","sessionId":"page"}`)
+				synctest.Wait()
+				if err := c.Call(ctx, "page", 1, tc.method, tc.up, nil); !errors.Is(err, ErrDialogPending) {
+					t.Fatalf("Release during the alert = %v", err)
+				}
+				unmatched := release{Type: tc.up.Type, Code: "Escape"}
+				if tc.up.Button != "" {
+					unmatched = release{Type: tc.up.Type, Button: "right"}
+				}
+				if err := c.Call(ctx, "page", 1, tc.method, unmatched, nil); !errors.Is(err, ErrDialogPending) {
+					t.Fatalf("Unmatched release during the alert = %v", err)
+				}
+				answer := async(func() error { return c.Call(ctx, "page", 1, "Page.handleJavaScriptDialog", nil, nil) })
+				cmd := p.next(t, "Page.handleJavaScriptDialog")
+				p.send(t, `{"method":"Page.javascriptDialogClosed","sessionId":"page"}`)
+				p.ack(t, cmd)
+				up := p.next(t, tc.method)
+				var got release
+				if err := json.Unmarshal(up.Params, &got); err != nil || up.SessionID != "page" || got != tc.up {
+					t.Fatalf("Release after the answer = %+v in %q, error = %v", got, up.SessionID, err)
+				}
+				p.ack(t, up)
+				if err := <-answer; err != nil {
+					t.Fatal(err)
+				}
+				if err := c.FenceTakeover(ctx, 2); err != nil {
+					t.Fatalf("Takeover after the release = %v", err)
+				}
+			}
+		})
+	})
+	t.Run("Should keep releases in order when a second alert opens after the answer reply", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx := t.Context()
+			const key = "Input.dispatchKeyEvent"
+			const open = `{"method":"Page.javascriptDialogOpening","sessionId":"page"}`
+			const closeAlert = `{"method":"Page.javascriptDialogClosed","sessionId":"page"}`
+			for _, code := range []string{"ShiftLeft", "Enter"} {
+				press := async(func() error {
+					return c.Call(ctx, "page", 1, key, release{Type: "rawKeyDown", Code: code}, nil)
+				})
+				p.ack(t, p.next(t, key))
+				if err := <-press; err != nil {
+					t.Fatal(err)
+				}
+			}
+			p.send(t, open)
+			synctest.Wait()
+			order := []string{"Enter", "ShiftLeft"}
+			for _, code := range order {
+				err := c.Call(ctx, "page", 1, key, release{Type: keyUp, Code: code}, nil)
+				if !errors.Is(err, ErrDialogPending) {
+					t.Fatalf("Release of %s during the alert = %v", code, err)
+				}
+			}
+			answer := func() error { return c.Call(ctx, "page", 1, answerDialog, nil, nil) }
+			first := async(answer)
+			cmd := p.next(t, answerDialog)
+			p.send(t, closeAlert)
+			// Hold the writer on another page until the second alert reaches the reader.
+			const other = "Page.getFrameTree"
+			busy := async(func() error { return c.Call(ctx, "other", 1, other, nil, nil) })
+			synctest.Wait()
+			p.ack(t, cmd)
+			synctest.Wait()
+			p.send(t, open)
+			synctest.Wait()
+			p.ack(t, p.next(t, other))
+			if err := errors.Join(<-busy, <-first); err != nil {
+				t.Fatal(err)
+			}
+			second := async(answer)
+			cmd = p.next(t, answerDialog)
+			p.send(t, closeAlert)
+			p.ack(t, cmd)
+			for _, code := range order {
+				up := p.next(t, key)
+				var got release
+				if err := json.Unmarshal(up.Params, &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Type != keyUp || got.Code != code || up.SessionID != "page" {
+					t.Fatalf("Release of %s = %+v in %q", code, got, up.SessionID)
+				}
+				p.ack(t, up)
+			}
+			if err := <-second; err != nil {
+				t.Fatal(err)
+			}
+			if err := c.FenceTakeover(ctx, 2); err != nil {
+				t.Fatalf("Takeover after both answers = %v", err)
+			}
+		})
+	})
+	t.Run("Should recover when the press opens a dialog during the emergency release", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			const method = "Input.dispatchMouseEvent"
+			ctx, cancel := context.WithCancelCause(t.Context())
+			press := async(func() error {
+				return c.Call(ctx, "child", 1, method, release{Type: "mousePressed", Button: "left"}, nil)
+			})
+			down := p.next(t, method)
+			start := time.Now()
+			fence := async(func() error { return c.FenceTakeover(t.Context(), 2) })
+			up := p.next(t, method)
+			if time.Since(start) != 250*time.Millisecond || up.SessionID != "child" {
+				t.Fatalf("Emergency release at %v in %q", time.Since(start), up.SessionID)
+			}
+			var releases int
+			cancel(InterruptInput(func(kind string, params map[string]any) bool {
+				// Read the generation under the client lock, as a tab callback can do.
+				if c.DriverGeneration() == 1 && kind == method && params["type"] == "mouseReleased" {
+					releases++
+				}
+				return true
+			}))
+			if err := <-press; !errors.Is(err, context.Canceled) {
+				t.Fatalf("Press after takeover = %v", err)
+			}
+			if err := <-fence; err != nil || releases != 1 || c.DriverGeneration() != 1 {
+				t.Fatalf("Takeover = %v, releases = %d, generation = %d", err, releases, c.DriverGeneration())
+			}
+			p.ack(t, up)
+			p.ack(t, down)
+			if err := c.Call(t.Context(), "child", 1, method, nil, nil); !errors.Is(err, ErrControlLost) {
+				t.Fatalf("Old owner after the late replies = %v", err)
+			}
+			if err := c.FenceTakeover(t.Context(), 3); err != nil || releases != 1 {
+				t.Fatalf("Second takeover = %v, releases = %d", err, releases)
+			}
+		})
+	})
+	t.Run("Should retain the timeout when a release succeeds without a dialog", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			const method = "Input.dispatchMouseEvent"
+			press := async(func() error {
+				return c.Call(t.Context(), "page", 1, method, release{Type: "mousePressed", Button: "left"}, nil)
+			})
+			p.next(t, method)
+			fence := async(func() error { return c.FenceTakeover(t.Context(), 2) })
+			p.ack(t, p.next(t, method))
+			p.ack(t, p.next(t, "Runtime.terminateExecution"))
+			if err := <-fence; !errors.Is(err, context.DeadlineExceeded) || c.DriverGeneration() != 2 {
+				t.Fatalf("Takeover = %v, generation = %d", err, c.DriverGeneration())
+			}
+			if err := <-press; !errors.Is(err, ErrControlLost) {
+				t.Fatalf("Timed out press = %v", err)
+			}
+		})
+	})
+	t.Run("Should repeat a blocked release only when the press opened the dialog", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			for _, pending := range []bool{false, true} {
+				c, p := newPeer(t, MaxFrameSize)
+				ctx := t.Context()
+				const key = "Input.dispatchKeyEvent"
+				press := async(func() error {
+					return c.Call(ctx, "child", 1, key, release{Type: "keyDown", Code: "Enter"}, nil)
+				})
+				down := p.next(t, key)
+				if !pending {
+					p.ack(t, down)
+					if err := <-press; err != nil {
+						t.Fatal(err)
+					}
+				}
+				fence := async(func() error { return c.FenceTakeover(ctx, 2) })
+				up := p.next(t, key)
+				p.send(t, `{"method":"Page.javascriptDialogOpening","sessionId":"child"}`)
+				if err := <-fence; err != nil || c.DriverGeneration() != 1 {
+					t.Fatalf("Pending press = %t, takeover = %v, generation = %d", pending, err, c.DriverGeneration())
+				}
+				if pending {
+					if err := <-press; !errors.Is(err, ErrControlLost) {
+						t.Fatalf("Old press = %v", err)
+					}
+					p.ack(t, down)
+				}
+				p.ack(t, up)
+				answer := async(
+					func() error { return c.Call(ctx, "child", 2, "Page.handleJavaScriptDialog", nil, nil) },
+				)
+				cmd := p.next(t, "Page.handleJavaScriptDialog")
+				p.send(t, `{"method":"Page.javascriptDialogClosed","sessionId":"child"}`)
+				p.ack(t, cmd)
+				if pending {
+					retry := p.next(t, key)
+					var event release
+					if err := json.Unmarshal(retry.Params, &event); err != nil || retry.SessionID != "child" ||
+						event.Type != "keyUp" || event.Code != "Enter" {
+						t.Fatalf("Deferred release = %+v in %q, error = %v", event, retry.SessionID, err)
+					}
+					p.ack(t, retry)
+				}
+				if err := <-answer; err != nil {
+					t.Fatal(err)
+				}
+				if err := c.FenceTakeover(ctx, 3); err != nil {
+					t.Fatalf("Takeover after the answer = %v", err)
+				}
+			}
+		})
+	})
 	t.Run("Should transfer held input to the dialog and ignore the old reply", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

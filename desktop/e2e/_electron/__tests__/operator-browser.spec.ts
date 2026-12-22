@@ -16,6 +16,7 @@ import {
   desktopPageOnScreen,
   openDesktopPage,
   popupWindowContents,
+  pressCommand,
   primaryModifier,
   showDesktopPage,
   shownPageId,
@@ -74,6 +75,7 @@ async function openWorkspacePages(
   browser: Locator;
   product: Page;
   runtime: BrowserAgentRuntime;
+  workspaceId: string;
   pages: string[];
 }> {
   const product = await desktop.product();
@@ -86,7 +88,7 @@ async function openWorkspacePages(
     pages.push(await openDesktopPage(runtime, site, workspaceId, pathname));
   await product.goto(runtime.url(`/browser/${pages[0]}`), { waitUntil: "domcontentloaded" });
   await focusProduct(desktop, product);
-  return { browser: appWindow(product, "browser"), product, runtime, pages };
+  return { browser: appWindow(product, "browser"), product, runtime, workspaceId, pages };
 }
 
 /** A conversation whose Browser has one page of the operator, and the subagent that shares it. */
@@ -288,7 +290,6 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   const [orders = "", ordersFrame = "", searchFrame = "", search = ""] = pages;
   const palette = product.getByTestId("os-command-palette");
   const osTabs = product.locator('[data-slot="os-tab"]');
-  const osTabCount = await osTabs.count();
   // This click and these keys follow the real focus, also into a frame of another site.
   const clickIn = (id: string) => product.locator(`[data-browser-guest="${id}"] webview`).click();
 
@@ -298,14 +299,15 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   ] as const) {
     await showDesktopPage(product, browser, id, pathname);
     await clickIn(id);
-    await product.keyboard.press("ControlOrMeta+k");
+    await pressCommand(product, "K");
     await expect(palette).toBeVisible();
     await product.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
   }
 
+  const osTabCount = await osTabs.count();
   await clickIn(ordersFrame);
-  await product.keyboard.press("ControlOrMeta+t");
+  await pressCommand(product, "T");
   await expect(addressOf(browser)).toBeFocused();
   await expect(activeTab(browser)).toHaveCount(0);
   await expect(stripTabs(browser)).toHaveCount(4);
@@ -317,12 +319,12 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   ] as const) {
     await showDesktopPage(product, browser, id, pathname);
     await clickIn(id);
-    await product.keyboard.press("ControlOrMeta+k");
+    await pressCommand(product, "K");
     await expect(browserStripTab(browser, id)).toContainText("Own search");
     await expect(palette).toHaveCount(0);
   }
 
-  await product.keyboard.press("ControlOrMeta+w");
+  await pressCommand(product, "W");
   await expect(browserStripTab(browser, search)).toHaveCount(0);
   await expect(browserStripTab(browser, searchFrame).getByRole("tab")).toHaveAttribute(
     "aria-selected",
@@ -330,7 +332,7 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   );
   await desktopPageOnScreen(product, searchFrame, "/search-frame");
   await clickIn(searchFrame);
-  await product.keyboard.press("ControlOrMeta+Shift+T");
+  await pressCommand(product, "T", { shift: true });
   await expect(browserStripTab(browser, search).getByRole("tab")).toHaveAttribute(
     "aria-selected",
     "true"
@@ -444,6 +446,9 @@ test("opens a link and copies its address from the menu of an app page", async (
   const [home = ""] = pages;
   const page = await showDesktopPage(product, browser, home, "/home");
   const menuItems = product.getByRole("menuitem");
+  // On macOS, a right-click also selects the text of the link.
+  const selection = process.platform === "darwin" ? ["Copy", "Search DuckDuckGo"] : [];
+  const linkMenu = ["Open in new tab", "Copy link address", ...selection, "Inspect"];
 
   const guest = product.locator(`[data-browser-guest="${home}"] webview`);
   const window = await desktop.app.browserWindow(product);
@@ -465,21 +470,24 @@ test("opens a link and copies its address from the menu of an app page", async (
         }, zoom)
       )
       .toBeLessThan(2);
-    const point = await clickPage(desktop, page, "a", { button: "right" });
-    await expect(menuItems).toHaveText(["Open in new tab", "Copy link address", "Inspect"]);
-    await expect
-      .poll(() =>
-        guest.evaluate(
-          (node, at) => {
-            const area = node.getBoundingClientRect();
-            const menu = document.querySelector('[role="menu"]')?.getBoundingClientRect();
-            if (!menu) return Infinity;
-            return Math.max(Math.abs(menu.x - area.x - at.x), Math.abs(menu.y - area.y - at.y));
-          },
-          { x: point.x / zoom, y: point.y / zoom }
-        )
-      )
-      .toBeLessThanOrEqual(12);
+    // Chromium reports the point with the position of the area on the screen. It can have the
+    // position before the zoom until the next frame, so the click repeats.
+    await expect(async () => {
+      if (await menuItems.count()) await product.keyboard.press("Escape");
+      await expect(menuItems).toHaveCount(0);
+      const point = await clickPage(desktop, page, "a", { button: "right" });
+      await expect(menuItems).toHaveText(linkMenu, { timeout: 5_000 });
+      const distance = await guest.evaluate(
+        (node, at) => {
+          const area = node.getBoundingClientRect();
+          const menu = document.querySelector('[role="menu"]')?.getBoundingClientRect();
+          if (!menu) return Infinity;
+          return Math.max(Math.abs(menu.x - area.x - at.x), Math.abs(menu.y - area.y - at.y));
+        },
+        { x: point.x / zoom, y: point.y / zoom }
+      );
+      expect(distance).toBeLessThanOrEqual(12);
+    }).toPass({ timeout: 20_000 });
     if (level === 0) break;
     await product.keyboard.press("Escape");
     await expect(menuItems).toHaveCount(0);
@@ -502,7 +510,7 @@ test("opens a link and copies its address from the menu of an app page", async (
 
 test("shares an app page with a web client and keeps the size of the app", async ({
   launchDesktop,
-}) => {
+}, testInfo) => {
   site.serve(
     "/shared",
     browserRowPage(
@@ -513,7 +521,10 @@ test("shares an app page with a web client and keeps the size of the app", async
     )
   );
   const desktop = await launchDesktop({ environment: foreground });
-  const { browser, product, pages, runtime } = await openWorkspacePages(desktop, "/shared");
+  const { browser, product, pages, runtime, workspaceId } = await openWorkspacePages(
+    desktop,
+    "/shared"
+  );
   const [shared = ""] = pages;
   await showDesktopPage(product, browser, shared, "/shared");
   const guest = product.locator(`[data-browser-guest="${shared}"] webview`);
@@ -530,9 +541,11 @@ test("shares an app page with a web client and keeps the size of the app", async
   expect(before.slice(2)).toEqual(before.slice(0, 2));
 
   const web = await chromium.launch({ executablePath: await provisionChromium(repositoryRoot) });
+  const client = await web.newPage({ viewport: { width: 1000, height: 640 } });
   try {
-    const client = await web.newPage({ viewport: { width: 1000, height: 640 } });
-    await client.goto(runtime.url(`/browser/${shared}`), { waitUntil: "domcontentloaded" });
+    // A new client shows All projects, so the link names the project of the page.
+    const link = `/browser/${shared}?workspace=${encodeURIComponent(workspaceId)}`;
+    await client.goto(runtime.url(link), { waitUntil: "domcontentloaded" });
     const picture = appWindow(client, "browser").getByLabel("Browser page", { exact: true });
     // The picture keeps the shape of the page in the app, also in a window of another shape. Its
     // bitmap has that shape only after a frame of the correct size, and then it accepts a click.
@@ -554,6 +567,10 @@ test("shares an app page with a web client and keeps the size of the app", async
       guest.evaluate(node => (node as Electron.WebviewTag).executeJavaScript("clicks"));
     await expect.poll(clicks).toEqual(["Second"]);
     expect(await size()).toEqual(before);
+  } catch (error) {
+    // The images of a failed test show only the windows of the app.
+    await client.screenshot({ path: testInfo.outputPath("web-client.png") }).catch(() => undefined);
+    throw error;
   } finally {
     await web.close();
   }

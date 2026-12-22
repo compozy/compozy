@@ -11,6 +11,7 @@ import { browserKeymap } from "./browser-keymap";
 import { GuestDriver, type Command } from "./guest-driver";
 import { GuestMenu } from "./guest-menu";
 import type { GuestMenuAction } from "./menu-event";
+import { modifierKeys } from "./modifier-keys";
 import { saveBrowserDownload } from "./native-download";
 import { NavigationGuard, type NavigationPolicy } from "./navigation";
 import { browserOpenRequest } from "./renderer-bridge";
@@ -309,9 +310,12 @@ export class CdpRelay {
           else contents.close();
         }
       );
+      const keys = modifierKeys(window);
+      keys.watch(contents);
       const driver = new GuestDriver(contents, emit, {
         reportsInput: this.#capabilities.has("input_activity"),
         keymap: () => browserKeymap(this.#product),
+        modifiers: () => keys.held(),
         gestures: effects.gestures,
       });
       const menu = new GuestMenu(contents, data => {

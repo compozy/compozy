@@ -304,7 +304,9 @@ test.describe("Agent work beside the operator", () => {
       await openAgentConversation(desktop, shopper, reviewer);
     agents.push(subagent);
     const osTabs = product.locator('[data-slot="os-tab"]');
-    const osTabCount = await osTabs.count();
+    // The setup opened both conversations. The names tell which tab is new or missing.
+    const conversations = [/Checkout reviewer/, /Review the checkout/];
+    await expect(osTabs).toHaveText(conversations);
     await focusProduct(desktop, product);
     await composer.click();
 
@@ -329,7 +331,7 @@ test.describe("Agent work beside the operator", () => {
 
     await expect(composer).toHaveText(typed);
     await expect(composer).toBeFocused();
-    await expect(osTabs).toHaveCount(osTabCount);
+    await expect(osTabs).toHaveText(conversations);
     await expect(browser).toHaveCount(0);
     await expect(product.locator("[data-browser-guest]")).toHaveCount(0);
     const { tabs } = await runtime.requestJSON<{

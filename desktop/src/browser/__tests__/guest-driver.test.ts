@@ -321,6 +321,72 @@ it.each([
   });
 });
 
+it("lets the mouse of a command through while the operator's mouse is locked", async () => {
+  const events = { mousePressed: "mouseDown", mouseReleased: "mouseUp", mouseMoved: "mouseMove" };
+  type Step = ReturnType<typeof Promise.withResolvers<void>>;
+  let target: Step | undefined;
+  let answer: Step | undefined;
+  let started = Promise.withResolvers<void>();
+  const sent: string[] = [];
+  const stopped: string[] = [];
+  const mouse = (type: string, from: string, button = "left") =>
+    contents.emit(
+      "before-mouse-event",
+      { preventDefault: () => stopped.push(from) },
+      { type, button }
+    );
+  const { driver, contents, emit } = makeGuest(async (_method, params) => {
+    const type = events[(params as { type: keyof typeof events }).type];
+    sent.push(type);
+    started.resolve();
+    // Chromium asks the page for the target of a click in a cross-site frame.
+    if (target) await target.promise;
+    mouse(type, "command");
+    if (answer) await answer.promise;
+  });
+  const act = (type: string) =>
+    driver.call({
+      ...command,
+      method: "Input.dispatchMouseEvent",
+      params: { type, button: "left", x: 1, y: 2 },
+      expected_epoch: 2,
+    });
+  await driver.drain(2, { active: true });
+  await act("mouseMoved");
+  mouse("mouseMove", "operator");
+  expect(stopped).toEqual(["operator"]);
+
+  // The operator presses at the same position before Chromium answers the command.
+  answer = Promise.withResolvers<void>();
+  started = Promise.withResolvers<void>();
+  const press = act("mousePressed");
+  await started.promise;
+  mouse("mouseDown", "operator");
+  answer.resolve();
+  await press;
+  expect(stopped).toEqual(["operator", "operator"]);
+
+  target = Promise.withResolvers<void>();
+  started = Promise.withResolvers<void>();
+  const release = act("mouseReleased");
+  await started.promise;
+  mouse("mouseDown", "operator");
+  mouse("mouseUp", "operator", "right");
+  target.resolve();
+  await release;
+  mouse("mouseUp", "operator");
+  expect(stopped).toEqual(Array(5).fill("operator"));
+
+  // The fence also ends the press of the agent with a command.
+  target = undefined;
+  await act("mousePressed");
+  await driver.drain(3, { human: true });
+  expect(sent).toEqual(["mouseMove", "mouseDown", "mouseUp", "mouseDown", "mouseUp"]);
+  expect(stopped).toHaveLength(5);
+  expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 3 });
+  expect(emit).not.toHaveBeenCalledWith("human_input", expect.anything());
+});
+
 it("delivers the first free press once after the daemon confirms a human writer", async () => {
   const send = vi.fn().mockResolvedValue(undefined);
   const { driver, contents, emit } = makeGuest(send);
@@ -345,8 +411,8 @@ it("delivers the first free press once after the daemon confirms a human writer"
     [{ type: "keyDown", keyCode: "k", modifiers: [] }],
     [{ type: "char", keyCode: "k", modifiers: [] }],
     [{ type: "keyUp", keyCode: "k", modifiers: [] }],
-    [{ type: "mouseDown" }],
-    [{ type: "mouseUp" }],
+    [{ type: "mouseDown", modifiers: [] }],
+    [{ type: "mouseUp", modifiers: [] }],
   ]);
   event.preventDefault.mockClear();
   contents.emit("before-input-event", event, { type: "keyDown", key: "k" });
@@ -510,17 +576,40 @@ describe("a takeover while a page dialog is open", () => {
     expect(send.mock.calls).toEqual(late);
   });
 
-  it("keeps a command that starts during the dialog in the fence", async () => {
-    const { driver, emit, replies, dialog } = dialogGuest();
+  it("refuses a command that starts during the dialog", async () => {
+    const { driver, emit, send, replies, dialog } = dialogGuest();
     dialog(opened);
-    const call = driver.call(script);
-    const drain = driver.drain(2);
-    const later = new Promise(resolve => setImmediate(resolve, "waiting"));
-    expect(await Promise.race([drain, later])).toBe("waiting");
-    expect(emit).not.toHaveBeenCalledWith("fence_drained", expect.anything());
+    await driver.call(script);
+    await driver.drain(2);
+    expect(send).not.toHaveBeenCalled();
+    expect(emit.mock.calls.slice(-2)).toEqual([
+      ["cdp_reply", { request_id: script.request_id, error: "Browser command failed." }],
+      ["fence_drained", { epoch: 2 }],
+    ]);
+
+    dialog(closed);
+    const call = driver.call({ ...script, expected_epoch: 2 });
     replies[0]!.resolve({});
-    await Promise.all([call, drain]);
-    expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+    await call;
+    expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+      request_id: script.request_id,
+      result: {},
+    });
+  });
+
+  it.each([
+    { method: "Page.handleJavaScriptDialog", params: { accept: true } },
+    { method: "Page.stopLoading", params: {} },
+    { method: "Emulation.setTouchEmulationEnabled", params: { enabled: false } },
+    { method: mouse.method, params: release },
+    { method: "Page.captureScreenshot", params: {}, expected_epoch: 0 },
+  ])("sends $method during the dialog", async input => {
+    const { driver, send, replies, dialog } = dialogGuest();
+    dialog(opened);
+    const call = driver.call({ ...command, ...input });
+    expect(send).toHaveBeenCalledOnce();
+    replies[0]!.resolve({});
+    await call;
   });
 
   it("sends a release that opens the dialog one time", async () => {
@@ -733,6 +822,20 @@ it("reports the first input and the first text of a document at once, then once 
   contents.emit("before-mouse-event", event, { type: "mouseWheel" });
   vi.advanceTimersByTime(1000);
   expect(reports()).toEqual([]);
+
+  // A move is a use of the page only while a button is down.
+  navigate("drag");
+  contents.emit("before-mouse-event", event, { type: "mouseUp" });
+  contents.emit("before-mouse-event", event, { type: "mouseMove" });
+  vi.advanceTimersByTime(1000);
+  expect(reports()).toEqual([]);
+  contents.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(reports()).toHaveLength(1);
+  vi.advanceTimersByTime(1000);
+  contents.emit("before-mouse-event", event, { type: "mouseMove" });
+  expect(reports()).toEqual([{ epoch: 2, document: "drag", typed: false }]);
+  vi.advanceTimersByTime(1000);
+  navigate("third");
 
   // A shortcut is not text. An AltGr character is.
   contents.emit("before-input-event", event, { type: "keyDown", key: "b", control: true });

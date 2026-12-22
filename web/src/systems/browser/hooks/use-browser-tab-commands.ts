@@ -8,6 +8,7 @@ import { normalizeComputerId } from "@/lib/computer-scope";
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserTabUpdate } from "../adapters/browser-home-api";
 import { pageCloses } from "../lib/browser-closing-pages";
+import { orderBrowserTabs } from "../lib/browser-tab-order";
 import { refreshBrowserCatalog, writeBrowserTab } from "../lib/query-catalog";
 import { browserKeys } from "../lib/query-keys";
 import {
@@ -92,16 +93,19 @@ function toastFailures(failures: TabFailure[], retry: () => void) {
 
 /**
  * Closes tabs for good. They leave every surface of this client now, and the daemon follows.
+ * The daemon closes them one by one and lists them by id, so they go in strip order. Reopen then
+ * starts with the last one of the strip.
  * A tab that stays open returns to its place, and one message offers to try again: in the window
  * that shows its Browser, else in a toast.
  */
 async function closeBrowserTabs(
   client: QueryClient,
   scope: BrowserScope,
-  tabs: BrowserTab[],
+  closing: readonly BrowserTab[],
   { leaving = false }: CloseOptions = {}
 ) {
-  if (!tabs.length) return;
+  if (!closing.length) return;
+  const tabs = orderBrowserTabs(closing);
   browserTabViewStore.trigger.tabsClosed({
     tabs: tabs.map(tab => ({ key: browserTabKey(scope, tab.tab_id), life: tab.life })),
   });
@@ -180,7 +184,7 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
   const client = useQueryClient();
   const scope = { workspaceId, computerId, profile };
   return {
-    closeTabs: (tabs: readonly BrowserTab[]) => void closeBrowserTabs(client, scope, [...tabs]),
+    closeTabs: (tabs: readonly BrowserTab[]) => void closeBrowserTabs(client, scope, tabs),
     /** Closes a tab after its window. A window that stays open answers false and keeps the tab. */
     closeWithWindow: (tab: BrowserTab, window: Promise<boolean>) =>
       pageCloses(

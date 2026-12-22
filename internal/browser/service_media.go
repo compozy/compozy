@@ -43,6 +43,7 @@ type tabMedia struct {
 	dialogSession, authRequest string
 	inputSession               string
 	inputCancel                context.CancelCauseFunc
+	commands                   map[<-chan struct{}]context.CancelCauseFunc
 	displayCancel              context.CancelCauseFunc
 	dialogReleases             []dialogRelease
 	download                   *VolatileDownload
@@ -197,7 +198,8 @@ func (t *liveTab) dispatchInput(ctx context.Context, session string, epoch uint6
 		t.journalInputLocked(epoch)
 	}
 	t.mu.Unlock()
-	if errors.Is(err, context.Canceled) && errors.Is(context.Cause(input), errInputOpenedDialog) {
+	if errors.Is(err, cdp.ErrDialogPending) ||
+		errors.Is(err, context.Canceled) && errors.Is(context.Cause(input), errInputOpenedDialog) {
 		return errInputOpenedDialog
 	}
 	return err
@@ -266,20 +268,39 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	t.media.dialogReleases = nil
 	t.media.dialogSession = e.SessionID
 	t.media.authRequest = auth
-	if t.pageDialogLocked() && t.media.displayCancel != nil {
-		t.media.displayCancel(cdp.InterruptDisplay(t.media.life, t.lateDisplayReply))
-	}
-	if dialog != nil && auth == "" && t.media.inputCancel != nil && e.SessionID == t.media.inputSession {
-		t.media.inputCancel(cdp.InterruptInput(func(method string, params map[string]any) bool {
-			return t.deferTakeoverRelease(dialog, method, params)
-		}))
+	if t.pageDialogLocked() {
+		t.interruptCommandsLocked(dialog)
 	}
 	if resume {
 		t.scheduleDisplayReplay(false, false)
 	}
 	t.unlockAndNotifyInputWait(wasWaiting)
-	t.broadcastMedia(map[string]any{fieldType: actionDialog, actionDialog: dialog})
+	t.broadcastDialog(dialog != nil && auth == "")
 	return true, nil
+}
+
+func (t *liveTab) sendDialogLocked(viewer *Viewer) error {
+	data, err := json.Marshal(map[string]any{fieldType: actionDialog, actionDialog: t.info.PendingDialog})
+	if err != nil {
+		return err
+	}
+	return viewer.window.Control(data)
+}
+
+func (t *liveTab) broadcastDialog(opening bool) {
+	viewers := t.hub.Viewers()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, viewer := range viewers {
+		// Drop pending stills and invalidate any capture in progress. The
+		// close notice wakes even a viewer of an otherwise static page.
+		if opening {
+			viewer.window.DiscardFrames()
+		}
+		if err := t.sendDialogLocked(viewer); err != nil {
+			slog.Debug("Cannot send the browser dialog.", fieldTabID, t.id)
+		}
+	}
 }
 
 func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answer DialogAnswer) (err error) {
@@ -311,7 +332,11 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 		}
 	}()
 	if auth == "" {
-		return t.answerPageDialog(ctx, sid, epoch, answer, releases)
+		if err := t.answerPageDialog(ctx, sid, epoch, answer, releases); err != nil {
+			return err
+		}
+		t.finishDialogAnswer(dialog)
+		return nil
 	}
 	response := map[string]string{fieldResponse: "CancelAuth"}
 	if answer.Accept {
@@ -332,15 +357,30 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 	); err != nil {
 		return err
 	}
+	t.finishDialogAnswer(dialog)
+	return nil
+}
+
+// The command reply can reach the caller before the close event reaches the
+// tab. Permit the next command without clearing a newer dialog.
+func (t *liveTab) finishDialogAnswer(dialog *Dialog) {
 	t.mu.Lock()
 	wasWaiting := t.waitingForInputLocked()
+	resume := false
 	if t.info.PendingDialog == dialog {
+		resume = t.pageDialogLocked()
 		t.info.PendingDialog = nil
 		t.media.answering = nil
 		t.media.authRequest = ""
+		t.media.dialogReleases = nil
+		if resume {
+			t.scheduleDisplayReplay(false, false)
+		}
 	}
 	t.unlockAndNotifyInputWait(wasWaiting)
-	return nil
+	if resume {
+		t.broadcastDialog(false)
+	}
 }
 
 func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error) {

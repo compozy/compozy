@@ -125,6 +125,8 @@ it("resumes commands and accepts another press when a close checkpoint rejects i
     expected_epoch: 1,
     request_id: "pending",
   };
+  // The replay of a press keeps the key that the operator holds.
+  f.guest.emit("before-input-event", {}, { type: "keyDown", key: "Meta", meta: true });
   press();
   expect(await f.next()).toEqual(claim);
   f.receive({ ...rejection, driver_gen: grant.driver_gen + 1 });
@@ -150,7 +152,10 @@ it("resumes commands and accepts another press when a close checkpoint rejects i
   expect(f.guest.sendInputEvent).not.toHaveBeenCalled();
   f.receive({ ...identity, type: "fence_drain", epoch: 2, active: false, human: true });
   expect(await f.next()).toEqual({ ...identity, type: "fence_drained", epoch: 2 });
-  expect(f.guest.sendInputEvent).toHaveBeenCalledExactlyOnceWith({ type: "mouseDown" });
+  expect(f.guest.sendInputEvent).toHaveBeenCalledExactlyOnceWith({
+    type: "mouseDown",
+    modifiers: ["meta"],
+  });
   press();
   expect(f.frames).toHaveLength(0);
 });
@@ -311,18 +316,27 @@ describe("cause of a page effect", () => {
     f.popup(site, { disposition: "foreground-tab" });
     expect(await f.next()).toEqual({ ...opened, cause: "unknown", foreground: true });
 
-    for (const press of [
-      { button: "middle" },
-      { modifiers: ["meta"] },
-      { modifiers: ["control"] },
+    // The shell or the page has the keyboard, and the mouse event does not carry the key.
+    for (const { button, source, key } of [
+      { button: "middle", source: f.guest, key: "Shift" },
+      { button: "left", source: f.guest, key: "Meta" },
+      { button: "left", source: f.product, key: "Control" },
     ]) {
-      f.click(press);
+      const press = (type: string) => source.emit("before-input-event", {}, { type, key });
+      press("keyDown");
+      f.click({ button });
+      press("keyUp");
       const behind = await f.next();
       expect(behind).toMatchObject({ type: "gesture", foreground: false });
       expect(behind.gesture_id).not.toBe(gesture_id);
     }
     f.popup(site, { disposition: "background-tab" });
     expect(await f.next()).toMatchObject({ cause: "operator", foreground: false });
+    // Another app gets the release of a key that the operator holds during the change.
+    f.product.emit("before-input-event", {}, { type: "keyDown", key: "Meta" });
+    f.window.emit("blur");
+    f.click();
+    expect(await f.next()).toMatchObject({ type: "gesture", foreground: true });
     // The daemon ends the relay after an address that is too long.
     f.popup(site + "/" + "a".repeat(8192));
     expect(f.frames).toHaveLength(0);
@@ -650,8 +664,7 @@ it("reports operator input only to a daemon that declared input_activity", async
   expect(current.frames).toEqual([]);
 
   const older = await attached();
-  const drag = { type: "mouseMove", modifiers: ["leftButtonDown"] };
-  older.guest.emit("before-mouse-event", { preventDefault: vi.fn() }, drag);
+  older.guest.emit("before-mouse-event", { preventDefault: vi.fn() }, { type: "mouseMove" });
   older.receive({ ...identity, type: "prepare_unload", request_id: "unload" });
   expect(older.frames).toEqual([]);
 });

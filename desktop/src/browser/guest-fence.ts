@@ -5,6 +5,10 @@ interface HeldInput {
   release: Params;
 }
 
+/** Commands that continue during a page dialog: its answer, Stop, the display metrics and input. */
+const duringDialog =
+  /^(Input\.|Page\.(handleJavaScriptDialog|stopLoading)$|Emulation\.(setDeviceMetricsOverride|clearDeviceMetricsOverride|setTouchEmulationEnabled)$)/u;
+
 /**
  * Settles the commands and the held input of one writer before the next writer starts.
  *
@@ -25,6 +29,11 @@ export class GuestFence {
 
   constructor(send: (method: string, params: Params) => Promise<unknown>) {
     this.#send = send;
+  }
+
+  /** Tells if the open dialog prevents the start of a command. The daemon has the same rule. */
+  blocks(method: string): boolean {
+    return this.#dialog && !duringDialog.test(method);
   }
 
   add(command: Promise<unknown>): void {

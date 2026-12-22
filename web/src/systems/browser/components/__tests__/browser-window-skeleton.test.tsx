@@ -34,7 +34,7 @@ import type { BrowserWireEvent } from "../../lib/browser-wire-client";
 import { browserDownloadsStore } from "../../stores/browser-downloads-store";
 import { browserTabKey, browserTabViewStore } from "../../stores/browser-tab-view-store";
 import { BrowserInfobar } from "../browser-infobar";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { browserDesktopBridge, type BrowserDesktopBridge } from "../../lib/browser-desktop";
 import { BrowserWindowSkeleton } from "../browser-window-skeleton";
 import { BrowserViewportState } from "../browser-viewport-state";
@@ -1496,20 +1496,33 @@ it("keeps a page dialog answerable without a picture and finds one that opened d
   const answer = vi
     .spyOn(browserApi, "answerDialog")
     .mockRejectedValue(new BrowserApiError("Control changed.", 409, "browser_control_lost"));
+  const attach = (index: number) =>
+    act(() => {
+      sockets[index]?.onopen?.();
+      sockets[index]?.onmessage?.({
+        data: JSON.stringify({ type: "control", ...free.control, features: ["display"] }),
+      });
+    });
   act(() => sockets[0]?.onclose?.({ reason: "" }));
+  expect(screen.getByText("Reconnecting…")).toBeVisible();
   expect(screen.queryByRole("button", { name: "OK" })).toBeNull();
   await waitFor(() => expect(sockets).toHaveLength(2));
-  act(() => {
-    sockets[1]?.onopen?.();
-    sockets[1]?.onmessage?.({
-      data: JSON.stringify({ type: "control", ...free.control, features: ["display"] }),
-    });
-  });
+  attach(1);
   // The daemon sends no picture while the dialog is open.
   await screen.findByRole("button", { name: "OK" });
+  expect(screen.queryByText("Reconnecting…")).toBeNull();
   expect(canvas).toHaveAttribute("tabindex", "-1");
 
-  act(() => sockets[1]?.onclose?.({ reason: "" }));
+  act(() => sockets[1]?.onclose?.({ reason: "browser_tab_shown_elsewhere" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show here" }));
+  expect(screen.getByText("Connecting…")).toBeVisible();
+  await waitFor(() => expect(sockets).toHaveLength(3));
+  attach(2);
+  expect(screen.getByRole("button", { name: "OK" })).toBeVisible();
+  expect(screen.queryByText("Connecting…")).toBeNull();
+
+  act(() => sockets[2]?.onclose?.({ reason: "" }));
+  expect(screen.getByText("Reconnecting…")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "OK" }));
   await waitFor(() => expect(answer).toHaveBeenCalledOnce());
   expect(answer.mock.calls[0]?.[2]).toMatchObject({ dialog_id: "dialog-1", accept: true });
@@ -2134,7 +2147,16 @@ it("scrolls, copies and opens the menu of a page that an agent drives (UT-028)",
 it("gives the menu actions of a desktop page to the app and not to the daemon", async () => {
   const send = vi.fn<BrowserPageStream["send"]>(() => true);
   shownPage.stream = { send, connected: true, passive: false, menu: false, opener: true };
-  const menuAction = vi.fn().mockResolvedValue(undefined);
+  const stage = document.createElement("div");
+  stage.dataset.browserGuest = tab.tab_id;
+  const page = document.createElement("webview");
+  page.tabIndex = 0;
+  stage.append(page);
+  document.body.append(stage);
+  onTestFinished(() => stage.remove());
+  // Chromium does the action in the page that has the focus, and an open menu has it.
+  const focused: (Element | null)[] = [];
+  const menuAction = vi.fn(async () => void focused.push(document.activeElement));
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {}, menuAction } });
   displayTab({ ...tab, runtime: "desktop" });
   await screen.findByLabelText("Page");
@@ -2156,6 +2178,7 @@ it("gives the menu actions of a desktop page to the app and not to the daemon", 
     await userEvent.click(await screen.findByRole("menuitem", { name }));
     expect(menuAction).toHaveBeenLastCalledWith(tab.tab_id, action, action);
   }
+  expect(focused).toEqual([page, page]);
   expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "context_action" }));
 });
 

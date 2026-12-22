@@ -56,6 +56,13 @@ func (w *FrameWindow) ResetCapture(quality int) {
 	w.motionQuality = min(quality, jpeg.DefaultQuality)
 }
 
+// DiscardFrames requests a fresh image without changing frame credit or controls.
+func (w *FrameWindow) DiscardFrames() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.clearFrames()
+}
+
 func (w *FrameWindow) clearFrames() {
 	w.pending, w.crisp, w.last = nil, nil, nil
 	w.version++

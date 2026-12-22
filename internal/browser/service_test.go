@@ -1916,6 +1916,57 @@ func TestBrowserService(t *testing.T) {
 		_, err = m.Reopen(ctx, agent, tab.TabID, ReopenRequest{})
 		requireCode(t, err, ErrorCodeTabNotReopenable)
 	})
+	for _, tc := range []struct {
+		name      string
+		positions []float64
+		stale     bool
+	}{
+		{name: "Should use the settled click target after a resize", positions: []float64{0, 10, 0, 20, 20}},
+		{name: "Should reject a target that moves for ten frames", positions: []float64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, stale: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			node := NodeRef{BackendNodeID: 42}
+			var frames, reads, hits int
+			page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+				switch method {
+				case "DOM.scrollIntoViewIfNeeded", "Page.getLayoutMetrics":
+				case cdpEvaluate:
+					frames++
+				case "DOM.getBoxModel":
+					if reads != frames || reads >= len(tc.positions) {
+						t.Fatalf("Unexpected box read %d in frame %d", reads+1, frames)
+					}
+					x := tc.positions[reads]
+					reads++
+					out.(*struct{ Model nodeQuads }).Model.Content = []float64{x, 0, x + 10, 0, x + 10, 8, x, 8}
+				case "DOM.getNodeForLocation":
+					hits++
+					point := params.(map[string]int)
+					if tc.stale || reads != len(tc.positions) || point["x"] != 25 || point["y"] != 4 {
+						t.Fatalf("Unexpected hit at %v after %d reads", point, reads)
+					}
+					*out.(*NodeRef) = node
+				default:
+					t.Fatalf("Unexpected command %s", method)
+				}
+				return nil
+			}}
+			tab := &liveTab{driver: page}
+			x, y, err := tab.point(t.Context(), node, 1)
+			if reads != len(tc.positions) || frames != reads-1 {
+				t.Fatalf("Got %d box reads and %d frame waits", reads, frames)
+			}
+			if tc.stale {
+				requireCode(t, err, ErrorCodeStaleRef)
+				return
+			}
+			requireOK(t, err)
+			if x != 25 || y != 4 || hits != 1 {
+				t.Fatalf("Got (%v, %v) and %d hit checks", x, y, hits)
+			}
+		})
+	}
 	t.Run("Should keep a successful click when the page closes itself before the reply", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

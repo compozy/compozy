@@ -1,12 +1,14 @@
 package browser
 
 import (
+	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"slices"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/compozy/compozy/internal/browser/cdp"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
 )
@@ -801,6 +804,126 @@ func TestBrowserMediaEvents(t *testing.T) {
 			t.Fatal(schemes)
 		}
 	})
+	for _, tc := range []struct {
+		name    string
+		replace bool
+	}{
+		{"the operator takes control before the agent receives the answer reply", false},
+		{"a new viewer replaces the original viewer during the alert", true},
+	} {
+		t.Run("Should release Enter once when "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				local, peer := net.Pipe()
+				client := cdp.New(local)
+				defer func() { requireOK(t, errors.Join(client.Close(), peer.Close())) }()
+				requireOK(t, peer.SetDeadline(time.Now().Add(2*time.Second)))
+				reader := bufio.NewReader(peer)
+				read := func(method, kind string) uint64 {
+					t.Helper()
+					data, err := reader.ReadBytes(0)
+					requireOK(t, err)
+					var cmd struct {
+						ID     uint64
+						Method string
+						Params struct{ Type, Code string }
+					}
+					requireOK(t, json.Unmarshal(data[:len(data)-1], &cmd))
+					if cmd.Method != method || cmd.Params.Type != kind || kind != "" && cmd.Params.Code != "Enter" {
+						t.Fatalf("Unexpected CDP command = %+v", cmd)
+					}
+					return cmd.ID
+				}
+				ack := func(id uint64) {
+					t.Helper()
+					_, err := fmt.Fprintf(peer, `{"id":%d,"result":{}}`+"\x00", id)
+					requireOK(t, err)
+				}
+				s := newDialogDisplayStream(t, mockPage{call: client.Call})
+				tab, human := s.tab, s.viewer.actor
+				tab.control.driver = client
+				tab.control.setOnTransfer(nil)
+				pressed := make(chan error, 1)
+				go func() {
+					pressed <- s.Handle(ctx, []byte(`{"type":"key","action":"rawKeyDown","key":"Enter","code":"Enter"}`))
+				}()
+				down := read(cdpDispatchKeyEvent, cdpRawKeyDown)
+				if tc.replace {
+					ack(down)
+					requireOK(t, <-pressed)
+				}
+				_, err := io.WriteString(peer, `{"method":"Page.javascriptDialogOpening"}`+"\x00")
+				requireOK(t, err)
+				synctest.Wait()
+				setPageAlert(t, tab, true)
+				actor := human
+				if tc.replace {
+					requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"keyUp","key":"Enter","code":"Enter"}`)))
+					next := &Viewer{actor: human, mode: AttachOperate, hub: tab.hub,
+						window: &viewerBuffer{}, replaced: make(chan struct{})}
+					requireOK(t, next.publish(ctx, s.viewer))
+				} else {
+					requireOK(t, <-pressed)
+					requireOK(t, tab.control.Release(ctx, human))
+					actor = Actor{Kind: ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+						WorkspaceID: human.WorkspaceID, ProfileID: human.ProfileID}
+					requireOK(t, tab.control.Take(ctx, actor))
+				}
+				answered := make(chan error, 1)
+				go func() {
+					answered <- tab.control.Mutate(ctx, actor, func(work context.Context, epoch uint64) error {
+						return tab.answerDialog(work, actor, epoch, DialogAnswer{Accept: true})
+					})
+				}()
+				answer := read("Page.handleJavaScriptDialog", "")
+				taken := make(chan error, 1)
+				if !tc.replace {
+					go func() { taken <- tab.control.Take(ctx, human) }()
+					synctest.Wait()
+					if !tab.control.Observe().Draining {
+						t.Fatal("The operator must start the takeover before the answer reply.")
+					}
+				}
+				_, err = io.WriteString(peer, `{"method":"Page.javascriptDialogClosed"}`+"\x00")
+				requireOK(t, err)
+				setPageAlert(t, tab, false)
+				ack(answer)
+				ack(read(cdpDispatchKeyEvent, cdpKeyUp))
+				if tc.replace {
+					requireOK(t, <-answered)
+				} else {
+					requireCode(t, <-answered, ErrorCodeControlLost)
+					requireOK(t, <-taken)
+					ack(down)
+				}
+				requireOK(t, tab.control.Release(ctx, human))
+				if client.DriverGeneration() != 1 {
+					t.Fatal("The release invalidated the browser driver.")
+				}
+			})
+		})
+	}
+	t.Run("Should leave a release with CDP when the stream has not received the dialog", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var releases int
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			if method == cdpDispatchKeyEvent && params.(map[string]any)[fieldType] == cdpKeyUp {
+				releases++
+				return cdp.ErrDialogPending
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		defer s.tab.control.Close()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"rawKeyDown","key":"Enter","code":"Enter"}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"keyUp","key":"Enter","code":"Enter"}`)))
+		if releases != 1 || len(s.tab.media.dialogReleases) != 0 {
+			t.Fatalf("CDP releases = %d, tab queue = %v", releases, s.tab.media.dialogReleases)
+		}
+	})
 	t.Run("Should finish input after the dialog answer cancels its caller", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
@@ -808,7 +931,15 @@ func TestBrowserMediaEvents(t *testing.T) {
 		tab := &liveTab{control: NewSessionControl(fenceDriver{}), hub: &StreamHub{}}
 		tab.media.life = t.Context()
 		tab.info.PendingDialog = &Dialog{Type: "confirm"}
-		tab.deferDialogRelease("", 1, cdpDispatchKeyEvent, map[string]any{fieldType: cdpKeyDown, fieldKey: "Enter"})
+		requireOK(
+			t,
+			tab.deferDialogRelease(
+				"",
+				1,
+				cdpDispatchKeyEvent,
+				map[string]any{fieldType: cdpKeyDown, fieldKey: "Enter"},
+			),
+		)
 		var released bool
 		tab.driver = mockPage{call: func(work context.Context, _ string, epoch uint64, method string, _, _ any) error {
 			if method == "Page.handleJavaScriptDialog" {
@@ -843,7 +974,15 @@ func TestBrowserMediaEvents(t *testing.T) {
 		tab.media.life = t.Context()
 		tab.driver = &servicePage{fail: cdpDispatchKeyEvent}
 		tab.info.PendingDialog = &Dialog{Type: "confirm"}
-		tab.deferDialogRelease("", 1, cdpDispatchKeyEvent, map[string]any{fieldType: cdpKeyDown, fieldKey: "Enter"})
+		requireOK(
+			t,
+			tab.deferDialogRelease(
+				"",
+				1,
+				cdpDispatchKeyEvent,
+				map[string]any{fieldType: cdpKeyDown, fieldKey: "Enter"},
+			),
+		)
 		if err := tab.answerDialog(
 			t.Context(),
 			Actor{Kind: ActorHuman},

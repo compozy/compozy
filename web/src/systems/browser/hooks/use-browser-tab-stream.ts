@@ -158,6 +158,8 @@ export function useBrowserTabStream({
   }, [connect, connected, enabled, send, features]);
   return {
     ...status,
+    /** The daemon answered on the current connection. Its first picture can still be on the way. */
+    attached: features !== undefined,
     send,
     retry: () => client.current?.start(),
     showHere: () => client.current?.start({ takeover: true }),
