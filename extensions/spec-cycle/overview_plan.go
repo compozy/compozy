@@ -66,3 +66,18 @@ func addPlanTests(part *partPlan, value string) {
 	}
 	part.TestsKnown = (part.TestsKnown || known) && !part.TestsUnknown
 }
+
+func readPlanTestColumns(part *partPlan, header, fields []string) {
+	for j, name := range header {
+		if strings.Contains(strings.ToLower(name), "test") && j < len(fields) {
+			addPlanTests(part, fields[j])
+		}
+	}
+}
+func mergePlanTestColumns(plan []partPlan, id string, header, fields []string) {
+	for i := range plan {
+		if plan[i].ID == id {
+			readPlanTestColumns(&plan[i], header, fields)
+		}
+	}
+}

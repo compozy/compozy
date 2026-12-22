@@ -68,46 +68,11 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 		return result, err
 	}
 	result.Path = filepath.Join(dir, "_overview.html")
-	stamp := overviewStamp{Summary: overviewHash(summary), Sources: make(map[string]string)}
-	for name, data := range docs {
-		stamp.Sources[name] = overviewHash(data)
+	stamp, stale, err := prepareOverviewStamp(result.Path, summary, docs, summaryReviewed)
+	if err != nil {
+		return result, err
 	}
-	oldData, oldInfo, readErr := fileutil.ReadRegularFile(result.Path)
-	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
-		return result, fmt.Errorf("read previous overview: %w", readErr)
-	}
-	match := overviewStampPattern.FindSubmatch(oldData)
-	var previous overviewStamp
-	stampDecoded := false
-	if len(match) == 2 {
-		decoded, decodeErr := base64.RawURLEncoding.DecodeString(string(match[1]))
-		if decodeErr == nil {
-			stampDecoded = json.Unmarshal(decoded, &previous) == nil
-		}
-	}
-	if oldInfo != nil && !summaryReviewed && (!stampDecoded || !validOverviewStamp(previous)) {
-		return result, fmt.Errorf(
-			"The existing overview stamp is invalid. Compare the summary with the spec, then call again with summary_reviewed: true",
-		)
-	}
-	if !summaryReviewed && previous.Summary == stamp.Summary && previous.Sources != nil {
-		changed := make(map[string]bool)
-		for name, hash := range stamp.Sources {
-			if previous.Sources[name] != hash {
-				changed[name] = true
-			}
-		}
-		for name := range previous.Sources {
-			if _, ok := stamp.Sources[name]; !ok {
-				changed[name] = true
-			}
-		}
-		for name := range changed {
-			result.Stale = append(result.Stale, name)
-		}
-		slices.Sort(result.Stale)
-		stamp = previous
-	}
+	result.Stale = stale
 	encoded, err := json.Marshal(stamp)
 	if err != nil {
 		return result, fmt.Errorf("encode overview stamp: %w", err)
@@ -120,26 +85,33 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 	if _, ok := docs["_tests.md"]; !ok {
 		result.Warnings = append(result.Warnings, "The test document is missing or unreadable")
 	}
-	var output bytes.Buffer
-	if err := overview.Render(&output, panelCatalog(), page); err != nil {
-		return result, fmt.Errorf("render overview: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
+	if err := writeOverviewPage(ctx, result.Path, page); err != nil {
 		return result, err
 	}
+	return result, nil
+}
+
+func writeOverviewPage(ctx context.Context, path string, page *overview.Page) error {
+	var output bytes.Buffer
+	if err := overview.Render(&output, panelCatalog(), page); err != nil {
+		return fmt.Errorf("render overview: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	mode := os.FileMode(0o644)
-	if info, statErr := os.Lstat(result.Path); statErr == nil {
+	if info, statErr := os.Lstat(path); statErr == nil {
 		if !info.Mode().IsRegular() {
-			return result, fmt.Errorf("overview output must be a regular file")
+			return fmt.Errorf("overview output must be a regular file")
 		}
 		mode = info.Mode().Perm()
 	} else if !errors.Is(statErr, fs.ErrNotExist) {
-		return result, fmt.Errorf("read overview permissions: %w", statErr)
+		return fmt.Errorf("read overview permissions: %w", statErr)
 	}
-	if err := fileutil.AtomicWriteFile(result.Path, output.Bytes(), mode); err != nil {
-		return result, fmt.Errorf("write overview: %w", err)
+	if err := fileutil.AtomicWriteFile(path, output.Bytes(), mode); err != nil {
+		return fmt.Errorf("write overview: %w", err)
 	}
-	return result, nil
+	return nil
 }
 func overviewHash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 
@@ -165,4 +137,58 @@ func appendOverviewHashes(stamp overviewStamp) []string {
 		hashes = append(hashes, hash)
 	}
 	return hashes
+}
+
+func prepareOverviewStamp(path string, summary []byte, docs map[string][]byte, summaryReviewed bool) (
+	overviewStamp, []string, error,
+) {
+	stale := []string{}
+	stamp := overviewStamp{Summary: overviewHash(summary), Sources: make(map[string]string)}
+	for name, data := range docs {
+		stamp.Sources[name] = overviewHash(data)
+	}
+	oldData, oldInfo, readErr := fileutil.ReadRegularFile(path)
+	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+		return stamp, nil, fmt.Errorf("read previous overview: %w", readErr)
+	}
+	match := overviewStampPattern.FindSubmatch(oldData)
+	var previous overviewStamp
+	stampDecoded := false
+	if len(match) == 2 {
+		decoded, decodeErr := base64.RawURLEncoding.DecodeString(string(match[1]))
+		if decodeErr == nil {
+			stampDecoded = json.Unmarshal(decoded, &previous) == nil
+		}
+	}
+	if oldInfo != nil && !summaryReviewed && (!stampDecoded || !validOverviewStamp(previous)) {
+		return stamp, nil, fmt.Errorf(
+			"the existing overview stamp is invalid. Compare the summary with the spec, " +
+				"then call again with summary_reviewed: true",
+		)
+	}
+	if !summaryReviewed && previous.Summary == stamp.Summary && previous.Sources != nil {
+		stale = changedOverviewSources(stamp.Sources, previous.Sources)
+		stamp = previous
+	}
+	return stamp, stale, nil
+}
+
+func changedOverviewSources(current, previous map[string]string) []string {
+	stale := []string{}
+	changed := make(map[string]bool)
+	for name, hash := range current {
+		if previous[name] != hash {
+			changed[name] = true
+		}
+	}
+	for name := range previous {
+		if _, ok := current[name]; !ok {
+			changed[name] = true
+		}
+	}
+	for name := range changed {
+		stale = append(stale, name)
+	}
+	slices.Sort(stale)
+	return stale
 }

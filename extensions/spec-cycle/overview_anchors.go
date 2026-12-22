@@ -16,15 +16,19 @@ func overviewAnchors(data []byte) []string {
 	document := goldmark.New(goldmark.WithParserOptions(parser.WithAttribute())).Parser().Parse(text.NewReader(data))
 	var anchors []string
 	used := make(map[string]bool)
-	_ = ast.Walk(document, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+	var visit func(ast.Node)
+	visit = func(node ast.Node) {
+		for child := node.FirstChild(); child != nil; child = child.NextSibling() {
+			visit(child)
+		}
 		heading, ok := node.(*ast.Heading)
-		if !entering || !ok {
-			return ast.WalkContinue, nil
+		if !ok {
+			return
 		}
 		id := overviewAttribute(heading, "id")
 		if id == "" {
 			var slug strings.Builder
-			for _, r := range strings.ToLower(string(heading.Text(data))) {
+			for _, r := range strings.ToLower(overviewInlineText(heading, data)) {
 				switch {
 				case unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-':
 					slug.WriteRune(r)
@@ -40,8 +44,8 @@ func overviewAnchors(data []byte) []string {
 		}
 		used[id] = true
 		anchors = append(anchors, id)
-		return ast.WalkContinue, nil
-	})
+	}
+	visit(document)
 	return anchors
 }
 

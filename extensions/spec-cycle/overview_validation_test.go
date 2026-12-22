@@ -14,6 +14,18 @@ import (
 
 func TestOverviewValidation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve inline text in source anchors and ADR facts", func(t *testing.T) {
+		t.Parallel()
+		content := "# ADR-001: **Use** `cache`\n\n## Status\n\nAccepted\n"
+		adr := readOverviewADR("adrs/ADR-001.md", content)
+		if adr.Title != "Use cache" || adr.Status != "Accepted" {
+			t.Fatalf("ADR = %+v", adr)
+		}
+		docs := map[string][]byte{"_spec.md": []byte("# **Use** `cache`\n")}
+		if problem := overviewSourceProblem("_spec.md#use-cache", docs); problem != "" {
+			t.Fatal(problem)
+		}
+	})
 	t.Run("Should report one absolute YAML line without internal Go types", func(t *testing.T) {
 		t.Parallel()
 		problems := &OverviewValidationError{}
@@ -137,8 +149,8 @@ func TestOverviewValidation(t *testing.T) {
 			{"callout", "title: [broken\n", "yaml:", 0},
 		} {
 			_, err := parseOverview([]byte(prefix+"```spec:"+tc.kind+"\n"+tc.body+"```\n"), docs, facts, ids)
-			var validation *OverviewValidationError
-			if !errors.As(err, &validation) || len(validation.Problems) != 1 {
+			validation, ok := errors.AsType[*OverviewValidationError](err)
+			if !ok || len(validation.Problems) != 1 {
 				t.Fatalf("error = %v", err)
 			}
 			if tc.line > 0 && validation.Problems[0].Line != tc.line {
@@ -167,7 +179,7 @@ func TestOverviewValidation(t *testing.T) {
 			t.Fatalf("problem = %s", problem)
 		}
 		var headings string
-		for i := 0; i < 25; i++ {
+		for i := range 25 {
 			headings += fmt.Sprintf("## Heading %d\n", i)
 		}
 		docs["many.md"] = []byte(headings)
@@ -250,12 +262,17 @@ func TestOverviewValidation(t *testing.T) {
 			summary,
 		) + "\nProse section: missing\n\n```spec:confirm\n- {section: missing, title: One}\n```\n\n```spec:confirm\n- {section: missing, title: Two}\n```\n"
 		_, err = parseOverview([]byte(data), docs, facts, ids)
-		var validation *OverviewValidationError
-		if !errors.As(err, &validation) || len(validation.Problems) != 2 {
+		validation, ok := errors.AsType[*OverviewValidationError](err)
+		if !ok || len(validation.Problems) != 2 {
 			t.Fatalf("error = %v", err)
 		}
-		first := strings.Count(data[:strings.Index(data, "- {section: missing")], "\n") + 1
-		second := strings.Count(data[:strings.LastIndex(data, "- {section: missing")], "\n") + 1
+		firstIndex := strings.Index(data, "- {section: missing")
+		secondIndex := strings.LastIndex(data, "- {section: missing")
+		if firstIndex < 0 || secondIndex < 0 {
+			t.Fatal("missing confirmation entries")
+		}
+		first := strings.Count(data[:firstIndex], "\n") + 1
+		second := strings.Count(data[:secondIndex], "\n") + 1
 		if validation.Problems[0].Line != first || validation.Problems[1].Line != second {
 			t.Fatalf("positions = %+v", validation.Problems)
 		}
