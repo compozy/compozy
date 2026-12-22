@@ -39,7 +39,7 @@ Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --o
 | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | [compozy browser act](/docs/cli/browser/act)                   | Interagir com uma aba. Use uma referência de um snapshot atual ou um seletor.                         |
 | [compozy browser artifact](/docs/cli/browser/artifact)         | Obter artefatos salvos do navegador                                                                   |
-| [compozy browser close](/docs/cli/browser/close)               | Fechar a aba indicada do navegador.                                                                   |
+| [compozy browser close](/docs/cli/browser/close)               | Fechar abas por ID, sessão, grupo ou criador.                                                         |
 | [compozy browser control](/docs/cli/browser/control)           | Assumir ou liberar o controle desta aba.                                                              |
 | [compozy browser download](/docs/cli/browser/download)         | Salvar um download do navegador.                                                                      |
 | [compozy browser engine](/docs/cli/browser/engine)             | Gerenciar o Chromium                                                                                  |
@@ -52,12 +52,14 @@ Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --o
 | [compozy browser navigate](/docs/cli/browser/navigate)         | Navegar em uma aba, recarregá-la ou percorrer seu histórico.                                          |
 | [compozy browser open](/docs/cli/browser/open)                 | Abrir uma aba neste projeto ou no escopo do Usuário. Use ephemeral para abrir uma aba privada.        |
 | [compozy browser profiles](/docs/cli/browser/profiles)         | Gerenciar perfis do navegador                                                                         |
+| [compozy browser reopen](/docs/cli/browser/reopen)             | Reabrir uma aba pelo ID ou a última aba fechada no navegador.                                         |
 | [compozy browser runtime](/docs/cli/browser/runtime)           | Trocar o runtime do navegador de um perfil.                                                           |
 | [compozy browser screenshot](/docs/cli/browser/screenshot)     | Salvar um artefato PNG de uma aba persistente. Abas privadas não podem salvar capturas de tela.       |
 | [compozy browser servers](/docs/cli/browser/servers)           | Listar servidores locais deste projeto ou do Usuário.                                                 |
 | [compozy browser setup](/docs/cli/browser/setup)               | Diagnosticar dependências locais do Chromium e acesso ao sandbox                                      |
 | [compozy browser snapshot](/docs/cli/browser/snapshot)         | Ler o texto visível e as referências dos elementos. Incluir uma imagem sem salvar um artefato.        |
 | [compozy browser status](/docs/cli/browser/status)             | Consultar o estado da instalação do Chromium e a quantidade de abas ativas.                           |
+| [compozy browser update](/docs/cli/browser/update)             | Fixar, silenciar ou mover uma aba no grupo.                                                           |
 | [compozy browser upload](/docs/cli/browser/upload)             | Enviar arquivos para um seletor de arquivos pendente.                                                 |
 | [compozy browser vault-policy](/docs/cli/browser/vault-policy) | Gerenciar políticas do Vault para o navegador                                                         |
-| [compozy browser wait](/docs/cli/browser/wait)                 | Aguardar um elemento, um texto, um trecho de URL ou a inatividade da rede.                            |
+| [compozy browser wait](/docs/cli/browser/wait)                 | Aguardar conteúdo da página, o fim da atividade de rede ou a liberação do controle.                   |

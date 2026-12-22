@@ -157,6 +157,8 @@ it.each([
   ["closed_by_page", null],
   ["navigation_blocked", "The browser blocked this popup."],
   ["loop_ended", "This tab closed when its Loop finished."],
+  ["session_archived", "This tab closed when its session was archived."],
+  ["session_deleted", "This tab closed when its session was deleted."],
 ] as const)("handles the close reason %s from the tab request", async (reason, description) => {
   const onClose = vi.fn();
   const request = vi

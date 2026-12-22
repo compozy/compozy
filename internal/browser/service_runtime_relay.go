@@ -18,11 +18,13 @@ type RelayTicketRequest struct {
 }
 
 type RelayTicketResult struct {
+	Capabilities     []string `json:"capabilities,omitempty"`
 	Ticket           string   `json:"ticket"`
 	ProtectedOrigins []string `json:"protected_origins"`
 }
 
 type relayTicket struct {
+	capabilities    []string
 	client, profile string
 	product         int64
 	expires         time.Time
@@ -65,14 +67,16 @@ func (m *Manager) relayTicket(ctx context.Context, a Actor, raw []byte) (any, er
 	if len(s.tickets) >= attachCapacity {
 		return nil, denied()
 	}
+	advertised, negotiated := desktopCapabilities(ctx)
 	token := "rtkt-" + rand.Text()
 	s.tickets[sha256.Sum256([]byte(token))] = relayTicket{
-		client:  req.DesktopClientID,
-		product: req.ProductWCID,
-		profile: a.ProfileID,
-		expires: now.Add(AttachTicketTTL),
+		capabilities: negotiated,
+		client:       req.DesktopClientID,
+		product:      req.ProductWCID,
+		profile:      a.ProfileID,
+		expires:      now.Add(AttachTicketTTL),
 	}
-	return RelayTicketResult{Ticket: token, ProtectedOrigins: m.cfg.Guard.Origins}, nil
+	return RelayTicketResult{Ticket: token, ProtectedOrigins: m.cfg.Guard.Origins, Capabilities: advertised}, nil
 }
 
 func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string, conn io.ReadWriteCloser) error {
@@ -114,6 +118,9 @@ func (m *Manager) access(ctx context.Context, owner Actor) error {
 
 func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string, bool) error {
 	return func(ctx context.Context, url, resource string, top bool) error {
+		if !m.currentPage(t) {
+			return missingTab()
+		}
 		if err := m.runtimeAccess(ctx, t.owner); err != nil {
 			return err
 		}
@@ -122,6 +129,17 @@ func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string,
 		}
 		req := NavigationRequest{URL: url, ResourceType: resource, TopLevel: top}
 		return t.checkNavigation(ctx, &m.cfg, req)
+	}
+}
+
+func (m *Manager) desktopCapturedDocument(t *liveTab) func(string) bool {
+	return func(loader string) bool {
+		if !m.currentPage(t) {
+			return false
+		}
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		return loader != "" && t.media.capturedLoaderID == loader
 	}
 }
 
@@ -143,14 +161,19 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 			defer t.control.mu.Unlock()
 			return t.control.owner.Kind
 		},
-		ViewerSize: t.nativeViewerSize,
-		LoadFailed: t.desktopLoadFailed,
-		CapturedDocument: func(loader string) bool {
-			t.mu.Lock()
-			defer t.mu.Unlock()
-			return loader != "" && t.media.capturedLoaderID == loader
+		ViewerSize: func(ctx context.Context, w, h int) error {
+			if !m.currentPage(t) {
+				return nil
+			}
+			return t.nativeViewerSize(ctx, w, h)
 		},
-		Guard: m.desktopGuard(t),
+		LoadFailed: func(raw string, code int) {
+			if m.currentPage(t) {
+				t.desktopLoadFailed(raw, code)
+			}
+		},
+		CapturedDocument: m.desktopCapturedDocument(t),
+		Guard:            m.desktopGuard(t),
 		Notify: func(ctx context.Context, kind string, open bool, epoch uint64, client string) error {
 			m.mu.Lock()
 			ready := m.tabs[t.id] == t && t.ready && !m.closed && m.removing[t.owner.WorkspaceID] == ""
@@ -221,14 +244,14 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 // The caller owns the current tab. desktopDetachedLocked releases Manager.mu.
 func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	info, failed := t.restoreState()
-	req := OpenRequest{
+	req := OpenRequest{fromPage: t.incarnation,
+		placement:      placementOf(t.anchor, &info),
 		BrowserProfile: info.BrowserProfile,
 		URL:            info.URL,
 		Viewport:       info.Viewport,
 		zoom:           info.Zoom,
 		colorScheme:    info.ColorScheme,
 		Runtime:        RuntimeDesktop,
-		Reveal:         true,
 		Ephemeral:      t.profile.Ephemeral,
 	}
 	if info.Origin != nil {
@@ -283,6 +306,7 @@ func (m *Manager) restoreDesktop(ctx context.Context, operator Actor) {
 		}
 		operator.WorkspaceID = d.workspace
 		operator.LoopRunID = d.loopRunID
+		d.request.Reveal = false
 		if _, err := m.open(ctx, operator, id, d.request, true); err != nil {
 			slog.WarnContext(ctx, "Cannot restore the desktop browser tab.", fieldTabID, id)
 		}

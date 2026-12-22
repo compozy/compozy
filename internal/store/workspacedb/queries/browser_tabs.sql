@@ -86,6 +86,27 @@ INSERT INTO browser_tab_groups (profile_id, home_session_id, creator_key, color,
 VALUES (sqlc.arg(profile_id), sqlc.arg(home_session_id), sqlc.arg(creator_key), sqlc.arg(color), sqlc.arg(seq))
 ON CONFLICT(profile_id, home_session_id, creator_key) DO UPDATE SET color = excluded.color, seq = excluded.seq;
 
--- name: DeleteBrowserTabGroup :exec
-DELETE FROM browser_tab_groups WHERE profile_id = sqlc.arg(profile_id)
-  AND home_session_id = sqlc.arg(home_session_id) AND creator_key = sqlc.arg(creator_key);
+-- name: PruneUnusedBrowserTabGroups :exec
+-- Listed and shelved tabs always keep their group. A closed tab keeps it
+-- only while it is within the reopen window of its home.
+DELETE FROM browser_tab_groups
+WHERE browser_tab_groups.profile_id = sqlc.arg(profile_id) AND NOT EXISTS (
+    SELECT 1 FROM browser_tabs AS t
+    WHERE t.profile_id = browser_tab_groups.profile_id
+      AND t.home_session_id = browser_tab_groups.home_session_id
+      AND (t.closed_at IS NULL OR (
+          t.closed_at >= (unixepoch('now') - 604800) * 1000 AND t.id IN (
+              SELECT candidate.id FROM browser_tabs AS candidate
+              WHERE candidate.profile_id = t.profile_id
+                AND candidate.home_session_id = t.home_session_id
+                AND candidate.closed_at >= (unixepoch('now') - 604800) * 1000
+              ORDER BY candidate.closed_at DESC, candidate.id DESC LIMIT 50
+          )
+      ))
+      AND browser_tab_groups.creator_key = CASE
+        WHEN t.background IS NULL OR t.creator_kind IN ('human', 'system', '') THEN 'operator'
+        WHEN t.creator_kind = 'agent' AND t.owner_loop_run_id <> '' THEN 'loop:' || t.owner_loop_run_id
+        WHEN t.creator_kind = 'agent' THEN 'agent:' || coalesce(nullif(t.owner_session_id, ''), t.creator_id)
+        ELSE t.creator_kind || ':' || t.creator_id
+      END
+);

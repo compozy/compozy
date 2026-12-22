@@ -266,6 +266,11 @@ func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {
 // Find and profile preview are interactive requests. They never enter the tool or action journal.
 func (h *BaseHandlers) browserRequest(c *gin.Context, a browser.Actor, op, id string, raw []byte) (any, error) {
 	ctx := c.Request.Context()
+	if op == "relay-ticket" {
+		if values := c.Request.Header.Values("Compozy-Desktop-Capabilities"); len(values) > 0 {
+			ctx = browser.WithDesktopCapabilities(ctx, strings.Join(values, ","))
+		}
+	}
 	switch op {
 	case "find":
 		service, ok := h.Browser.(interface {
