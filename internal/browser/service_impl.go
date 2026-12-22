@@ -42,7 +42,7 @@ type Manager struct {
 	nextRef          atomic.Uint64
 	groups           map[SessionScope]groupHistory
 	pending          map[pageKey]*liveTab
-	placements       sync.Mutex
+	placements       displayMutex
 	catalog          catalogStream
 	recentlyClosed   []closedTab
 	cleanup          sync.WaitGroup

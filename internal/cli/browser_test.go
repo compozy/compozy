@@ -218,6 +218,56 @@ func TestBrowserCommands(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should preserve the error envelope and tab IDs at each Browser limit", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			scope, fields, ids string
+		}{
+			{"workspace", `,"awake":2,"own_tab_ids":[]`, "[]"},
+			{"daemon", `,"own_tab_ids":[]`, "[]"},
+			{"workspace", `,"awake":2`, "[]"},
+			{"daemon", `,"own_tab_ids":null`, "[]"},
+			{"daemon", `,"own_tab_ids":["brw_mine"]`, `["brw_mine"]`},
+		} {
+			body := `{"code":"browser_tab_limit_reached","message":"No free slot.","scope":"` + tc.scope +
+				`","limit":2` + tc.fields + `}`
+			err := readAPIErrorBody(http.StatusConflict, "409 Conflict", []byte(body))
+			for _, mode := range []string{"json", "jsonl"} {
+				var stderr bytes.Buffer
+				args := []string{"browser", "open", "-o", mode}
+				code := writeExecutionError(&stderr, args, err)
+				if code != agentidentity.ExitIdentityInvalid || bytes.Count(stderr.Bytes(), []byte{'\n'}) != 1 {
+					t.Fatalf("Exit %d, stderr %q", code, stderr.String())
+				}
+				raw := stderr.Bytes()
+				if mode == "jsonl" {
+					var line struct {
+						Type  string          `json:"type"`
+						Error json.RawMessage `json:"error"`
+					}
+					if err := json.Unmarshal(raw, &line); err != nil || line.Type != "error" {
+						t.Fatal(stderr.String(), err)
+					}
+					raw = line.Error
+				}
+				var got struct {
+					Error, Code, Scope, Message string
+					Limit                       int
+					Awake                       *int
+					IDs                         json.RawMessage `json:"own_tab_ids"`
+				}
+				if err := json.Unmarshal(raw, &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Error != "daemon api 409 Conflict: "+body || got.Code != "browser_tab_limit_reached" ||
+					got.Message != "No free slot." || got.Scope != tc.scope || got.Limit != 2 || string(got.IDs) != tc.ids ||
+					tc.scope == "daemon" && got.Awake != nil ||
+					tc.scope == "workspace" && (got.Awake == nil || *got.Awake != 2) {
+					t.Fatal(stderr.String())
+				}
+			}
+		}
+	})
 	t.Run("Should preserve journal filters and runtime scope", func(t *testing.T) {
 		t.Parallel()
 		for _, spec := range browserCommands {
