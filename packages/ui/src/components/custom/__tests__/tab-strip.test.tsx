@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { TabStrip, TabStripGroup, TabStripGroupName, TabStripTab } from "../tab-strip";
 
@@ -107,6 +107,34 @@ describe("TabStrip", () => {
     expect(onSelect).toHaveBeenCalledExactlyOnceWith("Beta");
     await user.tab();
     expect(tab("Alpha")).toHaveAttribute("tabindex", "0");
+  });
+
+  it("Should bring the active tab into view when it joins the strip after its name", () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    onTestFinished(() => scroll.mockRestore());
+    const strip = (ids: readonly string[]) => (
+      <TabStrip label="Pages" stops={ids.map(value => ({ value }))} activeStop="Beta">
+        {ids.map(id => (
+          <TabStripTab
+            key={id}
+            value={id}
+            title={id}
+            label={id}
+            icon={null}
+            active={id === "Beta"}
+            onSelect={() => {}}
+            closeLabel={`Close ${id}`}
+          />
+        ))}
+      </TabStrip>
+    );
+    const { rerender } = render(strip([]));
+    expect(scroll).not.toHaveBeenCalled();
+    rerender(strip(["Alpha", "Beta"]));
+    expect(scroll.mock.contexts).toEqual([tab("Beta")]);
+    // Another tab does not take the strip back from where the operator scrolled it.
+    rerender(strip(["Alpha", "Beta", "Gamma"]));
+    expect(scroll).toHaveBeenCalledOnce();
   });
 
   it("Should give focus to the next tab, then the previous one, then the host", async () => {
