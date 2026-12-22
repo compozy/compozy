@@ -11,6 +11,7 @@ import (
 
 const (
 	browserCatalogStreamID = "browserCatalogStream"
+	browserOpenID          = "browserOpen"
 	browserListID          = "browserList"
 	browserServersID       = "browserServers"
 	browserWorkspacePath   = "/api/workspaces/{workspace_id}"
@@ -110,7 +111,7 @@ func browserTabRoutes() []browserRoute {
 			AppAccessDenied, nil, contract.BrowserStatusResult{},
 		},
 		{
-			httpMethodPost, browserTabsPath, "browserOpen", "Browser open",
+			httpMethodPost, browserTabsPath, browserOpenID, "Browser open",
 			AppAccessAllowed, contract.BrowserOpenRequest{}, contract.BrowserTabSnapshot{},
 		},
 		{
@@ -416,6 +417,9 @@ func browserParameters(path, operationID string) []ParameterSpec {
 func browserResponses(operationID string, body any) []ResponseSpec {
 	response := ResponseSpec{Status: 200, Description: "OK", Body: body}
 	switch operationID {
+	case browserOpenID:
+		response.Description = "A desktop tab can return with state dormant if no window can show it " +
+			"or the operator opens it in the background. Select the tab to load the page."
 	case browserCatalogStreamID:
 		response.ContentType = specContentTypeEventStream
 	case browserStreamID, browserRelayID:
@@ -441,7 +445,7 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 			ResponseSpec{Status: status, Description: description, Body: contract.BrowserError{}},
 		)
 	}
-	if operationID == "browserOpen" || operationID == "browserInstall" {
+	if operationID == browserOpenID || operationID == "browserInstall" {
 		responses = append(
 			responses,
 			ResponseSpec{

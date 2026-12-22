@@ -16,7 +16,7 @@ last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
 
-Browser UX · S3 · S4 · US-001 · US-009 · UT-011 · UT-018
+Browser UX · S3 · S4 · US-001 · US-002 · US-009 · UT-011 · UT-018 · UT-021 · UT-034 · IT-011
 
 1. Open two visible tabs with the same browser profile. Check the command palette appears above the page.
 2. Open desktop DevTools. Confirm automation pauses and the navigation guard still blocks the denied fixture.
@@ -30,12 +30,11 @@ Browser UX · S3 · S4 · US-001 · US-009 · UT-011 · UT-018
 10. Confirm that automation receives both events. Verify that a reference from the previous document fails.
     - Repeat the DevTools cycle. Change the title and favicon. Confirm that both update without a page reload.
 11. End one guest process. Confirm that only that page reconnects. Check both tab IDs and the desktop runtime.
-12. Have an agent open a desktop tab in the active browser profile. Select it from the session Browser.
-    Record the tab ID, session, group and position. Take control and confirm that the group stays the same.
-13. Return control. Select a different page and focus the composer. Disconnect the desktop relay and restore connectivity.
-    Check the active page, keyboard focus and window count. Recovery must not show the agent page or open another window.
-14. Run `compozy browser get "$TAB_ID" -o json`. Compare the ID, runtime, `home_session_id`, group and position.
-    Check `origin.creator_kind=agent`. Do not infer visibility from `origin.background`.
+12. Open two desktop pages as the operator. Record both IDs, groups and positions. Select the second page.
+13. Focus the composer. Disconnect the desktop relay and reconnect it. Check the active page, focus and window count.
+    Verify that only the visible page reconnects. No window opens, moves or gains focus.
+14. Use `compozy browser list --state asleep --json` to find the first page without waking it.
+    Select it in the original window. Verify its ID, desktop runtime, group and position.
 15. Close one tab. Confirm that it does not reopen after the next relay reconnect.
 16. Download the same attachment twice from a desktop tab. Open **Downloads** in the toolbar. Check the progress of each file.
     - Select **Show in folder** beside a finished file. Confirm that Downloads contains the original and a numbered copy.
@@ -54,6 +53,25 @@ Browser UX · S3 · S4 · US-001 · US-009 · UT-011 · UT-018
 26. Verify both requests succeed. Confirm that only the surviving tabs appear in `migrated_tabs`.
     Check the survivors' IDs and runtime. Reconnect and verify that neither closed tab returns.
     Repeat with a failed switch. Verify that the survivors keep the original runtime and both closes still hold.
+
+## Open pages with the desktop app connected
+
+1. Open a page from a Browser window as the operator. Verify that the same window selects the page.
+2. Close the window and focus the composer. As the operator, open a desktop page from the CLI. Repeat through HTTP.
+   Check that the correct Browser opens and selects the page. Verify that the composer retains focus.
+   - Repeat when no window can show the page. Check that both calls return a tab with `state: "dormant"`.
+   - Open a desktop link in the background. Verify its tab shows the address and sends no page request until selection.
+   - Repeat through HTTP with `background: true`. Verify a desktop page waits for selection and a headless page loads immediately.
+3. Record the open tab and active page counts. Have an agent name that desktop browser profile in `browser_profile`.
+   Expect `browser_desktop_unavailable` with `cause: "background_unsupported"`. Verify no new tab, active page or window.
+4. Repeat with `runtime: "desktop"` alone, then with `reveal: true` as well. Verify the same refusal and counts.
+5. Omit both `runtime` and `browser_profile`. Verify `headless` and `compozy_agents` with and without `reveal: true`.
+   Take control and release it. Verify the same tab ID, `home_session_id`, group, position and `origin.creator_kind=agent`.
+   As the operator, select **Agents** and open a page with **Auto**. Verify a stream without a desktop fallback notice.
+   Repeat with **Streamed**. Request a switch to the desktop runtime and verify that the page stays headless.
+6. Have an agent open a tab in a new named headless profile. Let it sleep. Start that profile in the app.
+   Have the agent request the dormant tab. Expect `background_unsupported`. List the tabs and confirm the tab stays asleep.
+   Select it as the operator in a window. Verify the same ID wakes in the desktop runtime.
 
 ## Profile and All Projects coverage
 

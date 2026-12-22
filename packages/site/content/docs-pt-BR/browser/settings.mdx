@@ -33,10 +33,27 @@ Programas que usam essa variável de ambiente podem abrir links no CompozyOS.
 
 Em **Perfis e logins**, selecione **Criar perfil** para separar as contas.
 Você pode criar até 24 perfis de navegador com nome por perfil do CompozyOS. Cada perfil persistente mantém seus próprios cookies e dados de sites.
+O perfil integrado **Agentes** (`compozy_agents`) fica fora desse limite.
+Ao limpar esse perfil, você remove os logins dos agentes e preserva os outros perfis do navegador.
+Se você excluir **Agentes**, o Navegador pode recriá-lo quando um agente abrir uma aba sem especificar um perfil.
+Isso exige uma aba persistente e o app de desktop local conectado ou executando `default`.
 
 - Selecione **Limpar cookies e cache** para remover os dados de um perfil. Você precisará fazer login novamente.
 - Selecione a lixeira ao lado de um perfil com nome. Confirme com **Excluir perfil** para remover o perfil e os dados dos sites.
 - Na tela inicial do Navegador, selecione **Anônimo** para abrir uma aba temporária. Ela não salva registros no Histórico.
+
+### Importe cookies para os agentes
+
+Essa opção exige um host com adaptador de importação. O host integrado não importa cookies.
+A importação pode dar aos agentes acesso às contas selecionadas. O Navegador nunca copia seus logins para **Agentes** automaticamente.
+
+1. Em **Perfis e logins**, marque **Ativar importação de cookies**. Selecione **Salvar alterações**.
+2. Selecione **Importar cookies de outro navegador…**. Em **Fonte**, escolha **Navegador e perfil**.
+3. Use **Filtro de hosts** para limitar o acesso a um site.
+4. Em **Destino**, confira o computador e o perfil. Selecione **Agentes** em **Perfil do navegador**.
+5. Selecione **Revisar importação**. Confira a fonte, o filtro de hosts e o destino antes de selecionar **Permitir e importar**.
+
+### Autorize um site
 
 Para permitir que um site receba um [segredo do Vault](/docs/browser/automation#login-handoff-and-vault), abra **Acesso a sites**.
 Escolha o segredo e informe a origem exata, como `https://staging.example.com:8443`.

@@ -16,7 +16,7 @@ last_report:
 overlaps: BR-browser-session-groups
 ---
 
-Browser UX · S3 · S6 · US-001 · US-003 · US-004 · E2E-003
+Browser UX · S3 · S6 · US-001 · US-002 · US-003 · US-004 · E2E-001 · E2E-002 · E2E-003 · E2E-013
 
 ## Work in the background
 
@@ -30,10 +30,24 @@ Browser UX · S3 · S6 · US-001 · US-003 · US-004 · E2E-003
 8. Select **Browser** in the parent session. Verify that one tab strip contains the three pages.
 9. In another session, open **Browser**. Verify that it has none of those tabs.
 
+## Work with the desktop app connected
+
+1. Connect the local desktop app. Start a new session. Close all Browser windows and record the desktop tabs.
+2. Repeat steps 3–6 of **Work in the background**. Omit `browser_profile`, `runtime` and `reveal` on all three opens.
+3. Check all three IDs. Each tab must show `runtime: "headless"` and `browser_profile: "compozy_agents"`. Verify no new desktop tab.
+4. Verify that the parent **Browser** button shows 3. Select it once. Check the three pages in the subagent's group.
+5. Close one page with one click. Verify the two remaining IDs and the count of 2.
+6. Repeat the three agent opens with the app covered, then minimized. Keep the Browser window closed.
+   - Have the subagent click a button and type in a field on each page.
+   - Check the text and a running counter in two successive snapshots and screenshots. Verify the counter advances.
+   - Confirm the app stays covered or minimized. Restore it and compare the desktop tabs and the three page IDs.
+7. Repeat the three opens with the v0.8.14 app and the new daemon. Check the same runtime, profile and composer text.
+
 ## Request a page beside the conversation
 
 1. Start a new turn with the parent visible and its Browser closed. Keep the composer focused.
 2. Have the subagent open another page with `reveal: true`. Verify that the page appears beside the conversation.
+   With the desktop app connected, omit `browser_profile`. Check that the page still uses `headless` and `compozy_agents`.
 3. Continue typing. Verify that the next characters reach the composer.
 4. Take control of the displayed page. Request another reveal. Verify that the controlled page stays visible.
 5. Release control. Focus the Browser address field. Repeat the request and verify that the address draft remains intact.
