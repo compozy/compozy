@@ -1,10 +1,11 @@
 package speccycle
 
 import (
-	"github.com/compozy/compozy/extensions/spec-cycle/overview"
-	"gopkg.in/yaml.v3"
 	"strconv"
 	"strings"
+
+	"github.com/compozy/compozy/extensions/spec-cycle/overview"
+	"gopkg.in/yaml.v3"
 )
 
 func overviewComponent(b *overview.Block, kind string) any {

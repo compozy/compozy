@@ -3,12 +3,13 @@ package speccycle
 import (
 	"context"
 	"errors"
-	"github.com/compozy/compozy/extensions/spec-cycle/overview"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/compozy/compozy/extensions/spec-cycle/overview"
 )
 
 func overviewFixture(t *testing.T) string {
