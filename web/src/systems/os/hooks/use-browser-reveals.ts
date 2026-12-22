@@ -19,7 +19,7 @@ import { desktopBrowserScope } from "../lib/browser-window-scope";
 import { browserWindowsStore, localBrowserSelection } from "../stores/browser-windows-store";
 
 /** The page a window shows in this client: its own selection, else the one its route names. */
-function shownPage(window: OsWindow): string | undefined {
+export function shownPage(window: OsWindow): string | undefined {
   const { selections } = browserWindowsStore.getSnapshot().context;
   return (
     localBrowserSelection(selections, window.id, window.route) ??

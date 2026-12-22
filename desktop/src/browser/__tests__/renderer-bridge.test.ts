@@ -36,6 +36,79 @@ describe("product browser IPC", () => {
     await expect(bridge.showDownload("/file")).rejects.toThrow();
     await bridge.showDownload("d1");
     expect(invoke).toHaveBeenCalledExactlyOnceWith("browser:show-download", "d1");
+    receive({}, { ...notice, state: "kept" });
+    expect(listener).toHaveBeenLastCalledWith({ ...notice, state: "kept" });
+    await expect(bridge.saveDownload("/file")).rejects.toThrow();
+    await bridge.saveDownload("d1");
+    expect(invoke).toHaveBeenLastCalledWith("browser:save-download", "d1");
+  });
+
+  it("gives a valid keymap to the app and passes on only complete key presses", async () => {
+    const on = vi.fn();
+    const invoke = vi.fn();
+    const bridge = createBrowserBridge({ invoke, on, removeListener: vi.fn() });
+    const modifiers = { alt: false, control: true, meta: false, shift: false };
+    const keymap = [
+      { ...modifiers, code: "KeyK", page: true },
+      { ...modifiers, key: "l", page: false },
+    ];
+    await bridge.setKeymap(keymap);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("browser:keymap", keymap);
+    for (const chord of [
+      { ...modifiers, control: false, code: "KeyK", page: false },
+      { ...modifiers, page: false },
+    ])
+      await expect(bridge.setKeymap([chord])).rejects.toThrow();
+    expect(invoke).toHaveBeenCalledOnce();
+
+    const listener = vi.fn();
+    bridge.on("shortcut", listener);
+    const receive = on.mock.calls.find(([channel]) => channel === "browser:shortcut")?.[1] as (
+      event: unknown,
+      data: unknown
+    ) => void;
+    const press = { tab_id: "tab_1", ...modifiers, code: "KeyK", key: "k" };
+    receive({}, { ...press, shift: undefined });
+    receive({}, { ...press, key: "" });
+    receive({}, press);
+    expect(listener).toHaveBeenCalledExactlyOnceWith(press);
+  });
+
+  it("passes on only a complete page menu and only its known actions", async () => {
+    const on = vi.fn();
+    const invoke = vi.fn();
+    const bridge = createBrowserBridge({ invoke, on, removeListener: vi.fn() });
+    const listener = vi.fn();
+    bridge.on("context_menu", listener);
+    const receive = on.mock.calls.find(([channel]) => channel === "browser:context_menu")?.[1] as (
+      event: unknown,
+      data: unknown
+    ) => void;
+    const menu = {
+      tab_id: "tab_1",
+      menu_id: "menu-1",
+      x: 10,
+      y: 20,
+      target: "field",
+      selected: false,
+      text: "",
+      url: "",
+      link_url: "",
+      actions: ["paste"],
+    };
+    receive({}, { ...menu, x: Number.NaN });
+    receive({}, { ...menu, target: "window" });
+    receive({}, { ...menu, actions: ["close"] });
+    receive({}, menu);
+    expect(listener).toHaveBeenCalledExactlyOnceWith(menu);
+    await bridge.menuAction("tab_1", "menu-1", "paste");
+    expect(invoke).toHaveBeenCalledExactlyOnceWith(
+      "browser:menu-action",
+      "tab_1",
+      "menu-1",
+      "paste"
+    );
+    await expect(bridge.menuAction("../tab", "menu-1", "paste")).rejects.toThrow();
   });
 
   it("accepts only browser shortcuts and valid native display settings", async () => {

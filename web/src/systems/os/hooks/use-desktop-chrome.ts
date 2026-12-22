@@ -12,7 +12,6 @@ import {
 } from "@/systems/workspace";
 
 import type { OsShellHandle } from "../contexts/os-shell-context";
-import { subscribeBrowserTabOpen } from "../lib/browser-open-target";
 import { windowManagerCommandsAvailable } from "../lib/window-manager-command-availability";
 import { ClientCommandChannel } from "../lib/client-command-channel";
 import { browserWindowCloseMemory } from "../lib/browser-window-close-memory";
@@ -39,6 +38,7 @@ import { subscribeWorkspaceSwitchBarrier } from "../lib/workspace-switch-barrier
 import { WindowManagerRuntime } from "../runtime/window-manager-runtime";
 import { selectFocusedSessionComputer, selectFocusedSessionId } from "./use-focused-session-id";
 import { useBrowserReveals } from "./use-browser-reveals";
+import { useBrowserTabOpens } from "./use-browser-tab-opens";
 import { useGlobalShortcutReconciliation } from "./use-global-shortcut-reconciliation";
 import { useProfileSwitchWindowSweep } from "./use-profile-switch-window-sweep";
 import { useWindowScopePruning } from "./use-window-scope-pruning";
@@ -273,10 +273,7 @@ export function useDesktopChrome(
 
   // The preload buffers open_tab until a listener subscribes. Drain it only after hydration.
   const canOpen = useAtom(shell.projection, windowManagerCommandsAvailable);
-  useEffect(() => {
-    if (!canOpen || firstRun) return;
-    return subscribeBrowserTabOpen(target => void shell.coordinator.userOpen(target));
-  }, [canOpen, firstRun, shell]);
+  useBrowserTabOpens(shell, { profile: profileId, enabled: canOpen && !firstRun });
 
   useBrowserReveals(shell, {
     workspaceId: activeWorkspaceId,

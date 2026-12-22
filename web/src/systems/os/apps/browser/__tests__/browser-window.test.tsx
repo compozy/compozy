@@ -48,9 +48,10 @@ import {
   resolvedPaletteCommand,
 } from "../../../mocks/cmd-palette-fixtures";
 import { matchBrowserInstance } from "../../../lib/app-catalog";
-import { browserTabTarget, subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
+import { subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
 import { useBrowserWindowKeys } from "../hooks/use-browser-window-keys";
 import { useReopenClosed } from "../../../hooks/use-reopen-closed";
+import { browserWindowsStore } from "../../../stores/browser-windows-store";
 import { BrowserWindow } from "../browser-window";
 
 const harness = vi.hoisted(() => ({
@@ -394,27 +395,30 @@ describe("Browser window", () => {
     "Should reject %s as a tab route and a desktop tab request",
     value => {
       expect(matchBrowserInstance("/browser/" + value)).toBeNull();
-      expect(browserTabTarget(value)).toBeNull();
+      const on = (_event: string, receive: (data: Record<string, unknown>) => void) => {
+        receive({ tab_id: value, workspace_id: "ws_b" });
+        return () => undefined;
+      };
+      vi.stubGlobal("compozyDesktop", { browser: { on } });
+      subscribeBrowserTabOpen(harness.open);
+      expect(harness.open).not.toHaveBeenCalled();
     }
   );
 
   it.each(["compozyDesktop", "compozyShell"])(
-    "Should route valid open_tab messages from %s and unsubscribe",
+    "Should pass valid open_tab messages from %s and unsubscribe",
     bridge => {
       const unsubscribe = vi.fn();
       const on = vi.fn((_event: string, receive: (data: Record<string, unknown>) => void) => {
-        receive({ tab_id: "journal" });
+        receive({ tab_id: 7, workspace_id: "ws_b" });
+        receive({ tab_id: "brw_2" });
         receive({ tab_id: "brw_1", workspace_id: "ws_b" });
         return unsubscribe;
       });
       vi.stubGlobal(bridge, { browser: { on } });
       const stop = subscribeBrowserTabOpen(harness.open);
       expect(on).toHaveBeenCalledExactlyOnceWith("open_tab", expect.any(Function));
-      expect(harness.open).toHaveBeenCalledExactlyOnceWith({
-        app: "browser",
-        instanceKey: "brw_1",
-        route: { pathname: "/browser/brw_1", search: { workspace: "ws_b" } },
-      });
+      expect(harness.open).toHaveBeenCalledExactlyOnceWith({ tabId: "brw_1", workspaceId: "ws_b" });
       stop?.();
       expect(unsubscribe).toHaveBeenCalledOnce();
     }
@@ -1108,7 +1112,11 @@ describe("Closing Browser pages (UT-026)", () => {
         await waitFor(() => expect(view.pages()).toEqual(tabs.map(tab => tab.tab_id)));
       };
       const readPage = () =>
-        act(() => view.client.prefetchQuery(browserQueries.tab(scope, popup.tab_id)));
+        act(async () => {
+          await view.client.prefetchQuery(browserQueries.tab(scope, popup.tab_id));
+          // The query tells its views in a later timer, so an earlier check proves nothing.
+          await new Promise(resolve => setTimeout(resolve));
+        });
       view.present({ shown: true, pathname: "/browser/brw_2" });
       if (!direct) {
         act(() => view.current().onOpenPopup?.(popup.tab_id, second.tab_id));
@@ -1157,6 +1165,27 @@ describe("Closing Browser pages (UT-026)", () => {
       present({ shown: true, pathname: "/browser/brw_9" });
       await readList(first, second, third);
       expect(paths()).toEqual(["/browser/brw_3"]);
+    });
+
+    it("returns to the opener when the desktop app selected the pop-up first", async () => {
+      // A window that shows a page has the project in its route, as the selection writes it.
+      harness.filters = { workspace: scope.workspaceId };
+      const { third, popup, readList, present, current } = await followPopup({ direct: true });
+      present({ shown: true, pathname: "/browser/brw_2" });
+      act(() =>
+        browserWindowsStore.trigger.pageRevealed({
+          windowId: "browser",
+          tabId: popup.tab_id,
+          pathname: "/browser/brw_2",
+          openerId: second.tab_id,
+        })
+      );
+      expect(current().activeTabId).toBe(popup.tab_id);
+      await readList(first, second, popup, third);
+      await readList(first, second, third);
+      // The route names the opener still, so the window returns without a new route.
+      await waitFor(() => expect(current().activeTabId).toBe(second.tab_id));
+      expect(paths()).toEqual([]);
     });
 
     it("keeps a direct link to a blocked pop-up", async () => {
@@ -1269,6 +1298,44 @@ describe("Keys of a Browser window (UT-023)", () => {
     expect(kind(key("KeyK"))).toBe("reserved");
     expect(kind(key("KeyJ"))).toBe("page-first");
     expect(kind(key("KeyW"))).toBeUndefined();
+  });
+
+  it("gives the desktop app the keys that a page does not get, or gets first", () => {
+    const setKeymap = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("compozyDesktop", { browser: { on: () => () => {}, setKeymap } });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    let keymap = registry({
+      "window.close": ["meta+KeyW"],
+      "palette.open": ["meta+KeyK"],
+      "layout.undo": ["meta+KeyZ"],
+    });
+    const { rerender } = renderHook(() => useBrowserWindowKeys({ active: true, onStep: vi.fn() }), {
+      wrapper: ({ children }) => (
+        <CmdPaletteRegistryProvider registry={keymap}>{children}</CmdPaletteRegistryProvider>
+      ),
+    });
+    const meta = { alt: false, control: false, meta: true, shift: false };
+    const sent = () => setKeymap.mock.lastCall?.[0];
+    expect(sent()).toEqual(
+      expect.arrayContaining([
+        { ...meta, code: "KeyW", page: false },
+        { ...meta, code: "KeyK", page: true },
+        { ...meta, code: "ArrowRight", alt: true, page: false },
+        { ...meta, key: "l", page: false },
+        { ...meta, key: "+", shift: true, page: false },
+      ])
+    );
+    // An editing key belongs to the page.
+    expect(sent()).not.toContainEqual(expect.objectContaining({ code: "KeyZ" }));
+    rerender();
+    expect(setKeymap).toHaveBeenCalledOnce();
+
+    keymap = registry({ "window.close": ["meta+KeyK"] });
+    rerender();
+    expect(sent()).toContainEqual({ ...meta, code: "KeyK", page: false });
+    expect(sent()).not.toContainEqual(expect.objectContaining({ code: "KeyW" }));
   });
 
   it("shows the next and the previous page with ⌥⌘ and an arrow, around the ends", async () => {

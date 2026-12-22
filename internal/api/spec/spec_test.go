@@ -3091,7 +3091,7 @@ func addBrowserUXSchemas(t *testing.T, baseline, current map[string]any) {
 		required       bool
 	}{
 		{"BrowserError", "awake cause held_by limit own_tab_ids release_after_seconds scope", false},
-		{"OpenRequest", "session_id", false},
+		{"OpenRequest", "background session_id", false},
 		{"WaitRequest", "control_available", false},
 		{"SettingsBrowserPayload", "finished_tab_timeout human_control_timeout idle_tab_timeout", false},
 		{"CloseResult", "tab", false},
@@ -3099,7 +3099,7 @@ func addBrowserUXSchemas(t *testing.T, baseline, current map[string]any) {
 		{"SaveScreenshotResult", "title url", false},
 		{"SessionAttentionEventPayload", "source_session_id", false},
 		{"TabOrigin", "creator_id session_id", false},
-		{"TabSnapshot", "closed_at", false},
+		{"TabSnapshot", "attach_cause closed_at", false},
 		{"TabSnapshot", "audible group home_session_id life muted pinned position use", true},
 		{"TabPage", "agents_active audible awake catalog pending_logins total", true},
 		{"StatusResult", "asleep awake limit", true},

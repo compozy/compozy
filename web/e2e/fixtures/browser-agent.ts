@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Locator, Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import {
   connectHostedMcpClient,
@@ -11,12 +11,24 @@ import {
   type HostedMcpConnection,
 } from "./hosted-mcp";
 import { sessionWindow, windowID } from "./os-navigation";
-import type { BrowserRuntime } from "./runtime";
 import { sessionWindowSelectors } from "./selectors";
-import { expect } from "./test";
+
+/** The daemon of a web test or of the desktop app. */
+export interface BrowserAgentRuntime {
+  readonly paths?: { readonly homeDir: string };
+  url(pathname: string): string;
+  requestJSON<T>(pathname: string, init?: RequestInit): Promise<T>;
+}
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const loopback = "127.0.0.1";
+
+/** An agent whose turn does not end, so a test can call its tools. */
+export const browserFixtureAgent = "browser-agent";
+export const browserAgentFixturePath = path.join(
+  repoRoot,
+  "internal/testutil/acpmock/testdata/browser_agent_fixture.json"
+);
 
 /** Each agent has one session: its diagnostics file names the tools of the first one only. */
 export function browserAgentRuntimeOptions(...agentNames: string[]) {
@@ -25,11 +37,8 @@ export function browserAgentRuntimeOptions(...agentNames: string[]) {
     seed: {
       mockAgents: agentNames.map(agentName => ({
         agentName,
-        fixtureAgent: "browser-agent",
-        fixturePath: path.join(
-          repoRoot,
-          "internal/testutil/acpmock/testdata/browser_agent_fixture.json"
-        ),
+        fixtureAgent: browserFixtureAgent,
+        fixturePath: browserAgentFixturePath,
       })),
     },
   };
@@ -110,7 +119,7 @@ export interface BrowserAgentSession {
 
 export async function startBrowserAgent(
   page: Page,
-  runtime: BrowserRuntime,
+  runtime: BrowserAgentRuntime,
   workspaceId: string,
   agentName: string,
   { name, parentSessionId }: BrowserAgentSession = {}

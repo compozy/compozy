@@ -210,7 +210,7 @@ func (t *liveTab) openIndependent(ctx context.Context, cause *pageCause, address
 	if cause == nil || view.VaultTainted || t.values.Scrub(address) != address {
 		return TabSnapshot{}, denied()
 	}
-	r := OpenRequest{URL: address, Runtime: view.Runtime, Viewport: view.Viewport}
+	r := OpenRequest{URL: address, Runtime: view.Runtime, Viewport: view.Viewport, Background: !cause.foreground}
 	return t.manager.openFromOpener(ctx, cause.actor, t, r)
 }
 
@@ -310,7 +310,7 @@ func (t *liveTab) desktopOpen(e DesktopActivity) error {
 	c.mu.Unlock()
 	open := windowOpen{document: document, address: e.URL, cause: cause}
 	if cause == nil || !e.StartOpen(func(ctx context.Context) error {
-		work, cancel := context.WithTimeout(ctx, popupTimeout)
+		work, cancel := context.WithTimeout(ctx, desktopAttachTimeout+popupTimeout)
 		defer cancel()
 		tab, err := t.openIndependent(work, cause, e.URL)
 		t.popupNotice(open, tab.TabID)

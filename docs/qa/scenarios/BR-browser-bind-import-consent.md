@@ -27,6 +27,9 @@ Integrated Browser · S12 · US-023 · UT-049 · E2E-014
 7. Repeat after 60 seconds and after one use. Confirm both attempts require new consent.
 8. Check rejection of unlisted sources, incognito destinations and nonoperator callers.
 9. Compare the summary counts and test account state with the fixture. Record skipped adapter coverage separately.
+   Repeat with the built-in **Agents** profile (`compozy_agents`) as the destination. Verify **Agentes** in Brazilian Portuguese.
+   Select **Review import**. Verify the destination before you select **Allow and import**.
+   Confirm that the agent sees the fixture account and the operator's **Default** profile stays unchanged.
 10. Select All Projects. Open Settings > Browser and inspect engine, profiles and Vault policies.
 11. Simulate a policy response failure. Confirm the panel stops and waits for Retry.
 

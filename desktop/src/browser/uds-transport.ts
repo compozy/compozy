@@ -13,7 +13,13 @@ const handshakeTimeout = 5000;
 const webSocketGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 /** The optional relay messages that this app implements. Each side uses those of both lists. */
-const desktopCapabilities = ["input_activity"] as const;
+const desktopCapabilities = [
+  "input_activity",
+  "dependent_window",
+  "page_open",
+  "gesture",
+  "audio_state",
+] as const;
 export type DesktopCapability = (typeof desktopCapabilities)[number];
 
 interface RelayTicket {

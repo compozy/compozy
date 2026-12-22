@@ -18078,6 +18078,8 @@ export interface components {
       app: string;
     };
     OpenRequest: {
+      /** @description For an operator in the desktop app, save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field. */
+      background?: boolean;
       browser_profile: string;
       ephemeral: boolean;
       /** @description ID of the source tab. It must be open in the same Browser. */
@@ -24629,6 +24631,11 @@ export interface components {
       total: number;
     };
     TabSnapshot: {
+      /**
+       * @description Only a new desktop tab that the operator opens reports open while the guest attaches.
+       * @enum {string}
+       */
+      attach_cause?: "open";
       audible: boolean;
       browser_profile: string;
       can_go_back?: boolean;
@@ -64961,7 +64968,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description OK */
+      /** @description A desktop tab can return with state dormant if no window can show it or the operator opens it in the background. Select the tab to load the page. */
       200: {
         headers: {
           [name: string]: unknown;

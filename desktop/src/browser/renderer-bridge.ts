@@ -1,5 +1,8 @@
 import type { IpcRenderer } from "electron";
 
+import { isGuestMenuAction, validMenuEvent, type GuestMenuAction } from "./menu-event";
+import { validBrowserKeymap, validBrowserPress, type BrowserChord } from "./browser-keymap";
+
 const channels = [
   "open_tab",
   "release",
@@ -13,6 +16,7 @@ const channels = [
   "pick",
   "pick_cancelled",
   "devtools",
+  "context_menu",
 ] as const;
 type BrowserEvent = (typeof channels)[number];
 
@@ -83,6 +87,7 @@ function validEvent(
         !/[/\\]/u.test(value.filename) &&
         (value.state === "progressing" ||
           value.state === "completed" ||
+          value.state === "kept" ||
           value.state === "failed") &&
         Number.isSafeInteger(value.received) &&
         Number(value.received) >= 0 &&
@@ -103,7 +108,10 @@ function validEvent(
     case "popup":
       return typeof value.url === "string" && /^https?:\/\//iu.test(value.url);
     case "shortcut":
+      if (value.code !== undefined) return validBrowserPress(value);
       return isBrowserShortcut(value.key) && typeof value.meta === "boolean";
+    case "context_menu":
+      return validMenuEvent(value);
     case "crash":
       return typeof value.exhausted === "boolean" && Number.isSafeInteger(value.delay);
     case "devtools":
@@ -153,13 +161,29 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
         throw new TypeError("Invalid browser viewport.");
       await ipc.invoke("browser:display", tab, fill, zoom);
     },
+    /** The keys of the web shell, which a page of this window does not get or gets first. */
+    async setKeymap(keymap: BrowserChord[]): Promise<void> {
+      if (!validBrowserKeymap(keymap)) throw new TypeError("Invalid browser keymap.");
+      await ipc.invoke("browser:keymap", keymap);
+    },
     async showDownload(id: string): Promise<void> {
       if (!validBrowserID(id)) throw new TypeError("Invalid download.");
       await ipc.invoke("browser:show-download", id);
     },
+    /** Puts a file with the state `kept` in the Downloads folder. */
+    async saveDownload(id: string): Promise<void> {
+      if (!validBrowserID(id)) throw new TypeError("Invalid download.");
+      await ipc.invoke("browser:save-download", id);
+    },
     async toggleDevTools(tab: string): Promise<void> {
       if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");
       await ipc.invoke("browser:toggle-devtools", tab);
+    },
+    /** Does one action of the menu that `context_menu` reported. */
+    async menuAction(tab: string, menu: string, action: GuestMenuAction): Promise<void> {
+      if (!validBrowserID(tab) || !validBrowserID(menu) || !isGuestMenuAction(action))
+        throw new TypeError("Invalid browser menu action.");
+      await ipc.invoke("browser:menu-action", tab, menu, action);
     },
     async pick(tab: string, annotation: string | null): Promise<void> {
       if (!validBrowserID(tab) || (annotation !== null && !validBrowserID(annotation))) {

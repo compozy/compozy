@@ -45,6 +45,9 @@ func (m *Manager) SwitchRuntime(
 	if err != nil {
 		return empty, err
 	}
+	if r.Runtime == RuntimeDesktop && (a.Kind != ActorHuman || tab.profile.BrowserProfile == profileAgents) {
+		return empty, DesktopUnavailable("background_unsupported")
+	}
 	if tab.lease == nil {
 		return empty, failure(
 			ErrorCodeIncognitoPersistenceDenied,

@@ -13,7 +13,7 @@ interface TabViewContext {
   unseen: Readonly<Record<string, true>>;
   /**
    * The life in which each tab returned because the operator reopened it here. Its first stream
-   * takes the page from the other windows, and later streams do not.
+   * asks one time for the page of another window, and later streams do not.
    */
   reopened: Readonly<Record<string, number>>;
   /** The life of each tab that stayed open after a close, while a view offers to try again. */
@@ -94,8 +94,8 @@ export const browserTabViewStore = createStore({
       ...context,
       reopened: { ...context.reopened, [event.key]: event.life },
     }),
-    /** The page is on a stream of this client. */
-    tabAttached: (context, event: { key: string }) =>
+    /** The page is on a stream of this client, or another window kept it. */
+    reopenSettled: (context, event: { key: string }) =>
       context.reopened[event.key] === undefined
         ? context
         : { ...context, reopened: without(context.reopened, [event.key]) },

@@ -37,7 +37,10 @@ Uma aba que não está em uso pode ficar **Suspensa**. Selecione a linha da aba 
 Em **Recentes**, o Navegador omite endereços duplicados, parâmetros de consulta e fragmentos.
 Em um computador remoto, `localhost` se refere àquele computador.
 
-## Abra um link em uma página transmitida
+## Abra um link
+
+Em **Este computador** e em páginas transmitidas, o clique com o botão direito abre o mesmo menu do Navegador.
+Alguns sites exibem o próprio menu.
 
 Clique com o botão direito no link e selecione **Abrir em nova aba** para manter a página atual na tela.
 A nova aba abre em segundo plano no mesmo Navegador. **Copiar endereço do link** copia a URL.
@@ -82,6 +85,8 @@ Os registros anteriores da aba continuam disponíveis no Histórico.
 Selecione × para fechar uma aba. Na última aba, você volta à tela inicial.
 Use Cmd+W no macOS ou Ctrl+W no Windows e no Linux para fechar a aba ativa.
 Na última aba, o atalho também fecha a janela.
+Quando um pop-up fecha sozinho ou você o fecha, o Navegador volta à página de origem.
+Se a página de origem já fechou, o Navegador seleciona uma aba vizinha.
 Se você fechar apenas a janela, as abas continuam abertas.
 Fechar a aba encerra os monitores dela, mesmo durante um login ou uma ação do agente.
 Se a ação falhar, a aba volta à posição anterior. Selecione **Tentar de novo** abaixo da barra de endereço.
@@ -102,7 +107,8 @@ Você não pode reabrir uma aba enquanto a sessão de origem estiver arquivada o
 
 ## Use o teclado
 
-Estas teclas funcionam quando uma página transmitida está em foco. O Navegador usa os seus [atalhos](/docs/configuration/shortcuts/). Um atalho alterado vale imediatamente.
+Com a página em foco, os atalhos funcionam em **Este computador** e em páginas transmitidas.
+O Navegador usa os seus [atalhos](/docs/configuration/shortcuts/). Um atalho alterado vale imediatamente.
 
 - Cmd+T abre uma nova página no mesmo Navegador. O campo de endereço recebe o foco.
 - No Mac, Option+Cmd+Direita e Option+Cmd+Esquerda mostram a próxima página e a anterior.
@@ -154,16 +160,21 @@ Essa aba não compartilha cookies com a original. Para dispensar a solicitação
 
 ## Salve ou dispense um download
 
-Em **Este computador**, o Navegador salva os arquivos na pasta Downloads. Abra **Downloads** ao lado do endereço para ver o progresso de cada arquivo.
+Abra **Downloads** ao lado do endereço para ver o progresso de cada arquivo.
+Em **Este computador**, um clique no link de download em uma aba persistente pode salvar o arquivo diretamente na pasta Downloads.
 Se o nome já existir, o Navegador adiciona um sufixo, como em `receipt (1).pdf`. O arquivo existente permanece intacto.
-Quando o download terminar, selecione **Mostrar na pasta** ao lado do arquivo para localizá-lo.
+Depois de salvar o arquivo, selecione **Mostrar na pasta** ao lado dele para localizá-lo.
 
 Em uma aba persistente transmitida, seu clique inicia o download sem outra confirmação do CompozyOS.
 Só o cliente que recebeu o clique salva o arquivo automaticamente no seu computador.
 
-Abra **Downloads** e selecione **Salvar** para arquivos de abas anônimas ou downloads iniciados por agentes.
+Em **Downloads**, selecione **Salvar** para downloads iniciados por um agente ou por um link em uma aba anônima.
 O arquivo também aguarda sua confirmação se um agente já atuou na página ou se a origem da ação for desconhecida.
+Em **Este computador**, downloads que começam cinco segundos ou mais após o clique também aguardam sua confirmação.
 A reconexão não salva uma segunda cópia.
+
+Quando você fecha a janela do app de desktop, o app remove os arquivos não salvos.
+Fechar uma aba anônima também remove os arquivos não salvos dessa aba.
 
 Selecione **Limpar lista** para remover os itens sem salvar os arquivos. As cópias que você já salvou permanecem no computador.
 
@@ -174,8 +185,8 @@ Selecione **Fechar PDF** para voltar à página.
 
 ## Escolha um perfil de navegador
 
-Os projetos e o Usuário compartilham cookies e endereços recentes no mesmo perfil do CompozyOS e computador.
-Outros perfis do CompozyOS, computadores e abas anônimas mantêm dados separados. Os agentes usam o perfil persistente `default`, salvo quando solicitam outro.
+Os projetos e o Usuário compartilham cookies e endereços recentes em cada perfil do navegador no mesmo computador.
+Outros perfis do CompozyOS, computadores e abas anônimas mantêm dados separados.
 
 - Acesse **Configurações → Navegador** para criar um perfil com nome para outra conta. Você pode criar até 24 perfis.
 - Selecione **Perfil do navegador** ao lado do campo de endereço. Escolha **Padrão**, um perfil com nome ou **Anônimo** antes de abrir uma página.
@@ -189,6 +200,30 @@ Se o Navegador não conseguir confirmar a contagem, atualize o CompozyOS no comp
 Abas anônimas não guardam histórico de navegação, registros no Histórico nem capturas de tela.
 Os downloads não salvos de uma aba transmitida expiram quando você fecha a aba. Os arquivos na pasta Downloads permanecem no computador.
 Se você confirmar o envio de uma anotação, a sessão de destino manterá o anexo.
+
+### Faça login para os agentes
+
+Quando você usa o app de desktop, os agentes têm um perfil de navegador separado, **Agentes** (`compozy_agents`).
+Cada perfil do CompozyOS tem seu próprio perfil **Agentes**. Ele começa sem os seus logins.
+Todas as páginas de **Agentes** usam o Chromium em modo headless. Quando você abre uma delas, o Navegador a transmite para sua janela.
+Após a atualização, faça login uma vez em cada site que os agentes precisam usar.
+
+1. Peça ao agente que abra o site e chame `compozy__browser_request_login`.
+2. Selecione **Abrir aba** na conversa. Faça login no site.
+3. Selecione **Concluí o login**. Outros agentes que usam **Agentes** podem usar essa conta.
+
+Em computadores com um adaptador de importação, você também pode [importar cookies](/docs/browser/settings#import-cookies-for-agents) em vez de entrar em cada site.
+Em **Configurações → Navegador → Perfis e logins**, selecione **Importar cookies de outro navegador…**.
+Em **Destino**, escolha **Agentes** no campo **Perfil do navegador**. Confira os sites antes de permitir o acesso.
+
+Com o app de desktop local conectado ou executando `default`, os agentes podem omitir o perfil do navegador.
+O Navegador cria **Agentes** na primeira vez que um agente abre uma aba persistente dessa forma.
+Os agentes continuam usando **Agentes** depois que você fecha o app.
+Em computadores que nunca usaram o app de desktop, os agentes continuam usando `default`.
+
+Para usar outra conta, informe ao agente o ID de um perfil que possa funcionar em modo headless.
+O agente usa esse ID em `browser_profile`. Uma página aberta a partir de outra mantém o perfil da página de origem.
+Para remover os logins, selecione **Agentes** em **Configurações → Navegador → Perfis e logins** e selecione **Limpar cookies e cache**.
 
 ## Compartilhe o controle com um agente
 
@@ -240,12 +275,18 @@ Selecione **Limpar filtros** para voltar a ver todos os registros. Se **Todos os
 
 ## Escolha onde a página será executada
 
-Com **Automático**, uma nova aba usa o mesmo runtime das outras abas abertas no perfil do navegador.
+Com **Automático**, a aba que você abre usa o mesmo runtime das outras abas abertas no perfil do navegador.
 Caso contrário, o Navegador pode usar o app de desktop local para exibir a aba ou transmitir a página pelo Chromium.
 
+Quando você abre uma aba do app de desktop em segundo plano, a barra de abas mostra o endereço.
+Selecione a aba para carregar a página. A aba também pode começar suspensa se nenhuma janela puder exibi-la.
+Uma aba transmitida em segundo plano carrega imediatamente.
+
 Um aviso pode explicar por que o Navegador transmite uma página, por exemplo, em um computador remoto.
-Se o agente precisar de um recurso ausente no app de desktop, o daemon pode retornar `browser_desktop_unavailable` com `cause: "app_outdated"`.
-Atualize o app de desktop antes de tentar novamente.
+O app de desktop hospeda apenas páginas visíveis. Os agentes abrem páginas no Chromium em modo headless mesmo com `reveal: true`.
+Se o agente solicitar o runtime de desktop ou um perfil ativo no app, o Navegador retorna `browser_desktop_unavailable` com `cause: "background_unsupported"`.
+Peça ao agente que abra a URL sem `runtime` nem `browser_profile`.
+
 Um app de desktop ou daemon antigo ainda pode pedir que você escolha **Permitir** ou **Bloquear** para um pop-up.
 Apps antigos podem omitir o indicador de som.
 

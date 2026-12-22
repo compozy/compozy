@@ -204,7 +204,8 @@ var browserCommands = []browserCommandSpec{
 	{
 		openCommandKey,
 		"open [url]",
-		"Open a tab in this project or User. Use ephemeral for a private tab.",
+		"Open a tab in this project or User. Use ephemeral for a private tab. " +
+			"If no window can show a desktop tab, it returns with state dormant. Select it to load the page.",
 		http.MethodPost,
 		browserTabsPath,
 		"browser_profile ephemeral runtime viewport reveal reuse_existing session",

@@ -85,9 +85,12 @@ export function useBrowserTabStream({
     connection.pause(document.hidden || paused);
     connection.setOnScreen(!document.hidden && visible, focused && documentInUse());
   });
-  const start = useEffectEvent((connection: BrowserWireClient) =>
-    connection.start(reopened ? { takeover: true } : undefined)
-  );
+  // The life whose Reopen already asked for the page. A second request could repeat with no end.
+  const asked = useRef<number>(undefined);
+  const start = useEffectEvent((connection: BrowserWireClient) => {
+    if (reopened) asked.current = life;
+    connection.start(reopened ? { takeover: true } : undefined);
+  });
   useEffect(() => {
     if (!enabled) return;
     let started = false;
@@ -134,9 +137,12 @@ export function useBrowserTabStream({
   useEffect(() => {
     if (!reopened) return;
     // Another window was faster. The page belongs where the operator reopened it.
-    if (status.state === "elsewhere") client.current?.start({ takeover: true });
-    else if (features) browserTabViewStore.trigger.tabAttached({ key });
-  }, [reopened, status.state, features, key]);
+    if (status.state === "elsewhere" && asked.current !== life) {
+      asked.current = life;
+      client.current?.start({ takeover: true });
+    } else if (status.state === "elsewhere" || features)
+      browserTabViewStore.trigger.reopenSettled({ key });
+  }, [reopened, status.state, features, key, life]);
   useEffect(() => {
     if (client.current) report(client.current);
   }, [focused, paused, visible, loading, dialogOpen]);

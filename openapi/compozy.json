@@ -27298,6 +27298,10 @@
       },
       "OpenRequest": {
         "properties": {
+          "background": {
+            "description": "For an operator in the desktop app, save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field.",
+            "type": "boolean"
+          },
           "browser_profile": {
             "type": "string"
           },
@@ -50879,6 +50883,13 @@
       },
       "TabSnapshot": {
         "properties": {
+          "attach_cause": {
+            "description": "Only a new desktop tab that the operator opens reports open while the guest attaches.",
+            "enum": [
+              "open"
+            ],
+            "type": "string"
+          },
           "audible": {
             "type": "boolean"
           },
@@ -113651,7 +113662,7 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "A desktop tab can return with state dormant if no window can show it or the operator opens it in the background. Select the tab to load the page."
           },
           "202": {
             "content": {

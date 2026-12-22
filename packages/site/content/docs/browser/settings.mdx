@@ -33,10 +33,27 @@ Programs that use this environment variable can open links in CompozyOS.
 
 In **Profiles and sign-ins**, select **Create profile** to keep accounts separate.
 You can create up to 24 named browser profiles per CompozyOS profile. Each persistent profile keeps its own cookies and site data.
+The built-in **Agents** profile (`compozy_agents`) does not count toward that limit.
+Clearing it signs agents out of sites and leaves your other browser profiles intact.
+If you delete it, the next agent open without a profile can create it again.
+This requires a persistent tab and a local desktop app that is connected or runs `default`.
 
 - Select **Clear cookies and cache** to remove data for one profile. You must sign in again.
 - Select the trash icon beside a named profile. Confirm with **Delete profile** to remove the profile and its site data.
 - In the Browser start view, select **Incognito** for a temporary tab. It does not save Journal entries.
+
+### Import cookies for agents
+
+This option requires a host with an import adapter. The bundled host cannot import cookies.
+An import can give agents access to the accounts you select. Browser never copies your sign-ins to **Agents** automatically.
+
+1. In **Profiles and sign-ins**, set **Enable cookie import** to on. Select **Save changes**.
+2. Select **Import cookies from another browser…**. Under **Source**, choose **Browser and profile**.
+3. Use **Host filter** to limit access to one site.
+4. Under **Destination**, check the computer and profile. Select **Agents** in **Browser profile**.
+5. Select **Review import**. Check the source, host filter and destination before you select **Allow and import**.
+
+### Authorize a site
 
 To let a site receive a [Vault secret](/docs/browser/automation#login-handoff-and-vault), open **Site access**.
 Choose the secret and enter an exact origin, such as `https://staging.example.com:8443`.

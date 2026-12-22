@@ -58,11 +58,11 @@ export function subscribeDesktopDownloads(bridge: BrowserDesktopBridge, tab: str
       id,
       name,
       size,
-      status: state === "completed" ? "done" : "failed",
+      status: state === "completed" ? "done" : state === "kept" ? "kept" : "failed",
     };
     browserDownloadsStore.trigger.fileChanged({ key, row });
     // A closed tab has no list.
-    if (released) reportFile(bridge, row);
+    if (released && row.status !== "kept") reportFile(bridge, row);
     if (released && !active.size) unsubscribe();
   });
   // Electron can complete a download after its tab closes.

@@ -49,6 +49,8 @@ it("lists each transfer of a tab, and reports the result of a tab that closed", 
   ]);
   receive({ ...item, download_id: "three", state: "completed" });
   expect(files()[0]).toMatchObject({ id: "three", status: "done" });
+  receive({ ...item, download_id: "three", state: "kept" });
+  expect(files()[0]).toMatchObject({ id: "three", status: "kept" });
   expect(saved).not.toHaveBeenCalled();
   release();
   receive({ ...item, download_id: "four" });

@@ -36,6 +36,18 @@ function showFile({ id }: BrowserDownloadRow) {
     .catch(() => toast.error(m.browser_could_not_show_the_file({}, { locale: getLocale() })));
 }
 
+/** A file that the app keeps, because the operator did not cause its download. */
+async function saveAppFile({ id, name }: BrowserDownloadRow) {
+  try {
+    await browserDesktopBridge()?.saveDownload?.(id);
+  } catch {
+    // The file still waits, so the operator can try again.
+    toast.error(
+      m.browser_could_not_save_filename_to_downloads({ filename: name }, { locale: getLocale() })
+    );
+  }
+}
+
 /** The files of one tab: those that this client saved, then those that wait in the daemon. */
 export function useBrowserDownloads(scope: BrowserScope, tab: BrowserTab, blocked: boolean) {
   const id = tab.tab_id;
@@ -117,7 +129,8 @@ export function useBrowserDownloads(scope: BrowserScope, tab: BrowserTab, blocke
     receive,
     view: {
       items: blocked ? noRows : [...own, ...waiting],
-      onSave: (file: BrowserDownloadRow) => void save(file),
+      onSave: (file: BrowserDownloadRow) =>
+        void (native && file.status === "kept" ? saveAppFile(file) : save(file)),
       // The app of the operator saves these files, and it cannot start one again.
       onRetry: native ? undefined : (file: BrowserDownloadRow) => void save(file),
       onShow: native ? showFile : undefined,

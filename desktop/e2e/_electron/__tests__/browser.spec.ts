@@ -3,8 +3,26 @@ import type { AddressInfo } from "node:net";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { Page } from "@playwright/test";
+
+import {
+  coverProduct,
+  focusProduct,
+  openAgentConversation,
+  prepareBrowserAgents,
+  typeAtFocus,
+} from "../browser-agents";
+import { clickPage } from "../browser-guest";
 import { expect, test } from "../fixtures";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
+import {
+  browserPageOnScreen,
+  browserStripTab,
+  startBrowserTestSite,
+  toolOutput,
+  type BrowserAgent,
+  type BrowserTestSite,
+} from "../../../../web/e2e/fixtures/browser-agent";
 import { appWindow, openAppWindow } from "../../../../web/e2e/fixtures/os-navigation";
 
 for (const scale of [1, 2])
@@ -162,12 +180,8 @@ for (const scale of [1, 2])
       await mkdir(downloads, { recursive: true });
       await desktop.app.evaluate(({ app }, folder) => app.setPath("downloads", folder), downloads);
       await writeFile(join(downloads, "receipt.csv"), "original");
-      await guest.evaluate(node =>
-        (node as Electron.WebviewTag).executeJavaScript(
-          "document.getElementById('receipt').click()",
-          true
-        )
-      );
+      const pageId = await guest.evaluate(node => (node as Electron.WebviewTag).getWebContentsId());
+      await clickPage(desktop, pageId, "#receipt");
       await product.getByRole("button", { name: "Downloads, in progress" }).click();
       await expect(
         product.getByRole("progressbar", { name: "Downloading receipt (1).csv" })
@@ -203,3 +217,170 @@ for (const scale of [1, 2])
       server.close();
     }
   });
+
+// The pages of an agent run in the daemon's Chromium, and never in a guest of the app.
+test.describe("Agent work beside the operator", () => {
+  const shopper = "browser-shopper";
+  const reviewer = "browser-reviewer";
+  const blue = "#2563eb";
+  const green = "#16a34a";
+  /** This page asks for the keyboard all the time. Its button starts work that needs frames and timers. */
+  const greedyPage = `<style>body{margin:0;background:${blue}}</style>
+    <input autofocus oninput="document.title = this.value">
+    <button onclick="order()">Order</button><p></p>
+    <script>
+      setInterval(() => { window.focus(); document.querySelector("input").focus(); }, 100);
+      function order() {
+        document.body.style.background = "${green}";
+        let frames = 0;
+        requestAnimationFrame(function frame() {
+          if (++frames < 30) return requestAnimationFrame(frame);
+          setTimeout(() => { document.querySelector("p").textContent = "Order sent"; }, 100);
+        });
+      }
+    </script>`;
+  let site: BrowserTestSite;
+  let agents: BrowserAgent[] = [];
+
+  // The first page of a run also starts Chromium.
+  test.describe.configure({ timeout: 240_000 });
+  test.beforeEach(async () => {
+    agents = [];
+    site = await startBrowserTestSite();
+  });
+  test.afterEach(async () => {
+    await Promise.all(agents.map(agent => agent.close()));
+    await site.close();
+  });
+
+  /** Opens a page, types and clicks in it, and reads its last frame. */
+  async function orderOnPage(agent: BrowserAgent, product: Page, name: string) {
+    site.serve(`/${name}`, greedyPage);
+    const tab_id = await agent.open(site.url(`/${name}`));
+    toolOutput(await agent.call("act", { tab_id, action: "type", selector: "input", text: name }));
+    toolOutput(await agent.call("act", { tab_id, action: "click", selector: "button" }));
+    const sent = await agent.call("wait", { tab_id, text: "Order sent" });
+    expect(toolOutput(sent)).toMatchObject({ matched: true });
+    const snapshot = await agent.call("snapshot", { tab_id, include_image: true });
+    expect(toolOutput(snapshot)).toMatchObject({ title: name });
+    const image = (snapshot.content as { type: string; data?: string }[]).find(
+      ({ type }) => type === "image"
+    );
+    if (!image?.data) throw new Error("The snapshot has no image.");
+    const color = await product.evaluate(async data => {
+      const bytes = Uint8Array.from(atob(data), character => character.charCodeAt(0));
+      const frame = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const context = new OffscreenCanvas(frame.width, frame.height).getContext("2d");
+      context?.drawImage(frame, 0, 0);
+      return Array.from(
+        context?.getImageData(frame.width - 4, frame.height - 4, 1, 1).data.slice(0, 3) ?? []
+      );
+    }, image.data);
+    // The color changed with the click, so a frame from before it does not pass.
+    const expected = [1, 3, 5].map(index => Number.parseInt(green.slice(index, index + 2), 16));
+    expect(color).toHaveLength(3);
+    for (const [index, part] of expected.entries())
+      expect(Math.abs(part - (color[index] ?? 0))).toBeLessThan(12);
+    return tab_id;
+  }
+
+  // E2E-001 and E2E-013
+  test("keeps the operator's keyboard and screen while a subagent works on three pages", async ({
+    launchDesktop,
+  }) => {
+    const desktop = await launchDesktop({
+      environment: { COMPOZY_DESKTOP_E2E_FOREGROUND: "1" },
+      prepare: ({ home }) => prepareBrowserAgents(home, shopper, reviewer),
+    });
+    const { browser, composer, conversation, product, runtime, subagent, workspaceId } =
+      await openAgentConversation(desktop, shopper, reviewer);
+    agents.push(subagent);
+    const osTabs = product.locator('[data-slot="os-tab"]');
+    const osTabCount = await osTabs.count();
+    await focusProduct(desktop, product);
+    await composer.click();
+
+    const names = ["cart", "receipt", "address"];
+    let typed = "";
+    let working = true;
+    async function work() {
+      try {
+        for (const name of names) await orderOnPage(subagent, product, name);
+      } finally {
+        working = false;
+      }
+    }
+    async function type() {
+      while (working) {
+        const text = "thetotaliswrong";
+        await typeAtFocus(desktop, text);
+        typed += text;
+      }
+    }
+    await Promise.all([work(), type()]);
+
+    await expect(composer).toHaveText(typed);
+    await expect(composer).toBeFocused();
+    await expect(osTabs).toHaveCount(osTabCount);
+    await expect(browser).toHaveCount(0);
+    await expect(product.locator("[data-browser-guest]")).toHaveCount(0);
+    const { tabs } = await runtime.requestJSON<{
+      tabs: { title: string; runtime: string; browser_profile: string }[];
+    }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/browsers`);
+    expect(
+      tabs
+        .map(({ title, runtime: kind, browser_profile }) => ({ title, kind, browser_profile }))
+        .toSorted((a, b) => a.title.localeCompare(b.title))
+    ).toEqual(
+      names
+        .toSorted()
+        .map(title => ({ title, kind: "headless", browser_profile: "compozy_agents" }))
+    );
+
+    // One click shows the pages of the subagent, and one click closes a page.
+    await conversation.getByRole("button", { name: /^Browser, 3 tabs/ }).click();
+    await expect(browser.getByRole("button", { name: /^Checkout reviewer, 3 tabs/ })).toBeVisible();
+    await expect(conversation).toBeVisible();
+    await browser.getByRole("tab", { name: /^receipt/ }).click();
+    await browserPageOnScreen(browser, green);
+    const receipt = browser.locator('[data-slot="tab-strip-tab"]').filter({ hasText: "receipt" });
+    await receipt.hover();
+    await receipt.getByRole("button", { name: "Close tab" }).click();
+    await expect(receipt).toHaveCount(0);
+    await expect(browser.getByRole("tab")).toHaveCount(2);
+    await expect(conversation.getByRole("button", { name: /^Browser, 2 tabs/ })).toBeVisible();
+    await expect(product.getByRole("dialog").or(product.getByRole("alertdialog"))).toHaveCount(0);
+  });
+
+  // E2E-002
+  test("lets a subagent work while other windows cover the app and while it is minimized", async ({
+    launchDesktop,
+  }) => {
+    const desktop = await launchDesktop({
+      prepare: ({ home }) => prepareBrowserAgents(home, shopper, reviewer),
+    });
+    const { browser, conversation, product, subagent } = await openAgentConversation(
+      desktop,
+      shopper,
+      reviewer
+    );
+    agents.push(subagent);
+    const cover = await coverProduct(desktop, product);
+    await orderOnPage(subagent, product, "cart");
+    await cover.remove();
+
+    const window = await desktop.app.browserWindow(product);
+    const minimized = () =>
+      window.evaluate((target: Electron.BrowserWindow) => target.isMinimized());
+    await window.evaluate((target: Electron.BrowserWindow) => target.minimize());
+    await expect.poll(minimized).toBe(true);
+    const receipt = await orderOnPage(subagent, product, "receipt");
+    // The work of the agent does not bring the app back.
+    expect(await minimized()).toBe(true);
+
+    await window.evaluate((target: Electron.BrowserWindow) => target.restore());
+    await conversation.getByRole("button", { name: /^Browser, 2 tabs/ }).click();
+    await browserStripTab(browser, receipt).getByRole("tab").click();
+    await browserPageOnScreen(browser, green);
+  });
+});

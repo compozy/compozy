@@ -1,5 +1,5 @@
 import { session, dialog } from "electron";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CdpRelay } from "../cdp-relay";
 import type { DesktopCapability } from "../uds-transport";
@@ -271,6 +271,156 @@ it("forwards permitted popups and denies a permission dialog if its window close
   f.popup(site);
   f.receive({ ...identity, type: "pointer" });
   expect(f.product.send).not.toHaveBeenCalled();
+});
+
+// UT-034, the desktop part.
+describe("cause of a page effect", () => {
+  const all: DesktopCapability[] = ["page_open", "gesture", "dependent_window", "audio_state"];
+  async function page(capabilities = all) {
+    const f = await attached(capabilities);
+    const frame = { id: "main", loaderId: "first" };
+    f.guest.debugger.emit("message", {}, "Page.frameNavigated", { frame });
+    expect(await f.next()).toMatchObject({ type: "cdp_event" });
+    f.receive({ ...identity, type: "fence_drain", epoch: 2, active: false, human: true });
+    expect(await f.next()).toMatchObject({ type: "fence_drained" });
+    f.product.send.mockClear();
+    const event = { preventDefault: vi.fn() };
+    return {
+      ...f,
+      click: (mouse: object = {}) =>
+        f.guest.emit("before-mouse-event", event, { type: "mouseDown", ...mouse }),
+      key: (key: object) => f.guest.emit("before-input-event", event, { type: "keyDown", ...key }),
+    };
+  }
+  const opened = { ...identity, type: "page_open", document: "first", url: site };
+
+  it("opens one page for a press, in front or behind as the press asks", async () => {
+    const f = await page();
+    f.click();
+    const front = await f.next();
+    expect(front).toEqual({
+      ...identity,
+      type: "gesture",
+      gesture_id: expect.any(String),
+      document: "first",
+      foreground: true,
+    });
+    f.popup(site, { disposition: "foreground-tab" });
+    const { gesture_id } = front;
+    expect(await f.next()).toEqual({ ...opened, cause: "operator", gesture_id, foreground: true });
+    f.popup(site, { disposition: "foreground-tab" });
+    expect(await f.next()).toEqual({ ...opened, cause: "unknown", foreground: true });
+
+    for (const press of [
+      { button: "middle" },
+      { modifiers: ["meta"] },
+      { modifiers: ["control"] },
+    ]) {
+      f.click(press);
+      const behind = await f.next();
+      expect(behind).toMatchObject({ type: "gesture", foreground: false });
+      expect(behind.gesture_id).not.toBe(gesture_id);
+    }
+    f.popup(site, { disposition: "background-tab" });
+    expect(await f.next()).toMatchObject({ cause: "operator", foreground: false });
+    // The daemon ends the relay after an address that is too long.
+    f.popup(site + "/" + "a".repeat(8192));
+    expect(f.frames).toHaveLength(0);
+    expect(f.product.send).not.toHaveBeenCalled();
+  });
+
+  it("takes no cause from a held key, an old press or an earlier document", async () => {
+    const f = await page();
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    f.key({ key: "Shift" });
+    f.key({ key: "Enter", isAutoRepeat: true });
+    f.popup(site);
+    expect(await f.next()).toMatchObject({ type: "page_open", cause: "unknown" });
+
+    f.key({ key: "Enter" });
+    expect(await f.next()).toMatchObject({ type: "gesture" });
+    vi.advanceTimersByTime(5000);
+    f.popup(site);
+    expect(await f.next()).toMatchObject({ type: "page_open", cause: "unknown" });
+
+    f.click();
+    expect(await f.next()).toMatchObject({ type: "gesture" });
+    const frame = { id: "main", loaderId: "second" };
+    f.guest.debugger.emit("message", {}, "Page.frameNavigated", { frame });
+    expect(await f.next()).toMatchObject({ type: "cdp_event" });
+    f.popup(site);
+    expect(await f.next()).toMatchObject({ document: "second", cause: "unknown" });
+  });
+
+  it("gives a page to the agent when both the operator and the agent acted", async () => {
+    const f = await page();
+    f.click();
+    expect(await f.next()).toMatchObject({ type: "gesture" });
+    f.receive({ ...identity, type: "fence_drain", epoch: 3, active: true });
+    expect(await f.next()).toMatchObject({ type: "fence_drained" });
+    const call = {
+      ...identity,
+      type: "cdp_call",
+      method: "Input.dispatchMouseEvent",
+      params: { type: "mouseMoved" },
+    };
+    f.receive({ ...call, expected_epoch: 3, request_id: "r" });
+    expect(await f.next()).toMatchObject({ type: "cdp_reply" });
+    f.popup(site);
+    expect(await f.next()).toEqual({ ...opened, cause: "agent", foreground: true });
+    expect(f.popup(site, { disposition: "new-window" })).toEqual({ action: "deny" });
+  });
+
+  it("counts the windows of a page and gives their pages the press in the window", async () => {
+    const f = await page();
+    const popup = { disposition: "new-window" };
+    expect(f.popup(site, popup)).toEqual({ action: "deny" });
+    expect(await f.next()).toEqual({ ...opened, cause: "unknown", foreground: false });
+    // A form has no address that can open again.
+    expect(f.popup(site, { ...popup, postBody: {} })).toEqual({ action: "deny" });
+    expect(f.frames).toHaveLength(0);
+
+    f.click();
+    expect(await f.next()).toMatchObject({ type: "gesture" });
+    expect(f.popup(site, popup)).toMatchObject({ action: "allow" });
+    const { child, press, popup: childPopup } = f.childWindow();
+    const count = { ...identity, type: "dependent_window", document: "first" };
+    expect(await f.next()).toEqual({ ...count, count: 1 });
+    press();
+    const { gesture_id } = await f.next();
+    expect(childPopup(site)).toEqual({ action: "deny" });
+    expect(await f.next()).toMatchObject({ type: "page_open", cause: "operator", gesture_id });
+    expect(childPopup(site, popup)).toEqual({ action: "deny" });
+    child.emit("closed");
+    expect(await f.next()).toEqual({ ...count, count: 0 });
+    expect(f.frames).toHaveLength(0);
+  });
+
+  it("reports the sound of a page and mutes it", async () => {
+    const f = await page();
+    f.guest.emit("audio-state-changed", { audible: true });
+    expect(await f.next()).toEqual({ ...identity, type: "audible", audible: true });
+    f.receive({ ...identity, type: "set_muted", muted: true });
+    f.receive({ ...identity, type: "set_muted", muted: false });
+    expect(f.guest.setAudioMuted.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("sends nothing new to a daemon that does not know the messages", async () => {
+    const f = await page([]);
+    f.click();
+    f.guest.emit("audio-state-changed", { audible: true });
+    f.popup(site);
+    expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:popup", {
+      tab_id: grant.tab_id,
+      url: site,
+    });
+    expect(f.popup(site, { disposition: "new-window" })).toMatchObject({ action: "allow" });
+    f.childWindow().press();
+    expect(f.frames).toHaveLength(0);
+  });
 });
 
 it.each(["release", "destroyed", "crash"])("retires a guest once on %s", async reason => {

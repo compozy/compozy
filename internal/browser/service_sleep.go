@@ -212,7 +212,8 @@ func (t *liveTab) sleepingTab() dormantTab {
 		request: OpenRequest{
 			origin: *view.Origin, placement: placementOf(t.anchor, &view), fromPage: t.incarnation,
 			BrowserProfile: view.BrowserProfile, URL: view.URL, Runtime: t.requestedRuntime,
-			Viewport: view.Viewport, zoom: view.Zoom, colorScheme: view.ColorScheme,
+			Ephemeral: t.profile.Ephemeral,
+			Viewport:  view.Viewport, zoom: view.Zoom, colorScheme: view.ColorScheme,
 		},
 	}
 }

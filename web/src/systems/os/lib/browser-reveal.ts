@@ -57,7 +57,10 @@ function sessionWindow(home: BrowserHome, state: BrowserRevealContext["state"]) 
 }
 
 /** The window that shows a Browser: the one on screen, else the last one used. */
-function browserWindow(home: BrowserHome, { state, partition }: BrowserRevealContext) {
+export function browserHomeWindow(
+  home: BrowserHome,
+  { state, partition }: Pick<BrowserRevealContext, "state" | "partition">
+) {
   const windows = browserHomeWindows(state.windows, partition, home);
   const order = state.client?.focusOrder ?? [];
   const recency = (window: OsWindow) => {
@@ -84,7 +87,7 @@ export function decideBrowserReveal(
   if (!session) return SIGNAL;
   const turnStartedAt = reveal.receivedAt - reveal.turn_age_ms;
   if (context.closedAt !== undefined && context.closedAt >= turnStartedAt) return SIGNAL;
-  const existing = browserWindow(home, context);
+  const existing = browserHomeWindow(home, context);
   if (!existing) {
     if (matchBrowserInstance(`/browser/${reveal.tab_id}`) === null) return SIGNAL;
     return {

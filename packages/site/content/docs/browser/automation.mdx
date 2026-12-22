@@ -65,7 +65,27 @@ compozy browser get "$TAB_ID" -o json
 
 CLI calls with `COMPOZY_SESSION_ID` retain the agent's identity. Operator-only commands return `browser_operator_only` for these calls.
 
+## Choose the account for an agent
+
+Omit `browser_profile` and `runtime` in `compozy__browser_open` for the usual account.
+Agent opens run headless, even with `reveal: true`.
+The same rule applies to new opens by extensions, apps and the system.
+
+- With the local desktop app connected or running `default`, the first such persistent open creates **Agents** (`compozy_agents`).
+- Later opens use **Agents** even after the app closes. Installations that never used the desktop app keep using `default`.
+- To use another account, list profiles with `compozy__browser_profiles`. Pass a profile ID in `browser_profile` or use `--browser-profile` in the CLI.
+- A page opened from another page keeps its source profile. For a private tab, set `ephemeral: true` and omit `browser_profile`.
+
+**Agents** starts without the operator's sign-ins. For a site that requires login, call `compozy__browser_request_login` with the new `tab_id` and a `reason`.
+Wait for `completed` and check the page. The sign-in stays in **Agents**.
+An operator can clear it with `compozy browser profiles clear --browser-profile compozy_agents`. This closes that profile's tabs across projects and User.
+
 ## Select, close and reopen tabs
+
+For an operator, `compozy browser open` and `POST /api/workspaces/{workspace_id}/browsers` can return a desktop tab with `state: "dormant"`.
+This happens if no window can show the page. Keep the returned `tab_id`. Select the tab to load the page.
+An HTTP request with `background: true` also defers a desktop page until selection. A headless page loads immediately.
+An operator who selects `compozy_agents` always gets a headless page.
 
 Replace the sample IDs with IDs from your list. Each command is independent.
 
@@ -85,7 +105,8 @@ Use `--group` with `--session`. The daemon applies filters before pagination.
 The JSON state `dormant` matches `--state asleep`. Listing tabs leaves them asleep.
 `compozy browser get "$TAB_ID"` wakes the selected tab.
 
-With `open --reuse-existing`, Browser prefers your matching tab, then a match in the same Browser, then another workspace match.
+With `open --reuse-existing`, Browser checks the URL only in the selected browser profile.
+It prefers your matching tab, then a match in the same Browser, then another workspace match.
 Within each set, an awake tab takes priority. Browser wakes a sleeping match.
 Add `--reveal` to request that Browser show the page, even when it reuses a tab.
 
@@ -150,7 +171,9 @@ If the flag is true, stop input and ask the operator to resolve the dialog or po
 - **Popup.** An agent click can open a tab in the background without a prompt. A headless tab can return `popup_tab_id` once Browser registers the new tab.
   Use that ID with `compozy__browser_get`. If the ID is absent, use `compozy__browser_list` to find the tab.
 
-For a download from an agent action on a streamed page, the operator must select **Save** in **Downloads**.
+If an agent starts a download, the operator must select **Save** in **Downloads** on either runtime.
+The desktop app keeps the file temporarily and gives the agent no artifact ID.
+Save it before you close the app window or the Incognito tab.
 
 After the operator responds, check the tab and obtain a new snapshot. Do not repeat the original action automatically.
 
@@ -204,8 +227,19 @@ The page may already reflect the action. Check the tab and its Journal before yo
 | `invalid_request`                                                                 | Check the input against the tool descriptor.                                                         |
 | `browser_timeout`, `browser_failed`                                               | Inspect the page and the retry flags. A timeout can occur after an action takes effect.              |
 
-For `browser_desktop_unavailable`, inspect `cause`. For `app_outdated`, ask the operator to update the desktop app.
-A different browser profile has separate sign-ins. Confirm that change with the operator.
+### Desktop errors
+
+For `browser_desktop_unavailable`, check `cause`. With `background_unsupported`, the agent requested the desktop runtime or a profile that runs in the app.
+
+> The desktop app shows this browser profile only in a window of the operator. Open the URL without browser_profile, then sign in with browser_request_login if the site needs it.
+
+For a new agent page, omit both `runtime` and `browser_profile`. To use the original sleeping page, ask the operator to select it in Browser.
+
+With `not_connected` or `attach_failed`, the daemon returns the same message for both causes.
+
+> The desktop app does not host this page now. It returns when the app connects. To continue without the app, open the URL without browser_profile. That page does not have the same sign-ins.
+
+Reconnect the app to continue in the same profile. Before you use a different account, confirm the change with the operator.
 
 ## Find and export Journal entries
 

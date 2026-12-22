@@ -47,8 +47,12 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     With a second client on the same window, the page opens in the client where you selected **Reopen**.
     The other client shows **This page is in another window**.
 16. Archive a session that has its own Browser. Verify that its window closes.
-17. Open a popup that closes itself. Verify that only the popup goes away, without a closure notice.
-18. Block a popup navigation with a guard. Verify that Browser explains why the popup closed.
+17. Open three pages. From the middle page, open a pop-up that closes itself. Stay on the pop-up until it closes.
+    Verify that Browser selects the opener without a closure notice. Check the original order of all three tabs.
+    Repeat with a pop-up that stays open. Close it with ×, then repeat with Command+W or Control+W.
+    Repeat after closing the opener first. Verify that Browser selects the neighboring tab when the pop-up closes.
+18. Block a pop-up navigation with a guard. Verify that Browser returns to the opener and shows the blocked address.
+    Open the direct link to the closed pop-up. Verify that Browser explains the closure.
 
 **Failure**
 
