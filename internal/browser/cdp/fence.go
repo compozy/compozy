@@ -152,23 +152,6 @@ func (c *Client) cancelRequest(r *request) {
 	})
 }
 
-func (s *Session) deferInputLocked(sid string, dialog *inputDialog) {
-	for key, p := range s.held {
-		if key.session == sid {
-			p.dialog = dialog
-			s.held[key] = p
-		}
-	}
-	// The press opened the dialog while the fence was sending its release.
-	// Chromium can acknowledge this release without delivering it to the page.
-	for id, r := range s.client.pending {
-		if r.scope == s && r.session == sid && r.fenceRelease != nil && !r.mutation {
-			delete(s.client.pending, id)
-			r.reply <- response{err: ErrDialogPending}
-		}
-	}
-}
-
 func displayMetrics(method string) bool {
 	switch method {
 	case "Emulation.setDeviceMetricsOverride",
@@ -188,6 +171,23 @@ type Session struct {
 	drain                   chan struct{}
 	active                  int
 	held                    map[inputKey]release
+}
+
+func (s *Session) deferInputLocked(sid string, dialog *inputDialog) {
+	for key, p := range s.held {
+		if key.session == sid {
+			p.dialog = dialog
+			s.held[key] = p
+		}
+	}
+	// The press opened the dialog while the fence was sending its release.
+	// Chromium can acknowledge this release without delivering it to the page.
+	for id, r := range s.client.pending {
+		if r.scope == s && r.session == sid && r.fenceRelease != nil && !r.mutation {
+			delete(s.client.pending, id)
+			r.reply <- response{err: ErrDialogPending}
+		}
+	}
 }
 
 func isMutation(method string) bool {
