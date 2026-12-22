@@ -229,11 +229,12 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 			checkpointErr = err
 		} else if reason != CloseProfileCleared {
 			release, err := m.holdLastCheckpoint(ctx, t)
-			if err != nil {
+			switch {
+			case err != nil:
 				checkpointErr = err
-			} else if len(children) > 0 {
+			case len(children) > 0:
 				release()
-			} else {
+			default:
 				defer release()
 			}
 		}
@@ -258,13 +259,13 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 	m.rememberCloseLocked(t.owner, t.id, reason)
 	m.mu.Unlock()
 	t.watches.send(monitor.BrowserEvent{Condition: monitor.ReasonBrowserClosed, CloseReason: string(reason)})
+	view := t.snapshot()
 	if reason != "" {
-		m.notifyClosed(ctx, a, t.snapshot(), reason)
+		m.notifyClosed(ctx, a, &view, reason)
 	}
 	if reason != "" && !t.profile.Ephemeral && m.cfg.Journal != nil {
 		a.LoopRunID = t.owner.LoopRunID
 		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		view := t.snapshot()
 		if err := m.recordClose(save, a, &view, t.values, reason); err != nil {
 			recordErr = err
 		}

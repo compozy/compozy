@@ -6,6 +6,8 @@ import (
 	"strings"
 )
 
+const browserCloseFailed = "browser_failed"
+
 func (m *Manager) BulkClose(ctx context.Context, a Actor, r BulkCloseRequest) (BulkCloseResult, error) {
 	out := BulkCloseResult{Closed: []string{}, Failed: []CloseFailure{}}
 	if err := m.authorize(ctx, a); err != nil {
@@ -21,7 +23,7 @@ func (m *Manager) BulkClose(ctx context.Context, a Actor, r BulkCloseRequest) (B
 		case err != nil && !errors.Is(err, errCloseUnrecorded):
 			failed := CloseFailure{
 				TabID:   tab.TabID,
-				Code:    "browser_failed",
+				Code:    browserCloseFailed,
 				Message: "The daemon could not store the close. Try again.",
 			}
 			if e, ok := errors.AsType[*Error](err); ok {
@@ -69,15 +71,20 @@ func (m *Manager) closeSelection(ctx context.Context, a Actor, r BulkCloseReques
 			return nil, err
 		}
 	}
+	return m.selectedLives(ctx, a, r)
+}
+
+func (m *Manager) selectedLives(ctx context.Context, a Actor, r BulkCloseRequest) ([]TabLife, error) {
 	// Freeze every selected lifetime before the first close changes the catalog.
-	req := ListRequest{Mine: r.Mine, Group: r.Group, SessionID: r.SessionID, Limit: 100}
+	req := ListRequest{Mine: r.Mine || a.Kind == ActorApp, Group: r.Group, SessionID: r.SessionID, Limit: 100}
 	var selected []TabLife
 	for {
 		page, err := m.List(ctx, a, req)
 		if err != nil {
 			return nil, err
 		}
-		for _, tab := range page.Tabs {
+		for i := range page.Tabs {
+			tab := &page.Tabs[i]
 			selected = append(selected, TabLife{TabID: tab.TabID, Life: tab.Life})
 		}
 		if page.NextCursor == "" {

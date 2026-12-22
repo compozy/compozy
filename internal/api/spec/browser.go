@@ -10,22 +10,23 @@ import (
 )
 
 const (
-	browserListID        = "browserList"
-	browserServersID     = "browserServers"
-	browserWorkspacePath = "/api/workspaces/{workspace_id}"
-	browserTabsPath      = browserWorkspacePath + "/browsers"
-	browserTabPath       = browserTabsPath + "/{tab_id}"
-	browserRelayID       = "browserDesktopRelay"
-	browserStreamID      = "browserStream"
-	browserJournalListID = "browserJournalList"
-	browserExportID      = "browserJournalExport"
-	browserPDFID         = "browserPdf"
-	browserUploadsID     = "browserUploads"
-	browserFacetsID      = "browserJournalFacets"
-	browserVisitsID      = "browserRecentVisits"
-	browserDownloadsID   = "browserDownloads"
-	browserDismissID     = "browserDownloadDismiss"
-	browserArtifactID    = "browserArtifact"
+	browserCatalogStreamID = "browserCatalogStream"
+	browserListID          = "browserList"
+	browserServersID       = "browserServers"
+	browserWorkspacePath   = "/api/workspaces/{workspace_id}"
+	browserTabsPath        = browserWorkspacePath + "/browsers"
+	browserTabPath         = browserTabsPath + "/{tab_id}"
+	browserRelayID         = "browserDesktopRelay"
+	browserStreamID        = "browserStream"
+	browserJournalListID   = "browserJournalList"
+	browserExportID        = "browserJournalExport"
+	browserPDFID           = "browserPdf"
+	browserUploadsID       = "browserUploads"
+	browserFacetsID        = "browserJournalFacets"
+	browserVisitsID        = "browserRecentVisits"
+	browserDownloadsID     = "browserDownloads"
+	browserDismissID       = "browserDownloadDismiss"
+	browserArtifactID      = "browserArtifact"
 )
 
 type browserRoute struct {
@@ -117,7 +118,7 @@ func browserCatalogRoutes() []browserRoute {
 			nil,
 			contract.BrowserLoginPage{},
 		},
-		{httpMethodGet, "/api/browsers/catalog-stream", "browserCatalogStream", "Stream browser catalog changes",
+		{httpMethodGet, "/api/browsers/catalog-stream", browserCatalogStreamID, "Stream browser catalog changes",
 			AppAccessDenied, nil, contract.BrowserCatalogPayload{}},
 	}
 }
@@ -413,7 +414,7 @@ func browserParameters(path, operationID string) []ParameterSpec {
 		)
 	case "browserClose":
 		params = append(params, intQueryParam("life", "Tab lifetime at the time of selection"))
-	case "browserCatalogStream":
+	case browserCatalogStreamID:
 		params = append(
 			params,
 			queryParam(specWorkspaceIDKey, "Workspace identifier", false),
@@ -422,26 +423,7 @@ func browserParameters(path, operationID string) []ParameterSpec {
 	case "browserLoginList":
 		params = append(params, queryParam(specSessionIDKey, "Requester home session", true))
 	case browserListID:
-		if path == browserTabsPath {
-			params = append(
-				params,
-				boolQueryParam("mine", "Only tabs that the caller created"),
-				queryParam(specSessionIDKey, "Home session or an empty string for the workspace Browser", false),
-				queryParam("creator_session_id", "Creator session", false),
-				queryParam("group", "Creator group", false),
-				enumQueryParam(
-					"state",
-					"Page state",
-					[]string{"awake", "asleep"},
-				),
-				boolQueryParam("closed", "List recently closed tabs"),
-			)
-		}
-		params = append(
-			params,
-			limit,
-			queryParam("cursor", "Next page cursor", false),
-		)
+		params = append(params, browserListParameters(path, limit)...)
 	case "browserLogs":
 		params = append(
 			params,
@@ -458,7 +440,7 @@ func browserParameters(path, operationID string) []ParameterSpec {
 func browserResponses(operationID string, body any) []ResponseSpec {
 	response := ResponseSpec{Status: 200, Description: "OK", Body: body}
 	switch operationID {
-	case "browserCatalogStream":
+	case browserCatalogStreamID:
 		response.ContentType = specContentTypeEventStream
 	case browserStreamID, browserRelayID:
 		response.Status = 101
@@ -494,4 +476,29 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 		)
 	}
 	return responses
+}
+
+func browserListParameters(path string, limit ParameterSpec) []ParameterSpec {
+	var params []ParameterSpec
+	if path == browserTabsPath {
+		params = append(
+			params,
+			boolQueryParam("mine", "Only tabs that the caller created"),
+			queryParam(specSessionIDKey, "Home session or an empty string for the workspace Browser", false),
+			queryParam("creator_session_id", "Creator session", false),
+			queryParam("group", "Creator group", false),
+			enumQueryParam(
+				"state",
+				"Page state",
+				[]string{"awake", "asleep"},
+			),
+			boolQueryParam("closed", "List recently closed tabs"),
+		)
+	}
+	params = append(
+		params,
+		limit,
+		queryParam("cursor", "Next page cursor", false),
+	)
+	return params
 }

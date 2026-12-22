@@ -41,9 +41,6 @@ func (m *Manager) closeTargetLocked(ctx context.Context, a Actor, id string) (cl
 			}
 		} else {
 			target.view = t.viewLocked(ctx, a)
-			if !canCloseTab(a, target.view.Control.Owner) {
-				return closeTarget{}, denied()
-			}
 		}
 	case saved && d.listed(a):
 		target.view = d.snapshot(id, m.isLocalOperator(ctx, a))
@@ -54,6 +51,9 @@ func (m *Manager) closeTargetLocked(ctx context.Context, a Actor, id string) (cl
 	target.view.WorkspaceID = a.WorkspaceID
 	if a.Kind == ActorApp && !ownsOrigin(a, target.view.Origin) {
 		return closeTarget{}, missingTab()
+	}
+	if t != nil && !target.opening && !canCloseTab(a, target.view.Control.Owner) {
+		return closeTarget{}, denied()
 	}
 	return target, nil
 }
@@ -106,7 +106,7 @@ func (m *Manager) CloseLife(ctx context.Context, a Actor, id string, life int64)
 	if a.Kind == ActorHuman {
 		reason = CloseByUser
 	}
-	return m.commitCloseLocked(ctx, a, target, reason)
+	return m.commitCloseLocked(ctx, a, &target, reason)
 }
 
 func (m *Manager) closedResult(ctx context.Context, a Actor, id string) (CloseResult, error) {
@@ -151,7 +151,7 @@ func (m *Manager) closeFenceLocked(a Actor) func() {
 func (m *Manager) commitCloseLocked(
 	ctx context.Context,
 	a Actor,
-	target closeTarget,
+	target *closeTarget,
 	reason CloseReason,
 ) (CloseResult, error) {
 	id := target.view.TabID
@@ -198,10 +198,23 @@ func (m *Manager) commitCloseLocked(
 	}
 	delete(m.dormant, id)
 	m.rememberCloseLocked(a, id, reason)
-	m.publishCatalog(CatalogEvent{Kind: "removed", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID,
+	m.publishCatalog(CatalogEvent{Kind: catalogRemoved, ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID,
 		TabID: id, HomeSessionID: target.view.HomeSessionID, Reason: reason})
 	m.mu.Unlock()
 	out.Closed = true
+	target.tab = t
+	return out, m.finishClose(ctx, a, target, reason, children)
+}
+
+func (m *Manager) finishClose(
+	ctx context.Context,
+	a Actor,
+	target *closeTarget,
+	reason CloseReason,
+	children []*liveTab,
+) error {
+	t, id := target.tab, target.view.TabID
+	var err error
 	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.cfg.Runtime.CleanupTimeout)
 	defer cancel()
 	if t != nil {
@@ -224,7 +237,7 @@ func (m *Manager) commitCloseLocked(
 		)
 	}
 	if m.cfg.ObserveTab != nil {
-		m.cfg.ObserveTab(clean, a, target.view, reason)
+		m.cfg.ObserveTab(clean, a, &target.view, reason)
 	}
 	var values *RedactedValues
 	if t != nil && !target.opening {
@@ -232,16 +245,16 @@ func (m *Manager) commitCloseLocked(
 		a.LoopRunID = t.owner.LoopRunID
 	}
 	if !target.private && m.cfg.Journal != nil {
-		err = m.recordClose(clean, a, target.view, values, reason)
+		err = m.recordClose(clean, a, &target.view, values, reason)
 	}
 	if target.ready {
 		m.cleanupClosedTab(clean, t)
 	}
 	slog.InfoContext(clean, "browser.tab.closed", fieldTabID, id, "reason", reason)
-	return out, err
+	return err
 }
 
-func (m *Manager) storeClose(ctx context.Context, a Actor, target closeTarget, reason CloseReason) (bool, error) {
+func (m *Manager) storeClose(ctx context.Context, a Actor, target *closeTarget, reason CloseReason) (bool, error) {
 	if target.private {
 		return true, nil
 	}
@@ -268,8 +281,8 @@ func (m *Manager) storeClose(ctx context.Context, a Actor, target closeTarget, r
 	return row.Closed, nil
 }
 
-func openingRow(target closeTarget) (workspacedb.BrowserTab, error) {
-	t, v := target.tab, target.view
+func openingRow(target *closeTarget) (workspacedb.BrowserTab, error) {
+	t, v := target.tab, &target.view
 	viewport, err := json.Marshal(v.Viewport)
 	if err != nil {
 		return workspacedb.BrowserTab{}, err
@@ -320,10 +333,10 @@ func (m *Manager) closeStoredLife(ctx context.Context, a Actor, id string, life 
 	return nil
 }
 
-func (m *Manager) notifyClosed(ctx context.Context, a Actor, view TabSnapshot, reason CloseReason) {
+func (m *Manager) notifyClosed(ctx context.Context, a Actor, view *TabSnapshot, reason CloseReason) {
 	m.publishCatalog(
 		CatalogEvent{
-			Kind:          "removed",
+			Kind:          catalogRemoved,
 			ProfileID:     a.ProfileID,
 			WorkspaceID:   a.WorkspaceID,
 			TabID:         view.TabID,

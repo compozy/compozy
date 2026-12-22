@@ -12,6 +12,9 @@ import (
 )
 
 const (
+	CatalogReady       = "ready"
+	CatalogReset       = "reset"
+	catalogRemoved     = "removed"
 	catalogRetention   = 512
 	catalogMergeWindow = 250 * time.Millisecond
 )
@@ -136,7 +139,7 @@ func (s *catalogStream) removeLocked(sub *catalogSubscription) {
 }
 
 func (sub *catalogSubscription) send(event CatalogEvent) bool {
-	if event.Kind != "ready" && event.Kind != "reset" &&
+	if event.Kind != CatalogReady && event.Kind != CatalogReset &&
 		(event.ProfileID != sub.profile || !sub.allowed[event.WorkspaceID]) {
 		return true
 	}
@@ -224,7 +227,7 @@ func (s *catalogStream) replayLocked(sub *catalogSubscription, last string) {
 		raw, ok := strings.CutPrefix(last, prefix)
 		after, err := strconv.ParseUint(raw, 10, 64)
 		if !ok || err != nil || after > fence.Seq || fence.Seq-after > uint64(len(s.history)) {
-			sub.send(CatalogEvent{Kind: "reset", Cursor: fence})
+			sub.send(CatalogEvent{Kind: CatalogReset, Cursor: fence})
 		} else {
 			for _, event := range s.history {
 				if event.Cursor.Seq > after {
@@ -233,5 +236,5 @@ func (s *catalogStream) replayLocked(sub *catalogSubscription, last string) {
 			}
 		}
 	}
-	sub.send(CatalogEvent{Kind: "ready", Cursor: fence})
+	sub.send(CatalogEvent{Kind: CatalogReady, Cursor: fence})
 }

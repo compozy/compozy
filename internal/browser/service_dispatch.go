@@ -248,7 +248,7 @@ func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []
 		return m.List(ctx, a, r)
 	case opGet:
 		return m.Get(ctx, a, id)
-	case opClose, "bulk-close", "reopen", "reopen-latest", "update", "login-list", "catalog-stream":
+	case opClose, opBulkClose, opReopen, opReopenLatest, opUpdate, "login-list", "catalog-stream":
 		return m.executeCatalog(ctx, a, op, id, raw)
 	case opNavigate:
 		var r NavigateRequest
@@ -342,7 +342,7 @@ func AllowsApp(op string) bool {
 		opOpen,
 		"list",
 		opGet,
-		opClose, "bulk-close", "reopen", "reopen-latest", "update",
+		opClose, opBulkClose, opReopen, opReopenLatest, opUpdate,
 		opNavigate,
 		"attach-ticket",
 		"stream",

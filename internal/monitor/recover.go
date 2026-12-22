@@ -380,13 +380,14 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 				s.logInterrupted(item)
 			}
 		}()
-		if mon.Kind == KindBrowser && mon.Reason == ReasonBrowserClosed && mon.CloseReason == "" {
-			mon.CloseReason = s.browserCloseReason(ctx, item, mon)
+		var closeReason string
+		if mon.Kind == KindBrowser && mon.Reason == ReasonBrowserClosed {
+			closeReason = s.browserCloseReason(ctx, item, mon)
 		}
 		s.deliver(ctx, item, Notification{
 			Monitor: mon,
 			Outcome: Outcome{
-				CloseReason: mon.CloseReason,
+				CloseReason: closeReason,
 				Reason:      mon.Reason,
 				ExitCode:    mon.ExitCode,
 				OutputLost:  mon.Kind == KindTerminal,
