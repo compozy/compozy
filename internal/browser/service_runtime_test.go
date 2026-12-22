@@ -1759,6 +1759,36 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("The desktop did not receive the final cookie checkpoint.")
 		}
 	})
+	t.Run("Should reserve a profile until the process exits after a failed driver close", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, a, desktop, _ := runtimeService(t)
+		driver := newSleepDriver()
+		driver.err = errors.New("target close failed")
+		release := sync.OnceFunc(func() { close(driver.release) })
+		defer release()
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return driver, nil }
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		old, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, a, tab.TabID))
+		waiting := openDesktopDuringStop(ctx, t, old)
+		release()
+		requireCode(t, <-waiting, ErrorCodeProfileRuntimeConflict)
+		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		if len(desktop.pages) != 0 {
+			t.Fatal("The desktop attached while Chromium still owned the profile.")
+		}
+		close(driver.ended)
+		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		if len(desktop.pages) != 1 {
+			t.Fatal("The process exited but the desktop could not acquire the profile.")
+		}
+	})
 	t.Run("Should return a runtime conflict while a sibling remains open", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
