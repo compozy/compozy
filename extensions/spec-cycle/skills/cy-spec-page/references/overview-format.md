@@ -200,7 +200,8 @@ Numbers with their default and allowed range. Use it for configurable limits tha
 
 Fields: `label`, `value`, `unit`, `min`, `max`, `value_label`, `min_label`, `max_label`, `text`.
 
-- Set `min` and `max` together or omit both. `value`, `min` and `max` share one base unit. They only place the point on the slider.
+- `value` is required. Set `min` and `max` together or omit both. When they are set, `value` must be between `min` and `max`.
+- `value`, `min` and `max` share one base unit. They only place the point on the slider.
 - When a raw number reads badly, such as 336 hours, add `value_label`, `min_label` and `max_label`. Each label replaces its shown number. A `min_label` or `max_label` without its number is an error.
 - A range of 100 times or more uses a log scale.
 
@@ -249,7 +250,7 @@ Code samples in tabs. Use it to show the same operation on two or more surfaces,
     compozy__session_checkpoints { "session_id": "sess-a1b2c3d4" }
 ```
 
-Fields: `label`, `code`, `text`.
+Fields: `label`, `code`, `text`. Use at most 8 tabs.
 
 ### `spec:callout`
 
