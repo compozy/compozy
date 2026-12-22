@@ -72,6 +72,14 @@ function opensInFront(button: string | undefined, modifiers: readonly ModifierKe
   return button !== "middle" && !modifiers.includes("control") && !modifiers.includes("meta");
 }
 
+/**
+ * A move names the button that the operator holds, or `none`. The app must not remember the press,
+ * because its release can go to another place: the agent takes control, or the system drags a link.
+ */
+function drags({ type, button }: Electron.MouseInputEvent): boolean {
+  return type === "mouseMove" && ["left", "middle", "right"].includes(button ?? "");
+}
+
 interface CommandMouse {
   type: Electron.MouseInputEvent["type"];
   button: unknown;
@@ -91,7 +99,6 @@ export class GuestInput {
   #sending: CommandMouse | undefined;
   readonly #host: GuestInputHost;
   #replaying = false;
-  #dragging = false;
   constructor(guest: WebContents, host: GuestInputHost) {
     this.#host = host;
     const { locked, blocked, delivered } = host;
@@ -142,8 +149,6 @@ export class GuestInput {
         return;
       }
       const press = mouse.type === "mouseDown";
-      if (press) this.#dragging = true;
-      if (mouse.type === "mouseUp") this.#dragging = false;
       const modifiers = host.modifiers();
       const delivers = {
         typed: false,
@@ -151,7 +156,7 @@ export class GuestInput {
       };
       if (!blocked(press)) {
         // Scroll is a passive action, as in a streamed page. It does not keep the operator's control.
-        if (press || (mouse.type === "mouseMove" && this.#dragging)) delivered(delivers);
+        if (press || drags(mouse)) delivered(delivers);
         return;
       }
       event.preventDefault();
