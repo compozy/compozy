@@ -93,6 +93,37 @@ func BenchmarkRuntimeWorkspaceHookRebuild(b *testing.B) {
 	b.ReportMetric(float64(registry.reads)/float64(b.N), "workspace-reads/op")
 }
 
+func BenchmarkRuntimeWorkspaceSkillRediscovery(b *testing.B) {
+	_, resolver, _, rows := runtimeRootFixture(b.Context(), b, 1)
+	owner := rows[len(rows)-1]
+	for i := range 200 {
+		name := fmt.Sprintf("skill-%03d", i)
+		dir := filepath.Join(owner.RootDir, ".compozy", "skills", name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			b.Fatal(err)
+		}
+		body := fmt.Sprintf("---\nname: %s\ndescription: Benchmark skill\n---\nBody.\n", name)
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(body), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if _, err := resolver.Resolve(b.Context(), owner.ID); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		// A change in one watched root invalidates every workspace snapshot.
+		resolver.InvalidateAll()
+		resolved, err := resolver.Resolve(b.Context(), owner.ID)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(resolved.Skills) < 200 {
+			b.Fatalf("resolved %d skills, want at least 200", len(resolved.Skills))
+		}
+	}
+}
+
 func BenchmarkRuntimeMissingWorkspaceWorktrees(b *testing.B) {
 	registry, resolver, home, rows := runtimeRootFixture(b.Context(), b, 0)
 	allowed := make(map[string]bool)
@@ -179,15 +210,17 @@ func BenchmarkRuntimeNativeSkillFilter(b *testing.B) {
 		sessionID: "session", provider: "claude", nativeRoots: map[string]struct{}{root: {}},
 		logger: slog.New(slog.NewJSONHandler(io.Discard, nil)),
 	}
-	// CI copies this workload to the base revision, where filter predates
-	// caller context. Bind the signature once outside the timed loop.
-	var filter func(*skills.Skill) bool
+	// CI copies this workload to the base revision, where filter logs each
+	// skill. Bind the signature once so that one iteration is one turn.
+	var turn func() (func(*skills.Skill) bool, func())
 	switch apply := any(profile.filter).(type) {
-	case func(*skills.Skill) bool:
-		filter = apply
 	case func(context.Context, *skills.Skill) bool:
 		ctx := b.Context()
-		filter = func(skill *skills.Skill) bool { return apply(ctx, skill) }
+		keep := func(skill *skills.Skill) bool { return apply(ctx, skill) }
+		turn = func() (func(*skills.Skill) bool, func()) { return keep, func() {} }
+	case func(context.Context) (func(*skills.Skill) bool, func()):
+		ctx := b.Context()
+		turn = func() (func(*skills.Skill) bool, func()) { return apply(ctx) }
 	default:
 		b.Fatalf("unsupported skill filter signature %T", apply)
 	}
@@ -212,10 +245,12 @@ func BenchmarkRuntimeNativeSkillFilter(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
+		keep, report := turn()
 		for i := range rows {
-			if filter(&rows[i]) {
+			if keep(&rows[i]) {
 				b.Fatal("native winner was injected")
 			}
 		}
+		report()
 	}
 }

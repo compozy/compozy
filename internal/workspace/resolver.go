@@ -55,6 +55,7 @@ type Resolver struct {
 	agentConfigWatched    map[string]struct{}
 	agentConfigGeneration uint64
 	skillsConfigCache     map[string]*cachedSkillsConfig
+	skillSourceCache      map[string]*cachedSkillSources
 	identityCache         map[string]cachedIdentityEntry
 	rootCanonicalCache    map[string]cachedCanonicalRoot
 	missingRoots          map[string]*missingRootEntry
@@ -66,12 +67,11 @@ var _ RuntimeResolver = (*Resolver)(nil)
 var _ ProfileRuntimeResolver = (*Resolver)(nil)
 
 type cachedEntry struct {
-	workspace    Workspace
-	resolved     ResolvedWorkspace
-	snapshots    map[string]filesnap.Snapshot
-	skillSources map[string]workspaceSkillScan
-	lastAccess   time.Time
-	validatedAt  time.Time
+	workspace   Workspace
+	resolved    ResolvedWorkspace
+	snapshots   map[string]filesnap.Snapshot
+	lastAccess  time.Time
+	validatedAt time.Time
 }
 
 const rollbackDeleteTimeout = 2 * time.Second
@@ -106,6 +106,7 @@ func NewResolver(store Store, opts ...Option) (*Resolver, error) {
 		agentConfigCache:    make(map[string]*cachedAgentConfig),
 		agentConfigObserved: make(map[string]*agentConfigObservation),
 		skillsConfigCache:   make(map[string]*cachedSkillsConfig),
+		skillSourceCache:    make(map[string]*cachedSkillSources),
 		identityCache:       make(map[string]cachedIdentityEntry),
 		rootCanonicalCache:  make(map[string]cachedCanonicalRoot),
 		missingRoots:        make(map[string]*missingRootEntry),
@@ -385,6 +386,7 @@ func (r *Resolver) Invalidate(workspaceID string) {
 		}
 	}
 	r.deleteSkillsConfigLocked(trimmedID)
+	r.deleteSkillSourcesLocked(trimmedID)
 	r.evictMissingRootEntryLocked(trimmedID)
 	r.mu.Unlock()
 	if r.invalidationHook != nil {
@@ -393,6 +395,7 @@ func (r *Resolver) Invalidate(workspaceID string) {
 }
 
 // InvalidateAll clears every cached runtime snapshot after a global dependency changes.
+// Skill discovery evidence stays, because each scan checks it against the filesystem before reuse.
 func (r *Resolver) InvalidateAll() {
 	if r == nil {
 		return
