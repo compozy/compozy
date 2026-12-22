@@ -39,7 +39,7 @@ func validName(name string) bool {
 
 func invalidName(name string) error {
 	return failure("name_invalid", "Use 1 to 32 lowercase letters, digits or hyphens, starting with a letter. "+
-		"Reserved names and names shared by groups and members are unavailable.", details{"name": name})
+		"Reserved names and names shared by groups and members are unavailable.", details{fieldName: name})
 }
 
 func plan(ctx context.Context, c call, in planInput) (planResult, error) {

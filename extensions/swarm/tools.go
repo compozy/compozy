@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 )
@@ -28,6 +29,10 @@ func schemaBounds(minimum, maximum int) string {
 
 func runtimeSchema(description string) string {
 	return schemaObjectStart + `"required":["provider"],"description":"` + description + `",` + runtimeProps + `}`
+}
+
+func nullableRuntimeSchema(description string) string {
+	return strings.Replace(runtimeSchema(description), `"type":"object"`, `"type":["object","null"]`, 1)
 }
 
 func registerTools(ext *sdk.Extension, p *provider) error {
@@ -76,7 +81,7 @@ func registerCoreTools(ext *sdk.Extension, p *provider) error {
 				`lowercase letters, digits, or hyphens, starting with a letter. Reserved names (all, `+
 				`lead, operator, everyone, system) and prior names stay unavailable."},`+
 				`"assignment":{"type":"string","description":"Short one-line label for the member's task `+
-				`shown in status and the panel, 1 to 120 characters."},`+
+				`shown in status and the panel. Swarm shortens it to 120 characters."},`+
 				`"brief":{"type":"string"`+schemaMaxLength(maxBrief)+`,"description":"Self-contained assignment instructions, up to `+
 				`131,072 bytes. Swarm posts this brief publicly on the feed and sends it as the member's `+
 				`first prompt."},`+
@@ -86,8 +91,9 @@ func registerCoreTools(ext *sdk.Extension, p *provider) error {
 				`Choose own for a separate Git working copy from the caller's current commit, which `+
 				`retire removes only after its HEAD merges into the landing checkout. Choose shared to `+
 				`use the caller's checkout directly."},`+
-				`"runtime":`+runtimeSchema("Optional runtime override for this member. Omit to inherit "+
-				"the caller's effective runtime unless the operator asks for another or quota requires it.")+`,`+
+				`"runtime":`+nullableRuntimeSchema("Optional runtime override for this member. Omit it or pass null "+
+				"to inherit the caller's effective runtime unless the operator asks for another or quota requires it. "+
+				"Pass an object, not a JSON string.")+`,`+
 				`"agent":{"type":"string","description":"Optional agent definition name for the child `+
 				`session. Defaults to swarm-member."},`+
 				`"request_id":{"type":"string","description":"Unique idempotency key for this member. `+
@@ -130,6 +136,9 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 				`mention your roster name. Filtered reads leave your read cursor unchanged by default."},`+
 				`"seq":{"type":"integer","minimum":1,"description":"Read one exact message by sequence `+
 				`number, ignoring after, limit, and filters. Never moves your read cursor."},`+
+				`"view":{"type":"string","enum":["full","focus"],"description":"Use focus to receive the full text of `+
+				`messages that mention, name, or are cited to you, or come from the operator. Other messages are cut to `+
+				`500 bytes with excerpt: true. Read one in full with seq. Defaults to full. Applies to participants."},`+
 				`"advance":{"type":"boolean","description":"Override whether to move your read cursor to `+
 				`the last returned message. Defaults to true for unfiltered reads and false for filtered `+
 				`reads. Setting seq disables cursor updates."},`+
@@ -139,7 +148,7 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 			false, read),
 		register(ext, p, "done",
 			"Report a finished assignment with working copy branch stats and wake the lead. "+
-				"End your turn after you call this tool.",
+				"If the result lists unread_mentions, read those messages first. Otherwise end your turn.",
 			json.RawMessage(schemaObjectStart+`"required":["summary","request_id"],"properties":{`+
 				`"summary":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Concise completion report, up to 32,768 bytes, `+
 				`with outcome, changed paths, key signatures, commits, and check results."},`+
@@ -153,9 +162,11 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 func registerInspectTools(ext *sdk.Extension, p *provider) error {
 	return errors.Join(
 		register(ext, p, "status",
-			"Read the swarm roster, member activity, assignment progress, wake counts, token usage, "+
-				"kept working copies, and limits.",
+			"Read the swarm roster, assignment progress, wake counts, token usage, kept working copies, and limits. "+
+				"Each member reports its activity, last turn, last message, unread messages, and provider error.",
 			json.RawMessage(schemaObjectStart+`"properties":{`+
+				`"compact":{"type":"boolean","description":"Set true to omit the objective text and members in state `+
+				`retired or add_failed. The counts still include them."},`+
 				`"swarm_id":{"type":"string","description":"Required when calling from outside a `+
 				`participant session without a selected participant. The runtime infers it for `+
 				`participants."}}}`),
@@ -220,7 +231,9 @@ func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
 				`,"reason":{"type":"string"`+schemaMaxLength(
 					maxMessageBytes,
 				)+`,"description":"Optional short retirement reason recorded `+
-					`as a system message in the feed, up to 32,768 bytes."}`,
+					`as a system message in the feed, up to 32,768 bytes."}`+
+					`,"request_id":{"type":"string","description":"Accepted and ignored. A repeated call for the same `+
+					`name returns the recorded result."}`,
 			),
 			false, retire),
 		register(ext, p, "stop_member",

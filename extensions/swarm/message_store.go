@@ -57,6 +57,9 @@ func recordPost(
 	if err != nil {
 		return postReceipt{}, nil, err
 	}
+	if err := endQuietPeriod(ctx, tx, a); err != nil {
+		return postReceipt{}, nil, err
+	}
 	if draft.kind == kindDone {
 		if err := finishAssignment(ctx, tx, a, seq); err != nil {
 			return postReceipt{}, nil, err
@@ -66,7 +69,9 @@ func recordPost(
 	if err != nil {
 		return postReceipt{}, nil, err
 	}
-	receipt := postReceipt{Seq: seq, Targets: targets, Warnings: refs.warnings, Worktree: worktree}
+	receipt := postReceipt{
+		Seq: seq, Targets: targets, Warnings: refs.warnings, Worktree: worktree, ReportedBy: a.reportedBy(),
+	}
 	encoded, err := jsonv2.Marshal(receipt)
 	if err != nil {
 		return postReceipt{}, nil, err
@@ -81,6 +86,24 @@ func recordPost(
 	}
 	receipt.created = true
 	return receipt, reserved, nil
+}
+
+// endQuietPeriod resets the stall timer. A post from anybody but the lead is progress,
+// also without a new turn.
+func endQuietPeriod(ctx context.Context, tx *sql.Tx, a actor) error {
+	if a.role == roleLead {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE swarms SET quiet_since_ms = NULL, last_stall_notice_at = NULL,
+		stalled_since = NULL WHERE id = ?`, a.swarmID); err != nil {
+		return fmt.Errorf("swarm %s: reset the stall timer: %w", a.swarmID, err)
+	}
+	// Keep the event, because it identifies the last reminder. Do not deliver it after this post.
+	if _, err := tx.ExecContext(ctx, `UPDATE provider_notice_events SET batched = 1
+		WHERE swarm_id = ? AND batched = 0 AND event_key GLOB 'stall:*'`, a.swarmID); err != nil {
+		return fmt.Errorf("swarm %s: retire the stall reminder: %w", a.swarmID, err)
+	}
+	return nil
 }
 
 func messageSwarmState(ctx context.Context, q rowQuery, id string) (string, error) {
@@ -237,7 +260,7 @@ func reserveMessageWakes(
 
 func readPostOutcome(ctx context.Context, db *swarmStore, receipt postReceipt) (postResult, error) {
 	result := postResult{Seq: receipt.Seq, Woken: []string{}, NotWoken: []wakeOutcome{}, Warnings: receipt.Warnings}
-	var lost, pending bool
+	var lost, pending, deferred bool
 	for _, item := range receipt.Targets {
 		if item.WakeID != 0 {
 			reason, err := wakeOutcomeReason(ctx, db, item.WakeID)
@@ -252,6 +275,7 @@ func readPostOutcome(ctx context.Context, db *swarmStore, receipt postReceipt) (
 			result.NotWoken = append(result.NotWoken, item.wakeOutcome)
 			lost = lost || item.Reason == wakeLost
 			pending = pending || item.Reason == promptPending || item.Reason == wakeUncertain
+			deferred = deferred || daemonUnavailable(item.Reason)
 		}
 	}
 	if len(result.NotWoken) > 0 {
@@ -264,6 +288,9 @@ func readPostOutcome(ctx context.Context, db *swarmStore, receipt postReceipt) (
 		}
 		if pending {
 			warning += " Pending or uncertain wakes may still arrive."
+		}
+		if deferred {
+			warning += " The daemon does not accept work yet. Swarm sends these wakes when it does. Do not post again."
 		}
 		result.Warnings = append(result.Warnings, warning)
 	}

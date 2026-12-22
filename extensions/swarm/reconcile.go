@@ -255,6 +255,7 @@ func (p *provider) reconcileOpenRoster(
 	}
 	wakeErr := errors.Join(recoverAbandonedWakes(ctx, c, s.id, catalog), refreshWakeStatuses(ctx, c, s.id, ""))
 	lead := catalog[s.lead]
+	wakeErr = errors.Join(wakeErr, reportSilentMembers(ctx, c.db, s.id, now))
 	if result == nil && wakeErr == nil {
 		result = recoverAgyPlan(ctx, c, s, lead, now)
 	}
@@ -363,8 +364,11 @@ func saveMemberSnapshot(
 			return nil
 		}
 		body := fmt.Sprintf("%s is %s.", name, row.Activity)
-		if row.StoppedBy == stopActorHuman && row.StopSeq > seenStop {
+		switch {
+		case row.StoppedBy == stopActorHuman && row.StopSeq > seenStop:
 			body = name + " was stopped by the operator."
+		case row.Activity == activityStopped:
+			body += " Its session and working copy remain. Mention it with the next step to start a new turn."
 		}
 		return reportProviderError(ctx, tx, id, body)
 	})

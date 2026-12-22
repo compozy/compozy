@@ -21,6 +21,8 @@ const (
 type retireInput struct {
 	memberInput
 	Reason string `json:"reason,omitempty"`
+	// RequestID has no effect. Retirement is idempotent by member name.
+	RequestID string `json:"request_id,omitempty"`
 }
 
 type retireResult struct {
@@ -71,7 +73,7 @@ func controlTarget(ctx context.Context, db *swarmStore, a actor, name string) (l
 	}
 	m, err := readLifecycleMember(ctx, db, a.swarmID, name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return m, invalid("name", "use a member name from the swarm roster")
+		return m, invalid(fieldName, "use a member name from the swarm roster")
 	}
 	if err != nil {
 		return m, err

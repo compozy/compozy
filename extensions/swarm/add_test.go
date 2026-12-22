@@ -81,6 +81,73 @@ func TestAddSaga(t *testing.T) {
 
 func TestAddInputs(t *testing.T) {
 	t.Parallel()
+	t.Run("Should shorten a long assignment and start the member at its brief", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		startTestSwarm(t, p, c)
+		requirePost(t, c, postInput{Text: "History before the member", RequestID: "history"})
+		input := addTestInput("api")
+		input.Assignment = strings.Repeat("é", 130)
+		added, err := p.add(t.Context(), c, input)
+		if err != nil || len(added.Warnings) != 1 {
+			t.Fatalf("add = %+v, %v", added, err)
+		}
+		if number(t, c.db, "SELECT length(assignment_title) FROM members WHERE name = 'api'") != maxAssignment ||
+			number(t, c.db, "SELECT read_seq FROM members WHERE name = 'api'") != added.BriefSeq {
+			t.Fatal("the assignment or the first read position is wrong")
+		}
+		if !strings.Contains(h.prompts[0].Message, added.Worktree.Path) ||
+			!strings.Contains(h.prompts[0].Message, added.Worktree.BaseCommit) {
+			t.Fatalf("first prompt does not state the working copy: %q", h.prompts[0].Message)
+		}
+	})
+	t.Run("Should keep an instruction that arrives before the brief unread", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		startTestSwarm(t, p, c)
+		h.onCreate = func() {
+			applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text, mentions_json)
+				SELECT swarm_id, MAX(seq) + 1, 'lead', 'lead', 'note', '@api Use v2', '["api"]' FROM messages`)
+		}
+		added, err := p.add(t.Context(), c, addTestInput("api"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := number(t, c.db, "SELECT read_seq FROM members WHERE name = 'api'"); got != added.BriefSeq-2 {
+			t.Fatalf("read position = %d, want it before the instruction #%d", got, added.BriefSeq-1)
+		}
+	})
+	t.Run("Should repeat the earlier text of a first prompt reserved before an upgrade", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		startTestSwarm(t, p, c)
+		h.onPrompt = func(in contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+			if strings.Contains(in.Message, "Your own working copy") {
+				return contracts.SessionPromptResult{}, hostFailure(wakeIdentityConflict, "")
+			}
+			return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+		}
+		h.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+			return contracts.SessionPromptStatusResult{State: promptStateUnknown, ReservationRetryable: true}, nil
+		}
+		_, err := p.add(t.Context(), c, addTestInput("api"))
+		if err != nil || len(h.prompts) != 2 || h.prompts[0].IdempotencyKey != h.prompts[1].IdempotencyKey {
+			t.Fatalf("upgraded first prompt = %+v, %v", h.prompts, err)
+		}
+	})
+	t.Run("Should let the caller repeat an add that the daemon refused while it starts", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		startTestSwarm(t, p, c)
+		h.childErr = sdk.NewRPCError(-32603, "Internal error", details{"code": daemonStarting})
+		_, err := p.add(t.Context(), c, addTestInput("api"))
+		wantCode(t, err, daemonStarting)
+		h.childErr = nil
+		added, err := p.add(t.Context(), c, addTestInput("api"))
+		if err != nil || added.SessionID != "sess-api" {
+			t.Fatalf("repeated add = %+v, %v", added, err)
+		}
+	})
 	t.Run("Should enforce member name rules and reserve previous names", func(t *testing.T) {
 		t.Parallel()
 		p, c, _ := newTestSwarm(t)
