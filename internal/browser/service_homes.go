@@ -256,6 +256,18 @@ func assignHomeGroups(tabs []sessionTab, b groupLayout) {
 	}
 }
 
+// The caller holds Manager.mu. The desktop can already read the attaching view.
+func (t *liveTab) setHomeLocked(home string, group TabGroup, position int64) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	previous := t.info.HomeSessionID
+	t.info.HomeSessionID, t.info.Group, t.info.Position = home, group, position
+	if view := t.attaching; view != nil {
+		view.HomeSessionID, view.Group, view.Position = home, group, position
+	}
+	return previous
+}
+
 func (m *Manager) applyHome(ctx context.Context, s SessionScope, update *sessionTab) error {
 	r := update.row
 	if r.Closed {
@@ -266,7 +278,7 @@ func (m *Manager) applyHome(ctx context.Context, s SessionScope, update *session
 	m.mu.Lock()
 	t := m.tabs[r.ID]
 	d, saved := m.dormant[r.ID]
-	if t != nil && (!t.ready || !t.same(a) || t.info.Life != r.Life) ||
+	if t != nil && (!t.ready && t.switchFromHome == nil || !t.same(a) || t.info.Life != r.Life) ||
 		saved && (!d.listed(a) || max(1, d.request.placement.life) != r.Life) {
 		m.mu.Unlock()
 		return nil
@@ -276,10 +288,12 @@ func (m *Manager) applyHome(ctx context.Context, s SessionScope, update *session
 	}
 	g := TabGroup{Key: r.Group.CreatorKey, Order: int(r.Group.Seq), Color: int(r.Group.Color)}
 	if t != nil {
-		t.mu.Lock()
-		v.PreviousHomeSessionID = t.info.HomeSessionID
-		t.info.HomeSessionID, t.info.Group, t.info.Position = v.HomeSessionID, g, r.Position
-		t.mu.Unlock()
+		v.PreviousHomeSessionID = t.setHomeLocked(v.HomeSessionID, g, r.Position)
+		if t.switchFromHome != nil {
+			// Only the driver that survives the switch can publish the move.
+			m.mu.Unlock()
+			return nil
+		}
 	} else if saved {
 		v.PreviousHomeSessionID = d.request.placement.home
 		d.request.placement = placementFromRow(r, g)
@@ -314,6 +328,11 @@ func (m *Manager) hideHomeLocked(
 ) error {
 	r := update.row
 	a := SessionScope{ProfileID: v.ProfileID, WorkspaceID: v.WorkspaceID}.systemActor()
+	switching := t != nil && t.switchFromHome != nil
+	v.HomeSessionID = update.previous
+	if switching {
+		v.HomeSessionID = *t.switchFromHome
+	}
 	delete(m.dormant, r.ID)
 	if t != nil {
 		t.ready = false
@@ -334,7 +353,6 @@ func (m *Manager) hideHomeLocked(
 	if t == nil && !saved {
 		return nil
 	}
-	v.HomeSessionID = update.previous
 	m.publishCatalog(v)
 	if t == nil {
 		return nil
@@ -344,6 +362,10 @@ func (m *Manager) hideHomeLocked(
 		m.cfg.ObserveTab(ctx, a, &view, v.Reason)
 	}
 	t.observe("browser_closed", "", 0)
+	if switching {
+		// The switch stops the reserved source after it releases the lease lock.
+		return m.closeLogin(ctx, t, true)
+	}
 	return errors.Join(m.closeLogin(ctx, t, true), t.stop(ctx))
 }
 
