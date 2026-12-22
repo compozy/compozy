@@ -75,8 +75,8 @@ export const browserApi = {
       signal,
     });
   },
-  async get(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
-    return readBrowserTab(await json<BrowserTab>(scope, tab(tabId), { signal }));
+  get(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
+    return json<BrowserTab>(scope, tab(tabId), { signal }).then(readBrowserTab);
   },
   navigate(
     scope: BrowserScope,

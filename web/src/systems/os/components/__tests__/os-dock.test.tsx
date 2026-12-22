@@ -53,7 +53,7 @@ const launchCatalog = vi.hoisted(() => ({
 }));
 
 const jumpToSession = vi.hoisted(() => vi.fn());
-const openBrowserHome = vi.hoisted(() => vi.fn());
+const openDesktopBrowser = vi.hoisted(() => vi.fn());
 const notifyUser = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/user-feedback", () => ({ notifyUser }));
@@ -151,7 +151,8 @@ vi.mock("../../hooks/use-session-launch-catalog", () => ({
 }));
 
 vi.mock("../../hooks/use-open-browser-home", () => ({
-  useOpenBrowserHome: () => openBrowserHome,
+  useOpenBrowserHome: () => null,
+  useOpenDesktopBrowser: () => openDesktopBrowser,
 }));
 
 vi.mock("../../hooks/use-attention-jump", () => ({
@@ -1176,10 +1177,7 @@ describe("OsDock", () => {
       });
       expect(browser).toHaveTextContent("1");
       fireEvent.click(browser);
-      expect(openBrowserHome).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ workspaceId: "workspace:test", sessionId: "" }),
-        expect.anything()
-      );
+      expect(openDesktopBrowser).toHaveBeenCalledExactlyOnceWith();
     }
   );
 

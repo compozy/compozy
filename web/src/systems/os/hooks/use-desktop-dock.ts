@@ -4,7 +4,6 @@ import { shallowEqual } from "@xstate/store";
 import { useCallback } from "react";
 
 import type { OsAttentionBadges } from "../lib/attention-model";
-import { browserRouteHome } from "../lib/browser-window-identity";
 import { dockStripDescriptors, OS_APP_DESCRIPTORS } from "../lib/app-catalog";
 import { notifyUser } from "@/lib/user-feedback";
 import {
@@ -22,7 +21,7 @@ import { useHostedBrowserContext } from "@/systems/computers";
 import type { SessionPayload } from "@/systems/session";
 import { useAttentionJump } from "./use-attention-jump";
 import { useDesktop } from "./use-desktop";
-import { useOpenBrowserHome } from "./use-open-browser-home";
+import { useOpenDesktopBrowser } from "./use-open-browser-home";
 import { useOpenFilesApp } from "./use-open-files-app";
 import { useOsShell } from "./use-os-shell";
 import { useSessionLaunchCatalog } from "./use-session-launch-catalog";
@@ -71,7 +70,7 @@ export function useDesktopDock(
   const launchCatalog = useSessionLaunchCatalog();
   const jumpToSession = useAttentionJump();
   const openFiles = useOpenFilesApp();
-  const openBrowser = useOpenBrowserHome();
+  const openWorkspaceBrowser = useOpenDesktopBrowser();
   const presentation = useDesktop(state => state.presentation);
   const commandsAvailable = useDesktop(windowManagerCommandsAvailable);
   // Dock state aggregates every instance of an app (ADR-010 §3): the icon
@@ -126,11 +125,6 @@ export function useDesktopDock(
         : {}),
     });
   }
-
-  const openWorkspaceBrowser = (placement?: "split") => {
-    const home = browserRouteHome({ search: {} }, manager.getState().snapshot?.workspaceId);
-    if (home) void openBrowser?.(home, { placement });
-  };
 
   // Sessions launches its picker window: the latest session already has its
   // one home (plain click jumps there), so a new placement starts from the list.
