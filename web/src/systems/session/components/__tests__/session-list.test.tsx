@@ -8162,6 +8162,46 @@ describe("Always-on strip (#2471)", () => {
     expect(await screen.findAllByText("My own work")).not.toHaveLength(0);
     expect(screen.queryByRole("toolbar", { name: "Always-on agents" })).not.toBeInTheDocument();
   });
+
+  it.each([
+    { layout: "grouped", overrides: {} },
+    {
+      layout: "flat",
+      overrides: {
+        storedGroupBy: "none",
+        groupBy: "none",
+        groupByOptions: ["none"],
+        groups: [],
+        catalog: sessionListCatalogFixture({ sessions: [OWN] }),
+        scope: { kind: "project", workspaceId: "ws-alpha" },
+      } satisfies Partial<SessionListViewModel>,
+    },
+  ])(
+    "Should mount no always-on placement read under Inline ($layout) [US-002]",
+    async ({ overrides }) => {
+      renderList({
+        sessions: [OWN],
+        currentSessionId: "own-1",
+        view: stripView({
+          alwaysOn: "inline",
+          alwaysOnPlacement: "inline",
+          placementParams: {},
+          groupFilters: { limit: 100 },
+          ...overrides,
+        }),
+      });
+
+      expect(await screen.findAllByText("My own work")).not.toHaveLength(0);
+      // No drawer or strip, and none of their reads: the open session's lineage, the profile list.
+      expect(screen.queryByRole("toolbar", { name: "Always-on agents" })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /^Always-on agents, .*(collapsed|expanded)/ })
+      ).not.toBeInTheDocument();
+      const paths = fetcher.mock.calls.map(([input]) => new URL((input as Request).url).pathname);
+      expect(paths.filter(path => path.startsWith("/api/sessions/"))).toEqual([]);
+      expect(paths.filter(path => path.startsWith("/api/profiles"))).toEqual([]);
+    }
+  );
 });
 
 // Invariant (US-007): the Always-on shelf is a fourth toolbar shelf, exclusive with Archive, Later

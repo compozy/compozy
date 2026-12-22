@@ -98,18 +98,13 @@ export function SessionListAlwaysOnTop({
   /** Names the computer in Together, where several drawers or strips stack. */
   computerName?: string;
 }) {
-  const locale = useLocale();
   const { view } = rows;
-  const target = topAlwaysOnDrawerTarget(view);
-  const remote = isRemoteComputerId(view.computerId);
-  const testId = `${rows.testIdPrefix}-top${remote ? `-${view.computerId}` : ""}`;
-  const drawer = useSessionListAlwaysOnDrawer(view, target, rows.currentSessionId);
   if (view.scope == null) return null;
   if (view.alwaysOnPlacement === "strip") {
     return (
       <AlwaysOnScopeRow
         view={view}
-        target={target}
+        target={topAlwaysOnDrawerTarget(view)}
         onOpenSession={rows.onSelectSession}
         currentSessionId={rows.currentSessionId}
         label={computerName ? <ComputerTag bare name={computerName} /> : undefined}
@@ -117,6 +112,24 @@ export function SessionListAlwaysOnTop({
       />
     );
   }
+  // Inline (and a suspended placement, which renders Inline) mounts no always-on read (US-002).
+  if (view.alwaysOnPlacement !== "drawer") return null;
+  return <SessionListAlwaysOnTopDrawer rows={rows} computerName={computerName} />;
+}
+
+function SessionListAlwaysOnTopDrawer({
+  rows,
+  computerName,
+}: {
+  rows: DrawerRowProps;
+  computerName?: string;
+}) {
+  const locale = useLocale();
+  const { view } = rows;
+  const target = topAlwaysOnDrawerTarget(view);
+  const remote = isRemoteComputerId(view.computerId);
+  const testId = `${rows.testIdPrefix}-top${remote ? `-${view.computerId}` : ""}`;
+  const drawer = useSessionListAlwaysOnDrawer(view, target, rows.currentSessionId);
   if (!drawer) return null;
   return (
     <section data-slot="always-on-top-drawer">

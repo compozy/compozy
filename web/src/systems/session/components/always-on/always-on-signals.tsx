@@ -13,18 +13,20 @@ import { AlwaysOnRow, type AlwaysOnRowProps } from "./always-on-row";
  * predates `instance_threads` (both leave `alwaysOnPlacement` inline), before the instance read
  * answers, or with no non-archived agent here.
  */
-export function AlwaysOnScopeRow({
-  view,
-  target,
-  ...props
-}: Omit<AlwaysOnRowProps, "instances" | "computerId"> & {
+export function AlwaysOnScopeRow({ view, ...props }: AlwaysOnScopeRowProps) {
+  // Mount the instance read only under Strip, so another placement does no work (US-002).
+  return view.alwaysOnPlacement === "strip" ? <AlwaysOnScopeStrip {...props} /> : null;
+}
+
+type AlwaysOnScopeRowProps = Omit<AlwaysOnRowProps, "instances" | "computerId"> & {
   view: Pick<SessionListViewModel, "alwaysOnPlacement">;
   target: AlwaysOnDrawerTarget;
-}) {
-  const enabled = view.alwaysOnPlacement === "strip";
+};
+
+function AlwaysOnScopeStrip({ target, ...props }: Omit<AlwaysOnScopeRowProps, "view">) {
   const remote = isRemoteComputerId(target.computerId);
-  const read = useAgentInstancesState(remote ? target.computerId : undefined, enabled);
-  if (!enabled || !read.settled) return null;
+  const read = useAgentInstancesState(remote ? target.computerId : undefined);
+  if (!read.settled) return null;
   return (
     <AlwaysOnRow
       {...props}

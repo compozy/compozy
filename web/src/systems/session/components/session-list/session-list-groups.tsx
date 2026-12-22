@@ -7,7 +7,10 @@ import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import { sessionListGroupName, type SessionListGroupSpec } from "../../lib/session-list-groups";
 import { sessionListShelfNoun } from "../../lib/session-list-shelf";
 import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
-import { useSessionListAlwaysOnDrawer } from "../../hooks/use-session-list-always-on-drawer";
+import {
+  useSessionListAlwaysOnDrawer,
+  type AlwaysOnDrawerState,
+} from "../../hooks/use-session-list-always-on-drawer";
 import { groupAlwaysOnDrawerTarget } from "../../lib/always-on-drawer-target";
 import { AlwaysOnScopeRow } from "../always-on/always-on-signals";
 import { SessionListAlwaysOnDrawerBlock } from "./session-list-always-on-placement";
@@ -18,19 +21,7 @@ import { SessionListGroupHeader, type SessionListGroupArrange } from "./session-
 import { SessionListProjectFolders } from "./session-list-project-folders";
 import { SessionGroupsSkeleton } from "./session-list-skeleton";
 
-/**
- * One collapsible group: its header (toggle and `+`) and, while open, its
- * body. A group that spans pairs renders its split subgroups through this same
- * section, one level in.
- */
-export function SessionListGroupSection({
-  group,
-  path,
-  nested = false,
-  arrange,
-  readOnly,
-  ...props
-}: GroupRowProps & {
+type GroupSectionProps = GroupRowProps & {
   group: SessionListGroupSpec;
   path: readonly number[];
   /** A split subgroup: its header and its parent's together name both axes. */
@@ -38,14 +29,46 @@ export function SessionListGroupSection({
   /** The header's part in project folders, where they apply. */
   arrange?: SessionListGroupArrange;
   readOnly?: boolean;
-}) {
+};
+
+/**
+ * One collapsible group: its header (toggle and `+`) and, while open, its
+ * body. A group that spans pairs renders its split subgroups through this same
+ * section, one level in. Only a Drawer group mounts the drawer's reads; a split
+ * subgroup sits inside its group's drawer and an offline group reads no rows.
+ */
+export function SessionListGroupSection(props: GroupSectionProps) {
+  const drawerShown =
+    props.view.alwaysOnPlacement === "drawer" && !props.nested && !props.group.offline;
+  return drawerShown ? (
+    <SessionListGroupWithDrawer {...props} />
+  ) : (
+    <SessionListGroupView {...props} drawer={null} />
+  );
+}
+
+function SessionListGroupWithDrawer(props: GroupSectionProps) {
+  const drawer = useSessionListAlwaysOnDrawer(
+    props.view,
+    groupAlwaysOnDrawerTarget(props.group),
+    props.currentSessionId
+  );
+  return <SessionListGroupView {...props} drawer={drawer} />;
+}
+
+function SessionListGroupView({
+  group,
+  path,
+  nested = false,
+  arrange,
+  readOnly,
+  drawer,
+  ...props
+}: GroupSectionProps & { drawer: AlwaysOnDrawerState | null }) {
   const { view, testIdPrefix } = props;
   const collapsed = view.collapsedGroupKeys.has(group.key);
   const target = groupAlwaysOnDrawerTarget(group);
-  const drawer = useSessionListAlwaysOnDrawer(view, target, props.currentSessionId);
   const testId = `${testIdPrefix}-group-${group.key}-always-on-drawer`;
-  // A split subgroup sits inside its group's drawer; an offline group reads no rows.
-  const shownDrawer = nested || group.offline ? null : drawer;
   return (
     <section data-collapsed={collapsed ? "true" : undefined} data-group-key={group.key}>
       <SessionListGroupHeader
@@ -56,18 +79,16 @@ export function SessionListGroupSection({
         testIdPrefix={testIdPrefix}
         arrange={arrange}
         readOnly={readOnly || view.readOnly || group.offline}
-        drawer={
-          shownDrawer ? <SessionListAlwaysOnDrawerToggle {...shownDrawer} testId={testId} /> : null
-        }
+        drawer={drawer ? <SessionListAlwaysOnDrawerToggle {...drawer} testId={testId} /> : null}
       />
       {collapsed ? null : (
         <SessionListBadgeContext
           value={nested || group.kind === "project" ? undefined : view.badgeOf}
         >
-          {shownDrawer?.open ? (
+          {drawer?.open ? (
             <SessionListAlwaysOnDrawerBlock
               {...props}
-              id={shownDrawer.controlsId}
+              id={drawer.controlsId}
               target={target}
               testId={`${testId}-block`}
             />

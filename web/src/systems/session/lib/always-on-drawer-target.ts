@@ -1,7 +1,7 @@
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { AgentInstancePayload } from "@/systems/agent";
 import type { ProfileScopeParams } from "@/systems/profiles";
-import { workspaceSelectorOrAll, type DataScope } from "@/systems/workspace";
+import { workspaceSelectorOrAll, type DataScope } from "@/systems/workspace/lib/destination";
 
 import { instancesInScope } from "./always-on-scope";
 import { sessionListGroupTarget, type SessionListGroupSpec } from "./session-list-groups";
