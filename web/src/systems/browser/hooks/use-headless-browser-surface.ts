@@ -215,10 +215,12 @@ export function useHeadlessBrowserSurface({
     readOnly,
     onEvent,
     onTabMissing: refresh,
+    onReconnect: refresh,
     display: display && { ...display, theme: resolvedTheme },
     paused,
     visible,
     loading: tab.loading,
+    dialogOpen: Boolean(tab.pending_dialog),
     onFrame: async (jpeg, signal, next) => {
       const el = canvas.current;
       if (!el || redacted || signal.aborted) return;
@@ -239,9 +241,11 @@ export function useHeadlessBrowserSurface({
   });
   const viewport = painted?.viewport ?? tab.viewport;
   const paintSignal = painted?.signal;
+  const operates = !paused && acceptsStreamInput(tab, interactive, readOnly);
+  // An open dialog stops the pictures, so its answer does not wait for one.
+  const canAnswer = operates && stream.state !== "elsewhere";
   const canType =
-    !paused &&
-    acceptsStreamInput(tab, interactive, readOnly) &&
+    operates &&
     stream.state === "live" &&
     !!paintSignal &&
     (!paintSignal.aborted || paintSignal.reason === PAGE_RESIZED);
@@ -275,6 +279,7 @@ export function useHeadlessBrowserSurface({
     closePdf,
     redacted,
     canInput,
+    canAnswer,
     refresh,
     send,
     viewport,

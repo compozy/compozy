@@ -1121,6 +1121,7 @@ async function showFreePage() {
   });
   const get = vi.spyOn(browserApi, "get").mockResolvedValue(free);
   const opened = createDeferred<PageSocket>();
+  const sockets: PageSocket[] = [];
   class PageSocket {
     static OPEN = 1;
     readyState = 1;
@@ -1128,8 +1129,10 @@ async function showFreePage() {
     sent: { type: string; action?: string; css_height?: number }[] = [];
     onopen?: () => void;
     onmessage?: (event: { data: unknown }) => void;
+    onclose?: (event: { reason: string }) => void;
     close = vi.fn();
     constructor() {
+      sockets.push(this);
       opened.resolve(this);
     }
     send(raw: string) {
@@ -1166,7 +1169,7 @@ async function showFreePage() {
     receive({ type: "control", ...tab.control, ...event });
   const input = () =>
     socket.sent.flatMap(({ type, action }) => (type === "mouse" || type === "key" ? [action] : []));
-  return { free, client, get, canvas, socket, receive, control, input };
+  return { free, client, get, canvas, socket, sockets, receive, control, input };
 }
 function pressPage(canvas: HTMLElement) {
   fireEvent.pointerDown(canvas, { button: 0, buttons: 1, pointerType: "mouse", pointerId: 1 });
@@ -1213,6 +1216,35 @@ it("keeps the keyboard on the page during a size change, until the page changes"
   await receive({ type: "navigation" });
   type("b");
   expect(input()).toEqual(sent);
+});
+it("keeps a page dialog answerable without a picture and finds one that opened during a reconnect", async () => {
+  const { free, get, canvas, sockets } = await showFreePage();
+  get.mockResolvedValue({
+    ...free,
+    control: { ...free.control, owner: "human:operator", epoch: 2 },
+    viewer: { can_close: true, can_drive: true, driving: true },
+    pending_dialog: promptFixtures.dialog,
+  });
+  const answer = vi
+    .spyOn(browserApi, "answerDialog")
+    .mockRejectedValue(new BrowserApiError("Control changed.", 409, "browser_control_lost"));
+  act(() => sockets[0]?.onclose?.({ reason: "" }));
+  expect(screen.queryByRole("button", { name: "OK" })).toBeNull();
+  await waitFor(() => expect(sockets).toHaveLength(2));
+  act(() => {
+    sockets[1]?.onopen?.();
+    sockets[1]?.onmessage?.({
+      data: JSON.stringify({ type: "control", ...free.control, features: ["display"] }),
+    });
+  });
+  // The daemon sends no picture while the dialog is open.
+  await screen.findByRole("button", { name: "OK" });
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+
+  act(() => sockets[1]?.onclose?.({ reason: "" }));
+  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledOnce());
+  expect(answer.mock.calls[0]?.[2]).toMatchObject({ dialog_id: "dialog-1", accept: true });
 });
 it("waits for the tab when an older daemon does not name the viewer that drives", async () => {
   const { free, client, canvas, control, input } = await showFreePage();

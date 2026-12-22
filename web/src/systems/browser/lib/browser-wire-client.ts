@@ -82,6 +82,7 @@ export class BrowserWireClient {
   private failures = 0;
   private paused = false;
   private loading = false;
+  private dialogOpen = false;
   private fps?: number;
   private display?: StreamDisplay;
   private buttonHeld = false;
@@ -112,9 +113,17 @@ export class BrowserWireClient {
     )
       return;
     this.display = next;
-    // A new size ends the picture and its input, so it waits until the operator releases the button.
-    if (this.buttonHeld) this.displayWaits = true;
-    else this.publishDisplay();
+    this.displayWaits = true;
+    this.flushDisplay();
+  }
+  /**
+   * A new size ends the picture and its input, so it waits until the operator releases the button.
+   * A page with an open dialog does not answer a new size.
+   */
+  private flushDisplay() {
+    if (!this.displayWaits || this.buttonHeld || this.dialogOpen) return;
+    this.displayWaits = false;
+    this.publishDisplay();
   }
   /**
    * Tells the daemon whether this client shows the page, and whether the operator works in it.
@@ -230,11 +239,7 @@ export class BrowserWireClient {
     this.buttonHeld = false;
     if (!this.displayWaits) return;
     // This release, and the buttons and keys that end with it in the same task, go first.
-    queueMicrotask(() => {
-      if (!this.displayWaits || this.buttonHeld) return;
-      this.displayWaits = false;
-      this.publishDisplay();
-    });
+    queueMicrotask(() => this.flushDisplay());
   }
   pause(paused: boolean) {
     if (paused === this.paused) return;
@@ -247,6 +252,13 @@ export class BrowserWireClient {
     if (loading === this.loading) return;
     this.loading = loading;
     this.watch();
+  }
+  /** An open dialog stops the pictures too. The connection stays while the daemon answers. */
+  setDialogOpen(open: boolean) {
+    if (open === this.dialogOpen) return;
+    this.dialogOpen = open;
+    this.watch();
+    this.flushDisplay();
   }
   setFrameCap(fps: number) {
     if (!Number.isFinite(fps)) return;
@@ -370,7 +382,7 @@ export class BrowserWireClient {
               this.failures = 0;
               onStatus("live");
             }
-            if (this.painted || this.loading) this.watch();
+            if (this.painted || this.loading || this.dialogOpen) this.watch();
           } catch {
             if (!paint.aborted && !signal.aborted) {
               this.painted = false;
@@ -396,7 +408,8 @@ export class BrowserWireClient {
           if (event.features?.includes("resize_keys")) this.supportsResizeKeys = true;
           if (event.features?.includes("display") && !this.supportsDisplay) {
             this.supportsDisplay = true;
-            this.sendDisplay();
+            if (this.dialogOpen) this.displayWaits = true;
+            else this.sendDisplay();
           }
           if (event.features?.includes("on_screen") && !this.supportsOnScreen) {
             this.supportsOnScreen = true;
