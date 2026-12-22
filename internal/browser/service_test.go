@@ -1608,6 +1608,9 @@ func TestBrowserService(t *testing.T) {
 				if fail == "" || fail == "Runtime.runIfWaitingForDebugger" {
 					want = append(want, "child/Runtime.runIfWaitingForDebugger")
 				}
+				if fail != "" {
+					want = append(want, "child/Page.stopLoading")
+				}
 				want = append(want, "/Target.closeTarget")
 				if !slices.Equal(calls, want) {
 					t.Fatalf("Failed command %q, popup calls = %v, want %v", fail, calls, want)
@@ -1684,7 +1687,7 @@ func TestBrowserService(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			guard := make(chan struct{})
-			var closed bool
+			var stopped, closed bool
 			page := mockPage{call: func(ctx context.Context, _ string, _ uint64, method string, _, _ any) error {
 				switch method {
 				case "Fetch.enable":
@@ -1696,8 +1699,10 @@ func TestBrowserService(t *testing.T) {
 				case "Runtime.runIfWaitingForDebugger":
 					<-ctx.Done()
 					return ctx.Err()
+				case "Page.stopLoading":
+					stopped = ctx.Err() == nil
 				case "Target.closeTarget":
-					closed = ctx.Err() == nil
+					closed = stopped && ctx.Err() == nil
 				}
 				return nil
 			}}
