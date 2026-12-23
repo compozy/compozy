@@ -124,6 +124,7 @@ export {
   sessionTerminalState,
   sessionTerminalTitle,
   terminalBelongsToSession,
+  terminalFolderName,
   type SessionTerminal,
   type SessionTerminals,
   type SessionTerminalState,

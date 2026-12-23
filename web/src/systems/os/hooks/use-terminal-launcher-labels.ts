@@ -28,7 +28,9 @@ export function useTerminalLauncherLabels({
   const sessionTitleOf = (sessionId: string, workspaceId: string) =>
     sessionTitles.get(sessionId) ?? projectName(workspaceId);
   const ownerTitleOf = ({ terminal }: SessionTerminal) =>
-    terminal.owner && sessionTitleOf(terminal.owner.home_session_id, terminal.workspace_id);
+    terminal.owner
+      ? sessionTitleOf(terminal.owner.home_session_id, terminal.workspace_id)
+      : undefined;
   const labeled = ({ terminal }: SessionTerminal, place: string | undefined) =>
     withProfile ? [terminal.profile_name, place].filter(Boolean).join(" · ") : place;
   /** Where a terminal is, below a heading that already names its session. */

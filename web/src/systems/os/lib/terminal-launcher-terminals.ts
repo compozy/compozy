@@ -1,5 +1,6 @@
 import {
   sessionTerminalTitle,
+  terminalFolderName,
   type SessionTerminal,
   type SessionTerminalState,
   type TerminalInfo,
@@ -106,7 +107,7 @@ export function terminalLauncherSections(
 
 /** What a search reads in a terminal, beyond its session, project and owner. */
 export function terminalLauncherSearchNames(terminal: TerminalInfo, locale: Locale): string[] {
-  const folder = terminal.cwd.split(/[\\/]/u).findLast(segment => segment !== "");
+  const folder = terminalFolderName(terminal);
   return [
     sessionTerminalTitle(terminal, locale),
     terminal.title,

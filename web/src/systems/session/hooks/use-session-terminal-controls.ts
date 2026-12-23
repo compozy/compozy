@@ -158,10 +158,8 @@ export function useSessionTerminalControls({
     /** Reads the newest of `created` that still runs. */
     runningCreated: (): string | undefined => {
       const catalog = queryClient.getQueryData<TerminalInfo[]>(catalogKey) ?? [];
-      return created.findLast(
-        (id): id is string =>
-          id !== null && catalog.some(item => item.id === id && item.state === "running")
-      );
+      const running = new Set(catalog.flatMap(item => (item.state === "running" ? [item.id] : [])));
+      return created.flatMap(id => (id !== null && running.has(id) ? [id] : [])).at(-1);
     },
     stop,
     stopping: new Set(stopping.filter(id => id !== null)),
