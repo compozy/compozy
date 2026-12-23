@@ -111,6 +111,15 @@ export function sessionListPinnedCount(
 }
 
 /**
+ * The Always-on shelf's count (#2471): every main it lists is its own row, a main nested under
+ * another included, so it counts rows rather than threads; past its page, the page limit.
+ */
+export function sessionListAlwaysOnShelfCount(pinned: PinnedCountRead | undefined): number | null {
+  if (!pinned || pinned.loading) return null;
+  return pinned.more ? SESSION_LIST_PINNED_LIMIT : pinned.sessions.length;
+}
+
+/**
  * The Pinned toggle's count (#2136): the pins the read holds, past its page "99+" on the toggle.
  * None while the read is off (the archive, Later), loading, or narrowed by a search.
  */

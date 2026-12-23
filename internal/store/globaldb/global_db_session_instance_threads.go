@@ -68,10 +68,11 @@ var sessionInstanceThreadMainQuery = sessionInstanceThreadWalk(`(SELECT json_gro
 	" SELECT seed FROM instance_thread WHERE id = ? ORDER BY seed LIMIT 1"
 
 // sessionInstanceThreadCandidatesQuery keeps the candidate ids that are thread members, with
-// the workspace and profile their thread keeps. It binds the mains, then the candidates.
-var sessionInstanceThreadCandidatesQuery = sessionInstanceThreadWalk("?") +
-	" SELECT id, MIN(ws), MIN(profile) FROM instance_thread" +
-	" WHERE id IN (SELECT CAST(value AS TEXT) FROM json_each(?)) GROUP BY id"
+// the workspace and profile their thread keeps; a seed whose main session is gone keeps an empty
+// scope, which no live row shares. It binds the mains, then the candidates.
+var sessionInstanceThreadCandidatesQuery = sessionInstanceThreadWalk("?") + `
+ SELECT id, COALESCE(MIN(ws), ''), COALESCE(MIN(profile), '') FROM instance_thread
+ WHERE id IN (SELECT CAST(value AS TEXT) FROM json_each(?)) GROUP BY id`
 
 // appendSessionInstanceThreadFilter applies the catalog's instance_threads mode.
 func appendSessionInstanceThreadFilter(

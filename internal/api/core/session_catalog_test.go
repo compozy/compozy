@@ -454,13 +454,19 @@ func TestSessionCatalogInstanceThreads(t *testing.T) {
 		if got := read(store.SessionInstanceThreadsExclude); !slices.Equal(got, foreign) {
 			t.Fatalf("exclude = %v, want %v", got, foreign)
 		}
-		members, err := f.db.InstanceThreadMembers(t.Context(), []string{main.MainSessionID},
-			append([]string{"sess-child"}, foreign...))
+		// A seed whose main session is gone answers with an empty scope instead of failing the read.
+		members, err := f.db.InstanceThreadMembers(t.Context(), []string{main.MainSessionID, "sess-main-deleted"},
+			append([]string{"sess-child", "sess-main-deleted"}, foreign...))
 		if err != nil {
 			t.Fatal(err)
 		}
+		slices.SortFunc(
+			members,
+			func(a, b store.SessionInstanceThreadMember) int { return strings.Compare(a.ID, b.ID) },
+		)
 		want := []store.SessionInstanceThreadMember{
 			{ID: "sess-child", WorkspaceID: catalogWorkspace, ProfileID: store.DefaultProfileID},
+			{ID: "sess-main-deleted"},
 		}
 		if !slices.Equal(members, want) {
 			t.Fatalf("members = %+v, want %+v", members, want)

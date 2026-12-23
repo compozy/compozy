@@ -6,7 +6,10 @@ import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-s
 import type { useSessionListComputers } from "../../hooks/use-session-list-computers";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
-import { sessionListPinnedToggleCount } from "../../lib/session-list-pinned";
+import {
+  sessionListAlwaysOnShelfCount,
+  sessionListPinnedToggleCount,
+} from "../../lib/session-list-pinned";
 import { sessionListShelfListsAlone } from "../../lib/session-list-shelf";
 import { buildSessionListThreads, countThreadSessions } from "../../lib/session-list-threads";
 
@@ -51,7 +54,8 @@ export function sessionListVisibleCount(
   locale: Locale
 ): number | null {
   // The Pinned shelf counts pins, as its toggle does: a carried session lists under its pin. The
-  // Always-on shelf counts the agents it lists the same way (#2471).
+  // Always-on shelf counts each agent it lists, flat as it lists them (#2471).
+  if (view.shelf === "always_on") return sessionListAlwaysOnShelfCount(pinnedRead);
   if (sessionListShelfListsAlone(view.shelf))
     return sessionListPinnedToggleCount(pinnedRead, false, locale) ?? null;
   const pinned = pinnedRead?.sessions.length ?? 0;

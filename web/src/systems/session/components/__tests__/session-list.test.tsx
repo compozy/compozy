@@ -8647,15 +8647,16 @@ describe("Always-on shelf (#2471)", () => {
       tree_parent_session_id: "outer-main",
       lineage: { kind: "spawn", parent_session_id: "outer-main", root_session_id: "outer-main" },
     } as Partial<SessionPayload>);
-    renderList({
-      sessions,
-      view: shelfView({ shelf: "always_on", pinned: agentRead([outer, inner]) }),
-    });
+    const read = agentRead([outer, inner]);
+    const shelf = shelfView({ shelf: "always_on", pinned: read });
+    renderList({ sessions, view: shelf });
 
     // Both are rows of their own: the outer agent has no thread to fold the inner one into.
     expect(await screen.findByTestId("session-sidebar-session-outer-main")).toBeVisible();
     expect(screen.getByTestId("session-sidebar-session-inner-main")).toBeVisible();
     expect(screen.queryByTestId("session-sidebar-thread-outer-main")).not.toBeInTheDocument();
+    // The header counts the rows it shows: two agents, not one thread.
+    expect(sessionListVisibleCount(shelf, read, [], "", "en")).toBe(2);
   });
 
   it("UT-063: Should show no count and offer Add always-on agent on an empty shelf", async () => {
