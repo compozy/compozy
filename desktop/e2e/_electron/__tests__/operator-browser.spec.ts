@@ -326,6 +326,15 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
         (node, code) => (node as Electron.WebviewTag).executeJavaScript(code),
         expression
       );
+    const contentsId = await guest.evaluate(node =>
+      (node as Electron.WebviewTag).getWebContentsId()
+    );
+    // Playwright emulates focus in each guest, and `document.hasFocus()` is then always true.
+    await desktop.app.evaluate(async ({ webContents }, id) => {
+      const page = webContents.fromId(id);
+      if (!page) throw new Error("The page has no contents.");
+      await page.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false });
+    }, contentsId);
     // The document can finish loading before Chromium routes the pointer to its child frame.
     // Wait for a move in the target document. Only the click can request control.
     const moves: number = await read("moves");
