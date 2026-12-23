@@ -84,7 +84,7 @@ const row = (id: string) => screen.getByTestId(`terminal-launcher-running-${id}`
 const idleRow = () => screen.getByTestId("terminal-launcher-idle");
 
 describe("TerminalLauncher", () => {
-  it("Should list questions, then programs by session, then the idle fold and new terminals", () => {
+  it("Should list questions, then new terminals, then programs by session and the idle fold", () => {
     renderLauncher({
       running: [
         busy("own-shell"),
@@ -101,13 +101,13 @@ describe("TerminalLauncher", () => {
 
     expect(rowIds()).toEqual([
       "sudo",
+      "new-ws-atlas",
+      "new-ws-beacon",
       "build",
       "tests",
       "server",
       "own-shell",
       "idle",
-      "new-ws-atlas",
-      "new-ws-beacon",
     ]);
     const session = within(screen.getByRole("group", { name: "Migrate the journal" }));
     expect(session.getAllByRole("option")).toHaveLength(2);
@@ -139,13 +139,13 @@ describe("TerminalLauncher", () => {
   it("Should fold the idle terminals behind one row that the keyboard unfolds", async () => {
     const user = userEvent.setup();
     renderLauncher({ running: [idle("first"), idle("second")] });
-    expect(rowIds()).toEqual(["idle", "new-ws-atlas", "new-ws-beacon"]);
+    expect(rowIds()).toEqual(["new-ws-atlas", "new-ws-beacon", "idle"]);
 
-    await user.keyboard("{ArrowUp}{ArrowUp}");
+    await user.keyboard("{ArrowDown}");
     expect(idleRow()).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{ArrowRight}");
     expect(idleRow()).toHaveAttribute("aria-expanded", "true");
-    expect(rowIds()).toEqual(["idle", "first", "second", "new-ws-atlas", "new-ws-beacon"]);
+    expect(rowIds()).toEqual(["new-ws-atlas", "new-ws-beacon", "idle", "first", "second"]);
 
     await user.keyboard("{ArrowDown}");
     expect(row("first")).toHaveAttribute("aria-selected", "true");
@@ -153,7 +153,7 @@ describe("TerminalLauncher", () => {
     expect(idleRow()).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{Enter}");
     expect(idleRow()).toHaveAttribute("aria-expanded", "false");
-    expect(rowIds()).toEqual(["idle", "new-ws-atlas", "new-ws-beacon"]);
+    expect(rowIds()).toEqual(["new-ws-atlas", "new-ws-beacon", "idle"]);
   });
 
   it("Should reach a folded idle terminal from the search", async () => {
@@ -178,7 +178,7 @@ describe("TerminalLauncher", () => {
     const { update } = renderLauncher({
       running: [busy("build"), busy("tests"), idle("prompt")],
     });
-    await user.keyboard("{ArrowUp>3/}");
+    await user.keyboard("{ArrowDown>2/}");
     expect(row("tests")).toHaveAttribute("aria-selected", "true");
 
     // The program ends: the row stays in the list instead of folding away.
@@ -207,11 +207,11 @@ describe("TerminalLauncher", () => {
       requests: [question("tests")],
     };
     update(next);
-    expect(rowIds().slice(0, 3)).toEqual(["build", "tests", "new"]);
+    expect(rowIds().slice(2, 5)).toEqual(["build", "tests", "new"]);
     // The place holds, and the row still tells its new state.
     expect(within(row("tests")).getByRole("img", { name: "Input needed" })).toBeInTheDocument();
 
     fireEvent.pointerLeave(screen.getByRole("listbox"));
-    expect(rowIds().slice(0, 3)).toEqual(["tests", "new", "idle"]);
+    expect(rowIds()).toEqual(["tests", "new-ws-atlas", "new-ws-beacon", "new", "idle"]);
   });
 });

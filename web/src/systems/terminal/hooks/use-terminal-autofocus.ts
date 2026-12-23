@@ -43,6 +43,7 @@ export function useTerminalAutofocus(
   }
   const claim = useEffectEvent(claimFocus);
   useEffect(() => {
+    // react-doctor-disable-next-line react-doctor/no-pass-data-to-parent -- This only moves the DOM focus into the emulator. No data goes to a parent.
     if (focused) claim();
   }, [focused, ended]);
 

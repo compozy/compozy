@@ -228,8 +228,8 @@ export function useTerminalLauncherEntry() {
 }
 
 /**
- * Adds the launcher's terminals to the reads of the rail's intent. They come first in the list, so
- * a warm read keeps the rows below them in place when the launcher opens.
+ * Adds the launcher's terminals to the reads of the rail's intent. A question comes
+ * first in the list, so a warm read keeps the rows below it in place when the launcher opens.
  */
 export function useTerminalLauncherPreload(preload: DockPreload, launches: boolean): DockPreload {
   const queryClient = useQueryClient();

@@ -60,5 +60,5 @@ overlaps: ET-terminal-browser-lifecycle; ET-terminal-redaction-boundaries; ET-te
 
 1. Close each Terminal window while a terminal runs in the background. Expect no open mark on the dock item.
 2. Open the launcher with one waiting, three running and ten idle terminals. Expect the waiting one first and selected,
-   groups by session, and one folded row for the idle ones.
+   then the new terminals, then groups by session, and one folded row for the idle ones.
 3. Choose a terminal whose session is on screen. Expect it beside that session.

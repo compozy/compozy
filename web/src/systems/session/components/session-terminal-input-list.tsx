@@ -1,13 +1,12 @@
 import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, cn } from "@compozy/ui";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { terminalInputRequestTitle, type TerminalInputRequest } from "@/systems/terminal/parts";
 
-import { useSessionTerminalInputFocusRequest } from "../hooks/use-session-terminal-input-focus";
+import { useSessionTerminalInputFold } from "../hooks/use-session-terminal-input-fold";
 import {
-  sessionTerminalInputIsOpen,
   sessionTerminalInputNoteText,
   type SessionTerminalInput,
 } from "../lib/session-terminal-input";
@@ -15,9 +14,6 @@ import {
   SessionTerminalInputCard,
   SessionTerminalInputNoteLine,
 } from "./session-terminal-input-card";
-
-/** Two questions fit above the composer. More fold behind the first one. */
-const UNFOLDED_LIMIT = 2;
 
 export interface SessionTerminalInputListProps {
   items: readonly SessionTerminalInput[];
@@ -46,26 +42,10 @@ export function SessionTerminalInputList({
   now,
 }: SessionTerminalInputListProps) {
   const locale = useLocale();
-  const [unfolded, setUnfolded] = useState(false);
-  const jump = useSessionTerminalInputFocusRequest(sessionId);
-  const open = items.filter(sessionTerminalInputIsOpen);
-  const first = open[0]?.request.id;
-  const folds = open.length > UNFOLDED_LIMIT;
-  // A jump to a folded card unfolds the list, so the card exists to take the caret.
-  const jumpsToFolded =
-    folds && open.some(({ request }) => request.id === jump?.requestId && request.id !== first);
-  if (jumpsToFolded && !unfolded) setUnfolded(true);
-  if (!folds && unfolded) setUnfolded(false);
-  // The person can type in either of two cards, so a third request must not take one away.
-  const [openCount, setOpenCount] = useState(open.length);
-  if (openCount !== open.length) {
-    setOpenCount(open.length);
-    if (folds && openCount === UNFOLDED_LIMIT) setUnfolded(true);
-  }
-  const visible =
-    folds && !unfolded
-      ? items.filter(item => !sessionTerminalInputIsOpen(item) || item.request.id === first)
-      : items;
+  const { first, folds, unfolded, hiddenCount, toggle, visible } = useSessionTerminalInputFold(
+    items,
+    sessionId
+  );
 
   return (
     <>
@@ -114,14 +94,14 @@ export function SessionTerminalInputList({
             <Button
               aria-expanded={unfolded}
               className="self-start"
-              onClick={() => setUnfolded(value => !value)}
+              onClick={toggle}
               size="sm"
               type="button"
               variant="ghost"
             >
               {unfolded
                 ? m.terminal_input_show_less({}, { locale })
-                : m.terminal_input_more({ count: open.length - 1 }, { locale })}
+                : m.terminal_input_more({ count: hiddenCount }, { locale })}
             </Button>
           ) : null}
         </div>

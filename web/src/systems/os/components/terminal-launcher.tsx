@@ -92,7 +92,7 @@ export function TerminalLauncher({
     readOnly,
   });
   const { following, projects, query, selected, terminalRowCount } = tree;
-  // The live terminals arrive above the default row. Keep it on screen until the operator moves.
+  // The terminals that ask arrive above the default row. Keep it on screen until the operator moves.
   useEffect(() => {
     const list = listRef.current;
     if (!following || list === null) return;
@@ -140,21 +140,22 @@ export function TerminalLauncher({
           searching={tree.searching}
           sections={tree.sections}
           sessionTitleOf={sessionTitleOf}
-        />
-        {readOnly || projects.length === 0 ? null : (
-          <CommandGroup heading={m.shell_new_terminal({}, { locale })}>
-            {projects.map(project => (
-              <TerminalLauncherProjectRows
-                branchId={`${branchIdPrefix}-${project.destination.value}`}
-                busy={busy}
-                key={project.destination.value}
-                onOpenNew={onOpenNew}
-                onToggle={() => tree.toggle(project)}
-                project={project}
-              />
-            ))}
-          </CommandGroup>
-        )}
+        >
+          {readOnly || projects.length === 0 ? null : (
+            <CommandGroup heading={m.shell_new_terminal({}, { locale })}>
+              {projects.map(project => (
+                <TerminalLauncherProjectRows
+                  branchId={`${branchIdPrefix}-${project.destination.value}`}
+                  busy={busy}
+                  key={project.destination.value}
+                  onOpenNew={onOpenNew}
+                  onToggle={() => tree.toggle(project)}
+                  project={project}
+                />
+              ))}
+            </CommandGroup>
+          )}
+        </TerminalLauncherTerminals>
         {runningError ? (
           <p className="px-3 py-2 text-small-body wrap-anywhere text-muted-foreground" role="alert">
             {runningError}

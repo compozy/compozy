@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import { cn, CommandGroup, CommandItem, StateGlyph, TreeBranch, TreeBranchNode } from "@compozy/ui";
 import { ChevronRight } from "@compozy/ui/icons";
-import { useId, type ComponentProps } from "react";
+import { useId, type ComponentProps, type ReactNode } from "react";
 
 import { TerminalListRowLabel, type SessionTerminal, type TerminalInfo } from "@/systems/terminal";
 
@@ -25,11 +25,13 @@ export interface TerminalLauncherTerminalsProps {
   placeOf: (row: SessionTerminal) => string | undefined;
   /** Where a terminal is, in a part that mixes sessions. */
   detailOf: (row: SessionTerminal) => string | undefined;
+  /** The new terminals. They stay above the ones that need nothing, however many run. */
+  children?: ReactNode;
 }
 
 /**
- * The live terminals of the launcher: the ones with a question, the ones that run a program under
- * their session, and the idle ones behind one row.
+ * The live terminals of the launcher: the ones with a question, then, below the new terminals, the
+ * ones that run a program under their session, and the idle ones behind one row.
  */
 export function TerminalLauncherTerminals({
   sections,
@@ -40,6 +42,7 @@ export function TerminalLauncherTerminals({
   sessionTitleOf,
   placeOf,
   detailOf,
+  children,
 }: TerminalLauncherTerminalsProps) {
   const locale = useLocale();
   const idPrefix = useId();
@@ -62,6 +65,7 @@ export function TerminalLauncherTerminals({
           ))}
         </CommandGroup>
       ) : null}
+      {children}
       {running.length > 0 ? (
         <CommandGroup heading={m.shell_running_2({}, { locale })}>
           {running.map(group => {
