@@ -74,7 +74,6 @@ export {
 // belongs on the emulator-free entry alongside the other mention-only surfaces.
 export {
   projectTerminalBadge,
-  terminalsRunning,
   type TerminalBadgeInput,
   type TerminalBadgeProjection,
 } from "./lib/terminal-badge";
@@ -104,4 +103,4 @@ export {
   type SessionTerminalState,
 } from "./lib/session-terminals";
 export { terminalCatalogQuery, terminalScope } from "./lib/catalog-query";
-export type { TerminalExit, TerminalInfo, TerminalRunState, TerminalSignal } from "./types";
+export type { TerminalExit, TerminalInfo, TerminalSignal } from "./types";

@@ -36,7 +36,6 @@ export {
 } from "./lib/asciicast";
 export {
   projectTerminalBadge,
-  terminalsRunning,
   type TerminalBadgeInput,
   type TerminalBadgeProjection,
 } from "./lib/terminal-badge";
