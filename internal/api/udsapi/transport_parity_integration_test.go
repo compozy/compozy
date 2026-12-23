@@ -1857,7 +1857,7 @@ func assertTransportSessionProvenanceParity(
 		{name: "UDS", request: runtimeHarness.UDSJSON},
 		{name: "HTTP", request: runtimeHarness.HTTPJSON},
 	} {
-		for _, text := range []string{"ος", "i̇"} {
+		for _, text := range []string{"ος", "i̇ ος"} {
 			var visibleMatches compozycontract.SessionCatalogResponse
 			path := rootQuery + "&skip_total=true&search_fields=title_agent&q=" + url.QueryEscape(text)
 			if err := read.request(ctx, http.MethodGet, path, nil, &visibleMatches); err != nil {

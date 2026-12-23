@@ -286,6 +286,9 @@ func Boundaries(ctx context.Context) error {
 		},
 		{importer: "internal/workspaceaccess", allowed: map[string]struct{}{}},
 		{importer: "internal/mention", allowed: map[string]struct{}{}},
+		{importer: "internal/searchtext", allowed: map[string]struct{}{
+			"golang.org/x/text/unicode/norm": {},
+		}},
 		{
 			importer: "internal/dirpublish",
 			allowed: map[string]struct{}{

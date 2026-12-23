@@ -6088,6 +6088,84 @@ func TestManagerBoardCatalog(t *testing.T) {
 		}
 	})
 
+	// Invariant: the same words find the same sessions whether a row is live or stored.
+	t.Run("Should match search words equally in active and durable rows", func(t *testing.T) {
+		t.Parallel()
+		const (
+			repo     = "example.com/a/b"
+			flaky    = "sess-search-flaky"
+			composed = "sess-search-composed"
+			split    = "sess-search-split"
+			untitled = "sess-search-untitled"
+		)
+		for _, active := range []bool{false, true} {
+			manager := newWorkspaceSessionReadFixture(t, 0, 1)
+			catalog := manager.sessionCatalog.(*globaldb.GlobalDB)
+			manager.ConfigurePullRequests(
+				&pullRequestQueryReader{repositories: map[string]string{"ws-read-00": repo}},
+				catalog,
+			)
+			for _, row := range []struct{ id, name, agent string }{
+				{flaky, "Playwright flaky no CI", "Opus"},
+				{composed, "Migração do banco SQLite", "Opus"},
+				{split, "Migrac\u0327a\u0303o 100% a_b", "Équipe"},
+				{untitled, "", "maestro"},
+			} {
+				target := &Session{
+					ID: row.id, Name: row.name, AgentName: row.agent, Provider: "claude",
+					ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00",
+					State: StateStopped, RuntimeStatus: store.SessionRuntimeReady, stopReason: store.StopCompleted,
+					CreatedAt: benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
+				}
+				registerWorkspaceReadSession(t, manager, target)
+				if active {
+					target.State, target.stopReason = StateActive, ""
+					manager.sessions[row.id] = target
+				}
+			}
+			if err := catalog.SaveSessionWorkLink(t.Context(), store.SessionWorkLink{
+				SessionID: flaky, WorkspaceID: "ws-read-00", Repository: repo,
+				Branch: "fix/Árvore", PRNumber: 731, Provenance: "user",
+			}, false); err != nil {
+				t.Fatal(err)
+			}
+			for _, fields := range []string{"", sessionCatalogSearchTitleAgent} {
+				for _, tc := range []struct {
+					search string
+					want   []string
+				}{
+					{"flaky playwright", []string{flaky}},
+					{"ci arvore #731 opus", []string{flaky}},
+					{"#731 migracao", nil},
+					{`"flaky no ci"`, []string{flaky}},
+					{`"no flaky ci"`, nil},
+					{"migracao", []string{composed, split}},
+					{"MIGRAÇÃO", []string{composed, split}},
+					{"opus sqlite", []string{composed}},
+					{"equipe 100%", []string{split}},
+					{"a%b", nil},
+					{"a_b", []string{split}},
+					{"new maestro", map[string][]string{sessionCatalogSearchTitleAgent: {untitled}}[fields]},
+				} {
+					page, err := manager.ListPage(t.Context(), ListQuery{
+						ReadScope:    store.ReadScope{ProfileID: store.DefaultProfileID},
+						WorkspaceID:  "ws-read-00",
+						SearchFields: fields,
+						Search:       tc.search,
+					})
+					if err != nil {
+						t.Fatalf("active=%v fields=%q search=%q error=%v", active, fields, tc.search, err)
+					}
+					if got := sessionListFixtureIDs(page.Sessions); !slices.Equal(got, tc.want) ||
+						page.Total != len(tc.want) {
+						t.Errorf("active=%v fields=%q search=%q found %v total=%d, want %v",
+							active, fields, tc.search, got, page.Total, tc.want)
+					}
+				}
+			}
+		}
+	})
+
 	// Invariant: displayed rollups refresh own and child facts, retaining explicit defaults and skipping removed/moved links.
 	t.Run("Should refresh all contributing visible work without letting a removed lead hide it", func(t *testing.T) {
 		t.Parallel()

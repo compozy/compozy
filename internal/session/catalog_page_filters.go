@@ -3,7 +3,6 @@ package session
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -163,27 +162,8 @@ func normalizeListSearch(query *ListQuery) error {
 	} else {
 		query.Search = strings.ToLower(query.Search)
 	}
+	query.searchTerms = store.ParseSessionCatalogSearch(query.Search)
 	return nil
-}
-
-// sessionMatchesLinkedWorkSearch finds direct work: a branch in the current repository, or a number.
-func sessionMatchesLinkedWorkSearch(info *Info, search string) bool {
-	digits := strings.TrimPrefix(search, "#")
-	for _, item := range info.linkedWork {
-		if item.SourceSessionID != "" {
-			continue
-		}
-		number := item.PRNumber
-		if number == 0 && item.PullRequest != nil {
-			number = item.PullRequest.Number
-		}
-		moved := item.Lookup.Cause == "repository_changed"
-		if !moved && strings.Contains(strings.ToLower(item.Branch), strings.ToLower(search)) ||
-			number > 0 && digits != "" && strings.Contains(strconv.Itoa(number), digits) {
-			return true
-		}
-	}
-	return false
 }
 
 func sessionMatchesListQuery(info *Info, query *ListQuery, now time.Time) bool {
@@ -205,30 +185,7 @@ func sessionMatchesListQuery(info *Info, query *ListQuery, now time.Time) bool {
 	if len(query.Badges) > 0 && !badgeFilterContains(query.Badges, badge) {
 		return false
 	}
-	search := strings.TrimSpace(query.Search)
-	if search == "" {
-		return true
-	}
-	if sessionMatchesLinkedWorkSearch(info, search) {
-		return true
-	}
-	if query.SearchFields == sessionCatalogSearchTitleAgent {
-		search = store.LowerSessionCatalogSearchText(search)
-		return strings.Contains(store.LowerSessionCatalogSearchText(sessionCatalogDisplayTitle(info)), search) ||
-			strings.Contains(store.LowerSessionCatalogSearchText(strings.TrimSpace(info.AgentName)), search)
-	}
-	search = strings.ToLower(search)
-	for _, value := range []string{
-		info.ID,
-		info.Name,
-		info.AgentName,
-		info.Provider,
-	} {
-		if strings.Contains(strings.ToLower(strings.TrimSpace(value)), search) {
-			return true
-		}
-	}
-	return false
+	return sessionMatchesSearch(info, query)
 }
 
 // sessionMatchesShelfFilters applies the archive, Later and pinned populations.

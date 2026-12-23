@@ -1,6 +1,13 @@
 package session
 
-import "strings"
+import (
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/compozy/compozy/internal/searchtext"
+	"github.com/compozy/compozy/internal/store"
+)
 
 // sessionCatalogDisplayTitle mirrors the visible session identity at the read
 // boundary, including the title used when no meaningful name has been persisted.
@@ -10,4 +17,53 @@ func sessionCatalogDisplayTitle(info *Info) string {
 		return name
 	}
 	return "New session"
+}
+
+// sessionMatchesSearch gives a live row the same answer as the durable catalog search:
+// each term must match in at least one field.
+func sessionMatchesSearch(info *Info, query *ListQuery) bool {
+	terms := query.searchTerms
+	if terms == nil {
+		terms = store.ParseSessionCatalogSearch(query.Search)
+	}
+	if len(terms) == 0 {
+		return true
+	}
+	fields := []string{info.ID, info.Name, info.AgentName, info.Provider}
+	if query.SearchFields == sessionCatalogSearchTitleAgent {
+		fields = []string{sessionCatalogDisplayTitle(info), info.AgentName}
+	}
+	branches, numbers := sessionLinkedWorkSearchFields(info)
+	fields = append(fields, branches...)
+	for index, field := range fields {
+		fields[index] = searchtext.MatchKey(strings.TrimSpace(field))
+	}
+	return !slices.ContainsFunc(terms, func(term store.SessionCatalogSearchTerm) bool {
+		return !containsSubstring(fields, term.Key) &&
+			(term.Number == "" || !containsSubstring(numbers, term.Number))
+	})
+}
+
+func containsSubstring(values []string, part string) bool {
+	return slices.ContainsFunc(values, func(value string) bool { return strings.Contains(value, part) })
+}
+
+// sessionLinkedWorkSearchFields finds direct work: a branch in the current repository, or a number.
+func sessionLinkedWorkSearchFields(info *Info) (branches, numbers []string) {
+	for _, item := range info.linkedWork {
+		if item.SourceSessionID != "" {
+			continue
+		}
+		if item.Lookup.Cause != "repository_changed" {
+			branches = append(branches, item.Branch)
+		}
+		number := item.PRNumber
+		if number == 0 && item.PullRequest != nil {
+			number = item.PullRequest.Number
+		}
+		if number > 0 {
+			numbers = append(numbers, strconv.Itoa(number))
+		}
+	}
+	return branches, numbers
 }
