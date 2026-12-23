@@ -88,7 +88,7 @@ function SessionListGroupView({
       {/* Mounted with the drawer placement, so a read failure only fills its status text. */}
       {drawerShown ? (
         <AlwaysOnReadStatus
-          failure={collapsed ? null : drawer?.failure}
+          failure={collapsed ? null : (drawer?.failure ?? drawer?.unread)}
           testId={`${testId}-read`}
         />
       ) : null}

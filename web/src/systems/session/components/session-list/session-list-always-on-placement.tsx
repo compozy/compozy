@@ -138,7 +138,10 @@ function SessionListAlwaysOnTopDrawer({
   const drawer = useSessionListAlwaysOnDrawer(view, target, rows.currentSessionId);
   // Mounted with the drawer placement, so a read failure only fills its status text.
   const status = (
-    <AlwaysOnReadStatus failure={drawer?.failure} testId={`${testId}-always-on-drawer-read`} />
+    <AlwaysOnReadStatus
+      failure={drawer?.failure ?? drawer?.unread}
+      testId={`${testId}-always-on-drawer-read`}
+    />
   );
   if (!drawer || drawer.failure) return status;
   return (

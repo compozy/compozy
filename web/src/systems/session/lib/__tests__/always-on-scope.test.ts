@@ -8,7 +8,11 @@ import { agentInstanceFixture } from "@/systems/agent/mocks";
 import { defaultProfileFixture, scratchProfileFixture } from "@/systems/profiles/mocks/fixtures";
 import type { AgentInstancePayload } from "@/systems/agent";
 
-import { alwaysOnResidentProfileIds, groupAlwaysOnDrawerTarget } from "../always-on-drawer-target";
+import {
+  alwaysOnResidentProfileIds,
+  alwaysOnTargetUnread,
+  groupAlwaysOnDrawerTarget,
+} from "../always-on-drawer-target";
 import { alwaysOnScopeSignal, alwaysOnSignal } from "../always-on-scope";
 import {
   mergeAlwaysOnProfilePages,
@@ -283,6 +287,16 @@ describe("profile group drawer target", () => {
         residentProfileIds: alwaysOnResidentProfileIds(residents, { kind: "user" }, undefined),
       }).map(group => group.key)
     ).toEqual(["profile:alice"]);
+  });
+
+  it("Should flag an unread profile only where its agents could sit [#2471]", () => {
+    const alice = { lens: { profile: "alice" } };
+    const everyone = { lens: { all_profiles: true as const } };
+    expect(alwaysOnTargetUnread(alice, [])).toBe(false);
+    expect(alwaysOnTargetUnread(everyone, [])).toBe(false);
+    expect(alwaysOnTargetUnread(alice, ["bob"])).toBe(false);
+    expect(alwaysOnTargetUnread(alice, ["bob", "alice"])).toBe(true);
+    expect(alwaysOnTargetUnread(everyone, ["bob"])).toBe(true);
   });
 });
 

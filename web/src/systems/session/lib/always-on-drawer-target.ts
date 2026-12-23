@@ -40,6 +40,19 @@ export function groupAlwaysOnDrawerTarget(group: SessionListGroupSpec): AlwaysOn
 }
 
 /**
+ * Whether a drawer's or strip's agents may sit in a profile the instance read could not reach: a
+ * one-profile target only in its own profile, an All profiles target in any (#2471). Their agents
+ * are unknown, not absent, while the list still leaves their threads out.
+ */
+export function alwaysOnTargetUnread(
+  target: Pick<AlwaysOnDrawerTarget, "lens">,
+  unreadProfiles: readonly string[]
+): boolean {
+  if (unreadProfiles.length === 0) return false;
+  return "profile" in target.lens ? unreadProfiles.includes(target.lens.profile) : true;
+}
+
+/**
  * The instances inside a list's workspace scope: on a remote computer the workspaces matched to
  * it, else the focused project or User scope, or every scope under All projects (BR-3).
  */

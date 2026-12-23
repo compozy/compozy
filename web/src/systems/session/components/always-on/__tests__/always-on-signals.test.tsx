@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,10 +15,16 @@ import type { SessionListAlwaysOnPlacement } from "../../../lib/session-list-pre
 import { AlwaysOnScopeRow } from "../always-on-signals";
 
 const mockInstances = vi.hoisted(() => vi.fn(async () => [] as AgentInstancePayload[]));
+// Profiles the next instance read could not reach, as the per-profile read reports them.
+const mockUnread = vi.hoisted(() => ({ profiles: [] as string[] }));
 
 vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/agent/adapters/agent-instance-api")>()),
-  fetchAgentInstances: async () => ({ instances: await mockInstances(), capacity: {} }),
+  fetchAgentInstances: async () => ({
+    instances: await mockInstances(),
+    capacity: {},
+    ...(mockUnread.profiles.length > 0 ? { unreadProfiles: mockUnread.profiles } : {}),
+  }),
 }));
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -76,6 +83,41 @@ const PROJECT_AGENT = agentInstanceFixture({ id: "project-agent" });
 describe("AlwaysOnScopeRow", () => {
   beforeEach(() => {
     mockInstances.mockReset().mockResolvedValue([]);
+    mockUnread.profiles = [];
+  });
+
+  it("Should report a profile the read could not reach beside the agents it did, and reread", async () => {
+    mockInstances.mockResolvedValue([PROJECT_AGENT]);
+    mockUnread.profiles = ["default"];
+    const user = userEvent.setup();
+    renderStrip("ws-compozy");
+
+    const prefix = "always-on-strip-project:ws-compozy-read";
+    await waitFor(() =>
+      expect(screen.getByTestId(`${prefix}-status`)).toHaveTextContent(
+        "Couldn’t load always-on agents"
+      )
+    );
+    // The agents the read reached keep their seats.
+    const strip = screen.getByRole("toolbar", { name: "Always-on agents" });
+    expect(within(strip).getByTestId("always-on-seat-project-agent")).toBeInTheDocument();
+
+    const reads = mockInstances.mock.calls.length;
+    mockUnread.profiles = [];
+    await user.click(screen.getByTestId(`${prefix}-retry`));
+    await waitFor(() => expect(mockInstances.mock.calls.length).toBeGreaterThan(reads));
+    await waitFor(() => expect(screen.getByTestId(`${prefix}-status`)).toBeEmptyDOMElement());
+  });
+
+  it("Should not report an unread profile outside the strip's profile", async () => {
+    mockInstances.mockResolvedValue([PROJECT_AGENT]);
+    mockUnread.profiles = ["other"];
+    renderStrip("ws-compozy");
+
+    await screen.findByRole("toolbar", { name: "Always-on agents" });
+    expect(
+      screen.getByTestId("always-on-strip-project:ws-compozy-read-status")
+    ).toBeEmptyDOMElement();
   });
 
   it("Should seat User-scope agents in the User group's strip [US-005 AC-5]", async () => {

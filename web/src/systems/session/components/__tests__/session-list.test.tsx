@@ -118,6 +118,8 @@ import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity
 const archivedCleanupDialog = vi.hoisted(() => ({ loads: 0 }));
 const renderedRows = vi.hoisted(() => [] as string[]);
 const mockListAgentInstances = vi.hoisted(() => vi.fn(async () => [] as AgentInstancePayload[]));
+// Profiles the next instance read could not reach, as the per-profile read reports them.
+const mockUnreadAgentProfiles = vi.hoisted(() => ({ profiles: [] as string[] }));
 const mockEnsureAgentInstanceMain = vi.hoisted(() =>
   vi.fn(async (ref: { id: string; profile_name: string }) =>
     agentInstanceFixture({
@@ -140,7 +142,13 @@ const mockUnarchiveAgentInstance = vi.hoisted(() =>
 // The instance row isn't under test in legacy suites, and these suites count catalog reads.
 vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/agent/adapters/agent-instance-api")>()),
-  fetchAgentInstances: async () => ({ instances: await mockListAgentInstances(), capacity: {} }),
+  fetchAgentInstances: async () => ({
+    instances: await mockListAgentInstances(),
+    capacity: {},
+    ...(mockUnreadAgentProfiles.profiles.length > 0
+      ? { unreadProfiles: mockUnreadAgentProfiles.profiles }
+      : {}),
+  }),
   ensureAgentInstanceMain: (...args: [{ id: string; profile_name: string }]) =>
     mockEnsureAgentInstanceMain(...args),
   unarchiveAgentInstance: (...args: [{ id: string; profile_name: string }]) =>
@@ -7775,6 +7783,7 @@ describe("Always-on drawer (#2471)", () => {
     opened = new Set();
     onlyStatus = 200;
     details = {};
+    mockUnreadAgentProfiles.profiles = [];
     toggle.mockReset();
     fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
       const url = new URL((input as Request).url);
@@ -7963,6 +7972,45 @@ describe("Always-on drawer (#2471)", () => {
     ).toBeInTheDocument();
     // Recovered: the region stays mounted and empties again.
     expect(status).toBeEmptyDOMElement();
+  });
+
+  it("Should report a profile the read could not reach beside the agents it did, and reread [#2471]", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(2));
+    mockUnreadAgentProfiles.profiles = ["default"];
+    const user = userEvent.setup();
+    renderList({ sessions: [], view: drawerView() });
+
+    const prefix = "session-sidebar-group-project:ws-alpha-always-on-drawer-read";
+    // The agents the read reached keep their toggle, and the gap is said with a Retry beside it.
+    expect(
+      await screen.findByRole("button", { name: "Always-on agents, 2, collapsed" })
+    ).toBeInTheDocument();
+    const status = screen.getByTestId(`${prefix}-status`);
+    expect(status).toHaveTextContent("Couldn’t load always-on agents");
+
+    const reads = mockListAgentInstances.mock.calls.length;
+    mockUnreadAgentProfiles.profiles = [];
+    await user.click(screen.getByTestId(`${prefix}-retry`));
+    await waitFor(() => expect(mockListAgentInstances.mock.calls.length).toBeGreaterThan(reads));
+    await waitFor(() => expect(status).toBeEmptyDOMElement());
+    expect(
+      screen.getByRole("button", { name: "Always-on agents, 2, collapsed" })
+    ).toBeInTheDocument();
+  });
+
+  it("Should report an unread profile as a failure where no agent here was read [#2471]", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(1, () => ({ workspace_id: "ws-other" })));
+    mockUnreadAgentProfiles.profiles = ["default"];
+    renderList({ sessions: [], view: drawerView() });
+
+    const prefix = "session-sidebar-group-project:ws-alpha-always-on-drawer-read";
+    await waitFor(() =>
+      expect(screen.getByTestId(`${prefix}-status`)).toHaveTextContent(
+        "Couldn’t load always-on agents"
+      )
+    );
+    expect(screen.getByTestId(`${prefix}-retry`)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Always-on agents, / })).not.toBeInTheDocument();
   });
 
   it("UT-026: Should show no toggle for a project without agents, and Inline shows none either", async () => {
