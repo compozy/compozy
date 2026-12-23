@@ -21783,6 +21783,7 @@ export interface components {
       id: string;
       instance_id?: string;
       instance_summary?: components["schemas"]["SessionInstanceSummary"] | null;
+      instance_thread_main_session_id?: string | null;
       /** Format: date-time */
       label_last_activity_at?: string | null;
       label_revision?: string;

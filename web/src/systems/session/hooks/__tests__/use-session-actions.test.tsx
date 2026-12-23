@@ -1236,7 +1236,7 @@ describe("session actions", () => {
     expect(queryClient.getQueryState(catalogKey)?.isInvalidated).toBe(true);
   });
 
-  it("Should reread the always-on owner lookups and the moved session after a detach", async () => {
+  it("Should reread the always-on owner lookups and session details after a detach", async () => {
     vi.mocked(clearSessionParent).mockResolvedValue(createdSession);
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -1244,8 +1244,11 @@ describe("session actions", () => {
     // An open descendant's owner walk ran through the session that is about to move (#2471).
     const ownerKey = computerQueryKey(undefined, "always-on-thread-owner", "sess-open-child");
     const movedKey = sessionKeys.byId(createdSession.id, "default");
+    // The open descendant's detail carries the daemon-named thread main (R14).
+    const openKey = sessionKeys.byId("sess-open-child", "default");
     queryClient.setQueryData(ownerKey, "ainst-triage");
     queryClient.setQueryData(movedKey, createdSession);
+    queryClient.setQueryData(openKey, { ...createdSession, id: "sess-open-child" });
 
     const { result } = renderHook(() => useSessionReparent(), {
       wrapper: createWrapper(queryClient),
@@ -1254,6 +1257,7 @@ describe("session actions", () => {
 
     await waitFor(() => expect(queryClient.getQueryState(ownerKey)?.isInvalidated).toBe(true));
     expect(queryClient.getQueryState(movedKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(openKey)?.isInvalidated).toBe(true);
   });
 
   it("archive and unarchive use the row owner across workspace and profile selection", async () => {

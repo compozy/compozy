@@ -5,6 +5,7 @@ import type { AgentInstancePayload } from "@/systems/agent";
 import type { ProfileScopeParams } from "@/systems/profiles";
 
 import type { SessionLineagePayload } from "../types";
+import { sessionKeys } from "./query-keys";
 import { SESSION_DETAIL_STALE_TIME_MS, sessionScopedDetailOptions } from "./query-options";
 
 type OwnerLineage = Pick<SessionLineagePayload, "kind" | "parent_session_id"> | null | undefined;
@@ -15,7 +16,9 @@ type OwnerLineage = Pick<SessionLineagePayload, "kind" | "parent_session_id"> | 
  * fork is a new top-level session and ends the walk, and so does a continuation of a main, while a
  * continuation of another thread member stays in the thread. The root is never a shortcut: a
  * fork's descendants keep the main as their lineage root (#2471 BUG-2). `readLineage` loads an
- * ancestor's lineage; a cycle or a missing ancestor ends outside every thread.
+ * ancestor's lineage; a cycle or a missing ancestor ends outside every thread. It is the fallback
+ * for a daemon that predates `instance_thread_main_session_id`: past a deleted continuation an
+ * ancestor has no detail to read, so only the daemon's membership places such a session.
  */
 export async function alwaysOnThreadOwner(
   instances: readonly AgentInstancePayload[],
@@ -41,10 +44,14 @@ const OWNER_KEY = "always-on-thread-owner";
 
 /**
  * Rereads a computer's owner lookups after a lineage change (a reparent or detach): an ancestor's
- * move changes the owner without changing the open session's own key.
+ * move changes the owner without changing the open session's own key. The daemon-named owner
+ * rides on each session's detail read, so those reread too.
  */
 export function invalidateAlwaysOnThreadOwners(client: QueryClient, computerId?: ComputerId) {
-  return client.invalidateQueries({ queryKey: computerQueryKey(computerId, OWNER_KEY) });
+  return Promise.all([
+    client.invalidateQueries({ queryKey: computerQueryKey(computerId, OWNER_KEY) }),
+    client.invalidateQueries({ queryKey: sessionKeys.forComputer(computerId).byIdAll() }),
+  ]);
 }
 
 /**

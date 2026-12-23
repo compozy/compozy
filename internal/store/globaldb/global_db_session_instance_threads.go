@@ -2,14 +2,16 @@ package globaldb
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
 )
 
-// sessionInstanceThreadMembers walks the tree the catalog renders, seeded with
+// sessionInstanceThreadWalk walks the tree the catalog renders, seeded with
 // always-on main ids. A hierarchy child of a member joins the thread. A
 // continuation joins when its source is a member other than a main: its tree
 // parent is then that source's tree parent, already in the thread. A fork, and a
@@ -17,29 +19,47 @@ import (
 // A deleted continuation of a member joins through its retained derivation
 // receipt in the member's workspace and profile, so its own continuations in that
 // scope keep their place, as the renderer's receipt traversal places them.
-// kind is 1 for a seed, 0 for a saved member and 2 for a deleted continuation.
-// UNION visits each member once, so a malformed cycle terminates.
-var sessionInstanceThreadMembers = fmt.Sprintf(`WITH RECURSIVE instance_thread(id, kind, ws, profile) AS (
- SELECT CAST(seed.value AS TEXT), 1, main.workspace_id, main.profile_id FROM json_each(?) AS seed
+// kind is 1 for a seed, 0 for a saved member and 2 for a deleted continuation;
+// seed carries the main a member was reached from. seeds is the SQL expression
+// for the JSON array of main ids. UNION visits each member once per main, so a
+// malformed cycle terminates.
+func sessionInstanceThreadWalk(seeds string) string {
+	return fmt.Sprintf(`WITH RECURSIVE instance_thread(id, seed, kind, ws, profile) AS (
+ SELECT CAST(seed.value AS TEXT), CAST(seed.value AS TEXT), 1, main.workspace_id, main.profile_id
+ FROM json_each(%[3]s) AS seed
  LEFT JOIN sessions AS main ON main.id = CAST(seed.value AS TEXT)
  UNION
- SELECT child.id, 0, child.workspace_id, child.profile_id FROM instance_thread
+ SELECT child.id, instance_thread.seed, 0, child.workspace_id, child.profile_id FROM instance_thread
  JOIN sessions AS child ON child.parent_session_id = instance_thread.id
  WHERE (instance_thread.kind <> 2 AND (child.lineage_kind NOT IN ('%[1]s', '%[2]s')
    OR (child.lineage_kind = '%[1]s' AND instance_thread.kind = 0)))
   OR (instance_thread.kind = 2 AND child.lineage_kind = '%[1]s'
    AND child.workspace_id = instance_thread.ws AND child.profile_id = instance_thread.profile)
  UNION
- SELECT receipt.child_session_id, 2, receipt.workspace_id, receipt.profile_id FROM instance_thread
+ SELECT receipt.child_session_id, instance_thread.seed, 2, receipt.workspace_id, receipt.profile_id
+ FROM instance_thread
  JOIN session_derivations AS receipt ON receipt.source_session_id = instance_thread.id
   AND receipt.kind = '%[1]s' AND receipt.child_deleted_at IS NOT NULL
   AND receipt.workspace_id = instance_thread.ws AND receipt.profile_id = instance_thread.profile
  WHERE instance_thread.kind <> 1
   AND NOT EXISTS (SELECT 1 FROM sessions AS live WHERE live.id = receipt.child_session_id)
-) SELECT id FROM instance_thread`,
-	store.LineageKindContinue,
-	store.LineageKindFork,
-)
+)`,
+		store.LineageKindContinue,
+		store.LineageKindFork,
+		seeds,
+	)
+}
+
+// sessionInstanceThreadMembers lists every member of the threads seeded by the bound JSON array.
+var sessionInstanceThreadMembers = sessionInstanceThreadWalk("?") + " SELECT id FROM instance_thread"
+
+// sessionInstanceThreadMainQuery seeds the walk with the live always-on mains in the
+// session's own workspace and profile and names the main whose thread holds it.
+var sessionInstanceThreadMainQuery = sessionInstanceThreadWalk(`(SELECT json_group_array(owner.main_session_id)
+ FROM agent_instances AS owner JOIN sessions AS target ON target.id = ?
+ WHERE owner.workspace_id = target.workspace_id AND owner.profile_id = target.profile_id
+  AND owner.archived_at IS NULL AND COALESCE(owner.main_session_id, '') <> '')`) +
+	" SELECT seed FROM instance_thread WHERE id = ? ORDER BY seed LIMIT 1"
 
 // sessionInstanceThreadCandidatesQuery keeps the candidate ids that are thread members.
 var sessionInstanceThreadCandidatesQuery = fmt.Sprintf(
@@ -125,6 +145,30 @@ func nonEmptyIDs(values []string) []string {
 		}
 	}
 	return ids
+}
+
+// InstanceThreadMainSessionID names the main session of the always-on thread that
+// holds sessionID, walked as the catalog's instance_threads filter walks it and
+// seeded with the live instances in the session's workspace and profile. A main
+// names itself; a session outside every thread, or unknown, returns "".
+func (r *InstanceRepo) InstanceThreadMainSessionID(ctx context.Context, sessionID string) (string, error) {
+	if err := r.checkReady(ctx, "instance thread main"); err != nil {
+		return "", err
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return "", nil
+	}
+	var mainID string
+	// dynamic-sql: the thread walk is shared with the catalog page filters.
+	err := r.readDB.QueryRowContext(ctx, sessionInstanceThreadMainQuery, sessionID, sessionID).Scan(&mainID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("store: query instance thread main: %w", err)
+	}
+	return mainID, nil
 }
 
 var _ store.SessionInstanceThreadReader = (*SessionRepo)(nil)

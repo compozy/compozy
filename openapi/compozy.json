@@ -40884,6 +40884,10 @@
               }
             ]
           },
+          "instance_thread_main_session_id": {
+            "nullable": true,
+            "type": "string"
+          },
           "label_last_activity_at": {
             "format": "date-time",
             "nullable": true,

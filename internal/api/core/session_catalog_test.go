@@ -83,6 +83,7 @@ func newInstanceCatalogFixture(t *testing.T) *instanceCatalogFixture {
 	}
 	f.Engine.GET("/api/sessions", f.Handlers.ListSessions)
 	f.Engine.GET("/api/sessions/facets", f.Handlers.ListSessionFacets)
+	f.Engine.GET("/api/sessions/:session_id", f.Handlers.GetSessionByID)
 	return f
 }
 
@@ -349,6 +350,22 @@ func TestSessionCatalogInstanceThreads(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should name the owning main on the session detail read by the same membership", func(t *testing.T) {
+		// The deleted continuation has no detail payload, so the server names the main for
+		// sess-after-gone; forks, continuations of a main and foreign-scope receipts name none.
+		for _, id := range everything {
+			var detail contract.SessionResponse
+			f.read(t, "/"+id, "", false, &detail)
+			want := ""
+			if slices.Contains(thread, id) {
+				want = main.MainSessionID
+			}
+			if got := detail.Session.InstanceThreadMainSessionID; got == nil || *got != want {
+				t.Fatalf("%s instance_thread_main_session_id = %v, want %q", id, got, want)
+			}
+		}
+	})
 
 	t.Run("Should reject a cursor replayed across instance thread modes", func(t *testing.T) {
 		var first contract.SessionCatalogResponse

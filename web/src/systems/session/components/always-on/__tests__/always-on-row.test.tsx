@@ -12,7 +12,7 @@ import { agentInstanceFixture } from "@/systems/agent/mocks";
 
 import { AlwaysOnRow } from "../always-on-row";
 
-const { mockNavigate, mockApi, mockLineage, mockSessionRead } = vi.hoisted(() => ({
+const { mockNavigate, mockApi, mockLineage, mockOwner, mockSessionRead } = vi.hoisted(() => ({
   mockNavigate: vi.fn(),
   mockApi: {
     ensureMain: vi.fn(),
@@ -26,13 +26,21 @@ const { mockNavigate, mockApi, mockLineage, mockSessionRead } = vi.hoisted(() =>
     string,
     { kind?: string; parent_session_id?: string; root_session_id?: string }
   >(),
+  // The daemon-named thread main per session; a session without an entry models an older daemon.
+  mockOwner: new Map<string, string>(),
   mockSessionRead: vi.fn<(id: string) => void>(),
 }));
 
 vi.mock("../../../hooks/use-sessions", async importOriginal => ({
   ...(await importOriginal<typeof import("../../../hooks/use-sessions")>()),
   useSessionLineage: (id: string, enabled: boolean) =>
-    enabled && mockLineage.has(id) ? { id, lineage: mockLineage.get(id) } : undefined,
+    enabled && mockLineage.has(id)
+      ? {
+          id,
+          lineage: mockLineage.get(id),
+          instance_thread_main_session_id: mockOwner.get(id),
+        }
+      : undefined,
 }));
 
 // The thread walk loads each ancestor through the scoped detail read.
@@ -100,6 +108,7 @@ describe("AlwaysOnRow", () => {
   beforeEach(() => {
     mockNavigate.mockReset();
     mockLineage.clear();
+    mockOwner.clear();
     mockSessionRead.mockReset();
     for (const call of Object.values(mockApi)) call.mockReset();
   });
@@ -343,6 +352,7 @@ describe("AlwaysOnRow", () => {
     });
   });
 
+  // Without the daemon-named main (an older daemon) the strip walks the parent chain.
   it("Should mark the agent's seat and row while its side chat or a child under it is open", async () => {
     const triage = agentInstanceFixture();
     const review = agentInstanceFixture({
@@ -386,6 +396,42 @@ describe("AlwaysOnRow", () => {
     );
     expect(mockSessionRead).toHaveBeenCalledWith("sess-side");
     expect(screen.getByTestId(`always-on-seat-${review.id}`)).not.toHaveAttribute("aria-current");
+  });
+
+  it("Should mark the agent the daemon names without reading any ancestor [R14]", async () => {
+    const triage = agentInstanceFixture();
+    const review = agentInstanceFixture({
+      id: "ainst-review",
+      label: "Review",
+      main_session_id: "sess-main-review",
+    });
+    // Past a deleted continuation the parent has no detail to read; only the daemon places it.
+    mockLineage.set("sess-after-gone", { kind: "continue", parent_session_id: "sess-gone" });
+    mockOwner.set("sess-after-gone", "sess-main-review");
+    renderRow([triage, review], { currentSessionId: "sess-after-gone" });
+
+    await waitFor(() =>
+      expect(screen.getByTestId(`always-on-seat-${review.id}`)).toHaveAttribute(
+        "aria-current",
+        "page"
+      )
+    );
+    expect(screen.getByTestId(`always-on-seat-${triage.id}`)).not.toHaveAttribute("aria-current");
+    expect(mockSessionRead).not.toHaveBeenCalled();
+  });
+
+  it("Should leave the row unmarked when the daemon names no thread, without walking [R14]", async () => {
+    const instance = agentInstanceFixture();
+    // The client walk would read sess-side and claim this child; the daemon's membership wins.
+    mockLineage.set("sess-side", { kind: "side", parent_session_id: "sess-main-triage" });
+    mockLineage.set("sess-child", { kind: "spawn", parent_session_id: "sess-side" });
+    mockOwner.set("sess-child", "");
+    renderRow([instance], { currentSessionId: "sess-child" });
+
+    await waitFor(() => expect(screen.getByTestId("always-on-row")).toBeInTheDocument());
+    expect(screen.getByTestId(`always-on-seat-${instance.id}`)).not.toHaveAttribute("aria-current");
+    expect(screen.getByTestId("always-on-row")).not.toHaveAttribute("data-current");
+    expect(mockSessionRead).not.toHaveBeenCalled();
   });
 
   it("Should leave the row unmarked for a child of an operator fork of the main [BUG-2]", async () => {

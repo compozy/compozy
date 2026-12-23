@@ -3006,6 +3006,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		// before the facet parameters, which insert at their index in the current document.
 		addSessionCatalogInstanceThreads(t, baseline)
 		addSessionCatalogListFacetParameters(t, baseline, current)
+		// #2471: the session detail read names the main of the always-on thread that holds it.
+		addSessionInstanceThreadMainField(t, baseline, newComponents)
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
@@ -5824,6 +5826,15 @@ func addSessionCatalogInstanceThreads(t *testing.T, baseline map[string]any) {
 			schema = next
 		}
 		schema["instance_threads"] = mode()
+	}
+}
+
+func addSessionInstanceThreadMainField(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	source := components["SessionPayload"].(map[string]any)["properties"].(map[string]any)
+	if addSchemaPropertiesBySignature(baseline, []string{"agent_name", "attachable", "runtime", "state"}, 0,
+		[]string{"instance_thread_main_session_id"}, source, components) == 0 {
+		t.Fatal("approved instance_thread_main_session_id: no historical session schemas found")
 	}
 }
 

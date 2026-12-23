@@ -108,6 +108,7 @@ export function useSessionLineage(id: string, enabled = true, computerId?: Compu
     ),
     select: session => ({
       id: session.id,
+      instance_thread_main_session_id: session.instance_thread_main_session_id,
       lineage: session.lineage && {
         kind: session.lineage.kind,
         parent_session_id: session.lineage.parent_session_id,

@@ -11128,6 +11128,7 @@ export type SessionPayload = {
   id: string;
   instance_id?: string;
   instance_summary?: SessionInstanceSummary | null;
+  instance_thread_main_session_id?: string | null;
   label_last_activity_at?: string | null;
   label_revision?: string;
   label_root_id?: string;

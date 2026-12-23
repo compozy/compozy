@@ -10,8 +10,9 @@ import { useSessionLineage } from "./use-sessions";
 
 /**
  * Which of these agents the open session belongs to: its main session, or a side chat, child, or
- * subagent in its thread, found by walking the open session's parent chain. A main session needs no
- * read; a `null` session or an empty instance list reads nothing.
+ * subagent in its thread. The daemon names the thread's main on the session detail read; a daemon
+ * that predates `instance_thread_main_session_id` leaves the client to walk the parent chain. A
+ * main session needs no read; a `null` session or an empty instance list reads nothing.
  */
 export function useAlwaysOnCurrentId(
   instances: readonly AgentInstancePayload[],
@@ -25,7 +26,9 @@ export function useAlwaysOnCurrentId(
   // No agents means nothing to match: the lineage read waits for at least one instance.
   const reads = id !== "" && instances.length > 0 && main === undefined;
   const session = useSessionLineage(id, reads, computerId);
-  const walked = reads && session?.id === id;
+  const loaded = reads && session?.id === id;
+  const named = loaded ? session.instance_thread_main_session_id : undefined;
+  const walked = loaded && named == null;
   const owner = useQuery(
     alwaysOnThreadOwnerOptions({
       instances,
@@ -36,6 +39,9 @@ export function useAlwaysOnCurrentId(
     })
   );
   if (main) return main.id;
-  if (!walked) return undefined;
+  if (!loaded) return undefined;
+  if (named != null) {
+    return named === "" ? undefined : instances.find(i => i.main_session_id === named)?.id;
+  }
   return owner.data ?? undefined;
 }
