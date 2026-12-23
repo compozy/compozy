@@ -1,0 +1,28 @@
+/** How many cases an always-on agent worked on, as a link to them. Absent when there are none. */
+import * as m from "@compozy/i18n/messages/cases";
+import { useLocale } from "@compozy/i18n/react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { ArrowUpRight } from "@compozy/ui/icons";
+
+import { buttonVariants } from "@compozy/ui";
+
+import { plural } from "../lib/format";
+import { casesCountOptions } from "../lib/query-options";
+
+export function AgentCasesLink({ agentName }: { agentName: string }) {
+  const locale = useLocale();
+  const { data } = useQuery(casesCountOptions({ agent: [agentName], stage: "worked" }));
+  if (!data || data.total === 0) return null;
+  return (
+    <Link
+      className={buttonVariants({ size: "sm", variant: "secondary", className: "self-start" })}
+      data-testid="agent-cases-link"
+      search={{ agent: [agentName] }}
+      to="/cases"
+    >
+      {plural(data.total, m.cases_list_total_one, m.cases_list_total_other, locale)}
+      <ArrowUpRight aria-hidden="true" />
+    </Link>
+  );
+}

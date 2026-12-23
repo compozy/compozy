@@ -35,6 +35,8 @@ import { Route as AppAgentsNameRouteImport } from './routes/_app/agents.$name'
 import { Route as AppBrowserIndexRouteImport } from './routes/_app/browser/index'
 import { Route as AppBrowserTabIdRouteImport } from './routes/_app/browser/$tabId'
 import { Route as AppBrowserJournalRouteImport } from './routes/_app/browser/journal'
+import { Route as AppCasesIndexRouteImport } from './routes/_app/cases.index'
+import { Route as AppCasesIdRouteImport } from './routes/_app/cases.$id'
 import { Route as AppFilesIndexRouteImport } from './routes/_app/files/index'
 import { Route as AppFilesWorkspaceIdRouteImport } from './routes/_app/files/$workspaceId'
 import { Route as AppJobsJobIdRouteImport } from './routes/_app/jobs.$jobId'
@@ -213,6 +215,16 @@ const AppBrowserJournalRoute = AppBrowserJournalRouteImport.update({
   id: '/journal',
   path: '/journal',
   getParentRoute: () => AppBrowserRoute,
+} as any)
+const AppCasesIndexRoute = AppCasesIndexRouteImport.update({
+  id: '/cases/',
+  path: '/cases/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCasesIdRoute = AppCasesIdRouteImport.update({
+  id: '/cases/$id',
+  path: '/cases/$id',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppFilesIndexRoute = AppFilesIndexRouteImport.update({
   id: '/',
@@ -488,6 +500,7 @@ export interface FileRoutesByFullPath {
   '/agents/$name': typeof AppAgentsNameRouteWithChildren
   '/browser/$tabId': typeof AppBrowserTabIdRoute
   '/browser/journal': typeof AppBrowserJournalRoute
+  '/cases/$id': typeof AppCasesIdRoute
   '/files/$workspaceId': typeof AppFilesWorkspaceIdRoute
   '/jobs/$jobId': typeof AppJobsJobIdRoute
   '/loop-runs/$runId': typeof AppLoopRunsRunIdRouteWithChildren
@@ -524,6 +537,7 @@ export interface FileRoutesByFullPath {
   '/triggers/$triggerId': typeof AppTriggersTriggerIdRoute
   '/agents/': typeof AppAgentsIndexRoute
   '/browser/': typeof AppBrowserIndexRoute
+  '/cases/': typeof AppCasesIndexRoute
   '/files/': typeof AppFilesIndexRoute
   '/marketplace/': typeof AppMarketplaceIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
@@ -557,6 +571,7 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/browser/$tabId': typeof AppBrowserTabIdRoute
   '/browser/journal': typeof AppBrowserJournalRoute
+  '/cases/$id': typeof AppCasesIdRoute
   '/files/$workspaceId': typeof AppFilesWorkspaceIdRoute
   '/jobs/$jobId': typeof AppJobsJobIdRoute
   '/loop-runs/$runId': typeof AppLoopRunsRunIdRouteWithChildren
@@ -593,6 +608,7 @@ export interface FileRoutesByTo {
   '/triggers/$triggerId': typeof AppTriggersTriggerIdRoute
   '/agents': typeof AppAgentsIndexRoute
   '/browser': typeof AppBrowserIndexRoute
+  '/cases': typeof AppCasesIndexRoute
   '/files': typeof AppFilesIndexRoute
   '/marketplace': typeof AppMarketplaceIndexRoute
   '/settings': typeof AppSettingsIndexRoute
@@ -635,6 +651,7 @@ export interface FileRoutesById {
   '/_app/agents/$name': typeof AppAgentsNameRouteWithChildren
   '/_app/browser/$tabId': typeof AppBrowserTabIdRoute
   '/_app/browser/journal': typeof AppBrowserJournalRoute
+  '/_app/cases/$id': typeof AppCasesIdRoute
   '/_app/files/$workspaceId': typeof AppFilesWorkspaceIdRoute
   '/_app/jobs/$jobId': typeof AppJobsJobIdRoute
   '/_app/loop-runs/$runId': typeof AppLoopRunsRunIdRouteWithChildren
@@ -671,6 +688,7 @@ export interface FileRoutesById {
   '/_app/triggers/$triggerId': typeof AppTriggersTriggerIdRoute
   '/_app/agents/': typeof AppAgentsIndexRoute
   '/_app/browser/': typeof AppBrowserIndexRoute
+  '/_app/cases/': typeof AppCasesIndexRoute
   '/_app/files/': typeof AppFilesIndexRoute
   '/_app/marketplace/': typeof AppMarketplaceIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
@@ -713,6 +731,7 @@ export interface FileRouteTypes {
     | '/agents/$name'
     | '/browser/$tabId'
     | '/browser/journal'
+    | '/cases/$id'
     | '/files/$workspaceId'
     | '/jobs/$jobId'
     | '/loop-runs/$runId'
@@ -749,6 +768,7 @@ export interface FileRouteTypes {
     | '/triggers/$triggerId'
     | '/agents/'
     | '/browser/'
+    | '/cases/'
     | '/files/'
     | '/marketplace/'
     | '/settings/'
@@ -782,6 +802,7 @@ export interface FileRouteTypes {
     | '/'
     | '/browser/$tabId'
     | '/browser/journal'
+    | '/cases/$id'
     | '/files/$workspaceId'
     | '/jobs/$jobId'
     | '/loop-runs/$runId'
@@ -818,6 +839,7 @@ export interface FileRouteTypes {
     | '/triggers/$triggerId'
     | '/agents'
     | '/browser'
+    | '/cases'
     | '/files'
     | '/marketplace'
     | '/settings'
@@ -859,6 +881,7 @@ export interface FileRouteTypes {
     | '/_app/agents/$name'
     | '/_app/browser/$tabId'
     | '/_app/browser/journal'
+    | '/_app/cases/$id'
     | '/_app/files/$workspaceId'
     | '/_app/jobs/$jobId'
     | '/_app/loop-runs/$runId'
@@ -895,6 +918,7 @@ export interface FileRouteTypes {
     | '/_app/triggers/$triggerId'
     | '/_app/agents/'
     | '/_app/browser/'
+    | '/_app/cases/'
     | '/_app/files/'
     | '/_app/marketplace/'
     | '/_app/settings/'
@@ -1101,6 +1125,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/browser/journal'
       preLoaderRoute: typeof AppBrowserJournalRouteImport
       parentRoute: typeof AppBrowserRoute
+    }
+    '/_app/cases/': {
+      id: '/_app/cases/'
+      path: '/cases'
+      fullPath: '/cases/'
+      preLoaderRoute: typeof AppCasesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/cases/$id': {
+      id: '/_app/cases/$id'
+      path: '/cases/$id'
+      fullPath: '/cases/$id'
+      preLoaderRoute: typeof AppCasesIdRouteImport
+      parentRoute: typeof AppRoute
     }
     '/_app/files/': {
       id: '/_app/files/'
@@ -1721,7 +1759,9 @@ interface AppRouteChildren {
   AppUsageRoute: typeof AppUsageRoute
   AppVaultRoute: typeof AppVaultRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppCasesIdRoute: typeof AppCasesIdRoute
   AppSessionIdRoute: typeof AppSessionIdRoute
+  AppCasesIndexRoute: typeof AppCasesIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -1743,7 +1783,9 @@ const AppRouteChildren: AppRouteChildren = {
   AppUsageRoute: AppUsageRoute,
   AppVaultRoute: AppVaultRoute,
   AppIndexRoute: AppIndexRoute,
+  AppCasesIdRoute: AppCasesIdRoute,
   AppSessionIdRoute: AppSessionIdRoute,
+  AppCasesIndexRoute: AppCasesIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

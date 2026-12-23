@@ -1,0 +1,102 @@
+/** The list of cases for one address: pages read from the daemon, the search text and the filters. */
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+
+import type { Filter } from "@compozy/ui";
+
+import type { CaseListSearch } from "../lib/case-search";
+import { stageOf } from "../lib/case-search";
+import { searchFromChips } from "../lib/list-filters";
+import { casesListOptions, casesQuery } from "../lib/query-options";
+import type { CaseSummary } from "../types";
+
+const TYPING_MS = 300;
+
+const withoutQ = ({ q: _q, ...rest }: CaseListSearch) => rest;
+
+export interface CaseListModel {
+  search: CaseListSearch;
+  rows: readonly CaseSummary[];
+  /** From the daemon, for the whole query. `null` until the first page arrives. */
+  total: number | null;
+  noWorkTotal: number;
+  /** The list also shows signals with no work started. */
+  showsNoWork: boolean;
+  loading: boolean;
+  /** The last read failed. Rows read before it stay on screen. */
+  failed: boolean;
+  retrying: boolean;
+  readAt: number;
+  hasMore: boolean;
+  loadMore: () => void;
+  retry: () => void;
+  text: string;
+  setText: (text: string) => void;
+  setFilters: (filters: Filter<string>[]) => void;
+  toggleNoWork: () => void;
+  clear: () => void;
+}
+
+export function useCaseList(
+  search: CaseListSearch,
+  onSearch: (next: CaseListSearch) => void
+): CaseListModel {
+  // A period counts back from when the list opened, so the query, and its pages, hold still.
+  const [openedAt] = useState(() => Date.now());
+  const query = useInfiniteQuery(casesListOptions(casesQuery(search, openedAt)));
+  const [text, setTextState] = useState(search.q ?? "");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    []
+  );
+
+  const first = query.data?.pages[0];
+  const rows = query.data?.pages.flatMap(page => page.cases) ?? [];
+  const commit = (next: CaseListSearch) => {
+    if (timer.current) clearTimeout(timer.current);
+    onSearch(next);
+  };
+
+  return {
+    search,
+    rows,
+    total: first ? first.total : null,
+    noWorkTotal: first?.no_work_total ?? 0,
+    showsNoWork: stageOf(search) !== "worked",
+    loading: query.isPending,
+    failed: query.isError,
+    retrying: query.isFetching,
+    readAt: query.dataUpdatedAt,
+    hasMore: query.hasNextPage,
+    loadMore: () => {
+      if (query.hasNextPage && !query.isFetchingNextPage && !query.isError) {
+        void query.fetchNextPage();
+      }
+    },
+    retry: () => void query.refetch(),
+    text,
+    setText: value => {
+      setTextState(value);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        const q = value.trim();
+        onSearch(q ? { ...search, q } : withoutQ(search));
+      }, TYPING_MS);
+    },
+    setFilters: filters => commit(searchFromChips(filters, search)),
+    toggleNoWork: () => {
+      const { stage: _stage, ...rest } = search;
+      // Searching already covers every signal, so hiding them needs the stage spelled out.
+      const showing = stageOf(search) !== "worked";
+      if (showing) commit(search.q ? { ...rest, stage: "worked" } : rest);
+      else commit({ ...rest, stage: "all" });
+    },
+    clear: () => {
+      setTextState("");
+      commit({});
+    },
+  };
+}

@@ -1,0 +1,86 @@
+/** Mounts the case screens under a real router, a query client and the window head. */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render } from "@testing-library/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+  useParams,
+  useSearch,
+} from "@tanstack/react-router";
+import { act, type ReactNode } from "react";
+
+import { TooltipProvider, Topbar, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
+
+import { CaseDetailPage } from "../components/case-detail-page";
+import { CasesPage } from "../components/cases-page";
+import { validateCaseDetailSearch, validateCaseListSearch } from "../lib/case-search";
+
+function Toolbar() {
+  const slot = useTopbarSlotValue();
+  return slot?.toolbar ? <div data-testid="window-toolbar">{slot.toolbar}</div> : null;
+}
+
+// The app registers its own route tree, so these routes read their address loosely.
+function ListRoute() {
+  const search = validateCaseListSearch(useSearch({ strict: false }) as Record<string, unknown>);
+  return <CasesPage onBack={() => undefined} search={search} />;
+}
+
+function DetailRoute() {
+  const { id = "" } = useParams({ strict: false }) as { id?: string };
+  const search = validateCaseDetailSearch(useSearch({ strict: false }) as Record<string, unknown>);
+  return <CaseDetailPage id={id} onBack={() => undefined} search={search} />;
+}
+
+export function testQueryClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+/** `ui` renders at `/`; the case routes render their pages. */
+export async function renderCases(
+  path: string,
+  { client = testQueryClient(), ui = null }: { client?: QueryClient; ui?: ReactNode } = {}
+) {
+  const root = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <TopbarSlotProvider>
+            <Topbar title="Test" />
+            <Toolbar />
+            <Outlet />
+          </TopbarSlotProvider>
+        </TooltipProvider>
+      </QueryClientProvider>
+    ),
+  });
+  const home = createRoute({ getParentRoute: () => root, path: "/", component: () => ui });
+  const list = createRoute({
+    getParentRoute: () => root,
+    path: "/cases",
+    validateSearch: validateCaseListSearch,
+    component: ListRoute,
+  });
+  const detail = createRoute({
+    getParentRoute: () => root,
+    path: "/cases/$id",
+    validateSearch: validateCaseDetailSearch,
+    component: DetailRoute,
+  });
+  const session = createRoute({
+    getParentRoute: () => root,
+    path: "/session/$id",
+    component: () => <p>Session window</p>,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([home, list, detail, session]),
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  const result = render(<RouterProvider router={router} />);
+  await act(() => router.load());
+  return { ...result, router, client };
+}

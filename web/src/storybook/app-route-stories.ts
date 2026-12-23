@@ -232,6 +232,20 @@ export const appRouteStories = [
     storyName: "Default",
   },
   {
+    system: "runtime",
+    routePath: "/cases/",
+    storybookPath: "/cases",
+    title: "systems/runtime/routes/Cases",
+    storyName: "Default",
+  },
+  {
+    system: "runtime",
+    routePath: "/cases/$id",
+    storybookPath: "/cases/case-1",
+    title: "systems/runtime/routes/Case",
+    storyName: "Default",
+  },
+  {
     system: "agent",
     routePath: "/agents/$name/$page",
     storybookPath: `/agents/${storyAgentNames.fraud}/memory`,

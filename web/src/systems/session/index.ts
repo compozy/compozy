@@ -438,6 +438,10 @@ export {
   type InspectorUsage,
   type SessionInspectorProps,
 } from "./components/session-inspector";
+export {
+  SessionInspectorSection,
+  SessionInspectorSectionHead,
+} from "./components/session-inspector-section";
 // Environment surface — worktree binding, fork, target selection (./environment).
 export * from "./environment";
 // Derive surface — continue (and fork) plus origin display (./derive).

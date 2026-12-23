@@ -1,0 +1,221 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { handlers as profileHandlers } from "@/systems/profiles/mocks";
+
+import { caseSummaryFixture, casesPageFixture } from "../mocks/case-fixtures";
+import type { CasesPage } from "../types";
+import { installListLayout, removeListLayout } from "./list-layout";
+import { renderCases } from "./render-cases";
+
+/** The daemon connection, as a store the mocked hook subscribes to. */
+const connection = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  let status: "connected" | "disconnected" = "connected";
+  return {
+    get: () => status,
+    set(next: "connected" | "disconnected") {
+      status = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+});
+
+vi.mock("@/systems/status/hooks/use-daemon-connection-status", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    useDaemonConnectionStatus: () => useSyncExternalStore(connection.subscribe, connection.get),
+  };
+});
+
+const server = setupServer(
+  ...profileHandlers,
+  http.get("*/api/workspaces", () =>
+    HttpResponse.json({ workspaces: [{ id: "workspace-1", name: "Payments" }] })
+  )
+);
+
+/** Every read of the list, with its query, and the answer that the next read gets. */
+const reads: URLSearchParams[] = [];
+let answer: (query: URLSearchParams) => CasesPage | "error" = () => casesPageFixture();
+
+beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+afterAll(() => server.close());
+const initialLocale = getLocalePreference();
+
+beforeEach(() => {
+  installListLayout();
+  reads.length = 0;
+  connection.set("connected");
+  server.use(
+    http.get("*/api/cases", ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      reads.push(query);
+      const page = answer(query);
+      return page === "error"
+        ? HttpResponse.json({ error: "unavailable" }, { status: 500 })
+        : HttpResponse.json(page);
+    })
+  );
+});
+
+afterEach(() => {
+  removeListLayout();
+  server.resetHandlers();
+  answer = () => casesPageFixture();
+  act(() => setLocalePreference(initialLocale));
+});
+
+const lastRead = () => reads.at(-1);
+
+describe("cases list states (WT-005)", () => {
+  it("Should explain the first use when no case and no signal exist yet", async () => {
+    answer = () => casesPageFixture({ cases: [], total: 0 });
+    await renderCases("/cases");
+
+    expect(await screen.findByText("No cases yet")).toBeInTheDocument();
+    expect(screen.queryByTestId("no-work-row")).toBeNull();
+  });
+
+  it("Should say that nothing matches a search, with a way to clear it", async () => {
+    answer = () => casesPageFixture({ cases: [], total: 0 });
+    const user = userEvent.setup();
+    const { router } = await renderCases("/cases?q=nothing");
+
+    expect(await screen.findByText("No cases match these filters.")).toBeInTheDocument();
+    expect(lastRead()?.get("q")).toBe("nothing");
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+  });
+
+  it("Should keep the rows and say when they were read when the connection is lost", async () => {
+    await renderCases("/cases");
+    expect(await screen.findByText("Nightly build fails on the test job")).toBeInTheDocument();
+
+    act(() => connection.set("disconnected"));
+
+    expect(await screen.findByText(/Connection lost\. Last read at/)).toBeInTheDocument();
+    expect(screen.getByText("Nightly build fails on the test job")).toBeInTheDocument();
+  });
+
+  it("Should keep the old rows under an error, and clear the error on a good retry", async () => {
+    const user = userEvent.setup();
+    const { client } = await renderCases("/cases");
+    expect(await screen.findByText("Nightly build fails on the test job")).toBeInTheDocument();
+
+    answer = () => "error";
+    await act(() => client.refetchQueries({ queryKey: ["cases"] }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't load the cases.");
+    expect(alert).toHaveTextContent(/Last read at/);
+    expect(screen.getByText("Nightly build fails on the test job")).toBeInTheDocument();
+
+    answer = () => casesPageFixture();
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getByText("Nightly build fails on the test job")).toBeInTheDocument();
+  });
+
+  it("Should show the daemon's total, not the number of rows read", async () => {
+    answer = () => casesPageFixture({ total: 240, next_cursor: "next" });
+    await renderCases("/cases");
+
+    expect(await screen.findByText("240 cases")).toBeInTheDocument();
+  });
+});
+
+describe("signals with no work started (WT-011)", () => {
+  it("Should count them below the list and open the full list", async () => {
+    answer = () => casesPageFixture({ no_work_total: 3 });
+    const user = userEvent.setup();
+    const { router } = await renderCases("/cases");
+
+    const row = await screen.findByTestId("no-work-row");
+    expect(row).toHaveTextContent("3 signals with no work started");
+    expect(lastRead()?.get("stage")).toBe("worked");
+    await user.click(within(row).getByRole("button", { name: "Show" }));
+
+    await waitFor(() => expect(router.state.location.search).toEqual({ stage: "all" }));
+    await waitFor(() => expect(lastRead()?.get("stage")).toBe("all"));
+    expect(
+      within(screen.getByTestId("no-work-row")).getByRole("button", { name: "Hide" })
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("Should follow the filters: the count comes from the filtered read", async () => {
+    answer = query =>
+      casesPageFixture({ no_work_total: query.getAll("state").includes("failed") ? 1 : 5 });
+    await renderCases("/cases?state=failed");
+
+    const row = await screen.findByTestId("no-work-row");
+    expect(row).toHaveTextContent("1 signal with no work started");
+    expect(lastRead()?.getAll("state")).toEqual(["failed"]);
+  });
+
+  it("Should not show the row at zero", async () => {
+    await renderCases("/cases");
+
+    expect(await screen.findByText("Nightly build fails on the test job")).toBeInTheDocument();
+    expect(screen.queryByTestId("no-work-row")).toBeNull();
+  });
+});
+
+describe("cases list filters", () => {
+  it("Should send each filter to the daemon and remove each one on its own", async () => {
+    const user = userEvent.setup();
+    const { router } = await renderCases("/cases?state=failed&period=week");
+
+    await screen.findByText("Nightly build fails on the test job");
+    expect(lastRead()?.getAll("state")).toEqual(["failed"]);
+    expect(lastRead()?.get("since")).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+
+    const removeButtons = screen.getAllByRole("button", { name: /remove/i });
+    expect(removeButtons).toHaveLength(2);
+    await user.click(removeButtons[0]!);
+
+    await waitFor(() => expect(Object.keys(router.state.location.search)).toHaveLength(1));
+  });
+});
+
+describe("cases list rows (WT-010)", () => {
+  it("Should open a case from its row with a name that carries its state", async () => {
+    answer = () =>
+      casesPageFixture({
+        cases: [
+          caseSummaryFixture({
+            state: "failed",
+            counts: { ...caseSummaryFixture().counts, failures: 2 },
+          }),
+        ],
+      });
+    await renderCases("/cases");
+
+    const link = await screen.findByRole("link", {
+      name: /Open case: Nightly build fails on the test job.*Failed.*2 failed/,
+    });
+    expect(link).toHaveAttribute("href", "/cases/case-1");
+  });
+
+  it("Should speak Brazilian Portuguese in totals, rows and the no-work count", async () => {
+    act(() => setLocalePreference("pt-BR"));
+    answer = () => casesPageFixture({ total: 2, no_work_total: 1 });
+    await renderCases("/cases");
+
+    expect(await screen.findByText("2 casos")).toBeInTheDocument();
+    expect(screen.getByTestId("no-work-row")).toHaveTextContent("1 sinal sem trabalho iniciado");
+    expect(
+      screen.getByRole("link", { name: /Abrir caso: Nightly build fails on the test job/ })
+    ).toBeInTheDocument();
+  });
+});
