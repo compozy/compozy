@@ -42,11 +42,16 @@ function openTerminalAggregateStream(
 ): () => void {
   const queryKey = terminalKeys.aggregate(scope.selection, scope.profileKey);
   let closed = false;
-  const refresh = () => void queryClient.invalidateQueries({ queryKey, exact: true });
   // The frame names a project, but the requests are cached per scope: reread each one on screen.
-  const refreshInputRequests: EventListener = () => {
-    if (closed) return;
+  const refreshInputRequests = () => {
     void queryClient.invalidateQueries({ queryKey: terminalKeys.allInputRequests() });
+  };
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey, exact: true });
+    refreshInputRequests();
+  };
+  const handleInputChanged: EventListener = () => {
+    if (!closed) refreshInputRequests();
   };
   const catalogListeners = TERMINAL_CATALOG_EVENTS.map(name => ({
     name,
@@ -64,6 +69,9 @@ function openTerminalAggregateStream(
         return;
       }
       if (!parsed) return;
+      // The daemon also sends a snapshot in place of frames that it no longer holds, and the
+      // snapshot has no requests.
+      if (parsed.name === "terminal.snapshot") refreshInputRequests();
       // A REST read started before this frame may hold an older list.
       void queryClient.cancelQueries({ queryKey, exact: true });
       queryClient.setQueryData<TerminalInfo[]>(queryKey, current =>
@@ -73,14 +81,12 @@ function openTerminalAggregateStream(
   }));
   const listeners = [
     ...catalogListeners,
-    { name: TERMINAL_INPUT_CHANGED_EVENT, listener: refreshInputRequests },
+    { name: TERMINAL_INPUT_CHANGED_EVENT, listener: handleInputChanged },
   ];
   // A reconnect may have missed frames past retention; the daemon then sends a
   // reset snapshot, and the list rereads from REST meanwhile.
-  const handleOpen: EventListener = event => {
-    if (closed) return;
-    refresh();
-    refreshInputRequests(event);
+  const handleOpen: EventListener = () => {
+    if (!closed) refresh();
   };
   const source = eventSourceFactory(terminalAggregateStreamPath(scope));
   source.addEventListener("open", handleOpen);

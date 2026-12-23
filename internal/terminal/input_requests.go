@@ -85,9 +85,10 @@ func (s *session) AnswerInput(
 	}
 	characters := utf8.RuneCount(answer.Input)
 	s.requireNewOutput()
-	deliveryState, deliveryErr := s.deliverInputMode(
-		ctx, actor, answer.Input, pending.projection.Redacted, &characters, true,
-	)
+	deliveryState, deliveryErr := s.deliverInput(ctx, actor, inputSubmission{
+		content: answer.Input, redact: pending.projection.Redacted, characters: &characters, newline: true,
+		admit: func() error { return s.admitAnswer(pending) },
+	})
 	if deliveryErr != nil {
 		if deliveryState.BytesDelivered == 0 {
 			s.allowPresentPrompt()
@@ -103,8 +104,7 @@ func (s *session) AnswerInput(
 			return nil, deliveryErr
 		}
 		if deliveryState.BytesDelivered == 0 {
-			s.manager.inputs.release(pending)
-			return nil, deliveryErr
+			return nil, s.returnRequest(pending, deliveryErr)
 		}
 		outcome := inputAnswerOutcome(pending, deliveryState)
 		if !s.manager.inputs.complete(pending, outcome, actor, "") {

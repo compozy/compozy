@@ -6145,6 +6145,77 @@ func TestTerminalWatch(t *testing.T) {
 		}
 	})
 
+	t.Run("Should send nothing when the prompt ended before its answer", func(t *testing.T) {
+		t.Parallel()
+		// The line editor of a shell also has no echo, so an answer that arrives late would run there.
+		atShell := func(proc *fakeProc) {
+			proc.setForeground(0)
+			proc.startLineEditing()
+		}
+		answer := func(ctx context.Context, target *session, id InputRequestID) error {
+			_, err := target.AnswerInput(ctx, human, id, InputAnswer{Input: []byte("late-secret")})
+			return err
+		}
+		reject := func(ctx context.Context, target *session, id InputRequestID) error {
+			return target.RejectInput(ctx, human, id, "")
+		}
+		for name, tc := range map[string]struct {
+			end     func(*fakeProc)
+			resolve func(context.Context, *session, InputRequestID) error
+		}{
+			"an answer finds the shell":           {atShell, answer},
+			"an answer finds another program":     {func(proc *fakeProc) { proc.setForeground(43) }, answer},
+			"a rejection finds the shell":         {atShell, reject},
+			"a rejection finds another program":   {func(proc *fakeProc) { proc.setForeground(43) }, reject},
+			"the shell takes the terminal itself": {(*fakeProc).startLineEditing, answer},
+		} {
+			t.Run("Should send nothing when "+name, func(t *testing.T) {
+				t.Parallel()
+				manager, target, proc, clock, _ := setup(t)
+				request := detectHidden(t, manager, target, proc, clock)
+				tc.end(proc)
+				if err := tc.resolve(t.Context(), target, request.ID); !errors.Is(err, ErrInputSuperseded) {
+					t.Fatalf("error = %v, want superseded", err)
+				}
+				if got := proc.inputString(); got != "" {
+					t.Fatalf("delivered input = %q, want none", got)
+				}
+				waitForInputRequests(t, manager, "workspace-a", scope, 0)
+			})
+		}
+
+		t.Run("Should send nothing when the prompt ends while the answer waits its turn", func(t *testing.T) {
+			t.Parallel()
+			manager, target, proc, clock, _ := setup(t)
+			request := detectHidden(t, manager, target, proc, clock)
+			target.inputMu.Lock()
+			done := make(chan error, 1)
+			go func() { done <- answer(t.Context(), target, request.ID) }()
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				if _, err := target.PendingInput(request.ID); err != nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					target.inputMu.Unlock()
+					t.Fatal("the answer did not claim its request")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			proc.setForeground(0)
+			tick(t, manager, clock, activityWatchPeriod)
+			// The same program asks a second question. The first answer does not belong to it.
+			proc.setForeground(42)
+			target.inputMu.Unlock()
+			if err := <-done; !errors.Is(err, ErrInputSuperseded) {
+				t.Fatalf("AnswerInput() error = %v, want superseded", err)
+			}
+			if got := proc.inputString(); got != "" {
+				t.Fatalf("delivered input = %q, want none", got)
+			}
+		})
+	})
+
 	t.Run("Should ask for a visible prompt only when the line reads like a question", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {

@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
+import { setProfileView } from "@/systems/profiles";
 import {
   AGENT_SUDO_TERMINAL,
   DETECTED_PASSWORD_REQUEST,
@@ -158,6 +159,20 @@ describe("SessionTerminalInputDock", () => {
       entry => entry.state
     );
     expect(JSON.stringify(cached)).not.toContain(SECRET);
+  });
+
+  it("Should only show the prompt in All profiles, which does not write", async () => {
+    setProfileView({ kind: "aggregate" });
+    onTestFinished(() => setProfileView({ kind: "profile", profile: TERMINAL_FIXTURE_PROFILE }));
+    renderConversation();
+
+    expect(
+      await screen.findByText("You can view this terminal, but you cannot answer it from here.")
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId(`terminal-input-request-field-${DETECTED_PASSWORD_REQUEST.id}`)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop command" })).not.toBeInTheDocument();
   });
 
   it("Should ask again with the new prompt after a wrong password", async () => {

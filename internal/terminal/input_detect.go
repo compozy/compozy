@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ const (
 // nothing since the last answer.
 var errPromptNotAdmitted = errors.New("terminal: detected prompt is not admitted")
 
+// errPromptEnded reports that the program behind a request no longer waits for its answer.
+var errPromptEnded = errors.New("terminal: the prompt ended before its answer")
+
 // visiblePrompt matches the end of the cursor line. Trailing punctuation belongs to the prompts
 // themselves, for example "(yes/no/[fingerprint])?" and "Press any key to continue . . .".
 var visiblePrompt = regexp.MustCompile(`(?i)(?:` +
@@ -39,7 +43,6 @@ var visiblePrompt = regexp.MustCompile(`(?i)(?:` +
 // inputWatch belongs to the watcher goroutine.
 type inputWatch struct {
 	request       *pendingInput
-	group         int
 	hiddenSamples int
 	lineKnown     bool
 	lineOutputs   uint64
@@ -59,6 +62,8 @@ type detectedPrompt struct {
 	excerpt string
 	hidden  bool
 	outputs uint64
+	// group is the foreground process group that asked.
+	group int
 }
 
 func (s *session) promptFacts() promptFacts {
@@ -108,7 +113,9 @@ func (s *session) detectInput(ctx context.Context, state terminalpty.TerminalSta
 		!s.readPromptLine(ctx, facts) && watch.hiddenSamples < hiddenPromptPatience {
 		return
 	}
-	s.raiseDetectedInput(ctx, state, detectedPrompt{excerpt: watch.line, hidden: true, outputs: facts.outputs})
+	s.raiseDetectedInput(ctx, detectedPrompt{
+		excerpt: watch.line, hidden: true, outputs: facts.outputs, group: state.ForegroundGroup,
+	})
 }
 
 // programReads reports whether a program, and not the line editor of the shell, reads whole lines.
@@ -125,19 +132,65 @@ func (s *session) detectVisiblePrompt(ctx context.Context, state terminalpty.Ter
 	if facts.quiet < required || !s.readPromptLine(ctx, facts) || !s.watch.input.lineMatches {
 		return
 	}
-	s.raiseDetectedInput(ctx, state, detectedPrompt{excerpt: s.watch.input.line, outputs: facts.outputs})
+	s.raiseDetectedInput(ctx, detectedPrompt{
+		excerpt: s.watch.input.line, outputs: facts.outputs, group: state.ForegroundGroup,
+	})
 }
 
 // promptRemains reports whether the program that asked still waits for the same kind of input.
 func (s *session) promptRemains(ctx context.Context, state terminalpty.TerminalState, facts promptFacts) bool {
 	watch := &s.watch.input
-	if !s.programReads(state) || watch.group != state.ForegroundGroup {
+	if !s.stillAsks(watch.request, state) {
 		return false
 	}
-	if watch.request.projection.Redacted {
-		return !state.Echo
+	return watch.request.projection.Redacted || !s.readPromptLine(ctx, facts) || watch.lineMatches
+}
+
+// stillAsks reports whether the program behind a detected request still reads the same kind of line.
+func (s *session) stillAsks(pending *pendingInput, state terminalpty.TerminalState) bool {
+	return s.programReads(state) && pending.group == state.ForegroundGroup &&
+		pending.projection.Redacted != state.Echo
+}
+
+// admitAnswer is the last check before the bytes of an answer. The program can end between two
+// ticks of the watcher, and the answer would then reach the shell as a command. The caller holds
+// inputMu. Lock order: session.inputMu, then inputs.mu.
+func (s *session) admitAnswer(pending *pendingInput) error {
+	if pending.projection.Source != InputSourceDetected {
+		return nil
 	}
-	return state.Echo && (!s.readPromptLine(ctx, facts) || watch.lineMatches)
+	if s.manager.inputs.withdrawn(pending) {
+		return errPromptEnded
+	}
+	reader, ok := s.proc.(terminalStateReader)
+	if !ok {
+		return errPromptEnded
+	}
+	state, err := reader.TerminalState()
+	if err != nil {
+		return fmt.Errorf("terminal: read the prompt before the answer: %w", err)
+	}
+	if !s.stillAsks(pending, state) {
+		return errPromptEnded
+	}
+	return nil
+}
+
+// returnRequest ends a delivery that sent no byte. The request opens again, except when its prompt
+// is gone.
+func (s *session) returnRequest(pending *pendingInput, cause error) error {
+	ended := errors.Is(cause, errPromptEnded)
+	if ended {
+		s.manager.inputs.supersede(pending, s.watchActor())
+	}
+	s.manager.inputs.release(pending)
+	if !ended {
+		return cause
+	}
+	if _, err := s.manager.inputs.inspect(s, pending.projection.ID); err != nil {
+		return err
+	}
+	return cause
 }
 
 // readPromptLine refreshes the cursor line. It reads the emulator again only after new output, so
@@ -180,7 +233,7 @@ func (s *session) watchActor() Actor {
 
 // raiseDetectedInput has no waiting caller. The result channel of the request has a buffer, so
 // its resolution never blocks and no goroutine stays behind.
-func (s *session) raiseDetectedInput(ctx context.Context, state terminalpty.TerminalState, prompt detectedPrompt) {
+func (s *session) raiseDetectedInput(ctx context.Context, prompt detectedPrompt) {
 	actor := s.watchActor()
 	pending, err := s.manager.inputs.createDetected(s, prompt, actor, func() (InputRequestID, error) {
 		return newInputRequestID(s.manager.entropy)
@@ -191,7 +244,7 @@ func (s *session) raiseDetectedInput(ctx context.Context, state terminalpty.Term
 		}
 		return
 	}
-	s.watch.input.request, s.watch.input.group = pending, state.ForegroundGroup
+	s.watch.input.request = pending
 	s.wakeWaiters()
 	eventCtx, cancel := context.WithTimeout(ctx, inputEventDeliveryTimeout)
 	defer cancel()
@@ -270,6 +323,7 @@ func (r *inputRegistry) createDetected(
 	pending := newPendingInput(
 		session, info, id, InputRequest{PromptExcerpt: prompt.excerpt}, prompt.hidden, requester, InputSourceDetected,
 	)
+	pending.group = prompt.group
 	if err := session.admitDetectedInput(prompt.outputs); err != nil {
 		return nil, err
 	}
@@ -282,6 +336,13 @@ func (r *inputRegistry) open(pending *pendingInput) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.pending[pending.projection.ID] == pending
+}
+
+// withdrawn reports whether the request ended while its answer waited for delivery.
+func (r *inputRegistry) withdrawn(pending *pendingInput) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return pending.terminalResolution != nil
 }
 
 // hasPending reports whether the terminal waits for an answer to any request.
@@ -354,11 +415,12 @@ func (r *inputRegistry) supersede(pending *pendingInput, actor Actor) {
 // interruptPrompt sends Ctrl-C to the program behind a detected request. A failed delivery opens
 // the request again.
 func (s *session) interruptPrompt(ctx context.Context, actor Actor, pending *pendingInput) error {
-	state, err := s.deliverInputMode(ctx, actor, []byte{etxInput}, false, nil, false)
+	state, err := s.deliverInput(ctx, actor, inputSubmission{
+		content: []byte{etxInput}, admit: func() error { return s.admitAnswer(pending) },
+	})
 	if err != nil && state.BytesDelivered == 0 {
 		s.allowPresentPrompt()
-		s.manager.inputs.release(pending)
-		return err
+		return s.returnRequest(pending, err)
 	}
 	return nil
 }

@@ -22,8 +22,20 @@ func (e *PartialWriteError) Error() string {
 func (e *PartialWriteError) Unwrap() error { return e.Err }
 
 func (s *session) Write(ctx context.Context, actor Actor, input []byte) error {
-	_, err := s.deliverInputMode(ctx, actor, input, false, nil, false)
+	_, err := s.deliverInput(ctx, actor, inputSubmission{content: input})
 	return err
+}
+
+type inputSubmission struct {
+	content []byte
+	// redact demands a terminal without echo.
+	redact bool
+	// characters is the length that the journal states for a hidden answer.
+	characters *int
+	newline    bool
+	// admit runs right before the write, while no other submission can reach the process. An error
+	// stops the delivery without a byte.
+	admit func() error
 }
 
 type inputDeliveryState struct {
@@ -47,13 +59,10 @@ func requireInputVisibilityProc(proc Proc) (inputVisibilityProc, error) {
 	return visibilityProc, nil
 }
 
-func (s *session) deliverInputMode(
+func (s *session) deliverInput(
 	ctx context.Context,
 	actor Actor,
-	input []byte,
-	clientRedact bool,
-	redactedCharacters *int,
-	appendNewline bool,
+	submission inputSubmission,
 ) (inputDeliveryState, error) {
 	if err := requestContextError(ctx, "write"); err != nil {
 		return inputDeliveryState{}, err
@@ -79,22 +88,27 @@ func (s *session) deliverInputMode(
 	// decides which complete submission reaches the process first.
 	s.inputMu.Lock()
 	defer s.inputMu.Unlock()
-	filtered := s.filter.FilterInput(input)
+	filtered := s.filter.FilterInput(submission.content)
 	contentBytes := len(filtered)
-	if appendNewline &&
+	if submission.newline &&
 		(len(filtered) == 0 || (filtered[len(filtered)-1] != '\n' && filtered[len(filtered)-1] != '\r')) {
 		filtered = append(filtered, '\n')
 	}
 	info := s.Info()
-	writer, redacted, err := s.inputWriter(clientRedact)
+	writer, redacted, err := s.inputWriter(submission.redact)
 	if err != nil {
 		return inputDeliveryState{}, err
+	}
+	if submission.admit != nil {
+		if err := submission.admit(); err != nil {
+			return inputDeliveryState{}, err
+		}
 	}
 	auditInput := JournalInput{Content: filtered}
 	if redacted {
 		characters := utf8.RuneCount(filtered)
-		if redactedCharacters != nil {
-			characters = max(*redactedCharacters, 0)
+		if submission.characters != nil {
+			characters = max(*submission.characters, 0)
 		}
 		auditInput = JournalInput{Redacted: true, Characters: characters}
 	}

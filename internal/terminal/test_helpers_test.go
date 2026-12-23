@@ -249,6 +249,13 @@ func (p *fakeProc) hideInputEcho() {
 	p.mu.Unlock()
 }
 
+// startLineEditing puts the terminal in the mode of a shell prompt: no echo and no line mode.
+func (p *fakeProc) startLineEditing() {
+	p.mu.Lock()
+	p.echoEnabled, p.lineEditing = false, true
+	p.mu.Unlock()
+}
+
 func (p *fakeProc) failNextWriteAfter(bytesDelivered int, err error) {
 	p.mu.Lock()
 	p.partialBytes = bytesDelivered

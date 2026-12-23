@@ -26,6 +26,8 @@ type pendingInput struct {
 	timerGeneration    uint64
 	resolving          bool
 	terminalResolution *inputTerminalResolution
+	// group is the foreground process group that a detected request belongs to.
+	group int
 	// reported is true after a wait returned early for this detected request.
 	reported bool
 }

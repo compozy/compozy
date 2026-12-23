@@ -1,6 +1,7 @@
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { findComputerById, useComputers } from "@/systems/computers";
 import { useOpenSessionTerminal } from "@/systems/os";
+import { useProfileReadScopeParams } from "@/systems/profiles";
 import type { TerminalInputRequest } from "@/systems/terminal/parts";
 import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
@@ -33,9 +34,11 @@ export function SessionTerminalInputDock({
   const openTerminal = useOpenSessionTerminal();
   const isRemote = isRemoteComputerId(computerId);
   const { computers } = useComputers({ enabled: isRemote && items.length > 0 });
+  // All profiles only reads, as in the Terminal window and the buttons of the header.
   const canAnswer =
-    !isRemote ||
-    findComputerById(computers, computerId)?.scopes.includes("terminal:operate") === true;
+    !useProfileReadScopeParams().all_profiles &&
+    (!isRemote ||
+      findComputerById(computers, computerId)?.scopes.includes("terminal:operate") === true);
   const showTerminal = openTerminal
     ? (request: TerminalInputRequest) => {
         void openTerminal({

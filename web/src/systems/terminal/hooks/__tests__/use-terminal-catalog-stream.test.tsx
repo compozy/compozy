@@ -421,6 +421,17 @@ describe("useTerminalCatalogStream", () => {
     });
   });
 
+  // The daemon replaces frames past its retention with a snapshot on the same connection.
+  it("Should reread input requests when a snapshot replaces lost frames", () => {
+    const { opened, client } = renderStream("work");
+    const requests = terminalKeys.inputRequests({ workspaceId: WORKSPACE, profileKey: "work" });
+    client.setQueryData(requests, { pending: [], resolved: [] });
+
+    opened[0].fake.emit("terminal.snapshot", { terminals: [DEV_SERVER_TERMINAL] });
+
+    expect(client.getQueryState(requests)?.isInvalidated).toBe(true);
+  });
+
   // Invariant: a reader may stop its poll only while the stream of its own scope is open.
   it("Should report its scope as live only between the open and the loss of its source", () => {
     const { opened, unmount } = renderStream("work");
@@ -638,16 +649,23 @@ describe("useTerminalAggregateStream", () => {
     return { ...view, client, opened };
   }
 
-  it("Should reread the input requests of every project when one of them changes", () => {
+  it.each([
+    [
+      "one of them changes",
+      "terminal.input_changed",
+      {
+        terminal_id: DEV_SERVER_TERMINAL.id,
+        workspace_id: "ws-b",
+        profile_id: "profile-work",
+      },
+    ],
+    ["a snapshot replaces lost frames", "terminal.snapshot", { terminals: [DEV_SERVER_TERMINAL] }],
+  ])("Should reread the input requests of every project when %s", (_case, name, payload) => {
     const { opened, client } = renderSelection(terminalAggregateScope([], "work", false));
     const requests = terminalKeys.inputRequests({ workspaceId: "ws-b", profileKey: "work" });
     client.setQueryData(requests, { pending: [], resolved: [] });
 
-    opened[0].fake.emit("terminal.input_changed", {
-      terminal_id: DEV_SERVER_TERMINAL.id,
-      workspace_id: "ws-b",
-      profile_id: "profile-work",
-    });
+    opened[0].fake.emit(name, payload);
 
     expect(client.getQueryState(requests)?.isInvalidated).toBe(true);
   });
