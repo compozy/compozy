@@ -45,6 +45,7 @@ Verify that such a key does nothing new.
 9. Repeat steps 7 and 8 with a text field in an iframe from another site.
    Verify that the first click puts the cursor in the field.
    Verify that the palette opens once only when the frame does not use Command+K.
+   Select another page and return. Verify that the frame responds to the pointer and to the first click.
 10. Press Command+K and navigate the page at once. Verify that no command runs on the new page.
 11. Show the same streamed page in a second client. Check for **This page is in another window**.
     Press Command+K in the first one. Verify that the palette opens only there.
