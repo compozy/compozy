@@ -6,13 +6,19 @@ import (
 	"github.com/compozy/compozy/internal/browser/browserdata"
 )
 
-// keepSignIns is rule 14 of ADR-005. The operator signed in on these sites by hand, so the import stops to
-// change them in this jar. A site that no jar of the browser profile received keeps its current path.
-func (m *Manager) keepSignIns(ctx context.Context, t *liveTab, sites ...string) error {
+// keepSignIn is rule 14 of ADR-005. The operator signed in by hand, so the import stops to change the site of
+// the request and the site of the page in this jar. A site that no jar of the browser profile received keeps its
+// current path. An import that completed the request changes nothing here.
+func (m *Manager) keepSignIn(ctx context.Context, t *liveTab, r LoginReceipt) error {
 	s, l := m.cfg.Runtime.state, t.lease
-	if l == nil || !s.logins.enabled() {
+	if r.CompletedBy == LoginCompletedByImport || l == nil || !s.logins.enabled() {
 		return nil
 	}
+	sites := []string{loginSite(t.snapshot().URL)}
+	st := m.cfg.Login.state
+	st.mu.Lock()
+	sites = append(sites, st.pending[r.ID].site)
+	st.mu.Unlock()
 	if err := s.gate.RLock(ctx); err != nil {
 		return err
 	}

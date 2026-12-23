@@ -331,12 +331,19 @@ func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, result *
 		jar := LoginJar{BrowserProfile: t.id(), Runtime: runtime}
 		current := open && runtime == j.runtime
 		switch {
-		case current && err != nil:
+		case current && (err != nil || !t.holds(j)):
 			result.Failed = append(result.Failed, jar)
 		case current && len(j.sitesWhere(loginPendingInJar)) > 0, !current && t.edit.waits(runtime):
 			result.Waiting = append(result.Waiting, jar)
 		}
 	}
+}
+
+// holds is false if an imported site of an open jar still has the login from before the change.
+func (t *loginTarget) holds(j *loginJar) bool {
+	return !slices.ContainsFunc(t.records, func(record browserdata.LoginRecordWrite) bool {
+		return j.status(record.Site) == browserdata.LoginSiteImported && j.held[record.Site].revision != record.Revision
+	})
 }
 
 func loginPendingInJar(site browserdata.LoginSite) bool {

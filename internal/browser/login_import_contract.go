@@ -58,7 +58,8 @@ type LoginApplyResult struct {
 	Sites int
 	// Waiting jars finish the change before their next page load.
 	Waiting []LoginJar
-	// Failed jars were open and rejected the change. They try again, and finish before their next page load.
+	// Failed jars were open and do not have the change yet. They try again, and finish before their next page
+	// load. An open jar in none of the two lists has the change.
 	Failed []LoginJar
 }
 
