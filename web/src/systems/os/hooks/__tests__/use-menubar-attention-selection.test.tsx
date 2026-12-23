@@ -4,8 +4,8 @@
 // destination never changes. With a project focused, a foreign item focuses its destination first
 // and opens only once that partition's window manager is live. A retired safety-hook row opens
 // Settings → Hooks. A session or operator-notice row jumps through the shared attention jump
-// asking to reuse a Session window (#1927). A notice without a session is a Chrome login import and
-// opens Settings → Browser. An ended MCP sign-in opens Settings › MCP servers on
+// asking to reuse a Session window (#1927). Only a notice about the Chrome logins opens
+// Settings → Browser. An ended MCP sign-in opens Settings › MCP servers on
 // its exact server: name, owner and credential scope (#2141). A terminal row of a session jumps to
 // that session and asks for the card of its request; without a session it opens its terminal.
 // Owning layer: OS navigation hook. No prior suite owned bell row selection.
@@ -407,7 +407,7 @@ describe("useMenubarAttentionSelection (Loop rows)", () => {
     });
   });
 
-  it("Should open Settings → Browser for a notice without a session", () => {
+  it("Should open Settings → Browser for a notice about the Chrome logins", () => {
     const { result } = renderHook(() => useMenubarAttentionSelection(vi.fn()));
 
     act(() =>
@@ -415,6 +415,7 @@ describe("useMenubarAttentionSelection (Loop rows)", () => {
         kind: "operator-notice",
         id: "notice-2",
         sessionId: "",
+        resource: "browser_logins",
         title: "Chrome logins imported",
         workspaceId: "",
         workspaceLabel: "User",
@@ -429,5 +430,27 @@ describe("useMenubarAttentionSelection (Loop rows)", () => {
       app: "settings",
       route: { pathname: "/settings/browser", search: {} },
     });
+  });
+
+  it("Should not open Settings for another notice without a session", () => {
+    const { result } = renderHook(() => useMenubarAttentionSelection(vi.fn()));
+
+    act(() =>
+      result.current({
+        kind: "operator-notice",
+        id: "notice-3",
+        sessionId: "",
+        resource: "agent_instance",
+        title: "Daily budget almost used",
+        workspaceId: "",
+        workspaceLabel: "User",
+        reason: "The agent used 80% of its budget.",
+        occurredAt: "2026-12-23T12:00:00Z",
+        stale: false,
+      })
+    );
+
+    expect(userOpen).not.toHaveBeenCalled();
+    expect(jumpToSession).toHaveBeenCalledOnce();
   });
 });

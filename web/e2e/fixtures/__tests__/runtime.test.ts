@@ -229,6 +229,14 @@ describe("runtime helpers", () => {
         socketPath: "/tmp/compozy.sock",
       })
     ).toContain('[browser]\nexecutable_path = "/cache/chrome-headless-shell"\nsandbox = false\n');
+    expect(
+      renderRuntimeConfig({
+        chromium: { sandbox: false },
+        host: "127.0.0.1",
+        port: 4321,
+        socketPath: "/tmp/compozy.sock",
+      })
+    ).toContain("[browser]\nsandbox = false\n");
   });
 
   it("Should pin a POSIX default shell so specs never inherit the host account's shell", () => {
