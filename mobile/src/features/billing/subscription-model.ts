@@ -43,7 +43,7 @@ function sourceLabel(source: SubscriptionSource, locale: Locale): string {
 }
 
 function periodLine(
-  { currentPeriodEnd, cancelAtPeriodEnd }: AccountSubscription,
+  { source, currentPeriodEnd, cancelAtPeriodEnd }: AccountSubscription,
   locale: Locale
 ): string | null {
   if (!currentPeriodEnd) return null;
@@ -52,7 +52,8 @@ function periodLine(
     day: "numeric",
     year: "numeric",
   });
-  return cancelAtPeriodEnd
+  // Nobody pays for complimentary Pro, so it never renews.
+  return cancelAtPeriodEnd || source === "complimentary"
     ? m.mobile_billing_ends({ date }, { locale })
     : m.mobile_billing_renews({ date }, { locale });
 }
