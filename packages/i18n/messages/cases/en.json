@@ -378,7 +378,7 @@
     "cases_rule_different_signal": "Other signals than the earlier attempts",
     "cases_rule_prior_subagent": "The caller named the earlier attempt",
     "cases_rule_same_session": "The same session went on",
-    "cases_state_settled_result": "Ended, result not confirmed",
+    "cases_state_settled_result": "Ended, result unclear",
     "cases_quiet_called_model": "This heartbeat called a model",
     "cases_quiet_called_model_of_one": "{count} of {total} heartbeats called a model",
     "cases_quiet_called_model_of_other": "{count} of {total} heartbeats called a model",

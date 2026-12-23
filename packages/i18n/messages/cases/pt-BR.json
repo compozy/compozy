@@ -378,7 +378,7 @@
     "cases_rule_different_signal": "Sinais diferentes dos das tentativas anteriores",
     "cases_rule_prior_subagent": "Quem pediu indicou a tentativa anterior",
     "cases_rule_same_session": "A mesma sessão continuou",
-    "cases_state_settled_result": "Encerrado, resultado não confirmado",
+    "cases_state_settled_result": "Encerrado, resultado indefinido",
     "cases_quiet_called_model": "Este heartbeat chamou um modelo",
     "cases_quiet_called_model_of_one": "{count} de {total} heartbeats chamou um modelo",
     "cases_quiet_called_model_of_other": "{count} de {total} heartbeats chamaram um modelo",
