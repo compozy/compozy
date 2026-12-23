@@ -9,6 +9,22 @@ Use o terminal para trabalhos que se beneficiam de supervisão, como um prompt i
 
 No desktop, o item Terminal do dock abre um terminal no projeto atual. Em Todos os projetos, ele abre um seletor. Escolha um projeto, uma de suas worktrees gerenciadas ou Usuário para abrir um terminal. Para usar o último projeto, já selecionado, pressione Enter. Você também pode voltar a um terminal em execução. As worktrees prontas de cada projeto que pertencem ao seu perfil aparecem recolhidas sob o projeto. Para exibi-las ou ocultá-las, clique no controle de expansão do projeto ou use Tab para selecioná-lo e pressione Enter. Você também pode pressionar → e ← com o projeto selecionado. Ao digitar parte do nome de uma worktree, você expande os projetos com resultados. Um terminal aberto a partir de uma worktree inicia no checkout dela.
 
+O seletor lista os terminais ativos acima das opções para abrir um novo. Um terminal que espera sua resposta aparece primeiro e já vem selecionado. Em seguida vêm os que executam um programa, agrupados por sessão. Os terminais ociosos ficam recolhidos em uma linha. Um terminal abre ao lado da sessão dele quando ela está na tela. O dock só marca o Terminal enquanto uma janela de Terminal está aberta.
+
+## Use os terminais de uma sessão
+
+O botão Terminal no cabeçalho da sessão conta os terminais ativos da sessão e dos subagentes dela. Uma marca indica que um deles espera sua resposta ou executa um programa.
+
+- **Nenhum terminal:** selecione o botão para abrir um novo na pasta da sessão.
+- **Um terminal:** selecione o botão para mostrá-lo ao lado do chat. Selecione de novo para ocultá-lo.
+- **Dois ou mais:** selecione o botão para ver a lista. Um terminal que espera por você aparece primeiro.
+
+Clique no botão com o botão direito para abrir a lista a qualquer momento. Na lista, você pode abrir, parar ou criar um terminal, e **Fechar ociosos** fecha cada shell ocioso. **Parar** interrompe primeiro o programa e mantém o shell se o programa terminar em dois segundos. Caso contrário, fecha o terminal. **Ocultar** fecha apenas a visualização, e o programa continua.
+
+O atalho `session.terminal.toggle` faz o mesmo que o botão. O padrão é Command+Option+T no macOS e Ctrl+Alt+T no Linux e no Windows. Se o seu desktop Linux já usa Ctrl+Alt+T, altere o atalho em [atalhos de teclado](/docs/configuration/shortcuts).
+
+Para associar um terminal a uma sessão pela CLI, use `compozy terminal open --session <session-id>`. O comando `compozy terminal list` mostra a sessão e o programa de cada terminal.
+
 ## Abra um terminal em uma worktree gerenciada
 
 Um terminal pode iniciar em uma worktree gerenciada do projeto que já esteja pronta, em vez de usar a pasta do projeto. Informe o ID ou o nome da worktree. O daemon localiza a worktree sem que você precise informar o caminho.
