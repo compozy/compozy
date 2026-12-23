@@ -145,6 +145,13 @@ func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieIm
 	p.cookies = c
 	return CookieImportReport{ImportedCount: len(c)}, nil
 }
+func (p *runtimeTestPage) ReplaceCookies(_ context.Context, c []Cookie, _ []string) error {
+	if p.reject {
+		return errors.New("cannot import cookies")
+	}
+	p.cookies = c
+	return nil
+}
 
 type runtimeTestDesktop struct {
 	attachErr     error
