@@ -121,6 +121,17 @@ describe("files place: history", () => {
     expect(twice.view?.nonce).toBeGreaterThan(once.view?.nonce ?? 0);
     expect(canStep(twice, -1)).toBe(false);
   });
+
+  it("Should keep the last scroll of a file that opens again at once", () => {
+    const once = open(EMPTY, "a");
+    const again = recordScroll(open(once, "a"), once.nonce, 480);
+    expect(again.restoreTop).toBe(480);
+    expect(openTabs(again)[0]?.scrollTop).toBe(480);
+    // A view that goes to a line does not move from it.
+    const atLine = openFile(EMPTY, { path: "a", line: 5 });
+    const sameLine = openFile(atLine, { path: "a", line: 5 });
+    expect(recordScroll(sameLine, atLine.nonce, 480)).toBe(sameLine);
+  });
 });
 
 describe("files place: roots and requests", () => {

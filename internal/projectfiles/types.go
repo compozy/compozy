@@ -61,7 +61,7 @@ type Content struct {
 	ImageData                 []byte
 	Sensitive, Truncated      bool
 	// Revision is opaque and changes with the returned body, or with the file's size, modification
-	// time or target when there is no body. It is empty for a gated sensitive file.
+	// time or target when the body is cut or absent. It is empty for a gated sensitive file.
 	Revision string
 }
 type Reader interface {

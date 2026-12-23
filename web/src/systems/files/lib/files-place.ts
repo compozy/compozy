@@ -30,6 +30,8 @@ export interface FilesTab extends FilesLocation {
 /** One step of the history. `nonce` names the view that showed it, so a late scroll finds it. */
 interface FilesVisit extends FilesLocation {
   nonce: number;
+  /** The view of this same place that this one took over. Its last scroll can arrive later. */
+  replaced?: number;
 }
 
 export interface FilesRootTabs {
@@ -137,11 +139,12 @@ function visit(
 ): FilesPlaceState {
   const root = rootTabs(state);
   const nonce = state.nonce + 1;
-  const entry: FilesVisit = { ...location(place), nonce };
   const current = root.history[root.index];
   const same =
     current?.path === place.path && current.line === place.line && current.column === place.column;
   let index = options.step ?? (same ? root.index : undefined);
+  const replaced = same && index === root.index ? { replaced: current.nonce } : {};
+  const entry: FilesVisit = { ...location(place), nonce, ...replaced };
   let history: readonly FilesVisit[];
   if (index === undefined) {
     history = [...root.history.slice(0, root.index + 1), entry].slice(-FILES_HISTORY_STEPS);
@@ -279,18 +282,22 @@ export function requestPlace(
   return request ? openFile(next, request) : showOther(next, null);
 }
 
-/** Records how far the view `nonce` is scrolled, also after another view took its place. */
+/**
+ * Records how far the view `nonce` is scrolled, also after another view took its place. A newer view
+ * of the same place then starts from there, unless it goes to a line.
+ */
 export function recordScroll(
   state: FilesPlaceState,
   nonce: number,
   scrollTop: number
 ): FilesPlaceState {
   for (const [key, root] of Object.entries(state.roots)) {
-    const seen = root.history.find(item => item.nonce === nonce);
+    const seen = root.history.find(item => item.nonce === nonce || item.replaced === nonce);
     if (!seen) continue;
-    if (seen.scrollTop === scrollTop) return state;
+    const takenOver = seen.nonce !== nonce;
+    if (seen.scrollTop === scrollTop || (takenOver && seen.line !== undefined)) return state;
     // A later view of the same file owns the position of the tab.
-    const latest = !root.history.some(item => item.path === seen.path && item.nonce > nonce);
+    const latest = !root.history.some(item => item.path === seen.path && item.nonce > seen.nonce);
     const next: FilesRootTabs = {
       ...root,
       history: root.history.map(item => (item === seen ? { ...item, scrollTop } : item)),
@@ -298,7 +305,12 @@ export function recordScroll(
         ? root.tabs.map(tab => (tab.path === seen.path ? { ...tab, scrollTop } : tab))
         : root.tabs,
     };
-    return { ...state, roots: { ...state.roots, [key]: next } };
+    const onScreen = takenOver && state.view?.nonce === seen.nonce;
+    return {
+      ...state,
+      ...(onScreen ? { restoreTop: scrollTop } : {}),
+      roots: { ...state.roots, [key]: next },
+    };
   }
   return state;
 }

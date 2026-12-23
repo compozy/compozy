@@ -256,11 +256,11 @@ func classifyContent(result Content, data []byte, path string) (Content, []byte)
 	return result, data
 }
 
-// contentRevision names one version of the content. A body the reader returns is named by its hash.
-// A file without one (binary, or an image past ImageLimit) is named by its facts on disk, because a
-// hash would need a full read. The prefixes differ: only sha256 is a digest of the bytes.
+// contentRevision names one version of the file. A body the reader returns whole is named by its hash.
+// A file returned in part or not at all (binary, or past a read limit) is named by its facts on disk,
+// because a hash would need a full read. The prefixes differ: only sha256 is a digest of the bytes.
 func contentRevision(content Content, data []byte, facts FileFacts) string {
-	if content.Kind == ContentKindBinary || (content.Kind == ContentKindImage && content.Truncated) {
+	if content.Kind == ContentKindBinary || content.Truncated {
 		state := fmt.Sprintf("%d:%d:%s", facts.Size, facts.ModTimeNanos, facts.ResolvedPath)
 		return fmt.Sprintf("stat:%x", sha256.Sum256([]byte(state)))
 	}

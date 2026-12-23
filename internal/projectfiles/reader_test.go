@@ -526,8 +526,8 @@ func TestReader(t *testing.T) {
 			t.Fatal("expected true: strings.HasPrefix(got.Revision,'sha256:')")
 		}
 	})
-	// Invariant: a client can tell from Revision alone whether a file it shows without its bytes changed.
-	t.Run("Should give content without a body a revision that follows the file on disk", func(t *testing.T) {
+	// Invariant: a client can tell from Revision alone whether a file changed past the bytes it got.
+	t.Run("Should give content without a whole body a revision that follows the file on disk", func(t *testing.T) {
 		t.Parallel()
 		root := readerRoot(t)
 		r := NewReader()
@@ -542,13 +542,14 @@ func TestReader(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Read(%q) error = %v", name, err)
 			}
-			if got.Text != "" || len(got.ImageData) != 0 {
-				t.Fatalf("Read(%q) returned a body", name)
+			if int64(len(got.Text)+len(got.ImageData)) >= got.Size {
+				t.Fatalf("Read(%q) returned the whole body", name)
 			}
 			return got.Revision
 		}
 		image := "\x89PNG\r\n\x1a\n" + strings.Repeat("a", ImageLimit)
-		for name, body := range map[string]string{"clip.mp4": "a\x00b", "large.png": image} {
+		text := "%PDF-1.7\n" + strings.Repeat("a", TextLimit)
+		for name, body := range map[string]string{"clip.mp4": "a\x00b", "large.png": image, "ascii.pdf": text} {
 			first := read(name, body, written)
 			if !strings.HasPrefix(first, "stat:") {
 				t.Fatalf("%s revision = %q, want a stat revision", name, first)
