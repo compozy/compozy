@@ -20,7 +20,6 @@ import (
 
 	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
-	"github.com/compozy/compozy/internal/browser/importer"
 	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/store"
@@ -3298,81 +3297,6 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		a.ProfileID = "beta"
 		requireCode(t, m.ServeDesktopRelay(ctx, a, v.(RelayTicketResult).Ticket, server), ErrorCodePermissionDenied)
-	})
-}
-
-type runtimeTestExport struct{ accepted int }
-
-func (e *runtimeTestExport) ListSources(context.Context) ([]importer.Source, error) {
-	return []importer.Source{
-		{ID: "sample", Status: importer.Ready, Profiles: []importer.SourceProfile{{ID: "one"}}},
-	}, nil
-}
-func (e *runtimeTestExport) Entries(context.Context, string, string) ([]importer.Entry, error) {
-	return []importer.Entry{{ID: "a", Host: "example.org"}}, nil
-}
-func (e *runtimeTestExport) AcceptSelection(_ context.Context, _ importer.Destination, entries []importer.Entry) error {
-	e.accepted += len(entries)
-	return nil
-}
-
-func TestRuntimeImportSelection(t *testing.T) {
-	t.Parallel()
-	t.Run("Should reject discovery and consent when the export adapter cannot import cookies", func(t *testing.T) {
-		t.Parallel()
-		m, a, _, _ := runtimeService(t)
-		ctx := t.Context()
-		enabled := false
-		m.cfg.Runtime.Importer = importer.New(&runtimeTestExport{}, nil, func() bool { return enabled })
-		_, err := m.ListImportSources(ctx, a)
-		requireCode(t, err, ErrorCodeCookieImportDisabled)
-		enabled = true
-		_, err = m.ListImportSources(ctx, a)
-		requireCode(t, err, ErrorCodeImportUnavailable)
-		raw := []byte(`{"source":"sample","source_profile":"one","confirm":true}`)
-		_, err = m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
-		requireCode(t, err, ErrorCodeImportUnavailable)
-		if HTTPStatus(ErrorCodeImportUnavailable) != 503 {
-			t.Fatal("Cookie import must report service unavailability.")
-		}
-	})
-	t.Run("Should require admin authority and explicit consent for a single metadata batch", func(t *testing.T) {
-		t.Parallel()
-		m, a, _, _ := runtimeService(t)
-		ctx := t.Context()
-		export := &runtimeTestExport{}
-		m.cfg.Runtime.Importer = importer.New(export, export, func() bool { return true })
-		m.cfg.Runtime.Remote = func(context.Context) bool { return true }
-		a.IsOperator = false
-		raw := []byte(`{"source":"sample","source_profile":"one","confirm":true}`)
-		_, err := m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
-		requireCode(t, err, ErrorCodeRemoteScopeDenied)
-		a.IsOperator = true
-		_, err = m.executeRuntime(ctx, a, opCookieBatch, profileDefault, raw)
-		requireCode(t, err, ErrorCodeInvalidRequest)
-		for i, op := range []string{opCookieBatch, opProfileImport} {
-			consent, err := m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
-			requireOK(t, err)
-			receipt, ok := consent.(map[string]string)
-			if !ok || receipt[fieldImportConsentID] == "" || len(receipt) != 2 || export.accepted != i {
-				t.Fatal("The consent response must contain only the ID and expiration.")
-			}
-			_, err = time.Parse(time.RFC3339Nano, receipt["expires_at"])
-			requireOK(t, err)
-			batch := []byte(`{"source":"sample","source_profile":"one","import_consent_id":"` +
-				receipt[fieldImportConsentID] + `"}`)
-			completed, err := m.executeRuntime(ctx, a, op, profileDefault, batch)
-			requireOK(t, err)
-			report, ok := completed.(importer.Result)
-			if !ok || report.ImportedCount != 1 || report.SkippedCount != 0 || report.SkippedHosts == nil {
-				t.Fatalf("import summary = %+v", report)
-			}
-			_, err = m.executeRuntime(ctx, a, op, profileDefault, batch)
-			requireCode(t, err, ErrorCodeInvalidRequest)
-			if export.accepted != i+1 {
-				t.Fatal("The export adapter did not accept exactly one entry per consent.")
-			}
-		}
 	})
 }
 

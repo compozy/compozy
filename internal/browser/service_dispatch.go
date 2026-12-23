@@ -43,6 +43,8 @@ type StatusResult struct {
 	DesktopBridge bool            `json:"desktop_bridge"`
 	ActiveTabs    int             `json:"active_tabs"`
 	DevServers    []DevServerInfo `json:"dev_servers"`
+	// LoginImport is absent for apps, extensions and remote clients.
+	LoginImport *LoginImportSummary `json:"login_import,omitempty"`
 }
 type TicketRequest struct {
 	Mode     string `json:"mode"`
@@ -143,7 +145,7 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 	switch op {
 	case "all-list", "all-servers", "all-journal-list", "all-journal-facets":
 		return m.aggregate(ctx, a, op, raw)
-	case opRelayTicket, opImportSources:
+	case opRelayTicket:
 		return m.executeRuntime(ctx, a, op, id, raw)
 	case opStatus, "install":
 		return m.engineResult(ctx, a, op)
@@ -196,7 +198,7 @@ func (m *Manager) executeJournal(ctx context.Context, a Actor, op, id string, ra
 
 func (m *Manager) executeWorkspace(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	switch op {
-	case opProfiles, opProfileCreate, opProfileClear, opProfileDelete, opProfileImport, opCookieBatch:
+	case opProfiles, opProfileCreate, opProfileClear, opProfileDelete:
 		if err := m.authorizeProfile(ctx, a); err != nil {
 			return nil, err
 		}
@@ -326,9 +328,6 @@ func OperatorOperation(op string) bool {
 		opProfileCreate,
 		opProfileClear,
 		opProfileDelete,
-		opImportSources,
-		opProfileImport,
-		opCookieBatch,
 		opVaultPolicies,
 		opVaultPut,
 		opVaultDelete,
@@ -386,6 +385,9 @@ func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusR
 	if err == nil && a.WorkspaceID != "" {
 		out.DevServers, err = m.ListDevServers(ctx, a)
 	}
+	if summary := m.cfg.Runtime.LoginImport; err == nil && op == opStatus && summary != nil {
+		out.LoginImport, err = summary(ctx, a)
+	}
 	m.countPages(a, &out)
 	return out, err
 }
@@ -429,13 +431,10 @@ func ProfileOperation(op string) bool {
 		opProfileCreate,
 		opProfileClear,
 		opProfileDelete,
-		opProfileImport,
-		opCookieBatch,
 		opVaultPolicies,
 		opVaultPut,
 		opVaultDelete,
-		opRecentVisits,
-		opImportSources:
+		opRecentVisits:
 		return true
 	}
 	return false

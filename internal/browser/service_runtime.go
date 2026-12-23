@@ -8,8 +8,6 @@ import (
 	"io"
 	"sync"
 	"time"
-
-	"github.com/compozy/compozy/internal/browser/importer"
 )
 
 type DesktopPolicy func(profileID, workspaceID string) (revision int64, hook NavigationHook)
@@ -78,8 +76,9 @@ type RuntimeConfig struct {
 	Purges           PurgeRepository
 	Cipher           CookieCipher
 	ProfileIDs       func(context.Context) ([]string, error)
-	Importer         *importer.CookieImporter
-	state            *runtimeState
+	// LoginImport reports the coarse import state in the browser status.
+	LoginImport LoginImportSummaryFunc
+	state       *runtimeState
 }
 
 type runtimeState struct {

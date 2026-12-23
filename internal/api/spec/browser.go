@@ -43,6 +43,8 @@ func browserOperations() []OperationSpec {
 		browserRuntimeRoutes(),
 		browserAnnotationAndFileRoutes(),
 		browserLoginAndAuditRoutes(),
+		browserLoginImportRoutes(),
+		browserDeprecatedImportRoutes(),
 	)
 	result := make([]OperationSpec, 0, len(routes))
 	for _, entry := range routes {
@@ -223,20 +225,6 @@ func browserRuntimeRoutes() []browserRoute {
 			httpMethodDelete, profile, "browserProfileDelete", "Browser profile delete",
 			AppAccessDenied, nil, contract.BrowserClearedProfile{},
 		},
-		{
-			httpMethodGet, "/api/browser/import-sources",
-			"browserImportSources", "Browser import sources",
-			AppAccessDenied, nil, contract.BrowserImportSources{},
-		},
-		{
-			httpMethodPost, profile + "/import", "browserProfileImport", "Browser profile import",
-			AppAccessDenied, contract.BrowserImportRequest{}, contract.BrowserImportResult{},
-		},
-		{
-			httpMethodPost, profile + "/cookies/import-batch",
-			"browserCookieBatch", "Browser cookie batch",
-			AppAccessDenied, contract.BrowserImportRequest{}, contract.BrowserCookieImportReport{},
-		},
 	}
 }
 
@@ -349,7 +337,9 @@ func browserLoginAndAuditRoutes() []browserRoute {
 
 func browserParameters(path, operationID string) []ParameterSpec {
 	var params []ParameterSpec
-	for _, id := range []string{specWorkspaceIDKey, "tab_id", "id", "download_id", "sid", "req_id"} {
+	for _, id := range []string{
+		specWorkspaceIDKey, "tab_id", "id", "download_id", "sid", "req_id", "operation_id",
+	} {
 		if strings.Contains(path, "{"+id+"}") {
 			params = append(params, pathParam(id, "Browser resource identifier"))
 		}
@@ -358,6 +348,8 @@ func browserParameters(path, operationID string) []ParameterSpec {
 	switch operationID {
 	case "browserStatus":
 		params = append(params, queryParam(specWorkspaceIDKey, "Workspace for server discovery", false))
+	case browserLoginSitesID:
+		params = append(params, queryParam("source_profile", "Chrome profile identifier", true))
 	case browserPDFID:
 		params = append(params, queryParam("doc_id", "Current document identifier", true))
 	case "browserVaultDelete":
@@ -420,6 +412,9 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 	case browserOpenID:
 		response.Description = "A desktop tab can return with state dormant if no window can show it " +
 			"or the operator opens it in the background. Select the tab to load the page."
+	case browserLoginImportID:
+		response.Status = 202
+		response.Description = "The daemon owns the import. Read its result with operation_id."
 	case browserCatalogStreamID:
 		response.ContentType = specContentTypeEventStream
 	case browserStreamID, browserRelayID:
