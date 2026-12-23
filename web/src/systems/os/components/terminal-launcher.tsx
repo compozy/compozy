@@ -1,8 +1,8 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
-import { useId } from "react";
-import { ChevronRight, GitBranch, Plus, TerminalSquare } from "@compozy/ui/icons";
+import { useEffect, useId, useRef } from "react";
+import { ChevronRight, GitBranch, Plus } from "@compozy/ui/icons";
 
 import {
   cn,
@@ -16,17 +16,20 @@ import {
   TreeBranch,
   TreeBranchNode,
 } from "@compozy/ui";
-import { terminalDisplayTitle, type TerminalInfo } from "@/systems/terminal";
-import { WorkspaceBadge, workspaceBadgeIdentity } from "@/systems/workspace";
+import { projectTerminals, type TerminalInfo, type TerminalInputRequest } from "@/systems/terminal";
 
+import { useTerminalLauncherLabels } from "../hooks/use-terminal-launcher-labels";
 import { useTerminalLauncherTree } from "../hooks/use-terminal-launcher-tree";
 import {
-  terminalLauncherAttachValue,
   terminalLauncherMatches,
   terminalLauncherNewValue,
   type TerminalLauncherDestination,
   type TerminalLauncherProjectView,
 } from "../lib/terminal-launcher-model";
+import { TerminalLauncherTerminals } from "./terminal-launcher-terminals";
+
+const NO_REQUESTS: readonly TerminalInputRequest[] = [];
+const NO_TITLES: ReadonlyMap<string, string> = new Map();
 
 export interface TerminalLauncherProps {
   destinations: readonly TerminalLauncherDestination[];
@@ -34,7 +37,11 @@ export interface TerminalLauncherProps {
   defaultDestination: string;
   /** Live terminals to re-attach. Exited ones never reach the launcher. */
   running: readonly TerminalInfo[];
-  /** Project id → name, for each running terminal's badge. */
+  /** The open questions of those terminals. */
+  requests?: readonly TerminalInputRequest[];
+  /** Session id → title. A session that is not here shows its project. */
+  sessionTitles?: ReadonlyMap<string, string>;
+  /** Project id → name, for the place of each terminal. */
   projectNames: ReadonlyMap<string, string>;
   /** All profiles is read-only: nothing new starts, running ones still open. */
   readOnly?: boolean;
@@ -48,16 +55,18 @@ export interface TerminalLauncherProps {
 }
 
 /**
- * The Terminal entry point: pick where a new terminal opens, or go back to a
- * running one. Keyboard-first — the default destination is selected, so one
- * Enter opens it; typing filters both groups. A project's worktrees fold under
- * it on the branched tree connector: → and ← unfold and fold the selected
- * project, and a search unfolds every project holding a matching worktree.
+ * The Terminal entry point: answer or go back to a live terminal, or pick where a new one opens.
+ * Keyboard-first: the terminal that waits for input is selected, else the default destination, so
+ * one Enter opens it. Typing filters each part. A project's worktrees and the idle terminals fold
+ * under one row on the branched tree connector: → and ← unfold and fold the selected row, and a
+ * search shows every match.
  */
 export function TerminalLauncher({
   destinations,
   defaultDestination,
   running,
+  requests = NO_REQUESTS,
+  sessionTitles = NO_TITLES,
   projectNames,
   readOnly = false,
   busy = false,
@@ -67,22 +76,31 @@ export function TerminalLauncher({
   className,
 }: TerminalLauncherProps) {
   const locale = useLocale();
-  const defaultValue =
-    !readOnly && destinations.some(destination => destination.value === defaultDestination)
-      ? terminalLauncherNewValue(defaultDestination)
-      : running[0]
-        ? terminalLauncherAttachValue(running[0].id)
-        : undefined;
-  const tree = useTerminalLauncherTree({ destinations, defaultValue, readOnly });
-  const { projects, query } = tree;
+  const listRef = useRef<HTMLDivElement>(null);
   const branchIdPrefix = useId();
-  const shownRunning = running.filter(terminal =>
-    terminalLauncherMatches(query, [
-      terminalDisplayTitle(terminal, locale),
-      workspaceBadgeIdentity(terminal.workspace_id, projectNames, locale).name,
-      ...(readOnly ? [terminal.profile_name] : []),
-    ])
-  );
+  const { sessionTitleOf, placeOf, detailOf, searchNames } = useTerminalLauncherLabels({
+    destinations,
+    sessionTitles,
+    projectNames,
+    withProfile: readOnly,
+  });
+  const tree = useTerminalLauncherTree({
+    destinations,
+    defaultDestination,
+    terminals: projectTerminals(running, requests),
+    matches: (search, row) => terminalLauncherMatches(search, searchNames(row)),
+    readOnly,
+  });
+  const { following, projects, query, selected, terminalRowCount } = tree;
+  // The terminals that ask arrive above the default row. Keep it on screen until the operator moves.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!following || list === null) return;
+    const items = [...list.querySelectorAll<HTMLElement>("[cmdk-item]")];
+    const index = items.findIndex(item => item.dataset.value === selected);
+    if (index === 0) list.scrollTop = 0;
+    else items[index]?.scrollIntoView({ block: "nearest" });
+  }, [following, selected, terminalRowCount]);
   const hasWorktrees = !readOnly && projects.some(project => project.worktrees.length > 0);
   return (
     <Command
@@ -91,7 +109,7 @@ export function TerminalLauncher({
       onKeyDown={tree.onTreeKey}
       onValueChange={tree.select}
       shouldFilter={false}
-      value={tree.selected}
+      value={selected}
     >
       <CommandInput
         aria-label={m.shell_open_a_terminal_in_a_project_worktree_or({}, { locale })}
@@ -101,53 +119,43 @@ export function TerminalLauncher({
         value={query}
         variant="quiet"
       />
-      <CommandList className="max-h-[min(24rem,50vh)]">
-        <CommandEmpty>
-          {m.shell_no_project_worktree_or_terminal_matches({}, { locale })}
-        </CommandEmpty>
-        {readOnly || projects.length === 0 ? null : (
-          <CommandGroup heading={m.shell_new_terminal({}, { locale })}>
-            {projects.map(project => (
-              <TerminalLauncherProjectRows
-                branchId={`${branchIdPrefix}-${project.destination.value}`}
-                busy={busy}
-                key={project.destination.value}
-                onOpenNew={onOpenNew}
-                onToggle={() => tree.toggle(project)}
-                project={project}
-              />
-            ))}
-          </CommandGroup>
-        )}
-        {shownRunning.length > 0 ? (
-          <CommandGroup heading={m.shell_running_2({}, { locale })}>
-            {shownRunning.map(terminal => {
-              const project = workspaceBadgeIdentity(terminal.workspace_id, projectNames, locale);
-              return (
-                <CommandItem
-                  data-testid={`terminal-launcher-running-${terminal.id}`}
-                  key={terminal.id}
-                  onSelect={() => onAttach(terminal)}
-                  value={terminalLauncherAttachValue(terminal.id)}
-                >
-                  <TerminalSquare aria-hidden="true" className="text-subtle" />
-                  <span className="min-w-0 whitespace-normal wrap-anywhere">
-                    {terminalDisplayTitle(terminal, locale)}
-                  </span>
-                  <span className="ms-auto flex min-w-0 max-w-1/2 flex-wrap items-center justify-end gap-x-2 gap-y-1 ps-1.5">
-                    {/* All profiles: the owner tells same-titled terminals apart. */}
-                    {readOnly ? (
-                      <span className="text-micro wrap-anywhere text-subtle">
-                        {terminal.profile_name}
-                      </span>
-                    ) : null}
-                    <WorkspaceBadge identity={project} />
-                  </span>
-                </CommandItem>
-              );
-            })}
-          </CommandGroup>
+      <CommandList
+        className="max-h-[min(24rem,50vh)]"
+        onPointerEnter={tree.hold}
+        onPointerLeave={tree.release}
+        ref={listRef}
+      >
+        {/* cmdk counts registered rows only, and the terminal rows are not registered. */}
+        {terminalRowCount === 0 ? (
+          <CommandEmpty>
+            {m.shell_no_project_worktree_or_terminal_matches({}, { locale })}
+          </CommandEmpty>
         ) : null}
+        <TerminalLauncherTerminals
+          detailOf={detailOf}
+          idleOpen={tree.idleOpen}
+          onAttach={onAttach}
+          onToggleIdle={tree.toggleIdle}
+          placeOf={placeOf}
+          searching={tree.searching}
+          sections={tree.sections}
+          sessionTitleOf={sessionTitleOf}
+        >
+          {readOnly || projects.length === 0 ? null : (
+            <CommandGroup heading={m.shell_new_terminal({}, { locale })}>
+              {projects.map(project => (
+                <TerminalLauncherProjectRows
+                  branchId={`${branchIdPrefix}-${project.destination.value}`}
+                  busy={busy}
+                  key={project.destination.value}
+                  onOpenNew={onOpenNew}
+                  onToggle={() => tree.toggle(project)}
+                  project={project}
+                />
+              ))}
+            </CommandGroup>
+          )}
+        </TerminalLauncherTerminals>
         {runningError ? (
           <p className="px-3 py-2 text-small-body wrap-anywhere text-muted-foreground" role="alert">
             {runningError}

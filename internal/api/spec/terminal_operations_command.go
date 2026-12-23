@@ -29,6 +29,7 @@ func terminalReadOperation(transports []Transport, workspace, id ParameterSpec) 
 		intQueryParam("from", "First scrollback line"),
 		intQueryParam("to", "Last scrollback line"),
 		boolQueryParam("include_modes", "Include terminal modes for screen recovery"),
+		terminalContextQueryParam(),
 	)
 	return terminalOperation(
 		httpMethodGet,
@@ -72,7 +73,7 @@ func terminalWaitOperation(transports []Transport, workspace, id ParameterSpec) 
 		"waitTerminal",
 		"Wait for one terminal condition",
 		transports,
-		withProfileSelector(workspace, id),
+		withProfileSelector(workspace, id, terminalContextQueryParam()),
 		contract.TerminalWaitRequest{},
 		[]ResponseSpec{
 			{Status: 200, Description: "Wait result", Body: contract.TerminalWaitResponse{}},
@@ -90,7 +91,11 @@ func terminalInputRequestsOperation(transports []Transport, workspace ParameterS
 		"listTerminalInputRequests",
 		"List pending terminal input requests",
 		transports,
-		withProfileScope(workspace, queryParam("terminal_id", "Filter by terminal id", false)),
+		withProfileScope(
+			workspace,
+			queryParam("terminal_id", "Filter by terminal id", false),
+			terminalContextQueryParam(),
+		),
 		nil,
 		[]ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.TerminalInputRequestsResponse{}},

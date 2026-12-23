@@ -21,6 +21,31 @@ project: click the project's fold control (or Tab to it and press Enter), or pre
 project selected, to show and hide them. Typing part of a worktree's name unfolds the projects that hold a match. A terminal opened
 from a worktree starts in the worktree's checkout.
 
+A terminal that waits for your answer comes first in the launcher and is already selected. The new terminals follow.
+Below them are the terminals that run a program, grouped by session. Idle terminals are folded under one row.
+A terminal opens beside its session when that session is on screen. The dock marks Terminal only while a
+Terminal window is open.
+
+## Use the terminals of a session
+
+The Terminal button in the session header counts the live terminals of the session and its subagents. A mark shows
+that one waits for your answer or runs a program.
+
+- **No terminal:** select the button to open a new one in the folder of the session.
+- **One terminal:** select the button to show it beside the chat. Select it again to hide it.
+- **Two or more:** select the button to see the list. A terminal that waits for you comes first.
+
+Right-click the button to open the list at any time. The list can open, stop, or create a terminal, and
+**Close idle** closes each idle shell. **Stop** interrupts the program first and keeps the shell when the program
+ends in two seconds. Otherwise, it closes the terminal. **Hide** closes only the view, so the program continues.
+
+The shortcut `session.terminal.toggle` does the same as the button. Its default is Command+Option+T on macOS and
+Ctrl+Alt+T on Linux and Windows. If your Linux desktop uses Ctrl+Alt+T, change the shortcut in
+[keyboard shortcuts](/docs/configuration/shortcuts).
+
+To give a terminal to a session from the CLI, use `compozy terminal open --session <session-id>`.
+`compozy terminal list` shows the session and the program of each terminal.
+
 ## Open a terminal in a managed worktree
 
 A terminal can start in a ready managed worktree of its project instead of the project folder.
@@ -43,8 +68,13 @@ removed.
 
 ## Navigate a terminal
 
-The header shows the worktree, current directory, and active command when available. A custom window title stays in place.
+The header shows the active command, the current directory, and the worktree when available. A custom window title stays in place.
+For a terminal that an agent opened, a chip names its session. Select the chip to open that session.
+The `⋯` menu holds the journal, the recording, and the signal actions.
 A bell marks a background terminal until you focus it. Select the directory to copy its path or open it in Files.
+
+You can type before a new terminal connects. CompozyOS keeps the first keys and sends them in order when the shell is ready.
+It discards them when the connection fails or when the terminal asks for a hidden answer.
 
 | Action                             | macOS                         | Linux and Windows          |
 | ---------------------------------- | ----------------------------- | -------------------------- |
@@ -73,7 +103,7 @@ Drop files into an editable terminal to insert quoted paths. A browser can suppl
 Review the paths and press Enter yourself. The drop does not transfer files to a remote computer.
 Review the preview before pasting multiple lines, a tab, or a large block. Cancel leaves the prompt unchanged.
 
-After a process exits, **Restart shell** opens a fresh shell in the same profile and workspace.
+After a process exits, **Restart shell** opens a fresh shell in the same profile and workspace. You can also press Enter.
 It uses the last known directory inside the project or worktree. Otherwise, it uses the launch directory.
 It does not rerun the command.
 

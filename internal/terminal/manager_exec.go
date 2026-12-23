@@ -12,7 +12,6 @@ import (
 
 	"github.com/compozy/compozy/internal/redact"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
-	"github.com/compozy/compozy/internal/toolruntime"
 )
 
 const (
@@ -137,7 +136,7 @@ func (m *Service) awaitExecResult(
 		}
 		run.settlePublication()
 		return &ExecResult{
-			StillRunning: true, TerminalID: new(run.item.Info().ID),
+			StillRunning: true, InputPending: m.inputs.hasPending(run.item), TerminalID: new(run.item.Info().ID),
 			Untrusted: true, CommandID: run.commandID,
 		}, nil
 	case <-ctx.Done():
@@ -277,6 +276,7 @@ func (m *Service) startExec(
 	profileName := m.eventProfileName(ctx, request.Actor.ProfileID)
 	item := newSession(ctx, m, proc, info, request.Actor, settings, nonce, profileName, 80, 24, true)
 	item.captureOutput = true
+	item.runsCommand = true
 	item.activity.command = true
 	item.environmentRelease = release
 	processRecord, err := m.processRegistration(ctx, item, spec)
@@ -325,11 +325,13 @@ func execProcessSpec(request ExecRequest, argv []string, nonce string) (ProcSpec
 }
 
 func (m *Service) execInfo(id ID, mode Mode, request ExecRequest, argv []string) Info {
+	createdAt := m.now()
 	return boundInfo(Info{
 		ID: id, WS: request.WS, ProfileID: request.Actor.ProfileID,
 		Title: SanitizeTitle(strings.Join(argv, " ")),
 		Shell: argv[0], Cwd: request.Cwd, Mode: mode, State: terminalStateRunning,
-		Capabilities: request.Capabilities, CreatedAt: m.now(),
+		Foreground:   commandForeground(argv[0], createdAt),
+		Capabilities: request.Capabilities, CreatedAt: createdAt,
 	}, request.Actor)
 }
 
@@ -354,6 +356,11 @@ func (m *Service) publishExec(ctx context.Context, run *execRun, request ExecReq
 		return err
 	}
 	defer release()
+	// Only a published command has a catalog row, so a short hidden command skips the lineage read.
+	owner := m.agentOwner(ctx, run.key.workspaceID, request.Actor)
+	run.item.mu.Lock()
+	run.item.info.Owner = owner
+	run.item.mu.Unlock()
 	if err := m.insert(run.key, run.item); err != nil {
 		return err
 	}
@@ -366,6 +373,8 @@ func (m *Service) publishExec(ctx context.Context, run *execRun, request ExecReq
 		TerminalID: info.ID, Actor: request.Actor, Info: &info,
 		Detail: &EventDetail{Mode: info.Mode, Cwd: info.Cwd, Title: info.Title}, At: m.now(),
 	})
+	// A pipe has no terminal state to read.
+	run.item.watched.Store(info.Mode == ModePTY)
 	return nil
 }
 
@@ -428,73 +437,4 @@ func (r *execRun) releaseCommandIdentity() {
 		return
 	}
 	r.releaseOnce.Do(r.releaseCommandID)
-}
-
-func (m *Service) execResult(ctx context.Context, run *execRun, request ExecRequest) (*ExecResult, error) {
-	info := run.item.Info()
-	content, captureTruncated, _ := run.item.capturedOutput()
-	output, truncated, err := shapeOutput(modelFacingOutput(content), request.Output)
-	if err != nil {
-		return nil, err
-	}
-	result := &ExecResult{
-		ExitCode: info.Exit.Code, Signal: info.Exit.Signal, Output: output,
-		Truncated: truncated || captureTruncated, Untrusted: true,
-		DurationMs: m.now().Sub(run.startedAt).Milliseconds(), CommandID: run.commandID,
-	}
-	if run.registered.Load() {
-		id := info.ID
-		result.TerminalID = &id
-	}
-	if truncated || captureTruncated {
-		spillCtx, cancelSpill := boundedCleanupContext(ctx, defaultJournalShutdownTimeout)
-		spill, err := m.journal.WriteArtifact(
-			spillCtx,
-			info.WS,
-			info.ProfileID,
-			run.commandID,
-			result.TerminalID,
-			content,
-			m.now().Add(infoSettingsRetention(run.item)),
-		)
-		cancelSpill()
-		if err != nil {
-			return nil, fmt.Errorf("terminal: preserve exec spill: %w", err)
-		}
-		result.Spill = &spill
-	}
-	return result, nil
-}
-
-func infoSettingsRetention(item *session) time.Duration {
-	item.mu.RLock()
-	defer item.mu.RUnlock()
-	return time.Duration(item.policy.RecordingRetentionDays) * 24 * time.Hour
-}
-
-func cleanupExecRun(ctx context.Context, run *execRun, cause error) error {
-	if run == nil {
-		return cause
-	}
-	run.releaseCommandIdentity()
-	item := run.item
-	if item == nil {
-		return cause
-	}
-	cleanupCtx, cancelCleanup := boundedCleanupContext(ctx, processCleanupTimeout)
-	cleanupErr := cleanupProcess(cleanupCtx, item.proc)
-	if !run.lifecycleStarted {
-		item.manager.releaseWorktreeAfterExit(item.proc, item.worktreeRelease)
-	}
-	cancelCleanup()
-	var completeErr error
-	if item.processRecord != nil {
-		completeCtx, cancelComplete := boundedCleanupContext(ctx, processCleanupTimeout)
-		completeErr = item.processRecord.Complete(
-			completeCtx,
-			toolruntime.ProcessCompletion{Err: cause, Error: "terminal exec rollback"},
-		)
-		cancelComplete()
-	}
-	return errors.Join(cause, cleanupErr, completeErr)
 }

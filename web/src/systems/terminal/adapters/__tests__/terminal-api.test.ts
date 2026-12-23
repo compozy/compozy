@@ -247,7 +247,9 @@ describe("terminal REST requests", () => {
   it("Should keep input-request identity and action bodies in the path", async () => {
     respond({ pending: [], resolved: [] });
     await fetchTerminalInputRequestProjection(WORKSPACE_ID, { all_profiles: true }, TERMINAL_ID);
-    expect(lastRequest().url).toContain("/input-requests?all_profiles=true&terminal_id=term%2Fone");
+    expect(lastRequest().url).toContain(
+      "/input-requests?all_profiles=true&include_context=true&terminal_id=term%2Fone"
+    );
 
     respond({ delivered_bytes: 4, redacted: false });
     await answerTerminalInputRequest(WORKSPACE_ID, TERMINAL_ID, "request/one", "yes", PROFILE);

@@ -22,6 +22,7 @@ import {
   registerTerminalInstance,
   type TerminalInstance,
 } from "./terminal-registry";
+import { observeTerminalScrollbar } from "./terminal-scrollbar";
 import { observeTerminalViewport } from "./terminal-viewport";
 import { createTerminalRenderer, type TerminalRendererKind } from "./terminal-renderer";
 import { observeTerminalTheme, readTerminalTheme } from "./terminal-theme";
@@ -150,6 +151,7 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
         propose: emitProposedDimensions,
       });
       viewportRef.current = viewport;
+      const releaseScrollbar = observeTerminalScrollbar(container, instance.terminal);
       const unsubscribe = addTerminalInstanceListener(instance, {
         onData: emitData,
         onBell: emitBell,
@@ -166,6 +168,7 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
       release = () => {
         unsubscribe();
         viewport.dispose();
+        releaseScrollbar();
         viewportRef.current = null;
         releaseLinks?.();
         releaseNavigation();
@@ -231,9 +234,31 @@ function applyViewOptions(instance: TerminalInstance, view: TerminalViewOptions)
       scrollback: view.scrollbackLines,
     }
   );
-  // The emulator has no hollow *active* cursor. A watcher stays unfocused so
-  // the outline inactive style is the only cursor it can paint.
-  if (view.readOnly) instance.terminal.blur();
+  handOverFocus(instance, view.readOnly);
+}
+
+/**
+ * Moves the keyboard between the emulator and its container as input opens and
+ * closes.
+ *
+ * The emulator has no hollow *active* cursor, so a watcher keeps the emulator
+ * unfocused and the outline style is the only cursor it can paint. The person
+ * did not leave, though: the container holds their place, so an ended shell
+ * still answers the keyboard and a reconnect returns the cursor to the grid.
+ */
+function handOverFocus(instance: TerminalInstance, readOnly: boolean): void {
+  const { host, terminal } = instance;
+  const container = host.parentElement;
+  const focused = host.ownerDocument.activeElement;
+  // A read-only grid must not be a second tab stop behind its own container.
+  if (terminal.textarea) terminal.textarea.tabIndex = readOnly ? -1 : 0;
+  if (!readOnly) {
+    if (container && focused === container) terminal.focus();
+    return;
+  }
+  const held = host.contains(focused);
+  terminal.blur();
+  if (held) container?.focus({ preventScroll: true });
 }
 
 function createInstance(

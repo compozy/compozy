@@ -9,6 +9,22 @@ import (
 	"strings"
 )
 
+// PrepareProfileRename Preview a profile rename
+func (c *Client) PrepareProfileRename(ctx context.Context, params PrepareProfileRenameParams) (*RenameProfilePlan, error) {
+	path := "/api/profiles/{name}/rename-plan"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	query.Set("new_name", params.NewName)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out RenameProfilePlan
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PrepareWorktreeExitPlanParams carries the path, query, and header parameters.
 type PrepareWorktreeExitPlanParams struct {
 	WorkspaceID string `url:"workspace_id"`
@@ -431,10 +447,4 @@ func (c *Client) PutProfileSelection(ctx context.Context, body ProfileSelection)
 		return nil, err
 	}
 	return &out, nil
-}
-
-// PutResourceParams carries the path, query, and header parameters.
-type PutResourceParams struct {
-	Kind string `url:"kind"`
-	ID   string `url:"id"`
 }

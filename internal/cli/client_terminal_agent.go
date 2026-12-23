@@ -93,7 +93,7 @@ func (c *daemonClient) ReadTerminal(
 	id string,
 	options TerminalReadOptions,
 ) (terminalpkg.ReadResult, error) {
-	query := make(url.Values)
+	query := terminalContextQuery()
 	query.Set("view", options.View)
 	setTerminalPositiveInt(query, "max_bytes", options.MaxBytes)
 	setTerminalPositiveUint64(query, "since_seq", options.SinceSeq)
@@ -118,6 +118,7 @@ func (c *daemonClient) ReadTerminal(
 	return terminalpkg.ReadResult{
 		Content: response.Content, Seq: sequence, Truncated: response.Truncated,
 		Busy: response.Busy, Untrusted: response.Untrusted, Spill: spill,
+		InputPending: response.InputPending,
 	}, nil
 }
 
@@ -136,7 +137,7 @@ func (c *daemonClient) ListTerminalInputRequests(
 	workspace string,
 	queryInput TerminalInputRequestQuery,
 ) (TerminalInputRequests, error) {
-	query := make(url.Values)
+	query := terminalContextQuery()
 	if queryInput.TerminalID != "" {
 		query.Set("terminal_id", queryInput.TerminalID)
 	}

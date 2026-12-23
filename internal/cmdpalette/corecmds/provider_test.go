@@ -59,6 +59,11 @@ func TestProviderAbsorption(t *testing.T) {
 				"Toggle session panel",
 				windowmanager.ShortcutBinding{"meta+alt+KeyP", "control+alt+KeyP"},
 			},
+			{
+				"session.terminal.toggle",
+				"Toggle session terminal",
+				windowmanager.ShortcutBinding{"meta+alt+KeyT", "control+alt+KeyT"},
+			},
 		}
 		for _, tc := range cases {
 			index := slices.IndexFunc(

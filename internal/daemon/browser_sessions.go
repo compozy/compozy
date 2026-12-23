@@ -78,11 +78,25 @@ func (d browserSessionDirectory) Home(
 	scope browser.SessionScope,
 	id string,
 ) (browser.SessionFact, error) {
+	home, err := d.home(ctx, scope, id)
+	if err != nil || home == nil {
+		return browser.SessionFact{}, err
+	}
+	return d.fact(ctx, home)
+}
+
+// home returns the topmost ancestor in the scope, or nil when the session itself is outside it. An
+// error with a session means that the read failed above that session.
+func (d browserSessionDirectory) home(
+	ctx context.Context,
+	scope browser.SessionScope,
+	id string,
+) (*session.Info, error) {
 	seen := make(map[string]bool)
 	var home *session.Info
 	for id != "" {
 		if seen[id] {
-			return browser.SessionFact{}, fmt.Errorf("browser: cyclic session lineage at %q", id)
+			return home, fmt.Errorf("browser: cyclic session lineage at %q", id)
 		}
 		seen[id] = true
 		info, err := d.read(ctx, id)
@@ -90,7 +104,7 @@ func (d browserSessionDirectory) Home(
 			break
 		}
 		if err != nil {
-			return browser.SessionFact{}, err
+			return home, err
 		}
 		if browserSessionScope(info.ProfileID, info.WorkspaceID) != scope {
 			break
@@ -98,10 +112,7 @@ func (d browserSessionDirectory) Home(
 		home = info
 		id = store.HierarchyParentSessionID(info.Lineage)
 	}
-	if home == nil {
-		return browser.SessionFact{}, nil
-	}
-	return d.fact(ctx, home)
+	return home, nil
 }
 
 func (d browserSessionDirectory) Describe(

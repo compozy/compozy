@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -25,11 +26,26 @@ type session struct {
 	origin             Actor
 	environmentRelease func()
 	worktreeRelease    func()
+	// runsCommand is true when the terminal runs a command instead of a shell.
+	runsCommand bool
+	// watched turns on after the opened event, so no activity event can precede it.
+	watched atomic.Bool
+	watch   activityWatch
+	// eventMu orders catalog events with the exit. Take it before mu.
+	eventMu sync.Mutex
 
-	mu                  sync.RWMutex
-	info                Info
-	activity            shellActivity
-	lastActivity        time.Time
+	mu           sync.RWMutex
+	info         Info
+	activity     shellActivity
+	lastActivity time.Time
+	outputs      uint64
+	outputAt     time.Time
+	inputFloor   uint64
+	runEndedAt   time.Time
+	// endedRun is the last run of the owner session that ended. A late write must not bind it again.
+	endedRun            RunRef
+	viewerLeftAt        time.Time
+	idleProbeAt         time.Time
 	revision            uint64
 	revisionReady       chan struct{}
 	readerEnded         bool
@@ -97,6 +113,7 @@ func newSession(
 		origin:        origin,
 		info:          info,
 		lastActivity:  manager.now(),
+		outputAt:      manager.now(),
 		policy:        settings,
 		revisionReady: make(chan struct{}),
 		subscribers:   make(map[uint64]*subscription),

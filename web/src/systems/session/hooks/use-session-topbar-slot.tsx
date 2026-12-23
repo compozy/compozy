@@ -1,6 +1,7 @@
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { SessionBrowserActions } from "../components/session-browser-actions";
+import { SessionTerminalActions } from "../components/session-terminal-actions";
 import { useCallback, useState } from "react";
 import { AgentAvatar, Pill, StateGlyph, useTopbarSlot } from "@compozy/ui";
 
@@ -457,6 +458,7 @@ export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
         )}
         {canUnarchive && <SessionPrimaryAction {...input} {...actions} showStopAction={false} />}
         {input.browser && <SessionBrowserActions {...input.browser} agentName={menu.agent} />}
+        {input.terminal && <SessionTerminalActions {...input.terminal} />}
         {input.panelsControl}
         <SessionActionsMenu key={input.session.id} {...menu} />
       </>

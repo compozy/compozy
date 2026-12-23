@@ -6,7 +6,10 @@ import { SettingRow } from "./setting-row";
 import { SettingsByteField } from "./settings-byte-field";
 import { SettingsGroup } from "./settings-group";
 import type { TerminalSettingsSectionProps } from "./terminal-settings-section-types";
-import { validatePositiveDuration } from "../lib/terminal-settings-duration";
+import {
+  validateDurationOrZero,
+  validatePositiveDuration,
+} from "../lib/terminal-settings-duration";
 
 export function TerminalRetentionSettingsSection({
   draft,
@@ -16,6 +19,9 @@ export function TerminalRetentionSettingsSection({
   onValidationError,
 }: TerminalSettingsSectionProps) {
   const locale = useLocale();
+  // An older daemon omits the key, so there is nothing to set. A cleared field is not absent.
+  const showAgentIdle =
+    draft.agent_idle_ttl !== undefined || Boolean(validationErrors.agent_idle_ttl);
 
   return (
     <SettingsGroup title={m.settings_forms_retention({}, { locale })}>
@@ -56,6 +62,27 @@ export function TerminalRetentionSettingsSection({
         error={validationErrors.detached_ttl}
         label={m.settings_forms_reclaim_idle_terminals_after({}, { locale })}
       />
+      {showAgentIdle ? (
+        <SettingRow
+          control={
+            <Input
+              aria-label={m.settings_forms_close_idle_agent_terminals_after({}, { locale })}
+              data-testid="settings-terminal-agent-idle-ttl"
+              onChange={event => {
+                const value = event.target.value;
+                onValidationError?.("agent_idle_ttl", validateDurationOrZero(value, locale));
+                patch("agent_idle_ttl", value);
+              }}
+              placeholder={m.settings_forms_e_g_10m({}, { locale })}
+              value={draft.agent_idle_ttl ?? ""}
+            />
+          }
+          data-testid="settings-terminal-agent-idle-ttl-row"
+          description={m.settings_forms_close_idle_agent_terminals_never({}, { locale })}
+          error={validationErrors.agent_idle_ttl}
+          label={m.settings_forms_close_idle_agent_terminals_after({}, { locale })}
+        />
+      ) : null}
       <SettingRow
         control={
           <Input

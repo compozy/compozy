@@ -11,6 +11,7 @@ const (
 	DefaultTerminalScrollbackBytes        = 1 << 20
 	DefaultTerminalDetachedTTL            = 24 * time.Hour
 	DefaultTerminalExitRetention          = 15 * time.Minute
+	DefaultTerminalAgentIdleTTL           = 10 * time.Minute
 	DefaultTerminalRecordingRetentionDays = 30
 	DefaultTerminalMaxPerWorkspace        = 8
 	DefaultTerminalMaxPerDaemon           = 32
@@ -53,6 +54,7 @@ type TerminalConfig struct {
 	ScrollbackBytes        int                      `toml:"scrollback_bytes"`
 	DetachedTTL            time.Duration            `toml:"detached_ttl"`
 	ExitRetention          time.Duration            `toml:"exit_retention"`
+	AgentIdleTTL           time.Duration            `toml:"agent_idle_ttl"`
 	Recording              bool                     `toml:"recording"`
 	RecordingRetentionDays int                      `toml:"recording_retention_days"`
 	MaxPerWorkspace        int                      `toml:"max_per_workspace"`
@@ -72,6 +74,7 @@ func DefaultTerminalConfig() TerminalConfig {
 		ScrollbackBytes:        DefaultTerminalScrollbackBytes,
 		DetachedTTL:            DefaultTerminalDetachedTTL,
 		ExitRetention:          DefaultTerminalExitRetention,
+		AgentIdleTTL:           DefaultTerminalAgentIdleTTL,
 		RecordingRetentionDays: DefaultTerminalRecordingRetentionDays,
 		MaxPerWorkspace:        DefaultTerminalMaxPerWorkspace,
 		MaxPerDaemon:           DefaultTerminalMaxPerDaemon,
@@ -104,6 +107,9 @@ func (c TerminalConfig) Validate() error {
 	}
 	if c.ExitRetention <= 0 {
 		return ValidationError{Path: "terminal.exit_retention", Message: positiveValueMessage}
+	}
+	if c.AgentIdleTTL < 0 {
+		return ValidationError{Path: "terminal.agent_idle_ttl", Message: "must be zero or greater"}
 	}
 	return c.Appearance.Validate()
 }

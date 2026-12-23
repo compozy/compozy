@@ -44,6 +44,7 @@ type daemonRuntimeWorkers struct {
 	mcpDeclarations       *ownedWorkerGroup
 	mcpAuthRenewal        *ownedWorkerGroup
 	terminalWindows       *ownedWorkerGroup
+	archivedTerminals     *ownedWorkerGroup
 	sessionMoves          *ownedWorkerGroup
 }
 
@@ -68,6 +69,8 @@ func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
 	}
 	appendWrappedError(errs, "daemon: stop terminal window retirement",
 		stopOwnedWorker(ctx, "terminal window retirement", w.terminalWindows))
+	appendWrappedError(errs, "daemon: stop archived session terminals",
+		stopOwnedWorker(ctx, archivedTerminalsLabel, w.archivedTerminals))
 	appendWrappedError(errs, "daemon: stop MCP declarations watcher",
 		stopOwnedWorker(ctx, mcpDeclarationWatcherLabel, w.mcpDeclarations))
 	if w.proactiveChecks != nil {

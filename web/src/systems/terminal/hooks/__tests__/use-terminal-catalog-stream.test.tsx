@@ -1,16 +1,25 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
+import { terminalScope } from "../../lib/catalog-query";
 import { terminalKeys } from "../../lib/query-keys";
 import type { TerminalRecordingMap } from "../../lib/terminal-recording-state";
-import { DEV_SERVER_TERMINAL, PSQL_TERMINAL } from "../../mocks/terminal-fixtures";
+import {
+  AGENT_SUDO_TERMINAL,
+  DETECTED_PASSWORD_REQUEST,
+  DEV_SERVER_TERMINAL,
+  PSQL_TERMINAL,
+  TERMINAL_FIXTURE_SESSION,
+} from "../../mocks/terminal-fixtures";
 import type { TerminalInfo } from "../../types";
 import { terminalAggregateScope, type TerminalAggregateScope } from "../../lib/aggregate-query";
+import { useSessionTerminals } from "../use-session-terminals";
 import { useTerminalAggregateStream } from "../use-terminal-aggregate-stream";
+import { useTerminalCatalogLive } from "../use-terminal-catalog-live";
 import { useTerminalCatalogStream } from "../use-terminal-catalog-stream";
 
 /**
@@ -419,6 +428,40 @@ describe("useTerminalCatalogStream", () => {
     });
   });
 
+  // The daemon replaces frames past its retention with a snapshot on the same connection.
+  it("Should reread input requests when a snapshot replaces lost frames", () => {
+    const { opened, client } = renderStream("work");
+    const requests = terminalKeys.inputRequests({ workspaceId: WORKSPACE, profileKey: "work" });
+    client.setQueryData(requests, { pending: [], resolved: [] });
+
+    opened[0].fake.emit("terminal.snapshot", { terminals: [DEV_SERVER_TERMINAL] });
+
+    expect(client.getQueryState(requests)?.isInvalidated).toBe(true);
+  });
+
+  // Invariant: a reader may stop its poll only while the stream of its own scope is open.
+  it("Should report its scope as live only between the open and the loss of its source", () => {
+    const { opened, unmount } = renderStream("work");
+    const live = renderHook(() => useTerminalCatalogLive(terminalScope(WORKSPACE, "work")));
+    const other = renderHook(() => useTerminalCatalogLive(terminalScope(WORKSPACE, "personal")));
+    const source = opened[0].fake.source as unknown as StreamEventSource;
+    expect(live.result.current).toBe(false);
+
+    act(() => opened[0].fake.emit("open", {}));
+    expect(live.result.current).toBe(true);
+    expect(other.result.current).toBe(false);
+
+    act(() => {
+      source.onerror?.(new Event("error"));
+    });
+    expect(live.result.current).toBe(false);
+
+    act(() => opened[0].fake.emit("open", {}));
+    expect(live.result.current).toBe(true);
+    act(() => unmount());
+    expect(live.result.current).toBe(false);
+  });
+
   it("Should write a started recording into the scope's recordings cache", () => {
     const { opened, client } = renderStream("work");
 
@@ -586,6 +629,72 @@ describe("useTerminalCatalogStream", () => {
   });
 });
 
+// Invariant: the questions of a session on another computer stay current. The open stream does it,
+// and the reads poll only while that stream is not open.
+describe("useSessionTerminals", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("Should poll a remote session only while its stream is not open", async () => {
+    vi.useFakeTimers();
+    const scope = { workspaceId: WORKSPACE, profile: "work", computerId: "studio" };
+    const fake = createFakeSource();
+    const eventSourceFactory = () => fake.source as unknown as StreamEventSource;
+    let pending = [DETECTED_PASSWORD_REQUEST];
+    let reads = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.includes("/input-requests")) {
+        return Response.json({ terminals: [AGENT_SUDO_TERMINAL] });
+      }
+      reads += 1;
+      return Response.json({ pending, resolved: [] });
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, unmount } = renderHook(
+      () => {
+        useTerminalCatalogStream({
+          workspaceId: scope.workspaceId,
+          profileKey: scope.profile,
+          computerId: scope.computerId,
+          eventSourceFactory,
+        });
+        return useSessionTerminals(scope, TERMINAL_FIXTURE_SESSION);
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    await wait(100);
+    expect(result.current.requests.map(request => request.id)).toEqual([
+      DETECTED_PASSWORD_REQUEST.id,
+    ]);
+
+    pending = [];
+    await wait(6_000);
+    expect(result.current.requests).toEqual([]);
+
+    act(() => fake.emit("open", {}));
+    await wait(100);
+    const settled = reads;
+    await wait(30_000);
+    expect(reads).toBe(settled);
+
+    pending = [DETECTED_PASSWORD_REQUEST];
+    act(() => {
+      (fake.source as unknown as StreamEventSource).onerror?.(new Event("error"));
+    });
+    await wait(6_000);
+    expect(result.current.requests).toHaveLength(1);
+    unmount();
+  });
+});
+
 // Invariant: the All projects stream is bound to one selection (Project filter + profile lens):
 // it reads `/api/terminals/catalog-stream?all_workspaces=true…`, writes only that selection's
 // cache, and a selection change replaces both the subscription and the cache entry.
@@ -613,11 +722,32 @@ describe("useTerminalAggregateStream", () => {
     return { ...view, client, opened };
   }
 
+  it.each([
+    [
+      "one of them changes",
+      "terminal.input_changed",
+      {
+        terminal_id: DEV_SERVER_TERMINAL.id,
+        workspace_id: "ws-b",
+        profile_id: "profile-work",
+      },
+    ],
+    ["a snapshot replaces lost frames", "terminal.snapshot", { terminals: [DEV_SERVER_TERMINAL] }],
+  ])("Should reread the input requests of every project when %s", (_case, name, payload) => {
+    const { opened, client } = renderSelection(terminalAggregateScope([], "work", false));
+    const requests = terminalKeys.inputRequests({ workspaceId: "ws-b", profileKey: "work" });
+    client.setQueryData(requests, { pending: [], resolved: [] });
+
+    opened[0].fake.emit(name, payload);
+
+    expect(client.getQueryState(requests)?.isInvalidated).toBe(true);
+  });
+
   it("Should fold the selection's frames into its own cache and replace both on a selection change", () => {
     const every = terminalAggregateScope([], "work", false);
     const { opened, client, rerender } = renderSelection(every);
     expect(opened.map(entry => entry.url)).toEqual([
-      "/api/terminals/catalog-stream?all_workspaces=true&profile=work",
+      "/api/terminals/catalog-stream?all_workspaces=true&profile=work&include_context=true",
     ]);
 
     opened[0].fake.emit("terminal.snapshot", { terminals: [DEV_SERVER_TERMINAL], reset: true });
@@ -633,7 +763,7 @@ describe("useTerminalAggregateStream", () => {
 
     expect(opened[0].fake.closed).toBe(true);
     expect(opened[1].url).toBe(
-      "/api/terminals/catalog-stream?all_workspaces=true&workspace_ids=%40user&workspace_ids=ws-b&profile=work"
+      "/api/terminals/catalog-stream?all_workspaces=true&workspace_ids=%40user&workspace_ids=ws-b&profile=work&include_context=true"
     );
     expect(client.getQueryData(terminalKeys.aggregate(narrowed.selection, "work"))).toBeUndefined();
   });

@@ -114,6 +114,7 @@ type StreamTerminalCatalogParams struct {
 	WorkspaceID      string  `url:"workspace_id"`
 	LastEventID      *string `url:"Last-Event-ID"`
 	LastEventIDQuery *string `url:"last_event_id"`
+	IncludeContext   *bool   `url:"include_context"`
 	Profile          *string `url:"profile"`
 	AllProfiles      *bool   `url:"all_profiles"`
 }
@@ -129,6 +130,9 @@ func (c *Client) StreamTerminalCatalog(ctx context.Context, params StreamTermina
 	query := url.Values{}
 	if params.LastEventIDQuery != nil {
 		query.Set("last_event_id", *params.LastEventIDQuery)
+	}
+	if params.IncludeContext != nil {
+		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -148,6 +152,7 @@ type StreamTerminalsAggregateParams struct {
 	WorkspaceIds     *[]string `url:"workspace_ids"`
 	LastEventID      *string   `url:"Last-Event-ID"`
 	LastEventIDQuery *string   `url:"last_event_id"`
+	IncludeContext   *bool     `url:"include_context"`
 	Profile          *string   `url:"profile"`
 	AllProfiles      *bool     `url:"all_profiles"`
 }
@@ -170,6 +175,9 @@ func (c *Client) StreamTerminalsAggregate(ctx context.Context, params StreamTerm
 	}
 	if params.LastEventIDQuery != nil {
 		query.Set("last_event_id", *params.LastEventIDQuery)
+	}
+	if params.IncludeContext != nil {
+		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -426,22 +434,4 @@ func (c *Client) TriggerSettingsRestart(ctx context.Context) (*RestartActionResp
 type UnarchiveAgentInstanceParams struct {
 	ID      string  `url:"id"`
 	Profile *string `url:"profile"`
-}
-
-// UnarchiveAgentInstance Restore an agent instance and its main session
-func (c *Client) UnarchiveAgentInstance(ctx context.Context, params UnarchiveAgentInstanceParams) (*AgentInstanceResponse, error) {
-	path := "/api/agent-instances/{id}/unarchive"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

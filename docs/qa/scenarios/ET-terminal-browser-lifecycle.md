@@ -213,3 +213,10 @@ that choosing the worktree opens the next tab with a shell whose `pwd` is the wo
 only a pending one, or one owned by another profile); confirm the dock Terminal item opens a
 terminal directly and **New terminal** opens the next tab at once, with no launcher or menu. Status
 stays untested.
+
+2026-12-23 qa-impact (terminal UX): this note supersedes the dock and launcher order in the dated notes above. The
+dock item is marked only while a Terminal window is open. The launcher lists terminals that wait for an answer first
+and selects the first one. The new terminals follow. Running terminals are below them, grouped by session. Idle terminals are folded under one row. A
+terminal opens beside its session when that session is on screen. The owning walk is
+[ET-session-terminals-beside-chat](ET-session-terminals-beside-chat.md), sections Dock and Idle shells. In the #1025 and #1606
+walks, open the idle fold before you look for an idle terminal. Status stays untested.

@@ -291,10 +291,72 @@ func TestUnixPTYHardening(t *testing.T) {
 		if group == unixProcess.ProcessGroupID() {
 			t.Fatal("nested shell did not acquire a separate foreground process group")
 		}
+		if state, err := unixProcess.TerminalState(); err != nil || !state.LineModeKnown || !state.Foreground ||
+			state.ForegroundGroup != group {
+			t.Fatalf("TerminalState() = %+v, %v, want foreground group %d", state, err, group)
+		}
 		visible, err := unixProcess.InputVisible()
 		if err != nil || !visible {
 			t.Fatalf("nested raw shell visible = %t, error = %v", visible, err)
 		}
+	})
+
+	t.Run("Should interrupt the foreground program and keep the interactive shell", func(t *testing.T) {
+		t.Parallel()
+		proc := startTestProc(t, ProcSpec{
+			Argv: []string{"/bin/bash", "--noprofile", "--norc", "-i"},
+			Env:  map[string]string{"PS1": "shell-ready> ", "TERM": "xterm"},
+			Mode: ModePTY, Cols: 80, Rows: 24,
+		})
+		defer stopTestProc(t, proc)
+		unixProcess := proc.(*unixProc)
+		if err := unixProcess.reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(unixProcess.reader)
+		waitForeground := func(want bool) {
+			t.Helper()
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				state, err := unixProcess.TerminalState()
+				if err != nil {
+					t.Fatalf("TerminalState() error = %v", err)
+				}
+				if state.Foreground == want {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("TerminalState() = %+v, want foreground %t", state, want)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		// The shell computes each marker, so the echo of the typed line cannot match it.
+		run := func(line, marker string) {
+			t.Helper()
+			for {
+				output, err := reader.ReadString('>')
+				if err != nil {
+					t.Fatalf("output = %q, error = %v, want a prompt", output, err)
+				}
+				if strings.Contains(output, "shell-ready>") {
+					break
+				}
+			}
+			if _, err := proc.Write([]byte(line + "\n")); err != nil {
+				t.Fatalf("Write(%q) error = %v", line, err)
+			}
+			if got, err := readUntilContaining(reader, marker); err != nil {
+				t.Fatalf("output = %q, error = %v, want %q", got, err, marker)
+			}
+		}
+		run("sh -c 'echo run-$((40+2)); exec sleep 300'", "run-42")
+		waitForeground(true)
+		if err := proc.Kill(SignalINT); err != nil {
+			t.Fatalf("Kill(INT) error = %v", err)
+		}
+		waitForeground(false)
+		run("echo alive-$((40+3))", "alive-43")
 	})
 
 	t.Run("Should keep the hardened reader pollable before terminal control [UT-002]", func(t *testing.T) {

@@ -7,9 +7,10 @@
      text size. The emulator measures its cells from
      this size, so scaling it would resize every terminal and refit its PTY. */
   --text-terminal: 0.8125rem; /* 13px */
-  --text-terminal--line-height: 1.5;
+  --text-terminal--line-height: 1.3;
   /* The transcript's read-only preview of the same emulator, one step smaller. */
   --text-terminal-preview: 0.75rem; /* 12px */
+  --text-terminal-preview--line-height: 1.3;
 
   /* Utility adapters over the canonical literals below. */
   --color-terminal-bg: var(--terminal-bg);
@@ -39,12 +40,16 @@
      — the brand terminal palette (brand/product/terminal-palette.json): ink
      ground, cyan cursor, volt selection. Its light values live in
      tokens-light.css. ANSI 1–3 and 9–11 follow the destructive, success, and
-     needs-you/warning lanes. ANSI 0 is a surface, never text; ANSI 8 is
-     deliberately dim for terminal metadata and is not a UI-copy colour. */
+     needs-you/warning lanes. ANSI 0 is a surface, never text; ANSI 8 is the
+     quietest lane that still clears AA text contrast, because shells print
+     suggestions and timestamps with it. It is not a UI-copy colour. */
   --terminal-bg: #0a0a0a;
   --terminal-fg: #ececec;
   --terminal-cursor: #3df2e0;
   --terminal-selection: rgba(47, 91, 255, 0.32);
+  --terminal-scrollbar: rgba(236, 236, 236, 0.24);
+  --terminal-scrollbar-hover: rgba(236, 236, 236, 0.42);
+  --terminal-scrollbar-track: rgba(0, 0, 0, 0);
   --terminal-search-match: #493916;
   --terminal-search-active: #23477a;
   --terminal-search-border: var(--terminal-cursor);
@@ -56,7 +61,7 @@
   --terminal-ansi-5: #a78bfa;
   --terminal-ansi-6: #3df2e0;
   --terminal-ansi-7: #c4d1d9;
-  --terminal-ansi-8: #5f7382;
+  --terminal-ansi-8: #6b7f8e;
   --terminal-ansi-9: #fa9494;
   --terminal-ansi-10: #6ee7b7;
   --terminal-ansi-11: #f8c77a;

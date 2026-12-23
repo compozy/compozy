@@ -78,6 +78,10 @@ func (m *Service) open(
 		return nil, err
 	}
 	request.WS = workspaceID
+	owner, err := m.openOwner(ctx, request)
+	if err != nil {
+		return nil, err
+	}
 	releaseAdmission, err := m.reserveAdmission(ctx, request, settings)
 	if err != nil {
 		return nil, err
@@ -87,11 +91,7 @@ func (m *Service) open(
 	if err != nil {
 		return nil, err
 	}
-	id, err := newTerminalID(m.entropy)
-	if err != nil {
-		return nil, err
-	}
-	nonce, err := newMarkerNonce(m.entropy)
+	id, nonce, err := m.newShellIdentity()
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func (m *Service) open(
 	info := boundInfo(Info{
 		ID: id, WS: workspaceID, ProfileID: request.Actor.ProfileID,
 		Title: request.Title, Shell: shell, Cwd: cwd, Mode: ModePTY, State: terminalStateRunning,
-		Capabilities: request.Capabilities, CreatedAt: m.now(),
+		Owner: owner, Capabilities: request.Capabilities, CreatedAt: m.now(),
 	}, request.Actor)
 	titlePinned := strings.TrimSpace(request.Title) != ""
 	launched = true
@@ -123,6 +123,18 @@ func (m *Service) open(
 		return nil, cleanupErr
 	}
 	return item, nil
+}
+
+func (m *Service) newShellIdentity() (ID, string, error) {
+	id, err := newTerminalID(m.entropy)
+	if err != nil {
+		return "", "", err
+	}
+	nonce, err := newMarkerNonce(m.entropy)
+	if err != nil {
+		return "", "", err
+	}
+	return id, nonce, nil
 }
 
 func (m *Service) startOpenedSession(ctx context.Context, item *session, actor Actor, record bool) error {
@@ -145,6 +157,7 @@ func (m *Service) startOpenedSession(ctx context.Context, item *session, actor A
 		autoActor := Actor{Kind: ActorKindSystem, ID: "terminal-auto-recording", ProfileID: opened.ProfileID}
 		item.emitRecordingEvent(ctx, EventKindRecordingStarted, autoActor, autoRecording, "", false)
 	}
+	item.watched.Store(true)
 	item.start()
 	return nil
 }
@@ -336,6 +349,9 @@ func validateSettings(settings Settings) error {
 		settings.RecordingRetentionDays <= 0 ||
 		settings.MaxPerWorkspace <= 0 || settings.MaxPerDaemon <= 0 || settings.MaxSubscribers <= 0 {
 		return errors.New("terminal: settings must contain positive limits and retention durations")
+	}
+	if settings.AgentIdleTTL < 0 {
+		return errors.New("terminal: agent idle ttl must not be negative")
 	}
 	return nil
 }
