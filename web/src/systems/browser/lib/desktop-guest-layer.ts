@@ -216,13 +216,9 @@ class DesktopGuest {
       if (document.fullscreenElement && stage.contains(document.fullscreenElement)) {
         void document.exitFullscreen().catch(() => undefined);
       }
-      // Do not set `visibility` here. Chromium can then send the pointer of a page that comes back
-      // to its main document, and a frame of another site gets no input.
-      Object.assign(stage.style, {
-        left: "-100000px",
-        top: "0px",
-        opacity: "0",
-      });
+      // Keep the place of the page. After a move out of the screen and back, Chromium can send the
+      // pointer to the main document only, and a frame of another site gets no input.
+      stage.style.visibility = "hidden";
       return;
     }
     const el = active.element;
@@ -252,6 +248,7 @@ class DesktopGuest {
       bottom = Math.max(bottom, (rect.bottom - clip.bottom) / scaleY);
     }
     Object.assign(stage.style, {
+      visibility: "visible",
       left: rect.left + "px",
       top: rect.top + "px",
       width: width + "px",
@@ -262,7 +259,6 @@ class DesktopGuest {
           ? "none"
           : `scale(${scaleX}, ${scaleY})`,
       clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px)`,
-      opacity: "1",
     });
   }
 

@@ -296,7 +296,7 @@ test("pointer diagnostics", async ({ launchDesktop }) => {
   const busyTarget = new URL(site.url("/busy-inner"));
   busyTarget.hostname = "localhost";
   site.serve("/busy-inner", busy);
-  site.serve("/busy", busy + `<iframe src="${busyTarget}" width="700" height="400"></iframe>`);
+  site.serve("/busy", `<iframe src="${busyTarget}" width="300" height="200"></iframe>` + busy);
   const desktop = await launchDesktop({ environment: foreground });
   const { browser, product, pages } = await openWorkspacePages(
     desktop,
@@ -377,12 +377,9 @@ test("pointer diagnostics", async ({ launchDesktop }) => {
   await product.waitForTimeout(1_000);
   await probe(plain, plainContents, "plain first show");
 
-  const hidden = '[data-browser-guest][style*="-100000px"]';
   const styles = {
-    "opacity, off screen": "",
-    "visibility, off screen": `${hidden} { visibility: hidden !important; }`,
-    "visibility, in place": `${hidden} { visibility: hidden !important; left: 61px !important; top: 185px !important; }`,
-    "opacity, in place": `${hidden} { left: 61px !important; top: 185px !important; }`,
+    "this change": "",
+    before: `[data-browser-guest][style*="visibility: hidden"] { left: -100000px !important; top: 0 !important; opacity: 0 !important; }`,
   };
   const count = () =>
     desktop.app.evaluate(async ({ webContents }, id) => {
@@ -415,8 +412,16 @@ test("pointer diagnostics", async ({ launchDesktop }) => {
           .filter(({ pid, type }) => pids.has(pid) || type === "GPU")
           .map(({ pid, type, cpu }) => ({ pid, type, seconds: cpu.cumulativeCPUUsage ?? 0 })),
         work: await Promise.all(
-          frames.map(frame =>
-            frame.executeJavaScript("({ ...work, visible: document.visibilityState })")
+          frames.map(
+            frame =>
+              frame.executeJavaScript(
+                "({ ...work, visible: document.visibilityState })"
+              ) as Promise<{
+                frames: number;
+                video: number;
+                turns: number;
+                visible: string;
+              }>
           )
         ),
       });
@@ -428,15 +433,51 @@ test("pointer diagnostics", async ({ launchDesktop }) => {
       return {
         frames: last.work.map((now, index) => ({
           visible: now.visible,
-          frames: rate(now.frames - first.work[index].frames),
-          video: rate(now.video - first.work[index].video),
-          turns: rate(now.turns - first.work[index].turns),
+          frames: rate(now.frames - (first.work[index]?.frames ?? 0)),
+          video: rate(now.video - (first.work[index]?.video ?? 0)),
+          turns: rate(now.turns - (first.work[index]?.turns ?? 0)),
         })),
         cpuPercent: last.cpu.map(({ pid, type, seconds: used }) => [
           type,
           rate((used - (first.cpu.find(entry => entry.pid === pid)?.seconds ?? 0)) * 100),
         ]),
       };
+    }, busyContents);
+  // The commands of an agent on the page, in milliseconds, and the frames of a remote viewer.
+  const agentWork = () =>
+    desktop.app.evaluate(async ({ webContents }, id) => {
+      const page = webContents.fromId(id);
+      if (!page) return "gone";
+      const send = (method: string, params = {}) => page.debugger.sendCommand(method, params);
+      const time = async (run: () => Promise<unknown>) => {
+        const all: number[] = [];
+        for (let turn = 0; turn < 4; turn++) {
+          const start = performance.now();
+          await Promise.race([run(), new Promise(done => setTimeout(done, 4_000))]);
+          all.push(Math.round(performance.now() - start));
+        }
+        return all;
+      };
+      let x = 100;
+      const move = await time(() =>
+        send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x++, y: 300 })
+      );
+      const frame = await time(() =>
+        page.executeJavaScript("new Promise(done => requestAnimationFrame(() => done(true)))")
+      );
+      const screenshot = await time(() => send("Page.captureScreenshot", { format: "jpeg" }));
+      let cast = 0;
+      const count = (_event: unknown, method: string, params: { sessionId?: number }) => {
+        if (method !== "Page.screencastFrame") return;
+        cast++;
+        void send("Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
+      };
+      page.debugger.on("message", count);
+      await send("Page.startScreencast", { format: "jpeg", quality: 92 });
+      await new Promise(done => setTimeout(done, 3_000));
+      await send("Page.stopScreencast");
+      page.debugger.off("message", count);
+      return { move, frame, screenshot, castPerSecond: Math.round(cast / 3) };
     }, busyContents);
   for (let round = 0; round < 2; round++)
     for (const [name, css] of Object.entries({ shown: undefined, ...styles })) {
@@ -446,6 +487,7 @@ test("pointer diagnostics", async ({ launchDesktop }) => {
       if (css !== undefined) await showDesktopPage(product, browser, plain, "/plain");
       await product.waitForTimeout(1_000);
       say("work", round, name, await measure());
+      say("agent", round, name, await agentWork());
     }
 
   for (let round = 0; round < 2; round++)
