@@ -2110,7 +2110,7 @@ test("E2E-034: packaged windows enforce security boundaries and intentional debu
     "connect-src 'self'",
     "font-src 'self'",
     "worker-src 'self' blob:",
-    "frame-src 'none'",
+    "frame-src 'self'",
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",

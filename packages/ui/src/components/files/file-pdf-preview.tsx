@@ -16,6 +16,11 @@ export type FilePdfPreviewProps = Omit<React.ComponentProps<"div">, "children"> 
     workerFactory: () => Worker;
     /** Accessible name of the document region, such as the file name. */
     title: string;
+    /**
+     * Names the document across its versions. With the same key, a new source loads behind the one
+     * on screen and takes its place once it is ready; without a key each source is a new document.
+     */
+    documentKey?: string;
     /** Percent of the width that fits the pane. */
     zoom?: number;
     /** Rendered when the document cannot be loaded or parsed. */
@@ -71,13 +76,14 @@ function FilePdfPreview({
   url,
   blob,
   workerFactory,
+  documentKey,
   title,
   zoom = 100,
   fallback = null,
   className,
   ...props
 }: FilePdfPreviewProps) {
-  const load = usePdfDocument(blob ?? url, workerFactory);
+  const load = usePdfDocument(blob ?? url, workerFactory, documentKey);
   const [scrollRef, available] = useElementWidth();
   const fitted = Math.min(MAX_PAGE_WIDTH, available);
   const width = Math.round((fitted * zoom) / 100);

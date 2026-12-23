@@ -21,7 +21,7 @@ Before native operational calls or tool/skill mutations, read **references/tools
 
 Also read the applicable references below before the operation. Paths are relative to this skill; retain the `references/` prefix in calls.
 
-- Sessions and daemon lifecycle/debugging; MCP serve; User scope and All projects; provider models, ACP options, reasoning, Fast, pricing and usage: references/runtime-operations.md.
+- Sessions and daemon lifecycle/debugging; MCP serve; User scope and All projects; provider models, ACP options, reasoning, Fast, pricing and usage; HTML pages that the operator opens in Files: references/runtime-operations.md.
 - Desktop app attachment, recovery and host/app updates: references/desktop.md.
 - Agent definitions, provider defaults/authentication, permissions, workspace access, MCP sidecars: references/agent-definitions.md.
 - Verify a source-backed always-on agent before its first automatic check: references/agent-definitions.md (First-Run Verification).

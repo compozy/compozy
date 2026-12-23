@@ -33,6 +33,7 @@ export function FilesProjectSwitcher({
     >
       <SelectTrigger
         size="sm"
+        variant="quiet"
         aria-label={m.files_project({}, { locale })}
         className="min-w-0 shrink"
         data-testid="files-project-switcher"
@@ -44,7 +45,7 @@ export function FilesProjectSwitcher({
           </span>
         </SelectValue>
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent align="start" alignItemWithTrigger={false}>
         {projects.map(project => (
           <SelectItem
             key={project.id}
@@ -59,7 +60,11 @@ export function FilesProjectSwitcher({
   );
 }
 
-/** The root picker: the project checkout plus every ready worktree, with its branch. */
+/**
+ * The root picker: the project checkout plus every ready worktree, with its branch. A worktree has a
+ * name of its own; the checkout has none, so its branch also shows in the closed picker, where the
+ * window head has room for it.
+ */
 export function FilesRootPicker({
   options,
   worktreeId,
@@ -83,18 +88,34 @@ export function FilesRootPicker({
     >
       <SelectTrigger
         size="sm"
+        variant="quiet"
         aria-label={m.files_root({}, { locale })}
         className="min-w-0 shrink-[2]"
         data-testid="files-root-picker"
       >
         <GitBranch aria-hidden className="size-3.5 text-subtle" />
         <SelectValue className="min-w-0">
-          <span dir="auto" className="min-w-0 truncate">
-            {current?.label ?? m.files_worktree_unavailable({}, { locale })}
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span dir="auto" className="min-w-0 truncate">
+              {current?.label ?? m.files_worktree_unavailable({}, { locale })}
+            </span>
+            {current?.worktreeId === null && current.branch ? (
+              <span
+                dir="ltr"
+                title={current.branch}
+                className="hidden min-w-0 truncate font-mono text-xs text-subtle @lg/topbar:inline"
+              >
+                {current.branch}
+              </span>
+            ) : null}
           </span>
         </SelectValue>
       </SelectTrigger>
-      <SelectContent className="min-w-[min(16rem,var(--available-width))] max-w-[min(24rem,var(--available-width))]">
+      <SelectContent
+        align="start"
+        alignItemWithTrigger={false}
+        className="min-w-[min(16rem,var(--available-width))] max-w-[min(24rem,var(--available-width))]"
+      >
         {options.map(option => {
           const optionValue = option.worktreeId ?? CHECKOUT_VALUE;
           return (
@@ -105,7 +126,7 @@ export function FilesRootPicker({
             >
               <span className="flex min-w-0 flex-col gap-0.5 whitespace-normal wrap-anywhere">
                 <bdi>{option.label}</bdi>
-                {option.branch ? (
+                {option.branch && option.branch !== option.label ? (
                   <span dir="ltr" className="font-mono text-xs text-muted-foreground">
                     {option.branch}
                   </span>

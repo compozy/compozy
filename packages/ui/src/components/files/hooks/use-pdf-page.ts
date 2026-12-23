@@ -17,9 +17,12 @@ export function usePdfPage(
   const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
   const [near, setNear] = React.useState(false);
   const [pageAspect, setPageAspect] = React.useState(aspect);
-  const [failed, setFailed] = React.useState(false);
+  // A new version of the document keeps this page mounted, so what was read names its document.
+  const [failedPdf, setFailedPdf] = React.useState<PDFDocumentProxy | null>(null);
+  const failed = failedPdf === pdf;
   // The page's text for assistive technology, read once the page first comes near.
-  const [text, setText] = React.useState<string | null>(null);
+  const [read, setRead] = React.useState<{ pdf: PDFDocumentProxy; text: string } | null>(null);
+  const text = read?.pdf === pdf ? read.text : null;
   React.useEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
@@ -59,7 +62,7 @@ export function usePdfPage(
         !cancelled &&
         (error as { name?: string } | null)?.name !== "RenderingCancelledException"
       ) {
-        setFailed(true);
+        setFailedPdf(pdf);
       }
     });
     return () => {
@@ -78,10 +81,10 @@ export function usePdfPage(
         const parts = content.items.map(item =>
           "str" in item ? `${item.str}${item.hasEOL ? "\n" : ""}` : ""
         );
-        setText(parts.join(""));
+        setRead({ pdf, text: parts.join("") });
       })
       .catch(() => {
-        if (!cancelled) setText("");
+        if (!cancelled) setRead({ pdf, text: "" });
       });
     return () => {
       cancelled = true;

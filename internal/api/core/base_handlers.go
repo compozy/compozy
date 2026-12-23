@@ -247,7 +247,8 @@ type BaseHandlers struct {
 	terminalStreams           *terminalStreamLifecycle
 	terminalCatalog           *terminalCatalog
 	// voiceModels is the daemon-owned on-device dictation model store, shared by every transport.
-	voiceModels *localmodel.Store
+	voiceModels  *localmodel.Store
+	filePreviews *filePreviewGrants
 }
 
 // NewBaseHandlers builds a shared handler set with transport-specific defaults applied.
@@ -266,6 +267,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.Ingress = cfg.Ingress
 	handlers.MigrationNotices = cfg.MigrationNotices
 	handlers.voiceModels = cfg.VoiceModels
+	handlers.filePreviews = newFilePreviewGrants(defaults.now)
 	handlers.applyAuthoredContextConfig(cfg)
 	handlers.streamDone = cfg.StreamDone
 	handlers.windowManagerStreams = newWindowManagerStreamLifecycle()

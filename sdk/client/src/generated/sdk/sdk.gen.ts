@@ -481,6 +481,9 @@ import type {
   CreateAutomationTriggerData,
   CreateAutomationTriggerErrors,
   CreateAutomationTriggerResponses,
+  CreateFilePreviewData,
+  CreateFilePreviewErrors,
+  CreateFilePreviewResponses,
   CreateLoopData,
   CreateLoopErrors,
   CreateLoopResponses,
@@ -510,6 +513,9 @@ import type {
   CreateWorkspaceResponses,
   CreateWorktreeData,
   CreateWorktreeErrors,
+  CreateWorktreeFilePreviewData,
+  CreateWorktreeFilePreviewErrors,
+  CreateWorktreeFilePreviewResponses,
   CreateWorktreeResponses,
   CurateProviderModelData,
   CurateProviderModelErrors,
@@ -1672,6 +1678,9 @@ import type {
   ReadFileContentData,
   ReadFileContentErrors,
   ReadFileContentResponses,
+  ReadFilePreviewData,
+  ReadFilePreviewErrors,
+  ReadFilePreviewResponses,
   ReadLoopExecutionResultData,
   ReadLoopExecutionResultErrors,
   ReadLoopExecutionResultResponses,
@@ -5455,6 +5464,24 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
+   * Serve one file of an isolated HTML preview; HEAD is also accepted
+   */
+  public readFilePreview<ThrowOnError extends boolean = true>(
+    options: Options<ReadFilePreviewData, ThrowOnError>
+  ): RequestResult<ReadFilePreviewResponses, ReadFilePreviewErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ReadFilePreviewResponses,
+      ReadFilePreviewErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/file-previews/{token}/{path}",
+      ...options,
+    });
+  }
+
+  /**
    * List workspace terminals
    */
   public listTerminalsAggregate<ThrowOnError extends boolean = true>(
@@ -6907,6 +6934,28 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
+   * Create or renew the isolated preview of a project HTML file
+   */
+  public createFilePreview<ThrowOnError extends boolean = true>(
+    options: Options<CreateFilePreviewData, ThrowOnError>
+  ): RequestResult<CreateFilePreviewResponses, CreateFilePreviewErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      CreateFilePreviewResponses,
+      CreateFilePreviewErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/files/previews",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Stream project file bytes
    */
   public readFileBytes<ThrowOnError extends boolean = true>(
@@ -7890,6 +7939,33 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/window-manager/preview",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Create or renew the isolated preview of a worktree HTML file
+   */
+  public createWorktreeFilePreview<ThrowOnError extends boolean = true>(
+    options: Options<CreateWorktreeFilePreviewData, ThrowOnError>
+  ): RequestResult<
+    CreateWorktreeFilePreviewResponses,
+    CreateWorktreeFilePreviewErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CreateWorktreeFilePreviewResponses,
+      CreateWorktreeFilePreviewErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/previews",
       ...options,
       headers: {
         "Content-Type": "application/json",

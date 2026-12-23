@@ -6,15 +6,19 @@ export {
   FileTree,
   type FileTreeDecoration,
   type FileTreeDecorations,
+  type FileTreeHandle,
   type FileTreeProps,
   type FileTreeRowMenuControls,
   type FileTreeRowMenuItem,
   type FileTreeStatus,
 } from "../components/files/file-tree";
+export { fileTreeRowPath } from "../components/files/file-tree-row";
+export { FileTypeIcon, type FileTypeIconProps } from "../components/files/file-type-icon";
 export {
   CodeViewer,
   type CodeViewerMatch,
   type CodeViewerProps,
+  type CodeViewerSelection,
 } from "../components/files/code-viewer";
 export {
   DiffViewer,
@@ -44,6 +48,11 @@ export {
   type DelimitedTable,
 } from "../components/files/delimited-text";
 export { FileHtmlPreview, type FileHtmlPreviewProps } from "../components/files/file-html-preview";
+export {
+  FileHtmlLivePreview,
+  type FileHtmlLivePreviewProps,
+  type FileHtmlLivePreviewState,
+} from "../components/files/file-html-live-preview";
 export { prepareHtmlPreview } from "../components/files/html-preview-document";
 export {
   FileMediaPreview,

@@ -290,6 +290,8 @@ type AttentionNotificationPayload struct {
 	SessionType    string                `json:"session_type,omitempty"`
 	InstanceID     string                `json:"instance_id,omitempty"`
 	MCPAuth        *MCPAuthNoticePayload `json:"mcp_auth,omitempty"`
+	Action         string                `json:"action,omitempty"`
+	Resource       string                `json:"resource,omitempty"`
 }
 
 // AttentionNotificationsResponse is a daemon API value.

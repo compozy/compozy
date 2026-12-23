@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
 
-import { Globe, Plus } from "../../../icons";
+import { File, Globe, Plus } from "../../../icons";
 import { Button } from "../../button";
 import { StateGlyph } from "../state-glyph";
 import {
@@ -168,6 +168,40 @@ export const Overflow: Story = {
     </div>
   ),
 };
+
+const DOCUMENTS = [
+  { id: "reader", title: "reader.go" },
+  { id: "hooks", title: "index.ts", detail: "hooks" },
+  { id: "lib", title: "index.ts", detail: "lib", preview: true },
+  { id: "gone", title: "status.go", missing: true },
+] as const;
+
+/** Documents: a preview in italics, a deleted one struck through, and the detail of equal titles. */
+export const Documents: Story = {
+  render: () => (
+    <TabStrip
+      label="Open files"
+      stops={DOCUMENTS.map(({ id }) => ({ value: id }))}
+      activeStop="lib"
+    >
+      {DOCUMENTS.map(({ id, ...document }) => (
+        <TabStripTab
+          key={id}
+          value={id}
+          label={document.title}
+          icon={<File aria-hidden="true" className="size-3.5" />}
+          active={id === "lib"}
+          onSelect={() => {}}
+          onClose={() => {}}
+          closeLabel="Close tab"
+          {...document}
+        />
+      ))}
+    </TabStrip>
+  ),
+};
+
+export const DocumentsLight: Story = { ...Documents, globals: { theme: "light" } };
 
 /** A list shows the name of a group on the same tint as the strip. */
 export const GroupLabels: Story = {
