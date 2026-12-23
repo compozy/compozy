@@ -331,7 +331,16 @@ describe("useRootTurnSettled", () => {
     expect(onSettled).not.toHaveBeenCalled();
   });
 
-  // Two reads hold one session, and their answers can arrive out of order.
+  // Two reads hold one session, and their answers can arrive out of order. `second` is when the
+  // daemon made the answer; turn `t1` starts at second 10 and turn `t2` at second 30.
+  const STARTS: Record<string, number> = { t1: 10, t2: 30 };
+  const at = (second: number) => `2026-11-07T12:00:${String(second).padStart(2, "0")}Z`;
+  const answer = (turn: string | null, second: number) => ({
+    ...row("s1", turn),
+    activity: turn ? { turn_id: turn, turn_started_at: at(STARTS[turn] ?? 0) } : undefined,
+    updated_at: at(second),
+  });
+
   function twoReads() {
     vi.useFakeTimers();
     const queryClient = newQueryClient();
@@ -347,31 +356,73 @@ describe("useRootTurnSettled", () => {
         renderHook(() => useRootTurnSettled(CHECKOUT, onSettled), {
           wrapper: createWrapper(queryClient),
         }),
-      list: (turn: string | null) =>
-        write([...sessionKeys.lists(), "test"], { sessions: [row("s1", turn)] }),
-      detail: (turn: string | null) =>
-        write(sessionKeys.detail(WORKSPACE_ID, "s1"), row("s1", turn)),
+      list: (turn: string | null, second: number) =>
+        write([...sessionKeys.lists(), "test"], { sessions: [answer(turn, second)] }),
+      detail: (turn: string | null, second: number) =>
+        write(sessionKeys.detail(WORKSPACE_ID, "s1"), answer(turn, second)),
     };
   }
 
   it("Should signal the real end of a turn after a late idle answer of another read", async () => {
     const { onSettled, start, list, detail } = twoReads();
-    await list(null);
-    await detail(null);
+    await list(null, 5);
+    await detail(null, 5);
     start();
-    await detail("t1");
+    await detail("t1", 10);
     // The list was asked before the turn started, and answers now.
-    await list(null);
+    await list(null, 5);
     expect(onSettled).not.toHaveBeenCalled();
-    await detail(null);
+    await detail(null, 20);
     expect(onSettled).toHaveBeenCalledTimes(1);
+    // The list now reports the same end.
+    await list(null, 20);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should signal the end reported by a read that was idle before the turn and never held it", async () => {
+    const { onSettled, start, list, detail } = twoReads();
+    await list(null, 5);
+    start();
+    // The session's window closes after this answer: its own read reports no more.
+    await detail("t1", 12);
+    await list(null, 20);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should signal a turn that another one replaced, and ignore a late answer of the first", async () => {
+    const { onSettled, start, list, detail } = twoReads();
+    await detail("t1", 12);
+    start();
+    await detail("t2", 30);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    await list("t1", 15);
+    await list(null, 20);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    await list(null, 40);
+    expect(onSettled).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should signal one ended turn once when another read still shows it running", async () => {
+    const { onSettled, start, list, detail } = twoReads();
+    await list("t1", 12);
+    await detail("t1", 12);
+    start();
+    await detail(null, 20);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    // The list was asked before the end, and answers now.
+    await list("t1", 15);
+    await list(null, 20);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    await list("t2", 30);
+    await detail(null, 40);
+    expect(onSettled).toHaveBeenCalledTimes(2);
   });
 
   it("Should signal the end that only a new read reports", async () => {
     const { onSettled, start, list, detail } = twoReads();
-    await detail("t1");
+    await detail("t1", 12);
     start();
-    await list(null);
+    await list(null, 20);
     expect(onSettled).toHaveBeenCalledTimes(1);
   });
 });

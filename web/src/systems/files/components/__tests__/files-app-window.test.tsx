@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createAtom } from "@xstate/store";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Topbar, TopbarSlotProvider, UIProvider, useTopbarSlotValue } from "@compozy/ui";
 
@@ -707,6 +707,36 @@ describe("FilesAppWindow", () => {
     ).toEqual(["cache/", "web/"]);
     // The hidden folder lists nothing here, and no note names it.
     expect(screen.queryByTestId("files-tree-notes")).toBeNull();
+  });
+
+  // Invariant: only a current listing proves that a folder is gone. An old one can lack a folder
+  // that was created after it.
+  it("Should keep a saved folder that an old listing lacks and drop it after a fresh one", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const saved = () =>
+      filesTreePrefsStore.getSnapshot().context.byRoot[filesTreeRootKey(CHECKOUT)]?.expanded;
+    filesTreePrefsStore.trigger.changed({
+      key: filesTreeRootKey(CHECKOUT),
+      patch: { expanded: ["new/"] },
+    });
+    const listed = stubListings({
+      "": [directory("docs"), directory("web")],
+      docs: [file("docs/guide.md")],
+      web: [file("web/main.tsx")],
+    });
+    const { client, container } = renderExplorer();
+    await waitFor(() => expect(treeRow(container, "web/")).not.toBeNull());
+    vi.setSystemTime(Date.now() + 60_000);
+    act(() => treeRow(container, "web/")!.click());
+    await waitFor(() => expect(treeRow(container, "web/main.tsx")).not.toBeNull());
+    expect(saved()).toEqual(["new/", "web/"]);
+
+    fireEvent.focus(window);
+    await waitFor(() => expect(listed.filter(path => path === "")).toHaveLength(2));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    act(() => treeRow(container, "docs/")!.click());
+    await waitFor(() => expect(saved()).toEqual(["docs/", "web/"]));
   });
 
   // Invariant: Changed only shows each change and the way to it, and the "…" says that the tree

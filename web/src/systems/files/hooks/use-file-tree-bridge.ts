@@ -1,4 +1,4 @@
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
@@ -17,7 +17,7 @@ import {
 import { requestFreshListing, requestFreshListings } from "../lib/fresh-listings";
 import { pruneCollapsedListings } from "../lib/listing-cache";
 import { filesKeys } from "../lib/query-keys";
-import { fileEntriesOptions } from "../lib/query-options";
+import { ENTRIES_STALE_MS, fileEntriesOptions } from "../lib/query-options";
 import { mergeExpansion } from "../lib/tree-expansion";
 
 export type FileTreeRootState =
@@ -70,6 +70,25 @@ function addListings(current: readonly string[], next: readonly string[]): reado
   const known = new Set(current);
   const missing = next.filter(path => !known.has(path));
   return missing.length === 0 ? current : [...current, ...missing];
+}
+
+/**
+ * Whether `listing` still tells what its folder holds: the last read brought it, no other read is
+ * on the way, and it is fresh. An older one can lack a folder that was created after it.
+ */
+function isCurrentListing(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  listing: FileEntriesResponse
+): boolean {
+  const query = queryClient.getQueryCache().find({ queryKey });
+  return (
+    query !== undefined &&
+    query.state.data === listing &&
+    query.state.status === "success" &&
+    query.state.fetchStatus === "idle" &&
+    !query.isStaleByTime(ENTRIES_STALE_MS)
+  );
 }
 
 /** Listing paths shown now: the root, the open file's ancestors, and every open requested folder. */
@@ -128,11 +147,11 @@ export function useFileTreeBridge(
   const empty: string[] = [];
   const failed: FileTreeFolderFailure[] = [];
   const outdated: string[] = [];
-  // Folders whose listing names all that they hold, as tree paths.
-  const complete: string[] = [];
+  // Listings that name all that their folder held when they were read.
+  const whole: { path: string; listing: FileEntriesResponse }[] = [];
   const addListing = (path: string, listing: FileEntriesResponse) => {
     entries.push(...listing.entries);
-    if (showIgnored && !listing.truncated) complete.push(path === "" ? "" : `${path}/`);
+    if (showIgnored && !listing.truncated) whole.push({ path, listing });
   };
   let statusUnavailable = false;
   shown.forEach((path, index) => {
@@ -213,6 +232,15 @@ export function useFileTreeBridge(
     },
     expanded,
     expandedChanged: (directories, treeRows, previous = expanded) => {
+      const complete = whole
+        .filter(({ path, listing }) =>
+          isCurrentListing(
+            queryClient,
+            fileEntriesOptions(root, path, showIgnored).queryKey,
+            listing
+          )
+        )
+        .map(({ path }) => (path === "" ? "" : `${path}/`));
       const rows = { shown: treeRows, listed: paths, complete };
       const merged = mergeExpansion(previous, directories, rows);
       const next = new Set(merged.map(listingPath));

@@ -5,6 +5,7 @@ import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import { sessionKeys } from "../lib/query-keys";
+import { parseTimestampNanos } from "../lib/session-labels-sort-tuple";
 import {
   CHANGES_REFRESH_DEBOUNCE_MS,
   CHANGES_REFRESH_MAX_WAIT_MS,
@@ -52,6 +53,37 @@ function runsInRoot(session: SessionPayload, root: SessionTurnRoot): boolean {
     : (session.worktree_id ?? "") === (root.worktreeId ?? "");
 }
 
+/** The newest turn that any read reported for a session. */
+interface LatestTurn {
+  id: string;
+  startedAt: bigint;
+  ended: boolean;
+}
+
+/**
+ * Takes one answer about a session into `latest`, and tells whether it ends the turn held there.
+ * An ended turn stays held until a newer one starts, so a late answer that still shows it running
+ * does not end it again. One turn for each session keeps the record small.
+ *
+ * Answers of several reads can arrive out of order. The daemon sets `updated_at` when a turn starts
+ * and when it ends, so an idle answer from before the start of the turn is older than the turn. An
+ * idle answer without a time counts as new: a refresh too many is cheap, a missed one is not.
+ */
+function endsTurn(latest: Map<string, LatestTurn>, session: SessionPayload): boolean {
+  const held = latest.get(session.id);
+  const id = session.activity?.turn_id ?? "";
+  if (id === "") {
+    const answeredAt = parseTimestampNanos(session.updated_at);
+    if (!held || held.ended || (answeredAt !== 0n && answeredAt < held.startedAt)) return false;
+    latest.set(session.id, { ...held, ended: true });
+    return true;
+  }
+  const startedAt = parseTimestampNanos(session.activity?.turn_started_at);
+  if (held && (held.id === id || startedAt < held.startedAt)) return false;
+  latest.set(session.id, { id, startedAt, ended: false });
+  return held !== undefined && !held.ended;
+}
+
 /**
  * Calls `onSettled` when a session of this root ends a turn, once for a burst. It reads the turn
  * from the session reads that the catalog stream already keeps current, as the Changes view does:
@@ -64,21 +96,7 @@ export function useRootTurnSettled(root: SessionTurnRoot, onSettled: () => void)
   const settled = useEffectEvent(onSettled);
 
   useEffect(() => {
-    // Each read keeps the turn it saw last: a slow answer of one read, older than the turn, must not
-    // take the end of the turn away from the read that knows it. `latest` serves a read that did
-    // not hold the session yet.
-    const seen = new WeakMap<Query, Map<string, string>>();
-    const latest = new Map<string, string>();
-    /** Records the turn of one session in one read, and returns the one before it. */
-    const record = (query: Query, session: SessionPayload): { previous: string; next: string } => {
-      const turns = seen.get(query) ?? new Map<string, string>();
-      seen.set(query, turns);
-      const next = session.activity?.turn_id ?? "";
-      const previous = turns.get(session.id) ?? latest.get(session.id) ?? "";
-      turns.set(session.id, next);
-      latest.set(session.id, next);
-      return { previous, next };
-    };
+    const latest = new Map<string, LatestTurn>();
     const cache = queryClient.getQueryCache();
     const scheduler = createDebouncedRefresh({
       delayMs: CHANGES_REFRESH_DEBOUNCE_MS,
@@ -87,12 +105,11 @@ export function useRootTurnSettled(root: SessionTurnRoot, onSettled: () => void)
     });
     const observe = (query: Query) => {
       for (const session of sessionsInQuery(query, computerId)) {
-        const { previous, next } = record(query, session);
-        if (previous !== "" && next !== previous && isInRoot(session)) scheduler.signal();
+        if (endsTurn(latest, session) && isInRoot(session)) scheduler.signal();
       }
     };
     for (const query of cache.getAll()) {
-      for (const session of sessionsInQuery(query, computerId)) record(query, session);
+      for (const session of sessionsInQuery(query, computerId)) endsTurn(latest, session);
     }
     const unsubscribe = cache.subscribe(event => {
       if (event.type === "updated" && event.action.type === "success") observe(event.query);

@@ -21,7 +21,7 @@ import { filesKeys } from "./query-keys";
 const OWNED_REFRESH = { refetchOnWindowFocus: false } as const;
 
 /** A fresh listing is reused on re-expand (US-001.AC-3); Refresh invalidates explicitly. */
-const ENTRIES_STALE_MS = 30_000;
+export const ENTRIES_STALE_MS = 30_000;
 
 /**
  * How long a listing or file nobody shows stays cached. Collapsed folders and closed files have
