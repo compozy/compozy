@@ -163,8 +163,8 @@ export function edgeEvidence(edge: GraphEdge, locale: Locale): string {
   const total = number(derived + recorded, locale);
   return plural(
     derived,
-    (input, options) => m.cases_graph_derived_of_one({ ...input, total }, options),
-    (input, options) => m.cases_graph_derived_of_other({ ...input, total }, options),
+    input => m.cases_graph_derived_of_one({ ...input, total }, { locale }),
+    input => m.cases_graph_derived_of_other({ ...input, total }, { locale }),
     locale
   );
 }

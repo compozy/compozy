@@ -32,8 +32,8 @@ function modelText(failure: SourceFailure, locale: Locale): string | null {
   const total = number(count, locale);
   return plural(
     called,
-    (input, options) => m.cases_quiet_called_model_of_one({ ...input, total }, options),
-    (input, options) => m.cases_quiet_called_model_of_other({ ...input, total }, options),
+    input => m.cases_quiet_called_model_of_one({ ...input, total }, { locale }),
+    input => m.cases_quiet_called_model_of_other({ ...input, total }, { locale }),
     locale
   );
 }

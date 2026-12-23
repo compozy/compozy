@@ -157,8 +157,8 @@ export function attemptsLabel(
   );
   return plural(
     total,
-    (input, options) => m.cases_attempts_parts_one({ ...input, parts }, options),
-    (input, options) => m.cases_attempts_parts_other({ ...input, parts }, options),
+    input => m.cases_attempts_parts_one({ ...input, parts }, { locale }),
+    input => m.cases_attempts_parts_other({ ...input, parts }, { locale }),
     locale
   );
 }
@@ -170,8 +170,8 @@ export const seenAgainText = (
   const time = clock(last_at, locale);
   return plural(
     count,
-    (input, options) => m.cases_seen_again_one({ ...input, time }, options),
-    (input, options) => m.cases_seen_again_other({ ...input, time }, options),
+    input => m.cases_seen_again_one({ ...input, time }, { locale }),
+    input => m.cases_seen_again_other({ ...input, time }, { locale }),
     locale
   );
 };
