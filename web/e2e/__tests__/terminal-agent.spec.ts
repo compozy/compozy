@@ -24,6 +24,7 @@ import {
 } from "../fixtures/os-navigation";
 import type { BrowserRuntime, RuntimePaths } from "../fixtures/runtime";
 import { profilesOperatorSelectors, sessionWindowSelectors } from "../fixtures/selectors";
+import { openTerminalJournal } from "../fixtures/terminal-window";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
 
@@ -350,7 +351,7 @@ test("E2E-003: deliberate agent exec stays discoverable from approval through jo
     const row = await journalEntry();
     if (!row) throw new Error("Approved terminal exec was absent from the journal.");
     const journalWindow = await ensureAppWindow(appPage, "Terminal", "terminal");
-    await journalWindow.getByTestId("terminal-journal-toggle").click();
+    await openTerminalJournal(journalWindow);
     await expect(journalWindow.getByTestId(`terminal-journal-row-${row.command_id}`)).toBeVisible();
   } finally {
     await teardownHostedMcp(harness.connection, activeCall);
@@ -709,7 +710,7 @@ test("E2E-020: profile switches isolate terminals and aggregate journal owners",
             .content
       )
       .toContain("profile-terminal-b-row");
-    await terminalWindow.getByTestId("terminal-journal-toggle").click();
+    await openTerminalJournal(terminalWindow);
     await expect(terminalWindow.getByTestId("terminal-journal")).toContainText(
       "profile-terminal-b-row"
     );
@@ -737,8 +738,7 @@ test("E2E-020: profile switches isolate terminals and aggregate journal owners",
     // The aggregate lens changes the data, not the desktop: the default
     // profile's windows stay, and any of them journals every owner.
     terminalWindow = terminalWindowFor(appPage, inputTerminalId);
-    await expect(terminalWindow.getByTestId("terminal-journal-toggle")).toBeVisible();
-    await terminalWindow.getByTestId("terminal-journal-toggle").click();
+    await openTerminalJournal(terminalWindow);
     const aggregateJournal = terminalWindow.getByTestId("terminal-journal");
     await expect(aggregateJournal).toContainText("profile-default-row");
     await expect(aggregateJournal).toContainText("profile-terminal-b-row");
