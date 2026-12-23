@@ -895,8 +895,10 @@ describe("Open in targets", () => {
       expect(offered.toSorted()).toEqual(withLine.toSorted());
       for (const { id, supportsLine } of editors) {
         const request = { target: id, path: "/repo/a.ts", line: 47, roots: ["/repo"] };
-        await h.opener.openWith(request, WINDOW);
-        const args = h.spawned.at(-1)?.args ?? [];
+        h.spawned.length = 0;
+        expect([id, await h.opener.openWith(request, WINDOW)]).toEqual([id, { status: "opened" }]);
+        expect(h.spawned).toHaveLength(1);
+        const { args } = at(h.spawned, 0);
         expect([id, args.some(arg => arg.includes("47"))]).toEqual([id, supportsLine]);
       }
     }
