@@ -270,5 +270,8 @@
     "terminal_error_new": "Nova sessão",
     "terminal_error_add_draft": "Adicionar ao rascunho",
     "terminal_focus_request": "Ir para a solicitação de entrada",
-    "terminal_zoom_reset": "Restaurar tamanho da fonte"
+    "terminal_zoom_reset": "Restaurar tamanho da fonte",
+    "terminal_state_idle": "Ocioso",
+    "terminal_stop_title": "Parar {title}",
+    "terminal_stopping_title": "Parando {title}"
 }
