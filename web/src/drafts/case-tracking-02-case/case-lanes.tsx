@@ -45,7 +45,7 @@ const STACK_BELOW = 480;
 /** Room that the sentence of a folded span needs. */
 const FOLD_TEXT_PX = 190;
 
-const WIDE = "grid grid-cols-[calc(15rem*var(--user-text-scale)+1.5rem)_minmax(0,1fr)]";
+const WIDE = "grid grid-cols-[calc(18rem*var(--user-text-scale)+1.5rem)_minmax(0,1fr)]";
 const LANE_HEIGHT = "h-[calc(3rem*var(--user-text-scale))]";
 
 function foldText(fold: TimeFold, short: boolean, locale: Locale): string {
@@ -140,7 +140,12 @@ function LaneLabel({
     <>
       <StepFace result={outcomeOf(data, lane.step)} size={24} step={lane.step} />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-small-body font-medium text-fg-strong">
+        <span
+          className={cn(
+            "flex min-w-0 items-center gap-x-2 text-small-body font-medium text-fg-strong",
+            stacked && "flex-wrap"
+          )}
+        >
           <span className={cn("min-w-0", stacked ? "wrap-break-word" : "truncate")}>
             {stepLabel(data, lane.step, locale)}
           </span>
@@ -243,7 +248,8 @@ export function CaseLanes({ model }: { model: CaseViewModel }) {
   );
   const lanes = buildLanes(data, open);
   const axis = buildAxis(data);
-  const labelWidth = 240 * scale + 24;
+  // Measured, so the arrows follow the label column whatever its width is.
+  const labelWidth = listBounds.width - bounds.width;
   const total = listBounds.width;
   const stacked = total > 0 && total < STACK_BELOW * scale;
   const pending = lanes.filter(lane => open.has(lane.id) && !lane.child);
