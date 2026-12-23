@@ -111,6 +111,10 @@ The native splash and the first frame of the welcome screen are equal: the symbo
 | `EXPO_PUBLIC_COMPOZY_REVENUECAT_IOS_KEY`     | The public RevenueCat key of the App Store app (`appl_…`).                                              |
 | `EXPO_PUBLIC_COMPOZY_REVENUECAT_ANDROID_KEY` | The public RevenueCat key of the Google Play app (`goog_…`).                                            |
 
+Set `GOOGLE_SERVICES_JSON` also in the shell that runs `eas build` for Android. The file is part of the native fingerprint, and the build stops with "Runtime version mismatch" when only EAS has it.
+
+The Android `preview` build compiles only the two ARM architectures, with two Gradle workers. The default EAS machine has 16 GB of memory, and Gradle stopped there with four architectures in parallel. An Android emulator on an Intel computer needs the `e2e` profile.
+
 A build without its RevenueCat key shows "Can't load plans. Try again." on the paywall. Never use a `test_` key: the SDK rejects it in a release build, and Compozy Cloud does not accept its purchases.
 
 Git ignores the generated messages of `packages/i18n`. An EAS build makes them in its `eas-build-post-install` hook, before it bundles the app.
