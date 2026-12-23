@@ -15,7 +15,7 @@ import {
   TERMINAL_FIXTURE_PROFILE,
   TERMINAL_FIXTURE_VIEWER,
 } from "../../mocks/terminal-fixtures";
-import { TerminalConnectingLine } from "../terminal-connecting-line";
+import { TerminalConnectingLine, TerminalConnectionMark } from "../terminal-connecting-line";
 import { TerminalExpiredState, TerminalNotFoundState } from "../terminal-empty-states";
 import { TerminalHeader } from "../terminal-header";
 import { TerminalExitBar, TerminalSizeVoteBar } from "../terminal-exit-bar";
@@ -230,7 +230,7 @@ export const WorktreeTerminal: Story = {
 
 /** VC-04 — a project with no terminals. */
 export const Empty: Story = {
-  name: "VC-04 · No terminals yet",
+  name: "VC-04 · No open terminal",
   render: () => stagedWindow({ terminals: [] }),
 };
 
@@ -284,6 +284,8 @@ export const Exited: Story = {
               signal: outcome.terminal.exit?.signal ?? null,
             }}
             key={outcome.terminal.id}
+            onClose={fn()}
+            onRestart={fn()}
             retentionNote={outcome.retentionNote}
             terminal={outcome.terminal}
           />
@@ -354,10 +356,10 @@ export const AuditBlocked: Story = {
 /**
  * What the connection is doing, before the screen is live.
  *
- * Three different facts, one line each: the pass is being minted, the
- * connection dropped and is coming back, or the screen is being rebuilt after
- * skipped output. None of them fills the grid with placeholder content —
- * waiting must never look like output.
+ * Three different facts: the pass is being minted, which is a line where the
+ * prompt will be, then the two marks over a screen that a person still reads —
+ * the connection dropped, or the screen is being rebuilt after skipped output.
+ * Waiting must never look like output.
  */
 export const ConnectionStates: Story = {
   name: "Connecting, reconnecting, catching up",
@@ -365,8 +367,10 @@ export const ConnectionStates: Story = {
     <TerminalVisualStage>
       <div className="flex flex-col bg-terminal-bg">
         <TerminalConnectingLine status="connecting" />
-        <TerminalConnectingLine status="reconnecting" />
-        <TerminalConnectingLine status="resyncing" />
+        <div className="flex flex-col items-end gap-1.5 p-3">
+          <TerminalConnectionMark status="reconnecting" />
+          <TerminalConnectionMark status="resyncing" />
+        </div>
       </div>
     </TerminalVisualStage>
   ),

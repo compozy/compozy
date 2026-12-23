@@ -61,9 +61,11 @@ export function scriptedSocketFactory(screen: ScriptedTerminalScreen): TerminalS
   };
 }
 
-const ESC = String.fromCharCode(27);
+/** The escape byte, for the screens that a story writes. */
+export const ESC = String.fromCharCode(27);
 
-function sgr(code: string, text: string): string {
+/** One styled run, closed after its text. */
+export function sgr(code: string, text: string): string {
   return `${ESC}[${code}m${text}${ESC}[0m`;
 }
 
