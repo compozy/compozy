@@ -144,12 +144,6 @@ export const browserQueries = {
       queryKey: keys.profiles(scope),
       queryFn: ({ signal }) => api.profiles(scope, signal),
     }),
-  importSources: (scope: BrowserProfileScope) =>
-    queryOptions({
-      queryKey: keys.importSources(scope),
-      queryFn: ({ signal }) => api.importSources(scope, signal),
-      retry: false,
-    }),
   servers: (scope: BrowserScope) =>
     queryOptions({
       queryKey: keys.servers(scope),
