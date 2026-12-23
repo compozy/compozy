@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { UIProvider } from "@compozy/ui";
+import { toast, Toaster, UIProvider } from "@compozy/ui";
 
 import { workspaceDetailOptions } from "@/systems/workspace";
 import type { CompozyShellBridge } from "@/systems/os";
@@ -499,8 +499,9 @@ describe("FileViewerPane", () => {
         expect([...page()]).toEqual([next]);
       });
 
-      // Invariant: the page is not trusted. It opens nothing without a click. After a click it opens
-      // one URL in a browser, and at most one each second where the app denies the tab.
+      // Invariant: the page is not trusted. It opens nothing without a click, and nothing by itself
+      // after a click in the app. After a click in the page it opens one URL in a browser, and at
+      // most one each second where the app denies the tab.
       describe("Links that leave the page", () => {
         const LINK = "https://example.com/docs";
 
@@ -511,6 +512,7 @@ describe("FileViewerPane", () => {
           vi.useFakeTimers({ toFake: ["Date"], now: clock });
         });
         afterEach(() => {
+          toast.dismiss();
           vi.useRealTimers();
           vi.restoreAllMocks();
           Reflect.deleteProperty(navigator, "userActivation");
@@ -524,7 +526,12 @@ describe("FileViewerPane", () => {
           });
           const open = vi.spyOn(window, "open").mockReturnValue(null);
           const requested = stubPage(() => granted("/api/file-previews/one/page.html"));
-          renderPane(<FileViewerPane root={PROJECT} target={fileViewerTarget("docs/page.html")} />);
+          renderPane(
+            <>
+              <FileViewerPane root={PROJECT} target={fileViewerTarget("docs/page.html")} />
+              <Toaster />
+            </>
+          );
           await screen.findByTestId("file-html-live");
           const frame = page()[0]!;
           fireEvent.load(frame);
@@ -564,6 +571,27 @@ describe("FileViewerPane", () => {
           expect(open.mock.calls.map(([url]) => url)).toEqual([LINK, second]);
         });
 
+        it("Should ask first when the click can be one in the app", async () => {
+          const { open, ask } = await showPage({ isActive: true });
+          // The click that opens the file also activates the app.
+          fireEvent.pointerDown(document.body);
+          for (let index = 1; index <= 20; index += 1) {
+            ask(openLink(`https://site-${index}.example.com/docs`));
+          }
+          const question = await screen.findByText("This page wants to open site-20.example.com");
+          const toasts = document.querySelectorAll<HTMLElement>("[data-sonner-toast]");
+          expect(toasts).toHaveLength(1);
+          expect(toasts[0]).toContainElement(question);
+          expect(open).not.toHaveBeenCalled();
+          fireEvent.click(within(toasts[0]!).getByRole("button", { name: "Open" }));
+          expect(open.mock.calls.map(([url]) => url)).toEqual(["https://site-20.example.com/docs"]);
+
+          vi.setSystemTime(Date.now() + 5_001);
+          ask(openLink(LINK));
+          expect(open).toHaveBeenLastCalledWith(LINK, "_blank", "noopener,noreferrer");
+          expect(open).toHaveBeenCalledTimes(2);
+        });
+
         it.each([
           ["no click", { isActive: false }],
           ["a browser that does not report clicks", undefined],
@@ -573,14 +601,15 @@ describe("FileViewerPane", () => {
           expect(open).not.toHaveBeenCalled();
         });
 
-        it("Should refuse other senders, shapes and schemes", async () => {
+        it("Should refuse other senders, shapes, schemes and the app itself", async () => {
           const { open, ask } = await showPage({ isActive: true });
           ask(openLink(LINK), window);
           ask(openLink(LINK), null);
           ask({ ...openLink(LINK), extra: true });
           ask({ type: "compozy:preview-open-link", href: 1 });
           ask(LINK);
-          for (const href of ["javascript:alert(1)", "file:///etc/passwd", "/relative", ""]) {
+          const app = `${window.location.origin}/about.html`;
+          for (const href of ["javascript:alert(1)", "file:///etc/passwd", "/relative", "", app]) {
             ask(openLink(href));
           }
           expect(open).not.toHaveBeenCalled();

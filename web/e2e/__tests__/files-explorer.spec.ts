@@ -292,14 +292,20 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
     // During a swap the next page loads in a second, inert frame.
     const page = files.getByTestId("file-html-live").frameLocator("iframe:not([inert])");
     await expect(page.locator("#out")).toHaveText("storage works, app blocked, api blocked");
-    // A link that leaves the preview opens its own tab, and the page stays. A link of the preview
-    // that asks for a new tab opens in place.
+    // A link that leaves the preview opens its own tab, and the page stays. The app asks first here,
+    // because the click on the page width came just before, and a script can use that click. A link
+    // of the preview that asks for a new tab opens in place.
     const context = appPage.context();
     await context.route("https://external.invalid/**", route =>
       route.fulfill({ contentType: "text/html", body: "<title>External</title>" })
     );
-    const opened = context.waitForEvent("page");
+    await files.getByTestId("file-html-width-390").click();
     await page.getByRole("link", { name: "External" }).click();
+    const question = appPage
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: "This page wants to open external.invalid" });
+    const opened = context.waitForEvent("page");
+    await question.getByRole("button", { name: "Open", exact: true }).click();
     const external = await opened;
     await expect(external).toHaveURL("https://external.invalid/docs");
     await external.close();
@@ -308,7 +314,6 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
     await expect(page.getByRole("heading", { name: "Next page" })).toBeVisible();
     await files.getByTestId("file-html-reload").click();
     await expect(page.locator("#out")).toHaveText("storage works, app blocked, api blocked");
-    await files.getByTestId("file-html-width-390").click();
     await expect
       .poll(() => page.locator("html").evaluate(root => root.ownerDocument.defaultView?.innerWidth))
       .toBe(390);

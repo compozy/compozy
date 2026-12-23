@@ -452,7 +452,8 @@ you write a page, such as a report or a prototype, for the operator:
 - Do not depend on `localStorage` or `sessionStorage`. The values last only until the page reloads.
 - The page cannot call the CompozyOS API and gets no credential.
 - Use links, not `window.open()`, which returns `null` in the app. A clicked link to another site opens
-  in the operator's browser. A link to another page of the preview opens in place.
+  in the operator's browser. The app can ask the operator first. A link to another page of the preview
+  opens in place.
 - On a remote computer, scripts do not run. Put the main content in the markup.
 
 An open page loads again at the end of your turn when you changed a file that it uses. There is no CLI

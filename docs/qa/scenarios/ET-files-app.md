@@ -70,7 +70,9 @@ Walk:
     opens the same page in a browser tab. Click a link to another site, with and without
     `target="_blank"`, and with Cmd/Ctrl: it opens once in the browser and the page stays. A page that
     calls `window.open` from a timer opens nothing. Repeat both in the desktop app, and there click two
-    different links a little more than one second apart: both open.
+    different links a little more than one second apart: both open. Within five seconds of a click in the
+    app itself, such as the one that opens the file, a link shows one toast with the host, and **Open**
+    opens it.
 15. HTML reload: with the page open, change its style, script and data file on disk, one at a time,
     from a session of the same root. At the end of the turn the page loads again and the old page
     stays on screen until the new one is ready. Change a file that the page does not use: the page
