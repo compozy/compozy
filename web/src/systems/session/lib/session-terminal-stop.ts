@@ -55,8 +55,13 @@ async function readKnownActivity(scope: SessionTerminalScope, id: string) {
   }
 }
 
-function runsProgram({ reasons }: TerminalActivity): boolean {
-  return reasons.includes("foreground_process") || reasons.includes("shell_command");
+/** False only when the daemon verified that no program runs. An unknown state can hide one. */
+function mayRunProgram({ state, reasons }: TerminalActivity): boolean {
+  return (
+    state === "unknown" ||
+    reasons.includes("foreground_process") ||
+    reasons.includes("shell_command")
+  );
 }
 
 async function close(
@@ -106,7 +111,7 @@ async function programEnds(
   while (Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, ACTIVITY_INTERVAL_MS));
     const activity = await readKnownActivity(scope, id);
-    if (activity === GONE || (activity && !runsProgram(activity))) return true;
+    if (activity === GONE || (activity && !mayRunProgram(activity))) return true;
   }
   return false;
 }
@@ -127,7 +132,7 @@ export async function stopTerminal(
     await close(scope, id, { ifIdleRevision: activity.revision });
     return;
   }
-  if (!activity || runsProgram(activity)) {
+  if (!activity || mayRunProgram(activity)) {
     const { workspaceId, profile, computerId } = scope;
     const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     const sent = await orGone(

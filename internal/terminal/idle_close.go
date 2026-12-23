@@ -48,7 +48,7 @@ func (s *session) agentIdleDue(now time.Time, ttl time.Duration) bool {
 		return false
 	}
 	since := s.outputAt
-	for _, moment := range []time.Time{s.runEndedAt, s.idleProbeAt} {
+	for _, moment := range []time.Time{s.runEndedAt, s.viewerLeftAt, s.idleProbeAt} {
 		if moment.After(since) {
 			since = moment
 		}

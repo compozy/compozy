@@ -310,11 +310,11 @@ describe("the caret of a terminal request", () => {
 });
 
 describe("SessionTerminalInputList", () => {
-  function renderMany() {
-    render(
+  function renderMany(count = SESSION_TERMINAL_INPUT_STATES.many.length) {
+    const list = (shown: number) => (
       <SessionTerminalInputList
         canAnswer
-        items={SESSION_TERMINAL_INPUT_STATES.many}
+        items={SESSION_TERMINAL_INPUT_STATES.many.slice(0, shown)}
         now={TERMINAL_INPUT_NOW}
         onAnswer={vi.fn()}
         onLeave={vi.fn()}
@@ -322,7 +322,19 @@ describe("SessionTerminalInputList", () => {
         sessionId={TERMINAL_FIXTURE_SESSION}
       />
     );
+    const { rerender } = render(list(count));
+    return { show: (shown: number) => rerender(list(shown)) };
   }
+
+  it("Should keep the card that a person types in when a third request comes", async () => {
+    const { show } = renderMany(2);
+    const field = screen.getAllByTestId(/^terminal-input-request-field-/)[1]!;
+    await userEvent.type(field, "half");
+    show(3);
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("half");
+    expect(screen.getAllByRole("region")).toHaveLength(3);
+  });
 
   it("Should fold three requests behind the first one", async () => {
     renderMany();

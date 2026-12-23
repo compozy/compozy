@@ -94,11 +94,11 @@ and wait. It also adds the events `terminal.updated` and `terminal.input_changed
 
 CompozyOS closes a shell that an agent opened when all these conditions are true:
 
-- The bound run ended.
+- No run of its session uses it. A later run that writes to the shell uses it until that run ends.
 - No viewer is attached.
 - No input request and no recording is active.
 - A process scan proves that the shell is idle.
-- `[terminal].agent_idle_ttl` passed since the end of the run and since the last output.
+- `[terminal].agent_idle_ttl` passed since the end of the run, the last output, and the last viewer.
   The default is `10m`, and `0s` turns the rule off.
 
 A session stop or archive closes the idle agent shells of that session at once. A viewer or an open run

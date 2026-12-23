@@ -2679,6 +2679,9 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 			human      bool
 			keepRun    bool
 			viewer     bool
+			viewerLeft bool
+			nextRun    bool
+			lateWrite  bool
 			processes  terminalpty.ProcessActivity
 			freshPrint bool
 			wantClosed bool
@@ -2699,6 +2702,18 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 			{
 				name: "Should keep a shell that somebody views", ttl: time.Minute, viewer: true,
 				processes: terminalpty.ProcessActivity{Verified: true},
+			},
+			{
+				name: "Should keep a shell for one period after its viewer left", ttl: time.Minute, viewerLeft: true,
+				processes: terminalpty.ProcessActivity{Verified: true},
+			},
+			{
+				name: "Should keep a shell that a later run of its session uses", ttl: time.Minute, nextRun: true,
+				processes: terminalpty.ProcessActivity{Verified: true},
+			},
+			{
+				name: "Should close a shell after a late write of the ended run", ttl: time.Minute, lateWrite: true,
+				processes: terminalpty.ProcessActivity{Verified: true}, wantClosed: true,
 			},
 			{
 				name: "Should keep a shell with an open run", ttl: time.Minute, keepRun: true,
@@ -2738,26 +2753,41 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 				proc.processActivity = tc.processes
 				proc.mu.Unlock()
 				target.consumeMarkerFacts([]MarkerFacts{{Kind: "P", Cwd: "/tmp"}})
-				if tc.viewer {
+				var leave func()
+				if tc.viewer || tc.viewerLeft {
 					viewer, err := target.Attach(t.Context(), AttachOptions{
 						Mode: "read", Actor: Actor{Kind: ActorKindHuman, ID: "viewer", ProfileID: "profile-a"},
 					})
 					if err != nil {
 						t.Fatalf("Attach() error = %v", err)
 					}
-					defer func() {
+					leave = sync.OnceFunc(func() {
 						if err := viewer.Close(); err != nil {
 							t.Errorf("Close(viewer) error = %v", err)
 						}
-					}()
+					})
+					defer leave()
 				}
 				if !tc.keepRun && !tc.human {
 					manager.SessionRunEnded(t.Context(), "workspace-a", "profile-a", "session-child", "run-a", 1)
+				}
+				run := testAgentActor()
+				if tc.nextRun {
+					run.RunID = "run-b"
+				}
+				if tc.nextRun || tc.lateWrite {
+					if err := target.Write(t.Context(), run, []byte("cd /tmp\r")); err != nil {
+						t.Fatalf("Write() error = %v", err)
+					}
+					target.consumeMarkerFacts([]MarkerFacts{{Kind: "P", Cwd: "/tmp"}})
 				}
 				clock.advance(59 * time.Second)
 				manager.reap(t.Context())
 				if target.exited() {
 					t.Fatal("reaper closed a shell before the period ended")
+				}
+				if tc.viewerLeft {
+					leave()
 				}
 				if tc.freshPrint {
 					emitPrompt(t, target, proc, "$ ", "$")
@@ -2766,6 +2796,19 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 				manager.reap(t.Context())
 				if target.exited() != tc.wantClosed {
 					t.Fatalf("exited = %t, want %t", target.exited(), tc.wantClosed)
+				}
+				if tc.nextRun {
+					manager.SessionRunEnded(t.Context(), "workspace-a", "profile-a", "session-child", "run-b", 1)
+					clock.advance(59 * time.Second)
+					manager.reap(t.Context())
+					if target.exited() {
+						t.Fatal("reaper closed a shell before a full period after its later run")
+					}
+					clock.advance(2 * time.Second)
+					manager.reap(t.Context())
+					if !target.exited() {
+						t.Fatal("reaper kept an idle shell after its later run ended")
+					}
 				}
 				if tc.wantClosed {
 					event := receiveTerminalEvent(t, closed)

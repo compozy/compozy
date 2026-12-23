@@ -16,6 +16,8 @@ export interface TerminalRestart {
   terminalId: string;
   cwd: string;
   worktreeId: string | null;
+  /** The session that owned the old shell. The new one stays with it. */
+  sessionId?: string;
 }
 
 export interface TerminalDirectoryActions {

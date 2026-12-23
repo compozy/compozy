@@ -35,6 +35,7 @@ func (s *session) RequestInput(ctx context.Context, actor Actor, request InputRe
 	if err := s.runningGate(); err != nil {
 		return nil, err
 	}
+	s.bindRun(actor)
 	info := s.Info()
 	if _, err := requireInputVisibilityProc(s.proc); err != nil {
 		return nil, err

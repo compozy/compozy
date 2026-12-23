@@ -56,6 +56,12 @@ export function SessionTerminalInputList({
     folds && open.some(({ request }) => request.id === jump?.requestId && request.id !== first);
   if (jumpsToFolded && !unfolded) setUnfolded(true);
   if (!folds && unfolded) setUnfolded(false);
+  // The person can type in either of two cards, so a third request must not take one away.
+  const [openCount, setOpenCount] = useState(open.length);
+  if (openCount !== open.length) {
+    setOpenCount(open.length);
+    if (folds && openCount === UNFOLDED_LIMIT) setUnfolded(true);
+  }
   const visible =
     folds && !unfolded
       ? items.filter(item => !sessionTerminalInputIsOpen(item) || item.request.id === first)

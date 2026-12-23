@@ -269,7 +269,10 @@ function terminalInput(
 }
 
 describe("useTerminalInputNotices", () => {
-  function render(rows: OsTerminalInputAttentionRow[], context: { focused?: string } = {}) {
+  function render(
+    rows: OsTerminalInputAttentionRow[],
+    context: { focused?: string; terminal?: string } = {}
+  ) {
     const deliver = vi.fn<(batch: AttentionDelivery[]) => void>();
     const options = (needsYou: OsAttentionRow[]): TerminalInputNoticesOptions => ({
       sections: { needsYou, finished: [] },
@@ -278,6 +281,7 @@ describe("useTerminalInputNotices", () => {
       context: {
         mutedWorkspaceIds: new Set(["ws-muted"]),
         focusedSessionId: context.focused ?? null,
+        focusedTerminalId: context.terminal ?? null,
         appActive: true,
         resolve: () => null,
       },
@@ -324,6 +328,17 @@ describe("useTerminalInputNotices", () => {
     ]);
 
     expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("Should not tell a request of the terminal on screen", () => {
+    const { deliver, list } = render([], { terminal: "term-1" });
+    const other = terminalInput("req-other", { terminalId: "term-2" });
+
+    list([terminalInput("req-seen"), other]);
+
+    expect(deliver).toHaveBeenCalledExactlyOnceWith([
+      { kind: "terminal-input", key: "terminal-input:req-other", row: other },
+    ]);
   });
 
   it("Should take the toast away when the request ends", () => {

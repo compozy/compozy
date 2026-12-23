@@ -220,13 +220,34 @@ func (s *session) runtimeRecovered(previous, current Actor) bool {
 	return true
 }
 
+// bindRun ties the terminal to the run that uses it. The run that opened the terminal ends with its
+// turn, but the same session can use the terminal again in a later turn. The idle rule must also
+// wait for that turn.
+func (s *session) bindRun(actor Actor) {
+	if !validRunActor(actor) || actor.SessionID != s.origin.SessionID {
+		return
+	}
+	run := actorRun(actor)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.exit == nil && s.info.BoundRun == nil && run != s.endedRun {
+		s.info.BoundRun = &run
+	}
+}
+
+func actorRun(actor Actor) RunRef {
+	return RunRef{SessionID: actor.SessionID, RunID: actor.RunID, Generation: actor.Generation}
+}
+
 func (s *session) runEnded(actor Actor) bool {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
+	run := actorRun(actor)
 	s.mu.Lock()
-	bound := s.info.BoundRun
-	if bound == nil || bound.SessionID != actor.SessionID || bound.RunID != actor.RunID ||
-		bound.Generation != actor.Generation {
+	if run.SessionID == s.origin.SessionID {
+		s.endedRun = run
+	}
+	if bound := s.info.BoundRun; bound == nil || *bound != run {
 		s.mu.Unlock()
 		return false
 	}

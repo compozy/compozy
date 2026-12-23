@@ -435,6 +435,15 @@ describe("stopTerminal", () => {
   it.each([
     ["a program that ignores the interrupt", () => Promise.resolve(BUSY_ACTIVITY)],
     [
+      "a terminal whose programs the daemon cannot verify",
+      () =>
+        Promise.resolve({
+          ...BUSY_ACTIVITY,
+          state: "unknown" as const,
+          reasons: ["unverified" as const],
+        }),
+    ],
+    [
       "a terminal on a computer without the activity route",
       () => Promise.reject(new TerminalApiError("Not found", 404, "not_found")),
     ],

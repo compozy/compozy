@@ -83,6 +83,7 @@ func (s *session) deliverInput(
 	if err := s.runningGate(); err != nil {
 		return inputDeliveryState{}, err
 	}
+	s.bindRun(actor)
 	// A submission stays intact across filtering, audit reservation, PTY delivery,
 	// and journal commit. Separate actors may submit concurrently; arrival order
 	// decides which complete submission reaches the process first.

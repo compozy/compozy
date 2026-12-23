@@ -34,14 +34,17 @@ type session struct {
 	// eventMu orders catalog events with the exit. Take it before mu.
 	eventMu sync.Mutex
 
-	mu                  sync.RWMutex
-	info                Info
-	activity            shellActivity
-	lastActivity        time.Time
-	outputs             uint64
-	outputAt            time.Time
-	inputFloor          uint64
-	runEndedAt          time.Time
+	mu           sync.RWMutex
+	info         Info
+	activity     shellActivity
+	lastActivity time.Time
+	outputs      uint64
+	outputAt     time.Time
+	inputFloor   uint64
+	runEndedAt   time.Time
+	// endedRun is the last run of the owner session that ended. A late write must not bind it again.
+	endedRun            RunRef
+	viewerLeftAt        time.Time
 	idleProbeAt         time.Time
 	revision            uint64
 	revisionReady       chan struct{}

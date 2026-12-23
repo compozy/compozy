@@ -1,3 +1,7 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
+import { toast } from "@compozy/ui";
+
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { findComputerById, useComputers } from "@/systems/computers";
 import { useOpenSessionTerminal } from "@/systems/os";
@@ -20,6 +24,7 @@ export function SessionTerminalInputDock({
   computerId: ComputerId;
   enabled: boolean;
 }) {
+  const locale = useLocale();
   const scope = {
     // The terminals of a session without a project live in User.
     workspaceId: workspaceSelectorForScope(ownerDataScope(session.workspace_id)),
@@ -41,14 +46,14 @@ export function SessionTerminalInputDock({
       findComputerById(computers, computerId)?.scopes.includes("terminal:operate") === true);
   const showTerminal = openTerminal
     ? (request: TerminalInputRequest) => {
-        void openTerminal({
+        openTerminal({
           workspaceId: session.workspace_id ?? "",
           computerId,
           terminalId: request.terminal_id,
           siblingIds: terminals.flatMap(({ terminal }) =>
             terminal.id === request.terminal_id ? [] : [terminal.id]
           ),
-        });
+        }).catch(() => toast.error(m.session_work_terminal_open_failed({}, { locale })));
       }
     : undefined;
   return (

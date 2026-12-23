@@ -125,6 +125,7 @@ export interface UseAttentionNotifierOptions {
   /** No notification ever fires from a stale stream. */
   streamLive: boolean;
   focusedSessionId: string | null;
+  focusedTerminalId?: string | null;
   onOpenBell: () => void;
   bellOpen: boolean;
   /** The components layer's toast entry; this hook hands it plain toast requests. */
@@ -148,6 +149,7 @@ export function useAttentionNotifier({
   sectionsCurrent = false,
   streamLive,
   focusedSessionId,
+  focusedTerminalId = null,
   onOpenBell,
   bellOpen,
   presentToast,
@@ -194,6 +196,7 @@ export function useAttentionNotifier({
   const context: AttentionDeliveryContext = {
     mutedWorkspaceIds: policy.mutedWorkspaceIds,
     focusedSessionId,
+    focusedTerminalId,
     appActive,
     resolve: sessionId => targets.get(sessionId) ?? null,
   };

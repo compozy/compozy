@@ -45,7 +45,7 @@ import { useAttentionNotifier } from "./use-attention-notifier";
 import { useAttentionJump } from "./use-attention-jump";
 import { useCmdPaletteDispatch } from "./use-cmd-palette-dispatch";
 import { useDocumentTitleBadge } from "./use-document-title-badge";
-import { useFocusedSessionId } from "./use-focused-session-id";
+import { useFocusedSessionId, useFocusedTerminalId } from "./use-focused-session-id";
 import { useOsAttention } from "./use-os-attention";
 import { openPaletteView } from "./use-os-palette-view-stack";
 import { subscribePaletteCommands } from "../lib/raise-palette-command";
@@ -209,6 +209,7 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
     sectionsCurrent: !attention.attentionSessionsDisconnected,
     streamLive: model.sessionCatalogStreamStatus === "live",
     focusedSessionId: useFocusedSessionId(),
+    focusedTerminalId: useFocusedTerminalId(),
     onOpenBell: () => overlays.setOverlayOpen("bell", true),
     bellOpen: overlays.activeOverlay === "bell",
     presentToast: options.presentAttentionToast,

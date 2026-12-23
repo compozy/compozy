@@ -25,8 +25,8 @@ export function terminalInputRows(rows: readonly OsAttentionRow[]): OsTerminalIn
 /**
  * The notices for the terminal requests that arrived since the last list, once each. The list is
  * the source because no session edge names a terminal request. A row whose session is still
- * unknown waits, so that the notice can name it. A muted project, and the session on screen,
- * count as told without a notice. Only a current list may be passed.
+ * unknown waits, so that the notice can name it. A muted project, and the session
+ * or the terminal on screen, count as told without a notice. Only a current list may be passed.
  */
 export function takeTerminalInputDeliveries(
   rows: readonly OsTerminalInputAttentionRow[],
@@ -44,6 +44,7 @@ export function takeTerminalInputDeliveries(
     told.ids.add(row.id);
     if (isMuted(row.workspaceId, context)) continue;
     if (row.sessionId && isFocusSuppressed(row.sessionId, context)) continue;
+    if (context.appActive && context.focusedTerminalId === row.terminalId) continue;
     deliveries.push({ kind: "terminal-input", key: terminalInputToastKey(row.id), row });
   }
   return deliveries;

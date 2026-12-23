@@ -111,6 +111,8 @@ export interface AttentionDeliveryContext {
   mutedWorkspaceIds: ReadonlySet<string>;
   /** The session whose window holds focus, when the app is visible. */
   focusedSessionId: string | null;
+  /** The terminal whose window holds focus. It already shows its own request. */
+  focusedTerminalId?: string | null;
   appActive: boolean;
   /** Resolves a session id against the latest refetched rows. */
   resolve: (sessionId: string) => AttentionDeliveryTarget | null;

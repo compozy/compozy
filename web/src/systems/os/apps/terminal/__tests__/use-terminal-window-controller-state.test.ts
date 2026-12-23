@@ -441,6 +441,29 @@ describe("terminal creation scope", () => {
         )
       );
       await waitFor(() => expect(result.current.isPending).toBe(false));
+
+      // A shell of a session restarts in that session, or without it after the session is gone.
+      const calls = vi.mocked(createTerminal).mock.calls.length;
+      vi.mocked(createTerminal).mockRejectedValueOnce(
+        new TerminalApiError("session gone", 409, "profile_session_conflict")
+      );
+      const owned = {
+        terminalId: DEV_SERVER_TERMINAL.id,
+        worktreeId: null,
+        cwd: "/checkout",
+        sessionId: "sess-atlas",
+      };
+      act(() => result.current.restart(identity, owned, () => false));
+      await waitFor(() =>
+        expect(
+          vi
+            .mocked(createTerminal)
+            .mock.calls.slice(calls)
+            .map(([, body]) => body)
+        ).toEqual([{ cwd: "/checkout", session_id: "sess-atlas" }, { cwd: "/checkout" }])
+      );
+      await waitFor(() => expect(result.current.isPending).toBe(false));
+      expect(result.current.refusal).toBeNull();
     } finally {
       unmount();
       client.clear();

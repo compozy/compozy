@@ -274,7 +274,12 @@ describe("TerminalWindowApp — S1 states", () => {
   ])(
     "Should restart inside the original checkout after a cd to $cwd",
     async ({ cwd, expected, path }) => {
-      const terminal = { ...SSH_STAGING_TERMINAL, cwd: "/work/feature", shell: "ssh" };
+      const terminal = {
+        ...SSH_STAGING_TERMINAL,
+        cwd: "/work/feature",
+        shell: "ssh",
+        owner: { session_id: "sess-atlas", home_session_id: "sess-atlas" },
+      };
       vi.spyOn(terminalAPI, "fetchTerminalActivity").mockResolvedValue({
         state: "unknown",
         reasons: ["unverified"],
@@ -313,6 +318,7 @@ describe("TerminalWindowApp — S1 states", () => {
         terminalId: terminal.id,
         worktreeId: "wt-api",
         cwd: expected,
+        sessionId: "sess-atlas",
       });
     }
   );

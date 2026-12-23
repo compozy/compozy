@@ -23,6 +23,7 @@ func (s *session) removeSubscriber(subscriber *subscription) {
 	delete(s.subscribers, subscriber.id)
 	s.info.Viewers = len(s.subscribers)
 	s.lastActivity = s.manager.now()
+	s.viewerLeftAt = s.lastActivity
 	cols, rows := s.resizeVoteLocked()
 	changed := cols != s.cols || rows != s.rows
 	s.cols, s.rows = cols, rows
