@@ -152,81 +152,83 @@ func loginImported(status LoginSiteStatus) bool {
 	return false
 }
 
-// nextLoginSite is the status table of the login import. An empty status means that the jar has no row.
-// hasRecord says if the login record has the site after the event.
+const (
+	loginNoRow = LoginSiteStatus("")
+	// loginFromRecord is "waiting" if the login record has the site. If not, the row ends.
+	loginFromRecord = LoginSiteStatus("from_record")
+	// loginDetached is the end of the changes for an imported login. A desktop jar keeps it as "imported". A
+	// headless jar cannot hold it without its record or its condition, so it becomes "removing".
+	loginDetached = LoginSiteStatus("detached")
+)
+
+// loginMoves is the status table of the login import. A status that is not in the row of an event stays.
+var loginMoves = map[loginEvent]map[LoginSiteStatus]LoginSiteStatus{
+	loginSynced: {loginNoRow: browserdata.LoginSiteWaiting},
+	loginImportedAll: {
+		loginNoRow:                    browserdata.LoginSiteWaiting,
+		browserdata.LoginSiteKept:     browserdata.LoginSiteWaiting,
+		browserdata.LoginSiteExcluded: browserdata.LoginSiteWaiting,
+	},
+	loginImportedNamed: {
+		loginNoRow:                    browserdata.LoginSiteWaiting,
+		browserdata.LoginSiteKept:     browserdata.LoginSiteWaiting,
+		browserdata.LoginSiteExcluded: browserdata.LoginSiteWaiting,
+	},
+	loginRemoved: {
+		browserdata.LoginSiteWaiting:  loginNoRow,
+		browserdata.LoginSiteApplying: browserdata.LoginSiteRemoving,
+		browserdata.LoginSiteImported: browserdata.LoginSiteRemoving,
+		browserdata.LoginSiteRemoving: browserdata.LoginSiteRemoving,
+	},
+	loginSignedIn: {
+		loginNoRow:                    browserdata.LoginSiteExcluded,
+		browserdata.LoginSiteWaiting:  browserdata.LoginSiteExcluded,
+		browserdata.LoginSiteApplying: browserdata.LoginSiteExcluded,
+		browserdata.LoginSiteImported: browserdata.LoginSiteExcluded,
+		browserdata.LoginSiteKept:     browserdata.LoginSiteExcluded,
+		browserdata.LoginSiteExcluded: browserdata.LoginSiteExcluded,
+		browserdata.LoginSiteRemoving: browserdata.LoginSiteExcluded,
+	},
+	loginSignedInElsewhere: {
+		browserdata.LoginSiteWaiting:  browserdata.LoginSiteExcluded,
+		browserdata.LoginSiteApplying: loginDetached,
+		browserdata.LoginSiteImported: loginDetached,
+	},
+	loginKept:     {browserdata.LoginSiteWaiting: browserdata.LoginSiteKept},
+	loginAccepted: {browserdata.LoginSiteWaiting: browserdata.LoginSiteApplying},
+	loginWritten:  {browserdata.LoginSiteApplying: browserdata.LoginSiteImported},
+	loginDeleted:  {browserdata.LoginSiteRemoving: loginFromRecord},
+	loginUnsupported: {
+		browserdata.LoginSiteWaiting:  loginFromRecord,
+		browserdata.LoginSiteApplying: loginDetached,
+		browserdata.LoginSiteImported: loginDetached,
+	},
+}
+
+// nextLoginSite moves one site of one jar. An empty status means that the jar has no row. hasRecord says if the
+// login record has the site after the event.
 func nextLoginSite(site browserdata.LoginSite, event loginEvent, hasRecord bool) browserdata.LoginSite {
-	const (
-		none     = LoginSiteStatus("")
-		waiting  = browserdata.LoginSiteWaiting
-		applying = browserdata.LoginSiteApplying
-		imported = browserdata.LoginSiteImported
-		kept     = browserdata.LoginSiteKept
-		excluded = browserdata.LoginSiteExcluded
-		removing = browserdata.LoginSiteRemoving
-	)
-	from := site.Status
-	switch event {
-	case loginSynced:
-		if from == none {
-			site.Status, site.Replace = waiting, false
-		}
-	case loginImportedAll, loginImportedNamed:
-		if from == none || from == kept || from == excluded {
-			site.Status, site.Replace = waiting, false
-		}
-		// The jar still waits for its decision, so the name of the operator counts.
-		if event == loginImportedNamed && (site.Status == waiting || site.Status == removing) {
-			site.Replace = true
-		}
-	case loginRemoved:
-		switch from {
-		case waiting:
-			site.Status = none
-		case applying, imported, removing:
-			site.Status, site.Replace = removing, false
-		}
-	case loginSignedIn:
-		site.Status, site.Replace = excluded, false
-	case loginSignedInElsewhere:
-		switch from {
-		case waiting:
-			site.Status, site.Replace = excluded, false
-		case applying, imported:
-			// A desktop jar keeps the login with no more changes. A headless jar cannot hold it without a record.
-			site.Status, site.Replace = imported, false
-			if site.Runtime == browserdata.LoginRuntimeHeadless {
-				site.Status = removing
-			}
-		}
-	case loginKept:
-		if from == waiting {
-			site.Status, site.Replace = kept, false
-		}
-	case loginAccepted:
-		if from == waiting {
-			site.Status = applying
-		}
-	case loginWritten:
-		if from == applying {
-			site.Status, site.Replace = imported, false
-		}
-	case loginDeleted:
-		if from == removing {
-			site.Status = none
-			if hasRecord {
-				site.Status = waiting
-			}
-		}
-	case loginUnsupported:
-		switch {
-		case from == waiting && !hasRecord:
-			site.Status = none
-		case from == applying || from == imported:
-			site.Status, site.Replace = imported, false
-			if site.Runtime == browserdata.LoginRuntimeHeadless {
-				site.Status = removing
-			}
-		}
+	next, moved := loginMoves[event][site.Status]
+	if !moved {
+		next = site.Status
+	}
+	switch {
+	case next == loginFromRecord && hasRecord:
+		next = browserdata.LoginSiteWaiting
+	case next == loginFromRecord:
+		next = loginNoRow
+	case next == loginDetached && site.Runtime == browserdata.LoginRuntimeHeadless:
+		next = browserdata.LoginSiteRemoving
+	case next == loginDetached:
+		next = browserdata.LoginSiteImported
+	}
+	site.Status = next
+	if moved && next != browserdata.LoginSiteWaiting && next != browserdata.LoginSiteApplying {
+		site.Replace = false
+	}
+	// The jar still waits for its decision, so the name of the operator counts.
+	if event == loginImportedNamed && (next == browserdata.LoginSiteWaiting || next == browserdata.LoginSiteRemoving) {
+		site.Replace = true
 	}
 	return site
 }

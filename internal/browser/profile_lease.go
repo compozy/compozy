@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -35,6 +36,11 @@ type ProfileLease struct {
 	closing         map[pageKey]<-chan struct{}
 	runtimeChanged  chan struct{}
 	closeChanged    chan struct{}
+	// pages share one jar. Each of them can reach it.
+	pages  map[pageKey]CookieJar
+	logins *loginJar
+	// idle is the headless jar that has no page now, until its file has no imported cookie.
+	idle *loginJar
 }
 
 func (l *ProfileLease) tabIDsLocked() []string {
@@ -186,6 +192,36 @@ func (l *ProfileLease) notifyCloseWaitersLocked() {
 	}
 }
 
+func (p *ProfileLeases) all() []*ProfileLease {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Collect(maps.Values(p.profiles))
+}
+
+func (l *ProfileLease) joinLocked(tab pageKey, page CookieJar) {
+	if l.pages == nil {
+		l.pages = make(map[pageKey]CookieJar)
+	}
+	l.pages[tab] = page
+}
+
+// withPageLocked runs a step on the jar of the lease. A page can stop at any time, so the next page tries the
+// same step again. It reports false if no page is open.
+func (l *ProfileLease) withPageLocked(step func(CookieJar) error) (bool, error) {
+	open := false
+	var err error
+	for tab, page := range l.pages {
+		if _, closing := l.closing[tab]; closing {
+			continue
+		}
+		open = true
+		if err = step(page); err == nil {
+			return true, nil
+		}
+	}
+	return open, err
+}
+
 func (l *ProfileLease) Release(tab pageKey) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -195,9 +231,14 @@ func (l *ProfileLease) Release(tab pageKey) {
 func (l *ProfileLease) releaseLocked(tab pageKey) {
 	delete(l.tabs, tab)
 	delete(l.closing, tab)
+	delete(l.pages, tab)
 	l.notifyCloseWaitersLocked()
 	if len(l.tabs) == 0 {
 		l.runtime = ""
+		if l.logins != nil {
+			// The next first page starts a new lease with the record.
+			l.logins.prepared = false
+		}
 		l.notifyRuntimeWaitersLocked()
 	}
 }
@@ -209,10 +250,11 @@ const runtimeSwitchCleanupTimeout = 10 * time.Second
 // source on failure. The caller retires replaced drivers after SwitchRuntime returns.
 type RuntimeSwitch interface {
 	Quiesce(ctx context.Context, tabs []string) error
-	ExportCookies(ctx context.Context) ([]Cookie, error)
+	Source() CookieJar
 	Launch(ctx context.Context, target RuntimeKind, tabs []string) error
-	ClearTargetCookies(ctx context.Context) error
-	ImportCookies(ctx context.Context, cookies []Cookie) (CookieImportReport, error)
+	Target() CookieJar
+	// Navigate loads the target pages. The target jar must be complete before this call.
+	Navigate(ctx context.Context) error
 	Finish(ctx context.Context, committed bool) error
 }
 
@@ -220,7 +262,7 @@ func (l *ProfileLease) SwitchRuntime(
 	ctx context.Context,
 	tab pageKey,
 	req SwitchRuntimeRequest,
-	s CookieSync,
+	s *runtimeState,
 	op RuntimeSwitch,
 ) (result SwitchRuntimeResult, err error) {
 	l.mu.Lock()
@@ -252,36 +294,37 @@ func (l *ProfileLease) SwitchRuntime(
 	if err := op.Quiesce(ctx, tabs); err != nil {
 		return result, err
 	}
-	cookies, err := op.ExportCookies(ctx)
-	if err != nil {
-		return result, err
-	}
-	cookies = liveCookies(cookies, time.Now())
 	old := l.generation
-	// A failed switch can still replace the source checkpoint.
-	l.savedGeneration = 0
-	if err := s.Save(ctx, l.key, old, old, cookies); err != nil {
+	cookies, err := s.saveSource(ctx, l, op.Source())
+	if err != nil {
 		return result, err
 	}
 	if err := op.Launch(ctx, req.Runtime, tabs); err != nil {
 		return result, err
 	}
-	if err := op.ClearTargetCookies(ctx); err != nil {
+	source, target := l.logins, newLoginJar(req.Runtime, op.Target())
+	defer func() {
+		// The pages of the browser that lost the switch stop after this call. Its jar has no page then.
+		for _, j := range []*loginJar{source, target} {
+			if j != l.logins && j.headless() && len(j.held) > 0 {
+				l.idle = j
+			}
+		}
+	}()
+	if cookies, err = s.moveJar(ctx, l, op.Target(), target, cookies); err != nil {
 		return result, err
 	}
-	report, err := op.ImportCookies(ctx, cookies)
-	if err != nil {
+	if err := op.Navigate(ctx); err != nil {
 		return result, err
-	}
-	if report.SkippedCount > 0 {
-		return result, failure(ErrorCodeProfileRuntimeConflict, "The new driver could not import all browser cookies.")
 	}
 	checkpoint := CookieCheckpoint{Profile: l.key, Generation: old + 1, Runtime: req.Runtime}
-	if err := s.save(ctx, old, checkpoint, cookies); err != nil {
+	if err := s.cookies.save(ctx, old, checkpoint, cookies); err != nil {
 		return result, err
 	}
 	l.runtime = req.Runtime
 	l.generation = old + 1
+	target.prepared = true
+	l.logins, l.idle = target, nil
 	committed = true
 	return SwitchRuntimeResult{
 		Runtime:      req.Runtime,
