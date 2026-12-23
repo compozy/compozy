@@ -106,6 +106,7 @@ func terminalManagerOptions(
 		terminalpkg.WithWorkspaceResolver(state.workspaceResolver),
 		terminalpkg.WithExecutionRootResolver(terminalExecutionRootResolver(state)),
 		terminalpkg.WithWorktreeRootResolver(terminalWorktreeRootResolver(state)),
+		terminalpkg.WithSessionHomeResolver(terminalSessionHome(state)),
 	)
 	if state.profiles != nil {
 		options = append(

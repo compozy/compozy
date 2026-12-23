@@ -62,16 +62,17 @@ func (n *daemonNativeTools) terminalRead(
 	}
 	return untrustedTerminalResult(terminalReadToolResult{
 		Content: result.Content, Seq: strconv.FormatUint(result.Seq, 10), Truncated: result.Truncated,
-		Busy: result.Busy, Untrusted: result.Untrusted,
+		Busy: result.Busy, Untrusted: result.Untrusted, InputPending: result.InputPending,
 	}, "untrusted terminal output read")
 }
 
 type terminalReadToolResult struct {
-	Content   string `json:"content"`
-	Seq       string `json:"seq"`
-	Truncated bool   `json:"truncated"`
-	Busy      bool   `json:"busy"`
-	Untrusted bool   `json:"untrusted"`
+	Content      string `json:"content"`
+	Seq          string `json:"seq"`
+	Truncated    bool   `json:"truncated"`
+	Busy         bool   `json:"busy"`
+	Untrusted    bool   `json:"untrusted"`
+	InputPending bool   `json:"input_pending,omitzero"`
 }
 
 func parseNativeTerminalSequence(id toolspkg.ToolID, value string) (uint64, error) {
@@ -106,7 +107,7 @@ func (n *daemonNativeTools) terminalWait(
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	result, err := handle.Wait(ctx, terminalpkg.WaitCondition{
-		Until: input.Until, Pattern: input.Pattern, TimeoutMs: input.TimeoutMS,
+		Until: input.Until, Pattern: input.Pattern, TimeoutMs: input.TimeoutMS, ReturnOnInput: true,
 	})
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
@@ -140,6 +141,9 @@ func (n *daemonNativeTools) terminalSignal(
 func terminalWaitPreview(result *terminalpkg.WaitResult) string {
 	if result == nil {
 		return "terminal wait returned no result"
+	}
+	if result.InputPending {
+		return "terminal waits for operator input"
 	}
 	switch result.Reason {
 	case "exit":

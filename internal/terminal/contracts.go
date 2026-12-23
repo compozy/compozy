@@ -33,6 +33,8 @@ const (
 	terminalWaitIdle     = "idle"
 	terminalWaitMatch    = "match"
 
+	terminalWaitStillRunning = "still_running"
+
 	SignalINT  Signal = "INT"
 	SignalTERM Signal = "TERM"
 	SignalKILL Signal = "KILL"
@@ -208,6 +210,9 @@ type WaitCondition struct {
 	Until     string
 	Pattern   string
 	TimeoutMs int
+	// ReturnOnInput ends the wait when the daemon asks the operator for input. The result has the
+	// reason still_running and InputPending. One request ends only one wait.
+	ReturnOnInput bool
 }
 
 type WaitResult struct {

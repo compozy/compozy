@@ -3013,6 +3013,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addTerminalScreenModes(t, baseline)
 		assertTerminalJournalOutputSchema(t, newComponents)
 		addTerminalAppearance(t, baseline)
+		addTerminalOwnershipContext(t, baseline)
 		addMobileAppSchemas(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {

@@ -9,8 +9,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// terminalListEmptyCell marks a list column that has no value.
+const terminalListEmptyCell = "--"
+
 func newTerminalOpenCommand(deps commandDeps) *cobra.Command {
-	var workspace, worktree, cwd, shell, title string
+	var workspace, worktree, session, cwd, shell, title string
 	var cols, rows uint16
 	var detach bool
 	command := &cobra.Command{
@@ -25,7 +28,7 @@ func newTerminalOpenCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			terminal, err := client.CreateTerminal(cmd.Context(), workspaceID, TerminalCreateRequest{
+			terminal, err := client.CreateTerminal(cmd.Context(), workspaceID, session, TerminalCreateRequest{
 				Worktree: strings.TrimSpace(worktree), Cwd: cwd, Shell: shell, Cols: cols, Rows: rows, Title: title,
 			})
 			if err != nil {
@@ -54,6 +57,7 @@ func newTerminalOpenCommand(deps commandDeps) *cobra.Command {
 	}
 	addTerminalWorkspaceFlag(command, &workspace)
 	command.Flags().StringVar(&worktree, "worktree", "", "Managed worktree id or name to start the terminal in")
+	command.Flags().StringVar(&session, "session", "", "Session ID that owns the terminal")
 	command.Flags().StringVar(&cwd, "cwd", "", "Working directory under the workspace, or under --worktree")
 	command.Flags().StringVar(&shell, "shell", "", "Shell executable")
 	command.Flags().StringVar(&title, "title", "", "Pinned terminal title")
@@ -220,7 +224,7 @@ func terminalListBundle(
 			if selection.AllProfiles {
 				headers = append(headers, "PROFILE")
 			}
-			headers = append(headers, "TITLE", "STATE", "CREATED")
+			headers = append(headers, "TITLE", "STATE", "SESSION", "PROGRAM", "CREATED")
 			_, headers = humanTableLabels("", headers)
 			lines := []string{strings.Join(headers, "\t")}
 			for _, record := range records {
@@ -231,6 +235,8 @@ func terminalListBundle(
 				fields = append(fields,
 					record.Title,
 					humanLabel(string(record.State)),
+					terminalListSession(record.Owner),
+					terminalListProgram(record.Foreground),
 					terminalListAge(now, record.CreatedAt),
 				)
 				lines = append(lines, strings.Join(fields, "\t"))
@@ -259,10 +265,24 @@ func terminalListScopeLabels(cmd *cobra.Command) (string, string) {
 	return workspace, profile
 }
 
+func terminalListSession(owner *contract.TerminalOwnerPayload) string {
+	if owner == nil || owner.SessionID == "" {
+		return terminalListEmptyCell
+	}
+	return owner.SessionID
+}
+
+func terminalListProgram(foreground *contract.TerminalForegroundPayload) string {
+	if foreground == nil || foreground.Command == "" {
+		return terminalListEmptyCell
+	}
+	return foreground.Command
+}
+
 func terminalListAge(now func() time.Time, createdAt time.Time) string {
 	age := formatAge(now, createdAt)
 	if age == "" {
-		return "--"
+		return terminalListEmptyCell
 	}
 	return fmt.Sprintf(humanLabel("%s ago"), age)
 }

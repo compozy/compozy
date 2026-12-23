@@ -30,6 +30,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/workspacedb"
+	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	"github.com/compozy/compozy/internal/vault"
 	"github.com/compozy/compozy/internal/windowmanager"
@@ -842,6 +843,30 @@ func TestBrowserSessionDirectory(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should give terminals the same home and refuse a session of another scope", func(t *testing.T) {
+		t.Parallel()
+		homeOf := terminalSessionHome(dir.state)
+		for id, want := range map[string]string{
+			"root": "root", "side": "root", "move": "root", "fork": "fork", "child": "fork",
+		} {
+			if got, err := homeOf(t.Context(), scope.WorkspaceID, scope.ProfileID, id); err != nil || got != want {
+				t.Fatalf("terminal home(%s) = %q, %v, want %q", id, got, err, want)
+			}
+		}
+		for _, id := range []string{"foreign", "different", "missing"} {
+			got, err := homeOf(t.Context(), scope.WorkspaceID, scope.ProfileID, id)
+			if got != "" || !errors.Is(err, terminalpkg.ErrSessionScope) {
+				t.Fatalf("terminal home(%s) = %q, %v, want ErrSessionScope", id, got, err)
+			}
+		}
+		// A broken lineage is not a scope error: the terminal opens and keeps the last known parent.
+		for _, id := range []string{"cycle", "broken"} {
+			got, err := homeOf(t.Context(), scope.WorkspaceID, scope.ProfileID, id)
+			if got != id || err == nil || errors.Is(err, terminalpkg.ErrSessionScope) {
+				t.Fatalf("terminal home(%s) = %q, %v, want %q with a read error", id, got, err, id)
+			}
+		}
+	})
 	t.Run("Should map User sessions and describe only their known facts", func(t *testing.T) {
 		t.Parallel()
 		user := browser.SessionScope{ProfileID: "profile", WorkspaceID: "@user"}

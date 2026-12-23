@@ -44,6 +44,7 @@ func writeAggregateCatalog(cmd *cobra.Command, deps commandDeps, kind string) er
 	headers := []string{cliProjectHeader, cliNameHeader, cliStateHeader}
 	switch kind {
 	case aggregateTerminals:
+		values = terminalContextQuery()
 		var response contract.TerminalListResponse
 		if err := reader.ReadAggregateCatalog(cmd.Context(), "/api/terminals", values, &response); err != nil {
 			return err

@@ -305,22 +305,25 @@ type idleCloser interface {
 
 // The PTY owns signalMu before entering this callback. Explicit close releases
 // session.mu before taking signalMu. No process scan or exit wait holds session.mu.
-func (s *session) sendIdleHangup(ctx context.Context, actor Actor, revision string, send func() error) (bool, error) {
+func (s *session) sendIdleHangup(
+	ctx context.Context, request idleClose, revision string, send func() error,
+) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.exit != nil || s.reaping || s.closeReason != "" || s.activity.writing || s.activity.resizing > 0 ||
-		s.activity.closingRevision != revision || s.activityRevisionLocked() != revision || ctx.Err() != nil {
+		s.activity.closingRevision != revision || s.activityRevisionLocked() != revision || ctx.Err() != nil ||
+		request.unattended && !s.unattendedLocked() {
 		return false, nil
 	}
 	if err := send(); err != nil {
 		return false, err
 	}
-	// The signal belongs to this operator even if the request expires before exit.
-	s.closeReason, s.closeActor = "operator_close", actor
+	// The signal belongs to this caller even if the request expires before exit.
+	s.closeReason, s.closeActor = request.reason, request.actor
 	return true, nil
 }
 
-func (s *session) closeAdmittedPrompt(ctx context.Context, actor Actor, revision string) (*Exit, error) {
+func (s *session) closeAdmittedPrompt(ctx context.Context, request idleClose, revision string) (*Exit, error) {
 	if exit := s.Info().Exit; exit != nil {
 		return exit, s.awaitRemoval(ctx)
 	}
@@ -340,7 +343,7 @@ func (s *session) closeAdmittedPrompt(ctx context.Context, actor Actor, revision
 	probeCtx, cancel := context.WithTimeout(ctx, s.manager.closeProbeTimeout)
 	defer cancel()
 	closed, err := proc.HangupIfIdle(probeCtx, func(send func() error) (bool, error) {
-		return s.sendIdleHangup(probeCtx, actor, revision, send)
+		return s.sendIdleHangup(probeCtx, request, revision, send)
 	})
 	if ctx.Err() != nil {
 		return nil, context.Cause(ctx)
@@ -351,7 +354,7 @@ func (s *session) closeAdmittedPrompt(ctx context.Context, actor Actor, revision
 	if !closed {
 		return nil, ErrActivityChanged
 	}
-	s.checkpointInterrupt(ctx, "operator_close")
+	s.checkpointInterrupt(ctx, request.reason)
 	if err := s.awaitRemoval(ctx); err != nil {
 		return nil, err
 	}
@@ -378,5 +381,5 @@ func (m *Service) CloseIfIdle(
 	if _, err := target.inspectActivity(ctx, revision); err != nil {
 		return nil, err
 	}
-	return target.closeAdmittedPrompt(ctx, actor, revision)
+	return target.closeAdmittedPrompt(ctx, idleClose{reason: closeReasonOperator, actor: actor}, revision)
 }

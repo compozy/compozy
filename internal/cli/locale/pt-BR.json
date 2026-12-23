@@ -1518,6 +1518,7 @@
     "Open without attaching": "Abrir sem conectar",
     "Initial rows": "Linhas iniciais",
     "Shell executable": "Executável do shell",
+    "Session ID that owns the terminal": "ID da sessão dona do terminal",
     "Pinned terminal title": "Título fixado do terminal",
     "Managed worktree id or name to start the terminal in": "ID ou nome da worktree gerenciada em que iniciar o terminal",
     "Scrollback range, such as 120-124": "Intervalo do histórico de rolagem, como 120-124",

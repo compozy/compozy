@@ -148,7 +148,7 @@ func terminalHookExit(exit *terminalpkg.Exit) hookspkg.TerminalExit {
 
 func terminalHookCloseReason(reason string) string {
 	switch reason {
-	case "expired", "exit_retention":
+	case "expired", "exit_retention", "agent_idle":
 		return "reaped"
 	case "workspace_deleted", "profile_archived", "shutdown":
 		return reason
