@@ -82,8 +82,12 @@ func newBrowserLoginGate(
 	g := &browserLoginGate{self: self, app: app, executable: executable, metadata: metadata, logger: logger}
 	encrypted, known, err := readBrowserLoginFact(ctx, metadata, metadataBrowserLoginApp)
 	if err != nil {
-		logger.WarnContext(ctx, "Cannot read the cookie protection of the desktop app. The next app connection sets it.",
-			"error", err)
+		logger.WarnContext(
+			ctx,
+			"Cannot read the cookie protection of the desktop app. The next app connection sets it.",
+			"error",
+			err,
+		)
 		return g
 	}
 	if known {

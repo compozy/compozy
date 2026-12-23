@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// LoopAmendmentValueSummary is a daemon API value.
+type LoopAmendmentValueSummary struct {
+	ByteSize    int    `json:"byte_size"`
+	ContentHash string `json:"content_hash"`
+}
+
 // LoopAnnotationPayload is a daemon API value.
 type LoopAnnotationPayload struct {
 	NodeID string  `json:"node_id"`

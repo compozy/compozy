@@ -5618,6 +5618,7 @@ export type LoginImportSourceProfile = {
  * An agent gets only supported, enabled and state.
  */
 export type LoginImportStatus = {
+  all_sites?: boolean | null;
   enabled: boolean;
   failed_destinations?: Array<LoginImportDestination>;
   keep_in_sync?: boolean;
