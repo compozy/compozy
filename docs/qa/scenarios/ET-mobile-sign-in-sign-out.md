@@ -65,13 +65,23 @@ Walk (E2E-001, US-001, US-002, US-007):
     Start it two times without an account, and send it to the background and return after each start.
     The app does not crash and does not stop. Sign in with another account: no session, draft, or
     setting of the former account shows. Start the app again: it opens signed in.
+16. On a real iPhone with iOS 27, set **Settings → Appearance** to light and sign out from the account
+    sheet. The sign-in screen shows and answers touches, with no blank screen. Select its language
+    button and close the sheet. Sign in without a restart: the computers show. Do this step three
+    times in light and three times in dark. Then revoke the phone from another device, one time with a
+    session sheet open and one time with no sheet open. The sign-in screen shows each time.
 
 QA impact 2026-12-22: a sign-out, a revocation, and a start without an account now empty the encrypted
 store and keep it open (step 15). Before, they freed native memory that the app still used. Two crash
 logs from a real iPhone match this defect: one 0.5 s after a start without an account, and one almost
-five minutes after the next start. A unit test does not prove this step. The same report has a black
-screen after the sign-out on iOS 27.2.1. Its cause is not known: record the iOS version, the
-appearance (light or dark), and the color of the screen if it occurs. Not walked.
+five minutes after the next start. A unit test does not prove this step. Not walked.
+
+QA impact 2026-12-22: a sign-out, a revocation, a deletion, and the end of the Pro plan now replace the
+open screens in one step, without the empty start screen between them (step 16). On iOS 27.2.1, a
+sign-out left a black screen in the first report, and a blank light screen in a second test with the
+light appearance. This proves only that the empty start screen stays. The cause in the native
+navigation is an inference. If a blank screen occurs, record the iOS version, the appearance, and the
+color of the screen. Not walked.
 
 QA impact 2026-12-22: the link rules of the app changed. Step 4 proves that the browser still returns
 to the app on Android. Not walked.
