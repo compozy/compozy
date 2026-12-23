@@ -86,7 +86,7 @@ func registryProjectFileBytesOperations() []OperationSpec {
 			boolQueryParam("download", "Send the file as an attachment whatever its type"),
 		)
 		responses := []ResponseSpec{
-			{Status: 200, Description: "File bytes", Body: binaryResponse{}, ContentType: specBinaryContentType},
+			{Status: 200, Description: specFileBytesText, Body: binaryResponse{}, ContentType: specBinaryContentType},
 			{
 				Status:      206,
 				Description: "Requested byte range",
@@ -101,7 +101,7 @@ func registryProjectFileBytesOperations() []OperationSpec {
 				ResponseSpec{Status: status, Description: "File operation failed", Body: contract.ErrorPayload{}},
 			)
 		}
-		responses = append(responses, ResponseSpec{Status: 416, Description: "Requested range not satisfiable"})
+		responses = append(responses, ResponseSpec{Status: 416, Description: specRangeUnsatisfiableText})
 		operations = append(
 			operations,
 			OperationSpec{
@@ -152,12 +152,12 @@ func registryFilePreviewOperations() []OperationSpec {
 		}
 	}
 	bytes := []ResponseSpec{
-		{Status: 200, Description: "File bytes", Body: binaryResponse{}, ContentType: specBinaryContentType},
+		{Status: 200, Description: specFileBytesText, Body: binaryResponse{}, ContentType: specBinaryContentType},
 		{Status: 206, Description: "Requested byte range", Body: binaryResponse{}, ContentType: specBinaryContentType},
 		{Status: 304, Description: "File unchanged since the supplied date"},
 	}
 	bytes = append(bytes, failures(403, 404, 409, 422, 500)...)
-	bytes = append(bytes, ResponseSpec{Status: 416, Description: "Requested range not satisfiable"})
+	bytes = append(bytes, ResponseSpec{Status: 416, Description: specRangeUnsatisfiableText})
 	return []OperationSpec{
 		create(
 			workspace, "createFilePreview", "Create or renew the isolated preview of a project HTML file",

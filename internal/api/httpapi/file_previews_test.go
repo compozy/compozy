@@ -72,7 +72,9 @@ func newFilePreviewFixture(t *testing.T, files map[string]string) *filePreviewFi
 			ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
 				return workspacepkg.ResolvedWorkspace{
 					Scope:       workspacepkg.ScopeWorkspace,
-					Workspace:   workspacepkg.Workspace{ID: "ws", Name: "ws", RootDir: fixture.root},
+					ID:          "ws",
+					Name:        "ws",
+					RootDir:     fixture.root,
 					WorkspaceID: "ws",
 				}, nil
 			},

@@ -20,7 +20,8 @@ const (
 	// filePreviewCharsetBytes is how far a browser looks for a declared encoding.
 	filePreviewCharsetBytes = 1024
 
-	utf8ByteOrderMark = "\xef\xbb\xbf"
+	utf8ByteOrderMark   = "\xef\xbb\xbf"
+	utf8HTMLContentType = "text/html; charset=utf-8"
 )
 
 // filePreviewStorageScript replaces the storage that an opaque origin denies with in-memory storage.
@@ -70,7 +71,7 @@ func newFilePreviewDocument(file projectfiles.OpenedFile) (filePreviewDocument, 
 			return filePreviewDocument{}, err
 		}
 	}
-	contentType := "text/html; charset=utf-8"
+	contentType := utf8HTMLContentType
 	if !utf16 {
 		contentType = previewDocumentContentType(head)
 	}
@@ -98,7 +99,7 @@ func readPreviewHead(source io.Reader) ([]byte, error) {
 
 func previewDocumentContentType(head []byte) string {
 	if bytes.HasPrefix(head, []byte(utf8ByteOrderMark)) {
-		return "text/html; charset=utf-8"
+		return utf8HTMLContentType
 	}
 	if match := declaredCharset.FindSubmatch(head[:min(len(head), filePreviewCharsetBytes)]); match != nil {
 		charset := strings.ToLower(string(match[1]))
@@ -116,7 +117,7 @@ func previewDocumentContentType(head []byte) string {
 		}
 	}
 	if utf8.Valid(sample) {
-		return "text/html; charset=utf-8"
+		return utf8HTMLContentType
 	}
 	return "text/html"
 }
