@@ -433,7 +433,14 @@ func TestBrowserLoginGate(t *testing.T) {
 			{false, nil},
 		} {
 			hub := new(desktoprelay.Hub)
-			gate := newBrowserLoginGate(ctx, system, hub, func() string { return "" }, db, slog.New(slog.DiscardHandler))
+			gate := newBrowserLoginGate(
+				ctx,
+				system,
+				hub,
+				func() string { return "" },
+				db,
+				slog.New(slog.DiscardHandler),
+			)
 			if got := gate.Protected(ctx, browserdata.LoginRuntimeDesktop); got != step.before {
 				t.Fatalf("protection before the app connects = %t, want %t", got, step.before)
 			}
