@@ -195,6 +195,7 @@ function notificationRow(
         kind: "operator-notice",
         id: item.id,
         sessionId: item.source_id,
+        resource: item.resource,
         reason: item.detail,
         occurredAt: item.occurred_at,
         stale,

@@ -13,6 +13,9 @@ import { useOpenTarget } from "./use-open-target";
 import { useOsShell } from "./use-os-shell";
 import { useTerminalInputJump } from "./use-terminal-input-jump";
 
+/** The daemon names this resource in the notice of a Chrome login import. */
+const BROWSER_LOGINS_RESOURCE = "browser_logins";
+
 export function useMenubarAttentionSelection(
   onOverlayOpenChange: (overlay: DesktopOverlay, open: boolean) => void
 ) {
@@ -43,8 +46,7 @@ export function useMenubarAttentionSelection(
         });
         return;
       case "operator-notice":
-        // Only the import of Chrome logins sends a notice without a session.
-        if (!row.sessionId) {
+        if (row.resource === BROWSER_LOGINS_RESOURCE) {
           open({ app: "settings", route: { pathname: "/settings/browser", search: {} } });
           return;
         }

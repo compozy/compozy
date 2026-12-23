@@ -615,6 +615,42 @@ describe("useOsAttention", () => {
     ]);
   });
 
+  it("Should keep the resource of an operator notice that names no session", () => {
+    notificationResponse = {
+      snapshot: "snapshot",
+      total: 1,
+      needs_you: 1,
+      finished: 0,
+      items: [
+        {
+          id: "notice",
+          kind: "operator-notice",
+          source_id: "",
+          resource: "browser_logins",
+          workspace_id: "",
+          workspace_label: "",
+          title: "Chrome logins imported",
+          detail: "Agents can use them.",
+          occurred_at: "2026-12-09T12:00:00Z",
+          item_index: 0,
+          generation: 0,
+          redacted: false,
+          finished: false,
+        },
+      ],
+    };
+
+    const { result } = renderHook(() => useOsAttention(workspace, "live", false));
+
+    expect(result.current.sections.needsYou).toEqual([
+      expect.objectContaining({
+        kind: "operator-notice",
+        sessionId: "",
+        resource: "browser_logins",
+      }),
+    ]);
+  });
+
   it("Should title a session occurrence as its window does, never by its raw id or a hidden origin", () => {
     vi.mocked(useSessionCatalog).mockReturnValue(sessionsQuery({ data: [] }));
     notificationResponse = {
