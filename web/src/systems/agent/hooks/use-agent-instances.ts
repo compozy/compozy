@@ -5,7 +5,12 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
-import { useProfilePerProfileScope, useProfileReadScope, useProfiles } from "@/systems/profiles";
+import {
+  isArchived,
+  useProfilePerProfileScope,
+  useProfileReadScope,
+  useProfiles,
+} from "@/systems/profiles";
 
 import {
   archiveAgentInstance,
@@ -123,7 +128,10 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
   const remote = isRemoteComputerId(computerId);
   const { key, names: localNames, listPending, listFailed } = useProfilePerProfileScope();
   const remoteProfiles = useProfiles(enabled && remote, remote ? computerId : undefined);
-  const names = remote ? (remoteProfiles.data ?? []).map(profile => profile.name) : localNames;
+  // An archived profile refuses the instance read, as the local selection already skips it.
+  const names = remote
+    ? (remoteProfiles.data ?? []).flatMap(row => (isArchived(row) ? [] : [row.name]))
+    : localNames;
   const query = useQuery({
     ...agentInstancesOptions(remote ? "remote-all" : key, names, computerId),
     enabled: enabled && names.length > 0,
@@ -135,6 +143,9 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
     query,
     names,
     ...instancesReadState(query, { enabled, empty: names.length === 0, profileList }),
+    // A failed remote profile list rereads first: the instances read needs its names.
+    retry: () =>
+      void (remote && remoteProfiles.isError ? remoteProfiles.refetch() : query.refetch()),
   };
 }
 
@@ -155,12 +166,15 @@ export function useAgentInstancesState(
   readProfiles: readonly string[];
   /** Profiles the last read could not reach; their instances are unknown. */
   unreadProfiles: readonly string[];
+  /** Reads a failed list again. */
+  retry: () => void;
 } {
-  const { query, names, settled, failed } = useAgentInstancesRead(computerId, enabled);
+  const { query, names, settled, failed, retry } = useAgentInstancesRead(computerId, enabled);
   return {
     instances: query.data?.instances ?? NO_INSTANCES,
     settled,
     failed,
+    retry,
     readProfiles: names,
     unreadProfiles: query.data?.unreadProfiles ?? NO_PROFILES,
   };

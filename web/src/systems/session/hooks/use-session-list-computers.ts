@@ -46,8 +46,11 @@ export function useSessionListComputers(view: SessionListViewModel) {
     filterParams: computerFilterParams(view, true),
     search: view.groupFilters.q,
     worktreeId: view.worktreeId,
+    // A project or profile whose only residents are agents keeps its group (US-003 EC-3).
     includeResidents:
-      view.groupBy === "project" && view.shelf === "active" && !view.groupFilters.q?.trim(),
+      (view.groupBy === "project" || view.groupBy === "profile") &&
+      view.shelf === "active" &&
+      !view.groupFilters.q?.trim(),
     includeProfiles: true,
     workspaces: registeredWorkspaces,
     hasLabelFilter: view.labelView !== undefined && hasActiveLabelFilters(view.labelView),

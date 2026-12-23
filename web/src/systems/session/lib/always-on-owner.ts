@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
 
 import { computerQueryKey, type ComputerId } from "@/lib/computer-scope";
 import type { AgentInstancePayload } from "@/systems/agent";
@@ -37,6 +37,16 @@ export async function alwaysOnThreadOwner(
   }
 }
 
+const OWNER_KEY = "always-on-thread-owner";
+
+/**
+ * Rereads a computer's owner lookups after a lineage change (a reparent or detach): an ancestor's
+ * move changes the owner without changing the open session's own key.
+ */
+export function invalidateAlwaysOnThreadOwners(client: QueryClient, computerId?: ComputerId) {
+  return client.invalidateQueries({ queryKey: computerQueryKey(computerId, OWNER_KEY) });
+}
+
 /**
  * The id of the always-on agent whose thread holds the open session, or `null`: ancestors load
  * through their cached scoped detail reads (US-004 AC-4).
@@ -56,7 +66,7 @@ export function alwaysOnThreadOwnerOptions(input: {
   return queryOptions({
     queryKey: computerQueryKey(
       computerId,
-      "always-on-thread-owner",
+      OWNER_KEY,
       ...detail(session.id).queryKey,
       lineage?.kind ?? "",
       lineage?.parent_session_id ?? "",

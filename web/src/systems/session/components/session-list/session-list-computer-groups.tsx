@@ -15,9 +15,9 @@ import { useSessionListTogetherFlatPages } from "../../hooks/use-session-list-to
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { SessionListComputerContext } from "../../lib/session-list-computer";
 import { computerWorkspaceBadgeIdentity } from "../../lib/session-list-computer-filter";
-import { renderedAlwaysOnPlacement } from "../../lib/session-list-filter";
 import type { SessionListGroupSpec } from "../../lib/session-list-groups";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
+import { togetherSourceView } from "../../lib/session-list-together-view";
 import { threadVisibleOrder } from "../../lib/session-list-threads";
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
 import {
@@ -26,7 +26,6 @@ import {
   buildTogetherProjectGroups,
 } from "../../lib/session-list-together";
 import { sessionComputerOf } from "../../lib/session-row-ref";
-import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionPayload } from "../../types";
 import { SessionListAlwaysOnTop } from "./session-list-always-on-placement";
 import { SessionListComputerNote } from "./session-list-computer-note";
@@ -35,31 +34,6 @@ import { SessionListGroupSection } from "./session-list-groups";
 import { SessionListRemoteFooter } from "./session-list-remote-body";
 import { SessionListSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
-
-/**
- * One computer's slice of a Together list: its operate permission, matched projects and lens,
- * and its own placement, since a computer that predates `instance_threads` keeps agents inline.
- */
-function togetherSourceView(
-  view: SessionListViewModel,
-  source: ComputerSessionsSource
-): SessionListViewModel {
-  return {
-    ...view,
-    computerId: source.key,
-    workspaces: source.workspaces,
-    matchedWorkspaceIds: source.matchedWorkspaceIds,
-    readOnly: !source.canOperate,
-    lens: source.isLocal ? view.lens : { all_profiles: true },
-    alwaysOnPlacement: view.alwaysOn
-      ? renderedAlwaysOnPlacement(
-          view.alwaysOn,
-          view.placementParams ?? {},
-          source.facets?.instance_threads
-        )
-      : view.alwaysOnPlacement,
-  };
-}
 
 function TogetherGroupList({
   groups,
@@ -71,6 +45,7 @@ function TogetherGroupList({
   sources: readonly ComputerSessionsSource[];
   emptyMessage: string | null;
 }) {
+  const locale = useLocale();
   const { view } = props;
   const sourcesById = new Map(sources.map(source => [source.key, source]));
   const connecting = sources.filter(source => source.read === "connecting");
@@ -86,7 +61,7 @@ function TogetherGroupList({
     <div className="flex flex-col gap-1" data-testid={`${props.testIdPrefix}-together-groups`}>
       {groups.map((group, index) => {
         const source = sourcesById.get(group.computerId ?? LOCAL_COMPUTER_ID);
-        const groupView = source ? togetherSourceView(view, source) : view;
+        const groupView = source ? togetherSourceView(view, source, locale) : view;
         return (
           <SessionListGroupSection
             key={group.key}
@@ -227,7 +202,7 @@ export function SessionListTogetherFlatBody({
           <SessionListAlwaysOnTop
             key={source.key}
             computerName={sources.length > 1 ? source.name : undefined}
-            rows={{ ...rows, view: togetherSourceView(view, source) }}
+            rows={{ ...rows, view: togetherSourceView(view, source, locale) }}
           />
         ) : null
       )}

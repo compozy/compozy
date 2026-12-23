@@ -675,6 +675,35 @@ describe("useSessionSidebarState", () => {
         sessionSidebarStore.getSnapshot().context.byScope[WINDOW_ONE]!.alwaysOnDrawers
       ).toEqual({ "lens\u0000project:ws_local": true });
     });
+    it("Should keep open drawers with their window and start a new window with them closed [US-003]", async () => {
+      const drawerId = "lens\u0000project:ws_a";
+      const one = renderInScope(WINDOW_ONE);
+      act(() => one.current.toggleDrawer(drawerId));
+      expect(one.current.drawerOpen(drawerId)).toBe(true);
+      const shell = () => sessionSidebarStore.getSnapshot().context.byScope.shell;
+      expect(shell()?.alwaysOnDrawers ?? {}).toEqual({});
+
+      // A new window, even one whose first gesture is another fold, opens with the drawer closed.
+      const two = renderInScope(WINDOW_TWO);
+      expect(two.current.drawerOpen(drawerId)).toBe(false);
+      act(() => two.current.toggleFolder("folder-a"));
+      expect(two.current.drawerOpen(drawerId)).toBe(false);
+      expect(renderInScope(WINDOW_ONE).current.drawerOpen(drawerId)).toBe(true);
+
+      // A shell entry an earlier build stored with open drawers seeds none.
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          context: {
+            byScope: { shell: { alwaysOnDrawers: { [drawerId]: true } } },
+            partitionByScope: {},
+          },
+          version: 3,
+        })
+      );
+      await reloadSidebarState();
+      expect(shell()?.alwaysOnDrawers).toEqual({});
+    });
   });
 
   // #1132: the fold is a window default, so ids it has never seen follow it and a reload keeps it.

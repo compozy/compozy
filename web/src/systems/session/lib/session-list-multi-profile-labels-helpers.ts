@@ -128,6 +128,21 @@ export function buildMultiProfileCatalogSpecs(input: {
   });
 }
 
+/**
+ * The `instance_threads` mode every answered profile applied (#2471): Strip and Drawer render
+ * only when each profile's daemon read the rows without the agents' threads. A profile that
+ * predates the parameter, or that disagrees, leaves it unset, so the list renders Inline.
+ */
+export function unanimousInstanceThreads(
+  entries: readonly Pick<MultiProfileCursorEntry<MultiProfileCatalogSpec>, "status" | "pages">[]
+): "include" | "exclude" | "only" | undefined {
+  const modes = new Set(
+    entries.flatMap(entry => (entry.status === "ok" ? [entry.pages[0]?.instance_threads] : []))
+  );
+  if (modes.size !== 1) return undefined;
+  return [...modes][0] ?? undefined;
+}
+
 export function aggregateMultiProfileCatalogResult(
   input: {
     specs: readonly MultiProfileCatalogSpec[];
@@ -232,8 +247,10 @@ export function aggregateMultiProfileCatalogResult(
       ? totalSum
       : undefined;
 
+  const instanceThreads = enabled ? unanimousInstanceThreads(paged.entries) : undefined;
   return {
     sessions: enabled ? visibleSessions : [],
+    ...(instanceThreads ? { instanceThreads } : {}),
     total: enabled && allHaveTotal ? totalSum : undefined,
     healthyTotal,
     partialTotal: unavailableSpecKeys.size > 0,

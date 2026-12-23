@@ -36,10 +36,14 @@ export function mergeSessionSidebarPreferences(
   for (const [scopeId, state] of Object.entries(persisted.byScope)) {
     const scope = normalizedScopeState(state);
     // The shell's filter was never a choice (`withScopeState`): a `false` stored by the old
-    // default must not reach new windows.
+    // default must not reach new windows, nor open drawers an earlier build copied there.
     byScope[scopeId] =
       scopeId === SHELL_WORKTREE_SCOPE
-        ? { ...scope, hideChildren: DEFAULT_SCOPE_STATE.hideChildren }
+        ? {
+            ...scope,
+            hideChildren: DEFAULT_SCOPE_STATE.hideChildren,
+            alwaysOnDrawers: DEFAULT_SCOPE_STATE.alwaysOnDrawers,
+          }
         : scope;
   }
   const partitionByScope = { ...current.partitionByScope };

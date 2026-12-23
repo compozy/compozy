@@ -190,7 +190,8 @@ describe("AlwaysOnRow", () => {
 
     await user.click(screen.getByRole("button", { name: "Show all 8 agents in compozy" }));
 
-    expect(screen.getByText("8 agents in compozy")).toBeInTheDocument();
+    // The visible title names the dialog.
+    expect(await screen.findByRole("dialog", { name: "8 agents in compozy" })).toBeVisible();
     expect(screen.getByText("8 resting")).toBeInTheDocument();
     await user.type(screen.getByRole("searchbox", { name: "Find an agent" }), "Agent 5");
     expect(screen.getByRole("button", { name: /Agent 5/ })).toBeInTheDocument();

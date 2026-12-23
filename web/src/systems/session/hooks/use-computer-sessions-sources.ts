@@ -27,12 +27,15 @@ import {
   buildRemoteFacetsQuerySpec,
   buildRemoteSource,
   enabledComputerViews,
-  residentQueryOptions,
-  residentWorkspaceIds,
   resolveProfilesDiscovery,
   sourceWorkspaces,
 } from "../lib/computer-sessions-source-helpers";
 import { computerReadsAlwaysOnShelf } from "../lib/always-on-shelf";
+import {
+  residentProfileIds,
+  residentQueryOptions,
+  residentWorkspaceIds,
+} from "../lib/computer-sessions-residents";
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import {
@@ -80,6 +83,8 @@ export interface ComputerSessionsSource {
   /** Retries only the profiles discovery query when `profilesStatus === "error"`. */
   retryProfiles?: () => void;
   residentWorkspaceIds?: readonly string[];
+  /** Profiles holding a non-archived always-on agent in the list's scope on this computer. */
+  residentProfileIds?: readonly string[];
   /**
    * When the topbar focuses one project (`Q5`), the workspace ids on this computer
    * whose `repository_key` matches that project; `null` under All projects or User.
@@ -294,6 +299,7 @@ export function useComputerSessionsSources(options: {
   const sources = [localSource, ...remoteSources].map((source, index) => ({
     ...source,
     residentWorkspaceIds: residentWorkspaceIds(source, residentQueries[index]?.data?.instances),
+    residentProfileIds: residentProfileIds(source, scope, residentQueries[index]?.data?.instances),
   }));
   return {
     hasRemoteComputers: true,

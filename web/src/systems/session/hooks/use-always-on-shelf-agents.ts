@@ -5,9 +5,11 @@ import { profilesListOptions } from "@/systems/profiles";
 
 import {
   alwaysOnKnownInstances,
+  alwaysOnRemoteShelfInstances,
   alwaysOnShelfInstances,
   alwaysOnShelfSignal,
   computerReadsAlwaysOnShelf,
+  readableProfileNames,
 } from "../lib/always-on-shelf";
 import type { AlwaysOnScopeSignal } from "../lib/always-on-scope";
 import type { SessionListViewModel } from "./use-session-list-view";
@@ -35,21 +37,22 @@ export function useAlwaysOnShelfAgents(
   });
   const remote = useQueries({
     queries: remoteSources.map((source, index) => {
-      const names = profiles[index]?.data?.map(profile => profile.name) ?? [];
+      const names = readableProfileNames(profiles[index]?.data) ?? [];
       return {
         ...agentInstancesOptions("remote-all", names, source.key),
         enabled: source.read === "ok" && names.length > 0,
       };
     }),
   });
-  const perComputer = remoteSources.map((source, index) => {
-    if (source.read !== "ok") return [];
-    const names = profiles[index]?.data;
-    if (!names) return null;
-    if (names.length === 0) return [];
-    const known = alwaysOnKnownInstances(remote[index]?.data ?? {});
-    return known && alwaysOnShelfInstances(known, scope, source.matchedWorkspaceIds);
-  });
+  const perComputer = remoteSources.map((source, index) =>
+    alwaysOnRemoteShelfInstances({
+      read: source.read,
+      profiles: profiles[index]?.data,
+      instances: remote[index]?.data,
+      scope,
+      matchedWorkspaceIds: source.matchedWorkspaceIds,
+    })
+  );
   if (localShown) {
     const known = local.settled && !local.failed ? alwaysOnKnownInstances(local) : null;
     perComputer.push(known && alwaysOnShelfInstances(known, scope));

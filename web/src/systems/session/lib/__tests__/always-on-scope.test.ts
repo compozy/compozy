@@ -5,16 +5,24 @@
 import { describe, expect, it } from "vitest";
 
 import { agentInstanceFixture } from "@/systems/agent/mocks";
+import { defaultProfileFixture, scratchProfileFixture } from "@/systems/profiles/mocks/fixtures";
 import type { AgentInstancePayload } from "@/systems/agent";
 
 import { alwaysOnResidentProfileIds, groupAlwaysOnDrawerTarget } from "../always-on-drawer-target";
 import { alwaysOnScopeSignal, alwaysOnSignal } from "../always-on-scope";
+import {
+  mergeAlwaysOnProfilePages,
+  type AlwaysOnProfilePages,
+} from "../always-on-shelf-profile-merge";
+import type { SessionPayload } from "../../types";
 import { profileSessionGroups } from "../session-list-groups";
 import {
   alwaysOnKnownInstances,
+  alwaysOnRemoteShelfInstances,
   alwaysOnShelfInstances,
   alwaysOnShelfSignal,
   computerReadsAlwaysOnShelf,
+  readableProfileNames,
 } from "../always-on-shelf";
 
 function instance(id: string, overrides: Partial<AgentInstancePayload> = {}): AgentInstancePayload {
@@ -108,6 +116,40 @@ describe("Always-on shelf scope", () => {
       needsYou: 1,
       working: 1,
     });
+  });
+
+  it("UT-067: Should read only a remote computer's live profiles and wait while it connects", () => {
+    const remote = [instance("c", { workspace_id: "ws-remote" })];
+    const profiles = [defaultProfileFixture, scratchProfileFixture];
+    const counted = (
+      read: Parameters<typeof alwaysOnRemoteShelfInstances>[0]["read"],
+      instances?: Parameters<typeof alwaysOnRemoteShelfInstances>[0]["instances"]
+    ) =>
+      alwaysOnRemoteShelfInstances({
+        read,
+        profiles,
+        instances,
+        scope: { kind: "all" },
+        matchedWorkspaceIds: null,
+      });
+
+    // An archived profile refuses the instance read, so it is never asked for.
+    expect(readableProfileNames(profiles)).toEqual([defaultProfileFixture.name]);
+    expect(readableProfileNames(undefined)).toBeUndefined();
+    // Connecting is unknown; an offline computer shows its note and counts none.
+    expect(counted("connecting", { instances: remote })).toBeNull();
+    expect(counted("offline", { instances: remote })).toEqual([]);
+    expect(counted("ok")).toBeNull();
+    expect(counted("ok", { instances: remote })).toEqual(remote);
+    expect(
+      alwaysOnRemoteShelfInstances({
+        read: "ok",
+        profiles: [scratchProfileFixture],
+        instances: undefined,
+        scope: { kind: "all" },
+        matchedWorkspaceIds: null,
+      })
+    ).toEqual([]);
   });
 
   it.each([
@@ -241,5 +283,44 @@ describe("profile group drawer target", () => {
         residentProfileIds: alwaysOnResidentProfileIds(residents, { kind: "user" }, undefined),
       }).map(group => group.key)
     ).toEqual(["profile:alice"]);
+  });
+});
+
+// Invariant (US-007 AC-2): across one computer's profiles the shelf merges agents in the window
+// sort, and never shows a row another profile's next page could still precede.
+describe("mergeAlwaysOnProfilePages", () => {
+  const at = (id: string, profile: string, day: number) =>
+    ({
+      id,
+      profile_id: profile,
+      updated_at: `2026-11-${String(day).padStart(2, "0")}T00:00:00Z`,
+      created_at: "2026-10-01T00:00:00Z",
+    }) as unknown as SessionPayload;
+  const pages = (
+    sk: string,
+    sessions: SessionPayload[],
+    nextCursor: string | null = null
+  ): AlwaysOnProfilePages => ({ sk, profileId: sk, computerId: "local", sessions, nextCursor });
+
+  it("Should merge profiles in the sort and stop at the profile that reads on", () => {
+    const merged = mergeAlwaysOnProfilePages(
+      [
+        pages("default", [at("a-20", "default", 20), at("a-15", "default", 15)], "page-2"),
+        pages("ops", [at("b-18", "ops", 18), at("b-10", "ops", 10)]),
+      ],
+      "last_activity",
+      "en"
+    );
+    // `b-10` waits: default's next page may hold rows between the 15th and the 10th.
+    expect(merged.sessions.map(session => session.id)).toEqual(["a-20", "b-18", "a-15"]);
+    expect(merged.next).toEqual({ sk: "default", cursor: "page-2" });
+
+    const done = mergeAlwaysOnProfilePages(
+      [pages("default", [at("a-20", "default", 20)]), pages("ops", [at("b-18", "ops", 18)])],
+      "last_activity",
+      "en"
+    );
+    expect(done.sessions.map(session => session.id)).toEqual(["a-20", "b-18"]);
+    expect(done.next).toBeNull();
   });
 });

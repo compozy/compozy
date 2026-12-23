@@ -16,7 +16,7 @@ import { AlwaysOnScopeRow } from "../always-on/always-on-signals";
 import { SessionListAlwaysOnDrawerBlock } from "./session-list-always-on-placement";
 import { SessionListAlwaysOnDrawerToggle } from "./session-list-always-on-drawer-toggle";
 import { SessionListGroupBody, type GroupRowProps } from "./session-list-group-body";
-import { GroupLoadFailure } from "./session-list-group-note";
+import { AlwaysOnReadFailure, GroupLoadFailure } from "./session-list-group-note";
 import { SessionListGroupHeader, type SessionListGroupArrange } from "./session-list-group-header";
 import { SessionListProjectFolders } from "./session-list-project-folders";
 import { SessionGroupsSkeleton } from "./session-list-skeleton";
@@ -79,13 +79,19 @@ function SessionListGroupView({
         testIdPrefix={testIdPrefix}
         arrange={arrange}
         readOnly={readOnly || view.readOnly || group.offline}
-        drawer={drawer ? <SessionListAlwaysOnDrawerToggle {...drawer} testId={testId} /> : null}
+        drawer={
+          drawer && !drawer.failure ? (
+            <SessionListAlwaysOnDrawerToggle {...drawer} testId={testId} />
+          ) : null
+        }
       />
       {collapsed ? null : (
         <SessionListBadgeContext
           value={nested || group.kind === "project" ? undefined : view.badgeOf}
         >
-          {drawer?.open ? (
+          {drawer?.failure ? (
+            <AlwaysOnReadFailure retry={drawer.failure.retry} testId={`${testId}-failed`} />
+          ) : drawer?.open ? (
             <SessionListAlwaysOnDrawerBlock
               {...props}
               id={drawer.controlsId}

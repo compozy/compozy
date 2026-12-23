@@ -374,3 +374,88 @@ describe("Per-computer list reads on the Pinned shelf", () => {
     expect(missingPeer.filters).not.toHaveProperty("label_catalog_revision");
   });
 });
+
+// Invariant (#2471 US-007 AC-2): with All profiles and a label constraint, the Always-on shelf reads
+// each profile in the window sort and lists their agents merged in it, not profile after profile.
+describe("Always-on shelf across profiles", () => {
+  const catalog = (profileId: string): SessionLabelSourceCatalog => ({
+    computerId: LOCAL_COMPUTER_ID,
+    computerName: "This computer",
+    profileId,
+    profileName: profileId,
+    revision: `r-${profileId}`,
+    status: "ok",
+    canManage: true,
+    groups: [],
+    labels: [],
+    archivedLabels: [],
+  });
+  const main = (id: string, profile: string, lastActivity: string): SessionPayload => ({
+    ...primarySessionFixture,
+    id,
+    name: id,
+    workspace_id: WORKSPACE,
+    profile_id: profile,
+    profile_name: profile,
+    archived_at: null,
+    updated_at: lastActivity,
+    activity: { last_activity_at: lastActivity } as never,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const older = main("older-main", "default", "2026-11-01T00:00:00Z");
+      const newer = main("newer-main", "ops", "2026-11-20T00:00:00Z");
+      return {
+        sessions: (filters as { profile?: string }).profile === "ops" ? [newer] : [older],
+        page: { has_more: false, next_cursor: "", limit: 100 },
+      } as never;
+    });
+  });
+
+  it("Should read each profile in the window sort and merge their agents in it", async () => {
+    const catalogs = [catalog("default"), catalog("ops")];
+    const labelSources = {
+      sources: catalogs,
+      facets: buildSharedLabelFacets(catalogs),
+      bySourceKey: new Map(
+        catalogs.map(source => [sourceCatalogKey(LOCAL_COMPUTER_ID, source.profileId), source])
+      ),
+      hasAnySupportedSource: true,
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(
+      () =>
+        useSessionListPinnedRead({
+          scope: { kind: "project", workspaceId: WORKSPACE },
+          pair: null,
+          groupFilters: sessionListGroupFiltersFor(
+            "",
+            undefined,
+            "always_on",
+            DEFAULT_SESSION_LIST_FILTERS
+          ),
+          sort: "last_activity",
+          enabled: true,
+          shelf: "always_on",
+          pending: false,
+          multiProfileLabel: {
+            enabled: true,
+            labelView: DEFAULT_SESSION_LABEL_VIEW_STATE,
+            labelSources: labelSources as never,
+          },
+        }),
+      { wrapper: wrap(client) }
+    );
+
+    await waitFor(() =>
+      expect(result.current?.sessions.map(session => session.id)).toEqual([
+        "newer-main",
+        "older-main",
+      ])
+    );
+    const sorts = vi.mocked(fetchSessionCatalogPage).mock.calls.map(([filters]) => filters?.sort);
+    expect(sorts).toEqual(["last_activity", "last_activity"]);
+  });
+});

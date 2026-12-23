@@ -7883,20 +7883,68 @@ describe("Always-on drawer (#2471)", () => {
     expect(within(block).queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
   });
 
-  it("UT-025: Should keep the toggle and hide the block while the project group is collapsed", async () => {
-    mockListAgentInstances.mockResolvedValue(agents(2));
+  it("UT-025: Should keep the toggle, with its signal, and hide the block while the project group is collapsed", async () => {
+    mockListAgentInstances.mockResolvedValue(
+      agents(2, index => (index === 0 ? { needs_attention: true } : {}))
+    );
     opened.add("project:ws-alpha");
+    const toggleGroup = vi.fn<(key: string) => void>();
+    const user = userEvent.setup();
     renderList({
       sessions: [],
-      view: drawerView({ collapsedGroupKeys: new Set(["project:ws-alpha"]) }),
+      view: drawerView({ collapsedGroupKeys: new Set(["project:ws-alpha"]), toggleGroup }),
     });
 
-    expect(
-      await screen.findByRole("button", { name: "Always-on agents, 2, expanded" })
-    ).toBeInTheDocument();
+    // The rows are hidden, so the toggle reads closed and keeps the signal (US-003 AC-6).
+    const drawer = await screen.findByRole("button", {
+      name: "Always-on agents, 2, collapsed, 1 needs you",
+    });
+    expect(drawer).toHaveAttribute("aria-expanded", "false");
+    expect(drawer.querySelector('[data-slot="always-on-drawer-needs-you"]')).not.toBeNull();
     expect(
       screen.queryByTestId("session-sidebar-group-project:ws-alpha-always-on-drawer-block")
     ).not.toBeInTheDocument();
+    // Opening it shows its rows: the group expands, and the remembered open flag stays.
+    await user.click(drawer);
+    expect(toggleGroup).toHaveBeenCalledWith("project:ws-alpha");
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it("Should open a closed drawer and expand its collapsed group from the toggle", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(2));
+    const toggleGroup = vi.fn<(key: string) => void>();
+    const user = userEvent.setup();
+    renderList({
+      sessions: [],
+      view: drawerView({ collapsedGroupKeys: new Set(["project:ws-alpha"]), toggleGroup }),
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Always-on agents, 2, collapsed" }));
+    expect(toggle).toHaveBeenCalledWith("project:ws-alpha");
+    expect(toggleGroup).toHaveBeenCalledWith("project:ws-alpha");
+  });
+
+  it("Should say the agents failed to load, and retry, instead of dropping the drawer", async () => {
+    mockListAgentInstances.mockRejectedValue(new Error("down"));
+    const user = userEvent.setup();
+    renderList({ sessions: [], view: drawerView() });
+
+    const failed = await screen.findByTestId(
+      "session-sidebar-group-project:ws-alpha-always-on-drawer-failed"
+    );
+    expect(failed).toHaveTextContent("Couldn’t load always-on agents");
+    expect(screen.queryByRole("button", { name: /^Always-on agents, / })).not.toBeInTheDocument();
+    const calls = mockListAgentInstances.mock.calls.length;
+    mockListAgentInstances.mockResolvedValue(agents(2));
+    await user.click(
+      within(failed).getByTestId(
+        "session-sidebar-group-project:ws-alpha-always-on-drawer-failed-retry"
+      )
+    );
+    expect(
+      await screen.findByRole("button", { name: "Always-on agents, 2, collapsed" })
+    ).toBeInTheDocument();
+    expect(mockListAgentInstances.mock.calls.length).toBeGreaterThan(calls);
   });
 
   it("UT-026: Should show no toggle for a project without agents, and Inline shows none either", async () => {
@@ -8158,6 +8206,18 @@ describe("Always-on strip (#2471)", () => {
       .map(([input]) => new URL((input as Request).url))
       .filter(url => url.pathname === "/api/sessions");
     expect(reads.every(url => url.searchParams.get("instance_threads") === "exclude")).toBe(true);
+  });
+
+  it("Should say the agents failed to load, and retry, instead of dropping the strip", async () => {
+    mockListAgentInstances.mockRejectedValue(new Error("down"));
+    renderList({ sessions: [], view: stripView() });
+
+    const failed = await screen.findByTestId("always-on-strip-project:ws-alpha-failed");
+    expect(failed).toHaveTextContent("Couldn’t load always-on agents");
+    expect(
+      within(failed).getByTestId("always-on-strip-project:ws-alpha-failed-retry")
+    ).toBeVisible();
+    expect(screen.queryByRole("toolbar", { name: "Always-on agents" })).not.toBeInTheDocument();
   });
 
   it("Should hide the strip with its collapsed group [US-005 EC-2]", async () => {

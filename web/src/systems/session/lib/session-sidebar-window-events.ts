@@ -54,7 +54,10 @@ export const NO_WINDOW_ORDER = {
   labelViews: {},
 } as const;
 
-/** The state a gesture starts from: inherited rail state, never an inherited order or scope. */
+/**
+ * The state a gesture starts from: inherited rail state, never an inherited order, scope or open
+ * always-on drawer (US-003: a drawer's open state belongs to its window).
+ */
 export function scopeBaseState(
   byScope: Record<string, SessionSidebarScopeState>,
   scopeId: string
@@ -62,7 +65,7 @@ export function scopeBaseState(
   const state = resolveSessionSidebarScope(byScope, scopeId);
   return Object.hasOwn(byScope, scopeId) || scopeId === SHELL_WORKTREE_SCOPE
     ? state
-    : { ...state, ...NO_WINDOW_ORDER };
+    : { ...state, ...NO_WINDOW_ORDER, alwaysOnDrawers: DEFAULT_SCOPE_STATE.alwaysOnDrawers };
 }
 
 /**
@@ -94,6 +97,8 @@ export function withScopeState(
     labelViews: {},
     // Only a drag sets the drawer width new windows start from (`drawerWidthChanged`).
     drawerWidth: previousShell?.drawerWidth ?? null,
+    // Open always-on drawers stay with their window; a new window starts with them closed.
+    alwaysOnDrawers: DEFAULT_SCOPE_STATE.alwaysOnDrawers,
   };
   return {
     ...context,

@@ -230,6 +230,7 @@
     "session_sidebar_always_on_inline": "Na lista",
     "session_sidebar_always_on_strip": "Faixa de avatares",
     "session_sidebar_always_on_drawer": "Gaveta",
+    "session_sidebar_always_on_read_failed": "Não foi possível carregar os agentes sempre ativos",
     "session_sidebar_always_on_drawer_name": "Agentes sempre ativos, {count}, {state}",
     "session_sidebar_always_on_drawer_name_signal": "Agentes sempre ativos, {count}, {state}, {signal}",
     "session_sidebar_always_on_drawer_expanded": "expandida",

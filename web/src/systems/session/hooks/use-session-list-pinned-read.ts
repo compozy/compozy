@@ -95,6 +95,7 @@ export function useSessionListPinnedRead({
     enabled: useMultiProfile,
     pending,
     shelf,
+    sort,
   });
   // Agents keep the list's order: only pins reorder.
   const reorder = useSessionPinnedOrder(

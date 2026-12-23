@@ -16,9 +16,12 @@ export function GroupNote({ children }: { children: React.ReactNode }) {
 export function GroupLoadFailure({
   retryTestId,
   onRetry,
+  message,
 }: {
   retryTestId: string;
   onRetry: () => void;
+  /** What failed to load; sessions by default. */
+  message?: string;
 }) {
   const locale = useLocale();
 
@@ -27,7 +30,7 @@ export function GroupLoadFailure({
       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-2">
           <Icon as={TriangleAlert} size="sm" className="text-warning" />
-          {m.session_sidebar_couldnt_load_sessions({}, { locale })}
+          {message ?? m.session_sidebar_couldnt_load_sessions({}, { locale })}
         </span>
         <Button variant="ghost" size="sm" data-testid={retryTestId} onClick={onRetry}>
           {m.session_sidebar_retry({}, { locale })}
@@ -83,5 +86,22 @@ export function GroupPager({
         </GroupNote>
       ) : null}
     </>
+  );
+}
+
+/**
+ * A drawer or strip whose instance read failed: its agents are unknown, and the list's threads
+ * exclude them, so the list says so and offers a retry instead of dropping them silently.
+ */
+export function AlwaysOnReadFailure({ retry, testId }: { retry: () => void; testId: string }) {
+  const locale = useLocale();
+  return (
+    <div data-testid={testId}>
+      <GroupLoadFailure
+        message={m.session_sidebar_always_on_read_failed({}, { locale })}
+        retryTestId={`${testId}-retry`}
+        onRetry={retry}
+      />
+    </div>
   );
 }

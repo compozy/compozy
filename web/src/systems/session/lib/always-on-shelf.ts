@@ -1,4 +1,6 @@
 import type { AgentInstancePayload } from "@/systems/agent";
+import type { ComputerRead } from "@/systems/computers";
+import { isArchived, type ProfilePayload } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import { alwaysOnSignal, type AlwaysOnScopeSignal } from "./always-on-scope";
@@ -66,4 +68,36 @@ export function alwaysOnKnownInstances(read: {
 }): readonly AgentInstancePayload[] | null {
   if (!read.instances || (read.unreadProfiles?.length ?? 0) > 0) return null;
   return read.instances;
+}
+
+/**
+ * A computer's profiles its instance read can reach: an archived profile refuses the read
+ * (`profile_archived`), so asking for it would leave the count unknown forever.
+ */
+export function readableProfileNames(
+  rows: readonly ProfilePayload[] | undefined
+): string[] | undefined {
+  return rows?.flatMap(row => (isArchived(row) ? [] : [row.name]));
+}
+
+/**
+ * One remote computer's agents in the list's scope for the shelf count, or `null` while unknown:
+ * still connecting, its profile list unanswered, or its instance read not complete. A computer the
+ * shelf notes instead (offline, refused, failed) counts none, and so does one with no readable
+ * profile.
+ */
+export function alwaysOnRemoteShelfInstances(input: {
+  read: ComputerRead;
+  profiles: readonly ProfilePayload[] | undefined;
+  instances: Parameters<typeof alwaysOnKnownInstances>[0] | undefined;
+  scope: DataScope | null;
+  matchedWorkspaceIds: readonly string[] | null;
+}): readonly AgentInstancePayload[] | null {
+  if (input.read === "connecting") return null;
+  if (input.read !== "ok") return [];
+  const names = readableProfileNames(input.profiles);
+  if (!names) return null;
+  if (names.length === 0) return [];
+  const known = alwaysOnKnownInstances(input.instances ?? {});
+  return known && alwaysOnShelfInstances(known, input.scope, input.matchedWorkspaceIds);
 }

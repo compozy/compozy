@@ -4,6 +4,7 @@ import { useQueries } from "@tanstack/react-query";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
+import { mergeAlwaysOnProfilePages } from "../lib/always-on-shelf-profile-merge";
 import { sessionCatalogPagesRows } from "../lib/session-catalog-ancestors";
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sourceCatalogKey } from "../lib/session-labels-model";
@@ -164,6 +165,7 @@ export function useMultiProfileLabelPinned({
   enabled,
   pending,
   shelf,
+  sort,
 }: {
   scope: DataScope | null;
   computerId: ComputerId;
@@ -175,10 +177,13 @@ export function useMultiProfileLabelPinned({
   pending: boolean;
   /** The Always-on shelf reads the agents instead of the pins (#2471). */
   shelf?: SessionListShelf;
+  /** The window's sort: the Always-on shelf reads and merges its profiles in it (US-007 AC-2). */
+  sort?: SessionListSort;
 }): SessionListPinnedRead {
+  const locale = useLocale();
   const normalizedComputer = normalizeComputerId(computerId);
   const catalogs = computerProfileCatalogs(labelSources, normalizedComputer);
-  const strippedPinned = sessionListPinnedFilters(stripLabelQueryParams(groupFilters), shelf);
+  const strippedPinned = sessionListPinnedFilters(stripLabelQueryParams(groupFilters), shelf, sort);
 
   const specs = catalogs.flatMap(src => {
     if (!labelView || src.status !== "ok") return [];
@@ -202,6 +207,7 @@ export function useMultiProfileLabelPinned({
     return [
       {
         sk: sourceCatalogKey(normalizedComputer, src.profileId),
+        profileId: src.profileId,
         revision: src.revision,
         filters: scoped,
       },
@@ -216,10 +222,31 @@ export function useMultiProfileLabelPinned({
     enabled: enabled && scope !== null,
   });
 
+  const merged =
+    shelf === "always_on" && sort
+      ? mergeAlwaysOnProfilePages(
+          paged.entries.flatMap(entry =>
+            entry.status === "ok"
+              ? [
+                  {
+                    sk: entry.spec.sk,
+                    profileId: entry.spec.profileId,
+                    computerId: normalizedComputer,
+                    sessions: sessionCatalogPagesRows(entry.pages),
+                    nextCursor: entry.nextCursor ?? null,
+                  },
+                ]
+              : []
+          ),
+          sort,
+          locale
+        )
+      : null;
   const seen = new Set<string>();
-  const sessions: SessionPayload[] = [];
-  let nextSource: { sk: string; cursor: string } | null = null;
-  for (const entry of paged.entries) {
+  const sessions: SessionPayload[] = merged ? merged.sessions : [];
+  let nextSource: { sk: string; cursor: string } | null = merged ? merged.next : null;
+  // Pins keep each profile's Pinned order, profile after profile.
+  for (const entry of merged ? [] : paged.entries) {
     if (entry.status !== "ok") continue;
     if (!nextSource && entry.nextCursor) {
       nextSource = { sk: entry.spec.sk, cursor: entry.nextCursor };

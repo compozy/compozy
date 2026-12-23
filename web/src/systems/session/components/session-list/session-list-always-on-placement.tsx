@@ -21,7 +21,7 @@ import type { SessionListTarget } from "../../types";
 import { AlwaysOnScopeRow } from "../always-on/always-on-signals";
 import { SessionListAlwaysOnDrawerToggle } from "./session-list-always-on-drawer-toggle";
 import type { GroupRowProps } from "./session-list-group-body";
-import { GroupLoadFailure, GroupPager } from "./session-list-group-note";
+import { AlwaysOnReadFailure, GroupLoadFailure, GroupPager } from "./session-list-group-note";
 import { SessionGroupRowsSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
 
@@ -137,6 +137,14 @@ function SessionListAlwaysOnTopDrawer({
   const testId = `${rows.testIdPrefix}-top${remote ? `-${view.computerId}` : ""}`;
   const drawer = useSessionListAlwaysOnDrawer(view, target, rows.currentSessionId);
   if (!drawer) return null;
+  if (drawer.failure) {
+    return (
+      <AlwaysOnReadFailure
+        retry={drawer.failure.retry}
+        testId={`${testId}-always-on-drawer-failed`}
+      />
+    );
+  }
   return (
     <section data-slot="always-on-top-drawer">
       <div className="flex min-h-7 items-center gap-1.5 ps-2">

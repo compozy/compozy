@@ -230,6 +230,7 @@
     "session_sidebar_always_on_inline": "Inline",
     "session_sidebar_always_on_strip": "Avatar strip",
     "session_sidebar_always_on_drawer": "Drawer",
+    "session_sidebar_always_on_read_failed": "Couldn’t load always-on agents",
     "session_sidebar_always_on_drawer_name": "Always-on agents, {count}, {state}",
     "session_sidebar_always_on_drawer_name_signal": "Always-on agents, {count}, {state}, {signal}",
     "session_sidebar_always_on_drawer_expanded": "expanded",

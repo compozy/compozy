@@ -10,6 +10,7 @@ import {
   Item,
   Popover,
   PopoverContent,
+  PopoverTitle,
   PopoverTrigger,
   SearchInput,
   type AgentAvatarState,
@@ -173,9 +174,10 @@ export function AlwaysOnCrewPopover({
       >
         <div className="flex items-start gap-3 px-1 pt-1">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-heading font-medium text-fg-strong">
+            {/* Names the dialog: the title's id is the popup's `aria-labelledby`. */}
+            <PopoverTitle className="text-heading font-medium text-fg-strong">
               {crewCopy("title", instances.length, scopeName, locale)}
-            </span>
+            </PopoverTitle>
             <span className="text-small-body text-muted-foreground">
               {summary(instances, locale)}
             </span>

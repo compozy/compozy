@@ -2,7 +2,6 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import { QueryClient, type UseQueryResult } from "@tanstack/react-query";
 
-import { agentInstancesOptions } from "@/systems/agent";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import {
   computerCanOperateSessions,
@@ -16,11 +15,7 @@ import type {
   ComputerFixture,
   LocalComputerFixture,
 } from "@/systems/computers/mocks/remote-computers-types";
-import {
-  useProfilePerProfileScope,
-  type ProfileOwner,
-  type ProfilePayload,
-} from "@/systems/profiles";
+import type { ProfileOwner, ProfilePayload } from "@/systems/profiles";
 import { workspacesListOptions, type DataScope, type WorkspacePayload } from "@/systems/workspace";
 
 import { sessionCatalogPageQueryOptions, sessionFacetsOptions } from "./session-catalog-options";
@@ -373,40 +368,6 @@ export function buildRemoteSource(
       if (profilesDiscovery.status === "error") profilesDiscovery.retry?.();
     },
   };
-}
-
-export function residentWorkspaceIds(
-  source: ComputerSessionsSource,
-  instances: readonly { workspace_id: string }[] | undefined
-) {
-  if (!instances) return undefined;
-  const matched = source.matchedWorkspaceIds && new Set(source.matchedWorkspaceIds);
-  return instances.flatMap(instance =>
-    !matched || matched.has(instance.workspace_id) ? [instance.workspace_id] : []
-  );
-}
-
-export function residentQueryOptions(input: {
-  enabled: boolean;
-  remoteViews: readonly ComputerFixture[];
-  profiles: readonly (readonly ProfilePayload[] | undefined)[];
-  localProfiles: ReturnType<typeof useProfilePerProfileScope>;
-}) {
-  if (!input.enabled) return [];
-  const { key, names } = input.localProfiles;
-  return [
-    agentInstancesOptions(key, names),
-    ...input.remoteViews.map((computer, index) => {
-      const names = input.profiles[index + 1]?.map(profile => profile.name) ?? [];
-      return {
-        ...agentInstancesOptions("remote-all", names, computer.id),
-        enabled:
-          names.length > 0 &&
-          computer.status === "connected" &&
-          computer.scopes.includes("settings:write"),
-      };
-    }),
-  ];
 }
 
 export function enabledComputerViews(registry: ReturnType<typeof useComputers>): ComputerFixture[] {
