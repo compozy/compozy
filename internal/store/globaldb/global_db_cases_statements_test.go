@@ -109,6 +109,38 @@ func TestCaseStatements(t *testing.T) {
 			t.Fatalf("again=%+v err=%v", again, err)
 		}
 	})
+	t.Run(
+		"Should state the same result again after the signal came back and keep the earlier period",
+		func(t *testing.T) {
+			t.Parallel()
+			db, service, id := seed(t)
+			in := cases.OperatorStatement{CaseID: id, Kind: "resolved"}
+			if _, err := service.Conclude(t.Context(), in, statementAccess()); err != nil {
+				t.Fatal(err)
+			}
+			for _, query := range []string{
+				`UPDATE case_facts SET at='2026-01-02T00:00:00Z' WHERE case_id=? AND stated_by='operator'`,
+				`INSERT INTO case_facts(id,case_id,signal_id,kind,at)
+			SELECT 'came-back',case_id,id,'signal_seen','2026-01-03T00:00:00Z' FROM case_signals WHERE case_id=?`,
+			} {
+				if _, err := db.DB().ExecContext(t.Context(), query, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			nothing, err := service.Withdraw(t.Context(), id, statementAccess())
+			if err != nil || nothing.Withdrawn {
+				t.Fatalf("withdrawn=%+v err=%v, want the earlier period untouched", nothing, err)
+			}
+			again, err := service.Conclude(t.Context(), in, statementAccess())
+			if err != nil || !again.Created {
+				t.Fatalf("again=%+v err=%v", again, err)
+			}
+			value := readStatedCase(t, db, id)
+			if len(value.Periods) != 2 || value.Periods[0].OutcomeKind != "resolved" || value.State != "resolved" {
+				t.Fatalf("state=%s periods=%+v", value.State, value.Periods)
+			}
+		},
+	)
 	t.Run("Should let a rejection and a result of one attempt replace each other [IT-042]", func(t *testing.T) {
 		t.Parallel()
 		db, service, id := seed(t)

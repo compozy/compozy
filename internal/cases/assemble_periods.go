@@ -30,6 +30,14 @@ func casePeriods(snapshot *Snapshot, attempts []AttemptRecord) ([]Period, map[st
 	return tracker.periods, assignPeriods(tracker.periods, attempts), tracker.again
 }
 
+// CurrentPeriodStart is the time from which a statement is about the current period of the case.
+func CurrentPeriodStart(snapshot *Snapshot) string {
+	current := *snapshot
+	current.Outcomes = currentOutcomes(snapshot.Outcomes)
+	periods, _, _ := casePeriods(&current, nil)
+	return periods[len(periods)-1].StartedAt
+}
+
 func periodEvents(snapshot *Snapshot) []periodEvent {
 	events := make([]periodEvent, 0, len(snapshot.Outcomes)+len(snapshot.Sightings))
 	for _, o := range snapshot.Outcomes {

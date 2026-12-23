@@ -131,7 +131,7 @@ func (r *CaseRepo) stateOperator(
 		outcome, err := statedOutcome(&rows[index])
 		return outcome, false, err
 	}
-	standing, err := standingCaseStatements(rows)
+	standing, err := currentCaseStatements(ctx, q, in.CaseID, rows)
 	if err != nil {
 		return cases.Outcome{}, false, err
 	}
@@ -191,7 +191,7 @@ func (r *CaseRepo) WithdrawOperatorOutcome(ctx context.Context, caseID string) (
 		if err != nil {
 			return err
 		}
-		standing, err := standingCaseStatements(rows)
+		standing, err := currentCaseStatements(ctx, q, caseID, rows)
 		if err != nil || len(standing) == 0 {
 			return err
 		}
