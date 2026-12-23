@@ -1,3 +1,34 @@
+## Files app: live HTML, tabs, one file menu and Add to chat — 2026-12-23
+
+- **Behavior.** Files keeps files in tabs with a history and a start view. The tree filter also finds files in folders that were never
+  opened. The tree, the Git status and the open file refresh on focus and at the end of a turn. One menu serves the tree, the viewer and
+  the Changes header. Add to chat fills a session composer and never sends. Files stays read-only.
+- **HTML preview.** `POST .../files/previews` gives a capability URL for one HTML file. The daemon serves the page in an opaque origin
+  (CSP `sandbox` without `allow-same-origin`), so its scripts have no access to the app, the API or a credential. The page loads assets from its
+  root and data files from its own folder and below. `revision` moves when one of the first 256 files that it loaded changes.
+- **Public surfaces.** New HTTP operations `createFilePreview`, `createWorktreeFilePreview` and `readFilePreview`. The raw-bytes routes get
+  `?download=1`. OpenAPI and both SDK clients carry them. No CLI verb changes. UDS does not mount the preview routes.
+- **Security headers.** The app CSP changes `frame-src` from `'none'` to `'self'`. Every response except a preview has
+  `X-Frame-Options: DENY`. The preview token never reaches a log or a trace, and the read route drops cookies and `Authorization`.
+- **Remote tunnel.** The remote boundary refuses both mint routes and the read route with `404 route_not_remote`. A remote computer
+  and a hosted address keep the static preview without scripts.
+- **Desktop.** Open in gets more editors, terminals and Default app. Default app refuses programs, scripts, installers and shortcuts, and asks
+  for an unknown type. A desktop app from before this change shows its own shorter list.
+- **User state (SD-013, L-040).** No SQLite, `config.toml` or layout migration. Browser storage only: `compozy:files:v1:*` gets `roots` with the
+  tabs and keeps `worktreeId` and `path`, so an older client still opens the last file. New keys are `compozy:files:tree:v1` and
+  `compozy:files:viewer-wrap:v1`. `compozy:files:viewer-mode:v1` gets `htmlWidth`. Preview URLs are in daemon memory only.
+- **Compatibility.** The HTTP change is additive. In the Files menus, **Copy relative path** replaces **Copy path**.
+- **Native tools.** Not affected. No tool reads, lists or previews a file.
+- **Extensibility, hooks and config.** No new hook, permission or key. App tokens cannot mint a preview. An extension panel is not a preview
+  and does not change. A page that framed the CompozyOS app from another site was already refused by `frame-ancestors`.
+- **Isolation.** The mint route uses the profile and workspace checks of the other file routes. A preview is confined to its root, refuses
+  sensitive files, and ends when its workspace or worktree is removed or moved. A mention to a session outside the file's root becomes
+  an absolute path in plain text. A drag between computers is refused.
+- **Web and docs.** Both site locales update the Files pages, except the Review panel page. The official skill updates `SKILL.md`,
+  `runtime-operations.md` and `app-sdk.md`.
+- **QA.** `ET-files-app` gets steps 14–25, `ET-files-search` steps 15 and 16, and `APP-open-in-targets` steps 11–13.
+  `ET-transcript-paths-files-app` and `APP-open-transcript-paths-in-editor` carry an impact note. No new step is walked.
+
 ## Phone app links and remote updates — 2026-12-22
 
 - **Links.** A link from another app or a web page no longer opens a screen of the phone app. A link that launches the app shows the first

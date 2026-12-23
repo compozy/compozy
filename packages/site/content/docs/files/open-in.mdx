@@ -1,40 +1,60 @@
 ---
 title: Open in another app
-description: Send a file from the viewer or the transcript to an installed editor, your configured editor command, or Finder.
+description: Send a file or folder from CompozyOS to an installed editor, a terminal, its default app, or Finder.
 ---
 
 In the desktop app, the file viewer's header has an **Open in** button. It opens the file in an
-installed editor at the line you are reading, or shows it in Finder. A browser tab has no Open in
-button: a page can't start programs on your computer.
+installed editor at the line you are reading. It can also open a terminal or the file's default app,
+or show the file in Finder. A browser tab has no Open in button: a page can't start programs on your computer. A project on
+a [remote computer](/docs/computers) has none either, because its files are not on this computer.
 
 ## Choose an application
 
 The button has two parts. The main part, such as **Open in Cursor**, opens the file with the current
 choice. The arrow, **Choose application**, opens the menu:
 
-| Entry                                                                                       | What it does                                                                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Open in Configured editor**, or **Open in** the first detected editor                     | Opens the file in [`[desktop] editor_command`](/docs/configuration/config-toml#desktop) when it is set, else in the first installed editor. When neither exists, this row reads **Set an editor in Settings** and opens Settings.                                  |
-| **Open in ▸**                                                                               | Lists every other installed editor: Cursor, VS Code, VS Code Insiders, Windsurf, Zed, Sublime Text, IntelliJ IDEA, WebStorm, GoLand, PyCharm, Xcode, Android Studio, Fleet. **Refresh list** detects editors again; **Editor settings…** opens Settings › General. |
-| **Reveal in Finder** (macOS), **Show in folder** (Linux), or **Show in Explorer** (Windows) | Reveals the file in its folder without opening it.                                                                                                                                                                                                                 |
-| **Copy path**                                                                               | Copies the project-relative path.                                                                                                                                                                                                                                  |
+| Entry                                                                                       | What it does                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Open in Configured editor**, or **Open in** the first detected editor                     | Opens the file in [`[desktop] editor_command`](/docs/configuration/config-toml#desktop) when it is set, else in the first installed editor. When neither exists, this row reads **Set an editor in Settings** and opens Settings. |
+| **Open in ▸** an editor                                                                     | Lists every other installed editor.                                                                                                                                                                                               |
+| **Open in ▸ Default app**                                                                   | Opens the file with the app that your system uses for its type. Folders do not have this entry.                                                                                                                                   |
+| **Open in ▸** a terminal                                                                    | Opens an installed terminal in the folder, or in the folder that contains the file.                                                                                                                                               |
+| **Open in ▸ Refresh list**                                                                  | Detects the installed apps again.                                                                                                                                                                                                 |
+| **Open in ▸ Editor settings…**                                                              | Opens Settings › General.                                                                                                                                                                                                         |
+| **Reveal in Finder** (macOS), **Show in folder** (Linux), or **Show in Explorer** (Windows) | Shows the file in its folder without opening it.                                                                                                                                                                                  |
+
+The same menu also has the actions that do not leave CompozyOS, such as **Add to chat**, the copy
+actions, and **Download**. See [Browse the tree](/docs/files/files-app#browse-the-tree).
+
+## Supported editors and terminals
+
+- **Editors:** Cursor, VS Code, VS Code Insiders, VSCodium, Windsurf, Antigravity IDE, Kiro, Trae, Zed,
+  Sublime Text, IntelliJ IDEA, WebStorm, GoLand, PyCharm, CLion, Rider, PhpStorm, RubyMine, RustRover,
+  Android Studio, Fleet, Xcode, Nova, TextMate, and Emacs. CompozyOS finds Kiro, Nova, TextMate, and
+  Emacs on macOS only.
+- **Terminals on macOS:** Terminal, iTerm, Ghostty, Warp, WezTerm, kitty, and Alacritty.
+- **Terminals on Linux:** Ghostty, WezTerm, kitty, Alacritty, GNOME Terminal, Ptyxis, Konsole, Xfce
+  Terminal, and foot.
+- **Terminal on Windows:** Windows Terminal.
+
+For another editor, set [`[desktop] editor_command`](/docs/configuration/config-toml#desktop).
 
 An editor is installed when its command is on your login shell's `PATH`, or, on macOS, when its
 application bundle is found.
 
 The main part of the button shows the editor's brand icon when one is available, otherwise a
-generic editor icon. Editors open the file at the current line when their command line takes one;
-Fleet opens the file without a line.
+generic editor icon. Editors open the file at the current line when their command line takes one.
+Fleet, Nova, and Emacs open the file without a line.
 
-When an open succeeds, that target becomes the main choice for every file and every window. Until
-then, the main choice is the configured editor if you set one, else the first detected editor, else
-Finder.
+When you open a file in an editor, that editor becomes the main choice for every file and every window.
+A terminal, the default app, and Finder never become the main choice. Until you use an editor, the main
+choice is the configured editor if you set one, else the first detected editor, else Finder.
 
 ## Cmd-click a transcript path
 
 A plain click on a file path in an assistant message opens it in the project's Files app. In the
 desktop app, <kbd>Cmd</kbd>-click (macOS) or <kbd>Ctrl</kbd>-click (Windows and Linux) skips the
-Files app and opens the path with your last-used Open in target. Until you pick one, that is your
+Files app and opens the path with your last-used editor. Until you pick one, that is your
 configured editor command, or the system text editor when it is empty. The path's tooltip reads
 "Open in Files" and names the target, for example "⌘-click opens in Cursor".
 
@@ -49,6 +69,9 @@ The desktop app makes every launch decision itself; the page only supplies the p
 - A credential file inside the project, such as `.env` or a private key, asks **Open a file that
   may contain credentials?** with "It may contain credentials, such as keys or tokens."
   `.env.example`, `.env.sample`, and `.env.template` open without asking.
+- **Default app** never opens a program, script, installer, or shortcut, because its app might run the
+  file. The message is "The default app might run this file. Open it in an editor instead." For a file
+  type that CompozyOS does not know, it asks **Open this file with its default app?**
 - **Cancel** opens nothing.
 - Programs start directly with fixed arguments, never through a shell, so a file name can't inject
   a command.
@@ -60,14 +83,15 @@ The desktop app makes every launch decision itself; the page only supplies the p
 ## Where Open in appears
 
 - The viewer header, for the open file.
+- The viewer's **More actions** menu, and a right-click on the path in the viewer header.
 - The **Outside this project** state, so you can still open a path the viewer won't read.
 - The file tree: right-click a row, or press <kbd>Shift</kbd>+<kbd>F10</kbd> on it, for the same
   menu. Folders open without a line.
-- The tree header's **Open folder in…** button, for the project or worktree root. The root has no
-  path to copy, so this menu has no **Copy path**.
+- **View options** above the tree, for the project or worktree root.
 - A changed file's header in the session's **Changes** panel: **More actions** opens the same menu,
   led by **Open in Files**. Editors open the file at its first changed line. Deleted files have no
   such menu.
 
-In a browser tab, the tree's row menu keeps only **Copy path**, and Changes headers have no **More
-actions** menu.
+In a browser tab, and for a project on a remote computer, the Files menus have no Open in entries. They
+keep the copy actions, **Download**, **Add to chat**, and the folder actions. In a browser tab, Changes headers
+have no **More actions** menu.

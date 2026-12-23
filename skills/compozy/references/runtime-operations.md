@@ -5,6 +5,7 @@
 - Operating model and updating
 - Daemon drain
 - Session lifecycle and CLI
+- HTML pages for the operator
 - User scope and All projects
 - Session event store ownership
 - Background roles and usage cost
@@ -438,6 +439,23 @@ archived project is refused with `workspace_archived`. Read retained history by 
 project identity. Existing bound windows retain their binding and can read history;
 starting execution from them follows the same refusal. Explicit `workspace_ids` filters
 may include archived projects for historical aggregate reads.
+
+## HTML pages for the operator
+
+The Web Files app runs an HTML file of the project as a live, isolated page. Follow these rules when
+you write a page, such as a report or a prototype, for the operator:
+
+- Use relative URLs. A root-absolute URL such as `/app.css` does not load.
+- Put data files, such as `.json` or `.csv`, in the page's folder or below it. `fetch()` reads no data
+  file above that folder. Scripts, styles, fonts, images and media can be anywhere in the root.
+- Keep the HTML file at 1 MB or less. A larger file shows its source.
+- Do not depend on `localStorage` or `sessionStorage`. The values last only until the page reloads.
+- The page cannot call the CompozyOS API and gets no credential.
+- On a remote computer, scripts do not run. Put the main content in the markup.
+
+An open page loads again at the end of your turn when you changed a file that it uses. There is no CLI
+verb and no native tool for the preview. Its HTTP route is for a browser on the operator's computer.
+Give the operator the path of the file, such as `docs/report/index.html`, and the path opens it.
 
 ## Session labels
 

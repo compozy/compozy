@@ -4,8 +4,8 @@ area: ET
 title: Browse a project in the Files app with project and root pickers
 persona: Dora
 journey: J-operate-desktop-shell
-expected: The dock shows Files right after Agents; the dock, the palette's "Open project files", every project menu's "Open files" (session list group header, Kanban swimlane, overview tile, Settings project row, menubar project row), a transcript path and Changes' "Open in Files" all open or focus one Files window per project (from a session, as a tab of its frame, at the file and line); the head reads Files then the pickers, and the tab names the open file; the root picker switches between the project root and ready worktrees; the project switcher lists live projects; a removed worktree root shows the unavailable state with "Switch to project root"; Markdown, SVG, CSV/TSV, HTML, Mermaid and notebooks open rendered with Source / Preview / Split one click (or Cmd/Ctrl+Shift+V) apart and the mode remembered per kind, while PDF, video, audio and images over 5 MB play or draw from the daemon's raw-bytes route.
-entry_points: OS dock Files; command palette Open project files; project menu Open files (sessions rail group header, Kanban swimlane header, overview tile, Settings project row, menubar project row); transcript file path plain click; Review panel Changes Open in Files; /files/<workspace_id>
+expected: The dock shows Files right after Agents; the dock, the palette's "Open project files", every project menu's "Open files" (session list group header, Kanban swimlane, overview tile, Settings project row, menubar project row), a transcript path and Changes' "Open in Files" all open or focus one Files window per project (from a session, as a tab of its frame, at the file and line); the head reads Files then the pickers, and the tab names the open file; the root picker switches between the project root and ready worktrees; the project switcher lists live projects; a removed worktree root shows the unavailable state with "Switch to project root"; Markdown, SVG, CSV/TSV, HTML, Mermaid and notebooks open rendered with Source / Preview / Split one click (or Cmd/Ctrl+Shift+V) apart and the mode remembered per kind, while PDF, video, audio and images over 5 MB play or draw from the daemon's raw-bytes route; an HTML file on this computer runs as an isolated live page that loads again when a file it uses changes, and is static with a note on a remote computer; files stay open in tabs with Back, Forward and a start view; the tree has a filter over unopened folders, Show ignored and Show changed only; the tree, Git status and open file refresh on focus and at the end of a turn; Add to chat and a drag from the tree fill a session composer and never send.
+entry_points: OS dock Files; command palette Open project files; project menu Open files (sessions rail group header, Kanban swimlane header, overview tile, Settings project row, menubar project row); transcript file path plain click; Review panel Changes Open in Files; /files/<workspace_id>; Files tree row menu and View options; viewer header path and More actions; HTML preview toolbar; Files tab strip; Add to chat (tree row menu, viewer menu, selected lines, drag to a composer)
 qa_status: pending
 bug_ids: BUG-20261107-files-root-internal-workspace-id
 fix_status: fixed
@@ -52,10 +52,9 @@ Walk:
     Source with Find open. Close and reopen a Markdown file: the last mode is kept. A file opened at
     a line (Search, Go to file with `:line`, a transcript path) opens in Source at that line.
 11. Repeat Preview for a `.csv`/`.tsv` (table with a sticky header and row numbers), an `.svg`
-    (image; Source shows the markup), an `.html` page (rendered without running its scripts; its
-    relative CSS and images load; a link to another project file opens it in Files), a `.mmd`
-    diagram and an `.ipynb` notebook (cells, prompts and saved outputs). A Markdown file over 1 MB
-    shows only Source with the truncation note.
+    (image; Source shows the markup), a `.mmd` diagram and an `.ipynb` notebook (cells, prompts and
+    saved outputs). A Markdown file over 1 MB shows only Source with the truncation note. Steps 14–16
+    own `.html`.
 12. Open a `.pdf` (pages render and scroll), an `.mp4`/`.webm` (plays and seeks), an `.mp3` and an
     image larger than 5 MB: each streams from the daemon. Repeat one from a paired device. A `.env`
     stays gated: its raw route answers 403.
@@ -63,14 +62,80 @@ Walk:
     takes priority over the directory. Hover the path to read it in full. Tab through the mode
     switch and file actions and check that none are clipped. Widen the viewer and check that the
     controls return to a single row when there is room.
+14. HTML live preview: on this computer, open `report/index.html` with a relative script, style and
+    image, a `fetch("./data.json")`, a form and a `localStorage` write. The page runs and all of them
+    work. Reload the preview: the stored value is gone. A `/app.css` URL and a `fetch` of a file above
+    the page's folder do not load. Change the page width (Fit, 390, 768, 1280), then open another HTML
+    file: the width is kept. A width above the pane shows a percentage. **Open preview in browser**
+    opens the same page in a browser tab.
+15. HTML reload: with the page open, change its style, script and data file on disk, one at a time,
+    from a session of the same root. At the end of the turn the page loads again and the old page
+    stays on screen until the new one is ready. Change a file that the page does not use: the page
+    keeps its state. Change a file outside a session and return to the window: the page loads again.
+    With the window left alone, the check runs within five minutes.
+16. HTML limits: with focus inside the page, app shortcuts and the side mouse buttons do nothing.
+    Click outside the page and they work again. An HTML file over 1 MB shows Source only, and
+    **Open preview in browser** in its menu opens the page. Open an HTML file of a project on a remote
+    computer: the note reads "Scripts are off here. This is a static preview.", no script runs, and a
+    link to another project file opens it in Files.
+17. Tabs: click file A, then file B: B replaces A and no strip shows. Double-click A, then click B:
+    the strip shows A kept and B in italics. **Open in new tab** exists in the tree row menu only.
+    Scroll A, go to B and return: A keeps its place. Close with the tab menu (**Close tab**, **Close
+    other tabs**, **Close all tabs**) and with Cmd/Ctrl+W, which closes the window only when fewer
+    than two files are open. Delete an open file on disk: its tab says "File not found". Open a 21st
+    kept file: the first tab in the row leaves.
+18. History: open three files, then use Back, Forward, Cmd/Ctrl+[ and ], and the side mouse buttons.
+    Each root has its own history, and a page reload clears it.
+19. Start view: close all files. The window offers **Go to file…**, **Recent files** and **Changed
+    files**, with at most six files in each list. In a root with neither, it says "Select a file".
+20. Tree: type in **Filter files** the name of a file inside a folder that was never opened: the row
+    shows after a short pause. Turn off **Show ignored** and turn on **Show changed only** in **View
+    options**: the icon marks that rows are hidden. Reload the page: Show ignored and the expanded
+    folders persist, and Show changed only is off. **Collapse all** closes the tree.
+21. Refresh: with Files beside a session of the same root, ask the agent to edit the open file and
+    create another. At the end of the turn the tree, the Git letters and the viewer update without
+    **Refresh**. Edit a file outside a session and return to the window: it updates. A playing video
+    does not restart.
+22. Viewer: click a folder in the header path (the tree reveals it) and the file name (it copies the
+    relative path). Press Alt+Z (wrap, kept for every file) and Ctrl+G (`120:8`; from Preview it
+    changes to Source). Zoom an image with the buttons, Cmd/Ctrl+wheel, `+`, `-` and `0`, and drag it.
+23. File menu copy and exits: copy the relative path, absolute path, name, path with line and
+    contents, and use **Download**. Repeat the path copies with Cmd/Ctrl+Alt+C and
+    Cmd/Ctrl+Alt+Shift+C on a focused row. A `.env` offers no **Copy contents** and no **Download**.
+    A binary file offers **Download**.
+24. Add to chat target: from a session, open a transcript path and choose **Add to chat** in the file
+    menu. The mention goes after the draft of that session, the session shows, a toast names it, and
+    nothing is sent. Repeat with Files in its own desktop tab: the last used session window of the
+    project gets the file. With no session window, **Add to a session** lists recent sessions and
+    **New session**. A side chat and a session that takes no prompt are never the target.
+25. Add to chat content: a file inside the session's folder becomes a mention. A file of another
+    worktree or project becomes its absolute path. Select lines 12–20 with the mouse and choose **Add
+    to chat** beside the selection: the composer gets `path:12-20` and a code block of whole lines.
+    More than 8 KB of lines ends with `…`. Drag a row to the composer: the overlay reads "Drop to add
+    to chat". A drag to a session on another computer shows "This file is on another computer."
 
-Persistence: the root and the open path persist per project under `compozy:files:v1:<workspace_id>`;
-the view mode persists per preview kind under `compozy:files:viewer-mode:v1`.
+Saved state (localStorage), all on this browser only:
+
+- `compozy:files:v1:<workspace_id>`, or `compozy:files:v1:<computer_id>:<workspace_id>` for a remote
+  computer: `{worktreeId, path, roots}`. `roots` is keyed by worktree id, with an empty key for the
+  project root. Each root holds `tabs` of `{path, line?, column?, scrollTop?, kept}`. A record of an
+  earlier release, with only `worktreeId` and `path`, still opens its root and file.
+- `compozy:files:tree:v1`: `byRoot`, with `expanded` (at most 50 folders) and `showIgnored`, for 20
+  roots.
+- `compozy:files:viewer-mode:v1`: the view mode per preview kind, and `htmlWidth`.
+- `compozy:files:viewer-wrap:v1`: `wrap`.
 
 Owning automated coverage: web `app-registry.test.ts` (UT-045, UT-046), `files-app-window.test.tsx`
-(UT-047, US-002.AC-6), `file-viewer-pane.test.tsx` (Preview suite, #1605), `os-dock.test.tsx`, `session-list.test.tsx`; Go `provider_test.go` (palette
+(UT-047, US-002.AC-6), `files-place.test.ts` (tabs, history and saved state),
+`files-add-to-chat.test.tsx`, `file-reference.test.ts`, `file-tree-paths.test.ts`,
+`file-viewer-pane.test.tsx` (Preview suite, #1605), `os-dock.test.tsx`, `session-list.test.tsx`; Go `provider_test.go` (palette
 command) and `TestWindowManagerCrossPartitionRetirement` (IT-012); `web/e2e/__tests__/files-explorer.spec.ts`
-E2E-002.
+E2E-002. Server `file_previews_test.go` owns the preview URL, its isolation and its revision, and
+`TestRemoteOperatorRoutes` owns the refusal over a remote computer.
+
+QA impact 2026-12-23 (Files app UX): step 11 lost its `.html` part, steps 14–25 are new, and the saved
+state changed shape. The status stays `pending`: nobody walked steps 14–25. Steps 1, 2, 8, 10, 12 and 13 need
+a new walk, because the tree head, the viewer header and the window's saved state changed.
 
 ## Walk 2026-11-07
 

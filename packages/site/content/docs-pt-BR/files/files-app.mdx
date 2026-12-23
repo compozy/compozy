@@ -1,9 +1,9 @@
 ---
 title: "App Arquivos"
-description: "Navegue pelos arquivos de um projeto ou de uma worktree em uma janela própria, sem abrir uma sessão."
+description: "Navegue pelos arquivos de um projeto ou de uma worktree em uma janela própria, mantenha-os em abas e adicione-os a uma sessão."
 ---
 
-O app Arquivos abre os arquivos de um projeto em uma janela própria com a árvore, o [visualizador de arquivos](/docs/files/file-viewer), Ir para arquivo, Buscar e Localizar no arquivo. Use-o para ler código, pesquisar no projeto, examinar uma worktree ou abrir um caminho que o agente mencionou.
+O app Arquivos abre os arquivos de um projeto em uma janela própria com a árvore, o [visualizador de arquivos](/docs/files/file-viewer), Ir para arquivo, Buscar e Localizar no arquivo. Use-o para ler código, pesquisar no projeto, examinar uma worktree ou abrir um caminho que o agente mencionou. O app é somente para leitura.
 
 ## Abra o app
 
@@ -22,7 +22,80 @@ O cabeçalho da janela mostra **Arquivos** e dois seletores. A aba exibe o nome 
 - **Projeto** lista seus projetos, exceto os arquivados.
 - **Raiz** lista a **Raiz do projeto** e cada worktree pronta do projeto com a respectiva branch. Trocar a raiz recarrega a árvore e mantém aberto o mesmo caminho de arquivo.
 
-A janela salva a raiz e o arquivo aberto de cada projeto.
+A janela salva a raiz de cada projeto. Para cada raiz, ela salva as abas abertas e as pastas expandidas.
+
+## Navegue pela árvore
+
+Clique em uma pasta para expandi-la. Clique em um arquivo para ler o conteúdo. A árvore mostra o status do Git de cada arquivo e um ponto nas pastas que contêm alterações.
+
+- **Filtrar arquivos** mantém as linhas cujo caminho contém o texto. Após uma pausa curta, o filtro também encontra arquivos em pastas que você não abriu, com limite de 50 resultados.
+- **Recolher tudo** fecha todas as pastas.
+- **Opções de exibição** contém **Mostrar ignorados**, **Mostrar só alterados**, **Atualizar** e as ações da própria raiz. **Mostrar ignorados** começa ativado. **Mostrar só alterados** sempre começa desativado.
+- Para abrir o menu de uma linha, clique nela com o botão direito ou pressione <kbd>Shift</kbd>+<kbd>F10</kbd>. O menu abre o arquivo aqui ou em [outro app](/docs/files/open-in), copia o caminho, o nome ou o conteúdo e baixa o arquivo. Em uma pasta, ele contém **Recolher pasta** e **Buscar na pasta**.
+
+As ações de cópia são **Copiar caminho relativo**, **Copiar caminho absoluto**, **Copiar nome**, **Copiar caminho com linha** e **Copiar conteúdo**. **Copiar caminho com linha** aparece quando o visualizador abriu o arquivo em uma linha ou depois de [Ir para linha](/docs/files/file-viewer#open-a-file-at-a-line). **Copiar conteúdo** exige um arquivo de texto de até 1 MB. Um arquivo confidencial não tem **Copiar conteúdo** nem **Baixar**.
+
+## Mantenha arquivos abertos em abas
+
+Um clique abre o arquivo na aba de prévia, e o próximo clique troca o arquivo dessa aba. O nome da aba de prévia aparece em itálico. Para manter um arquivo aberto, clique duas vezes nele ou pressione <kbd>Enter</kbd> nele quando já estiver aberto. **Abrir em nova aba** também mantém o arquivo e existe apenas no menu das linhas da árvore.
+
+As abas aparecem quando há dois ou mais arquivos abertos. Cada aba volta ao ponto em que você parou de ler. O menu de uma aba contém **Fechar aba**, **Fechar outras abas** e **Fechar todas as abas**. Se o arquivo não existir mais, a aba informa **Arquivo não encontrado**.
+
+- <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>W</kbd> fecha a aba de arquivo ativa enquanto houver dois ou
+  mais arquivos abertos. Depois disso, o atalho fecha a janela.
+- Cada raiz mantém no máximo 20 abas. Acima desse limite, uma nova aba substitui a primeira da fila.
+
+**Voltar** e **Avançar** percorrem os últimos 50 locais que você abriu nesta raiz. Os botões laterais do mouse fazem o mesmo. Esse histórico se perde quando a página recarrega.
+
+Sem arquivo aberto, a janela oferece **Ir para arquivo…**, **Arquivos recentes** e **Arquivos alterados**. Cada lista mostra até seis arquivos.
+
+## Veja os arquivos conforme mudam
+
+A árvore, o status do Git e o arquivo aberto se atualizam sozinhos:
+
+- quando você volta à janela do navegador ou do app, ou à janela de Arquivos
+- quando uma sessão que trabalha nesta raiz termina um turno.
+
+O CompozyOS só percebe o fim do turno de uma sessão carregada por uma lista ou janela aberta. Vídeos e áudios não recarregam sozinhos, para não interromper a reprodução. Um PDF recarrega após um turno, mas não quando você volta à janela. **Atualizar** lê os arquivos novamente a qualquer momento.
+
+## Adicione um arquivo a uma sessão
+
+**Adicionar ao chat** coloca a referência de um arquivo ou pasta no campo de mensagem de uma sessão, depois do texto que já está lá. A ação nunca envia a mensagem. Ela fica no menu das linhas da árvore e no menu do arquivo aberto.
+
+O CompozyOS escolhe a sessão nesta ordem:
+
+1. Uma sessão na mesma aba do desktop que a janela de Arquivos.
+2. A sessão que abriu a janela de Arquivos. O CompozyOS esquece esse vínculo quando a página recarrega.
+3. A janela de sessão do projeto que você usou por último.
+4. Se não houver nenhuma, **Adicionar a uma sessão** abre. Escolha uma sessão recente ou **Nova sessão**.
+
+O conteúdo adicionado depende do local do arquivo:
+
+| O que você adiciona                                                   | O que o campo de mensagem recebe                               |
+| --------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Arquivo ou pasta dentro da pasta da própria sessão                    | Uma [menção](/docs/sessions/mentions)                          |
+| Arquivo ou pasta de outra worktree ou projeto                         | O caminho absoluto, como texto                                 |
+| [Linhas selecionadas](/docs/files/file-viewer#add-lines-to-a-session) | O caminho com as linhas e um bloco de código com o texto delas |
+
+Você também pode arrastar uma linha da árvore até o campo de mensagem de uma sessão. O campo mostra **Solte para adicionar ao chat**. Se o arquivo estiver em um computador diferente do da sessão, o CompozyOS recusa a ação e informa “Este arquivo está em outro computador.”
+
+## Atalhos de teclado
+
+Estes atalhos funcionam enquanto o foco está na janela de Arquivos.
+
+| Atalho                                                                        | Ação                                 |
+| ----------------------------------------------------------------------------- | ------------------------------------ |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd>                                   | Ir para arquivo                      |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                  | Buscar                               |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>[</kbd> ou <kbd>]</kbd>                   | Voltar ou Avançar                    |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd>                    | Copiar caminho absoluto              |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>   | Copiar caminho relativo              |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd>, no visualizador                  | Localizar no arquivo                 |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>, no visualizador | Alternar entre Código-fonte e Prévia |
+| <kbd>Ctrl</kbd>+<kbd>G</kbd>, no visualizador, em todos os sistemas           | Ir para linha                        |
+| <kbd>Alt</kbd>+<kbd>Z</kbd>, no visualizador                                  | Quebra de linha                      |
+
+Os atalhos de cópia usam a linha da árvore em foco ou, se nenhuma tiver o foco, o arquivo aberto.
 
 ## Estados
 
@@ -39,4 +112,14 @@ Quando você remove um projeto do CompozyOS, a janela de Arquivos dele também f
 
 A janela usa as rotas de arquivo no escopo do projeto, como `GET /api/workspaces/{workspace_id}/files/entries` e `GET /api/workspaces/{workspace_id}/files/content`. Para usar uma worktree como raiz, ela inclui `worktree_id`. Consulte a [referência da API de workspaces](/docs/api/workspaces).
 
-As prévias carregam os bytes do arquivo em `GET /api/workspaces/{workspace_id}/files/raw/{path}` ou, para uma worktree, em `/worktrees/{worktree_id}/files/raw/{path}`. O caminho do arquivo continua na URL. Assim, uma imagem referenciada como `./img.png` em Markdown ou HTML é carregada da mesma pasta. Essas rotas aceitam intervalos de bytes para navegar em vídeo e áudio. Elas recusam arquivos confidenciais com `403 sensitive_file`.
+As prévias carregam os bytes do arquivo em `GET /api/workspaces/{workspace_id}/files/raw/{path}` ou, para uma worktree, em `/worktrees/{worktree_id}/files/raw/{path}`. O caminho do arquivo continua na URL. Assim, uma imagem referenciada como `./img.png` em Markdown ou HTML é carregada da mesma pasta. Essas rotas aceitam intervalos de bytes para navegar em vídeo e áudio. Elas recusam arquivos confidenciais com `403 sensitive_file`. Acrescente `?download=1` para receber o arquivo como anexo.
+
+## Abra a prévia de uma página HTML em um script
+
+`POST /api/workspaces/{workspace_id}/files/previews` com `{"path": "report/index.html"}` retorna `preview.url`, `preview.expires_at` e `preview.revision`. Para uma worktree, use `/worktrees/{worktree_id}/files/previews`. `preview.url` é um caminho no endereço do daemon, como `http://localhost:2123`. Abra-o em um navegador no mesmo computador.
+
+- A URL é um segredo temporário. Quem tiver a URL pode ler a página, os arquivos de dados da pasta dela e os scripts, estilos, fontes, imagens e mídias da raiz. Não compartilhe a URL.
+- A URL expira uma hora após o último `POST`. O mesmo `POST` renova o prazo e retorna a mesma URL. Ela também deixa de funcionar quando o daemon reinicia ou quando o projeto ou a worktree é removido ou movido.
+- `revision` muda quando um arquivo carregado pela página muda.
+- Um arquivo que não é HTML falha com `422 not_html`. Uma URL desconhecida ou expirada retorna `404 preview_not_found`.
+- Tokens de app não podem usar essas rotas. Elas respondem apenas por HTTP local, não por UDS nem por meio de um computador remoto.
