@@ -45,6 +45,8 @@ export interface TabStripProps extends Omit<React.ComponentProps<"div">, "childr
   activeStop?: string;
   /** The focused tab closed and no tab is left. Move focus to the next useful control. */
   onEmptied?: () => void;
+  /** The id of the `tabpanel` that shows the active tab. `tabStripTabId` names that tab for it. */
+  panelId?: string;
   /** A control right after the last tab, such as New tab. */
   action?: React.ReactNode;
   /** Controls at the end of the strip, such as a list of all tabs. */
@@ -63,13 +65,19 @@ function TabStrip({
   stops,
   activeStop,
   onEmptied,
+  panelId,
   action,
   trail,
   className,
   children,
   ...props
 }: TabStripProps) {
-  const { list, context, tabIds, listProps } = useTabStrip({ stops, activeStop, onEmptied });
+  const { list, context, tabIds, listProps } = useTabStrip({
+    stops,
+    activeStop,
+    onEmptied,
+    panelId,
+  });
   useHiddenEdges(list);
   return (
     <TabStripContext value={context}>
@@ -344,7 +352,7 @@ function TabStripTab({
   className,
   ...props
 }: TabStripTabProps) {
-  const { tabStop, tabId } = React.use(TabStripContext);
+  const { tabStop, tabId, panelId } = React.use(TabStripContext);
   const inGroup = React.use(InGroupContext);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
@@ -397,6 +405,7 @@ function TabStripTab({
                 role="tab"
                 aria-label={label}
                 aria-selected={active}
+                aria-controls={active ? panelId : undefined}
                 data-tab-strip-stop={value}
                 tabIndex={tabStop === value ? 0 : -1}
                 className={cn(

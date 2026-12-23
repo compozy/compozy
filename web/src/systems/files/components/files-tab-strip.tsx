@@ -21,6 +21,8 @@ export interface FilesTabStripProps {
   tabs: readonly FilesTab[];
   /** The path of the file on screen. */
   active: string | null;
+  /** The id of the element that shows the active file. */
+  panelId: string;
   onSelect: (path: string) => void;
   /** Turns the preview tab into one that stays. */
   onKeep: (path: string) => void;
@@ -35,6 +37,7 @@ export function FilesTabStrip({
   root,
   tabs,
   active,
+  panelId,
   onSelect,
   onKeep,
   onClose,
@@ -54,6 +57,7 @@ export function FilesTabStrip({
         label={m.files_open_files({}, { locale })}
         stops={paths.map(value => ({ value }))}
         activeStop={active ?? undefined}
+        panelId={panelId}
       >
         {tabs.map(({ path, kept }) => {
           const title = path.slice(path.lastIndexOf("/") + 1);

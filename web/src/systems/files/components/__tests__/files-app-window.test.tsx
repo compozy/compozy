@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createAtom } from "@xstate/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1208,11 +1209,15 @@ describe("FilesAppWindow tabs and history", () => {
       { name: "a.bin", path: "a.bin", kind: "file", size: 1 },
       { name: "b.bin", path: "b.bin", kind: "file", size: 1, git_status: "modified" },
       { name: "c.bin", path: "c.bin", kind: "file", size: 1 },
+      { name: ".env", path: ".env", kind: "file", size: 1 },
     ],
     src: [{ name: "new.bin", path: "src/new.bin", kind: "file", size: 1, git_status: "untracked" }],
   };
 
-  /** Every file is binary, so a view is one plain scroller. `gone` files are not on the disk. */
+  /**
+   * Every file is binary, so a view is one plain scroller, and `.env` asks before it shows.
+   * `gone` files are not on the disk.
+   */
   function stubFiles(gone: ReadonlySet<string> = new Set()) {
     vi.stubGlobal(
       "fetch",
@@ -1230,7 +1235,13 @@ describe("FilesAppWindow tabs and history", () => {
         if (url.pathname.endsWith("/files/content")) {
           return gone.has(path)
             ? Response.json({ code: "file_not_found", error: "file not found" }, { status: 404 })
-            : Response.json({ root, path, kind: "binary", size: 1, truncated: false });
+            : Response.json({
+                root,
+                path,
+                kind: path === ".env" && !url.searchParams.has("reveal") ? "sensitive" : "binary",
+                size: 1,
+                truncated: false,
+              });
         }
         if (url.pathname.endsWith("/files/entries")) {
           const entries = (FILES[path] ?? []).filter(entry => !gone.has(entry.path));
@@ -1282,12 +1293,22 @@ describe("FilesAppWindow tabs and history", () => {
     await clickRow("b.bin");
     expect(place()).toBe("b.bin");
     expect(screen.queryByTestId("files-tabs")).toBeNull();
+    expect(screen.queryByRole("tabpanel")).toBeNull();
 
     await clickRow("b.bin", 2);
     await clickRow("c.bin");
     expect(tabs()).toEqual(["b.bin", "c.bin, preview"]);
     expect(tab("c.bin, preview")).toHaveAttribute("aria-selected", "true");
     expect(screen.getAllByTestId("file-viewer-header")).toHaveLength(1);
+
+    // The strip's tabs and the one viewer are a tab list and its panel.
+    const panel = () => screen.getByRole("tabpanel");
+    expect(panel()).toHaveAccessibleName("c.bin, preview");
+    expect(tab("c.bin, preview")).toHaveAttribute("aria-controls", panel().id);
+    fireEvent.click(tab("b.bin"));
+    expect(panel()).toHaveAccessibleName("b.bin");
+    expect(tab("c.bin, preview")).not.toHaveAttribute("aria-controls");
+    fireEvent.click(tab("c.bin, preview"));
 
     // Enter on the open file reaches the tree as a click with no count.
     fireEvent.click(treeRow("c.bin")!, { detail: 0 });
@@ -1411,6 +1432,41 @@ describe("FilesAppWindow tabs and history", () => {
     await waitFor(() =>
       expect(tabs()).toEqual(["a.bin, File not found", "b.bin", "c.bin, File not found"])
     );
+  });
+
+  it("Should mark a deleted sensitive file after a refresh of its shown contents", async () => {
+    const gone = new Set<string>();
+    stubFiles(gone);
+    const saved = [".env", "a.bin"].map(path => ({ path, kept: true }));
+    filesAppPlaceStore.trigger.placed({
+      workspaceId: "ws_1",
+      place: { worktreeId: null, path: ".env", roots: { "": { tabs: saved } } },
+    });
+    renderWindow();
+    await waitFor(() => expect(treeRow("a.bin")).not.toBeNull());
+    fireEvent.click(await screen.findByRole("button", { name: "Show contents" }));
+    await screen.findByTestId("file-viewer-binary");
+    expect(tabs()).toEqual([".env", "a.bin"]);
+    gone.add(".env");
+    await userEvent.click(screen.getByTestId("file-viewer-more"));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Refresh" }));
+    expect(await screen.findByTestId("file-viewer-not-found")).toBeInTheDocument();
+    await waitFor(() => expect(tabs()).toEqual([".env, File not found", "a.bin"]));
+    // The mark does not leave with the revealed view.
+    fireEvent.click(tab("a.bin"));
+    await screen.findByTestId("file-viewer-binary");
+    expect(tabs()).toEqual([".env, File not found", "a.bin"]);
+  });
+
+  it("Should mark only the missing file when its name holds a line break", async () => {
+    stubFiles();
+    const saved = ["a.bin\nb.bin", "a.bin", "b.bin"].map(path => ({ path, kept: true }));
+    filesAppPlaceStore.trigger.placed({
+      workspaceId: "ws_1",
+      place: { worktreeId: null, path: "a.bin", roots: { "": { tabs: saved } } },
+    });
+    renderWindow();
+    await waitFor(() => expect(tabs()).toEqual(["a.bin\nb.bin, File not found", "a.bin", "b.bin"]));
   });
 
   it("Should start with the recent and the changed files, else with the short text", async () => {

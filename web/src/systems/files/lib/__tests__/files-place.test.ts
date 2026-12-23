@@ -175,6 +175,15 @@ describe("files place: storage", () => {
     expect(activePath(restored)).toBe("c");
   });
 
+  it("Should open a root whose id is the name of an inherited property, with its tabs", () => {
+    for (const id of ["constructor", "__proto__"]) {
+      const bare = restorePlace(parseSavedPlace(`{"worktreeId":"${id}","path":"a"}`));
+      expect(strip(bare)).toEqual(["*a"]);
+      const saved = serializePlace(openKept(bare, "b"), null);
+      expect(strip(restorePlace(parseSavedPlace(saved)))).toEqual(["*a", "b"]);
+    }
+  });
+
   it("Should read a damaged record as an empty place, and skip only its bad tabs", () => {
     for (const raw of [null, "{", "[]", "3", '{"path":4,"roots":[1]}']) {
       expect(parseSavedPlace(raw)).toEqual({ worktreeId: null, path: null });

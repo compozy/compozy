@@ -71,7 +71,9 @@ export interface OpenFileRequest {
 const NO_TABS: FilesRootTabs = { tabs: [], history: [], index: -1 };
 
 function rootTabs(state: FilesPlaceState): FilesRootTabs {
-  return state.roots[state.worktreeId ?? ""] ?? NO_TABS;
+  const key = state.worktreeId ?? "";
+  // A stored id can be the name of an inherited property, such as `constructor`.
+  return (Object.hasOwn(state.roots, key) ? state.roots[key] : undefined) ?? NO_TABS;
 }
 
 /** Copies only the fields that have a value, so equal locations stay equal. */
@@ -303,10 +305,9 @@ export function recordScroll(
 
 /** Builds the window's state from a saved place. `nonce` continues from the state it replaces. */
 export function restorePlace(saved: FilesSavedPlace, nonce = 0): FilesPlaceState {
-  const roots: Record<string, FilesRootTabs> = {};
-  for (const [key, root] of Object.entries(saved.roots ?? {})) {
-    roots[key] = { ...NO_TABS, tabs: root.tabs };
-  }
+  const roots: Record<string, FilesRootTabs> = Object.fromEntries(
+    Object.entries(saved.roots ?? {}).map(([key, root]) => [key, { ...NO_TABS, tabs: root.tabs }])
+  );
   const state: FilesPlaceState = { worktreeId: saved.worktreeId, view: null, nonce, roots };
   if (saved.path === null) return state;
   const tab = openTabs(state).find(item => item.path === saved.path);
@@ -368,15 +369,16 @@ function parseTabs(value: unknown): FilesTab[] {
 /** Reads a stored record of any release. Anything that is not a place reads as an empty one. */
 export function parseSavedPlace(raw: string | null): FilesSavedPlace {
   const stored = parseRecord(raw);
-  const roots: Record<string, { tabs: FilesTab[] }> = {};
-  for (const [key, value] of Object.entries(record(stored?.roots) ?? {}).slice(-FILES_ROOT_LIMIT)) {
-    const tabs = parseTabs(record(value)?.tabs);
-    if (tabs.length > 0) roots[key] = { tabs };
-  }
+  const roots = Object.entries(record(stored?.roots) ?? {})
+    .slice(-FILES_ROOT_LIMIT)
+    .flatMap(([key, value]) => {
+      const tabs = parseTabs(record(value)?.tabs);
+      return tabs.length > 0 ? [[key, { tabs }] as const] : [];
+    });
   return {
     worktreeId: text(stored?.worktreeId),
     path: text(stored?.path),
-    ...(Object.keys(roots).length > 0 ? { roots } : {}),
+    ...(roots.length > 0 ? { roots: Object.fromEntries(roots) } : {}),
   };
 }
 

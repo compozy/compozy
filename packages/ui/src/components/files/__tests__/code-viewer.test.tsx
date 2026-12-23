@@ -370,6 +370,41 @@ describe("FileImagePreview", () => {
     expect(zoom()).toBe("fit");
   });
 
+  // Invariant: zoom out never enlarges the image, also when it is fitted under the least zoom.
+  it("Should keep a very large fitted image as it is on zoom out", () => {
+    const resized: (() => void)[] = [];
+    class Observer {
+      constructor(callback: () => void) {
+        resized.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", Observer);
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const { getByRole, container } = render(
+      <FileImagePreview data={btoa("png")} mimeType="image/png" alt="map.png" />
+    );
+    const image = getByRole("img", { name: "map.png" });
+    Object.defineProperty(image, "naturalWidth", { value: 40_000 });
+    Object.defineProperty(image, "naturalHeight", { value: 20_000 });
+    vi.spyOn(image, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 400));
+    fireEvent.load(image);
+    const zoom = () =>
+      container.querySelector('[data-slot="file-image-preview"]')?.getAttribute("data-zoom");
+
+    const viewport = getByRole("region", { name: "Image viewer: map.png" });
+    fireEvent.click(getByRole("button", { name: "Zoom out" }));
+    fireEvent.keyDown(viewport, { key: "-" });
+    fireEvent.wheel(viewport, { deltaY: 10, ctrlKey: true });
+    expect(zoom()).toBe("fit");
+    act(() => resized.forEach(notify => notify()));
+    expect(getByRole("button", { name: "Zoom out" })).toBeDisabled();
+    fireEvent.click(getByRole("button", { name: "Zoom in" }));
+    expect(zoom()).toBe("0.05");
+  });
+
   // Invariant: a changed image takes the place of the old one without a reset of the reader's zoom.
   it("Should keep the zoom and the caption while a new version of the image loads", () => {
     const { getByRole, container, rerender } = render(

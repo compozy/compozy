@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
+
+import { tabStripTabId } from "@compozy/ui";
 
 import type { FilesRootRef } from "../adapters/files-api";
 import { useViewerFocus } from "../hooks/use-viewer-focus";
@@ -34,6 +36,8 @@ export function FilesViewerPanel({
   children: ReactNode;
 }) {
   const strip = tabs !== undefined && tabs.tabs.length > 1;
+  const active = target?.kind === "file" ? target.path : null;
+  const panelId = useId();
   const { frame: panel, focusProps } = useViewerFocus(`${target?.nonce ?? ""}:${strip}`);
   const { frame, onScrollCapture } = useViewerScroll({
     nonce: target?.kind === "file" ? target.nonce : null,
@@ -52,13 +56,26 @@ export function FilesViewerPanel({
         <FilesTabStrip
           root={root}
           tabs={tabs.tabs}
-          active={target?.kind === "file" ? target.path : null}
+          active={active}
+          panelId={panelId}
           onSelect={tabs.onSelect}
           onKeep={tabs.onKeep}
           onClose={tabs.onClose}
         />
       ) : null}
-      <div ref={frame} className="flex min-h-0 flex-1 flex-col" onScrollCapture={onScrollCapture}>
+      <div
+        ref={frame}
+        className="flex min-h-0 flex-1 flex-col"
+        onScrollCapture={onScrollCapture}
+        // A folder or a path outside the root belongs to no tab.
+        {...(strip && active !== null
+          ? {
+              id: panelId,
+              role: "tabpanel",
+              "aria-labelledby": tabStripTabId(panelId, active),
+            }
+          : {})}
+      >
         {children}
       </div>
     </div>

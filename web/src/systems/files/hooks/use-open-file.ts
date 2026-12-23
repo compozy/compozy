@@ -26,6 +26,12 @@ export function useOpenFile(root: FilesRootRef, path: string) {
   const active = revealed ? reveal : gated;
   const state = fileViewerState(active);
   const content = "content" in state ? state.content : undefined;
+  // The marks of the tabs follow the gated read, because the revealed one leaves the cache with
+  // its view. So each revealed read asks for both, and the two agree on a file that is gone.
+  const read = () => {
+    if (revealed) void gated.refetch();
+    return active.refetch();
+  };
   return {
     state,
     content,
@@ -35,12 +41,15 @@ export function useOpenFile(root: FilesRootRef, path: string) {
     version: content ? bytesVersion(content, refreshes) : "",
     refreshing: active.isFetching && !active.isPending,
     refresh: async () => {
-      const result = await active.refetch();
+      const result = await read();
       if (result.isSuccess) setRefreshes(count => count + 1);
     },
-    retry: () => void active.refetch(),
+    retry: () => void read(),
     revealing: revealed && reveal.isPending,
-    showContents: () => setRevealed(true),
+    showContents: () => {
+      setRevealed(true);
+      void gated.refetch();
+    },
   };
 }
 

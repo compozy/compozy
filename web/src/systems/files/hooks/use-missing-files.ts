@@ -30,7 +30,8 @@ export function useMissingFiles(root: FilesRootRef, paths: readonly string[]): R
             (event.action.type === "success" || event.action.type === "error"));
         if (settled && scope.every((part, at) => event.query.queryKey[at] === part)) notify();
       }),
-    () => paths.filter(path => isMissing(client, root, path)).join("\n")
+    // A string is a stable snapshot. A path can hold any character, so no separator is safe.
+    () => JSON.stringify(paths.filter(path => isMissing(client, root, path)))
   );
-  return new Set(missing === "" ? [] : missing.split("\n"));
+  return new Set(JSON.parse(missing) as string[]);
 }

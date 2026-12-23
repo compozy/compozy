@@ -23,16 +23,29 @@ interface ZoomAnchor {
   clientY: number;
 }
 
-function clampZoom(zoom: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
-}
-
 function steppedZoom(zoom: number, direction: 1 | -1): number {
   const next =
     direction === 1
       ? ZOOM_STEPS.find(step => step > zoom * (1 + STEP_TOLERANCE))
       : ZOOM_STEPS.filter(step => step < zoom * (1 - STEP_TOLERANCE)).at(-1);
-  return next ?? clampZoom(zoom);
+  return next ?? zoom;
+}
+
+function wheeledZoom(zoom: number, delta: number): number {
+  const next = zoom * Math.exp(-delta * WHEEL_ZOOM_RATE);
+  // A fitted image can be smaller than the least zoom, and zoom out must never enlarge it.
+  return Math.min(MAX_ZOOM, Math.max(Math.min(MIN_ZOOM, zoom), next));
+}
+
+/** Changes the scale on screen. A fitted image that keeps its scale stays fitted. */
+function changedZoom(
+  current: ImageZoom,
+  fitted: number,
+  change: (zoom: number) => number
+): ImageZoom {
+  const zoom = current === "fit" ? fitted : current;
+  const next = change(zoom);
+  return next === zoom ? current : next;
 }
 
 /** The scale on screen, read from the DOM: in `fit` only the layout knows it. */
@@ -113,9 +126,7 @@ export function useImageZoom() {
       const delta = Math.min(WHEEL_DELTA_LIMIT, Math.max(-WHEEL_DELTA_LIMIT, pixels));
       const fitted = renderedScale(image);
       anchorRef.current = anchorAt(image, event.clientX, event.clientY);
-      setZoom(current =>
-        clampZoom((current === "fit" ? fitted : current) * Math.exp(-delta * WHEEL_ZOOM_RATE))
-      );
+      setZoom(current => changedZoom(current, fitted, value => wheeledZoom(value, delta)));
     };
     viewport.addEventListener("wheel", onWheel, { passive: false });
     return () => viewport.removeEventListener("wheel", onWheel);
@@ -129,7 +140,7 @@ export function useImageZoom() {
   const step = (direction: 1 | -1) => {
     const fitted = renderedScale(imageRef.current);
     keepCenter();
-    setZoom(current => steppedZoom(current === "fit" ? fitted : current, direction));
+    setZoom(current => changedZoom(current, fitted, value => steppedZoom(value, direction)));
   };
   const zoomTo = (next: ImageZoom) => {
     keepCenter();
@@ -149,13 +160,15 @@ export function useImageZoom() {
     dragRef.current = null;
   };
 
+  const shown = zoom === "fit" ? scale : zoom;
+
   return {
     zoom,
-    scale: zoom === "fit" ? scale : zoom,
+    scale: shown,
     zoomIn: () => step(1),
     zoomOut: () => step(-1),
     zoomTo,
-    atMin: zoom !== "fit" && zoom <= MIN_ZOOM,
+    atMin: shown !== null && shown <= MIN_ZOOM,
     atMax: zoom !== "fit" && zoom >= MAX_ZOOM,
     viewportRef,
     imageRef,

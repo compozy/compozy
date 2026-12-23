@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { tabStripTabId } from "../hooks/use-tab-strip";
 import { TabStrip, TabStripGroup, TabStripGroupName, TabStripTab } from "../tab-strip";
 
 interface HarnessProps {
@@ -81,9 +82,14 @@ function Harness({
 const tab = (name: string) => screen.getByRole("tab", { name });
 
 /** Ungrouped tabs. The active tab is Beta. */
-function Row({ ids }: { ids: readonly string[] }) {
+function Row({ ids, panelId }: { ids: readonly string[]; panelId?: string }) {
   return (
-    <TabStrip label="Pages" stops={ids.map(value => ({ value }))} activeStop="Beta">
+    <TabStrip
+      label="Pages"
+      stops={ids.map(value => ({ value }))}
+      activeStop="Beta"
+      panelId={panelId}
+    >
       {ids.map(id => (
         <TabStripTab
           key={id}
@@ -311,6 +317,20 @@ describe("TabStrip", () => {
     expect(preview.querySelector(".italic")).toHaveTextContent("index.ts");
     expect(tab("gone.ts, File not found").querySelector(".line-through")).toHaveTextContent(
       "gone.ts"
+    );
+  });
+
+  // Only the active page is mounted, so only its tab can point at the panel.
+  it("Should tie the active tab to the host's panel, and name no panel without one", () => {
+    const { rerender } = render(<Row ids={["Alpha", "Beta"]} />);
+    expect(tab("Beta")).not.toHaveAttribute("aria-controls");
+    rerender(<Row ids={["Alpha", "Beta"]} panelId="page" />);
+    expect(tab("Beta")).toHaveAttribute("aria-controls", "page");
+    expect(tab("Beta")).toHaveAttribute("id", tabStripTabId("page", "Beta"));
+    expect(tab("Alpha")).not.toHaveAttribute("aria-controls");
+    expect(screen.getByRole("tablist")).toHaveAttribute(
+      "aria-owns",
+      `${tab("Alpha").id} ${tab("Beta").id}`
     );
   });
 
