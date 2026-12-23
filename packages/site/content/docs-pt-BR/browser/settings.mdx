@@ -130,14 +130,14 @@ Selecione **Devolver ao agente** para liberar o controle manualmente.
 
 Somente um operador pode definir estas chaves de `[browser]` no escopo do daemon. Configurações específicas do perfil e do workspace e gravações de agentes não podem alterá-las.
 
-| Chave                   | Padrão  | Comportamento                                                                                                      |
-| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------ |
-| `executable_path`       | `""`    | Especifique um binário do Chromium para evitar o download automático.                                              |
-| `sandbox`               | `true`  | Executa o Chromium com a sandbox.                                                                                  |
-| `max_tabs_daemon`       | `32`    | Limita o total de abas de todos os workspaces a um valor entre 1 e 64.                                             |
-| `max_browser_processes` | `8`     | Permite de 1 a 16 processos persistentes do Chromium.                                                              |
-| `vault_allowed_origins` | `[]`    | Se necessário, restrinja as origens de cada [política do Vault](/docs/browser/automation#login-handoff-and-vault). |
-| `cookie_import_enabled` | `true`  | Permite que o operador importe e sincronize os logins do Chrome. `false` interrompe a sincronização.               |
+| Chave                   | Padrão | Comportamento                                                                                                      |
+| ----------------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| `executable_path`       | `""`   | Especifique um binário do Chromium para evitar o download automático.                                              |
+| `sandbox`               | `true` | Executa o Chromium com a sandbox.                                                                                  |
+| `max_tabs_daemon`       | `32`   | Limita o total de abas de todos os workspaces a um valor entre 1 e 64.                                             |
+| `max_browser_processes` | `8`    | Permite de 1 a 16 processos persistentes do Chromium.                                                              |
+| `vault_allowed_origins` | `[]`   | Se necessário, restrinja as origens de cada [política do Vault](/docs/browser/automation#login-handoff-and-vault). |
+| `cookie_import_enabled` | `true` | Permite que o operador importe e sincronize os logins do Chrome. `false` interrompe a sincronização.               |
 
 As alterações em `executable_path` e `sandbox` entram em vigor na próxima inicialização do Chromium. Uma lista `vault_allowed_origins` vazia não impõe restrições adicionais. Cada segredo ainda exige uma política de origem explícita.
 
