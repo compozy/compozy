@@ -1,7 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import { transcript_status_extension } from "@compozy/i18n/messages/transcript_status";
 import * as m from "@compozy/i18n/messages/session_status";
-import { SESSION_TRANSCRIPT_SEARCH_MAX_BYTES } from "../adapters/session-navigation-api";
 import { findFoldedOccurrences } from "./session-find-text";
 import { componentMessageOrigin, extensionMessageSource } from "./session-message-payload";
 import type { SessionTranscriptOutlineEntry, SessionTranscriptSearchMatch } from "../types";
@@ -21,6 +20,9 @@ export interface SessionSequenceRange {
   from: number;
   to: number;
 }
+
+/** The route refuses longer queries; the bar stops before the request leaves. */
+const SESSION_TRANSCRIPT_SEARCH_MAX_BYTES = 4_096;
 
 /** The literal the daemon will receive: trimmed, and never past the route's byte bound. */
 export function normalizeTranscriptSearchQuery(query: string): string {

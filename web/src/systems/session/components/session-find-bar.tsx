@@ -23,6 +23,7 @@ import {
   findMatchIndex,
   findMatchSpeaker,
   findSnippetSegments,
+  type SessionFindSnippetSegment,
 } from "../lib/session-navigation";
 import type { SessionTranscriptSearchMatch } from "../types";
 import type { SessionFindModel } from "../hooks/use-session-navigation";
@@ -64,6 +65,8 @@ export interface SessionFindBarProps {
   onClose: () => void;
   /** The entry's timestamp when the host can resolve one from the loaded transcript. */
   resolveMatchTime?: (match: SessionTranscriptSearchMatch) => number | null;
+  /** The match's marked text when its words can be apart; the literal query marks it otherwise. */
+  resolveMatchSegments?: (match: SessionTranscriptSearchMatch) => SessionFindSnippetSegment[];
   className?: string;
 }
 
@@ -109,6 +112,7 @@ export function SessionFindBar({
   isSequenceFolded,
   onClose,
   resolveMatchTime,
+  resolveMatchSegments,
   className,
 }: SessionFindBarProps) {
   const locale = useLocale();
@@ -229,6 +233,7 @@ export function SessionFindBar({
         agentName={agentName}
         isSequenceFolded={isSequenceFolded}
         resolveMatchTime={resolveMatchTime}
+        resolveMatchSegments={resolveMatchSegments}
         hasQuery={hasQuery}
       />
     </form>
@@ -299,8 +304,12 @@ function FindResults({
   agentName,
   isSequenceFolded,
   resolveMatchTime,
+  resolveMatchSegments,
   hasQuery,
-}: Pick<SessionFindBarProps, "find" | "agentName" | "isSequenceFolded" | "resolveMatchTime"> & {
+}: Pick<
+  SessionFindBarProps,
+  "find" | "agentName" | "isSequenceFolded" | "resolveMatchTime" | "resolveMatchSegments"
+> & {
   hasQuery: boolean;
 }) {
   const locale = useLocale();
@@ -325,7 +334,10 @@ function FindResults({
               active={match.sequence === find.activeSequence}
               agentName={agentName}
               folded={isSequenceFolded?.(match.sequence) ?? false}
-              query={find.committedQuery}
+              segments={
+                resolveMatchSegments?.(match) ??
+                findSnippetSegments(match.snippet, find.committedQuery)
+              }
               timeMs={resolveMatchTime?.(match) ?? null}
               onJump={() => find.jumpTo(match.sequence)}
             />
@@ -360,7 +372,7 @@ function SessionFindMatchRow({
   active,
   agentName,
   folded,
-  query,
+  segments,
   timeMs,
   onJump,
 }: {
@@ -368,7 +380,7 @@ function SessionFindMatchRow({
   active: boolean;
   agentName: string;
   folded: boolean;
-  query: string;
+  segments: SessionFindSnippetSegment[];
   timeMs: number | null;
   onJump: () => void;
 }) {
@@ -396,7 +408,7 @@ function SessionFindMatchRow({
         {findMatchSpeaker(match.role, agentName ? label : "", locale)}
       </span>
       <span className="min-w-0 flex-1 truncate">
-        {findSnippetSegments(match.snippet, query).map((segment, index) =>
+        {segments.map((segment, index) =>
           segment.match ? (
             <mark
               key={index}
