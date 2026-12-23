@@ -2,8 +2,8 @@
  * Computes the native fingerprint of the mobile app per platform.
  *
  * The runtime version of every build is this fingerprint (app.config.ts). A
- * change means the commit needs a new store build: an OTA update cannot reach
- * binaries with a different fingerprint.
+ * change means that the native code of the app changes. Remote updates are off, so
+ * every fix needs a new store build, also when the fingerprint stays the same.
  *
  * Usage:
  *   bun scripts/fingerprint.ts                      print the hashes as JSON
@@ -57,8 +57,8 @@ async function main(): Promise<void> {
   );
   const verdict =
     changed.length === 0
-      ? "No native change. An OTA update can ship this commit."
-      : `Native change on ${changed.join(" and ")}. This commit needs a new store build.`;
+      ? "No native change. The app still needs a new store build to get this commit."
+      : `Native change on ${changed.join(" and ")}. The app needs a new store build to get this commit.`;
   console.log(
     [
       "### Mobile native fingerprint",

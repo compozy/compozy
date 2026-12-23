@@ -89,3 +89,5 @@ app build numbers, the CompozyOS version on each computer, and the `cloud-v*` ta
 Slice S8 added steps 13–18 on the same day. They need real phones: a simulator has no Secure
 Enclave, no locked state after a restart, and no reliable background wake.
 Step 19 came on 2026-12-22 with the Portuguese texts. Not walked.
+The link rules of the app changed on 2026-12-22. Steps 3, 16, and 17 prove that a tap still opens its
+card. Not walked.

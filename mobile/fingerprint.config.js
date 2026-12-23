@@ -3,8 +3,7 @@ const { alertTexts } = require("./modules/compozy-bridge/plugin/alertText");
 
 /**
  * EAS fingerprint configuration. The runtime version of every build is the
- * native fingerprint (app.config.ts), so an OTA update only reaches binaries
- * with the same native code.
+ * native fingerprint (app.config.ts), so it names the native code of a build.
  *
  * @type {import('@expo/fingerprint').Config}
  */

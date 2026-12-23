@@ -9,7 +9,6 @@
             "env": {
                 "APP_VARIANT": "development"
             },
-            "channel": "development",
             "developmentClient": true,
             "distribution": "internal"
         },
@@ -23,7 +22,6 @@
             "env": {
                 "APP_VARIANT": "preview"
             },
-            "channel": "preview",
             "environment": "preview",
             "distribution": "internal"
         },
@@ -46,13 +44,15 @@
             "env": {
                 "APP_VARIANT": "production"
             },
-            "channel": "production",
             "environment": "production",
             "autoIncrement": true
         }
     },
     "submit": {
         "production": {
+            "ios": {
+                "ascAppId": "6850792407"
+            },
             "android": {
                 "track": "internal"
             }

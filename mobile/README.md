@@ -100,12 +100,12 @@ The native splash and the first frame of the welcome screen are equal: the symbo
 
 ## Builds
 
-`eas.json` has three variants. Each one has its own name, bundle ID, and link scheme, so one phone can hold all three. The `e2e` profile builds the preview variant against the staging cloud, for the flows in `.maestro/`. It has no update channel, so an update cannot replace the tested code.
+`eas.json` has three variants. Each one has its own name, bundle ID, and link scheme, so one phone can hold all three. The `e2e` profile builds the preview variant against the staging cloud, for the flows in `.maestro/`.
 
 | Variable                                     | Holds                                                                                                   |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `APP_VARIANT`                                | `development`, `preview`, or `production`. `eas.json` sets it.                                          |
-| `COMPOZY_EAS_PROJECT_ID`                     | The EAS project. EAS builds and updates need it.                                                        |
+| `COMPOZY_EAS_PROJECT_ID`                     | The EAS project. EAS builds need it.                                                                    |
 | `COMPOZY_APPLE_TEAM_ID`                      | The Apple team that signs the iOS app.                                                                  |
 | `GOOGLE_SERVICES_JSON`                       | The path of `google-services.json`. Use an EAS file variable. Without it, Android gets no notification. |
 | `EXPO_PUBLIC_COMPOZY_REVENUECAT_IOS_KEY`     | The public RevenueCat key of the App Store app (`appl_…`).                                              |
@@ -113,10 +113,25 @@ The native splash and the first frame of the welcome screen are equal: the symbo
 
 A build without its RevenueCat key shows "Can't load plans. Try again." on the paywall. Never use a `test_` key: the SDK rejects it in a release build, and Compozy Cloud does not accept its purchases.
 
-Git ignores the generated messages of `packages/i18n`. An EAS build makes them in its `eas-build-post-install` hook, before it bundles the app. `eas update` runs no build hook, so run `bun run i18n` at the repository root before it.
+Git ignores the generated messages of `packages/i18n`. An EAS build makes them in its `eas-build-post-install` hook, before it bundles the app.
 
 The **Mobile native** workflow bundles the app and compiles the Swift and Kotlin code of each pull request, without a signature.
 
-An update over the air reaches only the builds with the same native fingerprint. The **Mobile (native fingerprint)** check reports whether a pull request changes it. `bun run fingerprint` prints it locally.
+Remote updates are off in every variant (`updates.enabled` in `app.config.ts`). The app runs only the JavaScript of its build, so each fix needs a new store build. Do not run `eas update`: no build reads its result. To turn updates on again, first add a code signature of our own (`updates.codeSigningCertificate`).
+
+The runtime version of a build is its native fingerprint. The **Mobile (native fingerprint)** check reports whether a pull request changes the native code. `bun run fingerprint` prints the fingerprint locally.
+
+## Links
+
+A link from outside the app never selects a screen by its path (`src/app/+native-intent.ts`). A link that launches the app shows the first screen, and a link to the open app changes nothing. The app reads only these links:
+
+| Link                                                      | Comes from                                    |
+| --------------------------------------------------------- | --------------------------------------------- |
+| `https://app.compozy.com/auth/callback`                   | The browser, at the end of a sign-in          |
+| `compozy://notification?…`                                | A notification on Android. It holds only IDs. |
+| `<scheme>://e2e/clock-skew`, `<scheme>://e2e/push-target` | The flows in `.maestro/`, in the `e2e` build  |
+| `compozy-dev://expo-development-client/?url=…`            | Metro, in the development build               |
+
+To add a link, read it in a service of `src/platform/` and check each field. Never show its text.
 
 `store/README.md` holds the store submission steps.

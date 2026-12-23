@@ -3,7 +3,6 @@
 // `<scheme>://e2e/push-target` makes the app send its public push key and the IDs of one waiting
 // permission request to the host helper (.maestro/scripts/sim-helper.mjs).
 // Production builds never read the link. A public key and IDs are not secret.
-// The router reads `isE2EPushLink` in Expo Go too, so this file imports only types of the bridge.
 import { PERMISSION_INTERACTION_KIND } from "@compozy/client-core";
 import type { PushPublicKey } from "compozy-bridge";
 
@@ -22,10 +21,6 @@ export interface E2EPushDeps {
   needsYou: Pick<NeedsYouApi, "list">;
   pushPublicKey(): Promise<PushPublicKey | null>;
   generatePushKey(): Promise<PushPublicKey>;
-}
-
-export function isE2EPushLink(url: string): boolean {
-  return PUSH_TARGET_LINK.test(url);
 }
 
 export function createE2EPush(deps: E2EPushDeps, enabled: boolean = E2E_ENABLED) {
@@ -67,7 +62,7 @@ export function createE2EPush(deps: E2EPushDeps, enabled: boolean = E2E_ENABLED)
   return {
     /** Returns true when the URL was the E2E push link. */
     handleLink(url: string): boolean {
-      if (!enabled || !isE2EPushLink(url)) return false;
+      if (!enabled || !PUSH_TARGET_LINK.test(url)) return false;
       // Without a target the helper reports the failure to the flow.
       void sendTarget().catch(() => undefined);
       return true;

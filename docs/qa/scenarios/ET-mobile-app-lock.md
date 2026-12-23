@@ -46,6 +46,13 @@ Walk (E2E-008, US-008, Business Rules 34–36):
    empty.
 9. On the Android phone, open an image of the transcript over the whole screen. Background the app
    for 6 minutes and return: the lock screen covers the image. Unlock: the image shows again.
+10. Put these two links in a note on each phone: `compozy://sessions` and
+    `compozy://session?title=Test`. Tap each link while the app shows **Settings**: the app comes to
+    the front and still shows **Settings**. Close the app from the app switcher and tap each link
+    again: app lock asks for biometrics, and then the first screen shows. No screen shows the word
+    "Test".
+
+QA impact 2026-12-22: step 10 added for links from outside the app. Not walked.
 
 QA impact 2026-12-22: steps 8 and 9 added for the images of a session. Not walked.
 

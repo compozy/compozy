@@ -41,10 +41,6 @@ function readTarget(fields: Record<string, unknown>): NotificationTarget | null 
   return { kind: "needs_you", computerId, workspaceId, sessionId, requestId };
 }
 
-export function isNotificationLink(url: string): boolean {
-  return NOTIFICATION_LINK.test(url);
-}
-
 /** Reads the link that the Android notification opens. Null for every other link. */
 export function readNotificationLink(url: string): NotificationOpen | null {
   const query = NOTIFICATION_LINK.exec(url)?.[1];

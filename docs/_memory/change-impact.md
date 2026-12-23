@@ -1,3 +1,19 @@
+## Phone app links and remote updates — 2026-12-22
+
+- **Links.** A link from another app or a web page no longer opens a screen of the phone app. A link that launches the app shows the first
+  screen, and a link to the open app changes nothing. The app still reads the sign-in callback, the Android notification link and the links of
+  E2E builds. Navigation in the app and notification taps do not change. `openLink` opens only `http` and `https` URLs.
+- **Remote updates (operator decision).** `updates.enabled` is `false` in every build variant, with no update URL and no channel. The app runs
+  only the JavaScript of its build. No update was ever published. Each fix now needs a store build. A later version can turn updates on again,
+  with a code signature of our own.
+- **Compatibility (SD-013).** No release documented a link to a screen of the app, and no CompozyOS surface makes one. The app has no public
+  store release yet. A test build from before this change keeps its old settings until a new native build replaces it.
+- **Build.** `eas submit` gets the public App Store ID from `eas.json`. The `runtimeVersion` policy does not change.
+- **User state (L-040), native tools, extensibility, hooks, config, skill and isolation.** Not affected.
+- **Web and docs.** The web client and the site do not change. `mobile/README.md` lists the links and the update rule.
+- **QA.** `ET-mobile-app-lock` gets step 10, and `ET-mobile-store-review` gets step 9. `ET-mobile-push-notifications` and
+  `ET-mobile-sign-in-sign-out` name the steps to walk again. They are not walked.
+
 ## Smaller phone responses — 2026-12-22
 
 - **Behavior.** A session list for a phone has an empty `available_commands` and an empty `lineage.permission_policy` in each row, and no
