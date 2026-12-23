@@ -2,7 +2,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { MenuTreeItems, type MenuTreeHost } from "@compozy/ui";
 import { use } from "react";
 
-import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { FilesRootRef } from "../adapters/files-api";
 import { FilesAddToChatContext } from "../contexts/files-add-to-chat-context";
@@ -12,8 +12,8 @@ import { useOpenIn } from "../hooks/use-open-in";
 import { useRootPath } from "../hooks/use-root-path";
 import { downloadFile } from "../lib/download-file";
 import { fileMenuNodes, type FileMenuInput } from "../lib/file-menu";
+import { absolutePath, isAbsoluteFilePath, pathName } from "../lib/file-path";
 import { canOpenInTargets, type OpenIn } from "../lib/open-in-targets";
-import { absolutePath, isAbsoluteFilePath, pathName } from "../lib/root-path";
 
 export interface FileMenuItemsProps extends Omit<
   FileMenuInput,
@@ -35,8 +35,11 @@ export interface FileMenuItemsProps extends Omit<
  */
 export function FileMenuItems({ root, computerId, openIn, ...props }: FileMenuItemsProps) {
   const effectiveComputerId = useCurrentComputerId(computerId ?? root.computerId);
+  // A local root stays as its host wrote it: only a remote one has to name its computer.
   const scoped: FilesRootRef =
-    root.computerId === effectiveComputerId ? root : { ...root, computerId: effectiveComputerId };
+    normalizeComputerId(root.computerId) === effectiveComputerId
+      ? root
+      : { ...root, computerId: effectiveComputerId };
   if (openIn) return <FileMenuTree {...props} root={scoped} openIn={openIn} />;
   if (isRemoteComputerId(effectiveComputerId) || !canOpenInTargets()) {
     return <FileMenuTree {...props} root={scoped} openIn={null} />;

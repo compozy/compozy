@@ -1,6 +1,6 @@
 import type { FilesRootRef } from "../adapters/files-api";
+import { pathName } from "./file-path";
 import { rawDownloadUrl } from "./file-preview";
-import { pathName } from "./root-path";
 
 /** Saves a root-relative file from a menu, where the item cannot be a link itself. */
 export function downloadFile(root: FilesRootRef, path: string): void {

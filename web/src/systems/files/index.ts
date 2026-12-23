@@ -46,7 +46,8 @@ export {
   readFileReferenceDrag,
   writeFileReferenceDrag,
 } from "./lib/file-reference-drag";
-export { absolutePath, loadRootPaths, pathBelow } from "./lib/root-path";
+export { absolutePath, pathBelow } from "./lib/file-path";
+export { loadRootPaths } from "./lib/root-path";
 export {
   FilesAppNoProjects,
   FilesAppWindow,

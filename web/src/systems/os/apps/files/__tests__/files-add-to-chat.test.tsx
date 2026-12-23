@@ -65,6 +65,8 @@ const FILE: FileReference = { root: { kind: "workspace", workspaceId: "ws_a" }, 
 function session(id: string, extra: Partial<SessionPayload> = {}): SessionPayload {
   return {
     ...primarySessionFixture,
+    // The daemon always names the type, and only a public one takes a prompt.
+    type: "user",
     id,
     name: `Session ${id}`,
     workspace_id: "ws_a",

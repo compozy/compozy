@@ -5,17 +5,37 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import { storyWorkspaceIds } from "@/storybook/fintech-scenario";
 import { storybookMswParameters } from "@/storybook/msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
-import { createSessionCreateStore, SessionCreateProvider } from "@/systems/session";
+import {
+  createSessionCreateStore,
+  SessionCreateProvider,
+  type SessionPayload,
+} from "@/systems/session";
+import { sessionFixtures } from "@/systems/session/mocks";
 
 import { FilesChatSessionDialog } from "../files-chat-session-dialog";
 
 const STORE = createSessionCreateStore();
 
+/** The daemon always names the type of a session, and only a public one takes a prompt. */
+const SESSIONS = sessionFixtures.map((session): SessionPayload => ({ ...session, type: "user" }));
+
+const sessionsHandler = compozyApiMock.get("/api/sessions", ({ request }) => {
+  const workspace = new URL(request.url).searchParams.get("workspace_id");
+  const sessions = SESSIONS.filter(session => session.workspace_id === workspace);
+  return HttpResponse.json({
+    sessions,
+    page: { has_more: false, limit: 100, total: sessions.length },
+  });
+});
+
 /** Add to chat with no session at hand: the recent sessions of the file's root, or a new one. */
 const meta = {
-  title: "systems/os/apps/files/FilesChatSessionDialog",
+  title: "systems/os/components/FilesChatSessionDialog",
   component: FilesChatSessionDialog,
-  parameters: { layout: "fullscreen" },
+  parameters: {
+    layout: "fullscreen",
+    ...storybookMswParameters({ session: [sessionsHandler] }),
+  },
   args: {
     reference: {
       root: { kind: "workspace", workspaceId: storyWorkspaceIds.hq },

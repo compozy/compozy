@@ -16,7 +16,8 @@ import {
   isGoToFileChord,
   isSearchChord,
 } from "../lib/files-shortcuts";
-import { absolutePath, loadRootPaths } from "../lib/root-path";
+import { absolutePath } from "../lib/file-path";
+import { loadRootPaths } from "../lib/root-path";
 import { folderGlob } from "../lib/search-globs";
 import { useFileTreeBridge } from "./use-file-tree-bridge";
 import { useFilesAutoRefresh } from "./use-files-auto-refresh";

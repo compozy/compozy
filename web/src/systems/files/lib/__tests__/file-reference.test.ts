@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FilesRootRef } from "../../adapters/files-api";
+import { pathBelow } from "../file-path";
 import { FILE_EXCERPT_LIMIT, lineReferenceText, sourceLines } from "../file-reference";
 import {
   hasFileReferenceDrag,
@@ -8,7 +9,6 @@ import {
   treeRowReference,
   writeFileReferenceDrag,
 } from "../file-reference-drag";
-import { pathBelow } from "../root-path";
 
 // Suite: what Add to chat and a drag from the tree write (Files app UX D6).
 // Invariant: a reference names one place, its excerpt cannot break out of its fence or grow past

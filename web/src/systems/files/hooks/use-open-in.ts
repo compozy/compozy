@@ -17,7 +17,8 @@ import type { FilesRootRef } from "../adapters/files-api";
 import type { OpenIn, OpenInRequest } from "../lib/open-in-targets";
 import { filesKeys } from "../lib/query-keys";
 import { openTargetsOptions, primaryOpenTarget } from "../lib/query-options";
-import { absolutePath, loadRootPaths } from "../lib/root-path";
+import { absolutePath } from "../lib/file-path";
+import { loadRootPaths } from "../lib/root-path";
 
 /**
  * The desktop Open in targets for one root (US-006). The renderer sends a target id and a

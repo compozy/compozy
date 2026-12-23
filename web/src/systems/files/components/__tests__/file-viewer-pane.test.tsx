@@ -53,10 +53,22 @@ function renderPane(ui: ReactNode) {
   return { ...view, rerenderPane: (next: ReactNode) => view.rerender(frame(client, next)) };
 }
 
+/** The project reads that the file menu makes for a path on disk. */
+function projectRead(pathname: string): Response | null {
+  if (pathname === "/api/workspaces/ws_1") {
+    return Response.json({
+      workspace: { id: "ws_1", root_dir: "/repo", name: "Project", add_dirs: [] },
+    });
+  }
+  return pathname === "/api/workspaces/ws_1/worktrees" ? Response.json({ worktrees: [] }) : null;
+}
+
+/** Answers the project reads, and gives every other request to `handler`. */
 function stubContent(handler: (url: URL) => Response) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const request = input instanceof Request ? input : new Request(String(input));
-    return handler(new URL(request.url));
+    const url = new URL(request.url);
+    return projectRead(url.pathname) ?? handler(url);
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -455,7 +467,7 @@ describe("FileViewerPane", () => {
         await waitFor(() => expect(requested).toHaveLength(2));
         expect([...page()]).toEqual([first]);
 
-        fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+        await refreshFile();
         await waitFor(() => expect(page()).toHaveLength(2));
         expect(page()[0]).toBe(first);
         const next = page()[1]!;
@@ -583,7 +595,10 @@ describe("FileViewerPane", () => {
         content({ path: url.searchParams.get("path"), kind: "text", size: 24, text: source })
       );
 
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     afterEach(() => {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
       viewerWrapStore.trigger.wrapChanged({ wrap: false });
       fileViewerModeStore.trigger.modeChosen({ kind: "markdown", mode: "preview" });
     });
@@ -710,7 +725,7 @@ describe("FileViewerPane", () => {
     it("Should reveal a folder from its breadcrumb and copy the relative path from the name", async () => {
       stubText();
       const writeText = vi.fn(async () => undefined);
-      vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
       const onRevealFolder = vi.fn();
       renderPane(
         <FileViewerPane
@@ -748,13 +763,7 @@ describe("FileViewerPane", () => {
           ],
         },
       } as unknown as CompozyShellBridge;
-      stubContent(url =>
-        url.pathname.endsWith("/files/content")
-          ? content({ path: "out/a b.bin", kind: "binary", size: 2_400_000 })
-          : Response.json({
-              workspace: { id: "ws_1", root_dir: "/repo", name: "Project", add_dirs: [] },
-            })
-      );
+      stubContent(() => content({ path: "out/a b.bin", kind: "binary", size: 2_400_000 }));
       const root: FilesRootRef = { kind: "workspace", workspaceId: "ws_1" };
       renderPane(<FileViewerPane root={root} target={fileViewerTarget("out/a b.bin")} />);
       await screen.findByText("Binary file");
