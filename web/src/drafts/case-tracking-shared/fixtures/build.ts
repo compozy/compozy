@@ -61,6 +61,10 @@ export interface CaseSeed extends Pick<Case, "id" | "title" | "state" | "origin"
   updated: Clock;
   closed?: Clock;
   steps: StepSeed[];
+  /** Later sightings of the first signal. None of them started work. */
+  sightings?: readonly Clock[];
+  /** Messages to a session that already works. */
+  messages?: readonly { at: Clock; attempt_id: string; text: string }[];
   outcome?: CaseOutcome;
   /** Fields that a server read states and a fixture cannot compute from one page. */
   extra?: Partial<Case>;
@@ -367,6 +371,11 @@ function firstPage(step: Step): Step {
   return { ...step, attempts: pageOf(step.attempts, PAGE_SIZE, step.chosen_attempt_id) };
 }
 
+function seenAgain({ day, sightings = [] }: CaseSeed): Case["seen_again"] {
+  const last = sightings.at(-1);
+  return last ? { count: sightings.length, last_at: time(day, last) } : undefined;
+}
+
 export function buildCase(seed: CaseSeed): Case {
   const { day, extra = {} } = seed;
   const main = new Set(seed.main_path);
@@ -406,6 +415,7 @@ export function buildCase(seed: CaseSeed): Case {
       worst: WORST,
     }),
     events: eventsOf(seed, outcomes),
+    seen_again: seenAgain(seed),
     gaps: [],
     ...extra,
     steps: [

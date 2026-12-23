@@ -14,10 +14,17 @@ import {
   DIRECT_CASE,
   NO_FIX_CASE,
   NO_FIX_UNSTATED_CASE,
+  NOISY_CASE,
+  NOISY_FIRST_PAGE,
   RETRY_CASE,
   SEEN_AGAIN_CASE,
 } from "../case-tracking-shared/fixtures/straight";
-import { PERMISSION_CASE, WAITING_CASE } from "../case-tracking-shared/fixtures/waiting";
+import {
+  FIVE_WAITING_CASE,
+  PERMISSION_CASE,
+  TWO_WAITING_CASE,
+  WAITING_CASE,
+} from "../case-tracking-shared/fixtures/waiting";
 import type { Attempt, Case, CaseEvent } from "../case-tracking-shared/model";
 
 import type { Statement, StatementKind } from "../case-tracking-shared/statement";
@@ -62,6 +69,8 @@ const SCENARIOS: Record<string, CaseScenario> = {
   options: { data: HANDOFF_CASE, optionsOpen: true },
   "flow-6": { data: WAITING_CASE },
   permission: { data: PERMISSION_CASE },
+  "needs-two": { data: TWO_WAITING_CASE },
+  "needs-five": { data: FIVE_WAITING_CASE },
   "flow-7": { data: BATCH_SIGNAL_CASE },
   "flow-7-key": { data: BATCH_CASE },
   "flow-8": { data: SLICES_CASE },
@@ -82,6 +91,7 @@ const SCENARIOS: Record<string, CaseScenario> = {
   "result-withdrawn": { data: HANDOFF_CASE, withdrawn: [RESOLVED] },
   "came-back": { data: CAME_BACK_CASE },
   "seen-again": { data: SEEN_AGAIN_CASE },
+  noise: { data: NOISY_FIRST_PAGE, events: NOISY_CASE.events },
   "own-session": { data: OWN_SESSION_CASE },
   "origin-denied": { data: ORIGIN_DENIED_CASE },
 };

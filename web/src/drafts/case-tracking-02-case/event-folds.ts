@@ -1,0 +1,52 @@
+/** Runs of noise in All events. A run is one counted row that opens to every event (US-012.AC-3). */
+import type { Case, CaseEvent } from "../case-tracking-shared/model";
+import type { Noise } from "./use-case-options";
+
+export interface LogItem {
+  id: string;
+  /** One event, or every loaded event of a run. */
+  events: readonly [CaseEvent, ...CaseEvent[]];
+  /** Set on a run. */
+  noise?: Noise;
+  /** The next page can continue the run, so its count and its last time are not final. */
+  continues: boolean;
+}
+
+/** An event does not name its signal, so a repeat is certain only in a case with one signal. */
+function firstSighting(data: Case): string | null {
+  if (data.batch || data.origin.signals.length !== 1) return null;
+  return data.events.find(event => event.kind === "signal_collected")?.id ?? null;
+}
+
+export function foldEvents(
+  data: Case,
+  events: readonly CaseEvent[],
+  noise: ReadonlySet<Noise>,
+  hasMore: boolean
+): LogItem[] {
+  const first = firstSighting(data);
+  const noiseOf = (event: CaseEvent): Noise | undefined => {
+    // A missing record is a problem, and a problem never folds.
+    if (event.evidence === "unknown") return undefined;
+    if (event.kind === "prompted" && noise.has("messages")) return "messages";
+    const repeats = event.kind === "signal_collected" && first !== null && event.id !== first;
+    return repeats && noise.has("repeated_signals") ? "repeated_signals" : undefined;
+  };
+  const runs: { noise?: Noise; events: [CaseEvent, ...CaseEvent[]] }[] = [];
+  for (const event of events) {
+    const type = noiseOf(event);
+    const run = runs.at(-1);
+    if (type && run?.noise === type) run.events.push(event);
+    else runs.push({ noise: type, events: [event] });
+  }
+  return runs.map((run, index) => {
+    const folded = run.events.length > 1;
+    const [start] = run.events;
+    return {
+      id: folded ? `fold-${start.id}` : start.id,
+      events: run.events,
+      noise: folded ? run.noise : undefined,
+      continues: folded && hasMore && index === runs.length - 1,
+    };
+  });
+}

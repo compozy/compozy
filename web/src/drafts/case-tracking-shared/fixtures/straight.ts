@@ -109,8 +109,30 @@ export const SEEN_AGAIN_CASE: Case = buildCase({
   ...DIRECT,
   id: "case_demo_seen_again",
   updated: "19:12:00",
-  extra: { seen_again: { count: 4, last_at: "2026-12-18T19:12:00Z" } },
+  sightings: ["15:41:00", "16:52:00", "18:03:00", "19:12:00"],
 });
+
+const FIRST_SIGHTING = Date.parse("2026-12-18T15:10:00Z");
+
+/** The signal comes back in each heartbeat until the next day, so its run passes the first page. */
+export const NOISY_CASE: Case = buildCase({
+  ...DIRECT,
+  id: "case_demo_noisy",
+  updated: "2026-12-19T02:55:00Z",
+  sightings: Array.from({ length: 48 }, (_, index) =>
+    new Date(FIRST_SIGHTING + index * 15 * 60_000).toISOString()
+  ),
+  messages: [
+    { at: "14:12:00", attempt_id: "a_implementer", text: "Keep the old limit for the admin." },
+    { at: "14:15:00", attempt_id: "a_implementer", text: "The store limit is in megabytes." },
+    { at: "14:21:00", attempt_id: "a_implementer", text: "Use the same limit in the preview." },
+  ],
+});
+export const NOISY_FIRST_PAGE: Case = {
+  ...NOISY_CASE,
+  events: NOISY_CASE.events.slice(0, 50),
+  events_total: NOISY_CASE.events.length,
+};
 
 const NO_FIX: CaseSeed = {
   id: "case_demo_no_fix",

@@ -1,4 +1,4 @@
-/** Complete tracking: every event of the case in time order, with nothing collapsed. */
+/** Complete tracking: every event of the case in time order. Only noise folds, into a counted row. */
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
@@ -20,6 +20,9 @@ import type { Case, CaseEvent } from "../case-tracking-shared/model";
 import { findRow } from "../case-tracking-shared/selectors";
 import { useRovingRegion } from "../case-tracking-shared/use-roving-region";
 import { AttemptDetail } from "./attempt-detail";
+import { EventFoldRow } from "./event-fold-row";
+import { foldEvents, type LogItem } from "./event-folds";
+import type { Noise } from "./use-case-options";
 import type { CaseViewModel } from "./use-case-view";
 
 const EVENT_MARK: Partial<Record<CaseEvent["kind"], CountedStatus>> = {
@@ -58,11 +61,14 @@ function eventText(data: Case, event: CaseEvent, locale: Locale): string | null 
 function EventRow({
   model,
   event,
+  group,
   open,
   onToggle,
 }: {
   model: CaseViewModel;
   event: CaseEvent;
+  /** The run that holds the event. */
+  group?: string;
   open: boolean;
   onToggle: () => void;
 }) {
@@ -83,6 +89,7 @@ function EventRow({
         )}
         data-attempt={event.attempt_id}
         data-nav={event.id}
+        data-nav-group={group}
         disabled={!row}
         onClick={onToggle}
         type="button"
@@ -161,14 +168,17 @@ function placesOf(events: readonly CaseEvent[]): ReadonlyMap<string, string> {
   );
 }
 
-function byDay(events: readonly CaseEvent[], places: ReadonlyMap<string, string>, locale: Locale) {
-  const days = new Map<string, CaseEvent[]>();
-  for (const event of events) {
-    const key = day(places.get(event.id) ?? "", locale);
-    days.set(key, [...(days.get(key) ?? []), event]);
+/** A run belongs to the day of its first event. */
+function byDay(items: readonly LogItem[], places: ReadonlyMap<string, string>, locale: Locale) {
+  const days = new Map<string, LogItem[]>();
+  for (const item of items) {
+    const key = day(places.get(item.events[0].id) ?? "", locale);
+    days.set(key, [...(days.get(key) ?? []), item]);
   }
   return [...days];
 }
+
+const NO_NOISE: ReadonlySet<Noise> = new Set();
 
 export function CaseLog({ model }: { model: CaseViewModel }) {
   const locale = useLocale();
@@ -178,6 +188,7 @@ export function CaseLog({ model }: { model: CaseViewModel }) {
   const [openId, setOpenId] = useState<string | null>(
     () => data.events.find(event => event.attempt_id === selectedId)?.id ?? null
   );
+  const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => new Set());
   const { ref, onKeyDown } = useRovingRegion<HTMLElement>(() => setOpenId(null));
   // Records that expired are not events, so the read starts at the date that the server gives.
   const from = data.events_complete_from;
@@ -191,6 +202,61 @@ export function CaseLog({ model }: { model: CaseViewModel }) {
       : model.full.events.filter(
           event => since(event) && (EVENT_MARK[event.kind] || event.evidence === "unknown")
         );
+  const hasMore = filter === "all" && events.length < total;
+  const noise = filter === "all" ? model.options.noise : NO_NOISE;
+  const items = foldEvents(model.full, shown, noise, hasMore);
+
+  const eventRow = (event: CaseEvent, group?: string) => (
+    <EventRow
+      event={event}
+      group={group}
+      key={event.id}
+      model={model}
+      onToggle={() => {
+        const closing = openId === event.id;
+        setOpenId(closing ? null : event.id);
+        model.select(closing ? null : (event.attempt_id ?? null));
+      }}
+      open={openId === event.id}
+    />
+  );
+  const foldRow = (item: LogItem) => {
+    const place = (event?: CaseEvent) => places.get(event?.id ?? "") ?? "";
+    const holdsOpen = item.events.some(event => event.id === openId);
+    const open = holdsOpen || openFolds.has(item.id);
+    const days = byDay(foldEvents(model.full, item.events, NO_NOISE, false), places, locale);
+    return (
+      <EventFoldRow
+        from={place(item.events[0])}
+        item={item}
+        key={item.id}
+        onToggle={() => {
+          if (holdsOpen) setOpenId(null);
+          setOpenFolds(previous => {
+            const next = new Set(previous);
+            if (open) next.delete(item.id);
+            else next.add(item.id);
+            return next;
+          });
+        }}
+        open={open}
+        to={place(item.events.at(-1))}
+      >
+        {days.map(([label, group]) => (
+          <section aria-label={label} key={label}>
+            {days.length > 1 ? (
+              <h4 className="m-0 px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">
+                {label}
+              </h4>
+            ) : null}
+            <ol className="m-0 flex list-none flex-col p-0">
+              {group.map(({ events: [event] }) => eventRow(event, item.id))}
+            </ol>
+          </section>
+        ))}
+      </EventFoldRow>
+    );
+  };
   return (
     <section
       aria-label={m.cases_events_label({}, { locale })}
@@ -227,27 +293,15 @@ export function CaseLog({ model }: { model: CaseViewModel }) {
           {m.cases_events_history({ date: day(from, locale) }, { locale })}
         </p>
       ) : null}
-      {byDay(shown, places, locale).map(([label, items]) => (
+      {byDay(items, places, locale).map(([label, group]) => (
         <section aria-label={label} key={label}>
           <h3 className="m-0 px-2 pb-1 text-xs font-medium text-muted-foreground">{label}</h3>
           <ol className="m-0 flex list-none flex-col p-0">
-            {items.map(event => (
-              <EventRow
-                event={event}
-                key={event.id}
-                model={model}
-                onToggle={() => {
-                  const closing = openId === event.id;
-                  setOpenId(closing ? null : event.id);
-                  model.select(closing ? null : (event.attempt_id ?? null));
-                }}
-                open={openId === event.id}
-              />
-            ))}
+            {group.map(item => (item.noise ? foldRow(item) : eventRow(item.events[0])))}
           </ol>
         </section>
       ))}
-      {filter === "all" && events.length < total ? (
+      {hasMore ? (
         <div className="flex flex-wrap items-center gap-3 px-2 text-xs text-muted-foreground">
           <Button onClick={model.loadEvents} size="sm" type="button" variant="secondary">
             {m.cases_load_more(

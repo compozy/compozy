@@ -32,6 +32,27 @@ interface PlacedEvent {
   place: number;
 }
 
+/** Events that belong to no start and no end of an attempt. */
+function looseEventsOf({ day, steps, sightings = [], messages = [] }: CaseSeed): PlacedEvent[] {
+  const seen = sightings.map((clock, index): CaseEvent => ({
+    id: `e_seen_${index + 1}`,
+    at: time(day, clock),
+    kind: "signal_collected",
+    step_id: "origin",
+    evidence: "recorded",
+  }));
+  const sent = messages.map(({ at, attempt_id, text }, index): CaseEvent => ({
+    id: `e_message_${index + 1}`,
+    at: time(day, at),
+    kind: "prompted",
+    step_id: steps.find(step => step.attempts.some(item => item.id === attempt_id))?.id,
+    attempt_id,
+    summary: text,
+    evidence: "recorded",
+  }));
+  return [...seen, ...sent].map(event => ({ event, place: Date.parse(event.at ?? "") }));
+}
+
 export function eventsOf(seed: CaseSeed, outcomes: readonly CaseOutcome[]): CaseEvent[] {
   const events = seed.steps.flatMap(step =>
     step.attempts.flatMap((item): PlacedEvent[] => {
@@ -97,5 +118,7 @@ export function eventsOf(seed: CaseSeed, outcomes: readonly CaseOutcome[]): Case
         ]
       : []
   );
-  return [...events, ...results].sort((a, b) => a.place - b.place).map(item => item.event);
+  return [...events, ...results, ...looseEventsOf(seed)]
+    .sort((a, b) => a.place - b.place)
+    .map(item => item.event);
 }

@@ -9,9 +9,15 @@ import {
   picked,
   signal,
   source,
+  type AttemptSeed,
 } from "./build";
 
-const waitingCase = (id: string, waiting_for: NonNullable<Attempt["waiting_for"]>): Case =>
+type Request = NonNullable<Attempt["waiting_for"]>;
+
+/** More sessions of the Implementer that ask at the same time. */
+type OtherAsk = Pick<AttemptSeed, "title" | "asked"> & { waiting_for: Request };
+
+const waitingCase = (id: string, waiting_for: Request, others: readonly OtherAsk[] = []): Case =>
   buildCase({
     id,
     title: "Loyalty points are counted twice on split orders",
@@ -99,16 +105,62 @@ const waitingCase = (id: string, waiting_for: NonNullable<Attempt["waiting_for"]
             waiting_for,
             cause: askedBy("a_orchestrator_2"),
           },
+          ...others.map((ask, index): AttemptSeed => ({
+            ...ask,
+            id: `a_implementer_${index + 2}`,
+            status: "waiting",
+            waiting_on: "operator",
+            started_at: `10:4${index + 5}:00`,
+            cause: askedBy("a_orchestrator_2"),
+            relation: after("a_implementer", "separate"),
+          })),
         ],
       },
     ],
   });
 
-export const WAITING_CASE = waitingCase("case_demo_waiting", {
+const BALANCES: Request = {
   kind: "clarify",
   title: "The fix is ready. Can I change the balances of 1,204 customers in production?",
   since: "11:00:30",
-});
+};
+
+export const WAITING_CASE = waitingCase("case_demo_waiting", BALANCES);
+
+const OTHERS: readonly OtherAsk[] = [
+  {
+    title: "Tell the customers about the correction",
+    asked: "Write the email for the customers with a wrong balance.",
+    waiting_for: { kind: "clarify", title: "Which address sends the email?", since: "10:58:20" },
+  },
+  {
+    title: "Save the old balances",
+    asked: "Save the balances before the correction.",
+    waiting_for: { kind: "permission", since: "11:04:00" },
+  },
+  {
+    title: "Check the orders of the last year",
+    asked: "Find the split orders of the last year.",
+    waiting_for: {
+      kind: "clarify",
+      title: "Do canceled orders count?",
+      since: "11:09:00",
+    },
+  },
+  {
+    title: "Update the loyalty report",
+    asked: "Use the correct points in the weekly report.",
+    waiting_for: {
+      kind: "clarify",
+      title: "Do I correct the reports that were already sent?",
+      since: "11:15:00",
+    },
+  },
+];
+
+/** Two sessions need the operator. The second one asked first. */
+export const TWO_WAITING_CASE = waitingCase("case_demo_waiting_two", BALANCES, OTHERS.slice(0, 1));
+export const FIVE_WAITING_CASE = waitingCase("case_demo_waiting_five", BALANCES, OTHERS);
 
 /** The same stop with a permission request that has no title. */
 export const PERMISSION_CASE = waitingCase("case_demo_permission", {

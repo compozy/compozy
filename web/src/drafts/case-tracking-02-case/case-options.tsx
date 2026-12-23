@@ -1,4 +1,4 @@
-/** View options of a case (S10): its groups and its noise. The switch beside it sets the view. */
+/** View options of a case (S10): its groups and the noise of All events. The switch beside it sets the view. */
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 
@@ -16,8 +16,8 @@ const ATTEMPTS = [
   { value: "expanded", label: m.cases_groups_expanded },
 ] as const;
 const NOISE = [
-  { value: "quiet", label: m.cases_noise_quiet },
-  { value: "repeated", label: m.cases_noise_repeated },
+  { value: "repeated_signals", label: m.cases_noise_repeated },
+  { value: "messages", label: m.cases_noise_messages },
 ] as const;
 
 export function CaseOptions({ model }: { model: CaseViewModel }) {

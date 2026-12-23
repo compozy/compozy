@@ -1,10 +1,11 @@
 /** The choices that apply to every case. The open groups of this case follow the first one. */
 import { useState } from "react";
 
-export type Noise = "quiet" | "repeated";
+/** Types of event that can fold in All events. A problem or a result is never one of them. */
+export type Noise = "repeated_signals" | "messages";
 export type GroupChoice = "collapsed" | "expanded";
 
-const ALL_NOISE: readonly Noise[] = ["quiet", "repeated"];
+const DEFAULT_NOISE: readonly Noise[] = ["repeated_signals"];
 
 export interface CaseOptionsModel {
   groups: GroupChoice;
@@ -22,12 +23,14 @@ export function useCaseOptions(
   applyGroups: (groups: GroupChoice) => void
 ): CaseOptionsModel {
   const [groups, chooseGroups] = useState(start.groups);
-  const [noise, setNoise] = useState<ReadonlySet<Noise>>(() => new Set(ALL_NOISE));
+  const [noise, setNoise] = useState<ReadonlySet<Noise>>(() => new Set(DEFAULT_NOISE));
   const setGroups = (next: GroupChoice) => {
     chooseGroups(next);
     applyGroups(next);
   };
-  const changed = groups !== "collapsed" || noise.size !== ALL_NOISE.length;
+  const sameNoise =
+    noise.size === DEFAULT_NOISE.length && DEFAULT_NOISE.every(item => noise.has(item));
+  const changed = groups !== "collapsed" || !sameNoise;
   return {
     groups,
     setGroups,
@@ -41,7 +44,7 @@ export function useCaseOptions(
     reset: changed
       ? () => {
           setGroups("collapsed");
-          setNoise(new Set(ALL_NOISE));
+          setNoise(new Set(DEFAULT_NOISE));
         }
       : null,
     startOpen: start.startOpen,
