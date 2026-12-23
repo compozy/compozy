@@ -120,9 +120,11 @@ func (s *Service) checkSync(ctx context.Context, row browserdata.LoginImport, pr
 	return state, nil
 }
 
-// applyChanges commits the changed sites. The write checks again that the sync is on and that the import is the
-// one that the caller read. So nothing commits after the operator turned the sync off, removed the logins,
-// disabled the import or changed the source (Safety Invariant 7).
+// applyChanges commits the changed sites. It writes nothing if there is no site and the state stays the same.
+//
+// The write checks again that the sync is on and that the import is the one that the caller read. So nothing
+// commits after the operator turned the sync off, removed the logins, disabled the import or changed the source
+// (Safety Invariant 7).
 func (s *Service) applyChanges(
 	ctx context.Context,
 	read browserdata.LoginImport,
@@ -140,6 +142,13 @@ func (s *Service) applyChanges(
 		row, err := synced(read)
 		if err != nil {
 			return err
+		}
+		if row.State == read.State && row.PausedReason == read.PausedReason && row.LastErrorCode == read.LastErrorCode {
+			// An idle source costs no write, so only the memory has the time of this check.
+			s.mu.Lock()
+			s.checked[row.ProfileID] = row.LastSyncedAt
+			s.mu.Unlock()
+			return nil
 		}
 		_, err = s.Records.SaveLoginImport(ctx, row)
 		if errors.Is(err, browserdata.ErrLoginImportConflict) {
@@ -204,6 +213,13 @@ func (s *Service) checkNow(ctx context.Context, row browserdata.LoginImport) {
 	if err := check(); err != nil && !errors.Is(err, errSyncEnded) {
 		s.warn(ctx, "The browser login sync will try again.", err)
 	}
+}
+
+// lastSynced is the time of the last check that succeeded, or of the last stored change.
+func (s *Service) lastSynced(row browserdata.LoginImport) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return max(row.LastSyncedAt, s.checked[row.ProfileID])
 }
 
 func (s *Service) warn(ctx context.Context, message string, err error) {
