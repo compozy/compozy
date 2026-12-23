@@ -172,49 +172,62 @@ func TestFilePreviewIsolation(t *testing.T) {
 		"docs/cues.vtt": "WEBVTT", "docs/scene.glb": "glb", "docs/scene.gltf": "{}", "docs/paper.pdf": "pdf",
 		"docs/README.md": "# x", "docs/main.ts": "x", "docs/.hidden.json": "{}", "docs/.cache/x.json": "{}",
 		"docs/credentials.json": "SECRET", "docs/.env": "SECRET", "shared/data.json": "{}", "src/main.go": "package x",
+		"shared/logo.png": "png", "shared/clip.mp4": "0123456789", "shared/cues.vtt": "WEBVTT",
+		"shared/app.mjs": "run()", "shared/font.woff2": "font", "docs/.icons/logo.png": "png",
 	}
 
 	t.Run("Should serve each type with its MIME type and the isolation headers", func(t *testing.T) {
 		t.Parallel()
 		fixture := newFilePreviewFixture(t, files)
+		link := filepath.Join(fixture.root, "docs", "linked.png")
+		if err := os.Symlink(filepath.Join(fixture.root, "shared", "logo.png"), link); err != nil {
+			t.Fatalf("os.Symlink(%q) error = %v", link, err)
+		}
 		base, _ := previewBase(t, fixture.mint(t, previewMintRoute, "docs/a.html"))
-		for _, tc := range []struct{ path, destination, mime string }{
-			{"docs/a.html", "iframe", "text/html; charset=utf-8"},
-			{"docs/a.html", "document", "text/html; charset=utf-8"},
-			{"docs/a.html", "", "text/html; charset=utf-8"},
-			{"docs/a.html", "empty", "text/html"},
-			{"docs/b.htm", "iframe", "text/html; charset=utf-8"},
-			{"docs/app.js", "script", "text/javascript; charset=utf-8"},
-			{"docs/app.mjs", "script", "text/javascript; charset=utf-8"},
-			{"docs/app.js", "worker", "text/javascript; charset=utf-8"},
-			{"docs/app.css", "style", "text/css; charset=utf-8"},
-			{"shared/theme.css", "style", "text/css; charset=utf-8"},
-			{"docs/logo.png", "image", "image/png"},
-			{"docs/logo.svg", "image", "image/svg+xml"},
-			{"docs/font.woff2", "font", "font/woff2"},
-			{"docs/clip.mp4", "video", "video/mp4"},
-			{"docs/cues.vtt", "track", "text/vtt; charset=utf-8"},
-			{"docs/paper.pdf", "iframe", "application/pdf"},
-			{"docs/data.json", "empty", "application/json"},
-			{"docs/data.json", "", "application/json"},
-			{"docs/rows.csv", "empty", "text/csv; charset=utf-8"},
-			{"docs/rows.tsv", "empty", "text/tab-separated-values; charset=utf-8"},
-			{"docs/note.txt", "empty", "text/plain; charset=utf-8"},
-			{"docs/feed.xml", "empty", "application/xml"},
-			{"docs/logo.svg", "empty", "image/svg+xml"},
-			{"docs/lib.wasm", "empty", "application/wasm"},
-			{"docs/font.woff2", "empty", "font/woff2"},
-			{"docs/clip.mp4", "empty", "video/mp4"},
-			{"docs/scene.glb", "empty", "model/gltf-binary"},
-			{"docs/scene.gltf", "empty", "model/gltf+json"},
+		for _, tc := range []struct{ path, destination, mime, allowOrigin string }{
+			{"docs/a.html", "iframe", "text/html; charset=utf-8", ""},
+			{"docs/a.html", "document", "text/html; charset=utf-8", ""},
+			{"docs/a.html", "", "text/html; charset=utf-8", "*"},
+			{"docs/a.html", "empty", "text/html", "*"},
+			{"docs/b.htm", "iframe", "text/html; charset=utf-8", ""},
+			{"docs/app.js", "script", "text/javascript; charset=utf-8", "*"},
+			{"docs/app.mjs", "script", "text/javascript; charset=utf-8", "*"},
+			{"docs/app.js", "worker", "text/javascript; charset=utf-8", "*"},
+			{"docs/app.css", "style", "text/css; charset=utf-8", "*"},
+			{"shared/theme.css", "style", "text/css; charset=utf-8", "*"},
+			{"docs/logo.png", "image", "image/png", "*"},
+			{"docs/logo.svg", "image", "image/svg+xml", "*"},
+			{"docs/font.woff2", "font", "font/woff2", "*"},
+			{"docs/clip.mp4", "video", "video/mp4", "*"},
+			{"docs/cues.vtt", "track", "text/vtt; charset=utf-8", "*"},
+			{"docs/paper.pdf", "iframe", "application/pdf", ""},
+			{"docs/data.json", "empty", "application/json", "*"},
+			{"docs/data.json", "", "application/json", "*"},
+			{"docs/rows.csv", "empty", "text/csv; charset=utf-8", "*"},
+			{"docs/rows.tsv", "empty", "text/tab-separated-values; charset=utf-8", "*"},
+			{"docs/note.txt", "empty", "text/plain; charset=utf-8", "*"},
+			{"docs/feed.xml", "empty", "application/xml", "*"},
+			{"docs/logo.svg", "empty", "image/svg+xml", "*"},
+			{"docs/lib.wasm", "empty", "application/wasm", "*"},
+			{"docs/font.woff2", "empty", "font/woff2", "*"},
+			{"docs/clip.mp4", "empty", "video/mp4", "*"},
+			{"docs/scene.glb", "empty", "model/gltf-binary", "*"},
+			{"docs/scene.gltf", "empty", "model/gltf+json", "*"},
+			// CORS makes the content of these types readable, which stops at the folder of the page.
+			{"shared/logo.png", "image", "image/png", ""},
+			{"shared/clip.mp4", "video", "video/mp4", ""},
+			{"shared/clip.mp4", "audio", "video/mp4", ""},
+			{"shared/cues.vtt", "track", "text/vtt; charset=utf-8", ""},
+			{"docs/.icons/logo.png", "image", "image/png", ""},
+			{"docs/linked.png", "image", "image/png", ""},
+			{"docs/clip.mp4", "audio", "video/mp4", "*"},
+			// Modules and fonts do not load without CORS, and the page does not get their bytes.
+			{"shared/app.mjs", "script", "text/javascript; charset=utf-8", "*"},
+			{"shared/font.woff2", "font", "font/woff2", "*"},
 		} {
 			response := fixture.load(t, http.MethodGet, base+tc.path, tc.destination)
 			if response.Code != http.StatusOK {
 				t.Fatalf("%s as %q = %d %s", tc.path, tc.destination, response.Code, response.Body)
-			}
-			allowOrigin := "*"
-			if tc.destination == "iframe" || tc.destination == "document" {
-				allowOrigin = ""
 			}
 			for name, want := range map[string]string{
 				"Content-Type": tc.mime,
@@ -224,7 +237,7 @@ func TestFilePreviewIsolation(t *testing.T) {
 				"X-Content-Type-Options":           "nosniff",
 				"Referrer-Policy":                  "no-referrer",
 				"Cache-Control":                    "no-store",
-				"Access-Control-Allow-Origin":      allowOrigin,
+				"Access-Control-Allow-Origin":      tc.allowOrigin,
 				"Access-Control-Allow-Credentials": "",
 				"X-Frame-Options":                  "",
 			} {
@@ -707,6 +720,12 @@ func TestFilePreviewDocument(t *testing.T) {
 		{
 			name:   "Should ignore an encoding inside a comment",
 			before: `<head>`, after: `<!-- <meta charset="utf-8"> --><meta charset="windows-1252">` + page + "\xe9",
+			contentType: "text/html; charset=windows-1252",
+		},
+		{
+			name:        "Should not take a quoted attribute value for a comment",
+			before:      `<head>`,
+			after:       `<meta name="example" content="<!--"><meta charset="windows-1252">` + page + "\xe9",
 			contentType: "text/html; charset=windows-1252",
 		},
 		{

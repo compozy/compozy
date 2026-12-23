@@ -80,7 +80,8 @@ const filePreviewLinkScript = `(function(){var app=window.parent;if(app===window
 const filePreviewScript = `<script>` + filePreviewStorageScript + filePreviewLinkScript +
 	`if(document.currentScript)document.currentScript.remove()</script>`
 
-var declaredCharset = regexp.MustCompile(`(?i)<meta[^>]*?charset\s*=\s*["']?\s*([a-z0-9_:.-]+)`)
+// declaredCharset matches one complete meta tag.
+var declaredCharset = regexp.MustCompile(`(?is)^<meta[\s/].*?charset\s*=\s*["']?\s*([a-z0-9_:.-]+)`)
 
 type filePreviewDocument struct {
 	body        io.Reader
@@ -166,22 +167,25 @@ func previewDocumentContentType(head []byte) string {
 // previewDeclaredCharset returns the encoding of the first meta element outside a comment.
 func previewDeclaredCharset(doc []byte) string {
 	for {
-		comment := bytes.Index(doc, []byte("<!--"))
-		markup := doc
-		if comment >= 0 {
-			markup = doc[:comment]
-		}
-		if match := declaredCharset.FindSubmatch(markup); match != nil {
-			return strings.ToLower(string(match[1]))
-		}
-		if comment < 0 {
+		start := bytes.IndexByte(doc, '<')
+		if start < 0 {
 			return ""
 		}
-		length := markupCommentLength(doc[comment:])
+		doc = doc[start:]
+		length := 1
+		switch {
+		case bytes.HasPrefix(doc, []byte("<!--")):
+			length = markupCommentLength(doc)
+		case len(doc) > 1 && isASCIILetter(doc[1]):
+			length = openTagEnd(doc, 1)
+		}
 		if length == 0 {
 			return ""
 		}
-		doc = doc[comment+length:]
+		if match := declaredCharset.FindSubmatch(doc[:length]); match != nil {
+			return strings.ToLower(string(match[1]))
+		}
+		doc = doc[length:]
 	}
 }
 
@@ -261,6 +265,13 @@ func skipOpenTag(doc []byte, at int, name string) (int, bool) {
 		(!isMarkupSpace(doc[next]) && doc[next] != '>' && doc[next] != '/') {
 		return 0, false
 	}
+	end := openTagEnd(doc, next)
+	return end, end > 0
+}
+
+// openTagEnd returns the position after the start tag that contains next, or 0 when the tag does not
+// end in doc. A quoted attribute value can contain any markup.
+func openTagEnd(doc []byte, next int) int {
 	var quote, previous byte
 	for ; next < len(doc); next++ {
 		char := doc[next]
@@ -270,7 +281,7 @@ func skipOpenTag(doc []byte, at int, name string) (int, bool) {
 				quote = 0
 			}
 		case char == '>':
-			return next + 1, true
+			return next + 1
 		case (char == '"' || char == '\'') && previous == '=':
 			quote = char
 		}
@@ -278,7 +289,11 @@ func skipOpenTag(doc []byte, at int, name string) (int, bool) {
 			previous = char
 		}
 	}
-	return 0, false
+	return 0
+}
+
+func isASCIILetter(char byte) bool {
+	return char|0x20 >= 'a' && char|0x20 <= 'z'
 }
 
 func isMarkupSpace(char byte) bool {

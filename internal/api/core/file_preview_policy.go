@@ -36,8 +36,20 @@ var filePreviewReadableKinds = []projectfiles.PreviewKind{
 	projectfiles.PreviewKindFont, projectfiles.PreviewKindTrack,
 }
 
-func filePreviewNavigation(destination string) bool {
-	return destination == "document" || destination == "iframe"
+// filePreviewShares decides whether a response lets a CORS request of the page load name. CORS also
+// gives the page the pixels of an image and the samples and cues of media, so these get it only below
+// the entry folder. Elsewhere they load without CORS: shown, not read.
+func filePreviewShares(destination, entry, name string) bool {
+	switch destination {
+	case "document", "iframe":
+		return false
+	case "script", "worker", "font", "style":
+		// Modules and fonts load only with CORS, and bundlers link the stylesheet of a nested page with
+		// crossorigin. The page can read the rules of a stylesheet, which is accepted.
+		return true
+	default:
+		return filePreviewBelowEntry(entry, name)
+	}
 }
 
 // filePreviewAllows decides whether destination may load name. entry is the previewed file on the
@@ -51,13 +63,20 @@ func filePreviewAllows(destination, entry, name string) bool {
 		return slices.Contains(kinds, kind)
 	}
 	// The page already holds its own markup, and a browser without Fetch Metadata still has to open it.
+	return name == entry ||
+		filePreviewBelowEntry(entry, name) && slices.Contains(filePreviewReadableKinds, kind)
+}
+
+// filePreviewBelowEntry reports whether name is entry, or is in its folder or below without a hidden
+// segment on the way.
+func filePreviewBelowEntry(entry, name string) bool {
 	if name == entry {
 		return true
 	}
 	below := name
 	if dir := path.Dir(entry); dir != "." {
-		below, ok = strings.CutPrefix(name, dir+"/")
-		if !ok {
+		var ok bool
+		if below, ok = strings.CutPrefix(name, dir+"/"); !ok {
 			return false
 		}
 	}
@@ -66,5 +85,5 @@ func filePreviewAllows(destination, entry, name string) bool {
 			return false
 		}
 	}
-	return slices.Contains(filePreviewReadableKinds, kind)
+	return true
 }

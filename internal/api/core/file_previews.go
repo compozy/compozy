@@ -172,8 +172,9 @@ func (h *BaseHandlers) ServeFilePreview(c *gin.Context) {
 		return
 	}
 	h.filePreviews.record(token, path.Clean(name), file.Facts())
-	if !filePreviewNavigation(destination) {
-		// Modules, fonts and fetch() from an opaque origin are always CORS requests.
+	// The answer depends on the destination; no-store keeps it from serving another request.
+	if filePreviewShares(destination, grant.key.entry, name) &&
+		filePreviewShares(destination, grant.target, file.ResolvedPath) {
 		headers.Set("Access-Control-Allow-Origin", "*")
 	}
 	mediaType, kind, _ := projectfiles.PreviewMediaType(name)

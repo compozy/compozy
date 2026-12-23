@@ -101,6 +101,8 @@ prototype or a report that an agent wrote.
   For a page that needs one, use **Open preview in browser**.
 - The page can load scripts, styles, fonts, images, and media from the project or worktree. Its
   scripts can read data files, such as JSON, only from the page's own folder and the folders below it.
+- An image, video, or audio with the `crossorigin` attribute, a caption track, and a CSS mask image
+  also load only from there. From another folder, use the file without `crossorigin`.
 - The page can use the network. A page that you do not trust can send the files that it reads from its
   folder to another site. To read its markup without running it, choose **Source**. CompozyOS saves the
   mode, so choose **Source** in another HTML file first: the next one then opens without running.
