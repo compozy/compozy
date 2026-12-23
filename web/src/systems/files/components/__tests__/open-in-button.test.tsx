@@ -311,7 +311,7 @@ describe("FilesTreeRowMenu", () => {
   async function openRowMenu(container: HTMLElement, path: string) {
     await waitFor(() => treeRow(container, path));
     fireEvent.contextMenu(treeRow(container, path));
-    return await screen.findByRole("menu", { name: `Actions for ${path}` });
+    return await screen.findByRole("menu", { name: `Actions for ${path.replace(/\/$/, "")}` });
   }
 
   it("Should keep every verb but the desktop targets in the browser (US-006.AC-6)", async () => {
@@ -344,8 +344,10 @@ describe("FilesTreeRowMenu", () => {
     fireEvent.click(within(file).getByRole("menuitem", { name: "Add to chat" }));
     expect(addToChat).toHaveBeenLastCalledWith({ root: ROOT, path: "README.md", directory: false });
 
-    fireEvent.contextMenu(treeRow(container, "web/"));
-    const folder = await screen.findByRole("menu", { name: "Actions for web" });
+    // The browser ends the click, with its focus change, before the next right-click. Two events in
+    // one task would let the first menu's late close request close the second menu.
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    const folder = await openRowMenu(container, "web/");
     fireEvent.click(within(folder).getByRole("menuitem", { name: "Add to chat" }));
     expect(addToChat).toHaveBeenLastCalledWith({ root: ROOT, path: "web", directory: true });
   });
