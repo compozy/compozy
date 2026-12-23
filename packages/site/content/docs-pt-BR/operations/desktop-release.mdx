@@ -64,6 +64,18 @@ bun run --cwd desktop build
 
 Os pacotes locais só recebem assinatura se você fornecer as credenciais. O job de produção exige assinatura e impede a publicação de pacotes para Windows sem assinatura.
 
+## Verificação de assinatura no macOS
+
+Use esta verificação para testar um aplicativo assinado para macOS antes de uma release. O acesso às Chaves do macOS, por exemplo, depende da assinatura.
+
+1. Inicie o workflow Release com `macos_signing_check=true` e a referência, a versão e o canal desejados. Deixe `windows_signing_check` desativado. Com as duas verificações ativas, não resta nenhum aplicativo para gerar.
+2. Confirme que `Verify macOS provenance and updater archive` passou.
+3. Baixe o artefato `macos-signing-check-<version>` da execução. O GitHub o mantém por sete dias.
+
+A verificação gera, assina e notariza somente o aplicativo para macOS arm64. Ela não cria uma release ou tag nem envia artefatos de release. Uma segunda execução com a mesma versão, iniciada na mesma branch, cancela a primeira.
+
+O artefato contém o arquivo do aplicativo e `web-dist.zip`. O aplicativo inclui os recursos web fixados no repositório, que podem ser mais antigos que a referência da release. Para testar a interface web dessa referência, extraia `web-dist.zip` e defina `COMPOZY_WEB_DIST_DIR` com a pasta `dist` antes de iniciar o daemon.
+
 ## Como publicar uma geração
 
 ```bash
