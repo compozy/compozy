@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CodeHighlightPoolProvider } from "../code-highlight-pool";
@@ -13,6 +13,7 @@ import {
   visibleCharWindow,
 } from "../find-highlight-window";
 import { delimiterForPath, parseDelimited } from "../delimited-text";
+import { FileHtmlLivePreview } from "../file-html-live-preview";
 import { FileHtmlPreview } from "../file-html-preview";
 import { prepareHtmlPreview } from "../html-preview-document";
 import { FileMediaPreview } from "../file-media-preview";
@@ -397,6 +398,96 @@ describe("FileHtmlPreview", () => {
     const frame = getByTitle("index.html");
     expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
     expect(frame.getAttribute("srcdoc")).toContain("<p>Hi</p>");
+  });
+});
+
+describe("FileHtmlLivePreview", () => {
+  const frames = (container: HTMLElement) => [...container.querySelectorAll("iframe")];
+
+  it("Should run the page in an opaque origin, without the app's origin or a referrer", () => {
+    const { getByTitle } = render(<FileHtmlLivePreview src="/preview/a" title="index.html" />);
+    const frame = getByTitle("index.html");
+    expect(frame.getAttribute("sandbox")).toBe(
+      "allow-scripts allow-forms allow-popups allow-modals allow-downloads"
+    );
+    expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(frame.hasAttribute("srcdoc")).toBe(false);
+  });
+
+  it("Should keep the old page on screen until the refreshed one loads", () => {
+    const { container, rerender } = render(
+      <FileHtmlLivePreview src="/preview/a" title="index.html" version={1} />
+    );
+    const [first] = frames(container);
+    fireEvent.load(first!);
+    rerender(<FileHtmlLivePreview src="/preview/a" title="index.html" version={1} />);
+    expect(frames(container)).toEqual([first]);
+
+    rerender(<FileHtmlLivePreview src="/preview/a" title="index.html" version={2} />);
+    const [shown, pending] = frames(container);
+    expect(shown).toBe(first);
+    expect(shown?.hasAttribute("inert")).toBe(false);
+    expect(pending?.hasAttribute("inert")).toBe(true);
+
+    fireEvent.load(pending!);
+    expect(frames(container)).toEqual([pending]);
+    expect(pending?.hasAttribute("inert")).toBe(false);
+  });
+
+  it("Should show a refreshed page that never finishes loading after the time limit", () => {
+    vi.useFakeTimers();
+    try {
+      const { container, rerender } = render(
+        <FileHtmlLivePreview src="/preview/a" title="index.html" version={1} />
+      );
+      const [first] = frames(container);
+      rerender(<FileHtmlLivePreview src="/preview/a" title="index.html" version={2} />);
+      const pending = frames(container)[1];
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(frames(container)).toEqual([pending]);
+      expect(first?.isConnected).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Should drop the page at once on a hard reload and report a later load of its own", () => {
+    const onRevisit = vi.fn();
+    const props = { src: "/preview/a", title: "index.html", onRevisit };
+    const { container, rerender } = render(<FileHtmlLivePreview {...props} />);
+    const [first] = frames(container);
+    fireEvent.load(first!);
+    rerender(<FileHtmlLivePreview {...props} reload={1} />);
+    const [second, ...rest] = frames(container);
+    expect(rest).toEqual([]);
+    expect(second).not.toBe(first);
+
+    fireEvent.load(second!);
+    expect(onRevisit).not.toHaveBeenCalled();
+    fireEvent.load(second!);
+    expect(onRevisit).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should tell its host that the keyboard entered the page", () => {
+    vi.useFakeTimers();
+    try {
+      const onFocus = vi.fn();
+      const { container } = render(
+        <div onFocusCapture={onFocus}>
+          <FileHtmlLivePreview src="/preview/a" title="index.html" />
+        </div>
+      );
+      const [frame] = frames(container);
+      // A click inside the page moves `activeElement` to the frame. A browser then blurs the window
+      // and sends no `focusin`; jsdom sends one, which does not count here.
+      frame!.focus();
+      onFocus.mockClear();
+      fireEvent.blur(window);
+      act(() => vi.advanceTimersByTime(0));
+      expect(onFocus).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

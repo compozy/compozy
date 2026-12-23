@@ -3,10 +3,18 @@ import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { Topbar, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 
+import { storybookMswParameters } from "@/storybook/msw";
 import { storyWorkspaceIds, storyWorkspaceNames } from "@/storybook/fintech-scenario";
 
+import { fileViewerModeStore } from "../../hooks/use-file-viewer-mode";
 import { filesAppPlaceStore } from "../../hooks/use-files-app-place";
 import { filesTreePrefsStore, filesTreeRootKey } from "../../hooks/use-files-tree-prefs";
+import type { HtmlPreviewWidth } from "../../lib/html-preview";
+import {
+  filePreviewFailedHandlers,
+  filePreviewRefusedHandlers,
+  workspaceFilesHandlers,
+} from "../../mocks/files-handlers";
 import { FilesRootPicker } from "../files-app-pickers";
 import { FilesAppWindow } from "../files-app-window";
 
@@ -22,6 +30,13 @@ function placeFile(path: string | null) {
     workspaceId: WORKSPACE_ID,
     place: { worktreeId: null, path },
   });
+}
+
+/** Opens the HTML fixture as a page at one of the remembered layout widths. */
+function placePage(width: HtmlPreviewWidth) {
+  fileViewerModeStore.trigger.modeChosen({ kind: "html", mode: "preview" });
+  fileViewerModeStore.trigger.htmlWidthChosen({ width });
+  placeFile("docs/page.html");
 }
 
 /** Stands in for the OS tab strip: the only place that names the open file. */
@@ -173,8 +188,53 @@ export const LargeImagePreview: Story = {
   beforeEach: () => placeFile("docs/skyline.png"),
 };
 
+/** An HTML file runs as a page, isolated from the app. */
 export const HtmlPreview: Story = {
-  beforeEach: () => placeFile("docs/page.html"),
+  tags: ["play-fn"],
+  beforeEach: () => placePage("fit"),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const live = await canvas.findByTestId("file-html-live");
+    await waitFor(() => expect(live).toHaveAttribute("aria-busy", "false"));
+    await expect(live.querySelector("iframe")?.contentDocument).toBeNull();
+  },
+};
+
+export const HtmlPreviewLight: Story = { ...HtmlPreview, globals: { theme: "light" } };
+
+/** A device-width page, centered on the stage. */
+export const HtmlPreviewPhoneWidth: Story = { beforeEach: () => placePage("390") };
+
+export const HtmlPreviewPhoneWidthLight: Story = {
+  ...HtmlPreviewPhoneWidth,
+  globals: { theme: "light" },
+};
+
+/** A page wider than the window is drawn smaller, and the toolbar gives its scale. */
+export const HtmlPreviewNarrow: Story = {
+  args: { width: 420 },
+  beforeEach: () => placePage("768"),
+};
+
+/** The daemon serves no page here, so the file shows without its scripts. */
+export const HtmlPreviewStatic: Story = {
+  tags: ["play-fn"],
+  parameters: storybookMswParameters({
+    files: [...workspaceFilesHandlers, ...filePreviewRefusedHandlers],
+  }),
+  beforeEach: () => placePage("fit"),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId("file-html-static-note")).toBeVisible();
+    await expect(canvas.getByTestId("file-viewer-html-preview")).toBeVisible();
+  },
+};
+
+export const HtmlPreviewError: Story = {
+  parameters: storybookMswParameters({
+    files: [...workspaceFilesHandlers, ...filePreviewFailedHandlers],
+  }),
+  beforeEach: () => placePage("fit"),
 };
 
 export const NotebookPreview: Story = {

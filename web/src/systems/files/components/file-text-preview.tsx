@@ -5,7 +5,6 @@ import { createContext, use } from "react";
 
 import {
   delimiterForPath,
-  FileHtmlPreview,
   FileNotebookPreview,
   FileTablePreview,
   MarkdownAnchor,
@@ -13,17 +12,10 @@ import {
 } from "@compozy/ui";
 
 import type { FilesRootRef } from "../adapters/files-api";
+import { filesRootKey } from "../hooks/use-files-search-prefs";
 import { type MarkdownLinkScope, useMarkdownLinkScope } from "../hooks/use-markdown-link-scope";
-import {
-  isExternalLink,
-  openExternalLink,
-  pathFromRawUrl,
-  rawAssetUrl,
-  rawDirectoryUrl,
-  rawFileUrl,
-  resolveRelativePath,
-  type TextPreviewKind,
-} from "../lib/file-preview";
+import { rawFileUrl, resolveRelativePath, type TextPreviewKind } from "../lib/file-preview";
+import { FileHtmlView } from "./file-html-view";
 import { FileViewerMessageState } from "./file-viewer-states";
 
 export interface FileTextPreviewProps {
@@ -31,6 +23,8 @@ export interface FileTextPreviewProps {
   root: FilesRootRef;
   path: string;
   text: string;
+  /** Changes when a view that loads the file by URL must load it again. */
+  version: string;
   /** Opens another file of the same root in the viewer (a relative link). */
   onOpenFile?: (path: string) => void;
 }
@@ -119,7 +113,12 @@ function dirname(path: string): string {
   return slash < 0 ? "" : path.slice(0, slash);
 }
 
-function MarkdownPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewProps, "kind">) {
+function MarkdownPreview({
+  root,
+  path,
+  text,
+  onOpenFile,
+}: Omit<FileTextPreviewProps, "kind" | "version">) {
   const scope = useMarkdownLinkScope(root, path, onOpenFile);
   return (
     <div
@@ -140,7 +139,12 @@ function MarkdownPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewP
   );
 }
 
-function NotebookPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewProps, "kind">) {
+function NotebookPreview({
+  root,
+  path,
+  text,
+  onOpenFile,
+}: Omit<FileTextPreviewProps, "kind" | "version">) {
   const locale = useLocale();
 
   const scope = useMarkdownLinkScope(root, path, onOpenFile);
@@ -161,7 +165,14 @@ function NotebookPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewP
 }
 
 /** The rendered form of a text file whose kind has one (Markdown, HTML, CSV/TSV, Mermaid, notebook). */
-export function FileTextPreview({ kind, root, path, text, onOpenFile }: FileTextPreviewProps) {
+export function FileTextPreview({
+  kind,
+  root,
+  path,
+  text,
+  version,
+  onOpenFile,
+}: FileTextPreviewProps) {
   const locale = useLocale();
 
   switch (kind) {
@@ -178,17 +189,13 @@ export function FileTextPreview({ kind, root, path, text, onOpenFile }: FileText
       );
     case "html":
       return (
-        <FileHtmlPreview
-          html={text}
-          title={path}
-          baseUrl={rawDirectoryUrl(root, path)}
-          resolveAssetUrl={url => rawAssetUrl(root, url)}
-          onLinkClick={url => {
-            const target = pathFromRawUrl(root, url);
-            if (target) onOpenFile?.(target);
-            else if (isExternalLink(url)) openExternalLink(url);
-          }}
-          data-testid="file-viewer-html-preview"
+        <FileHtmlView
+          key={`${filesRootKey(root)}:${path}`}
+          root={root}
+          path={path}
+          text={text}
+          version={version}
+          onOpenFile={onOpenFile}
         />
       );
     case "table":

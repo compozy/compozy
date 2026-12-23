@@ -28,6 +28,12 @@ export function useFilesAutoRefresh(root: FilesRootRef, refreshTree: () => void)
       queryKey: filesKeys.contentRoot(root),
       predicate: query => !skipped.includes(mediaPreviewKind(String(query.queryKey.at(-2)))),
     });
+    // An open HTML page confirms its URL; the same URL keeps the page as it is. A file that has no
+    // page is not asked for again, which would replace its static form with a loading state.
+    void queryClient.invalidateQueries({
+      queryKey: filesKeys.previewRoot(root),
+      predicate: query => query.state.data !== undefined,
+    });
   };
   useRootTurnSettled(root, () => refresh(PLAYERS));
 

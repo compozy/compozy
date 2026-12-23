@@ -5,6 +5,7 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { FilesRootRef } from "../adapters/files-api";
 import { useFileMenuFacts } from "../hooks/use-file-menu-facts";
+import { useOpenHtmlPreview } from "../hooks/use-open-html-preview";
 import { useOpenIn } from "../hooks/use-open-in";
 import { useRootPath } from "../hooks/use-root-path";
 import { downloadFile } from "../lib/download-file";
@@ -12,7 +13,10 @@ import { fileMenuNodes, type FileMenuInput } from "../lib/file-menu";
 import { canOpenInTargets, type OpenIn } from "../lib/open-in-targets";
 import { absolutePath, isAbsoluteFilePath, pathName } from "../lib/root-path";
 
-export interface FileMenuItemsProps extends Omit<FileMenuInput, "openIn" | "copy" | "onDownload"> {
+export interface FileMenuItemsProps extends Omit<
+  FileMenuInput,
+  "openIn" | "onOpenPreview" | "copy" | "onDownload"
+> {
   host: MenuTreeHost;
   root: FilesRootRef;
   computerId?: ComputerId;
@@ -54,6 +58,7 @@ function FileMenuTree({ host, root, selectedLine, ...input }: FileMenuTreeProps)
   const inRoot = path !== "" && !isAbsoluteFilePath(path);
   const isFile = inRoot && input.request.directory !== true;
   const base = useRootPath(root);
+  const onOpenPreview = useOpenHtmlPreview(root, isFile ? path : null);
   const { contents, downloadable } = useFileMenuFacts(root, path, isFile);
   const absolute = isAbsoluteFilePath(path)
     ? path
@@ -63,6 +68,7 @@ function FileMenuTree({ host, root, selectedLine, ...input }: FileMenuTreeProps)
   const nodes = fileMenuNodes(
     {
       ...input,
+      onOpenPreview,
       copy: {
         relative: inRoot ? path : undefined,
         absolute,

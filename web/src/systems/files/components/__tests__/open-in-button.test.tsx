@@ -29,7 +29,8 @@ vi.mock("@tanstack/react-router", async importOriginal => ({
 // own verbs; an item shows only where it works, so a sensitive file has no Download and no Copy
 // contents; directories open without a line; a vanished editor is named and the list re-detected;
 // the first detection shows a disabled loading row, never the Settings shortcut; a browser keeps
-// everything but the desktop targets. Boundary: the desktop bridge and the clipboard (stubbed).
+// everything but the desktop targets, and an HTML file opens there as a page. Boundary: the desktop
+// bridge, the clipboard and `fetch` (stubbed).
 const ROOT: FilesRootRef = { kind: "workspace", workspaceId: "ws_1" };
 const COPY_ITEMS = ["Copy relative path", "Copy absolute path", "Copy name"];
 const TEXT_FILE_ITEMS = [...COPY_ITEMS, "Copy contents", "Download"];
@@ -75,6 +76,7 @@ function client() {
   const files = [
     fileContent("src/a.ts"),
     fileContent("README.md"),
+    fileContent("docs/page.html"),
     fileContent("big.log", { truncated: true }),
     fileContent(".env", { kind: "sensitive", sensitive: true, text: undefined }),
   ];
@@ -404,5 +406,43 @@ describe("FileMenuItems", () => {
       .find(candidate => visibleLabel(candidate) === label);
     fireEvent.click(item!);
     expect(writeText).toHaveBeenCalledWith(text);
+  });
+
+  it("Should open an HTML file as a page in the browser", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname !== "/api/workspaces/ws_1/files/previews") {
+          return Response.json({ error: "not found" }, { status: 404 });
+        }
+        return Response.json({
+          preview: { url: "/api/file-previews/one/page.html", expires_at: "2099-01-01T00:00:00Z" },
+        });
+      })
+    );
+    const openWindow = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      renderWith(
+        <DropdownMenu open>
+          <DropdownMenuContent aria-label="File">
+            <FileMenuItems host="dropdown" root={ROOT} request={{ path: "docs/page.html" }} />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      );
+      const menu = await screen.findByRole("menu", { name: "File" });
+      expect(labels(menu)).toEqual(["Open preview in browser", ...TEXT_FILE_ITEMS]);
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Open preview in browser" }));
+      await waitFor(() =>
+        expect(openWindow).toHaveBeenCalledWith(
+          `${window.location.origin}/api/file-previews/one/page.html`,
+          "_blank",
+          "noopener,noreferrer"
+        )
+      );
+    } finally {
+      openWindow.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

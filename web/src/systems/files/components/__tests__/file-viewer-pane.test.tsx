@@ -282,7 +282,7 @@ describe("FileViewerPane", () => {
     }
 
     afterEach(() => {
-      for (const kind of ["markdown", "svg", "table"] as const) {
+      for (const kind of ["html", "markdown", "svg", "table"] as const) {
         fileViewerModeStore.trigger.modeChosen({ kind, mode: "preview" });
       }
     });
@@ -390,6 +390,134 @@ describe("FileViewerPane", () => {
       renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("data/people.csv")} />);
       const table = await screen.findByTestId("file-viewer-table-preview");
       expect(table).toHaveAttribute("data-row-count", "1");
+    });
+
+    describe("HTML", () => {
+      const PAGE = "<h1>Report</h1><script>document.title = 'ran'</script>";
+      const PROJECT: FilesRootRef = { kind: "workspace", workspaceId: "ws_1" };
+
+      /** Serves the file and answers each preview request with `grant`; returns their paths. */
+      function stubPage(grant: () => Response) {
+        const requested: string[] = [];
+        stubContent(url => {
+          if (url.pathname.endsWith("/files/previews")) {
+            requested.push(url.pathname);
+            return grant();
+          }
+          if (url.pathname.endsWith("/sessions/sess-1")) {
+            return Response.json({
+              session: { id: "sess-1", workspace_id: "ws_1", worktree_id: "wt_1" },
+            });
+          }
+          return content({
+            path: "docs/page.html",
+            size: PAGE.length,
+            revision: "r1",
+            kind: "text",
+            text: PAGE,
+          });
+        });
+        return requested;
+      }
+
+      const granted = (url: string) =>
+        Response.json({
+          preview: { url, expires_at: new Date(Date.now() + 3_600_000).toISOString() },
+        });
+
+      const page = () => screen.getByTestId("file-html-live").querySelectorAll("iframe");
+
+      it("Should run the page in its own origin, from the worktree the session works in", async () => {
+        const requested = stubPage(() => granted("/api/file-previews/one/page.html"));
+        renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("docs/page.html")} />);
+        const live = await screen.findByTestId("file-html-live");
+        expect(requested).toEqual(["/api/workspaces/ws_1/worktrees/wt_1/files/previews"]);
+        const frame = live.querySelector("iframe");
+        expect(frame).toHaveAttribute("src", "/api/file-previews/one/page.html");
+        expect(frame?.getAttribute("sandbox")).toContain("allow-scripts");
+        expect(frame?.getAttribute("sandbox")).not.toContain("allow-same-origin");
+        expect(screen.queryByTestId("file-html-static-note")).toBeNull();
+      });
+
+      it("Should load the page again on Refresh, behind the one on screen", async () => {
+        const requested = stubPage(() => granted("/api/file-previews/one/page.html"));
+        renderPane(<FileViewerPane root={PROJECT} target={fileViewerTarget("docs/page.html")} />);
+        await screen.findByTestId("file-html-live");
+        const [first] = page();
+        fireEvent.load(first!);
+        // The page navigated itself: its URL is checked, and an unchanged one keeps the frame.
+        fireEvent.load(first!);
+        await waitFor(() => expect(requested).toHaveLength(2));
+        expect([...page()]).toEqual([first]);
+
+        fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+        await waitFor(() => expect(page()).toHaveLength(2));
+        expect(page()[0]).toBe(first);
+        const next = page()[1]!;
+        fireEvent.load(next);
+        expect([...page()]).toEqual([next]);
+      });
+
+      it("Should show the file without scripts, and say so, where no page is served", async () => {
+        const requested = stubPage(() =>
+          Response.json({ error: "not HTML", code: "not_html" }, { status: 422 })
+        );
+        const view = renderPane(
+          <FileViewerPane root={PROJECT} target={fileViewerTarget("docs/page.html")} />
+        );
+        expect(await screen.findByTestId("file-html-static-note")).toHaveTextContent(
+          "Scripts are off here."
+        );
+        expect(screen.getByTestId("file-viewer-html-preview")).toHaveAttribute(
+          "sandbox",
+          "allow-same-origin"
+        );
+        expect(requested).toHaveLength(1);
+        view.unmount();
+
+        // A remote computer serves no page to this browser, so nothing is asked of it.
+        renderPane(
+          <FileViewerPane
+            root={{ ...PROJECT, computerId: "cmp_7f3k2q9x" }}
+            target={fileViewerTarget("docs/page.html")}
+          />
+        );
+        expect(await screen.findByTestId("file-html-static-note")).toBeInTheDocument();
+        expect(requested).toHaveLength(1);
+      });
+
+      it("Should offer Try again when the page URL request fails", async () => {
+        let up = false;
+        stubPage(() =>
+          up
+            ? granted("/api/file-previews/two/page.html")
+            : Response.json({ error: "internal error", code: "internal_error" }, { status: 500 })
+        );
+        renderPane(<FileViewerPane root={PROJECT} target={fileViewerTarget("docs/page.html")} />);
+        expect(await screen.findByText("Couldn't load the preview")).toBeInTheDocument();
+        up = true;
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+        expect(await screen.findByTestId("file-html-live")).toBeInTheDocument();
+      });
+
+      it("Should lay the page out at the chosen width and remember it", async () => {
+        stubPage(() => granted("/api/file-previews/one/page.html"));
+        const view = renderPane(
+          <FileViewerPane root={PROJECT} target={fileViewerTarget("docs/page.html")} />
+        );
+        await screen.findByTestId("file-html-live");
+        fireEvent.click(screen.getByRole("button", { name: "390 px wide" }));
+        expect(screen.getByTestId("file-html-live")).toHaveAttribute("data-page-width", "390");
+        view.rerenderPane(
+          <FileViewerPane root={PROJECT} target={fileViewerTarget("docs/page.html")} />
+        );
+        expect(await screen.findByTestId("file-html-live")).toHaveAttribute(
+          "data-page-width",
+          "390"
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Fit" }));
+        expect(screen.getByTestId("file-html-live")).toHaveAttribute("data-page-width", "fit");
+      });
     });
 
     it("Should stream video and oversized images from the raw-bytes route", async () => {

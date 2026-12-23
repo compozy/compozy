@@ -38,6 +38,16 @@ const LOGO = Buffer.from(
   "base64"
 );
 
+// Reports what a previewed page can use: storage works, the app around it and its API do not.
+const PAGE_SCRIPT = `
+const attempt = action => { try { return action(); } catch { return "blocked"; } };
+const storage = attempt(() => (localStorage.setItem("k", "1"), localStorage.getItem("k") === "1" ? "works" : "lost"));
+const app = attempt(() => (parent.document, "reachable"));
+fetch("/api/workspaces").then(() => "reachable", () => "blocked").then(api => {
+  document.getElementById("out").textContent = \`storage \${storage}, app \${app}, api \${api}\`;
+});
+`;
+
 async function seedProjectFiles(root: string) {
   await mkdir(path.join(root, "web/src"), { recursive: true });
   await mkdir(path.join(root, "docs"), { recursive: true });
@@ -207,7 +217,8 @@ async function seedReadyWorktree(runtime: BrowserRuntime, workspaceId: string, n
 }
 
 // Invariant: the dock's Files icon (right after Agents) opens one Files window per project on
-// the active project; a Markdown file opens rendered in Preview with Source one click away; its root
+// the active project; a Markdown file opens rendered in Preview with Source one click
+// away; an HTML file runs as a page that cannot reach the app or its API; its root
 // picker re-roots the tree on a worktree, and a second dock click focuses that same window.
 // Owner: Files OS app + dock; canonical suite: this file.
 test("E2E-002: the Files dock app browses the active project and switches to a worktree root", async ({
@@ -218,6 +229,11 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
   try {
     await mkdir(path.join(repo.rootDir, "web"), { recursive: true });
     await writeFile(path.join(repo.rootDir, "web/README.md"), "# web\n\nFiles app fixture.\n");
+    await writeFile(
+      path.join(repo.rootDir, "web/page.html"),
+      '<!doctype html><title>Page</title><p id="out">scripts off</p><script src="./page.js"></script>\n'
+    );
+    await writeFile(path.join(repo.rootDir, "web/page.js"), PAGE_SCRIPT);
     await completeOnboardingIfPrompted(appPage);
     const workspace = await runtime.resolveWorkspace(repo.rootDir);
     const worktree = await seedReadyWorktree(runtime, workspace.id, "files-app-root");
@@ -264,6 +280,16 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
     await expect(files.locator("[data-slot='code-viewer']")).toContainText("Files app fixture.");
     await expectTabLabel("README.md");
     await expect(windowTitle).toHaveText("Files");
+
+    // An HTML file runs with its own scripts, in an origin that reaches neither the app nor its API.
+    await files.locator('[data-type="item"][data-item-path="web/page.html"]').click();
+    const page = files.getByTestId("file-html-live").frameLocator("iframe");
+    await expect(page.locator("#out")).toHaveText("storage works, app blocked, api blocked");
+    await files.getByTestId("file-html-width-390").click();
+    await expect
+      .poll(() => page.locator("html").evaluate(root => root.ownerDocument.defaultView?.innerWidth))
+      .toBe(390);
+    await files.locator('[data-type="item"][data-item-path="web/README.md"]').click();
 
     await appPage.getByTestId("files-root-picker").click();
     await appPage.getByTestId(`files-root-option-${worktree.id}`).click();

@@ -46,6 +46,11 @@ export {
   type DelimitedTable,
 } from "../components/files/delimited-text";
 export { FileHtmlPreview, type FileHtmlPreviewProps } from "../components/files/file-html-preview";
+export {
+  FileHtmlLivePreview,
+  type FileHtmlLivePreviewProps,
+  type FileHtmlLivePreviewState,
+} from "../components/files/file-html-live-preview";
 export { prepareHtmlPreview } from "../components/files/html-preview-document";
 export {
   FileMediaPreview,

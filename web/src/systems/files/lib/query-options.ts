@@ -1,5 +1,5 @@
 import { desktopShellBridge, type OpenTarget } from "@/systems/os";
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import {
   findFiles,
@@ -9,6 +9,7 @@ import {
   type FileSearchParams,
   type FilesRootRef,
 } from "../adapters/files-api";
+import { requestFilePreview } from "./file-preview-grant";
 import { consumeFreshListing } from "./fresh-listings";
 import { withListingSlot } from "./listing-slots";
 import { filesKeys } from "./query-keys";
@@ -52,6 +53,37 @@ export function fileContentOptions(root: FilesRootRef, path: string, reveal: boo
     queryFn: ({ signal }) => readFileContent(root, path, { reveal }, signal),
     staleTime: reveal ? 0 : ENTRIES_STALE_MS,
     gcTime: reveal ? 0 : FILES_CACHE_GC_MS,
+    retry: false,
+  });
+}
+
+const PREVIEW_RENEW_MIN_MS = 30_000;
+const PREVIEW_RENEW_MAX_MS = 5 * 60_000;
+
+/**
+ * The page URL of one HTML file, renewed well before it expires while a preview shows it. A
+ * renewal answers with the same URL, so the page keeps its state. Each `version` asks again, and
+ * the answer before it stays in use meanwhile. A URL is a credential: it leaves the cache with
+ * the last preview that uses it.
+ */
+export function filePreviewOptions(root: FilesRootRef, path: string, version: string) {
+  return queryOptions({
+    queryKey: filesKeys.preview(root, path, version),
+    queryFn: async ({ client, signal }) => {
+      const { url, expires_at } = await requestFilePreview(client, root, path, signal);
+      const halfLife = (Date.parse(expires_at) - Date.now()) / 2;
+      const renewMs = Math.min(PREVIEW_RENEW_MAX_MS, Math.max(PREVIEW_RENEW_MIN_MS, halfLife));
+      return { url, version, renewMs };
+    },
+    placeholderData: keepPreviousData,
+    refetchInterval: ({ state }) => {
+      if (!state.data) return false;
+      return state.status === "error" ? PREVIEW_RENEW_MIN_MS : state.data.renewMs;
+    },
+    refetchIntervalInBackground: true,
+    refetchOnMount: "always",
+    staleTime: PREVIEW_RENEW_MAX_MS,
+    gcTime: 0,
     retry: false,
   });
 }

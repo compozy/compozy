@@ -125,12 +125,17 @@ function OpenFileView({
   const locale = useLocale();
 
   const [revealed, setRevealed] = useState(false);
+  const [refreshes, setRefreshes] = useState(0);
   const gated = useQuery(fileContentOptions(root, path, false));
   const reveal = useQuery({ ...fileContentOptions(root, path, true), enabled: revealed });
   const active = revealed ? reveal : gated;
   const state: FileViewerState = fileViewerState(active);
   const stale = fileViewerStale(active);
   const content = "content" in state ? state.content : undefined;
+  const refresh = async () => {
+    const result = await active.refetch();
+    if (result.isSuccess) setRefreshes(count => count + 1);
+  };
   // The raw-bytes route never serves a sensitive file, so it has no Download.
   const downloadable = content !== undefined && !content.sensitive;
   const header = (controls: FileViewerControls = {}) => (
@@ -143,7 +148,7 @@ function OpenFileView({
       onCopyPath={() => copyFilePath(path)}
       onRevealFolder={onRevealFolder}
       onRevealInTree={onRevealInTree ? () => onRevealInTree(path) : undefined}
-      onRefresh={() => void active.refetch()}
+      onRefresh={() => void refresh()}
       openIn={
         <OpenInButton
           root={root}
@@ -168,6 +173,7 @@ function OpenFileView({
         path={path}
         text={text}
         content={content}
+        refreshes={refreshes}
         previewKind={truncated ? null : previewKind}
         line={line}
         column={column}

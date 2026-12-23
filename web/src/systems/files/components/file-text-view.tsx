@@ -25,6 +25,8 @@ export interface FileTextViewProps {
   /** The source shown in Source mode and searched by Find. */
   text: string;
   content: FileContentResponse;
+  /** Counts the reader's refreshes, so a live preview loads again with its other files. */
+  refreshes?: number;
   /** The file's rendered form; `null` when it has none or it is truncated (Source only). */
   previewKind: TextPreviewKind | null;
   line?: number;
@@ -47,6 +49,7 @@ function PreviewBody({
   path,
   text,
   content,
+  refreshes,
   onOpenFile,
 }: {
   kind: TextPreviewKind;
@@ -54,6 +57,7 @@ function PreviewBody({
   path: string;
   text: string;
   content: FileContentResponse;
+  refreshes: number;
   onOpenFile?: (path: string) => void;
 }) {
   if (kind === "svg") {
@@ -67,7 +71,14 @@ function PreviewBody({
     );
   }
   return (
-    <FileTextPreview kind={kind} root={root} path={path} text={text} onOpenFile={onOpenFile} />
+    <FileTextPreview
+      kind={kind}
+      root={root}
+      path={path}
+      text={text}
+      version={`${content.revision ?? content.size}:${refreshes}`}
+      onOpenFile={onOpenFile}
+    />
   );
 }
 
@@ -81,6 +92,7 @@ export function FileTextView({
   path,
   text,
   content,
+  refreshes = 0,
   previewKind,
   line,
   column,
@@ -145,6 +157,7 @@ export function FileTextView({
         path={path}
         text={text}
         content={content}
+        refreshes={refreshes}
         onOpenFile={onOpenFile}
       />
     </div>

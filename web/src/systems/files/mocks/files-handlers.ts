@@ -44,7 +44,7 @@ export const fileListingsFixture: Record<string, FileEntry[]> = {
     { name: "chime.mp3", path: "docs/chime.mp3", kind: "file", size: 12_347 },
     { name: "skyline.png", path: "docs/skyline.png", kind: "file", size: 6_291_456 },
     { name: "report.pdf", path: "docs/report.pdf", kind: "file", size: 1_409 },
-    { name: "page.html", path: "docs/page.html", kind: "file", size: 240 },
+    { name: "page.html", path: "docs/page.html", kind: "file", size: 1_430 },
     { name: "analysis.ipynb", path: "docs/analysis.ipynb", kind: "file", size: 820 },
     { name: "logo.png", path: "docs/logo.png", kind: "file", size: 68 },
     { name: "diagram.bin", path: "docs/diagram.bin", kind: "file", size: 2_411_724 },
@@ -177,9 +177,18 @@ const REPORT_PDF =
   "IG4gCnRyYWlsZXIKPDwgL1NpemUgOSAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKMTE2NQol" +
   "JUVPRgo=";
 
+// Reads as a page with and without its script, which draws the layout width and the counter.
 const PAGE_HTML =
-  "<!doctype html><html><head><style>body{font:14px system-ui;padding:24px}h1{color:#0a7}</style></head>" +
-  '<body><h1>Static page</h1><p>Rendered without scripts.</p><script>document.body.textContent="ran"</script></body></html>';
+  "<!doctype html><html><head><style>body{font:15px/1.5 system-ui;margin:0;color:#1d1d1f}" +
+  "header{padding:20px 24px;border-bottom:1px solid #e5e5e5;font-weight:600}main{padding:24px}" +
+  ".cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}" +
+  ".card{border:1px solid #e5e5e5;border-radius:10px;padding:16px}" +
+  "button{font:inherit;margin-top:20px;padding:8px 14px;border-radius:8px;border:0;background:#1d1d1f;color:#fff}" +
+  "</style></head><body><header>Quarterly report</header><main><p id=width>Three figures for the quarter.</p>" +
+  "<div class=cards><div class=card>Orders<br><b>1,284</b></div><div class=card>Refunds<br><b>12</b></div>" +
+  "<div class=card>Visits<br><b>48,031</b></div></div><button>Clicked 0 times</button></main>" +
+  "<script>const b=document.querySelector('button');let n=0;b.onclick=()=>{b.textContent=`Clicked ${++n} times`};" +
+  "const d=()=>{document.getElementById('width').textContent=`${innerWidth} px wide`};d();onresize=d</script></body></html>";
 
 const ANALYSIS_IPYNB = JSON.stringify({
   nbformat: 4,
@@ -340,6 +349,48 @@ export const sessionFilesHandlers = [
       }
       return HttpResponse.json(body);
     }
+  ),
+];
+
+/**
+ * A preview page as a `data:` URL: like the daemon's, it runs in an origin of its own, and a
+ * story needs no server for it.
+ */
+function previewResponse(path: string) {
+  const text = fileContentFixture(path, false)?.text;
+  if (!text) {
+    return HttpResponse.json({ code: "file_not_found", error: "file not found" }, { status: 404 });
+  }
+  return HttpResponse.json({
+    preview: {
+      url: `data:text/html;charset=utf-8,${encodeURIComponent(text)}`,
+      expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+    },
+  });
+}
+
+/** Preview pages for a project checkout and for a worktree, where session roots resolve. */
+export const filePreviewHandlers = [
+  compozyApiMock.post("/api/workspaces/{workspace_id}/files/previews", async ({ request }) =>
+    previewResponse(((await request.json()) as { path: string }).path)
+  ),
+  compozyApiMock.post(
+    "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/previews",
+    async ({ request }) => previewResponse(((await request.json()) as { path: string }).path)
+  ),
+];
+
+/** The daemon will not serve the file as a page. */
+export const filePreviewRefusedHandlers = [
+  compozyApiMock.post("/api/workspaces/{workspace_id}/files/previews", () =>
+    HttpResponse.json({ code: "not_html", error: "file is not HTML" }, { status: 422 })
+  ),
+];
+
+/** The page URL request fails for a reason that can pass. */
+export const filePreviewFailedHandlers = [
+  compozyApiMock.post("/api/workspaces/{workspace_id}/files/previews", () =>
+    HttpResponse.json({ code: "internal_error", error: "internal error" }, { status: 500 })
   ),
 ];
 

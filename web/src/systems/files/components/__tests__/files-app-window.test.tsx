@@ -724,6 +724,52 @@ describe("FilesAppWindow", () => {
     await waitFor(() => expect(listed).toEqual(["", ""]));
   });
 
+  // Invariant: the same refresh confirms the URL of an open HTML page, and the page keeps its frame
+  // while the URL and the file are unchanged.
+  it("Should confirm an open HTML page when the browser window gets focus, without a reload", async () => {
+    let grants = 0;
+    let reads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        const root = { kind: "workspace", workspace_id: "ws_1", name: "compozy" };
+        if (url.pathname.endsWith("/files/previews")) {
+          grants += 1;
+          return Response.json({
+            preview: {
+              url: "/api/file-previews/one/page.html",
+              expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+            },
+          });
+        }
+        if (url.pathname.endsWith("/files/content")) {
+          reads += 1;
+          return Response.json({
+            root,
+            path: "page.html",
+            kind: "text",
+            size: 13,
+            text: "<h1>Page</h1>",
+            revision: "r1",
+            truncated: false,
+          });
+        }
+        if (url.pathname.endsWith("/files/entries")) {
+          return Response.json({ root, entries: [file("page.html")], truncated: false });
+        }
+        return new Response("{}", { status: 404 });
+      })
+    );
+    renderExplorer(fileViewerTarget("page.html"));
+    const live = await screen.findByTestId("file-html-live");
+    const frame = live.querySelector("iframe");
+    expect(grants).toBe(1);
+    fireEvent.focus(window);
+    await waitFor(() => expect([reads, grants]).toEqual([2, 2]));
+    expect([...live.querySelectorAll("iframe")]).toEqual([frame]);
+  });
+
   // Invariant: the copy shortcuts name the row that has focus, else the open file.
   it("Should copy the focused row's path, else the open file's, from the keyboard", async () => {
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
