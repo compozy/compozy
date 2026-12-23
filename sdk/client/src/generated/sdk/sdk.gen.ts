@@ -1993,6 +1993,9 @@ import type {
   StartComputerUpdateData,
   StartComputerUpdateErrors,
   StartComputerUpdateResponses,
+  StateCaseOutcomeData,
+  StateCaseOutcomeErrors,
+  StateCaseOutcomeResponses,
   SteerSessionPromptData,
   SteerSessionPromptErrors,
   SteerSessionPromptResponses,
@@ -2182,6 +2185,9 @@ import type {
   WakeAgentHeartbeatData,
   WakeAgentHeartbeatErrors,
   WakeAgentHeartbeatResponses,
+  WithdrawCaseOutcomeData,
+  WithdrawCaseOutcomeErrors,
+  WithdrawCaseOutcomeResponses,
 } from "./types.gen.js";
 
 export type Options<
@@ -7840,6 +7846,46 @@ export class cases extends HeyApiClient {
       responseStyle: "data",
       url: "/api/cases/{id}/events",
       ...options,
+    });
+  }
+
+  /**
+   * Withdraw the result that you stated
+   */
+  public withdrawCaseOutcome<ThrowOnError extends boolean = true>(
+    options: Options<WithdrawCaseOutcomeData, ThrowOnError>
+  ): RequestResult<WithdrawCaseOutcomeResponses, WithdrawCaseOutcomeErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      WithdrawCaseOutcomeResponses,
+      WithdrawCaseOutcomeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}/outcome",
+      ...options,
+    });
+  }
+
+  /**
+   * State how a case ended
+   */
+  public stateCaseOutcome<ThrowOnError extends boolean = true>(
+    options: Options<StateCaseOutcomeData, ThrowOnError>
+  ): RequestResult<StateCaseOutcomeResponses, StateCaseOutcomeErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      StateCaseOutcomeResponses,
+      StateCaseOutcomeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}/outcome",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 }

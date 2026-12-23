@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// SessionChangeBasesResponse is a daemon API value.
+type SessionChangeBasesResponse struct {
+	Default    *ChangeBaseRefPayload  `json:"default"`
+	Resolvable bool                   `json:"resolvable"`
+	Refs       []ChangeBaseRefPayload `json:"refs"`
+	Truncated  bool                   `json:"truncated"`
+}
+
 // SessionChangeContentsResponse is a daemon API value.
 type SessionChangeContentsResponse struct {
 	Revision    string             `json:"revision"`

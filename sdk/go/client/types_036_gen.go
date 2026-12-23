@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// TerminalResponse is a daemon API value.
+type TerminalResponse struct {
+	Terminal TerminalInfoPayload `json:"terminal"`
+}
+
 // TerminalRunPayload is a daemon API value.
 type TerminalRunPayload struct {
 	SessionID  string `json:"session_id"`
@@ -443,6 +448,3 @@ type ToolsResponse struct {
 	NextOffset int           `json:"next_offset,omitzero"`
 	HasMore    bool          `json:"has_more"`
 }
-
-// ToolsetID is a daemon API value.
-type ToolsetID string

@@ -49,6 +49,13 @@ type Outcome struct {
 	Evidence  string    `json:"evidence"`
 }
 
+// OutcomeRequest is a daemon API value.
+type OutcomeRequest struct {
+	Kind           string `json:"kind"`
+	Note           string `json:"note,omitempty"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
 // OutlineEntry is a daemon API value.
 type OutlineEntry struct {
 	Origin       *OutlineOrigin `json:"origin,omitempty"`
@@ -433,18 +440,4 @@ type PanelFileEdit struct {
 	ColumnID string     `json:"column_id"`
 	Lines    PanelRange `json:"lines"`
 	Summary  string     `json:"summary,omitempty"`
-}
-
-// PanelFileEdits is a daemon API value.
-type PanelFileEdits struct {
-	Path       string          `json:"path"`
-	Edits      []PanelFileEdit `json:"edits"`
-	ResolvedBy string          `json:"resolved_by,omitempty"`
-	Recorded   bool            `json:"recorded,omitzero"`
-}
-
-// PanelFilter is a daemon API value.
-type PanelFilter struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
 }

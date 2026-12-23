@@ -4,6 +4,25 @@ package client
 
 import "time"
 
+// PermissionRollupResponse is a daemon API value.
+type PermissionRollupResponse struct {
+	Since   time.Time                      `json:"since"`
+	Until   time.Time                      `json:"until"`
+	Rollups []PermissionDailyRollupPayload `json:"rollups"`
+}
+
+// Pick is a daemon API value.
+type Pick struct {
+	ReportID      string    `json:"report_id"`
+	ProposalIndex int       `json:"proposal_index"`
+	ActionID      string    `json:"action_id,omitempty"`
+	Actor         string    `json:"actor"`
+	TargetSession string    `json:"target_session_id"`
+	QueueEntryID  string    `json:"queue_entry_id"`
+	State         string    `json:"state"`
+	PickedAt      time.Time `json:"picked_at"`
+}
+
 // PickFilesEffect is a daemon API value.
 type PickFilesEffect struct {
 	Directories bool `json:"directories,omitempty"`
@@ -427,12 +446,3 @@ type ProviderModelRefreshResponse struct {
 type ProviderModelStatusResponse struct {
 	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
 }
-
-// ProviderRecommendedAction is a daemon API value.
-type ProviderRecommendedAction string
-
-// ProviderRuntimeLiveApply is a daemon API value.
-type ProviderRuntimeLiveApply string
-
-// ProviderRuntimeStrategy is a daemon API value.
-type ProviderRuntimeStrategy string

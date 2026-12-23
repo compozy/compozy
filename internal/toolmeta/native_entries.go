@@ -31,6 +31,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__agent_instance_pause":              nativeEntry("Pausing", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_reports":            nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_resume":             nativeEntry("Resuming", " ", false, "🤖", "auto"),
+	"compozy__case_conclude":                     nativeEntry("Concluding", " ", false, "🤖", "auto"),
 	"compozy__agent_memory_add":                  nativeEntry("Saving", " ", false, "🤖", "auto"),
 	"compozy__agent_memory_remove":               nativeEntry("Removing", " ", false, "🤖", "auto"),
 	"compozy__agent_memory_replace":              nativeEntry("Updating", " ", false, "🤖", "auto"),

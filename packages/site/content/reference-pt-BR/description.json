@@ -1,4 +1,9 @@
 {
+    "The caller cannot state a result for this case": "Quem chama não pode declarar um resultado para este caso",
+    "The idempotency key came with other content": "A chave de idempotência veio com outro conteúdo",
+    "The same statement already stands": "A mesma declaração já está em vigor",
+    "Statement recorded": "Declaração registrada",
+    "Statement withdrawn": "Declaração retirada",
     "Workspace selector": "Seletor de workspace",
     "Inclusive RFC3339 start": "Início inclusivo em RFC3339",
     "Exclusive RFC3339 end": "Fim exclusivo em RFC3339",

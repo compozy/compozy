@@ -9,7 +9,7 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	availability := n.nativeToolAvailability()
 	bindings := make(map[toolspkg.ToolID]nativeToolBinding, 32)
 	addNativeToolBindings(bindings, n.agentInstanceBindings())
-	addNativeToolBindings(bindings, n.caseReadBindings())
+	addNativeToolBindings(bindings, n.caseToolBindings())
 	addNativeToolBindings(bindings, n.agentSkillBindings())
 	addNativeToolBindings(bindings, n.subagentToolBindings())
 	addNativeToolBindings(bindings, n.agentMemoryToolBindings())
@@ -66,10 +66,8 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	addNativeToolBindings(bindings, n.providerAdapterToolBindings())
 	addNativeToolBindings(bindings, n.vaultToolBindings(availability.vault))
 	addNativeToolBindings(bindings, n.worktreeToolBindings(availability.worktrees))
-	addNativeToolBindings(bindings, n.providerModelToolBindings(
-		n.providerModelReadAvailability(),
-		n.providerModelMutationAvailability(),
-	))
+	addNativeToolBindings(bindings,
+		n.providerModelToolBindings(n.providerModelReadAvailability(), n.providerModelMutationAvailability()))
 	addNativeToolBindings(bindings, n.observeToolBindings(availability.observe))
 	addNativeToolBindings(bindings, n.remoteHostBindings())
 	addNativeToolBindings(bindings, n.configToolBindings(availability.config))

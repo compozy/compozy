@@ -178,6 +178,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDCaseList.String(),
 			toolspkg.ToolIDCaseGet.String(),
 			toolspkg.ToolIDCaseEvents.String(),
+			toolspkg.ToolIDCaseConclude.String(),
 		},
 	},
 	{

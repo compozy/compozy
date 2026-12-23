@@ -16,6 +16,7 @@ import (
 type hooksNotifier struct {
 	mu         sync.RWMutex
 	caseWriter caseTrackingWriter
+	caseTask   func(context.Context, string, string) string
 
 	logger                     *slog.Logger
 	now                        func() time.Time

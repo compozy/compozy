@@ -412,18 +412,16 @@ func (c *Client) StartComputerUpdate(ctx context.Context, params StartComputerUp
 	return &out, nil
 }
 
-// SteerSessionPromptParams carries the path, query, and header parameters.
-type SteerSessionPromptParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
+// StateCaseOutcomeParams carries the path, query, and header parameters.
+type StateCaseOutcomeParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
 }
 
-// SteerSessionPrompt Stage steering input for the active session turn
-func (c *Client) SteerSessionPrompt(ctx context.Context, params SteerSessionPromptParams, body SteerPromptRequest) (*SendPromptResultResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/steer"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+// StateCaseOutcome State how a case ended
+func (c *Client) StateCaseOutcome(ctx context.Context, params StateCaseOutcomeParams, body OutcomeRequest) (*StatedResult, error) {
+	path := "/api/cases/{id}/outcome"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -431,15 +429,15 @@ func (c *Client) SteerSessionPrompt(ctx context.Context, params SteerSessionProm
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out SendPromptResultResponse
+	var out StatedResult
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// StopSessionParams carries the path, query, and header parameters.
-type StopSessionParams struct {
+// SteerSessionPromptParams carries the path, query, and header parameters.
+type SteerSessionPromptParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
 	Profile     *string `url:"profile"`

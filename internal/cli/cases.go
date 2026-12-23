@@ -51,7 +51,7 @@ func caseClientFromDeps(deps commandDeps) (caseClient, error) {
 func newCaseCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{Use: "case", Short: "Follow an alert through its work and result"}
 	cmd.AddCommand(newCaseListCommand(deps), newCaseShowCommand(deps))
-	cmd.AddCommand(newCaseAttemptsCommand(deps), newCaseEventsCommand(deps))
+	cmd.AddCommand(newCaseAttemptsCommand(deps), newCaseEventsCommand(deps), newCaseConcludeCommand(deps))
 	return cmd
 }
 
@@ -150,13 +150,7 @@ func newCaseShowCommand(deps commandDeps) *cobra.Command {
 					value.Counts.Failures,
 				)
 				if value.Outcome != nil {
-					fmt.Fprintf(
-						&out,
-						"%s: %s %s\n",
-						OutputHuman.label("Result"),
-						value.Outcome.Label,
-						value.Outcome.URL,
-					)
+					writeCaseResult(&out, value.Outcome)
 				}
 				for _, step := range value.Steps {
 					fmt.Fprintf(&out, "\n%s\n", step.Label)

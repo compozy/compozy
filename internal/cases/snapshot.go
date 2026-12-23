@@ -38,6 +38,8 @@ type OutcomeRecord struct {
 	ID        string
 	SignalID  string
 	SignalKey string
+	// Retired marks a statement that was replaced or withdrawn. It stays in the events only.
+	Retired bool
 }
 
 type SightingRecord struct {

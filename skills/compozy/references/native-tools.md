@@ -17,6 +17,7 @@
 - Loop tools (executions, bulk node recovery, Goals)
 - Loop tools
 - Config, hooks, automation, marketplace, extensions, resources, and MCP tools
+- Case Statements
 - Observability tools
 - CLI/HTTP-only management surfaces
 - Descriptor discipline
@@ -1348,6 +1349,24 @@ live in `references/tools-and-skills.md`.
 
 There is no reload tool. The next `compozy__session_prompt` applies a pending change; a prompt refused
 with `session_mcp_reload_failed` (`retryable: true`) was not accepted and can be sent again unchanged.
+
+## Case Statements
+
+`compozy__case_conclude` states what you concluded about your own task when that task belongs to a case. Experimental.
+It takes no case id: CompozyOS finds your attempt from the active turn.
+
+- `kind`: `no_action`, `spec_recommended`, `rejected` (you refuse the task) or `withdraw`. You cannot state `resolved`.
+- `note`: optional reason, up to 500 characters.
+- `signal_keys`: needed only when your task has several signals. A call without them is refused with
+  `case_outcome_target_required` and the candidate keys.
+
+State a refusal or a conclusion with this call; your reply text is never read as a result. Repeating a statement
+changes nothing, and a later one replaces your earlier one. A statement stops no work and prompts nobody. Other
+refusals are `case_outcome_operator_only`, `case_outcome_not_participant`, `case_outcome_invalid` and
+`case_outcome_key_conflict`.
+
+The operator uses `compozy case conclude <id> --as resolved|no_action` or `--withdraw`, and
+`POST`/`DELETE /api/cases/{id}/outcome`. Those commands refuse agent credentials.
 
 ## Observability Tools
 

@@ -373,6 +373,13 @@ type WindowmanagerNodeID string
 // WindowmanagerWorkspaceID is a daemon API value.
 type WindowmanagerWorkspaceID string
 
+// WithdrawnResult is a daemon API value.
+type WithdrawnResult struct {
+	Withdrawn bool      `json:"withdrawn"`
+	Outcome   *Outcome  `json:"outcome,omitempty"`
+	Case      CaseState `json:"case"`
+}
+
 // WorkCandidate is a daemon API value.
 type WorkCandidate struct {
 	Repository     string `json:"repository"`

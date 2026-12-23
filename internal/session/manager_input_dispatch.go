@@ -233,6 +233,8 @@ func (m *Manager) dispatchQueuedInput(
 	// Freeze the claimed batch, then release the parent lock before submission: failed
 	// provider setup can synchronously publish a turn-settled lifecycle edge.
 	unlock()
+	// The line reads the session status, so it must not run under the parent lock.
+	req.message = m.withCaseTaskLine(m.fallbackLifecycleContext(), target, &entry, req.message)
 	dropped := map[string]struct{}{}
 	if len(entry.batch) > 0 {
 		req.batch = &queuedPromptBatch{entries: entry.batch, dropped: dropped}

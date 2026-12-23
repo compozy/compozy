@@ -187,11 +187,16 @@ func liveState(attempts []AttemptRecord) string {
 	return ""
 }
 
-func caseState(attempts []AttemptRecord, outcome *Outcome, end string, byID map[string]int) string {
+func caseState(
+	attempts []AttemptRecord,
+	outcome *Outcome,
+	covered, end string,
+	byID map[string]int,
+) string {
 	if state := liveState(attempts); state != "" {
 		return state
 	}
-	if stalledState(attempts, outcome) {
+	if stalledState(attempts, covered) {
 		return statusStalled
 	}
 	if state := outcomeState(outcome); state != "" {
@@ -208,14 +213,24 @@ func caseState(attempts []AttemptRecord, outcome *Outcome, end string, byID map[
 	return stateSettled
 }
 
-// stalledState reports a stall that no later operator or strength 3 statement covers.
-func stalledState(attempts []AttemptRecord, outcome *Outcome) bool {
-	return slices.ContainsFunc(attempts, func(a AttemptRecord) bool {
-		if a.Status != statusStalled || a.Superseded {
-			return false
+// stallCover is the latest moment at which the operator stated a result or a strength 3 result arrived.
+// A statement covers stalls even when a stronger result ranks above it.
+func stallCover(outcomes []OutcomeRecord) string {
+	covered := ""
+	for _, o := range outcomes {
+		if o.StatedBy == actorOperator || outcomeStrength(o.Outcome) == 3 {
+			covered = max(covered, o.At)
 		}
-		return outcome == nil || outcome.Strength != 3 && outcome.StatedBy != actorOperator ||
-			a.StallSince == "" || a.StallSince > outcome.At
+	}
+	return covered
+}
+
+// stalledState reports a stall that began after the covered moment. A stall begins at the last activity
+// before the silence.
+func stalledState(attempts []AttemptRecord, covered string) bool {
+	return slices.ContainsFunc(attempts, func(a AttemptRecord) bool {
+		return a.Status == statusStalled && !a.Superseded &&
+			(covered == "" || a.StallSince == "" || a.StallSince > covered)
 	})
 }
 

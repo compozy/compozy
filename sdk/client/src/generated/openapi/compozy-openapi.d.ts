@@ -1889,6 +1889,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/cases/{id}/outcome": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** State how a case ended */
+    post: operations["stateCaseOutcome"];
+    /** Withdraw the result that you stated */
+    delete: operations["withdrawCaseOutcome"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/cmd-palette/clients": {
     parameters: {
       query?: never;
@@ -12515,6 +12533,11 @@ export interface components {
       source_id: string;
       source_ref?: string;
     };
+    CaseState: {
+      id: string;
+      state: string;
+      working_sessions?: number;
+    };
     CasesAgentRef: {
       agent_name: string;
       role?: string;
@@ -18543,6 +18566,11 @@ export interface components {
       stated_by: string;
       strength: number;
       url?: string;
+    };
+    OutcomeRequest: {
+      idempotency_key?: string;
+      kind: string;
+      note?: string;
     };
     OutlineEntry: {
       /** Format: date-time */
@@ -24918,6 +24946,11 @@ export interface components {
       kind: string;
       note?: string;
     };
+    StatedResult: {
+      case: components["schemas"]["CaseState"];
+      created: boolean;
+      outcome: components["schemas"]["Outcome"] | null;
+    };
     StatusPayload: {
       automation: components["schemas"]["AutomationHealthPayload"];
       config: components["schemas"]["ConfigRuntimeStatusPayload"];
@@ -27920,6 +27953,11 @@ export interface components {
       search: {
         [key: string]: unknown;
       };
+    };
+    WithdrawnResult: {
+      case: components["schemas"]["CaseState"];
+      outcome?: components["schemas"]["Outcome"] | null;
+      withdrawn: boolean;
     };
     WorkCandidate: {
       branch: string;
@@ -40682,6 +40720,162 @@ export interface operations {
       };
       /** @description Case is absent or inaccessible */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  stateCaseOutcome: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OutcomeRequest"];
+      };
+    };
+    responses: {
+      /** @description The same statement already stands */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatedResult"];
+        };
+      };
+      /** @description Statement recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatedResult"];
+        };
+      };
+      /** @description The caller cannot state a result for this case */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The idempotency key came with other content */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  withdrawCaseOutcome: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Statement withdrawn */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WithdrawnResult"];
+        };
+      };
+      /** @description The caller cannot state a result for this case */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The idempotency key came with other content */
+      409: {
         headers: {
           [name: string]: unknown;
         };

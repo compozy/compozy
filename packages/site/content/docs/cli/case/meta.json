@@ -1,4 +1,4 @@
 {
     "title": "Case",
-    "pages": ["index", "attempts", "events", "list", "show"]
+    "pages": ["index", "attempts", "conclude", "events", "list", "show"]
 }

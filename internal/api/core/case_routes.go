@@ -19,6 +19,8 @@ func RegisterCaseRoutes(api gin.IRouter, h *BaseHandlers) {
 	routes.GET("/:id", h.GetCase)
 	routes.GET("/:id/attempts", h.GetCaseAttempts)
 	routes.GET("/:id/events", h.GetCaseEvents)
+	routes.POST("/:id/outcome", h.PostCaseOutcome)
+	routes.DELETE("/:id/outcome", h.DeleteCaseOutcome)
 }
 
 func (h *BaseHandlers) caseService() *cases.Service {
@@ -134,10 +136,17 @@ func (h *BaseHandlers) caseError(c *gin.Context, err error) {
 		status, code = http.StatusUnprocessableEntity, "case_filter_invalid"
 	case errors.Is(err, cases.ErrUnavailable):
 		status = http.StatusServiceUnavailable
+	default:
+		if refused, refusedCode := caseOutcomeStatus(err); refused != 0 {
+			status, code = refused, refusedCode
+		}
 	}
 	payload := contract.ErrorPayload{Code: code, Error: code}
 	if field, ok := errors.AsType[*cases.FilterError](err); ok {
 		payload.Field = field.Field
+	}
+	if invalid, ok := errors.AsType[*cases.OutcomeInvalidError](err); ok {
+		payload.Field = invalid.Field
 	}
 	c.JSON(status, payload)
 }

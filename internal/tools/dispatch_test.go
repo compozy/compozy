@@ -2142,6 +2142,8 @@ func TestInstanceCallApproval(t *testing.T) {
 		wantCall     bool
 	}{
 		{"pause", ToolIDAgentInstancePause, `{}`, "", PermissionModeApproveReads, false, true},
+		{"case statement", ToolIDCaseConclude, `{"kind":"rejected"}`, "", PermissionModeApproveReads, false, true},
+		{"case statement at deny all", ToolIDCaseConclude, `{"kind":"rejected"}`, "", PermissionModeDenyAll, false, false},
 		{"ensure main", ToolIDAgentInstanceEnsureMain, `{}`, "", PermissionModeApproveReads, false, true},
 		{"checks off", ToolIDAgentInstanceChecks, `{"enabled":false}`, "", PermissionModeApproveReads, false, true},
 		{"checks on", ToolIDAgentInstanceChecks, `{"enabled":true}`, "", PermissionModeApproveReads, false, false},

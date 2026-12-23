@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// ProviderRecommendedAction is a daemon API value.
+type ProviderRecommendedAction string
+
+// ProviderRuntimeLiveApply is a daemon API value.
+type ProviderRuntimeLiveApply string
+
+// ProviderRuntimeStrategy is a daemon API value.
+type ProviderRuntimeStrategy string
+
 // ProviderStatusPayload is a daemon API value.
 type ProviderStatusPayload struct {
 	Name          string                         `json:"name"`
@@ -436,10 +445,4 @@ type RelayTicketResult struct {
 	Capabilities     []string `json:"capabilities,omitempty"`
 	Ticket           string   `json:"ticket"`
 	ProtectedOrigins []string `json:"protected_origins"`
-}
-
-// ReleaseCheckoutDifference is a daemon API value.
-type ReleaseCheckoutDifference struct {
-	Path   string `json:"path"`
-	Change string `json:"change"`
 }

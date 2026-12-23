@@ -64,7 +64,48 @@ func caseOperations() []OperationSpec {
 				responses...),
 		},
 	}
+	operations = append(operations, caseOutcomeOperations(responses)...)
 	return append(operations, caseHistoryOperations(responses)...)
+}
+
+func caseOutcomeOperations(errors []ResponseSpec) []OperationSpec {
+	refusals := append([]ResponseSpec{
+		{Status: 403, Description: "The caller cannot state a result for this case", Body: contract.ErrorPayload{}},
+		{Status: 409, Description: "The idempotency key came with other content", Body: contract.ErrorPayload{}},
+	}, errors...)
+	params := withProfileSelector(pathParam("id", "Case identifier"))
+	return []OperationSpec{
+		{
+			Method:      http.MethodPost,
+			Path:        "/api/cases/{id}/outcome",
+			OperationID: "stateCaseOutcome",
+			Summary:     "State how a case ended",
+			Tags:        []string{casesTag},
+			Transports:  []Transport{TransportHTTP, TransportUDS},
+			AppAccess:   AppAccessDenied,
+			Parameters:  params,
+			RequestBody: cases.OutcomeRequest{},
+			Responses: append(
+				[]ResponseSpec{
+					{Status: 200, Description: "The same statement already stands", Body: cases.StatedResult{}},
+					{Status: 201, Description: "Statement recorded", Body: cases.StatedResult{}},
+				},
+				refusals...),
+		},
+		{
+			Method:      http.MethodDelete,
+			Path:        "/api/cases/{id}/outcome",
+			OperationID: "withdrawCaseOutcome",
+			Summary:     "Withdraw the result that you stated",
+			Tags:        []string{casesTag},
+			Transports:  []Transport{TransportHTTP, TransportUDS},
+			AppAccess:   AppAccessDenied,
+			Parameters:  params,
+			Responses: append(
+				[]ResponseSpec{{Status: 200, Description: "Statement withdrawn", Body: cases.WithdrawnResult{}}},
+				refusals...),
+		},
+	}
 }
 
 func caseHistoryOperations(errors []ResponseSpec) []OperationSpec {

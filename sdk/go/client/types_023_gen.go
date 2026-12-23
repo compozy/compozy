@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// ReleaseCheckoutDifference is a daemon API value.
+type ReleaseCheckoutDifference struct {
+	Path   string `json:"path"`
+	Change string `json:"change"`
+}
+
 // ReleaseCheckoutIgnored is a daemon API value.
 type ReleaseCheckoutIgnored struct {
 	Entries            []ReleaseCheckoutIgnoredEntry `json:"entries"`
@@ -438,12 +444,3 @@ type RestartActionStatus struct {
 
 // RestartOperationStatus is a daemon API value.
 type RestartOperationStatus string
-
-// RestartProgress is a daemon API value.
-type RestartProgress struct {
-	Phase     RestartProgressPhase `json:"phase"`
-	Stage     string               `json:"stage"`
-	Completed int64                `json:"completed"`
-	Total     int64                `json:"total"`
-	UpdatedAt time.Time            `json:"updated_at"`
-}

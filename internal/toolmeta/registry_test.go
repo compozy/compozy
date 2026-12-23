@@ -108,6 +108,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__agent_instance_pause":              expectedNativeEntry("Pausing", " ", false, "🤖", "auto"),
 		"compozy__agent_instance_reports":            expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
 		"compozy__agent_instance_resume":             expectedNativeEntry("Resuming", " ", false, "🤖", "auto"),
+		"compozy__case_conclude":                     expectedNativeEntry("Concluding", " ", false, "🤖", "auto"),
 		"compozy__agent_memory_add":                  expectedNativeEntry("Saving", " ", false, "🤖", "auto"),
 		"compozy__agent_memory_remove":               expectedNativeEntry("Removing", " ", false, "🤖", "auto"),
 		"compozy__agent_memory_replace":              expectedNativeEntry("Updating", " ", false, "🤖", "auto"),

@@ -202,6 +202,10 @@ func writeCaseStall(
 
 func recordCaseSessionDelete(ctx context.Context, exec globalSQLExecutor, sessionID string, now time.Time) {
 	q := sqlcgen.New(exec)
+	// The statements of a deleted session stay, without their words.
+	if err := q.ClearCaseStatementNotes(ctx, sessionID); err != nil {
+		slog.WarnContext(ctx, "case statement notes not cleared", "session_id", sessionID, "error", err)
+	}
 	rows, err := q.ListCaseSessionAttempts(ctx, sessionID)
 	if err != nil {
 		slog.WarnContext(ctx, "case deletion lookup failed", "error", err)

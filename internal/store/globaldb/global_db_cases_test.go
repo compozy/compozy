@@ -435,6 +435,35 @@ func TestCaseLedgerSightings(t *testing.T) {
 	if actual := len(absent); actual != 0 {
 		t.Fatalf("len(absent) = %d, want zero", actual)
 	}
+	// A source that still lists the item after the operator's resolved does not reopen the case [IT-043].
+	poll.Result.Items[0].Title = "Alert"
+	write(poll, at.Add(8*time.Hour))
+	db.now = func() time.Time { return at.Add(9 * time.Hour) }
+	if _, err := cases.NewService(db.Cases()).Conclude(
+		t.Context(),
+		cases.OperatorStatement{CaseID: id, Kind: "resolved"},
+		cases.AccessFilter{AllProfiles: true, AllWorkspaces: true},
+	); err != nil {
+		t.Fatal(err)
+	}
+	state := func() (string, int) {
+		t.Helper()
+		snapshot, err := db.Cases().Load(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value := cases.Assemble(&snapshot)
+		return value.State, len(value.Periods)
+	}
+	write(poll, at.Add(10*time.Hour))
+	if got, periods := state(); got != "resolved" || periods != 1 {
+		t.Fatalf("state=%s periods=%d, want resolved in one period", got, periods)
+	}
+	write(empty, at.Add(11*time.Hour))
+	write(poll, at.Add(12*time.Hour))
+	if got, periods := state(); got != "regressed" || periods != 2 {
+		t.Fatalf("state=%s periods=%d, want regressed in two periods", got, periods)
+	}
 }
 
 func TestCaseLedgerMissingSourceItems(t *testing.T) {

@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -82,7 +83,8 @@ func applyCaseStallSince(snapshot *cases.Snapshot, fact sqlcgen.CaseFact) {
 	}
 	for i := range snapshot.Attempts {
 		if snapshot.Attempts[i].ID == fact.AttemptID.String {
-			snapshot.Attempts[i].StallSince = detail.Since
+			// Without a known last activity the stall begins when it was detected.
+			snapshot.Attempts[i].StallSince = cmp.Or(detail.Since, fact.At)
 		}
 	}
 }

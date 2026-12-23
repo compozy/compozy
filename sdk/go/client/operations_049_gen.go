@@ -234,3 +234,27 @@ func (c *Client) WakeAgentHeartbeat(ctx context.Context, params WakeAgentHeartbe
 	}
 	return &out, nil
 }
+
+// WithdrawCaseOutcomeParams carries the path, query, and header parameters.
+type WithdrawCaseOutcomeParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// WithdrawCaseOutcome Withdraw the result that you stated
+func (c *Client) WithdrawCaseOutcome(ctx context.Context, params WithdrawCaseOutcomeParams) (*WithdrawnResult, error) {
+	path := "/api/cases/{id}/outcome"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out WithdrawnResult
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

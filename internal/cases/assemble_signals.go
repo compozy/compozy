@@ -9,6 +9,9 @@ func currentOutcomes(records []OutcomeRecord) []OutcomeRecord {
 	result := []OutcomeRecord{}
 	latest := map[string]OutcomeRecord{}
 	for _, o := range records {
+		if o.Retired {
+			continue
+		}
 		if o.Kind != kindPullRequest || o.Artifact == nil {
 			result = append(result, o)
 			continue
@@ -29,7 +32,12 @@ func currentOutcomes(records []OutcomeRecord) []OutcomeRecord {
 	return result
 }
 
-func assembleSignals(snapshot *Snapshot, attemptPeriods map[string]int, period Period) ([]Signal, []OutcomeRecord) {
+func assembleSignals(
+	snapshot *Snapshot,
+	attempts []AttemptRecord,
+	attemptPeriods map[string]int,
+	period Period,
+) ([]Signal, []OutcomeRecord) {
 	signals := slices.Clone(snapshot.Summary.Origin.Signals)
 	slices.SortFunc(signals, func(a, b Signal) int {
 		return cmp.Or(cmp.Compare(a.FirstSeenAt, b.FirstSeenAt), cmp.Compare(a.Key, b.Key))
@@ -42,7 +50,9 @@ func assembleSignals(snapshot *Snapshot, attemptPeriods map[string]int, period P
 	var confirmed *OutcomeRecord
 	allConfirmed := len(signals) > 0
 	for i := range signals {
-		view := signalView{snapshot: snapshot, attemptPeriods: attemptPeriods, period: period, signal: &signals[i]}
+		view := signalView{
+			snapshot: snapshot, all: attempts, attemptPeriods: attemptPeriods, period: period, signal: &signals[i],
+		}
 		resolution := view.assemble(outcomes)
 		if resolution == nil {
 			allConfirmed = false
@@ -50,6 +60,7 @@ func assembleSignals(snapshot *Snapshot, attemptPeriods map[string]int, period P
 			confirmed = resolution
 		}
 	}
+	caseOutcomes = coveringStatements(caseOutcomes, signals)
 	if allConfirmed && confirmed != nil {
 		aggregate := *confirmed
 		aggregate.SignalID, aggregate.SignalKey = "", ""
@@ -58,8 +69,32 @@ func assembleSignals(snapshot *Snapshot, attemptPeriods map[string]int, period P
 	return signals, caseOutcomes
 }
 
+// coveringStatements keeps a statement about one signal as a case result only when every signal has a result
+// at least as strong. One statement that names several signals is listed once.
+func coveringStatements(outcomes []OutcomeRecord, signals []Signal) []OutcomeRecord {
+	listed := map[string]bool{}
+	return slices.DeleteFunc(outcomes, func(o OutcomeRecord) bool {
+		if o.StatedBy != actorAgent || o.SignalID == "" {
+			return false
+		}
+		strength := outcomeStrength(o.Outcome)
+		if slices.ContainsFunc(signals, func(s Signal) bool {
+			return s.Outcome == nil || s.Outcome.Strength < strength
+		}) {
+			return true
+		}
+		key := o.AttemptID + "\x00" + o.Kind + "\x00" + o.Note
+		if listed[key] {
+			return true
+		}
+		listed[key] = true
+		return false
+	})
+}
+
 type signalView struct {
 	snapshot       *Snapshot
+	all            []AttemptRecord
 	attemptPeriods map[string]int
 	period         Period
 	signal         *Signal
@@ -98,7 +133,7 @@ func boundSignal(signal *Signal) {
 func (v signalView) attempts(shared bool) ([]AttemptRecord, map[string]int) {
 	attempts := []AttemptRecord{}
 	byID := map[string]int{}
-	for _, a := range v.snapshot.Attempts {
+	for _, a := range v.all {
 		if v.attemptPeriods[a.ID] == v.period.Index && a.Shared == shared &&
 			slices.Contains(a.SignalKeys, v.signal.Key) {
 			byID[a.ID] = len(attempts)
@@ -125,6 +160,9 @@ func (v signalView) outcomes(
 			(o.AttemptID != "" || o.SignalID != "") {
 			continue
 		}
+		if o.StatedBy == actorAgent && o.SignalKey != "" && o.SignalKey != v.signal.Key {
+			continue
+		}
 		o.Strength = outcomeStrength(o.Outcome)
 		selected = append(selected, o)
 		if fromOrigin && o.Strength == 3 && (resolution == nil || o.At > resolution.At) {
@@ -144,7 +182,7 @@ func (v signalView) setState(
 ) {
 	signal := v.signal
 	end, _ := pathEnd(attempts, selected)
-	signal.State = caseState(attempts, signal.Outcome, end, byID)
+	signal.State = caseState(attempts, signal.Outcome, stallCover(selected), end, byID)
 	signal.StateEvidence = evidenceRecorded
 	for _, a := range attempts {
 		if a.SignalEvidence != evidenceRecorded {

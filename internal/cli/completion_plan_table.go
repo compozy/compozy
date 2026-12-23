@@ -353,6 +353,7 @@ var completionCommandOptOut = map[string]struct{}{
 	"case show":                            {}, // case ID (no completion source)
 	"case attempts":                        {}, // case ID (no completion source)
 	"case events":                          {}, // case ID (no completion source)
+	"case conclude":                        {}, // case ID (no completion source)
 	"app-token revoke":                     {}, // app token ID
 	"approvals show":                       {}, // tool approval request ID
 	"approvals cancel":                     {}, // tool approval request ID

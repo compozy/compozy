@@ -40,26 +40,23 @@ type nativeQuietInput struct {
 	Reason     string `json:"reason"`
 }
 
-// caseLedgerSource is the store that the case routes read through.
-type caseLedgerSource interface{ CaseLedger() cases.Ledger }
-
 func nativeCaseLedger(state *bootState) func() cases.Ledger {
-	return func() cases.Ledger {
-		if source, ok := state.registry.(caseLedgerSource); ok {
-			return source.CaseLedger()
-		}
-		return nil
-	}
+	return func() cases.Ledger { return bootCaseLedger(state) }
 }
 
-func (n *daemonNativeTools) caseReadBindings() map[toolspkg.ToolID]nativeToolBinding {
+func (n *daemonNativeTools) caseToolBindings() map[toolspkg.ToolID]nativeToolBinding {
 	ledger := n.dependencyAvailability(
 		func() bool { return n.deps.CaseLedger != nil && n.deps.CaseLedger() != nil },
 	)
 	instances := n.dependencyAvailability(
 		func() bool { return n.deps.AgentInstances != nil && n.deps.AgentInstances() != nil },
 	)
+	conclude := n.dependencyAvailability(func() bool {
+		return n.deps.CaseLedger != nil && n.deps.CaseLedger() != nil &&
+			n.deps.Sessions != nil && n.deps.Workspaces != nil
+	})
 	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDCaseConclude:               {call: n.caseConclude, availability: conclude},
 		toolspkg.ToolIDCaseList:                   {call: n.caseList, availability: ledger},
 		toolspkg.ToolIDCaseGet:                    {call: n.caseGet, availability: ledger},
 		toolspkg.ToolIDCaseEvents:                 {call: n.caseEvents, availability: ledger},

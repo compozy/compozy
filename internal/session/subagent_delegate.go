@@ -242,7 +242,7 @@ func (s *subagentService) startDelegation(
 		}
 		return presentSubagent(&current), nil
 	}
-	if err = s.runtime.Admit(ctx, row, subagentFirstPrompt(row, req.Task), false); err != nil {
+	if err = s.runtime.Admit(ctx, row, s.firstPrompt(ctx, row, req.Task), false); err != nil {
 		if current, readErr := s.store.GetSubagentByID(ctx, id); readErr == nil &&
 			store.IsSubagentStatusTerminal(current.Status) {
 			if row.Isolation == SubagentIsolationWorktree {

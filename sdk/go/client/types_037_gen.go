@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// ToolsetID is a daemon API value.
+type ToolsetID string
+
 // ToolsetPayload is a daemon API value.
 type ToolsetPayload struct {
 	ID            ToolsetID    `json:"id"`

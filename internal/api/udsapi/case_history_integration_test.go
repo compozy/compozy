@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/httpapi"
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/store"
@@ -205,6 +206,60 @@ func TestCaseHistoryTransports(t *testing.T) {
 			}
 			if len(changed) != 2 || string(changed["case_id"]) != `"history"` || len(changed["revision"]) == 0 {
 				t.Fatalf("stream payload=%s", payload)
+			}
+			// The operator states and withdraws over each transport. An agent cannot use this door [IT-040 IT-034].
+			write := func(method, body, agentName string, want int) string {
+				t.Helper()
+				req, err := http.NewRequestWithContext(
+					t.Context(), method, client.base+"/api/cases/history/outcome", strings.NewReader(body),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Content-Type", "application/json")
+				if agentName != "" {
+					req.Header.Set(agentidentity.HeaderAgent, agentName)
+				}
+				response, err := client.http.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				answer, err := io.ReadAll(response.Body)
+				if closeErr := response.Body.Close(); closeErr != nil {
+					t.Error(closeErr)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if response.StatusCode != want {
+					t.Fatalf("%s status=%d want=%d body=%s", method, response.StatusCode, want, answer)
+				}
+				return string(answer)
+			}
+			statement := `{"kind":"resolved","note":"Confirmed"}`
+			if refused := write(http.MethodPost, statement, "coder", http.StatusForbidden); !strings.Contains(
+				refused, "case_outcome_operator_only",
+			) {
+				t.Fatalf("refusal=%s", refused)
+			}
+			write(http.MethodDelete, "", "coder", http.StatusForbidden)
+			write(http.MethodPost, statement, "", http.StatusCreated)
+			write(http.MethodPost, statement, "", http.StatusOK)
+			var stated cases.Case
+			read("/api/cases/history", &stated)
+			if stated.State != "resolved" || stated.Outcome == nil || stated.Outcome.StatedBy != "operator" {
+				t.Fatalf("state=%s outcome=%+v", stated.State, stated.Outcome)
+			}
+			if answer := write(
+				http.MethodDelete,
+				"",
+				"",
+				http.StatusOK,
+			); !strings.Contains(
+				answer,
+				`"withdrawn":true`,
+			) {
+				t.Fatalf("withdraw=%s", answer)
 			}
 		}
 	})

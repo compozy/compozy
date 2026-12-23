@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// SwitchRuntimeRequest is a daemon API value.
+type SwitchRuntimeRequest struct {
+	Runtime RuntimeKind `json:"runtime"`
+	Scope   string      `json:"scope"`
+}
+
 // TabGroup is a daemon API value.
 type TabGroup struct {
 	Key   string `json:"key"`
@@ -439,9 +445,4 @@ type TerminalResolvedInputRequest struct {
 	Length      int                            `json:"length"`
 	RequestedAt time.Time                      `json:"requested_at"`
 	ResolvedAt  time.Time                      `json:"resolved_at"`
-}
-
-// TerminalResponse is a daemon API value.
-type TerminalResponse struct {
-	Terminal TerminalInfoPayload `json:"terminal"`
 }

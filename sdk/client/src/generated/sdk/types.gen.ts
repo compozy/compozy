@@ -1871,6 +1871,12 @@ export type CaseOrigin = {
   source_ref?: string;
 };
 
+export type CaseState = {
+  id: string;
+  state: string;
+  working_sessions?: number;
+};
+
 export type CasesAgentRef = {
   agent_name: string;
   role?: string;
@@ -7809,6 +7815,12 @@ export type Outcome = {
   stated_by: string;
   strength: number;
   url?: string;
+};
+
+export type OutcomeRequest = {
+  idempotency_key?: string;
+  kind: string;
+  note?: string;
 };
 
 export type OutlineEntry = {
@@ -14180,6 +14192,12 @@ export type Stated = {
   note?: string;
 };
 
+export type StatedResult = {
+  case: CaseState;
+  created: boolean;
+  outcome: Outcome | null;
+};
+
 export type StatusPayload = {
   automation: AutomationHealthPayload;
   config: ConfigRuntimeStatusPayload;
@@ -16436,6 +16454,12 @@ export type WindowManagerWindow = {
   nav_stack: Array<RouteIntent>;
   route: RouteIntent;
   tab_id: string;
+};
+
+export type WithdrawnResult = {
+  case: CaseState;
+  outcome?: Outcome | null;
+  withdrawn: boolean;
 };
 
 export type WorkCandidate = {
@@ -25549,6 +25573,116 @@ export type GetCaseEventsResponses = {
 };
 
 export type GetCaseEventsResponse = GetCaseEventsResponses[keyof GetCaseEventsResponses];
+
+export type WithdrawCaseOutcomeData = {
+  body?: never;
+  path: {
+    /**
+     * Case identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases/{id}/outcome";
+};
+
+export type WithdrawCaseOutcomeErrors = {
+  /**
+   * The caller cannot state a result for this case
+   */
+  403: ErrorPayload;
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * The idempotency key came with other content
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type WithdrawCaseOutcomeError = WithdrawCaseOutcomeErrors[keyof WithdrawCaseOutcomeErrors];
+
+export type WithdrawCaseOutcomeResponses = {
+  /**
+   * Statement withdrawn
+   */
+  200: WithdrawnResult;
+};
+
+export type WithdrawCaseOutcomeResponse =
+  WithdrawCaseOutcomeResponses[keyof WithdrawCaseOutcomeResponses];
+
+export type StateCaseOutcomeData = {
+  /**
+   * JSON request body
+   */
+  body: OutcomeRequest;
+  path: {
+    /**
+     * Case identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases/{id}/outcome";
+};
+
+export type StateCaseOutcomeErrors = {
+  /**
+   * The caller cannot state a result for this case
+   */
+  403: ErrorPayload;
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * The idempotency key came with other content
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type StateCaseOutcomeError = StateCaseOutcomeErrors[keyof StateCaseOutcomeErrors];
+
+export type StateCaseOutcomeResponses = {
+  /**
+   * The same statement already stands
+   */
+  200: StatedResult;
+  /**
+   * Statement recorded
+   */
+  201: StatedResult;
+};
+
+export type StateCaseOutcomeResponse = StateCaseOutcomeResponses[keyof StateCaseOutcomeResponses];
 
 export type ListCmdPaletteClientsData = {
   body?: never;

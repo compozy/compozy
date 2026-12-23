@@ -54,6 +54,7 @@ func NativeDescriptors() []toolspkg.Descriptor {
 		caseReadDescriptors(),
 		agentSkillDescriptors(),
 		agentMemoryDescriptors(),
+		caseConcludeDescriptors(),
 		workspaceDescriptors(),
 		profileDescriptors(),
 		vaultDescriptors(),

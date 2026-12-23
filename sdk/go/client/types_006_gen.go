@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// ChangeBasePayload is a daemon API value.
+type ChangeBasePayload struct {
+	Ref          string `json:"ref"`
+	Source       string `json:"source"`
+	MergeBaseSHA string `json:"merge_base_sha"`
+}
+
 // ChangeBaseRefPayload is a daemon API value.
 type ChangeBaseRefPayload struct {
 	Ref       string `json:"ref"`

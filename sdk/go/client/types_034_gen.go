@@ -107,6 +107,13 @@ type Stated struct {
 	Note string `json:"note,omitempty"`
 }
 
+// StatedResult is a daemon API value.
+type StatedResult struct {
+	Created bool      `json:"created"`
+	Outcome *Outcome  `json:"outcome"`
+	Case    CaseState `json:"case"`
+}
+
 // Status is a daemon API value.
 type Status string
 
@@ -437,10 +444,4 @@ type SupportBundleOperationPayload struct {
 // SupportBundleOperationResponse is a daemon API value.
 type SupportBundleOperationResponse struct {
 	Operation SupportBundleOperationPayload `json:"operation"`
-}
-
-// SwitchRuntimeRequest is a daemon API value.
-type SwitchRuntimeRequest struct {
-	Runtime RuntimeKind `json:"runtime"`
-	Scope   string      `json:"scope"`
 }

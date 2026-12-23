@@ -2,6 +2,7 @@ package cases
 
 // Wire values of the case ledger and of the assembled case.
 const (
+	actorAgent          = "agent"
 	actorOperator       = "operator"
 	actorOrigin         = "origin"
 	evidenceDerived     = "derived"

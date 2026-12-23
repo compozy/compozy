@@ -116,18 +116,28 @@ func applyCaseFacts(snapshot *cases.Snapshot, facts []sqlcgen.CaseFact, signalKe
 	if err != nil {
 		return err
 	}
+	retired, err := retiredCaseStatements(facts)
+	if err != nil {
+		return err
+	}
 	for index := range facts {
 		fact := &facts[index]
 		switch fact.Kind {
 		case caseFactJournalCleared:
 			applyCaseJournalGap(snapshot, fact)
-		case "proposed", caseFactStallDetected, caseFactStallCleared, "attempt_rejected", "outcome_withdrawn":
+		case "proposed", caseFactStallDetected, caseFactStallCleared, caseFactWithdrawn:
 			applyCaseLedgerEvent(snapshot, fact)
+		case caseFactRejected:
+			applyCaseLedgerEvent(snapshot, fact)
+			if !retired[fact.ID] {
+				applyCaseRejection(snapshot, fact)
+			}
 		case globalDBOutcomeKey:
 			outcome, err := caseOutcomeRecord(fact, signalKeys[fact.SignalID.String])
 			if err != nil {
 				return err
 			}
+			outcome.Retired = retired[fact.ID]
 			snapshot.Outcomes = append(snapshot.Outcomes, outcome)
 		case caseFactSignalSeen:
 			snapshot.Sightings = append(
@@ -183,12 +193,23 @@ func applyCaseLedgerEvent(snapshot *cases.Snapshot, fact *sqlcgen.CaseFact) {
 		applyCaseStallSince(snapshot, *fact)
 	case caseFactStallCleared:
 		kind = "resumed"
-	case "attempt_rejected":
+	case caseFactRejected:
 		kind = "rejected"
-	case "outcome_withdrawn":
+	case caseFactWithdrawn:
 		kind = "withdrawn"
 	}
 	snapshot.Events = append(snapshot.Events, caseFactEvent(*fact, kind))
+}
+
+// applyCaseRejection marks the attempt whose agent stated that it refuses the task.
+func applyCaseRejection(snapshot *cases.Snapshot, fact *sqlcgen.CaseFact) {
+	for i := range snapshot.Attempts {
+		if snapshot.Attempts[i].ID == fact.AttemptID.String {
+			snapshot.Attempts[i].Stated = &cases.Stated{
+				Kind: cases.StatementRejected, By: fact.StatedBy, At: fact.At, Note: fact.Note,
+			}
+		}
+	}
 }
 
 func caseOutcomeRecord(fact *sqlcgen.CaseFact, signalKey string) (cases.OutcomeRecord, error) {

@@ -19,10 +19,10 @@ func Assemble(snapshot *Snapshot) Case {
 	periods, attemptPeriods, seenAgain := casePeriods(&periodSnapshot, attempts)
 	c.Periods, c.SeenAgain = periods, seenAgain
 	currentPeriod := periods[len(periods)-1]
-	signals, stated := assembleSignals(snapshot, attemptPeriods, currentPeriod)
+	byID := markSuperseded(attempts)
+	signals, stated := assembleSignals(snapshot, attempts, attemptPeriods, currentPeriod)
 	c.Origin.Signals = signals
 	outcomes := setCaseOutcomes(&c, stated, currentPeriod)
-	byID := markSuperseded(attempts)
 	current := slices.DeleteFunc(
 		slices.Clone(attempts),
 		func(a AttemptRecord) bool { return attemptPeriods[a.ID] != currentPeriod.Index },
@@ -110,7 +110,7 @@ func setCaseState(c *Case, attempts, current []AttemptRecord, outcomes []Outcome
 		currentByID[current[i].ID] = i
 	}
 	c.NeedsOperator = liveState(attempts) == stateNeedsOperator
-	c.State = caseState(current, c.Outcome, end, currentByID)
+	c.State = caseState(current, c.Outcome, stallCover(outcomes), end, currentByID)
 	// Live work counts in every period: a returned signal must not hide a session that still waits.
 	if liveWork := liveState(attempts); liveWork != "" {
 		c.State = liveWork

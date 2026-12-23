@@ -2,6 +2,8 @@ package globaldb
 
 // Stored values of the case ledger.
 const (
+	caseActorAgent               = "agent"
+	caseActorOperator            = "operator"
 	caseBackfillReports          = "reports"
 	caseCheckPrefix              = "check_"
 	caseDelegatedPrefix          = "delegated_"
@@ -9,9 +11,11 @@ const (
 	caseEvidenceRecorded         = "recorded"
 	caseFactIDPrefix             = "fact"
 	caseFactJournalCleared       = "journal_cleared"
+	caseFactRejected             = "attempt_rejected"
 	caseFactSignalSeen           = "signal_seen"
 	caseFactStallCleared         = "stall_cleared"
 	caseFactStallDetected        = "stall_detected"
+	caseFactWithdrawn            = "outcome_withdrawn"
 	caseJournalPrefix            = "journal_"
 	caseKindCheck                = "check"
 	caseKindDelegated            = "delegated"

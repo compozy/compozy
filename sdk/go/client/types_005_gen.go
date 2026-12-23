@@ -373,6 +373,13 @@ type CaseOrigin struct {
 	Signals         []Signal `json:"signals"`
 }
 
+// CaseState is a daemon API value.
+type CaseState struct {
+	ID              string `json:"id"`
+	State           string `json:"state"`
+	WorkingSessions int    `json:"working_sessions,omitempty"`
+}
+
 // CasesEvent is a daemon API value.
 type CasesEvent struct {
 	ID        string   `json:"id"`
@@ -437,11 +444,4 @@ type ChainLocation struct {
 type Change struct {
 	CaseID   string `json:"case_id"`
 	Revision int64  `json:"revision"`
-}
-
-// ChangeBasePayload is a daemon API value.
-type ChangeBasePayload struct {
-	Ref          string `json:"ref"`
-	Source       string `json:"source"`
-	MergeBaseSHA string `json:"merge_base_sha"`
 }

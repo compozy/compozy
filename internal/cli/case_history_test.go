@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/cases"
@@ -95,6 +96,85 @@ func TestCaseHistoryCommands(t *testing.T) {
 		if page.TotalUnfiltered != 9 || client.query.Get("from") != "end" ||
 			!reflect.DeepEqual(client.query["kind"], []string{"failed", "retried"}) {
 			t.Fatalf("page=%+v query=%v", page, client.query)
+		}
+	})
+}
+
+type caseOutcomeCommandClient struct {
+	*stubClient
+	request   cases.OutcomeRequest
+	withdrawn string
+}
+
+var _ caseOutcomeClient = (*caseOutcomeCommandClient)(nil)
+
+func (c *caseOutcomeCommandClient) StateCaseOutcome(
+	_ context.Context,
+	_ string,
+	request cases.OutcomeRequest,
+) (cases.StatedResult, error) {
+	c.request = request
+	return cases.StatedResult{
+		Created: true,
+		Outcome: &cases.Outcome{Kind: request.Kind, StatedBy: "operator"},
+		Case:    cases.CaseState{ID: "case-example", State: "resolved", WorkingSessions: 2},
+	}, nil
+}
+
+func (c *caseOutcomeCommandClient) WithdrawCaseOutcome(
+	_ context.Context,
+	id string,
+) (cases.WithdrawnResult, error) {
+	c.withdrawn = id
+	return cases.WithdrawnResult{
+		Withdrawn: true,
+		Outcome:   &cases.Outcome{Kind: "resolved"},
+		Case:      cases.CaseState{ID: id, State: "in_progress"},
+	}, nil
+}
+
+// Invariant: the CLI sends one operator statement or one withdrawal and says who stated it [IT-040].
+// Owner: CLI adapter; suite: TestCaseCommands.
+func TestCaseConcludeCommand(t *testing.T) {
+	t.Parallel()
+	run := func(t *testing.T, args ...string) (*caseOutcomeCommandClient, string, error) {
+		t.Helper()
+		client := &caseOutcomeCommandClient{stubClient: &stubClient{}}
+		withWorkspaceResolution(client.stubClient)
+		out, _, err := executeRootCommand(
+			t,
+			newWorkspaceTestDeps(t, client),
+			append([]string{"case", "conclude", "case-example"}, args...)...)
+		return client, out, err
+	}
+	t.Run("Should state a result and warn about live work", func(t *testing.T) {
+		t.Parallel()
+		client, out, err := run(t, "--as", "resolved", "--note", "Confirmed")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if client.request.Kind != "resolved" || client.request.Note != "Confirmed" ||
+			!strings.Contains(out, "Resolved. Stated by you.") || !strings.Contains(out, "Sessions still working: 2") {
+			t.Fatalf("request=%+v out=%q", client.request, out)
+		}
+	})
+	t.Run("Should withdraw the statement", func(t *testing.T) {
+		t.Parallel()
+		client, out, err := run(t, "--withdraw")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if client.withdrawn != "case-example" || !strings.Contains(out, "Withdrawn: Resolved.") {
+			t.Fatalf("withdrawn=%q out=%q", client.withdrawn, out)
+		}
+	})
+	t.Run("Should refuse both or neither of the two actions", func(t *testing.T) {
+		t.Parallel()
+		if _, _, err := run(t); err == nil {
+			t.Fatal("err = nil, want a usage error")
+		}
+		if _, _, err := run(t, "--as", "resolved", "--withdraw"); err == nil {
+			t.Fatal("err = nil, want a usage error")
 		}
 	})
 }
