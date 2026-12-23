@@ -51,8 +51,11 @@ func openJWE(t *testing.T, sealed string, private *ecdsa.PrivateKey) (string, []
 
 // Invariant: only the phone that owns the push key reads the notification text.
 // Owning layer: mobilepush.Seal.
+//
+// This test is not parallel, so it ends before the synctest bubbles of the parallel tests start.
+// go-jose keeps a global encoder cache with a sync.WaitGroup. If a bubble fills the cache while
+// this test reads it, the wait outside the bubble panics.
 func TestSeal(t *testing.T) {
-	t.Parallel()
 	payload := remoteproto.PushPayload{V: 1, Title: "Studio · Fix login", Body: `Run "make" <now>`, TS: 1797078000}
 
 	t.Run("Should round trip the exact payload under the key thumbprint", func(t *testing.T) {
