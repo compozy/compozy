@@ -987,6 +987,54 @@ func TestCaseLedgerBackfillInvalidRows(t *testing.T) {
 	})
 }
 
+func TestCaseLedgerBackfillFailingRow(t *testing.T) {
+	t.Parallel()
+	t.Run("Should skip a row that always fails and complete the backfill", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "failing-row", filepath.Join(t.TempDir(), "workspace"))
+		at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		registerSubagentSession(t, db, workspace, "parent", "", "", at)
+		instance, err := db.Instances().Adopt(t.Context(), agentinstance.Instance{ProfileID: store.DefaultProfileID,
+			AgentName: "coder", WorkspaceID: workspace, PermissionCeiling: "{}", CreatedByKind: "human"}, "parent", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, key := range []string{"BROKEN", "GOOD"} {
+			payload := fmt.Sprintf(`{"proposals":[{"title":%[1]q,"sources":[{"source_id":"issues",`+
+				`"source_ref":"script:poll","item_key":%[1]q}]}]}`, key)
+			if _, err := db.DB().ExecContext(t.Context(),
+				`INSERT INTO agent_instance_reports(id,instance_id,source_key,kind,payload,created_at)
+				 VALUES (?,?,?,'proposal',?,?)`,
+				fmt.Sprintf("report-%d", i), instance.ID, "occ:"+key, payload, store.FormatTimestamp(at),
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// A pick index that is not a number fails each read of the first report.
+		if _, err := db.DB().ExecContext(t.Context(),
+			`INSERT INTO agent_instance_proposal_picks(report_id,proposal_index,instance_id,actor,target_session_id,picked_at)
+			 VALUES ('report-0','broken',?,'operator','parent',?)`, instance.ID, store.FormatTimestamp(at),
+		); err != nil {
+			t.Fatal(err)
+		}
+		for range 8 {
+			if err := db.Cases().Maintain(t.Context(), 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		page, err := cases.NewService(db.Cases()).
+			List(t.Context(), cases.Query{Stage: "all"}, cases.AccessFilter{AllProfiles: true, AllWorkspaces: true})
+		if err != nil || page.Total != 1 {
+			t.Fatalf("total=%d err=%v, want only the good report", page.Total, err)
+		}
+		complete, err := db.Cases().BackfillComplete(t.Context())
+		if err != nil || !complete {
+			t.Fatalf("complete=%v err=%v", complete, err)
+		}
+	})
+}
+
 func TestCaseLedgerPageChanges(t *testing.T) {
 	t.Parallel()
 	t.Run("Should exclude changed rows from an existing traversal and include them on refresh", func(t *testing.T) {

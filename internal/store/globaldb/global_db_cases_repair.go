@@ -42,14 +42,13 @@ func repairCaseFacts(
 	}
 	for index := range facts {
 		fact := &facts[index]
-		repaired, err := r.replay(ctx, fact)
-		if err != nil {
-			return err
-		}
-		if !repaired {
-			continue
-		}
-		if err := r.markRepaired(ctx, fact); err != nil {
+		if err := isolateCaseRow(ctx, exec, fact.ID, func() error {
+			repaired, err := r.replay(ctx, fact)
+			if err != nil || !repaired {
+				return err
+			}
+			return r.markRepaired(ctx, fact)
+		}); err != nil {
 			return err
 		}
 	}

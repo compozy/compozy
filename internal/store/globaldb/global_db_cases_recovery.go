@@ -34,6 +34,32 @@ func skipCaseBackfillRow(ctx context.Context, id string, err error) bool {
 	return true
 }
 
+// isolateCaseRow runs one recovery row in its own savepoint. A row that fails is undone, logged and skipped, so
+// it cannot hold back the rows after it. A failure of the database itself is returned and nothing is skipped.
+func isolateCaseRow(ctx context.Context, exec globalSQLExecutor, id string, write func() error) error {
+	if _, err := exec.ExecContext(ctx, "SAVEPOINT case_recovery_row"); err != nil {
+		return err
+	}
+	err := write()
+	if err != nil {
+		if _, rollbackErr := exec.ExecContext(ctx, "ROLLBACK TO SAVEPOINT case_recovery_row"); rollbackErr != nil {
+			return errors.Join(err, rollbackErr)
+		}
+	}
+	if _, releaseErr := exec.ExecContext(ctx, "RELEASE SAVEPOINT case_recovery_row"); releaseErr != nil {
+		return errors.Join(err, releaseErr)
+	}
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil || store.IsStorageUnavailable(err) ||
+		errors.Is(err, sql.ErrConnDone) || errors.Is(err, sql.ErrTxDone) {
+		return err
+	}
+	slog.WarnContext(ctx, "case recovery skipped a failing row", "row_id", id, "error", err)
+	return nil
+}
+
 func (r *CaseRepo) Maintain(ctx context.Context, limit int) error {
 	return store.ExecuteWriteOperation(
 		ctx,
@@ -128,8 +154,9 @@ func (b *caseBackfill) reports(ctx context.Context) error {
 	for index := range rows {
 		row := &rows[index]
 		if !b.position.Complete || row.CreatedAt >= store.FormatTimestamp(b.now().Add(-48*time.Hour)) {
-			err := recoverCaseReport(ctx, b.tx, *row, !b.position.Complete)
-			if err != nil && !skipCaseBackfillRow(ctx, row.ID, err) {
+			if err := isolateCaseRow(ctx, b.tx, row.ID, func() error {
+				return recoverCaseReport(ctx, b.tx, *row, !b.position.Complete)
+			}); err != nil {
 				return err
 			}
 		}
