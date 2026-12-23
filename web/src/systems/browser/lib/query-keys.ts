@@ -37,7 +37,11 @@ export const browserKeys = {
   profiles: (s: BrowserProfileScope) => [...profileRoot(s), "profiles"] as const,
   clearPreview: (s: BrowserProfileScope, id: string) =>
     [...profileRoot(s), "clear-preview", id] as const,
-  importSources: (s: BrowserProfileScope) => [...profileRoot(s), "import-sources"] as const,
+  loginImport: (s: BrowserProfileScope) => [...profileRoot(s), "login-import", "status"] as const,
+  loginImportSites: (s: BrowserProfileScope, source: string) =>
+    [...profileRoot(s), "login-import", "sites", source] as const,
+  loginImportOperation: (s: BrowserProfileScope, id: string) =>
+    [...profileRoot(s), "login-import", "operation", id] as const,
   policies: (s: BrowserProfileScope) => [...profileRoot(s), "policies"] as const,
   servers: (s: BrowserScope) => [...root(s), "servers"] as const,
   /** Every sign-in request of a workspace, alone or listed. */

@@ -59,10 +59,12 @@ type LoginImport struct {
 	SourceProfile     string
 	SourceProfileName string
 	AllSites          bool
-	KeepInSync        bool
-	State             LoginImportState
-	PausedReason      LoginPausedReason
-	LastErrorCode     string
+	// Sites is the choice of the operator. It is nil for an import of all sites.
+	Sites         []string
+	KeepInSync    bool
+	State         LoginImportState
+	PausedReason  LoginPausedReason
+	LastErrorCode string
 	// The store counts the kept sites. A write ignores this value.
 	KeptCount        int64
 	OfferDismissedAt int64

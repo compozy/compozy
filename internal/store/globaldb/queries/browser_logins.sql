@@ -6,11 +6,11 @@ SELECT * FROM browser_login_imports WHERE state = 'active' AND keep_in_sync = 1 
 
 -- name: InsertBrowserLoginImport :execrows
 INSERT INTO browser_login_imports (
-  profile_id, source, source_profile, source_profile_name, all_sites, keep_in_sync, state,
+  profile_id, source, source_profile, source_profile_name, all_sites, chosen_sites, keep_in_sync, state,
   paused_reason, last_error_code, offer_dismissed_at, last_synced_at, created_at, updated_at
 ) VALUES (
   sqlc.arg(profile_id), sqlc.arg(source), sqlc.arg(source_profile), sqlc.arg(source_profile_name),
-  sqlc.arg(all_sites), sqlc.arg(keep_in_sync), sqlc.arg(state), sqlc.arg(paused_reason),
+  sqlc.arg(all_sites), sqlc.arg(chosen_sites), sqlc.arg(keep_in_sync), sqlc.arg(state), sqlc.arg(paused_reason),
   sqlc.arg(last_error_code), sqlc.arg(offer_dismissed_at), sqlc.arg(last_synced_at),
   sqlc.arg(now), sqlc.arg(now)
 )
@@ -20,6 +20,7 @@ ON CONFLICT (profile_id) DO NOTHING;
 UPDATE browser_login_imports SET
   source = sqlc.arg(source), source_profile = sqlc.arg(source_profile),
   source_profile_name = sqlc.arg(source_profile_name), all_sites = sqlc.arg(all_sites),
+  chosen_sites = sqlc.arg(chosen_sites),
   keep_in_sync = sqlc.arg(keep_in_sync), state = sqlc.arg(state), paused_reason = sqlc.arg(paused_reason),
   last_error_code = sqlc.arg(last_error_code), offer_dismissed_at = sqlc.arg(offer_dismissed_at),
   last_synced_at = sqlc.arg(last_synced_at),

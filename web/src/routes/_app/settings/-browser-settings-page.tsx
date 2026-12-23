@@ -58,8 +58,8 @@ export function BrowserSettingsPage() {
 function BrowserSettingsContent({ scope }: { scope: BrowserScope }) {
   const locale = useLocale();
 
-  const api = browserSettingsApi(scope, locale);
-  const preferences = useBrowserPreferences(scope.computerId);
+  const api = browserSettingsApi(scope);
+  const preferences = useBrowserPreferences(scope);
   const profiles = useQuery(api.profiles);
   const policy = useQuery(api.policies);
   const denied = [profiles.error, policy.error, preferences.query.error].some(
@@ -334,7 +334,6 @@ function ProfileSettings({
       scope={scope}
       profiles={profiles.data.profiles}
       viewer={denied}
-      importDisabled={preferences.cookieImportEnabled === false}
       cookiePreference={
         !denied &&
         preferences.fields && (

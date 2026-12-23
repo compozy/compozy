@@ -62,6 +62,8 @@ export interface StartProps {
   onReload: () => void;
   onChoose?: () => void;
   profileAction?: React.ReactNode;
+  /** The offer to import the Chrome logins, or the result of that import. */
+  loginImport?: React.ReactNode;
 }
 export function BrowserStartPage(props: StartProps) {
   const locale = useLocale();
@@ -109,6 +111,7 @@ export function BrowserStartPage(props: StartProps) {
         </div>
         <PagesThatNeedYou {...props} />
         <EngineNotice {...props} />
+        {props.loginImport}
         <StartResults {...props} first={first} />
         {!props.readOnly && (
           <>
