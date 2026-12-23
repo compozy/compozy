@@ -1,0 +1,173 @@
+/** Heartbeats that called no model, by agent and reason (S6). A failed source is never quiet. */
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/cases";
+import { useLocale } from "@compozy/i18n/react";
+import { TriangleAlert } from "@compozy/ui/icons";
+import { useState } from "react";
+
+import { Alert, AlertDescription, AlertTitle, PillGroup } from "@compozy/ui";
+
+import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
+import { ActivitySwitch } from "../case-tracking-shared/activity-switch";
+import {
+  readQuiet,
+  type QuietAgent,
+  type QuietPeriod,
+  type QuietRead,
+} from "../case-tracking-shared/fixtures/quiet";
+import { day, number, plural } from "../case-tracking-shared/format";
+import { QuietGroupRow } from "./quiet-group";
+import { QuietEmpty, QuietError, QuietLoading } from "./quiet-placeholders";
+import { failedSources } from "./quiet-text";
+import type { QuietScenario } from "./scenarios";
+
+function summaryOf(read: QuietRead, locale: Locale): string {
+  const { recorded_total: total, called_model_total: called } = read;
+  if (called === 0) {
+    return plural(total, m.cases_quiet_summary_one, m.cases_quiet_summary_other, locale);
+  }
+  return m.cases_quiet_summary_some(
+    { count: number(total - called, locale), total: number(total, locale) },
+    { locale }
+  );
+}
+
+function failedCount(read: QuietRead): number {
+  const names = read.agents.flatMap(agent =>
+    agent.groups.flatMap(group =>
+      failedSources(group).map(source => `${agent.id}:${source.source_id}`)
+    )
+  );
+  return new Set(names).size;
+}
+
+function FailedAlert({ count }: { count: number }) {
+  const locale = useLocale();
+  if (count === 0) return null;
+  return (
+    <Alert variant="warning">
+      <TriangleAlert aria-hidden="true" />
+      <AlertTitle>
+        {plural(count, m.cases_quiet_failed_alert_one, m.cases_quiet_failed_alert_other, locale)}
+      </AlertTitle>
+      <AlertDescription>{m.cases_quiet_failed_help({}, { locale })}</AlertDescription>
+    </Alert>
+  );
+}
+
+function standingText(agent: QuietAgent, locale: Locale): string | null {
+  if (agent.standing === "paused") return m.cases_quiet_paused({ agent: agent.label }, { locale });
+  if (agent.standing === "off") return m.cases_quiet_off({ agent: agent.label }, { locale });
+  return null;
+}
+
+function AgentBlock({ agent, open }: { agent: QuietAgent; open?: string }) {
+  const locale = useLocale();
+  const heading = `quiet-${agent.id}`;
+  const standing = standingText(agent, locale);
+  return (
+    <section aria-labelledby={heading} className="flex flex-col">
+      <h2
+        className="m-0 flex items-center gap-2.5 px-3 pb-3 text-base font-medium text-fg-strong"
+        id={heading}
+      >
+        <AgentAvatar
+          appearance={{ avatar: "generated", seed: agent.name }}
+          label={agent.label}
+          quietIdle
+          size={20}
+          state="unknown"
+        />
+        {agent.label}
+      </h2>
+      {standing ? (
+        <p className="m-0 border-t border-line-soft px-3 py-3 text-small-body text-muted-foreground">
+          {standing}
+        </p>
+      ) : (
+        <ul className="m-0 list-none p-0">
+          {agent.groups.map(group => (
+            <li key={group.id}>
+              <QuietGroupRow
+                agent={agent}
+                defaultOpen={open !== undefined && group.id.startsWith(open)}
+                group={group}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function PeriodSwitch({
+  period,
+  onChange,
+}: {
+  period: QuietPeriod;
+  onChange: (period: QuietPeriod) => void;
+}) {
+  const locale = useLocale();
+  return (
+    <PillGroup
+      aria-label={m.cases_quiet_period({}, { locale })}
+      className="max-w-full flex-wrap"
+      items={[
+        { value: "today", label: m.cases_quiet_today({}, { locale }) },
+        { value: "24h", label: m.cases_quiet_24h({}, { locale }) },
+        { value: "7d", label: m.cases_quiet_7d({}, { locale }) },
+      ]}
+      onChange={onChange}
+      size="sm"
+      value={period}
+    />
+  );
+}
+
+function Read({ read, open }: { read: QuietRead; open?: string }) {
+  const locale = useLocale();
+  return (
+    <>
+      <div className="flex flex-col gap-1 px-3 text-small-body text-muted-foreground tabular-nums">
+        <p className="m-0" role="status">
+          {summaryOf(read, locale)}
+        </p>
+        {read.history_from ? (
+          <p className="m-0">
+            {m.cases_quiet_history({ date: day(read.history_from, locale) }, { locale })}
+          </p>
+        ) : null}
+      </div>
+      <FailedAlert count={failedCount(read)} />
+      {read.agents.map(agent => (
+        <AgentBlock agent={agent} key={agent.id} open={open} />
+      ))}
+    </>
+  );
+}
+
+export function QuietHeartbeats({ scenario }: { scenario: QuietScenario }) {
+  const [chosen, setPeriod] = useState<QuietPeriod | null>(null);
+  const [retried, setRetried] = useState(false);
+  const period = chosen ?? scenario.period;
+  const failed = scenario.read === "error" && !retried;
+  const waiting = scenario.read === "loading";
+  const empty = scenario.read === "empty";
+  return (
+    <div className="@container/case min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto flex w-full max-w-300 flex-col gap-8 px-3 pt-4 pb-12 @md/case:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <ActivitySwitch view="quiet" />
+          {empty ? null : <PeriodSwitch onChange={setPeriod} period={period} />}
+        </div>
+        {waiting ? <QuietLoading /> : null}
+        {empty ? <QuietEmpty /> : null}
+        {failed ? <QuietError onRetry={() => setRetried(true)} /> : null}
+        {waiting || empty || failed ? null : (
+          <Read key={period} open={scenario.open} read={readQuiet(period, scenario.facts)} />
+        )}
+      </div>
+    </div>
+  );
+}

@@ -301,6 +301,14 @@ export type QuietReason =
   | "source_failed"
   | "not_run";
 
+export interface QuietSource {
+  source_id: string;
+  items: number;
+  error?: { code: string; detail: string };
+  /** PLACEHOLDER: stored for each outcome in the spec, absent from the group of the fixture shape. */
+  last_success_at?: string;
+}
+
 /** Heartbeats of one agent that called no model and ended for the same reason. */
 export interface QuietCheckGroup {
   id: string;
@@ -312,7 +320,7 @@ export interface QuietCheckGroup {
   count: number;
   first_at: string;
   last_at: string;
-  sources?: { source_id: string; items: number; error?: { code: string; detail: string } }[];
+  sources?: QuietSource[];
   /** `unknown`: the result of each source was not recorded. */
   evidence: Evidence;
 }

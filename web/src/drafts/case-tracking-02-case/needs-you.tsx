@@ -25,7 +25,7 @@ export function NeedsYou({ data, onShow }: { data: Case; onShow: (attemptId: str
       </div>
       <div className="flex flex-wrap gap-2">
         <Button
-          onClick={() => toast(m.cases_opens_session({ title: attempt.title }, { locale }))}
+          onClick={() => toast.message(m.cases_opens_session({ title: attempt.title }, { locale }))}
           size="sm"
           type="button"
         >

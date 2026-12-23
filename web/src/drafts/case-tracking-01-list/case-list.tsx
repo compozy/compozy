@@ -1,7 +1,7 @@
 /** Every case of the operator, most urgent first (S1). */
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect } from "react";
 
 import { Button, useVirtualList, VirtualList } from "@compozy/ui";
 
@@ -14,6 +14,7 @@ import type { ListGroup, ListItem } from "./query";
 import type { ListScenario } from "./scenarios";
 import { useCaseList, type CaseListModel } from "./use-case-list";
 import { useRowKeys } from "./use-row-keys";
+import { useSearchKey } from "./use-search-key";
 
 const GUTTER = "mx-auto w-full max-w-300 px-3 @md/case:px-6";
 
@@ -112,16 +113,11 @@ function NoWorkRow({ model }: { model: CaseListModel }) {
 
 export function CaseList({ scenario }: { scenario: ListScenario }) {
   const model = useCaseList(scenario);
-  const search = useRef<HTMLInputElement>(null);
+  const search = useSearchKey();
   const { result, notice } = model;
   const failed = notice === "error" && model.empty;
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== "/" || event.target instanceof HTMLInputElement) return;
-    event.preventDefault();
-    search.current?.focus();
-  };
   return (
-    <div className="@container/case flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+    <div className="@container/case flex min-h-0 flex-1 flex-col">
       <div className={`${GUTTER} flex shrink-0 flex-col gap-3 py-4`}>
         <ListToolbar
           model={model}

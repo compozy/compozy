@@ -69,7 +69,7 @@ export function OpenSessionButton({ attempt }: { attempt: Attempt }) {
   if (!session?.accessible) return null;
   return (
     <Button
-      onClick={() => toast(m.cases_opens_session({ title: session.title }, { locale }))}
+      onClick={() => toast.message(m.cases_opens_session({ title: session.title }, { locale }))}
       size="sm"
       type="button"
       variant="secondary"

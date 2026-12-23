@@ -2,7 +2,7 @@
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown } from "@compozy/ui/icons";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 
 import {
   Button,
@@ -25,6 +25,7 @@ import {
   operatorResult,
   type StatementKind,
 } from "../case-tracking-shared/statement";
+import { useStatementFocus } from "./use-statement-focus";
 import type { CaseViewModel } from "./use-case-view";
 
 const ACTION: Record<StatementKind, typeof m.cases_mark_resolved> = {
@@ -48,7 +49,7 @@ function Confirmation({
   const confirm = () => {
     if (!model.stateResult({ kind, note: note.trim() || undefined })) return;
     onClose();
-    toast(m.cases_result_saved({ result: caseStateLabel(kind, locale) }, { locale }), {
+    toast.message(m.cases_result_saved({ result: caseStateLabel(kind, locale) }, { locale }), {
       action: { label: m.cases_undo({}, { locale }), onClick: model.withdrawResult },
     });
   };
@@ -99,17 +100,19 @@ function Confirmation({
 
 export function StateResult({ model }: { model: CaseViewModel }) {
   const locale = useLocale();
-  const button = useRef<HTMLButtonElement>(null);
   const { data, confirming: kind, confirm: setKind } = model;
+  const stated = operatorResult(data) !== null;
+  const button = useStatementFocus(stated);
   // Without access to the origin there is no control, not a disabled one (US-023.EC-5).
   if (!data.origin.accessible) return null;
-  if (operatorResult(data)) {
+  if (stated) {
     return (
       <Button
         onClick={() => {
           model.withdrawResult();
-          toast(m.cases_event_withdrawn({}, { locale }));
+          toast.message(m.cases_event_withdrawn({}, { locale }));
         }}
+        ref={button}
         size="sm"
         type="button"
         variant="secondary"

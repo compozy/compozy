@@ -110,7 +110,7 @@ export function ListEmpty({ model }: { model: CaseListModel }) {
       <Empty
         action={
           <Button
-            onClick={() => toast(m.cases_empty_first_action({}, { locale }))}
+            onClick={() => toast.message(m.cases_empty_first_action({}, { locale }))}
             type="button"
             variant="secondary"
           >

@@ -5,13 +5,16 @@ import type { VirtualListController } from "@compozy/ui";
 
 import type { ListItem } from "./query";
 
+const SCROLL_FRAMES = 120;
+
 export function useRowKeys(list: VirtualListController<ListItem>, rows: readonly ListItem[]) {
   const region = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
   const cases = rows.filter(row => row.kind === "case");
   const stop = Math.min(active, Math.max(0, cases.length - 1));
 
-  const focus = (position: number, tries = 10) => {
+  // The list scrolls smoothly, so a far row takes a while to mount.
+  const focus = (position: number, tries = SCROLL_FRAMES) => {
     const row = region.current?.querySelector<HTMLElement>(`[data-row="${position}"]`);
     if (row) {
       row.focus();
