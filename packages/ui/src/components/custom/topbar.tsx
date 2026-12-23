@@ -366,7 +366,7 @@ function Topbar({ controls, title, titleRef, glyph, leading, className, ...props
     <header
       data-slot="topbar"
       className={cn(
-        "flex h-window-head min-w-0 shrink-0 items-center gap-2.5 overflow-hidden border-b border-line bg-canvas pr-2 pl-4",
+        "@container/topbar flex h-window-head min-w-0 shrink-0 items-center gap-2.5 overflow-hidden border-b border-line bg-canvas pr-2 pl-4",
         className
       )}
       {...props}
@@ -385,8 +385,9 @@ function Topbar({ controls, title, titleRef, glyph, leading, className, ...props
       {slot?.context != null ? (
         <div
           data-slot="topbar-context"
-          // The identity keeps its name; the pickers yield all the width they can first.
-          className="flex min-w-0 shrink-[100] items-center"
+          // The identity keeps its name; the pickers yield all the width they can first. A smaller
+          // factor takes a fraction of a pixel from a short title, which is enough to cut it.
+          className="flex min-w-0 shrink-[10000] items-center"
         >
           {slot.context}
         </div>

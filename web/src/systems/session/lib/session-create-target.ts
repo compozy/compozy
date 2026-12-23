@@ -1,6 +1,7 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { ComputerId } from "@/lib/computer-scope";
+import type { CreatedSessionPayload } from "../adapters/session-api";
 import {
   destinationCopy,
   USER_SCOPE_SELECTOR,
@@ -10,6 +11,12 @@ import {
 
 /** Last All-projects create target in this browser: a workspace id, or `@user` for User. */
 export const LAST_SESSION_PROJECT_STORAGE_KEY = "compozy:new-session:last-project";
+
+/** Runs once, for the session that this opening of the dialog creates; never for a later one. */
+export type SessionCreatedListener = (
+  session: CreatedSessionPayload,
+  computerId: ComputerId
+) => void;
 
 /**
  * What a surface asks of session creation: a folder to file the session into
@@ -25,6 +32,8 @@ export interface SessionCreateOpenOptions {
   computerId?: ComputerId;
   /** When true, Run on starts fixed to `computerId` (not Auto) (`R14`, `R15`). */
   fixedComputer?: boolean;
+  /** Hands the new session to the surface that asked for it, before its window opens. */
+  onCreated?: SessionCreatedListener;
 }
 
 /** One row of a destination picker. */

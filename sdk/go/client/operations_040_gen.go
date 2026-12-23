@@ -9,6 +9,58 @@ import (
 	"strings"
 )
 
+// RenameSession Rename one user session
+func (c *Client) RenameSession(ctx context.Context, params RenameSessionParams, body RenameSessionRequest) (*SessionResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionResponse
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RenameSessionFolderParams carries the path, query, and header parameters.
+type RenameSessionFolderParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	FolderID    string  `url:"folder_id"`
+	Profile     *string `url:"profile"`
+}
+
+// RenameSessionFolder Rename a session folder
+func (c *Client) RenameSessionFolder(ctx context.Context, params RenameSessionFolderParams, body RenameSessionFolderRequest) (*SessionFolderResponse, error) {
+	path := "/api/workspaces/{workspace_id}/session-folders/{folder_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{folder_id}", url.PathEscape(params.FolderID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionFolderResponse
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RenameSubagentParams carries the path, query, and header parameters.
+type RenameSubagentParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SubagentID  string  `url:"subagent_id"`
+	Profile     *string `url:"profile"`
+}
+
 // RenameSubagent Rename a delegated subagent
 func (c *Client) RenameSubagent(ctx context.Context, params RenameSubagentParams, body SubagentRenameRequest) (*SubagentPayload, error) {
 	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}"
@@ -389,55 +441,4 @@ type ResolveAgentSkillInstallConflictParams struct {
 	OpID      string  `url:"op_id"`
 	Workspace *string `url:"workspace"`
 	Profile   *string `url:"profile"`
-}
-
-// ResolveAgentSkillInstallConflict Keep the current or previous version of a conflicted skill as the operator (experimental)
-func (c *Client) ResolveAgentSkillInstallConflict(ctx context.Context, params ResolveAgentSkillInstallConflictParams, body AgentSkillInstallConflictResolveRequest) (*AgentSkillInstallConflictResolveResponse, error) {
-	path := "/api/agent-skill-install-conflicts/{op_id}/resolve"
-	path = strings.ReplaceAll(path, "{op_id}", url.PathEscape(params.OpID))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentSkillInstallConflictResolveResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ResolveComputerMoveChainParams carries the path, query, and header parameters.
-type ResolveComputerMoveChainParams struct {
-	Computer  *string `url:"computer"`
-	SessionID string  `url:"session_id"`
-}
-
-// ResolveComputerMoveChain Resolve the current location of a moved session
-func (c *Client) ResolveComputerMoveChain(ctx context.Context, params ResolveComputerMoveChainParams) (*ComputerMoveLocation, error) {
-	path := "/api/session-moves/resolve"
-	query := url.Values{}
-	if params.Computer != nil {
-		query.Set("computer", *params.Computer)
-	}
-	query.Set("session_id", params.SessionID)
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ComputerMoveLocation
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ResolvePendingToolApprovalParams carries the path, query, and header parameters.
-type ResolvePendingToolApprovalParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
 }

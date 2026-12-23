@@ -6,7 +6,7 @@ func extensionAssetOperation() OperationSpec {
 	responses := []ResponseSpec{
 		{Status: 200, Description: "Registered image", Body: binaryResponse{}, ContentType: specBinaryContentType},
 		{Status: 206, Description: "Image byte range", Body: binaryResponse{}, ContentType: specBinaryContentType},
-		{Status: 416, Description: "Requested range not satisfiable"},
+		{Status: 416, Description: specRangeUnsatisfiableText},
 	}
 	for _, status := range []int{400, 403, 404, 415, 500} {
 		responses = append(responses, ResponseSpec{

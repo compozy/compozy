@@ -11,8 +11,10 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  FileTypeIcon,
+  cn,
 } from "@compozy/ui";
-import { File, Folder, Lock } from "@compozy/ui/icons";
+import { Folder, Lock } from "@compozy/ui/icons";
 
 import type { FileFindMatch, FilesRootRef } from "../adapters/files-api";
 import { useFilesFind, type FilesFindState } from "../hooks/use-files-find";
@@ -29,19 +31,31 @@ export interface GoToFileBoxProps {
   onRevealFolder: (path: string) => void;
 }
 
-/** Splits full-path ranges into the basename's and the directory's. */
-function pathRanges(path: string, ranges: readonly CharRange[]) {
-  const { name, directory } = splitPath(path);
-  const offset = path.length - name.length;
-  const nameRanges: CharRange[] = [];
+/** One part of a path, with the match ranges that fall in it. */
+function pathPart(path: string, ranges: readonly CharRange[], from: number, to: number) {
+  const inside: CharRange[] = [];
   for (const [start, end] of ranges) {
-    if (end > offset) nameRanges.push([Math.max(0, start - offset), end - offset]);
+    if (end > from && start < to) inside.push([Math.max(start, from) - from, end - from]);
   }
+  return { text: path.slice(from, to), ranges: inside };
+}
+
+/** The end of a long name that always shows. Long names often differ there alone. */
+const NAME_TAIL = 14;
+
+/**
+ * The name and the folder, each in two parts. The second part always shows, so a long name or path
+ * is cut in the middle.
+ */
+function pathParts(path: string, ranges: readonly CharRange[]) {
+  const { name, directory } = splitPath(path);
+  const cut = Math.max(directory.lastIndexOf("/"), 0);
+  const nameCut = path.length - (name.length > 2 * NAME_TAIL ? NAME_TAIL : 0);
   return {
-    name,
-    directory,
-    nameRanges,
-    directoryRanges: ranges.filter(([start]) => start < directory.length),
+    name: pathPart(path, ranges, path.length - name.length, nameCut),
+    nameTail: pathPart(path, ranges, nameCut, path.length),
+    parents: pathPart(path, ranges, 0, cut),
+    folder: pathPart(path, ranges, cut, directory.length),
   };
 }
 
@@ -60,22 +74,32 @@ function PathRow({
 }) {
   const locale = useLocale();
 
-  const parts = pathRanges(path, ranges);
-  const Icon = folder ? Folder : File;
+  const parts = pathParts(path, ranges);
   return (
-    <CommandItem value={path} onSelect={onSelect} data-testid="go-to-file-row" data-path={path}>
-      <Icon aria-hidden className="size-3.5 text-muted-foreground" />
-      <span dir="ltr" className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <HighlightedText
-          text={parts.name}
-          ranges={parts.nameRanges}
-          className="min-w-0 wrap-anywhere font-medium text-fg"
-        />
-        <HighlightedText
-          text={parts.directory}
-          ranges={parts.directoryRanges}
-          className="min-w-0 wrap-anywhere text-xs text-muted-foreground empty:hidden"
-        />
+    <CommandItem
+      value={path}
+      onSelect={onSelect}
+      title={path}
+      data-testid="go-to-file-row"
+      data-path={path}
+    >
+      {folder ? (
+        <Folder aria-hidden className="size-4 text-muted-foreground" />
+      ) : (
+        <FileTypeIcon path={path} />
+      )}
+      <span dir="ltr" className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span className={cn("flex min-w-0 text-fg", parts.folder.text && "max-w-3/5 shrink-0")}>
+          <HighlightedText {...parts.name} className="truncate" />
+          <HighlightedText {...parts.nameTail} className="shrink-0 whitespace-pre empty:hidden" />
+        </span>
+        {parts.folder.text ? (
+          <span className="flex min-w-0 flex-1 text-xs text-muted-foreground">
+            {/* An empty part has no text baseline, so it would lift the folder off the name. */}
+            <HighlightedText {...parts.parents} className="truncate empty:hidden" />
+            <HighlightedText {...parts.folder} className="max-w-full shrink-0 truncate" />
+          </span>
+        ) : null}
       </span>
       {sensitive ? (
         <Lock
@@ -219,16 +243,20 @@ export function GoToFileBox({
                   {query.name}
                 </code>
               </CommandEmpty>
-              {state.response.results.map(match => (
-                <PathRow
-                  key={match.path}
-                  path={match.path}
-                  folder={match.kind === "directory"}
-                  sensitive={match.sensitive === true}
-                  ranges={byteRangesToCharRanges(match.path, match.match_ranges)}
-                  onSelect={() => open(match)}
-                />
-              ))}
+              {state.response.results.length > 0 ? (
+                <CommandGroup>
+                  {state.response.results.map(match => (
+                    <PathRow
+                      key={match.path}
+                      path={match.path}
+                      folder={match.kind === "directory"}
+                      sensitive={match.sensitive === true}
+                      ranges={byteRangesToCharRanges(match.path, match.match_ranges)}
+                      onSelect={() => open(match)}
+                    />
+                  ))}
+                </CommandGroup>
+              ) : null}
             </>
           ) : null}
         </CommandList>

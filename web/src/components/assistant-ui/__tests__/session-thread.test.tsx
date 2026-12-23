@@ -70,6 +70,7 @@ import { useThreadScrollResume } from "../hooks/use-thread-scroll-resume";
 import { SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { WindowScopeContext } from "@/hooks/use-window-scope";
+import { writeFileReferenceDrag, type FileReference } from "@/systems/files";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import {
   isSessionRunning,
@@ -147,6 +148,7 @@ import {
   discardComposerDraftAttachments,
   resetSessionPromptRecovery,
   quotePageText,
+  sessionComposerArrivalsStore,
 } from "@/systems/session";
 import { parseSideCommand, SessionSideThreadBoundary } from "@/systems/session";
 
@@ -9695,6 +9697,109 @@ describe("SessionThread composer attachments", () => {
     const tile = await screen.findByTestId("composer-attachment-tile");
     expect(tile).toHaveTextContent("dropped.png");
     await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
+  });
+
+  function fileRowTransfer(reference: FileReference) {
+    const data = new Map<string, string>();
+    const transfer = {
+      dropEffect: "none",
+      effectAllowed: "all",
+      files: [],
+      get types() {
+        return [...data.keys()];
+      },
+      setData: (type: string, value: string) => data.set(type, value),
+      getData: (type: string) => data.get(type) ?? "",
+    };
+    writeFileReferenceDrag(transfer as unknown as DataTransfer, reference);
+    return transfer;
+  }
+
+  // Invariant (Files app UX D6): a row of the Files tree becomes a mention that the session can
+  // resolve, or an absolute path when its file is outside the session's folder; never an
+  // attachment, and never sent.
+  it("Should mention a dropped row of the Files tree and write an outside file as its path", async () => {
+    const roots: Record<string, string> = { [fixtureWorkspaceId()]: "/repo", ws_other: "/other" };
+    const base = createFetchMock();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const id = /^\/api\/workspaces\/([^/]+)$/.exec(getPathname(input))?.[1];
+        const root = id ? roots[decodeURIComponent(id)] : undefined;
+        return root
+          ? jsonResponse({ workspace: { id, name: "Project", root_dir: root } })
+          : base(input, init);
+      })
+    );
+    const sessionId = primarySessionFixture.id;
+    sessionStore.trigger.composerDraftChanged({ sessionId, text: "Read these" });
+    renderComposer({ isSessionRunning: false, promptImageCapability: "supported" });
+    await waitFor(() => expect(composerText()).toBe("Read these"));
+    const overlay = screen.getByTestId("composer-drop-overlay");
+    const dropRoot = overlay.parentElement!;
+    const project = { kind: "workspace" as const, workspaceId: fixtureWorkspaceId() };
+
+    const file = fileRowTransfer({ root: project, path: "src/a.ts" });
+    fireEvent.dragEnter(dropRoot, { dataTransfer: file });
+    expect(overlay).toHaveAttribute("aria-hidden", "false");
+    expect(overlay).toHaveTextContent("Drop to add to chat");
+    fireEvent.drop(dropRoot, { dataTransfer: file });
+    expect(overlay).toHaveAttribute("aria-hidden", "true");
+    await waitFor(() => expect(composerText()).toBe("Read these\n\n@src/a.ts "));
+
+    fireEvent.drop(dropRoot, {
+      dataTransfer: fileRowTransfer({ root: project, path: "docs", directory: true }),
+    });
+    await waitFor(() => expect(composerText()).toBe("Read these\n\n@src/a.ts\n\n@docs/ "));
+
+    fireEvent.drop(dropRoot, {
+      dataTransfer: fileRowTransfer({
+        root: { kind: "workspace", workspaceId: "ws_other" },
+        path: "b.ts",
+      }),
+    });
+    await waitFor(() =>
+      expect(composerText()).toBe("Read these\n\n@src/a.ts\n\n@docs/\n\n/other/b.ts ")
+    );
+    expect(screen.queryByTestId("composer-attachment-tile")).toBeNull();
+  });
+
+  it("Should keep a dropped row for its session when the composer closes before the path is known", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const pending = new Promise<Response>(resolve => {
+      answer = resolve;
+    });
+    const base = createFetchMock();
+    const asked = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (getPathname(input) !== "/api/workspaces/ws_late") return base(input, init);
+        asked();
+        return pending;
+      })
+    );
+    const sessionId = primarySessionFixture.id;
+    sessionStore.trigger.composerDraftChanged({ sessionId, text: "Read this" });
+    const view = renderComposer({ isSessionRunning: false, promptImageCapability: "supported" });
+    await waitFor(() => expect(composerText()).toBe("Read this"));
+    fireEvent.drop(screen.getByTestId("composer-drop-overlay").parentElement!, {
+      dataTransfer: fileRowTransfer({
+        root: { kind: "workspace", workspaceId: "ws_late" },
+        path: "c.ts",
+      }),
+    });
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+
+    view.unmount();
+    answer(jsonResponse({ workspace: { id: "ws_late", name: "Late", root_dir: "/late" } }));
+    await waitFor(() =>
+      expect(Object.keys(sessionComposerArrivalsStore.getSnapshot().context.arrivals)).toHaveLength(
+        1
+      )
+    );
+    renderComposer({ isSessionRunning: false, promptImageCapability: "supported" });
+    await waitFor(() => expect(composerText()).toBe("Read this\n\n/late/c.ts "));
   });
 
   function sideDraftModel(overrides: Partial<SideDraftComposerModel> = {}): SideDraftComposerModel {

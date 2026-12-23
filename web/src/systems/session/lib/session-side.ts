@@ -327,9 +327,18 @@ export function markdownQuote(text: string): string {
     .join("\n");
 }
 
+/** What keeps the operator's next word out of the end of an added text. */
+function draftTail(addition: string): string {
+  // With the caret right after `@path` or `/path`, the composer would open its picker.
+  if (/(^|\s)[@/]\S+$/u.test(addition)) return " ";
+  // Text on the line of a closing fence would leave the block open.
+  return /(^|\n)`{3,}$/u.test(addition) ? "\n" : "";
+}
+
 /** Appends `addition` to a draft with one empty line between them (Send to main, S7). */
 export function appendToComposerDraft(draft: string, addition: string): string {
-  const next = addition.trim();
+  const trimmed = addition.trim();
+  const next = `${trimmed}${draftTail(trimmed)}`;
   if (draft.trim() === "") return next;
   return `${draft.trimEnd()}\n\n${next}`;
 }

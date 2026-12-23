@@ -40,6 +40,7 @@ func buildOperationRegistry() []OperationSpec {
 		registryWorkspaceOperations(),
 		registryProjectFileOperations(),
 		registryProjectFileBytesOperations(),
+		registryFilePreviewOperations(),
 		registryProjectSearchOperations(),
 		registryProjectChangeOperations(),
 		registryWorktreeOperations(),

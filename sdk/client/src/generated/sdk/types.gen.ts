@@ -3963,6 +3963,20 @@ export type FileFindResponse = {
   root: FileRootPayload;
 };
 
+export type FilePreviewPayload = {
+  expires_at: string;
+  revision: string;
+  url: string;
+};
+
+export type FilePreviewRequest = {
+  path: string;
+};
+
+export type FilePreviewResponse = {
+  preview: FilePreviewPayload;
+};
+
 export type FileRootPayload = {
   branch?: string;
   kind: string;
@@ -27745,6 +27759,64 @@ export type DeleteExtensionSecretResponses = {
 export type DeleteExtensionSecretResponse =
   DeleteExtensionSecretResponses[keyof DeleteExtensionSecretResponses];
 
+export type ReadFilePreviewData = {
+  body?: never;
+  path: {
+    /**
+     * Preview token from the preview URL; it is the only credential
+     */
+    token: string;
+    /**
+     * Root-relative file path; its slashes are path segments
+     */
+    path: string;
+  };
+  query?: never;
+  url: "/api/file-previews/{token}/{path}";
+};
+
+export type ReadFilePreviewErrors = {
+  /**
+   * File preview failed
+   */
+  403: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  404: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  409: ErrorPayload;
+  /**
+   * Requested range not satisfiable
+   */
+  416: unknown;
+  /**
+   * File preview failed
+   */
+  422: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  500: ErrorPayload;
+};
+
+export type ReadFilePreviewError = ReadFilePreviewErrors[keyof ReadFilePreviewErrors];
+
+export type ReadFilePreviewResponses = {
+  /**
+   * File bytes
+   */
+  200: Blob | File;
+  /**
+   * Requested byte range
+   */
+  206: Blob | File;
+};
+
+export type ReadFilePreviewResponse = ReadFilePreviewResponses[keyof ReadFilePreviewResponses];
+
 export type BrowseDirectoryData = {
   body?: never;
   path?: never;
@@ -46014,6 +46086,69 @@ export type FindFilesResponses = {
 
 export type FindFilesResponse = FindFilesResponses[keyof FindFilesResponses];
 
+export type CreateFilePreviewData = {
+  /**
+   * JSON request body
+   */
+  body: FilePreviewRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/files/previews";
+};
+
+export type CreateFilePreviewErrors = {
+  /**
+   * File preview failed
+   */
+  400: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  403: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  404: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  409: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  422: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  500: ErrorPayload;
+};
+
+export type CreateFilePreviewError = CreateFilePreviewErrors[keyof CreateFilePreviewErrors];
+
+export type CreateFilePreviewResponses = {
+  /**
+   * OK
+   */
+  200: FilePreviewResponse;
+};
+
+export type CreateFilePreviewResponse =
+  CreateFilePreviewResponses[keyof CreateFilePreviewResponses];
+
 export type ReadFileBytesData = {
   body?: never;
   path: {
@@ -46027,6 +46162,10 @@ export type ReadFileBytesData = {
     path: string;
   };
   query?: {
+    /**
+     * Send the file as an attachment whatever its type
+     */
+    download?: boolean;
     /**
      * Read one profile's rows by name
      */
@@ -51621,6 +51760,10 @@ export type ReadSessionFileBytesData = {
     path: string;
   };
   query?: {
+    /**
+     * Send the file as an attachment whatever its type
+     */
+    download?: boolean;
     /**
      * Read one profile's rows by name
      */
@@ -59307,6 +59450,74 @@ export type PrepareWorktreeExitPlanResponses = {
 export type PrepareWorktreeExitPlanResponse =
   PrepareWorktreeExitPlanResponses[keyof PrepareWorktreeExitPlanResponses];
 
+export type CreateWorktreeFilePreviewData = {
+  /**
+   * JSON request body
+   */
+  body: FilePreviewRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Worktree id
+     */
+    worktree_id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/previews";
+};
+
+export type CreateWorktreeFilePreviewErrors = {
+  /**
+   * File preview failed
+   */
+  400: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  403: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  404: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  409: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  422: ErrorPayload;
+  /**
+   * File preview failed
+   */
+  500: ErrorPayload;
+};
+
+export type CreateWorktreeFilePreviewError =
+  CreateWorktreeFilePreviewErrors[keyof CreateWorktreeFilePreviewErrors];
+
+export type CreateWorktreeFilePreviewResponses = {
+  /**
+   * OK
+   */
+  200: FilePreviewResponse;
+};
+
+export type CreateWorktreeFilePreviewResponse =
+  CreateWorktreeFilePreviewResponses[keyof CreateWorktreeFilePreviewResponses];
+
 export type ReadWorktreeFileBytesData = {
   body?: never;
   path: {
@@ -59324,6 +59535,10 @@ export type ReadWorktreeFileBytesData = {
     path: string;
   };
   query?: {
+    /**
+     * Send the file as an attachment whatever its type
+     */
+    download?: boolean;
     /**
      * Read one profile's rows by name
      */

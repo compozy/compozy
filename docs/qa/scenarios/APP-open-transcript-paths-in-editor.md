@@ -4,7 +4,7 @@ area: APP
 title: Open file paths from an assistant message in the editor
 persona: Dora
 journey: J-desktop-attach-daily
-expected: In the packaged desktop app, a plain click on a path in an assistant message opens it in the project's Files app as a tab beside the session, and Command or Control click opens it at its line in the last-used Open in target (Configured editor until another is chosen); outside-workspace and credential paths ask first and Cancel opens nothing; failures toast; browser tabs open the viewer on a plain click and show no Open in control; the Settings Editor command applies without restart.
+expected: In the packaged desktop app, a plain click on a path in an assistant message opens it in the project's Files app as a tab beside the session, and Command or Control click opens it at its line in the last-used editor (Configured editor until another is chosen); outside-workspace and credential paths ask first and Cancel opens nothing; failures toast; browser tabs open the viewer on a plain click and show no Open in control; the Settings Editor command applies without restart.
 entry_points: packaged desktop main window transcript (inline code and markdown links in assistant messages); Files app viewer Open in; Settings › General › Editor command; compozy config set desktop.editor_command
 qa_status: partial
 bug_ids:
@@ -32,6 +32,10 @@ Control click is unchanged. Steps 2 and 8 are rewritten again for this.
 QA impact (#2154): on native Windows hosts (browser tabs as well as Desktop), `daemon.os` from
 `/api/runtime/identity` and Windows drive paths in session/workspace metadata enable Windows path
 resolution in transcript links, so `C:\...` paths render as file links instead of `[blocked]`.
+
+QA impact 2026-12-23 (Files app UX): Command or Control click still opens the last-used editor, else the
+Configured editor. The new terminals and Default app never become that target. The steps do not change.
+Not walked.
 
 Introduced for issue #1167 (spec `open-paths-in-editor`, US-001–US-007). Walk it once on the
 integrated branch with a real packaged desktop app and a real editor (for example VS Code with

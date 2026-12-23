@@ -168,6 +168,17 @@ describe("useChangeSessionWorktree", () => {
   // control must route through `/c/{computerId}` and invalidate computer-scoped lists.
   it("AST-008: Should route fork and environment-control worktree creation to the owning remote computer", async () => {
     const remoteComputerId = "cmp_remote_2";
+    const created = {
+      id: "wt_created_remote",
+      workspace_id: WORKSPACE_ID,
+      name: "remote-wt",
+      branch: "remote-wt",
+      path: "/remote/wt",
+      state: "pending",
+      pending_phase: "branch",
+    };
+    // The catalog stream is not under test, and jsdom's socket would really connect.
+    vi.stubGlobal("WebSocket", undefined);
     const requestedUrls: Array<{ method: string; url: string }> = [];
     vi.stubGlobal(
       "fetch",
@@ -176,27 +187,24 @@ describe("useChangeSessionWorktree", () => {
         const method = init?.method ?? (input instanceof Request ? input.method : "GET");
         requestedUrls.push({ method, url });
         if (url.includes("/api/profiles")) {
-          return Response.json({ profiles: [], active_profile: "default" });
+          return Response.json([]);
+        }
+        if (method === "GET" && url.endsWith("/api/workspaces")) {
+          return Response.json({ workspaces: [] });
+        }
+        if (method === "GET" && new URL(url).pathname.endsWith("/worktrees")) {
+          return Response.json({
+            worktrees: [created],
+            discovered: [],
+            repo: { git_backed: true, git_available: true },
+          });
         }
         if (url.endsWith("/worktree-fork")) {
           return Response.json({
             session: { ...primarySessionFixture, id: "sess_forked", worktree_id: "wt_target" },
           });
         }
-        return Response.json(
-          {
-            worktree: {
-              id: "wt_created_remote",
-              workspace_id: WORKSPACE_ID,
-              name: "remote-wt",
-              branch: "remote-wt",
-              path: "/remote/wt",
-              state: "pending",
-              pending_phase: "branch",
-            },
-          },
-          { status: 202 }
-        );
+        return Response.json({ worktree: created }, { status: 202 });
       })
     );
 

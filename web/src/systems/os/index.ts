@@ -25,7 +25,11 @@ export { matchBrowserInstance } from "./lib/app-catalog";
 export { browserHomeWindows, type BrowserHome } from "./lib/browser-window-identity";
 export { browserWindowsStore, localBrowserSelection } from "./stores/browser-windows-store";
 export { useOpenOsApp } from "./hooks/use-open-os-app";
-export { useShellFocusedSessionId } from "./hooks/use-focused-session-id";
+export {
+  useCurrentWindowFocused,
+  useCurrentWindowVisible,
+  useShellFocusedSessionId,
+} from "./hooks/use-focused-session-id";
 export { useDesktop } from "./hooks/use-desktop";
 // Pass `{ reduced }` to `runViewTransition` from any system's in-window transition.
 export { useOsReducedMotion } from "./hooks/use-os-reduced-motion";
