@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.16 - 2026-12-23
+
+### Bug Fixes
+
+- Keep session images in memory and behind the app lock (#2477)
+- Align phone request limits and sign-in quotas (#2478)
+- Omit the bytes of tool images from phone reads (#2476)
+- Accept only our links in the phone app and turn remote updates off (#2487)
+- Stop the crash and the blank screen of the phone app after a sign-out (#2488)
+- Keep the keyboard and the pointer in the correct place in desktop Browser pages (#2483)
+- Remove the daemon configuration race and stabilize cloud integration tests (#2486)
+
+### Features
+
+- Add view options and filters to the phone session list (#2475)
+
+### Performance Improvements
+
+- Keep the mobile app responsive in live sessions (#2479)
+- Reduce the size of the session reads that serve a phone (#2480)
+
 ## 0.8.15 - 2026-12-22
 
 ### Bug Fixes
@@ -2356,6 +2377,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.16]: https://github.com/compozy/compozy/compare/v0.8.15...v0.8.16
 [0.8.15]: https://github.com/compozy/compozy/compare/v0.8.14...v0.8.15
 [0.8.14]: https://github.com/compozy/compozy/compare/v0.8.13...v0.8.14
 [0.8.13]: https://github.com/compozy/compozy/compare/v0.8.12...v0.8.13
