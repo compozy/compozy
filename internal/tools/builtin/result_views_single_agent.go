@@ -9,6 +9,7 @@ var singleResultAgent = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDAgentInstanceAway:             SingleResultContent,
 	toolspkg.ToolIDAgentInstanceCheck:            SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceCheckIns:         SingleResultCallerBounded,
+	toolspkg.ToolIDAgentInstanceQuietCheckIns:    SingleResultCallerBounded,
 	toolspkg.ToolIDAgentInstanceSeen:             SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceOccurrence:       SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceProposalDismiss:  SingleResultMinimal,

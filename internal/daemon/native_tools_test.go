@@ -17423,6 +17423,7 @@ func nativeResultSchemaAcceptsPath(schema map[string]any, path []string) bool {
 }
 
 var nativeResultViewFixtureFamilies = []func(*testing.T) []nativeResultViewFixture{
+	nativeCaseViewFixtures,
 	nativeResultViewFixturesSession,
 	nativeResultViewFixturesSubagent,
 	nativeResultViewFixturesAgent,

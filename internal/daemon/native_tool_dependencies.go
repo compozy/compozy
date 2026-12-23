@@ -12,6 +12,7 @@ import (
 
 	core "github.com/compozy/compozy/internal/api/core"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
+	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	"github.com/compozy/compozy/internal/components"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -64,6 +65,7 @@ type nativeProfileReader interface {
 type daemonNativeToolsDeps struct {
 	ComponentActions *components.Service
 	AgentInstances   func() *core.AgentInstanceAPI
+	CaseLedger       func() cases.Ledger
 	AgentMemory      *agentmemory.Store
 	WorkspaceAccess  workspaceaccess.Policy
 	// WorkspaceAccessPrompter asks the operator when approve-reads meets a profile selection.

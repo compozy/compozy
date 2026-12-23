@@ -53,26 +53,40 @@ func (h *BaseHandlers) ListAgentInstanceQuietCheckIns(c *gin.Context) {
 		h.respondError(c, 422, err)
 		return
 	}
-	query.Limit, query.AfterID, query.State, query.AgentName = 100, "", "", ""
-	instances, err := h.quietInstances(c.Request.Context(), actor, query, c.Query("instance"))
+	result, err := h.ReadQuietCheckIns(c.Request.Context(), actor, query, c.Query("instance"), filter)
 	if err != nil {
 		h.instanceError(c, err)
 		return
 	}
-	result, err := h.AgentInstances.QuietCheckIns(c.Request.Context(), instances, filter)
+	c.JSON(200, result)
+}
+
+// ReadQuietCheckIns is the one quiet read of HTTP, UDS, CLI and the native tool: the instances that the
+// actor may read in the scope of the query, their groups and their current active hours.
+func (h *BaseHandlers) ReadQuietCheckIns(
+	ctx context.Context,
+	actor workspaceaccess.ActorRef,
+	query agentinstance.ListQuery,
+	instanceID string,
+	filter agentinstance.CheckInFilter,
+) (contract.QuietCheckInsResponse, error) {
+	query.Limit, query.AfterID, query.State, query.AgentName = 100, "", "", ""
+	instances, err := h.quietInstances(ctx, actor, query, instanceID)
 	if err != nil {
-		h.instanceError(c, err)
-		return
+		return contract.QuietCheckInsResponse{}, err
+	}
+	result, err := h.AgentInstances.QuietCheckIns(ctx, instances, filter)
+	if err != nil {
+		return contract.QuietCheckInsResponse{}, err
 	}
 	for index, instance := range instances {
-		hours, err := h.quietAgentHours(c.Request.Context(), instance)
+		hours, err := h.quietAgentHours(ctx, instance)
 		if err != nil {
-			h.instanceError(c, err)
-			return
+			return contract.QuietCheckInsResponse{}, err
 		}
 		result.Agents[index].ActiveHours = hours
 	}
-	c.JSON(200, result)
+	return result, nil
 }
 
 // quietInstances pages through the scope and keeps the instances whose reports the actor may read.

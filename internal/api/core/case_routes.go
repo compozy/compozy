@@ -52,64 +52,19 @@ func (h *BaseHandlers) resolveCaseAccess(c *gin.Context) (cases.AccessFilter, fu
 	if caller.sessionProfileID == "" {
 		return access, nil
 	}
-	access.AllWorkspaces = false
-	access.WorkspaceIDs = []string{caller.caller.Session.WorkspaceID}
-	if h.WorkspaceAccess != nil {
-		decision, policyErr := h.WorkspaceAccess.Authorize(c.Request.Context(), workspaceaccess.Request{
-			Actor: workspaceaccess.ActorRef{
-				Kind:        workspaceaccess.ActorAgentSession,
-				SessionID:   caller.caller.Session.ID,
-				WorkspaceID: caller.caller.Session.WorkspaceID,
-				AgentName:   caller.caller.Session.AgentName,
-			},
-			Target: workspaceaccess.TargetRef{
-				Kind:        workspaceaccess.TargetAggregate,
-				Surface:     "cases",
-				ProfileID:   scope.ProfileID,
-				AllProfiles: scope.AllProfiles,
-			},
-			ReadOnly: true,
-			Seam:     workspaceaccess.SeamCatalog,
-		})
-		if policyErr != nil {
-			return access, func() { h.respondError(c, StatusForAgentIdentityError(policyErr), policyErr) }
+	narrowed, err := AgentCaseAccess(c.Request.Context(), h.WorkspaceAccess, h.Workspaces, workspaceaccess.ActorRef{
+		Kind:        workspaceaccess.ActorAgentSession,
+		SessionID:   caller.caller.Session.ID,
+		WorkspaceID: caller.caller.Session.WorkspaceID,
+		AgentName:   caller.caller.Session.AgentName,
+	}, access)
+	if err != nil {
+		if listErr, ok := errors.AsType[*caseWorkspaceListError](err); ok {
+			return narrowed, func() { h.respondError(c, http.StatusServiceUnavailable, listErr.err) }
 		}
-		access.AllWorkspaces = decision.Allowed
-		if !access.AllWorkspaces && h.Workspaces != nil {
-			workspaces, listErr := h.Workspaces.List(c.Request.Context())
-			if listErr != nil {
-				return access, func() { h.respondError(c, http.StatusServiceUnavailable, listErr) }
-			}
-			for _, workspace := range workspaces {
-				if workspace.ID == caller.caller.Session.WorkspaceID {
-					continue
-				}
-				decision, policyErr := h.WorkspaceAccess.Authorize(c.Request.Context(), workspaceaccess.Request{
-					Actor: workspaceaccess.ActorRef{
-						Kind:        workspaceaccess.ActorAgentSession,
-						SessionID:   caller.caller.Session.ID,
-						WorkspaceID: caller.caller.Session.WorkspaceID,
-						AgentName:   caller.caller.Session.AgentName,
-					},
-					Target: workspaceaccess.TargetRef{
-						Kind:        workspaceaccess.TargetWorkspace,
-						WorkspaceID: workspace.ID,
-						ProfileID:   scope.ProfileID,
-						Surface:     "cases",
-					},
-					ReadOnly: true,
-					Seam:     workspaceaccess.SeamCatalog,
-				})
-				if policyErr != nil {
-					return access, func() { h.respondError(c, StatusForAgentIdentityError(policyErr), policyErr) }
-				}
-				if decision.Allowed {
-					access.WorkspaceIDs = append(access.WorkspaceIDs, workspace.ID)
-				}
-			}
-		}
+		return narrowed, func() { h.respondError(c, StatusForAgentIdentityError(err), err) }
 	}
-	return access, nil
+	return narrowed, nil
 }
 
 func (h *BaseHandlers) ListCases(c *gin.Context) {

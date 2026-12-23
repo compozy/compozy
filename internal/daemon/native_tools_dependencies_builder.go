@@ -17,6 +17,7 @@ func (d *Daemon) nativeToolsDeps(
 	agentCatalog := nativeAgentCatalogDependency(state)
 	deps := daemonNativeToolsDeps{
 		AgentInstances:          func() *core.AgentInstanceAPI { return state.agentInstances },
+		CaseLedger:              nativeCaseLedger(state),
 		AgentMemory:             state.agentMemory,
 		WorkspaceAccess:         state.accessPolicy,
 		WorkspaceAccessPrompter: nativeWorkspaceAccessPrompterForBoot(state),

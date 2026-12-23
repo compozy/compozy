@@ -392,6 +392,21 @@
     "single_result_reason": "minimal"
   },
   {
+    "tool_id": "compozy__agent_instance_quiet_check_ins",
+    "native_name": "agent_instance_quiet_check_ins",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "747b64d5bf7fc1faa42ed6a141bcd3003a71d8e6b2cda9f1600b3c584cbfb221",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "caller_bounded"
+  },
+  {
     "tool_id": "compozy__agent_instance_reports",
     "native_name": "agent_instance_reports",
     "toolsets": [
@@ -1176,6 +1191,54 @@
     "output_schema_digest": "216a62b9974764bdeeff4a057f7e05fa0bbc5ccfa32b2a1e70dc818143cb469d",
     "result_contract": "single",
     "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__case_events",
+    "native_name": "case_events",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "59c96cb32d5159ac0513e1599c1072fa17640697a170d26a721064a8c620ac4e",
+    "output_schema_digest": "886d7b7ba697a32b34cf8804cb1c5e3b1150268cfed62fa22d6eba40e772eb10",
+    "result_contract": "compact_full",
+    "compact_output_schema_digest": "886d7b7ba697a32b34cf8804cb1c5e3b1150268cfed62fa22d6eba40e772eb10",
+    "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
+  },
+  {
+    "tool_id": "compozy__case_get",
+    "native_name": "case_get",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "0d76179ac0d394ac2c4a92d77866d982134ba7ee92495b302544e31499e5170b",
+    "output_schema_digest": "401768273d8595103ea5f2326c63da8a8a7588859f1482301e04af3e5d50b637",
+    "result_contract": "compact_full",
+    "compact_output_schema_digest": "401768273d8595103ea5f2326c63da8a8a7588859f1482301e04af3e5d50b637",
+    "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
+  },
+  {
+    "tool_id": "compozy__case_list",
+    "native_name": "case_list",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "e3ee51357720935750bb2ba5979da87f8089888a0f97469ee27037b9915073a4",
+    "output_schema_digest": "53bf67b1f2034b2772065db0bcfd7dbe4034d287e881dd351b06c538673408de",
+    "result_contract": "compact_full",
+    "compact_output_schema_digest": "53bf67b1f2034b2772065db0bcfd7dbe4034d287e881dd351b06c538673408de",
+    "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {
     "tool_id": "compozy__clarify",

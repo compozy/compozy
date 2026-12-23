@@ -51,6 +51,7 @@ func NativeDescriptors() []toolspkg.Descriptor {
 		sessionOrchestrationDescriptors(),
 		authoredContextDescriptors(),
 		agentInstanceDescriptors(),
+		caseReadDescriptors(),
 		agentSkillDescriptors(),
 		agentMemoryDescriptors(),
 		workspaceDescriptors(),

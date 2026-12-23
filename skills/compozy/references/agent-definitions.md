@@ -458,6 +458,13 @@ A script receives version 1 JSON on stdin with `source_id`, `params`, committed 
 
 Each item requires a unique stable `key` matching `[A-Za-z0-9][A-Za-z0-9._:/#@+-]{0,199}` (ASCII, at most 200 bytes) and a nonempty `title` of at most 200 Unicode characters. `summary` is at most 1 KiB; the daemon shortens longer summaries at a UTF-8 boundary. `attributes` JSON is at most 2 KiB, and `url` is at most 2 KiB of UTF-8. Invalid keys, titles, attributes or URLs fail the poll with `source_output_invalid`. `[agents.heartbeat.sources].max_output_bytes` caps script stdout and the encoded extension result before summary shortening (`source_output_too_large`); `max_state_bytes` bounds opaque state. Item text is redacted and fenced as untrusted input before triage.
 
+Two optional item fields feed case tracking. `case_key` has the same characters and limit as `key`:
+items of one source with the same value are one case. `status` is `open` (default) or `resolved`; a
+resolved item ends its case and runs no model. The request lists what the daemon accepts in
+`features`; send a new field only when it is listed, because an older daemon rejects unknown fields.
+An invalid `case_key` or `status` is reported as a source warning and the item keeps its own key or
+stays open.
+
 Polls run before model work. Empty or unchanged source digests skip the model even when standing guidance is present, and source-backed checks keep their configured cadence. Item text is untrusted data. State commits only after a successful check, or on an empty skipped batch; failures retry from the previous state. `compozy agent instance check <agent> --dry-run` polls without changing state or status, including on a paused instance.
 
 Scripts run a private copy of approved bytes with the workspace as cwd. They receive `PATH`, `HOME`, `LANG`, `TMPDIR`, `USER`, `COMPOZY_SOURCE_ID`, `COMPOZY_AGENT`, and explicitly allowed daemon environment variables; they never receive `session_env`. Stdout, state, runtime and stderr are bounded. Upgrade every daemon reading a file before adding `context.sources`; older daemons reject the new key on downgrade.
