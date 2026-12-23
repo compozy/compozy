@@ -6,7 +6,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { BrowserWindow, MessageBoxOptions } from "electron";
 
 import { EditorTemplateError, expandEditorArgv, parseEditorCommand } from "../editor-command";
-import { ElectronFileOpener, LAUNCHER_EXIT_TIMEOUT_MS, SETTINGS_TIMEOUT_MS } from "../file-opener";
+import { SETTINGS_TIMEOUT_MS } from "../configured-editor";
+import { ElectronFileOpener } from "../file-opener";
+import { LAUNCHER_EXIT_TIMEOUT_MS } from "../launch-process";
 import type { OpenInEditorParams, OpenWithParams } from "../open-in-editor-contract";
 import settingsGeneral from "./fixtures/settings-general.json" with { type: "json" };
 
@@ -45,7 +47,13 @@ function harness(
     xdgMime?: string | Error;
     loginPath?: string | null | Error;
     executables?: string[];
+    /** Installed macOS bundles: identifier to application path. */
     bundles?: Record<string, string>;
+    /** File modes; `0o644` when absent. */
+    modes?: Record<string, number>;
+    /** First bytes of a file, or an error when it cannot be read; empty when absent. */
+    heads?: Record<string, string | Error>;
+    openPathError?: string;
     spawnEvent?: "spawn" | "error";
     /** The child's exit code after `spawn`; `"never"` keeps it running. */
     exitCode?: number | "never";
@@ -69,8 +77,15 @@ function harness(
   const enoent = (path: string) =>
     Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" as const });
   const showItemInFolder = vi.fn();
+  const openPath = vi.fn(async (_path: string) => options.openPathError ?? "");
   const opener = new ElectronFileOpener({
     showItemInFolder,
+    openPath,
+    async readHead(path, length) {
+      const head = options.heads?.[path] ?? "";
+      if (head instanceof Error) throw head;
+      return Buffer.from(head, "latin1").subarray(0, length);
+    },
     platform: options.platform ?? "darwin",
     homedir: () => home,
     env: { PATH: "/usr/bin:/bin", HOME: home, ...options.env },
@@ -88,7 +103,11 @@ function harness(
         fsCalls.push(`stat ${path}`);
         const entry = entries[path];
         if (!entry) throw enoent(path);
-        return { isFile: () => entry === "file", isDirectory: () => entry === "dir" };
+        return {
+          isFile: () => entry === "file",
+          isDirectory: () => entry === "dir",
+          mode: options.modes?.[path] ?? 0o644,
+        };
       },
     },
     async showMessageBox(window, messageBox) {
@@ -125,7 +144,13 @@ function harness(
       return child as unknown as ChildProcess;
     },
     async run(file, args) {
-      if (file === "/usr/bin/mdfind") return options.bundles?.[args[0] ?? ""] ?? "";
+      if (file === "/usr/bin/mdfind") {
+        expect(args.slice(0, 2)).toEqual(["-attr", "kMDItemCFBundleIdentifier"]);
+        return Object.entries(options.bundles ?? {})
+          .filter(([id]) => args[2]?.includes(`kMDItemCFBundleIdentifier == '${id}'`))
+          .map(([id, path]) => `${path}   kMDItemCFBundleIdentifier = ${id}\n`)
+          .join("");
+      }
       expect([file, ...args]).toEqual(["xdg-mime", "query", "default", "text/plain"]);
       if (options.xdgMime instanceof Error) throw options.xdgMime;
       return options.xdgMime ?? "";
@@ -141,6 +166,7 @@ function harness(
     open,
     opener,
     showItemInFolder,
+    openPath,
     fsCalls,
     dialogs,
     spawned,
@@ -674,6 +700,13 @@ describe("file opener", () => {
   });
 });
 
+const DEFAULT_APP = {
+  id: "default",
+  label: "Default app",
+  kind: "default",
+  supportsLine: false,
+} as const;
+
 describe("Open in targets", () => {
   it("Should detect login PATH targets and omit absent binaries", async () => {
     const h = harness({ loginPath: "/opt/bin", executables: ["/opt/bin/cursor"] });
@@ -691,12 +724,19 @@ describe("Open in targets", () => {
   it("Should list the configured editor only when editor_command is set", async () => {
     const unset = harness({ settings: { body: settingsBody("") }, executables: [] });
     expect(await unset.opener.listOpenTargets()).toEqual([
+      DEFAULT_APP,
       { id: "reveal", label: "Finder", kind: "reveal", supportsLine: false },
     ]);
     const older = harness({ settings: { body: settingsBody(null) }, executables: [] });
-    expect((await older.opener.listOpenTargets()).map(target => target.id)).toEqual(["reveal"]);
+    expect((await older.opener.listOpenTargets()).map(target => target.id)).toEqual([
+      "default",
+      "reveal",
+    ]);
     const failing = harness({ settings: { status: 500 }, executables: [] });
-    expect((await failing.opener.listOpenTargets()).map(target => target.id)).toEqual(["reveal"]);
+    expect((await failing.opener.listOpenTargets()).map(target => target.id)).toEqual([
+      "default",
+      "reveal",
+    ]);
     const set = harness({ executables: [] });
     expect(at(await set.opener.listOpenTargets(), 0)).toEqual({
       id: "configured",
@@ -706,7 +746,7 @@ describe("Open in targets", () => {
     });
   });
 
-  it("Should detect every catalog editor in catalog order", async () => {
+  it("Should list editors, the default app, terminals, and Finder in wire order", async () => {
     const binaries = [
       "cursor",
       "code",
@@ -721,10 +761,31 @@ describe("Open in targets", () => {
       "xed",
       "studio",
       "fleet",
+      "codium",
+      "antigravity-ide",
+      "trae",
+      "clion",
+      "rider",
+      "phpstorm",
+      "rubymine",
+      "rustrover",
+      "mate",
     ];
     const h = harness({
       settings: { body: settingsBody("") },
       executables: binaries.map(binary => `/usr/bin/${binary}`),
+      bundles: {
+        "org.gnu.Emacs": "/Applications/Emacs.app",
+        "com.panic.Nova": "/Applications/Nova.app",
+        "dev.kiro.desktop": "/Applications/Kiro.app",
+        "org.alacritty": "/Applications/Alacritty.app",
+        "net.kovidgoyal.kitty": "/Applications/kitty.app",
+        "com.github.wez.wezterm": "/Applications/WezTerm.app",
+        "dev.warp.Warp-Stable": "/Applications/Warp.app",
+        "com.mitchellh.ghostty": "/Applications/Ghostty.app",
+        "com.googlecode.iterm2": "/Applications/iTerm.app",
+        "com.apple.Terminal": "/System/Applications/Utilities/Terminal.app",
+      },
     });
     const targets = await h.opener.listOpenTargets();
     expect(targets.map(target => target.label)).toEqual([
@@ -741,8 +802,30 @@ describe("Open in targets", () => {
       "Xcode",
       "Android Studio",
       "Fleet",
+      "VSCodium",
+      "Antigravity IDE",
+      "Kiro",
+      "Trae",
+      "CLion",
+      "Rider",
+      "PhpStorm",
+      "RubyMine",
+      "RustRover",
+      "Nova",
+      "TextMate",
+      "Emacs",
+      "Default app",
+      "Terminal",
+      "iTerm",
+      "Ghostty",
+      "Warp",
+      "WezTerm",
+      "kitty",
+      "Alacritty",
       "Finder",
     ]);
+    expect(new Set(targets.map(target => target.id)).size).toBe(targets.length);
+    expect(targets.filter(target => target.kind === "terminal")).toHaveLength(7);
     expect(targets.find(target => target.id === "fleet")?.supportsLine).toBe(false);
   });
 
@@ -752,6 +835,7 @@ describe("Open in targets", () => {
   ] as const)("Should label the %s file manager %s", async (platform, label) => {
     const h = harness({ platform, settings: { body: settingsBody("") }, executables: [] });
     expect(await h.opener.listOpenTargets()).toEqual([
+      DEFAULT_APP,
       { id: "reveal", label, kind: "reveal", supportsLine: false },
     ]);
   });
@@ -788,7 +872,7 @@ describe("Open in targets", () => {
     const h = harness({
       entries: REPO,
       executables: [],
-      bundles: { "kMDItemCFBundleIdentifier == 'dev.zed.Zed'": "/Applications/Zed.app\n" },
+      bundles: { "dev.zed.Zed": "/Applications/Zed.app" },
     });
     expect((await h.opener.listOpenTargets()).some(target => target.id === "zed")).toBe(true);
     expect(
@@ -796,9 +880,34 @@ describe("Open in targets", () => {
     ).toEqual({ status: "opened" });
     expect(h.spawned[0]).toMatchObject({
       command: "/usr/bin/open",
-      args: ["-a", "/Applications/Zed.app", "--args", "/repo/a.ts"],
+      args: ["-a", "/Applications/Zed.app", "/repo/a.ts"],
       options: { shell: false },
     });
+  });
+
+  // `open --args` drops the arguments when the app already runs, unless it starts a new instance.
+  it("Should hand a line to a running editor bundle through a new instance", async () => {
+    const bundles = {
+      "dev.kiro.desktop": "/Applications/Kiro.app",
+      "com.jetbrains.CLion": "/Applications/CLion.app",
+    };
+    const h = harness({ entries: REPO, executables: [], bundles });
+    const request = { path: "/repo/a.ts", line: 12, column: 3, roots: ["/repo"] };
+    await h.opener.openWith({ ...request, target: "kiro" }, WINDOW);
+    await h.opener.openWith({ ...request, target: "clion" }, WINDOW);
+    expect(h.spawned.map(({ command, args }) => [command, ...args])).toEqual([
+      ["/usr/bin/open", "-n", "-a", bundles["dev.kiro.desktop"], "--args", "-g", "/repo/a.ts:12:3"],
+      [
+        "/usr/bin/open",
+        "-n",
+        "-a",
+        bundles["com.jetbrains.CLion"],
+        "--args",
+        "--line",
+        "12",
+        "/repo/a.ts",
+      ],
+    ]);
   });
   it("Should detect a native Windows executable instead of launching a batch shim", async () => {
     const h = harness({
@@ -828,6 +937,8 @@ describe("Open in targets", () => {
     ["pycharm", "pycharm", ["--line", "12", "/repo/a.ts"]],
     ["android-studio", "studio", ["--line", "12", "/repo/a.ts"]],
     ["fleet", "fleet", ["/repo/a.ts"]],
+    ["vscodium", "codium", ["-g", "/repo/a.ts:12:3"]],
+    ["textmate", "mate", ["-l", "12:3", "/repo/a.ts"]],
   ])("Should launch %s with fixed argv and no shell", async (target, binary, args) => {
     const h = harness({ entries: REPO, executables: ["/usr/bin/" + binary] });
     expect(
@@ -900,5 +1011,259 @@ describe("Open in targets", () => {
     };
     expect(await h.opener.openWith(params, WINDOW)).toEqual({ status: "opened" });
     expect(h.spawned[0]).toMatchObject({ command: "/usr/bin/code", args: ["-g", "/repo/a.ts:9"] });
+  });
+});
+
+describe("Terminal targets", () => {
+  const FOLDER = "/repo/-a b;{path}";
+  const FILE = `${FOLDER}/a.ts`;
+  const ENTRIES = { "/repo": "dir", [FOLDER]: "dir", [FILE]: "file" } as const;
+
+  it.each([
+    ["darwin", "terminal", "com.apple.Terminal", ["-a", "/A.app", FOLDER]],
+    ["darwin", "iterm", "com.googlecode.iterm2", ["-a", "/A.app", FOLDER]],
+    ["darwin", "ghostty", "com.mitchellh.ghostty", ["-a", "/A.app", FOLDER]],
+    [
+      "darwin",
+      "warp",
+      "dev.warp.Warp-Stable",
+      ["-a", "/A.app", "warp://action/new_window?path=%2Frepo%2F-a%20b%3B%7Bpath%7D"],
+    ],
+    [
+      "darwin",
+      "wezterm",
+      "com.github.wez.wezterm",
+      ["-n", "-a", "/A.app", "--args", "start", "--cwd", FOLDER],
+    ],
+    [
+      "darwin",
+      "kitty",
+      "net.kovidgoyal.kitty",
+      ["-n", "-a", "/A.app", "--args", "--directory", FOLDER],
+    ],
+    [
+      "darwin",
+      "alacritty",
+      "org.alacritty",
+      ["-n", "-a", "/A.app", "--args", "--working-directory", FOLDER],
+    ],
+    ["linux", "ghostty", "ghostty", [`--working-directory=${FOLDER}`]],
+    ["linux", "wezterm", "wezterm", ["start", "--cwd", FOLDER]],
+    ["linux", "kitty", "kitty", ["--directory", FOLDER]],
+    ["linux", "alacritty", "alacritty", ["--working-directory", FOLDER]],
+    ["linux", "gnome-terminal", "gnome-terminal", [`--working-directory=${FOLDER}`]],
+    ["linux", "ptyxis", "ptyxis", ["--new-window", `--working-directory=${FOLDER}`]],
+    ["linux", "konsole", "konsole", ["--workdir", FOLDER]],
+    ["linux", "xfce4-terminal", "xfce4-terminal", [`--working-directory=${FOLDER}`]],
+    ["linux", "foot", "foot", [`--working-directory=${FOLDER}`]],
+  ] as const)(
+    "Should open a folder, and the folder of a file, on %s in %s",
+    async (platform, target, app, args) => {
+      const h = harness({
+        platform,
+        entries: ENTRIES,
+        ...(platform === "darwin"
+          ? { executables: [], bundles: { [app]: "/A.app" } }
+          : { executables: [`/usr/bin/${app}`] }),
+      });
+      for (const path of [FOLDER, FILE]) {
+        expect(await h.opener.openWith({ target, path, roots: ["/repo"] }, WINDOW)).toEqual({
+          status: "opened",
+        });
+      }
+      const command = platform === "darwin" ? "/usr/bin/open" : `/usr/bin/${app}`;
+      expect(h.spawned).toHaveLength(2);
+      for (const launch of h.spawned) {
+        expect(launch).toMatchObject({ command, args, options: { shell: false, cwd: FOLDER } });
+      }
+    }
+  );
+
+  it("Should keep a Windows folder out of the wt command line, which splits at a semicolon", async () => {
+    const folder = "C:\\repo\\a;calc.exe";
+    const h = harness({
+      platform: "win32",
+      home: "C:\\Users\\d",
+      env: { PATH: "C:\\apps" },
+      executables: ["C:\\apps\\wt.exe"],
+      entries: { "C:\\repo": "dir", [folder]: "dir" },
+    });
+    const params = { target: "windows-terminal", path: folder, roots: ["C:\\repo"] };
+    expect(await h.opener.openWith(params, WINDOW)).toEqual({ status: "opened" });
+    expect(at(h.spawned, 0)).toMatchObject({
+      command: "C:\\apps\\wt.exe",
+      args: ["-d", "."],
+      options: { shell: false, cwd: folder },
+    });
+  });
+
+  it("Should report a terminal that is absent, not made for this platform, or does not start", async () => {
+    const request = { path: "/repo/a.ts", roots: ["/repo"] };
+    const absent = harness({ entries: REPO, executables: ["/usr/bin/konsole"] });
+    for (const [target, label] of [
+      ["warp", "Warp"],
+      ["konsole", "Konsole"],
+    ] as const) {
+      expect(await absent.opener.openWith({ ...request, target }, WINDOW)).toEqual({
+        status: "error",
+        code: "target_unavailable",
+        message: `${label} is no longer available.`,
+      });
+    }
+    expect(absent.spawned).toEqual([]);
+    const broken = harness({
+      platform: "linux",
+      entries: REPO,
+      executables: ["/usr/bin/kitty"],
+      spawnEvent: "error",
+    });
+    expect(await broken.opener.openWith({ ...request, target: "kitty" }, WINDOW)).toMatchObject({
+      code: "target_unavailable",
+    });
+  });
+});
+
+type HarnessOptions = NonNullable<Parameters<typeof harness>[0]>;
+
+/** Invariant: the default app never receives a file that opening it could run, unasked. */
+describe("Default app target", () => {
+  const REFUSED = {
+    status: "error",
+    code: "unsafe_file",
+    message: "The default app might run this file. Open it in an editor instead.",
+  } as const;
+
+  function setup(name: string, options: HarnessOptions = {}) {
+    const windows = options.platform === "win32";
+    const root = windows ? "C:\\repo" : "/repo";
+    const path = `${root}${windows ? "\\" : "/"}${name}`;
+    const h = harness({
+      ...(windows ? { home: "C:\\Users\\d" } : {}),
+      ...options,
+      entries: { [root]: "dir", [path]: "file", ...options.entries },
+    });
+    const open = async () =>
+      await h.opener.openWith({ target: "default", path, roots: [root] }, WINDOW);
+    return { ...h, open, path };
+  }
+
+  it.each(["report.pdf", "page.html", "photo.PNG", "main.go", "bundle.js"])(
+    "Should open %s without a question or a process",
+    async name => {
+      const run = setup(name);
+      expect(await run.open()).toEqual({ status: "opened" });
+      expect(run.openPath.mock.calls).toEqual([[run.path]]);
+      expect(run.dialogs).toEqual([]);
+      expect(run.spawned).toEqual([]);
+    }
+  );
+
+  it.each(
+    `app command tool workflow terminal scpt pkg dmg webloc desktop lnk url exe bat cmd ps1 msi jar
+     sh py inetloc AppImage deb scr vbs hta reg EXE`.split(/\s+/)
+  )("Should refuse .%s by name on every platform before any filesystem call", async extension => {
+    for (const platform of ["darwin", "linux", "win32"] as const) {
+      const run = setup(`file.${extension}`, { platform, answers: [0, 0] });
+      expect(await run.open()).toEqual(REFUSED);
+      expect(run.fsCalls).toEqual([]);
+      expect(run.dialogs).toEqual([]);
+      expect(run.openPath).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(["app.js", "setup.exe.", "setup.exe ", "setup.exe:notes.txt"])(
+    "Should refuse %s on Windows",
+    async name => {
+      const run = setup(name, { platform: "win32" });
+      expect(await run.open()).toEqual(REFUSED);
+      expect(run.openPath).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each<[string, HarnessOptions]>([
+    ["an executable mode bit", { modes: { "/repo/notes.txt": 0o654 } }],
+    ["a shebang", { heads: { "/repo/notes.txt": "#!/bin/sh\n" } }],
+    [
+      "a shebang after a byte order mark",
+      { heads: { "/repo/notes.txt": "\xef\xbb\xbf#!/bin/sh" } },
+    ],
+    ["an ELF signature", { heads: { "/repo/notes.txt": "\x7fELF" } }],
+    ["a Mach-O signature", { heads: { "/repo/notes.txt": "\xcf\xfa\xed\xfe" } }],
+    ["a PE signature", { heads: { "/repo/notes.txt": "MZ\x90" } }],
+    ["content it cannot read", { heads: { "/repo/notes.txt": new Error("EACCES") } }],
+  ])("Should refuse a document with %s", async (_reason, options) => {
+    const run = setup("notes.txt", { ...options, answers: [0] });
+    expect(await run.open()).toEqual(REFUSED);
+    expect(run.dialogs).toEqual([]);
+    expect(run.openPath).not.toHaveBeenCalled();
+  });
+
+  it("Should decide on the file behind a symlink", async () => {
+    const run = setup("notes.txt", {
+      entries: { "/repo/run.command": "file" },
+      links: { "/repo/notes.txt": "/repo/run.command" },
+    });
+    expect(await run.open()).toEqual(REFUSED);
+    expect(run.openPath).not.toHaveBeenCalled();
+  });
+
+  it.each(["Makefile", "data.unknown", ".json"])(
+    "Should ask before it opens %s, whose type it does not know",
+    async name => {
+      const cancelled = setup(name);
+      expect(await cancelled.open()).toEqual({ status: "cancelled" });
+      expect(at(cancelled.dialogs, 0)).toMatchObject({
+        message: "Open this file with its default app?",
+        defaultId: 1,
+        cancelId: 1,
+      });
+      expect(cancelled.openPath).not.toHaveBeenCalled();
+      const accepted = setup(name, { answers: [0] });
+      expect(await accepted.open()).toEqual({ status: "opened" });
+      expect(accepted.openPath).toHaveBeenCalledWith(accepted.path);
+    }
+  );
+
+  it("Should inspect the file again after the question", async () => {
+    const heads: Record<string, string> = {};
+    const run = setup("data.unknown", { heads, answers: [0] });
+    // The dialog is the only await the agent can use to swap the content.
+    const push = run.dialogs.push.bind(run.dialogs);
+    run.dialogs.push = (...items) => {
+      heads["/repo/data.unknown"] = "#!/bin/sh\n";
+      return push(...items);
+    };
+    expect(await run.open()).toEqual(REFUSED);
+    expect(run.dialogs).toHaveLength(1);
+    expect(run.openPath).not.toHaveBeenCalled();
+  });
+
+  it("Should keep the outside and credential confirmations", async () => {
+    const outside = harness({ entries: { ...REPO, "/etc/notes.txt": "file" } });
+    const request = { target: "default", roots: ["/repo"] };
+    expect(await outside.opener.openWith({ ...request, path: "/etc/notes.txt" }, WINDOW)).toEqual({
+      status: "cancelled",
+    });
+    expect(outside.fsCalls).toEqual([]);
+    const credential = setup("credentials.json");
+    expect(await credential.open()).toEqual({ status: "cancelled" });
+    expect(credential.openPath).not.toHaveBeenCalled();
+  });
+
+  it("Should refuse a folder and report a file no app opens", async () => {
+    const folder = harness({ entries: { ...REPO, "/repo/src": "dir" } });
+    expect(
+      await folder.opener.openWith(
+        { target: "default", path: "/repo/src", roots: ["/repo"] },
+        WINDOW
+      )
+    ).toMatchObject({ code: "not_a_file" });
+    expect(folder.openPath).not.toHaveBeenCalled();
+    const failed = setup("notes.txt", { openPathError: "No application knows how to open it" });
+    expect(await failed.open()).toEqual({
+      status: "error",
+      code: "target_unavailable",
+      message: "No app could open this file: /repo/notes.txt",
+    });
   });
 });
