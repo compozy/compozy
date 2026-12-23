@@ -19,14 +19,23 @@ func sessionCatalogDisplayTitle(info *Info) string {
 	return "New session"
 }
 
+// listSearch is the parsed form of ListQuery.Search. It does not change after the parse.
+type listSearch struct {
+	terms []store.SessionCatalogSearchTerm
+}
+
+func parseListSearch(search string) *listSearch {
+	return &listSearch{terms: store.ParseSessionCatalogSearch(search)}
+}
+
 // sessionMatchesSearch gives a live row the same answer as the durable catalog search:
 // each term must match in at least one field.
 func sessionMatchesSearch(info *Info, query *ListQuery) bool {
-	terms := query.searchTerms
-	if terms == nil {
-		terms = store.ParseSessionCatalogSearch(query.Search)
+	search := query.parsedSearch
+	if search == nil {
+		search = parseListSearch(query.Search)
 	}
-	if len(terms) == 0 {
+	if len(search.terms) == 0 {
 		return true
 	}
 	fields := []string{info.ID, info.Name, info.AgentName, info.Provider}
@@ -38,7 +47,7 @@ func sessionMatchesSearch(info *Info, query *ListQuery) bool {
 	for index, field := range fields {
 		fields[index] = searchtext.MatchKey(strings.TrimSpace(field))
 	}
-	return !slices.ContainsFunc(terms, func(term store.SessionCatalogSearchTerm) bool {
+	return !slices.ContainsFunc(search.terms, func(term store.SessionCatalogSearchTerm) bool {
 		return !containsSubstring(fields, term.Key) &&
 			(term.Number == "" || !containsSubstring(numbers, term.Number))
 	})

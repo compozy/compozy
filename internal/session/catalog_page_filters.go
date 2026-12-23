@@ -162,7 +162,7 @@ func normalizeListSearch(query *ListQuery) error {
 	} else {
 		query.Search = strings.ToLower(query.Search)
 	}
-	query.searchTerms = store.ParseSessionCatalogSearch(query.Search)
+	query.parsedSearch = parseListSearch(query.Search)
 	return nil
 }
 

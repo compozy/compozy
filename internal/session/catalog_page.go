@@ -75,11 +75,11 @@ type ListQuery struct {
 	ExcludeRootSessionID string
 	SearchFields         string
 	Search               string
-	// searchTerms holds the parsed Search, so that live rows do not parse it again.
-	searchTerms []store.SessionCatalogSearchTerm
-	Badges      []Badge
-	Archive     store.SessionArchiveFilter
-	Later       store.SessionLaterFilter
+	// parsedSearch lets live rows share one parse of Search. A pointer keeps this by-value struct small.
+	parsedSearch *listSearch
+	Badges       []Badge
+	Archive      store.SessionArchiveFilter
+	Later        store.SessionLaterFilter
 	// Pinned narrows the read to pinned sessions or leaves them out; empty includes them.
 	Pinned          store.SessionPinnedFilter
 	Sort            string
