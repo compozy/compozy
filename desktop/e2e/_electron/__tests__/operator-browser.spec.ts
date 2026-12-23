@@ -260,6 +260,174 @@ test("opens links of an app page in tabs, blocks a page without a click, and com
   await expect(stripTabs(browser)).toHaveCount(5);
 });
 
+// TEMPORARY: records which layer drops the pointer of a page that comes back. Removed before review.
+test("pointer diagnostics", async ({ launchDesktop }) => {
+  const report = `<script>
+    let inner = 0;
+    addEventListener("mousemove", () => inner++, true);
+  </script>`;
+  const target = new URL(site.url("/inner"));
+  target.hostname = "localhost";
+  site.serve("/inner", browserRowPage(green, `<p>Inner</p>`, report));
+  site.serve("/plain", browserRowPage(blue, `<p>Plain</p>`, report));
+  site.serve(
+    "/outer",
+    `<script>const tags = []; addEventListener("mousemove", event => tags.push(event.target.tagName), true);</script>
+    <iframe src="${target}" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`
+  );
+  const desktop = await launchDesktop({ environment: foreground });
+  const { browser, product, pages } = await openWorkspacePages(desktop, "/outer", "/plain");
+  const [outer = "", plain = ""] = pages;
+  const guestFor = (id: string) => product.locator(`[data-browser-guest="${id}"] webview`);
+  const say = (...entry: unknown[]) => console.log("POINTERDIAG", JSON.stringify(entry));
+  const emulate = (contents: number, enabled: boolean) =>
+    desktop.app.evaluate(
+      async ({ webContents }, options) => {
+        await webContents
+          .fromId(options.contents)
+          ?.debugger.sendCommand("Emulation.setFocusEmulationEnabled", {
+            enabled: options.enabled,
+          });
+      },
+      { contents, enabled }
+    );
+  const listen = (contents: number) =>
+    desktop.app.evaluate(({ webContents }, id) => {
+      const log: unknown[] = [];
+      Reflect.set(globalThis, `pointer${id}`, log);
+      webContents
+        .fromId(id)
+        ?.on("before-mouse-event", (event, mouse) =>
+          log.push([mouse.type, Math.round(mouse.x), Math.round(mouse.y), event.defaultPrevented])
+        );
+    }, contents);
+  const inspect = (contents: number) =>
+    desktop.app.evaluate(async ({ webContents }, id) => {
+      const page = webContents.fromId(id);
+      if (!page) return "gone";
+      const log = Reflect.get(globalThis, `pointer${id}`) as unknown[];
+      const read = `new Promise(done => {
+        let frames = 0, tick = () => { frames++; requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+        setTimeout(() => done({
+          host: location.hostname, visible: document.visibilityState, focus: document.hasFocus(), frames,
+          size: [innerWidth, innerHeight],
+          inner: typeof inner === "number" ? inner : null,
+          tags: typeof tags === "object" ? tags.splice(0) : null,
+        }), 300);
+      })`;
+      const state = await Promise.all(
+        page.mainFrame.framesInSubtree.map(frame =>
+          Promise.race([
+            frame.executeJavaScript(read),
+            new Promise(done => setTimeout(done, 1500, "no answer")),
+          ])
+        )
+      );
+      return { mouse: log.splice(0), state };
+    }, contents);
+  const probe = async (id: string, contents: number, name: string) => {
+    const guest = guestFor(id);
+    await guest.hover({ position: { x: 12, y: 12 } });
+    await guest.hover();
+    await product.waitForTimeout(400);
+    const host = await product.evaluate(tab => {
+      const stage = document.querySelector<HTMLElement>(`[data-browser-guest="${tab}"]`);
+      const box = stage?.getBoundingClientRect();
+      const hit = box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return [stage?.style.cssText, stage?.inert, hit?.localName, document.hasFocus()];
+    }, id);
+    say(name, await inspect(contents), host);
+  };
+  const outerContents = await showDesktopPage(product, browser, outer, "/outer");
+  await emulate(outerContents, false);
+  await listen(outerContents);
+  await product.waitForTimeout(1_500);
+  await probe(outer, outerContents, "first show");
+  const plainContents = await showDesktopPage(product, browser, plain, "/plain");
+  await emulate(plainContents, false);
+  await listen(plainContents);
+  await product.waitForTimeout(1_000);
+  await probe(plain, plainContents, "plain first show");
+
+  const away = async () => {
+    await showDesktopPage(product, browser, plain, "/plain");
+    await product.waitForTimeout(700);
+  };
+  const back = async () => {
+    await showDesktopPage(product, browser, outer, "/outer");
+    await product.waitForTimeout(300);
+  };
+  const inFrame = (index: number, code: string) =>
+    desktop.app.evaluate(
+      ({ webContents }, options) =>
+        webContents
+          .fromId(options.contents)
+          ?.mainFrame.framesInSubtree[options.index]?.executeJavaScript(options.code),
+      { contents: outerContents, index, code }
+    );
+  const flash = `(() => { const box = document.createElement("div");
+    box.style.cssText = "position:fixed;left:0;top:0;width:9px;height:9px;background:red;pointer-events:none";
+    document.body.append(box); return true; })()`;
+  const repairs: Record<string, () => Promise<unknown>> = {
+    wait: () => product.waitForTimeout(3_000),
+    "emulate focus": () => emulate(outerContents, true),
+    "paint inner": () => inFrame(1, flash),
+    "paint outer": () => inFrame(0, flash),
+    "paint host": () => product.evaluate(flash),
+    "resize inner": () => inFrame(0, `document.querySelector("iframe").style.width = "99%"; true`),
+    "resize guest": () =>
+      guestFor(outer).evaluate(async node => {
+        node.style.width = "90%";
+        await new Promise(done => setTimeout(done, 200));
+        node.style.width = "";
+      }),
+    "hide and show": () =>
+      guestFor(outer).evaluate(async node => {
+        const stage = node.parentElement;
+        if (!stage) return;
+        stage.style.visibility = "hidden";
+        await new Promise(done => setTimeout(done, 500));
+        stage.style.visibility = "visible";
+      }),
+    "click guest": () => guestFor(outer).click(),
+    "debugger move": () =>
+      desktop.app.evaluate(async ({ webContents }, id) => {
+        for (const x of [100, 140])
+          await webContents.fromId(id)?.debugger.sendCommand("Input.dispatchMouseEvent", {
+            type: "mouseMoved",
+            x,
+            y: 100,
+          });
+      }, outerContents),
+  };
+  for (const [name, repair] of Object.entries(repairs)) {
+    await emulate(outerContents, false);
+    await away();
+    say(name, "hidden", await inspect(outerContents));
+    await back();
+    await probe(outer, outerContents, `${name}: returned`);
+    await repair();
+    await product.waitForTimeout(400);
+    say(name, "repair alone", await inspect(outerContents));
+    await probe(outer, outerContents, `${name}: repaired`);
+  }
+  // The same change of page with the focus emulation on, as before this branch.
+  await emulate(outerContents, true);
+  await away();
+  await back();
+  await probe(outer, outerContents, "emulated: returned");
+  await emulate(outerContents, false);
+  await away();
+  await guestFor(plain).click();
+  await pressCommand({ desktop, product }, "W");
+  await desktopPageOnScreen(product, outer, "/outer");
+  await product.waitForTimeout(300);
+  await probe(outer, outerContents, "closed the other page");
+  await product.waitForTimeout(3_000);
+  await probe(outer, outerContents, "closed the other page, later");
+});
+
 // E2E-010, the page of the app
 test("gives a page and a frame of another site their keys before CompozyOS", async ({
   launchDesktop,
