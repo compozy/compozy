@@ -61,6 +61,7 @@ func (d *Daemon) runtimeDeps(
 		WorkspaceAccess:       state.accessPolicy,
 		WindowManagers:        state.windowManagers,
 		Browser:               state.browserService(),
+		BrowserLogins:         state.browserLoginService(),
 		Terminals:             state.terminals,
 		ModelCatalog:          state.modelCatalog,
 		Account:               accountRuntimeService(state),
