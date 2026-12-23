@@ -10,6 +10,34 @@ import (
 )
 
 const listFilteredInstanceCheckIns = `-- name: ListFilteredInstanceCheckIns :many
+WITH facts AS (
+ SELECT e.sources_asked, e.source_outcomes_failed, e.id, e.workspace_id, e.agent_name, e.session_id, e.policy_snapshot_id, e.source, e.result, e.reason, e.detail, e.denied_calls, e.occurrence_id, e.tools_status, e.instance_id, e.synthetic_prompt_id, e.created_at, e.expires_at, e.read_status, e.unsatisfied_reads, e.read_evidence,
+  CASE WHEN e.result IN ('quiet', 'reported') OR
+   (e.result IN ('failed', 'cancelled') AND e.occurrence_id <> '' AND
+    e.reason NOT IN ('triage_unsupported', 'triage_config_unavailable'))
+   THEN 1 ELSE 0 END AS called_model,
+  EXISTS (SELECT 1 FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END
+   AND o.result <> 'ok') AS source_failed,
+  CASE WHEN e.sources_asked IS NULL OR e.source_outcomes_failed = 1 OR e.sources_asked > (SELECT count(*) FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END)
+   OR EXISTS (SELECT 1 FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END AND o.items_missing > 0)
+   THEN 'unknown' ELSE 'recorded' END AS evidence
+ FROM agent_heartbeat_wake_events e WHERE e.instance_id <> ''
+), classified AS (
+ SELECT facts.sources_asked, facts.source_outcomes_failed, facts.id, facts.workspace_id, facts.agent_name, facts.session_id, facts.policy_snapshot_id, facts.source, facts.result, facts.reason, facts.detail, facts.denied_calls, facts.occurrence_id, facts.tools_status, facts.instance_id, facts.synthetic_prompt_id, facts.created_at, facts.expires_at, facts.read_status, facts.unsatisfied_reads, facts.read_evidence, facts.called_model, facts.source_failed, facts.evidence,
+ CASE WHEN facts.called_model = 1 THEN ''
+  WHEN facts.source_failed = 1 THEN 'source_failed'
+  WHEN facts.reason IN ('quiet_window', 'outside_active_days') THEN 'outside_active_window'
+  WHEN facts.reason = 'digest_unchanged' THEN 'nothing_changed'
+  WHEN facts.reason = 'digest_empty' THEN 'nothing_found'
+  ELSE 'not_run' END AS quiet_reason
+ FROM facts
+), agent_heartbeat_classified_checks AS (
+SELECT classified.sources_asked, classified.source_outcomes_failed, classified.id, classified.workspace_id, classified.agent_name, classified.session_id, classified.policy_snapshot_id, classified.source, classified.result, classified.reason, classified.detail, classified.denied_calls, classified.occurrence_id, classified.tools_status, classified.instance_id, classified.synthetic_prompt_id, classified.created_at, classified.expires_at, classified.read_status, classified.unsatisfied_reads, classified.read_evidence, classified.called_model, classified.source_failed, classified.evidence, classified.quiet_reason, CASE WHEN classified.quiet_reason = 'not_run' THEN classified.reason ELSE '' END AS raw_reason
+FROM classified
+)
 SELECT e.id, e.result, e.reason, e.detail, e.created_at, e.occurrence_id, e.tools_status,
  e.read_status, e.unsatisfied_reads, e.read_evidence
 FROM agent_heartbeat_classified_checks e
@@ -97,14 +125,41 @@ func (q *Queries) ListFilteredInstanceCheckIns(ctx context.Context, arg ListFilt
 }
 
 const listQuietCheckInGroups = `-- name: ListQuietCheckInGroups :many
-SELECT CAST(quiet_reason AS TEXT) AS reason, CAST(raw_reason AS TEXT) AS raw_reason, CAST(evidence AS TEXT) AS evidence,
+WITH facts AS (
+ SELECT e.sources_asked, e.source_outcomes_failed, e.id, e.workspace_id, e.agent_name, e.session_id, e.policy_snapshot_id, e.source, e.result, e.reason, e.detail, e.denied_calls, e.occurrence_id, e.tools_status, e.instance_id, e.synthetic_prompt_id, e.created_at, e.expires_at, e.read_status, e.unsatisfied_reads, e.read_evidence,
+  CASE WHEN e.result IN ('quiet', 'reported') OR
+   (e.result IN ('failed', 'cancelled') AND e.occurrence_id <> '' AND
+    e.reason NOT IN ('triage_unsupported', 'triage_config_unavailable'))
+   THEN 1 ELSE 0 END AS called_model,
+  EXISTS (SELECT 1 FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END
+   AND o.result <> 'ok') AS source_failed,
+  CASE WHEN e.sources_asked IS NULL OR e.source_outcomes_failed = 1 OR e.sources_asked > (SELECT count(*) FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END)
+   OR EXISTS (SELECT 1 FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END AND o.items_missing > 0)
+   THEN 'unknown' ELSE 'recorded' END AS evidence
+ FROM agent_heartbeat_wake_events e WHERE e.instance_id <> ''
+), classified AS (
+ SELECT facts.sources_asked, facts.source_outcomes_failed, facts.id, facts.workspace_id, facts.agent_name, facts.session_id, facts.policy_snapshot_id, facts.source, facts.result, facts.reason, facts.detail, facts.denied_calls, facts.occurrence_id, facts.tools_status, facts.instance_id, facts.synthetic_prompt_id, facts.created_at, facts.expires_at, facts.read_status, facts.unsatisfied_reads, facts.read_evidence, facts.called_model, facts.source_failed, facts.evidence,
+ CASE WHEN facts.called_model = 1 THEN ''
+  WHEN facts.source_failed = 1 THEN 'source_failed'
+  WHEN facts.reason IN ('quiet_window', 'outside_active_days') THEN 'outside_active_window'
+  WHEN facts.reason = 'digest_unchanged' THEN 'nothing_changed'
+  WHEN facts.reason = 'digest_empty' THEN 'nothing_found'
+  ELSE 'not_run' END AS quiet_reason
+ FROM facts
+), agent_heartbeat_classified_checks AS (
+SELECT classified.sources_asked, classified.source_outcomes_failed, classified.id, classified.workspace_id, classified.agent_name, classified.session_id, classified.policy_snapshot_id, classified.source, classified.result, classified.reason, classified.detail, classified.denied_calls, classified.occurrence_id, classified.tools_status, classified.instance_id, classified.synthetic_prompt_id, classified.created_at, classified.expires_at, classified.read_status, classified.unsatisfied_reads, classified.read_evidence, classified.called_model, classified.source_failed, classified.evidence, classified.quiet_reason, CASE WHEN classified.quiet_reason = 'not_run' THEN classified.reason ELSE '' END AS raw_reason
+FROM classified
+)
+SELECT CAST(called_model AS INTEGER) AS called_model, CAST(quiet_reason AS TEXT) AS reason, CAST(raw_reason AS TEXT) AS raw_reason, CAST(evidence AS TEXT) AS evidence,
  count(*) AS count, CAST(min(created_at) AS TEXT) AS first_at, CAST(max(created_at) AS TEXT) AS last_at
 FROM agent_heartbeat_classified_checks e
-WHERE e.sources_asked IS NOT NULL AND e.instance_id = ?1 AND called_model = 0
+WHERE e.sources_asked IS NOT NULL AND e.instance_id = ?1
 AND (?2 = '' OR created_at >= ?2)
 AND (?3 = '' OR created_at < ?3)
-AND (?4 = '' OR quiet_reason = ?4)
-GROUP BY quiet_reason, raw_reason, evidence
+GROUP BY called_model, quiet_reason, raw_reason, evidence
 ORDER BY quiet_reason, raw_reason, evidence
 `
 
@@ -112,25 +167,20 @@ type ListQuietCheckInGroupsParams struct {
 	InstanceID string `json:"instance_id"`
 	Since      any    `json:"since"`
 	Until      any    `json:"until"`
-	Reason     any    `json:"reason"`
 }
 
 type ListQuietCheckInGroupsRow struct {
-	Reason    string `json:"reason"`
-	RawReason string `json:"raw_reason"`
-	Evidence  string `json:"evidence"`
-	Count     int64  `json:"count"`
-	FirstAt   string `json:"first_at"`
-	LastAt    string `json:"last_at"`
+	CalledModel int64  `json:"called_model"`
+	Reason      string `json:"reason"`
+	RawReason   string `json:"raw_reason"`
+	Evidence    string `json:"evidence"`
+	Count       int64  `json:"count"`
+	FirstAt     string `json:"first_at"`
+	LastAt      string `json:"last_at"`
 }
 
 func (q *Queries) ListQuietCheckInGroups(ctx context.Context, arg ListQuietCheckInGroupsParams) ([]ListQuietCheckInGroupsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listQuietCheckInGroups,
-		arg.InstanceID,
-		arg.Since,
-		arg.Until,
-		arg.Reason,
-	)
+	rows, err := q.db.QueryContext(ctx, listQuietCheckInGroups, arg.InstanceID, arg.Since, arg.Until)
 	if err != nil {
 		return nil, err
 	}
@@ -139,6 +189,7 @@ func (q *Queries) ListQuietCheckInGroups(ctx context.Context, arg ListQuietCheck
 	for rows.Next() {
 		var i ListQuietCheckInGroupsRow
 		if err := rows.Scan(
+			&i.CalledModel,
 			&i.Reason,
 			&i.RawReason,
 			&i.Evidence,
@@ -159,38 +210,75 @@ func (q *Queries) ListQuietCheckInGroups(ctx context.Context, arg ListQuietCheck
 	return items, nil
 }
 
-const listQuietGroupSources = `-- name: ListQuietGroupSources :many
-SELECT o.source_id, CAST(sum(o.items) AS INTEGER) AS items,
+const listQuietCheckInSources = `-- name: ListQuietCheckInSources :many
+WITH facts AS (
+ SELECT e.sources_asked, e.source_outcomes_failed, e.id, e.workspace_id, e.agent_name, e.session_id, e.policy_snapshot_id, e.source, e.result, e.reason, e.detail, e.denied_calls, e.occurrence_id, e.tools_status, e.instance_id, e.synthetic_prompt_id, e.created_at, e.expires_at, e.read_status, e.unsatisfied_reads, e.read_evidence,
+  CASE WHEN e.result IN ('quiet', 'reported') OR
+   (e.result IN ('failed', 'cancelled') AND e.occurrence_id <> '' AND
+    e.reason NOT IN ('triage_unsupported', 'triage_config_unavailable'))
+   THEN 1 ELSE 0 END AS called_model,
+  EXISTS (SELECT 1 FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END
+   AND o.result <> 'ok') AS source_failed,
+  CASE WHEN e.sources_asked IS NULL OR e.source_outcomes_failed = 1 OR e.sources_asked > (SELECT count(*) FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END)
+   OR EXISTS (SELECT 1 FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END AND o.items_missing > 0)
+   THEN 'unknown' ELSE 'recorded' END AS evidence
+ FROM agent_heartbeat_wake_events e WHERE e.instance_id <> ''
+), classified AS (
+ SELECT facts.sources_asked, facts.source_outcomes_failed, facts.id, facts.workspace_id, facts.agent_name, facts.session_id, facts.policy_snapshot_id, facts.source, facts.result, facts.reason, facts.detail, facts.denied_calls, facts.occurrence_id, facts.tools_status, facts.instance_id, facts.synthetic_prompt_id, facts.created_at, facts.expires_at, facts.read_status, facts.unsatisfied_reads, facts.read_evidence, facts.called_model, facts.source_failed, facts.evidence,
+ CASE WHEN facts.called_model = 1 THEN ''
+  WHEN facts.source_failed = 1 THEN 'source_failed'
+  WHEN facts.reason IN ('quiet_window', 'outside_active_days') THEN 'outside_active_window'
+  WHEN facts.reason = 'digest_unchanged' THEN 'nothing_changed'
+  WHEN facts.reason = 'digest_empty' THEN 'nothing_found'
+  ELSE 'not_run' END AS quiet_reason
+ FROM facts
+), agent_heartbeat_classified_checks AS (
+SELECT classified.sources_asked, classified.source_outcomes_failed, classified.id, classified.workspace_id, classified.agent_name, classified.session_id, classified.policy_snapshot_id, classified.source, classified.result, classified.reason, classified.detail, classified.denied_calls, classified.occurrence_id, classified.tools_status, classified.instance_id, classified.synthetic_prompt_id, classified.created_at, classified.expires_at, classified.read_status, classified.unsatisfied_reads, classified.read_evidence, classified.called_model, classified.source_failed, classified.evidence, classified.quiet_reason, CASE WHEN classified.quiet_reason = 'not_run' THEN classified.reason ELSE '' END AS raw_reason
+FROM classified
+)
+SELECT o.source_id, count(*) AS count, CAST(sum(e.called_model) AS INTEGER) AS called_model_count,
+ CAST(sum(o.items) AS INTEGER) AS items,
+ CAST(min(e.created_at) AS TEXT) AS first_at, CAST(max(e.created_at) AS TEXT) AS last_at,
  CAST(max(o.last_success_at) AS TEXT) AS last_success_at
 FROM agent_heartbeat_classified_checks e JOIN agent_heartbeat_source_outcomes o
  ON o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END
 WHERE e.sources_asked IS NOT NULL AND e.instance_id = ?1
-AND CAST(e.quiet_reason AS TEXT) = CAST(?2 AS TEXT)
-AND CAST(e.raw_reason AS TEXT) = CAST(?3 AS TEXT)
-AND CAST(e.evidence AS TEXT) = CAST(?4 AS TEXT)
-AND (?5 = '' OR e.created_at >= ?5)
-AND (?6 = '' OR e.created_at < ?6)
+AND (CAST(?2 AS INTEGER) = 0 OR o.result <> 'ok')
+AND (CAST(?3 AS TEXT) = '' OR e.quiet_reason = CAST(?3 AS TEXT))
+AND (CAST(?3 AS TEXT) = '' OR e.raw_reason = CAST(?4 AS TEXT))
+AND (CAST(?5 AS TEXT) = '' OR e.evidence = CAST(?5 AS TEXT))
+AND (CAST(?6 AS TEXT) = '' OR e.created_at >= CAST(?6 AS TEXT))
+AND (CAST(?7 AS TEXT) = '' OR e.created_at < CAST(?7 AS TEXT))
 GROUP BY o.source_id ORDER BY o.source_id
 `
 
-type ListQuietGroupSourcesParams struct {
+type ListQuietCheckInSourcesParams struct {
 	InstanceID string `json:"instance_id"`
+	FailedOnly int64  `json:"failed_only"`
 	Reason     string `json:"reason"`
 	RawReason  string `json:"raw_reason"`
 	Evidence   string `json:"evidence"`
-	Since      any    `json:"since"`
-	Until      any    `json:"until"`
+	Since      string `json:"since"`
+	Until      string `json:"until"`
 }
 
-type ListQuietGroupSourcesRow struct {
-	SourceID      string `json:"source_id"`
-	Items         int64  `json:"items"`
-	LastSuccessAt string `json:"last_success_at"`
+type ListQuietCheckInSourcesRow struct {
+	SourceID         string `json:"source_id"`
+	Count            int64  `json:"count"`
+	CalledModelCount int64  `json:"called_model_count"`
+	Items            int64  `json:"items"`
+	FirstAt          string `json:"first_at"`
+	LastAt           string `json:"last_at"`
+	LastSuccessAt    string `json:"last_success_at"`
 }
 
-func (q *Queries) ListQuietGroupSources(ctx context.Context, arg ListQuietGroupSourcesParams) ([]ListQuietGroupSourcesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listQuietGroupSources,
+func (q *Queries) ListQuietCheckInSources(ctx context.Context, arg ListQuietCheckInSourcesParams) ([]ListQuietCheckInSourcesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listQuietCheckInSources,
 		arg.InstanceID,
+		arg.FailedOnly,
 		arg.Reason,
 		arg.RawReason,
 		arg.Evidence,
@@ -201,63 +289,14 @@ func (q *Queries) ListQuietGroupSources(ctx context.Context, arg ListQuietGroupS
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListQuietGroupSourcesRow{}
+	items := []ListQuietCheckInSourcesRow{}
 	for rows.Next() {
-		var i ListQuietGroupSourcesRow
-		if err := rows.Scan(&i.SourceID, &i.Items, &i.LastSuccessAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listQuietSourceFailures = `-- name: ListQuietSourceFailures :many
-SELECT o.source_id, count(*) AS count, CAST(sum(e.called_model) AS INTEGER) AS called_model_count,
- CAST(min(e.created_at) AS TEXT) AS first_at, CAST(max(e.created_at) AS TEXT) AS last_at,
- CAST(max(o.last_success_at) AS TEXT) AS last_success_at
-FROM agent_heartbeat_classified_checks e JOIN agent_heartbeat_source_outcomes o
- ON o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END
-WHERE e.sources_asked IS NOT NULL AND e.instance_id = ?1 AND o.result <> 'ok'
-AND (?2 = '' OR e.created_at >= ?2)
-AND (?3 = '' OR e.created_at < ?3)
-GROUP BY o.source_id ORDER BY o.source_id
-`
-
-type ListQuietSourceFailuresParams struct {
-	InstanceID string `json:"instance_id"`
-	Since      any    `json:"since"`
-	Until      any    `json:"until"`
-}
-
-type ListQuietSourceFailuresRow struct {
-	SourceID         string `json:"source_id"`
-	Count            int64  `json:"count"`
-	CalledModelCount int64  `json:"called_model_count"`
-	FirstAt          string `json:"first_at"`
-	LastAt           string `json:"last_at"`
-	LastSuccessAt    string `json:"last_success_at"`
-}
-
-func (q *Queries) ListQuietSourceFailures(ctx context.Context, arg ListQuietSourceFailuresParams) ([]ListQuietSourceFailuresRow, error) {
-	rows, err := q.db.QueryContext(ctx, listQuietSourceFailures, arg.InstanceID, arg.Since, arg.Until)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListQuietSourceFailuresRow{}
-	for rows.Next() {
-		var i ListQuietSourceFailuresRow
+		var i ListQuietCheckInSourcesRow
 		if err := rows.Scan(
 			&i.SourceID,
 			&i.Count,
 			&i.CalledModelCount,
+			&i.Items,
 			&i.FirstAt,
 			&i.LastAt,
 			&i.LastSuccessAt,
@@ -276,6 +315,34 @@ func (q *Queries) ListQuietSourceFailures(ctx context.Context, arg ListQuietSour
 }
 
 const readCheckInClassification = `-- name: ReadCheckInClassification :one
+WITH facts AS (
+ SELECT e.sources_asked, e.source_outcomes_failed, e.id, e.workspace_id, e.agent_name, e.session_id, e.policy_snapshot_id, e.source, e.result, e.reason, e.detail, e.denied_calls, e.occurrence_id, e.tools_status, e.instance_id, e.synthetic_prompt_id, e.created_at, e.expires_at, e.read_status, e.unsatisfied_reads, e.read_evidence,
+  CASE WHEN e.result IN ('quiet', 'reported') OR
+   (e.result IN ('failed', 'cancelled') AND e.occurrence_id <> '' AND
+    e.reason NOT IN ('triage_unsupported', 'triage_config_unavailable'))
+   THEN 1 ELSE 0 END AS called_model,
+  EXISTS (SELECT 1 FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END
+   AND o.result <> 'ok') AS source_failed,
+  CASE WHEN e.sources_asked IS NULL OR e.source_outcomes_failed = 1 OR e.sources_asked > (SELECT count(*) FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END)
+   OR EXISTS (SELECT 1 FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END AND o.items_missing > 0)
+   THEN 'unknown' ELSE 'recorded' END AS evidence
+ FROM agent_heartbeat_wake_events e WHERE e.instance_id <> ''
+), classified AS (
+ SELECT facts.sources_asked, facts.source_outcomes_failed, facts.id, facts.workspace_id, facts.agent_name, facts.session_id, facts.policy_snapshot_id, facts.source, facts.result, facts.reason, facts.detail, facts.denied_calls, facts.occurrence_id, facts.tools_status, facts.instance_id, facts.synthetic_prompt_id, facts.created_at, facts.expires_at, facts.read_status, facts.unsatisfied_reads, facts.read_evidence, facts.called_model, facts.source_failed, facts.evidence,
+ CASE WHEN facts.called_model = 1 THEN ''
+  WHEN facts.source_failed = 1 THEN 'source_failed'
+  WHEN facts.reason IN ('quiet_window', 'outside_active_days') THEN 'outside_active_window'
+  WHEN facts.reason = 'digest_unchanged' THEN 'nothing_changed'
+  WHEN facts.reason = 'digest_empty' THEN 'nothing_found'
+  ELSE 'not_run' END AS quiet_reason
+ FROM facts
+), agent_heartbeat_classified_checks AS (
+SELECT classified.sources_asked, classified.source_outcomes_failed, classified.id, classified.workspace_id, classified.agent_name, classified.session_id, classified.policy_snapshot_id, classified.source, classified.result, classified.reason, classified.detail, classified.denied_calls, classified.occurrence_id, classified.tools_status, classified.instance_id, classified.synthetic_prompt_id, classified.created_at, classified.expires_at, classified.read_status, classified.unsatisfied_reads, classified.read_evidence, classified.called_model, classified.source_failed, classified.evidence, classified.quiet_reason, CASE WHEN classified.quiet_reason = 'not_run' THEN classified.reason ELSE '' END AS raw_reason
+FROM classified
+)
 SELECT CAST(called_model AS INTEGER) AS called_model, CAST(quiet_reason AS TEXT) AS quiet_reason,
  CAST(evidence AS TEXT) AS evidence
 FROM agent_heartbeat_classified_checks e WHERE e.instance_id = ? AND e.id = ?
@@ -300,6 +367,34 @@ func (q *Queries) ReadCheckInClassification(ctx context.Context, arg ReadCheckIn
 }
 
 const readLatestQuietSourceError = `-- name: ReadLatestQuietSourceError :one
+WITH facts AS (
+ SELECT e.sources_asked, e.source_outcomes_failed, e.id, e.workspace_id, e.agent_name, e.session_id, e.policy_snapshot_id, e.source, e.result, e.reason, e.detail, e.denied_calls, e.occurrence_id, e.tools_status, e.instance_id, e.synthetic_prompt_id, e.created_at, e.expires_at, e.read_status, e.unsatisfied_reads, e.read_evidence,
+  CASE WHEN e.result IN ('quiet', 'reported') OR
+   (e.result IN ('failed', 'cancelled') AND e.occurrence_id <> '' AND
+    e.reason NOT IN ('triage_unsupported', 'triage_config_unavailable'))
+   THEN 1 ELSE 0 END AS called_model,
+  EXISTS (SELECT 1 FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END
+   AND o.result <> 'ok') AS source_failed,
+  CASE WHEN e.sources_asked IS NULL OR e.source_outcomes_failed = 1 OR e.sources_asked > (SELECT count(*) FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END)
+   OR EXISTS (SELECT 1 FROM agent_heartbeat_source_outcomes o
+   WHERE o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END AND o.items_missing > 0)
+   THEN 'unknown' ELSE 'recorded' END AS evidence
+ FROM agent_heartbeat_wake_events e WHERE e.instance_id <> ''
+), classified AS (
+ SELECT facts.sources_asked, facts.source_outcomes_failed, facts.id, facts.workspace_id, facts.agent_name, facts.session_id, facts.policy_snapshot_id, facts.source, facts.result, facts.reason, facts.detail, facts.denied_calls, facts.occurrence_id, facts.tools_status, facts.instance_id, facts.synthetic_prompt_id, facts.created_at, facts.expires_at, facts.read_status, facts.unsatisfied_reads, facts.read_evidence, facts.called_model, facts.source_failed, facts.evidence,
+ CASE WHEN facts.called_model = 1 THEN ''
+  WHEN facts.source_failed = 1 THEN 'source_failed'
+  WHEN facts.reason IN ('quiet_window', 'outside_active_days') THEN 'outside_active_window'
+  WHEN facts.reason = 'digest_unchanged' THEN 'nothing_changed'
+  WHEN facts.reason = 'digest_empty' THEN 'nothing_found'
+  ELSE 'not_run' END AS quiet_reason
+ FROM facts
+), agent_heartbeat_classified_checks AS (
+SELECT classified.sources_asked, classified.source_outcomes_failed, classified.id, classified.workspace_id, classified.agent_name, classified.session_id, classified.policy_snapshot_id, classified.source, classified.result, classified.reason, classified.detail, classified.denied_calls, classified.occurrence_id, classified.tools_status, classified.instance_id, classified.synthetic_prompt_id, classified.created_at, classified.expires_at, classified.read_status, classified.unsatisfied_reads, classified.read_evidence, classified.called_model, classified.source_failed, classified.evidence, classified.quiet_reason, CASE WHEN classified.quiet_reason = 'not_run' THEN classified.reason ELSE '' END AS raw_reason
+FROM classified
+)
 SELECT o.error_code, o.error_detail FROM agent_heartbeat_classified_checks e JOIN agent_heartbeat_source_outcomes o
  ON o.instance_id = e.instance_id AND o.check_id = CASE WHEN e.occurrence_id <> '' THEN e.occurrence_id ELSE e.id END
 WHERE e.sources_asked IS NOT NULL AND e.instance_id = ?1 AND o.source_id = ?2 AND o.result <> 'ok'
@@ -338,35 +433,6 @@ func (q *Queries) ReadLatestQuietSourceError(ctx context.Context, arg ReadLatest
 	)
 	var i ReadLatestQuietSourceErrorRow
 	err := row.Scan(&i.ErrorCode, &i.ErrorDetail)
-	return i, err
-}
-
-const readQuietCheckInTotals = `-- name: ReadQuietCheckInTotals :one
-SELECT count(*) AS recorded_total,
- CAST(coalesce(sum(called_model), 0) AS INTEGER) AS called_model_total,
- CAST(coalesce(sum(evidence = 'unknown'), 0) AS INTEGER) AS unknown_total
-FROM agent_heartbeat_classified_checks e
-WHERE e.sources_asked IS NOT NULL AND e.instance_id = ?1
-AND (?2 = '' OR created_at >= ?2)
-AND (?3 = '' OR created_at < ?3)
-`
-
-type ReadQuietCheckInTotalsParams struct {
-	InstanceID string `json:"instance_id"`
-	Since      any    `json:"since"`
-	Until      any    `json:"until"`
-}
-
-type ReadQuietCheckInTotalsRow struct {
-	RecordedTotal    int64 `json:"recorded_total"`
-	CalledModelTotal int64 `json:"called_model_total"`
-	UnknownTotal     int64 `json:"unknown_total"`
-}
-
-func (q *Queries) ReadQuietCheckInTotals(ctx context.Context, arg ReadQuietCheckInTotalsParams) (ReadQuietCheckInTotalsRow, error) {
-	row := q.db.QueryRowContext(ctx, readQuietCheckInTotals, arg.InstanceID, arg.Since, arg.Until)
-	var i ReadQuietCheckInTotalsRow
-	err := row.Scan(&i.RecordedTotal, &i.CalledModelTotal, &i.UnknownTotal)
 	return i, err
 }
 

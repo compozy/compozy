@@ -58,14 +58,7 @@ func (r *InstanceRepo) QuietCheckIns(
 	if err := filter.Normalize(); err != nil {
 		return result, err
 	}
-	totals, err := r.readQueries.ReadQuietCheckInTotals(
-		ctx,
-		sqlcgen.ReadQuietCheckInTotalsParams{InstanceID: id, Since: filter.Since, Until: filter.Until},
-	)
-	if err != nil {
-		return result, err
-	}
-	result.RecordedTotal, result.CalledModelTotal, result.UnknownTotal = totals.RecordedTotal, totals.CalledModelTotal, totals.UnknownTotal
+	var err error
 	result.HistoryFrom, err = r.readQueries.ReadQuietHistoryFrom(ctx, id)
 	if err != nil {
 		return result, err
@@ -76,13 +69,23 @@ func (r *InstanceRepo) QuietCheckIns(
 			InstanceID: id,
 			Since:      filter.Since,
 			Until:      filter.Until,
-			Reason:     filter.QuietReason,
 		},
 	)
 	if err != nil {
 		return result, err
 	}
 	for _, row := range groups {
+		result.RecordedTotal += row.Count
+		if row.Evidence == "unknown" {
+			result.UnknownTotal += row.Count
+		}
+		if row.CalledModel != 0 {
+			result.CalledModelTotal += row.Count
+			continue
+		}
+		if filter.QuietReason != "" && row.Reason != filter.QuietReason {
+			continue
+		}
 		group := agentinstance.QuietCheckGroup{
 			ID: "grp_" + base64.RawURLEncoding.EncodeToString(
 				[]byte(id+"\x00"+row.Reason+"\x00"+row.RawReason+"\x00"+row.Evidence),
@@ -101,9 +104,9 @@ func (r *InstanceRepo) QuietCheckIns(
 		}
 		result.Groups = append(result.Groups, group)
 	}
-	failures, err := r.readQueries.ListQuietSourceFailures(
+	failures, err := r.readQueries.ListQuietCheckInSources(
 		ctx,
-		sqlcgen.ListQuietSourceFailuresParams{InstanceID: id, Since: filter.Since, Until: filter.Until},
+		sqlcgen.ListQuietCheckInSourcesParams{InstanceID: id, Since: filter.Since, Until: filter.Until, FailedOnly: 1},
 	)
 	if err != nil {
 		return result, err
@@ -138,7 +141,7 @@ func (r *InstanceRepo) quietGroupSources(
 	filter agentinstance.CheckInFilter,
 	group agentinstance.QuietCheckGroup,
 ) ([]agentinstance.QuietCheckSource, error) {
-	rows, err := r.readQueries.ListQuietGroupSources(ctx, sqlcgen.ListQuietGroupSourcesParams{
+	rows, err := r.readQueries.ListQuietCheckInSources(ctx, sqlcgen.ListQuietCheckInSourcesParams{
 		InstanceID: id,
 		Since:      filter.Since,
 		Until:      filter.Until,

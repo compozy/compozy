@@ -5196,6 +5196,7 @@ func TestInstanceSeen(t *testing.T) {
 func TestInstanceCheckIns(t *testing.T) {
 	testQuietRecordingBoundary(t)
 	testQuietCheckInClassification(t)
+	testQuietQueryParity(t)
 	testQuietCheckInPagination(t)
 	t.Run("Should page real wake events in chronological order within one instance", func(t *testing.T) {
 		t.Parallel()
