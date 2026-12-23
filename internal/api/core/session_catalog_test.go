@@ -433,6 +433,7 @@ func TestSessionCatalogInstanceThreads(t *testing.T) {
 			page, err := f.db.PageSessions(t.Context(), store.SessionCatalogPageQuery{
 				ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
 				WorkspaceID: otherWorkspace,
+				Sort:        "recent",
 				Limit:       50,
 				Facets: &store.SessionListFacets{
 					InstanceThreads: mode, InstanceThreadMainIDs: []string{main.MainSessionID},
