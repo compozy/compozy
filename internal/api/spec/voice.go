@@ -94,7 +94,12 @@ func voiceLocalModelOperations() []OperationSpec {
 			Transports:  []Transport{TransportHTTP},
 			Parameters:  []ParameterSpec{pathParam("file", "Manifest file name; its slashes are path segments")},
 			Responses: []ResponseSpec{
-				{Status: 200, Description: "File bytes", Body: binaryResponse{}, ContentType: specBinaryContentType},
+				{
+					Status:      200,
+					Description: specFileBytesText,
+					Body:        binaryResponse{},
+					ContentType: specBinaryContentType,
+				},
 				{Status: 404, Description: "Not a model file", Body: contract.ErrorPayload{}},
 				{Status: 409, Description: "Model not downloaded", Body: contract.ErrorPayload{}},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},

@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// LogsListResponse is a daemon API value.
+type LogsListResponse struct {
+	Events []LogEventPayload `json:"events"`
+}
+
+// LogsResult is a daemon API value.
+type LogsResult struct {
+	HasMore          bool       `json:"has_more"`
+	TabID            string     `json:"tab_id"`
+	Entries          []LogEntry `json:"entries"`
+	NextAfterSeq     uint64     `json:"next_after_seq"`
+	DroppedBeforeSeq uint64     `json:"dropped_before_seq"`
+}
+
+// LookupState is a daemon API value.
+type LookupState string
+
 // LoopAmendmentValueSummary is a daemon API value.
 type LoopAmendmentValueSummary struct {
 	ByteSize    int    `json:"byte_size"`
@@ -431,20 +448,3 @@ type LoopGateVerdictRunEventPayload struct {
 
 // LoopGenerationOrigin is a daemon API value.
 type LoopGenerationOrigin string
-
-// LoopGenerationOutput is a daemon API value.
-type LoopGenerationOutput struct {
-	Generation      int64                `json:"generation,omitzero"`
-	NodeID          string               `json:"node_id"`
-	ItemIndex       int                  `json:"item_index,omitzero"`
-	Status          string               `json:"status"`
-	OutputRef       string               `json:"output_ref,omitempty"`
-	ExecutionID     string               `json:"execution_id,omitempty"`
-	SessionID       string               `json:"session_id,omitempty"`
-	ChildLoopRunID  string               `json:"child_loop_run_id,omitempty"`
-	ResolvedRuntime *LoopResolvedRuntime `json:"resolved_runtime,omitzero"`
-	Attempt         int                  `json:"attempt,omitzero"`
-	NextAttemptAt   *time.Time           `json:"next_attempt_at,omitempty"`
-	FailureClass    string               `json:"failure_class,omitempty"`
-	Disposition     string               `json:"disposition,omitempty"`
-}

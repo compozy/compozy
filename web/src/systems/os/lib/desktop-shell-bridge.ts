@@ -37,6 +37,7 @@ export type OpenInEditorErrorCode =
   | "target_unavailable"
   | "not_found"
   | "not_a_file"
+  | "unsafe_file"
   | "editor_invalid"
   | "editor_unavailable"
   | "editor_not_configured"
@@ -186,9 +187,13 @@ export function reportDesktopAttentionBadge(count: number): void {
     });
 }
 
+/**
+ * One app the desktop shell can hand a path to. `default` takes files only; `terminal` opens a
+ * folder, or the folder of a file. A desktop shell that predates them lists neither.
+ */
 export interface OpenTarget {
   id: string;
   label: string;
-  kind: "editor" | "reveal";
+  kind: "editor" | "default" | "terminal" | "reveal";
   supportsLine: boolean;
 }

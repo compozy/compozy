@@ -242,5 +242,8 @@
     "web_chat_subagent_steps_one": "{count} etapa do subagente",
     "web_chat_subagent_steps_many": "{count} etapas do subagente",
     "web_chat_browser_one": "{count} ação no navegador",
+    "web_chat_couldnt_add_the_file_to_the_chat": "Não foi possível adicionar o arquivo ao chat.",
+    "web_chat_drop_to_mention": "Solte para adicionar ao chat",
+    "web_chat_this_file_is_on_another_computer": "Este arquivo está em outro computador.",
     "web_chat_browser_many": "{count} ações no navegador"
 }

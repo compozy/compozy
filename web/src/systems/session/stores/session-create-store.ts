@@ -2,7 +2,13 @@ import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { createStoreLogic } from "@xstate/store";
 
-import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import {
+  isAutoComputerId,
+  isRemoteComputerId,
+  LOCAL_COMPUTER_ID,
+  normalizeComputerId,
+  type ComputerId,
+} from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
 import type { TerminalQuote } from "@/systems/terminal/parts";
 
@@ -21,6 +27,7 @@ import {
   ROOT_ENVIRONMENT_TARGET,
   type SessionEnvironmentTarget,
 } from "../lib/session-environment-target";
+import type { SessionCreatedListener } from "../lib/session-create-target";
 import type { CreatedSessionPayload } from "../adapters/session-api";
 import type { CreateSessionParams } from "../types";
 
@@ -91,6 +98,8 @@ interface SessionCreateStoreContext {
   target: SessionCreateTargetSeed;
   /** True when opened from a computer or project `+`, fixing Run on to that computer (`R14`, `R15`). */
   fixedComputer: boolean;
+  /** The opening surface's listener; it ends with this opening of the dialog. */
+  onCreated: SessionCreatedListener | null;
 }
 
 /** A destination named by the surface that opened creation (a list group's `+`). */
@@ -127,6 +136,7 @@ type SessionCreateStoreEvents = {
     folderId?: string;
     /** Starts the inline destination pickers on this project and profile. */
     target?: Partial<SessionCreateTargetSeed>;
+    onCreated?: SessionCreatedListener;
   };
   dialogOpenChanged: { open: boolean };
   modeSelected: { mode: EntityMode };
@@ -169,6 +179,7 @@ export const sessionCreateStoreLogic = createStoreLogic<
     pendingPrompt: null,
     target: NO_TARGET_SEED,
     fixedComputer: false,
+    onCreated: null,
   },
   on: {
     dialogOpened: (context, event) => {
@@ -181,6 +192,7 @@ export const sessionCreateStoreLogic = createStoreLogic<
         pendingSubmit: null,
         pendingPrompt: event.pendingPrompt ?? null,
         fixedComputer: event.fixedComputer === true,
+        onCreated: event.onCreated ?? null,
         target: {
           project: event.target?.project?.trim() || null,
           profile: event.target?.profile?.trim() || null,
@@ -221,6 +233,7 @@ export const sessionCreateStoreLogic = createStoreLogic<
         operation: event.open ? { status: "idle" } : context.operation,
         pendingSubmit: null,
         pendingPrompt: event.open ? context.pendingPrompt : null,
+        onCreated: event.open ? context.onCreated : null,
         submitError: event.open ? context.submitError : null,
       };
     },
@@ -252,6 +265,7 @@ export const sessionCreateStoreLogic = createStoreLogic<
         operation: { status: "idle" },
         pendingSubmit: null,
         submitError: null,
+        onCreated: null,
       };
     },
     computerSelected: (context, event) => {
@@ -349,12 +363,19 @@ export const sessionCreateStoreLogic = createStoreLogic<
         submitError: event.message,
       };
     },
-    sessionCreated: (context, event) => {
+    sessionCreated: (context, event, enqueue) => {
       if (
         context.operation.status !== "submitting" ||
         context.operation.attempt !== event.attempt
       ) {
         return;
+      }
+      const { onCreated, draft } = context;
+      if (onCreated) {
+        // Auto placement names its computer in the answer; without one the daemon used this one.
+        const requested = isAutoComputerId(draft.computerId) ? LOCAL_COMPUTER_ID : draft.computerId;
+        const computerId = normalizeComputerId(event.session.computer_id ?? requested);
+        enqueue.effect(() => onCreated(event.session, computerId));
       }
       return {
         ...context,
@@ -368,6 +389,7 @@ export const sessionCreateStoreLogic = createStoreLogic<
         },
         pendingSubmit: null,
         pendingPrompt: null,
+        onCreated: null,
       };
     },
     fallbackRequested: (context, event) => {

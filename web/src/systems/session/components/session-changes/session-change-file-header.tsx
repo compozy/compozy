@@ -279,7 +279,6 @@ function ChangeFileMenu({
           host="dropdown"
           root={root}
           request={{ path, line }}
-          copyPath={path}
           leading={[
             {
               kind: "item",

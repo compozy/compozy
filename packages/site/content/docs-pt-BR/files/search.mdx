@@ -13,6 +13,8 @@ O [app Arquivos](/docs/files/files-app) oferece três formas de busca.
 
 Os atalhos só funcionam com o foco no explorador. Para Localizar no arquivo, o foco deve estar no visualizador. Em outros lugares, os atalhos mantêm a função habitual. Nenhum atalho do CompozyOS muda. Sem o teclado, use o controle Arquivos ↔ Buscar acima da árvore e o botão **Ir para arquivo**.
 
+Para ver os resultados na própria árvore, digite em **Filtrar arquivos**. O filtro também encontra arquivos em pastas que você não abriu. Consulte [Navegue pela árvore](/docs/files/files-app#browse-the-tree).
+
 ## Ir para arquivo
 
 Digite qualquer parte de um caminho. A busca aproximada aceita intervalos entre caracteres. Por exemplo, `sesrev` encontra `session-review-panel.tsx`. A lista ordena os resultados por relevância e destaca os caracteres encontrados. Ela mostra até 50 resultados por vez.
@@ -27,9 +29,9 @@ Ir para arquivo busca arquivos rastreados e não rastreados, exceto os ignorados
 
 ## Buscar
 
-Digite pelo menos dois caracteres. Os resultados mudam enquanto você digita. Pressione <kbd>Enter</kbd> para executar a busca imediatamente. A lista agrupa as ocorrências por arquivo. Clique em uma ocorrência ou percorra a lista. Use <kbd>↑</kbd> para voltar.
+Digite pelo menos dois caracteres. Os resultados mudam enquanto você digita. Pressione <kbd>Enter</kbd> para executar a busca imediatamente. A lista agrupa as ocorrências por arquivo. Clique em uma ocorrência ou use <kbd>↑</kbd> e <kbd>↓</kbd> para percorrer a lista. O arquivo abre na linha correspondente com Localizar no arquivo já configurado para a ocorrência.
 
-Use <kbd>↓</kbd> para avançar. O arquivo abre na linha correspondente com Localizar no arquivo já configurado para a ocorrência.
+Para buscar em uma só pasta, clique nela com o botão direito na árvore e escolha **Buscar na pasta**. A busca abre com essa pasta em **arquivos a incluir**.
 
 | Opção                                   | Efeito                                                                    |
 | --------------------------------------- | ------------------------------------------------------------------------- |
@@ -39,7 +41,7 @@ Use <kbd>↓</kbd> para avançar. O arquivo abre na linha correspondente com Loc
 | **arquivos a incluir**                  | Padrões glob relativos à raiz, separados por vírgula, como `web/**/*.ts`. |
 | **arquivos a excluir**                  | Padrões glob para exclusão, separados por vírgula, como `**/*.test.ts`.   |
 
-Abra os campos de inclusão e exclusão com **Alternar detalhes da busca**. Cada campo aceita até dez padrões glob. Eles não podem começar com `/` ou `:` nem conter `..`. Se a expressão regular for inválida, o erro aparecerá abaixo da consulta.
+Abra os campos de inclusão e exclusão com **Incluir ou excluir arquivos**. Cada campo aceita até dez padrões glob. Eles não podem começar com `/` ou `:` nem conter `..`. Se a expressão regular for inválida, o erro aparecerá abaixo da consulta.
 
 No campo de consulta, use <kbd>↑</kbd> e <kbd>↓</kbd> para percorrer as dez últimas buscas nessa raiz. O app salva as opções e o histórico por raiz.
 

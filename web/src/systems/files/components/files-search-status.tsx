@@ -34,7 +34,7 @@ function Line({
 
 function ProgressLine({ active }: { active: boolean }) {
   return (
-    <div className="h-0.5 w-full overflow-hidden" aria-hidden>
+    <div className="mx-2 mt-1 h-0.5 overflow-hidden rounded-pill" aria-hidden>
       {active ? <div className="progress-glint relative h-full w-full bg-brand-tint" /> : null}
     </div>
   );
@@ -127,7 +127,7 @@ export function FilesSearchStatus({
   return (
     <div className="flex shrink-0 flex-col" role="status" aria-busy={busy}>
       <ProgressLine active={busy} />
-      {body ? <div className="flex flex-col gap-0.5 px-3 py-1.5">{body}</div> : null}
+      {body ? <div className="flex flex-col gap-0.5 px-3.5 py-1.5">{body}</div> : null}
     </div>
   );
 }

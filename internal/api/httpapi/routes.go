@@ -44,6 +44,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		)
 		registerOperatorRoutes(operator, handlers)
 		registerResourceRoutes(api, handlers)
+		registerFilePreviewRoutes(router, handlers)
 	})
 	signIn.RequireSignedIn(core.SignInAccount, func() {
 		core.RegisterComputerRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
@@ -100,6 +101,11 @@ func registerWorkspaceRoutes(api operatorRouteGroups, handlers *Handlers) {
 		sameOriginFetchGuard,
 		handlers.ReadWorktreeFileBytes,
 	)
+	if !api.remote {
+		// A preview URL has no device sign-in behind it, so a remote client never gets one.
+		files.POST("/:workspace_id/files/previews", handlers.CreateFilePreview)
+		files.POST("/:workspace_id/worktrees/:worktree_id/files/previews", handlers.CreateWorktreeFilePreview)
+	}
 
 	projectSettings := api.group("/workspaces", remoteproto.ScopeSettings)
 	projectSettings.POST("", handlers.CreateWorkspace)

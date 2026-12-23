@@ -106,6 +106,30 @@ export const Small: Story = {
   ),
 };
 
+export const Quiet: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: "The trigger without a frame, for a picker that stands beside a window title.",
+      },
+    },
+  },
+  render: () => (
+    <Select defaultValue={agents[0].value}>
+      <SelectTrigger variant="quiet" size="sm" aria-label="Agent">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="start" alignItemWithTrigger={false}>
+        {agents.map(agent => (
+          <SelectItem key={agent.value} value={agent.value}>
+            {agent.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  ),
+};
+
 export const KeyboardNavigation: Story = {
   render: () => (
     <div className="w-[18rem]">

@@ -237,5 +237,13 @@
     "shell_apps_opening_tab": "Opening tab",
     "shell_apps_could_not_open_this_tab": "Could not open this tab",
     "shell_apps_user": "User",
+    "shell_apps_added_to_session": "Added to {session}",
+    "shell_apps_add_to_a_session": "Add to a session",
+    "shell_apps_choose_the_session_that_gets_the_file": "Choose the session that gets the file.",
+    "shell_apps_couldnt_add_to_chat": "Couldn't add to chat",
+    "shell_apps_couldnt_load_sessions": "Couldn't load sessions",
+    "shell_apps_no_sessions_here": "No sessions here",
+    "shell_apps_recent_sessions": "Recent sessions",
+    "shell_apps_search_sessions": "Search sessions",
     "shell_apps_browser_of_session": "Browser · {name}"
 }

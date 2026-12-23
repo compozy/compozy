@@ -463,6 +463,43 @@ func TestReader(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should name the real path of a file opened through a symlink", func(t *testing.T) {
+		t.Parallel()
+		root := readerRoot(t)
+		writeReaderFile(t, root, "real/data.json", "{}")
+		if err := os.Symlink("real", filepath.Join(root.AbsPath, "alias")); err != nil {
+			t.Fatalf("os.Symlink() error = %v", err)
+		}
+		opened, err := NewReader().Open(t.Context(), root, "alias/data.json")
+		if err != nil {
+			t.Fatalf("Open() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := opened.Content.Close(); err != nil {
+				t.Errorf("Content.Close() error = %v", err)
+			}
+		})
+		if opened.Path != "alias/data.json" || opened.ResolvedPath != "real/data.json" {
+			t.Fatalf("Open() = %q behind %q", opened.Path, opened.ResolvedPath)
+		}
+		writeReaderFile(t, root, ".env", "SECRET")
+		outside := filepath.Join(t.TempDir(), "outside.json")
+		if err := os.WriteFile(outside, []byte("{}"), 0o600); err != nil {
+			t.Fatalf("os.WriteFile() error = %v", err)
+		}
+		if err := os.Symlink(outside, filepath.Join(root.AbsPath, "escape.json")); err != nil {
+			t.Fatalf("os.Symlink() error = %v", err)
+		}
+		// Stat reports the state that Open gives, and nothing for a path that Open refuses.
+		facts, err := NewReader().Stat(t.Context(), root,
+			[]string{"alias/data.json", "missing.json", "real", ".env", "escape.json", "../x"})
+		if err != nil {
+			t.Fatalf("Stat() error = %v", err)
+		}
+		if want := []FileFacts{opened.Facts(), {}, {}, {}, {}, {}}; !slices.Equal(facts, want) {
+			t.Fatalf("Stat() = %+v, want %+v", facts, want)
+		}
+	})
 
 	t.Run("Should read text with language size and revision", func(t *testing.T) {
 		t.Parallel()
@@ -487,6 +524,45 @@ func TestReader(t *testing.T) {
 		}
 		if !(strings.HasPrefix(got.Revision, "sha256:")) {
 			t.Fatal("expected true: strings.HasPrefix(got.Revision,'sha256:')")
+		}
+	})
+	// Invariant: a client can tell from Revision alone whether a file changed past the bytes it got.
+	t.Run("Should give content without a whole body a revision that follows the file on disk", func(t *testing.T) {
+		t.Parallel()
+		root := readerRoot(t)
+		r := NewReader()
+		written := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+		read := func(name, body string, modified time.Time) string {
+			t.Helper()
+			writeReaderFile(t, root, name, body)
+			if err := os.Chtimes(filepath.Join(root.AbsPath, name), modified, modified); err != nil {
+				t.Fatalf("os.Chtimes() error = %v", err)
+			}
+			got, err := r.Read(t.Context(), root, name, ReadOptions{})
+			if err != nil {
+				t.Fatalf("Read(%q) error = %v", name, err)
+			}
+			if int64(len(got.Text)+len(got.ImageData)) >= got.Size {
+				t.Fatalf("Read(%q) returned the whole body", name)
+			}
+			return got.Revision
+		}
+		image := "\x89PNG\r\n\x1a\n" + strings.Repeat("a", ImageLimit)
+		text := "%PDF-1.7\n" + strings.Repeat("a", TextLimit)
+		for name, body := range map[string]string{"clip.mp4": "a\x00b", "large.png": image, "ascii.pdf": text} {
+			first := read(name, body, written)
+			if !strings.HasPrefix(first, "stat:") {
+				t.Fatalf("%s revision = %q, want a stat revision", name, first)
+			}
+			if again := read(name, body, written); again != first {
+				t.Fatalf("%s revision moved from %q to %q without a change", name, first, again)
+			}
+			if grown := read(name, body+"c", written); grown == first {
+				t.Fatalf("%s kept revision %q after its size changed", name, first)
+			}
+			if touched := read(name, body, written.Add(time.Second)); touched == first {
+				t.Fatalf("%s kept revision %q after a write of the same size", name, first)
+			}
 		}
 	})
 	t.Run("Should classify missing files directories and unavailable roots", func(t *testing.T) {

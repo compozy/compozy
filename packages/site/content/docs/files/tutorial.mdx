@@ -14,7 +14,7 @@ folder), reveals the file in the tree, and scrolls the viewer to line 42 with th
 The tab names the open file. Clicking another path reuses that Files tab.
 
 A path outside the project opens **Outside this project** instead, and the path is shown as
-written. A missing file shows **File not found** with **Refresh tree**.
+written. A missing file shows **File not found** with **Refresh tree** and **Show its folder**.
 
 ## 2. Review the diff
 
@@ -67,12 +67,15 @@ Back in the **Files** tab:
 
 [Search files](/docs/files/search) covers the options.
 
+To ask the agent about what you found, select lines in the viewer and choose **Add to chat**. The lines
+go to the session's composer. CompozyOS does not send the message, so you can write your question first.
+See [Add lines to a session](/docs/files/file-viewer#add-lines-to-a-session).
+
 ## 6. Open the file in your editor (desktop app)
 
-In the viewer header, choose **Open in** and pick an application, such as Cursor or VS Code. The file
-opens at the current line, and that application becomes the default **Open in** choice. From now on,
-
-<kbd>Cmd</kbd>-click (macOS) or <kbd>Ctrl</kbd>-click on a transcript path opens it there directly.
+In the viewer header, choose **Open in** and pick an editor, such as Cursor or VS Code. The file opens
+at the current line, and that editor becomes the default **Open in** choice. After that, a click on a
+transcript path with <kbd>Cmd</kbd> (macOS) or <kbd>Ctrl</kbd> opens it there directly.
 See [Open in another app](/docs/files/open-in).
 
 ## 7. Read the same changes from the terminal

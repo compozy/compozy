@@ -1,11 +1,11 @@
 ---
 title: Files app
-description: Browse a project's or worktree's files in their own window, without opening a session.
+description: Browse a project's or worktree's files in their own window, keep them open in tabs, and add them to a session.
 ---
 
 The Files app opens a project's files in a window of their own: the tree, the
 [file viewer](/docs/files/file-viewer), Go to file, Search, and Find in file. Use it to read code,
-search a project, look at a worktree, or follow a path an agent mentioned.
+search a project, look at a worktree, or follow a path an agent mentioned. The app is read-only.
 
 ## Open it
 
@@ -30,7 +30,110 @@ project.
 - **Root** lists **Project root** and every ready worktree of the project, with its branch.
   Switching the root reloads the tree and keeps the same file path open.
 
-The window remembers its root and the open file for each project.
+For each project, the window remembers its root. For each root, it remembers the open tabs and the
+expanded folders.
+
+## Browse the tree
+
+Click a folder to expand it. Click a file to read it. The tree shows the Git status of each file, and
+a dot on a folder that contains changes.
+
+- **Filter files** keeps the rows whose path contains your text. After a short pause it also finds
+  files in folders that you did not open, up to 50 results.
+- **Collapse all** closes every folder. In a narrow panel, it is in **View options**. **Search** does
+  not show it.
+- **View options** has **Show ignored**, **Show changed only**, **Refresh**, and the actions for the
+  root itself. **Show ignored** is on at first. **Show changed only** starts off each time.
+- To open a row's menu, right-click it or press <kbd>Shift</kbd>+<kbd>F10</kbd>. The menu opens the
+  file here or in [another app](/docs/files/open-in), copies its path, name, or contents, and
+  downloads it. On a folder, it has **Collapse folder** and **Search in folder**.
+
+The copy actions are **Copy relative path**, **Copy absolute path**, **Copy name**, **Copy path with
+line**, and **Copy contents**. **Copy path with line** appears when the viewer opened the file at a
+line, or after [Go to line](/docs/files/file-viewer#open-a-file-at-a-line). **Copy contents** needs a
+text file up to 1 MB. A sensitive file has no **Copy contents** and no **Download**.
+
+## Keep files open in tabs
+
+A click opens a file in the preview tab, and the next click replaces it. The preview tab's name is in
+italics. To keep a file open, double-click it, or press <kbd>Enter</kbd> on it when it is already
+open. **Open in new tab** also keeps it, and it is in the tree's row menu only.
+
+The tabs appear when two or more files are open. Each tab returns to the place where you stopped
+reading. A tab's menu has **Close tab**, **Close other tabs**, and **Close all tabs**. A tab whose
+file is gone says **File not found**.
+
+- <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>W</kbd> closes the active file tab while two or more files are
+  open. After that, it closes the window.
+- Each root keeps at most 20 tabs. A new tab then replaces the first one in the row.
+
+**Back** and **Forward** move through the last 50 places you opened in this root. The side buttons of
+a mouse do the same. This history is lost when the page reloads.
+
+When no file is open, the window offers **Go to file…**, **Recent files**, and **Changed files**. The
+two lists show up to six files each.
+
+## See files as they change
+
+The tree, its Git status, and the open file refresh on their own:
+
+- when you return to the browser or app window, or to the Files window
+- when a session that works in this root ends a turn.
+
+CompozyOS sees the end of a turn only for a session that an open list or window has loaded. A video or
+audio file does not reload on its own, so playback does not stop. A PDF reloads only if it changed, and it
+keeps your page. **Refresh** reads the files again at any time.
+
+A Files window that is not on screen does not read files. It refreshes once when you show it again. The
+exception is an open [HTML page](/docs/files/file-viewer#html-pages). CompozyOS renews its
+address every five minutes, and loads the page again if one of its files changed. A
+return less than two seconds after the last refresh does not read the files again, unless a turn ended
+in between. In a split, every Files window on screen refreshes. If a refresh fails, the tree stays as it was, with the note
+"Couldn't refresh the files. Showing the last loaded list." The note goes away after the next refresh that
+works.
+
+## Add a file to a session
+
+**Add to chat** puts a reference to a file or folder in a session's composer, after the text that is
+already there. It never sends the message. The action is in the menu of a tree row and of the open
+file.
+
+CompozyOS chooses the session in this order:
+
+1. A session in the same desktop tab as the Files window.
+2. The session that opened the Files window. CompozyOS forgets this link when the page reloads.
+3. The session window of the project that you used last.
+4. If there is none, **Add to a session** opens. Choose a recent session or **New session**.
+
+What the composer gets depends on where the file is:
+
+| You add                                                          | The composer gets                                      |
+| ---------------------------------------------------------------- | ------------------------------------------------------ |
+| A file or folder inside the session's own folder                 | A [mention](/docs/sessions/mentions)                   |
+| A file or folder of another worktree or project                  | Its absolute path, as text                             |
+| [Selected lines](/docs/files/file-viewer#add-lines-to-a-session) | The path with its lines, and the lines as a code block |
+
+You can also drag a row from the tree to a session's composer. The composer shows **Drop to add to
+chat**. If the file is on another computer than the session, CompozyOS refuses it with "This file is on
+another computer."
+
+## Keyboard shortcuts
+
+These shortcuts work while focus is inside the Files window.
+
+| Shortcut                                                                    | Action                            |
+| --------------------------------------------------------------------------- | --------------------------------- |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd>                                 | Go to file                        |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                | Search                            |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>[</kbd> or <kbd>]</kbd>                 | Back or Forward                   |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd>                  | Copy absolute path                |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Copy relative path                |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd>, in the viewer                  | Find in file                      |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>, in the viewer | Change between Source and Preview |
+| <kbd>Ctrl</kbd>+<kbd>G</kbd>, in the viewer, on every system                | Go to line                        |
+| <kbd>Alt</kbd>+<kbd>Z</kbd>, in the viewer                                  | Word wrap                         |
+
+The copy shortcuts use the focused tree row, or the open file when no row has focus.
 
 ## States
 
@@ -54,4 +157,23 @@ Previews load a file's bytes from `GET /api/workspaces/{workspace_id}/files/raw/
 `/worktrees/{worktree_id}/files/raw/{path}` for a worktree. The file path stays part of the URL, so
 an image a Markdown or HTML file links as `./img.png` loads from the same folder. These routes
 answer byte ranges, so video and audio can seek, and they refuse sensitive files with
-`403 sensitive_file`.
+`403 sensitive_file`. Add `?download=1` to get the file as an attachment.
+
+## Preview an HTML page from a script
+
+`POST /api/workspaces/{workspace_id}/files/previews` with `{"path": "report/index.html"}` returns
+`preview.url`, `preview.expires_at`, and `preview.revision`. For a worktree, use
+`/worktrees/{worktree_id}/files/previews`. `preview.url` is a path on
+the daemon's address, such as `http://localhost:2123`. Open it in a browser on the same computer.
+
+- The URL is a temporary secret. Whoever has it can read the page, the data files of its folder, and
+  the scripts, styles, fonts, images, and media of the root. Do not share it.
+- The URL expires one hour after the last `POST`. The same `POST` renews it and returns the same URL.
+  The URL also stops when the daemon restarts, or when the project or worktree is removed or moved.
+  If a symlink in the path now leads to another folder, the `POST` returns a new URL and the old one
+  stops.
+- `revision` changes when a file that the page loaded changes.
+- A file that is not HTML fails with `422 not_html`. An unknown or expired URL returns
+  `404 preview_not_found`.
+- App tokens cannot use these routes. They answer over local HTTP only, not over UDS and not through a
+  remote computer.

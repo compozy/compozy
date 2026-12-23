@@ -9,9 +9,12 @@ import type * as React from "react";
 import { InfoIcon } from "../../icons";
 import { cn } from "../../lib/utils";
 import { CodeViewerPlainText } from "./code-viewer-plain";
+import type { CodeViewerSelection, CodeViewerSelectionPlace } from "./code-viewer-selection";
 import { useCodeViewer } from "./hooks/use-code-viewer";
 import type { CodeViewerMatch } from "./hooks/use-code-viewer-find";
+import { SELECTION_ACTION_SLOT, useCodeViewerSelection } from "./hooks/use-code-viewer-selection";
 
+export type { CodeViewerSelection } from "./code-viewer-selection";
 export type { CodeViewerMatch } from "./hooks/use-code-viewer-find";
 
 export interface CodeViewerProps extends Omit<React.ComponentProps<"div">, "children"> {
@@ -22,6 +25,8 @@ export interface CodeViewerProps extends Omit<React.ComponentProps<"div">, "chil
   language?: string;
   /** 1-based line to scroll into view and highlight. */
   targetLine?: number | null;
+  /** Changes to scroll to the same target again, such as a repeated Go to line. */
+  targetKey?: string | number;
   /** Changes when the content changes, so the highlight cache stays correct. */
   cacheKey?: string;
   /** Header row above the code (path, size, actions). */
@@ -30,11 +35,17 @@ export interface CodeViewerProps extends Omit<React.ComponentProps<"div">, "chil
   notice?: React.ReactNode;
   /** Copy for a target past the end of the file. */
   pastEndNotice?: (requestedLine: number, lastLine: number) => React.ReactNode;
+  /** Wraps long lines to the viewer's width instead of scrolling them sideways. */
   wrap?: boolean;
   /** Find matches to paint over the text; the caller computes them from `text`. */
   findMatches?: readonly CodeViewerMatch[];
   /** Index into `findMatches` of the current match; it scrolls into view with stronger emphasis. */
   activeFindMatch?: number | null;
+  /**
+   * One small action near a text selection, once the selection ends. It never covers the selected
+   * lines, and Escape hides it. Call `dismiss` when the action is done.
+   */
+  selectionAction?: (selection: CodeViewerSelection, dismiss: () => void) => React.ReactNode;
 }
 
 function defaultPastEndNotice(
@@ -61,6 +72,7 @@ function CodeViewer({
   text,
   language,
   targetLine,
+  targetKey,
   cacheKey,
   header,
   notice,
@@ -68,6 +80,7 @@ function CodeViewer({
   wrap = false,
   findMatches,
   activeFindMatch,
+  selectionAction,
   className,
   ...props
 }: CodeViewerProps) {
@@ -78,16 +91,26 @@ function CodeViewer({
     findMatches,
     language,
     path,
+    targetKey,
     targetLine,
     text,
     wrap,
   });
   const { handleRef, items, lineCount, options, painted, selectedLines, target } = viewer;
+  const { sourceRef, selection, dismiss } = useCodeViewerSelection(
+    selectionAction !== undefined,
+    `${path}\u0000${viewer.version}`
+  );
+  const action =
+    selection && selectionAction
+      ? selectionAction({ startLine: selection.startLine, endLine: selection.endLine }, dismiss)
+      : null;
 
   return (
     <div
       data-slot="code-viewer"
       data-line-count={lineCount}
+      data-wrap={wrap || undefined}
       data-highlighted-line={target?.line}
       data-find-matches={findMatches ? findMatches.length : undefined}
       data-find-active-line={viewer.activeFindLine ?? undefined}
@@ -109,6 +132,7 @@ function CodeViewer({
       ) : null}
       {notice}
       <div
+        ref={sourceRef}
         dir="ltr"
         data-slot="code-viewer-source"
         className="relative flex min-h-0 flex-1 flex-col"
@@ -127,8 +151,49 @@ function CodeViewer({
             text={text}
             lineCount={lineCount}
             targetLine={target?.line ?? null}
+            wrap={wrap}
           />
         )}
+        {selection && action ? (
+          <CodeViewerSelectionAction left={selection.left} top={selection.top}>
+            {action}
+          </CodeViewerSelectionAction>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The action's row. The spacer gives way first, so the action stays inside a narrow viewer. A
+ * selection that fills the view leaves no free row: the action then takes its own row under the code.
+ */
+function CodeViewerSelectionAction({
+  left,
+  top,
+  children,
+}: CodeViewerSelectionPlace & { children: React.ReactNode }) {
+  const docked = top === null;
+  return (
+    <div
+      data-slot={SELECTION_ACTION_SLOT}
+      data-docked={docked || undefined}
+      className={cn(
+        "flex",
+        docked
+          ? "shrink-0 border-t border-line-soft px-3 py-1"
+          : "pointer-events-none absolute inset-x-2 z-10"
+      )}
+      style={docked ? undefined : { top }}
+    >
+      {docked ? null : <span aria-hidden className="shrink" style={{ width: left }} />}
+      <div
+        className={cn(
+          "pointer-events-auto shrink-0",
+          !docked && "rounded-full border border-line bg-popover p-0.5 shadow-pop"
+        )}
+      >
+        {children}
       </div>
     </div>
   );
