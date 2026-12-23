@@ -37,13 +37,7 @@ func browserClientForOperation(deps commandDeps, op string) (browserTransport, e
 	return client, nil
 }
 
-func runBrowserOperation(
-	cmd *cobra.Command,
-	deps commandDeps,
-	spec browserCommandSpec,
-	args []string,
-	workspace, out string,
-) error {
+func warnBrowserDeprecation(cmd *cobra.Command, spec browserCommandSpec) {
 	if spec.profileScoped() && cmd.Flags().Changed(workspaceFlagName) {
 		warning := commandLabel(
 			cmd,
@@ -54,6 +48,16 @@ func runBrowserOperation(
 	if browserRetiredImport(spec.op) {
 		cmd.PrintErrln(commandLabel(cmd, browserRetiredImportWarning))
 	}
+}
+
+func runBrowserOperation(
+	cmd *cobra.Command,
+	deps commandDeps,
+	spec browserCommandSpec,
+	args []string,
+	workspace, out string,
+) error {
+	warnBrowserDeprecation(cmd, spec)
 	spec, err := selectBrowserOperation(cmd, deps, spec, args)
 	if err != nil {
 		return err

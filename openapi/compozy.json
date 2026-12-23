@@ -20275,6 +20275,10 @@
       "LoginImportStatus": {
         "description": "An agent gets only supported, enabled and state.",
         "properties": {
+          "all_sites": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -114641,7 +114645,7 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins. (deprecated, remove in v0.8.15)",
+        "summary": "Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.",
         "tags": [
           "workspaces"
         ],
@@ -114796,7 +114800,7 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins. (deprecated, remove in v0.8.15)",
+        "summary": "Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.",
         "tags": [
           "workspaces"
         ],

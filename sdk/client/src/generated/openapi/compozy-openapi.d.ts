@@ -6719,7 +6719,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins. (deprecated, remove in v0.8.15) */
+    /** Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins. */
     post: operations["browserCookieBatch"];
     delete?: never;
     options?: never;
@@ -6736,7 +6736,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins. (deprecated, remove in v0.8.15) */
+    /** Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins. */
     post: operations["browserProfileImport"];
     delete?: never;
     options?: never;
@@ -16226,6 +16226,7 @@ export interface components {
     };
     /** @description An agent gets only supported, enabled and state. */
     LoginImportStatus: {
+      all_sites?: boolean | null;
       enabled: boolean;
       failed_destinations?: components["schemas"]["LoginImportDestination"][];
       keep_in_sync?: boolean;
