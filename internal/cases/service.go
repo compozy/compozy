@@ -53,11 +53,17 @@ type Page struct {
 	BackfillPending bool      `json:"backfill_pending,omitempty"`
 }
 
+// SummaryBasis names the records that a stored summary was computed from.
+type SummaryBasis struct {
+	Revision   int64
+	ObservedAt string
+}
+
 type Ledger interface {
 	Find(context.Context, Query, AccessFilter) (Page, error)
 	Load(context.Context, string) (Snapshot, error)
 	Dirty(context.Context, int) ([]string, error)
-	SaveSummary(context.Context, string, Summary, int64) error
+	SaveSummary(context.Context, string, Summary, SummaryBasis) error
 	Sweep(context.Context, time.Time, int) (int, error)
 }
 
@@ -232,7 +238,8 @@ func (s *Service) Refresh(ctx context.Context, limit int) error {
 		snapshot, err := s.ledger.Load(ctx, id)
 		if err == nil {
 			assembled := s.assemble(ctx, &snapshot)
-			err = s.ledger.SaveSummary(ctx, id, assembled.Summary, snapshot.Revision)
+			basis := SummaryBasis{Revision: snapshot.Revision, ObservedAt: snapshot.ObservedAt}
+			err = s.ledger.SaveSummary(ctx, id, assembled.Summary, basis)
 		}
 		if err != nil {
 			failures = append(failures, fmt.Errorf("case %s: %w", id, err))

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -215,7 +216,7 @@ func TestCaseLedger(t *testing.T) {
 			t.Fatalf("unexpected error = %v, want nil", err)
 		}
 		if err := db.Cases().
-			SaveSummary(t.Context(), id, cases.Summary{State: "failed"}, snapshot.Revision-1); err != nil {
+			SaveSummary(t.Context(), id, cases.Summary{State: "failed"}, cases.SummaryBasis{Revision: snapshot.Revision - 1}); err != nil {
 			t.Fatalf("db.Cases error = %v, want nil", err)
 		}
 		snapshot, err = db.Cases().Load(t.Context(), id)
@@ -226,7 +227,7 @@ func TestCaseLedger(t *testing.T) {
 			t.Fatalf("snapshot.Summary.State = %#v, want %#v", actual, "settled")
 		}
 		if err := db.Cases().
-			SaveSummary(t.Context(), id, cases.Summary{State: "settled", ClosedAt: store.FormatTimestamp(at)}, snapshot.Revision); err != nil {
+			SaveSummary(t.Context(), id, cases.Summary{State: "settled", ClosedAt: store.FormatTimestamp(at)}, cases.SummaryBasis{Revision: snapshot.Revision, ObservedAt: snapshot.ObservedAt}); err != nil {
 			t.Fatalf("db.Cases error = %v, want nil", err)
 		}
 		removed, err := db.Cases().Sweep(t.Context(), at.Add(time.Hour), 1000)
@@ -1049,6 +1050,49 @@ func TestCaseLedgerPageChanges(t *testing.T) {
 		}
 		if actual := fresh.ChangedSince; actual != 0 {
 			t.Fatalf("fresh.ChangedSince = %v, want zero", actual)
+		}
+	})
+}
+
+func TestCaseLedgerStreamChanges(t *testing.T) {
+	t.Parallel()
+	t.Run("Should return each committed change once, also after the latest case is removed", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		repo := db.Cases()
+		all := cases.AccessFilter{AllProfiles: true, AllWorkspaces: true}
+		position, err := repo.ChangeHead(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := func(access cases.AccessFilter, want ...string) {
+			t.Helper()
+			changes, next, err := repo.Changes(t.Context(), access, position)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids := []string{}
+			for _, change := range changes {
+				ids = append(ids, change.CaseID)
+			}
+			if !slices.Equal(ids, want) {
+				t.Fatalf("changes = %v, want %v", ids, want)
+			}
+			position = next
+		}
+		first := seedBoundaryCase(t, db, "", "stream-first")
+		read(all, first)
+		read(all)
+		if _, err := db.DB().ExecContext(t.Context(), "DELETE FROM cases WHERE id=?", first); err != nil {
+			t.Fatal(err)
+		}
+		second := seedBoundaryCase(t, db, "", "stream-second")
+		read(all, second)
+		before := position
+		seedBoundaryCase(t, db, "", "stream-hidden")
+		read(cases.AccessFilter{ProfileID: "other"})
+		if position <= before {
+			t.Fatalf("position = %d, want past %d", position, before)
 		}
 	})
 }

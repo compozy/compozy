@@ -61,7 +61,7 @@ func (q *Queries) DeleteCasesByWorkspace(ctx context.Context, workspaceID string
 }
 
 const getCase = `-- name: GetCase :one
-SELECT id, profile_id, workspace_id, origin_kind, origin_label, source_id, source_ref, instance_id, title, state, worked, needs_operator, sessions, attempts, failures, retries, again, stalls, waiting_operator, gaps, last_agent, last_agent_role, outcome_kind, opened_at, updated_at, closed_at, revision, summarized_revision, backfilled FROM cases WHERE id = ?
+SELECT id, profile_id, workspace_id, origin_kind, origin_label, source_id, source_ref, instance_id, title, state, worked, needs_operator, sessions, attempts, failures, retries, again, stalls, waiting_operator, gaps, last_agent, last_agent_role, outcome_kind, opened_at, updated_at, observed_at, closed_at, revision, summarized_revision, backfilled FROM cases WHERE id = ?
 `
 
 func (q *Queries) GetCase(ctx context.Context, id string) (Case, error) {
@@ -93,6 +93,7 @@ func (q *Queries) GetCase(ctx context.Context, id string) (Case, error) {
 		&i.OutcomeKind,
 		&i.OpenedAt,
 		&i.UpdatedAt,
+		&i.ObservedAt,
 		&i.ClosedAt,
 		&i.Revision,
 		&i.SummarizedRevision,
@@ -577,7 +578,7 @@ func (q *Queries) LinkCaseChild(ctx context.Context, arg LinkCaseChildParams) er
 }
 
 const listCaseAdmitted = `-- name: ListCaseAdmitted :many
-SELECT c.id, c.profile_id, c.workspace_id, c.origin_kind, c.origin_label, c.source_id, c.source_ref, c.instance_id, c.title, c.state, c.worked, c.needs_operator, c.sessions, c.attempts, c.failures, c.retries, c.again, c.stalls, c.waiting_operator, c.gaps, c.last_agent, c.last_agent_role, c.outcome_kind, c.opened_at, c.updated_at, c.closed_at, c.revision, c.summarized_revision, c.backfilled FROM cases c WHERE EXISTS (SELECT 1 FROM case_facts f WHERE f.case_id = c.id AND f.kind = 'signal_seen' AND f.request_key = ?)
+SELECT c.id, c.profile_id, c.workspace_id, c.origin_kind, c.origin_label, c.source_id, c.source_ref, c.instance_id, c.title, c.state, c.worked, c.needs_operator, c.sessions, c.attempts, c.failures, c.retries, c.again, c.stalls, c.waiting_operator, c.gaps, c.last_agent, c.last_agent_role, c.outcome_kind, c.opened_at, c.updated_at, c.observed_at, c.closed_at, c.revision, c.summarized_revision, c.backfilled FROM cases c WHERE EXISTS (SELECT 1 FROM case_facts f WHERE f.case_id = c.id AND f.kind = 'signal_seen' AND f.request_key = ?)
 `
 
 func (q *Queries) ListCaseAdmitted(ctx context.Context, requestKey sql.NullString) ([]Case, error) {
@@ -615,6 +616,7 @@ func (q *Queries) ListCaseAdmitted(ctx context.Context, requestKey sql.NullStrin
 			&i.OutcomeKind,
 			&i.OpenedAt,
 			&i.UpdatedAt,
+			&i.ObservedAt,
 			&i.ClosedAt,
 			&i.Revision,
 			&i.SummarizedRevision,
@@ -1786,7 +1788,7 @@ func (q *Queries) ListCasesBySubagent(ctx context.Context, subagentID string) ([
 const listDirtyCases = `-- name: ListDirtyCases :many
 SELECT c.id FROM cases c WHERE c.revision <> c.summarized_revision OR EXISTS (
  SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id = a.session_id LEFT JOIN session_subagents sub ON sub.id = a.subagent_id
- WHERE a.case_id = c.id AND ((s.updated_at > c.updated_at AND (a.whole_session = 1 OR a.ended_at = '')) OR sub.updated_at > c.updated_at)
+ WHERE a.case_id = c.id AND ((s.updated_at > c.observed_at AND (a.whole_session = 1 OR a.ended_at = '')) OR sub.updated_at > c.observed_at)
 ) ORDER BY c.updated_at,c.id LIMIT ?
 `
 
@@ -1860,8 +1862,8 @@ func (q *Queries) ResolveCaseSignal(ctx context.Context, id string) error {
 }
 
 const saveCaseSummary = `-- name: SaveCaseSummary :exec
-UPDATE cases SET state = ?1, worked = ?2, needs_operator = ?3, sessions = ?4, attempts = ?5, failures = ?6, retries = ?7, again = ?8, stalls = ?9, waiting_operator = ?10, gaps = ?11, last_agent = ?12, last_agent_role = ?13, outcome_kind = ?14, closed_at = ?15, summarized_revision = ?16, updated_at = MAX(updated_at, ?17)
-WHERE id = ?18 AND revision = ?19
+UPDATE cases SET state = ?1, worked = ?2, needs_operator = ?3, sessions = ?4, attempts = ?5, failures = ?6, retries = ?7, again = ?8, stalls = ?9, waiting_operator = ?10, gaps = ?11, last_agent = ?12, last_agent_role = ?13, outcome_kind = ?14, closed_at = ?15, observed_at = ?16, summarized_revision = ?17, updated_at = MAX(updated_at, ?18)
+WHERE id = ?19 AND revision = ?20
 `
 
 type SaveCaseSummaryParams struct {
@@ -1880,6 +1882,7 @@ type SaveCaseSummaryParams struct {
 	LastAgentRole      string         `json:"last_agent_role"`
 	OutcomeKind        string         `json:"outcome_kind"`
 	ClosedAt           sql.NullString `json:"closed_at"`
+	ObservedAt         string         `json:"observed_at"`
 	SummarizedRevision int64          `json:"summarized_revision"`
 	UpdatedAt          any            `json:"updated_at"`
 	ID                 string         `json:"id"`
@@ -1903,6 +1906,7 @@ func (q *Queries) SaveCaseSummary(ctx context.Context, arg SaveCaseSummaryParams
 		arg.LastAgentRole,
 		arg.OutcomeKind,
 		arg.ClosedAt,
+		arg.ObservedAt,
 		arg.SummarizedRevision,
 		arg.UpdatedAt,
 		arg.ID,
@@ -1920,7 +1924,7 @@ DELETE FROM cases WHERE id IN (
  SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id = a.session_id
  LEFT JOIN session_subagents sub ON sub.id = a.subagent_id
  LEFT JOIN session_input_queue queued ON queued.id = a.admission_id
- WHERE a.case_id = c.id AND ((s.updated_at > c.updated_at AND (a.whole_session = 1 OR a.ended_at = '')) OR sub.updated_at > c.updated_at
+ WHERE a.case_id = c.id AND ((s.updated_at > c.observed_at AND (a.whole_session = 1 OR a.ended_at = '')) OR sub.updated_at > c.observed_at
  OR sub.status IN ('queued','running','waiting') OR queued.status IN ('queued','dispatching'))
  )
  ORDER BY c.closed_at, c.id LIMIT ?2

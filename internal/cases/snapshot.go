@@ -3,15 +3,18 @@ package cases
 import "time"
 
 type Snapshot struct {
-	Summary   Summary
-	Origin    Origin
-	Revision  int64
-	Attempts  []AttemptRecord
-	Outcomes  []OutcomeRecord
-	Links     []Link
-	Gaps      []Gap
-	Sightings []SightingRecord
-	Events    []Event
+	Summary  Summary
+	Origin   Origin
+	Revision int64
+	// ObservedAt is the highest write time of the sessions and subagents that can make the summary stale.
+	// It is read with the records, so a later write marks the case as dirty again.
+	ObservedAt string
+	Attempts   []AttemptRecord
+	Outcomes   []OutcomeRecord
+	Links      []Link
+	Gaps       []Gap
+	Sightings  []SightingRecord
+	Events     []Event
 	// ReadAt is when the records were read. An idle stretch that still goes on is measured up to it.
 	ReadAt time.Time
 }

@@ -289,7 +289,12 @@ func (r *CaseRepo) Dirty(ctx context.Context, limit int) ([]string, error) {
 	return r.readQueries.ListDirtyCases(ctx, int64(limit))
 }
 
-func (r *CaseRepo) SaveSummary(ctx context.Context, id string, s cases.Summary, basedOn int64) error {
+func (r *CaseRepo) SaveSummary(
+	ctx context.Context,
+	id string,
+	s cases.Summary,
+	basis cases.SummaryBasis,
+) error {
 	params := sqlcgen.SaveCaseSummaryParams{
 		ID:                 id,
 		State:              s.State,
@@ -304,8 +309,9 @@ func (r *CaseRepo) SaveSummary(ctx context.Context, id string, s cases.Summary, 
 		WaitingOperator:    int64(s.Counts.WaitingOperator),
 		Gaps:               int64(s.Counts.Gaps),
 		ClosedAt:           sql.NullString{String: s.ClosedAt, Valid: s.ClosedAt != ""},
-		SummarizedRevision: basedOn,
-		Revision:           basedOn,
+		SummarizedRevision: basis.Revision,
+		Revision:           basis.Revision,
+		ObservedAt:         basis.ObservedAt,
 		UpdatedAt:          s.UpdatedAt,
 	}
 	if s.LastAgent != nil {
