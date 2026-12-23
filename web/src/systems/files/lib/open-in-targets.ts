@@ -3,8 +3,10 @@ import * as m from "@compozy/i18n/messages/files";
 import { desktopShellBridge, type OpenTarget } from "@/systems/os";
 
 export interface OpenInRequest {
-  /** Root-relative (or absolute, for an outside link) path; empty for the root itself. */
+  /** Root-relative path; empty for the root itself. */
   path: string;
+  /** `path` leaves the root: it is the absolute or `~/` path of a link, as written. */
+  external?: boolean;
   line?: number;
   directory?: boolean;
 }

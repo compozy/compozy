@@ -80,6 +80,8 @@ function client() {
     fileContent("docs/page.html"),
     fileContent("big.log", { truncated: true }),
     fileContent(".env", { kind: "sensitive", sensitive: true, text: undefined }),
+    fileContent("report.pdf", { kind: "binary", text: undefined }),
+    fileContent(".env.pdf", { kind: "sensitive", sensitive: true, text: undefined }),
   ];
   for (const file of files) {
     queryClient.setQueryData(fileContentOptions(ROOT, file.path, false).queryKey, file);
@@ -210,6 +212,23 @@ describe("OpenInButton", () => {
     );
   });
 
+  // A root can hold a folder named `~`; a link that leaves the root keeps its home path.
+  it.each([
+    [false, "/repo/~/note.txt", COPY_ITEMS],
+    [true, "~/note.txt", ["Copy absolute path", "Copy name"]],
+  ])(
+    "Should tell a ~ folder of the root from a home path (external: %s)",
+    async (external, path, copies) => {
+      const { openWith } = bridge(() => [CURSOR, FINDER]);
+      renderWith(<OpenInButton root={ROOT} path="~/note.txt" external={external} />);
+      const menu = await openMenu();
+      await within(menu).findByRole("menuitem", { name: "Open in Cursor" });
+      expect(labels(menu).filter(label => COPY_ITEMS.includes(label))).toEqual(copies);
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Open in Cursor" }));
+      await waitFor(() => expect(openWith).toHaveBeenCalledWith(expect.objectContaining({ path })));
+    }
+  );
+
   it("Should re-detect the list on Refresh list and after an editor vanished (US-006.EC-1)", async () => {
     let targets = [CURSOR, FINDER];
     const openWith = vi.fn(async () => ({
@@ -254,7 +273,7 @@ describe("FilesTreeRowMenu", () => {
       <div style={{ height: 300 }}>
         <FileTree
           aria-label="Project files"
-          paths={["web/", ".env", "README.md", "big.log"]}
+          paths={["web/", ".env", ".env.pdf", "README.md", "big.log", "report.pdf"]}
           rowMenu={item => (
             <FilesTreeRowMenu
               root={ROOT}
@@ -362,6 +381,14 @@ describe("FilesTreeRowMenu", () => {
     first.unmount();
     const second = renderTree();
     expect(labels(await openRowMenu(second.container, ".env"))).toEqual(["Open", ...COPY_ITEMS]);
+  });
+
+  it.each([
+    ["report.pdf", ["Open", ...COPY_ITEMS, "Download"]],
+    [".env.pdf", ["Open", ...COPY_ITEMS]],
+  ])("Should offer Download for media only when the daemon serves %s", async (path, items) => {
+    const { container } = renderTree();
+    expect(labels(await openRowMenu(container, path))).toEqual(items);
   });
 });
 

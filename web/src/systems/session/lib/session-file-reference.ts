@@ -26,10 +26,10 @@ async function mentionFolder(queryClient: QueryClient, scope: SessionScope) {
 export async function sessionFileReferenceText(
   queryClient: QueryClient,
   scope: SessionScope,
-  { root, path, directory, lines }: FileReference
+  { root, path, external, directory, lines }: FileReference
 ): Promise<string> {
   const { base } = await loadRootPaths(queryClient, root);
-  const absolute = absolutePath(base, path);
+  const absolute = external ? path : absolutePath(base, path);
   const sameComputer =
     normalizeComputerId(root.computerId) === normalizeComputerId(scope.computerId);
   const folder = sameComputer ? await mentionFolder(queryClient, scope) : undefined;

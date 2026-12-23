@@ -85,8 +85,9 @@ keeps your page. **Refresh** reads the files again at any time.
 
 A Files window that is not on screen does not read files. It refreshes once when you show it again. The
 exception is an open [HTML page](/docs/files/file-viewer#html-pages). CompozyOS renews its
-address every five minutes, and loads the page again if one of its files changed. In a
-split, every Files window on screen refreshes. If a refresh fails, the tree stays as it was, with the note
+address every five minutes, and loads the page again if one of its files changed. A
+return less than two seconds after the last refresh does not read the files again, unless a turn ended
+in between. In a split, every Files window on screen refreshes. If a refresh fails, the tree stays as it was, with the note
 "Couldn't refresh the files. Showing the last loaded list." The note goes away after the next refresh that
 works.
 

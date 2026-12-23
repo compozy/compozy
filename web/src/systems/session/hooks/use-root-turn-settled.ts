@@ -64,7 +64,21 @@ export function useRootTurnSettled(root: SessionTurnRoot, onSettled: () => void)
   const settled = useEffectEvent(onSettled);
 
   useEffect(() => {
-    const turns = new Map<string, string>();
+    // Each read keeps the turn it saw last: a slow answer of one read, older than the turn, must not
+    // take the end of the turn away from the read that knows it. `latest` serves a read that did
+    // not hold the session yet.
+    const seen = new WeakMap<Query, Map<string, string>>();
+    const latest = new Map<string, string>();
+    /** Records the turn of one session in one read, and returns the one before it. */
+    const record = (query: Query, session: SessionPayload): { previous: string; next: string } => {
+      const turns = seen.get(query) ?? new Map<string, string>();
+      seen.set(query, turns);
+      const next = session.activity?.turn_id ?? "";
+      const previous = turns.get(session.id) ?? latest.get(session.id) ?? "";
+      turns.set(session.id, next);
+      latest.set(session.id, next);
+      return { previous, next };
+    };
     const cache = queryClient.getQueryCache();
     const scheduler = createDebouncedRefresh({
       delayMs: CHANGES_REFRESH_DEBOUNCE_MS,
@@ -73,17 +87,12 @@ export function useRootTurnSettled(root: SessionTurnRoot, onSettled: () => void)
     });
     const observe = (query: Query) => {
       for (const session of sessionsInQuery(query, computerId)) {
-        const next = session.activity?.turn_id ?? "";
-        const previous = turns.get(session.id) ?? "";
-        turns.set(session.id, next);
+        const { previous, next } = record(query, session);
         if (previous !== "" && next !== previous && isInRoot(session)) scheduler.signal();
       }
     };
     for (const query of cache.getAll()) {
-      for (const session of sessionsInQuery(query, computerId)) {
-        const turn = session.activity?.turn_id;
-        if (turn) turns.set(session.id, turn);
-      }
+      for (const session of sessionsInQuery(query, computerId)) record(query, session);
     }
     const unsubscribe = cache.subscribe(event => {
       if (event.type === "updated" && event.action.type === "success") observe(event.query);

@@ -10,19 +10,20 @@ function treeAncestors(path: string): string[] {
 
 /**
  * The expanded folders after the tree reported `open`. The tree knows only the rows it shows, so
- * a folder that is not listed yet, or that a view hides, stays expanded. A folder whose parent is
- * listed without it is gone from the disk.
+ * a folder that is not listed yet, or that a view hides, stays expanded. A folder is gone from the
+ * disk only when `complete` holds its parent (`dir/`, or empty for the root): a listing that shows
+ * every entry, with no ignored one left out and no cap reached.
  */
 export function mergeExpansion(
   previous: readonly string[],
   open: readonly string[],
-  rows: { shown: readonly string[]; listed: readonly string[] }
+  rows: { shown: readonly string[]; listed: readonly string[]; complete: readonly string[] }
 ): string[] {
   const shown = new Set(rows.shown);
   const listed = new Set(rows.listed);
-  const listedParents = new Set(rows.listed.map(path => treeAncestors(path).at(-1) ?? ""));
+  const complete = new Set(rows.complete);
   const isGone = (directory: string) =>
-    !listed.has(directory) && listedParents.has(treeAncestors(directory).at(-1) ?? "");
+    !listed.has(directory) && complete.has(treeAncestors(directory).at(-1) ?? "");
   const kept = previous.filter(
     directory =>
       !shown.has(directory) && !isGone(directory) && !treeAncestors(directory).some(isGone)

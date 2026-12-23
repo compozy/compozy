@@ -37,9 +37,24 @@ describe("mergeExpansion", () => {
       mergeExpansion(["docs/", "web/", "web/src/", "gone/", "gone/deep/"], ["docs/"], {
         shown: ["docs/", "README.md"],
         listed: ["docs/", "web/", "README.md"],
+        complete: [""],
       })
     ).toEqual(["docs/", "web/", "web/src/"]);
-    expect(mergeExpansion(["docs/"], [], { shown: ["docs/"], listed: ["docs/"] })).toEqual([]);
+    const rows = { shown: ["docs/"], listed: ["docs/"], complete: [""] };
+    expect(mergeExpansion(["docs/"], [], rows)).toEqual([]);
+    // A folder that lost its last child is listed without rows.
+    expect(
+      mergeExpansion(["docs/", "docs/old/"], ["docs/"], { ...rows, complete: ["docs/"] })
+    ).toEqual(["docs/"]);
+  });
+
+  it("Should keep a folder that a capped or filtered listing leaves out", () => {
+    const rows = { shown: ["docs/"], listed: ["docs/"], complete: [] };
+    expect(mergeExpansion(["cache/", "cache/deep/"], ["docs/"], rows)).toEqual([
+      "docs/",
+      "cache/",
+      "cache/deep/",
+    ]);
   });
 });
 

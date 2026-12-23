@@ -1,11 +1,9 @@
-/** Whether `path` already names a place on disk, such as a link that leaves the root. */
-export function isAbsoluteFilePath(path: string): boolean {
-  return /^(\/|\\\\|[A-Za-z]:[\\/]|~\/)/.test(path);
-}
-
-/** `path` under `base`, written with the separator that the root's computer uses. */
+/**
+ * The root-relative `path` under `base`, written with the separator that the root's computer uses.
+ * A root can hold a folder named `~`, so no path is taken for one that leaves the root: a caller
+ * that has such a path keeps it as it is.
+ */
 export function absolutePath(base: string, path: string): string {
-  if (isAbsoluteFilePath(path)) return path;
   const windows = /^([A-Za-z]:([\\/]|$)|\\\\)/.test(base);
   const folder = base.replace(/[\\/]+$/, "");
   const relative = path.replace(/\/+$/, "");

@@ -362,7 +362,7 @@ export function FileViewerPane({
     return (
       <FileViewerOutsideState
         path={target.path}
-        openIn={<OpenInButton root={root} path={target.path} />}
+        openIn={<OpenInButton root={root} path={target.path} external />}
       />
     );
   }

@@ -171,6 +171,17 @@ describe("FilesAddToChatProvider", () => {
     });
   });
 
+  it.each([
+    [{ path: "~/a.ts" }, "@~/a.ts"],
+    [{ path: "~/a.ts", external: true }, "~/a.ts"],
+  ])("Should name %o in the composer as %s", async (reference, text) => {
+    open(sessionWindow("beside", "tab-files"));
+    harness.sessions.beside = session("beside");
+    renderWindow({ ...FILE, ...reference });
+    await waitFor(() => expect(harness.activate).toHaveBeenCalledOnce());
+    expect(arrivals("beside")).toEqual([text]);
+  });
+
   it("Should go back to the session that opened the window, and open its window when closed", async () => {
     open(sessionWindow("recent", "tab-1"));
     openedBy("opener");

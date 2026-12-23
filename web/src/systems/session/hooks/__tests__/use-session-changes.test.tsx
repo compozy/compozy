@@ -330,6 +330,50 @@ describe("useRootTurnSettled", () => {
     const onSettled = await settle([before], [after], CHECKOUT);
     expect(onSettled).not.toHaveBeenCalled();
   });
+
+  // Two reads hold one session, and their answers can arrive out of order.
+  function twoReads() {
+    vi.useFakeTimers();
+    const queryClient = newQueryClient();
+    const onSettled = vi.fn();
+    const write = (key: readonly unknown[], data: unknown) =>
+      act(async () => {
+        queryClient.setQueryData(key, data);
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+    return {
+      onSettled,
+      start: () =>
+        renderHook(() => useRootTurnSettled(CHECKOUT, onSettled), {
+          wrapper: createWrapper(queryClient),
+        }),
+      list: (turn: string | null) =>
+        write([...sessionKeys.lists(), "test"], { sessions: [row("s1", turn)] }),
+      detail: (turn: string | null) =>
+        write(sessionKeys.detail(WORKSPACE_ID, "s1"), row("s1", turn)),
+    };
+  }
+
+  it("Should signal the real end of a turn after a late idle answer of another read", async () => {
+    const { onSettled, start, list, detail } = twoReads();
+    await list(null);
+    await detail(null);
+    start();
+    await detail("t1");
+    // The list was asked before the turn started, and answers now.
+    await list(null);
+    expect(onSettled).not.toHaveBeenCalled();
+    await detail(null);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should signal the end that only a new read reports", async () => {
+    const { onSettled, start, list, detail } = twoReads();
+    await detail("t1");
+    start();
+    await list(null);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("useSessionChanges", () => {

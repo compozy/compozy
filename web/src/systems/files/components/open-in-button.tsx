@@ -26,6 +26,7 @@ import { FileMenuItems } from "./open-in-menu-items";
 export function OpenInButton({
   root,
   path,
+  external,
   line,
   selectedLine,
   computerId,
@@ -33,6 +34,8 @@ export function OpenInButton({
 }: {
   root?: FilesRootRef;
   path?: string;
+  /** `path` leaves the root and stays as written. */
+  external?: boolean;
   /** Where the editors land. */
   line?: number;
   /** The line selected in the viewer: adds Copy path with line. */
@@ -45,7 +48,9 @@ export function OpenInButton({
   if (!desktopShellBridge()?.files?.listOpenTargets) return null;
   if (!root || !path) return <>{children}</>;
   if (!canOpenInTargets()) return null;
-  return <OpenTargetButton root={root} request={{ path, line }} selectedLine={selectedLine} />;
+  return (
+    <OpenTargetButton root={root} request={{ path, external, line }} selectedLine={selectedLine} />
+  );
 }
 
 function OpenTargetButton({

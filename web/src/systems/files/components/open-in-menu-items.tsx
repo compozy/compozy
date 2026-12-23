@@ -12,7 +12,7 @@ import { useOpenIn } from "../hooks/use-open-in";
 import { useRootPath } from "../hooks/use-root-path";
 import { downloadFile } from "../lib/download-file";
 import { fileMenuNodes, type FileMenuInput } from "../lib/file-menu";
-import { absolutePath, isAbsoluteFilePath, pathName } from "../lib/file-path";
+import { absolutePath, pathName } from "../lib/file-path";
 import { canOpenInTargets, type OpenIn } from "../lib/open-in-targets";
 
 export interface FileMenuItemsProps extends Omit<
@@ -60,22 +60,25 @@ function FileMenuTree({ host, root, selectedLine, ...input }: FileMenuTreeProps)
   const locale = useLocale();
 
   const path = input.request.path.replace(/\/$/, "");
-  const inRoot = path !== "" && !isAbsoluteFilePath(path);
+  const external = input.request.external === true;
+  const inRoot = path !== "" && !external;
   const isFile = inRoot && input.request.directory !== true;
   const base = useRootPath(root);
   const addToChat = use(FilesAddToChatContext);
   const onOpenPreview = useOpenHtmlPreview(root, isFile ? path : null);
   const { contents, downloadable } = useFileMenuFacts(root, path, isFile);
-  const absolute = isAbsoluteFilePath(path)
-    ? path
-    : base === null
-      ? undefined
-      : absolutePath(base, path);
+  const absolute = external ? path : base === null ? undefined : absolutePath(base, path);
   const nodes = fileMenuNodes(
     {
       ...input,
       onAddToChat: addToChat
-        ? () => addToChat({ root, path, directory: input.request.directory === true })
+        ? () =>
+            addToChat({
+              root,
+              path,
+              directory: input.request.directory === true,
+              ...(external ? { external } : {}),
+            })
         : undefined,
       onOpenPreview,
       copy: {

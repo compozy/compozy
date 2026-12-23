@@ -59,7 +59,10 @@ export function FilesProjectSwitcher({
   );
 }
 
-/** The root picker: the project checkout plus every ready worktree, with its branch. */
+/**
+ * The root picker: the project checkout plus every ready worktree, with its branch. A worktree has a
+ * name of its own; the checkout has none, so its branch also shows in the closed picker.
+ */
 export function FilesRootPicker({
   options,
   worktreeId,
@@ -89,8 +92,15 @@ export function FilesRootPicker({
       >
         <GitBranch aria-hidden className="size-3.5 text-subtle" />
         <SelectValue className="min-w-0">
-          <span dir="auto" className="min-w-0 truncate">
-            {current?.label ?? m.files_worktree_unavailable({}, { locale })}
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span dir="auto" className="min-w-0 truncate">
+              {current?.label ?? m.files_worktree_unavailable({}, { locale })}
+            </span>
+            {current?.worktreeId === null && current.branch ? (
+              <span dir="ltr" title={current.branch} className="min-w-0 truncate text-subtle">
+                {current.branch}
+              </span>
+            ) : null}
           </span>
         </SelectValue>
       </SelectTrigger>

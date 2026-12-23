@@ -42,7 +42,7 @@ export function useOpenIn(root: FilesRootRef): OpenIn {
     let shown = request.path;
     try {
       const { base, project } = await loadRootPaths(queryClient, root);
-      const path = absolutePath(base, request.path);
+      const path = request.external ? request.path : absolutePath(base, request.path);
       shown = path;
       const withLine = !request.directory && target.supportsLine;
       const result = await openWith({

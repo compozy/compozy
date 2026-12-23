@@ -16,18 +16,17 @@ const NOTHING: FileMenuFacts = { contents: undefined, downloadable: undefined };
 
 /** Reads the file through the viewer's own content query, so an open file costs nothing. */
 export function useFileMenuFacts(root: FilesRootRef, path: string, isFile: boolean): FileMenuFacts {
-  // Media streams from the raw-bytes route and has no text to copy.
-  const isMedia = isFile && mediaPreviewKind(path) !== null;
   const { data, isPending } = useQuery({
     ...fileContentOptions(root, path, false),
-    enabled: isFile && !isMedia,
+    enabled: isFile,
   });
   if (!isFile) return NOTHING;
-  if (isMedia) return { contents: undefined, downloadable: true };
-  if (isPending) return { contents: null, downloadable: null };
+  // Media has no text to copy, but its name can still be a sensitive one (`.env.pdf`).
+  const isMedia = mediaPreviewKind(path) !== null;
+  if (isPending) return { contents: isMedia ? undefined : null, downloadable: null };
   if (!data || data.sensitive || data.kind === "sensitive") return NOTHING;
   return {
-    contents: data.kind === "text" && !data.truncated ? data.text : undefined,
+    contents: !isMedia && data.kind === "text" && !data.truncated ? data.text : undefined,
     downloadable: true,
   };
 }

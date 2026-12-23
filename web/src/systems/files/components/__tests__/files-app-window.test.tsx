@@ -206,7 +206,7 @@ describe("FilesAppWindow", () => {
   // Operator review: the window and its tab read the open file, else the project, and the
   // project and root pickers sit in the head row instead of a row of their own.
   it("Should keep Files in the head with the pickers after it and name the tab by the open file, else the project", async () => {
-    stubDaemon();
+    const calls = stubDaemon();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     function TabLabel() {
       return <output data-testid="tab-label">{useTopbarSlotValue()?.tabLabel}</output>;
@@ -237,6 +237,11 @@ describe("FilesAppWindow", () => {
     const context = view.container.querySelector('[data-slot="topbar-context"]');
     expect(context?.querySelector('[data-testid="files-project-switcher"]')).not.toBeNull();
     expect(context?.querySelector('[data-testid="files-root-picker"]')).not.toBeNull();
+    // The checkout's branch comes from the tree's own listing, so it costs no request.
+    await waitFor(() =>
+      expect(screen.getByTestId("files-root-picker")).toHaveTextContent(/Project root\s*main/)
+    );
+    expect(calls.filter(url => url.pathname.endsWith("/files/entries"))).toHaveLength(1);
     expect(
       identity!.compareDocumentPosition(context!) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
@@ -683,6 +688,24 @@ describe("FilesAppWindow", () => {
     expect(
       filesTreePrefsStore.getSnapshot().context.byRoot[filesTreeRootKey(CHECKOUT)]?.expanded
     ).toEqual([]);
+  });
+
+  // Invariant: a listing that leaves entries out does not prove that a folder is gone.
+  it("Should keep an ignored folder open for later while Show ignored is off", async () => {
+    filesTreePrefsStore.trigger.changed({
+      key: filesTreeRootKey(CHECKOUT),
+      patch: { expanded: ["cache/"], showIgnored: false },
+    });
+    stubListings({ "": [directory("web")], web: [file("web/main.tsx")] });
+    const { container } = renderExplorer();
+    await waitFor(() => expect(treeRow(container, "web/")).not.toBeNull());
+    act(() => treeRow(container, "web/")!.click());
+    await waitFor(() => expect(treeRow(container, "web/main.tsx")).not.toBeNull());
+    expect(
+      filesTreePrefsStore.getSnapshot().context.byRoot[filesTreeRootKey(CHECKOUT)]?.expanded
+    ).toEqual(["cache/", "web/"]);
+    // The hidden folder lists nothing here, and no note names it.
+    expect(screen.queryByTestId("files-tree-notes")).toBeNull();
   });
 
   // Invariant: Changed only shows each change and the way to it, and the "…" says that the tree

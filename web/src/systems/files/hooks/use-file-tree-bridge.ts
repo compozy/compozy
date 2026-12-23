@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import {
   filesErrorCode,
+  type FileEntriesResponse,
   type FileEntry,
   type FileRootPayload,
   type FilesRootRef,
@@ -127,6 +128,12 @@ export function useFileTreeBridge(
   const empty: string[] = [];
   const failed: FileTreeFolderFailure[] = [];
   const outdated: string[] = [];
+  // Folders whose listing names all that they hold, as tree paths.
+  const complete: string[] = [];
+  const addListing = (path: string, listing: FileEntriesResponse) => {
+    entries.push(...listing.entries);
+    if (showIgnored && !listing.truncated) complete.push(path === "" ? "" : `${path}/`);
+  };
   let statusUnavailable = false;
   shown.forEach((path, index) => {
     const result = results[index];
@@ -147,7 +154,7 @@ export function useFileTreeBridge(
     }
     if (!result.data) return;
     if (result.isError) outdated.push(path);
-    entries.push(...result.data.entries);
+    addListing(path, result.data);
     if (result.data.truncated) truncated.push(path);
     if (result.data.entries.length === 0 && path !== "") empty.push(path);
     if (result.data.status_unavailable === true) statusUnavailable = true;
@@ -157,13 +164,14 @@ export function useFileTreeBridge(
   for (const path of requested) {
     if (shownSet.has(path)) continue;
     const cached = queryClient.getQueryData(fileEntriesOptions(root, path, showIgnored).queryKey);
-    if (cached) entries.push(...cached.entries);
+    if (cached) addListing(path, cached);
   }
 
   const paths = entries.map(treePath);
-  // A saved or open folder that its parent no longer lists was deleted: nothing to retry.
+  // A saved or open folder that its parent does not list was deleted, or is an ignored one that the
+  // view leaves out: no note is about it.
   const listed = new Set(paths);
-  const isDeleted = (path: string) => {
+  const isUnlisted = (path: string) => {
     const parent = path.split("/").slice(0, -1).join("/");
     const answered = results[shown.indexOf(parent)]?.data !== undefined;
     return answered && !truncated.includes(parent) && !listed.has(`${path}/`);
@@ -177,7 +185,7 @@ export function useFileTreeBridge(
     rootState = { status: "unavailable" };
   } else if (rootResult.data) {
     // A failed refresh keeps the tree, and with it the scroll and the open folders.
-    const stale = outdated.some(path => path === "" || !isDeleted(path));
+    const stale = outdated.some(path => path === "" || !isUnlisted(path));
     rootState = { status: "ready", root: rootResult.data.root, statusUnavailable, stale };
   } else {
     rootState = {
@@ -194,8 +202,8 @@ export function useFileTreeBridge(
     loadingPaths,
     decorations: entriesDecorations(entries),
     truncated,
-    empty,
-    failed: failed.filter(failure => !isDeleted(failure.path)),
+    empty: empty.filter(path => !isUnlisted(path)),
+    failed: failed.filter(failure => !isUnlisted(failure.path)),
     expand: directory => {
       const path = listingPath(directory);
       // Re-expanding a folder whose listing failed asks again; `retry: false` never would.
@@ -205,7 +213,8 @@ export function useFileTreeBridge(
     },
     expanded,
     expandedChanged: (directories, treeRows, previous = expanded) => {
-      const merged = mergeExpansion(previous, directories, { shown: treeRows, listed: paths });
+      const rows = { shown: treeRows, listed: paths, complete };
+      const merged = mergeExpansion(previous, directories, rows);
       const next = new Set(merged.map(listingPath));
       setOpen(current => (sameSet(current, next) ? current : next));
       // Keep the collapsed-folder cache bounded; forgotten folders list again when reopened.

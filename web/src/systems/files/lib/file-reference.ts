@@ -12,6 +12,8 @@ export interface FileReference {
   root: FilesRootRef;
   /** Path under `root`, without a trailing `/`; empty for the root itself. */
   path: string;
+  /** `path` leaves the root: it is the absolute or `~/` path of a link, as written. */
+  external?: boolean;
   directory?: boolean;
   lines?: FileReferenceLines;
 }
