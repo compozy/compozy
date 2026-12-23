@@ -370,6 +370,91 @@ describe("instance routes and the selected profile", () => {
     expect(result.current.failed).toBe(false);
   });
 
+  // Invariant (#2471): a retry keeps reporting the failure until its rereads answer, so the drawer
+  // or strip showing it, and its focused Retry, never unmount mid-retry.
+  it("Should keep the failure while the retried profile list's agents read", async () => {
+    setProfileView({ kind: "aggregate" });
+    const answer = createDeferred<void>();
+    let instanceReads = 0;
+    server.use(
+      http.get(
+        "*/api/profiles",
+        () => HttpResponse.json({ error: "profiles unavailable" }, { status: 500 }),
+        { once: true }
+      ),
+      http.get("*/api/agent-instances", async () => {
+        instanceReads += 1;
+        await answer.promise;
+        return HttpResponse.json({
+          instances: [agentInstanceFixture({ id: "recovered" })],
+          next_cursor: "",
+          max_active_instances: 10,
+          active_count: 1,
+        });
+      })
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+
+    act(() => result.current.retry());
+    // The list answered and the agents are being read under their new key: still failed.
+    await waitFor(() => expect(instanceReads).toBeGreaterThan(0));
+    expect(result.current).toMatchObject({ settled: true, failed: true });
+
+    answer.resolve();
+    await waitFor(() =>
+      expect(result.current.instances.map(instance => instance.id)).toContain("recovered")
+    );
+    expect(result.current.failed).toBe(false);
+  });
+
+  // Invariant (#2471): a remote retry whose profile list comes back with the same names still
+  // rereads the failed agents read; its key does not change, so nothing else would.
+  it("Should reread a remote computer's failed agents after its profile list answers again", async () => {
+    const remote = "cmp_devbox";
+    let instancesDown = true;
+    server.use(
+      http.get(`*/c/${remote}/api/agent-instances`, () =>
+        instancesDown
+          ? HttpResponse.json({ error: "instances unavailable" }, { status: 500 })
+          : HttpResponse.json({
+              instances: [agentInstanceFixture({ id: "remote-agent" })],
+              next_cursor: "",
+              max_active_instances: 10,
+              active_count: 1,
+            })
+      )
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const own = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useAgentInstancesState(remote), { wrapper: own });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+
+    // The profile list's next read fails too, keeping its names: the list is in error with data.
+    server.use(
+      http.get(
+        `*/c/${remote}/api/profiles`,
+        () => HttpResponse.json({ error: "profiles unavailable" }, { status: 500 }),
+        { once: true }
+      )
+    );
+    await act(() =>
+      client.refetchQueries({
+        predicate: query =>
+          query.queryKey.includes(remote) && JSON.stringify(query.queryKey).includes("profiles"),
+      })
+    );
+
+    instancesDown = false;
+    act(() => result.current.retry());
+    await waitFor(() =>
+      expect(result.current.instances.map(instance => instance.id)).toContain("remote-agent")
+    );
+    expect(result.current.failed).toBe(false);
+  });
+
   // Invariant: a profile whose read failed is reported unread, so its instances are unknown.
   // Owner: instance read state; canonical agent instance route suite.
   it("Should report a profile whose instance read failed under the aggregate", async () => {

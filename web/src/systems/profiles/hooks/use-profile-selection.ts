@@ -113,6 +113,8 @@ export interface ProfilePerProfileScope {
   listFailed: boolean;
   /** Reads the aggregate's profile list again. */
   retryList: () => void;
+  /** The aggregate's profile list is being read (a first read or a retry). */
+  listFetching: boolean;
 }
 
 /**
@@ -139,6 +141,7 @@ export function useProfilePerProfileScope(): ProfilePerProfileScope {
     listPending: aggregate && profiles.isPending,
     listFailed: aggregate && profiles.isError && profiles.data === undefined,
     retryList: () => void profiles.refetch(),
+    listFetching: aggregate && profiles.isFetching,
   };
 }
 

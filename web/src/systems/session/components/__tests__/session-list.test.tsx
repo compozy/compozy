@@ -7947,12 +7947,20 @@ describe("Always-on drawer (#2471)", () => {
     // Retry sits beside the region, not inside it.
     const retry = screen.getByTestId(`${prefix}-retry`);
     expect(status).not.toContainElement(retry);
-    mockListAgentInstances.mockReset().mockResolvedValue(agents(2));
+    let recover: (rows: AgentInstancePayload[]) => void = () => undefined;
+    mockListAgentInstances
+      .mockReset()
+      .mockImplementation(() => new Promise(resolve => (recover = resolve)));
     await user.click(retry);
+    await waitFor(() => expect(mockListAgentInstances).toHaveBeenCalled());
+    // While the reread runs, Retry stays mounted and focused, and the status keeps its text.
+    expect(retry).toBeInTheDocument();
+    expect(retry).toHaveFocus();
+    expect(status).toHaveTextContent("Couldn’t load always-on agents");
+    await act(async () => recover(agents(2)));
     expect(
       await screen.findByRole("button", { name: "Always-on agents, 2, collapsed" })
     ).toBeInTheDocument();
-    expect(mockListAgentInstances).toHaveBeenCalled();
     // Recovered: the region stays mounted and empties again.
     expect(status).toBeEmptyDOMElement();
   });
@@ -8238,6 +8246,21 @@ describe("Always-on strip (#2471)", () => {
     expect(retry).toBeVisible();
     expect(status).not.toContainElement(retry);
     expect(screen.queryByRole("toolbar", { name: "Always-on agents" })).not.toBeInTheDocument();
+
+    // While the reread runs, Retry stays mounted and focused, and the status keeps its text.
+    let recover: (rows: AgentInstancePayload[]) => void = () => undefined;
+    mockListAgentInstances
+      .mockReset()
+      .mockImplementation(() => new Promise(resolve => (recover = resolve)));
+    const user = userEvent.setup();
+    await user.click(retry);
+    await waitFor(() => expect(mockListAgentInstances).toHaveBeenCalled());
+    expect(retry).toBeInTheDocument();
+    expect(retry).toHaveFocus();
+    expect(status).toHaveTextContent("Couldn’t load always-on agents");
+    await act(async () => recover(AGENTS));
+    expect(await screen.findAllByRole("toolbar", { name: "Always-on agents" })).not.toHaveLength(0);
+    expect(status).toBeEmptyDOMElement();
   });
 
   it("Should hide the strip with its collapsed group [US-005 EC-2]", async () => {
