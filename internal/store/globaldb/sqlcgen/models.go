@@ -872,6 +872,7 @@ type BrowserLoginImport struct {
 	SourceProfile     string `json:"source_profile"`
 	SourceProfileName string `json:"source_profile_name"`
 	AllSites          int64  `json:"all_sites"`
+	ChosenSites       string `json:"chosen_sites"`
 	KeepInSync        int64  `json:"keep_in_sync"`
 	State             string `json:"state"`
 	PausedReason      string `json:"paused_reason"`

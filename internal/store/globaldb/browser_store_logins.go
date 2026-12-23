@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -30,13 +31,21 @@ func loginFlag(value bool) int64 {
 	return 0
 }
 
-func browserLoginImport(row sqlcgen.BrowserLoginImport) browserdata.LoginImport {
+func browserLoginImport(row sqlcgen.BrowserLoginImport) (browserdata.LoginImport, error) {
+	var sites []string
+	if err := json.Unmarshal([]byte(row.ChosenSites), &sites); err != nil {
+		return browserdata.LoginImport{}, fmt.Errorf("decode the chosen sites: %w", err)
+	}
+	if len(sites) == 0 {
+		sites = nil
+	}
 	return browserdata.LoginImport{
 		ProfileID:         row.ProfileID,
 		Source:            row.Source,
 		SourceProfile:     row.SourceProfile,
 		SourceProfileName: row.SourceProfileName,
 		AllSites:          row.AllSites == 1,
+		Sites:             sites,
 		KeepInSync:        row.KeepInSync == 1,
 		State:             browserdata.LoginImportState(row.State),
 		PausedReason:      browserdata.LoginPausedReason(row.PausedReason),
@@ -46,7 +55,7 @@ func browserLoginImport(row sqlcgen.BrowserLoginImport) browserdata.LoginImport 
 		LastSyncedAt:      row.LastSyncedAt,
 		CreatedAt:         row.CreatedAt,
 		UpdatedAt:         row.UpdatedAt,
-	}
+	}, nil
 }
 
 func browserLoginSites(rows []sqlcgen.BrowserLoginImportSite) []browserdata.LoginSite {
@@ -80,7 +89,10 @@ func loadBrowserLoginImport(
 	if errors.Is(err, sql.ErrNoRows) {
 		return browserdata.LoginImport{ProfileID: profile, State: browserdata.LoginImportNone}, nil
 	}
-	return browserLoginImport(row), err
+	if err != nil {
+		return browserdata.LoginImport{}, err
+	}
+	return browserLoginImport(row)
 }
 
 // ActiveLoginImports returns each import with an active sync, in all CompozyOS profiles. The sync loop owns it.
@@ -91,7 +103,9 @@ func (d *BrowserLogins) ActiveLoginImports(ctx context.Context) ([]browserdata.L
 	}
 	out := make([]browserdata.LoginImport, len(rows))
 	for i, row := range rows {
-		out[i] = browserLoginImport(row)
+		if out[i], err = browserLoginImport(row); err != nil {
+			return nil, browserLoginError("list active imports", err)
+		}
 	}
 	return out, nil
 }
@@ -127,6 +141,9 @@ func validateLoginImport(row browserdata.LoginImport) error {
 	if row.State == browserdata.LoginImportActive && !row.KeepInSync {
 		return errors.New("an active import must keep in sync")
 	}
+	if row.AllSites && len(row.Sites) > 0 {
+		return errors.New("an import of all sites has no site list")
+	}
 	return nil
 }
 
@@ -134,9 +151,13 @@ func saveBrowserLoginImport(ctx context.Context, q *sqlcgen.Queries, row browser
 	if err := validateLoginImport(row); err != nil {
 		return err
 	}
+	// A nil list must be an empty array in the column.
+	sites, err := json.Marshal(append([]string{}, row.Sites...))
+	if err != nil {
+		return err
+	}
 	now := time.Now().UnixMilli()
 	var changed int64
-	var err error
 	if row.UpdatedAt == 0 {
 		changed, err = q.InsertBrowserLoginImport(ctx, sqlcgen.InsertBrowserLoginImportParams{
 			ProfileID:         row.ProfileID,
@@ -144,6 +165,7 @@ func saveBrowserLoginImport(ctx context.Context, q *sqlcgen.Queries, row browser
 			SourceProfile:     row.SourceProfile,
 			SourceProfileName: row.SourceProfileName,
 			AllSites:          loginFlag(row.AllSites),
+			ChosenSites:       string(sites),
 			KeepInSync:        loginFlag(row.KeepInSync),
 			State:             string(row.State),
 			PausedReason:      string(row.PausedReason),
@@ -158,6 +180,7 @@ func saveBrowserLoginImport(ctx context.Context, q *sqlcgen.Queries, row browser
 			SourceProfile:     row.SourceProfile,
 			SourceProfileName: row.SourceProfileName,
 			AllSites:          loginFlag(row.AllSites),
+			ChosenSites:       string(sites),
 			KeepInSync:        loginFlag(row.KeepInSync),
 			State:             string(row.State),
 			PausedReason:      string(row.PausedReason),
