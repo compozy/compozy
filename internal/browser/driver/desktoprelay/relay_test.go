@@ -609,4 +609,38 @@ func TestRelay(t *testing.T) {
 			must(t, <-done)
 		})
 	})
+	// UT-012: the desktop app encrypts its cookie file, so each cookie keeps its real expiry.
+	for _, tc := range []struct {
+		name string
+		use  func(*Driver, context.Context, []browser.Cookie, []string) error
+	}{
+		{"Should merge an imported login with its expiry and without a clear", (*Driver).MergeCookies},
+		{"Should replace a login of the operator with its expiry and without a clear", (*Driver).ReplaceCookies},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				r, s := connect(t, &Hub{})
+				d := attach(t, r, s)
+				done := make(chan error, 1)
+				go func() {
+					cookie := browser.Cookie{Name: "a", Value: "b", Domain: "example.test", Path: "/", Expires: 4e9}
+					done <- tc.use(d, t.Context(), []browser.Cookie{cookie}, nil)
+				}()
+				for _, step := range []struct{ method, params, result string }{
+					{"Network.getAllCookies", "", `{"cookies":[]}`},
+					{"Network.setCookies", `"expires":4000000000`, "{}"},
+				} {
+					call := <-s.frames
+					if call.Method != step.method || !strings.Contains(string(call.Params), step.params) {
+						t.Fatalf("The %s command is not correct.", call.Method)
+					}
+					call.Type = "cdp_reply"
+					call.Result = json.RawMessage(step.result)
+					must(t, send(t, r, call))
+				}
+				must(t, <-done)
+			})
+		})
+	}
 }
