@@ -26,6 +26,7 @@
         "automation",
         "loop",
         "scheduler",
+        "case",
         "tasks-archive",
         "notify",
         "hooks",
