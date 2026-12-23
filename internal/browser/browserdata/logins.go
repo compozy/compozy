@@ -68,7 +68,7 @@ type LoginImport struct {
 	OfferDismissedAt int64
 	LastSyncedAt     int64
 	CreatedAt        int64
-	// UpdatedAt grows with each write, so it also identifies the version that a caller read.
+	// UpdatedAt grows with each change of the import, so it also identifies the version that a caller read.
 	UpdatedAt int64
 }
 
@@ -94,18 +94,32 @@ type LoginRecord struct {
 	UpdatedAt      int64
 }
 
+// LoginJar names one cookie jar of a CompozyOS profile.
+type LoginJar struct {
+	BrowserProfile string
+	Runtime        LoginRuntime
+}
+
+// LoginCounts describes the imported logins of one CompozyOS profile without a site name.
+type LoginCounts struct {
+	// Sites counts the sites that at least one jar has or receives.
+	Sites int64
+	// Pending names the jars that change before their next page load.
+	Pending []LoginJar
+}
+
 // LoginRows is the current state of the imported logins of one browser profile.
 type LoginRows struct {
 	// Generation is the current generation of the browser profile.
 	Generation int64
-	Import     LoginImport
 	Sites      []LoginSite
-	// Records have no Sealed value here.
-	Records []LoginRecord
+	Records    []LoginRecord
 }
 
 // LoginWrites changes the rows that the same transaction read.
 type LoginWrites struct {
+	// Generation is the profile generation that the caller knows. The store rejects another one.
+	Generation  int64
 	PutSites    []LoginSite
 	DropSites   []LoginSite
 	PutRecords  []LoginRecordWrite

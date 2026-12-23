@@ -11,6 +11,7 @@ type (
 	LoginRuntime    = browserdata.LoginRuntime
 	LoginSiteStatus = browserdata.LoginSiteStatus
 	LoginImport     = browserdata.LoginImport
+	LoginJar        = browserdata.LoginJar
 )
 
 // LoginSiteCookies is the login of one site in the source browser.
@@ -49,12 +50,6 @@ type LoginChange struct {
 	// whole change, so a caller checks here that the sync is still on. It must be pure, because a busy
 	// database calls it again. Nil keeps the import.
 	Import func(LoginImport) (LoginImport, error)
-}
-
-// LoginJar is one cookie store of a browser profile.
-type LoginJar struct {
-	BrowserProfile string
-	Runtime        LoginRuntime
 }
 
 // LoginApplyResult reports a change that is already durable.
@@ -108,7 +103,7 @@ type LoginRecordStore interface {
 		ctx context.Context,
 		profileID string,
 		browserProfiles []string,
-		change func(map[string]browserdata.LoginRows) (browserdata.LoginUpdate, error),
+		change func(browserdata.LoginState) (browserdata.LoginUpdate, error),
 	) error
 }
 
