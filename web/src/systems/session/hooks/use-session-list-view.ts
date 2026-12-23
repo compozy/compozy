@@ -244,6 +244,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     scope,
     pair,
     groupFilters: read.effectivePinnedFilters,
+    sort: preferences.sort,
     enabled: read.pinnedEnabled,
     shelf,
     pending: read.pending,

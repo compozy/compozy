@@ -15,12 +15,13 @@ import {
   type AlwaysOnDrawerTarget,
 } from "../../lib/always-on-drawer-target";
 import { sessionListGroupFilters } from "../../lib/session-list-groups";
+import { SESSION_LIST_MIN_THREADS } from "../../lib/session-list-view-helpers";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import type { SessionListTarget } from "../../types";
 import { AlwaysOnScopeRow } from "../always-on/always-on-signals";
 import { SessionListAlwaysOnDrawerToggle } from "./session-list-always-on-drawer-toggle";
 import type { GroupRowProps } from "./session-list-group-body";
-import { GroupLoadFailure } from "./session-list-group-note";
+import { GroupLoadFailure, GroupPager } from "./session-list-group-note";
 import { SessionGroupRowsSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
 
@@ -29,8 +30,9 @@ export type DrawerRowProps = Omit<GroupRowProps, "onNewSession">;
 
 /**
  * The open drawer's rows: the always-on threads of its scope (`instance_threads=only`), mains with
- * their descendants nested by the list's hierarchy, in the list's order. A failed read shows the
- * group's read-error notice; the header count stays from the instance read (EC-4).
+ * their descendants nested by the list's hierarchy, in the list's order, paged like a group body. A
+ * failed read shows the group's read-error notice; the header count stays from the instance read
+ * (EC-4).
  */
 export function SessionListAlwaysOnDrawerBlock({
   id,
@@ -51,6 +53,7 @@ export function SessionListAlwaysOnDrawerBlock({
       lens: target.lens,
       computerId: target.computerId,
       matchedWorkspaceIds: target.matchedWorkspaceIds,
+      minThreads: SESSION_LIST_MIN_THREADS,
     }
   );
   const { threads } = useSessionListContextThreads(catalog.sessions, {
@@ -68,14 +71,17 @@ export function SessionListAlwaysOnDrawerBlock({
     body = <SessionGroupRowsSkeleton />;
   } else {
     body = (
-      <SessionListThreadList
-        {...rows}
-        threads={threads}
-        ownerOf={view.aggregate ? view.ownerOf : undefined}
-        onSelectSession={select}
-        readOnly={view.readOnly === true}
-        emptyMessage={null}
-      />
+      <>
+        <SessionListThreadList
+          {...rows}
+          threads={threads}
+          ownerOf={view.aggregate ? view.ownerOf : undefined}
+          onSelectSession={select}
+          readOnly={view.readOnly === true}
+          emptyMessage={null}
+        />
+        <GroupPager catalog={catalog} />
+      </>
     );
   }
   return (

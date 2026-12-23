@@ -4,6 +4,7 @@ import { agentInstancesOptions, useAgentInstancesState } from "@/systems/agent";
 import { profilesListOptions } from "@/systems/profiles";
 
 import {
+  alwaysOnKnownInstances,
   alwaysOnShelfInstances,
   alwaysOnShelfSignal,
   computerReadsAlwaysOnShelf,
@@ -17,8 +18,9 @@ type MultiComputerListState = ReturnType<typeof useSessionListComputers>;
 /**
  * The Always-on toggle's count and signal (US-007 AC-1/AC-3, BR-9): the non-archived agents in
  * the list's scope on every computer it shows, from the instance reads (no catalog read). A remote
- * computer the shelf leaves out (its daemon predates `kind=always_on`) is not counted either.
- * `undefined` until this computer's instances answer, so no count shows before it is known.
+ * computer the shelf leaves out (its daemon predates `kind=always_on`), or a disconnected one the
+ * shelf notes as offline, is not counted either. `undefined` until every counted computer's
+ * instances are known, so no partial count reads as complete (US-007 EC-4).
  */
 export function useAlwaysOnShelfAgents(
   view: Pick<SessionListViewModel, "scope">,
@@ -40,11 +42,18 @@ export function useAlwaysOnShelfAgents(
       };
     }),
   });
-  if (localShown && !local.settled) return undefined;
-  const perComputer = remoteSources.map((source, index) =>
-    alwaysOnShelfInstances(remote[index]?.data?.instances ?? [], scope, source.matchedWorkspaceIds)
-  );
-  if (localShown) perComputer.push(alwaysOnShelfInstances(local.instances, scope));
+  const perComputer = remoteSources.map((source, index) => {
+    if (source.read !== "ok") return [];
+    const names = profiles[index]?.data;
+    if (!names) return null;
+    if (names.length === 0) return [];
+    const known = alwaysOnKnownInstances(remote[index]?.data ?? {});
+    return known && alwaysOnShelfInstances(known, scope, source.matchedWorkspaceIds);
+  });
+  if (localShown) {
+    const known = local.settled && !local.failed ? alwaysOnKnownInstances(local) : null;
+    perComputer.push(known && alwaysOnShelfInstances(known, scope));
+  }
   return alwaysOnShelfSignal(perComputer);
 }
 

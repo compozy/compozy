@@ -3,7 +3,7 @@ import type { AgentInstancePayload } from "@/systems/agent";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import { workspaceSelectorOrAll, type DataScope } from "@/systems/workspace/lib/destination";
 
-import { instancesInScope } from "./always-on-scope";
+import { alwaysOnCounted, instancesInScope } from "./always-on-scope";
 import { sessionListGroupTarget, type SessionListGroupSpec } from "./session-list-groups";
 
 /** What one drawer or strip covers: its fold key, the catalog read its open block makes, its agents. */
@@ -54,6 +54,20 @@ function inListScope(
   }
   const place = scope ? workspaceSelectorOrAll(scope) : null;
   return place === null ? instances : instancesInScope(instances, place);
+}
+
+/**
+ * The profiles holding a non-archived agent in a list's scope: under Group by Profile each keeps
+ * its group, and so its drawer or strip, with no session rows (US-003 EC-3, US-006 AC-2).
+ */
+export function alwaysOnResidentProfileIds(
+  instances: readonly AgentInstancePayload[],
+  scope: DataScope,
+  matchedWorkspaceIds: readonly string[] | null | undefined
+): string[] {
+  return alwaysOnCounted(inListScope(instances, scope, matchedWorkspaceIds)).map(
+    instance => instance.profile_id
+  );
 }
 
 /**

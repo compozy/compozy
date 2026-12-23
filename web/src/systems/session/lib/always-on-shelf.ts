@@ -40,9 +40,30 @@ export function alwaysOnShelfInstances(
   return instances.filter(instance => ids.has(instance.workspace_id));
 }
 
-/** BR-9: the toolbar's count and signal over every computer's agents in scope. */
+/**
+ * BR-9: the toolbar's count and signal over every computer's agents in scope. A computer whose
+ * read is loading, failed, or missed some profiles is `null`: its agents are unknown, so the count
+ * stays unknown too rather than reading as a complete smaller one (US-007 EC-4).
+ */
 export function alwaysOnShelfSignal(
-  perComputer: readonly (readonly AgentInstancePayload[])[]
-): AlwaysOnScopeSignal {
-  return alwaysOnSignal(perComputer.flat());
+  perComputer: readonly (readonly AgentInstancePayload[] | null)[]
+): AlwaysOnScopeSignal | undefined {
+  const known: (readonly AgentInstancePayload[])[] = [];
+  for (const instances of perComputer) {
+    if (instances === null) return undefined;
+    known.push(instances);
+  }
+  return alwaysOnSignal(known.flat());
+}
+
+/**
+ * One computer's instances, or `null` while they are unknown: no answer yet, a failed read with
+ * nothing to show, or profiles the read could not reach.
+ */
+export function alwaysOnKnownInstances(read: {
+  instances?: readonly AgentInstancePayload[];
+  unreadProfiles?: readonly string[];
+}): readonly AgentInstancePayload[] | null {
+  if (!read.instances || (read.unreadProfiles?.length ?? 0) > 0) return null;
+  return read.instances;
 }

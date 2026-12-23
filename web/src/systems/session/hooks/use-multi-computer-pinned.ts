@@ -210,9 +210,8 @@ export function useMultiComputerPinned(options: {
   const hasLabelFilters = labelView !== undefined && hasActiveLabelFilters(labelView);
   const denialStore = useUnlabeledCatalogDenialStore(contextClient);
   const labeledGateStore = useLabeledCatalogGateStore(contextClient, hasLabelFilters);
-  const pinnedBase = sessionListPinnedFilters(groupFilters, shelf);
-  if (sources.length > 1 || agents)
-    pinnedBase.sort = sessionListSortParam(sort, { singlePair: false });
+  const pinnedBase = sessionListPinnedFilters(groupFilters, shelf, sort);
+  if (sources.length > 1) pinnedBase.sort = sessionListSortParam(sort, { singlePair: false });
   const answered = answeredPinnedSources(sources, active);
 
   const filterKey = JSON.stringify([scope, localLens, pinnedBase, labelView]);

@@ -1,4 +1,3 @@
-import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { scopedCatalogFilters } from "../../hooks/use-session-catalog";
@@ -7,8 +6,6 @@ import { readCachedOfflineThreadsForComputer } from "../../lib/session-offline-c
 import { sessionListGroupFilters } from "../../lib/session-list-groups";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import { use } from "react";
-
-import { Button } from "@compozy/ui";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useActiveWorkspace } from "@/systems/workspace";
@@ -33,7 +30,7 @@ import { threadVisibleOrder, type SessionThreadModel } from "../../lib/session-l
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
 import type { SessionListTarget, SessionPayload } from "../../types";
 import { SessionFolderDialogs } from "./session-folder-dialogs";
-import { GroupLoadFailure, GroupNote } from "./session-list-group-note";
+import { GroupLoadFailure, GroupNote, GroupPager } from "./session-list-group-note";
 import { SessionListSections } from "./session-list-sections";
 import { SessionGroupRowsSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
@@ -430,48 +427,6 @@ function GroupThreads({
       readOnly={readOnly}
       emptyMessage={emptyMessage}
     />
-  );
-}
-
-/** A failed refresh/continuation over loaded rows, and the group's own Load more footer. */
-function GroupPager({ catalog }: { catalog: GroupCatalog }) {
-  const locale = useLocale();
-
-  const showRetry = catalog.failed && catalog.sessions.length > 0;
-  return (
-    <>
-      {showRetry ? (
-        <GroupNote>
-          {catalog.loadMoreFailed
-            ? m.session_sidebar_couldnt_load_more_sessions({}, { locale })
-            : m.session_sidebar_couldnt_refresh_sessions({}, { locale })}{" "}
-          <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>
-            {m.session_sidebar_retry({}, { locale })}
-          </Button>
-        </GroupNote>
-      ) : null}
-      {catalog.paging || (catalog.hasMore && !showRetry) ? (
-        <GroupNote>
-          {catalog.hasMore && !showRetry ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              aria-disabled={catalog.paging || undefined}
-              onClick={() => {
-                if (!catalog.paging) catalog.loadMore();
-              }}
-            >
-              {m.session_sidebar_load_more({}, { locale })}
-            </Button>
-          ) : null}
-          {catalog.paging ? (
-            <span role="status">{m.session_sidebar_loading_sessions_2({}, { locale })}</span>
-          ) : null}
-        </GroupNote>
-      ) : null}
-    </>
   );
 }
 

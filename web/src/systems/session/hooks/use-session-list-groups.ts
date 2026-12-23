@@ -3,10 +3,11 @@ import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
-import { useAgentInstances } from "@/systems/agent";
+import { useAgentInstances, type AgentInstancePayload } from "@/systems/agent";
 import { useProfiles, type ProfileOwner, type ProfileScopeParams } from "@/systems/profiles";
 import { breadthQuery, sessionCatalogBreadthParams, type DataScope } from "@/systems/workspace";
 
+import { alwaysOnResidentProfileIds } from "../lib/always-on-drawer-target";
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { computerReadFilters } from "../lib/session-list-filter";
 import type { SessionListFilters } from "../types";
@@ -159,8 +160,8 @@ export function useSessionListGroups(input: SessionListGroupsInput): SessionList
     computerId,
     facets: grouped ? facets.data : undefined,
     matchedWorkspaceIds,
-    // A project whose only resident is an agent still gets its group.
-    residents: shelf === "active" && !search ? instances.map(i => i.workspace_id) : [],
+    // A project or profile whose only resident is an agent still gets its group.
+    residents: shelf === "active" && !search ? instances : [],
     profiles: profiles.data,
   });
   const instanceThreads = grouped ? facets.data?.instance_threads : undefined;
@@ -193,7 +194,7 @@ function resolveGroups(
   > & {
     locale: Locale;
     facets: Parameters<typeof projectSessionGroups>[0] & Parameters<typeof profileSessionGroups>[0];
-    residents: readonly string[];
+    residents: readonly AgentInstancePayload[];
     profiles: ReturnType<typeof useProfiles>["data"];
   }
 ): SessionListGroupSpec[] {
@@ -202,7 +203,7 @@ function resolveGroups(
   if (groupBy === "project") {
     return withInstanceProjectGroups(
       projectSessionGroups(facets, { workspaces, lens, computerId }, input.locale),
-      residents,
+      residents.map(instance => instance.workspace_id),
       { workspaces, lens, computerId, ready: facets !== undefined },
       input.locale
     );
@@ -212,6 +213,7 @@ function resolveGroups(
     scope,
     matchedWorkspaceIds: input.matchedWorkspaceIds,
     computerId,
+    residentProfileIds: alwaysOnResidentProfileIds(residents, scope, input.matchedWorkspaceIds),
   });
 }
 

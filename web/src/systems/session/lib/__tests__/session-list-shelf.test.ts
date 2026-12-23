@@ -140,6 +140,13 @@ describe("sessionListShelfFilters (UT-010)", () => {
     });
   });
 
+  it("UT-062: Should list the Always-on shelf in the window's sort, and pins in Pinned order", () => {
+    expect(sessionListPinnedFilters({}, "always_on", "attention").sort).toBe("attention");
+    // The shelf spans projects, so a per-folder Manual order reads as last activity.
+    expect(sessionListPinnedFilters({}, "always_on", "manual").sort).toBe("last_activity");
+    expect(sessionListPinnedFilters({}, "active", "attention").sort).toBe("pinned");
+  });
+
   it("Should keep explicit exclude_instance_main: true for opt-in API callers", () => {
     expect(normalizeSessionListFilters({ exclude_instance_main: true })).toMatchObject({
       exclude_instance_main: true,

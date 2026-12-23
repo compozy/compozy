@@ -226,10 +226,16 @@ export function profileSessionGroups(
     computerIconKind?: ComputerIconKind;
     offline?: boolean;
     qualifyKey?: boolean;
+    /**
+     * Profiles holding a non-archived always-on agent in scope: each keeps its group with no
+     * session rows, as Strip and Drawer exclude the agents' threads (US-003 EC-3, US-006 AC-2).
+     */
+    residentProfileIds?: readonly string[];
   }
 ): SessionListGroupSpec[] {
   if (!facets) return [];
   const remote = isRemoteComputerId(input.computerId);
+  const residents = new Set(input.residentProfileIds);
   const matched = input.matchedWorkspaceIds;
   if (remote && input.scope.kind === "project" && matched?.length === 0) return [];
   const scope: DataScope =
@@ -238,8 +244,10 @@ export function profileSessionGroups(
       : input.scope;
   const byId = new Map(facets.by_profile.map(row => [row.profile_id, row.facets]));
   return input.profiles.flatMap(owner => {
-    const row = byId.get(owner.id);
-    if (!row || row.all === 0) return [];
+    const listed = byId.get(owner.id);
+    const resident = residents.has(owner.id);
+    if (!resident && (!listed || listed.all === 0)) return [];
+    const row = listed ?? EMPTY_GROUP_FACETS;
     const lens: ProfileScopeParams = { profile: owner.name };
     const key =
       input.qualifyKey && input.computerId
@@ -267,6 +275,7 @@ export function profileSessionGroups(
           ? { computerIconKind: input.computerIconKind }
           : {}),
         ...(input.offline ? { offline: true } : {}),
+        ...(resident ? { hasResident: true } : {}),
       },
     ];
   });

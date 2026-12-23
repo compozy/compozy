@@ -7,10 +7,11 @@ import { describe, expect, it } from "vitest";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
 import type { AgentInstancePayload } from "@/systems/agent";
 
-import { groupAlwaysOnDrawerTarget } from "../always-on-drawer-target";
+import { alwaysOnResidentProfileIds, groupAlwaysOnDrawerTarget } from "../always-on-drawer-target";
 import { alwaysOnScopeSignal, alwaysOnSignal } from "../always-on-scope";
 import { profileSessionGroups } from "../session-list-groups";
 import {
+  alwaysOnKnownInstances,
   alwaysOnShelfInstances,
   alwaysOnShelfSignal,
   computerReadsAlwaysOnShelf,
@@ -91,6 +92,22 @@ describe("Always-on shelf scope", () => {
       alwaysOnShelfInstances([...local, instance("u", { workspace_id: "" })], { kind: "user" })
     ).toHaveLength(1);
     expect(alwaysOnShelfInstances(local, null)).toEqual([]);
+  });
+
+  it("UT-067: Should keep the count unknown while any counted computer's agents are unknown", () => {
+    const local = [instance("a", { needs_attention: true })];
+    const remote = [instance("c", { activity: "working" })];
+    // Loading, failed with nothing to show, or a profile the read could not reach.
+    expect(alwaysOnKnownInstances({})).toBeNull();
+    expect(alwaysOnKnownInstances({ instances: remote, unreadProfiles: ["ops"] })).toBeNull();
+    expect(alwaysOnKnownInstances({ instances: remote, unreadProfiles: [] })).toBe(remote);
+    expect(alwaysOnShelfSignal([local, alwaysOnKnownInstances({})])).toBeUndefined();
+    expect(alwaysOnShelfSignal([local, alwaysOnKnownInstances({ instances: remote })])).toEqual({
+      count: 2,
+      signal: "needs_you",
+      needsYou: 1,
+      working: 1,
+    });
   });
 
   it.each([
@@ -177,5 +194,52 @@ describe("profile group drawer target", () => {
         .select(instances)
         .map(agent => agent.id)
     ).toEqual(["user"]);
+  });
+
+  it("Should keep a profile whose only residents are agents in scope under Drawer or Strip [US-003 EC-3]", () => {
+    // `instance_threads=exclude` facets: bob has no session rows, only agents.
+    const excluded = {
+      by_profile: [
+        facets.by_profile[0]!,
+        { profile_id: "bob", facets: { ...facets.by_profile[0]!.facets, all: 0, idle: 0 } },
+      ],
+    };
+    const people = [
+      ...owners,
+      { id: "bob", name: "bob", archived: false },
+      { id: "carol", name: "carol", archived: false },
+    ];
+    const residents = [
+      ...instances,
+      instance("carol-archived", {
+        profile_id: "carol",
+        workspace_id: "ws-docs",
+        state: "archived",
+      }),
+    ];
+    const scope = { kind: "project", workspaceId: "ws-docs" } as const;
+    const groups = profileSessionGroups(excluded, {
+      profiles: people,
+      scope,
+      residentProfileIds: alwaysOnResidentProfileIds(residents, scope, undefined),
+    });
+
+    expect(groups.map(group => [group.key, group.total, group.hasResident ?? false])).toEqual([
+      ["profile:alice", 1, true],
+      ["profile:bob", 0, true],
+    ]);
+    expect(
+      groupAlwaysOnDrawerTarget(groups[1]!)
+        .select(residents)
+        .map(agent => agent.id)
+    ).toEqual(["other-profile"]);
+    // Outside the list's scope, bob's agent keeps no group.
+    expect(
+      profileSessionGroups(excluded, {
+        profiles: people,
+        scope: { kind: "user" },
+        residentProfileIds: alwaysOnResidentProfileIds(residents, { kind: "user" }, undefined),
+      }).map(group => group.key)
+    ).toEqual(["profile:alice"]);
   });
 });

@@ -2,6 +2,7 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import { createContext } from "react";
 
 import type { SessionListFilters, SessionPayload } from "../types";
+import { sessionListSortParam, type SessionListSort } from "./session-list-preferences";
 import type { SessionListShelf } from "./session-list-shelf";
 import { buildSessionListThreads } from "./session-list-threads";
 
@@ -58,11 +59,13 @@ export function sessionListHasPinnedRows(view: {
 /**
  * The Pinned read: the list's own filters over pinned sessions and the subtrees they carry, in the
  * operator's Pinned order (a new pin on top). On the Always-on shelf the same read lists the
- * always-on main sessions in scope, pinned or not, in the list's order (US-007 AC-2).
+ * always-on main sessions in scope, pinned or not, in the window's sort (US-007 AC-2). The shelf
+ * lists mains across projects, so Manual order, a per-folder drag order, reads as last activity.
  */
 export function sessionListPinnedFilters(
   groupFilters: SessionListFilters,
-  shelf?: SessionListShelf
+  shelf?: SessionListShelf,
+  sort?: SessionListSort
 ): SessionListFilters {
   const {
     // Pins and needs-you rows show every agent whatever the placement (#2471).
@@ -81,6 +84,7 @@ export function sessionListPinnedFilters(
       ...agents,
       kind: ["always_on"],
       exclude_instance_main: false,
+      ...(sort ? { sort: sessionListSortParam(sort, { singlePair: false }) } : {}),
       limit: SESSION_LIST_PINNED_LIMIT,
     };
   }

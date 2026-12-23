@@ -7846,6 +7846,43 @@ describe("Always-on drawer (#2471)", () => {
     ).toBeTruthy();
   });
 
+  it("Should page the open drawer with Load more past its first page", async () => {
+    const user = userEvent.setup();
+    mockListAgentInstances.mockResolvedValue(agents(11));
+    const mains = Array.from({ length: 11 }, (_, index) =>
+      row(`sess-main-${index}`, { name: `Agent main ${index}`, instance_id: `ainst-${index}` })
+    );
+    const base = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) => {
+      const url = new URL((input as Request).url);
+      if (url.pathname !== "/api/sessions" || url.searchParams.get("instance_threads") !== "only") {
+        return base(input, init);
+      }
+      const second = url.searchParams.get("cursor") === "page-2";
+      return new Response(
+        JSON.stringify({
+          sessions: second ? mains.slice(10) : mains.slice(0, 10),
+          page: second
+            ? { has_more: false, limit: 100 }
+            : { has_more: true, limit: 100, next_cursor: "page-2" },
+          instance_threads: "only",
+        }),
+        { headers: { "content-type": "application/json" } }
+      );
+    });
+    opened.add("project:ws-alpha");
+    renderList({ sessions: [], view: drawerView() });
+
+    const block = await screen.findByTestId(
+      "session-sidebar-group-project:ws-alpha-always-on-drawer-block"
+    );
+    expect(await within(block).findByText("Agent main 9")).toBeInTheDocument();
+    expect(within(block).queryByText("Agent main 10")).not.toBeInTheDocument();
+    await user.click(within(block).getByRole("button", { name: "Load more" }));
+    expect(await within(block).findByText("Agent main 10")).toBeInTheDocument();
+    expect(within(block).queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+  });
+
   it("UT-025: Should keep the toggle and hide the block while the project group is collapsed", async () => {
     mockListAgentInstances.mockResolvedValue(agents(2));
     opened.add("project:ws-alpha");
