@@ -408,6 +408,39 @@ describe("instance routes and the selected profile", () => {
     expect(result.current.failed).toBe(false);
   });
 
+  // Invariant (#2471): a retry that fails again ends its hold, so a later profile switch's pending
+  // read reports no failure of its own.
+  it("Should not carry a failed retry into the next profile's pending read", async () => {
+    setProfileView({ kind: "aggregate" });
+    const pending = createDeferred<void>();
+    server.use(
+      http.get("*/api/profiles", () =>
+        HttpResponse.json({ error: "profiles unavailable" }, { status: 500 })
+      )
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current).toMatchObject({ settled: true, failed: true }));
+
+    // The profile list recovers; the next profile's agents are still being read.
+    server.resetHandlers();
+    server.use(
+      http.get("*/api/agent-instances", async () => {
+        await pending.promise;
+        return HttpResponse.json({
+          instances: [],
+          next_cursor: "",
+          max_active_instances: 10,
+          active_count: 0,
+        });
+      })
+    );
+    act(() => setProfileView({ kind: "profile", profile: "work" }));
+    await waitFor(() => expect(result.current).toMatchObject({ settled: false, failed: false }));
+    pending.resolve();
+  });
+
   // Invariant (#2471): a remote retry whose profile list comes back with the same names still
   // rereads the failed agents read; its key does not change, so nothing else would.
   it("Should reread a remote computer's failed agents after its profile list answers again", async () => {

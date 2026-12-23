@@ -154,7 +154,9 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
   // instances a new, pending key, and a settled-then-pending read would drop the surface showing
   // the failure and its focused Retry.
   const inFlight = query.isFetching || (remote ? remoteProfiles.isFetching : listFetching);
-  if (retrying && !state.failed && !(enabled && inFlight)) setRetrying(false);
+  // The hold ends once the retry's rereads stop, whether they recovered or failed again, so a later
+  // profile switch's pending read never inherits an old failure.
+  if (retrying && !(enabled && inFlight)) setRetrying(false);
   const holding = retrying && enabled && inFlight && !state.failed;
   return {
     query,
