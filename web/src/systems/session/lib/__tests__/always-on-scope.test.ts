@@ -214,7 +214,7 @@ describe("profile group drawer target", () => {
       instance("carol-archived", {
         profile_id: "carol",
         workspace_id: "ws-docs",
-        state: "archived",
+        state: "archived" as AgentInstancePayload["state"],
       }),
     ];
     const scope = { kind: "project", workspaceId: "ws-docs" } as const;
