@@ -15,6 +15,9 @@ import (
 func (h *BaseHandlers) doctorPayload(ctx context.Context, opts doctor.RunOptions) (contract.DoctorPayload, error) {
 	start := h.nowUTC()
 	registry := doctor.NewRegistry()
+	if err := h.registerCaseDoctorProbe(registry); err != nil {
+		return contract.DoctorPayload{}, err
+	}
 	loadSessions := h.doctorSessionLoader()
 	if err := registry.Register(&doctor.ProbeFunc{
 		ProbeID:       "runtime.status",

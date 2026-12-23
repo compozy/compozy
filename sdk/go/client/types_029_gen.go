@@ -4,6 +4,184 @@ package client
 
 import "time"
 
+// SessionRef is a daemon API value.
+type SessionRef struct {
+	Accessible  bool   `json:"accessible"`
+	SessionID   string `json:"session_id,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Title       string `json:"title,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+}
+
+// SessionRepairActionPayload is a daemon API value.
+type SessionRepairActionPayload struct {
+	Code       string `json:"code"`
+	TurnID     string `json:"turn_id"`
+	EventID    string `json:"event_id,omitempty"`
+	ToolCallID string `json:"tool_call_id,omitempty"`
+	ToolName   string `json:"tool_name,omitempty"`
+	Persisted  bool   `json:"persisted"`
+}
+
+// SessionRepairIssuePayload is a daemon API value.
+type SessionRepairIssuePayload struct {
+	Code     string `json:"code"`
+	Severity string `json:"severity"`
+	TurnID   string `json:"turn_id,omitempty"`
+	EventID  string `json:"event_id,omitempty"`
+	Detail   string `json:"detail,omitempty"`
+}
+
+// SessionRepairPayload is a daemon API value.
+type SessionRepairPayload struct {
+	SessionID string                       `json:"session_id"`
+	Issues    []SessionRepairIssuePayload  `json:"issues"`
+	Actions   []SessionRepairActionPayload `json:"actions"`
+	Persisted bool                         `json:"persisted"`
+}
+
+// SessionRepairResponse is a daemon API value.
+type SessionRepairResponse struct {
+	Repair SessionRepairPayload `json:"repair"`
+}
+
+// SessionReplySent is a daemon API value.
+type SessionReplySent struct {
+	WatchID           string `json:"watch_id"`
+	MessageID         string `json:"message_id"`
+	SenderSessionID   string `json:"sender_session_id"`
+	SenderWorkspaceID string `json:"sender_workspace_id"`
+	SenderTitle       string `json:"sender_title"`
+	TurnID            string `json:"turn_id"`
+	AnswerID          string `json:"answer_id"`
+	Outcome           string `json:"outcome"`
+	Interim           bool   `json:"interim"`
+}
+
+// SessionResponse is a daemon API value.
+type SessionResponse struct {
+	Session    SessionPayload `json:"session"`
+	ComputerID ComputerID     `json:"computer_id,omitempty"`
+}
+
+// SessionReviewDecision is a daemon API value.
+type SessionReviewDecision string
+
+// SessionRewindFileChange is a daemon API value.
+type SessionRewindFileChange struct {
+	Path       string `json:"path"`
+	Action     string `json:"action"`
+	Insertions int    `json:"insertions"`
+	Deletions  int    `json:"deletions"`
+}
+
+// SessionRewindPreviewRequest is a daemon API value.
+type SessionRewindPreviewRequest struct {
+	MessageID   string `json:"message_id"`
+	FilesLimit  int    `json:"files_limit,omitempty"`
+	FilesCursor string `json:"files_cursor,omitempty"`
+}
+
+// SessionRewindPreviewResponse is a daemon API value.
+type SessionRewindPreviewResponse struct {
+	RecoveryToken               string                      `json:"recovery_token,omitempty"`
+	RecoveryCheckoutRoot        string                      `json:"recovery_checkout_root,omitempty"`
+	TargetMessageID             string                      `json:"target_message_id"`
+	TargetPromptPreview         string                      `json:"target_prompt_preview"`
+	TargetAttachmentCount       int64                       `json:"target_attachment_count"`
+	TranscriptEpoch             int64                       `json:"transcript_epoch"`
+	Generation                  int64                       `json:"generation"`
+	MaxSequence                 int64                       `json:"max_sequence"`
+	DiscardedTurns              int64                       `json:"discarded_turns"`
+	DiscardedMessages           int64                       `json:"discarded_messages"`
+	ActiveTurnRunning           bool                        `json:"active_turn_running"`
+	ActiveTurnID                string                      `json:"active_turn_id"`
+	HasOpenDecision             bool                        `json:"has_open_decision"`
+	PendingInputs               int64                       `json:"pending_inputs"`
+	FileRestoreEligible         bool                        `json:"file_restore_eligible"`
+	FileRestoreIneligibleReason string                      `json:"file_restore_ineligible_reason"`
+	HasHiddenConflicts          bool                        `json:"has_hidden_conflicts"`
+	ConflictingSessions         []SessionCheckpointConflict `json:"conflicting_sessions"`
+	HeadMoved                   bool                        `json:"head_moved"`
+	CheckpointHeadSHA           string                      `json:"checkpoint_head_sha,omitempty"`
+	CurrentHeadSHA              string                      `json:"current_head_sha,omitempty"`
+	RestorePlanDigest           string                      `json:"restore_plan_digest,omitempty"`
+	FilesToRestore              []SessionRewindFileChange   `json:"files_to_restore,omitempty"`
+	FilesNextCursor             string                      `json:"files_next_cursor"`
+	FilesTruncated              bool                        `json:"files_truncated"`
+	TotalFilesToRestore         int64                       `json:"total_files_to_restore"`
+}
+
+// SessionRewindRestoredFile is a daemon API value.
+type SessionRewindRestoredFile struct {
+	Path   string `json:"path"`
+	Action string `json:"action"`
+}
+
+// SessionRuntimePayload is a daemon API value.
+type SessionRuntimePayload struct {
+	Status            SessionRuntimeStatus           `json:"status"`
+	Transition        SessionRuntimeTransition       `json:"transition,omitempty"`
+	Failure           string                         `json:"failure,omitempty"`
+	Generation        int64                          `json:"generation,omitempty"`
+	Recovery          *SessionRuntimeRecoveryPayload `json:"recovery,omitempty"`
+	Selected          *PromptRuntimeSelectionPayload `json:"selected,omitempty"`
+	SelectionRevision int64                          `json:"selection_revision"`
+	Effective         *RuntimeSelectionPayload       `json:"effective,omitempty"`
+	Requested         *PromptRuntimeSelectionPayload `json:"requested,omitempty"`
+	LastKnown         *RuntimeSelectionPayload       `json:"last_known,omitempty"`
+	ACPSessionID      string                         `json:"acp_session_id,omitempty"`
+	ACPCaps           *ACPCapsPayload                `json:"acp_caps,omitempty"`
+}
+
+// SessionRuntimeRecoveryPayload is a daemon API value.
+type SessionRuntimeRecoveryPayload struct {
+	Reason        SessionRuntimeRecoveryReason `json:"reason,omitempty"`
+	Attempt       int                          `json:"attempt"`
+	MaxAttempts   int                          `json:"max_attempts"`
+	Generation    int64                        `json:"generation"`
+	StartedAt     time.Time                    `json:"started_at"`
+	LastAttemptAt time.Time                    `json:"last_attempt_at"`
+	NextAttemptAt *time.Time                   `json:"next_attempt_at,omitempty"`
+	LastError     string                       `json:"last_error,omitempty"`
+}
+
+// SessionRuntimeRecoveryReason is a daemon API value.
+type SessionRuntimeRecoveryReason string
+
+// SessionRuntimeStatus is a daemon API value.
+type SessionRuntimeStatus string
+
+// SessionRuntimeTransition is a daemon API value.
+type SessionRuntimeTransition string
+
+// SessionSideCommandResult is a daemon API value.
+type SessionSideCommandResult struct {
+	SessionID            string `json:"session_id"`
+	Seed                 string `json:"seed"`
+	SourceTurnInProgress bool   `json:"source_turn_in_progress"`
+}
+
+// SessionSideItemPayload is a daemon API value.
+type SessionSideItemPayload struct {
+	OwnedSubagentCount     int                     `json:"owned_subagent_count"`
+	DeleteFamilyRevision   string                  `json:"delete_family_revision"`
+	SubagentSummary        *SubagentSummaryPayload `json:"subagent_summary,omitempty"`
+	AgentName              string                  `json:"agent_name"`
+	Badge                  string                  `json:"badge"`
+	HasFailure             bool                    `json:"has_failure"`
+	LastReplyRevision      int64                   `json:"last_reply_revision"`
+	ID                     string                  `json:"id"`
+	Name                   string                  `json:"name"`
+	State                  string                  `json:"state"`
+	Prompting              bool                    `json:"prompting"`
+	PendingPermissionCount int                     `json:"pending_permission_count"`
+	PendingClarifyCount    int                     `json:"pending_clarify_count"`
+	ArchivedAt             *time.Time              `json:"archived_at"`
+	CreatedAt              time.Time               `json:"created_at"`
+	UpdatedAt              time.Time               `json:"updated_at"`
+}
+
 // SessionSidesResponse is a daemon API value.
 type SessionSidesResponse struct {
 	Sides []SessionSideItemPayload `json:"sides"`
@@ -269,182 +447,3 @@ type SettingsApplyFailurePayload struct {
 
 // SettingsApplyLifecycle is a daemon API value.
 type SettingsApplyLifecycle string
-
-// SettingsApplyNextAction is a daemon API value.
-type SettingsApplyNextAction string
-
-// SettingsApplyResponse is a daemon API value.
-type SettingsApplyResponse struct {
-	Section          SettingsApplyTargetName       `json:"section,omitempty"`
-	Scope            SettingsScopeKind             `json:"scope,omitempty"`
-	Revision         string                        `json:"revision,omitempty"`
-	WriteTarget      SettingsWriteTargetKind       `json:"write_target,omitempty"`
-	WorkspaceID      string                        `json:"workspace_id,omitempty"`
-	Profile          string                        `json:"profile,omitempty"`
-	AgentName        string                        `json:"agent_name,omitempty"`
-	Applied          bool                          `json:"applied"`
-	Lifecycle        SettingsApplyLifecycle        `json:"lifecycle"`
-	ApplyRecordID    string                        `json:"apply_record_id"`
-	ActiveGeneration int64                         `json:"active_generation"`
-	ActiveConfigHash string                        `json:"active_config_hash"`
-	NextAction       SettingsApplyNextAction       `json:"next_action"`
-	RestartRequired  bool                          `json:"restart_required,omitzero"`
-	RestartScope     string                        `json:"restart_scope,omitempty"`
-	Warnings         []string                      `json:"warnings,omitempty"`
-	PartialFailures  []SettingsApplyFailurePayload `json:"partial_failures,omitempty"`
-	Skipped          bool                          `json:"skipped,omitzero"`
-	SkippedReason    string                        `json:"skipped_reason,omitempty"`
-}
-
-// SettingsApplyTargetName is a daemon API value.
-type SettingsApplyTargetName string
-
-// SettingsAttentionPayload is a daemon API value.
-type SettingsAttentionPayload struct {
-	Toasts          bool     `json:"toasts"`
-	Sound           bool     `json:"sound"`
-	System          bool     `json:"system"`
-	MutedWorkspaces []string `json:"muted_workspaces"`
-}
-
-// SettingsAttentionResponse is a daemon API value.
-type SettingsAttentionResponse struct {
-	Section         SettingsSectionName        `json:"section"`
-	Scope           SettingsLayeredScopeKind   `json:"scope"`
-	Revision        string                     `json:"revision,omitempty"`
-	WorkspaceID     string                     `json:"workspace_id,omitempty"`
-	Profile         string                     `json:"profile,omitempty"`
-	AvailableScopes []SettingsLayeredScopeKind `json:"available_scopes"`
-	Config          SettingsAttentionPayload   `json:"config"`
-}
-
-// SettingsAutomationConfigPayload is a daemon API value.
-type SettingsAutomationConfigPayload struct {
-	Enabled           bool            `json:"enabled"`
-	Timezone          string          `json:"timezone"`
-	TimezoneInherited bool            `json:"timezone_inherited,omitempty"`
-	MaxConcurrentJobs int             `json:"max_concurrent_jobs"`
-	DefaultFireLimit  FireLimitConfig `json:"default_fire_limit"`
-}
-
-// SettingsAutomationResponse is a daemon API value.
-type SettingsAutomationResponse struct {
-	Section         SettingsSectionName              `json:"section"`
-	Scope           SettingsUserScopeKind            `json:"scope"`
-	Revision        string                           `json:"revision,omitempty"`
-	AvailableScopes []SettingsUserScopeKind          `json:"available_scopes"`
-	Config          SettingsAutomationConfigPayload  `json:"config"`
-	Runtime         SettingsAutomationRuntimePayload `json:"runtime"`
-	Links           []SettingsOperationalLinkPayload `json:"links,omitempty"`
-}
-
-// SettingsAutomationRuntimePayload is a daemon API value.
-type SettingsAutomationRuntimePayload struct {
-	HostTimezone      string     `json:"host_timezone,omitempty"`
-	InheritedTimezone string     `json:"inherited_timezone,omitempty"`
-	Available         bool       `json:"available"`
-	Running           bool       `json:"running"`
-	SchedulerRunning  bool       `json:"scheduler_running"`
-	JobTotal          int        `json:"job_total"`
-	JobEnabled        int        `json:"job_enabled"`
-	TriggerTotal      int        `json:"trigger_total"`
-	TriggerEnabled    int        `json:"trigger_enabled"`
-	NextFire          *time.Time `json:"next_fire,omitempty"`
-	LastSyncedAt      *time.Time `json:"last_synced_at,omitempty"`
-}
-
-// SettingsBrowserPayload is a daemon API value.
-type SettingsBrowserPayload struct {
-	IdleTabTimeout       *string                      `json:"idle_tab_timeout,omitempty"`
-	FinishedTabTimeout   *string                      `json:"finished_tab_timeout,omitempty"`
-	HumanControlTimeout  *string                      `json:"human_control_timeout,omitempty"`
-	DefaultRuntime       string                       `json:"default_runtime"`
-	LinkTarget           string                       `json:"link_target"`
-	TerminalOpen         bool                         `json:"terminal_open"`
-	SearchEngine         string                       `json:"search_engine"`
-	CustomSearchURL      string                       `json:"custom_search_url"`
-	DefaultViewport      string                       `json:"default_viewport"`
-	DefaultZoom          float64                      `json:"default_zoom"`
-	DefaultAppearance    string                       `json:"default_appearance"`
-	JournalRetentionDays int                          `json:"journal_retention_days"`
-	CookieImportEnabled  bool                         `json:"cookie_import_enabled"`
-	Remote               SettingsBrowserRemotePayload `json:"remote"`
-}
-
-// SettingsBrowserRemotePayload is a daemon API value.
-type SettingsBrowserRemotePayload struct {
-	Enabled    bool `json:"enabled"`
-	MaxFPS     int  `json:"max_fps"`
-	MaxQuality int  `json:"max_quality"`
-	MaxWidth   int  `json:"max_width"`
-}
-
-// SettingsBusyInputPayload is a daemon API value.
-type SettingsBusyInputPayload struct {
-	DefaultMode string `json:"default_mode"`
-}
-
-// SettingsCmdPaletteResponse is a daemon API value.
-type SettingsCmdPaletteResponse struct {
-	Section              SettingsSectionName        `json:"section"`
-	Scope                SettingsLayeredScopeKind   `json:"scope"`
-	Revision             string                     `json:"revision,omitempty"`
-	WorkspaceID          string                     `json:"workspace_id,omitempty"`
-	Profile              string                     `json:"profile,omitempty"`
-	AvailableScopes      []SettingsLayeredScopeKind `json:"available_scopes"`
-	FallbackAgentEnabled bool                       `json:"fallback_agent_enabled"`
-	Personalization      bool                       `json:"personalization"`
-	Aliases              map[string]string          `json:"aliases"`
-}
-
-// SettingsCollectionName is a daemon API value.
-type SettingsCollectionName string
-
-// SettingsConfigPathsPayload is a daemon API value.
-type SettingsConfigPathsPayload struct {
-	HomeDir          string `json:"home_dir"`
-	GlobalConfig     string `json:"global_config"`
-	GlobalMCPSidecar string `json:"global_mcp_sidecar"`
-	LogFile          string `json:"log_file"`
-	DaemonInfo       string `json:"daemon_info"`
-}
-
-// SettingsDaemonPayload is a daemon API value.
-type SettingsDaemonPayload struct {
-	Socket               string                              `json:"socket"`
-	MemoryReportInterval string                              `json:"memory_report_interval"`
-	ReloadTimeouts       SettingsDaemonReloadTimeoutsPayload `json:"reload_timeouts"`
-}
-
-// SettingsDaemonReloadTimeoutsPayload is a daemon API value.
-type SettingsDaemonReloadTimeoutsPayload struct {
-	Providers string `json:"providers"`
-	MCP       string `json:"mcp"`
-}
-
-// SettingsDaemonRuntimePayload is a daemon API value.
-type SettingsDaemonRuntimePayload struct {
-	Available              bool       `json:"available"`
-	Status                 string     `json:"status,omitempty"`
-	PID                    int        `json:"pid,omitzero"`
-	StartedAt              *time.Time `json:"started_at,omitempty"`
-	UptimeSeconds          int64      `json:"uptime_seconds"`
-	Socket                 string     `json:"socket,omitempty"`
-	HTTPHost               string     `json:"http_host,omitempty"`
-	HTTPPort               int        `json:"http_port,omitzero"`
-	ActiveSessions         int        `json:"active_sessions"`
-	ActiveAgents           int        `json:"active_agents"`
-	TotalSessions          int        `json:"total_sessions"`
-	Version                string     `json:"version,omitempty"`
-	HostTimezone           string     `json:"host_timezone,omitempty"`
-	FallbackTimezone       string     `json:"fallback_timezone,omitempty"`
-	FallbackTimezoneSource string     `json:"fallback_timezone_source,omitempty"`
-}
-
-// SettingsDefaultsPayload is a daemon API value.
-type SettingsDefaultsPayload struct {
-	Agent           string `json:"agent"`
-	Provider        string `json:"provider,omitempty"`
-	Model           string `json:"model,omitempty"`
-	ReasoningEffort string `json:"reasoning_effort,omitempty"`
-}

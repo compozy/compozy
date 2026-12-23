@@ -21,6 +21,7 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/cases"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/execution"
@@ -31,7 +32,130 @@ import (
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/testutil"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
+	"github.com/stretchr/testify/require"
 )
+
+func TestGlobalDBCaseLedgerMigration(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should preserve previous-schema reports picks and delegations through upgrade and resumable backfill",
+		func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+			prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00267_schema.sql"))
+			require.NoError(t, err)
+			at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			stamp := store.FormatTimestamp(at)
+			workspace := registerPrefixWorkspace(t, prior, "case-upgrade", filepath.Join(t.TempDir(), "workspace"))
+			parent := "migration-parent"
+			insertPrefixRow(t, prior, "sessions", map[string]any{
+				"id": parent, "profile_id": store.DefaultProfileID, "agent_name": "coder", "provider": "claude",
+				"workspace_id": workspace, "state": "stopped", "created_at": stamp, "updated_at": stamp,
+			})
+			insertPrefixRow(t, prior, "agent_instances", map[string]any{
+				"id":              "migration-instance",
+				"profile_id":      store.DefaultProfileID,
+				"agent_name":      "coder",
+				"workspace_id":    workspace,
+				"main_session_id": parent,
+				"state":           "active",
+				"created_by_kind": "human",
+				"created_by_id":   "",
+				"created_at":      stamp,
+				"updated_at":      stamp,
+			})
+			payload := `{"proposals":[{"title":"ISSUE-UPGRADE","body":"Inspect","item_keys":["source:issues:ISSUE-UPGRADE"],"sources":[{"source_id":"issues","source_ref":"script:poll","item_key":"ISSUE-UPGRADE"}]}]}`
+			insertPrefixRow(t, prior, "agent_instance_reports", map[string]any{
+				"id":          "migration-report",
+				"instance_id": "migration-instance",
+				"source_key":  "occ:migration",
+				"kind":        "proposal",
+				"payload":     payload,
+				"created_at":  stamp,
+			})
+			insertPrefixRow(t, prior, "session_input_queue", map[string]any{
+				"id":          "migration-queue",
+				"session_id":  parent,
+				"turn_id":     "migration-turn",
+				"status":      "sent",
+				"mode":        "queue",
+				"text":        "Inspect ISSUE-UPGRADE",
+				"enqueued_at": stamp,
+				"updated_at":  stamp,
+				"sent_at":     stamp,
+			})
+			insertPrefixRow(t, prior, "agent_instance_proposal_picks", map[string]any{
+				"report_id":         "migration-report",
+				"proposal_index":    0,
+				"instance_id":       "migration-instance",
+				"actor":             "operator",
+				"target_session_id": parent,
+				"queue_entry_id":    "migration-queue",
+				"picked_at":         stamp,
+			})
+			insertPrefixRow(t, prior, "session_subagents", map[string]any{
+				"id":                  "migration-child",
+				"workspace_id":        workspace,
+				"parent_session_id":   parent,
+				"parent_turn_id":      "migration-turn",
+				"origin":              "delegated",
+				"idempotency_key":     "ISSUE-UPGRADE",
+				"request_fingerprint": "fixture",
+				"title":               "Inspect ISSUE-UPGRADE",
+				"task_chars":          10,
+				"depth":               1,
+				"status":              "completed",
+				"work_state":          "result_available",
+				"wake_policy":         "always",
+				"created_at":          stamp,
+				"updated_at":          stamp,
+				"settled_at":          stamp,
+			})
+			require.NoError(t, prior.Close())
+			upgraded, err := openGlobalMigrationUpgrade(t, path)
+			require.NoError(t, err)
+			status, err := store.Status(t.Context(), upgraded.db, MigrationStream())
+			require.NoError(t, err)
+			assertCompleteMigrationStream(t, status, MigrationStream())
+			require.NoError(t, upgraded.Cases().Maintain(t.Context(), 1))
+			require.NoError(t, upgraded.Close(t.Context()))
+			upgraded = openGlobalDBForTest(t, path)
+			for range 10 {
+				require.NoError(t, upgraded.Cases().Maintain(t.Context(), 1))
+			}
+			page, err := cases.NewService(upgraded.Cases()).
+				List(t.Context(), cases.Query{Search: "ISSUE-UPGRADE"}, cases.AccessFilter{AllProfiles: true, AllWorkspaces: true})
+			require.NoError(t, err)
+			require.Len(t, page.Cases, 1)
+			snapshot, err := upgraded.Cases().Load(t.Context(), page.Cases[0].ID)
+			require.NoError(t, err)
+			require.Len(t, snapshot.Attempts, 3)
+			var backfilled int
+			require.NoError(
+				t,
+				upgraded.readDB.QueryRowContext(t.Context(), "SELECT backfilled FROM cases WHERE id=?", snapshot.Summary.ID).
+					Scan(&backfilled),
+			)
+			require.Equal(t, 1, backfilled)
+			for range 3 {
+				require.NoError(t, upgraded.Cases().Maintain(t.Context(), 100))
+			}
+			again, err := upgraded.Cases().Load(t.Context(), snapshot.Summary.ID)
+			require.NoError(t, err)
+			require.Equal(t, snapshot, again)
+			var stored string
+			require.NoError(
+				t,
+				upgraded.readDB.QueryRowContext(t.Context(), "SELECT payload FROM agent_instance_reports WHERE id='migration-report'").
+					Scan(&stored),
+			)
+			require.Equal(t, payload, stored)
+			complete, err := upgraded.Cases().BackfillComplete(t.Context())
+			require.NoError(t, err)
+			require.True(t, complete)
+		},
+	)
+}
 
 func TestGlobalDBExtensionProfileFenceMigration(t *testing.T) {
 	t.Parallel()

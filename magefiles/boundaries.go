@@ -263,6 +263,10 @@ func Boundaries(ctx context.Context) error {
 			"github.com/kballard/go-shellquote":                    {},
 			"github.com/pelletier/go-toml/v2":                      {},
 		}},
+		{importer: "internal/cases", allowed: map[string]struct{}{
+			"github.com/compozy/compozy/internal/listcursor": {},
+			"github.com/compozy/compozy/internal/telemetry":  {},
+		}},
 		{importer: "internal/actor", allowed: map[string]struct{}{}},
 		{importer: "internal/loop/execution", allowed: map[string]struct{}{
 			"github.com/compozy/compozy/internal/actor":     {},

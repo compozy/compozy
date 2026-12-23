@@ -3727,21 +3727,6 @@
         ],
         "type": "object"
       },
-      "AgentRef": {
-        "properties": {
-          "label": {
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "label",
-          "session_id"
-        ],
-        "type": "object"
-      },
       "AgentResponse": {
         "properties": {
           "agent": {
@@ -4796,13 +4781,13 @@
         "properties": {
           "acting": {
             "items": {
-              "$ref": "#/components/schemas/AgentRef"
+              "$ref": "#/components/schemas/BrowserAgentRef"
             },
             "type": "array"
           },
           "waiting": {
             "items": {
-              "$ref": "#/components/schemas/AgentRef"
+              "$ref": "#/components/schemas/BrowserAgentRef"
             },
             "type": "array"
           }
@@ -5165,6 +5150,21 @@
         ],
         "type": "object"
       },
+      "Artifact": {
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "state"
+        ],
+        "type": "object"
+      },
       "ArtifactRef": {
         "properties": {
           "bytes": {
@@ -5199,6 +5199,151 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "Attempt": {
+        "properties": {
+          "asked": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": "string"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AttemptError"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "native_subagents": {
+            "type": "integer"
+          },
+          "relation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Relation"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "returned": {
+            "type": "string"
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionRef"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "shared_with_case_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "signal_evidence": {
+            "type": "string"
+          },
+          "signal_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "stated": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Stated"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "turn_id": {
+            "type": "string"
+          },
+          "waiting_for": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WaitingFor"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "waiting_on": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session",
+          "status",
+          "step_id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "AttemptError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
         "type": "object"
       },
       "AttentionNotificationPayload": {
@@ -5712,6 +5857,43 @@
         ],
         "type": "object"
       },
+      "Batch": {
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/BatchCase"
+            },
+            "type": "array"
+          },
+          "signal_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cases",
+          "signal_count"
+        ],
+        "type": "object"
+      },
+      "BatchCase": {
+        "properties": {
+          "case_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "state",
+          "title"
+        ],
+        "type": "object"
+      },
       "BindSessionWorktreeRequest": {
         "properties": {
           "expected_worktree_id": {
@@ -5857,6 +6039,21 @@
           "status",
           "tone",
           "usage"
+        ],
+        "type": "object"
+      },
+      "BrowserAgentRef": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "session_id"
         ],
         "type": "object"
       },
@@ -6524,6 +6721,424 @@
         },
         "required": [
           "op_id"
+        ],
+        "type": "object"
+      },
+      "Case": {
+        "properties": {
+          "batch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Batch"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "case_key": {
+            "type": "string"
+          },
+          "closed_at": {
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/Counts"
+          },
+          "current_step_id": {
+            "type": "string"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/Gap"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key_evidence": {
+            "type": "string"
+          },
+          "last_agent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CasesAgentRef"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            },
+            "type": "array"
+          },
+          "main_path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "matched_signal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchedSignal"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "needs_operator": {
+            "type": "boolean"
+          },
+          "opened_at": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/CaseOrigin"
+          },
+          "other_outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/Outcome"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "path_kind": {
+            "type": "string"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/Period"
+            },
+            "type": "array"
+          },
+          "seen_again": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SeenAgain"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "signals_total": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "worked": {
+            "type": "boolean"
+          },
+          "workspace_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "case_key",
+          "counts",
+          "gaps",
+          "id",
+          "key_evidence",
+          "links",
+          "main_path",
+          "needs_operator",
+          "opened_at",
+          "origin",
+          "path_kind",
+          "state",
+          "steps",
+          "title",
+          "updated_at",
+          "worked",
+          "workspace_ids"
+        ],
+        "type": "object"
+      },
+      "CaseOrigin": {
+        "properties": {
+          "accessible": {
+            "type": "boolean"
+          },
+          "agent_instance_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/Signal"
+            },
+            "type": "array"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "source_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessible",
+          "kind",
+          "label",
+          "signals",
+          "source_id"
+        ],
+        "type": "object"
+      },
+      "CasesAgentRef": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_name"
+        ],
+        "type": "object"
+      },
+      "CasesPage": {
+        "properties": {
+          "backfill_pending": {
+            "type": "boolean"
+          },
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/CasesSummary"
+            },
+            "type": "array"
+          },
+          "changed_since": {
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "no_work_total": {
+            "type": "integer"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cases",
+          "changed_since",
+          "next_cursor",
+          "no_work_total",
+          "stage",
+          "total"
+        ],
+        "type": "object"
+      },
+      "CasesSummary": {
+        "properties": {
+          "batch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Batch"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "case_key": {
+            "type": "string"
+          },
+          "closed_at": {
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/Counts"
+          },
+          "current_step_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key_evidence": {
+            "type": "string"
+          },
+          "last_agent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CasesAgentRef"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "main_path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "matched_signal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchedSignal"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "needs_operator": {
+            "type": "boolean"
+          },
+          "opened_at": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/CaseOrigin"
+          },
+          "other_outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/Outcome"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "path_kind": {
+            "type": "string"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/Period"
+            },
+            "type": "array"
+          },
+          "seen_again": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SeenAgain"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "signals_total": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "worked": {
+            "type": "boolean"
+          },
+          "workspace_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "case_key",
+          "counts",
+          "id",
+          "key_evidence",
+          "main_path",
+          "needs_operator",
+          "opened_at",
+          "origin",
+          "path_kind",
+          "state",
+          "title",
+          "updated_at",
+          "worked",
+          "workspace_ids"
         ],
         "type": "object"
       },
@@ -10959,6 +11574,45 @@
           "has_more",
           "limit",
           "total"
+        ],
+        "type": "object"
+      },
+      "Counts": {
+        "properties": {
+          "again": {
+            "type": "integer"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "failures": {
+            "type": "integer"
+          },
+          "gaps": {
+            "type": "integer"
+          },
+          "retries": {
+            "type": "integer"
+          },
+          "sessions": {
+            "type": "integer"
+          },
+          "stalls": {
+            "type": "integer"
+          },
+          "waiting_operator": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "again",
+          "attempts",
+          "failures",
+          "gaps",
+          "retries",
+          "sessions",
+          "stalls",
+          "waiting_operator"
         ],
         "type": "object"
       },
@@ -15616,6 +16270,33 @@
         ],
         "type": "object"
       },
+      "Gap": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "between": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
       "GapsConfig": {
         "properties": {
           "bottom": {
@@ -19898,6 +20579,42 @@
           "extension",
           "kind",
           "title"
+        ],
+        "type": "object"
+      },
+      "Link": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "source_field": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "from",
+          "id",
+          "kind",
+          "to"
         ],
         "type": "object"
       },
@@ -25459,6 +26176,21 @@
         ],
         "type": "object"
       },
+      "MatchedSignal": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "type": "object"
+      },
       "MediaCommit": {
         "properties": {
           "annotation_session_id": {
@@ -27703,6 +28435,57 @@
           "type": "string"
         },
         "type": "array"
+      },
+      "Outcome": {
+        "properties": {
+          "artifact": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Artifact"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "attempt_id": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "stated_by": {
+            "type": "string"
+          },
+          "strength": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "kind",
+          "stated_by",
+          "strength"
+        ],
+        "type": "object"
       },
       "OutlineEntry": {
         "properties": {
@@ -30287,7 +31070,7 @@
       "PendingLogin": {
         "properties": {
           "agent": {
-            "$ref": "#/components/schemas/AgentRef"
+            "$ref": "#/components/schemas/BrowserAgentRef"
           },
           "close_reason": {
             "enum": [
@@ -30358,6 +31141,27 @@
           "tab",
           "tab_id",
           "timeout_seconds"
+        ],
+        "type": "object"
+      },
+      "Period": {
+        "properties": {
+          "ended_at": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer"
+          },
+          "outcome_kind": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "started_at"
         ],
         "type": "object"
       },
@@ -33289,6 +34093,28 @@
         ],
         "type": "object"
       },
+      "Relation": {
+        "properties": {
+          "evidence": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "kind",
+          "to"
+        ],
+        "type": "object"
+      },
       "RelayTicketRequest": {
         "properties": {
           "desktop_client_id": {
@@ -36156,6 +36982,21 @@
         },
         "required": [
           "rows"
+        ],
+        "type": "object"
+      },
+      "SeenAgain": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "last_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "last_at"
         ],
         "type": "object"
       },
@@ -42213,6 +43054,29 @@
         },
         "required": [
           "recap"
+        ],
+        "type": "object"
+      },
+      "SessionRef": {
+        "properties": {
+          "accessible": {
+            "type": "boolean"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessible"
         ],
         "type": "object"
       },
@@ -49338,6 +50202,62 @@
         },
         "type": "object"
       },
+      "Signal": {
+        "properties": {
+          "attributes": {},
+          "first_seen_at": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": "string"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "state_evidence": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "untrusted": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_seen_at",
+          "key",
+          "last_seen_at",
+          "title",
+          "untrusted"
+        ],
+        "type": "object"
+      },
       "SignalSourceState": {
         "properties": {
           "error": {
@@ -50461,6 +51381,28 @@
         ],
         "type": "object"
       },
+      "Stated": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "by",
+          "kind"
+        ],
+        "type": "object"
+      },
       "StatusPayload": {
         "properties": {
           "automation": {
@@ -50611,6 +51553,91 @@
           "idempotency_key",
           "message_id",
           "text"
+        ],
+        "type": "object"
+      },
+      "Step": {
+        "properties": {
+          "accessible": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "attached_to": {
+            "nullable": true,
+            "type": "string"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/Attempt"
+            },
+            "type": "array"
+          },
+          "attempts_total": {
+            "type": "integer"
+          },
+          "chosen_attempt_id": {
+            "type": "string"
+          },
+          "first_started_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "last_ended_at": {
+            "type": "string"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "on_main_path": {
+            "type": "boolean"
+          },
+          "period": {
+            "type": "integer"
+          },
+          "relation_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status_totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "waiting_operator": {
+            "type": "integer"
+          },
+          "worst_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attached_to",
+          "attempts",
+          "attempts_total",
+          "id",
+          "kind",
+          "label",
+          "on_main_path",
+          "status_totals",
+          "waiting_operator",
+          "worst_status"
         ],
         "type": "object"
       },
@@ -56658,6 +57685,24 @@
           "matched",
           "tab_id",
           "url"
+        ],
+        "type": "object"
+      },
+      "WaitingFor": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "since"
         ],
         "type": "object"
       },
@@ -78028,6 +79073,269 @@
           "workspaces"
         ],
         "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/cases": {
+      "get": {
+        "operationId": "listCases",
+        "parameters": [
+          {
+            "description": "Signal key, URL or title",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session that handled the case",
+            "in": "query",
+            "name": "session_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Work started",
+            "in": "query",
+            "name": "stage",
+            "schema": {
+              "enum": [
+                "worked",
+                "no_work",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive update time in RFC3339",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exclusive update time in RFC3339",
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Snapshot continuation",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, 1 to 100",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Match any selected state",
+            "explode": true,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Match any selected source",
+            "explode": true,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Match any selected agent",
+            "explode": true,
+            "in": "query",
+            "name": "agent",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Match any selected workspace_ids",
+            "explode": true,
+            "in": "query",
+            "name": "workspace_ids",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CasesPage"
+                }
+              }
+            },
+            "description": "Case page with filtered totals"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case is absent or inaccessible"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid case filter or cursor"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case ledger unavailable"
+          }
+        },
+        "summary": "Find cases by their signals and work",
+        "tags": [
+          "cases"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/cases/{id}": {
+      "get": {
+        "operationId": "getCase",
+        "parameters": [
+          {
+            "description": "Case identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include an accessible attempt in its first page",
+            "in": "query",
+            "name": "attempt_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Case"
+                }
+              }
+            },
+            "description": "Case detail"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case is absent or inaccessible"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid case filter or cursor"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case ledger unavailable"
+          }
+        },
+        "summary": "Read a case and its work history",
+        "tags": [
+          "cases"
+        ],
+        "x-compozy-app-access": "allowed",
         "x-compozy-transports": [
           "http",
           "uds"

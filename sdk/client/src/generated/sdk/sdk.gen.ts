@@ -745,6 +745,9 @@ import type {
   GetBrowserStatusData,
   GetBrowserStatusErrors,
   GetBrowserStatusResponses,
+  GetCaseData,
+  GetCaseErrors,
+  GetCaseResponses,
   GetCmdPalettePersonalizationData,
   GetCmdPalettePersonalizationErrors,
   GetCmdPalettePersonalizationResponses,
@@ -1207,6 +1210,9 @@ import type {
   ListBrowserPeersData,
   ListBrowserPeersErrors,
   ListBrowserPeersResponses,
+  ListCasesData,
+  ListCasesErrors,
+  ListCasesResponses,
   ListCmdPaletteClientsData,
   ListCmdPaletteClientsErrors,
   ListCmdPaletteClientsResponses,
@@ -7753,6 +7759,44 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/raw/{path}",
+      ...options,
+    });
+  }
+}
+
+export class cases extends HeyApiClient {
+  /**
+   * Find cases by their signals and work
+   */
+  public listCases<ThrowOnError extends boolean = true>(
+    options?: Options<ListCasesData, ThrowOnError>
+  ): RequestResult<ListCasesResponses, ListCasesErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListCasesResponses,
+      ListCasesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases",
+      ...options,
+    });
+  }
+
+  /**
+   * Read a case and its work history
+   */
+  public getCase<ThrowOnError extends boolean = true>(
+    options: Options<GetCaseData, ThrowOnError>
+  ): RequestResult<GetCaseResponses, GetCaseErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetCaseResponses,
+      GetCaseErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}",
       ...options,
     });
   }
@@ -18170,6 +18214,11 @@ export class Compozy extends HeyApiClient {
   private _workspaces?: workspaces;
   get workspaces(): workspaces {
     return (this._workspaces ??= new workspaces({ client: this.client }));
+  }
+
+  private _cases?: cases;
+  get cases(): cases {
+    return (this._cases ??= new cases({ client: this.client }));
   }
 
   private _cmdPalette?: cmdPalette;

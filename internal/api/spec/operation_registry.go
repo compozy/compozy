@@ -20,6 +20,7 @@ func buildOperationRegistry() []OperationSpec {
 		remoteBrowserOperations(),
 		ingressOperations(),
 		migrationNoticeOperations(),
+		caseOperations(),
 		computerOperations(),
 		registryExtensionOperations(),
 		registryHookOperations(),

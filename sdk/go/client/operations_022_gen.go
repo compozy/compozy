@@ -4,11 +4,43 @@ package client
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// GetTerminalActivityParams carries the path, query, and header parameters.
+type GetTerminalActivityParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+}
+
+// GetTerminalActivity Read terminal activity and the revision for an idle-only close
+func (c *Client) GetTerminalActivity(ctx context.Context, params GetTerminalActivityParams) (*TerminalActivityResponse, error) {
+	path := "/api/workspaces/{workspace_id}/terminals/{id}/activity"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TerminalActivityResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetTerminalJournalOutputParams carries the path, query, and header parameters.
+type GetTerminalJournalOutputParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	CommandID   string  `url:"command_id"`
+	Profile     *string `url:"profile"`
+}
 
 // GetTerminalJournalOutput Read the sanitized output tail for one terminal command
 func (c *Client) GetTerminalJournalOutput(ctx context.Context, params GetTerminalJournalOutputParams) (*TerminalJournalOutputResponse, error) {
@@ -400,48 +432,4 @@ func (c *Client) InspectWorktree(ctx context.Context, params InspectWorktreePara
 // InstallExtensionParams carries the path, query, and header parameters.
 type InstallExtensionParams struct {
 	Profile *string `url:"profile"`
-}
-
-// InstallExtension Install a local or marketplace extension
-func (c *Client) InstallExtension(ctx context.Context, params InstallExtensionParams, body InstallExtensionRequest) (*InstallExtensionResponse, error) {
-	path := "/api/extensions"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out InstallExtensionResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// InvokeCmdPaletteCommandParams carries the path, query, and header parameters.
-type InvokeCmdPaletteCommandParams struct {
-	ID                  string  `url:"id"`
-	XCompozyClientToken string  `url:"X-Compozy-Client-Token"`
-	Profile             *string `url:"profile"`
-}
-
-// InvokeCmdPaletteCommand Invoke one command palette command
-func (c *Client) InvokeCmdPaletteCommand(ctx context.Context, params InvokeCmdPaletteCommandParams, body CmdPaletteInvokeRequest) (*CmdPaletteInvokeResult, error) {
-	path := "/api/cmd-palette/commands/{id}/invoke"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	headers := http.Header{}
-	headers.Set("X-Compozy-Client-Token", params.XCompozyClientToken)
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CmdPaletteInvokeResult
-	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

@@ -1007,11 +1007,6 @@ export type AgentProbeHealthPayload = {
   status: string;
 };
 
-export type AgentRef = {
-  label: string;
-  session_id: string;
-};
-
 export type AgentResponse = {
   agent: AgentPayload;
   warnings?: Array<string>;
@@ -1287,8 +1282,8 @@ export type AgentSpawnResponse = {
 };
 
 export type AgentUse = {
-  acting?: Array<AgentRef>;
-  waiting?: Array<AgentRef>;
+  acting?: Array<BrowserAgentRef>;
+  waiting?: Array<BrowserAgentRef>;
 };
 
 export type AgentWorkspacePayload = {
@@ -1390,6 +1385,11 @@ export type Argument = {
   type: string;
 };
 
+export type Artifact = {
+  ref: string;
+  state: string;
+};
+
 export type ArtifactRef = {
   bytes?: number;
   mime_type?: string;
@@ -1401,6 +1401,35 @@ export type ArtifactRef = {
 export type AttachSessionRequest = {
   attached_to?: string;
   ttl_seconds?: number;
+};
+
+export type Attempt = {
+  asked?: string;
+  ended_at?: string;
+  error?: AttemptError | null;
+  id: string;
+  idempotency_key?: string;
+  native_subagents?: number;
+  relation?: Relation | null;
+  returned?: string;
+  session: SessionRef | null;
+  shared_with_case_ids?: Array<string>;
+  signal_evidence?: string;
+  signal_keys?: Array<string>;
+  started_at?: string;
+  stated?: Stated | null;
+  status: string;
+  step_id: string;
+  title: string;
+  truncated?: boolean;
+  turn_id?: string;
+  waiting_for?: WaitingFor | null;
+  waiting_on?: string;
+};
+
+export type AttemptError = {
+  code?: string;
+  detail: string;
 };
 
 export type AttentionNotificationPayload = {
@@ -1547,6 +1576,17 @@ export type AvailableComputersResponse = {
   computers: Array<AvailableComputer>;
 };
 
+export type Batch = {
+  cases: Array<BatchCase>;
+  signal_count: number;
+};
+
+export type BatchCase = {
+  case_id: string;
+  state: string;
+  title: string;
+};
+
 export type BindSessionWorktreeRequest = {
   expected_worktree_id?: string | null;
   worktree: string;
@@ -1590,6 +1630,11 @@ export type Briefing = {
   status: string;
   tone: string;
   usage: RunUsage;
+};
+
+export type BrowserAgentRef = {
+  label: string;
+  session_id: string;
 };
 
 export type BrowserAnnotationElementDetail = {
@@ -1777,6 +1822,88 @@ export type CancelComputerMoveResponse = {
 
 export type CancelWorktreeExitActionRequest = {
   op_id: string;
+};
+
+export type Case = {
+  batch?: Batch | null;
+  case_key: string;
+  closed_at?: string;
+  counts: Counts;
+  current_step_id?: string;
+  gaps: Array<Gap>;
+  id: string;
+  key_evidence: string;
+  last_agent?: CasesAgentRef | null;
+  links: Array<Link>;
+  main_path: Array<string>;
+  matched_signal?: MatchedSignal | null;
+  needs_operator: boolean;
+  opened_at: string;
+  origin: CaseOrigin;
+  other_outcomes?: Array<Outcome>;
+  outcome?: Outcome | null;
+  path_kind: string;
+  periods?: Array<Period>;
+  seen_again?: SeenAgain | null;
+  signals_total?: number;
+  state: string;
+  steps: Array<Step>;
+  title: string;
+  updated_at: string;
+  worked: boolean;
+  workspace_ids: Array<string>;
+};
+
+export type CaseOrigin = {
+  accessible: boolean;
+  agent_instance_id?: string;
+  kind: string;
+  label: string;
+  signals: Array<Signal>;
+  source_id: string;
+  source_ref?: string;
+};
+
+export type CasesAgentRef = {
+  agent_name: string;
+  role?: string;
+};
+
+export type CasesPage = {
+  backfill_pending?: boolean;
+  cases: Array<CasesSummary>;
+  changed_since: number;
+  next_cursor: string;
+  no_work_total: number;
+  stage: string;
+  total: number;
+};
+
+export type CasesSummary = {
+  batch?: Batch | null;
+  case_key: string;
+  closed_at?: string;
+  counts: Counts;
+  current_step_id?: string;
+  id: string;
+  key_evidence: string;
+  last_agent?: CasesAgentRef | null;
+  main_path: Array<string>;
+  matched_signal?: MatchedSignal | null;
+  needs_operator: boolean;
+  opened_at: string;
+  origin: CaseOrigin;
+  other_outcomes?: Array<Outcome>;
+  outcome?: Outcome | null;
+  path_kind: string;
+  periods?: Array<Period>;
+  seen_again?: SeenAgain | null;
+  signals_total?: number;
+  state: string;
+  title: string;
+  updated_at: string;
+  worked: boolean;
+  workspace_ids: Array<string>;
 };
 
 export type CatalogCursor = {
@@ -2888,6 +3015,17 @@ export type CountedCursorPagePayload = {
   limit: number;
   next_cursor?: string;
   total: number;
+};
+
+export type Counts = {
+  again: number;
+  attempts: number;
+  failures: number;
+  gaps: number;
+  retries: number;
+  sessions: number;
+  stalls: number;
+  waiting_operator: number;
 };
 
 export type CreateAgentPayload = {
@@ -4102,6 +4240,14 @@ export type FormField = {
     [key: string]: string;
   };
   type: string;
+};
+
+export type Gap = {
+  at?: string;
+  between?: Array<string>;
+  detail?: string;
+  id: string;
+  kind: string;
 };
 
 export type GapsConfig = {
@@ -5497,6 +5643,17 @@ export type KindDescriptor = {
   kind: string;
   params_schema?: unknown;
   title: string;
+};
+
+export type Link = {
+  at?: string;
+  evidence: string;
+  from: string;
+  id: string;
+  kind: string;
+  rule?: string;
+  source_field?: string;
+  to: string;
 };
 
 export type LocalComputer = {
@@ -6993,6 +7150,11 @@ export type MarketplaceSourcesResponse = {
   sources: Array<MarketplaceSourcePayload>;
 };
 
+export type MatchedSignal = {
+  key: string;
+  title: string;
+};
+
 export type MediaCommit = {
   annotation_session_id?: string;
   comment: string;
@@ -7605,6 +7767,19 @@ export type OpenURLEffect = {
 };
 
 export type OptionalStringList = Array<string>;
+
+export type Outcome = {
+  artifact?: Artifact | null;
+  at?: string;
+  attempt_id?: string;
+  evidence: string;
+  kind: string;
+  label?: string;
+  note?: string;
+  stated_by: string;
+  strength: number;
+  url?: string;
+};
 
 export type OutlineEntry = {
   at: string;
@@ -8304,7 +8479,7 @@ export type PendingInteractionPayload = {
 };
 
 export type PendingLogin = {
-  agent: AgentRef;
+  agent: BrowserAgentRef;
   close_reason?:
     | "closed_by_user"
     | "closed_by_agent"
@@ -8330,6 +8505,13 @@ export type PendingLogin = {
   tab: TabSnapshot;
   tab_id: string;
   timeout_seconds: number;
+};
+
+export type Period = {
+  ended_at?: string;
+  index: number;
+  outcome_kind?: string;
+  started_at: string;
 };
 
 export type PermissionDailyRollupPayload = {
@@ -9148,6 +9330,13 @@ export type Ref = {
   with?: unknown;
 };
 
+export type Relation = {
+  evidence: string;
+  kind: string;
+  rule?: string;
+  to: string;
+};
+
 export type RelayTicketRequest = {
   desktop_client_id: string;
   product_wc_id: number;
@@ -9958,6 +10147,11 @@ export type SearchResult = {
 export type Section = {
   rows: Array<Row>;
   title?: string;
+};
+
+export type SeenAgain = {
+  count: number;
+  last_at: string;
 };
 
 export type Selection = {
@@ -11428,6 +11622,14 @@ export type SessionQueueSummaryPayload = {
 
 export type SessionRecapResponse = {
   recap: RecapPayload;
+};
+
+export type SessionRef = {
+  accessible: boolean;
+  agent_name?: string;
+  session_id?: string;
+  title?: string;
+  workspace_id?: string;
 };
 
 export type SessionRepairActionPayload = {
@@ -13597,6 +13799,21 @@ export type SideRuntimeOverrideInput = {
   speed?: "normal" | "fast";
 };
 
+export type Signal = {
+  attributes?: unknown;
+  first_seen_at: string;
+  key: string;
+  last_seen_at: string;
+  outcome?: Outcome | null;
+  state?: string;
+  state_evidence?: string;
+  summary?: string;
+  title: string;
+  truncated?: boolean;
+  untrusted: boolean;
+  url?: string;
+};
+
 export type SignalSourceState = {
   error?: string;
   kind:
@@ -13920,6 +14137,13 @@ export type StartComputerMoveResponse = {
   status_url: string;
 };
 
+export type Stated = {
+  at: string;
+  by: string;
+  kind: string;
+  note?: string;
+};
+
 export type StatusPayload = {
   automation: AutomationHealthPayload;
   config: ConfigRuntimeStatusPayload;
@@ -13955,6 +14179,32 @@ export type SteerPromptRequest = {
   idempotency_key: string;
   message_id: string;
   text: string;
+};
+
+export type Step = {
+  accessible?: boolean | null;
+  agent_name?: string;
+  attached_to: string | null;
+  attempts: Array<Attempt>;
+  attempts_total: number;
+  chosen_attempt_id?: string;
+  first_started_at?: string;
+  id: string;
+  kind: string;
+  label: string;
+  last_ended_at?: string;
+  next_cursor?: string;
+  on_main_path: boolean;
+  period?: number;
+  relation_counts?: {
+    [key: string]: number;
+  };
+  role?: string;
+  status_totals: {
+    [key: string]: number;
+  };
+  waiting_operator: number;
+  worst_status: string;
 };
 
 export type StepProgress = {
@@ -16007,6 +16257,12 @@ export type WaitResult = {
   matched: boolean;
   tab_id: string;
   url: string;
+};
+
+export type WaitingFor = {
+  kind: string;
+  since: string;
+  title?: string;
 };
 
 export type WebhookDeliveryPayload = {
@@ -24990,6 +25246,135 @@ export type BrowserListAllResponses = {
 };
 
 export type BrowserListAllResponse = BrowserListAllResponses[keyof BrowserListAllResponses];
+
+export type ListCasesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Signal key, URL or title
+     */
+    q?: string;
+    /**
+     * Session that handled the case
+     */
+    session_id?: string;
+    /**
+     * Work started
+     */
+    stage?: "worked" | "no_work" | "all";
+    /**
+     * Inclusive update time in RFC3339
+     */
+    since?: string;
+    /**
+     * Exclusive update time in RFC3339
+     */
+    until?: string;
+    /**
+     * Snapshot continuation
+     */
+    cursor?: string;
+    /**
+     * Page size, 1 to 100
+     */
+    limit?: number;
+    /**
+     * Match any selected state
+     */
+    state?: Array<string>;
+    /**
+     * Match any selected source
+     */
+    source?: Array<string>;
+    /**
+     * Match any selected agent
+     */
+    agent?: Array<string>;
+    /**
+     * Match any selected workspace_ids
+     */
+    workspace_ids?: Array<string>;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases";
+};
+
+export type ListCasesErrors = {
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCasesError = ListCasesErrors[keyof ListCasesErrors];
+
+export type ListCasesResponses = {
+  /**
+   * Case page with filtered totals
+   */
+  200: CasesPage;
+};
+
+export type ListCasesResponse = ListCasesResponses[keyof ListCasesResponses];
+
+export type GetCaseData = {
+  body?: never;
+  path: {
+    /**
+     * Case identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Include an accessible attempt in its first page
+     */
+    attempt_id?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases/{id}";
+};
+
+export type GetCaseErrors = {
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetCaseError = GetCaseErrors[keyof GetCaseErrors];
+
+export type GetCaseResponses = {
+  /**
+   * Case detail
+   */
+  200: Case;
+};
+
+export type GetCaseResponse = GetCaseResponses[keyof GetCaseResponses];
 
 export type ListCmdPaletteClientsData = {
   body?: never;

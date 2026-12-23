@@ -1,0 +1,41 @@
+---
+title: "compozy case"
+description: "Acompanhar um alerta pelo trabalho e resultado"
+---
+
+## compozy case
+
+Acompanhar um alerta pelo trabalho e resultado
+
+### Opções
+
+```
+  -h, --help   ajuda para case
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                  | Descrição                                   |
+| ---------------------------------------- | ------------------------------------------- |
+| [compozy case list](/docs/cli/case/list) | Encontrar casos por sinal, estado ou agente |
+| [compozy case show](/docs/cli/case/show) | Mostrar o que aconteceu com um alerta       |

@@ -136,6 +136,34 @@ func (c *Client) GetBrowserStatus(ctx context.Context) (*BrowserStatus, error) {
 	return &out, nil
 }
 
+// GetCaseParams carries the path, query, and header parameters.
+type GetCaseParams struct {
+	ID        string  `url:"id"`
+	AttemptID *string `url:"attempt_id"`
+	Profile   *string `url:"profile"`
+}
+
+// GetCase Read a case and its work history
+func (c *Client) GetCase(ctx context.Context, params GetCaseParams) (*Case, error) {
+	path := "/api/cases/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.AttemptID != nil {
+		query.Set("attempt_id", *params.AttemptID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out Case
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetCmdPalettePersonalizationParams carries the path, query, and header parameters.
 type GetCmdPalettePersonalizationParams struct {
 	Workspace   string  `url:"workspace"`
@@ -414,34 +442,4 @@ type GetExtensionLogsParams struct {
 	Follow      *string `url:"follow"`
 	After       *string `url:"after"`
 	StreamEpoch *string `url:"stream_epoch"`
-}
-
-// GetExtensionLogs Read or follow redacted extension logs
-func (c *Client) GetExtensionLogs(ctx context.Context, params GetExtensionLogsParams) (*ExtensionLogsResponse, error) {
-	path := "/api/extensions/{name}/logs"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.Follow != nil {
-		query.Set("follow", *params.Follow)
-	}
-	if params.After != nil {
-		query.Set("after", *params.After)
-	}
-	if params.StreamEpoch != nil {
-		query.Set("stream_epoch", *params.StreamEpoch)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ExtensionLogsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

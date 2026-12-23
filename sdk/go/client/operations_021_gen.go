@@ -9,6 +9,49 @@ import (
 	"strings"
 )
 
+// GetSettingsMCPAuthStatusParams carries the path, query, and header parameters.
+type GetSettingsMCPAuthStatusParams struct {
+	Name        string  `url:"name"`
+	Scope       string  `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	Owner       *string `url:"owner"`
+}
+
+// GetSettingsMCPAuthStatus Get redacted daemon-mediated OAuth state for one MCP server
+func (c *Client) GetSettingsMCPAuthStatus(ctx context.Context, params GetSettingsMCPAuthStatusParams) (*SettingsMCPAuthStatusPayload, error) {
+	path := "/api/settings/mcp-servers/{name}/auth/status"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	query.Set("scope", params.Scope)
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.Owner != nil {
+		query.Set("owner", *params.Owner)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SettingsMCPAuthStatusPayload
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetSettingsMCPServerParams carries the path, query, and header parameters.
+type GetSettingsMCPServerParams struct {
+	Name        string  `url:"name"`
+	Scope       *string `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	Owner       *string `url:"owner"`
+}
+
 // GetSettingsMCPServer Get one owner-qualified MCP server
 func (c *Client) GetSettingsMCPServer(ctx context.Context, params GetSettingsMCPServerParams) (*SettingsMCPServerResponse, error) {
 	path := "/api/settings/mcp-servers/{name}"
@@ -404,37 +447,4 @@ func (c *Client) GetTerminal(ctx context.Context, params GetTerminalParams) (*Te
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetTerminalActivityParams carries the path, query, and header parameters.
-type GetTerminalActivityParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-}
-
-// GetTerminalActivity Read terminal activity and the revision for an idle-only close
-func (c *Client) GetTerminalActivity(ctx context.Context, params GetTerminalActivityParams) (*TerminalActivityResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/{id}/activity"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminalActivityResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetTerminalJournalOutputParams carries the path, query, and header parameters.
-type GetTerminalJournalOutputParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	CommandID   string  `url:"command_id"`
-	Profile     *string `url:"profile"`
 }

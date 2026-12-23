@@ -84,8 +84,8 @@ type AgentSpawnResponse struct {
 
 // AgentUse is a daemon API value.
 type AgentUse struct {
-	Acting  []AgentRef `json:"acting,omitempty"`
-	Waiting []AgentRef `json:"waiting,omitempty"`
+	Acting  []BrowserAgentRef `json:"acting,omitempty"`
+	Waiting []BrowserAgentRef `json:"waiting,omitempty"`
 }
 
 // AgentWorkspacePayload is a daemon API value.
@@ -245,6 +245,12 @@ type Argument struct {
 // ArgumentType is a daemon API value.
 type ArgumentType string
 
+// Artifact is a daemon API value.
+type Artifact struct {
+	Ref   string `json:"ref"`
+	State string `json:"state"`
+}
+
 // ArtifactAvailability is a daemon API value.
 type ArtifactAvailability string
 
@@ -261,6 +267,37 @@ type ArtifactRef struct {
 type AttachSessionRequest struct {
 	AttachedTo string `json:"attached_to,omitempty"`
 	TTLSeconds int    `json:"ttl_seconds,omitzero"`
+}
+
+// Attempt is a daemon API value.
+type Attempt struct {
+	Truncated         bool          `json:"truncated,omitempty"`
+	ID                string        `json:"id"`
+	StepID            string        `json:"step_id"`
+	Session           *SessionRef   `json:"session"`
+	TurnID            string        `json:"turn_id,omitempty"`
+	IdempotencyKey    string        `json:"idempotency_key,omitempty"`
+	Title             string        `json:"title"`
+	Status            string        `json:"status"`
+	WaitingOn         string        `json:"waiting_on,omitempty"`
+	WaitingFor        *WaitingFor   `json:"waiting_for,omitempty"`
+	StartedAt         string        `json:"started_at,omitempty"`
+	EndedAt           string        `json:"ended_at,omitempty"`
+	Asked             string        `json:"asked,omitempty"`
+	Returned          string        `json:"returned,omitempty"`
+	Error             *AttemptError `json:"error,omitempty"`
+	SignalKeys        []string      `json:"signal_keys,omitempty"`
+	SignalEvidence    string        `json:"signal_evidence,omitempty"`
+	SharedWithCaseIDs []string      `json:"shared_with_case_ids,omitempty"`
+	NativeSubagents   int           `json:"native_subagents,omitempty"`
+	Relation          *Relation     `json:"relation,omitempty"`
+	Stated            *Stated       `json:"stated,omitempty"`
+}
+
+// AttemptError is a daemon API value.
+type AttemptError struct {
+	Code   string `json:"code,omitempty"`
+	Detail string `json:"detail"`
 }
 
 // AttentionClass is a daemon API value.
@@ -404,45 +441,4 @@ type AutomationSuggestionResponse struct {
 // AutomationSuggestionsResponse is a daemon API value.
 type AutomationSuggestionsResponse struct {
 	Suggestions []AutomationSuggestionPayload `json:"suggestions"`
-}
-
-// AutonomyMatcher is a daemon API value.
-type AutonomyMatcher struct {
-	TaskID               string `json:"task_id,omitempty"`
-	RunID                string `json:"run_id,omitempty"`
-	LoopRunID            string `json:"loop_run_id,omitempty"`
-	LoopName             string `json:"loop_name,omitempty"`
-	NodeID               string `json:"node_id,omitempty"`
-	WorkflowID           string `json:"workflow_id,omitempty"`
-	CoordinatorSessionID string `json:"coordinator_session_id,omitempty"`
-	ParentSessionID      string `json:"parent_session_id,omitempty"`
-	RootSessionID        string `json:"root_session_id,omitempty"`
-	ChildSessionID       string `json:"child_session_id,omitempty"`
-	SpawnRole            string `json:"spawn_role,omitempty"`
-	ReleaseReason        string `json:"release_reason,omitempty"`
-}
-
-// AvailableComputer is a daemon API value.
-type AvailableComputer struct {
-	ID     ComputerID `json:"id"`
-	Name   string     `json:"name"`
-	Online bool       `json:"online"`
-	Added  bool       `json:"added"`
-}
-
-// AvailableComputersResponse is a daemon API value.
-type AvailableComputersResponse struct {
-	Computers []AvailableComputer `json:"computers"`
-}
-
-// Axis is a daemon API value.
-type Axis string
-
-// BackendKind is a daemon API value.
-type BackendKind string
-
-// BackoffSpec is a daemon API value.
-type BackoffSpec struct {
-	Base string `json:"base,omitempty"`
-	Max  string `json:"max,omitempty"`
 }

@@ -50,6 +50,7 @@ type ExtensionsResourceRateLimitConfig struct {
 
 // Config is the fully merged Compozy configuration.
 type Config struct {
+	Cases            CasesConfig               `toml:"cases"`
 	UserScope        UserScopeConfig           `toml:"user_scope"`
 	ProviderUsage    ProviderUsageConfig       `toml:"provider_usage"`
 	ProviderAdapters ProviderAdaptersConfig    `toml:"provider_adapters"`

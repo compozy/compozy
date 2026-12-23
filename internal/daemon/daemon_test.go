@@ -40,6 +40,7 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
 	automationpkg "github.com/compozy/compozy/internal/automation"
+	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
@@ -12373,4 +12374,45 @@ func TestLifecycleStepPublishesReadiness(t *testing.T) {
 			t.Fatalf("DaemonReadiness() after a failed step = %#v, want the failed step retained", after)
 		}
 	})
+}
+
+type caseMaintenanceRegistry struct {
+	Registry
+	ledger cases.Ledger
+}
+
+func (r caseMaintenanceRegistry) CaseLedger() cases.Ledger { return r.ledger }
+
+type caseMaintenanceLedger struct {
+	cases.Ledger
+	complete  bool
+	healthErr error
+}
+
+func (l caseMaintenanceLedger) Dirty(context.Context, int) ([]string, error) { return nil, nil }
+func (l caseMaintenanceLedger) Maintain(context.Context, int) error          { return nil }
+func (l caseMaintenanceLedger) BackfillComplete(context.Context) (bool, error) {
+	return l.complete, nil
+}
+func (l caseMaintenanceLedger) Health(context.Context) (cases.Health, error) {
+	return cases.Health{}, l.healthErr
+}
+
+func TestCaseMaintenanceReportRetentionGate(t *testing.T) {
+	t.Parallel()
+	for _, complete := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should preserve backfill completion %t when health fails", complete), func(t *testing.T) {
+			t.Parallel()
+			healthErr := errors.New("health unavailable")
+			state := &bootState{
+				registry: caseMaintenanceRegistry{
+					ledger: caseMaintenanceLedger{complete: complete, healthErr: healthErr},
+				},
+			}
+			got, err := maintainCases(t.Context(), state, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+			if got != complete || !errors.Is(err, healthErr) {
+				t.Fatalf("maintainCases() = %t, %v; want %t and health error", got, err, complete)
+			}
+		})
+	}
 }

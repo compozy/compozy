@@ -1804,6 +1804,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/cases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Find cases by their signals and work */
+    get: operations["listCases"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a case and its work history */
+    get: operations["getCase"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/cmd-palette/clients": {
     parameters: {
       query?: never;
@@ -11563,10 +11597,6 @@ export interface components {
       provider?: string;
       status: string;
     };
-    AgentRef: {
-      label: string;
-      session_id: string;
-    };
     AgentResponse: {
       agent: components["schemas"]["AgentPayload"];
       warnings?: string[];
@@ -11837,8 +11867,8 @@ export interface components {
       spawn: components["schemas"]["AgentSpawnPayload"];
     };
     AgentUse: {
-      acting?: components["schemas"]["AgentRef"][];
-      waiting?: components["schemas"]["AgentRef"][];
+      acting?: components["schemas"]["BrowserAgentRef"][];
+      waiting?: components["schemas"]["BrowserAgentRef"][];
     };
     AgentWorkspacePayload: {
       id?: string;
@@ -11935,6 +11965,10 @@ export interface components {
       required: boolean;
       type: string;
     };
+    Artifact: {
+      ref: string;
+      state: string;
+    };
     ArtifactRef: {
       /** Format: int64 */
       bytes?: number;
@@ -11946,6 +11980,33 @@ export interface components {
     AttachSessionRequest: {
       attached_to?: string;
       ttl_seconds?: number;
+    };
+    Attempt: {
+      asked?: string;
+      ended_at?: string;
+      error?: components["schemas"]["AttemptError"] | null;
+      id: string;
+      idempotency_key?: string;
+      native_subagents?: number;
+      relation?: components["schemas"]["Relation"] | null;
+      returned?: string;
+      session: components["schemas"]["SessionRef"] | null;
+      shared_with_case_ids?: string[];
+      signal_evidence?: string;
+      signal_keys?: string[];
+      started_at?: string;
+      stated?: components["schemas"]["Stated"] | null;
+      status: string;
+      step_id: string;
+      title: string;
+      truncated?: boolean;
+      turn_id?: string;
+      waiting_for?: components["schemas"]["WaitingFor"] | null;
+      waiting_on?: string;
+    };
+    AttemptError: {
+      code?: string;
+      detail: string;
     };
     AttentionNotificationPayload: {
       agent_name?: string;
@@ -12092,6 +12153,15 @@ export interface components {
     AvailableComputersResponse: {
       computers: components["schemas"]["AvailableComputer"][];
     };
+    Batch: {
+      cases: components["schemas"]["BatchCase"][];
+      signal_count: number;
+    };
+    BatchCase: {
+      case_id: string;
+      state: string;
+      title: string;
+    };
     BindSessionWorktreeRequest: {
       expected_worktree_id?: string | null;
       worktree: string;
@@ -12132,6 +12202,10 @@ export interface components {
       status: string;
       tone: string;
       usage: components["schemas"]["RunUsage"];
+    };
+    BrowserAgentRef: {
+      label: string;
+      session_id: string;
     };
     BrowserAnnotationElementDetail: {
       outer_html?: string;
@@ -12328,6 +12402,83 @@ export interface components {
     };
     CancelWorktreeExitActionRequest: {
       op_id: string;
+    };
+    Case: {
+      batch?: components["schemas"]["Batch"] | null;
+      case_key: string;
+      closed_at?: string;
+      counts: components["schemas"]["Counts"];
+      current_step_id?: string;
+      gaps: components["schemas"]["Gap"][];
+      id: string;
+      key_evidence: string;
+      last_agent?: components["schemas"]["CasesAgentRef"] | null;
+      links: components["schemas"]["Link"][];
+      main_path: string[];
+      matched_signal?: components["schemas"]["MatchedSignal"] | null;
+      needs_operator: boolean;
+      opened_at: string;
+      origin: components["schemas"]["CaseOrigin"];
+      other_outcomes?: components["schemas"]["Outcome"][];
+      outcome?: components["schemas"]["Outcome"] | null;
+      path_kind: string;
+      periods?: components["schemas"]["Period"][];
+      seen_again?: components["schemas"]["SeenAgain"] | null;
+      signals_total?: number;
+      state: string;
+      steps: components["schemas"]["Step"][];
+      title: string;
+      updated_at: string;
+      worked: boolean;
+      workspace_ids: string[];
+    };
+    CaseOrigin: {
+      accessible: boolean;
+      agent_instance_id?: string;
+      kind: string;
+      label: string;
+      signals: components["schemas"]["Signal"][];
+      source_id: string;
+      source_ref?: string;
+    };
+    CasesAgentRef: {
+      agent_name: string;
+      role?: string;
+    };
+    CasesPage: {
+      backfill_pending?: boolean;
+      cases: components["schemas"]["CasesSummary"][];
+      changed_since: number;
+      next_cursor: string;
+      no_work_total: number;
+      stage: string;
+      total: number;
+    };
+    CasesSummary: {
+      batch?: components["schemas"]["Batch"] | null;
+      case_key: string;
+      closed_at?: string;
+      counts: components["schemas"]["Counts"];
+      current_step_id?: string;
+      id: string;
+      key_evidence: string;
+      last_agent?: components["schemas"]["CasesAgentRef"] | null;
+      main_path: string[];
+      matched_signal?: components["schemas"]["MatchedSignal"] | null;
+      needs_operator: boolean;
+      opened_at: string;
+      origin: components["schemas"]["CaseOrigin"];
+      other_outcomes?: components["schemas"]["Outcome"][];
+      outcome?: components["schemas"]["Outcome"] | null;
+      path_kind: string;
+      periods?: components["schemas"]["Period"][];
+      seen_again?: components["schemas"]["SeenAgain"] | null;
+      signals_total?: number;
+      state: string;
+      title: string;
+      updated_at: string;
+      worked: boolean;
+      workspace_ids: string[];
     };
     CatalogCursor: {
       epoch: string;
@@ -13460,6 +13611,16 @@ export interface components {
       limit: number;
       next_cursor?: string;
       total: number;
+    };
+    Counts: {
+      again: number;
+      attempts: number;
+      failures: number;
+      gaps: number;
+      retries: number;
+      sessions: number;
+      stalls: number;
+      waiting_operator: number;
     };
     CreateAgentPayload: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
@@ -14633,6 +14794,13 @@ export interface components {
         [key: string]: string;
       };
       type: string;
+    };
+    Gap: {
+      at?: string;
+      between?: string[];
+      detail?: string;
+      id: string;
+      kind: string;
     };
     GapsConfig: {
       /** Format: double */
@@ -16050,6 +16218,16 @@ export interface components {
       kind: string;
       params_schema?: unknown;
       title: string;
+    };
+    Link: {
+      at?: string;
+      evidence: string;
+      from: string;
+      id: string;
+      kind: string;
+      rule?: string;
+      source_field?: string;
+      to: string;
     };
     LocalComputer: {
       load_balancing: boolean;
@@ -17654,6 +17832,10 @@ export interface components {
     MarketplaceSourcesResponse: {
       sources: components["schemas"]["MarketplaceSourcePayload"][];
     };
+    MatchedSignal: {
+      key: string;
+      title: string;
+    };
     MediaCommit: {
       annotation_session_id?: string;
       comment: string;
@@ -18267,6 +18449,18 @@ export interface components {
       workspace_id: string;
     };
     OptionalStringList: string[];
+    Outcome: {
+      artifact?: components["schemas"]["Artifact"] | null;
+      at?: string;
+      attempt_id?: string;
+      evidence: string;
+      kind: string;
+      label?: string;
+      note?: string;
+      stated_by: string;
+      strength: number;
+      url?: string;
+    };
     OutlineEntry: {
       /** Format: date-time */
       at: string;
@@ -18937,7 +19131,7 @@ export interface components {
       turn_id?: string;
     };
     PendingLogin: {
-      agent: components["schemas"]["AgentRef"];
+      agent: components["schemas"]["BrowserAgentRef"];
       /** @enum {string} */
       close_reason?:
         | "closed_by_user"
@@ -18965,6 +19159,12 @@ export interface components {
       tab: components["schemas"]["TabSnapshot"];
       tab_id: string;
       timeout_seconds: number;
+    };
+    Period: {
+      ended_at?: string;
+      index: number;
+      outcome_kind?: string;
+      started_at: string;
     };
     PermissionDailyRollupPayload: {
       agent_name: string;
@@ -19796,6 +19996,12 @@ export interface components {
       script?: string;
       with?: unknown;
     };
+    Relation: {
+      evidence: string;
+      kind: string;
+      rule?: string;
+      to: string;
+    };
     RelayTicketRequest: {
       desktop_client_id: string;
       /** Format: int64 */
@@ -20565,6 +20771,10 @@ export interface components {
     Section: {
       rows: components["schemas"]["Row"][];
       title?: string;
+    };
+    SeenAgain: {
+      count: number;
+      last_at: string;
     };
     Selection: {
       bool_value?: boolean | null;
@@ -22111,6 +22321,13 @@ export interface components {
     };
     SessionRecapResponse: {
       recap: components["schemas"]["RecapPayload"];
+    };
+    SessionRef: {
+      accessible: boolean;
+      agent_name?: string;
+      session_id?: string;
+      title?: string;
+      workspace_id?: string;
     };
     SessionRepairActionPayload: {
       code: string;
@@ -24299,6 +24516,20 @@ export interface components {
       /** @enum {string} */
       speed?: "normal" | "fast";
     };
+    Signal: {
+      attributes?: unknown;
+      first_seen_at: string;
+      key: string;
+      last_seen_at: string;
+      outcome?: components["schemas"]["Outcome"] | null;
+      state?: string;
+      state_evidence?: string;
+      summary?: string;
+      title: string;
+      truncated?: boolean;
+      untrusted: boolean;
+      url?: string;
+    };
     SignalSourceState: {
       error?: string;
       /** @enum {string} */
@@ -24593,6 +24824,12 @@ export interface components {
       phase: string;
       status_url: string;
     };
+    Stated: {
+      at: string;
+      by: string;
+      kind: string;
+      note?: string;
+    };
     StatusPayload: {
       automation: components["schemas"]["AutomationHealthPayload"];
       config: components["schemas"]["ConfigRuntimeStatusPayload"];
@@ -24627,6 +24864,31 @@ export interface components {
       idempotency_key: string;
       message_id: string;
       text: string;
+    };
+    Step: {
+      accessible?: boolean | null;
+      agent_name?: string;
+      attached_to: string | null;
+      attempts: components["schemas"]["Attempt"][];
+      attempts_total: number;
+      chosen_attempt_id?: string;
+      first_started_at?: string;
+      id: string;
+      kind: string;
+      label: string;
+      last_ended_at?: string;
+      next_cursor?: string;
+      on_main_path: boolean;
+      period?: number;
+      relation_counts?: {
+        [key: string]: number;
+      };
+      role?: string;
+      status_totals: {
+        [key: string]: number;
+      };
+      waiting_operator: number;
+      worst_status: string;
     };
     StepProgress: {
       round: number;
@@ -26698,6 +26960,11 @@ export interface components {
       matched: boolean;
       tab_id: string;
       url: string;
+    };
+    WaitingFor: {
+      kind: string;
+      since: string;
+      title?: string;
     };
     WebhookDeliveryPayload: {
       matched: number;
@@ -40029,6 +40296,133 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  listCases: {
+    parameters: {
+      query?: {
+        /** @description Signal key, URL or title */
+        q?: string;
+        /** @description Session that handled the case */
+        session_id?: string;
+        /** @description Work started */
+        stage?: "worked" | "no_work" | "all";
+        /** @description Inclusive update time in RFC3339 */
+        since?: string;
+        /** @description Exclusive update time in RFC3339 */
+        until?: string;
+        /** @description Snapshot continuation */
+        cursor?: string;
+        /** @description Page size, 1 to 100 */
+        limit?: number;
+        /** @description Match any selected state */
+        state?: string[];
+        /** @description Match any selected source */
+        source?: string[];
+        /** @description Match any selected agent */
+        agent?: string[];
+        /** @description Match any selected workspace_ids */
+        workspace_ids?: string[];
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case page with filtered totals */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CasesPage"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getCase: {
+    parameters: {
+      query?: {
+        /** @description Include an accessible attempt in its first page */
+        attempt_id?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case detail */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Case"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
         };
       };
     };

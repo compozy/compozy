@@ -131,6 +131,7 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 				req.Now,
 				req.ExpiresAt,
 			)
+			recordCaseSightings(ctx, tx, req.InstanceID, req.OccurrenceID, req.Sources, req.Now)
 			admitted = true
 			return nil
 		},
@@ -213,6 +214,7 @@ func (r *InstanceRepo) Skip(ctx context.Context, req heartbeat.SkipRequest) (boo
 				return err
 			}
 			recordHeartbeatSourceOutcomes(ctx, tx, req.InstanceID, id, req.Sources, req.Now, req.ExpiresAt)
+			recordCaseSightings(ctx, tx, req.InstanceID, "", req.Sources, req.Now, id)
 			changed = true
 			return nil
 		},

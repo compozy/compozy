@@ -172,6 +172,17 @@ func (s *sanitizer) enum(key attribute.Key) valueSet {
 		return outcomes
 	case AttrMCPProjectionLoop:
 		return mcpProjectionLoops
+	case AttrCaseTransition:
+		return newValueSet(
+			"sighting",
+			"absence",
+			"proposal",
+			"pick",
+			"delegation",
+			"child_link",
+			"pull_request",
+			"check",
+		)
 	case AttrTokenType:
 		return tokenTypes
 	case AttrCostStatus:

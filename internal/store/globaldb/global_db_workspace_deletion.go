@@ -128,6 +128,9 @@ func deleteWorkspaceTx(ctx context.Context, queries *sqlcgen.Queries, workspaceI
 	if _, err := queries.DeleteIngressBindingsByWorkspace(ctx, store.SQLNullString(workspaceID)); err != nil {
 		return fmt.Errorf("store: delete ingress bindings for workspace %q: %w", workspaceID, err)
 	}
+	if err := queries.DeleteCasesByWorkspace(ctx, workspaceID); err != nil {
+		return fmt.Errorf("store: delete cases for workspace %q: %w", workspaceID, err)
+	}
 	affected, err := queries.DeleteWorkspace(ctx, workspaceID)
 	if err != nil {
 		return fmt.Errorf("store: delete workspace %q: %w", workspaceID, mapWorkspaceDeleteConstraintError(err))

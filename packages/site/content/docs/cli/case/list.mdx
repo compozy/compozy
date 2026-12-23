@@ -1,0 +1,55 @@
+---
+title: "compozy case list"
+description: "Find cases by signal, state or agent"
+---
+
+## compozy case list
+
+Find cases by signal, state or agent
+
+```
+compozy case list [flags]
+```
+
+### Options
+
+```
+      --agent stringArray       Agent name; repeat to include several
+      --cursor string           Continue a case page
+  -h, --help                    help for list
+      --limit int               Maximum cases per page (1 to 100) (default 50)
+      --search string           Signal key, URL or title
+      --session string          Session that handled the case
+      --since string            Inclusive update time in RFC3339
+      --source stringArray      Source ID; repeat to include several
+      --stage string            worked, no_work or all; searches default to all
+      --state stringArray       Case state; repeat to include several
+      --until string            Exclusive update time in RFC3339
+      --workspace stringArray   Workspace ID; repeat to include several
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+The root `-o, --output` flag accepts these values. A renderer is supported only when this command writes that result; `jsonl` is for commands that emit one JSON record per line.
+
+| Format  | Command result                          |
+| ------- | --------------------------------------- |
+| `human` | Interactive terminal rendering          |
+| `json`  | Machine-readable JSON rendering         |
+| `jsonl` | One JSON record per line when supported |
+| `toon`  | Compact agent-readable rendering        |
+
+Example:
+
+```bash
+compozy case list -o json
+```

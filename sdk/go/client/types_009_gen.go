@@ -7,6 +7,146 @@ import (
 	"time"
 )
 
+// Detail is a daemon API value.
+type Detail struct {
+	ProfileID           string          `json:"profile_id"`
+	WorkspaceID         string          `json:"workspace_id"`
+	ID                  string          `json:"id"`
+	LoopRunID           string          `json:"loop_run_id"`
+	Kind                Kind            `json:"kind"`
+	Generation          *int64          `json:"generation"`
+	NodeID              *string         `json:"node_id"`
+	ItemIndex           *int64          `json:"item_index"`
+	Attempt             int64           `json:"attempt"`
+	Status              ExecutionStatus `json:"status"`
+	SessionID           *string         `json:"session_id"`
+	TokensUsed          int64           `json:"tokens_used"`
+	QueuedAt            time.Time       `json:"queued_at"`
+	StartedAt           *time.Time      `json:"started_at"`
+	EndedAt             *time.Time      `json:"ended_at"`
+	FailureKind         string          `json:"failure_kind"`
+	Error               *string         `json:"error"`
+	HasResult           bool            `json:"has_result"`
+	PreviousExecutionID *string         `json:"previous_execution_id"`
+	RecoveryCount       int64           `json:"recovery_count"`
+	ClaimTokenHash      *string         `json:"claim_token_hash"`
+	LeaseUntil          *time.Time      `json:"lease_until"`
+	WorktreeID          *string         `json:"worktree_id"`
+}
+
+// DetailBody is a daemon API value.
+type DetailBody struct {
+	IsLoading bool        `json:"is_loading,omitempty"`
+	Markdown  string      `json:"markdown,omitempty"`
+	Metadata  []MetaField `json:"metadata,omitempty"`
+	Actions   []RowAction `json:"actions,omitempty"`
+}
+
+// DevLinkExtensionRequest is a daemon API value.
+type DevLinkExtensionRequest struct {
+	OriginPath     string `json:"origin_path"`
+	GenerationHash string `json:"generation_hash"`
+}
+
+// DevServerInfo is a daemon API value.
+type DevServerInfo struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+	URL         string `json:"url"`
+	Label       string `json:"label"`
+}
+
+// DeviceID is a daemon API value.
+type DeviceID string
+
+// DeviceKind is a daemon API value.
+type DeviceKind string
+
+// Diagnostic is a daemon API value.
+type Diagnostic struct {
+	Code    string `json:"code"`
+	Path    string `json:"path,omitempty"`
+	Message string `json:"message"`
+}
+
+// DiagnosticItem is a daemon API value.
+type DiagnosticItem struct {
+	ID               string         `json:"id"`
+	Code             string         `json:"code"`
+	Severity         string         `json:"severity"`
+	Category         string         `json:"category"`
+	Title            string         `json:"title"`
+	Message          string         `json:"message"`
+	SuggestedCommand string         `json:"suggested_command,omitempty"`
+	DocURL           string         `json:"doc_url,omitempty"`
+	DataFreshness    string         `json:"data_freshness"`
+	Evidence         map[string]any `json:"evidence,omitempty"`
+}
+
+// Dialog is a daemon API value.
+type Dialog struct {
+	DialogID      string `json:"dialog_id,omitempty"`
+	DocumentGen   uint64 `json:"document_gen,omitempty"`
+	Type          string `json:"type"`
+	Message       string `json:"message"`
+	DefaultPrompt string `json:"default_prompt"`
+}
+
+// DialogResponse is a daemon API value.
+type DialogResponse struct {
+	DialogID    string `json:"dialog_id,omitempty"`
+	DocumentGen uint64 `json:"document_gen,omitempty"`
+	Accept      bool   `json:"accept"`
+	PromptText  string `json:"prompt_text,omitempty"`
+}
+
+// DirectStatus is a daemon API value.
+type DirectStatus struct {
+	Enabled   bool     `json:"enabled"`
+	Addresses []string `json:"addresses,omitempty"`
+}
+
+// DiscoveredWorktreePayload is a daemon API value.
+type DiscoveredWorktreePayload struct {
+	Name        string `json:"name"`
+	Branch      string `json:"branch"`
+	Path        string `json:"path"`
+	Detached    bool   `json:"detached"`
+	Stale       bool   `json:"stale"`
+	Selectable  bool   `json:"selectable"`
+	Unavailable bool   `json:"unavailable"`
+	Reason      string `json:"reason,omitempty"`
+}
+
+// DismissComputerMoveRequest is a daemon API value.
+type DismissComputerMoveRequest struct {
+	Computer  string `json:"computer,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
+// DismissComputerMoveResponse is a daemon API value.
+type DismissComputerMoveResponse struct {
+	Status string `json:"status"`
+}
+
+// DismissRequest is a daemon API value.
+type DismissRequest struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+	SessionID    string `json:"session_id,omitempty"`
+}
+
+// Disposition is a daemon API value.
+type Disposition string
+
+const (
+	DispositionDirect       Disposition = "direct"
+	DispositionSteering     Disposition = "steering"
+	DispositionQueued       Disposition = "queued"
+	DispositionInterrupting Disposition = "interrupting"
+	DispositionLater        Disposition = "later"
+)
+
 // DoctorPayload is a daemon API value.
 type DoctorPayload struct {
 	SchemaVersion string               `json:"schema_version"`
@@ -304,146 +444,4 @@ type ExecutionContextLimitsPayload struct {
 	MaxRuntimeSeconds int64 `json:"max_runtime_seconds"`
 	SummaryMaxBytes   int   `json:"summary_max_bytes"`
 	ContextMaxBytes   int   `json:"context_max_bytes"`
-}
-
-// ExecutionLeaseSummaryPayload is a daemon API value.
-type ExecutionLeaseSummaryPayload struct {
-	ExecutionID    string          `json:"execution_id"`
-	LoopRunID      string          `json:"loop_run_id"`
-	LoopName       string          `json:"loop_name,omitempty"`
-	Kind           Kind            `json:"kind"`
-	Generation     *int64          `json:"generation,omitempty"`
-	NodeID         string          `json:"node_id,omitempty"`
-	ItemIndex      *int64          `json:"item_index,omitempty"`
-	Attempt        int64           `json:"attempt"`
-	MaxAttempts    int64           `json:"max_attempts,omitempty"`
-	Status         ExecutionStatus `json:"status"`
-	SessionID      string          `json:"session_id,omitempty"`
-	WorktreeID     string          `json:"worktree_id,omitempty"`
-	ClaimedBy      *Identity       `json:"claimed_by,omitempty"`
-	ClaimTokenHash string          `json:"claim_token_hash,omitempty"`
-	LeaseUntil     *time.Time      `json:"lease_until,omitempty"`
-	HeartbeatAt    *time.Time      `json:"heartbeat_at,omitempty"`
-}
-
-// ExecutionPolicy is a daemon API value.
-type ExecutionPolicy struct {
-	SingleFlight bool `json:"single_flight"`
-	RetrySafe    bool `json:"retry_safe"`
-}
-
-// ExecutionStatus is a daemon API value.
-type ExecutionStatus string
-
-// ExportRequest is a daemon API value.
-type ExportRequest struct {
-	Protocol      string `json:"protocol"`
-	ControllerID  string `json:"controller_computer_id"`
-	Attempt       int64  `json:"attempt"`
-	SelfContained bool   `json:"self_contained"`
-}
-
-// ExtensionCommandGroupPayload is a daemon API value.
-type ExtensionCommandGroupPayload struct {
-	Extension string `json:"extension"`
-	Path      string `json:"path"`
-	Summary   string `json:"summary"`
-}
-
-// ExtensionCommandPayload is a daemon API value.
-type ExtensionCommandPayload struct {
-	Extension        string        `json:"extension"`
-	Verb             string        `json:"verb"`
-	ToolID           string        `json:"tool_id"`
-	Summary          string        `json:"summary"`
-	Example          string        `json:"example,omitempty"`
-	Flags            []CommandFlag `json:"flags"`
-	RiskClass        RiskClass     `json:"risk_class"`
-	ApprovalRequired bool          `json:"approval_required"`
-}
-
-// ExtensionCommandsResponse is a daemon API value.
-type ExtensionCommandsResponse struct {
-	Commands []ExtensionCommandPayload      `json:"commands"`
-	Groups   []ExtensionCommandGroupPayload `json:"groups"`
-}
-
-// ExtensionComponent is a daemon API value.
-type ExtensionComponent struct {
-	ID          string                   `json:"id"`
-	OpenUIName  string                   `json:"openui_name"`
-	Live        bool                     `json:"live"`
-	Status      ExtensionComponentStatus `json:"status"`
-	Title       string                   `json:"title"`
-	Description string                   `json:"description"`
-	Tools       []string                 `json:"tools"`
-	Args        []string                 `json:"args"`
-}
-
-// ExtensionComponentListItem is a daemon API value.
-type ExtensionComponentListItem struct {
-	Extension   string                   `json:"extension"`
-	ID          string                   `json:"id"`
-	OpenUIName  string                   `json:"openui_name"`
-	Live        bool                     `json:"live"`
-	Status      ExtensionComponentStatus `json:"status"`
-	Title       string                   `json:"title"`
-	Description string                   `json:"description"`
-	Tools       []string                 `json:"tools"`
-	Args        []string                 `json:"args"`
-}
-
-// ExtensionComponentStatus is a daemon API value.
-type ExtensionComponentStatus string
-
-// ExtensionComponentsResponse is a daemon API value.
-type ExtensionComponentsResponse struct {
-	Components []ExtensionComponentListItem `json:"components"`
-}
-
-// ExtensionContentsPayload is a daemon API value.
-type ExtensionContentsPayload struct {
-	Skills     int `json:"skills"`
-	MCPServers int `json:"mcp_servers"`
-	Hooks      int `json:"hooks"`
-	Loops      int `json:"loops"`
-	Agents     int `json:"agents"`
-}
-
-// ExtensionDeclaredProfilePayload is a daemon API value.
-type ExtensionDeclaredProfilePayload struct {
-	Name                   string                         `json:"name"`
-	Exists                 bool                           `json:"exists"`
-	CreatedByExtension     bool                           `json:"created_by_extension"`
-	NeedsSetup             bool                           `json:"needs_setup"`
-	CredentialRequirements []ProfileCredentialRequirement `json:"credential_requirements,omitempty"`
-}
-
-// ExtensionDependencyConsent is a daemon API value.
-type ExtensionDependencyConsent struct {
-	ExpectedDigest  string `json:"expected_digest,omitempty"`
-	AllowUnverified bool   `json:"allow_unverified,omitzero"`
-}
-
-// ExtensionDependencyPayload is a daemon API value.
-type ExtensionDependencyPayload struct {
-	Name             string   `json:"name"`
-	Source           string   `json:"source"`
-	Ref              string   `json:"ref"`
-	MinVersion       string   `json:"min_version,omitempty"`
-	RequiredBy       []string `json:"required_by"`
-	Depth            int      `json:"depth"`
-	State            string   `json:"state"`
-	InstalledVersion string   `json:"installed_version,omitempty"`
-	Version          string   `json:"version,omitempty"`
-	DigestSHA256     string   `json:"digest_sha256,omitempty"`
-	RegistryTier     string   `json:"registry_tier,omitempty"`
-	ConsentRequired  bool     `json:"consent_required,omitzero"`
-	RetryCommand     string   `json:"retry_command,omitempty"`
-}
-
-// ExtensionEnableError is a daemon API value.
-type ExtensionEnableError struct {
-	Error string `json:"error"`
-	Code  string `json:"code"`
 }

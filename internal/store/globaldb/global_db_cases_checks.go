@@ -1,0 +1,86 @@
+package globaldb
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+
+	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+)
+
+func recordCaseChecks(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	req *heartbeat.FinishRequest,
+	wake sqlcgen.AgentInstanceWakeState,
+) {
+	q := sqlcgen.New(exec)
+	rows, err := q.ListCaseAdmitted(ctx, sql.NullString{String: req.OccurrenceID, Valid: true})
+	if err != nil {
+		slog.WarnContext(ctx, "case ledger write failed", "transition", "check", "error", err)
+		return
+	}
+	instance, err := q.GetAgentInstance(ctx, req.InstanceID)
+	if err != nil {
+		slog.WarnContext(ctx, "case ledger write failed", "transition", "check", "error", err)
+		return
+	}
+	for _, row := range rows {
+		caseID := row.ID
+		caseSavepoint(ctx, exec, "check", &caseID, req.OccurrenceID, req.Now, func() error {
+			startedAt := wake.OccurrenceStartedAt
+			if startedAt == "" {
+				facts, err := q.ListCaseFacts(ctx, caseID)
+				if err != nil {
+					return err
+				}
+				for _, fact := range facts {
+					if fact.Kind == "signal_seen" && fact.RequestKey.String == req.OccurrenceID {
+						startedAt = fact.At
+						break
+					}
+				}
+			}
+			status := "completed"
+			if req.Result == string(heartbeat.WakeResultFailed) {
+				status = "failed"
+			}
+			if req.Result == string(heartbeat.WakeResultCancelled) {
+				status = "canceled"
+			}
+			id := "check_" + req.OccurrenceID + "_" + caseID
+			_, existingErr := q.GetCaseAttempt(ctx, id)
+			if existingErr == nil {
+				return nil
+			}
+			if !errors.Is(existingErr, sql.ErrNoRows) {
+				return existingErr
+			}
+			if err := q.InsertCaseAttempt(
+				ctx,
+				sqlcgen.InsertCaseAttemptParams{
+					ID:          id,
+					CaseID:      caseID,
+					Kind:        "check",
+					SessionID:   wake.TriageSessionID,
+					ProfileID:   row.ProfileID,
+					WorkspaceID: row.WorkspaceID,
+					AgentName:   instance.AgentName,
+					Title:       row.Title,
+					LastStatus:  status,
+					StartedAt:   startedAt,
+					EndedAt:     store.FormatTimestamp(req.Now),
+				},
+			); err != nil {
+				return err
+			}
+			return q.MarkCaseDirty(
+				ctx,
+				sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: store.FormatTimestamp(req.Now)},
+			)
+		})
+	}
+}

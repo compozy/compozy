@@ -1737,6 +1737,13 @@
             "resource": "remote",
             "app_access": "denied"
         },
+        "getCase": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cases.getCase({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetCase(ctx, client.GetCaseParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "cases",
+            "app_access": "allowed"
+        },
         "getCmdPalettePersonalization": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cmdPalette.getCmdPalettePersonalization({ query: { \"workspace\": \"workspace\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetCmdPalettePersonalization(ctx, client.GetCmdPalettePersonalizationParams{Workspace: \"workspace\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -2821,6 +2828,13 @@
             "kind": "json",
             "resource": "remote",
             "app_access": "denied"
+        },
+        "listCases": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cases.listCases();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListCases(ctx, client.ListCasesParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "cases",
+            "app_access": "allowed"
         },
         "listCmdPaletteClients": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cmdPalette.listCmdPaletteClients({ query: { \"workspace\": \"workspace\" } });",

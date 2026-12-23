@@ -1,0 +1,201 @@
+-- name: GetCase :one
+SELECT * FROM cases WHERE id = ?;
+
+-- name: DeleteCasesByWorkspace :exec
+DELETE FROM cases WHERE workspace_id = ?;
+
+-- name: CaseAttemptSignalCount :one
+SELECT COUNT(*) FROM case_attempt_signals WHERE attempt_id = ? AND signal_id = ?;
+
+-- name: CaseFactCount :one
+SELECT COUNT(*) FROM case_facts WHERE id = ?;
+
+-- name: GetCaseAttempt :one
+SELECT * FROM case_attempts WHERE id = ?;
+
+-- name: ListCaseSignals :many
+SELECT * FROM case_signals WHERE case_id = ? ORDER BY first_seen_at, id;
+
+-- name: ListCaseKeys :many
+SELECT * FROM case_keys WHERE case_id = ? ORDER BY key_kind, key;
+
+-- name: ListCaseAttempts :many
+SELECT * FROM case_attempts WHERE case_id = ? ORDER BY started_at, id;
+
+-- name: ListCaseFacts :many
+SELECT * FROM case_facts WHERE case_id = ? ORDER BY at, id;
+
+-- name: GetLatestCasePullRequestFact :one
+SELECT * FROM case_facts WHERE attempt_id = ? AND kind = 'outcome' AND outcome_kind = 'pull_request' AND url = ? ORDER BY rowid DESC LIMIT 1;
+
+-- name: InsertCaseAttempt :exec
+INSERT INTO case_attempts (id, case_id, kind, caller_attempt_id, caller_session_id, session_id, workspace_id, profile_id, whole_session, subagent_id, report_id, proposal_index, admission_id, agent_name, role, title, prior_attempt_id, shared, last_status, started_at, ended_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING;
+
+-- name: InsertCaseAttemptSignal :exec
+INSERT INTO case_attempt_signals (attempt_id, signal_id, evidence, rule) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING;
+
+-- name: AssignCaseAttemptReport :exec
+UPDATE case_attempts SET report_id = ? WHERE id = ? AND report_id = '';
+
+-- name: ListCaseBatch :many
+WITH root AS (
+ SELECT seed.report_id FROM case_attempts seed WHERE seed.case_id = sqlc.arg(case_id) AND seed.kind = 'pick' AND seed.report_id <> '' ORDER BY seed.started_at,seed.id LIMIT 1
+)
+SELECT c.id,c.title,c.state,COUNT(DISTINCT sig.id) AS signal_count
+FROM cases c JOIN case_signals sig ON sig.case_id = c.id
+WHERE EXISTS (SELECT 1 FROM case_attempts a WHERE a.case_id = c.id AND a.report_id IN (SELECT report_id FROM root))
+GROUP BY c.id ORDER BY c.id;
+
+-- name: InsertCaseAttemptTurn :exec
+INSERT INTO case_attempt_turns (session_id, turn_id, attempt_id, rule, started_at, ended_at, outcome)
+VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING;
+
+-- name: ListCaseCallerAttempts :many
+SELECT DISTINCT a.* FROM case_attempts a WHERE a.session_id = sqlc.arg(session_id) AND (
+ a.whole_session = 1 OR EXISTS (
+ SELECT 1 FROM case_attempt_turns t WHERE t.attempt_id = a.id AND t.turn_id = sqlc.arg(turn_id)
+ ) OR EXISTS (
+ SELECT 1 FROM session_input_queue q WHERE q.id = a.admission_id AND q.turn_id = sqlc.arg(turn_id)
+ )
+);
+
+-- name: LinkCaseChild :exec
+UPDATE case_attempts SET session_id = ?, whole_session = 1 WHERE subagent_id = ? AND case_id = ?;
+
+-- name: ListCasesBySubagent :many
+SELECT DISTINCT case_id FROM case_attempts WHERE subagent_id = ?;
+
+-- name: GetCaseReport :one
+SELECT * FROM agent_instance_reports WHERE id = ?;
+
+-- name: GetCasePullRequest :one
+SELECT * FROM forge_pull_requests WHERE workspace_id = ? AND repo_key = ? AND branch = ?;
+
+-- name: GetCaseCheckPreview :one
+SELECT * FROM agent_instance_check_previews WHERE occurrence_id = ?;
+
+-- name: GetCaseLedgerHealth :one
+SELECT
+ (SELECT COUNT(*) FROM cases WHERE revision <> summarized_revision) AS summary_pending,
+ CAST(COALESCE((SELECT MIN(updated_at) FROM cases WHERE revision <> summarized_revision),'') AS TEXT) AS oldest_pending,
+ (SELECT COUNT(*) FROM case_facts WHERE kind = 'key_conflict') AS key_conflicts;
+
+-- name: ListCaseUnrepairedFacts :many
+SELECT f.* FROM case_facts f WHERE f.kind = 'write_missing' AND NOT EXISTS (
+ SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND json_extract(repaired.detail, '$.missing_id') = f.id
+) ORDER BY f.at,f.id;
+
+-- name: ListCaseBackfillReports :many
+SELECT * FROM agent_instance_reports WHERE id > sqlc.arg(after_id) AND kind = 'proposal' AND source_key LIKE 'occ:%' ORDER BY id LIMIT sqlc.arg(batch_limit);
+
+-- name: ListCaseReportPicks :many
+SELECT * FROM agent_instance_proposal_picks WHERE report_id = ? ORDER BY proposal_index;
+
+-- name: ListCaseBackfillSubagents :many
+SELECT * FROM session_subagents WHERE id > sqlc.arg(after_id) AND origin = 'delegated' ORDER BY id LIMIT sqlc.arg(batch_limit);
+
+-- name: ListCaseBackfillPullRequests :many
+SELECT * FROM forge_pull_requests WHERE workspace_id || char(10) || repo_key || char(10) || branch > sqlc.arg(after_id)
+ORDER BY workspace_id, repo_key, branch LIMIT sqlc.arg(batch_limit);
+
+-- name: MarkCaseBackfilled :exec
+UPDATE cases SET backfilled = 1 WHERE id = ?;
+
+-- name: ListCaseAdmitted :many
+SELECT c.* FROM cases c WHERE EXISTS (SELECT 1 FROM case_facts f WHERE f.case_id = c.id AND f.kind = 'signal_seen' AND f.request_key = ?);
+
+-- name: ListCasePullRequestAttempts :many
+SELECT DISTINCT a.*, CASE WHEN l.session_id IS NOT NULL THEN 'recorded' ELSE 'derived' END AS evidence
+FROM case_attempts a JOIN sessions s ON s.id = a.session_id
+LEFT JOIN session_work_links l ON l.session_id = s.id AND l.workspace_id = sqlc.arg(workspace_id) AND l.repo_key = sqlc.arg(repo_key) AND l.branch = sqlc.arg(branch) AND l.unlinked = 0
+WHERE s.workspace_id = sqlc.arg(workspace_id) AND (l.session_id IS NOT NULL OR s.branch = sqlc.arg(branch));
+
+-- name: ListCaseMissingFacts :many
+SELECT f.* FROM case_facts f WHERE f.kind = 'write_missing'
+AND ((json_extract(f.detail, '$.transition') IN ('proposal','pick') AND EXISTS (SELECT 1 FROM agent_instance_reports r WHERE r.id = json_extract(f.detail, '$.source_id')))
+ OR (json_extract(f.detail, '$.transition') IN ('delegation','child_link') AND EXISTS (SELECT 1 FROM session_subagents s WHERE s.id = json_extract(f.detail, '$.source_id')))
+ OR (json_extract(f.detail, '$.transition') = 'check' AND EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.occurrence_id = json_extract(f.detail, '$.source_id')))
+ OR json_extract(f.detail, '$.transition') = 'pull_request')
+AND NOT EXISTS (
+ SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND json_extract(repaired.detail, '$.missing_id') = f.id
+) ORDER BY f.at,f.id LIMIT ?;
+
+-- name: ListCaseSourceCases :many
+SELECT c.id FROM cases c WHERE c.profile_id = ? AND c.workspace_id = ? AND c.origin_kind = ? AND c.source_id = ? AND c.source_ref = ?
+AND EXISTS (SELECT 1 FROM case_signals s WHERE s.case_id = c.id AND s.present = 1 AND s.signal_key NOT IN (SELECT value FROM json_each(sqlc.arg(present_keys))));
+
+-- name: MarkOneCaseSignalsAbsent :exec
+UPDATE case_signals SET present = 0 WHERE case_id = ? AND present = 1 AND signal_key NOT IN (SELECT value FROM json_each(sqlc.arg(present_keys)));
+
+-- name: ListCaseAttemptSignals :many
+SELECT cas.* FROM case_attempt_signals cas JOIN case_attempts ca ON ca.id = cas.attempt_id
+WHERE ca.case_id = ? ORDER BY cas.attempt_id, cas.signal_id;
+
+-- name: ListCaseAttemptTurns :many
+SELECT cat.* FROM case_attempt_turns cat JOIN case_attempts ca ON ca.id = cat.attempt_id
+WHERE ca.case_id = ? ORDER BY cat.started_at, cat.turn_id;
+
+-- name: ListDirtyCases :many
+SELECT c.id FROM cases c WHERE c.revision <> c.summarized_revision OR EXISTS (
+ SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id = a.session_id LEFT JOIN session_subagents sub ON sub.id = a.subagent_id
+ WHERE a.case_id = c.id AND ((s.updated_at > c.updated_at AND (a.whole_session = 1 OR a.ended_at = '')) OR sub.updated_at > c.updated_at)
+) ORDER BY c.updated_at,c.id LIMIT ?;
+
+-- name: ListCaseLiveSessions :many
+SELECT s.* FROM sessions s WHERE s.id IN (SELECT session_id FROM case_attempts WHERE case_id = ?);
+
+-- name: ListCaseLiveSubagents :many
+SELECT s.* FROM session_subagents s WHERE s.id IN (SELECT subagent_id FROM case_attempts WHERE case_id = ?);
+
+-- name: ListCaseLiveQueue :many
+SELECT q.* FROM session_input_queue q WHERE q.id IN (SELECT admission_id FROM case_attempts WHERE case_id = ?);
+
+-- name: SaveCaseSummary :exec
+UPDATE cases SET state = ?, worked = ?, needs_operator = ?, sessions = ?, attempts = ?, failures = ?, retries = ?, again = ?, stalls = ?, waiting_operator = ?, gaps = ?, last_agent = ?, last_agent_role = ?, outcome_kind = ?, closed_at = ?, summarized_revision = ?, updated_at = MAX(updated_at, sqlc.arg(updated_at))
+WHERE id = ? AND revision = ?;
+
+-- name: SweepCases :execrows
+DELETE FROM cases WHERE id IN (
+ SELECT c.id FROM cases c WHERE c.closed_at < sqlc.arg(closed_before)
+ AND c.revision = c.summarized_revision
+ AND c.state NOT IN ('in_progress', 'needs_operator', 'stalled')
+ AND NOT EXISTS (
+ SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id = a.session_id
+ LEFT JOIN session_subagents sub ON sub.id = a.subagent_id
+ LEFT JOIN session_input_queue queued ON queued.id = a.admission_id
+ WHERE a.case_id = c.id AND ((s.updated_at > c.updated_at AND (a.whole_session = 1 OR a.ended_at = '')) OR sub.updated_at > c.updated_at
+ OR sub.status IN ('queued','running','waiting') OR queued.status IN ('queued','dispatching'))
+ )
+ ORDER BY c.closed_at, c.id LIMIT sqlc.arg(batch_limit)
+);
+
+-- name: GetCaseAlias :one
+SELECT case_id FROM case_keys WHERE profile_id = ? AND workspace_id = ? AND origin_kind = ? AND source_id = ? AND source_ref = ? AND key_kind = ? AND key = ?;
+
+-- name: InsertCase :exec
+INSERT INTO cases (id, profile_id, workspace_id, origin_kind, origin_label, source_id, source_ref, instance_id, title, opened_at, updated_at, backfilled)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: InsertCaseAlias :exec
+INSERT INTO case_keys (profile_id, workspace_id, origin_kind, source_id, source_ref, key_kind, key, case_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING;
+
+-- name: GetCaseSignal :one
+SELECT * FROM case_signals WHERE case_id = ? AND signal_key = ?;
+
+-- name: UpsertCaseSignal :exec
+INSERT INTO case_signals (id, case_id, signal_key, title, summary, url, attributes, first_seen_at, last_seen_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (case_id, signal_key) DO UPDATE SET
+ title = excluded.title, summary = excluded.summary, url = excluded.url, attributes = excluded.attributes,
+ last_seen_at = excluded.last_seen_at, present = 1,
+ occurrences = case_signals.occurrences + CASE WHEN case_signals.present = 0 OR case_signals.status = 'resolved' THEN 1 ELSE 0 END,
+ status = 'open';
+
+-- name: MarkCaseDirty :exec
+UPDATE cases SET revision = revision + 1, updated_at = MAX(updated_at, sqlc.arg(updated_at)) WHERE id = ?;
+
+-- name: InsertCaseFact :exec
+INSERT INTO case_facts (id, case_id, attempt_id, signal_id, kind, at, stated_by, outcome_kind, label, url, strength, note, author_session_id, request_key, detail)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING;

@@ -206,8 +206,8 @@ type AgentProbeHealthPayload struct {
 
 // AgentRef is a daemon API value.
 type AgentRef struct {
-	SessionID string `json:"session_id"`
-	Label     string `json:"label"`
+	AgentName string `json:"agent_name"`
+	Role      string `json:"role,omitempty"`
 }
 
 // AgentResponse is a daemon API value.

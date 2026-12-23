@@ -79,6 +79,7 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 				return err
 			}
 
+			recordCaseFinish(ctx, tx, &req, row)
 			result.Picks, err = autoPickFinishedReport(ctx, tx, &req)
 			if err != nil {
 				return err

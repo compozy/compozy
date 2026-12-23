@@ -31,6 +31,7 @@ func defaultSessionConfig() SessionConfig {
 
 func DefaultWithHome(homePaths HomePaths) Config {
 	return Config{
+		Cases:            CasesConfig{Retention: 8760 * time.Hour},
 		ProviderUsage:    DefaultProviderUsageConfig(),
 		ProviderAdapters: DefaultProviderAdaptersConfig(),
 		Vault:            VaultConfig{KeyProvider: VaultKeyProviderFile},

@@ -63,6 +63,7 @@ func (g *SessionRepo) ReserveSubagent(
 		if existing.RequestFingerprint != reserved.RequestFingerprint {
 			return store.ErrSubagentIdempotencyConflict
 		}
+		recordCaseDelegation(ctx, exec, existing)
 		out, e = subagentFromSQL(&existing)
 		return e
 	})
@@ -129,6 +130,7 @@ func (g *SessionRepo) LinkChild(
 		if e != nil {
 			return e
 		}
+		recordCaseChild(ctx, exec, id, childID, at)
 		out, e = readSubagent(ctx, q, id)
 		return e
 	})

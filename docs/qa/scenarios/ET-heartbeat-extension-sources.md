@@ -26,6 +26,31 @@ Focused automation covers the manager subprocess, scope selection, schema reject
 SDK stdio, daemon digest, and HTTP/UDS catalog paths. The full public-interface walk
 and `TestDaemonE2EHeartbeatSourceCatalog` run in CI/integration QA.
 
+## Case history from a source signal
+
+1. Poll a synthetic keyed alert and run `compozy case list --search <key> -o json`,
+   then `compozy case show <id> -o json`. Compare the HTTP and UDS detail.
+2. Poll the unchanged alert repeatedly without proposals. Only `last_seen_at` changes;
+   the case revision, list order and check-attempt count stay stable. Remove the item
+   from a complete poll, return it, and verify one new occurrence and check attempt.
+3. Propose the existing alert, pick it into the main session, and delegate from that
+   picked turn. A second case and an unrelated turn in that session must not join it.
+4. Refresh an unchanged linked PR, including a refresh without a fetched timestamp.
+   Its history stays stable. Change its title or state and verify one new outcome;
+   `artifact.ref` is `#<number>`, while the URL identifies the repository and PR.
+5. Revoke access to the source workspace while retaining access to a participating
+   session. Detail hides origin content and batch data; key, title, URL and source
+   searches reveal no match. A wholly denied case responds exactly like a missing case.
+6. Upgrade a disposable pre-ledger home and interrupt backfill. After restart, valid
+   reports on both sides of an invalid report recover once. Verify retention at its
+   exact boundary, with retention disabled, and for old live work. Later main-session
+   activity must not extend already-ended case attempts.
+
+Automation owners: `TestCaseLedgerSightings`, `TestCaseLedgerDelegation`,
+`TestCaseLedgerBoundaries`, `TestCaseLedgerRetention`, `TestCaseLedgerBackfillInvalidRows`,
+`TestGlobalDBCaseLedgerMigration`, and `TestUDSTransportCaseAccessMatchesHTTP`.
+Execution remains pending in CI and the conductor's integrated QA journey.
+
 ## Bundled GitHub provider
 
 1. Enable `forge-github` and declare `forge-github/issues` with `with.repo` in the

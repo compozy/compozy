@@ -1,6 +1,9 @@
 package httpapi
 
-import "github.com/compozy/compozy/internal/remoteproto"
+import (
+	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/remoteproto"
+)
 
 func registerSignedOutOperatorRoutes(api operatorRouteGroups, handlers *Handlers) {
 	status := api.group("/status", remoteproto.ScopeSessions)
@@ -18,6 +21,7 @@ func registerSignedOutOperatorRoutes(api operatorRouteGroups, handlers *Handlers
 }
 
 func registerOperatorRoutes(api operatorRouteGroups, handlers *Handlers) {
+	core.RegisterCaseRoutes(api.group("", remoteproto.ScopeSessions), handlers.BaseHandlers)
 	registerStatusRoutes(api, handlers)
 	registerOnboardingRoutes(api.group("", remoteproto.ScopeSettings), handlers)
 	registerFilesystemRoutes(api.group("", remoteproto.ScopeFilesR), handlers)

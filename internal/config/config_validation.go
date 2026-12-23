@@ -32,6 +32,9 @@ func (c *Config) validateWithEnv(lookup envLookup) error {
 }
 
 func (c *Config) validateCore() error {
+	if err := c.Cases.Validate(); err != nil {
+		return err
+	}
 	if err := c.Subagents.Validate(); err != nil {
 		return err
 	}
