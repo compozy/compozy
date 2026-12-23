@@ -69,6 +69,7 @@ func openBrowserLoginSource(reader chrome.Config, installed func() bool) *browse
 
 // browserChromeFolderExists answers for a given folder, which does not need the Chrome app.
 func browserChromeFolderExists(folder string) bool {
+	// #nosec G703 -- folder is the explicit Chrome folder that the operator of this daemon selected.
 	info, err := os.Stat(folder)
 	return err == nil && info.IsDir()
 }

@@ -80,6 +80,7 @@ func seedChrome(ctx context.Context, args []string) error {
 	if err := json.Unmarshal([]byte(args[1]), &cookies); err != nil {
 		return fmt.Errorf("decode the synthetic cookies: %w", err)
 	}
+	// #nosec G703 -- the test selects this new folder in its own temporary home.
 	if err := os.Mkdir(args[0], 0o700); err != nil {
 		return fmt.Errorf("create the synthetic Chrome folder: %w", err)
 	}
@@ -95,6 +96,7 @@ func prepareDaemon(ctx context.Context, keychain *macsectest.Backend) (err error
 	if inside, err := filepath.Rel(home, folder); err != nil || inside == "." || !filepath.IsLocal(inside) {
 		return fmt.Errorf("%s must be a folder in %s", chromeFolderEnv, homeEnv)
 	}
+	// #nosec G703 -- the test selects this folder, and the check above keeps it in the test home.
 	if _, err := os.Stat(folder); err != nil {
 		return fmt.Errorf("find the synthetic Chrome folder: %w", err)
 	}
@@ -102,6 +104,7 @@ func prepareDaemon(ctx context.Context, keychain *macsectest.Backend) (err error
 	keychain.AddForeign(chrometest.Item, []byte(chrometest.Phrase))
 	denyNext := filepath.Join(home, denyNextFile)
 	keychain.SetAnswer(func(macsec.Item) macsectest.Answer {
+		// #nosec G703 -- denyNext is a fixed file name in the home that the test selects.
 		if os.Remove(denyNext) == nil {
 			return macsectest.Deny
 		}
