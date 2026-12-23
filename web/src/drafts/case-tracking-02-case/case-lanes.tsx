@@ -32,6 +32,7 @@ import {
   buildLanes,
   isFoldable,
   laneOutcomes,
+  ticksThatFit,
   type Lane,
   type TimeAxis,
   type TimeFold,
@@ -59,6 +60,7 @@ function Axis({ axis, width, scale }: { axis: TimeAxis; width: number; scale: nu
   const centers = axis.folds.map(fold => ((fold.left + fold.right) / 2) * width);
   const tight = centers.some((x, index) => index > 0 && x - (centers[index - 1] ?? 0) < room);
   const days = new Set(axis.ticks.map(tick => day(new Date(tick).toISOString(), locale)));
+  const ticks = ticksThatFit(axis, width, (days.size > 1 ? 88 : 38) * scale);
   return (
     <div aria-hidden="true" className="relative h-[calc(2.5rem*var(--user-text-scale))]">
       {axis.folds.map((fold, index) => (
@@ -75,7 +77,7 @@ function Axis({ axis, width, scale }: { axis: TimeAxis; width: number; scale: nu
           {foldText(fold, tight, locale)}
         </span>
       ))}
-      {axis.ticks.map(tick => {
+      {ticks.map(tick => {
         const iso = new Date(tick).toISOString();
         return (
           <span
@@ -138,8 +140,10 @@ function LaneLabel({
     <>
       <StepFace result={outcomeOf(data, lane.step)} size={24} step={lane.step} />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-center gap-2 text-small-body font-medium text-fg-strong">
-          <span className="min-w-0 truncate">{stepLabel(data, lane.step, locale)}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-small-body font-medium text-fg-strong">
+          <span className={cn("min-w-0", stacked ? "wrap-break-word" : "truncate")}>
+            {stepLabel(data, lane.step, locale)}
+          </span>
           {isFoldable(lane) ? <LaneOutcomes lane={lane} /> : null}
         </span>
         {attempts ? (

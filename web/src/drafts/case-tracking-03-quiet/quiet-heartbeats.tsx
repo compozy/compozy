@@ -68,7 +68,7 @@ function AgentBlock({ agent, open }: { agent: QuietAgent; open?: string }) {
   return (
     <section aria-labelledby={heading} className="flex flex-col">
       <h2
-        className="m-0 flex items-center gap-2.5 px-3 pb-3 text-base font-medium text-fg-strong"
+        className="m-0 flex items-center gap-2.5 px-3 pb-3 text-item-title font-medium text-fg-strong"
         id={heading}
       >
         <AgentAvatar

@@ -35,13 +35,15 @@ function statusOf(index: number): AttemptStatus {
   return index > 125 ? "running" : "completed";
 }
 
-/** 128 articles, four at a time. An article that failed runs once more. */
+/** 124 articles in 128 attempts, four at a time. An article that failed runs once more. */
 function translation(_: unknown, index: number): AttemptSeed {
   const status = statusOf(index);
   const start = Math.floor(index / 4) * 14 + (index % 4);
   const live = status === "running";
-  const retry = FAILED.has(index - 1) && !FAILED.has(index);
-  const article = `${ARTICLES[index % ARTICLES.length]} (${Math.floor(index / 8) + 1})`;
+  const retry = FAILED.has(index - 1);
+  // A retry is the same article again, so it does not move the count.
+  const place = index - [...FAILED].filter(failed => failed < index).length;
+  const article = `${ARTICLES[place % ARTICLES.length]} (${Math.floor(place / 8) + 1})`;
   return {
     id: `a_tr_${index + 1}`,
     title: article,
@@ -82,7 +84,7 @@ const SEED: CaseSeed = {
           started_at: "08:02:00",
           ended_at: "08:16:00",
           asked: "Translate the help center.",
-          returned: "There are 128 articles. Asked the Content Lead to split the work.",
+          returned: "There are 124 articles. Asked the Content Lead to split the work.",
           cause: collected(),
         },
       ],
@@ -98,7 +100,7 @@ const SEED: CaseSeed = {
           status: "waiting",
           waiting_on: "child",
           started_at: "08:15:00",
-          asked: "Translate the 128 help articles to Portuguese.",
+          asked: "Translate the 124 help articles to Portuguese.",
           cause: askedBy("a_triage"),
         },
       ],

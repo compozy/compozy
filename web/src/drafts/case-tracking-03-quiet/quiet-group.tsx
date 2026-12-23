@@ -27,7 +27,7 @@ import type { QuietSource } from "../case-tracking-shared/model";
 import { isUnproven, rangeText, reasonHelp, reasonLabel, stamp } from "./quiet-text";
 
 const PAGE = 72;
-const ICON = "mt-0.75 size-3.5 shrink-0";
+const ICON = "h-[1lh] w-3.5 shrink-0";
 
 function ReasonIcon({ group }: { group: QuietGroup }) {
   if (group.reason === "source_failed") {
@@ -48,7 +48,7 @@ function SourceRow({ source }: { source: QuietSource }) {
   const locale = useLocale();
   const { error, items, last_success_at: success } = source;
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-0.5 py-2 text-small-body @xl/case:grid-cols-[11rem_minmax(0,1fr)]">
+    <li className="grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-0.5 py-2 text-small-body @xl/case:grid-cols-[14em_minmax(0,1fr)]">
       <span className="wrap-anywhere text-fg-2">{source.source_id}</span>
       {error ? (
         <span className="flex min-w-0 flex-col gap-0.5">
@@ -140,7 +140,7 @@ export function QuietGroupRow({
   const openSources = m.cases_quiet_show_source({}, { locale });
   return (
     <Collapsible className="border-t border-line-soft" defaultOpen={defaultOpen}>
-      <CollapsibleTrigger className="group/quiet flex w-full items-start gap-3 rounded-md px-3 py-3 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus-inset">
+      <CollapsibleTrigger className="group/quiet flex w-full items-start gap-3 rounded-md px-3 py-3 text-left text-small-body outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus-inset">
         <ReasonIcon group={group} />
         <span className="flex min-w-0 flex-1 flex-col gap-x-6 gap-y-1 @2xl/case:flex-row @2xl/case:items-baseline">
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -162,7 +162,7 @@ export function QuietGroupRow({
         </span>
         <ChevronRight
           aria-hidden="true"
-          className="mt-0.75 size-3.5 shrink-0 text-subtle transition-transform duration-fast group-data-panel-open/quiet:rotate-90 motion-reduce:transition-none"
+          className="h-[1lh] w-3.5 shrink-0 text-subtle transition-transform duration-fast group-data-panel-open/quiet:rotate-90 motion-reduce:transition-none"
         />
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-4 pt-1 pr-3 pb-5 pl-9.5">

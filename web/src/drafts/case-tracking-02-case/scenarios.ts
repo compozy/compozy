@@ -29,8 +29,8 @@ export interface CaseScenario {
   /** Attempts and events that the first read leaves out. */
   pages?: Record<string, Attempt[]>;
   events?: CaseEvent[];
-  /** The next page of attempts fails once. */
-  pageFails?: boolean;
+  /** The step whose last page of attempts failed. Its group is open. */
+  failedStep?: string;
   /** The control that states a result: open, failed, done, or taken back. */
   confirming?: StatementKind;
   saveFails?: boolean;
@@ -64,7 +64,7 @@ const SCENARIOS: Record<string, CaseScenario> = {
   "flow-8-handed": { data: HANDED_CASE },
   "flow-10": { data: LETTER_CASE },
   "flow-11": LONG,
-  "flow-11-page-error": { ...LONG, pageFails: true },
+  "flow-11-page-error": { ...LONG, failedStep: "translator" },
   "flow-12": { data: MISSING_CASE },
   "result-confirm": { data: HANDOFF_CASE, confirming: "resolved" },
   "result-live": { ...LONG, confirming: "resolved" },

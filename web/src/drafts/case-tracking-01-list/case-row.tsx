@@ -61,7 +61,7 @@ function Facts({ data }: { data: CaseSummary }) {
   const signals = data.signals_total ?? 1;
   return (
     <ListingRow.Meta className="text-xs text-muted-foreground">
-      <span className="font-medium text-fg-2 @2xl/listing-row:hidden">
+      <span className="font-medium text-fg-2 @min-[52em]/listing-row:hidden">
         {stateText(data, locale)}
       </span>
       {origin.accessible ? (
@@ -92,7 +92,7 @@ function Facts({ data }: { data: CaseSummary }) {
           {m.cases_matched_signal({ key: matched.key }, { locale })}
         </span>
       ) : null}
-      <span className="tabular-nums @2xl/listing-row:hidden">
+      <span className="tabular-nums @min-[52em]/listing-row:hidden">
         {updatedText(data.updated_at, locale)}
       </span>
     </ListingRow.Meta>
@@ -133,10 +133,13 @@ export function CaseRow({
     <ListingRow
       aria-posinset={position + 1}
       aria-setsize={total}
-      className="relative grid-cols-[1.25rem_minmax(0,1fr)_auto] items-start px-3 last:border-b @2xl/case:items-center"
+      className="relative grid-cols-[1.25rem_minmax(0,1fr)_auto] items-start px-3 text-small-body last:border-b"
       role="listitem"
     >
-      <span className="grid h-5 place-items-center @2xl/listing-row:h-full" aria-hidden="true">
+      <span
+        className="grid h-[1.55em] place-items-center @min-[52em]/listing-row:self-center"
+        aria-hidden="true"
+      >
         <CaseStateMark state={data.state} />
       </span>
       <ListingRow.Main>
@@ -147,28 +150,28 @@ export function CaseRow({
           href={protoHref("case-tracking-02-case", screenOf(data.id))}
           tabIndex={tabStop ? 0 : -1}
         >
-          <ListingRow.Title className="block font-medium wrap-anywhere whitespace-normal @2xl/listing-row:truncate">
+          <ListingRow.Title className="block font-medium wrap-anywhere whitespace-normal @min-[52em]/listing-row:truncate">
             {titleOf(data, locale)}
           </ListingRow.Title>
         </a>
         <Facts data={data} />
       </ListingRow.Main>
-      <span className="flex h-5 items-center gap-4 @2xl/listing-row:h-auto">
+      <span className="flex h-[1.55em] items-center gap-4 @min-[52em]/listing-row:self-center">
         <Failures data={data} />
         <span
           className={
             data.needs_operator
-              ? "hidden w-54 truncate text-small-body font-medium text-attn @2xl/listing-row:block"
-              : "hidden w-54 truncate text-small-body text-fg-2 @2xl/listing-row:block"
+              ? "hidden w-[17em] truncate text-small-body font-medium text-attn @min-[52em]/listing-row:block"
+              : "hidden w-[17em] truncate text-small-body text-fg-2 @min-[52em]/listing-row:block"
           }
         >
           {stateText(data, locale)}
         </span>
-        <span className="hidden w-34 text-right whitespace-nowrap text-small-body text-muted-foreground tabular-nums @3xl/listing-row:block">
+        <span className="hidden w-[11em] text-right whitespace-nowrap text-small-body text-muted-foreground tabular-nums @min-[59em]/listing-row:block">
           {worked ? `${time.value} ${time.label}` : null}
         </span>
         <time
-          className="hidden w-20 text-right whitespace-nowrap text-xs text-subtle tabular-nums @2xl/listing-row:block"
+          className="hidden w-[7em] text-right whitespace-nowrap text-xs text-subtle tabular-nums @min-[52em]/listing-row:block"
           dateTime={data.updated_at}
         >
           {updatedText(data.updated_at, locale)}

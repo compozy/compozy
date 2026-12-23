@@ -216,7 +216,7 @@ function Chapter({
   const pages = data.steps.filter(item => item.id === step.id || item.attached_to === step.id);
   return (
     <li
-      className="group/chapter grid scroll-mt-6 grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 @2xl/case:grid-cols-[3rem_1.75rem_minmax(0,1fr)] @2xl/case:gap-x-4"
+      className="group/chapter grid scroll-mt-6 grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 @2xl/case:grid-cols-[calc(3rem*var(--user-text-scale))_1.75rem_minmax(0,1fr)] @2xl/case:gap-x-4"
       id={`chapter-${step.id}`}
       tabIndex={-1}
     >

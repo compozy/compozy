@@ -40,13 +40,13 @@ export function PathStrip({ data, onJump }: { data: Case; onJump: (stepId: strin
           <li className="flex min-w-0 max-w-full items-center" key={stop.step.id}>
             {index > 0 ? <Connector stop={stop} /> : null}
             <button
-              className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-small-body font-medium text-fg outline-none transition-colors duration-fast hover:bg-surface-2 focus-visible:shadow-focus-ring"
+              className="flex min-h-9 items-center gap-1.5 rounded-md px-1.5 text-left text-small-body font-medium text-fg outline-none transition-colors duration-fast hover:bg-surface-2 focus-visible:shadow-focus-ring"
               data-nav={`strip-${stop.step.id}`}
               onClick={() => onJump(stop.step.id)}
               type="button"
             >
               <StepFace result={outcomeOf(data, stop.step)} size={20} step={stop.step} />
-              <span className="min-w-0 wrap-anywhere">{stepLabel(data, stop.step, locale)}</span>
+              <span className="wrap-break-word">{stepLabel(data, stop.step, locale)}</span>
               {badOutcomes(stopOutcomes(data, stop)).map(({ status, count }) => (
                 <span
                   className="inline-flex items-center gap-0.5 text-xs font-normal text-muted-foreground tabular-nums"

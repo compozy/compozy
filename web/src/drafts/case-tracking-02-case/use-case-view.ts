@@ -99,13 +99,13 @@ function allPages({ data, pages, events }: CaseStart["scenario"]): Case {
 export function useCaseView({ scenario, view: startView, open }: CaseStart): CaseViewModel {
   const [view, setView] = useState<CaseView>(startView);
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(
-    () => new Set(open ? groupIds(scenario.data) : [])
+    () => new Set(open ? groupIds(scenario.data) : scenario.failedStep ? [scenario.failedStep] : [])
   );
   const [selectedId, select] = useState<string | null>(scenario.selected ?? null);
   const [graphPick, pickGraph] = useState<string | null>(scenario.picked ?? null);
   const [loaded, setLoaded] = useState<Readonly<Record<string, number>>>({});
   const [eventCount, setEventCount] = useState(EVENT_PAGE);
-  const [failedStep, setFailedStep] = useState<string | null>(null);
+  const [failedStep, setFailedStep] = useState<string | null>(scenario.failedStep ?? null);
   const [log, setLog] = useState<StatementLog>({
     current: scenario.statement ?? null,
     withdrawn: scenario.withdrawn ?? [],
@@ -153,10 +153,6 @@ export function useCaseView({ scenario, view: startView, open }: CaseStart): Cas
       select(attemptId);
     },
     loadAttempts: stepId => {
-      if (scenario.pageFails && failedStep !== stepId) {
-        setFailedStep(stepId);
-        return;
-      }
       setFailedStep(null);
       setLoaded(previous => ({ ...previous, [stepId]: (previous[stepId] ?? PAGE) + PAGE }));
     },

@@ -215,3 +215,16 @@ function joinNear(items: readonly HandOver[], axis: TimeAxis): HandOver[] {
   }
   return joined;
 }
+
+/** The ticks whose labels do not touch each other or leave the axis. `room` is one label, in px. */
+export function ticksThatFit(axis: TimeAxis, width: number, room: number): number[] {
+  const shown: number[] = [];
+  let end = 0;
+  for (const tick of axis.ticks) {
+    const start = axis.at(tick) * width - room / 2;
+    if (start < end || start + room > width) continue;
+    shown.push(tick);
+    end = start + room;
+  }
+  return shown;
+}

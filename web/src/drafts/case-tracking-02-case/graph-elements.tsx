@@ -86,7 +86,7 @@ function PathPosition({ node }: { node: GraphNode }) {
   const locale = useLocale();
   if (node.path_positions.length === 0) return null;
   return (
-    <span className="absolute -top-2 -left-2 z-10 grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-fg-2 px-1 text-micro font-semibold text-canvas tabular-nums">
+    <span className="absolute -top-2 -left-2 z-10 grid h-[1.7em] min-w-[1.7em] place-items-center rounded-pill bg-fg-2 px-[0.35em] text-micro font-semibold text-canvas tabular-nums">
       {positionText(node, locale)}
     </span>
   );
@@ -214,7 +214,7 @@ export function LooseEndView({ data }: NodeProps<Node<{ vertical: boolean }>>) {
     <>
       <span
         aria-hidden="true"
-        className="grid size-5.5 place-items-center rounded-pill border border-dotted border-line-focus bg-canvas text-xs font-medium text-muted-foreground"
+        className="grid size-[1.85em] place-items-center rounded-pill border border-dotted border-line-focus bg-canvas text-xs font-medium text-muted-foreground"
       >
         ?
       </span>
