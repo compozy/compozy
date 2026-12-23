@@ -23,12 +23,19 @@ type LoginConfig struct {
 type loginState struct {
 	handoff  LoginHandoff
 	mu       sync.Mutex
-	pending  map[string]chan struct{}
+	pending  map[string]pendingLogin
 	scopes   map[loginScope]bool
 	profiles map[ProcessKey]*VaultFill
 	tabs     map[string]*liveTab
 }
 type loginScope struct{ profile, workspace string }
+
+// pendingLogin lives in memory, because a restart interrupts each open request.
+type pendingLogin struct {
+	done chan struct{}
+	// site is the site of the page when the agent made the request.
+	site string
+}
 
 func (m *Manager) initLogin() {
 	cfg := &m.cfg.Login
@@ -40,7 +47,7 @@ func (m *Manager) initLogin() {
 			Waker:     m,
 			retryWake: m.scheduleLoginSweep,
 		},
-		pending:  make(map[string]chan struct{}),
+		pending:  make(map[string]pendingLogin),
 		scopes:   make(map[loginScope]bool),
 		profiles: make(map[ProcessKey]*VaultFill),
 		tabs:     make(map[string]*liveTab),
@@ -100,12 +107,13 @@ func (m *Manager) PinLogin(ctx context.Context, r LoginReceipt) error {
 	if t == nil {
 		return missingTab()
 	}
+	site := loginSite(t.snapshot().URL)
 	if err := t.pinLogin(ctx, r); err != nil {
 		return err
 	}
 	st := m.cfg.Login.state
 	st.mu.Lock()
-	st.pending[r.ID] = make(chan struct{})
+	st.pending[r.ID] = pendingLogin{done: make(chan struct{}), site: site}
 	st.scopes[loginScope{r.Requester.ProfileID, r.Requester.WorkspaceID}] = true
 	st.mu.Unlock()
 	return t.hub.BroadcastControl()
@@ -151,7 +159,7 @@ func (m *Manager) FinishLogin(ctx context.Context, r LoginReceipt) error {
 	defer cancel()
 	var err error
 	if t := m.loginTab(r.Requester, r.TabID); t != nil && t.control.Observe().LoginReqID == r.ID {
-		if r.Status == "completed" && !t.profile.Ephemeral {
+		if r.Status == loginCompleted && !t.profile.Ephemeral {
 			scope := Actor{
 				Kind:        ActorSystem,
 				ID:          daemonID,
@@ -168,9 +176,9 @@ func (m *Manager) FinishLogin(ctx context.Context, r LoginReceipt) error {
 	}
 	st := cfg.state
 	st.mu.Lock()
-	if ch := st.pending[r.ID]; ch != nil {
+	if pending, ok := st.pending[r.ID]; ok {
 		delete(st.pending, r.ID)
-		close(ch)
+		close(pending.done)
 	}
 	st.mu.Unlock()
 	return err
@@ -250,16 +258,7 @@ func (m *Manager) ResolveLogin(
 	if err := m.authorize(ctx, a); err != nil {
 		return LoginRequestRecord{}, err
 	}
-	h := &m.cfg.Login.state.handoff
-	result, err := h.ResolveLogin(ctx, a, tab, id, res)
-	// A concurrent resolver can win after the original agent run ends.
-	// Read its receipt with the authenticated human identity.
-	if result.ID == "" && a.Kind == ActorHuman && errors.Is(err, denied()) {
-		if current, readErr := h.Get(ctx, a, tab, id); readErr == nil && current.Status != loginPending {
-			return current, nil
-		}
-	}
-	return result, err
+	return m.cfg.Login.state.handoff.ResolveLogin(ctx, a, tab, id, res)
 }
 
 func (m *Manager) waitLogin(ctx context.Context, a Actor, r LoginRequestRecord) (result LoginRequestRecord, err error) {
@@ -273,7 +272,7 @@ func (m *Manager) waitLogin(ctx context.Context, a Actor, r LoginRequestRecord) 
 		err = errors.Join(err, st.handoff.Disconnected(clean, a, a.ID))
 	}()
 	st.mu.Lock()
-	done := st.pending[r.ID]
+	done := st.pending[r.ID].done
 	st.mu.Unlock()
 	if done != nil {
 		deadline := time.NewTimer(time.Until(r.DeadlineAt))

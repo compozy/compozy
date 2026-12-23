@@ -123,6 +123,23 @@ func TestLoginHandoff(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should keep the first outcome when an import answers later", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := &loginFixture{}
+		h := f.manager()
+		r, err := h.RequestLogin(ctx, a, "tab", req)
+		requireOK(t, err)
+		_, err = h.ResolveLogin(ctx, op, "tab", r.ID, LoginResolution{Outcome: "canceled"})
+		requireOK(t, err)
+		// The store does not keep the run of the agent.
+		f.r.Requester.RunID, f.r.Requester.RunGeneration = "", 0
+		result, err := h.CompleteImport(ctx, op, "tab", r.ID)
+		requireOK(t, err)
+		if result.Status != "canceled" || result.CompletedBy != "" || f.transitions != 1 {
+			t.Fatalf("result = %+v, transitions = %d", result, f.transitions)
+		}
+	})
 	for _, stage := range []string{"pending", "resolved", "received", "acknowledged"} {
 		t.Run("Should recover a request at stage "+stage, func(t *testing.T) {
 			t.Parallel()
