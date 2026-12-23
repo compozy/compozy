@@ -2,8 +2,6 @@ package cases
 
 import (
 	"testing"
-
-	"github.com/stretchr/testify/require"
 )
 
 func TestAssemblePeriods(t *testing.T) {
@@ -16,10 +14,18 @@ func TestAssemblePeriods(t *testing.T) {
 		}
 		s.Sightings = []SightingRecord{{SignalKey: "issue", At: "2026-01-03T00:00:00Z"}}
 		got := Assemble(s)
-		require.Equal(t, "regressed", got.State)
-		require.Len(t, got.Periods, 2)
-		require.Equal(t, 1, got.Steps[1].Period)
-		require.Nil(t, got.Outcome)
+		if actual := got.State; actual != "regressed" {
+			t.Fatalf("got.State = %#v, want %#v", actual, "regressed")
+		}
+		if actual := len(got.Periods); actual != 2 {
+			t.Fatalf("len(got.Periods) = %d, want %d", actual, 2)
+		}
+		if actual := got.Steps[1].Period; actual != 1 {
+			t.Fatalf("got.Steps[1].Period = %#v, want %#v", actual, 1)
+		}
+		if actual := got.Outcome; actual != nil {
+			t.Fatalf("got.Outcome = %#v, want nil", actual)
+		}
 	})
 	t.Run("Should keep later child work in the period of its caller", func(t *testing.T) {
 		t.Parallel()
@@ -30,7 +36,9 @@ func TestAssemblePeriods(t *testing.T) {
 		s.Sightings = []SightingRecord{{SignalKey: "issue", At: "2026-01-03T00:00:00Z"}}
 		s.Attempts[1].StartedAt = "2026-01-04T00:00:00Z"
 		got := Assemble(s)
-		require.Equal(t, 1, got.Steps[2].Period)
+		if actual := got.Steps[2].Period; actual != 1 {
+			t.Fatalf("got.Steps[2].Period = %#v, want %#v", actual, 1)
+		}
 	})
 	t.Run("Should count sightings after delivery without regression", func(t *testing.T) {
 		t.Parallel()
@@ -47,8 +55,14 @@ func TestAssemblePeriods(t *testing.T) {
 		}
 		s.Sightings = []SightingRecord{{SignalKey: "issue", At: "2026-01-03T00:00:00Z"}}
 		got := Assemble(s)
-		require.Equal(t, "delivered", got.State)
-		require.Len(t, got.Periods, 1)
-		require.Equal(t, 1, got.SeenAgain.Count)
+		if actual := got.State; actual != "delivered" {
+			t.Fatalf("got.State = %#v, want %#v", actual, "delivered")
+		}
+		if actual := len(got.Periods); actual != 1 {
+			t.Fatalf("len(got.Periods) = %d, want %d", actual, 1)
+		}
+		if actual := got.SeenAgain.Count; actual != 1 {
+			t.Fatalf("got.SeenAgain.Count = %#v, want %#v", actual, 1)
+		}
 	})
 }

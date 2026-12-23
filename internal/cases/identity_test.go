@@ -2,9 +2,8 @@ package cases
 
 import (
 	"errors"
+	"reflect"
 	"testing"
-
-	"github.com/stretchr/testify/require"
 )
 
 func TestResolveIdentity(t *testing.T) {
@@ -24,10 +23,16 @@ func TestResolveIdentity(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := ResolveIdentity(test.explicit, test.signal)
-			require.Equal(t, test.want, got)
-			require.Equal(t, test.conflict, errors.Is(err, ErrKeyConflict))
+			if actual := got; actual != test.want {
+				t.Fatalf("got = %#v, want %#v", actual, test.want)
+			}
+			if actual := errors.Is(err, ErrKeyConflict); actual != test.conflict {
+				t.Fatalf("errors.Is(err, ErrKeyConflict) = %#v, want %#v", actual, test.conflict)
+			}
 			if !test.conflict {
-				require.NoError(t, err)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
 			}
 		})
 	}
@@ -52,17 +57,31 @@ func TestAttribute(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			got := Attribute(test.input)
-			require.Equal(t, test.keys, got.Keys)
-			require.Equal(t, test.rule, got.Rule)
-			require.Equal(t, test.evidence, got.Evidence)
-			require.Equal(t, test.shared, got.Shared)
+			if actual := got.Keys; !reflect.DeepEqual(actual, test.keys) {
+				t.Fatalf("got.Keys = %#v, want %#v", actual, test.keys)
+			}
+			if actual := got.Rule; actual != test.rule {
+				t.Fatalf("got.Rule = %#v, want %#v", actual, test.rule)
+			}
+			if actual := got.Evidence; actual != test.evidence {
+				t.Fatalf("got.Evidence = %#v, want %#v", actual, test.evidence)
+			}
+			if actual := got.Shared; actual != test.shared {
+				t.Fatalf("got.Shared = %#v, want %#v", actual, test.shared)
+			}
 		})
 	}
 	t.Run("Should warn about unknown keys without rejecting the delegation", func(t *testing.T) {
 		t.Parallel()
 		got := Attribute(AttributionInput{SignalKeys: []string{"missing"}, PickKeys: []string{"A"}})
-		require.Equal(t, []string{"missing"}, got.UnknownKeys)
-		require.Equal(t, []string{"A"}, got.Keys)
-		require.Equal(t, "derived", got.Evidence)
+		if actual := got.UnknownKeys; !reflect.DeepEqual(actual, []string{"missing"}) {
+			t.Fatalf("got.UnknownKeys = %#v, want %#v", actual, []string{"missing"})
+		}
+		if actual := got.Keys; !reflect.DeepEqual(actual, []string{"A"}) {
+			t.Fatalf("got.Keys = %#v, want %#v", actual, []string{"A"})
+		}
+		if actual := got.Evidence; actual != "derived" {
+			t.Fatalf("got.Evidence = %#v, want %#v", actual, "derived")
+		}
 	})
 }

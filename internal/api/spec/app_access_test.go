@@ -247,6 +247,8 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"listCases",
+			"getCase",
 			"browserCatalogStream",
 			"browserLoginList",
 			"browserListAll",

@@ -4,8 +4,6 @@ import (
 	"encoding/json/v2"
 	"slices"
 	"testing"
-
-	"github.com/stretchr/testify/require"
 )
 
 func TestAssemble(t *testing.T) {
@@ -19,33 +17,59 @@ func TestAssemble(t *testing.T) {
 			t.Parallel()
 			s := flowSnapshot(t, test.childStatus)
 			got := Assemble(s)
-			require.Equal(t, test.wantState, got.State)
-			require.Equal(t, "Investigator", got.LastAgent.AgentName)
-			require.Len(t, got.MainPath, 3)
-			require.Equal(t, 2, got.Counts.Attempts)
-			require.True(t, got.Worked)
-			require.Equal(t, "investigate", got.Steps[2].ChosenAttemptID)
+			if actual := got.State; actual != test.wantState {
+				t.Fatalf("got.State = %#v, want %#v", actual, test.wantState)
+			}
+			if actual := got.LastAgent.AgentName; actual != "Investigator" {
+				t.Fatalf("got.LastAgent.AgentName = %#v, want %#v", actual, "Investigator")
+			}
+			if actual := len(got.MainPath); actual != 3 {
+				t.Fatalf("len(got.MainPath) = %d, want %d", actual, 3)
+			}
+			if actual := got.Counts.Attempts; actual != 2 {
+				t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 2)
+			}
+			if actual := got.Worked; !actual {
+				t.Fatalf("got.Worked = %v, want true", actual)
+			}
+			if actual := got.Steps[2].ChosenAttemptID; actual != "investigate" {
+				t.Fatalf("got.Steps[2].ChosenAttemptID = %#v, want %#v", actual, "investigate")
+			}
 		})
 	}
 	t.Run("Should assemble the same bytes regardless of input order", func(t *testing.T) {
 		t.Parallel()
 		s := flowSnapshot(t, "completed")
 		first, err := json.Marshal(Assemble(s))
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
 		slices.Reverse(s.Attempts)
 		second, err := json.Marshal(Assemble(s))
-		require.NoError(t, err)
-		require.Equal(t, string(first), string(second))
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if actual := string(second); actual != string(first) {
+			t.Fatalf("string(second) = %#v, want %#v", actual, string(first))
+		}
 	})
 	t.Run("Should keep deleted attempts counted", func(t *testing.T) {
 		t.Parallel()
 		s := flowSnapshot(t, "completed")
 		s.Attempts[1].Deleted = true
 		got := Assemble(s)
-		require.Equal(t, 2, got.Counts.Attempts)
-		require.Equal(t, 1, got.Counts.Gaps)
-		require.Equal(t, "session_deleted", got.Gaps[0].Kind)
-		require.Nil(t, got.Steps[2].Attempts[0].Session)
+		if actual := got.Counts.Attempts; actual != 2 {
+			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 2)
+		}
+		if actual := got.Counts.Gaps; actual != 1 {
+			t.Fatalf("got.Counts.Gaps = %#v, want %#v", actual, 1)
+		}
+		if actual := got.Gaps[0].Kind; actual != "session_deleted" {
+			t.Fatalf("got.Gaps[0].Kind = %#v, want %#v", actual, "session_deleted")
+		}
+		if actual := got.Steps[2].Attempts[0].Session; actual != nil {
+			t.Fatalf("got.Steps[2].Attempts[0].Session = %#v, want nil", actual)
+		}
 	})
 	t.Run("Should retain all totals for a large step", func(t *testing.T) {
 		t.Parallel()
@@ -57,13 +81,19 @@ func TestAssemble(t *testing.T) {
 			s.Attempts = append(s.Attempts, a)
 		}
 		got := Assemble(s)
-		require.Equal(t, 152, got.Counts.Attempts)
+		if actual := got.Counts.Attempts; actual != 152 {
+			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 152)
+		}
 		total := 0
 		for _, step := range got.Steps {
 			total += step.AttemptsTotal
-			require.Equal(t, step.AttemptsTotal, len(step.Attempts))
+			if actual := len(step.Attempts); actual != step.AttemptsTotal {
+				t.Fatalf("len(step.Attempts) = %#v, want %#v", actual, step.AttemptsTotal)
+			}
 		}
-		require.Equal(t, got.Counts.Attempts, total)
+		if actual := total; actual != got.Counts.Attempts {
+			t.Fatalf("total = %#v, want %#v", actual, got.Counts.Attempts)
+		}
 	})
 	t.Run("Should distinguish a check from work", func(t *testing.T) {
 		t.Parallel()
@@ -71,8 +101,12 @@ func TestAssemble(t *testing.T) {
 		s.Attempts = s.Attempts[:1]
 		s.Attempts[0].Kind = "check"
 		got := Assemble(s)
-		require.False(t, got.Worked)
-		require.Equal(t, 1, got.Counts.Attempts)
+		if actual := got.Worked; actual {
+			t.Fatalf("got.Worked = %v, want false", actual)
+		}
+		if actual := got.Counts.Attempts; actual != 1 {
+			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 1)
+		}
 	})
 }
 
@@ -96,7 +130,9 @@ func TestOutcomeStrength(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			got := outcomeStrength(Outcome{Kind: test.kind, Artifact: &Artifact{State: test.state}, StatedBy: test.by})
-			require.Equal(t, test.want, got)
+			if actual := got; actual != test.want {
+				t.Fatalf("got = %#v, want %#v", actual, test.want)
+			}
 		})
 	}
 }

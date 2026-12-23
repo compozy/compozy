@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -32,7 +33,6 @@ import (
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/testutil"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
-	"github.com/stretchr/testify/require"
 )
 
 func TestGlobalDBCaseLedgerMigration(t *testing.T) {
@@ -43,7 +43,9 @@ func TestGlobalDBCaseLedgerMigration(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 			prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00267_schema.sql"))
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
 			at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 			stamp := store.FormatTimestamp(at)
 			workspace := registerPrefixWorkspace(t, prior, "case-upgrade", filepath.Join(t.TempDir(), "workspace"))
@@ -111,48 +113,80 @@ func TestGlobalDBCaseLedgerMigration(t *testing.T) {
 				"updated_at":          stamp,
 				"settled_at":          stamp,
 			})
-			require.NoError(t, prior.Close())
+			if err := prior.Close(); err != nil {
+				t.Fatalf("prior.Close error = %v, want nil", err)
+			}
 			upgraded, err := openGlobalMigrationUpgrade(t, path)
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
 			status, err := store.Status(t.Context(), upgraded.db, MigrationStream())
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
 			assertCompleteMigrationStream(t, status, MigrationStream())
-			require.NoError(t, upgraded.Cases().Maintain(t.Context(), 1))
-			require.NoError(t, upgraded.Close(t.Context()))
+			if err := upgraded.Cases().Maintain(t.Context(), 1); err != nil {
+				t.Fatalf("upgraded.Cases error = %v, want nil", err)
+			}
+			if err := upgraded.Close(t.Context()); err != nil {
+				t.Fatalf("upgraded.Close error = %v, want nil", err)
+			}
 			upgraded = openGlobalDBForTest(t, path)
 			for range 10 {
-				require.NoError(t, upgraded.Cases().Maintain(t.Context(), 1))
+				if err := upgraded.Cases().Maintain(t.Context(), 1); err != nil {
+					t.Fatalf("upgraded.Cases error = %v, want nil", err)
+				}
 			}
 			page, err := cases.NewService(upgraded.Cases()).
 				List(t.Context(), cases.Query{Search: "ISSUE-UPGRADE"}, cases.AccessFilter{AllProfiles: true, AllWorkspaces: true})
-			require.NoError(t, err)
-			require.Len(t, page.Cases, 1)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			if actual := len(page.Cases); actual != 1 {
+				t.Fatalf("len(page.Cases) = %d, want %d", actual, 1)
+			}
 			snapshot, err := upgraded.Cases().Load(t.Context(), page.Cases[0].ID)
-			require.NoError(t, err)
-			require.Len(t, snapshot.Attempts, 3)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			if actual := len(snapshot.Attempts); actual != 3 {
+				t.Fatalf("len(snapshot.Attempts) = %d, want %d", actual, 3)
+			}
 			var backfilled int
-			require.NoError(
-				t,
-				upgraded.readDB.QueryRowContext(t.Context(), "SELECT backfilled FROM cases WHERE id=?", snapshot.Summary.ID).
-					Scan(&backfilled),
-			)
-			require.Equal(t, 1, backfilled)
+			if err := upgraded.readDB.QueryRowContext(t.Context(), "SELECT backfilled FROM cases WHERE id=?", snapshot.Summary.ID).
+				Scan(&backfilled); err != nil {
+				t.Fatalf("upgraded.readDB.QueryRowContext error = %v, want nil", err)
+			}
+			if actual := backfilled; actual != 1 {
+				t.Fatalf("backfilled = %#v, want %#v", actual, 1)
+			}
 			for range 3 {
-				require.NoError(t, upgraded.Cases().Maintain(t.Context(), 100))
+				if err := upgraded.Cases().Maintain(t.Context(), 100); err != nil {
+					t.Fatalf("upgraded.Cases error = %v, want nil", err)
+				}
 			}
 			again, err := upgraded.Cases().Load(t.Context(), snapshot.Summary.ID)
-			require.NoError(t, err)
-			require.Equal(t, snapshot, again)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			if actual := again; !reflect.DeepEqual(actual, snapshot) {
+				t.Fatalf("again = %#v, want %#v", actual, snapshot)
+			}
 			var stored string
-			require.NoError(
-				t,
-				upgraded.readDB.QueryRowContext(t.Context(), "SELECT payload FROM agent_instance_reports WHERE id='migration-report'").
-					Scan(&stored),
-			)
-			require.Equal(t, payload, stored)
+			if err := upgraded.readDB.QueryRowContext(t.Context(), "SELECT payload FROM agent_instance_reports WHERE id='migration-report'").
+				Scan(&stored); err != nil {
+				t.Fatalf("upgraded.readDB.QueryRowContext error = %v, want nil", err)
+			}
+			if actual := stored; actual != payload {
+				t.Fatalf("stored = %#v, want %#v", actual, payload)
+			}
 			complete, err := upgraded.Cases().BackfillComplete(t.Context())
-			require.NoError(t, err)
-			require.True(t, complete)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			if actual := complete; !actual {
+				t.Fatalf("complete = %v, want true", actual)
+			}
 		},
 	)
 }

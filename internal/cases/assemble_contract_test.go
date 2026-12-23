@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-
-	"github.com/stretchr/testify/require"
 )
 
 func TestCaseStatePrecedence(t *testing.T) {
@@ -44,7 +42,9 @@ func TestCaseStatePrecedence(t *testing.T) {
 				}
 			}
 			got := Assemble(s)
-			require.Equal(t, test.want, got.State)
+			if actual := got.State; actual != test.want {
+				t.Fatalf("got.State = %#v, want %#v", actual, test.want)
+			}
 			assertCaseTotals(t, got)
 		})
 	}
@@ -79,10 +79,18 @@ func TestCasePathContract(t *testing.T) {
 		s.Outcomes = []OutcomeRecord{{ID: "pr", Outcome: Outcome{Kind: "pull_request", AttemptID: parent.ID,
 			Artifact: &Artifact{State: "open"}, At: parent.EndedAt, StatedBy: "forge"}}}
 		got := Assemble(s)
-		require.Len(t, got.MainPath, 6)
-		require.Equal(t, "Implementer", got.LastAgent.AgentName)
-		require.Equal(t, "delivered", got.State)
-		require.Equal(t, 4, got.Counts.Attempts)
+		if actual := len(got.MainPath); actual != 6 {
+			t.Fatalf("len(got.MainPath) = %d, want %d", actual, 6)
+		}
+		if actual := got.LastAgent.AgentName; actual != "Implementer" {
+			t.Fatalf("got.LastAgent.AgentName = %#v, want %#v", actual, "Implementer")
+		}
+		if actual := got.State; actual != "delivered" {
+			t.Fatalf("got.State = %#v, want %#v", actual, "delivered")
+		}
+		if actual := got.Counts.Attempts; actual != 4 {
+			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 4)
+		}
 		assertCaseTotals(t, got)
 	})
 	t.Run("Should include completed siblings without fabricating a handoff", func(t *testing.T) {
@@ -100,10 +108,18 @@ func TestCasePathContract(t *testing.T) {
 			At: coder.EndedAt, StatedBy: "forge",
 		}}}
 		got := Assemble(s)
-		require.Len(t, got.MainPath, 5)
-		require.Equal(t, "Coder", got.LastAgent.AgentName)
-		require.Equal(t, "delivered", got.State)
-		require.Empty(t, got.Links)
+		if actual := len(got.MainPath); actual != 5 {
+			t.Fatalf("len(got.MainPath) = %d, want %d", actual, 5)
+		}
+		if actual := got.LastAgent.AgentName; actual != "Coder" {
+			t.Fatalf("got.LastAgent.AgentName = %#v, want %#v", actual, "Coder")
+		}
+		if actual := got.State; actual != "delivered" {
+			t.Fatalf("got.State = %#v, want %#v", actual, "delivered")
+		}
+		if actual := len(got.Links); actual != 0 {
+			t.Fatalf("len(got.Links) = %d, want zero", actual)
+		}
 		assertCaseTotals(t, got)
 	})
 	t.Run("Should keep work inside the selected session as one attempt", func(t *testing.T) {
@@ -115,10 +131,18 @@ func TestCasePathContract(t *testing.T) {
 			At: "2026-01-01T03:00:00Z", StatedBy: "forge",
 		}}}
 		got := Assemble(s)
-		require.Equal(t, 1, got.Counts.Attempts)
-		require.Equal(t, "Triage", got.LastAgent.AgentName)
-		require.Equal(t, "delivered", got.State)
-		require.Len(t, got.MainPath, 3)
+		if actual := got.Counts.Attempts; actual != 1 {
+			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 1)
+		}
+		if actual := got.LastAgent.AgentName; actual != "Triage" {
+			t.Fatalf("got.LastAgent.AgentName = %#v, want %#v", actual, "Triage")
+		}
+		if actual := got.State; actual != "delivered" {
+			t.Fatalf("got.State = %#v, want %#v", actual, "delivered")
+		}
+		if actual := len(got.MainPath); actual != 3 {
+			t.Fatalf("len(got.MainPath) = %d, want %d", actual, 3)
+		}
 		assertCaseTotals(t, got)
 	})
 	t.Run("Should preserve an unfamiliar origin without changing the path", func(t *testing.T) {
@@ -126,9 +150,15 @@ func TestCasePathContract(t *testing.T) {
 		s := flowSnapshot(t, "completed")
 		s.Summary.Origin.Kind, s.Summary.Origin.Label = "custom_monitor", "Custom monitor"
 		got := Assemble(s)
-		require.Equal(t, "custom_monitor", got.Origin.Kind)
-		require.Equal(t, "Custom monitor", got.Origin.Label)
-		require.Equal(t, "Investigator", got.LastAgent.AgentName)
+		if actual := got.Origin.Kind; actual != "custom_monitor" {
+			t.Fatalf("got.Origin.Kind = %#v, want %#v", actual, "custom_monitor")
+		}
+		if actual := got.Origin.Label; actual != "Custom monitor" {
+			t.Fatalf("got.Origin.Label = %#v, want %#v", actual, "Custom monitor")
+		}
+		if actual := got.LastAgent.AgentName; actual != "Investigator" {
+			t.Fatalf("got.LastAgent.AgentName = %#v, want %#v", actual, "Investigator")
+		}
 		assertCaseTotals(t, got)
 	})
 	t.Run("Should rank equal outcomes by time and ID", func(t *testing.T) {
@@ -150,9 +180,15 @@ func TestCasePathContract(t *testing.T) {
 			)
 		}
 		got := Assemble(s)
-		require.Equal(t, "a", got.Outcome.Label)
-		require.Len(t, got.OtherOutcomes, 2)
-		require.Equal(t, "delivered", got.State)
+		if actual := got.Outcome.Label; actual != "a" {
+			t.Fatalf("got.Outcome.Label = %#v, want %#v", actual, "a")
+		}
+		if actual := len(got.OtherOutcomes); actual != 2 {
+			t.Fatalf("len(got.OtherOutcomes) = %d, want %d", actual, 2)
+		}
+		if actual := got.State; actual != "delivered" {
+			t.Fatalf("got.State = %#v, want %#v", actual, "delivered")
+		}
 	})
 	t.Run("Should group the check and pick without inventing a retry", func(t *testing.T) {
 		t.Parallel()
@@ -163,8 +199,12 @@ func TestCasePathContract(t *testing.T) {
 		s.Attempts[0].CallerAttemptID, s.Attempts[0].CallerSessionID = check.ID, check.SessionID
 		s.Attempts = append(s.Attempts, check)
 		got := Assemble(s)
-		require.Equal(t, 2, got.Steps[1].AttemptsTotal)
-		require.Empty(t, got.Steps[1].RelationCounts)
+		if actual := got.Steps[1].AttemptsTotal; actual != 2 {
+			t.Fatalf("got.Steps[1].AttemptsTotal = %#v, want %#v", actual, 2)
+		}
+		if actual := len(got.Steps[1].RelationCounts); actual != 0 {
+			t.Fatalf("len(got.Steps[1].RelationCounts) = %d, want zero", actual)
+		}
 		assertCaseTotals(t, got)
 	})
 	t.Run("Should terminate cycles without losing attempts", func(t *testing.T) {
@@ -172,8 +212,12 @@ func TestCasePathContract(t *testing.T) {
 		s := flowSnapshot(t, "completed")
 		s.Attempts[0].CallerAttemptID = "investigate"
 		got := Assemble(s)
-		require.Equal(t, 2, got.Counts.Attempts)
-		require.LessOrEqual(t, len(got.MainPath), 3)
+		if actual := got.Counts.Attempts; actual != 2 {
+			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 2)
+		}
+		if actual := len(got.MainPath); actual > 3 {
+			t.Fatalf("len(got.MainPath) = %v, want at most %v", actual, 3)
+		}
 		assertCaseTotals(t, got)
 	})
 	t.Run("Should keep a missing caller as a gap without a fabricated link", func(t *testing.T) {
@@ -181,9 +225,15 @@ func TestCasePathContract(t *testing.T) {
 		s := flowSnapshot(t, "completed")
 		s.Attempts[1].CallerAttemptID = "missing"
 		got := Assemble(s)
-		require.Equal(t, 2, got.Counts.Attempts)
-		require.Equal(t, "link_missing", got.Gaps[0].Kind)
-		require.Empty(t, got.Links)
+		if actual := got.Counts.Attempts; actual != 2 {
+			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 2)
+		}
+		if actual := got.Gaps[0].Kind; actual != "link_missing" {
+			t.Fatalf("got.Gaps[0].Kind = %#v, want %#v", actual, "link_missing")
+		}
+		if actual := len(got.Links); actual != 0 {
+			t.Fatalf("len(got.Links) = %d, want zero", actual)
+		}
 	})
 	t.Run("Should preserve totals and deterministic bytes across generated snapshots", func(t *testing.T) {
 		t.Parallel()
@@ -203,11 +253,17 @@ func TestCasePathContract(t *testing.T) {
 			got := Assemble(s)
 			assertCaseTotals(t, got)
 			first, err := json.Marshal(got, json.Deterministic(true))
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
 			slices.Reverse(s.Attempts)
 			second, err := json.Marshal(Assemble(s), json.Deterministic(true))
-			require.NoError(t, err)
-			require.Equal(t, string(first), string(second))
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			if actual := string(second); actual != string(first) {
+				t.Fatalf("string(second) = %#v, want %#v", actual, string(first))
+			}
 		}
 	})
 }
@@ -220,23 +276,41 @@ func assertCaseTotals(t *testing.T, value Case) {
 		for _, count := range step.StatusTotals {
 			total += count
 		}
-		require.Equal(t, step.AttemptsTotal, total)
+		if actual := total; actual != step.AttemptsTotal {
+			t.Fatalf("total = %#v, want %#v", actual, step.AttemptsTotal)
+		}
 		attempts += total
 		failures += step.StatusTotals["failed"]
 		attention += step.WaitingOperator
 		for _, attempt := range step.Attempts {
-			require.GreaterOrEqual(t, statusRank(effectiveStatus(attempt)), statusRank(step.WorstStatus))
+			if actual := statusRank(effectiveStatus(attempt)); actual < statusRank(step.WorstStatus) {
+				t.Fatalf(
+					"statusRank(effectiveStatus(attempt)) = %v, want at least %v",
+					actual,
+					statusRank(step.WorstStatus),
+				)
+			}
 		}
 	}
-	require.Equal(t, value.Counts.Attempts, attempts)
-	require.Equal(t, value.Counts.Failures, failures)
-	require.Equal(t, value.Counts.WaitingOperator, attention)
+	if actual := attempts; actual != value.Counts.Attempts {
+		t.Fatalf("attempts = %#v, want %#v", actual, value.Counts.Attempts)
+	}
+	if actual := failures; actual != value.Counts.Failures {
+		t.Fatalf("failures = %#v, want %#v", actual, value.Counts.Failures)
+	}
+	if actual := attention; actual != value.Counts.WaitingOperator {
+		t.Fatalf("attention = %#v, want %#v", actual, value.Counts.WaitingOperator)
+	}
 	for _, link := range value.Links {
 		if link.Evidence == "recorded" {
-			require.NotEmpty(t, link.SourceField)
+			if actual := len(link.SourceField); actual == 0 {
+				t.Fatalf("len(link.SourceField) = %d, want nonzero", actual)
+			}
 		}
 		if link.Evidence == "derived" {
-			require.NotEmpty(t, link.Rule)
+			if actual := len(link.Rule); actual == 0 {
+				t.Fatalf("len(link.Rule) = %d, want nonzero", actual)
+			}
 		}
 	}
 }

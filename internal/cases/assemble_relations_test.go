@@ -2,8 +2,6 @@ package cases
 
 import (
 	"testing"
-
-	"github.com/stretchr/testify/require"
 )
 
 func TestAttemptRelations(t *testing.T) {
@@ -27,10 +25,16 @@ func TestAttemptRelations(t *testing.T) {
 				for _, attempt := range step.Attempts {
 					if attempt.ID == "later" {
 						if test.want == "" {
-							require.Nil(t, attempt.Relation)
+							if actual := attempt.Relation; actual != nil {
+								t.Fatalf("attempt.Relation = %#v, want nil", actual)
+							}
 						} else {
-							require.NotNil(t, attempt.Relation)
-							require.Equal(t, test.want, attempt.Relation.Kind)
+							if actual := attempt.Relation; actual == nil {
+								t.Fatalf("attempt.Relation = %#v, want non-nil", actual)
+							}
+							if actual := attempt.Relation.Kind; actual != test.want {
+								t.Fatalf("attempt.Relation.Kind = %#v, want %#v", actual, test.want)
+							}
 						}
 						return
 					}
@@ -52,10 +56,16 @@ func TestSignalOutcomes(t *testing.T) {
 		snapshot.Attempts[1].Shared = true
 		got := Assemble(snapshot)
 		for _, signal := range got.Origin.Signals {
-			require.Empty(t, signal.State)
-			require.Nil(t, signal.Outcome)
+			if actual := len(signal.State); actual != 0 {
+				t.Fatalf("len(signal.State) = %d, want zero", actual)
+			}
+			if actual := signal.Outcome; actual != nil {
+				t.Fatalf("signal.Outcome = %#v, want nil", actual)
+			}
 		}
-		require.Equal(t, 2, got.Counts.Attempts)
+		if actual := got.Counts.Attempts; actual != 2 {
+			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 2)
+		}
 	})
 	t.Run("Should require confirmation of every signal", func(t *testing.T) {
 		t.Parallel()
@@ -70,9 +80,15 @@ func TestSignalOutcomes(t *testing.T) {
 			},
 		}
 		got := Assemble(snapshot)
-		require.Equal(t, "settled", got.State)
-		require.Equal(t, "resolved", got.Origin.Signals[0].State)
-		require.Equal(t, "unknown", got.Origin.Signals[1].State)
+		if actual := got.State; actual != "settled" {
+			t.Fatalf("got.State = %#v, want %#v", actual, "settled")
+		}
+		if actual := got.Origin.Signals[0].State; actual != "resolved" {
+			t.Fatalf("got.Origin.Signals[0].State = %#v, want %#v", actual, "resolved")
+		}
+		if actual := got.Origin.Signals[1].State; actual != "unknown" {
+			t.Fatalf("got.Origin.Signals[1].State = %#v, want %#v", actual, "unknown")
+		}
 		snapshot.Outcomes = append(
 			snapshot.Outcomes,
 			OutcomeRecord{
@@ -82,7 +98,9 @@ func TestSignalOutcomes(t *testing.T) {
 				Outcome:   Outcome{Kind: "resolved", StatedBy: "origin", At: "2026-01-02T01:00:00Z"},
 			},
 		)
-		require.Equal(t, "resolved", Assemble(snapshot).State)
+		if actual := Assemble(snapshot).State; actual != "resolved" {
+			t.Fatalf("Assemble(snapshot).State = %#v, want %#v", actual, "resolved")
+		}
 	})
 	t.Run("Should let a closed pull request replace its earlier open snapshot", func(t *testing.T) {
 		t.Parallel()
@@ -110,16 +128,28 @@ func TestSignalOutcomes(t *testing.T) {
 			},
 		}
 		got := Assemble(snapshot)
-		require.Equal(t, "failed", got.State)
-		require.Zero(t, got.Outcome.Strength)
-		require.Empty(t, got.OtherOutcomes)
+		if actual := got.State; actual != "failed" {
+			t.Fatalf("got.State = %#v, want %#v", actual, "failed")
+		}
+		if actual := got.Outcome.Strength; actual != 0 {
+			t.Fatalf("got.Outcome.Strength = %v, want zero", actual)
+		}
+		if actual := len(got.OtherOutcomes); actual != 0 {
+			t.Fatalf("len(got.OtherOutcomes) = %d, want zero", actual)
+		}
 		snapshot.Outcomes = append(snapshot.Outcomes, OutcomeRecord{ID: "other-repository", Outcome: Outcome{
 			Kind: "pull_request", AttemptID: "investigate", At: "2026-01-04T00:00:00Z",
 			URL: "https://example.invalid/other/pr/1", Artifact: &Artifact{Ref: "#1", State: "open"},
 		}})
 		got = Assemble(snapshot)
-		require.Equal(t, "delivered", got.State)
-		require.Equal(t, "https://example.invalid/other/pr/1", got.Outcome.URL)
-		require.Len(t, got.OtherOutcomes, 1)
+		if actual := got.State; actual != "delivered" {
+			t.Fatalf("got.State = %#v, want %#v", actual, "delivered")
+		}
+		if actual := got.Outcome.URL; actual != "https://example.invalid/other/pr/1" {
+			t.Fatalf("got.Outcome.URL = %#v, want %#v", actual, "https://example.invalid/other/pr/1")
+		}
+		if actual := len(got.OtherOutcomes); actual != 1 {
+			t.Fatalf("len(got.OtherOutcomes) = %d, want %d", actual, 1)
+		}
 	})
 }

@@ -41,7 +41,7 @@ func caseOperations() []OperationSpec {
 			Summary:     "Find cases by their signals and work",
 			Tags:        []string{"cases"},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
-			AppAccess:   AppAccessAllowed,
+			AppAccess:   AppAccessDenied,
 			Parameters:  withProfileSelector(params...),
 			Responses: append(
 				[]ResponseSpec{{Status: 200, Description: "Case page with filtered totals", Body: cases.Page{}}},
@@ -54,7 +54,7 @@ func caseOperations() []OperationSpec {
 			Summary:     "Read a case and its work history",
 			Tags:        []string{"cases"},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
-			AppAccess:   AppAccessAllowed,
+			AppAccess:   AppAccessDenied,
 			Parameters: withProfileSelector(
 				pathParam("id", "Case identifier"),
 				queryParam("attempt_id", "Include an accessible attempt in its first page", false),

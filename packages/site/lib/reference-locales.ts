@@ -9,6 +9,7 @@ const labels: Record<string, string> = {
   agents: "Agentes",
   "app-tokens": "Tokens de aplicativo",
   automation: "Automações",
+  cases: "Casos",
   "cmd-palette": "Paleta de comandos",
   computers: "Computadores",
   diagnostics: "Diagnósticos",

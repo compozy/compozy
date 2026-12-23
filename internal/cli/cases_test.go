@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json/v2"
 	"net/url"
+	"reflect"
 	"testing"
 
 	"github.com/compozy/compozy/internal/cases"
-	"github.com/stretchr/testify/require"
 )
 
 type caseCommandClient struct {
@@ -28,8 +28,12 @@ func TestCaseCommands(t *testing.T) {
 	t.Run("Should preserve repeated filters and return the complete JSON envelope", func(t *testing.T) {
 		t.Parallel()
 		client := &caseCommandClient{stubClient: &stubClient{}, list: func(q url.Values) (cases.Page, error) {
-			require.Equal(t, "ISSUE-42", q.Get("q"))
-			require.Equal(t, []string{"failed", "stalled"}, q["state"])
+			if actual := q.Get("q"); actual != "ISSUE-42" {
+				t.Fatalf("q.Get(\"q\") = %#v, want %#v", actual, "ISSUE-42")
+			}
+			if actual := q["state"]; !reflect.DeepEqual(actual, []string{"failed", "stalled"}) {
+				t.Fatalf("q[\"state\"] = %#v, want %#v", actual, []string{"failed", "stalled"})
+			}
 			return cases.Page{
 				Cases:           []cases.Summary{{ID: "case-example", State: "failed"}},
 				Total:           1,
@@ -52,18 +56,32 @@ func TestCaseCommands(t *testing.T) {
 			"-o",
 			"json",
 		)
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
 		var page cases.Page
-		require.NoError(t, json.Unmarshal([]byte(out), &page))
-		require.Equal(t, 1, page.Total)
-		require.Equal(t, 3, page.NoWorkTotal)
-		require.True(t, page.BackfillPending)
+		if err := json.Unmarshal([]byte(out), &page); err != nil {
+			t.Fatalf("json.Unmarshal error = %v, want nil", err)
+		}
+		if actual := page.Total; actual != 1 {
+			t.Fatalf("page.Total = %#v, want %#v", actual, 1)
+		}
+		if actual := page.NoWorkTotal; actual != 3 {
+			t.Fatalf("page.NoWorkTotal = %#v, want %#v", actual, 3)
+		}
+		if actual := page.BackfillPending; !actual {
+			t.Fatalf("page.BackfillPending = %v, want true", actual)
+		}
 	})
 	t.Run("Should forward a selected attempt without changing the case payload", func(t *testing.T) {
 		t.Parallel()
 		client := &caseCommandClient{stubClient: &stubClient{}, get: func(id, selected string) (cases.Case, error) {
-			require.Equal(t, "case-example", id)
-			require.Equal(t, "attempt-example", selected)
+			if actual := id; actual != "case-example" {
+				t.Fatalf("id = %#v, want %#v", actual, "case-example")
+			}
+			if actual := selected; actual != "attempt-example" {
+				t.Fatalf("selected = %#v, want %#v", actual, "attempt-example")
+			}
 			return cases.Case{Summary: cases.Summary{ID: id}, Steps: []cases.Step{}}, nil
 		}}
 		withWorkspaceResolution(client.stubClient)
@@ -78,9 +96,15 @@ func TestCaseCommands(t *testing.T) {
 			"-o",
 			"json",
 		)
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
 		var value cases.Case
-		require.NoError(t, json.Unmarshal([]byte(out), &value))
-		require.Equal(t, "case-example", value.ID)
+		if err := json.Unmarshal([]byte(out), &value); err != nil {
+			t.Fatalf("json.Unmarshal error = %v, want nil", err)
+		}
+		if actual := value.ID; actual != "case-example" {
+			t.Fatalf("value.ID = %#v, want %#v", actual, "case-example")
+		}
 	})
 }

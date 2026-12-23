@@ -110,6 +110,9 @@ App tokens cannot read the operator's `/api/status` diagnostics or register dire
 workspaces the operator has already registered. Local operator HTTP and UDS retain those management
 operations.
 
+An app token does not grant a foreign browser origin access to `/api/cases` or `/api/cases/{id}`.
+Cases combine always-on agent check-ins and work across workspaces. Local operator HTTP and UDS retain access.
+
 ## Resolve errors
 
 | Code                       | Meaning                                                     |

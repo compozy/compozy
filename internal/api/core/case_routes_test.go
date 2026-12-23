@@ -1,4 +1,4 @@
-package core
+package core_test
 
 import (
 	"context"
@@ -9,21 +9,29 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	"github.com/compozy/compozy/internal/testutil"
-	"github.com/stretchr/testify/require"
 )
 
 func caseRouteFixture(t *testing.T) handlerFixture {
 	t.Helper()
 	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "cases.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close(context.Background())) })
+	if err != nil {
+		t.Fatalf("unexpected error = %v, want nil", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Errorf("db.Close error = %v, want nil", err)
+		}
+	})
 	_, err = db.DB().
 		ExecContext(t.Context(), `INSERT INTO cases(id,profile_id,origin_kind,title,opened_at,updated_at) VALUES (?,?,?,?,?,?)`, "case-visible", store.DefaultProfileID, "synthetic", "Visible alert", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatalf("unexpected error = %v, want nil", err)
+	}
 	fixture := newHandlerFixture(
 		t,
 		&testutil.StubSessionManager{},
@@ -31,7 +39,7 @@ func caseRouteFixture(t *testing.T) handlerFixture {
 		testutil.StubWorkspaceService{},
 	)
 	fixture.Handlers.SessionCatalog = db
-	RegisterCaseRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+	core.RegisterCaseRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
 	return fixture
 }
 
@@ -42,22 +50,40 @@ func TestCaseRoutes(t *testing.T) {
 		fixture := caseRouteFixture(t)
 		response := httptest.NewRecorder()
 		fixture.Engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/cases?stage=all&q=Visible", nil))
-		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		if actual := response.Code; actual != http.StatusOK {
+			t.Fatalf("response.Code = %#v, want %#v; response = %s", actual, http.StatusOK, response.Body.String())
+		}
 		var page cases.Page
-		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
-		require.Equal(t, 1, page.Total)
-		require.Len(t, page.Cases, 1)
+		if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
+			t.Fatalf("json.Unmarshal error = %v, want nil", err)
+		}
+		if actual := page.Total; actual != 1 {
+			t.Fatalf("page.Total = %#v, want %#v", actual, 1)
+		}
+		if actual := len(page.Cases); actual != 1 {
+			t.Fatalf("len(page.Cases) = %d, want %d", actual, 1)
+		}
 		response = httptest.NewRecorder()
 		fixture.Engine.ServeHTTP(
 			response,
 			httptest.NewRequest(http.MethodGet, "/api/cases/case-visible?attempt_id=absent", nil),
 		)
-		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		if actual := response.Code; actual != http.StatusOK {
+			t.Fatalf("response.Code = %#v, want %#v; response = %s", actual, http.StatusOK, response.Body.String())
+		}
 		var value cases.Case
-		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &value))
-		require.Equal(t, page.Cases[0].ID, value.ID)
-		require.Equal(t, "Visible alert", value.Title)
-		require.False(t, value.Worked)
+		if err := json.Unmarshal(response.Body.Bytes(), &value); err != nil {
+			t.Fatalf("json.Unmarshal error = %v, want nil", err)
+		}
+		if actual := value.ID; actual != page.Cases[0].ID {
+			t.Fatalf("value.ID = %#v, want %#v", actual, page.Cases[0].ID)
+		}
+		if actual := value.Title; actual != "Visible alert" {
+			t.Fatalf("value.Title = %#v, want %#v", actual, "Visible alert")
+		}
+		if actual := value.Worked; actual {
+			t.Fatalf("value.Worked = %v, want false", actual)
+		}
 	})
 	for _, test := range []struct {
 		name, path, code, field string
@@ -74,11 +100,19 @@ func TestCaseRoutes(t *testing.T) {
 			fixture := caseRouteFixture(t)
 			response := httptest.NewRecorder()
 			fixture.Engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, test.path, nil))
-			require.Equal(t, test.status, response.Code, response.Body.String())
+			if actual := response.Code; actual != test.status {
+				t.Fatalf("response.Code = %#v, want %#v; response = %s", actual, test.status, response.Body.String())
+			}
 			var payload contract.ErrorPayload
-			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
-			require.Equal(t, test.code, payload.Code)
-			require.Equal(t, test.field, payload.Field)
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("json.Unmarshal error = %v, want nil", err)
+			}
+			if actual := payload.Code; actual != test.code {
+				t.Fatalf("payload.Code = %#v, want %#v", actual, test.code)
+			}
+			if actual := payload.Field; actual != test.field {
+				t.Fatalf("payload.Field = %#v, want %#v", actual, test.field)
+			}
 		})
 	}
 }

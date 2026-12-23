@@ -3,10 +3,10 @@ package cases
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
-
-	"github.com/stretchr/testify/require"
 )
 
 type caseLedgerStub struct {
@@ -38,14 +38,28 @@ func TestCaseServiceAccess(t *testing.T) {
 		got, err := NewService(
 			&caseLedgerStub{snapshot: snapshot},
 		).Get(t.Context(), snapshot.Summary.ID, AccessFilter{ProfileID: "profile", WorkspaceIDs: []string{"visible"}})
-		require.NoError(t, err)
-		require.Equal(t, 2, got.Counts.Attempts)
-		require.Equal(t, 1, got.Counts.Failures)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if actual := got.Counts.Attempts; actual != 2 {
+			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 2)
+		}
+		if actual := got.Counts.Failures; actual != 1 {
+			t.Fatalf("got.Counts.Failures = %#v, want %#v", actual, 1)
+		}
 		encoded, err := json.Marshal(got)
-		require.NoError(t, err)
-		require.NotContains(t, string(encoded), "private")
-		require.NotContains(t, string(encoded), "Investigator")
-		require.Nil(t, got.LastAgent)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if strings.Contains(string(encoded), "private") {
+			t.Fatalf("string(encoded) = %q, want no substring %q", string(encoded), "private")
+		}
+		if strings.Contains(string(encoded), "Investigator") {
+			t.Fatalf("string(encoded) = %q, want no substring %q", string(encoded), "Investigator")
+		}
+		if actual := got.LastAgent; actual != nil {
+			t.Fatalf("got.LastAgent = %#v, want nil", actual)
+		}
 	})
 	t.Run("Should withhold origin content when only a session is accessible", func(t *testing.T) {
 		t.Parallel()
@@ -60,18 +74,30 @@ func TestCaseServiceAccess(t *testing.T) {
 		got, err := NewService(
 			&caseLedgerStub{snapshot: snapshot},
 		).Get(t.Context(), snapshot.Summary.ID, AccessFilter{ProfileID: "profile", WorkspaceIDs: []string{"visible"}})
-		require.NoError(t, err)
-		require.Empty(t, got.Title)
-		require.Empty(t, got.CaseKey)
-		require.False(t, got.Origin.Accessible)
-		require.Nil(t, got.Batch)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if actual := len(got.Title); actual != 0 {
+			t.Fatalf("len(got.Title) = %d, want zero", actual)
+		}
+		if actual := len(got.CaseKey); actual != 0 {
+			t.Fatalf("len(got.CaseKey) = %d, want zero", actual)
+		}
+		if actual := got.Origin.Accessible; actual {
+			t.Fatalf("got.Origin.Accessible = %v, want false", actual)
+		}
+		if actual := got.Batch; actual != nil {
+			t.Fatalf("got.Batch = %#v, want nil", actual)
+		}
 	})
 	t.Run("Should hide an entirely inaccessible case as absent", func(t *testing.T) {
 		t.Parallel()
 		_, err := NewService(
 			&caseLedgerStub{snapshot: flowSnapshot(t, "completed")},
 		).Get(t.Context(), "case", AccessFilter{ProfileID: "unrelated"})
-		require.ErrorIs(t, err, ErrNotFound)
+		if !errors.Is(err, ErrNotFound) {
+			t.Fatalf("err = %v, want %v", err, ErrNotFound)
+		}
 	})
 }
 
@@ -94,10 +120,16 @@ func TestCaseServiceQuery(t *testing.T) {
 				ledger,
 			).List(t.Context(), Query{Search: test.search, SessionID: test.session, Stage: test.stage}, AccessFilter{})
 			if test.invalid {
-				require.ErrorIs(t, err, ErrFilterInvalid)
+				if !errors.Is(err, ErrFilterInvalid) {
+					t.Fatalf("err = %v, want %v", err, ErrFilterInvalid)
+				}
 			} else {
-				require.NoError(t, err)
-				require.Equal(t, test.want, ledger.query.Stage)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
+				if actual := ledger.query.Stage; actual != test.want {
+					t.Fatalf("ledger.query.Stage = %#v, want %#v", actual, test.want)
+				}
 			}
 		})
 	}
@@ -126,13 +158,27 @@ func TestCaseAttemptPages(t *testing.T) {
 	snapshot.Attempts[120].Status = "waiting"
 	value := Assemble(snapshot)
 	page, err := pageCase(value, 1, AccessFilter{}, "a-199")
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatalf("unexpected error = %v, want nil", err)
+	}
 	step := page.Steps[1]
-	require.Equal(t, 200, step.AttemptsTotal)
-	require.Equal(t, 199, step.StatusTotals["completed"])
-	require.Equal(t, 1, step.WaitingOperator)
-	require.Len(t, step.Attempts, 22)
-	require.NotEmpty(t, step.NextCursor)
+	if actual := step.AttemptsTotal; actual != 200 {
+		t.Fatalf("step.AttemptsTotal = %#v, want %#v", actual, 200)
+	}
+	if actual := step.StatusTotals["completed"]; actual != 199 {
+		t.Fatalf("step.StatusTotals[\"completed\"] = %#v, want %#v", actual, 199)
+	}
+	if actual := step.WaitingOperator; actual != 1 {
+		t.Fatalf("step.WaitingOperator = %#v, want %#v", actual, 1)
+	}
+	if actual := len(step.Attempts); actual != 22 {
+		t.Fatalf("len(step.Attempts) = %d, want %d", actual, 22)
+	}
+	if actual := len(step.NextCursor); actual == 0 {
+		t.Fatalf("len(step.NextCursor) = %d, want nonzero", actual)
+	}
 	_, err = pageCase(value, 1, AccessFilter{}, "missing")
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatalf("unexpected error = %v, want nil", err)
+	}
 }

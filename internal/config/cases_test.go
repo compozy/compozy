@@ -1,10 +1,9 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
-
-	"github.com/stretchr/testify/require"
 )
 
 func TestCasesConfig(t *testing.T) {
@@ -23,9 +22,13 @@ func TestCasesConfig(t *testing.T) {
 			t.Parallel()
 			err := (CasesConfig{Retention: test.retention}).Validate()
 			if test.valid {
-				require.NoError(t, err)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
 			} else {
-				require.ErrorContains(t, err, "cases.retention")
+				if err == nil || !strings.Contains(err.Error(), "cases.retention") {
+					t.Fatalf("err = %v, want an error containing %q", err, "cases.retention")
+				}
 			}
 		})
 	}
@@ -34,7 +37,11 @@ func TestCasesConfig(t *testing.T) {
 		cfg := Config{Cases: CasesConfig{Retention: 8760 * time.Hour}}
 		zero := time.Duration(0)
 		err := applyConfigOverlay(&cfg, &configOverlay{Cases: casesOverlay{Retention: &zero}}, RoleFieldSourceGlobal)
-		require.NoError(t, err)
-		require.Zero(t, cfg.Cases.Retention)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if actual := cfg.Cases.Retention; actual != 0 {
+			t.Fatalf("cfg.Cases.Retention = %v, want zero", actual)
+		}
 	})
 }

@@ -2,7 +2,10 @@ package globaldb
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -11,7 +14,6 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 	"github.com/compozy/compozy/internal/worktree"
-	"github.com/stretchr/testify/require"
 )
 
 func TestCaseLedgerBoundaries(t *testing.T) {
@@ -40,13 +42,23 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 		}
 		group.Wait()
 		for _, err := range errs {
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
 		}
-		require.NotEmpty(t, ids[0])
-		require.Equal(t, ids[0], ids[1])
+		if actual := len(ids[0]); actual == 0 {
+			t.Fatalf("len(ids[0]) = %d, want nonzero", actual)
+		}
+		if actual := ids[1]; actual != ids[0] {
+			t.Fatalf("ids[1] = %#v, want %#v", actual, ids[0])
+		}
 		snapshot, err := db.Cases().Load(t.Context(), ids[0])
-		require.NoError(t, err)
-		require.Len(t, snapshot.Summary.Origin.Signals, 1)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if actual := len(snapshot.Summary.Origin.Signals); actual != 1 {
+			t.Fatalf("len(snapshot.Summary.Origin.Signals) = %d, want %d", actual, 1)
+		}
 	})
 	t.Run("Should delete only the workspace origin and cascade its ledger", func(t *testing.T) {
 		t.Parallel()
@@ -66,75 +78,101 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 		_, err := db.DB().
 			ExecContext(t.Context(), `INSERT INTO case_attempts(id,case_id,kind,session_id,workspace_id,profile_id,last_status,started_at,ended_at)
 			VALUES ('foreign-attempt',?,'pick','foreign-attempt-session',?,?,'completed','2026-01-01T00:00:00Z','2026-01-01T01:00:00Z')`, other, workspace, store.DefaultProfileID)
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
 		_, err = db.DB().
 			ExecContext(t.Context(), "UPDATE sessions SET state='stopped' WHERE id='foreign-attempt-session'")
-		require.NoError(t, err)
-		require.NoError(t, db.DeleteWorkspace(t.Context(), workspace))
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if err := db.DeleteWorkspace(t.Context(), workspace); err != nil {
+			t.Fatalf("db.DeleteWorkspace error = %v, want nil", err)
+		}
 		_, err = db.Cases().Load(t.Context(), id)
-		require.ErrorIs(t, err, cases.ErrNotFound)
+		if !errors.Is(err, cases.ErrNotFound) {
+			t.Fatalf("err = %v, want %v", err, cases.ErrNotFound)
+		}
 		foreign, err := db.Cases().Load(t.Context(), other)
-		require.NoError(t, err)
-		require.Len(t, foreign.Attempts, 1)
-		require.True(t, foreign.Attempts[0].Deleted)
-		require.Equal(t, "session_deleted", cases.Assemble(foreign).Gaps[0].Kind)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if actual := len(foreign.Attempts); actual != 1 {
+			t.Fatalf("len(foreign.Attempts) = %d, want %d", actual, 1)
+		}
+		if actual := foreign.Attempts[0].Deleted; !actual {
+			t.Fatalf("foreign.Attempts[0].Deleted = %v, want true", actual)
+		}
+		if actual := cases.Assemble(foreign).Gaps[0].Kind; actual != "session_deleted" {
+			t.Fatalf("cases.Assemble(foreign).Gaps[0].Kind = %#v, want %#v", actual, "session_deleted")
+		}
 		var aliases int
-		require.NoError(
-			t,
-			db.readDB.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM case_keys WHERE case_id = ?", id).
-				Scan(&aliases),
-		)
-		require.Zero(t, aliases)
+		if err := db.readDB.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM case_keys WHERE case_id = ?", id).
+			Scan(&aliases); err != nil {
+			t.Fatalf("db.readDB.QueryRowContext error = %v, want nil", err)
+		}
+		if actual := aliases; actual != 0 {
+			t.Fatalf("aliases = %v, want zero", actual)
+		}
 	})
 	t.Run("Should keep reads free of summary and repair writes", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)
 		id := seedBoundaryCase(t, db, "", "case-read")
 		before, err := sqlcgen.New(db.readDB).GetCase(t.Context(), id)
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
 		service := cases.NewService(db.Cases())
 		access := cases.AccessFilter{AllProfiles: true, AllWorkspaces: true}
 		_, err = service.List(t.Context(), cases.Query{Search: "case-read"}, access)
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
 		_, err = service.Get(t.Context(), id, access)
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
 		after, err := sqlcgen.New(db.readDB).GetCase(t.Context(), id)
-		require.NoError(t, err)
-		require.Equal(t, before, after)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if actual := after; !reflect.DeepEqual(actual, before) {
+			t.Fatalf("after = %#v, want %#v", actual, before)
+		}
 	})
 	t.Run("Should retain a recorded pull request after its session disappears", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, at := subagentFixture(t)
 		id := seedBoundaryCase(t, db, workspace, "case-pr")
-		require.NoError(
-			t,
-			store.ExecuteWriteOperation(
-				t.Context(),
-				db.db,
-				"case PR fixture",
-				func(ctx context.Context, tx *store.WriteTx) error {
-					if _, err := tx.ExecContext(
-						ctx,
-						"UPDATE sessions SET branch = 'case-change' WHERE id = ?",
-						parent,
-					); err != nil {
-						return err
-					}
-					return sqlcgen.New(tx).InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
-						ID:          "pick-pr",
-						CaseID:      id,
-						Kind:        "pick",
-						SessionID:   parent,
-						ProfileID:   store.DefaultProfileID,
-						WorkspaceID: workspace,
-						AgentName:   "Coder",
-						LastStatus:  "completed",
-						StartedAt:   store.FormatTimestamp(at),
-						EndedAt:     store.FormatTimestamp(at.Add(time.Minute)),
-					})
-				},
-			),
-		)
+		if err := store.ExecuteWriteOperation(
+			t.Context(),
+			db.db,
+			"case PR fixture",
+			func(ctx context.Context, tx *store.WriteTx) error {
+				if _, err := tx.ExecContext(
+					ctx,
+					"UPDATE sessions SET branch = 'case-change' WHERE id = ?",
+					parent,
+				); err != nil {
+					return err
+				}
+				return sqlcgen.New(tx).InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
+					ID:          "pick-pr",
+					CaseID:      id,
+					Kind:        "pick",
+					SessionID:   parent,
+					ProfileID:   store.DefaultProfileID,
+					WorkspaceID: workspace,
+					AgentName:   "Coder",
+					LastStatus:  "completed",
+					StartedAt:   store.FormatTimestamp(at),
+					EndedAt:     store.FormatTimestamp(at.Add(time.Minute)),
+				})
+			},
+		); err != nil {
+			t.Fatalf("store.ExecuteWriteOperation error = %v, want nil", err)
+		}
 		state := "open"
 		entry := worktree.PullRequestEntry{
 			Key: worktree.PullRequestKey{
@@ -149,41 +187,83 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 				FetchedAt: &at,
 			},
 		}
-		require.NoError(t, db.Worktrees.SavePullRequest(t.Context(), entry))
+		if err := db.Worktrees.SavePullRequest(t.Context(), entry); err != nil {
+			t.Fatalf("db.Worktrees.SavePullRequest error = %v, want nil", err)
+		}
 		later := at.Add(time.Hour)
 		entry.Facts.FetchedAt = &later
-		require.NoError(t, db.Worktrees.SavePullRequest(t.Context(), entry))
+		if err := db.Worktrees.SavePullRequest(t.Context(), entry); err != nil {
+			t.Fatalf("db.Worktrees.SavePullRequest error = %v, want nil", err)
+		}
 		entry.Facts.FetchedAt = nil
-		require.NoError(t, db.Worktrees.SavePullRequest(t.Context(), entry))
+		if err := db.Worktrees.SavePullRequest(t.Context(), entry); err != nil {
+			t.Fatalf("db.Worktrees.SavePullRequest error = %v, want nil", err)
+		}
 		snapshot, err := db.Cases().Load(t.Context(), id)
-		require.NoError(t, err)
-		require.Len(t, snapshot.Outcomes, 1)
-		require.Equal(t, "#1", snapshot.Outcomes[0].Artifact.Ref)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if actual := len(snapshot.Outcomes); actual != 1 {
+			t.Fatalf("len(snapshot.Outcomes) = %d, want %d", actual, 1)
+		}
+		if actual := snapshot.Outcomes[0].Artifact.Ref; actual != "#1" {
+			t.Fatalf("snapshot.Outcomes[0].Artifact.Ref = %#v, want %#v", actual, "#1")
+		}
 		revision, updated := snapshot.Revision, snapshot.Summary.UpdatedAt
 		for range 4 {
-			require.NoError(t, db.Cases().Maintain(t.Context(), 100))
+			if err := db.Cases().Maintain(t.Context(), 100); err != nil {
+				t.Fatalf("db.Cases error = %v, want nil", err)
+			}
 		}
 		snapshot, err = db.Cases().Load(t.Context(), id)
-		require.NoError(t, err)
-		require.Len(t, snapshot.Outcomes, 1)
-		require.Equal(t, revision, snapshot.Revision)
-		require.Equal(t, updated, snapshot.Summary.UpdatedAt)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if actual := len(snapshot.Outcomes); actual != 1 {
+			t.Fatalf("len(snapshot.Outcomes) = %d, want %d", actual, 1)
+		}
+		if actual := snapshot.Revision; actual != revision {
+			t.Fatalf("snapshot.Revision = %#v, want %#v", actual, revision)
+		}
+		if actual := snapshot.Summary.UpdatedAt; actual != updated {
+			t.Fatalf("snapshot.Summary.UpdatedAt = %#v, want %#v", actual, updated)
+		}
 		entry.Facts.Title = "Changed title"
-		require.NoError(t, db.Worktrees.SavePullRequest(t.Context(), entry))
+		if err := db.Worktrees.SavePullRequest(t.Context(), entry); err != nil {
+			t.Fatalf("db.Worktrees.SavePullRequest error = %v, want nil", err)
+		}
 		state = "closed"
-		require.NoError(t, db.Worktrees.SavePullRequest(t.Context(), entry))
+		if err := db.Worktrees.SavePullRequest(t.Context(), entry); err != nil {
+			t.Fatalf("db.Worktrees.SavePullRequest error = %v, want nil", err)
+		}
 		state = "merged"
-		require.NoError(t, db.Worktrees.SavePullRequest(t.Context(), entry))
+		if err := db.Worktrees.SavePullRequest(t.Context(), entry); err != nil {
+			t.Fatalf("db.Worktrees.SavePullRequest error = %v, want nil", err)
+		}
 		snapshot, err = db.Cases().Load(t.Context(), id)
-		require.NoError(t, err)
-		require.Len(t, snapshot.Outcomes, 4)
-		require.NoError(t, db.DeleteSession(t.Context(), parent))
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if actual := len(snapshot.Outcomes); actual != 4 {
+			t.Fatalf("len(snapshot.Outcomes) = %d, want %d", actual, 4)
+		}
+		if err := db.DeleteSession(t.Context(), parent); err != nil {
+			t.Fatalf("db.DeleteSession error = %v, want nil", err)
+		}
 		snapshot, err = db.Cases().Load(t.Context(), id)
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
 		value := cases.Assemble(snapshot)
-		require.Equal(t, "delivered", value.State)
-		require.Equal(t, 2, value.Outcome.Strength)
-		require.Equal(t, "session_deleted", value.Gaps[0].Kind)
+		if actual := value.State; actual != "delivered" {
+			t.Fatalf("value.State = %#v, want %#v", actual, "delivered")
+		}
+		if actual := value.Outcome.Strength; actual != 2 {
+			t.Fatalf("value.Outcome.Strength = %#v, want %#v", actual, 2)
+		}
+		if actual := value.Gaps[0].Kind; actual != "session_deleted" {
+			t.Fatalf("value.Gaps[0].Kind = %#v, want %#v", actual, "session_deleted")
+		}
 	})
 }
 
@@ -205,7 +285,9 @@ func TestCaseLedgerRetention(t *testing.T) {
 				}
 				_, err := db.DB().
 					ExecContext(t.Context(), `UPDATE cases SET state='settled', closed_at=?, updated_at=?, summarized_revision=revision WHERE id=?`, store.FormatTimestamp(closed), store.FormatTimestamp(at), id)
-				require.NoError(t, err)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
 				ended, status, whole := store.FormatTimestamp(at.Add(time.Hour)), "completed", 0
 				if name == "live" {
 					ended, status = "", "running"
@@ -216,28 +298,56 @@ func TestCaseLedgerRetention(t *testing.T) {
 				_, err = db.DB().
 					ExecContext(t.Context(), `INSERT INTO case_attempts(id,case_id,kind,session_id,profile_id,workspace_id,whole_session,last_status,started_at,ended_at)
 				VALUES (?,?, 'pick',?,?,?,?,?,?,?)`, name, id, parent, store.DefaultProfileID, workspace, whole, status, store.FormatTimestamp(at), ended)
-				require.NoError(t, err)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
 			}
 			_, err := db.DB().
 				ExecContext(t.Context(), "UPDATE sessions SET updated_at=? WHERE id=?", store.FormatTimestamp(cutoff.Add(time.Hour)), parent)
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
 			old, err := db.Cases().Load(t.Context(), ids["old"])
-			require.NoError(t, err)
-			require.Equal(t, store.FormatTimestamp(at), old.Summary.UpdatedAt)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			if actual := old.Summary.UpdatedAt; actual != store.FormatTimestamp(at) {
+				t.Fatalf("old.Summary.UpdatedAt = %#v, want %#v", actual, store.FormatTimestamp(at))
+			}
 			dirty, err := db.Cases().Dirty(t.Context(), 100)
-			require.NoError(t, err)
-			require.ElementsMatch(t, []string{ids["live"], ids["whole"]}, dirty)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			got := slices.Clone(dirty)
+			slices.Sort(got)
+			want := []string{ids["live"], ids["whole"]}
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Fatalf("dirty case IDs = %v, want %v", got, want)
+			}
 			disabled, err := cases.NewService(db.Cases()).Sweep(t.Context(), 0)
-			require.NoError(t, err)
-			require.Zero(t, disabled)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			if actual := disabled; actual != 0 {
+				t.Fatalf("disabled = %v, want zero", actual)
+			}
 			removed, err := db.Cases().Sweep(t.Context(), cutoff, 100)
-			require.NoError(t, err)
-			require.Equal(t, 1, removed)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			if actual := removed; actual != 1 {
+				t.Fatalf("removed = %#v, want %#v", actual, 1)
+			}
 			_, err = db.Cases().Load(t.Context(), ids["old"])
-			require.ErrorIs(t, err, cases.ErrNotFound)
+			if !errors.Is(err, cases.ErrNotFound) {
+				t.Fatalf("err = %v, want %v", err, cases.ErrNotFound)
+			}
 			for _, name := range []string{"boundary", "live", "whole"} {
 				_, err := db.Cases().Load(t.Context(), ids[name])
-				require.NoError(t, err)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
 			}
 		},
 	)
@@ -246,20 +356,19 @@ func TestCaseLedgerRetention(t *testing.T) {
 func seedBoundaryCase(t *testing.T, db *GlobalDB, workspace, key string) string {
 	t.Helper()
 	var id string
-	require.NoError(
-		t,
-		store.ExecuteWriteOperation(
-			t.Context(),
-			db.db,
-			"case boundary fixture",
-			func(ctx context.Context, tx *store.WriteTx) error {
-				var err error
-				id, err = recordCaseSighting(ctx, sqlcgen.New(tx),
-					cases.Origin{Kind: "synthetic", ProfileID: store.DefaultProfileID, WorkspaceID: workspace},
-					cases.SignalSighting{Key: key, Title: key}, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-				return err
-			},
-		),
-	)
+	if err := store.ExecuteWriteOperation(
+		t.Context(),
+		db.db,
+		"case boundary fixture",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			var err error
+			id, err = recordCaseSighting(ctx, sqlcgen.New(tx),
+				cases.Origin{Kind: "synthetic", ProfileID: store.DefaultProfileID, WorkspaceID: workspace},
+				cases.SignalSighting{Key: key, Title: key}, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+			return err
+		},
+	); err != nil {
+		t.Fatalf("store.ExecuteWriteOperation error = %v, want nil", err)
+	}
 	return id
 }
