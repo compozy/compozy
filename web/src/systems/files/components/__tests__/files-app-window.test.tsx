@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Topbar, TopbarSlotProvider, UIProvider, useTopbarSlotValue } from "@compozy/ui";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { workspaceDetailOptions } from "@/systems/workspace";
 
 import {
   filesAppPlace,
@@ -12,7 +13,13 @@ import {
   filesAppPlaceStore,
   requestFilesAppPlace,
 } from "../../hooks/use-files-app-place";
-import { directoryViewerTarget, outsideViewerTarget } from "../../lib/file-viewer-target";
+import { filesTreePrefsStore, filesTreeRootKey } from "../../hooks/use-files-tree-prefs";
+import {
+  directoryViewerTarget,
+  fileViewerTarget,
+  outsideViewerTarget,
+  type FileViewerTarget,
+} from "../../lib/file-viewer-target";
 import { FilesExplorer } from "../files-explorer";
 import { filesAppProjectStatus, filesSwitcherProjects } from "../../lib/files-app-roots";
 import { FilesAppWindow } from "../files-app-window";
@@ -31,7 +38,8 @@ vi.mock("@compozy/ui/lib/code-highlight-worker", () => ({
 
 // Suite: Files OS app window (file-explorer US-002; UT-047).
 // Invariant: the window never strands the operator: a gone worktree offers "Switch to project
-// root", and archived projects leave the switcher while an open window says so.
+// root", and archived projects leave the switcher while an open window says so. The explorer's
+// tree keeps, finds, narrows and rereads its rows as its own blocks below state.
 // Owning layer: FilesAppWindow over the workspace, worktree and files adapters. Boundary: `fetch`.
 const WORKSPACE = { id: "ws_1", name: "compozy", root_dir: "/r", archived_at: null };
 const ARCHIVED = {
@@ -116,9 +124,82 @@ function renderWindow() {
   );
 }
 
+function treeRow(container: HTMLElement, path: string): HTMLElement | null {
+  const root = container.querySelector("file-tree-container")?.shadowRoot;
+  return root?.querySelector<HTMLElement>(`[data-type="item"][data-item-path="${path}"]`) ?? null;
+}
+
+const CHECKOUT = { kind: "workspace", workspaceId: "ws_1" } as const;
+
+/** The explorer alone over the project checkout, with a daemon that answers these listings. */
+function renderExplorer(target: FileViewerTarget | null = null) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const onOpenFile = vi.fn();
+  const view = render(
+    <QueryClientProvider client={client}>
+      <UIProvider>
+        <div style={{ height: 500 }}>
+          <FilesExplorer root={CHECKOUT} target={target} onOpenFile={onOpenFile} />
+        </div>
+      </UIProvider>
+    </QueryClientProvider>
+  );
+  return { ...view, client, onOpenFile };
+}
+
+const directory = (path: string, extra = {}) => ({
+  name: path.split("/").at(-1),
+  path,
+  kind: "directory",
+  ...extra,
+});
+const file = (path: string, extra = {}) => ({
+  name: path.split("/").at(-1),
+  path,
+  kind: "file",
+  size: 1,
+  ...extra,
+});
+
+/** Serves folder listings and name matches; returns the listing paths in request order. */
+function stubListings(
+  listings: Record<string, unknown[]>,
+  matches: { path: string; kind: "directory" | "file" }[] = []
+) {
+  const listed: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const request = input instanceof Request ? input : new Request(String(input));
+      const url = new URL(request.url);
+      const root = { kind: "workspace", workspace_id: "ws_1", name: "compozy" };
+      if (url.pathname.endsWith("/files/find")) {
+        const results = matches.map(match => ({ ...match, score: 1, match_ranges: [] }));
+        return Response.json({
+          root,
+          query: url.searchParams.get("q"),
+          results,
+          indexed_files: matches.length,
+          index_truncated: false,
+        });
+      }
+      if (!url.pathname.endsWith("/files/entries")) return new Response("{}", { status: 404 });
+      const path = url.searchParams.get("path") ?? "";
+      listed.push(path);
+      return Response.json({ root, entries: listings[path] ?? [], truncated: false });
+    })
+  );
+  return listed;
+}
+
 describe("FilesAppWindow", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    // The saved tree lives in memory too, so one test's folders must not open in the next.
+    filesTreePrefsStore.trigger.changed({
+      key: filesTreeRootKey(CHECKOUT),
+      patch: { expanded: [], showIgnored: true },
+    });
     filesAppPlaceStore.trigger.placed({
       workspaceId: "ws_1",
       place: { worktreeId: null, path: null },
@@ -195,9 +276,9 @@ describe("FilesAppWindow", () => {
       place: { worktreeId: "wt-gone", path: null },
     });
     const calls = stubDaemon();
-    renderWindow();
+    const { container } = renderWindow();
     fireEvent.click(await screen.findByRole("button", { name: "Switch to project root" }));
-    await waitFor(() => expect(screen.getByTestId("files-root-name")).toHaveTextContent("compozy"));
+    await waitFor(() => expect(treeRow(container, "README.md")).not.toBeNull());
     expect(
       calls.some(
         url => url.pathname.endsWith("/files/entries") && !url.searchParams.has("worktree_id")
@@ -227,8 +308,8 @@ describe("FilesAppWindow", () => {
 
   it("Should re-root an open Files window and open the requested path (US-002.AC-6)", async () => {
     const calls = stubDaemon();
-    renderWindow();
-    await waitFor(() => expect(screen.getByTestId("files-root-name")).toHaveTextContent("compozy"));
+    const { container } = renderWindow();
+    await waitFor(() => expect(treeRow(container, "README.md")).not.toBeNull());
     act(() => requestFilesAppPlace("ws_1", { worktreeId: "wt-1", path: "README.md" }));
     await waitFor(() =>
       expect(
@@ -316,28 +397,23 @@ describe("FilesAppWindow", () => {
         </UIProvider>
       </QueryClientProvider>
     );
-    const treeRow = (path: string) =>
-      container
-        .querySelector("file-tree-container")
-        ?.shadowRoot?.querySelector<HTMLElement>(`[data-type="item"][data-item-path="${path}"]`) ??
-      null;
-    await waitFor(() => expect(treeRow("src/")).not.toBeNull());
+    await waitFor(() => expect(treeRow(container, "src/")).not.toBeNull());
 
-    act(() => treeRow("src/")!.click());
+    act(() => treeRow(container, "src/")!.click());
     expect(await screen.findByTestId("files-tree-folder-error")).toHaveTextContent(
       "src: Couldn't load this folder"
     );
     expect(srcCalls).toHaveLength(1);
 
     // Collapsing and re-expanding asks again.
-    act(() => treeRow("src/")!.click());
-    act(() => treeRow("src/")!.click());
+    act(() => treeRow(container, "src/")!.click());
+    act(() => treeRow(container, "src/")!.click());
     await waitFor(() => expect(srcCalls).toHaveLength(2));
     expect(await screen.findByTestId("files-tree-folder-error")).toBeInTheDocument();
 
     srcFails = false;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(treeRow("src/main.go")).not.toBeNull());
+    await waitFor(() => expect(treeRow(container, "src/main.go")).not.toBeNull());
     expect(screen.queryByTestId("files-tree-folder-error")).toBeNull();
     expect(srcCalls).toHaveLength(3);
   });
@@ -380,19 +456,14 @@ describe("FilesAppWindow", () => {
         </UIProvider>
       </QueryClientProvider>
     );
-    const treeRow = (path: string) =>
-      container
-        .querySelector("file-tree-container")
-        ?.shadowRoot?.querySelector<HTMLElement>(`[data-type="item"][data-item-path="${path}"]`) ??
-      null;
-    await waitFor(() => expect(treeRow("src/")).not.toBeNull());
+    await waitFor(() => expect(treeRow(container, "src/")).not.toBeNull());
 
     // docs stays open; src is expanded, loaded, then collapsed.
-    act(() => treeRow("docs/")!.click());
-    act(() => treeRow("src/")!.click());
-    await waitFor(() => expect(treeRow("src/a.txt")).not.toBeNull());
-    await waitFor(() => expect(treeRow("docs/a.txt")).not.toBeNull());
-    act(() => treeRow("src/")!.click());
+    act(() => treeRow(container, "docs/")!.click());
+    act(() => treeRow(container, "src/")!.click());
+    await waitFor(() => expect(treeRow(container, "src/a.txt")).not.toBeNull());
+    await waitFor(() => expect(treeRow(container, "docs/a.txt")).not.toBeNull());
+    act(() => treeRow(container, "src/")!.click());
     expect(requests).toEqual([
       { path: "", fresh: false },
       { path: "docs", fresh: false },
@@ -400,7 +471,8 @@ describe("FilesAppWindow", () => {
     ]);
 
     requests.length = 0;
-    fireEvent.click(screen.getByTestId("files-refresh"));
+    fireEvent.click(screen.getByTestId("files-view-menu"));
+    fireEvent.click(await screen.findByTestId("files-refresh"));
     await waitFor(() => expect(requests).toHaveLength(2));
     expect(requests).toEqual(
       expect.arrayContaining([
@@ -410,7 +482,7 @@ describe("FilesAppWindow", () => {
     );
 
     // Re-expanding the collapsed folder reads it again (it was marked stale), from the snapshot.
-    act(() => treeRow("src/")!.click());
+    act(() => treeRow(container, "src/")!.click());
     await waitFor(() => expect(requests).toHaveLength(3));
     expect(requests[2]).toEqual({ path: "src", fresh: false });
   });
@@ -461,11 +533,6 @@ describe("FilesAppWindow", () => {
         </UIProvider>
       </QueryClientProvider>
     );
-    const treeRow = (path: string) =>
-      container
-        .querySelector("file-tree-container")
-        ?.shadowRoot?.querySelector<HTMLElement>(`[data-type="item"][data-item-path="${path}"]`) ??
-      null;
     const chooseFolder = async () => {
       fireEvent.click(screen.getByTestId("files-go-to-file"));
       fireEvent.change(await screen.findByTestId("go-to-file-input"), {
@@ -475,19 +542,25 @@ describe("FilesAppWindow", () => {
       fireEvent.click(rows.find(row => row.dataset.path === "web/src")!);
       await waitFor(() => expect(screen.queryByTestId("go-to-file")).toBeNull());
     };
-    await waitFor(() => expect(treeRow("web/")).not.toBeNull());
+    await waitFor(() => expect(treeRow(container, "web/")).not.toBeNull());
 
     await chooseFolder();
-    await waitFor(() => expect(treeRow("web/src/main.tsx")).not.toBeNull());
-    expect(treeRow("web/")).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(treeRow(container, "web/src/main.tsx")).not.toBeNull());
+    expect(treeRow(container, "web/")).toHaveAttribute("aria-expanded", "true");
 
-    act(() => treeRow("web/")!.click());
-    await waitFor(() => expect(treeRow("web/")).toHaveAttribute("aria-expanded", "false"));
+    act(() => treeRow(container, "web/")!.click());
+    await waitFor(() =>
+      expect(treeRow(container, "web/")).toHaveAttribute("aria-expanded", "false")
+    );
 
     await chooseFolder();
-    await waitFor(() => expect(treeRow("web/")).toHaveAttribute("aria-expanded", "true"));
-    await waitFor(() => expect(treeRow("web/src/")).toHaveAttribute("aria-selected", "true"));
-    expect(treeRow("web/src/main.tsx")).not.toBeNull();
+    await waitFor(() =>
+      expect(treeRow(container, "web/")).toHaveAttribute("aria-expanded", "true")
+    );
+    await waitFor(() =>
+      expect(treeRow(container, "web/src/")).toHaveAttribute("aria-selected", "true")
+    );
+    expect(treeRow(container, "web/src/main.tsx")).not.toBeNull();
   });
 
   it("Should reveal the same Go to file folder through a flattened lazy chain again", async () => {
@@ -530,11 +603,6 @@ describe("FilesAppWindow", () => {
         </UIProvider>
       </QueryClientProvider>
     );
-    const treeRow = (path: string) =>
-      container
-        .querySelector("file-tree-container")
-        ?.shadowRoot?.querySelector<HTMLElement>(`[data-type="item"][data-item-path="${path}"]`) ??
-      null;
     const chooseFolder = async () => {
       fireEvent.click(screen.getByTestId("files-go-to-file"));
       fireEvent.change(await screen.findByTestId("go-to-file-input"), {
@@ -544,23 +612,143 @@ describe("FilesAppWindow", () => {
       fireEvent.click(rows.find(row => row.dataset.path === "web/src")!);
       await waitFor(() => expect(screen.queryByTestId("go-to-file")).toBeNull());
     };
-    await waitFor(() => expect(treeRow("web/")).not.toBeNull());
+    await waitFor(() => expect(treeRow(container, "web/")).not.toBeNull());
 
     await chooseFolder();
-    await waitFor(() => expect(treeRow("web/src/main.tsx")).not.toBeNull());
-    expect(treeRow("web/src/")).toHaveAttribute("aria-expanded", "true");
-    expect(treeRow("web/src/")).toHaveAttribute("aria-selected", "true");
-    expect(treeRow("web/")).toBeNull();
+    await waitFor(() => expect(treeRow(container, "web/src/main.tsx")).not.toBeNull());
+    expect(treeRow(container, "web/src/")).toHaveAttribute("aria-expanded", "true");
+    expect(treeRow(container, "web/src/")).toHaveAttribute("aria-selected", "true");
+    expect(treeRow(container, "web/")).toBeNull();
 
-    act(() => treeRow("web/src/")!.click());
-    await waitFor(() => expect(treeRow("web/src/")).toHaveAttribute("aria-expanded", "false"));
+    act(() => treeRow(container, "web/src/")!.click());
+    await waitFor(() =>
+      expect(treeRow(container, "web/src/")).toHaveAttribute("aria-expanded", "false")
+    );
 
-    await waitFor(() => expect(treeRow("web/src/main.tsx")).toBeNull());
+    await waitFor(() => expect(treeRow(container, "web/src/main.tsx")).toBeNull());
 
     await chooseFolder();
-    await waitFor(() => expect(treeRow("web/src/")).toHaveAttribute("aria-expanded", "true"));
-    await waitFor(() => expect(treeRow("web/src/")).toHaveAttribute("aria-selected", "true"));
-    expect(treeRow("web/src/main.tsx")).not.toBeNull();
+    await waitFor(() =>
+      expect(treeRow(container, "web/src/")).toHaveAttribute("aria-expanded", "true")
+    );
+    await waitFor(() =>
+      expect(treeRow(container, "web/src/")).toHaveAttribute("aria-selected", "true")
+    );
+    expect(treeRow(container, "web/src/main.tsx")).not.toBeNull();
+  });
+
+  // Files app UX D4. Invariant: the tree comes back as it was left — its open folders and Show
+  // ignored, for each root — and Collapse all forgets the open ones, listed or not.
+  it("Should restore the expanded folders of a root and forget them on Collapse all", async () => {
+    const listings = {
+      "": [directory("web"), file("README.md")],
+      web: [directory("web/src"), file("web/package.json")],
+      "web/src": [file("web/src/main.tsx")],
+    };
+    stubListings(listings);
+    const first = renderExplorer();
+    await waitFor(() => expect(treeRow(first.container, "web/")).not.toBeNull());
+    act(() => treeRow(first.container, "web/")!.click());
+    await waitFor(() => expect(treeRow(first.container, "web/src/")).not.toBeNull());
+    act(() => treeRow(first.container, "web/src/")!.click());
+    await waitFor(() => expect(treeRow(first.container, "web/src/main.tsx")).not.toBeNull());
+    first.unmount();
+
+    const listed = stubListings(listings);
+    const second = renderExplorer();
+    await waitFor(() => expect(treeRow(second.container, "web/src/main.tsx")).not.toBeNull());
+    expect([...listed].sort()).toEqual(["", "web", "web/src"]);
+
+    fireEvent.click(screen.getByTestId("files-collapse-all"));
+    await waitFor(() => expect(treeRow(second.container, "web/src/")).toBeNull());
+    expect(screen.getByTestId("files-collapse-all")).toBeDisabled();
+    second.unmount();
+
+    const third = renderExplorer();
+    await waitFor(() => expect(treeRow(third.container, "web/")).not.toBeNull());
+    expect(treeRow(third.container, "web/")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  // Invariant: the filter answers for the whole root, not only for the folders the tree listed,
+  // and it never becomes the saved expansion.
+  it("Should find a name in a folder that is not listed and keep the saved folders", async () => {
+    stubListings({ "": [directory("web"), file("README.md")] }, [
+      { path: "web/src/main.tsx", kind: "file" },
+    ]);
+    const { container } = renderExplorer();
+    await waitFor(() => expect(treeRow(container, "web/")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("files-filter"), { target: { value: "main" } });
+    expect(await screen.findByText("Searching other folders…")).toBeInTheDocument();
+    await waitFor(() => expect(treeRow(container, "web/src/main.tsx")).not.toBeNull());
+    expect(treeRow(container, "README.md")).toBeNull();
+    fireEvent.change(screen.getByTestId("files-filter"), { target: { value: "" } });
+    await waitFor(() => expect(treeRow(container, "README.md")).not.toBeNull());
+    expect(
+      filesTreePrefsStore.getSnapshot().context.byRoot[filesTreeRootKey(CHECKOUT)]?.expanded
+    ).toEqual([]);
+  });
+
+  // Invariant: Changed only shows each change and the way to it, and the "…" says that the tree
+  // hides files.
+  it("Should show only changed files and say that a view option hides the rest", async () => {
+    stubListings({
+      "": [
+        directory("docs"),
+        directory("web", { contains_changes: true }),
+        file("go.mod", { git_status: "modified" }),
+        file("README.md"),
+      ],
+    });
+    const { container } = renderExplorer();
+    await waitFor(() => expect(treeRow(container, "README.md")).not.toBeNull());
+    const menu = screen.getByRole("button", { name: "View options" });
+    expect(menu).not.toHaveAttribute("aria-description");
+    fireEvent.click(menu);
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Show changed only" }));
+    await waitFor(() => expect(treeRow(container, "README.md")).toBeNull());
+    expect(treeRow(container, "docs/")).toBeNull();
+    expect(treeRow(container, "go.mod")).not.toBeNull();
+    expect(treeRow(container, "web/")).not.toBeNull();
+    expect(menu).toHaveAttribute("aria-description", "File filters active");
+  });
+
+  // Invariant: the tree and its status follow the disk without a poll: coming back to the window
+  // reads the folders on screen again, and a burst of focus events is one read.
+  it("Should read the shown folders again when the browser window gets focus", async () => {
+    const listed = stubListings({ "": [file("README.md")] });
+    const { container } = renderExplorer();
+    await waitFor(() => expect(treeRow(container, "README.md")).not.toBeNull());
+    expect(listed).toEqual([""]);
+    fireEvent.focus(window);
+    fireEvent.focus(window);
+    await waitFor(() => expect(listed).toEqual(["", ""]));
+  });
+
+  // Invariant: the copy shortcuts name the row that has focus, else the open file.
+  it("Should copy the focused row's path, else the open file's, from the keyboard", async () => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      stubListings({ "": [directory("web"), file("README.md")] });
+      const { container, client } = renderExplorer(fileViewerTarget("docs/guide.md"));
+      client.setQueryData(workspaceDetailOptions("ws_1").queryKey, {
+        workspace: { ...WORKSPACE, add_dirs: [], created_at: "", updated_at: "" },
+      } as never);
+      await waitFor(() => expect(treeRow(container, "web/")).not.toBeNull());
+      const chord = { key: "ç", code: "KeyC", metaKey: true, altKey: true };
+      fireEvent.keyDown(treeRow(container, "web/")!, {
+        ...chord,
+        shiftKey: true,
+        composed: true,
+      });
+      expect(writeText).toHaveBeenLastCalledWith("web");
+      fireEvent.keyDown(screen.getByTestId("files-filter"), chord);
+      await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("/r/docs/guide.md"));
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 
   // US-012: remote FilesAppWindow routes workspace, worktree, and files reads through `/c/{id}`
@@ -632,9 +820,7 @@ describe("FilesAppWindow", () => {
       </QueryClientProvider>
     );
 
-    await waitFor(() =>
-      expect(screen.getByTestId("files-root-name")).toHaveTextContent("remote-repo")
-    );
+    await waitFor(() => expect(treeRow(view.container, "remote-notes.txt")).not.toBeNull());
     expect(remoteCalls).toContain(`/c/${COMPUTER_ID}/api/workspaces/ws_remote/files/entries`);
     expect(remoteCalls).not.toContain("/api/workspaces/ws_remote/files/entries");
 

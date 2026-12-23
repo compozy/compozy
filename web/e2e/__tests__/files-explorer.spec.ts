@@ -233,7 +233,7 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
     expect(names[agentsIndex + 1]).toMatch(/^Files/);
 
     const files = await openAppWindow(appPage, "Files", "files");
-    await expect(files.getByTestId("files-root-name")).toContainText(workspace.name);
+    await expect(files.locator('[data-type="item"][data-item-path="web/"]')).toBeVisible();
     // One head row: the Files identity, then the project and root pickers. Only the window's
     // tab names the open file, else the project.
     const windowTitle = files.getByTestId("topbar-title-text");
@@ -267,15 +267,15 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
 
     await appPage.getByTestId("files-root-picker").click();
     await appPage.getByTestId(`files-root-option-${worktree.id}`).click();
-    await expect(files.getByTestId("files-root-name")).toContainText(worktree.branch);
+    await expect(files.getByTestId("files-root-picker")).toContainText(worktree.name);
     await expectTabLabel("README.md");
 
     await dock.getByRole("button", { name: "Files" }).click();
     await expect(appPage.locator('[data-slot="os-window-surface"][data-app="files"]')).toHaveCount(
       1
     );
-    await expect(appWindow(appPage, "files").getByTestId("files-root-name")).toContainText(
-      worktree.branch
+    await expect(appWindow(appPage, "files").getByTestId("files-root-picker")).toContainText(
+      worktree.name
     );
   } finally {
     await repo.cleanup();

@@ -15,6 +15,7 @@ import { formatFileSize } from "@/lib/format-file-size";
 import type { FilesRootRef } from "../adapters/files-api";
 import type { FileViewerMode } from "../lib/file-preview";
 import { FILE_VIEWER_MODES, fileViewerModeLabel, isFileViewerMode } from "../lib/file-viewer-modes";
+import { copyPathShortcuts } from "../lib/files-shortcuts";
 import { FileViewerActionsMenu } from "./file-viewer-actions-menu";
 import { FileViewerPath } from "./file-viewer-path";
 import { FileMenuItems } from "./open-in-menu-items";
@@ -111,7 +112,13 @@ export function FileViewerHeader({
               <FileViewerPath path={path} onCopyPath={onCopyPath} onRevealFolder={onRevealFolder} />
             </ContextMenuTrigger>
             <ContextMenuContent>
-              <FileMenuItems host="context" root={root} request={{ path, line }} copyPath={path} />
+              <FileMenuItems
+                host="context"
+                root={root}
+                request={{ path, line }}
+                selectedLine={line}
+                shortcuts={copyPathShortcuts()}
+              />
             </ContextMenuContent>
           </ContextMenu>
           {size !== undefined ? (

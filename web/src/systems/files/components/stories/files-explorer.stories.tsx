@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { HttpResponse } from "msw";
+import { delay, HttpResponse } from "msw";
 import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
@@ -8,6 +8,7 @@ import { createCodeHighlightWorker } from "@compozy/ui/lib/code-highlight-worker
 
 import { storybookMswParameters } from "@/storybook/msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import type { CompozyShellBridge } from "@/systems/os";
 
 import type { FilesRootRef } from "../../adapters/files-api";
 import {
@@ -15,6 +16,7 @@ import {
   filesRootKey,
   filesSearchPrefsStore,
 } from "../../hooks/use-files-search-prefs";
+import { filesTreePrefsStore, filesTreeRootKey } from "../../hooks/use-files-tree-prefs";
 import {
   fileViewerTarget,
   outsideViewerTarget,
@@ -29,6 +31,45 @@ import { FilesExplorer } from "../files-explorer";
 import { GoToFileBox } from "../go-to-file-box";
 
 const ROOT: FilesRootRef = { kind: "session", workspaceId: "ws_alpha", sessionId: "sess-files" };
+
+/** The saved tree of the story root: which folders open with it, and Show ignored. */
+function treePrefs(expanded: string[], showIgnored = true) {
+  filesTreePrefsStore.trigger.changed({
+    key: filesTreeRootKey(ROOT),
+    patch: { expanded, showIgnored },
+  });
+}
+
+const CHANGED_FOLDERS = ["internal/", "internal/projectfiles/"];
+
+/** The desktop shell's targets, so Open in shows as in the desktop app. */
+function withDesktopTargets() {
+  const targets = [
+    { id: "cursor", label: "Cursor", kind: "editor", supportsLine: true },
+    { id: "zed", label: "Zed", kind: "editor", supportsLine: true },
+    { id: "default", label: "Default app", kind: "default", supportsLine: false },
+    { id: "ghostty", label: "Ghostty", kind: "terminal", supportsLine: false },
+    { id: "finder", label: "Finder", kind: "reveal", supportsLine: false },
+  ];
+  window.compozyShell = {
+    platform: "darwin",
+    files: {
+      openInEditor: fn(),
+      openWith: fn(async () => ({ status: "opened" as const })),
+      listOpenTargets: async () => targets,
+    },
+  } as unknown as CompozyShellBridge;
+  return () => {
+    delete window.compozyShell;
+  };
+}
+
+function treeRow(canvasElement: HTMLElement, path: string): HTMLElement {
+  const root = canvasElement.querySelector("file-tree-container")?.shadowRoot;
+  const row = root?.querySelector<HTMLElement>(`[data-type="item"][data-item-path="${path}"]`);
+  if (!row) throw new Error(`Expected the row ${path}`);
+  return row;
+}
 
 function Explorer({ initial }: { initial: FileViewerTarget | null }) {
   const [target, setTarget] = useState(initial);
@@ -54,12 +95,216 @@ const meta = {
   component: Explorer,
   parameters: { layout: "fullscreen", ...storybookMswParameters({ files: sessionFilesHandlers }) },
   args: { initial: null },
+  beforeEach: () => treePrefs([]),
 } satisfies Meta<typeof Explorer>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const NoSelection: Story = {};
+
+/**
+ * The tree as it was left: its folders come back open. Only the status letter has colour, a
+ * folder keeps a small dot, and an ignored name is dim.
+ */
+export const ExpandedTree: Story = {
+  args: { initial: fileViewerTarget("go.mod") },
+  beforeEach: () => treePrefs([...CHANGED_FOLDERS, "docs/", "web/", "web/src/"]),
+};
+
+export const ExpandedTreeLight: Story = { ...ExpandedTree, globals: { theme: "light" } };
+
+export const NarrowTree: Story = {
+  ...ExpandedTree,
+  decorators: [
+    Story => (
+      <div className="w-[420px] max-w-full">
+        <Story />
+      </div>
+    ),
+  ],
+};
+
+export const NarrowTreeLight: Story = { ...NarrowTree, globals: { theme: "light" } };
+
+async function typeFilter(canvasElement: HTMLElement, text: string) {
+  const canvas = within(canvasElement);
+  await waitFor(() => treeRow(canvasElement, "README.md"));
+  await userEvent.type(canvas.getByTestId("files-filter"), text);
+  return canvas;
+}
+
+/** A name in a folder that the tree has not listed. */
+export const FilterOtherFolders: Story = {
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    await typeFilter(canvasElement, "main");
+    await waitFor(() => expect(treeRow(canvasElement, "web/src/main.tsx")).toBeVisible());
+  },
+};
+
+export const FilterOtherFoldersLight: Story = {
+  ...FilterOtherFolders,
+  globals: { theme: "light" },
+};
+
+export const FilterSearching: Story = {
+  tags: ["play-fn"],
+  parameters: storybookMswParameters({
+    files: [
+      compozyApiMock.get(
+        "/api/workspaces/{workspace_id}/sessions/{session_id}/files/find",
+        async () => {
+          await delay("infinite");
+          return HttpResponse.error();
+        }
+      ),
+      ...sessionFilesHandlers,
+    ],
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = await typeFilter(canvasElement, "main");
+    await expect(await canvas.findByText("Searching other folders…")).toBeVisible();
+  },
+};
+
+export const FilterNoMatch: Story = {
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = await typeFilter(canvasElement, "zzz");
+    await expect(await canvas.findByText("No files match")).toBeVisible();
+  },
+};
+
+async function openViewMenu(canvasElement: HTMLElement) {
+  await userEvent.click(await within(canvasElement).findByTestId("files-view-menu"));
+  const body = within(canvasElement.ownerDocument.body);
+  await body.findByTestId("files-changed-only");
+  return body;
+}
+
+async function showChangedOnly(canvasElement: HTMLElement) {
+  await waitFor(() => treeRow(canvasElement, "README.md"));
+  const body = await openViewMenu(canvasElement);
+  await userEvent.click(body.getByTestId("files-changed-only"));
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(body.queryByTestId("files-changed-only")).toBeNull());
+}
+
+/** Changed only keeps each change and the folders above it; "…" shows that files are hidden. */
+export const ChangedOnly: Story = {
+  tags: ["play-fn"],
+  beforeEach: () => treePrefs(CHANGED_FOLDERS),
+  play: async ({ canvasElement }) => {
+    await showChangedOnly(canvasElement);
+    await waitFor(() =>
+      expect(treeRow(canvasElement, "internal/projectfiles/reader.go")).toBeVisible()
+    );
+    await expect(() => treeRow(canvasElement, "README.md")).toThrow();
+    await expect(within(canvasElement).getByTestId("files-view-menu")).toHaveAttribute(
+      "data-active",
+      "true"
+    );
+  },
+};
+
+export const ChangedOnlyLight: Story = { ...ChangedOnly, globals: { theme: "light" } };
+
+export const ChangedOnlyEmpty: Story = {
+  tags: ["play-fn"],
+  parameters: storybookMswParameters({
+    files: [
+      compozyApiMock.get("/api/workspaces/{workspace_id}/sessions/{session_id}/files/entries", () =>
+        HttpResponse.json({
+          root: filesRootFixture,
+          path: "",
+          entries: [{ name: "README.md", path: "README.md", kind: "file", size: 4_812 }],
+          truncated: false,
+        })
+      ),
+      ...sessionFilesHandlers,
+    ],
+  }),
+  play: async ({ canvasElement }) => {
+    await showChangedOnly(canvasElement);
+    await expect(await within(canvasElement).findByText("No changed files")).toBeVisible();
+  },
+};
+
+/** What the tree shows, Refresh, and the shared file menu for the root folder. */
+export const ViewMenu: Story = {
+  tags: ["play-fn"],
+  beforeEach: () => {
+    treePrefs(CHANGED_FOLDERS);
+    return withDesktopTargets();
+  },
+  play: async ({ canvasElement }) => {
+    const body = await openViewMenu(canvasElement);
+    await expect(body.getByTestId("files-show-ignored")).toHaveAttribute("aria-checked", "true");
+    await expect(body.getByTestId("files-refresh")).toBeVisible();
+  },
+};
+
+export const ViewMenuLight: Story = { ...ViewMenu, globals: { theme: "light" } };
+
+/** The one file menu on a text file, with its copy group and the desktop ways out. */
+export const RowMenu: Story = {
+  tags: ["play-fn"],
+  beforeEach: () => {
+    treePrefs(CHANGED_FOLDERS);
+    return withDesktopTargets();
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => treeRow(canvasElement, "go.mod"));
+    const row = treeRow(canvasElement, "go.mod");
+    const box = row.getBoundingClientRect();
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        clientX: box.left + 24,
+        clientY: box.top + box.height / 2,
+      })
+    );
+    const menu = await within(canvasElement.ownerDocument.body).findByRole("menu");
+    await expect(
+      await within(menu).findByRole("menuitem", { name: /^Copy relative path/ })
+    ).toBeVisible();
+  },
+};
+
+export const RowMenuLight: Story = { ...RowMenu, globals: { theme: "light" } };
+
+/** The bands keep their size and controls while the root lists. */
+export const TreeLoading: Story = {
+  parameters: storybookMswParameters({
+    files: [
+      compozyApiMock.get(
+        "/api/workspaces/{workspace_id}/sessions/{session_id}/files/entries",
+        async () => {
+          await delay("infinite");
+          return HttpResponse.error();
+        }
+      ),
+      ...sessionFilesHandlers,
+    ],
+  }),
+};
+
+export const TreeError: Story = {
+  parameters: storybookMswParameters({
+    files: [
+      compozyApiMock.get("/api/workspaces/{workspace_id}/sessions/{session_id}/files/entries", () =>
+        HttpResponse.json(
+          { code: "files_internal", error: "The folder could not be read." },
+          { status: 500 }
+        )
+      ),
+      ...sessionFilesHandlers,
+    ],
+  }),
+};
 
 export const TextAtLine: Story = { args: { initial: fileViewerTarget("web/src/main.tsx", 12) } };
 

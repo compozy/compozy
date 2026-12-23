@@ -1,31 +1,26 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
 import {
-  Button,
   FileTree,
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
-  SearchInput,
   SkeletonRows,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from "@compozy/ui";
-import { Eye, GitBranch, RefreshCw } from "@compozy/ui/icons";
 
 import type { FilesRootRef } from "../adapters/files-api";
-import type { FileTreeBridge } from "../hooks/use-file-tree-bridge";
-import { useFilesExplorer } from "../hooks/use-files-explorer";
+import { useFilesExplorer, type FilesExplorerModel } from "../hooks/use-files-explorer";
+import type { FilesTreeView } from "../hooks/use-files-tree-view";
 import type { FileViewerTarget, ViewerFindSeed } from "../lib/file-viewer-target";
-import { ExplorerPaneSwitch } from "./explorer-pane-switch";
+import { folderGlob } from "../lib/search-globs";
+import { ExplorerHead } from "./explorer-head";
 import { FilesSearchPane } from "./files-search-pane";
 import { GoToFileBox } from "./go-to-file-box";
 import { FileTreeUnavailableState, FileViewerMessageState } from "./file-viewer-states";
 import { FileTreeNotes } from "./file-tree-notes";
 import { FileViewerPane } from "./file-viewer-pane";
 import { FilesTreeRowMenu } from "./files-tree-row-menu";
-import { OpenRootInMenu } from "./open-in-button";
 
 export interface FilesExplorerProps {
   root: FilesRootRef;
@@ -40,126 +35,29 @@ export interface FilesExplorerProps {
   unavailableAction?: React.ReactNode;
 }
 
-function TreeIconAction({
-  label,
-  pressed,
-  onClick,
-  children,
-  testId,
-}: {
-  label: string;
-  pressed?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-  testId: string;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-xs"
-            aria-label={label}
-            aria-pressed={pressed}
-            data-testid={testId}
-            onClick={onClick}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
+function TreeMessage({ children }: { children: React.ReactNode }) {
+  return <p className="px-3 py-2 text-xs text-muted-foreground">{children}</p>;
 }
 
-function TreeHeader({
-  root: rootRef,
-  bridge,
-  filter,
-  onFilterChange,
-  showIgnored,
-  onShowIgnoredChange,
-}: {
-  root: FilesRootRef;
-  bridge: FileTreeBridge;
-  filter: string;
-  onFilterChange: (next: string) => void;
-  showIgnored: boolean;
-  onShowIgnoredChange: (next: boolean) => void;
-}) {
-  const locale = useLocale();
-
-  const root = bridge.root.status === "ready" ? bridge.root.root : null;
-  return (
-    <div className="@container/file-tree-head flex shrink-0 flex-col gap-1.5 border-b border-line-soft px-2 py-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-        <p
-          className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs font-medium text-fg @max-[14rem]/file-tree-head:basis-full"
-          data-testid="files-root-name"
-        >
-          <span dir="auto" className="truncate" title={root?.name}>
-            {root?.name ?? ""}
-          </span>
-          {root?.branch ? (
-            <span className="inline-flex min-w-0 items-center gap-1 font-normal text-muted-foreground">
-              <GitBranch aria-hidden className="size-3 shrink-0" />
-              <span dir="ltr" className="truncate" title={root.branch}>
-                {root.branch}
-              </span>
-            </span>
-          ) : null}
-        </p>
-        <TreeIconAction
-          label={m.files_show_ignored({}, { locale })}
-          testId="files-show-ignored"
-          pressed={showIgnored}
-          onClick={() => onShowIgnoredChange(!showIgnored)}
-        >
-          <Eye aria-hidden className="size-3.5" />
-        </TreeIconAction>
-        <TreeIconAction
-          label={m.files_refresh({}, { locale })}
-          testId="files-refresh"
-          onClick={bridge.refresh}
-        >
-          <RefreshCw aria-hidden className="size-3.5" />
-        </TreeIconAction>
-        {root ? <OpenRootInMenu root={rootRef} /> : null}
-      </div>
-      <SearchInput
-        dir="auto"
-        aria-label={m.files_filter_files_2({}, { locale })}
-        placeholder={m.files_filter_files({}, { locale })}
-        value={filter}
-        onChange={onFilterChange}
-        data-testid="files-filter"
-      />
-    </div>
-  );
+/** What an unmatched filter knows: the other folders answer after the listed ones. */
+function filterEmptyText(view: FilesTreeView, locale: Locale): string {
+  if (view.search === "searching") return m.files_searching_other_folders({}, { locale });
+  if (view.search === "done") return m.files_no_files_match({}, { locale });
+  return m.files_no_loaded_files_match({}, { locale });
 }
 
 function TreeBody({
   root,
-  bridge,
-  filter,
-  selectedPath,
-  revealKey,
+  explorer,
   onOpenFile,
-  resetKey,
 }: {
   root: FilesRootRef;
-  bridge: FileTreeBridge;
-  filter: string;
-  selectedPath: string | null;
-  revealKey: string;
+  explorer: FilesExplorerModel;
   onOpenFile: (path: string) => void;
-  resetKey: string;
 }) {
   const locale = useLocale();
 
+  const { bridge, view } = explorer;
   switch (bridge.root.status) {
     case "loading":
       return (
@@ -182,33 +80,45 @@ function TreeBody({
       return (
         <>
           <FileTree
+            treeRef={explorer.treeRef}
             aria-label={m.files_project_files({}, { locale })}
             className="min-h-0 flex-1"
             data-testid="files-tree"
             surface="sunken"
-            paths={bridge.paths}
+            paths={view.paths}
+            initialExpandedPaths={bridge.expanded}
             loadingPaths={bridge.loadingPaths}
-            decorations={bridge.decorations}
-            selectedPath={selectedPath}
-            revealKey={revealKey}
+            decorations={view.decorations}
+            selectedPath={explorer.selectedPath}
+            revealKey={explorer.revealKey}
             onSelect={onOpenFile}
             onExpand={bridge.expand}
-            onExpandedChange={bridge.expandedChanged}
-            filter={filter}
-            filterEmpty={
-              <p className="px-3 py-2 text-xs text-muted-foreground">
-                {m.files_no_loaded_files_match({}, { locale })}
-              </p>
-            }
+            onExpandedChange={explorer.expandedChanged}
+            filter={explorer.filter}
+            filterEmpty={<TreeMessage>{filterEmptyText(view, locale)}</TreeMessage>}
             empty={
-              <p className="px-3 py-2 text-xs text-muted-foreground">
-                {m.files_this_folder_is_empty({}, { locale })}
-              </p>
+              <TreeMessage>
+                {explorer.changedOnly
+                  ? m.files_no_changed_files({}, { locale })
+                  : m.files_this_folder_is_empty({}, { locale })}
+              </TreeMessage>
             }
-            resetKey={resetKey}
-            rowMenu={item => <FilesTreeRowMenu root={root} item={item} />}
+            resetKey={explorer.showIgnored ? "all" : "visible"}
+            rowMenu={item => (
+              <FilesTreeRowMenu
+                root={root}
+                item={item}
+                onOpenFile={onOpenFile}
+                onCollapseFolder={
+                  bridge.expanded.includes(item.path) ? explorer.collapseFolder : undefined
+                }
+                onSearchInFolder={
+                  folderGlob(item.path) === null ? undefined : explorer.searchInFolder
+                }
+              />
+            )}
           />
-          <FileTreeNotes bridge={bridge} />
+          <FileTreeNotes bridge={bridge} view={view} />
         </>
       );
   }
@@ -240,31 +150,10 @@ export function FilesExplorer({ root, target, onOpenFile, unavailableAction }: F
           style={{ overflow: "hidden" }}
         >
           <div className="flex h-full min-h-0 flex-col bg-sunken">
-            <ExplorerPaneSwitch
-              pane={pane}
-              onPaneChange={explorer.setPane}
-              onGoToFile={explorer.openGoToFile}
-              primaryKey={explorer.primaryKey}
-            />
+            <ExplorerHead root={root} explorer={explorer} />
             {/* Both panes stay mounted, so switching keeps the tree and the last search. */}
             <div className={pane === "files" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-              <TreeHeader
-                root={root}
-                bridge={bridge}
-                filter={explorer.filter}
-                onFilterChange={explorer.setFilter}
-                showIgnored={explorer.showIgnored}
-                onShowIgnoredChange={explorer.setShowIgnored}
-              />
-              <TreeBody
-                root={root}
-                bridge={bridge}
-                filter={explorer.filter}
-                selectedPath={explorer.selectedPath}
-                revealKey={explorer.revealKey}
-                onOpenFile={path => onOpenFile(path)}
-                resetKey={explorer.showIgnored ? "all" : "visible"}
-              />
+              <TreeBody root={root} explorer={explorer} onOpenFile={path => onOpenFile(path)} />
             </div>
             <div className={pane === "search" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
               <FilesSearchPane
@@ -281,11 +170,7 @@ export function FilesExplorer({ root, target, onOpenFile, unavailableAction }: F
             <FileViewerPane
               root={root}
               target={target}
-              onRevealInTree={() => {
-                explorer.setFilter("");
-                explorer.showFiles();
-                explorer.revealSelection();
-              }}
+              onRevealInTree={explorer.revealSelection}
               onRevealFolder={explorer.revealFolder}
               onRefreshTree={bridge.refresh}
               onOpenFile={path => onOpenFile(path)}

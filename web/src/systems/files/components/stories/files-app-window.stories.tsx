@@ -6,12 +6,18 @@ import { Topbar, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 import { storyWorkspaceIds, storyWorkspaceNames } from "@/storybook/fintech-scenario";
 
 import { filesAppPlaceStore } from "../../hooks/use-files-app-place";
+import { filesTreePrefsStore, filesTreeRootKey } from "../../hooks/use-files-tree-prefs";
 import { FilesRootPicker } from "../files-app-pickers";
 import { FilesAppWindow } from "../files-app-window";
 
 const WORKSPACE_ID = storyWorkspaceIds.hq;
 
 function placeFile(path: string | null) {
+  // The tree saves its open folders, so one story's reveal must not open them in the next.
+  filesTreePrefsStore.trigger.changed({
+    key: filesTreeRootKey({ kind: "workspace", workspaceId: WORKSPACE_ID }),
+    patch: { expanded: [], showIgnored: true },
+  });
   filesAppPlaceStore.trigger.placed({
     workspaceId: WORKSPACE_ID,
     place: { worktreeId: null, path },

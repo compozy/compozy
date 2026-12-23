@@ -18,7 +18,13 @@
   --truncate-marker-fade-width: 6px;
   --trees-fg-override: var(--color-fg-2);
   --trees-fg-muted-override: var(--color-muted-foreground);
-  --trees-bg-muted-override: var(--color-hover);
+  /* Hover is half the step to the selected fill, so the pointer never looks like the open row.
+     Opaque, because the truncation chip repeats it. */
+  --trees-bg-muted-override: color-mix(
+    in srgb,
+    var(--color-selected) 50%,
+    var(--file-tree-surface)
+  );
   --trees-selected-bg-override: var(--color-selected);
   --trees-selected-fg-override: var(--color-fg);
   --trees-selected-focused-border-color-override: var(--color-line-focus);
@@ -41,7 +47,7 @@
      rows up with the 8 px-padded filter box above the tree. */
   --trees-padding-inline-override: calc(var(--spacing) * 2);
   /* Focus indicator: the 2 px, 50 %-ink ring of `shadow-focus-inset`, drawn
-     inside full-bleed rows. */
+     inside full-bleed rows. `TREE_UNSAFE_CSS` limits it to keyboard focus. */
   --trees-focus-ring-width-override: 2px;
   --trees-focus-ring-offset-override: -2px;
   --trees-focus-ring-color-override: color-mix(in srgb, var(--color-fg-strong) 50%, transparent);

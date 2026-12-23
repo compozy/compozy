@@ -1,11 +1,14 @@
 /** The menu tree model shared by `MenuTreeItems`: nodes and the tidy pass hosts run before rendering. */
-import type { LucideIcon } from "../icons";
+import type { ComponentType } from "react";
+
+/** A Lucide icon or a brand mark from `@compozy/ui/logos`. */
+export type MenuTreeIcon = ComponentType<{ className?: string; "aria-hidden"?: "true" }>;
 
 interface MenuTreeEntry {
   /** Stable within its parent; React key and default submenu id. */
   id: string;
   label: string;
-  icon?: LucideIcon;
+  icon?: MenuTreeIcon;
   /** Right-aligned secondary text: a count, a status, a keyboard shortcut. */
   hint?: string;
   testId?: string;

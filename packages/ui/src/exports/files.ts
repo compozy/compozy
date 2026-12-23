@@ -4,8 +4,10 @@
 // `@compozy/ui/lib/code-highlight-worker` so this barrel stays bundler-neutral.
 export {
   FileTree,
+  fileTreeRowPath,
   type FileTreeDecoration,
   type FileTreeDecorations,
+  type FileTreeHandle,
   type FileTreeProps,
   type FileTreeRowMenuControls,
   type FileTreeRowMenuItem,

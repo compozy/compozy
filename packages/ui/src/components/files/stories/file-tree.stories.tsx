@@ -211,6 +211,64 @@ export const EmptyFolder: Story = {
   },
 };
 
+const statusArgs = {
+  "aria-label": "Project files",
+  paths: [
+    "docs/",
+    "docs/old.md",
+    "docs/guide.md",
+    "node_modules/",
+    "src/",
+    "src/added.ts",
+    "src/conflict.ts",
+    "src/modified.ts",
+    "src/new.ts",
+    "src/renamed.ts",
+    ".env",
+    "package.json",
+    "README.md",
+  ],
+  initialExpansion: "open",
+  selectedPath: "src/modified.ts",
+  decorations: {
+    "docs/old.md": { status: "deleted" },
+    "node_modules/": { status: "ignored" },
+    "src/added.ts": { status: "added" },
+    "src/conflict.ts": { status: "conflicted" },
+    "src/modified.ts": { status: "modified" },
+    "src/new.ts": { status: "untracked" },
+    "src/renamed.ts": { status: "renamed" },
+    ".env": { sensitive: true },
+  },
+} satisfies Story["args"];
+
+export const RowStates: Story = {
+  name: "Row states",
+  tags: ["play-fn"],
+  args: statusArgs,
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Only the status letter has colour: a name keeps its ink, a deleted name is struck, and an ignored name is dim. The open file has a quiet fill. The ring is for the row that the keyboard focuses.",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(treeRow(canvasElement, "src/modified.ts")).not.toBeNull());
+    // Focus is not a choice: the open file keeps its fill while the ring sits on another row.
+    treeRow(canvasElement, "src/new.ts")?.focus();
+    await expect(treeRow(canvasElement, "src/modified.ts")).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+  },
+};
+
+export const RowStatesLight: Story = { ...RowStates, globals: { theme: "light" } };
+
+export const ChangedFilesLight: Story = { ...ChangedFiles, globals: { theme: "light" } };
+
 export const RowMenu: Story = {
   name: "Row menu",
   tags: ["play-fn"],

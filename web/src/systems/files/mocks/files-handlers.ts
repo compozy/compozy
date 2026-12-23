@@ -2,7 +2,12 @@ import { bypass, http, HttpResponse } from "msw";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
 
-import type { FileContentResponse, FileEntry, FileRootPayload } from "../adapters/files-api";
+import type {
+  FileContentResponse,
+  FileEntry,
+  FileFindResponse,
+  FileRootPayload,
+} from "../adapters/files-api";
 
 import chimeMp3Url from "./fixtures/chime.mp3?url";
 import demoWebmUrl from "./fixtures/demo.webm?url";
@@ -28,6 +33,8 @@ export const fileListingsFixture: Record<string, FileEntry[]> = {
     { name: "go.mod", path: "go.mod", kind: "file", size: 2_140, git_status: "modified" },
     { name: "README.md", path: "README.md", kind: "file", size: 4_812 },
   ],
+  ".github": [{ name: "CODEOWNERS", path: ".github/CODEOWNERS", kind: "file", size: 120 }],
+  node_modules: [],
   docs: [
     { name: "empty", path: "docs/empty", kind: "directory" },
     { name: "guide.md", path: "docs/guide.md", kind: "file", size: 612 },
@@ -72,6 +79,31 @@ export const fileListingsFixture: Record<string, FileEntry[]> = {
     { name: "main.tsx", path: "web/src/main.tsx", kind: "file", size: 1_380, symlink: true },
   ],
 };
+
+/** Names that contain `query`, over every folder: the daemon indexes the whole root. */
+function findFixture(request: Request): FileFindResponse {
+  const query = new URL(request.url).searchParams.get("q") ?? "";
+  const needle = query.toLowerCase();
+  const files = Object.values(fileListingsFixture).flat();
+  return {
+    root: filesRootFixture,
+    query,
+    results: files
+      .filter(entry => entry.path.toLowerCase().includes(needle))
+      .map(entry => {
+        const start = entry.path.toLowerCase().indexOf(needle);
+        return {
+          path: entry.path,
+          kind: entry.kind,
+          score: 1,
+          match_ranges: [[start, start + needle.length]],
+          ...(entry.sensitive ? { sensitive: true } : {}),
+        };
+      }),
+    indexed_files: files.length,
+    index_truncated: false,
+  };
+}
 
 const MAIN_TSX = Array.from(
   { length: 40 },
@@ -278,6 +310,10 @@ const sessionRawFileHandler = http.get(
 export const sessionFilesHandlers = [
   sessionRawFileHandler,
   compozyApiMock.get(
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/files/find",
+    ({ request }) => HttpResponse.json(findFixture(request))
+  ),
+  compozyApiMock.get(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/files/entries",
     ({ request }) => {
       const path = new URL(request.url).searchParams.get("path") ?? "";
@@ -310,6 +346,9 @@ export const sessionFilesHandlers = [
 /** Project-root file routes (the Files app) over the same fixtures. */
 export const workspaceFilesHandlers = [
   workspaceRawFileHandler,
+  compozyApiMock.get("/api/workspaces/{workspace_id}/files/find", ({ request }) =>
+    HttpResponse.json(findFixture(request))
+  ),
   compozyApiMock.get("/api/workspaces/{workspace_id}/files/entries", ({ request }) => {
     const path = new URL(request.url).searchParams.get("path") ?? "";
     const entries = fileListingsFixture[path];

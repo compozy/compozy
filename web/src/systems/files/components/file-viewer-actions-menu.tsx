@@ -18,7 +18,11 @@ import { Ellipsis, FolderTree, Hash, RefreshCw } from "@compozy/ui/icons";
 
 import type { FilesRootRef } from "../adapters/files-api";
 import { FILE_VIEWER_MODES, fileViewerModeLabel, isFileViewerMode } from "../lib/file-viewer-modes";
-import { goToLineShortcutLabel, wrapShortcutLabel } from "../lib/files-shortcuts";
+import {
+  copyPathShortcuts,
+  goToLineShortcutLabel,
+  wrapShortcutLabel,
+} from "../lib/files-shortcuts";
 import type { FileViewerControls } from "./file-viewer-header";
 import { FileMenuItems } from "./open-in-menu-items";
 
@@ -117,7 +121,13 @@ export function FileViewerActionsMenu({
           {m.files_refresh({}, { locale })}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <FileMenuItems host="dropdown" root={root} request={{ path, line }} copyPath={path} />
+        <FileMenuItems
+          host="dropdown"
+          root={root}
+          request={{ path, line }}
+          selectedLine={line}
+          shortcuts={copyPathShortcuts()}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );

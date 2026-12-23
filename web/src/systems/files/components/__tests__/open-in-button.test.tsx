@@ -9,7 +9,8 @@ import { DropdownMenu, DropdownMenuContent, FileTree, UIProvider } from "@compoz
 import type { CompozyShellBridge, OpenTarget } from "@/systems/os";
 import { workspaceDetailOptions } from "@/systems/workspace";
 
-import type { FilesRootRef } from "../../adapters/files-api";
+import type { FileContentResponse, FilesRootRef } from "../../adapters/files-api";
+import { fileContentOptions } from "../../lib/query-options";
 import { FilesTreeRowMenu } from "../files-tree-row-menu";
 import { OpenInButton } from "../open-in-button";
 import { FileMenuItems } from "../open-in-menu-items";
@@ -23,14 +24,40 @@ vi.mock("@tanstack/react-router", async importOriginal => ({
 }));
 
 // Suite: the shared file menu (file-explorer US-006, `_uiux.md` S3/S5, `app-menus` File · Open in).
-// Invariant: one tree on every file surface — the configured editor (else the first detected one)
-// and the reveal target at the top, the other editors with Refresh list and Editor settings
-// behind Open in, then Copy path; directories open without a line; a vanished editor is named and
-// the list re-detected; the first detection shows a disabled loading row, never the Settings
-// shortcut; a browser keeps only the surface's own verbs. Boundary: the desktop bridge
-// (stubbed).
+// Invariant: one tree in one order on every file surface — the configured editor (else the first
+// detected one), the other apps behind Open in, reveal, the copy items, Download, then a folder's
+// own verbs; an item shows only where it works, so a sensitive file has no Download and no Copy
+// contents; directories open without a line; a vanished editor is named and the list re-detected;
+// the first detection shows a disabled loading row, never the Settings shortcut; a browser keeps
+// everything but the desktop targets. Boundary: the desktop bridge and the clipboard (stubbed).
 const ROOT: FilesRootRef = { kind: "workspace", workspaceId: "ws_1" };
+const COPY_ITEMS = ["Copy relative path", "Copy absolute path", "Copy name"];
+const TEXT_FILE_ITEMS = [...COPY_ITEMS, "Copy contents", "Download"];
+
+function fileContent(path: string, body: Partial<FileContentResponse> = {}): FileContentResponse {
+  return {
+    root: { kind: "workspace", workspace_id: "ws_1", name: "Project" },
+    path,
+    kind: "text",
+    size: 8,
+    text: "content\n",
+    truncated: false,
+    ...body,
+  };
+}
 const CURSOR: OpenTarget = { id: "cursor", label: "Cursor", kind: "editor", supportsLine: true };
+const DEFAULT_APP: OpenTarget = {
+  id: "default",
+  label: "Default app",
+  kind: "default",
+  supportsLine: false,
+};
+const GHOSTTY: OpenTarget = {
+  id: "ghostty",
+  label: "Ghostty",
+  kind: "terminal",
+  supportsLine: false,
+};
 const FINDER: OpenTarget = { id: "reveal", label: "Finder", kind: "reveal", supportsLine: false };
 
 function client() {
@@ -45,6 +72,15 @@ function client() {
       updated_at: "2026-11-07T00:00:00Z",
     },
   });
+  const files = [
+    fileContent("src/a.ts"),
+    fileContent("README.md"),
+    fileContent("big.log", { truncated: true }),
+    fileContent(".env", { kind: "sensitive", sensitive: true, text: undefined }),
+  ];
+  for (const file of files) {
+    queryClient.setQueryData(fileContentOptions(ROOT, file.path, false).queryKey, file);
+  }
   return queryClient;
 }
 
@@ -65,10 +101,11 @@ function bridge(targets: () => OpenTarget[], openWith = vi.fn(async () => ({ sta
   return { listOpenTargets, openWith };
 }
 
-/** The item's label without decorative (aria-hidden) icons such as a logo's SVG title. */
+/** The item's label without its shortcut and decorative icons such as a logo's SVG title. */
 function visibleLabel(item: HTMLElement): string {
   const copy = item.cloneNode(true) as HTMLElement;
-  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+  const extras = '[aria-hidden="true"], [data-slot="dropdown-menu-shortcut"]';
+  for (const extra of copy.querySelectorAll(extras)) extra.remove();
   return copy.textContent ?? "";
 }
 
@@ -107,9 +144,8 @@ describe("OpenInButton", () => {
       "Open in Configured editor",
       "Open in",
       "Reveal in Finder",
-      "Copy path",
+      ...TEXT_FILE_ITEMS,
     ]);
-    expect(within(menu).getAllByRole("separator")).toHaveLength(1);
     const submenu = await openSubmenu(menu);
     expect(labels(submenu)).toEqual(["Cursor", "Refresh list", "Editor settings…"]);
     await userEvent.click(within(submenu).getByRole("menuitem", { name: "Cursor" }));
@@ -122,6 +158,19 @@ describe("OpenInButton", () => {
         roots: ["/repo", "/repo"],
       })
     );
+  });
+
+  it("Should list the default app and terminals behind Open in and remember only an editor", async () => {
+    const { openWith } = bridge(() => [CURSOR, DEFAULT_APP, GHOSTTY, FINDER]);
+    renderWith(<OpenInButton root={ROOT} path="src/a.ts" />);
+    const submenu = await openSubmenu(await openMenu());
+    expect(labels(submenu)).toEqual(["Default app", "Ghostty", "Refresh list", "Editor settings…"]);
+    await userEvent.click(within(submenu).getByRole("menuitem", { name: "Ghostty" }));
+    await waitFor(() =>
+      expect(openWith).toHaveBeenCalledWith(expect.objectContaining({ target: "ghostty" }))
+    );
+    expect(await screen.findByRole("button", { name: "Open in Cursor" })).toBeInTheDocument();
+    expect(localStorage.getItem("compozy.open-target")).toBeNull();
   });
 
   it("Should open Editor settings from Open in", async () => {
@@ -202,21 +251,36 @@ describe("FilesTreeRowMenu", () => {
       <div style={{ height: 300 }}>
         <FileTree
           aria-label="Project files"
-          paths={["web/", "README.md"]}
-          rowMenu={item => <FilesTreeRowMenu root={ROOT} item={item} />}
+          paths={["web/", ".env", "README.md", "big.log"]}
+          rowMenu={item => (
+            <FilesTreeRowMenu
+              root={ROOT}
+              item={item}
+              onOpenFile={vi.fn()}
+              onCollapseFolder={vi.fn()}
+              onSearchInFolder={vi.fn()}
+            />
+          )}
         />
       </div>
     );
   }
 
   it("Should open a directory without a line from its row menu (US-006.AC-4)", async () => {
-    const { openWith } = bridge(() => [CURSOR, FINDER]);
+    const { openWith } = bridge(() => [CURSOR, DEFAULT_APP, FINDER]);
     const { container } = renderTree();
     await waitFor(() => treeRow(container, "web/"));
     fireEvent.contextMenu(treeRow(container, "web/"));
     const menu = await screen.findByRole("menu", { name: "Actions for web" });
     expect(await within(menu).findByRole("menuitem", { name: "Reveal in Finder" })).toBeVisible();
-    expect(labels(menu)).toEqual(["Open in Cursor", "Open in", "Reveal in Finder", "Copy path"]);
+    expect(labels(menu)).toEqual([
+      "Open in Cursor",
+      "Open in",
+      "Reveal in Finder",
+      ...COPY_ITEMS,
+      "Collapse folder",
+      "Search in folder",
+    ]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Open in Cursor" }));
     await waitFor(() =>
       expect(openWith).toHaveBeenCalledWith({
@@ -227,21 +291,53 @@ describe("FilesTreeRowMenu", () => {
     );
   });
 
-  it("Should keep only Copy path in the browser (US-006.AC-6)", async () => {
+  it("Should leave the default app out of a folder's Open in", async () => {
+    bridge(() => [CURSOR, DEFAULT_APP, GHOSTTY, FINDER]);
     const { container } = renderTree();
-    await waitFor(() => treeRow(container, "README.md"));
-    fireEvent.contextMenu(treeRow(container, "README.md"));
-    const menu = await screen.findByRole("menu", { name: "Actions for README.md" });
-    expect(labels(menu)).toEqual(["Copy path"]);
+    await waitFor(() => treeRow(container, "web/"));
+    fireEvent.contextMenu(treeRow(container, "web/"));
+    const menu = await screen.findByRole("menu", { name: "Actions for web" });
+    await within(menu).findByRole("menuitem", { name: "Open in Cursor" });
+    expect(labels(await openSubmenu(menu))).toEqual([
+      "Ghostty",
+      "Refresh list",
+      "Editor settings…",
+    ]);
+  });
+
+  async function openRowMenu(container: HTMLElement, path: string) {
+    await waitFor(() => treeRow(container, path));
+    fireEvent.contextMenu(treeRow(container, path));
+    return await screen.findByRole("menu", { name: `Actions for ${path}` });
+  }
+
+  it("Should keep every verb but the desktop targets in the browser (US-006.AC-6)", async () => {
+    const { container } = renderTree();
+    expect(labels(await openRowMenu(container, "README.md"))).toEqual(["Open", ...TEXT_FILE_ITEMS]);
+  });
+
+  it("Should offer Copy contents only for a whole text and no Download for a sensitive file", async () => {
+    const first = renderTree();
+    expect(labels(await openRowMenu(first.container, "big.log"))).toEqual([
+      "Open",
+      ...COPY_ITEMS,
+      "Download",
+    ]);
+    first.unmount();
+    const second = renderTree();
+    expect(labels(await openRowMenu(second.container, ".env"))).toEqual(["Open", ...COPY_ITEMS]);
   });
 });
 
 describe("FileMenuItems", () => {
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   afterEach(() => {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
     delete window.compozyShell;
   });
 
-  function renderMenu(onOpenInFiles: () => void) {
+  function renderMenu(onOpenInFiles: () => void, selectedLine?: number) {
     renderWith(
       <DropdownMenu open>
         <DropdownMenuContent aria-label="File">
@@ -249,7 +345,7 @@ describe("FileMenuItems", () => {
             host="dropdown"
             root={ROOT}
             request={{ path: "src/a.ts", line: 3 }}
-            copyPath="src/a.ts"
+            selectedLine={selectedLine}
             leading={[
               { kind: "item", id: "files", label: "Open in Files", onSelect: onOpenInFiles },
             ]}
@@ -270,7 +366,7 @@ describe("FileMenuItems", () => {
       "Open in Cursor",
       "Open in",
       "Reveal in Finder",
-      "Copy path",
+      ...TEXT_FILE_ITEMS,
     ]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Open in Files" }));
     expect(onOpenInFiles).toHaveBeenCalledOnce();
@@ -286,15 +382,27 @@ describe("FileMenuItems", () => {
       },
     } as unknown as CompozyShellBridge;
     const menu = await renderMenu(vi.fn());
-    expect(labels(menu)).toEqual(["Open in Files", "Finding editors…", "Copy path"]);
+    expect(labels(menu)).toEqual(["Open in Files", "Finding editors…", ...TEXT_FILE_ITEMS]);
     expect(within(menu).getByRole("menuitem", { name: "Finding editors…" })).toHaveAttribute(
       "aria-disabled",
       "true"
     );
   });
 
-  it("Should keep only the surface's verbs and Copy path in the browser", async () => {
-    const menu = await renderMenu(vi.fn());
-    expect(labels(menu)).toEqual(["Open in Files", "Copy path"]);
+  it.each([
+    ["Copy relative path", "src/a.ts"],
+    ["Copy absolute path", "/repo/src/a.ts"],
+    ["Copy name", "a.ts"],
+    ["Copy path with line", "src/a.ts:3"],
+    ["Copy contents", "content\n"],
+  ])("Should write the right text for %s", async (label, text) => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const menu = await renderMenu(vi.fn(), 3);
+    const item = within(menu)
+      .getAllByRole("menuitem")
+      .find(candidate => visibleLabel(candidate) === label);
+    fireEvent.click(item!);
+    expect(writeText).toHaveBeenCalledWith(text);
   });
 });

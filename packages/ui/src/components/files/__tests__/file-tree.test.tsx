@@ -3,7 +3,7 @@ import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { DropdownMenuItem } from "../../dropdown-menu";
-import { FileTree, type FileTreeProps } from "../file-tree";
+import { FileTree, type FileTreeHandle, type FileTreeProps } from "../file-tree";
 import {
   buildRowDecoration,
   planPathSync,
@@ -259,6 +259,80 @@ describe("FileTree", () => {
     expect(tree).toHaveAttribute("title", "packages/frontend/proto/review");
     fireEvent.mouseLeave(tree as Element);
     expect(tree).not.toHaveAttribute("title");
+  });
+
+  // Invariant: an expansion saved by the host comes back as the listings arrive, parents first; it
+  // only opens a directory that arrives, so it never undoes a later collapse.
+  it("Should reopen saved directories as they arrive and leave a later collapse alone", async () => {
+    const listings: Record<string, string[]> = {
+      "web/": ["web/package.json", "web/src/"],
+      "web/src/": ["web/src/main.tsx"],
+    };
+    function Explorer({ extra = [] }: { extra?: string[] }) {
+      const [paths, setPaths] = React.useState<string[]>(["web/", "README.md"]);
+      return (
+        <FileTree
+          aria-label="Project files"
+          paths={[...paths, ...extra]}
+          initialExpandedPaths={["web/", "web/src/"]}
+          onExpand={dir => setPaths(current => [...current, ...(listings[dir] ?? [])])}
+        />
+      );
+    }
+    const { container, rerender } = render(<Explorer />);
+    await waitFor(() => row(container, "web/src/main.tsx"));
+
+    act(() => row(container, "web/").click());
+    await waitFor(() => expect(row(container, "web/")).toHaveAttribute("aria-expanded", "false"));
+    rerender(<Explorer extra={["go.mod"]} />);
+    await waitFor(() => row(container, "go.mod"));
+    expect(row(container, "web/")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  // Invariant: a collapse from the host closes the named directories, or all of them, and
+  // reports the result once instead of every step.
+  it("Should collapse one directory or all of them and report each change once", async () => {
+    const treeRef = React.createRef<FileTreeHandle>();
+    const onExpandedChange = vi.fn();
+    const { container } = render(
+      <FileTree
+        treeRef={treeRef}
+        aria-label="Project files"
+        initialExpansion="open"
+        paths={["docs/", "docs/a.md", "docs/b.md", "web/", "web/c.ts", "web/d.ts"]}
+        onExpandedChange={onExpandedChange}
+      />
+    );
+    await waitFor(() => row(container, "web/c.ts"));
+    expect(onExpandedChange).toHaveBeenLastCalledWith(["docs/", "web/"]);
+    onExpandedChange.mockClear();
+
+    act(() => treeRef.current?.collapse(["docs/"]));
+    expect(onExpandedChange.mock.calls).toEqual([[["web/"]]]);
+    await waitFor(() => expect(row(container, "docs/")).toHaveAttribute("aria-expanded", "false"));
+    expect(row(container, "web/")).toHaveAttribute("aria-expanded", "true");
+
+    act(() => treeRef.current?.collapse());
+    expect(onExpandedChange.mock.calls).toEqual([[["web/"]], [[]]]);
+    await waitFor(() => expect(row(container, "web/")).toHaveAttribute("aria-expanded", "false"));
+  });
+
+  // Invariant: the filter opens every folder it matches, and none of those is a request for that
+  // folder's children; a folder the user activates still is.
+  it("Should ask for children under a filter only for a directory the user activates", async () => {
+    const onExpand = vi.fn();
+    const { container } = render(
+      <FileTree
+        aria-label="Project files"
+        paths={["src/", "src/lib/", "src/index.ts", "README.md"]}
+        filter="src"
+        onExpand={onExpand}
+      />
+    );
+    await waitFor(() => row(container, "src/lib/"));
+    expect(onExpand).not.toHaveBeenCalled();
+    act(() => row(container, "src/lib/").click());
+    expect(onExpand.mock.calls).toEqual([["src/lib/"]]);
   });
 
   it("Should render the empty slot when there are no paths", () => {

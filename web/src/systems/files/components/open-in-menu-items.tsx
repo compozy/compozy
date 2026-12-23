@@ -4,36 +4,75 @@ import { MenuTreeItems, type MenuTreeHost } from "@compozy/ui";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { FilesRootRef } from "../adapters/files-api";
+import { useFileMenuFacts } from "../hooks/use-file-menu-facts";
 import { useOpenIn } from "../hooks/use-open-in";
+import { useRootPath } from "../hooks/use-root-path";
+import { downloadFile } from "../lib/download-file";
 import { fileMenuNodes, type FileMenuInput } from "../lib/file-menu";
-import { canOpenInTargets } from "../lib/open-in-targets";
+import { canOpenInTargets, type OpenIn } from "../lib/open-in-targets";
+import { absolutePath, isAbsoluteFilePath, pathName } from "../lib/root-path";
 
-type FileMenuProps = Omit<FileMenuInput, "openIn"> & {
+export interface FileMenuItemsProps extends Omit<FileMenuInput, "openIn" | "copy" | "onDownload"> {
   host: MenuTreeHost;
   root: FilesRootRef;
   computerId?: ComputerId;
-};
-
-/** The file menu where the host already holds the Open in targets (the viewer's split button). */
-export function OpenInMenuItems({ host, ...input }: FileMenuInput & { host: MenuTreeHost }) {
-  const locale = useLocale();
-
-  return <MenuTreeItems host={host} nodes={fileMenuNodes(input, locale)} />;
+  /** The Open in targets, when the host already holds them (the viewer's split button). */
+  openIn?: OpenIn;
+  /** The line selected in the viewer: adds Copy path with line. */
+  selectedLine?: number;
 }
 
 /**
- * The file menu for one path under `root`. The Open in targets load only in the desktop app and
- * only for local roots (US-012.AC-2, UT-090); remote roots and browser tabs keep Copy path.
+ * The file menu for one path under `root`: the same tree on every surface. The Open in targets
+ * load only in the desktop app and only for local roots (US-012.AC-2, UT-090); a remote root and
+ * a browser tab keep the copy, download and folder verbs.
  */
-export function FileMenuItems({ root, computerId, ...props }: FileMenuProps) {
+export function FileMenuItems({ root, computerId, openIn, ...props }: FileMenuItemsProps) {
   const effectiveComputerId = useCurrentComputerId(computerId ?? root.computerId);
+  const scoped: FilesRootRef =
+    root.computerId === effectiveComputerId ? root : { ...root, computerId: effectiveComputerId };
+  if (openIn) return <FileMenuTree {...props} root={scoped} openIn={openIn} />;
   if (isRemoteComputerId(effectiveComputerId) || !canOpenInTargets()) {
-    return <OpenInMenuItems {...props} openIn={null} />;
+    return <FileMenuTree {...props} root={scoped} openIn={null} />;
   }
-  return <DesktopFileMenuItems root={root} {...props} />;
+  return <DesktopFileMenuItems {...props} root={scoped} />;
 }
 
-function DesktopFileMenuItems({ root, ...props }: FileMenuProps) {
-  const openIn = useOpenIn(root);
-  return <OpenInMenuItems {...props} openIn={openIn} />;
+type FileMenuTreeProps = Omit<FileMenuItemsProps, "openIn" | "computerId"> & {
+  openIn: OpenIn | null;
+};
+
+function DesktopFileMenuItems(props: Omit<FileMenuTreeProps, "openIn">) {
+  const openIn = useOpenIn(props.root);
+  return <FileMenuTree {...props} openIn={openIn} />;
+}
+
+function FileMenuTree({ host, root, selectedLine, ...input }: FileMenuTreeProps) {
+  const locale = useLocale();
+
+  const path = input.request.path.replace(/\/$/, "");
+  const inRoot = path !== "" && !isAbsoluteFilePath(path);
+  const isFile = inRoot && input.request.directory !== true;
+  const base = useRootPath(root);
+  const { contents, downloadable } = useFileMenuFacts(root, path, isFile);
+  const absolute = isAbsoluteFilePath(path)
+    ? path
+    : base === null
+      ? undefined
+      : absolutePath(base, path);
+  const nodes = fileMenuNodes(
+    {
+      ...input,
+      copy: {
+        relative: inRoot ? path : undefined,
+        absolute,
+        name: pathName(path || (absolute ?? "")),
+        line: selectedLine,
+        contents,
+      },
+      onDownload: downloadable ? () => downloadFile(root, path) : downloadable,
+    },
+    locale
+  );
+  return <MenuTreeItems host={host} nodes={nodes} />;
 }

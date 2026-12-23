@@ -25,6 +25,7 @@ import { SessionChangesTab } from "../../components/session-changes/session-chan
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionChangeItems } from "../../lib/session-changes";
 import type { SessionTranscriptData } from "../../lib/session-transcript-query";
+import { useRootTurnSettled, type SessionTurnRoot } from "../use-root-turn-settled";
 import { useSessionChanges } from "../use-session-changes";
 import { useSessionChangesLiveRefresh } from "../use-session-changes-live-refresh";
 import { useSessionChangeSelection } from "../use-session-change-selection";
@@ -277,6 +278,57 @@ describe("useSessionChangesLiveRefresh", () => {
 
     act(() => projection.set({ activeDesktopId: "d1", focusedId: "w-session", windows }));
     await waitFor(() => expect(getSessionChanges).toHaveBeenCalledTimes(2));
+  });
+});
+
+// Files app UX D4. Invariant: the end of a turn in a root's session is one signal for that root,
+// read from the session reads the shell already holds; a session of another checkout, a turn that
+// starts and a read that changes nothing are no signal. Owner: the shared turn signal.
+describe("useRootTurnSettled", () => {
+  const row = (id: string, turn: string | null, worktree?: string) => ({
+    id,
+    workspace_id: WORKSPACE_ID,
+    worktree_id: worktree,
+    activity: turn ? { turn_id: turn } : undefined,
+  });
+
+  async function settle(before: unknown[], after: unknown[], root: SessionTurnRoot) {
+    vi.useFakeTimers();
+    const queryClient = newQueryClient();
+    const key = [...sessionKeys.lists(), "test"];
+    queryClient.setQueryData(key, { sessions: before });
+    const onSettled = vi.fn();
+    renderHook(() => useRootTurnSettled(root, onSettled), {
+      wrapper: createWrapper(queryClient),
+    });
+    act(() => {
+      queryClient.setQueryData(key, { sessions: after });
+      queryClient.setQueryData(key, { sessions: [...after] });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    return onSettled;
+  }
+
+  const CHECKOUT: SessionTurnRoot = { kind: "workspace", workspaceId: WORKSPACE_ID };
+
+  it("Should signal once when turns of the root end together", async () => {
+    const onSettled = await settle(
+      [row("s1", "t1"), row("s2", "t2")],
+      [row("s1", null), row("s2", null)],
+      CHECKOUT
+    );
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a session of another worktree ends", row("s1", "t1", "wt_1"), row("s1", null, "wt_1")],
+    ["a turn starts", row("s1", null), row("s1", "t1")],
+    ["a running turn is read again", row("s1", "t1"), row("s1", "t1")],
+  ])("Should stay silent when %s", async (_case, before, after) => {
+    const onSettled = await settle([before], [after], CHECKOUT);
+    expect(onSettled).not.toHaveBeenCalled();
   });
 });
 

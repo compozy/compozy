@@ -144,7 +144,14 @@ function OpenFileView({
       onRevealFolder={onRevealFolder}
       onRevealInTree={onRevealInTree ? () => onRevealInTree(path) : undefined}
       onRefresh={() => void active.refetch()}
-      openIn={<OpenInButton root={root} path={path} line={controls.line ?? line} />}
+      openIn={
+        <OpenInButton
+          root={root}
+          path={path}
+          line={controls.line ?? line}
+          selectedLine={controls.line ?? line}
+        />
+      }
       controls={{ ...controls, line: controls.line ?? line }}
     />
   );

@@ -35,8 +35,20 @@ export function canOpenInTargets(): boolean {
   return Boolean(files?.listOpenTargets && files.openWith);
 }
 
+/** A target's name in the Open in list; the default app is named in the page's language. */
+export function openTargetLabel(target: OpenTarget, locale = getLocale()): string {
+  return target.kind === "default" ? m.files_default_app({}, { locale }) : target.label;
+}
+
 /** The split button's primary label: "Open in Cursor", "Reveal in Finder", "Show in folder". */
 export function openTargetActionLabel(target: OpenTarget, locale = getLocale()): string {
-  if (target.kind === "editor") return m.files_open_in_label({ label: target.label }, { locale });
-  return target.label === "Finder" ? m.files_reveal_in_finder({}, { locale }) : target.label;
+  switch (target.kind) {
+    case "editor":
+    case "terminal":
+      return m.files_open_in_label({ label: target.label }, { locale });
+    case "default":
+      return m.files_open_in_default_app({}, { locale });
+    default:
+      return target.label === "Finder" ? m.files_reveal_in_finder({}, { locale }) : target.label;
+  }
 }

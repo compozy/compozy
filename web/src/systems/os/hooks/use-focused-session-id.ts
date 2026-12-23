@@ -2,7 +2,8 @@ import { sessionWindowRouteComputer } from "../lib/session-window-identity";
 import { use, useSyncExternalStore } from "react";
 
 import { OsShellContext } from "../contexts/os-shell-context";
-import { matchSessionInstance } from "../lib/app-catalog";
+import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import { matchFilesInstance, matchSessionInstance } from "../lib/app-catalog";
 import type { OsDesktopRuntimeStore } from "../lib/os-types";
 import { useDesktop } from "./use-desktop";
 
@@ -39,13 +40,32 @@ export function useFocusedSessionId(): string | null {
 }
 
 const noSubscription = () => () => undefined;
-const noSession = () => null;
 
 /**
  * `useFocusedSessionId` for surfaces that may also render outside the OS shell (a standalone
  * route, a test): there it is always null.
  */
 export function useShellFocusedSessionId(): string | null {
+  return useShellSelection(selectFocusedSessionId, null);
+}
+
+/** Whether the focused window is the Files window of this project; false outside the OS shell. */
+export function useShellFocusedFilesProject(workspaceId: string, computerId?: ComputerId): boolean {
+  return useShellSelection(state => {
+    const route = selectFocusedSessionRoute(state);
+    if (route === null || matchFilesInstance(route.pathname) !== workspaceId) return false;
+    const { computer } = route.search;
+    return (
+      normalizeComputerId(typeof computer === "string" ? computer : undefined) ===
+      normalizeComputerId(computerId)
+    );
+  }, false);
+}
+
+function useShellSelection<T extends string | boolean | null>(
+  select: (state: OsDesktopRuntimeStore) => T,
+  outsideShell: T
+): T {
   const projection = use(OsShellContext)?.projection;
   return useSyncExternalStore(
     projection
@@ -54,7 +74,7 @@ export function useShellFocusedSessionId(): string | null {
           return () => subscription.unsubscribe();
         }
       : noSubscription,
-    projection ? () => selectFocusedSessionId(projection.get()) : noSession,
-    noSession
+    projection ? () => select(projection.get()) : () => outsideShell,
+    () => outsideShell
   );
 }

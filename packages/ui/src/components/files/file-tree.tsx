@@ -3,13 +3,14 @@
 import * as m from "@compozy/i18n/messages/ui_content";
 import { useLocale } from "@compozy/i18n/react";
 import { FileTree as PierreFileTree } from "@pierre/trees/react";
-import type * as React from "react";
+import * as React from "react";
 
 import { cn } from "../../lib/utils";
 import type { FileTreeDecorations } from "./file-tree-model";
 import { FileTreeRowMenu } from "./file-tree-row-menu";
 import { useFileTreeModel } from "./hooks/use-file-tree-model";
 
+export { fileTreeRowPath } from "./hooks/use-file-tree-model";
 export type { FileTreeDecoration, FileTreeDecorations, FileTreeStatus } from "./file-tree-model";
 
 export interface FileTreeRowMenuItem {
@@ -22,10 +23,17 @@ export interface FileTreeRowMenuControls {
   close: () => void;
 }
 
+export interface FileTreeHandle {
+  /** Collapses these directories (`dir/`), or every directory when none are named. */
+  collapse: (directoryPaths?: readonly string[]) => void;
+}
+
 export interface FileTreeProps extends Omit<
   React.ComponentProps<"div">,
   "children" | "onSelect" | "aria-label"
 > {
+  /** Collapse control for a header button or a row menu. */
+  treeRef?: React.Ref<FileTreeHandle>;
   /** Accessible name for the tree. */
   "aria-label": string;
   /**
@@ -36,9 +44,15 @@ export interface FileTreeProps extends Omit<
   /** Directory expansion when paths first appear. Lazy explorers keep `closed`. */
   initialExpansion?: "closed" | "open";
   /**
+   * Directories (`dir/`) to open when they arrive in `paths` under an open parent, such as an
+   * expansion saved from the last visit. After that the user owns each directory's state.
+   */
+  initialExpandedPaths?: readonly string[];
+  /**
    * Fires when a directory with no loaded children is expanded. Once its children load,
    * collapsing and re-expanding does not fire again until `resetKey` changes; a directory that
-   * is still childless (its listing failed) fires again on its next expansion.
+   * is still childless (its listing failed) fires again on its next expansion. While `filter` is
+   * set, only a directory the user activates fires: the filter itself opens every match.
    */
   onExpand?: (directoryPath: string) => void;
   /**
@@ -53,7 +67,8 @@ export interface FileTreeProps extends Omit<
   /**
    * Controlled selection. The tree selects it, expands its loaded ancestors
    * (which fires `onExpand` for unloaded ones), and scrolls it into view. A
-   * directory (`dir/`) is expanded too.
+   * directory (`dir/`) is expanded too. A file the user activates in the tree is only selected:
+   * its row is already in view.
    */
   selectedPath?: string | null;
   /**
@@ -84,9 +99,11 @@ export interface FileTreeProps extends Omit<
 }
 
 function FileTree({
+  treeRef,
   "aria-label": ariaLabel,
   paths,
   initialExpansion = "closed",
+  initialExpandedPaths,
   onExpand,
   onExpandedChange,
   loadingPaths,
@@ -106,19 +123,22 @@ function FileTree({
   ...props
 }: FileTreeProps) {
   const locale = useLocale();
-  const { filterMatches, handleClickCapture, handleHover, hoverTitle, model } = useFileTreeModel({
-    decorations,
-    filter,
-    initialExpansion,
-    loadingPaths,
-    onExpand,
-    onExpandedChange,
-    onSelect,
-    paths,
-    resetKey,
-    selectedPath,
-    revealKey,
-  });
+  const { collapse, filterMatches, handleClickCapture, handleHover, hoverTitle, model } =
+    useFileTreeModel({
+      decorations,
+      filter,
+      initialExpandedPaths,
+      initialExpansion,
+      loadingPaths,
+      onExpand,
+      onExpandedChange,
+      onSelect,
+      paths,
+      resetKey,
+      selectedPath,
+      revealKey,
+    });
+  React.useImperativeHandle(treeRef, () => ({ collapse }), [collapse]);
   const isEmpty = paths.length === 0;
 
   return (

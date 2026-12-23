@@ -2,12 +2,14 @@ import { primaryShortcutModifier, shortcutLabel } from "@/systems/os";
 
 type KeyChord = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
 
+function primaryIsCommand(): boolean {
+  const platform = typeof navigator === "undefined" ? "" : navigator.platform;
+  return primaryShortcutModifier(platform) === "meta";
+}
+
 /** Cmd on Apple platforms, Ctrl elsewhere, with no other primary modifier held. */
 function primaryHeld(event: KeyChord): boolean {
-  const platform = typeof navigator === "undefined" ? "" : navigator.platform;
-  return primaryShortcutModifier(platform) === "meta"
-    ? event.metaKey && !event.ctrlKey
-    : event.ctrlKey && !event.metaKey;
+  return primaryIsCommand() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 
 function keyIs(event: KeyChord, letter: string): boolean {
@@ -32,6 +34,25 @@ export function isFindChord(event: KeyChord): boolean {
 /** Cmd/Ctrl+Shift+V: flip Source ↔ Preview (viewer-scoped), matching editors' Markdown preview. */
 export function isPreviewChord(event: KeyChord): boolean {
   return primaryHeld(event) && event.shiftKey && !event.altKey && keyIs(event, "v");
+}
+
+/** Cmd/Ctrl+Alt+C: Copy absolute path (explorer-scoped). Option changes `key`, never `code`. */
+export function isCopyAbsolutePathChord(event: KeyChord): boolean {
+  return primaryHeld(event) && event.altKey && !event.shiftKey && keyIs(event, "c");
+}
+
+/** Cmd/Ctrl+Alt+Shift+C: Copy relative path (explorer-scoped). */
+export function isCopyRelativePathChord(event: KeyChord): boolean {
+  return primaryHeld(event) && event.altKey && event.shiftKey && keyIs(event, "c");
+}
+
+/** The two chords as a menu shows them. */
+export function copyPathShortcuts(): { copyAbsolute: string; copyRelative: string } {
+  const primary = primaryIsCommand() ? "meta" : "control";
+  return {
+    copyAbsolute: shortcutLabel("meta+alt+KeyC", primary),
+    copyRelative: shortcutLabel("meta+alt+shift+KeyC", primary),
+  };
 }
 
 /** Alt+Z: wrap long lines (viewer-scoped), as in VS Code. */

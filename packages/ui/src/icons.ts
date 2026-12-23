@@ -138,6 +138,7 @@ export {
   FilePenLine,
   FilePlus2,
   FileSearch,
+  FileSymlink,
   FileText,
   FileX,
   FilesIcon,
