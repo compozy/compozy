@@ -20,6 +20,7 @@ import { FileNotebookPreview } from "../file-notebook-preview";
 import { FileTablePreview } from "../file-table-preview";
 import { imageDataUrl } from "../image-data-url";
 import { parseNotebook } from "../notebook-model";
+import { revealRange } from "../reveal-range";
 
 function sourceText(lines: number): string {
   return Array.from({ length: lines }, (_, index) => `const line${index + 1} = ${index + 1};`).join(
@@ -128,6 +129,63 @@ describe("CodeViewer", () => {
     expect(container.querySelector('[data-slot="code-viewer-plain"]')).toBeNull();
   });
 
+  // Invariant: a refresh of the open file keeps the reader's place; only a new jump scrolls.
+  it("Should keep the scroll on a content refresh and scroll again on a new target key", async () => {
+    const scrollTo = vi.spyOn(Element.prototype, "scrollTo");
+    const furthest = () =>
+      Math.max(0, ...scrollTo.mock.calls.map(([to]) => (to as ScrollToOptions).top ?? 0));
+    const view = (text: string, targetKey: number) => (
+      <CodeViewer path="internal/a.go" text={text} targetLine={280} targetKey={targetKey} />
+    );
+    const { container, rerender } = render(view(sourceText(312), 0));
+    await waitFor(() => expect(renderedLine(container, 280)).not.toBeNull());
+    expect(furthest()).toBeGreaterThan(0);
+
+    // The reader scrolls back to the top; a wheel gesture ends the pending jump.
+    const scroller = container.querySelector("diffs-container")?.closest(".overflow-auto");
+    if (!scroller) throw new Error("Expected the code scroller");
+    fireEvent.wheel(scroller);
+    fireEvent.scroll(scroller);
+    await waitFor(() => expect(renderedLine(container, 1)).not.toBeNull());
+    scrollTo.mockClear();
+
+    const refreshed = sourceText(312).replace("line1 =", "changed =");
+    rerender(view(refreshed, 0));
+    await waitFor(() => expect(renderedLine(container, 1)).toHaveTextContent("changed"));
+    expect(furthest()).toBe(0);
+
+    rerender(view(refreshed, 1));
+    await waitFor(() => expect(furthest()).toBeGreaterThan(0));
+  });
+
+  // Invariant: the current match or column is visible even deep inside one long line.
+  it("Should bring a range of a long line into view sideways, and down when wrapped", () => {
+    const container = document.createElement("div");
+    const code = document.createElement("div");
+    code.setAttribute("data-code", "");
+    const line = document.createElement("div");
+    code.append(line);
+    container.append(code);
+    const box = (element: Element, rect: DOMRect) =>
+      vi.spyOn(element, "getBoundingClientRect").mockReturnValue(rect);
+    box(container, new DOMRect(0, 0, 400, 300));
+    box(code, new DOMRect(0, 0, 400, 300));
+    box(line, new DOMRect(0, 100, 9_000, 20));
+    const range = document.createRange();
+    const at = vi.spyOn(range, "getBoundingClientRect");
+
+    at.mockReturnValue(new DOMRect(5_000, 100, 40, 20));
+    expect(revealRange(container, line, range, false)).toBe(false);
+    expect(code.scrollLeft).toBe(5_000 - (400 - 40) / 2);
+    at.mockReturnValue(new DOMRect(180, 100, 40, 20));
+    expect(revealRange(container, line, range, false)).toBe(true);
+
+    box(line, new DOMRect(0, 100, 400, 4_000));
+    at.mockReturnValue(new DOMRect(10, 2_000, 40, 20));
+    expect(revealRange(container, line, range, true)).toBe(false);
+    expect(container.scrollTop).toBe(2_000 - (300 - 20) / 2);
+  });
+
   it("Should count lines without a phantom trailing line and clamp targets", () => {
     expect(countLines("a\nb\n")).toBe(2);
     expect(countLines("")).toBe(1);
@@ -163,6 +221,38 @@ describe("FileImagePreview", () => {
     Object.defineProperty(image, "naturalHeight", { value: 720 });
     fireEvent.load(image);
     expect(caption()).toBe("1280 × 720 · 245 KB");
+  });
+
+  // Invariant: the image opens fitted; 100 % and the steps show its real pixels, Fit returns.
+  it("Should zoom between fit, 100% and steps once the image has a size", () => {
+    const { getByRole, queryByRole, container } = render(
+      <FileImagePreview data={btoa("png")} mimeType="image/png" alt="shot.png" />
+    );
+    expect(queryByRole("button", { name: "Fit" })).toBeNull();
+    const image = getByRole("img", { name: "shot.png" });
+    Object.defineProperty(image, "naturalWidth", { value: 1280 });
+    Object.defineProperty(image, "naturalHeight", { value: 720 });
+    fireEvent.load(image);
+
+    const zoom = () =>
+      container.querySelector('[data-slot="file-image-preview"]')?.getAttribute("data-zoom");
+    expect(zoom()).toBe("fit");
+    expect(getByRole("button", { name: "Fit" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(getByRole("button", { name: "100%" }));
+    expect(zoom()).toBe("1");
+    expect(image).toHaveStyle({ width: "1280px", height: "720px" });
+    fireEvent.click(getByRole("button", { name: "Zoom in" }));
+    expect(zoom()).toBe("1.5");
+    expect(image).toHaveStyle({ width: "1920px" });
+
+    const viewport = getByRole("region", { name: "Image viewer: shot.png" });
+    // A plain wheel scrolls; with Cmd or Ctrl it zooms and never reaches the page zoom.
+    expect(fireEvent.wheel(viewport, { deltaY: -10 })).toBe(true);
+    expect(zoom()).toBe("1.5");
+    expect(fireEvent.wheel(viewport, { deltaY: -10, ctrlKey: true })).toBe(false);
+    expect(Number(zoom())).toBeGreaterThan(1.5);
+    fireEvent.keyDown(viewport, { key: "0" });
+    expect(zoom()).toBe("fit");
   });
 
   it("Should render the fallback for a non-previewable type or a bad payload", () => {

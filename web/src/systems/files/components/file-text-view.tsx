@@ -12,10 +12,12 @@ import {
 
 import type { FileContentResponse, FilesRootRef } from "../adapters/files-api";
 import { useFileTextView } from "../hooks/use-file-text-view";
-import type { FileViewerMode, TextPreviewKind } from "../lib/file-preview";
+import type { TextPreviewKind } from "../lib/file-preview";
 import type { ViewerFindSeed } from "../lib/file-viewer-target";
 import { FileTextPreview } from "./file-text-preview";
+import type { FileViewerControls } from "./file-viewer-header";
 import { ViewerFindBar } from "./viewer-find-bar";
+import { ViewerLineBar } from "./viewer-line-bar";
 
 export interface FileTextViewProps {
   root: FilesRootRef;
@@ -28,9 +30,9 @@ export interface FileTextViewProps {
   line?: number;
   column?: number;
   findSeed?: ViewerFindSeed;
-  /** Builds the header for the current mode; the toggle shows when it receives a mode. */
-  header: (mode?: FileViewerMode, onModeChange?: (mode: FileViewerMode) => void) => ReactNode;
-  /** Notices under the header (stale, truncated); Find's bar follows them in Source. */
+  /** Builds the header around this view's controls (mode, wrap, Go to line). */
+  header: (controls: FileViewerControls) => ReactNode;
+  /** Notices under the header (stale, truncated); Find and Go to line follow them in Source. */
   notices: ReactNode;
   onOpenFile?: (path: string) => void;
 }
@@ -89,29 +91,39 @@ export function FileTextView({
 }: FileTextViewProps) {
   const locale = useLocale();
 
-  const { mode, chooseMode, find, closeFind, viewerRef, onKeyDown } = useFileTextView({
-    text,
-    previewKind,
-    line,
-    findSeed,
-  });
+  const view = useFileTextView({ text, previewKind, line, column, findSeed });
+  const { mode, wrap, find, lineBar, viewerRef, onKeyDown } = view;
+  const shown = { line: view.line, column: view.column };
   // A diagnostic points at a single source column until the reader starts a search.
-  const location = !find.open && line && column ? [{ line, start: column - 1, end: column }] : null;
-  const findBar = find.open ? (
-    <ViewerFindBar find={find} truncated={content.truncated} onClose={closeFind} />
+  const location =
+    !find.open && shown.line && shown.column
+      ? [{ line: shown.line, start: shown.column - 1, end: shown.column }]
+      : null;
+  const bar = find.open ? (
+    <ViewerFindBar find={find} truncated={content.truncated} onClose={view.closeFind} />
+  ) : lineBar !== null ? (
+    <ViewerLineBar focusToken={lineBar} onGo={view.goToLine} onClose={view.closeLineBar} />
   ) : null;
-  const modeHeader = previewKind ? header(mode, chooseMode) : header();
+  const viewerHeader = header({
+    ...(previewKind ? { mode, onModeChange: view.chooseMode } : {}),
+    // Wrap applies to the source, so a rendered-only view does not offer it.
+    ...(mode === "preview" ? {} : { wrap, onWrapChange: view.setWrap }),
+    onGoToLine: view.openLineBar,
+    line: shown.line,
+  });
   const source = (withHeader: boolean) => (
     <CodeViewer
       path={path}
       text={text}
-      targetLine={line ?? null}
+      targetLine={shown.line ?? null}
+      targetKey={view.targetKey}
+      wrap={wrap}
       cacheKey={content.revision ?? `${content.size}`}
-      header={withHeader ? modeHeader : undefined}
+      header={withHeader ? viewerHeader : undefined}
       notice={
         <>
           {withHeader ? notices : null}
-          {findBar}
+          {bar}
         </>
       }
       findMatches={location ?? find.matches}
@@ -139,7 +151,7 @@ export function FileTextView({
   ) : null;
   return (
     // The viewer is a labelled region that takes focus programmatically and owns its
-    // shortcuts (Cmd/Ctrl+F, Cmd/Ctrl+Shift+V, Escape); it is not itself a control.
+    // shortcuts (Cmd/Ctrl+F, Ctrl+G, Alt+Z, Cmd/Ctrl+Shift+V, Escape); it is not itself a control.
     <div
       ref={viewerRef}
       role="region"
@@ -154,7 +166,7 @@ export function FileTextView({
         source(true)
       ) : (
         <>
-          {modeHeader}
+          {viewerHeader}
           {notices}
           {mode === "preview" ? (
             <div className="flex min-h-0 flex-1 flex-col">{preview}</div>

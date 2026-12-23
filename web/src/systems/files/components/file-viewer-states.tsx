@@ -3,7 +3,18 @@ import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { Button, Empty, SkeletonText } from "@compozy/ui";
-import { AlertCircle, Ban, File, FileX, FolderX, ImageIcon, Lock } from "@compozy/ui/icons";
+import {
+  AlertCircle,
+  Ban,
+  File,
+  FileX,
+  FolderTree,
+  FolderX,
+  ImageIcon,
+  Lock,
+  RefreshCw,
+  type LucideIcon,
+} from "@compozy/ui/icons";
 
 import { formatFileSize } from "@/lib/format-file-size";
 
@@ -48,33 +59,86 @@ export function FileViewerOutsideState({ path, openIn }: { path: string; openIn?
   );
 }
 
+/** A file the viewer cannot show: its icon and name, what it is, and what still helps. */
+function UnshownFileState({
+  icon,
+  name,
+  reason,
+  detail,
+  action,
+  testId,
+}: {
+  icon: LucideIcon;
+  name: string;
+  reason: string;
+  detail: ReactNode;
+  action?: ReactNode;
+  testId: string;
+}) {
+  return (
+    <Empty
+      icon={icon}
+      titleAs="p"
+      title={<bdi dir="ltr">{name}</bdi>}
+      description={
+        <>
+          <span>{reason}</span>
+          {" · "}
+          {detail}
+        </>
+      }
+      action={action}
+      className="px-6"
+      data-testid={testId}
+    />
+  );
+}
+
 export function FileViewerNotFoundState({
   path,
   onRefreshTree,
+  onRevealFolder,
 }: {
   path: string;
   onRefreshTree?: () => void;
+  onRevealFolder?: (path: string) => void;
 }) {
   const locale = useLocale();
+  const slash = path.lastIndexOf("/");
+  const folder = slash > 0 ? path.slice(0, slash) : null;
 
   return (
-    <Empty
-      size="compact"
+    <UnshownFileState
       icon={FileX}
-      title={m.files_file_not_found({}, { locale })}
-      description={
-        <bdi dir="ltr" className="font-mono break-all">
+      name={path.slice(slash + 1)}
+      reason={m.files_file_not_found({}, { locale })}
+      detail={
+        <bdi dir="ltr" className="break-all">
           {path}
         </bdi>
       }
       action={
-        onRefreshTree ? (
-          <Button type="button" variant="outline" size="sm" onClick={onRefreshTree}>
-            {m.files_refresh_tree({}, { locale })}
-          </Button>
-        ) : undefined
+        <>
+          {onRefreshTree ? (
+            <Button type="button" variant="outline" size="sm" onClick={onRefreshTree}>
+              <RefreshCw aria-hidden />
+              {m.files_refresh_tree({}, { locale })}
+            </Button>
+          ) : null}
+          {folder && onRevealFolder ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onRevealFolder(folder)}
+            >
+              <FolderTree aria-hidden />
+              {m.files_show_its_folder({}, { locale })}
+            </Button>
+          ) : null}
+        </>
       }
-      data-testid="file-viewer-not-found"
+      testId="file-viewer-not-found"
     />
   );
 }
@@ -110,30 +174,39 @@ export function FileViewerMessageState({
   );
 }
 
-export function FileViewerBinaryState({ size }: { size: number }) {
+interface UnshownFileProps {
+  name: string;
+  size: number;
+  /** The ways out (`FileExitActions`). */
+  action?: ReactNode;
+}
+
+export function FileViewerBinaryState({ name, size, action }: UnshownFileProps) {
   const locale = useLocale();
 
   return (
-    <Empty
-      size="compact"
+    <UnshownFileState
       icon={File}
-      title={m.files_binary_file({}, { locale })}
-      description={m.files_count_no_preview({ count: formatFileSize(size, locale) }, { locale })}
-      data-testid="file-viewer-binary"
+      name={name}
+      reason={m.files_binary_file({}, { locale })}
+      detail={m.files_count_no_preview({ count: formatFileSize(size, locale) }, { locale })}
+      action={action}
+      testId="file-viewer-binary"
     />
   );
 }
 
-export function FileViewerImageTooLargeState({ size }: { size: number }) {
+export function FileViewerImageTooLargeState({ name, size, action }: UnshownFileProps) {
   const locale = useLocale();
 
   return (
-    <Empty
-      size="compact"
+    <UnshownFileState
       icon={ImageIcon}
-      title={m.files_image_too_large_to_preview({}, { locale })}
-      description={formatFileSize(size, locale)}
-      data-testid="file-viewer-image-too-large"
+      name={name}
+      reason={m.files_image_too_large_to_preview({}, { locale })}
+      detail={formatFileSize(size, locale)}
+      action={action}
+      testId="file-viewer-image-too-large"
     />
   );
 }

@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import type { UseViewerFindResult } from "../hooks/use-viewer-find";
 import { findCountLabel } from "../lib/find-in-text";
 
-function BarAction({
+export function BarAction({
   label,
   shortcut,
   onClick,

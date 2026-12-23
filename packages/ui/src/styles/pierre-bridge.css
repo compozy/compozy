@@ -94,6 +94,8 @@
    ΔE 15), dark row #44251a (1.35:1, ΔE 24) on canvas. Find matches stay brand
    tints over the text, with the current one underlined. */
 [data-slot="code-viewer"] {
+  /* Line numbers guide the eye and never compete with the code. */
+  --diffs-fg-number-override: var(--color-indicator);
   --diffs-bg-selection-override: var(--color-brand);
   --diffs-bg-selection-number-override: var(--color-brand);
 }

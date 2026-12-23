@@ -69,6 +69,36 @@ export const LinePastTheEnd: Story = {
   },
 };
 
+const LONG_LINES = [
+  "// Generated: one short line, then lines wider than any pane.",
+  `export const palette = [${Array.from({ length: 90 }, (_, index) => `"tone-${index}"`).join(", ")}];`,
+  "export const short = 1;",
+  `export const sentence = "${"A long sentence that has to wrap inside the viewer. ".repeat(14)}";`,
+].join("\n");
+
+export const WordWrap: Story = {
+  name: "Word wrap",
+  args: {
+    path: "src/generated/palette.ts",
+    text: LONG_LINES,
+    targetLine: 3,
+    wrap: true,
+    header: <Header path="src/generated/palette.ts" size="2.1 KB" />,
+  },
+};
+
+/** The current match sits far to the right, so the line scrolls sideways to show it. */
+export const MatchInLongLine: Story = {
+  name: "Match deep in a long line",
+  args: {
+    path: "src/generated/palette.ts",
+    text: LONG_LINES,
+    findMatches: matchesOf(LONG_LINES, "tone-80"),
+    activeFindMatch: 0,
+    header: <Header path="src/generated/palette.ts" size="2.1 KB" />,
+  },
+};
+
 export const Truncated: Story = {
   args: {
     path: "internal/generated/catalog.go",

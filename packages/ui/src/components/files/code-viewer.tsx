@@ -22,6 +22,8 @@ export interface CodeViewerProps extends Omit<React.ComponentProps<"div">, "chil
   language?: string;
   /** 1-based line to scroll into view and highlight. */
   targetLine?: number | null;
+  /** Changes to scroll to the same target again, such as a repeated Go to line. */
+  targetKey?: string | number;
   /** Changes when the content changes, so the highlight cache stays correct. */
   cacheKey?: string;
   /** Header row above the code (path, size, actions). */
@@ -30,6 +32,7 @@ export interface CodeViewerProps extends Omit<React.ComponentProps<"div">, "chil
   notice?: React.ReactNode;
   /** Copy for a target past the end of the file. */
   pastEndNotice?: (requestedLine: number, lastLine: number) => React.ReactNode;
+  /** Wraps long lines to the viewer's width instead of scrolling them sideways. */
   wrap?: boolean;
   /** Find matches to paint over the text; the caller computes them from `text`. */
   findMatches?: readonly CodeViewerMatch[];
@@ -61,6 +64,7 @@ function CodeViewer({
   text,
   language,
   targetLine,
+  targetKey,
   cacheKey,
   header,
   notice,
@@ -78,6 +82,7 @@ function CodeViewer({
     findMatches,
     language,
     path,
+    targetKey,
     targetLine,
     text,
     wrap,
@@ -88,6 +93,7 @@ function CodeViewer({
     <div
       data-slot="code-viewer"
       data-line-count={lineCount}
+      data-wrap={wrap || undefined}
       data-highlighted-line={target?.line}
       data-find-matches={findMatches ? findMatches.length : undefined}
       data-find-active-line={viewer.activeFindLine ?? undefined}
@@ -127,6 +133,7 @@ function CodeViewer({
             text={text}
             lineCount={lineCount}
             targetLine={target?.line ?? null}
+            wrap={wrap}
           />
         )}
       </div>

@@ -2,7 +2,7 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 
 import { FileImagePreview, FileMediaPreview } from "@compozy/ui";
 import { Info } from "@compozy/ui/icons";
@@ -13,10 +13,10 @@ import { mediaPreviewKind, rawFileUrl, textPreviewKind } from "../lib/file-previ
 import { formatFileSize } from "@/lib/format-file-size";
 import { FILE_TEXT_LIMIT } from "../lib/file-text-limit";
 import { fileViewerStale, fileViewerState, type FileViewerState } from "../lib/file-viewer-state";
-import type { FileViewerMode } from "../lib/file-preview";
 import type { FileViewerTarget, ViewerFindSeed } from "../lib/file-viewer-target";
 import { fileContentOptions } from "../lib/query-options";
-import { FileViewerHeader } from "./file-viewer-header";
+import { FileExitActions } from "./file-viewer-exits";
+import { FileViewerHeader, type FileViewerControls } from "./file-viewer-header";
 import {
   FileViewerBinaryState,
   FileViewerImageTooLargeState,
@@ -35,6 +35,10 @@ export interface FileViewerPaneProps {
   target: FileViewerTarget | null;
   /** Selects and scrolls the tree to the open file. */
   onRevealInTree?: (path: string) => void;
+  /** Reveals one folder of the open file's path in the tree (a breadcrumb). */
+  onRevealFolder?: (path: string) => void;
+  /** Leads the header: the Back and Forward buttons of a surface with file history. */
+  history?: ReactNode;
   /** Refetches the tree listings (the "File not found" recovery). */
   onRefreshTree?: () => void;
   /** Opens another file of the same root, such as a relative link in a Markdown preview. */
@@ -61,19 +65,22 @@ function svgSource(content: FileContentResponse): string | null {
   }
 }
 
-function TruncationNotice({ size }: { size: number }) {
+function TruncationNotice({ size, exits }: { size: number; exits: ReactNode }) {
   const locale = useLocale();
 
   return (
-    <p
-      role="status"
-      data-testid="file-viewer-truncated"
-      className="flex items-center gap-2 border-b border-line-soft px-3 py-1.5 text-xs text-muted-foreground"
-    >
-      <Info aria-hidden className="size-3.5 shrink-0" />
-      {m.files_showing_the_first({}, { locale })} {formatFileSize(FILE_TEXT_LIMIT, locale)}{" "}
-      {m.files_of({}, { locale })} {formatFileSize(size, locale)}
-    </p>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-soft px-3 py-1">
+      <p
+        role="status"
+        data-testid="file-viewer-truncated"
+        className="flex min-w-0 grow items-center gap-2 py-0.5 text-xs text-muted-foreground"
+      >
+        <Info aria-hidden className="size-3.5 shrink-0" />
+        {m.files_showing_the_first({}, { locale })} {formatFileSize(FILE_TEXT_LIMIT, locale)}{" "}
+        {m.files_of({}, { locale })} {formatFileSize(size, locale)}
+      </p>
+      <div className="flex shrink-0 items-center gap-1">{exits}</div>
+    </div>
   );
 }
 
@@ -104,6 +111,8 @@ function OpenFileView({
   column,
   findSeed,
   onRevealInTree,
+  onRevealFolder,
+  history,
   onRefreshTree,
   onOpenFile,
 }: {
@@ -112,7 +121,7 @@ function OpenFileView({
   line?: number;
   column?: number;
   findSeed?: ViewerFindSeed;
-} & Pick<FileViewerPaneProps, "onRevealInTree" | "onRefreshTree" | "onOpenFile">) {
+} & Omit<FileViewerPaneProps, "root" | "target">) {
   const locale = useLocale();
 
   const [revealed, setRevealed] = useState(false);
@@ -122,17 +131,21 @@ function OpenFileView({
   const state: FileViewerState = fileViewerState(active);
   const stale = fileViewerStale(active);
   const content = "content" in state ? state.content : undefined;
-  const header = (mode?: FileViewerMode, onModeChange?: (mode: FileViewerMode) => void) => (
+  // The raw-bytes route never serves a sensitive file, so it has no Download.
+  const downloadable = content !== undefined && !content.sensitive;
+  const header = (controls: FileViewerControls = {}) => (
     <FileViewerHeader
+      root={root}
       path={path}
+      history={history}
       size={content?.size}
       refreshing={active.isFetching && !active.isPending}
       onCopyPath={() => copyFilePath(path)}
+      onRevealFolder={onRevealFolder}
       onRevealInTree={onRevealInTree ? () => onRevealInTree(path) : undefined}
       onRefresh={() => void active.refetch()}
-      openIn={<OpenInButton root={root} path={path} line={line} />}
-      mode={mode}
-      onModeChange={onModeChange}
+      openIn={<OpenInButton root={root} path={path} line={controls.line ?? line} />}
+      controls={{ ...controls, line: controls.line ?? line }}
     />
   );
   const media = mediaPreviewKind(path);
@@ -156,7 +169,12 @@ function OpenFileView({
         notices={
           <>
             {stale ? <StaleNotice /> : null}
-            {truncated ? <TruncationNotice size={content.size} /> : null}
+            {truncated ? (
+              <TruncationNotice
+                size={content.size}
+                exits={downloadable ? <FileExitActions root={root} path={path} quiet /> : null}
+              />
+            ) : null}
           </>
         }
         onOpenFile={onOpenFile}
@@ -179,6 +197,7 @@ function OpenFileView({
             onReveal: () => setRevealed(true),
             onRetry: () => void active.refetch(),
             onRefreshTree,
+            onRevealFolder,
           },
           locale
         )}
@@ -199,7 +218,13 @@ function mediaBody(
   const kind = mediaPreviewKind(props.path);
   if (kind === null) return null;
   const url = rawFileUrl(props.root, props.path, props.version);
-  const fallback = <FileViewerBinaryState size={content.size} />;
+  const fallback = (
+    <FileViewerBinaryState
+      name={basename(props.path)}
+      size={content.size}
+      action={<FileExitActions root={props.root} path={props.path} />}
+    />
+  );
   if (kind === "pdf") {
     return (
       <Suspense fallback={<FileViewerLoadingState />}>
@@ -231,14 +256,23 @@ function stateBody(
     onReveal: () => void;
     onRetry: () => void;
     onRefreshTree?: () => void;
+    onRevealFolder?: (path: string) => void;
   },
   locale: Locale
 ) {
+  const exits = <FileExitActions root={props.root} path={props.path} />;
+  const name = basename(props.path);
   switch (state.kind) {
     case "loading":
       return <FileViewerLoadingState />;
     case "not_found":
-      return <FileViewerNotFoundState path={props.path} onRefreshTree={props.onRefreshTree} />;
+      return (
+        <FileViewerNotFoundState
+          path={props.path}
+          onRefreshTree={props.onRefreshTree}
+          onRevealFolder={props.onRevealFolder}
+        />
+      );
     case "outside":
       return (
         <FileViewerOutsideState
@@ -277,7 +311,7 @@ function stateBody(
           mimeType={state.content.image_mime ?? ""}
           alt={basename(props.path)}
           meta={formatFileSize(state.content.size, locale)}
-          fallback={<FileViewerBinaryState size={state.content.size} />}
+          fallback={<FileViewerBinaryState name={name} size={state.content.size} action={exits} />}
           data-testid="file-viewer-image"
         />
       );
@@ -288,7 +322,9 @@ function stateBody(
           src={rawFileUrl(props.root, props.path, props.version)}
           alt={basename(props.path)}
           meta={formatFileSize(state.content.size, locale)}
-          fallback={<FileViewerImageTooLargeState size={state.content.size} />}
+          fallback={
+            <FileViewerImageTooLargeState name={name} size={state.content.size} action={exits} />
+          }
           data-testid="file-viewer-image"
         />
       );
@@ -303,7 +339,7 @@ function stateBody(
     case "binary":
       return (
         mediaBody(state.content, props, locale) ?? (
-          <FileViewerBinaryState size={state.content.size} />
+          <FileViewerBinaryState name={name} size={state.content.size} action={exits} />
         )
       );
     case "text":
@@ -316,6 +352,8 @@ export function FileViewerPane({
   root,
   target,
   onRevealInTree,
+  onRevealFolder,
+  history,
   onRefreshTree,
   onOpenFile,
 }: FileViewerPaneProps) {
@@ -337,6 +375,8 @@ export function FileViewerPane({
       column={target.column}
       findSeed={target.find}
       onRevealInTree={onRevealInTree}
+      onRevealFolder={onRevealFolder}
+      history={history}
       onRefreshTree={onRefreshTree}
       onOpenFile={onOpenFile}
     />

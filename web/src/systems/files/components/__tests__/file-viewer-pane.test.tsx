@@ -1,7 +1,7 @@
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act as localeAct } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -19,6 +19,7 @@ import {
   type FileViewerTarget,
 } from "../../lib/file-viewer-target";
 import { fileViewerModeStore } from "../../hooks/use-file-viewer-mode";
+import { viewerWrapStore } from "../../hooks/use-viewer-wrap";
 import { FileViewerPane } from "../file-viewer-pane";
 import { FilesSearchResults } from "../files-search-results";
 import { OpenInButton } from "../open-in-button";
@@ -64,6 +65,11 @@ function content(body: Record<string, unknown>) {
   return Response.json({ root: ROOT_PAYLOAD, truncated: false, ...body });
 }
 
+async function refreshFile() {
+  await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Refresh" }));
+}
+
 describe("FileViewerPane", () => {
   afterEach(() => {
     delete window.compozyShell;
@@ -102,6 +108,7 @@ describe("FileViewerPane", () => {
     stubContent(() => content({ path: "a.bin", kind: "binary", size: 2_400_000 }));
     renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("a.bin")} />);
     const state = (await screen.findByText("Binary file")).closest("[data-slot='empty']");
+    expect(state).toHaveTextContent("a.bin");
     expect(state).toHaveTextContent("2.3 MB · No preview");
   });
 
@@ -121,19 +128,24 @@ describe("FileViewerPane", () => {
     );
   });
 
-  it("Should report a missing file with the path and a tree refresh", async () => {
+  it("Should report a missing file with its path, a tree refresh and its folder", async () => {
     stubContent(() =>
       Response.json({ error: "file not found", code: "file_not_found" }, { status: 404 })
     );
     const onRefreshTree = vi.fn();
+    const onRevealFolder = vi.fn();
     renderPane(
       <FileViewerPane
         root={ROOT}
-        target={fileViewerTarget("gone.go")}
+        target={fileViewerTarget("internal/api/gone.go")}
         onRefreshTree={onRefreshTree}
+        onRevealFolder={onRevealFolder}
       />
     );
     expect(await screen.findByText("File not found")).toBeInTheDocument();
+    expect(screen.getByText("internal/api/gone.go")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show its folder" }));
+    expect(onRevealFolder).toHaveBeenCalledWith("internal/api");
     fireEvent.click(screen.getByRole("button", { name: "Refresh tree" }));
     expect(onRefreshTree).toHaveBeenCalledTimes(1);
   });
@@ -149,7 +161,7 @@ describe("FileViewerPane", () => {
     renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("a.ts")} />);
     expect(await screen.findByTestId("file-viewer-focus")).toBeInTheDocument();
     deleted = true;
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await refreshFile();
     expect(await screen.findByText("File not found")).toBeInTheDocument();
     expect(screen.queryByTestId("file-viewer-focus")).toBeNull();
   });
@@ -164,7 +176,7 @@ describe("FileViewerPane", () => {
     renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("a.ts")} />);
     expect(await screen.findByTestId("file-viewer-focus")).toBeInTheDocument();
     failing = true;
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await refreshFile();
     expect(await screen.findByTestId("file-viewer-stale")).toHaveTextContent(
       "Couldn't refresh this file. Showing the last loaded version."
     );
@@ -406,9 +418,183 @@ describe("FileViewerPane", () => {
       // An image the browser cannot load names the state; Refresh asks for the bytes again.
       fireEvent.error(image);
       expect(await screen.findByText("Image too large to preview")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      await refreshFile();
       const retried = await screen.findByRole("img", { name: "big.png" });
       expect(retried.getAttribute("src")).not.toBe(first.href);
+    });
+  });
+
+  // Suite: viewer controls (Files UX D5). Invariant: every open file offers its path, its view
+  // options and a way out, and each control changes only what it names.
+  describe("Viewer controls", () => {
+    const source = ["first", "second line", "third"].join("\n");
+    const stubText = () =>
+      stubContent(url =>
+        content({ path: url.searchParams.get("path"), kind: "text", size: 24, text: source })
+      );
+
+    afterEach(() => {
+      viewerWrapStore.trigger.wrapChanged({ wrap: false });
+      fileViewerModeStore.trigger.modeChosen({ kind: "markdown", mode: "preview" });
+    });
+
+    it("Should wrap lines with Alt+Z, keep it for the next file, and leave Preview alone", async () => {
+      stubText();
+      const view = renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("a.ts")} />);
+      expect(await screen.findByTestId("file-viewer-text")).not.toHaveAttribute("data-wrap");
+      // macOS reports the composed character, so the chord reads the physical key.
+      const altZ = { key: "Ω", code: "KeyZ", altKey: true };
+      fireEvent.keyDown(screen.getByTestId("file-viewer-focus"), altZ);
+      expect(screen.getByTestId("file-viewer-text")).toHaveAttribute("data-wrap", "true");
+      await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+      const wrapItem = await screen.findByRole("menuitemcheckbox", { name: /Word wrap/ });
+      expect(wrapItem).toHaveAttribute("aria-checked", "true");
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+      view.rerenderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("b.ts")} />);
+      expect(await screen.findByTestId("file-viewer-text")).toHaveAttribute("data-wrap", "true");
+
+      view.rerenderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("notes.md")} />);
+      await screen.findByTestId("file-viewer-markdown-preview");
+      await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+      expect(await screen.findByRole("menuitem", { name: "Refresh" })).toBeInTheDocument();
+      expect(screen.queryByRole("menuitemcheckbox", { name: /Word wrap/ })).toBeNull();
+      await userEvent.keyboard("{Escape}");
+      fireEvent.keyDown(screen.getByTestId("file-viewer-focus"), altZ);
+      expect(viewerWrapStore.getSnapshot().context.wrap).toBe(true);
+    });
+
+    it("Should go to a line and column with Ctrl+G and report a line past the end", async () => {
+      stubText();
+      renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("a.ts")} />);
+      const viewer = await screen.findByTestId("file-viewer-focus");
+      const open = async () => {
+        fireEvent.keyDown(viewer, { key: "g", code: "KeyG", ctrlKey: true });
+        const input = await screen.findByTestId("viewer-line-input");
+        expect(input).toHaveFocus();
+        return input;
+      };
+      let input = await open();
+      fireEvent.change(input, { target: { value: "2:x" } });
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(input).toBeInTheDocument();
+
+      fireEvent.change(input, { target: { value: "2:3" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      const code = screen.getByTestId("file-viewer-text");
+      expect(screen.queryByTestId("viewer-line-bar")).toBeNull();
+      expect(viewer).toHaveFocus();
+      expect(code).toHaveAttribute("data-highlighted-line", "2");
+      expect(code).toHaveAttribute("data-find-active-line", "2");
+
+      input = await open();
+      fireEvent.change(input, { target: { value: "99" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(code).toHaveAttribute("data-highlighted-line", "3");
+      expect(screen.getByText("Line 99 is past the end (3 lines)")).toBeInTheDocument();
+
+      // Find and Go to line share one place, so opening one closes the other.
+      await open();
+      fireEvent.keyDown(viewer, { key: "f", code: "KeyF", metaKey: true });
+      expect(await screen.findByTestId("viewer-find-bar")).toBeInTheDocument();
+      expect(screen.queryByTestId("viewer-line-bar")).toBeNull();
+    });
+
+    it("Should show the source for Go to line without changing the remembered mode", async () => {
+      stubText();
+      renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("notes.md")} />);
+      await screen.findByTestId("file-viewer-markdown-preview");
+      await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+      await userEvent.click(await screen.findByTestId("file-viewer-go-to-line"));
+      const input = await screen.findByTestId("viewer-line-input");
+      // The closing menu does not take the focus back from the input.
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(input).toHaveFocus();
+      expect(screen.getByTestId("file-viewer-focus")).toHaveAttribute("data-mode", "source");
+      expect(fileViewerModeStore.getSnapshot().context.byKind.markdown).toBe("preview");
+    });
+
+    it("Should reveal a folder from its breadcrumb and copy the relative path from the name", async () => {
+      stubText();
+      const writeText = vi.fn(async () => undefined);
+      vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+      const onRevealFolder = vi.fn();
+      renderPane(
+        <FileViewerPane
+          root={ROOT}
+          target={fileViewerTarget("web/src/app/shell/main.ts")}
+          onRevealFolder={onRevealFolder}
+          history={<button type="button">Back</button>}
+        />
+      );
+      await screen.findByTestId("file-viewer-text");
+      const header = screen.getByTestId("file-viewer-header");
+      expect(header).toHaveTextContent("app/shell/main.ts");
+      expect(header.querySelector("button")).toHaveTextContent("Back");
+      fireEvent.click(screen.getByRole("button", { name: "shell" }));
+      expect(onRevealFolder).toHaveBeenLastCalledWith("web/src/app/shell");
+      // The leading folders of a deep path sit behind "…".
+      expect(screen.queryByRole("button", { name: "web" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Folders of this file" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "web/src" }));
+      expect(onRevealFolder).toHaveBeenLastCalledWith("web/src");
+      fireEvent.click(screen.getByTestId("file-viewer-copy-path"));
+      expect(writeText).toHaveBeenCalledWith("web/src/app/shell/main.ts");
+    });
+
+    it("Should leave a binary file through the default app, the file manager or a download", async () => {
+      const openWith = vi.fn(async () => ({ status: "opened" as const }));
+      window.compozyShell = {
+        platform: "darwin",
+        files: {
+          openInEditor: vi.fn(),
+          openWith,
+          listOpenTargets: async () => [
+            { id: "default", label: "Default app", kind: "default", supportsLine: false },
+            { id: "finder", label: "Finder", kind: "reveal", supportsLine: false },
+          ],
+        },
+      } as unknown as CompozyShellBridge;
+      stubContent(url =>
+        url.pathname.endsWith("/files/content")
+          ? content({ path: "out/a b.bin", kind: "binary", size: 2_400_000 })
+          : Response.json({
+              workspace: { id: "ws_1", root_dir: "/repo", name: "Project", add_dirs: [] },
+            })
+      );
+      const root: FilesRootRef = { kind: "workspace", workspaceId: "ws_1" };
+      renderPane(<FileViewerPane root={root} target={fileViewerTarget("out/a b.bin")} />);
+      await screen.findByText("Binary file");
+      const download = screen.getByTestId("file-viewer-exit-download");
+      const url = new URL(download.getAttribute("href") ?? "");
+      expect(url.pathname).toBe("/api/workspaces/ws_1/files/raw/out/a%20b.bin");
+      expect(url.searchParams.get("download")).toBe("1");
+      expect(download).toHaveAttribute("download", "a b.bin");
+      const binary = within(screen.getByTestId("file-viewer-binary"));
+      fireEvent.click(await binary.findByRole("button", { name: "Open in default app" }));
+      await waitFor(() =>
+        expect(openWith).toHaveBeenCalledWith({
+          target: "default",
+          path: "/repo/out/a b.bin",
+          roots: ["/repo", "/repo"],
+        })
+      );
+      const reveal = await binary.findByRole("button", { name: "Reveal in Finder" });
+      await waitFor(() => expect(reveal).toBeEnabled());
+      fireEvent.click(reveal);
+      await waitFor(() =>
+        expect(openWith).toHaveBeenLastCalledWith(expect.objectContaining({ target: "finder" }))
+      );
+      localStorage.removeItem("compozy.open-target");
+    });
+
+    it("Should offer no download while a file is sensitive", async () => {
+      stubContent(() => content({ path: ".env", kind: "sensitive", size: 12, sensitive: true }));
+      renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget(".env")} />);
+      await screen.findByText("Sensitive file");
+      expect(screen.queryByTestId("file-viewer-exit-download")).toBeNull();
     });
   });
 

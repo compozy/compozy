@@ -8,6 +8,7 @@ import {
   matchesInWindow,
   visibleCharWindow,
 } from "../find-highlight-window";
+import { revealRange } from "../reveal-range";
 
 /** One find match: a 1-based line and a half-open UTF-16 range within that line's text. */
 export interface CodeViewerMatch {
@@ -49,6 +50,8 @@ function lineRange(line: Element, start: number, end: number): Range | null {
 
 /** Glyphs measured to get the monospace width; a short prefix keeps the measurement cheap. */
 const CHAR_SAMPLE = 32;
+/** Frames the current match may take to settle in view while its line renders and is measured. */
+const REVEAL_ATTEMPTS = 8;
 
 /**
  * The visible character span of a long rendered line, from its box, the viewport, and one glyph
@@ -97,12 +100,14 @@ function renderedLines(container: HTMLElement): Element[] {
  * Pierre's DOM is never rewritten. Only rendered lines get ranges, and on a line with many
  * matches only the visible ones, within a fixed budget (`visibleMatchIndexes`); `sync` runs again
  * after every render or scroll. The full match list still drives the count and navigation.
+ * A new current match (or `revealKey`) also moves its text into view inside a long line.
  * Without the API (older engines, jsdom) nothing is painted.
  */
 export function useCodeViewerFind(
   matches: readonly CodeViewerMatch[],
   active: number | null,
-  wrap = false
+  wrap = false,
+  revealKey?: string | number
 ) {
   const id = React.useId().replace(/[^a-zA-Z0-9]/g, "");
   const names = React.useMemo(
@@ -120,18 +125,23 @@ export function useCodeViewerFind(
     return map;
   }, [matches]);
 
-  const sync = React.useCallback(() => {
+  const revealsLeftRef = React.useRef(0);
+
+  /** Paints the rendered lines; `true` asks for another frame, to settle the current match. */
+  const sync = React.useCallback((): boolean => {
     const api = highlightApi();
     const container = containerRef.current;
-    if (!api) return;
+    if (!api) return false;
     if (!container || byLine.size === 0) {
       api.registry.delete(names.all);
       api.registry.delete(names.active);
-      return;
+      return false;
     }
     const all: Range[] = [];
     const current: Range[] = [];
     const view = container.getBoundingClientRect();
+    // `null` while the current match has no rendered line: a later render or scroll syncs again.
+    let shown: boolean | null = null;
     for (const line of renderedLines(container)) {
       const found = byLine.get(Number(line.getAttribute("data-line")));
       if (!found) continue;
@@ -139,7 +149,10 @@ export function useCodeViewerFind(
       const activeEntry = found.find(entry => entry.index === active);
       if (activeEntry) {
         const range = lineRange(line, activeEntry.match.start, activeEntry.match.end);
-        if (range) current.push(range);
+        if (range) {
+          current.push(range);
+          if (revealsLeftRef.current > 0) shown = revealRange(container, line, range, wrap);
+        }
       }
       const window =
         found.length > FIND_DIRECT_PAINT_LIMIT ? lineCharWindow(line, view, wrap) : null;
@@ -161,6 +174,9 @@ export function useCodeViewerFind(
     }
     api.registry.set(names.all, new api.Highlight(...all));
     api.registry.set(names.active, new api.Highlight(...current));
+    if (revealsLeftRef.current === 0 || shown === null) return false;
+    revealsLeftRef.current = shown ? 0 : revealsLeftRef.current - 1;
+    return revealsLeftRef.current > 0;
   }, [active, byLine, names, wrap]);
 
   // `scheduleSync` stays stable, so Pierre's options never change with the matches.
@@ -171,20 +187,29 @@ export function useCodeViewerFind(
   const frameRef = React.useRef<number | null>(null);
   const scheduleSync = React.useCallback(() => {
     if (frameRef.current !== null) return;
-    frameRef.current = requestAnimationFrame(() => {
-      frameRef.current = null;
-      syncRef.current();
-    });
+    function run() {
+      frameRef.current = syncRef.current() ? requestAnimationFrame(run) : null;
+    }
+    frameRef.current = requestAnimationFrame(run);
   }, []);
+
+  const activeMatch = active === null ? undefined : matches[active];
+  const activeLine = activeMatch?.line;
+  const activeStart = activeMatch?.start;
+  const activeEnd = activeMatch?.end;
+  React.useEffect(() => {
+    revealsLeftRef.current = activeLine === undefined ? 0 : REVEAL_ATTEMPTS;
+    scheduleSync();
+  }, [activeLine, activeStart, activeEnd, revealKey, wrap, scheduleSync]);
 
   // New matches or a new current match repaint on the next frame.
   React.useEffect(() => {
-    const frame = requestAnimationFrame(sync);
-    return () => cancelAnimationFrame(frame);
-  }, [sync]);
+    scheduleSync();
+  }, [sync, scheduleSync]);
   React.useEffect(
     () => () => {
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
       const api = highlightApi();
       api?.registry.delete(names.all);
       api?.registry.delete(names.active);

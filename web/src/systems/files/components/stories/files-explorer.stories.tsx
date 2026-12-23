@@ -176,7 +176,7 @@ export const SearchResults: Story = {
     });
 
     const header = within(canvas.getByTestId("file-viewer-header"));
-    const directory = header.getByText("docs/").getBoundingClientRect();
+    const directory = header.getByText("docs").getBoundingClientRect();
     const file = header.getByText("guide.md").getBoundingClientRect();
     await expect(directory.right).toBeLessThanOrEqual(file.left);
     const include = canvas.getByTestId("files-search-include");

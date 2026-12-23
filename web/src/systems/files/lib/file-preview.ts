@@ -108,6 +108,13 @@ export function rawFileUrl(root: FilesRootRef, path: string, version?: number): 
   return url.href;
 }
 
+/** The raw-bytes URL that saves the file: the daemon answers it as an attachment. */
+export function rawDownloadUrl(root: FilesRootRef, path: string): string {
+  const url = new URL(rawFileUrl(root, path));
+  url.searchParams.set("download", "1");
+  return url.href;
+}
+
 /** The raw-bytes URL of the directory holding `path`, with a trailing slash (a `<base>`). */
 export function rawDirectoryUrl(root: FilesRootRef, path: string): string {
   const slash = path.lastIndexOf("/");

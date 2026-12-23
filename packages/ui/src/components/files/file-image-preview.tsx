@@ -1,8 +1,14 @@
 "use client";
 
+import * as content from "@compozy/i18n/messages/ui_content";
+import * as controls from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
+import { ZoomIn, ZoomOut } from "../../icons";
 import { cn } from "../../lib/utils";
+import { Button } from "../button";
+import { useImageZoom } from "./hooks/use-image-zoom";
 import { imageDataUrl } from "./image-data-url";
 
 export interface FileImagePreviewProps extends Omit<React.ComponentProps<"figure">, "children"> {
@@ -24,61 +30,186 @@ interface ImageSize {
   height: number;
 }
 
-/** Centered image preview that never inlines SVG markup, captioned with its dimensions. */
+/** From this scale up, pixels stay sharp squares instead of a blur. */
+const PIXELATED_FROM = 2;
+/** The grid that shows through transparent pixels; it sits on the image box only. */
+const TRANSPARENCY_GRID =
+  "bg-[repeating-conic-gradient(var(--color-line-soft)_0_25%,transparent_0_50%)] bg-[length:16px_16px]";
+
+/**
+ * Image preview that never inlines SVG markup, captioned with its dimensions. A large image
+ * opens fitted to the pane; 100 %, zoom steps, Cmd/Ctrl+wheel and drag inspect its pixels.
+ */
 function FileImagePreview({
   data = "",
   mimeType = "",
   src: url,
-  alt,
   fallback = null,
-  meta,
-  className,
   ...props
 }: FileImagePreviewProps) {
   const src = url ?? imageDataUrl(mimeType, data);
   const [failed, setFailed] = React.useState<string | null>(null);
+  if (!src || failed === src) return fallback;
+  return <ImageStage src={src} onLoadFailed={() => setFailed(src)} {...props} />;
+}
+
+function ImageStage({
+  src,
+  alt,
+  meta,
+  onLoadFailed,
+  className,
+  ...props
+}: Omit<FileImagePreviewProps, "data" | "mimeType" | "src" | "fallback"> & {
+  src: string;
+  onLoadFailed: () => void;
+}) {
+  const locale = useLocale();
+  const view = useImageZoom();
+  const { zoom, viewportRef, imageRef, viewportHandlers } = view;
   // Dimensions come from the decoded image, so they are known only once it loads.
   const [size, setSize] = React.useState<{ src: string; size: ImageSize } | null>(null);
-  if (!src || failed === src) return fallback;
   const loaded = size?.src === src ? size.size : null;
   const caption = [loaded ? `${loaded.width} × ${loaded.height}` : null, meta].filter(
     part => part !== null && part !== undefined && part !== ""
   );
+  // A refreshed image keeps the last size until it decodes, so the zoom does not jump to fit.
+  const scaled =
+    zoom !== "fit" && size
+      ? {
+          width: size.size.width * zoom,
+          height: size.size.height * zoom,
+          imageRendering: zoom >= PIXELATED_FROM ? ("pixelated" as const) : undefined,
+        }
+      : null;
   return (
     <figure
       data-slot="file-image-preview"
-      className={cn(
-        "flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto bg-canvas p-6",
-        className
-      )}
+      data-zoom={zoom}
+      className={cn("flex min-h-0 flex-1 flex-col bg-sunken", className)}
       {...props}
     >
-      <img
-        src={src}
-        alt={alt}
-        onLoad={event => {
-          const image = event.currentTarget;
-          if (image.naturalWidth > 0 && image.naturalHeight > 0) {
-            setSize({ src, size: { width: image.naturalWidth, height: image.naturalHeight } });
-          }
-        }}
-        onError={() => setFailed(src)}
-        className="min-h-0 max-w-full object-contain"
-      />
-      {caption.length > 0 ? (
-        <figcaption
-          data-slot="file-image-preview-caption"
-          className="shrink-0 text-xs text-muted-foreground tabular-nums"
+      <div className="group/stage relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={viewportRef}
+          role="region"
+          aria-label={content.ui_content_image_viewer({ name: alt }, { locale })}
+          aria-description={controls.ui_controls_use_arrow_keys_to_pan_plus_or_minus(
+            {},
+            { locale }
+          )}
+          tabIndex={0}
+          data-slot="file-image-preview-viewport"
+          className={cn(
+            "relative flex min-h-0 flex-1 overflow-auto outline-none focus-visible:shadow-focus-inset",
+            scaled && "cursor-grab active:cursor-grabbing"
+          )}
+          {...viewportHandlers}
         >
-          {caption.map((part, index) => (
-            <React.Fragment key={index}>
-              {index > 0 ? " · " : null}
-              {part}
-            </React.Fragment>
-          ))}
-        </figcaption>
-      ) : null}
+          <div
+            className={cn(
+              scaled ? "m-auto shrink-0 p-6" : "absolute inset-6 flex items-center justify-center"
+            )}
+          >
+            <img
+              ref={imageRef}
+              src={src}
+              alt={alt}
+              draggable={false}
+              onLoad={event => {
+                const image = event.currentTarget;
+                if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+                  setSize({
+                    src,
+                    size: { width: image.naturalWidth, height: image.naturalHeight },
+                  });
+                }
+              }}
+              onError={onLoadFailed}
+              style={scaled ?? undefined}
+              className={cn(
+                "block rounded-xs outline-1 -outline-offset-1 outline-line select-none",
+                TRANSPARENCY_GRID,
+                scaled ? "max-w-none" : "max-h-full max-w-full object-contain"
+              )}
+            />
+          </div>
+        </div>
+        {loaded ? <ImageZoomControls view={view} /> : null}
+      </div>
+      {/* The row keeps its height while the image decodes, so the stage never moves. */}
+      <figcaption
+        data-slot="file-image-preview-caption"
+        className="min-h-8 shrink-0 truncate px-3 pt-1 pb-2 text-center text-xs text-muted-foreground tabular-nums"
+      >
+        {caption.map((part, index) => (
+          <React.Fragment key={index}>
+            {index > 0 ? " · " : null}
+            {part}
+          </React.Fragment>
+        ))}
+      </figcaption>
     </figure>
+  );
+}
+
+/** Floats over the stage: on hover, on keyboard focus, and always for a coarse pointer. */
+function ImageZoomControls({ view }: { view: ReturnType<typeof useImageZoom> }) {
+  const locale = useLocale();
+  const { zoom, scale } = view;
+  const percent = (value: number) => value.toLocaleString(locale, { style: "percent" });
+  return (
+    <div className="pointer-events-none absolute inset-x-2 bottom-3 flex justify-center">
+      <div
+        role="group"
+        aria-label={controls.ui_controls_zoom({}, { locale })}
+        data-slot="file-image-preview-zoom"
+        className="pointer-events-auto flex max-w-full items-center gap-0.5 rounded-pill bg-popover p-1 opacity-0 shadow-pop transition-opacity duration-base ease-out group-hover/stage:opacity-100 group-has-[:focus-visible]/stage:opacity-100 motion-reduce:transition-none pointer-coarse:opacity-100"
+      >
+        <Button
+          type="button"
+          variant="quiet"
+          size="icon-sm"
+          aria-label={controls.ui_controls_zoom_out({}, { locale })}
+          disabled={view.atMin}
+          onClick={view.zoomOut}
+        >
+          <ZoomOut aria-hidden />
+        </Button>
+        <output className="min-w-11 text-center text-xs text-fg-2 tabular-nums">
+          {scale === null ? null : percent(scale)}
+        </output>
+        <Button
+          type="button"
+          variant="quiet"
+          size="icon-sm"
+          aria-label={controls.ui_controls_zoom_in({}, { locale })}
+          disabled={view.atMax}
+          onClick={view.zoomIn}
+        >
+          <ZoomIn aria-hidden />
+        </Button>
+        <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line" />
+        <Button
+          type="button"
+          variant="quiet"
+          size="sm"
+          aria-pressed={zoom === "fit"}
+          onClick={() => view.zoomTo("fit")}
+        >
+          {content.ui_content_image_fit({}, { locale })}
+        </Button>
+        <Button
+          type="button"
+          variant="quiet"
+          size="sm"
+          aria-pressed={zoom === 1}
+          onClick={() => view.zoomTo(1)}
+        >
+          {percent(1)}
+        </Button>
+      </div>
+    </div>
   );
 }
 

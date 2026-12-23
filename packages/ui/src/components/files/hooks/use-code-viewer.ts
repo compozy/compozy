@@ -16,11 +16,22 @@ export interface UseCodeViewerOptions {
   language?: string;
   path: string;
   targetLine?: number | null;
+  targetKey?: string | number;
   text: string;
   wrap: boolean;
 }
 
 const NO_MATCHES: readonly CodeViewerMatch[] = [];
+
+/**
+ * Air above the first line and below the last one. Pierre adds its own 8 px above the code, so
+ * the first line sits 20 px down; `CodeViewerPlainText` starts at the same place.
+ */
+const CODE_LAYOUT = { paddingTop: 12, paddingBottom: 48, gap: 8 };
+
+/** A brand edge on the target line's number, so the line reads at a glance in both themes. */
+const TARGET_LINE_CSS =
+  "[data-column-number][data-selected-line] { box-shadow: inset 2px 0 0 var(--color-brand); }";
 
 export function useCodeViewer({
   cacheKey,
@@ -29,6 +40,7 @@ export function useCodeViewer({
   language,
   path,
   targetLine,
+  targetKey,
   text,
   wrap,
 }: UseCodeViewerOptions) {
@@ -64,6 +76,7 @@ export function useCodeViewer({
     [path, targetLineNumber]
   );
 
+  // A content refresh is not a jump: only a new target (or `targetKey`) moves the scroll.
   React.useEffect(() => {
     if (targetLineNumber === null) return;
     handleRef.current?.scrollTo({
@@ -72,11 +85,12 @@ export function useCodeViewer({
       lineNumber: targetLineNumber,
       align: "center",
     });
-  }, [path, targetLineNumber, version]);
+  }, [path, targetLineNumber, targetKey]);
 
-  const find = useCodeViewerFind(findMatches, activeFindMatch, wrap);
+  const find = useCodeViewerFind(findMatches, activeFindMatch, wrap, targetKey);
   const activeFind = activeFindMatch === null ? undefined : findMatches[activeFindMatch];
-  const activeFindLine = activeFind?.line ?? null;
+  // A location past the end has no line to show; the past-end notice covers it.
+  const activeFindLine = activeFind && activeFind.line <= lineCount ? activeFind.line : null;
   // The current match scrolls into view even when its line was never rendered (US-015.AC-1).
   React.useEffect(() => {
     if (activeFindLine === null) return;
@@ -86,7 +100,7 @@ export function useCodeViewer({
       lineNumber: activeFindLine,
       align: "center",
     });
-  }, [path, activeFindLine, activeFindMatch, version]);
+  }, [path, activeFindLine, activeFindMatch, targetKey]);
 
   const { scheduleSync, unsafeCSS } = find;
   // Pierre paints nothing until its highlighter (or worker pool) is ready; until its first
@@ -104,9 +118,10 @@ export function useCodeViewer({
       theme: PIERRE_CODE_THEMES,
       themeType,
       disableFileHeader: true,
+      layout: CODE_LAYOUT,
       overflow: wrap ? ("wrap" as const) : ("scroll" as const),
       onPostRender,
-      unsafeCSS,
+      unsafeCSS: `${TARGET_LINE_CSS}\n${unsafeCSS}`,
     }),
     [themeType, wrap, onPostRender, unsafeCSS]
   );

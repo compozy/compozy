@@ -286,6 +286,7 @@ export function FilesExplorer({ root, target, onOpenFile, unavailableAction }: F
                 explorer.showFiles();
                 explorer.revealSelection();
               }}
+              onRevealFolder={explorer.revealFolder}
               onRefreshTree={bridge.refresh}
               onOpenFile={path => onOpenFile(path)}
             />
