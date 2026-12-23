@@ -12,6 +12,7 @@ import { CaseStateLabel, OutcomeMark } from "../case-tracking-shared/marks";
 import type { AttemptStatus, Case } from "../case-tracking-shared/model";
 import { askedAgain } from "../case-tracking-shared/selectors";
 import { BatchLink, CaseNotes, OtherResults } from "./case-header-facts";
+import { CaseOptions } from "./case-options";
 import { NeedsYou } from "./needs-you";
 import type { CaseView } from "./scenarios";
 import { StateResult } from "./state-result";
@@ -215,7 +216,10 @@ export function CaseHeader({ model }: { model: CaseViewModel }) {
         <h1 className="m-0 min-w-0 flex-[1_1_min(24rem,100%)] wrap-anywhere text-detail-h1 font-semibold text-fg-strong">
           {data.origin.accessible ? data.title : m.cases_origin_denied({}, { locale })}
         </h1>
-        <ViewSwitch onChange={model.setView} view={model.view} />
+        <div className="flex max-w-full items-center gap-1.5">
+          <ViewSwitch onChange={model.setView} view={model.view} />
+          <CaseOptions model={model} />
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small-body text-fg-2">
         <CaseStateLabel className="font-medium text-fg-strong" state={data.state} />

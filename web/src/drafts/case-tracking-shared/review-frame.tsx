@@ -31,7 +31,14 @@ export function ReviewFrame({
       {children}
     </div>
   ) : (
-    <DraftShell app="dashboard" glyph={glyph} notifications={0} sessionBadge={0} title={title}>
+    <DraftShell
+      app="dashboard"
+      glyph={glyph}
+      notifications={0}
+      scope="storefront"
+      sessionBadge={0}
+      title={title}
+    >
       {children}
     </DraftShell>
   );

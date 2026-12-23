@@ -10,22 +10,14 @@ const PAGE = 100;
 /** Rows left below the last visible one when the next page starts to load. */
 const AHEAD = 20;
 
-export type Noise = "quiet" | "repeated";
-const ALL_NOISE: readonly Noise[] = ["quiet", "repeated"];
-
 export interface ViewChoices {
   sortBy: SortBy;
   groupBy: GroupBy;
-  noise: readonly Noise[];
-  /** Attempts of a step in a case. */
-  groupsOpen: boolean;
 }
 
 const DEFAULTS: ViewChoices = {
   sortBy: "attention",
   groupBy: "none",
-  noise: ALL_NOISE,
-  groupsOpen: false,
 };
 
 export interface CaseListModel {
@@ -63,11 +55,7 @@ export function useCaseList(scenario: ListScenario): CaseListModel {
   const [notice, setNotice] = useState<ListNotice | null>(scenario.notice ?? null);
   const query: ListQuery = { text, filters, noWork, ...choices };
   const result = runQuery(cases, query);
-  const changed =
-    choices.sortBy !== DEFAULTS.sortBy ||
-    choices.groupBy !== DEFAULTS.groupBy ||
-    choices.groupsOpen !== DEFAULTS.groupsOpen ||
-    choices.noise.length !== ALL_NOISE.length;
+  const changed = choices.sortBy !== DEFAULTS.sortBy || choices.groupBy !== DEFAULTS.groupBy;
   return {
     text,
     setText,

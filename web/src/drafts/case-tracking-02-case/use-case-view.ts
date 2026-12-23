@@ -10,6 +10,7 @@ import {
   type StatementLog,
 } from "../case-tracking-shared/statement";
 import type { CaseStart, CaseView } from "./scenarios";
+import { useCaseOptions, type CaseOptionsModel } from "./use-case-options";
 
 export const UNLINKED = "unlinked";
 export const periodGroup = (index: number) => `period-${index}`;
@@ -25,6 +26,7 @@ export interface CaseViewModel {
   openGroups: ReadonlySet<string>;
   toggleGroup: (groupId: string) => void;
   openAllGroups: () => void;
+  options: CaseOptionsModel;
   /** An attempt id. */
   selectedId: string | null;
   select: (attemptId: string | null) => void;
@@ -117,6 +119,11 @@ export function useCaseView({ scenario, view: startView, open }: CaseStart): Cas
     log
   );
 
+  const options = useCaseOptions(
+    { groups: open ? "expanded" : "collapsed", startOpen: scenario.optionsOpen ?? false },
+    groups => setOpenGroups(new Set(groups === "expanded" ? groupIds(data) : []))
+  );
+
   const openGroupOf = (attemptId: string) => {
     const group = groupOf(data, attemptId);
     if (group) setOpenGroups(previous => new Set([...previous, group]));
@@ -143,6 +150,7 @@ export function useCaseView({ scenario, view: startView, open }: CaseStart): Cas
       if (view === "events" || view === "graph") setView("path");
       setOpenGroups(new Set(groupIds(data)));
     },
+    options,
     selectedId,
     select,
     graphPick,

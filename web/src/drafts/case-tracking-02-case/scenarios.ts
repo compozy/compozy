@@ -37,6 +37,8 @@ export interface CaseScenario {
   statement?: Statement;
   withdrawn?: Statement[];
   selected?: string;
+  /** View options is open. */
+  optionsOpen?: boolean;
   /** The agent or connection that is selected in the graph. */
   picked?: string;
 }
@@ -57,6 +59,7 @@ const SCENARIOS: Record<string, CaseScenario> = {
   "flow-5-unstated": { data: HANDOFF_UNSTATED_CASE },
   "graph-node": { data: HANDOFF_CASE, picked: "n_implementer_general" },
   "graph-edge": { data: BATCH_CASE, picked: "n_triage_general>n_investigator_research" },
+  options: { data: HANDOFF_CASE, optionsOpen: true },
   "flow-6": { data: WAITING_CASE },
   "flow-7": { data: BATCH_SIGNAL_CASE },
   "flow-7-key": { data: BATCH_CASE },

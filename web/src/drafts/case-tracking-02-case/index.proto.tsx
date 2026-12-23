@@ -15,7 +15,7 @@ import { startOf } from "./scenarios";
 export const meta = definePrototype({
   title: "Case",
   spec: "case-tracking-view",
-  surface: "S2 S3 S4 S5 S11",
+  surface: "S2 S3 S4 S5 S10 S11",
   route: "/cases/$id",
   states: [
     { id: "flow-5", label: "Flow 5 · Refused, asked again, delivered" },
@@ -24,6 +24,7 @@ export const meta = definePrototype({
     { id: "graph-node-graph", label: "Flow 5 · Graph, one agent selected" },
     { id: "flow-5-events", label: "Flow 5 · All events" },
     { id: "flow-5-open", label: "Flow 5 · Every group open" },
+    { id: "options", label: "Flow 5 · View options" },
     { id: "flow-5-unstated", label: "Flow 5 · The agent did not state its refusal" },
     { id: "flow-2", label: "Flow 2 · Straight to a pull request" },
     { id: "flow-2-lanes", label: "Flow 2 · Lanes" },
