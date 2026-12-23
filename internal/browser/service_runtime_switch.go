@@ -71,7 +71,7 @@ func (m *Manager) SwitchRuntime(
 			m.cleanup.Done()
 		}
 	}()
-	result, err := tab.lease.SwitchRuntime(ctx, tab.pageKey(), r, s.cookies, op)
+	result, err := tab.lease.SwitchRuntime(ctx, tab.pageKey(), r, s, op)
 	// Finish holds the lease. Only now can the selected driver save its final cookies and release it.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
 	defer cancel()
@@ -80,6 +80,14 @@ func (m *Manager) SwitchRuntime(
 		m.mu.Lock()
 		err = errors.Join(err, m.closeTabLocked(cleanup, t, t.loopClose))
 	}
+	defer func() {
+		tab.lease.mu.Lock()
+		defer tab.lease.mu.Unlock()
+		if len(tab.lease.tabs) == 0 {
+			tab.lease.idleLocked()
+		}
+		m.endIdleLogins(cleanup, tab.lease)
+	}()
 	if len(result.MigratedTabs) == 0 {
 		return result, err
 	}
@@ -248,9 +256,9 @@ func (op *runtimeSwitch) Quiesce(ctx context.Context, ids []string) error {
 	return nil
 }
 
-func (op *runtimeSwitch) ExportCookies(ctx context.Context) ([]Cookie, error) {
-	return op.source[0].driver.ExportCookies(ctx)
-}
+func (op *runtimeSwitch) Source() CookieJar { return op.source[0].driver }
+
+func (op *runtimeSwitch) Target() CookieJar { return op.target[0].driver }
 
 func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []string) error {
 	m := op.manager
@@ -306,19 +314,7 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 	return nil
 }
 
-func (op *runtimeSwitch) ClearTargetCookies(ctx context.Context) error {
-	// Both drivers clear the jar inside ImportCookies, under the driver's cookie lock.
-	return ctx.Err()
-}
-
-func (op *runtimeSwitch) ImportCookies(ctx context.Context, cookies []Cookie) (CookieImportReport, error) {
-	report, err := op.target[0].driver.ImportCookies(ctx, cookies)
-	if err != nil || report.SkippedCount != 0 {
-		return report, err
-	}
-	if report.ImportedCount != len(cookies) {
-		return report, failure(ErrorCodeProfileRuntimeConflict, "The browser did not import all cookies.")
-	}
+func (op *runtimeSwitch) Navigate(ctx context.Context) error {
 	for i, t := range op.target {
 		url := op.source[i].snapshotForRestore().URL
 		if url == "" || url == blankURL {
@@ -326,18 +322,18 @@ func (op *runtimeSwitch) ImportCookies(ctx context.Context, cookies []Cookie) (C
 		}
 		result, err := t.navigate(ctx, 1, NavigateRequest{URL: url, Readiness: readinessNone}, op.manager.cfg.Guard)
 		if err != nil {
-			return report, err
+			return err
 		}
 		if result.LoadError != "" {
-			return report, failure(ErrorCodeProfileRuntimeConflict, "The new browser could not load the page.")
+			return failure(ErrorCodeProfileRuntimeConflict, "The new browser could not load the page.")
 		}
 	}
 	for _, t := range op.target {
 		if err := runtimeSwitchAllowed(t); err != nil {
-			return report, err
+			return err
 		}
 	}
-	return report, nil
+	return nil
 }
 
 func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
@@ -375,7 +371,9 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		t.lease = old.lease
 		// SwitchRuntime holds the lease lock until Finish returns.
 		delete(t.lease.tabs, old.pageKey())
+		delete(t.lease.pages, old.pageKey())
 		t.lease.tabs[t.pageKey()] = struct{}{}
+		t.lease.joinLocked(t.pageKey(), t.driver)
 		m.tabs[t.id] = t
 		m.replaceLogin(t)
 		if old.loopClose != "" {

@@ -1,0 +1,47 @@
+---
+title: "compozy browser logins"
+description: "Manage the logins imported from Chrome"
+---
+
+## compozy browser logins
+
+Manage the logins imported from Chrome
+
+### Synopsis
+
+Manage the logins imported from Chrome.
+Start the import in the Browser app.
+
+### Options
+
+```
+  -h, --help   help for logins
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+This command displays human-readable help and its subcommand list. The inherited `-o, --output` and `--json` flags do not serialize help output.
+
+| Format  | Output                   |
+| ------- | ------------------------ |
+| `human` | Help and subcommand list |
+| `json`  | Not emitted for help     |
+| `jsonl` | Not emitted for help     |
+| `toon`  | Not emitted for help     |
+
+## Subcommands
+
+| Command                                                          | Description                               |
+| ---------------------------------------------------------------- | ----------------------------------------- |
+| [compozy browser logins remove](/docs/cli/browser/logins/remove) | Remove the imported logins from CompozyOS |
+| [compozy browser logins status](/docs/cli/browser/logins/status) | Show the imported logins and their sync   |
+| [compozy browser logins sync](/docs/cli/browser/logins/sync)     | Turn the sync with Chrome on or off       |

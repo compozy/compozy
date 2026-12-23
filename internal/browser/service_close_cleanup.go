@@ -62,7 +62,7 @@ func (t *liveTab) stopLeasedDriver(ctx context.Context) error {
 			t.lease.markClosing(t.pageKey(), done)
 			return
 		}
-		t.lease.Release(t.pageKey())
+		t.releaseLease(ctx)
 	})
 	return t.driverCloseErr
 }

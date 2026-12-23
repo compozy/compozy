@@ -27,6 +27,7 @@ type ServiceConfig struct {
 	Installer              *headless.Installer
 	Pool                   *headless.Pool
 	OpenPage               func(context.Context, headless.Profile) (PageDriver, error)
+	OpenIdleJar            func(headless.Profile) (IdleJar, bool)
 	Database               func(context.Context, string) (*workspacedb.DB, error)
 	Guard                  NavGuard
 	Hooks                  []NavigationHook
@@ -138,6 +139,9 @@ func NewService(options *ServiceConfig) *Manager {
 	}
 	if cfg.Installer == nil {
 		cfg.Installer = headless.NewInstaller("", "")
+	}
+	if cfg.OpenIdleJar == nil && cfg.Pool != nil {
+		cfg.OpenIdleJar = openIdleJar(cfg.Pool)
 	}
 	cfg.initRuntime()
 	m := &Manager{
@@ -447,7 +451,7 @@ func (m *Manager) finishRemoval(ctx context.Context, h RemovalHandle, commit boo
 }
 
 func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
-	err := m.sweepPages(ctx, now, nil)
+	err := errors.Join(m.sweepPages(ctx, now, nil), m.sweepIdleLogins(ctx))
 	if m.cfg.Pool != nil {
 		err = errors.Join(err, m.cfg.Pool.ReapIdle(now))
 	}

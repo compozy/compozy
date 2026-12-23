@@ -91,7 +91,7 @@ function SiteChoice({ login, items }: { login: BrowserLoginImport; items: Browse
   const term = search.trim().toLowerCase();
   const shown = term ? items.filter(({ site }) => site.toLowerCase().includes(term)) : items;
   const shownSelected = shown.filter(isSelected).length;
-  const selected = items.filter(isSelected).map(({ site }) => site);
+  const selected = items.flatMap(item => (isSelected(item) ? [item.site] : []));
   function select(targets: readonly BrowserLoginSite[], value: boolean) {
     setChanged(previous => {
       const next = new Map(previous);

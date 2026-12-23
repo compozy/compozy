@@ -337,7 +337,7 @@ func newBrowserCommand(deps commandDeps) *cobra.Command {
 	root := &cobra.Command{Use: "browser", Short: "Manage integrated browser tabs"}
 	engine := &cobra.Command{Use: "engine", Short: "Manage Chromium"}
 	artifact := &cobra.Command{Use: browserArtifactOp, Short: "Retrieve saved browser artifacts"}
-	root.AddCommand(engine, artifact, newBrowserSetupCommand(deps))
+	root.AddCommand(engine, artifact, newBrowserSetupCommand(deps), newBrowserLoginsCommand(deps))
 	groups := map[string]*cobra.Command{}
 	for _, name := range []string{browserProfilesKey, "journal", "login", "vault-policy"} {
 		groups[name] = &cobra.Command{Use: name, Short: "Manage browser " + name}
