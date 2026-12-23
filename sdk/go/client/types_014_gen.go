@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// LoopCatalogLastRunPayload is a daemon API value.
+type LoopCatalogLastRunPayload struct {
+	ID             string        `json:"id"`
+	Status         LoopRunStatus `json:"status"`
+	BestGeneration *int64        `json:"best_generation,omitzero"`
+	BestScore      *float64      `json:"best_score,omitzero"`
+	CreatedAt      time.Time     `json:"created_at"`
+}
+
 // LoopCatalogResourceSpec is a daemon API value.
 type LoopCatalogResourceSpec struct {
 	UseWhen  string   `json:"use_when,omitempty"`
@@ -437,9 +446,4 @@ type LoopMutationResponse struct {
 	Status     string                        `json:"status,omitempty"`
 	Provenance *LoopControlProvenancePayload `json:"provenance,omitzero"`
 	Control    *LoopNodeControlPayload       `json:"control,omitzero"`
-}
-
-// LoopNoProgress is a daemon API value.
-type LoopNoProgress struct {
-	Window int `json:"window"`
 }

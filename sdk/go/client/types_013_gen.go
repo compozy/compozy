@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// InspectRequest is a daemon API value.
+type InspectRequest struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+	SessionID    string `json:"session_id"`
+	RequestID    string `json:"request_id,omitempty"`
+}
+
 // Inspection is a daemon API value.
 type Inspection struct {
 	ChainRoot     MoveIdentity
@@ -432,13 +440,4 @@ type LoopCatalogFacetsPayload struct {
 	Kinds      map[string]int `json:"kinds"`
 	Categories map[string]int `json:"categories"`
 	Statuses   map[string]int `json:"statuses"`
-}
-
-// LoopCatalogLastRunPayload is a daemon API value.
-type LoopCatalogLastRunPayload struct {
-	ID             string        `json:"id"`
-	Status         LoopRunStatus `json:"status"`
-	BestGeneration *int64        `json:"best_generation,omitzero"`
-	BestScore      *float64      `json:"best_score,omitzero"`
-	CreatedAt      time.Time     `json:"created_at"`
 }

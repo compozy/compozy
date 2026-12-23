@@ -8,8 +8,9 @@ import { defineConfig } from "vitest/config";
 const sharedExclude = ["**/node_modules/**", "**/dist/**", "tests/visual/*.spec.ts"];
 
 // `.test.ts` suites that use jsdom, DOM/browser globals, RTL hooks, or modules that load
-// browser-only workers (`@pierre/diffs/worker/worker.js?worker`). Every other `.test.ts`
-// and `.spec.ts` suite runs in the lightweight `web-node` project without jsdom or test-setup.
+// browser-only workers (`@pierre/diffs/worker/worker.js?worker`, which test-setup replaces).
+// Every other `.test.ts` and `.spec.ts` suite runs in the lightweight `web-node` project without
+// jsdom or test-setup.
 const webDomTsTests = [
   "e2e/fixtures/__tests__/browser-artifact-session.test.ts",
   "src/components/assistant-ui/__tests__/session-mention-model.test.ts",

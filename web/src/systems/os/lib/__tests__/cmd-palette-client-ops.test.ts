@@ -14,6 +14,7 @@ import { subscribeSessionPanelToggle } from "@/systems/session-panels/right-regi
 
 import { registerBrowserWindowCommands } from "../browser-window-commands";
 import { paletteClientOp } from "../cmd-palette-client-ops";
+import { registerWindowCloseHandler } from "../window-close-handlers";
 import { opContext, tabBarFixture } from "./cmd-palette-dispatch-fixtures";
 
 function run(op: string, context: ReturnType<typeof opContext>, payload: unknown = {}) {
@@ -57,6 +58,25 @@ describe("cmd-palette client-op table — Browser", () => {
 });
 
 describe("cmd-palette client-op table — tabs", () => {
+  it("Should let the app close its own part first, and close the window when nothing is left", () => {
+    const closeInside = vi.fn(() => true);
+    const release = registerWindowCloseHandler("w-2", closeInside);
+    const context = opContext(tabBarFixture(), "w-2");
+    try {
+      void run("window.close", context);
+      expect(closeInside).toHaveBeenCalledOnce();
+      expect(context.manager.closeWindow).not.toHaveBeenCalled();
+      closeInside.mockReturnValueOnce(false);
+      void run("window.close", context);
+      expect(context.manager.closeWindow).toHaveBeenCalledExactlyOnceWith("w-2");
+    } finally {
+      release();
+    }
+    void run("window.close", context);
+    expect(closeInside).toHaveBeenCalledTimes(2);
+    expect(context.manager.closeWindow).toHaveBeenCalledTimes(2);
+  });
+
   it("Should open a page in the focused Browser, and a tab when that Browser cannot open one", () => {
     const newPage = vi.fn(() => true);
     const release = registerBrowserWindowCommands("w-2", {

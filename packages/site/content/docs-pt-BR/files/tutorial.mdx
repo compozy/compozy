@@ -9,7 +9,7 @@ Este tutorial usa uma sessão de projeto em que o agente editou alguns arquivos.
 
 Quando o agente mencionar um caminho como `` `internal/server/handler.go:42` ``, clique nele. O app **Arquivos** do projeto abre em uma aba ao lado da sessão, na worktree da sessão ou na pasta do projeto. O app mostra o arquivo na árvore e rola o visualizador até a linha 42, que fica destacada. A aba exibe o nome do arquivo aberto. Se você clicar em outro caminho, o app reutilizará a mesma aba de Arquivos.
 
-Um caminho fora do projeto exibe **Fora deste projeto** e aparece como foi escrito. Se o arquivo não existir, você verá **Arquivo não encontrado** com **Atualizar árvore**.
+Um caminho fora do projeto exibe **Fora deste projeto** e aparece como foi escrito. Se o arquivo não existir, você verá **Arquivo não encontrado** com **Atualizar árvore** e **Mostrar a pasta**.
 
 ## 2. Revise o diff
 
@@ -48,11 +48,13 @@ Volte à aba **Arquivos**.
 
 Consulte as opções em [Buscar arquivos](/docs/files/search).
 
+Para perguntar ao agente sobre o que você encontrou, selecione linhas no visualizador e escolha **Adicionar ao chat**. As linhas vão para o campo de mensagem da sessão. O CompozyOS não envia a mensagem, então você pode escrever a pergunta antes. Consulte [Adicione linhas a uma sessão](/docs/files/file-viewer#add-lines-to-a-session).
+
 ## 6. Abra o arquivo no editor pelo app desktop
 
-No cabeçalho do visualizador, escolha **Abrir em** e selecione um aplicativo, como Cursor ou VS Code. O arquivo abre na linha atual e o aplicativo passa a ser a opção padrão de **Abrir em**.
+No cabeçalho do visualizador, escolha **Abrir em** e selecione um editor, como Cursor ou VS Code. O arquivo abre na linha atual e o editor passa a ser a opção padrão de **Abrir em**.
 
-A partir daí, pressione <kbd>Cmd</kbd> no macOS ou <kbd>Ctrl</kbd> nos demais sistemas e clique em um caminho na conversa para abri-lo diretamente nesse aplicativo. Consulte [Abrir em outro app](/docs/files/open-in).
+A partir daí, pressione <kbd>Cmd</kbd> no macOS ou <kbd>Ctrl</kbd> nos demais sistemas e clique em um caminho na conversa para abri-lo diretamente nesse editor. Consulte [Abrir em outro app](/docs/files/open-in).
 
 ## 7. Consulte as mesmas alterações no terminal
 

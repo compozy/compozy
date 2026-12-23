@@ -266,6 +266,35 @@ describe("MenuTreeItems", () => {
     expect(screen.getByRole("menuitem", { name: "Moves with its parent" })).toBeInTheDocument();
   });
 
+  it("Should announce an on/off option as a checkbox and ask for its next value", async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    render(
+      <DropdownMenu open>
+        <DropdownMenuContent>
+          <MenuTreeItems
+            host="dropdown"
+            nodes={[
+              { kind: "item", id: "wrap", label: "Word wrap", toggled: true },
+              {
+                kind: "item",
+                id: "ignored",
+                label: "Show ignored",
+                toggled: false,
+                onSelect: onToggle,
+              },
+            ]}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+    expect(await screen.findByRole("menuitemcheckbox", { name: "Word wrap" })).toBeChecked();
+    const off = screen.getByRole("menuitemcheckbox", { name: "Show ignored" });
+    expect(off).not.toBeChecked();
+    await user.click(off);
+    expect(onToggle).toHaveBeenCalledOnce();
+  });
+
   it("Should drop empty submenus and stray separators", () => {
     const tidy = tidyMenuTree([
       { kind: "separator", id: "lead" },

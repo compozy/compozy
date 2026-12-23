@@ -283,6 +283,7 @@ func (c *Client) ReadExtensionAsset(ctx context.Context, params ReadExtensionAss
 type ReadFileBytesParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	Path        string  `url:"path"`
+	Download    *bool   `url:"download"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }
@@ -293,6 +294,9 @@ func (c *Client) ReadFileBytes(ctx context.Context, params ReadFileBytesParams) 
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{path}", url.PathEscape(params.Path))
 	query := url.Values{}
+	if params.Download != nil {
+		query.Set("download", strconv.FormatBool(*params.Download))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -342,6 +346,24 @@ func (c *Client) ReadFileContent(ctx context.Context, params ReadFileContentPara
 	}
 	var out FileContentResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadFilePreviewParams carries the path, query, and header parameters.
+type ReadFilePreviewParams struct {
+	Token string `url:"token"`
+	Path  string `url:"path"`
+}
+
+// ReadFilePreview Serve one file of an isolated HTML preview; HEAD is also accepted
+func (c *Client) ReadFilePreview(ctx context.Context, params ReadFilePreviewParams) (*[]byte, error) {
+	path := "/api/file-previews/{token}/{path}"
+	path = strings.ReplaceAll(path, "{token}", url.PathEscape(params.Token))
+	path = strings.ReplaceAll(path, "{path}", url.PathEscape(params.Path))
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -417,13 +439,4 @@ func (c *Client) ReadSessionAttachmentBytes(ctx context.Context, params ReadSess
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ReadSessionFileBytesParams carries the path, query, and header parameters.
-type ReadSessionFileBytesParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Path        string  `url:"path"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

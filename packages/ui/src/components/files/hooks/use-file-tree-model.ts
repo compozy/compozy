@@ -10,26 +10,31 @@ import * as React from "react";
 import {
   ancestorDirectories,
   buildRowDecoration,
+  FILE_ICON_SET,
   isDirectoryPath,
   parentDirectory,
   planPathSync,
+  restoredDirectories,
   soleChildDirectories,
   toGitStatusEntries,
   TREE_SPRITE_SHEET,
   TREE_UNSAFE_CSS,
   type FileTreeDecorations,
 } from "../file-tree-model";
+import { fileTreeRowPath } from "../file-tree-row";
 
 const ITEM_HEIGHT = 26;
 
 export interface UseFileTreeModelOptions {
   decorations?: FileTreeDecorations;
   filter?: string;
+  initialExpandedPaths?: readonly string[];
   initialExpansion: "closed" | "open";
   loadingPaths?: readonly string[];
   onExpand?: (directoryPath: string) => void;
   onExpandedChange?: (directoryPaths: readonly string[]) => void;
-  onSelect?: (path: string) => void;
+  /** `clicks` is 2 for a double click and 0 for the keyboard. */
+  onSelect?: (path: string, clicks: number) => void;
   paths: readonly string[];
   resetKey?: string | number;
   selectedPath?: string | null;
@@ -37,6 +42,8 @@ export interface UseFileTreeModelOptions {
 }
 
 export interface FileTreeModelState {
+  /** Collapses the given directories, or every directory, and reports the change once. */
+  collapse: (directories?: readonly string[]) => void;
   filterMatches: boolean;
   handleClickCapture: (event: React.MouseEvent<HTMLElement>) => void;
   /** Tracks the row under the pointer for `hoverTitle`; wire to `onMouseMove`/`onMouseLeave`. */
@@ -63,20 +70,18 @@ function expandAncestors(model: PierreFileTreeModel, path: string) {
   }
 }
 
-/** Expands `directory` when its parent is open, so a lone arriving subfolder opens with it. */
+/**
+ * Expands `directory` when its parent is open. Pierre's own `expand` opens every ancestor too,
+ * which would undo a collapse above it.
+ */
 function openUnderExpandedParent(model: PierreFileTreeModel, directory: string) {
-  const parent = model.getItem(parentDirectory(directory));
-  if (!parent || !("isExpanded" in parent) || !parent.isExpanded()) return;
+  const parentPath = parentDirectory(directory);
+  if (parentPath !== "") {
+    const parent = model.getItem(parentPath);
+    if (!parent || !("isExpanded" in parent) || !parent.isExpanded()) return;
+  }
   const item = model.getItem(directory);
   if (item && "expand" in item && !item.isExpanded()) item.expand();
-}
-
-function rowPathFromEvent(event: Event): string | null {
-  for (const node of event.composedPath()) {
-    if (!(node instanceof HTMLElement)) continue;
-    if (node.dataset.type === "item" && node.dataset.itemPath) return node.dataset.itemPath;
-  }
-  return null;
 }
 
 function useLatest<T>(value: T): React.RefObject<T> {
@@ -97,6 +102,7 @@ function useLatest<T>(value: T): React.RefObject<T> {
 export function useFileTreeModel({
   decorations,
   filter,
+  initialExpandedPaths,
   initialExpansion,
   loadingPaths,
   onExpand,
@@ -116,6 +122,8 @@ export function useFileTreeModel({
   // Under UIProvider's motion config: reduced motion shows a still loading arc.
   const reducedMotionRef = useLatest(useReducedMotionConfig() === true);
   const onSelectRef = useLatest(onSelect);
+  const initialExpandedRef = useLatest(initialExpandedPaths);
+  const activatedRef = React.useRef<string | null>(null);
 
   const { model } = useFileTree({
     paths: [],
@@ -127,7 +135,7 @@ export function useFileTreeModel({
     itemHeight: ITEM_HEIGHT,
     search: false,
     fileTreeSearchMode: "hide-non-matches",
-    icons: { set: "standard", colored: false, spriteSheet: TREE_SPRITE_SHEET },
+    icons: { set: FILE_ICON_SET, colored: true, spriteSheet: TREE_SPRITE_SHEET },
     composition: { contextMenu: { triggerMode: "right-click" } },
     unsafeCSS: TREE_UNSAFE_CSS,
     renderRowDecoration: ({ item }) =>
@@ -139,14 +147,32 @@ export function useFileTreeModel({
       ),
   });
 
-  useLazyExpansion(model, paths, resetKey, onExpandRef, onExpandedChangeRef);
+  const collapse = useLazyExpansion(
+    model,
+    paths,
+    resetKey,
+    initialExpandedRef,
+    onExpandRef,
+    onExpandedChangeRef
+  );
   useDecorations(model, decorations, loadingPaths, decorationsRef, locale);
-  useControlledSelection(model, selectedPath, revealKey, paths);
+  useControlledSelection(model, selectedPath, revealKey, paths, activatedRef);
   const filterMatches = useFilter(model, filter, paths);
 
   const handleClickCapture = (event: React.MouseEvent<HTMLElement>) => {
-    const path = rowPathFromEvent(event.nativeEvent);
-    if (path && !isDirectoryPath(path)) onSelectRef.current?.(path);
+    const path = fileTreeRowPath(event.nativeEvent);
+    if (!path) return;
+    if (isDirectoryPath(path)) {
+      if (model.isSearchOpen()) onExpandRef.current?.(path);
+      return;
+    }
+    activatedRef.current = path;
+    onSelectRef.current?.(path, event.detail);
+    // The host answers in this event. When it opens nothing new (a double click on the open file),
+    // the mark must not stay and cancel a later "Reveal in tree".
+    setTimeout(() => {
+      activatedRef.current = null;
+    });
   };
 
   // A row shows a truncated name, so the tree's tooltip carries the full path. Rows live in
@@ -154,20 +180,21 @@ export function useFileTreeModel({
   // `mouseover` between two rows of one shadow root never reaches the light DOM.
   const [hoverPath, setHoverPath] = React.useState<string | null>(null);
   const handleHover = (event: React.MouseEvent<HTMLElement>) => {
-    setHoverPath(event.type === "mouseleave" ? null : rowPathFromEvent(event.nativeEvent));
+    setHoverPath(event.type === "mouseleave" ? null : fileTreeRowPath(event.nativeEvent));
   };
   const hoverTitle = hoverPath ? hoverPath.replace(/\/$/, "") : undefined;
 
-  return { filterMatches, handleClickCapture, handleHover, hoverTitle, model };
+  return { collapse, filterMatches, handleClickCapture, handleHover, hoverTitle, model };
 }
 
 function useLazyExpansion(
   model: PierreFileTreeModel,
   paths: readonly string[],
   resetKey: string | number | undefined,
+  initialExpandedRef: React.RefObject<readonly string[] | undefined>,
   onExpandRef: React.RefObject<((directoryPath: string) => void) | undefined>,
   onExpandedChangeRef: React.RefObject<((directoryPaths: readonly string[]) => void) | undefined>
-) {
+): (directories?: readonly string[]) => void {
   // What the model holds, which directories already have children, and which
   // expanded, still childless directories were already handed to `onExpand`.
   const knownRef = React.useRef(new Set<string>());
@@ -175,8 +202,14 @@ function useLazyExpansion(
   const requestedRef = React.useRef(new Set<string>());
   const resetKeyRef = React.useRef(resetKey);
   const expandedKeyRef = React.useRef("");
+  // A multi-step change (a path sync, Collapse all) reports only its result.
+  const pausedRef = React.useRef(false);
 
   const notifyExpanded = React.useCallback(() => {
+    if (pausedRef.current) return;
+    // The filter opens every folder it matches. Asking for each one's children would list whole
+    // subtrees, so a filtered tree asks only for the folder the user activates.
+    const filtering = model.isSearchOpen();
     const open: string[] = [];
     for (const path of knownRef.current) {
       if (!isDirectoryPath(path)) continue;
@@ -190,7 +223,7 @@ function useLazyExpansion(
         requestedRef.current.delete(path);
         continue;
       }
-      if (requestedRef.current.has(path)) continue;
+      if (filtering || requestedRef.current.has(path)) continue;
       requestedRef.current.add(path);
       onExpandRef.current?.(path);
     }
@@ -203,24 +236,45 @@ function useLazyExpansion(
   }, [model, onExpandRef, onExpandedChangeRef]);
 
   React.useLayoutEffect(() => {
+    pausedRef.current = true;
+    const known = knownRef.current;
+    let added: readonly string[];
     if (resetKeyRef.current !== resetKey) {
       resetKeyRef.current = resetKey;
       model.resetPaths(paths);
       requestedRef.current = new Set();
+      added = paths;
     } else {
-      const operations = planPathSync(knownRef.current, paths);
+      const operations = planPathSync(known, paths);
       if (operations.length > 0) model.batch(operations);
-      const added = paths.filter(path => !knownRef.current.has(path));
+      added = paths.filter(path => !known.has(path));
       for (const directory of soleChildDirectories(added, paths)) {
         openUnderExpandedParent(model, directory);
       }
     }
+    for (const directory of restoredDirectories(added, initialExpandedRef.current)) {
+      openUnderExpandedParent(model, directory);
+    }
     knownRef.current = new Set(paths);
     parentsRef.current = new Set(paths.map(parentDirectory));
+    pausedRef.current = false;
     notifyExpanded();
-  }, [model, paths, resetKey, notifyExpanded]);
+  }, [model, paths, resetKey, initialExpandedRef, notifyExpanded]);
 
   React.useEffect(() => model.subscribe(notifyExpanded), [model, notifyExpanded]);
+
+  return React.useCallback(
+    (directories?: readonly string[]) => {
+      pausedRef.current = true;
+      for (const path of directories ?? knownRef.current) {
+        const item = isDirectoryPath(path) ? model.getItem(path) : null;
+        if (item && "collapse" in item && item.isExpanded()) item.collapse();
+      }
+      pausedRef.current = false;
+      notifyExpanded();
+    },
+    [model, notifyExpanded]
+  );
 }
 
 function useDecorations(
@@ -241,13 +295,16 @@ function useDecorations(
 /**
  * Selects `selectedPath` and reveals it when the reveal request changes (a new path or a new
  * `revealKey`). A lazy reveal keeps expanding ancestors as their listings arrive, then stops
- * once the row exists, so later path changes never undo a user's collapse.
+ * once the row exists, so later path changes never undo a user's collapse. A request that the
+ * user made by activating a row in this tree only selects it: the row is already in view, and
+ * scrolling it would move the tree under the pointer.
  */
 function useControlledSelection(
   model: PierreFileTreeModel,
   selectedPath: string | null | undefined,
   revealKey: string | number | undefined,
-  paths: readonly string[]
+  paths: readonly string[],
+  activatedRef: React.RefObject<string | null>
 ) {
   const request = `${selectedPath ?? ""}\u0000${revealKey ?? ""}`;
   const pendingRef = React.useRef<string | null>(null);
@@ -255,7 +312,9 @@ function useControlledSelection(
   React.useLayoutEffect(() => {
     if (seenRequestRef.current !== request) {
       seenRequestRef.current = request;
-      pendingRef.current = selectedPath ? request : null;
+      const activatedHere = activatedRef.current === selectedPath;
+      activatedRef.current = null;
+      pendingRef.current = selectedPath && !activatedHere ? request : null;
     }
     if (selectedPath && pendingRef.current === request) {
       expandAncestors(model, selectedPath);
@@ -270,7 +329,7 @@ function useControlledSelection(
       }
     }
     selectOnly(model, selectedPath);
-  }, [model, selectedPath, request, paths]);
+  }, [model, selectedPath, request, paths, activatedRef]);
 }
 
 function useFilter(

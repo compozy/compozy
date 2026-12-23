@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/telemetry"
 	"github.com/compozy/compozy/internal/testutil/otlptest"
@@ -102,6 +103,19 @@ func TestRequestTracingHonorsTraceParentOverHTTPAndUDS(t *testing.T) {
 			spans := traceSpans(collector.Flush(t), parent.TraceID())
 			if len(spans) != 1 || spans[0].Name != "HTTP GET" {
 				t.Fatalf("%s spans = %+v, want one span named HTTP GET", transport, spans)
+			}
+		}
+	})
+
+	t.Run("Should record no span for a file preview, whose path holds a credential", func(t *testing.T) {
+		collector := otlptest.NewCollector(t)
+		collector.Export(t, 1, telemetry.Registries{RouteTemplates: []string{probeRoute}})
+		for transport, client := range probeTransports(t, probeEngine()) {
+			parent := testParent(t)
+			ids := parent.TraceID().String() + "-" + parent.SpanID().String()
+			getProbe(t, client, contract.FilePreviewPathPrefix+"token/a.html", ids, "01")
+			if spans := traceSpans(collector.Flush(t), parent.TraceID()); len(spans) != 0 {
+				t.Fatalf("%s spans = %+v, want none", transport, spans)
 			}
 		}
 	})

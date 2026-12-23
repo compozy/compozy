@@ -9,6 +9,16 @@ import (
 	"strings"
 )
 
+// ReadSessionFileBytesParams carries the path, query, and header parameters.
+type ReadSessionFileBytesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Path        string  `url:"path"`
+	Download    *bool   `url:"download"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // ReadSessionFileBytes Stream session file bytes
 func (c *Client) ReadSessionFileBytes(ctx context.Context, params ReadSessionFileBytesParams) (*[]byte, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/files/raw/{path}"
@@ -16,6 +26,9 @@ func (c *Client) ReadSessionFileBytes(ctx context.Context, params ReadSessionFil
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
 	path = strings.ReplaceAll(path, "{path}", url.PathEscape(params.Path))
 	query := url.Values{}
+	if params.Download != nil {
+		query.Set("download", strconv.FormatBool(*params.Download))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -221,6 +234,7 @@ type ReadWorktreeFileBytesParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	WorktreeID  string  `url:"worktree_id"`
 	Path        string  `url:"path"`
+	Download    *bool   `url:"download"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }
@@ -232,6 +246,9 @@ func (c *Client) ReadWorktreeFileBytes(ctx context.Context, params ReadWorktreeF
 	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
 	path = strings.ReplaceAll(path, "{path}", url.PathEscape(params.Path))
 	query := url.Values{}
+	if params.Download != nil {
+		query.Set("download", strconv.FormatBool(*params.Download))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -410,32 +427,6 @@ func (c *Client) RefreshSessionPullRequest(ctx context.Context, params RefreshSe
 
 // RefreshSessionSoulParams carries the path, query, and header parameters.
 type RefreshSessionSoulParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// RefreshSessionSoul Refresh an idle session's Soul snapshot through body-level CAS
-func (c *Client) RefreshSessionSoul(ctx context.Context, params RefreshSessionSoulParams, body SessionSoulRefreshRequest) (*AgentSoulPayload, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/soul/refresh"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentSoulPayload
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RefreshSessionWorkLinkParams carries the path, query, and header parameters.
-type RefreshSessionWorkLinkParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
 	Profile     *string `url:"profile"`

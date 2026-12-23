@@ -14,7 +14,11 @@ const LIVE_DATA_WINDOW_BUDGET = 2;
  */
 export const LIVE_DATA_SETTLE_MS = 500;
 
-function canOwnLiveData(window: OsWindow, activeDesktopId: string | null): boolean {
+/** Whether a window is on screen: its tab is active on this desktop and no collapsed split hides it. */
+export function isWindowOnScreen(
+  window: Pick<OsWindow, "desktopId" | "shown">,
+  activeDesktopId: string | null
+): boolean {
   return window.desktopId === activeDesktopId && window.shown;
 }
 
@@ -28,7 +32,7 @@ export function liveDataOwners(state: LiveDataState): readonly string[] {
   const append = (windowId: string | null) => {
     if (windowId === null || owners.includes(windowId)) return;
     const window = state.windows[windowId];
-    if (window === undefined || !canOwnLiveData(window, state.activeDesktopId)) return;
+    if (window === undefined || !isWindowOnScreen(window, state.activeDesktopId)) return;
     owners.push(windowId);
   };
 
@@ -46,7 +50,7 @@ export function liveDataOwners(state: LiveDataState): readonly string[] {
       if (
         owners[0] === windowId ||
         owners[1] === windowId ||
-        !canOwnLiveData(window, state.activeDesktopId)
+        !isWindowOnScreen(window, state.activeDesktopId)
       )
         continue;
       if (nextId === null || windowId.localeCompare(nextId) < 0) nextId = windowId;

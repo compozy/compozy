@@ -1,9 +1,11 @@
+import { FileTree as PierreFileTree } from "@pierre/trees";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { DropdownMenuItem } from "../../dropdown-menu";
-import { FileTree, type FileTreeProps } from "../file-tree";
+import { FileTree, type FileTreeHandle, type FileTreeProps } from "../file-tree";
+import { FileTypeIcon } from "../file-type-icon";
 import {
   buildRowDecoration,
   planPathSync,
@@ -78,7 +80,7 @@ describe("FileTree", () => {
     expect(onExpand).toHaveBeenLastCalledWith("src/");
   });
 
-  it("Should fire onSelect for every file click, including the selected row", async () => {
+  it("Should fire onSelect for every file click, with its click count", async () => {
     const onSelect = vi.fn();
     const { container } = render(
       <FileTree
@@ -91,9 +93,13 @@ describe("FileTree", () => {
     await waitFor(() => row(container, "README.md"));
 
     act(() => row(container, "README.md").click());
-    act(() => row(container, "README.md").click());
-    expect(onSelect).toHaveBeenCalledTimes(2);
-    expect(onSelect).toHaveBeenLastCalledWith("README.md");
+    fireEvent.click(row(container, "README.md"), { detail: 1 });
+    fireEvent.click(row(container, "README.md"), { detail: 2 });
+    expect(onSelect.mock.calls).toEqual([
+      ["README.md", 0],
+      ["README.md", 1],
+      ["README.md", 2],
+    ]);
   });
 
   it("Should reveal a selected directory open with its children", async () => {
@@ -108,6 +114,29 @@ describe("FileTree", () => {
       expect(row(container, "web/src/")).toHaveAttribute("aria-selected", "true")
     );
     await waitFor(() => row(container, "web/src/main.tsx"));
+  });
+
+  // Invariant: a pressed row is a plain native drag source for its caller, filter or not.
+  it("Should hand a dragged row's path and transfer to its caller", async () => {
+    const onRowDragStart = vi.fn();
+    const { container } = render(
+      <FileTree
+        aria-label="Project files"
+        paths={["web/", "README.md"]}
+        onRowDragStart={onRowDragStart}
+      />
+    );
+    await waitFor(() => row(container, "web/"));
+    const dataTransfer = { setData: vi.fn() };
+    for (const path of ["web/", "README.md"]) {
+      fireEvent.mouseDown(row(container, path));
+      expect(row(container, path).draggable).toBe(true);
+      fireEvent.dragStart(row(container, path), { dataTransfer });
+    }
+    expect(onRowDragStart.mock.calls).toEqual([
+      ["web/", dataTransfer],
+      ["README.md", dataTransfer],
+    ]);
   });
 
   it("Should open the row menu at a right-clicked row and close it after an action", async () => {
@@ -198,6 +227,51 @@ describe("FileTree", () => {
     await waitFor(() => expect(row(container, "web/")).toHaveAttribute("aria-expanded", "true"));
   });
 
+  // Files app UX D4. Invariant: a file opened from the tree does not move the tree, and a click that
+  // opens nothing new (a double click only keeps the tab) never cancels the next reveal.
+  it("Should not scroll to a file activated here, and still reveal it when asked", async () => {
+    const scrollToPath = vi.spyOn(PierreFileTree.prototype, "scrollToPath");
+    try {
+      function OpeningTree() {
+        const [open, setOpen] = React.useState({ path: "README.md", request: 0 });
+        const request = (path: string) =>
+          setOpen(current => ({ path, request: current.request + 1 }));
+        return (
+          <>
+            <button type="button" onClick={() => request(open.path)}>
+              Reveal
+            </button>
+            <FileTree
+              aria-label="Project files"
+              paths={["README.md", "go.mod"]}
+              selectedPath={open.path}
+              revealKey={open.request}
+              onSelect={(path, clicks) => {
+                if (clicks !== 2) request(path);
+              }}
+            />
+          </>
+        );
+      }
+      const { container } = render(<OpeningTree />);
+      await waitFor(() => row(container, "go.mod"));
+      scrollToPath.mockClear();
+
+      fireEvent.click(row(container, "go.mod"), { detail: 1 });
+      await waitFor(() =>
+        expect(row(container, "go.mod")).toHaveAttribute("aria-selected", "true")
+      );
+      fireEvent.click(row(container, "go.mod"), { detail: 2 });
+      await act(() => new Promise<void>(resolve => setTimeout(resolve)));
+      expect(scrollToPath).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
+      expect(scrollToPath).toHaveBeenCalledExactlyOnceWith("go.mod", { offset: "nearest" });
+    } finally {
+      scrollToPath.mockRestore();
+    }
+  });
+
   // #1480: single-child chains render as one `cmd / compozy` row. A lazy listing that brings a
   // lone subfolder opens it, so one click on `cmd` reaches its files; a later collapse sticks.
   it("Should open a lone lazily listed subfolder with its parent and keep a later collapse", async () => {
@@ -261,6 +335,80 @@ describe("FileTree", () => {
     expect(tree).not.toHaveAttribute("title");
   });
 
+  // Invariant: an expansion saved by the host comes back as the listings arrive, parents first; it
+  // only opens a directory that arrives, so it never undoes a later collapse.
+  it("Should reopen saved directories as they arrive and leave a later collapse alone", async () => {
+    const listings: Record<string, string[]> = {
+      "web/": ["web/package.json", "web/src/"],
+      "web/src/": ["web/src/main.tsx"],
+    };
+    function Explorer({ extra = [] }: { extra?: string[] }) {
+      const [paths, setPaths] = React.useState<string[]>(["web/", "README.md"]);
+      return (
+        <FileTree
+          aria-label="Project files"
+          paths={[...paths, ...extra]}
+          initialExpandedPaths={["web/", "web/src/"]}
+          onExpand={dir => setPaths(current => [...current, ...(listings[dir] ?? [])])}
+        />
+      );
+    }
+    const { container, rerender } = render(<Explorer />);
+    await waitFor(() => row(container, "web/src/main.tsx"));
+
+    act(() => row(container, "web/").click());
+    await waitFor(() => expect(row(container, "web/")).toHaveAttribute("aria-expanded", "false"));
+    rerender(<Explorer extra={["go.mod"]} />);
+    await waitFor(() => row(container, "go.mod"));
+    expect(row(container, "web/")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  // Invariant: a collapse from the host closes the named directories, or all of them, and
+  // reports the result once instead of every step.
+  it("Should collapse one directory or all of them and report each change once", async () => {
+    const treeRef = React.createRef<FileTreeHandle>();
+    const onExpandedChange = vi.fn();
+    const { container } = render(
+      <FileTree
+        treeRef={treeRef}
+        aria-label="Project files"
+        initialExpansion="open"
+        paths={["docs/", "docs/a.md", "docs/b.md", "web/", "web/c.ts", "web/d.ts"]}
+        onExpandedChange={onExpandedChange}
+      />
+    );
+    await waitFor(() => row(container, "web/c.ts"));
+    expect(onExpandedChange).toHaveBeenLastCalledWith(["docs/", "web/"]);
+    onExpandedChange.mockClear();
+
+    act(() => treeRef.current?.collapse(["docs/"]));
+    expect(onExpandedChange.mock.calls).toEqual([[["web/"]]]);
+    await waitFor(() => expect(row(container, "docs/")).toHaveAttribute("aria-expanded", "false"));
+    expect(row(container, "web/")).toHaveAttribute("aria-expanded", "true");
+
+    act(() => treeRef.current?.collapse());
+    expect(onExpandedChange.mock.calls).toEqual([[["web/"]], [[]]]);
+    await waitFor(() => expect(row(container, "web/")).toHaveAttribute("aria-expanded", "false"));
+  });
+
+  // Invariant: the filter opens every folder it matches, and none of those is a request for that
+  // folder's children; a folder the user activates still is.
+  it("Should ask for children under a filter only for a directory the user activates", async () => {
+    const onExpand = vi.fn();
+    const { container } = render(
+      <FileTree
+        aria-label="Project files"
+        paths={["src/", "src/lib/", "src/index.ts", "README.md"]}
+        filter="src"
+        onExpand={onExpand}
+      />
+    );
+    await waitFor(() => row(container, "src/lib/"));
+    expect(onExpand).not.toHaveBeenCalled();
+    act(() => row(container, "src/lib/").click());
+    expect(onExpand.mock.calls).toEqual([["src/lib/"]]);
+  });
+
   it("Should render the empty slot when there are no paths", () => {
     const { getByText } = render(
       <FileTree aria-label="Project files" paths={[]} empty={<p>This folder is empty</p>} />
@@ -300,6 +448,26 @@ describe("FileTree", () => {
       { path: `web/${UNLOADED_CHANGES_ENTRY}`, status: "modified" },
       { path: "go.mod", status: "modified" },
     ]);
+  });
+
+  // Invariant: a file has one icon in the product. A tab or a list names the type the tree names.
+  it("Should give a file outside the tree the type that its row has", async () => {
+    const paths = ["README.md", "archive.bin", "main.go", "view.tsx"];
+    const { container } = render(
+      <>
+        <FileTree aria-label="Project files" paths={paths} />
+        {paths.map(path => (
+          <FileTypeIcon key={path} path={path} data-testid={path} />
+        ))}
+      </>
+    );
+    await waitFor(() => row(container, "main.go"));
+    for (const path of paths) {
+      const token = row(container, path).querySelector<SVGElement>("[data-icon-token]");
+      expect(screen.getByTestId(path)).toHaveAttribute("data-file-type", token?.dataset.iconToken);
+    }
+    expect(screen.getByTestId("main.go")).toHaveAttribute("data-file-type", "go");
+    expect(screen.getByTestId("archive.bin")).toHaveAttribute("data-file-type", "default");
   });
 
   // Reduced motion: the loading mark keeps its shape but never spins (UI guide, motion).

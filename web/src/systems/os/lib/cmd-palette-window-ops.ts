@@ -7,6 +7,7 @@ import { browserWindowCommands } from "./browser-window-commands";
 import { orderedDesktops } from "./desktop-order";
 import type { OsArrangePreset } from "./os-types";
 import { leadWindowId, resolveActiveTabId } from "./tab-model";
+import { closeInsideWindow } from "./window-close-handlers";
 
 /**
  * Window, tab, desktop and layout operations, keyed by the command id the
@@ -103,8 +104,9 @@ export const CMD_PALETTE_WINDOW_OPS: ReadonlyMap<string, PaletteClientOpHandler>
   [
     "window.close",
     withFocusedWindow((context, id) => {
-      // A Browser closes the page on screen first, as its own tab strip does.
-      if (!browserWindowCommands(id)?.closePage()) void context.manager.closeWindow(id);
+      // A Browser closes the page on screen first, and Files its file tab, as their strips do.
+      if (browserWindowCommands(id)?.closePage() || closeInsideWindow(id)) return;
+      void context.manager.closeWindow(id);
     }),
   ],
   [
