@@ -897,7 +897,9 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 			"startsWith(" + subject + ", 'build: prepare release ')))"
 		assertEqualString(t, "publication concurrency group", stringAt(t, concurrency, "group"),
 			"release-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}"+
-				"${{ inputs.windows_signing_check && '-windows-signing-check' || '' }}${{ "+
+				"${{ inputs.windows_signing_check && '-windows-signing-check' || '' }}"+
+				"${{ inputs.macos_signing_check && "+
+				"format('-macos-signing-check-{0}', inputs.release_version) || '' }}${{ "+
 				publishingPush+" && '-publish' || '' }}${{ github.event_name == 'pull_request' && "+
 				"github.event.action == 'labeled' && github.event.label.name != 'ci:full' && "+
 				"format('-ignored-label-{0}', github.run_id) || '' }}")
@@ -949,7 +951,7 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 		preflightJob := workflowJobSection(t, workflow, "release-preflight", "release")
 		for _, required := range []string{
 			"needs: release-plan",
-			"!inputs.windows_signing_check &&",
+			"!inputs.windows_signing_check && !inputs.macos_signing_check &&",
 			"needs.release-plan.result == 'success'",
 			"- *run-release-preflight",
 			"run: make codegen-check",
@@ -1148,41 +1150,52 @@ printf 'CompozyOS %s\n' "${FAKE_COMPOZY_VERSION:?}"
 		assertContainsText(t, "production Electron publish suppression", productionBuild, "--publish never")
 	})
 
-	t.Run("Should verify Windows signing without staging a release", func(t *testing.T) {
+	t.Run("Should verify macOS or Windows signing without staging a release", func(t *testing.T) {
 		t.Parallel()
 
 		matrix := workflowJobSection(t, workflow, "desktop-dry-run", "desktop-dry-run-smoke")
-		assertContainsText(t, "signing check excludes macOS and Linux", matrix,
-			"fromJSON(format('[{0}{1}{2}]',\n            !inputs.windows_signing_check &&")
-		assertContainsText(t, "signing check selects Windows independently of the release gate", matrix,
-			"(inputs.windows_signing_check || vars.WINDOWS_DESKTOP_RELEASE == 'true') &&")
+		assertContainsText(t, "Windows signing check excludes macOS", matrix,
+			"fromJSON(format('[{0}{1}{2}{3}]',\n            !inputs.windows_signing_check &&\n"+
+				"            '{\"name\":\"macOS arm64\"")
+		assertContainsText(t, "signing checks exclude macOS x64 and Linux", matrix,
+			"!inputs.windows_signing_check && !inputs.macos_signing_check &&\n            ',{\"name\":\"macOS x64\"")
+		assertContainsText(t, "Windows signing check ignores the release gate, and the macOS check excludes Windows", matrix,
+			"!inputs.macos_signing_check && "+
+				"(inputs.windows_signing_check || vars.WINDOWS_DESKTOP_RELEASE == 'true') &&")
 		plan := workflowJobSection(t, workflow, "release-plan", "release-preflight")
-		assertContainsText(t, "signing check skips branch synchronization", plan,
-			"if: github.event_name == 'workflow_dispatch' && !inputs.windows_signing_check")
-		assertContainsText(t, "signing check does not persist checkout credentials", plan,
-			"persist-credentials: ${{ !inputs.windows_signing_check }}")
+		assertContainsText(t, "signing checks skip branch synchronization", plan,
+			"if: github.event_name == 'workflow_dispatch' && "+
+				"!inputs.windows_signing_check && !inputs.macos_signing_check")
+		assertContainsText(t, "signing checks do not persist checkout credentials", plan,
+			"persist-credentials: ${{ !inputs.windows_signing_check && !inputs.macos_signing_check }}")
+		assertContainsText(t, "signing checks do not use the release token for the checkout", plan,
+			"token: ${{ (inputs.windows_signing_check || inputs.macos_signing_check) && github.token || "+
+				"secrets.RELEASE_TOKEN }}")
+		const skipped = "if: |\n      !inputs.windows_signing_check && !inputs.macos_signing_check &&"
 		preflight := workflowJobSection(t, workflow, "release-preflight", "release")
-		assertContainsText(t, "signing check skips release preflight", preflight,
-			"if: |\n      !inputs.windows_signing_check &&")
+		assertContainsText(t, "signing checks skip release preflight", preflight, skipped)
 		releaseJob := workflowJobSection(t, workflow, "release", "desktop-compatibility")
-		assertContainsText(t, "signing check skips production staging", releaseJob,
-			"if: |\n      !inputs.windows_signing_check &&")
+		assertContainsText(t, "signing checks skip production staging", releaseJob, skipped)
 		build := workflowJobSection(t, workflow, "desktop-build", "desktop-publish")
 		for _, required := range []string{
 			"matrix: *desktop-release-matrix",
-			"if: inputs.desktop_artifacts_run_id != '' && !inputs.windows_signing_check",
+			"if: inputs.desktop_artifacts_run_id != '' && " +
+				"!inputs.windows_signing_check && !inputs.macos_signing_check",
 			"name: Verify Windows Authenticode signatures",
 			"$signature = Get-AuthenticodeSignature -FilePath $file",
 			"$signature.Status -ne 'Valid'",
 			"$signature.SignerCertificate.GetNameInfo($nameType, $false) -cne $env:AZURE_PUBLISHER_NAME",
 			"!$signature.TimeStamperCertificate",
-			"name: Upload exact desktop artifacts\n        if: ${{ !inputs.windows_signing_check }}",
+			"name: Verify macOS provenance and updater archive",
+			"name: Upload exact desktop artifacts\n" +
+				"        if: ${{ !inputs.windows_signing_check && !inputs.macos_signing_check }}",
+			"name: Upload the macOS signing check bundle\n        if: ${{ inputs.macos_signing_check }}",
+			"name: macos-signing-check-${{ needs.release-plan.outputs.release_version }}",
 		} {
-			assertContainsText(t, "signing check builds and verifies fresh artifacts", build, required)
+			assertContainsText(t, "signing checks build and verify fresh artifacts", build, required)
 		}
 		smoke := workflowJobSection(t, workflow, "desktop-smoke", "desktop-finalize")
-		assertContainsText(t, "signing check skips the smoke job that requires artifact upload", smoke,
-			"if: |\n      !inputs.windows_signing_check &&")
+		assertContainsText(t, "signing checks skip the smoke job that requires the release artifact", smoke, skipped)
 	})
 
 	t.Run("Should stamp dry-run desktop bundles with the prospective release identity", func(t *testing.T) {
