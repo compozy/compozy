@@ -126,7 +126,7 @@ export function AttemptRow({
 }
 
 /** How much of a long step is loaded, and the way to load more. The group states every total. */
-function PageNote({
+export function PageNote({
   model,
   steps,
   groupId,

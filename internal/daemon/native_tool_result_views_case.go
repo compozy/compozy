@@ -105,6 +105,7 @@ type compactCase struct {
 	Counts        cases.Counts        `json:"counts"`
 	Steps         []compactCaseStep   `json:"steps"`
 	Gaps          []compactCaseGap    `json:"gaps"`
+	Idle          []cases.IdleStretch `json:"idle,omitempty"`
 }
 
 func projectCompactCase(c *cases.Case) compactCase {
@@ -121,6 +122,7 @@ func projectCompactCase(c *cases.Case) compactCase {
 		Gaps: projectSlice(c.Gaps, func(g *cases.Gap) compactCaseGap {
 			return compactCaseGap{ID: g.ID, Kind: g.Kind, Between: g.Between, At: g.At}
 		}),
+		Idle: c.Idle,
 	}
 }
 

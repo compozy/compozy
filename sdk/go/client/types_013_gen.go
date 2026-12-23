@@ -138,6 +138,13 @@ type Identity struct {
 	Ref  string     `json:"ref"`
 }
 
+// IdleStretch is a daemon API value.
+type IdleStretch struct {
+	From     string `json:"from"`
+	To       string `json:"to,omitempty"`
+	Complete bool   `json:"complete"`
+}
+
 // IgnoredMoveEntry is a daemon API value.
 type IgnoredMoveEntry struct {
 	Path  string

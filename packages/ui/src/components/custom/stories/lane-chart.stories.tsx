@@ -224,6 +224,59 @@ export const LiveWorkAndShortNames: Story = {
   },
 };
 
+export const LanesThatOpen: Story = {
+  render: args => {
+    const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+    const [selected, setSelected] = useState<string | null>(null);
+    return (
+      <LaneChart
+        {...args}
+        onSelectSpan={setSelected}
+        onToggleLane={id =>
+          setOpen(previous => {
+            const next = new Set(previous);
+            if (!next.delete(id)) next.add(id);
+            return next;
+          })
+        }
+        openLanes={open}
+        selectedSpanId={selected}
+      />
+    );
+  },
+  args: {
+    wideLabels: true,
+    stackNarrow: true,
+    playhead: false,
+    decorativeArcs: true,
+    marks: [],
+    lanes: [
+      { id: "plan", title: "Planner" },
+      { id: "build", title: "Builder", summary: "2 attempts, 1 failed" },
+      { id: "first", title: "First try", parent: "build" },
+      { id: "second", title: "Second try", parent: "build" },
+    ],
+    spans: [
+      { id: "p", lane: "plan", from: at(0), to: at(6), tone: "done", label: "Split work" },
+      { id: "f", lane: "first", from: at(6), to: at(14), tone: "failed", label: "Failed" },
+      { id: "s", lane: "second", from: at(48), to: at(48), tone: "waiting", endUnknown: true },
+    ],
+    arcs: [
+      { id: "h", fromLane: "plan", toLane: "first", at: at(6), line: "solid" },
+      { id: "l", toLane: "second", at: at(48), line: "dotted", label: "No record" },
+    ],
+    folds: [{ id: "g", from: at(15), to: at(47), label: "32m with no recorded work" }],
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "A parent lane holds the bars of its children until it opens. The caller folds the stretches and names them, owns the selection, and draws a missing source as a loose end. Below 30rem each label sits above its track.",
+      },
+    },
+  },
+};
+
 export const Empty: Story = {
   args: { lanes: [], spans: [], marks: [], axisCaption: "No lanes yet" },
 };

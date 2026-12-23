@@ -100,6 +100,10 @@ const caseGapSchema = `{"type":"object","additionalProperties":false,` +
 	`"between":{"type":["array","null"],"items":{"type":"string"}},"at":{"type":"string"}` +
 	`}}`
 
+const caseIdleSchema = `{"type":"object","additionalProperties":false,"required":["from","complete"],"properties":{` +
+	`"from":{"type":"string"},"to":{"type":"string"},"complete":{"type":"boolean"}` +
+	`}}`
+
 const caseEventSchema = `{"type":"object","additionalProperties":false,` +
 	`"required":["id","kind","evidence"],"properties":{` +
 	`"id":{"type":"string"},"at":{"type":"string"},"kind":{"type":"string"},"step_id":{"type":"string"},` +
@@ -129,6 +133,7 @@ const caseGetCompactOutputSchema = `{"type":"object","additionalProperties":fals
 	`"counts":` + caseCountsSchema + `,` +
 	`"steps":{"type":["array","null"],"items":` + caseStepSchema + `},` +
 	`"gaps":{"type":["array","null"],"items":` + caseGapSchema + `},` +
+	`"idle":{"type":["array","null"],"items":` + caseIdleSchema + `},` +
 	`"attempts":{"type":["array","null"],"items":` + caseAttemptSchema + `},` +
 	`"total":{"type":"integer"},"next_cursor":{"type":"string"}` +
 	`}}`

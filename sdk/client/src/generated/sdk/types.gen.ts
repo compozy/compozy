@@ -1839,6 +1839,7 @@ export type Case = {
   events: Array<CasesEvent>;
   gaps: Array<Gap>;
   id: string;
+  idle?: Array<IdleStretch>;
   key_evidence: string;
   last_agent?: CasesAgentRef | null;
   links: Array<Link>;
@@ -5463,6 +5464,12 @@ export type HostedStatus = {
   enabled: boolean;
   hostname: string | null;
   state: string;
+};
+
+export type IdleStretch = {
+  complete: boolean;
+  from: string;
+  to?: string;
 };
 
 export type Image = {

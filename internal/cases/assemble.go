@@ -41,6 +41,7 @@ func Assemble(snapshot *Snapshot) Case {
 	c.WorkspaceIDs = uniqueKeys(c.WorkspaceIDs)
 	addBoundarySteps(&c)
 	c.Events = assembleEvents(snapshot, attempts)
+	c.Idle = idleStretches(c.OpenedAt, snapshot.ReadAt, attempts, c.Gaps)
 	c.Links = append(c.Links, returnLinks(attempts, byID)...)
 	slices.SortFunc(c.Links, func(a, b Link) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.ID, b.ID)) })
 	slices.SortFunc(c.Gaps, func(a, b Gap) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.ID, b.ID)) })

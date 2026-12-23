@@ -12554,6 +12554,7 @@ export interface components {
       events: components["schemas"]["CasesEvent"][];
       gaps: components["schemas"]["Gap"][];
       id: string;
+      idle?: components["schemas"]["IdleStretch"][];
       key_evidence: string;
       last_agent?: components["schemas"]["CasesAgentRef"] | null;
       links: components["schemas"]["Link"][];
@@ -16168,6 +16169,11 @@ export interface components {
       enabled: boolean;
       hostname: string | null;
       state: string;
+    };
+    IdleStretch: {
+      complete: boolean;
+      from: string;
+      to?: string;
     };
     Image: {
       emoji?: string;

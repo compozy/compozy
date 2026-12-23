@@ -2438,6 +2438,7 @@ export type {
   HostedPeer,
   HostedStatus,
   HostResourcesResponse,
+  IdleStretch,
   Image,
   ImportRuntimeMCPServerData,
   ImportRuntimeMCPServerError,

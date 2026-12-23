@@ -6852,6 +6852,12 @@
           "id": {
             "type": "string"
           },
+          "idle": {
+            "items": {
+              "$ref": "#/components/schemas/IdleStretch"
+            },
+            "type": "array"
+          },
           "key_evidence": {
             "type": "string"
           },
@@ -19932,6 +19938,24 @@
           "enabled",
           "hostname",
           "state"
+        ],
+        "type": "object"
+      },
+      "IdleStretch": {
+        "properties": {
+          "complete": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "complete",
+          "from"
         ],
         "type": "object"
       },

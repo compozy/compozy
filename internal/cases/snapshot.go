@@ -1,5 +1,7 @@
 package cases
 
+import "time"
+
 type Snapshot struct {
 	Summary   Summary
 	Origin    Origin
@@ -10,6 +12,8 @@ type Snapshot struct {
 	Gaps      []Gap
 	Sightings []SightingRecord
 	Events    []Event
+	// ReadAt is when the records were read. An idle stretch that still goes on is measured up to it.
+	ReadAt time.Time
 }
 
 type AttemptRecord struct {

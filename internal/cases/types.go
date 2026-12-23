@@ -213,6 +213,8 @@ type Case struct {
 	Links  []Link  `json:"links"`
 	Gaps   []Gap   `json:"gaps"`
 	Events []Event `json:"events"`
+	// Idle are the folded stretches of the Lanes view.
+	Idle []IdleStretch `json:"idle,omitempty"`
 }
 
 type Event struct {

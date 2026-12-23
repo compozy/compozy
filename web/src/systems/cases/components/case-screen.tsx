@@ -9,6 +9,7 @@ import type { CaseViewId } from "../lib/case-search";
 import type { GroupsChoice } from "../lib/view-memory";
 import { evidenceOf } from "../types";
 import { CaseHeader } from "./case-header";
+import { CaseLanes } from "./case-lanes";
 import { CaseLog } from "./case-log";
 import { CasePath } from "./case-path";
 import { CaseViewOptions } from "./case-view-options";
@@ -66,12 +67,15 @@ export function CaseScreen({
                 <PathStrip data={model.data} onJump={stepId => jump(body.current, stepId)} />
                 <CasePath model={model} />
               </>
+            ) : view === "lanes" ? (
+              <CaseLanes model={model} now={now} />
             ) : (
               <CaseLog kinds={kinds} model={model} onKinds={onKinds} />
             )}
           </div>
-          {/* The legend explains derived and missing links, so a case of recorded ones has none. */}
-          {model.data.links.some(link => evidenceOf(link.evidence) !== "recorded") ? (
+          {/* Lanes draws every link as a line. Elsewhere only derived and missing links need words. */}
+          {view === "lanes" ||
+          model.data.links.some(link => evidenceOf(link.evidence) !== "recorded") ? (
             <EvidenceLegend className="border-t border-line-soft pt-4" />
           ) : null}
         </div>

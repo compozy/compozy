@@ -5,12 +5,22 @@ import * as m from "@compozy/i18n/messages/ui_content";
 import { useLocale } from "@compozy/i18n/react";
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
-import { formatLaneClock, laneAxisCssAt, type LaneAxisBreak } from "./lane-chart-axis";
-import { groupLaneArcs, type LaneArcGroup, type LaneChartArc } from "./lane-chart-arc-groups";
+import {
+  formatLaneClock,
+  laneAxisCssAt,
+  placeOnLaneAxis,
+  type LaneAxisBreak,
+} from "./lane-chart-axis";
+import {
+  groupLaneArcs,
+  type LaneArcGroup,
+  type LaneChartArc,
+  type LaneChartArcLine,
+} from "./lane-chart-arc-groups";
 import type { LaneChartInspection, LaneChartLane } from "./lane-chart-lane";
 import { laneChartShortTitle } from "./lane-chart-model";
 
-export type { LaneChartArc, LaneChartArcKind } from "./lane-chart-arc-groups";
+export type { LaneChartArc, LaneChartArcKind, LaneChartArcLine } from "./lane-chart-arc-groups";
 
 export interface LaneChartMilestone {
   id: string;
@@ -25,6 +35,62 @@ export interface LaneChartMilestone {
 const LANE_STRIDE_PX = 46;
 const LANE_MID_Y_PX = 23;
 const ARC_VIEW_W = 1000;
+/** A loose end stops short of the lane above. */
+const LOOSE_PX = 34;
+const LINE_DASH: Record<LaneChartArcLine, string | undefined> = {
+  solid: undefined,
+  dashed: "4 3",
+  dotted: "1 4",
+};
+
+function dashOf(group: LaneArcGroup) {
+  if (group.line) return LINE_DASH[group.line];
+  return group.kind === "return" ? LINE_DASH.dashed : undefined;
+}
+
+/** Arcs with no source: a short line above the target lane, ending in "?". */
+function LooseEnds({
+  arcs,
+  lanes,
+  breaks,
+  fromMs,
+  toMs,
+  cursorMs,
+  decorative,
+}: {
+  arcs: readonly LaneChartArc[];
+  lanes: readonly LaneChartLane[];
+  breaks: readonly LaneAxisBreak[];
+  fromMs: number;
+  toMs: number;
+  cursorMs: number;
+  decorative: boolean;
+}) {
+  return arcs.map(arc => {
+    const index = lanes.findIndex(lane => lane.id === arc.toLane);
+    const atMs = Date.parse(arc.at);
+    if (arc.fromLane !== undefined || index < 0 || !(atMs <= cursorMs)) return null;
+    const point = placeOnLaneAxis(atMs, fromMs, toMs, breaks);
+    return (
+      <span
+        aria-hidden={decorative || !arc.label ? true : undefined}
+        aria-label={decorative ? undefined : arc.label}
+        className="absolute flex -translate-x-1/2 flex-col items-center text-micro leading-none text-muted-foreground"
+        data-slot="lane-chart-loose-end"
+        key={arc.id}
+        role={decorative || !arc.label ? undefined : "img"}
+        style={{
+          left: laneAxisCssAt(point, breaks.length),
+          top: laneMidY(index) - LOOSE_PX / 2 - 12,
+          height: LOOSE_PX / 2 + 8,
+        }}
+      >
+        ?
+        <span className="w-0 flex-1 border-l-2 border-dotted border-line-focus" />
+      </span>
+    );
+  });
+}
 
 export interface LaneChartArcsOverlayProps {
   lanes: readonly LaneChartLane[];
@@ -35,6 +101,10 @@ export interface LaneChartArcsOverlayProps {
   cursorMs: number;
   inspectedId: string | null;
   onInspect: (item: LaneChartInspection) => void;
+  /** Lines only, with a dot on each target: the text around the chart carries the same facts. */
+  decorative?: boolean;
+  /** Below 30rem of chart width the labels sit above the tracks, and the arcs hide. */
+  stacks?: boolean;
 }
 
 function laneMidY(index: number): number {
@@ -187,6 +257,8 @@ export function LaneChartArcsOverlay({
   cursorMs,
   inspectedId,
   onInspect,
+  decorative = false,
+  stacks = false,
 }: LaneChartArcsOverlayProps) {
   const locale = useLocale();
   const laneIndex = new Map(lanes.map((lane, idx) => [lane.id, idx]));
@@ -195,11 +267,14 @@ export function LaneChartArcsOverlay({
   const totalHeight = Math.max(LANE_STRIDE_PX, lanes.length * LANE_STRIDE_PX);
   const groups = groupLaneArcs(arcs, laneIndex, { fromMs, toMs, cursorMs, breaks }, locale);
 
-  if (groups.length === 0) return null;
+  if (groups.length === 0 && arcs.every(arc => arc.fromLane !== undefined)) return null;
 
   return (
     <div
-      className="pointer-events-none absolute inset-y-0 right-0 left-[50px] z-30 @min-[22rem]/lane-chart:left-[128px]"
+      className={cn(
+        "pointer-events-none absolute inset-y-0 right-0 left-[calc(var(--lane-label)+0.625rem)] z-30",
+        stacks && "@max-[30rem]/lane-chart:hidden"
+      )}
       data-slot="lane-chart-arcs"
     >
       <svg
@@ -220,7 +295,7 @@ export function LaneChartArcsOverlay({
               d={groupPath(group)}
               data-arc-group={group.id}
               key={group.id}
-              strokeDasharray={isReturn ? "4 3" : undefined}
+              strokeDasharray={dashOf(group)}
               strokeWidth={selected ? 2 : 1.35}
               vectorEffect="non-scaling-stroke"
             />
@@ -229,7 +304,7 @@ export function LaneChartArcsOverlay({
       </svg>
 
       {groups.map(group =>
-        group.members.length > 1
+        decorative || group.members.length > 1
           ? group.members.map(member => (
               <span
                 aria-hidden="true"
@@ -245,16 +320,28 @@ export function LaneChartArcsOverlay({
           : null
       )}
 
-      {groups.map(group => (
-        <ArcHandle
-          group={group}
-          key={`handle-${group.id}`}
-          names={groupNames(group, shortName, fullName, locale)}
-          onInspect={onInspect}
-          selected={inspectedId === group.id}
-          totalBreaks={breaks.length}
-        />
-      ))}
+      {decorative
+        ? null
+        : groups.map(group => (
+            <ArcHandle
+              group={group}
+              key={`handle-${group.id}`}
+              names={groupNames(group, shortName, fullName, locale)}
+              onInspect={onInspect}
+              selected={inspectedId === group.id}
+              totalBreaks={breaks.length}
+            />
+          ))}
+
+      <LooseEnds
+        arcs={arcs}
+        breaks={breaks}
+        cursorMs={cursorMs}
+        decorative={decorative}
+        fromMs={fromMs}
+        lanes={lanes}
+        toMs={toMs}
+      />
     </div>
   );
 }

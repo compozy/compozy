@@ -4,9 +4,12 @@ import { placeOnLaneAxis, type LaneAxisBreak, type LaneAxisPoint } from "./lane-
 
 export type LaneChartArcKind = "handoff" | "return";
 
+export type LaneChartArcLine = "solid" | "dashed" | "dotted";
+
 export interface LaneChartArc {
   id: string;
-  fromLane: string;
+  /** Absent: the source is not known, and the arc is a loose end above its target. */
+  fromLane?: string;
   toLane: string;
   /** ISO 8601 timestamp when the handoff or return occurred. */
   at: string;
@@ -15,6 +18,8 @@ export interface LaneChartArc {
   /** `handoff` (default) passes work forward. `return` sends work back. */
   kind?: LaneChartArcKind;
   detail?: string;
+  /** Line style. Defaults to the style of its `kind`. */
+  line?: LaneChartArcLine;
 }
 
 function arcKindLabel(kind: LaneChartArcKind, locale = getLocale()) {
@@ -39,6 +44,7 @@ export interface LaneArcGroup {
   /** The first arc's ID, so a group of one keeps its arc's identity. */
   id: string;
   kind: LaneChartArcKind;
+  line: LaneChartArcLine | undefined;
   fromLane: string;
   fromIdx: number;
   /** Time and axis point of the first arc; the connector draws there. */
@@ -70,7 +76,7 @@ function placeArcs(
   const placed: PlacedArc[] = [];
   for (const arc of arcs) {
     const atMs = Date.parse(arc.at);
-    const fromIdx = laneIndex.get(arc.fromLane);
+    const fromIdx = arc.fromLane === undefined ? undefined : laneIndex.get(arc.fromLane);
     const toIdx = laneIndex.get(arc.toLane);
     if (!Number.isFinite(atMs) || atMs > axis.cursorMs) continue;
     if (fromIdx === undefined || toIdx === undefined || fromIdx === toIdx) continue;
@@ -120,7 +126,8 @@ export function groupLaneArcs(
   const latest = new Map<string, { index: number; frac: number }>();
   for (const item of placeArcs(arcs, laneIndex, axis)) {
     const kind = item.arc.kind ?? "handoff";
-    const key = `${item.arc.fromLane}|${kind}|${item.toIdx > item.fromIdx ? "down" : "up"}`;
+    const direction = item.toIdx > item.fromIdx ? "down" : "up";
+    const key = `${item.arc.fromLane}|${kind}|${item.arc.line ?? ""}|${direction}`;
     const member: LaneArcMember = { arc: item.arc, atMs: item.atMs, toIdx: item.toIdx };
     const last = latest.get(key);
     const group = last ? groups[last.index] : undefined;
@@ -139,7 +146,8 @@ export function groupLaneArcs(
     groups.push({
       id: item.arc.id,
       kind,
-      fromLane: item.arc.fromLane,
+      line: item.arc.line,
+      fromLane: item.arc.fromLane ?? "",
       fromIdx: item.fromIdx,
       atMs: item.atMs,
       point: item.point,

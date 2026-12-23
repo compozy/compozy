@@ -136,6 +136,7 @@ func (s *Service) Get(ctx context.Context, id string, access AccessFilter, selec
 	if err != nil {
 		return Case{}, err
 	}
+	snapshot.ReadAt = s.now()
 	started := time.Now()
 	value, err := AssembleForAccess(&snapshot, access)
 	telemetry.RecordCaseAssembly(ctx, time.Since(started))

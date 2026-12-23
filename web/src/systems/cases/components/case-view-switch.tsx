@@ -1,7 +1,7 @@
 /** The views of one case. The selected attempt stays when the view changes (US-008.AC-3). */
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
-import { List, Route } from "@compozy/ui/icons";
+import { ChartBar, List, Route } from "@compozy/ui/icons";
 
 import { PillGroup } from "@compozy/ui";
 
@@ -9,6 +9,7 @@ import { CASE_VIEWS, type CaseViewId } from "../lib/case-search";
 
 const VIEWS = {
   path: { icon: Route, label: m.cases_view_path },
+  lanes: { icon: ChartBar, label: m.cases_view_lanes },
   events: { icon: List, label: m.cases_view_events },
 } as const;
 

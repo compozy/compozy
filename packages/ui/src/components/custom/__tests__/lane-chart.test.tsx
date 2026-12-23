@@ -258,4 +258,114 @@ describe("LaneChart", () => {
 
     expect(screen.getByRole("button", { name: "Landed (e12f94b)" })).toBeInTheDocument();
   });
+
+  const OPENING: readonly LaneChartLane[] = [
+    { id: "team", title: "Team", summary: "2 attempts" },
+    { id: "first", title: "First try", parent: "team" },
+    { id: "second", title: "Second try", parent: "team" },
+  ];
+  const TRIES: readonly LaneChartSpan[] = [
+    { id: "t1", lane: "first", from: at(0), to: at(10), tone: "failed", label: "One" },
+    { id: "t2", lane: "second", from: at(20), to: at(30), tone: "done", label: "Two" },
+  ];
+
+  it("Should draw the bars of a closed lane on it and hand them to its children when open", async () => {
+    const user = userEvent.setup();
+    const toggle = vi.fn();
+    const { rerender } = render(
+      <LaneChart lanes={OPENING} onToggleLane={toggle} range={RANGE} spans={TRIES} />
+    );
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Team: One" })).toBeInTheDocument();
+    const label = screen.getByRole("button", { name: "Team", expanded: false });
+    await user.click(label);
+    expect(toggle).toHaveBeenCalledWith("team");
+
+    rerender(
+      <LaneChart lanes={OPENING} openLanes={new Set(["team"])} range={RANGE} spans={TRIES} />
+    );
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getByRole("button", { name: "First try: One" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Team: One" })).not.toBeInTheDocument();
+  });
+
+  it("Should draw a bar with an unknown end as an open stub", () => {
+    const spans: LaneChartSpan[] = [
+      { id: "u", lane: "build", from: at(5), to: at(5), tone: "waiting", endUnknown: true },
+    ];
+    render(<LaneChart lanes={LANES} range={RANGE} spans={spans} />);
+
+    const bar = screen.getByRole("button", { name: /^Build:/ });
+    expect(bar).toHaveAttribute("data-end-unknown", "true");
+    expect(bar).not.toHaveAttribute("data-open");
+    expect(bar.style.width).toBe("44px");
+  });
+
+  it("Should fold only what the caller folds, in the words of the caller", () => {
+    const { container, rerender } = render(
+      <LaneChart
+        folds={[{ id: "f", from: at(20), to: at(40), label: "20m with nothing", uncertain: true }]}
+        lanes={LANES}
+        range={RANGE}
+        spans={SPANS}
+      />
+    );
+
+    expect(screen.getByText("20m with nothing")).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-slot="lane-chart-fold"]')).toHaveLength(2);
+    expect(container.querySelector('[data-slot="lane-chart-break"]')).toBeNull();
+
+    rerender(<LaneChart folds={[]} lanes={LANES} range={RANGE} spans={SPANS} />);
+
+    expect(container.querySelector('[data-slot="lane-chart-fold"]')).toBeNull();
+    expect(container.querySelector('[data-slot="lane-chart-break"]')).toBeNull();
+  });
+
+  it("Should draw arcs by line style, with a loose end for an arc without a source", () => {
+    const { container } = render(
+      <LaneChart
+        arcs={[
+          { id: "d", fromLane: "build", toLane: "review", at: at(5), line: "dotted" },
+          { id: "l", toLane: "review", at: at(40), line: "dotted", label: "No record" },
+        ]}
+        decorativeArcs
+        lanes={LANES}
+        range={RANGE}
+        spans={SPANS}
+      />
+    );
+
+    expect(container.querySelector('[data-arc-group="d"]')).toHaveAttribute(
+      "stroke-dasharray",
+      "1 4"
+    );
+    expect(container.querySelector('[data-slot="lane-chart-arc-handle"]')).toBeNull();
+    expect(container.querySelector('[data-slot="lane-chart-loose-end"]')).toHaveTextContent("?");
+  });
+
+  it("Should report the selection to a caller that owns it and open no detail", async () => {
+    const user = userEvent.setup();
+    const select = vi.fn();
+    render(
+      <LaneChart
+        lanes={LANES}
+        onSelectSpan={select}
+        range={RANGE}
+        selectedSpanId="s1"
+        spans={SPANS}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "Build: Compile" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await user.click(screen.getByRole("button", { name: "Review: Approval" }));
+    await user.click(screen.getByRole("button", { name: "Build: Compile" }));
+
+    expect(select.mock.calls).toEqual([["s2"], [null]]);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
 });

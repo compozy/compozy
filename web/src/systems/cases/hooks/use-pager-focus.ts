@@ -1,9 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 import type { GroupRow } from "../lib/selectors";
 
 /** A pager that leaves gives its focus to the first attempt it brought. */
-export function usePagerFocus(rows: readonly GroupRow[], paged: boolean) {
+export function usePagerFocus(
+  rows: readonly GroupRow[],
+  paged: boolean,
+  /** Where the new rows are, when they are not beside the pager. */
+  within?: RefObject<HTMLElement | null>
+) {
   const region = useRef<HTMLDivElement>(null);
   const before = useRef<ReadonlySet<string> | null>(null);
   useEffect(() => {
@@ -13,7 +18,7 @@ export function usePagerFocus(rows: readonly GroupRow[], paged: boolean) {
     if (!first) return;
     before.current = null;
     if (paged) return;
-    region.current
+    (within ?? region).current
       ?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(first.attempt.id)}"]`)
       ?.focus();
   });

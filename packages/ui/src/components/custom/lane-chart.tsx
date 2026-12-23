@@ -12,23 +12,32 @@ import {
   buildLaneAxisTicks,
   computeLaneAxisBreaks,
   laneAxisCssAt,
+  placeLaneFolds,
   type LaneAxisTick,
+  type LaneChartFold,
 } from "./lane-chart-axis";
 import {
   LaneChartArcsOverlay,
   type LaneChartArc,
   type LaneChartMilestone,
 } from "./lane-chart-arcs";
+import { LaneChartFoldLabels } from "./lane-chart-folds";
 import {
   LaneChartLaneRow,
   type LaneChartInspection,
   type LaneChartLane,
   type LaneChartMark,
 } from "./lane-chart-lane";
-import { LANE_SPAN_SURFACE } from "./lane-chart-model";
+import { LANE_SPAN_SURFACE, laneChartRows } from "./lane-chart-model";
 import type { LaneChartSpan, LaneChartSpanTone } from "./lane-chart-span";
 
-export type { LaneChartArc, LaneChartArcKind, LaneChartMilestone } from "./lane-chart-arcs";
+export type {
+  LaneChartArc,
+  LaneChartArcKind,
+  LaneChartArcLine,
+  LaneChartMilestone,
+} from "./lane-chart-arcs";
+export type { LaneChartFold } from "./lane-chart-axis";
 export type {
   LaneChartLane,
   LaneChartMark,
@@ -69,24 +78,62 @@ export interface LaneChartProps {
   /** Tone swatches under the lanes. */
   legend?: readonly LaneChartLegendItem[];
   className?: string;
+  /** Accessible name of the list of lanes. */
+  label?: string;
+  /** Lanes with children that are open. */
+  openLanes?: ReadonlySet<string>;
+  onToggleLane?: (laneId: string) => void;
+  /**
+   * The stretches to fold, with their words. Given, also as an empty list, the chart folds nothing
+   * of its own.
+   */
+  folds?: readonly LaneChartFold[];
+  /** The caller owns the selection: no detail line opens. */
+  selectedSpanId?: string | null;
+  onSelectSpan?: (spanId: string | null) => void;
+  /** Draw the arcs as lines only, with no controls. */
+  decorativeArcs?: boolean;
+  /** Below 30rem of chart width each label sits above its track, and the arcs hide. */
+  stackNarrow?: boolean;
+  /** A wider label column, for lanes with a summary. */
+  wideLabels?: boolean;
+  /** Draws the line at the cursor. Defaults to true. */
+  playhead?: boolean;
+  /** The words of an axis time. Defaults to the 24-hour clock. */
+  formatTick?: (ms: number) => string;
 }
 
 const NO_MARKS: readonly LaneChartMark[] = [];
 const NO_ARCS: readonly LaneChartArc[] = [];
 const NO_MILESTONES: readonly LaneChartMilestone[] = [];
+const NO_LANES: ReadonlySet<string> = new Set();
 
 function AxisRow({
   caption,
   ticks,
   breakCount,
+  stacks,
 }: {
   caption: ReactNode;
   ticks: readonly LaneAxisTick[];
   breakCount: number;
+  stacks: boolean;
 }) {
   return (
-    <div className="grid grid-cols-[40px_minmax(0,1fr)] items-center gap-2.5 @min-[22rem]/lane-chart:grid-cols-[118px_minmax(0,1fr)]">
-      <span className="text-micro text-subtle tabular-nums">{caption}</span>
+    <div
+      className={cn(
+        "grid grid-cols-[var(--lane-label)_minmax(0,1fr)] items-center gap-2.5",
+        stacks && "@max-[30rem]/lane-chart:grid-cols-1"
+      )}
+    >
+      <span
+        className={cn(
+          "text-micro text-subtle tabular-nums",
+          stacks && "@max-[30rem]/lane-chart:hidden"
+        )}
+      >
+        {caption}
+      </span>
       <div aria-hidden="true" className="relative h-4" data-slot="lane-chart-axis">
         {ticks.map((tick, index) => (
           <span
@@ -176,6 +223,17 @@ export function LaneChart({
   defaultInspectedSpanId = null,
   legend,
   className,
+  label,
+  openLanes = NO_LANES,
+  onToggleLane,
+  folds,
+  selectedSpanId,
+  onSelectSpan,
+  decorativeArcs = false,
+  stackNarrow = false,
+  wideLabels = false,
+  playhead = true,
+  formatTick,
 }: LaneChartProps) {
   const locale = useLocale();
   const scrubberLabel =
@@ -199,18 +257,34 @@ export function LaneChart({
   const toMs = Date.parse(range.to);
   const ratio = Math.max(0, Math.min(1, cursor));
   const cursorMs = Math.round(fromMs + (toMs - fromMs) * ratio);
+  const placedFolds = folds ? placeLaneFolds(folds, fromMs, toMs) : null;
   // An open span covers time up to the range end, so no gap collapses inside live work.
-  const breaks = computeLaneAxisBreaks(
-    spans.map(span => ({
-      from: Date.parse(span.from),
-      to: span.open ? toMs : Date.parse(span.to),
-    })),
-    fromMs,
-    toMs,
-    cursorMs
-  );
-  const ticks = buildLaneAxisTicks(fromMs, toMs, breaks, 5, locale);
-  const mergedMarks: LaneChartMark[] = [
+  const breaks =
+    placedFolds ??
+    computeLaneAxisBreaks(
+      spans.map(span => ({
+        from: Date.parse(span.from),
+        to: span.open ? toMs : Date.parse(span.to),
+      })),
+      fromMs,
+      toMs,
+      cursorMs
+    );
+  const built = buildLaneAxisTicks(fromMs, toMs, breaks, 5, locale);
+  const ticks = formatTick ? built.map(tick => ({ ...tick, label: formatTick(tick.at) })) : built;
+  const rows = laneChartRows(lanes, openLanes);
+  const hosted = <T extends { lane: string }>(items: readonly T[]) =>
+    items.map(item => ({ ...item, lane: rows.hostOf(item.lane) }));
+  const drawnSpans = hosted(spans);
+  const drawnArcs = arcs.map(arc => ({
+    ...arc,
+    fromLane: arc.fromLane === undefined ? undefined : rows.hostOf(arc.fromLane),
+    toLane: rows.hostOf(arc.toLane),
+  }));
+  const selectSpan = onSelectSpan
+    ? (item: LaneChartInspection) => onSelectSpan(item.id === selectedSpanId ? null : item.id)
+    : undefined;
+  const mergedMarks: LaneChartMark[] = hosted([
     ...marks,
     ...milestones.map(m => ({
       id: m.id,
@@ -219,7 +293,7 @@ export function LaneChart({
       label: m.code ? `${m.label} (${m.code})` : m.label,
       tone: "neutral" as const,
     })),
-  ];
+  ]);
 
   return (
     <div
@@ -248,37 +322,72 @@ export function LaneChart({
         </div>
       ) : null}
 
-      <AxisRow breakCount={breaks.length} caption={axisCaption} ticks={ticks} />
+      {/* The label column is one variable, so the axis, the lanes and the overlays stay aligned. */}
+      <div
+        className={cn(
+          "flex min-w-0 flex-col gap-3",
+          // Stacked, the tracks start at the left edge: the column and its gap cancel out.
+          stackNarrow
+            ? "[--lane-label:-0.625rem] @min-[30rem]/lane-chart:[--lane-label:118px]"
+            : "[--lane-label:40px] @min-[22rem]/lane-chart:[--lane-label:118px]",
+          wideLabels && "@min-[30rem]/lane-chart:[--lane-label:16rem]"
+        )}
+      >
+        {placedFolds && placedFolds.length > 0 ? (
+          <LaneChartFoldLabels folds={placedFolds} fromMs={fromMs} toMs={toMs} />
+        ) : null}
+        <AxisRow
+          breakCount={breaks.length}
+          caption={axisCaption}
+          stacks={stackNarrow}
+          ticks={ticks}
+        />
 
-      <div className="relative">
-        <ul className="m-0 flex list-none flex-col divide-y divide-line-soft border-y border-line-soft p-0">
-          {lanes.map(lane => (
-            <LaneChartLaneRow
+        <div className="relative">
+          <ul
+            aria-label={label}
+            className="m-0 flex list-none flex-col divide-y divide-line-soft border-y border-line-soft p-0"
+          >
+            {rows.lanes.map(lane => {
+              const parent = rows.parents.has(lane.id);
+              return (
+                <LaneChartLaneRow
+                  breaks={breaks}
+                  cursorMs={cursorMs}
+                  fromMs={fromMs}
+                  inspectedId={(onSelectSpan ? selectedSpanId : inspected?.id) ?? null}
+                  key={lane.id}
+                  lane={lane}
+                  marks={mergedMarks.filter(mark => mark.lane === lane.id)}
+                  folds={placedFolds}
+                  onInspect={item => setInspected(prev => (prev?.id === item.id ? null : item))}
+                  onSelectSpan={selectSpan}
+                  onToggle={parent ? () => onToggleLane?.(lane.id) : undefined}
+                  open={parent ? openLanes.has(lane.id) : undefined}
+                  playhead={playhead}
+                  spans={drawnSpans.filter(span => span.lane === lane.id)}
+                  splitOverlaps={parent}
+                  stacks={stackNarrow}
+                  toMs={toMs}
+                />
+              );
+            })}
+          </ul>
+          {drawnArcs.length > 0 ? (
+            <LaneChartArcsOverlay
+              arcs={drawnArcs}
               breaks={breaks}
               cursorMs={cursorMs}
+              decorative={decorativeArcs}
               fromMs={fromMs}
               inspectedId={inspected?.id ?? null}
-              key={lane.id}
-              lane={lane}
-              marks={mergedMarks.filter(mark => mark.lane === lane.id)}
+              lanes={rows.lanes}
               onInspect={item => setInspected(prev => (prev?.id === item.id ? null : item))}
-              spans={spans.filter(span => span.lane === lane.id)}
+              stacks={stackNarrow}
               toMs={toMs}
             />
-          ))}
-        </ul>
-        {arcs.length > 0 ? (
-          <LaneChartArcsOverlay
-            arcs={arcs}
-            breaks={breaks}
-            cursorMs={cursorMs}
-            fromMs={fromMs}
-            inspectedId={inspected?.id ?? null}
-            lanes={lanes}
-            onInspect={item => setInspected(prev => (prev?.id === item.id ? null : item))}
-            toMs={toMs}
-          />
-        ) : null}
+          ) : null}
+        </div>
       </div>
 
       {inspected ? <InspectionDetail item={inspected} onClose={() => setInspected(null)} /> : null}

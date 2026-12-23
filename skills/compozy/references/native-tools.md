@@ -1189,7 +1189,8 @@ you open sessions to find out what happened to an alert, search its case:
    `workspace_ids`, `stage` (`worked`, `no_work`, `all`), `since`, `until` (RFC3339), `limit`,
    `cursor`.
 2. `compozy__case_get` with `case_id` returns state, `main_path` (step IDs), `steps` with attempts and
-   session IDs, `counts`, `outcome` and `gaps` (missing records).
+   session IDs, `counts`, `outcome`, `gaps` (missing records) and `idle` (stretches over 15 minutes with
+   no open attempt; `complete: false` means records are missing, so do not call the stretch idle).
 3. Open a session only for the detail that the case names.
 
 `compozy__case_get` with `step_id` pages the attempts of one step (20 by default); follow

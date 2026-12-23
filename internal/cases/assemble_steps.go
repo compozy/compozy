@@ -89,7 +89,7 @@ func (b *stepBuilder) addEvidence(a *AttemptRecord) {
 	}
 	if a.Deleted {
 		a.Session = nil
-		c.Gaps = append(c.Gaps, Gap{ID: stableID("gap", a.ID), Kind: "session_deleted", At: a.DeletedAt})
+		c.Gaps = append(c.Gaps, Gap{ID: stableID("gap", a.ID), Kind: gapSessionDeleted, At: a.DeletedAt})
 	}
 	if _, ok := b.byID[a.CallerAttemptID]; !ok && a.Kind == kindDelegated && !a.Denied {
 		c.Gaps = append(c.Gaps, Gap{ID: stableID("entry_gap", a.ID), Kind: "link_missing", At: a.StartedAt})

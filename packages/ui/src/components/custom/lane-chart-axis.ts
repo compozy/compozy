@@ -171,3 +171,39 @@ export function formatLaneIdle(ms: number, locale = getLocale()): string {
     ? m.ui_content_idle_hours_minutes({ hours, rest }, { locale })
     : m.ui_content_idle_hours({ hours }, { locale });
 }
+
+/** A stretch of the axis that the caller folds, with its own words. */
+export interface LaneChartFold {
+  id: string;
+  /** ISO 8601 bounds. */
+  from: string;
+  to: string;
+  label: string;
+  /** The records of the stretch are not complete: it is drawn open, not hatched. */
+  uncertain?: boolean;
+}
+
+export interface PlacedLaneFold extends LaneAxisBreak {
+  fold: LaneChartFold;
+}
+
+/** The folds inside the range, in time order. A fold never overlaps the one before it. */
+export function placeLaneFolds(
+  folds: readonly LaneChartFold[],
+  fromMs: number,
+  toMs: number
+): PlacedLaneFold[] {
+  const placed: PlacedLaneFold[] = [];
+  const sorted = folds
+    .map(fold => ({ fold, start: Date.parse(fold.from), end: Date.parse(fold.to) }))
+    .sort((a, b) => a.start - b.start);
+  let cursor = fromMs;
+  for (const item of sorted) {
+    const start = Math.max(cursor, item.start);
+    const end = Math.min(toMs, item.end);
+    if (!(end > start)) continue;
+    placed.push({ fold: item.fold, start, end });
+    cursor = end;
+  }
+  return placed;
+}

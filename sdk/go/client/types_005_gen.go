@@ -360,6 +360,7 @@ type Case struct {
 	Links         []Link         `json:"links"`
 	Gaps          []Gap          `json:"gaps"`
 	Events        []CasesEvent   `json:"events"`
+	Idle          []IdleStretch  `json:"idle,omitempty"`
 }
 
 // CaseOrigin is a daemon API value.

@@ -1,6 +1,7 @@
 /** What the case screen remembers while its window stays open: open groups and the selection. */
 import { useState } from "react";
 
+import { agentLanes } from "../lib/case-lanes";
 import { earlierPeriodOf, findRow, pathStops, periodSteps, unlinkedSteps } from "../lib/selectors";
 import { caseMemory } from "../lib/view-memory";
 import type { Case } from "../types";
@@ -29,6 +30,7 @@ export interface CaseViewModel {
 function groupIds(data: Case): string[] {
   return [
     ...pathStops(data).flatMap(stop => (stop.total > 0 ? [stop.step.id] : [])),
+    ...agentLanes(data).flatMap(lane => (lane.total > 1 ? [lane.group] : [])),
     ...(unlinkedSteps(data).length > 0 ? [UNLINKED] : []),
     ...(data.periods ?? []).flatMap(period =>
       periodSteps(data, period.index).length > 0 ? [periodGroup(period.index)] : []
