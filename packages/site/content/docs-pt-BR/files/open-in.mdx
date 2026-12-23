@@ -32,7 +32,7 @@ Para usar outro editor, defina [`[desktop] editor_command`](/docs/configuration/
 
 O app considera um editor instalado quando encontra o comando no `PATH` do shell de login ou, no macOS, quando o aplicativo está em `/Applications`, `/System/Applications` ou `~/Applications`. No macOS, o CompozyOS procura terminais somente nessas pastas. Ele ignora um app em qualquer outra pasta, como a de um projeto.
 
-A parte principal do botão mostra o ícone da marca do editor, quando disponível, ou um ícone genérico de editor. Editores cuja linha de comando aceita um número de linha abrem o arquivo na linha atual. Fleet, Nova e Emacs abrem o arquivo sem indicar a linha.
+A parte principal do botão mostra o ícone da marca do editor, quando disponível, ou um ícone genérico de editor. Editores cuja linha de comando aceita um número de linha abrem o arquivo na linha atual. Fleet, Nova e Emacs abrem o arquivo sem indicar a linha. No macOS, Zed, Sublime Text, Xcode e TextMate só abrem na linha quando o comando deles está no `PATH`.
 
 Quando você abre um arquivo em um editor, esse editor passa a ser a opção principal em todos os arquivos e janelas. Um terminal, o aplicativo padrão e o Finder nunca se tornam a opção principal. Até você usar um editor, a opção principal é o editor configurado, se houver, depois o primeiro editor detectado e, por fim, o Finder.
 
@@ -48,7 +48,7 @@ O app desktop toma todas as decisões de abertura. A página fornece apenas o ca
 
 - Para um arquivo fora do projeto ou da worktree da sessão, o app pergunta **Abrir arquivo fora deste workspace?** Ele mostra o caminho completo e a mensagem “O arquivo está fora do workspace da sessão.”
 - Para um arquivo de credenciais dentro do projeto, como `.env` ou uma chave privada, o app pergunta **Abrir um arquivo que pode conter credenciais?** A mensagem informa “Ele pode conter credenciais, como chaves ou tokens.” Os arquivos `.env.example`, `.env.sample` e `.env.template` abrem sem confirmação.
-- **Aplicativo padrão** nunca abre um programa, script, instalador ou atalho, pois o app poderia executar o arquivo. A mensagem é “O aplicativo padrão pode executar este arquivo. Abra o arquivo em um editor.” Para um tipo de arquivo que o CompozyOS não conhece, o app pergunta **Abrir este arquivo com o aplicativo padrão?**
+- **Aplicativo padrão** nunca abre um programa, script, instalador ou atalho, pois o app poderia executar o arquivo. A mensagem é “O aplicativo padrão pode executar este arquivo. Abra o arquivo em um editor.” Para um tipo de arquivo que o CompozyOS não conhece, o app pergunta **Abrir este arquivo com o aplicativo padrão?** O sistema escolhe o aplicativo, que pode estar fora das pastas de aplicativos em que o CompozyOS procura.
 - **Cancelar** não abre nada.
 - O app inicia os programas diretamente com argumentos fixos, sem passar por um shell. Assim, o nome de um arquivo não pode injetar um comando.
 - Se o arquivo não existir, você verá “Arquivo não encontrado” seguido de `<path>`. Se o editor configurado não iniciar, a notificação mostrará “Não foi possível abrir o editor. Confira o comando do editor em Configurações.” e um link para Configurações. Se um editor tiver sido desinstalado desde a última detecção, o app mostrará uma mensagem como “Cursor não está mais disponível” e atualizará a lista.

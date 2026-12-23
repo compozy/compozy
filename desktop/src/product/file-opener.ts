@@ -105,7 +105,7 @@ export class ElectronFileOpener implements FileOpener {
         id: "configured",
         label: m.desktop_dialog_configured({}, { locale: getLocale() }),
         kind: "editor",
-        supportsLine: true,
+        supportsLine: command.includes("{line}"),
       });
     }
     const terminals = OPEN_TERMINALS.flatMap(terminal => {
@@ -115,8 +115,10 @@ export class ElectronFileOpener implements FileOpener {
     const env = await this.#locator.env();
     const located = await this.#locator.locate([...OPEN_TARGETS, ...terminals], env);
     for (const { id, label } of OPEN_TARGETS) {
-      if (located.has(id))
-        targets.push({ id, label, kind: "editor", supportsLine: targetSupportsLine(id) });
+      const location = located.get(id);
+      if (!location) continue;
+      const supportsLine = targetSupportsLine(id, location);
+      targets.push({ id, label, kind: "editor", supportsLine });
     }
     targets.push({
       id: "default",
@@ -251,8 +253,9 @@ export class ElectronFileOpener implements FileOpener {
   }
 
   /**
-   * Opens a file with the operating system's default app. The file is inspected again after a
-   * confirmation, because it can change while the dialog waits.
+   * Opens a file with the operating system's default app. The last step before the launch inspects
+   * the same path again, because the file can change while a dialog or the path check waits. The
+   * system takes a path and not an open file, so a change after that inspection is not seen.
    */
   async #openDefault(
     window: BrowserWindow | null,
@@ -261,11 +264,11 @@ export class ElectronFileOpener implements FileOpener {
   ): Promise<OpenInEditorResult> {
     const verdict = await defaultAppVerdict(this.#deps, real);
     if (verdict === "refuse") throw failure("unsafe_file");
-    if (verdict === "ask") {
-      if (!(await this.#confirm(window, real, "unknown_type"))) return { status: "cancelled" };
-      if ((await defaultAppVerdict(this.#deps, real)) === "refuse") throw failure("unsafe_file");
+    if (verdict === "ask" && !(await this.#confirm(window, real, "unknown_type"))) {
+      return { status: "cancelled" };
     }
     await this.#requireUnchanged(lexical, real);
+    if ((await defaultAppVerdict(this.#deps, real)) === "refuse") throw failure("unsafe_file");
     if ((await this.#deps.openPath(real)) !== "") {
       throw new OpenFailure(
         "target_unavailable",

@@ -190,11 +190,6 @@ export function openTargetEntry(id: string): OpenTargetEntry | undefined {
   return OPEN_TARGETS.find(target => target.id === id);
 }
 
-/** Whether the target's CLI accepts a line; directories never pass one. */
-export function targetSupportsLine(id: string): boolean {
-  return openTargetEntry(id)?.line !== "none";
-}
-
 function targetTemplate(id: string, withLine: boolean): string[] {
   const style = openTargetEntry(id)?.line ?? "none";
   if (!withLine || style === "none") return ["{path}"];
@@ -218,4 +213,9 @@ export function editorTemplate(id: string, location: AppLocation, withLine: bool
   return HANDOFF_STYLES.has(style)
     ? ["/usr/bin/open", "-n", "-a", location.path, "--args", ...targetTemplate(id, withLine)]
     : ["/usr/bin/open", "-a", location.path, "{path}"];
+}
+
+/** Whether a launch of the editor found at `location` passes the line. */
+export function targetSupportsLine(id: string, location: AppLocation): boolean {
+  return editorTemplate(id, location, true).some(arg => arg.includes("{line}"));
 }

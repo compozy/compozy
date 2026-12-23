@@ -42,7 +42,8 @@ Walk:
    in Finder**.
 4. Choose an editor. It opens the file at the viewer's line (VS Code-family editors get
    `-g <path>:<line>:<col>`; JetBrains IDEs, Android Studio and Xcode get `--line <line> <path>`;
-   Fleet gets the path only). The primary button now reads **Open in <that editor>**, also after a
+   Fleet gets the path only, and so do Zed, Sublime Text, Xcode and TextMate when only their macOS
+   bundle is installed). The primary button now reads **Open in <that editor>**, also after a
    reload (`compozy.open-target`).
 5. Right-click a folder row in the tree (or press Shift+F10 on it): the menu is the same tree,
    without **Default app**, and ends in **Collapse folder** (an open folder) and **Search in folder**.

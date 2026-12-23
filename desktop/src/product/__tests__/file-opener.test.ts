@@ -855,6 +855,63 @@ describe("Open in targets", () => {
     expect(targets.find(target => target.id === "fleet")?.supportsLine).toBe(false);
   });
 
+  // Invariant: a target says that it supports a line only when its launch passes the line.
+  it("Should offer a line only for a launch that passes it", async () => {
+    const located = {
+      cursor: ["cursor", "com.todesktop.230313mzl4w4u92"],
+      idea: ["idea", "com.jetbrains.intellij"],
+      zed: ["zed", "dev.zed.Zed"],
+      sublime: ["subl", "com.sublimetext.4"],
+      xcode: ["xed", "com.apple.dt.Xcode"],
+      textmate: ["mate", "com.macromates.TextMate"],
+      fleet: ["fleet", "com.jetbrains.fleet"],
+    } as const;
+    const apps = Object.values(located);
+    const installs = [
+      [
+        { executables: apps.map(([binary]) => `/usr/bin/${binary}`) },
+        ["cursor", "idea", "zed", "sublime", "xcode", "textmate"],
+      ],
+      [
+        {
+          executables: [],
+          bundles: Object.fromEntries(
+            apps.map(([, bundle]) => [bundle, `/Applications/${bundle}.app`])
+          ),
+        },
+        ["cursor", "idea"],
+      ],
+    ] as const;
+    for (const [install, withLine] of installs) {
+      const h = harness({
+        entries: REPO,
+        settings: { body: settingsBody("") },
+        ...install,
+        executables: [...install.executables],
+      });
+      const editors = (await h.opener.listOpenTargets()).filter(({ kind }) => kind === "editor");
+      expect(editors.map(({ id }) => id).toSorted()).toEqual(Object.keys(located).toSorted());
+      const offered = editors.filter(({ supportsLine }) => supportsLine).map(({ id }) => id);
+      expect(offered.toSorted()).toEqual(withLine.toSorted());
+      for (const { id, supportsLine } of editors) {
+        const request = { target: id, path: "/repo/a.ts", line: 47, roots: ["/repo"] };
+        await h.opener.openWith(request, WINDOW);
+        const args = h.spawned.at(-1)?.args ?? [];
+        expect([id, args.some(arg => arg.includes("47"))]).toEqual([id, supportsLine]);
+      }
+    }
+    for (const [command, supportsLine] of [
+      ["code -g {path}:{line}", true],
+      ["code {path}", false],
+    ] as const) {
+      const h = harness({ settings: { body: settingsBody(command) }, executables: [] });
+      expect(at(await h.opener.listOpenTargets(), 0)).toMatchObject({
+        id: "configured",
+        supportsLine,
+      });
+    }
+  });
+
   it.each([
     ["linux", "Show in folder"],
     ["win32", "Show in Explorer"],
@@ -1301,6 +1358,19 @@ describe("Default app target", () => {
       expect(accepted.openPath).toHaveBeenCalledWith(accepted.path);
     }
   );
+
+  it("Should inspect the file again after the last path check", async () => {
+    let reads = 0;
+    const heads = {
+      get "/repo/notes.txt"() {
+        reads += 1;
+        return reads === 1 ? "plain text" : "#!/bin/sh\n";
+      },
+    };
+    const run = setup("notes.txt", { heads });
+    expect(await run.open()).toEqual(REFUSED);
+    expect(run.openPath).not.toHaveBeenCalled();
+  });
 
   it("Should inspect the file again after the question", async () => {
     const heads: Record<string, string> = {};
