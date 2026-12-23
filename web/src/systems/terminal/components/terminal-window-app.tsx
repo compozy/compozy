@@ -20,7 +20,7 @@ import { TerminalJournalHostChrome } from "./terminal-journal-host-chrome";
 import { TerminalJournalHead } from "./terminal-journal-panel";
 import { TerminalLimitDialog } from "./terminal-limit-dialog";
 import { TerminalWindowSkeleton } from "./terminal-skeletons";
-import type { TerminalWindowActions } from "../lib/terminal-window-actions";
+import type { TerminalOwnerSession, TerminalWindowActions } from "../lib/terminal-window-actions";
 import { TerminalWindowBody } from "./terminal-window-body";
 
 export type { TerminalWindowActions } from "../lib/terminal-window-actions";
@@ -64,6 +64,8 @@ export interface TerminalWindowAppProps {
   computerId?: ComputerId;
   /** Optional provenance chip rendered in the terminal head's status zone. */
   headerStatusExtra?: React.ReactNode;
+  /** The session whose agent opened the terminal the route names. */
+  owner?: TerminalOwnerSession;
   /** The project's display name, for the journal's identity row. */
   projectLabel?: string;
   profile: string;
@@ -133,6 +135,7 @@ function TerminalWindowSurface({
   workspaceId,
   computerId,
   headerStatusExtra,
+  owner,
   projectLabel,
   profile,
   viewerId,
@@ -161,7 +164,7 @@ function TerminalWindowSurface({
   engineLoader,
   hostChrome = false,
 }: TerminalWindowAppProps) {
-  const { rootRef, compact } = useCompactTerminalWindow();
+  const { rootRef, compact, narrow } = useCompactTerminalWindow();
   const {
     active,
     activeProfile,
@@ -218,7 +221,7 @@ function TerminalWindowSurface({
           {journal}
         </div>
       </Activity>
-      <TerminalPrimarySurfaceView surface={primarySurface}>
+      <TerminalPrimarySurfaceView focused={actions.focused === true} surface={primarySurface}>
         {active ? (
           <TerminalWindowBody
             actions={{ ...actions, onOpenTerminal: openTerminal }}
@@ -248,6 +251,8 @@ function TerminalWindowSurface({
             terminal={active}
             terminalCount={destinationTerminals.length}
             limit={limit}
+            narrow={narrow}
+            owner={active.id === requestedTerminalId ? owner : undefined}
             viewerId={viewerId}
             viewerToken={viewerToken}
             viewerWorkspaceId={viewerWorkspaceId}
@@ -271,9 +276,11 @@ function TerminalWindowSurface({
 
 function TerminalPrimarySurfaceView({
   children,
+  focused,
   surface,
 }: {
   children: React.ReactNode;
+  focused: boolean;
   surface: TerminalPrimarySurface;
 }) {
   const locale = useLocale();
@@ -291,7 +298,7 @@ function TerminalPrimarySurfaceView({
     case "resolving":
       return <TerminalWindowSkeleton label={m.terminal_opening_a_terminal({}, { locale })} />;
     case "empty":
-      return <TerminalEmptyState onOpenTerminal={surface.onOpenTerminal} />;
+      return <TerminalEmptyState focused={focused} onOpenTerminal={surface.onOpenTerminal} />;
     case "active":
       return children;
   }

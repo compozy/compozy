@@ -1,6 +1,7 @@
 // Suite: terminal input answer mutation
 // Invariant: the typed secret reaches the daemon without creating a TanStack
-// mutation record, so a cache dump cannot replay hidden input.
+// mutation record, so a cache dump cannot replay hidden input. An answer that
+// comes after another client's is done, not failed.
 // Owning layer: terminal answer hook. Canonical suite: this file — no prior
 // suite owned the mutation-cache boundary; the card suite owns the DOM mask.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -18,6 +19,7 @@ vi.mock("../../adapters/terminal-api", () => ({
 }));
 
 import { answerTerminalInputRequest } from "../../adapters/terminal-api";
+import { TerminalApiError } from "../../adapters/terminal-api-http";
 
 function renderAnswer() {
   const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
@@ -90,5 +92,33 @@ describe("useTerminalInputAnswer", () => {
     expect(JSON.stringify(queryClient.getMutationCache().getAll())).not.toContain(first);
     expect(JSON.stringify(queryClient.getMutationCache().getAll())).not.toContain(second);
     expect(queryClient.getMutationCache().getAll()).toEqual([]);
+  });
+
+  it.each([
+    ["another client answered", 409, "input_request_already_answered"],
+    ["another client declined", 409, "conflict"],
+    ["the program stopped asking", 409, "input_request_superseded"],
+  ])("Should settle without an error when %s first", async (_case, status, code) => {
+    vi.mocked(answerTerminalInputRequest).mockRejectedValue(
+      new TerminalApiError("already resolved", status, code)
+    );
+    const { onError, onSuccess, result } = renderAnswer();
+
+    act(() => result.current.mutate({ request: PASSWORD_REQUEST, value: SECRET }));
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("Should report an answer that did not reach the terminal", async () => {
+    vi.mocked(answerTerminalInputRequest).mockRejectedValue(
+      new TerminalApiError("journal unavailable", 503, "journal_unavailable")
+    );
+    const { onError, onSuccess, result } = renderAnswer();
+
+    act(() => result.current.mutate({ request: PASSWORD_REQUEST, value: SECRET }));
+
+    await waitFor(() => expect(onError).toHaveBeenCalledOnce());
+    expect(onSuccess).not.toHaveBeenCalled();
   });
 });

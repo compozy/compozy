@@ -20,6 +20,10 @@ export interface FakeTerminal extends Terminal {
   acceptKeyEvent(event: KeyboardEvent): boolean;
   emitData(payload: string): void;
   emitSelectionChange(selection: string): void;
+  /** Switches the active screen, the way a full-screen program does. */
+  emitBufferChange(type: "normal" | "alternate"): void;
+  /** Moves the viewport and reports it. */
+  emitScroll(position: { viewportY: number; baseY: number }): void;
   /** Releases the parse callback for the write at `index`. */
   completeWrite(index: number): void;
 }
@@ -123,7 +127,11 @@ function createFakeTerminal(
   void engineOptions;
   const dataListeners: Array<(payload: string) => void> = [];
   const selectionListeners: Array<() => void> = [];
+  const bufferListeners: Array<() => void> = [];
+  const scrollListeners: Array<() => void> = [];
   const pendingWrites: Array<() => void> = [];
+  const textarea = document.createElement("textarea");
+  const activeBuffer = { viewportY: 0, baseY: 0, type: "normal" };
   let keyEventHandler = (_event: KeyboardEvent) => true;
   let selection = "";
   let rows = 24;
@@ -131,6 +139,7 @@ function createFakeTerminal(
 
   const terminal = {
     options: { ...terminalOptions },
+    textarea,
     writes: [] as string[],
     resizes: [] as Array<{ cols: number; rows: number }>,
     openedIn: [] as HTMLElement[],
@@ -147,6 +156,7 @@ function createFakeTerminal(
     loadAddon: (addon: ITerminalAddon) => addon.activate(terminal as unknown as Terminal),
     open: (parent: HTMLElement) => {
       terminal.openedIn.push(parent);
+      parent.append(textarea);
     },
     write: (data: string | Uint8Array, callback?: () => void) => {
       terminal.writes.push(typeof data === "string" ? data : new TextDecoder().decode(data));
@@ -172,15 +182,21 @@ function createFakeTerminal(
       terminal.resetCount += 1;
     },
     buffer: {
-      active: { viewportY: 0, baseY: 0, type: "normal" },
-      onBufferChange: () => ({ dispose: () => undefined }),
+      active: activeBuffer,
+      onBufferChange: (listener: () => void) => {
+        bufferListeners.push(listener);
+        return { dispose: () => bufferListeners.splice(bufferListeners.indexOf(listener), 1) };
+      },
     },
     modes: { mouseTrackingMode: "none" },
     input: () => undefined,
     paste: () => undefined,
     parser: { registerOscHandler: () => ({ dispose: () => undefined }) },
     registerLinkProvider: () => ({ dispose: () => undefined }),
-    onScroll: () => ({ dispose: () => undefined }),
+    onScroll: (listener: () => void) => {
+      scrollListeners.push(listener);
+      return { dispose: () => scrollListeners.splice(scrollListeners.indexOf(listener), 1) };
+    },
     onResize: () => ({ dispose: () => undefined }),
     onWriteParsed: () => ({ dispose: () => undefined }),
     clearSelection: () => undefined,
@@ -190,8 +206,8 @@ function createFakeTerminal(
     scrollLines: () => undefined,
     selectAll: () => undefined,
     clear: () => undefined,
-    focus: () => undefined,
-    blur: () => undefined,
+    focus: () => textarea.focus(),
+    blur: () => textarea.blur(),
     dispose: () => {
       terminal.disposed = true;
     },
@@ -224,6 +240,14 @@ function createFakeTerminal(
     emitSelectionChange: (next: string) => {
       selection = next;
       for (const listener of Array.from(selectionListeners)) listener();
+    },
+    emitBufferChange: (type: "normal" | "alternate") => {
+      activeBuffer.type = type;
+      for (const listener of Array.from(bufferListeners)) listener();
+    },
+    emitScroll: (position: { viewportY: number; baseY: number }) => {
+      Object.assign(activeBuffer, position);
+      for (const listener of Array.from(scrollListeners)) listener();
     },
   };
   return terminal as unknown as FakeTerminal;

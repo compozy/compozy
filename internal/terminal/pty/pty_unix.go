@@ -22,6 +22,7 @@ import (
 
 type unixProc struct {
 	device      *xpty.UnixPty
+	probe       *terminalProbe
 	reader      *unixPTYReader
 	writer      *os.File
 	command     *exec.Cmd
@@ -111,7 +112,8 @@ func startInteractive(ctx context.Context, spec ProcSpec) (Proc, error) {
 		return nil, errors.Join(identityErr, cleanupErr, setup.cleanup(), closeUnixFiles(writer, reader.File, device))
 	}
 	proc := &unixProc{
-		device: device, reader: reader, writer: writer, command: command, waiter: newProcessWaiter(),
+		device: device, probe: newTerminalProbe(device.Master()), reader: reader, writer: writer,
+		command: command, waiter: newProcessWaiter(),
 		startedAt: identity.StartedAt, kernelToken: identity.KernelToken, shimCleanup: setup.cleanup,
 	}
 	proc.waiter.start(func() waitResult {
@@ -220,6 +222,12 @@ func (p *unixProc) kill(signal Signal) error {
 	syscallSignal, err := unixSignal(signal)
 	if err != nil {
 		return err
+	}
+	// Only INT leaves the terminal alive. The other signals end it, so they go to the shell.
+	if signal == SignalINT {
+		if handled, err := p.interruptForeground(); handled {
+			return err
+		}
 	}
 	p.mu.Lock()
 	previousSignal := p.killSignal

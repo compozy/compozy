@@ -34,8 +34,10 @@ Walk (E2E-011, US-020–US-023, real push; Maestro covers only the simulator pat
    hold routing IDs and states, and no title or body. IT-016 checks each byte that the cloud and
    APNs receive.
 3. Tap the notification. App lock asks for biometrics. The app opens the exact permission card.
-   Swipe the app away from the app switcher and repeat: the cold start opens the same card. Do not
-   use Android **Force stop**. Android then blocks push until the next launch.
+   Swipe the app away from the app switcher and repeat: the cold start opens the same card. On
+   Android, also leave the app with **Home**, run `adb shell am kill <package>`, and repeat: the app
+   stays in the app switcher without a process, and the tap opens the same card. Do not use Android
+   **Force stop**. Android then blocks push until the next launch.
 4. Trigger three requests in one session within 30 seconds. One notification updates in place. The
    second and third make no sound or vibration.
 5. Trigger requests in two sessions, then answer one on the desktop. Only that session's
@@ -82,6 +84,13 @@ Walk (E2E-011, US-020–US-023, real push; Maestro covers only the simulator pat
     notification is in English. Do this step on the Play build: the store bundle can hold only the
     languages of the phone.
 
+20. On Android, trigger requests in two sessions and leave the app. The two notifications show as one
+    group. Tap the closed group: the app opens **Needs you** with both requests, and the group goes
+    away. Repeat, expand the group, and tap one notification: its card opens and the other
+    notification stays. Repeat, and answer both requests on the desktop: no notification of the app
+    stays. Turn **Finished** on and finish a turn in two sessions: a tap on their group opens
+    **Sessions**.
+
 QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not walked. The walk
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging
 or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
@@ -91,3 +100,4 @@ Enclave, no locked state after a restart, and no reliable background wake.
 Step 19 came on 2026-12-22 with the Portuguese texts. Not walked.
 The link rules of the app changed on 2026-12-22. Steps 3, 16, and 17 prove that a tap still opens its
 card. Not walked.
+Step 20 came on 2026-12-23 with the groups of the app. Not walked.

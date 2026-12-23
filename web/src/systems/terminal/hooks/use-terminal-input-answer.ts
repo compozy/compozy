@@ -3,7 +3,8 @@ import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import { answerTerminalInputRequest } from "../adapters/terminal-api";
-import type { TerminalInputRequest } from "../types";
+import { terminalInputLateOutcome } from "../lib/terminal-input-settled";
+import type { TerminalInputOutcome, TerminalInputRequest } from "../types";
 
 export interface AnswerTerminalInputArgs {
   request: TerminalInputRequest;
@@ -19,8 +20,10 @@ export function useTerminalInputAnswer(
   workspaceId: string,
   options: {
     computerId?: ComputerId;
-    onSuccess: () => void | Promise<void>;
-    onError: (error: Error) => void;
+    onSuccess: (request: TerminalInputRequest) => void | Promise<void>;
+    /** The request ended before this answer arrived. Without a handler it counts as done. */
+    onLate?: (request: TerminalInputRequest, outcome: TerminalInputOutcome) => void;
+    onError: (error: Error, request: TerminalInputRequest) => void;
   }
 ) {
   const locale = useLocale();
@@ -40,11 +43,21 @@ export function useTerminalInputAnswer(
         : answerTerminalInputRequest(workspaceId, request.terminal_id, request.id, value, {
             profile: request.profile_name,
           });
-      void delivery.then(options.onSuccess).catch(error => {
-        options.onError(
-          error instanceof Error ? error : new Error(m.terminal_failed_to_answer({}, { locale }))
-        );
-      });
+      void delivery
+        .then(
+          () => options.onSuccess(request),
+          error => {
+            const outcome = terminalInputLateOutcome(error);
+            if (outcome === null) throw error;
+            return options.onLate ? options.onLate(request, outcome) : options.onSuccess(request);
+          }
+        )
+        .catch(error => {
+          options.onError(
+            error instanceof Error ? error : new Error(m.terminal_failed_to_answer({}, { locale })),
+            request
+          );
+        });
     },
   };
 }

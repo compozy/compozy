@@ -44,11 +44,6 @@ export interface UseDesktopDockOptions {
   onNewSession: () => void;
   onPreload?: DockPreload;
   /**
-   * Catalog truth for the Terminal launcher. When omitted, Terminal stays
-   * idle until live catalog data is available; saved windows alone never imply a live terminal.
-   */
-  terminalLive?: boolean;
-  /**
    * Opens the Terminal launcher instead of a window when no Terminal window is
    * open: under All projects the operator picks the project first, and in a
    * project with a ready worktree the operator picks the checkout first.
@@ -63,7 +58,7 @@ export interface UseDesktopDockOptions {
  */
 export function useDesktopDock(
   badges: OsAttentionBadges,
-  { onNewSession, onPreload, terminalLive, onOpenTerminalLauncher }: UseDesktopDockOptions
+  { onNewSession, onPreload, onOpenTerminalLauncher }: UseDesktopDockOptions
 ): DesktopDockModel {
   const locale = useLocale();
   const { manager, coordinator } = useOsShell();
@@ -117,9 +112,8 @@ export function useDesktopDock(
       name:
         app.id === sessionApp.id ? m.shell_commands_sessions({}, { locale }) : app.title(locale),
       icon: dockIconForApp(app),
-      running:
-        app.id === "terminal" ? terminalLive === true : state === "open" || state === "focused",
-      active: state === "focused" && (app.id !== "terminal" || terminalLive === true),
+      running: state !== undefined,
+      active: state === "focused",
       badge: dockBadgeFor(app, badges),
       ...(app.id === "browser"
         ? { pendingLogins: badges.browserLogins ?? 0, audible: badges.browserAudible === true }

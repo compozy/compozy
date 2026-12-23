@@ -8448,3 +8448,26 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   Each computer decides alone. The session move protocol does not change.
 - **Web, docs, skill and QA.** No Web change. Both site locales and the official `worktrees.md`, `configuration.md` and `swarm.md` references describe the behavior.
   `ET-swarm`, `MS-worktree-config-bootstrap` and `RT-worktree-reconcile-branch-safety` contain the walk. Linux reflink was not measured.
+
+## Terminals beside the session (`terminal-ux`) — 2026-12-23
+
+- **User state / SQLite:** No SQLite change. `config.toml` gains the optional `[terminal].agent_idle_ttl` (default `10m`, `0s`
+  turns it off). A settings write from an older client keeps the saved value.
+- **HTTP and UDS:** The terminal reads and both catalog streams accept `include_context=true`. Only then do they return the
+  owner session, the foreground program, the input request source, `input_pending`, `terminal.updated` and
+  `terminal.input_changed`. Released Web clients validate rows strictly, so the default payload does not change.
+  Terminal create accepts the `session_id` query parameter. An older daemon ignores it.
+- **Native tools and CLI:** `compozy__terminal_list` returns the owner and the program. Read, wait and a running exec return
+  `input_pending`. `compozy terminal open --session` and the SESSION and PROGRAM columns are new. INT now reaches the
+  foreground program on Unix.
+- **Hooks, extensions and keymap:** No hook changes its shape. The keymap gains `session.terminal.toggle`, with a palette
+  command of the same name.
+- **Workspace and profile isolation:** A `session_id` outside the workspace or profile of the terminal fails with
+  `profile_session_conflict`. Terminal and request reads keep their present scope.
+- **Safety:** Prompt detection covers only terminals that an agent opened. It stores the prompt line, never the answer. The
+  idle rule closes only a shell that a complete process scan proves idle.
+- **Web and docs:** The session header, the conversation, the bell, the session mark, the dock, the launcher and the Terminal
+  window change. Text uses English and Brazilian Portuguese. The terminal, shortcut and configuration pages change in
+  both languages.
+- **Official skill:** `skills/compozy/references/{terminal,configuration,runtime-operations}.md`.
+- **QA:** `docs/qa/scenarios/ET-session-terminals-beside-chat.md` owns the new walk.

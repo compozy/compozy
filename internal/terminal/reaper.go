@@ -50,6 +50,10 @@ func (m *Service) reap(ctx context.Context) {
 		if detached && now.Sub(activity) >= settings.DetachedTTL {
 			candidate.reason = "detached_ttl"
 			targets = append(targets, candidate)
+			continue
+		}
+		if item.agentIdleDue(now, settings.AgentIdleTTL) {
+			m.reapIdleAgentShell(ctx, item)
 		}
 	}
 	slices.SortFunc(targets, func(left, right reapTarget) int {
@@ -61,7 +65,7 @@ func (m *Service) reap(ctx context.Context) {
 			if !target.item.claimDetachedReap(now, settings.DetachedTTL) {
 				continue
 			}
-			actor := Actor{Kind: ActorKindSystem, ID: "terminal-reaper", ProfileID: target.key.profileID}
+			actor := Actor{Kind: ActorKindSystem, ID: reaperActorID, ProfileID: target.key.profileID}
 			if _, err := target.item.close(ctx, SignalHUP, "expired", actor); err != nil {
 				target.item.cancelDetachedReap()
 				m.logger.Warn("terminal: reap detached terminal", "terminal_id", target.key.id, "error", err)

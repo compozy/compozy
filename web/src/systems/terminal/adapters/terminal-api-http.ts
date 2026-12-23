@@ -75,6 +75,13 @@ export function terminalScopeQuery(scope: TerminalScopeParams): URLSearchParams 
   return query;
 }
 
+/** Asks for the owner session, the foreground program and the input request source. */
+export function terminalContextQuery(scope: TerminalScopeParams): URLSearchParams {
+  const query = terminalScopeQuery(scope);
+  query.set("include_context", "true");
+  return query;
+}
+
 export function withTerminalQuery(url: string, query: URLSearchParams): string {
   const serialized = query.toString();
   return serialized === "" ? url : `${url}?${serialized}`;

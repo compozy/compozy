@@ -27,6 +27,7 @@ func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.Se
 			ScrollbackBytes:        value.Terminal.ScrollbackBytes,
 			DetachedTTL:            value.Terminal.DetachedTTL.String(),
 			ExitRetention:          value.Terminal.ExitRetention.String(),
+			AgentIdleTTL:           terminalAgentIdleTTLPayload(value),
 			Recording:              value.Terminal.Recording,
 			RecordingRetentionDays: value.Terminal.RecordingRetentionDays,
 			MaxPerWorkspace:        value.Terminal.MaxPerWorkspace,
@@ -66,6 +67,14 @@ func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.Se
 		payload.BusyInput = &contract.SettingsBusyInputPayload{DefaultMode: *value.FollowUpMode}
 	}
 	return payload
+}
+
+// terminalAgentIdleTTLPayload keeps the shape of a request that did not carry the key.
+func terminalAgentIdleTTLPayload(value settingspkg.GeneralSettings) string {
+	if value.PreserveTerminalAgentIdleTTL {
+		return ""
+	}
+	return value.Terminal.AgentIdleTTL.String()
 }
 
 func terminalAppearancePayload(value settingspkg.GeneralSettings) *contract.SettingsTerminalAppearancePayload {

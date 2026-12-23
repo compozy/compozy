@@ -53,6 +53,7 @@ func terminalExecResultFromContract(response contract.TerminalExecResponse) (ter
 		Truncated: response.Truncated, Untrusted: response.Untrusted, Spill: spill,
 		DurationMs: response.DurationMs, CommandID: response.CommandID,
 		StillRunning: response.StillRunning, TerminalID: terminalID,
+		InputPending: response.InputPending,
 	}, nil
 }
 
@@ -108,6 +109,8 @@ func terminalInputRequestsFromContract(response contract.TerminalInputRequestsRe
 			WorkspaceID: item.WorkspaceID, ProfileID: item.ProfileID, ProfileName: item.ProfileName,
 			Reason: item.Reason, PromptExcerpt: item.PromptExcerpt, Redacted: item.Redacted,
 			RequestedAt: item.RequestedAt, Requester: requester,
+			Source: terminalpkg.InputSource(item.Source), ExpiresAt: item.ExpiresAt,
+			SessionID: item.SessionID, HomeSessionID: item.HomeSessionID,
 		})
 	}
 	resolved := make([]terminalpkg.ResolvedInputRequest, 0, len(response.Resolved))

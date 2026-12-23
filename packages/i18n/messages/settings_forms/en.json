@@ -366,5 +366,9 @@
     "settings_forms_terminal_contrast_auto": "Automatic",
     "settings_forms_terminal_contrast_help": "Automatic uses 4.5 in light themes and preserves the original colors in dark themes.",
     "settings_forms_terminal_contrast_off": "Original colors",
-    "settings_forms_terminal_ratio": "{value} to 1"
+    "settings_forms_terminal_ratio": "{value} to 1",
+    "settings_forms_close_idle_agent_terminals_after": "Close idle agent terminals after",
+    "settings_forms_close_idle_agent_terminals_never": "0s keeps them open.",
+    "settings_forms_e_g_10m": "e.g. 10m",
+    "settings_forms_enter_a_duration_or_zero": "Enter a duration such as 10m, or 0s for never."
 }

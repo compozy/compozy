@@ -302,6 +302,7 @@ type TerminalExecResponse struct {
 	DurationMs   int64                 `json:"duration_ms"`
 	CommandID    string                `json:"command_id"`
 	StillRunning bool                  `json:"still_running,omitzero"`
+	InputPending bool                  `json:"input_pending,omitzero"`
 	TerminalID   *TerminalID           `json:"terminal_id"`
 }
 
@@ -319,6 +320,12 @@ type TerminalExitPayload struct {
 // TerminalExitResponse is a daemon API value.
 type TerminalExitResponse struct {
 	Exit *TerminalExitPayload `json:"exit"`
+}
+
+// TerminalForegroundPayload is a daemon API value.
+type TerminalForegroundPayload struct {
+	Command   string    `json:"command"`
+	StartedAt time.Time `json:"started_at"`
 }
 
 // TerminalID is a daemon API value.
@@ -340,6 +347,8 @@ type TerminalInfoPayload struct {
 	State        TerminalState               `json:"state"`
 	Viewers      int                         `json:"viewers"`
 	BoundRun     *TerminalRunPayload         `json:"bound_run"`
+	Owner        *TerminalOwnerPayload       `json:"owner,omitzero"`
+	Foreground   *TerminalForegroundPayload  `json:"foreground,omitzero"`
 	Capabilities TerminalCapabilitiesPayload `json:"capabilities"`
 	CreatedAt    time.Time                   `json:"created_at"`
 	Exit         *TerminalExitPayload        `json:"exit,omitzero"`
@@ -374,6 +383,9 @@ type TerminalInputRequestsResponse struct {
 // TerminalInputResolutionOutcome is a daemon API value.
 type TerminalInputResolutionOutcome string
 
+// TerminalInputSource is a daemon API value.
+type TerminalInputSource string
+
 // TerminalJournalOutputResponse is a daemon API value.
 type TerminalJournalOutputResponse struct {
 	CommandID string `json:"command_id"`
@@ -402,6 +414,13 @@ type TerminalOutputShape struct {
 	Grep     string `json:"grep,omitempty"`
 }
 
+// TerminalOwnerPayload is a daemon API value.
+type TerminalOwnerPayload struct {
+	SessionID     string            `json:"session_id"`
+	HomeSessionID string            `json:"home_session_id"`
+	OpenedBy      TerminalActorKind `json:"opened_by"`
+}
+
 // TerminalPendingInputRequest is a daemon API value.
 type TerminalPendingInputRequest struct {
 	ID            string                    `json:"id"`
@@ -414,36 +433,8 @@ type TerminalPendingInputRequest struct {
 	Redacted      bool                      `json:"redacted"`
 	RequestedAt   time.Time                 `json:"requested_at"`
 	Requester     TerminalInputActorPayload `json:"requester"`
-}
-
-// TerminalReadResponse is a daemon API value.
-type TerminalReadResponse struct {
-	ModePreamble string                `json:"mode_preamble,omitempty"`
-	Content      string                `json:"content"`
-	Seq          TerminalSequence      `json:"seq"`
-	Truncated    bool                  `json:"truncated"`
-	Busy         bool                  `json:"busy"`
-	Untrusted    bool                  `json:"untrusted"`
-	Spill        *TerminalSpillPayload `json:"spill,omitzero"`
-}
-
-// TerminalRecordingAction is a daemon API value.
-type TerminalRecordingAction string
-
-// TerminalRecordingPayload is a daemon API value.
-type TerminalRecordingPayload struct {
-	ID         string                 `json:"id"`
-	State      TerminalRecordingState `json:"state"`
-	TerminalID TerminalID             `json:"terminal_id"`
-	ProfileID  string                 `json:"profile_id"`
-	Digest     string                 `json:"digest"`
-	StartedAt  time.Time              `json:"started_at"`
-	StoppedAt  *time.Time             `json:"stopped_at,omitempty"`
-	Bytes      int64                  `json:"bytes"`
-	ExpiresAt  time.Time              `json:"expires_at"`
-}
-
-// TerminalRecordingRequest is a daemon API value.
-type TerminalRecordingRequest struct {
-	Action TerminalRecordingAction `json:"action"`
+	Source        TerminalInputSource       `json:"source,omitempty"`
+	ExpiresAt     *time.Time                `json:"expires_at,omitzero"`
+	SessionID     string                    `json:"session_id,omitempty"`
+	HomeSessionID string                    `json:"home_session_id,omitempty"`
 }

@@ -5,7 +5,11 @@
 // Canonical suite: this file (split from the dispatch seam suite).
 import { describe, expect, it, vi } from "vitest";
 
-import { subscribeSessionSideToggle, subscribeWindowSessionRewindPicker } from "@/systems/session";
+import {
+  subscribeSessionSideToggle,
+  subscribeSessionTerminalToggle,
+  subscribeWindowSessionRewindPicker,
+} from "@/systems/session";
 import { subscribeSessionPanelToggle } from "@/systems/session-panels/right-region";
 
 import { registerBrowserWindowCommands } from "../browser-window-commands";
@@ -324,6 +328,32 @@ describe("cmd-palette client-op table — navigation v2", () => {
     } finally {
       stopFocused();
       stopOther();
+    }
+  });
+
+  it("Should toggle the terminal of the session that has the focus, also from that terminal", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const stopFirst = subscribeSessionTerminalToggle("w-1", { toggle: first, holds: () => false });
+    const stopSecond = subscribeSessionTerminalToggle("w-3", {
+      toggle: second,
+      holds: windowId => windowId === "w-2",
+    });
+    try {
+      void run("session.terminal.toggle", opContext(tabBarFixture(), "w-1"));
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).not.toHaveBeenCalled();
+
+      void run("session.terminal.toggle", opContext(tabBarFixture(), "w-2"));
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).toHaveBeenCalledOnce();
+
+      void run("session.terminal.toggle", opContext(null, null));
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).toHaveBeenCalledOnce();
+    } finally {
+      stopFirst();
+      stopSecond();
     }
   });
 });

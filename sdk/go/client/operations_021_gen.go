@@ -440,8 +440,9 @@ func (c *Client) GetSupportBundle(ctx context.Context, params GetSupportBundlePa
 
 // GetTerminalParams carries the path, query, and header parameters.
 type GetTerminalParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
+	WorkspaceID    string  `url:"workspace_id"`
+	ID             string  `url:"id"`
+	IncludeContext *bool   `url:"include_context"`
+	Profile        *string `url:"profile"`
+	AllProfiles    *bool   `url:"all_profiles"`
 }

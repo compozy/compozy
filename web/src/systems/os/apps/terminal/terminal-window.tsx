@@ -22,10 +22,13 @@ import {
 import type { OsDesktopRuntimeStore, OsWindow } from "../../lib/os-types";
 import { useDesktop } from "../../hooks/use-desktop";
 import { useTerminalHostShortcut } from "../../hooks/use-terminal-host-shortcut";
+import { useTerminalLauncherContext } from "../../hooks/use-terminal-launcher-sessions";
 import { matchSessionInstance, matchTerminalInstance } from "../../lib/app-catalog";
 import { sessionWindowRouteComputer } from "../../lib/session-window-identity";
+import { runningTerminals } from "../../lib/terminal-launcher-model";
 import { useTerminalWindowControllerState } from "./hooks/use-terminal-window-controller-state";
 import { TerminalAggregateLocation } from "./terminal-aggregate-location";
+import { useTerminalOwnerSession } from "./hooks/use-terminal-owner-session";
 import { useTerminalWindowHostActions } from "./hooks/use-terminal-window-host-actions";
 import {
   TerminalWindowControllerContext,
@@ -85,35 +88,43 @@ function TerminalWindowController({ windowId }: { windowId: string }) {
   );
 }
 
+/** The All projects launcher, with the questions and the sessions of the terminals it lists. */
+function TerminalWindowLauncher({
+  aggregate,
+  windowId,
+}: {
+  aggregate: NonNullable<ReturnType<typeof useTerminalWindowControllerContext>["aggregate"]>;
+  windowId: string;
+}) {
+  const { coordinator, pathname, profile, viewer, workspace } =
+    useTerminalWindowControllerContext();
+  const { requests, sessionTitles } = useTerminalLauncherContext({
+    enabled: true,
+    dataScope: { kind: "all" },
+    terminals: runningTerminals(aggregate.catalog.data ?? []),
+  });
+  return (
+    <TerminalAggregateLocation
+      catalog={aggregate.catalog}
+      coordinator={coordinator}
+      profile={profile.destination}
+      readOnly={profile.aggregate}
+      rememberedWorkspaceId={workspace.rememberedWorkspace?.id}
+      requestedId={matchTerminalInstance(pathname)}
+      requests={requests}
+      sessionTitles={sessionTitles}
+      viewer={viewer}
+      windowId={windowId}
+      workspaces={workspace.workspaces}
+      worktrees={aggregate.worktrees}
+    />
+  );
+}
+
 function TerminalWindowLoadBoundary({ windowId }: { windowId: string }) {
   const locale = useLocale();
-  const {
-    aggregate,
-    catalog,
-    coordinator,
-    inputRequests,
-    pathname,
-    profile,
-    viewer,
-    workspace,
-    workspaceId,
-  } = useTerminalWindowControllerContext();
-  if (aggregate) {
-    return (
-      <TerminalAggregateLocation
-        catalog={aggregate.catalog}
-        coordinator={coordinator}
-        profile={profile.destination}
-        readOnly={profile.aggregate}
-        rememberedWorkspaceId={workspace.rememberedWorkspace?.id}
-        requestedId={matchTerminalInstance(pathname)}
-        viewer={viewer}
-        windowId={windowId}
-        workspaces={workspace.workspaces}
-        worktrees={aggregate.worktrees}
-      />
-    );
-  }
+  const { aggregate, catalog, inputRequests, workspaceId } = useTerminalWindowControllerContext();
+  if (aggregate) return <TerminalWindowLauncher aggregate={aggregate} windowId={windowId} />;
   if (workspaceId === "") {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-10">
@@ -237,6 +248,10 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
   const isHostShortcut = useTerminalHostShortcut();
   const requestedId = matchTerminalInstance(pathname);
   const terminals = catalog.data ?? [];
+  const owner = useTerminalOwnerSession(
+    terminals.find(terminal => terminal.id === requestedId),
+    computerId
+  );
   const terminalSettings = settings.data?.config.terminal;
 
   if (requestedId === null && create.completedTerminal) {
@@ -279,6 +294,7 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
         <TerminalWindowJournal openTerminal={openTerminal} retargetTerminal={retargetTerminal} />
       }
       limit={terminalSettings?.max_per_workspace}
+      owner={owner}
       recordings={recordings}
       onViewJournal={unlockJournal}
       profile={profile.destination}

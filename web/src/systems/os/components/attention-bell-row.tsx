@@ -61,6 +61,13 @@ export function McpAuthMark() {
   return <NonSessionMark icon={Unplug} tone="bg-warning-tint text-warning" />;
 }
 
+/** A program waits in a terminal: a key for a hidden answer, a question for the rest. */
+export function TerminalInputMark({ redacted }: { redacted: boolean }) {
+  return (
+    <NonSessionMark icon={redacted ? KeyRound : MessageCircleQuestionMark} tone={NEEDS_YOU_TONE} />
+  );
+}
+
 function RowMark({ row }: { row: OsAttentionRow }) {
   switch (row.kind) {
     case "session":
@@ -70,12 +77,7 @@ function RowMark({ row }: { row: OsAttentionRow }) {
     case "loop-request":
       return <NonSessionMark icon={TriangleAlert} tone={NEEDS_YOU_TONE} />;
     case "terminal-input":
-      return (
-        <NonSessionMark
-          icon={row.redacted ? KeyRound : MessageCircleQuestionMark}
-          tone={NEEDS_YOU_TONE}
-        />
-      );
+      return <TerminalInputMark redacted={row.redacted} />;
     case "loop-node":
       return (
         <NonSessionMark

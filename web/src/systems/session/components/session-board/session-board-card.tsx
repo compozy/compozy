@@ -14,7 +14,7 @@ import { isSessionLabelOwner } from "../../lib/session-labels-model";
 import { SessionLabelMarks } from "../session-labels/session-label-marks";
 import { useSessionCreator } from "../../hooks/use-session-creator";
 import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
-import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
+import { useSessionRowLive } from "../../hooks/use-session-row-live";
 import { useSessionHasDraft } from "../../hooks/use-session-store";
 import { useSessionBoardCardSelection } from "../../hooks/use-sessions-board-view-selection";
 import { isAlwaysOnSession } from "../../lib/always-on-session-view";
@@ -362,7 +362,7 @@ function SessionBoardCardButton({
 
   // A click inside an open selection toggles, so it never warms the session's entry.
   const preloadHandlers = useSessionEntryPreload(props.session, !props.current && !selection?.mode);
-  const runtime = useSessionRowRuntimeLabel(props.session);
+  const { runtime, shown } = useSessionRowLive(props.session);
   const { lineage, id } = props.session;
   const hasCreatorCandidate =
     (lineage?.parent_session_id && lineage.parent_session_id !== id) ||
@@ -386,7 +386,7 @@ function SessionBoardCardButton({
       linkedMore={linkedMore}
       metaExtra={metaExtra}
       onOpen={() => props.onOpen(props.session)}
-      session={linkedSessionFacts(props.session)}
+      session={linkedSessionFacts(shown)}
       creatorBadge={
         hasCreatorCandidate ? <SessionBoardCreatorBadge session={props.session} /> : undefined
       }

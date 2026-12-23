@@ -23914,6 +23914,7 @@ export interface components {
       scrollback_lines: number;
     };
     SettingsTerminalPayload: {
+      agent_idle_ttl?: string;
       appearance?: components["schemas"]["SettingsTerminalAppearancePayload"] | null;
       default_shell: string;
       detached_ttl: string;
@@ -25053,6 +25054,7 @@ export interface components {
       /** Format: int64 */
       duration_ms: number;
       exit_code: number | null;
+      input_pending?: boolean;
       output: string;
       /** @enum {string|null} */
       signal: "INT" | "TERM" | "KILL" | "HUP" | null;
@@ -25074,6 +25076,11 @@ export interface components {
     TerminalExitResponse: {
       exit: components["schemas"]["TerminalExitPayload"] | null;
     };
+    TerminalForegroundPayload: {
+      command: string;
+      /** Format: date-time */
+      started_at: string;
+    };
     TerminalInfoPayload: {
       bound_run: components["schemas"]["TerminalRunPayload"] | null;
       capabilities: components["schemas"]["TerminalCapabilitiesPayload"];
@@ -25081,9 +25088,11 @@ export interface components {
       created_at: string;
       cwd: string;
       exit?: components["schemas"]["TerminalExitPayload"] | null;
+      foreground?: components["schemas"]["TerminalForegroundPayload"] | null;
       id: string;
       /** @enum {string} */
       mode: "pty" | "pipe";
+      owner?: components["schemas"]["TerminalOwnerPayload"] | null;
       profile_id: string;
       profile_name: string;
       shell: string;
@@ -25127,7 +25136,16 @@ export interface components {
       max_bytes?: number;
       strategy?: string;
     };
+    TerminalOwnerPayload: {
+      home_session_id: string;
+      /** @enum {string} */
+      opened_by: "human" | "agent" | "system";
+      session_id: string;
+    };
     TerminalPendingInputRequest: {
+      /** Format: date-time */
+      expires_at?: string | null;
+      home_session_id?: string;
       id: string;
       profile_id: string;
       profile_name: string;
@@ -25137,12 +25155,16 @@ export interface components {
       /** Format: date-time */
       requested_at: string;
       requester: components["schemas"]["TerminalInputActorPayload"];
+      session_id?: string;
+      /** @enum {string} */
+      source?: "agent" | "detected";
       terminal_id: string;
       workspace_id?: string;
     };
     TerminalReadResponse: {
       busy: boolean;
       content: string;
+      input_pending?: boolean;
       mode_preamble?: string;
       seq: string;
       spill?: components["schemas"]["TerminalSpillPayload"] | null;
@@ -25218,6 +25240,7 @@ export interface components {
     };
     TerminalWaitResponse: {
       exit_code?: number | null;
+      input_pending?: boolean;
       reason: string;
       screen: string;
       untrusted: boolean;
@@ -60120,6 +60143,8 @@ export interface operations {
         all_workspaces?: boolean;
         /** @description Repeatable project IDs or @user; requires all_workspaces=true */
         workspace_ids?: string[];
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -60214,6 +60239,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
         last_event_id?: string;
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -82370,6 +82397,8 @@ export interface operations {
   listTerminals: {
     parameters: {
       query?: {
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -82461,6 +82490,10 @@ export interface operations {
   createTerminal: {
     parameters: {
       query?: {
+        /** @description Session in this workspace and profile that owns the terminal */
+        session_id?: string;
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -82767,6 +82800,8 @@ export interface operations {
       query?: {
         /** @description Filter by terminal id */
         terminal_id?: string;
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -83147,6 +83182,8 @@ export interface operations {
       query?: {
         /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
         last_event_id?: string;
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -83248,6 +83285,8 @@ export interface operations {
   getTerminal: {
     parameters: {
       query?: {
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -83875,6 +83914,8 @@ export interface operations {
         to?: number;
         /** @description Include terminal modes for screen recovery */
         include_modes?: boolean;
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -84284,6 +84325,8 @@ export interface operations {
   waitTerminal: {
     parameters: {
       query?: {
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };

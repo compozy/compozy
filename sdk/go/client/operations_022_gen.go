@@ -15,6 +15,9 @@ func (c *Client) GetTerminal(ctx context.Context, params GetTerminalParams) (*Te
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
+	if params.IncludeContext != nil {
+		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}

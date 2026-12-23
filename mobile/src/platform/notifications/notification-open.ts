@@ -31,6 +31,9 @@ export function readNotificationOpen(fields: Record<string, unknown>): Notificat
 }
 
 function readTarget(fields: Record<string, unknown>): NotificationTarget | null {
+  if (fields.kind === "needs_you_list" || fields.kind === "finished_list") {
+    return { kind: fields.kind };
+  }
   const computerId = readId(fields.computer_id);
   const workspaceId = readId(fields.workspace_id);
   const sessionId = readId(fields.session_id);

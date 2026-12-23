@@ -33,6 +33,7 @@ const titles = new Map([
   ["session.cycle.next", m.shell_core_session_cycle_next],
   ["session.side.toggle", m.shell_core_session_side_toggle],
   ["session.panel.toggle", m.shell_core_session_panel_toggle],
+  ["session.terminal.toggle", m.shell_core_session_terminal_toggle],
   ["session.focus.attention", m.shell_core_session_focus_attention],
   ["desktop.switch.previous", m.shell_core_desktop_switch_previous],
   ["desktop.switch.next", m.shell_core_desktop_switch_next],

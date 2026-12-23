@@ -15,6 +15,12 @@ export {
   type OpenBrowserHome,
   type OpenBrowserOptions,
 } from "./hooks/use-open-browser-home";
+export {
+  useOpenSessionTerminal,
+  type OpenSessionTerminal,
+  type OpenSessionTerminalTarget,
+} from "./hooks/use-open-session-terminal";
+export { shownTerminalWindows, terminalWindowRoute } from "./lib/session-terminal-windows";
 export { matchBrowserInstance } from "./lib/app-catalog";
 export { browserHomeWindows, type BrowserHome } from "./lib/browser-window-identity";
 export { browserWindowsStore, localBrowserSelection } from "./stores/browser-windows-store";

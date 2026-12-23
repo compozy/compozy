@@ -1439,5 +1439,7 @@
     "File preview failed": "Falha na prévia do arquivo",
     "File unchanged since the supplied date": "Arquivo sem alterações desde a data informada",
     "Preview token from the preview URL; it is the only credential": "Token da prévia, presente na URL da prévia. É a única credencial",
-    "Send the file as an attachment whatever its type": "Enviar o arquivo como anexo, qualquer que seja o tipo"
+    "Send the file as an attachment whatever its type": "Enviar o arquivo como anexo, qualquer que seja o tipo",
+    "Include the owner session, the foreground program and the input request source": "Incluir a sessão dona do terminal, o programa em primeiro plano e a origem da solicitação de entrada",
+    "Session in this workspace and profile that owns the terminal": "Sessão deste workspace e perfil que é dona do terminal"
 }

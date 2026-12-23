@@ -32,6 +32,11 @@ func (h *BaseHandlers) CreateTerminal(c *gin.Context) {
 		h.respondTerminalError(c, terminalRequestError(err))
 		return
 	}
+	// Validate the projection before the process starts.
+	if _, err := terminalContextRequested(c); err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
 	actor, err := h.bindTerminalHumanClient(c, workspaceID, profileID, request.ClientID, actor)
 	if err != nil {
 		h.respondTerminalError(c, err)
@@ -40,7 +45,7 @@ func (h *BaseHandlers) CreateTerminal(c *gin.Context) {
 	handle, err := service.Open(c.Request.Context(), terminalpkg.OpenRequest{
 		WS: workspaceID, Worktree: strings.TrimSpace(request.Worktree), Cwd: request.Cwd, Shell: request.Shell,
 		Cols: request.Cols, Rows: request.Rows, Title: terminalpkg.SanitizeTitle(request.Title),
-		Actor: actor,
+		Actor: actor, SessionID: strings.TrimSpace(c.Query("session_id")),
 	})
 	if err != nil {
 		h.respondTerminalError(c, err)
@@ -197,21 +202,29 @@ func (h *BaseHandlers) MintTerminalAttachTicket(c *gin.Context) {
 }
 
 func (h *BaseHandlers) terminalInfoPayload(c *gin.Context, info terminalpkg.Info) (terminalInfoPayload, error) {
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		return terminalInfoPayload{}, err
+	}
 	identities, err := h.profileOwnerIdentities(c.Request.Context())
 	if err != nil {
 		return terminalInfoPayload{}, err
 	}
-	return terminalInfoFromDomain(info, identities[info.ProfileID].Name), nil
+	return terminalInfoForClient(info, identities[info.ProfileID].Name, withContext), nil
 }
 
 func (h *BaseHandlers) terminalInfoPayloads(c *gin.Context, infos []terminalpkg.Info) ([]terminalInfoPayload, error) {
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		return nil, err
+	}
 	identities, err := h.profileOwnerIdentities(c.Request.Context())
 	if err != nil {
 		return nil, err
 	}
 	payloads := make([]terminalInfoPayload, 0, len(infos))
 	for _, info := range infos {
-		payloads = append(payloads, terminalInfoFromDomain(info, identities[info.ProfileID].Name))
+		payloads = append(payloads, terminalInfoForClient(info, identities[info.ProfileID].Name, withContext))
 	}
 	return payloads, nil
 }

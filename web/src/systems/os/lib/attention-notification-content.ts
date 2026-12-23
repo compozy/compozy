@@ -59,6 +59,10 @@ export function systemNotificationContent(
     const { title, body } = mcpAuthNoticeContent(delivery, locale);
     return { title, body, tag: delivery.key };
   }
+  // The daemon keeps the typed answer. The row holds only the question.
+  if (delivery.kind === "terminal-input") {
+    return { title: delivery.row.title, body: delivery.row.reason, tag: delivery.key };
+  }
   return {
     title: delivery.notification.title,
     ...(delivery.notification.body ? { body: delivery.notification.body } : {}),

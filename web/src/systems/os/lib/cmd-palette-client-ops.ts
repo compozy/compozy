@@ -2,7 +2,11 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
-import { requestSessionSideToggle, requestWindowSessionRewindPicker } from "@/systems/session";
+import {
+  requestSessionSideToggle,
+  requestSessionTerminalToggle,
+  requestWindowSessionRewindPicker,
+} from "@/systems/session";
 import { requestSessionPanelToggle } from "@/systems/session-panels/right-region";
 
 import { matchBrowserInstance } from "./app-catalog";
@@ -113,6 +117,14 @@ const SHELL_OPS: ReadonlyMap<string, PaletteClientOpHandler> = new Map<
     context => {
       const windowId = context.manager.directionalFocusId();
       if (windowId) requestSessionPanelToggle(windowId);
+    },
+  ],
+  // The terminal of the focused session window, or of the session whose terminal has the focus.
+  [
+    "session.terminal.toggle",
+    context => {
+      const windowId = context.manager.directionalFocusId();
+      if (windowId) requestSessionTerminalToggle(windowId);
     },
   ],
   ["workspace.picker", context => context.shell.openWorkspaces()],

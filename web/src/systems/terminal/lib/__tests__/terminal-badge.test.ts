@@ -2,7 +2,12 @@
 // Owner: terminal badge projection; canonical suite: this file.
 import { describe, expect, it } from "vitest";
 
-import { projectTerminalBadge, terminalIndicator, terminalTabLabel } from "../terminal-badge";
+import {
+  projectTerminalBadge,
+  terminalIndicator,
+  terminalProgram,
+  terminalTabLabel,
+} from "../terminal-badge";
 import { DEV_SERVER_TERMINAL } from "../../mocks/terminal-fixtures";
 import type { TerminalActivity } from "../terminal-contract-schema";
 import type { TerminalInputRequest } from "../../types";
@@ -45,6 +50,27 @@ describe("projectTerminalBadge", () => {
       terminalIndicator(terminal, { ...busy, reasons: ["recording"] }, false, false, "en")
     ).toBeUndefined();
     expect(terminalIndicator(terminal, undefined, false, false, "en")).toBeUndefined();
+  });
+
+  it("Should read the program from the terminal and fall back to its activity", () => {
+    const terminal = {
+      ...DEV_SERVER_TERMINAL,
+      foreground: { command: "vitest", started_at: "2026-08-25T12:46:10Z" },
+    };
+    const activity: TerminalActivity = {
+      state: "busy",
+      revision: "shell.2",
+      reasons: ["foreground_process"],
+      command: "git",
+    };
+    expect(terminalProgram(terminal, activity)).toBe("vitest");
+    expect(terminalIndicator(terminal, undefined, false, false, "en")).toMatchObject({
+      state: "running",
+      command: "vitest",
+    });
+    // An older daemon names the program in the activity only.
+    expect(terminalProgram(DEV_SERVER_TERMINAL, activity)).toBe("git");
+    expect(terminalProgram({ ...terminal, state: "exited" }, activity)).toBeUndefined();
   });
 
   it("Should combine scoped exact approvals with only input requests owned by the profile", () => {

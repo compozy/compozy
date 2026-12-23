@@ -143,6 +143,7 @@ function makeShell() {
   }));
   const shell = {
     coordinator: { userOpen },
+    projection: { get: () => ({ windows: {}, activeDesktopId: null }) },
     manager: { getState: () => ({ windows: {}, focusedId: null }) },
   } as unknown as OsShellHandle;
   return { shell, userOpen };

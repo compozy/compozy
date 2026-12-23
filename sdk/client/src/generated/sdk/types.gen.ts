@@ -13186,6 +13186,7 @@ export type SettingsTerminalAppearancePayload = {
 };
 
 export type SettingsTerminalPayload = {
+  agent_idle_ttl?: string;
   appearance?: SettingsTerminalAppearancePayload | null;
   default_shell: string;
   detached_ttl: string;
@@ -14333,6 +14334,7 @@ export type TerminalExecResponse = {
   command_id: string;
   duration_ms: number;
   exit_code: number | null;
+  input_pending?: boolean;
   output: string;
   signal: "INT" | "TERM" | "KILL" | "HUP";
   spill?: TerminalSpillPayload | null;
@@ -14353,14 +14355,21 @@ export type TerminalExitResponse = {
   exit: TerminalExitPayload | null;
 };
 
+export type TerminalForegroundPayload = {
+  command: string;
+  started_at: string;
+};
+
 export type TerminalInfoPayload = {
   bound_run: TerminalRunPayload | null;
   capabilities: TerminalCapabilitiesPayload;
   created_at: string;
   cwd: string;
   exit?: TerminalExitPayload | null;
+  foreground?: TerminalForegroundPayload | null;
   id: string;
   mode: "pty" | "pipe";
+  owner?: TerminalOwnerPayload | null;
   profile_id: string;
   profile_name: string;
   shell: string;
@@ -14410,7 +14419,15 @@ export type TerminalOutputShape = {
   strategy?: string;
 };
 
+export type TerminalOwnerPayload = {
+  home_session_id: string;
+  opened_by: "human" | "agent" | "system";
+  session_id: string;
+};
+
 export type TerminalPendingInputRequest = {
+  expires_at?: string | null;
+  home_session_id?: string;
   id: string;
   profile_id: string;
   profile_name: string;
@@ -14419,6 +14436,8 @@ export type TerminalPendingInputRequest = {
   redacted: boolean;
   requested_at: string;
   requester: TerminalInputActorPayload;
+  session_id?: string;
+  source?: "agent" | "detected";
   terminal_id: string;
   workspace_id?: string;
 };
@@ -14426,6 +14445,7 @@ export type TerminalPendingInputRequest = {
 export type TerminalReadResponse = {
   busy: boolean;
   content: string;
+  input_pending?: boolean;
   mode_preamble?: string;
   seq: string;
   spill?: TerminalSpillPayload | null;
@@ -14500,6 +14520,7 @@ export type TerminalWaitRequest = {
 
 export type TerminalWaitResponse = {
   exit_code?: number | null;
+  input_pending?: boolean;
   reason: string;
   screen: string;
   untrusted: boolean;
@@ -39630,6 +39651,10 @@ export type ListTerminalsAggregateData = {
      */
     workspace_ids?: Array<string>;
     /**
+     * Include the owner session, the foreground program and the input request source
+     */
+    include_context?: boolean;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -56432,6 +56457,10 @@ export type ListTerminalsData = {
   };
   query?: {
     /**
+     * Include the owner session, the foreground program and the input request source
+     */
+    include_context?: boolean;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -56507,6 +56536,14 @@ export type CreateTerminalData = {
     workspace_id: string;
   };
   query?: {
+    /**
+     * Session in this workspace and profile that owns the terminal
+     */
+    session_id?: string;
+    /**
+     * Include the owner session, the foreground program and the input request source
+     */
+    include_context?: boolean;
     /**
      * Act as this profile by name
      */
@@ -56709,6 +56746,10 @@ export type ListTerminalInputRequestsData = {
      * Filter by terminal id
      */
     terminal_id?: string;
+    /**
+     * Include the owner session, the foreground program and the input request source
+     */
+    include_context?: boolean;
     /**
      * Read one profile's rows by name
      */
@@ -57071,6 +57112,10 @@ export type GetTerminalData = {
     id: string;
   };
   query?: {
+    /**
+     * Include the owner session, the foreground program and the input request source
+     */
+    include_context?: boolean;
     /**
      * Read one profile's rows by name
      */
@@ -57465,6 +57510,10 @@ export type ReadTerminalData = {
      */
     include_modes?: boolean;
     /**
+     * Include the owner session, the foreground program and the input request source
+     */
+    include_context?: boolean;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -57680,6 +57729,10 @@ export type WaitTerminalData = {
     id: string;
   };
   query?: {
+    /**
+     * Include the owner session, the foreground program and the input request source
+     */
+    include_context?: boolean;
     /**
      * Act as this profile by name
      */

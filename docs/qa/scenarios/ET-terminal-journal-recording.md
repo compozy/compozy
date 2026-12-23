@@ -5,7 +5,7 @@ title: Inspect command history and recordings
 persona: Dora
 journey: J-audit-terminal-work
 expected: Journal filters change the server query, approximate boundaries are labeled, filtered misses are distinct from an empty history, and a recording replays from its owning profile with its retention stated.
-entry_points: Terminal window head Journal toggle; terminal journal CLI; terminal recording download; terminal selection to active session composer
+entry_points: Terminal window head ⋯ menu Journal; terminal journal CLI; terminal recording download; terminal selection to active session composer
 qa_status: untested
 bug_ids: BUG-20260826-terminal-journal-workspace-id; BUG-20260826-terminal-config-set-unsupported; BUG-20260906-terminal-selection-resize-loop
 fix_status: fixed
@@ -39,7 +39,7 @@ also passed completely under `-race`.
 
 Walk:
 
-1. Run exact and estimated commands, then open the Journal from the window head's toggle.
+1. Run exact and estimated commands, then open the Journal from the window head's ⋯ menu.
 2. Filter by actor, time, terminal, and failed result; clear one filter and then all filters.
 3. Verify an empty filtered result does not claim the project has no history.
 4. Replay a recording and return to its journal row; compare the CLI and browser record.

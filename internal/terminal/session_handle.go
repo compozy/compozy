@@ -20,6 +20,12 @@ func (s *session) Info() Info {
 func (s *session) infoSnapshotLocked() Info {
 	info := s.info
 	info.Exit = cloneExit(s.info.Exit)
+	if s.info.Owner != nil {
+		info.Owner = new(*s.info.Owner)
+	}
+	if s.info.Foreground != nil {
+		info.Foreground = new(*s.info.Foreground)
+	}
 	return info
 }
 
@@ -41,6 +47,15 @@ func (s *session) Screen(ctx context.Context, options ReadOptions) (*ReadResult,
 		}
 	}
 	s.touch()
+	result, err := s.readView(ctx, view, options)
+	if err != nil {
+		return nil, err
+	}
+	result.InputPending = s.manager.inputs.hasPending(s)
+	return result, nil
+}
+
+func (s *session) readView(ctx context.Context, view string, options ReadOptions) (*ReadResult, error) {
 	switch view {
 	case terminalViewScreen:
 		snapshot, modes, err := s.readScreen(ctx, options.IncludeModes)
@@ -205,20 +220,54 @@ func (s *session) runtimeRecovered(previous, current Actor) bool {
 	return true
 }
 
+// bindRun ties the terminal to the run that uses it. The run that opened the terminal ends with its
+// turn, but the same session can use the terminal again in a later turn. The idle rule must also
+// wait for that turn.
+func (s *session) bindRun(actor Actor) {
+	if !validRunActor(actor) || actor.SessionID != s.origin.SessionID {
+		return
+	}
+	run := actorRun(actor)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.exit == nil && s.info.BoundRun == nil && run != s.endedRun {
+		s.info.BoundRun = &run
+	}
+}
+
+func actorRun(actor Actor) RunRef {
+	return RunRef{SessionID: actor.SessionID, RunID: actor.RunID, Generation: actor.Generation}
+}
+
 func (s *session) runEnded(actor Actor) bool {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
+	run := actorRun(actor)
 	s.mu.Lock()
-	bound := s.info.BoundRun
-	if bound == nil || bound.SessionID != actor.SessionID || bound.RunID != actor.RunID ||
-		bound.Generation != actor.Generation {
+	if run.SessionID == s.origin.SessionID {
+		s.endedRun = run
+	}
+	if bound := s.info.BoundRun; bound == nil || *bound != run {
 		s.mu.Unlock()
 		return false
 	}
 	s.info.BoundRun = nil
+	s.runEndedAt = s.manager.now()
 	s.mu.Unlock()
 	s.supersedeInputRequests(s.ctx, actor)
 	return true
+}
+
+// releaseRun ends the bound run of a session that ended. A run whose provider failed never reports
+// its own end.
+func (s *session) releaseRun() {
+	info := s.Info()
+	if bound := info.BoundRun; bound != nil {
+		s.runEnded(Actor{
+			Kind: ActorKindAgent, ID: "runtime", ProfileID: info.ProfileID,
+			SessionID: bound.SessionID, RunID: bound.RunID, Generation: bound.Generation,
+		})
+	}
 }
 
 func (s *session) Signal(ctx context.Context, actor Actor, signal Signal) error {

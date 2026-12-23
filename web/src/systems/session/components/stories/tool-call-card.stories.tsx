@@ -411,6 +411,7 @@ export const TruncatedResultUnavailable: Story = {
 
 const STORY_SHELL = {
   coordinator: { userOpen: () => Promise.resolve() },
+  projection: { get: () => ({ windows: {}, activeDesktopId: null }) },
 } as unknown as OsShellHandle;
 
 /**

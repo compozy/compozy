@@ -9,6 +9,32 @@ import (
 	"strings"
 )
 
+// ReadSessionFileBytes Stream session file bytes
+func (c *Client) ReadSessionFileBytes(ctx context.Context, params ReadSessionFileBytesParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/files/raw/{path}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{path}", url.PathEscape(params.Path))
+	query := url.Values{}
+	if params.Download != nil {
+		query.Set("download", strconv.FormatBool(*params.Download))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ReadSessionFileContentParams carries the path, query, and header parameters.
 type ReadSessionFileContentParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -87,16 +113,17 @@ func (c *Client) ReadSessionPanel(ctx context.Context, params ReadSessionPanelPa
 
 // ReadTerminalParams carries the path, query, and header parameters.
 type ReadTerminalParams struct {
-	WorkspaceID  string  `url:"workspace_id"`
-	ID           string  `url:"id"`
-	View         *string `url:"view"`
-	MaxBytes     *int    `url:"max_bytes"`
-	Grep         *string `url:"grep"`
-	SinceSeq     *string `url:"since_seq"`
-	From         *int    `url:"from"`
-	To           *int    `url:"to"`
-	IncludeModes *bool   `url:"include_modes"`
-	Profile      *string `url:"profile"`
+	WorkspaceID    string  `url:"workspace_id"`
+	ID             string  `url:"id"`
+	View           *string `url:"view"`
+	MaxBytes       *int    `url:"max_bytes"`
+	Grep           *string `url:"grep"`
+	SinceSeq       *string `url:"since_seq"`
+	From           *int    `url:"from"`
+	To             *int    `url:"to"`
+	IncludeModes   *bool   `url:"include_modes"`
+	IncludeContext *bool   `url:"include_context"`
+	Profile        *string `url:"profile"`
 }
 
 // ReadTerminal Read bounded untrusted terminal output
@@ -125,6 +152,9 @@ func (c *Client) ReadTerminal(ctx context.Context, params ReadTerminalParams) (*
 	}
 	if params.IncludeModes != nil {
 		query.Set("include_modes", strconv.FormatBool(*params.IncludeModes))
+	}
+	if params.IncludeContext != nil {
+		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -415,30 +445,5 @@ func (c *Client) RefreshSessionSoul(ctx context.Context, params RefreshSessionSo
 type RefreshSessionWorkLinkParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// RefreshSessionWorkLink Ask the forge again about one linked item
-func (c *Client) RefreshSessionWorkLink(ctx context.Context, params RefreshSessionWorkLinkParams, body SessionWorkLinkRequest) (*SessionLinkedWorkResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/links/refresh"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionLinkedWorkResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RegisterWindowManagerClientParams carries the path, query, and header parameters.
-type RegisterWindowManagerClientParams struct {
-	WorkspaceID string  `url:"workspace_id"`
 	Profile     *string `url:"profile"`
 }

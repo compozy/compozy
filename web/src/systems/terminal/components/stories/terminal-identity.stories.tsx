@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn } from "storybook/test";
+import { expect, fn, screen } from "storybook/test";
 
 import {
   DEV_SERVER_TERMINAL,
@@ -51,7 +51,8 @@ export const ForegroundCommand: Story = {
   },
   play: async ({ canvas, userEvent, args }) => {
     await expect(canvas.getByTestId("terminal-activity")).toHaveTextContent("bun");
-    await userEvent.click(canvas.getByTestId("terminal-start-recording"));
+    await userEvent.click(canvas.getByTestId("terminal-more"));
+    await userEvent.click(await screen.findByTestId("terminal-start-recording"));
     await expect(args.onStartRecording).toHaveBeenCalledOnce();
   },
 };
@@ -86,7 +87,8 @@ export const Restart: Story = {
       <TerminalHeader {...args} />
       <TerminalExitBar
         terminal={args.terminal}
-        directory={{ ...directory, onRestart: fn() }}
+        onClose={fn()}
+        onRestart={fn()}
         exit={{ cause: "exited", code: 0, signal: null }}
       />
     </>

@@ -96,8 +96,13 @@ func (s *service) updateGeneralSection(
 	desired.Daemon.ReloadTimeouts = normalizeDaemonReloadTimeouts(desired.Daemon.ReloadTimeouts)
 	if desired.Terminal == (compozyconfig.TerminalConfig{}) {
 		desired.Terminal = cfg.Terminal
-	} else if desired.PreserveTerminalAppearance {
-		desired.Terminal.Appearance = cfg.Terminal.Appearance
+	} else {
+		if desired.PreserveTerminalAppearance {
+			desired.Terminal.Appearance = cfg.Terminal.Appearance
+		}
+		if desired.PreserveTerminalAgentIdleTTL {
+			desired.Terminal.AgentIdleTTL = cfg.Terminal.AgentIdleTTL
+		}
 	}
 	if desired.Browser != nil {
 		b := *desired.Browser

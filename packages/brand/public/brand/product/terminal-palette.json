@@ -18,7 +18,7 @@
             "6": { "hex": "#3DF2E0", "name": "cyan", "role": "prompt, Working, live" },
             "7": { "hex": "#C4D1D9", "name": "white", "role": "secondary text" },
             "8": {
-                "hex": "#5F7382",
+                "hex": "#6B7F8E",
                 "name": "bright black",
                 "role": "timestamps, step marks, dim meta"
             },
@@ -46,7 +46,7 @@
             "6": { "hex": "#0A6F86", "name": "cyan", "role": "prompt, Working, live" },
             "7": { "hex": "#3A4852", "name": "white", "role": "secondary text" },
             "8": {
-                "hex": "#7B8A95",
+                "hex": "#5F6E79",
                 "name": "bright black",
                 "role": "timestamps, step marks, dim meta"
             },

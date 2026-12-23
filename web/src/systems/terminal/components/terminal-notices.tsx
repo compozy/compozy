@@ -16,11 +16,14 @@ import {
   AlertMeta,
   AlertTitle,
   Button,
+  cn,
   MonoId,
 } from "@compozy/ui";
 
 import { terminalErrorCopy, terminalGapCopy } from "../lib/terminal-copy";
+import { TERMINAL_ENTER_CLASS } from "../lib/terminal-motion";
 import type { TerminalGapNotice } from "../stores/terminal-store";
+import { TerminalOverlayMark } from "./terminal-connecting-line";
 
 const NOTICE_ICONS: Record<string, LucideIcon> = {
   ticket_expired: TicketX,
@@ -83,7 +86,11 @@ export function TerminalStreamNotice({
   const variant = code === "journal_unavailable" ? "warning" : "default";
   return (
     // A refusal is urgent — the primitive's assertive `role="alert"` stands.
-    <Alert className="rounded-none" data-testid={`terminal-notice-${code}`} variant={variant}>
+    <Alert
+      className={cn("rounded-none", TERMINAL_ENTER_CLASS)}
+      data-testid={`terminal-notice-${code}`}
+      variant={variant}
+    >
       {Icon ? <Icon aria-hidden="true" /> : null}
       <AlertTitle className={NOTICE_TITLE_CLASS}>{copy.title}</AlertTitle>
       {detail ? <AlertDescription>{detail}</AlertDescription> : null}
@@ -114,24 +121,18 @@ export function TerminalStreamNotice({
 }
 
 /**
- * The seam where output was skipped.
+ * Output was skipped, and how much.
  *
- * A viewer that fell behind is shown the break and how much it covered, then a
- * clean current picture — never a splice that reads as continuous output.
+ * A viewer that fell behind is told of the break while a clean current picture is drawn. It is
+ * never a splice that reads as continuous output.
  */
 export function TerminalGapSeam({ gap }: { gap: TerminalGapNotice }) {
   const locale = useLocale();
 
   return (
-    <div
-      className="my-1.5 flex items-center gap-2 font-mono text-micro wrap-anywhere text-warning"
-      data-testid="terminal-gap-seam"
-      role="status"
-    >
-      <span aria-hidden="true" className="h-px flex-1 bg-line-strong" />
-      <ScissorsLineDashed aria-hidden="true" className="size-3" />
-      {terminalGapCopy(gap.droppedBytes, locale)}
-      <span aria-hidden="true" className="h-px flex-1 bg-line-strong" />
-    </div>
+    <TerminalOverlayMark data-testid="terminal-gap-seam">
+      <ScissorsLineDashed aria-hidden="true" className="size-3 shrink-0 text-warning" />
+      <span className="min-w-0 wrap-anywhere">{terminalGapCopy(gap.droppedBytes, locale)}</span>
+    </TerminalOverlayMark>
   );
 }

@@ -1,9 +1,10 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TERMINAL_FONT_BUDGET_MS } from "../terminal-fonts";
 import { destroyTerminalInstances } from "../terminal-registry";
+import { TERMINAL_SCROLLBAR_HIDE_MS } from "../terminal-scrollbar";
 import { TerminalView, type TerminalViewHandle } from "../terminal-view";
 import { createFakeFontFaceSet, installFakeFontFaceSet } from "./fake-font-face-set";
 import { createFakeEngine, type FakeEngine } from "./fake-terminal-engine";
@@ -22,7 +23,10 @@ function cssFontFamily(stack: string): string {
  * the terminal tokens and follows a theme change; read-only suppresses local
  * input; renderer fallback is scoped to a single instance; a proposed size
  * never mutates the emulator; a live font change is written only once its
- * stack is resident, never by a superseded change, and re-proposes the fit.
+ * stack is resident, never by a superseded change, and re-proposes the fit; a
+ * row is as tall as its CSS line height; the alternate screen changes the
+ * padding and the fit once; the scrollbar follows a person, not the output; and
+ * the keyboard stays with the view while input closes and opens again.
  */
 
 /**
@@ -784,6 +788,146 @@ describe("TerminalView", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("Should drop the padding on the alternate screen and ask for one new fit per switch", async () => {
+    const dimensions = { cols: 96, rows: 32 };
+    const engine = createFakeEngine({ proposedDimensions: dimensions });
+    const proposal = vi.fn();
+    render(
+      <TerminalView
+        aria-label="Terminal"
+        engineLoader={loaderFor(engine)}
+        instanceId={nextInstanceId()}
+        onProposeDimensions={proposal}
+        style={{ paddingLeft: 12 }}
+      />
+    );
+    await waitFor(() => expect(proposal).toHaveBeenCalledOnce());
+    const view = screen.getByRole("log", { name: "Terminal" });
+    const terminal = engine.lastTerminal();
+    expect(view).toHaveAttribute("data-screen", "normal");
+    // The gutter is the right-hand padding, so it matches the left one.
+    expect(terminal.options.overviewRuler).toEqual({ width: 12 });
+
+    Object.assign(dimensions, { cols: 99, rows: 34 });
+    view.style.paddingLeft = "0px";
+    terminal.emitBufferChange("alternate");
+    expect(view).toHaveAttribute("data-screen", "alternate");
+    await waitFor(() => expect(proposal).toHaveBeenCalledTimes(2));
+    expect(proposal).toHaveBeenLastCalledWith({ cols: 99, rows: 34 });
+    expect(terminal.options.overviewRuler).toEqual({ width: 1 });
+
+    // The daemon answers with a resize. It is not a second switch.
+    terminal.resize(99, 34);
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    expect(proposal).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should make a row as tall as the CSS line height, whatever the face measures", async () => {
+    // A face whose own content height is 1.3 times its size, like the product mono.
+    let contentRatio = 1.3;
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        getContext() {
+          return {
+            font: "",
+            measureText(this: { font: string }) {
+              const size = Number.parseFloat(this.font);
+              return {
+                fontBoundingBoxAscent: size * (contentRatio - 0.3),
+                fontBoundingBoxDescent: size * 0.3,
+              };
+            },
+          };
+        }
+      }
+    );
+    try {
+      const view = (instanceId: string, engine: FakeEngine) => (
+        <TerminalView
+          aria-label="Terminal"
+          engineLoader={loaderFor(engine)}
+          instanceId={instanceId}
+          style={{ fontFamily: "monospace", fontSize: "10px", lineHeight: "1.3" }}
+        />
+      );
+      const tall = createFakeEngine();
+      render(view(nextInstanceId(), tall));
+      await waitFor(() => expect(tall.terminals).toHaveLength(1));
+      expect(tall.lastTerminal().options.lineHeight).toBeCloseTo(1);
+
+      contentRatio = 1;
+      const short = createFakeEngine();
+      render(view(nextInstanceId(), short));
+      await waitFor(() => expect(short.terminals).toHaveLength(1));
+      expect(short.lastTerminal().options.lineHeight).toBeCloseTo(1.3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("Should show the scrollbar while a person scrolls and hide it after the last scroll", async () => {
+    const engine = createFakeEngine();
+    render(
+      <TerminalView
+        aria-label="Terminal"
+        engineLoader={loaderFor(engine)}
+        instanceId={nextInstanceId()}
+      />
+    );
+    await waitFor(() => expect(engine.terminals).toHaveLength(1));
+    const view = screen.getByRole("log", { name: "Terminal" });
+    const terminal = engine.lastTerminal();
+    await waitFor(() => expect(view).toHaveAttribute("data-screen"));
+
+    vi.useFakeTimers();
+    try {
+      terminal.emitScroll({ viewportY: 40, baseY: 40 });
+      expect(view).not.toHaveAttribute("data-scrolling");
+
+      terminal.emitScroll({ viewportY: 30, baseY: 40 });
+      expect(view).toHaveAttribute("data-scrolling");
+      vi.advanceTimersByTime(TERMINAL_SCROLLBAR_HIDE_MS - 1);
+      terminal.emitScroll({ viewportY: 20, baseY: 40 });
+      vi.advanceTimersByTime(TERMINAL_SCROLLBAR_HIDE_MS - 1);
+      expect(view).toHaveAttribute("data-scrolling");
+      vi.advanceTimersByTime(1);
+      expect(view).not.toHaveAttribute("data-scrolling");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Should keep the keyboard on the view while input closes and give it back when input opens", async () => {
+    const engine = createFakeEngine();
+    const engineLoader = loaderFor(engine);
+    const instanceId = nextInstanceId();
+    const view = (readOnly: boolean) => (
+      <TerminalView
+        aria-label="Terminal"
+        engineLoader={engineLoader}
+        instanceId={instanceId}
+        readOnly={readOnly}
+      />
+    );
+    const { rerender } = render(view(false));
+    await waitFor(() => expect(engine.terminals).toHaveLength(1));
+    const grid = screen.getByRole("log", { name: "Terminal" });
+    await waitFor(() => expect(grid).toHaveAttribute("data-screen"));
+    const { textarea } = engine.lastTerminal();
+    act(() => textarea?.focus());
+
+    rerender(view(true));
+    expect(grid).toHaveFocus();
+    // Focus that lands in the grid comes back to the view, never to a dead cursor.
+    act(() => textarea?.focus());
+    expect(grid).toHaveFocus();
+    expect(textarea?.tabIndex).toBe(-1);
+
+    rerender(view(false));
+    expect(textarea).toHaveFocus();
   });
 
   it("Should not propose a size for a view whose layout produced no box", async () => {

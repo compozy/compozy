@@ -75,6 +75,7 @@ export function useTerminalWindowHostActions(
     onOpenTerminal: input.openTerminal,
     focused,
     visible,
+    onCloseWindow: () => void input.coordinator.userClose(windowId),
     onRestartTerminal: input.restartTerminal,
     openTerminalRefusal: input.openTerminalRefusal,
     retargetTerminal: input.retargetTerminal,

@@ -209,6 +209,8 @@ type CreateTerminalParams struct {
 	WorkspaceID             string  `url:"workspace_id"`
 	XCompozyClientToken     *string `url:"X-Compozy-Client-Token"`
 	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
+	SessionID               *string `url:"session_id"`
+	IncludeContext          *bool   `url:"include_context"`
 	Profile                 *string `url:"profile"`
 }
 
@@ -224,6 +226,12 @@ func (c *Client) CreateTerminal(ctx context.Context, params CreateTerminalParams
 		headers.Set("X-Compozy-Client-Workspace", *params.XCompozyClientWorkspace)
 	}
 	query := url.Values{}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.IncludeContext != nil {
+		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
