@@ -341,7 +341,10 @@ always-on agents in one project, open View options → Always-on agents and pick
 3. Open the drawer: the agents' rows, with their nested children, sit above the project's
    sessions and folders; the toggle shows no dot and no plate. Reload: it is still open; another
    project's drawer stays closed. Expand all and Collapse all leave every drawer as it was;
-   collapsing the project group hides the block but keeps the toggle.
+   collapsing the project group hides the block but keeps the toggle, which then reads collapsed
+   and shows its dot and plate again. Clicking that toggle expands the group and opens the drawer.
+   A new window starts with every drawer closed. When the agents cannot be read, the toggle (or
+   strip) is replaced by "Couldn't load always-on agents" with Retry.
 4. Type search text, set a Type facet, or add a label filter: no toggle renders and matching
    always-on rows show inline with their hierarchy. Clearing restores the drawer.
 5. Group by None (one project in view): one "Always-on agents" drawer sits at the top of the
@@ -350,6 +353,8 @@ always-on agents in one project, open View options → Always-on agents and pick
    (`compozy config set shell.sessions.always_on drawer`); a window that chose Strip keeps it.
 7. Mixed versions: a remote computer whose catalog response lacks the `instance_threads` echo
    renders its agents Inline under Drawer.
+8. Group by Profile with "Show empty projects" off: a profile holding only always-on agents keeps
+   its group and toggle, also in the Together layout.
 
 Web suites: `session-list.test.tsx` ("Always-on drawer (#2471)"), `use-session-list-groups.test.tsx`
 ("always-on placement reads"), `use-session-sidebar-state.test.ts`, `session-list-filter.test.ts`,
