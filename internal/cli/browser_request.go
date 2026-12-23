@@ -22,7 +22,8 @@ type browserTransport interface {
 }
 
 func browserClientForOperation(deps commandDeps, op string) (browserTransport, error) {
-	operator := browser.OperatorOperation(op) || op == browserLoginResolveOp || browserRetiredImport(op)
+	operator := browser.OperatorOperation(op) || browserRetiredImport(op) ||
+		op == browserLoginResolveOp || op == browserLoginsChangeOp
 	if operator && agentIdentityEnvironmentPresent(deps) {
 		return nil, cliErrorf("browser_operator_only")
 	}
