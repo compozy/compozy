@@ -232,7 +232,7 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 		next.Browser.IdleTabTimeout = time.Minute
 		next.Browser.IdleBrowserTimeout = 2 * time.Minute
 		next.Browser.JournalRetentionDays = 7
-		next.Browser.CookieImportEnabled = true
+		next.Browser.CookieImportEnabled = false
 		if failures := applier.ApplyActiveConfig(t.Context(), &next); len(failures) != 0 {
 			t.Fatalf("ApplyActiveConfig failed: %v", failures)
 		}
@@ -248,7 +248,7 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 			launch.Installer != cfg.Installer || launch.Installer == before.Installer {
 			t.Fatalf("launch settings = %+v", launch)
 		}
-		if got := state.browserConfig(); got.JournalRetentionDays != 7 || !got.CookieImportEnabled {
+		if got := state.browserConfig(); got.JournalRetentionDays != 7 || got.CookieImportEnabled {
 			t.Fatal("the journal or importer retained its startup configuration")
 		}
 	})
