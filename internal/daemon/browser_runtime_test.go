@@ -526,7 +526,11 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		if err := client.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 			t.Fatal(err)
 		}
-		desktop := &browserDesktop{sessions: make(map[string]*browserRelaySession)}
+		protected := make(chan bool, 1)
+		desktop := &browserDesktop{
+			sessions:     make(map[string]*browserRelaySession),
+			appConnected: func(_ context.Context, encrypted bool) { protected <- encrypted },
+		}
 		var workers sync.WaitGroup
 		defer func() {
 			if err := errors.Join(client.Close(), desktop.Close()); err != nil {
@@ -545,6 +549,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				return version, browser.NavigationHook{}
 			},
 			OperatorID: "operator", ClientID: "desktop", ProfileID: "alpha", ProductWCID: 17,
+			Capabilities: []string{desktoprelay.CapabilityCookieEncryption},
 			Pending: func(context.Context) ([]browser.PartitionPurge, error) {
 				return []browser.PartitionPurge{
 					{ID: "p1", ProfileID: "alpha", Partition: "persist:pending"},
@@ -574,6 +579,9 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		if !desktop.Connected("alpha", "operator") || !desktop.Connected("alpha", "desktop") ||
 			desktop.Connected("beta", "desktop") {
 			t.Fatal("The relay used the wrong profile.")
+		}
+		if !<-protected {
+			t.Fatal("The daemon lost the cookie protection of the connected app.")
 		}
 		var closing atomic.Bool
 		var writer atomic.Pointer[browser.ActorKind]
