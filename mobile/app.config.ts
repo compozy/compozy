@@ -57,7 +57,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name: variant.name,
     slug: "compozy",
     owner: "compozy",
-    version: "0.1.0",
+    version: "1.0.0",
     scheme: variant.scheme,
     orientation: "portrait",
     userInterfaceStyle: "automatic",
