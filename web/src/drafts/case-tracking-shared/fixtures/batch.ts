@@ -207,6 +207,7 @@ export const BATCH_CASE: Case = buildCase({
       id: "investigator",
       label: "Investigator",
       agent: "investigator",
+      role: "research",
       chosen_attempt_id: "a_inv_timeout",
       attempts: ALARMS.map(investigation),
     },
@@ -244,6 +245,7 @@ export const BATCH_SIGNAL_CASE: Case = buildCase({
       id: "investigator",
       label: "Investigator",
       agent: "investigator",
+      role: "research",
       chosen_attempt_id: "a_inv_timeout",
       attempts: [
         investigation(TIMEOUT, 0),

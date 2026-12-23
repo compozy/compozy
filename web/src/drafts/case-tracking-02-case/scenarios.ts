@@ -22,7 +22,7 @@ import type { Attempt, Case, CaseEvent } from "../case-tracking-shared/model";
 
 import type { Statement, StatementKind } from "../case-tracking-shared/statement";
 
-export type CaseView = "path" | "timeline" | "events";
+export type CaseView = "path" | "lanes" | "graph" | "events";
 
 export interface CaseScenario {
   data: Case;
@@ -37,6 +37,8 @@ export interface CaseScenario {
   statement?: Statement;
   withdrawn?: Statement[];
   selected?: string;
+  /** The agent or connection that is selected in the graph. */
+  picked?: string;
 }
 
 const LONG: CaseScenario = { data: LONG_CASE, pages: LONG_PAGES, events: LONG_EVENTS };
@@ -53,6 +55,8 @@ const SCENARIOS: Record<string, CaseScenario> = {
   "flow-4": { data: RETRY_CASE },
   "flow-5": { data: HANDOFF_CASE },
   "flow-5-unstated": { data: HANDOFF_UNSTATED_CASE },
+  "graph-node": { data: HANDOFF_CASE, picked: "n_implementer_general" },
+  "graph-edge": { data: BATCH_CASE, picked: "n_triage_general>n_investigator_research" },
   "flow-6": { data: WAITING_CASE },
   "flow-7": { data: BATCH_SIGNAL_CASE },
   "flow-7-key": { data: BATCH_CASE },
@@ -84,15 +88,15 @@ export interface CaseStart {
   open: boolean;
 }
 
-const SUFFIX = /-(timeline|events|open|pt)$/;
+const SUFFIX = /-(lanes|graph|events|open|pt)$/;
 
-/** `flow-5-timeline-pt` is flow 5, in Timeline, in Brazilian Portuguese. */
+/** `flow-5-lanes-pt` is flow 5, in Lanes, in Brazilian Portuguese. */
 export function startOf(state: string): CaseStart {
   let id = state;
   let view: CaseView = "path";
   let open = false;
   for (let match = SUFFIX.exec(id); match; match = SUFFIX.exec(id)) {
-    if (match[1] === "timeline" || match[1] === "events") view = match[1];
+    if (match[1] === "lanes" || match[1] === "graph" || match[1] === "events") view = match[1];
     if (match[1] === "open") open = true;
     id = id.slice(0, match.index);
   }

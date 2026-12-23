@@ -28,6 +28,9 @@ export interface CaseViewModel {
   /** An attempt id. */
   selectedId: string | null;
   select: (attemptId: string | null) => void;
+  /** The agent or the connection that the graph shows. */
+  graphPick: string | null;
+  pickGraph: (id: string | null) => void;
   /** Opens the group that holds an attempt and selects it. */
   reveal: (attemptId: string) => void;
   loadAttempts: (stepId: string) => void;
@@ -99,6 +102,7 @@ export function useCaseView({ scenario, view: startView, open }: CaseStart): Cas
     () => new Set(open ? groupIds(scenario.data) : [])
   );
   const [selectedId, select] = useState<string | null>(scenario.selected ?? null);
+  const [graphPick, pickGraph] = useState<string | null>(scenario.picked ?? null);
   const [loaded, setLoaded] = useState<Readonly<Record<string, number>>>({});
   const [eventCount, setEventCount] = useState(EVENT_PAGE);
   const [failedStep, setFailedStep] = useState<string | null>(null);
@@ -122,7 +126,10 @@ export function useCaseView({ scenario, view: startView, open }: CaseStart): Cas
     full: withStatements(allPages(scenario), log),
     view,
     setView: next => {
-      if (selectedId) openGroupOf(selectedId);
+      if (selectedId) {
+        openGroupOf(selectedId);
+        pickGraph(null);
+      }
       setView(next);
     },
     openGroups,
@@ -133,12 +140,15 @@ export function useCaseView({ scenario, view: startView, open }: CaseStart): Cas
         return next;
       }),
     openAllGroups: () => {
-      if (view === "events") setView("path");
+      if (view === "events" || view === "graph") setView("path");
       setOpenGroups(new Set(groupIds(data)));
     },
     selectedId,
     select,
+    graphPick,
+    pickGraph,
     reveal: attemptId => {
+      pickGraph(null);
       openGroupOf(attemptId);
       select(attemptId);
     },

@@ -1,5 +1,5 @@
 /**
- * The shared read-model shape of the case-tracking spec (`_fixture-shape.md`, v6), field for field. The one
+ * The shared read-model shape of the case-tracking spec (`_fixture-shape.md`, v7), field for field. The one
  * field marked PLACEHOLDER is not in that shape yet.
  */
 export type Evidence = "recorded" | "derived" | "unknown";
@@ -91,11 +91,15 @@ export interface Attempt {
   stated?: { kind: "rejected" | (string & {}); by: "agent"; at: string; note?: string };
 }
 
+export type Role = "implementation" | "research" | "review" | "design" | "test";
+
 export interface Step {
   id: string;
   kind: "origin" | "check" | "proposal" | "agent" | "outcome";
   label: string;
   agent_name?: string;
+  /** A step is one agent in one role. Absent: the general role. */
+  role?: Role | (string & {});
   on_main_path: boolean;
   chosen_attempt_id?: string;
   /** Off the path: the path step whose group shows this one. `null` there: not linked to a step. */
@@ -204,6 +208,42 @@ export interface CaseCounts {
   gaps: number;
 }
 
+/** The graph counts every attempt, also the ones that are not loaded (BR-13). */
+export interface GraphNode {
+  id: string;
+  kind: "origin" | "agent" | "outcome" | "outside" | "no_access";
+  label?: string;
+  agent_name?: string;
+  role?: Step["role"];
+  workspace_id?: string;
+  step_ids: string[];
+  /** Positions on the main path. They never prove a connection. */
+  path_positions: number[];
+  attempts_total: number;
+  status_totals: Step["status_totals"];
+  worst_status?: AttemptStatus;
+  self_requests: number;
+  operator_requests: number;
+  /** Attempts with no recorded caller. They draw a loose end. */
+  unknown_callers: number;
+  outcome?: CaseOutcome;
+}
+
+export interface GraphEdge {
+  id: string;
+  kind: "signals" | "requests" | "result";
+  from: string;
+  to: string;
+  /** Requests, not replies. */
+  count: number;
+  /** `recorded` only when every request in the edge is recorded. */
+  evidence: "recorded" | "derived";
+  evidence_counts: Partial<Record<"recorded" | "derived", number>>;
+  rules?: string[];
+  on_main_path: boolean;
+  step_ids: string[];
+}
+
 export interface CasePeriod {
   index: number;
   started_at: string;
@@ -235,6 +275,7 @@ export interface Case {
   idle?: { from: string; to?: string; complete: boolean }[];
   counts: CaseCounts;
   steps: Step[];
+  graph: { nodes: GraphNode[]; edges: GraphEdge[] };
   links: Link[];
   events: CaseEvent[];
   /** Event totals of the paged read. Absent: `events` is complete. */
@@ -242,4 +283,34 @@ export interface Case {
   /** The date before which events expired. */
   events_complete_from?: string;
   gaps: Gap[];
+}
+
+/** A row of the list. `origin.signals` holds only the first signal. */
+export type CaseSummary = Omit<Case, "steps" | "graph" | "links" | "events" | "gaps"> & {
+  signals_total?: number;
+  /** The signal that a search matched. */
+  matched_signal?: { key: string; title: string };
+};
+
+export type QuietReason =
+  | "nothing_found"
+  | "nothing_changed"
+  | "outside_active_window"
+  | "source_failed"
+  | "not_run";
+
+/** Heartbeats of one agent that called no model and ended for the same reason. */
+export interface QuietCheckGroup {
+  id: string;
+  agent_instance_id: string;
+  agent_name: string;
+  reason: QuietReason;
+  /** Stored reason code. Always present when the heartbeat did not run. */
+  raw_reason?: string;
+  count: number;
+  first_at: string;
+  last_at: string;
+  sources?: { source_id: string; items: number; error?: { code: string; detail: string } }[];
+  /** `unknown`: the result of each source was not recorded. */
+  evidence: Evidence;
 }

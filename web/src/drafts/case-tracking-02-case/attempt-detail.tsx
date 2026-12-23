@@ -57,7 +57,7 @@ function LinkRow({ data, link }: { data: Case; link: Link }) {
       evidence={link.evidence}
       field={link.source_field}
       rule={link.rule}
-      text={linkText(link.kind, caller, to?.label ?? "", locale)}
+      text={linkText(link.kind, caller, to ? stepLabel(data, to, locale) : "", locale)}
     />
   );
 }
@@ -82,7 +82,8 @@ export function OpenSessionButton({ attempt }: { attempt: Attempt }) {
 
 export function GapNotes({ data, attempt }: { data: Case; attempt: Attempt }) {
   const locale = useLocale();
-  const agent = stepOf(data, attempt.id)?.label ?? "";
+  const step = stepOf(data, attempt.id);
+  const agent = step ? stepLabel(data, step, locale) : "";
   return gapsFor(data, attempt.id).map((gap: Gap) => {
     const help = gapHelp(gap.kind, locale);
     return (

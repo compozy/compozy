@@ -1,11 +1,11 @@
-/** The selected attempt, under the timeline so the timeline keeps its full width. */
+/** The selected attempt, under the lanes so they keep their full width. */
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 import { X } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
 
-import { attemptLabel, attemptTitle } from "../case-tracking-shared/labels";
+import { agentText, attemptLabel, attemptTitle } from "../case-tracking-shared/labels";
 import { OutcomeMark, StepFace } from "../case-tracking-shared/marks";
 import type { Case } from "../case-tracking-shared/model";
 import { rankOf, type GroupRow } from "../case-tracking-shared/selectors";
@@ -31,7 +31,9 @@ export function RunPanel({
       <header className="flex items-start gap-3">
         <StepFace denied={attempt.session?.accessible === false} size={24} step={step} />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5">
-          <h2 className="m-0 text-item-title font-medium text-fg-strong">{step.label}</h2>
+          <h2 className="m-0 text-item-title font-medium text-fg-strong">
+            {agentText(step, locale)}
+          </h2>
           <span className="min-w-0 text-small-body wrap-anywhere text-muted-foreground">
             {attemptTitle(attempt, locale)}
           </span>

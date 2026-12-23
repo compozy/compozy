@@ -1,4 +1,5 @@
 /** A result that the operator states, applied to a read as BR-01, BR-02 and BR-05 do on the server. */
+import { outcomeNode } from "./fixtures/graph";
 import type { Case, CaseEvent, CaseOutcome, CaseState, Step } from "./model";
 
 export type StatementKind = "resolved" | "no_action";
@@ -100,6 +101,13 @@ export function withStatements(data: Case, { current, withdrawn }: StatementLog)
     outcome: ranked[0],
     other_outcomes: ranked.slice(1),
     main_path: [...data.main_path, STATEMENT_STEP],
+    graph: {
+      ...data.graph,
+      nodes: [
+        ...data.graph.nodes,
+        { ...outcomeNode(own, -1, data.main_path.length + 1), id: "n_statement" },
+      ],
+    },
     steps: [
       ...data.steps,
       {

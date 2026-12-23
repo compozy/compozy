@@ -46,11 +46,15 @@ export const isFoldable = (lane: Lane) => !lane.child && lane.total > 1;
 export const isDense = (lane: Lane) => !lane.child && lane.total > DENSE;
 export const laneOutcomes = (lane: Lane) => outcomesOf(lane.steps, null);
 
-/** One lane per agent in order of first work; the origin opens the list and the result ends it. */
+/** One lane for each agent and role. A review is not another try of the implementation. */
+export const laneKey = ({ agent_name, id, role }: Step) =>
+  role ? `${agent_name ?? id}/${role}` : (agent_name ?? id);
+
+/** One lane per agent and role in order of first work; the origin opens the list and the result ends it. */
 export function buildLanes(data: Case, open: ReadonlySet<string>): Lane[] {
   const agents = new Map<string, GroupRow[]>();
   for (const row of allRows(data)) {
-    const key = row.step.agent_name ?? row.step.id;
+    const key = laneKey(row.step);
     agents.set(key, [...(agents.get(key) ?? []), row]);
   }
   const points = (kind: Step["kind"]) =>

@@ -1,7 +1,7 @@
 /** The answer first: where the case came from, how it stands, and what went wrong on the way. */
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
-import { ArrowUpRight, Lock, Radar } from "@compozy/ui/icons";
+import { ArrowUpRight, ChartBar, List, Lock, Network, Radar, Route } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
 import { Button, buttonVariants, cn, PillGroup } from "@compozy/ui";
@@ -139,17 +139,29 @@ function CaseSource({ data }: { data: Case }) {
   );
 }
 
+const VIEWS = [
+  { value: "path", icon: Route, label: m.cases_view_path },
+  { value: "lanes", icon: ChartBar, label: m.cases_view_lanes },
+  { value: "graph", icon: Network, label: m.cases_view_graph },
+  { value: "events", icon: List, label: m.cases_view_events },
+] as const;
+
+/** The form of the Lanes, Graph and Table switch of the Swarm panel. */
 function ViewSwitch({ view, onChange }: { view: CaseView; onChange: (view: CaseView) => void }) {
   const locale = useLocale();
   return (
     <PillGroup
       aria-label={m.cases_view({}, { locale })}
       className="max-w-full flex-wrap"
-      items={[
-        { value: "path", label: m.cases_view_path({}, { locale }) },
-        { value: "timeline", label: m.cases_view_timeline({}, { locale }) },
-        { value: "events", label: m.cases_view_events({}, { locale }) },
-      ]}
+      items={VIEWS.map(({ value, icon: Icon, label }) => ({
+        value,
+        label: (
+          <>
+            <Icon aria-hidden="true" className="hidden @min-[25rem]/case:block" />
+            {label({}, { locale })}
+          </>
+        ),
+      }))}
       onChange={onChange}
       size="sm"
       value={view}

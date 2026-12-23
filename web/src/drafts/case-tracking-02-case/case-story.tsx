@@ -62,7 +62,7 @@ function Rail({ evidence }: { evidence: Evidence }) {
 function handOverText(data: Case, link: Link, to: Step, locale: ReturnType<typeof useLocale>) {
   const source = stepOf(data, link.from);
   const from = link.sender?.title ?? (source ? stepLabel(data, source, locale) : link.from);
-  if (to.kind !== "outcome") return linkText(link.kind, from, to.label, locale);
+  if (to.kind !== "outcome") return linkText(link.kind, from, stepLabel(data, to, locale), locale);
   return outcomeOf(data, to)?.kind === "pull_request"
     ? m.cases_link_branch({ from }, { locale })
     : m.cases_link_result({ from }, { locale });
@@ -80,7 +80,7 @@ function HandOver({ data, stop }: { data: Case; stop: PathStop }) {
   }
   const text = inbound
     ? handOverText(data, inbound, step, locale)
-    : m.cases_link_unknown({ to: step.label }, { locale });
+    : m.cases_link_unknown({ to: stepLabel(data, step, locale) }, { locale });
   return (
     <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       <span className="min-w-0 wrap-anywhere">{text}</span>
@@ -145,7 +145,7 @@ function stepName(
   const input = {
     position: String(position),
     total: String(total),
-    agent: step.label,
+    agent: stepLabel(data, step, locale),
     status: attempt ? attemptLabel(attempt, locale) : "",
   };
   if (stop.total === 0) return m.cases_step_name(input, { locale });

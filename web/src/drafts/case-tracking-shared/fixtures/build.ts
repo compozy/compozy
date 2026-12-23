@@ -17,6 +17,7 @@ import type {
   Signal,
   Step,
 } from "../model";
+import { graphOf } from "./graph";
 
 const WORKSPACE = "ws_demo";
 const IDLE_AFTER_MS = 15 * 60_000;
@@ -427,6 +428,7 @@ export function buildCase(seed: CaseSeed): Case {
   const updated_at = time(day, seed.updated);
   const steps = seed.steps.map(step => toStep(step, main, day));
   const outcomes = [...(seed.outcome ? [seed.outcome] : []), ...(extra.other_outcomes ?? [])];
+  const links = linksOf(seed);
   return {
     id: seed.id,
     case_key: seed.origin.signals[0]?.key ?? "",
@@ -444,7 +446,17 @@ export function buildCase(seed: CaseSeed): Case {
     outcome: seed.outcome,
     idle: idleOf(steps, opened_at, updated_at),
     counts: countsOf(steps, extra.gaps?.length ?? 0),
-    links: linksOf(seed),
+    links,
+    graph: graphOf({
+      steps,
+      links,
+      outcomes,
+      main_path: seed.main_path,
+      signals: seed.origin.signals.length,
+      origin: seed.origin.label,
+      rank,
+      worst: WORST,
+    }),
     events: eventsOf(seed, outcomes),
     gaps: [],
     ...extra,

@@ -15,6 +15,7 @@ import type {
   Gap,
   Link,
   RelationKind,
+  Role,
   Step,
 } from "./model";
 import { outcomeOf } from "./statement";
@@ -132,6 +133,9 @@ export function attemptsLabel(steps: readonly Step[], locale: Locale): string {
   );
 }
 
+export const attemptsCount = (total: number, locale: Locale) =>
+  plural(total, m.cases_attempts_one, m.cases_attempts_other, locale);
+
 const RELATION: Record<RelationKind, Message> = {
   retry: m.cases_relation_retry,
   again: m.cases_relation_again,
@@ -165,11 +169,27 @@ export function outcomeLabel(outcome: CaseOutcome, locale: Locale): string {
   return OUTCOME[kind]?.({}, { locale }) ?? label ?? kind;
 }
 
+const ROLE: Record<Role, Message> = {
+  implementation: m.cases_role_implementation,
+  research: m.cases_role_research,
+  review: m.cases_role_review,
+  design: m.cases_role_design,
+  test: m.cases_role_test,
+};
+
+/** The roles are a closed list today. A new one keeps its own name. */
+export const roleLabel = (role: string, locale: Locale) =>
+  (Object.hasOwn(ROLE, role) ? ROLE[role as Role] : null)?.({}, { locale }) ?? role;
+
+/** One agent in one role, as text of a sentence or of an accessible name. */
+export const agentText = ({ label, role }: Pick<Step, "label" | "role">, locale: Locale) =>
+  role ? m.cases_agent_role({ agent: label, role: roleLabel(role, locale) }, { locale }) : label;
+
 export function stepLabel(data: Case, step: Step, locale: Locale): string {
   if (step.kind === "origin") {
     return data.origin.accessible ? step.label : m.cases_origin_denied({}, { locale });
   }
-  if (step.kind !== "outcome") return step.label;
+  if (step.kind !== "outcome") return agentText(step, locale);
   const kind = outcomeOf(data, step)?.kind;
   if (kind === "pull_request") return m.cases_step_pull_request({}, { locale });
   if (kind === "spec_recommended") return m.cases_step_spec_cycle({}, { locale });
@@ -182,10 +202,10 @@ export function statedBy(data: Case, outcome: CaseOutcome, locale: Locale): stri
   if (outcome.stated_by === "origin") {
     return m.cases_stated_origin({ source: data.origin.label }, { locale });
   }
-  const agent = data.steps.find(step =>
-    step.attempts.some(item => item.id === outcome.attempt_id)
-  )?.label;
-  return m.cases_stated_agent({ agent: agent ?? "" }, { locale });
+  const step = data.steps.find(item =>
+    item.attempts.some(attempt => attempt.id === outcome.attempt_id)
+  );
+  return m.cases_stated_agent({ agent: step ? agentText(step, locale) : "" }, { locale });
 }
 
 const EVIDENCE: Record<Evidence, { label: Message; help: Message }> = {

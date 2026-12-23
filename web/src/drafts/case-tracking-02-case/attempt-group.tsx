@@ -15,7 +15,12 @@ import {
 } from "@compozy/ui";
 
 import { clock, number } from "../case-tracking-shared/format";
-import { attemptLabel, attemptTitle, relationLabel } from "../case-tracking-shared/labels";
+import {
+  agentText,
+  attemptLabel,
+  attemptTitle,
+  relationLabel,
+} from "../case-tracking-shared/labels";
 import { EvidenceTag, OutcomeCounts, OutcomeMark, StepFace } from "../case-tracking-shared/marks";
 import type { Case, Step } from "../case-tracking-shared/model";
 import {
@@ -78,7 +83,9 @@ export function AttemptRow({
       >
         <StepFace denied={denied} size={20} step={step} />
         <span className="flex min-w-0 flex-1 flex-col gap-x-2 @2xl/case:flex-row @2xl/case:items-baseline">
-          <span className="shrink-0 text-small-body font-medium text-fg">{step.label}</span>
+          <span className="shrink-0 text-small-body font-medium text-fg">
+            {agentText(step, locale)}
+          </span>
           <span className="min-w-0 wrap-anywhere text-small-body text-muted-foreground @2xl/case:truncate">
             {attemptTitle(attempt, locale)}
           </span>

@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 
 import { EvidenceLegend } from "../case-tracking-shared/marks";
 import { findRow } from "../case-tracking-shared/selectors";
+import { CaseGraph } from "./case-graph";
 import { CaseHeader } from "./case-header";
 import { CaseLanes } from "./case-lanes";
 import { CaseLog } from "./case-log";
@@ -47,12 +48,13 @@ export function CaseScreen({ start }: { start: CaseStart }) {
             <CaseStory model={model} />
           </>
         ) : null}
-        {view === "timeline" ? (
+        {view === "lanes" ? (
           <>
             <CaseLanes model={model} />
             {selected ? <RunPanel data={model.full} onClose={close} row={selected} /> : null}
           </>
         ) : null}
+        {view === "graph" ? <CaseGraph model={model} /> : null}
         {view === "events" ? <CaseLog model={model} /> : null}
       </div>
       <EvidenceLegend className="border-t border-line-soft pt-4" />

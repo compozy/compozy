@@ -49,7 +49,8 @@ function eventText(data: Case, event: CaseEvent, locale: Locale): string | null 
     );
   }
   if (event.summary || event.evidence !== "unknown") return event.summary ?? null;
-  const to = data.steps.find(step => step.id === event.step_id)?.label ?? "";
+  const step = data.steps.find(item => item.id === event.step_id);
+  const to = step ? stepLabel(data, step, locale) : "";
   return m.cases_link_unknown({ to }, { locale });
 }
 

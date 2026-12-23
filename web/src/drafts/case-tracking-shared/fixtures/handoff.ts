@@ -11,8 +11,7 @@ import {
   askedBy,
   buildCase,
   collected,
-  messageFrom,
-  noCaller,
+  outsideMessage,
   picked,
   pullRequest,
   signal,
@@ -21,6 +20,18 @@ import {
 } from "./build";
 
 const DAY = "2026-12-21";
+
+/** The agent that supplies the missing context. It sends a message and is not part of the case. */
+const GUIDE = {
+  session: {
+    session_id: "ses_demo_guide",
+    workspace_id: "ws_demo",
+    title: "Storefront Guide",
+    agent_name: "storefront-guide",
+    accessible: true,
+  },
+  title: "Storefront Guide",
+};
 
 function seed(stated: boolean): CaseSeed {
   return {
@@ -73,6 +84,7 @@ function seed(stated: boolean): CaseSeed {
         id: "investigator",
         label: "Investigator",
         agent: "investigator",
+        role: "research",
         attempts: [
           {
             id: "a_investigator",
@@ -116,26 +128,8 @@ function seed(stated: boolean): CaseSeed {
             asked:
               "Guest carts use the default currency of the store. It is in the store settings.",
             returned: "The fix is ready in pull request #318, with a test for guest carts.",
-            cause: messageFrom("a_guide"),
+            cause: outsideMessage(GUIDE),
             relation: after("a_orchestrator_1", "resumed"),
-          },
-        ],
-      },
-      {
-        id: "guide",
-        label: "Storefront Guide",
-        agent: "storefront-guide",
-        attached_to: "orchestrator",
-        attempts: [
-          {
-            id: "a_guide",
-            title: "Storefront Guide",
-            status: "completed",
-            started_at: "11:03:55",
-            ended_at: "11:05:36",
-            returned:
-              "Guest carts use the default currency of the store. It is in the store settings.",
-            cause: noCaller(),
           },
         ],
       },
@@ -179,11 +173,6 @@ function seed(stated: boolean): CaseSeed {
         ],
       },
     ],
-    extra: {
-      gaps: [
-        { id: "g_guide", kind: "link_missing", between: ["", "a_guide"], at: `${DAY}T11:03:55Z` },
-      ],
-    },
   };
 }
 

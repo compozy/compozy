@@ -68,7 +68,10 @@ const chosenOf = (step: Step) =>
   step.attempts.find(item => item.id === step.chosen_attempt_id) ?? null;
 
 /** Every outcome behind a stop with its count, worst first. Nothing is left out of the sum. */
-export function outcomesOf(steps: readonly Step[], except: Attempt | null): OutcomeCount[] {
+export function outcomesOf(
+  steps: readonly Pick<Step, "attempts" | "status_totals">[],
+  except: Attempt | null
+): OutcomeCount[] {
   const asking = steps.reduce(
     (sum, step) =>
       sum + step.attempts.filter(item => item.waiting_on === "operator" && item !== except).length,

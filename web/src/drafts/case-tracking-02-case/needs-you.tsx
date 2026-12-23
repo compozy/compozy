@@ -4,6 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 
 import { Button, toast } from "@compozy/ui";
 
+import { agentText } from "../case-tracking-shared/labels";
 import type { Case } from "../case-tracking-shared/model";
 import { allRows } from "../case-tracking-shared/selectors";
 
@@ -12,13 +13,13 @@ export function NeedsYou({ data, onShow }: { data: Case; onShow: (attemptId: str
   const waiting = allRows(data).filter(row => row.attempt.waiting_on === "operator");
   return waiting.map(({ attempt, step }) => (
     <section
-      aria-label={m.cases_needs_you_title({ agent: step.label }, { locale })}
+      aria-label={m.cases_needs_you_title({ agent: agentText(step, locale) }, { locale })}
       className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-attn-tint px-4 py-3"
       key={attempt.id}
     >
       <div className="flex min-w-0 flex-[1_1_min(20rem,100%)] flex-col gap-0.5 text-small-body">
         <span className="font-medium text-attn">
-          {m.cases_needs_you_title({ agent: step.label }, { locale })}
+          {m.cases_needs_you_title({ agent: agentText(step, locale) }, { locale })}
         </span>
         <span className="wrap-anywhere text-fg">{attempt.returned}</span>
       </div>

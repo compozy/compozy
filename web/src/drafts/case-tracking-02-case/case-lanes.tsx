@@ -253,7 +253,7 @@ export function CaseLanes({ model }: { model: CaseViewModel }) {
       </div>
       <div className="relative -mt-3">
         <ol
-          aria-label={m.cases_timeline_label({}, { locale })}
+          aria-label={m.cases_lanes_label({}, { locale })}
           className="m-0 list-none border-t border-line-soft p-0"
           ref={listRef}
         >

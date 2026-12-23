@@ -127,12 +127,14 @@ const BASE: CaseSeed = {
       id: "slices",
       label: "Slice Worker",
       agent: "slice-worker",
+      role: "implementation",
       attempts: SLICES.map(slice),
     },
     {
       id: "review",
-      label: "Reviewer",
-      agent: "reviewer",
+      label: "Slice Worker",
+      agent: "slice-worker",
+      role: "review",
       attached_to: "slices",
       attempts: REVIEWS.map(([title, start, end, returned], index): AttemptSeed => ({
         id: `a_review_${index + 1}`,

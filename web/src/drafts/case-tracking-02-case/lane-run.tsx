@@ -6,6 +6,7 @@ import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 
 import { facts } from "../case-tracking-shared/format";
 import {
+  agentText,
   attemptDuration,
   attemptLabel,
   attemptTime,
@@ -16,7 +17,14 @@ import {
 import { OutcomeMark } from "../case-tracking-shared/marks";
 import type { Case } from "../case-tracking-shared/model";
 import { badOutcomes, rankOf, type GroupRow } from "../case-tracking-shared/selectors";
-import { attemptEnd, isDense, laneOutcomes, type Lane, type TimeAxis } from "./lane-layout";
+import {
+  attemptEnd,
+  isDense,
+  laneKey,
+  laneOutcomes,
+  type Lane,
+  type TimeAxis,
+} from "./lane-layout";
 
 const MIN_PX = 18;
 /** An attempt whose end is not recorded gets a fixed stub: a longer bar would claim a duration. */
@@ -77,7 +85,10 @@ function Bar({
       <TooltipTrigger
         render={
           <button
-            aria-label={m.cases_bar_name({ agent: step.label, title, status, time }, { locale })}
+            aria-label={m.cases_bar_name(
+              { agent: agentText(step, locale), title, status, time },
+              { locale }
+            )}
             aria-pressed={selected}
             className={cn(
               "absolute z-10 flex items-center gap-1.5 overflow-hidden border text-micro font-medium text-fg outline-none transition-colors duration-fast hover:border-fg-strong focus-visible:shadow-focus-ring motion-reduce:transition-none",
@@ -89,7 +100,7 @@ function Bar({
             )}
             data-attempt={attempt.id}
             data-nav={attempt.id}
-            data-nav-group={`lane-${step.agent_name ?? step.id}`}
+            data-nav-group={`lane-${laneKey(step)}`}
             onClick={onSelect}
             style={{
               left,

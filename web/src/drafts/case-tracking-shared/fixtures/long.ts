@@ -112,8 +112,9 @@ const SEED: CaseSeed = {
     },
     {
       id: "reviewer",
-      label: "Reviewer",
-      agent: "reviewer",
+      label: "Translator",
+      agent: "translator",
+      role: "review",
       attached_to: "translator",
       attempts: Array.from({ length: 18 }, (_, index): AttemptSeed => ({
         id: `a_rev_${index + 1}`,
