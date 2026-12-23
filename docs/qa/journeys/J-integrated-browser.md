@@ -17,7 +17,7 @@ flowchart TD
   F --> G{Login needed?}
   G -->|Yes| H[Open Needs you and take control]
   H -->|Cancel| I[Agent receives cancellation and stops]
-  H -->|Done signing in| J[Agent reads a fresh snapshot]
+  H -->|Done signing in or Import from Chrome| J[Agent reads a fresh snapshot]
   G -->|No| J
   J --> K[Exercise the page and observe errors]
   K --> L{Operator present?}
