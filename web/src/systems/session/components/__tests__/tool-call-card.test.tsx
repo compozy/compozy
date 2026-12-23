@@ -25,6 +25,7 @@ import { sessionDetailOptions } from "../../lib/query-options";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { stopTerminal } from "../../lib/session-terminal-stop";
 import type { SessionPayload, UIMessage } from "../../types";
+import { SessionTerminalInputList } from "../session-terminal-input-list";
 import { SessionToolCallRow } from "../tool-call-card";
 
 /** The catalog stream is a network boundary; a seeded cache must stay put. */
@@ -970,7 +971,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       // it. Without a card on screen it goes to the terminal, which asks the same question.
       const terminal = ownedTerminal(AGENT_SUDO_TERMINAL);
       const { shell, userOpen } = terminalShell();
-      render(
+      const { container } = render(
         <>
           {terminalRow(openedMessage(terminal.id), {
             profileName: "work",
@@ -980,20 +981,26 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
             shell,
           })}
           {destination === "card" ? (
-            <div data-terminal-input-card={DETECTED_PASSWORD_REQUEST.id}>
-              <input aria-label="Password" data-terminal-answer type="password" />
-            </div>
+            <SessionTerminalInputList
+              canAnswer
+              items={[{ request: DETECTED_PASSWORD_REQUEST, state: { kind: "waiting" } }]}
+              onAnswer={vi.fn()}
+              onLeave={vi.fn()}
+              onRefuse={vi.fn()}
+              sessionId="sess-77ab"
+            />
           ) : null}
         </>
       );
 
       const mark = await screen.findByTestId(
-        `session-terminal-input-${DETECTED_PASSWORD_REQUEST.id}`
+        `session-terminal-input-mark-${DETECTED_PASSWORD_REQUEST.id}`
       );
       expect(queryStatusIndicator()).toBeNull();
+      mark.focus();
       fireEvent.click(mark);
       if (destination === "card") {
-        expect(screen.getByLabelText("Password")).toHaveFocus();
+        expect(container.querySelector("[data-terminal-answer]")).toHaveFocus();
         expect(userOpen).not.toHaveBeenCalled();
       } else {
         expect(userOpen).toHaveBeenCalledWith(

@@ -4,14 +4,13 @@ import { toolIdentity } from "../lib/tool-identity";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
-import { ToolCallRow, formatDuration, toast } from "@compozy/ui";
+import { ToolCallRow, formatDuration } from "@compozy/ui";
 import { Suspense, lazy, useState } from "react";
 
-import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import { findComputerById, useComputers } from "@/systems/computers";
-import { useOpenSessionTerminal, useTerminalHostShortcut } from "@/systems/os";
+import type { ComputerId } from "@/lib/computer-scope";
+import { useTerminalHostShortcut } from "@/systems/os";
 import type { SessionTerminal, TerminalInfo } from "@/systems/terminal/parts";
+import { useOpenRowTerminal } from "../hooks/use-open-row-terminal";
 import { useSessionTerminalRow } from "../hooks/use-session-terminal-catalog";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import { useSessionTerminalScope } from "../hooks/use-session-terminal-scope";
@@ -100,16 +99,17 @@ interface TerminalToolRowViewProps extends SessionTerminalToolRowProps {
   /** What the terminal does now, when the catalog names its session. */
   row?: SessionTerminal;
   siblingIds?: readonly string[];
+  /** The session of this transcript, when its terminals can be read. */
+  sessionId?: string;
   scope?: TerminalScope;
   /** The transcript's project when the profile-owned scope is not resolved yet. */
   workspaceId?: string;
 }
 
-function CatalogBackedTerminalToolRow({
-  sessionId,
-  ...props
-}: TerminalToolRowViewProps & { scope: TerminalScope; sessionId: string }) {
-  const state = useSessionTerminalRow(props.facts.terminalId, props.scope, sessionId);
+function CatalogBackedTerminalToolRow(
+  props: TerminalToolRowViewProps & { scope: TerminalScope; sessionId: string }
+) {
+  const state = useSessionTerminalRow(props.facts.terminalId, props.scope, props.sessionId);
   return <TerminalToolRowView {...props} {...state} />;
 }
 
@@ -170,6 +170,7 @@ function TerminalToolRowView({
   catalog,
   row,
   siblingIds,
+  sessionId = "",
   scope,
   workspaceId,
   defaultExpanded = false,
@@ -182,12 +183,12 @@ function TerminalToolRowView({
 
   const [ownExpanded, setOwnExpanded] = useState(defaultExpanded);
   const isHostShortcut = useTerminalHostShortcut();
-  const computerId = useCurrentComputerId(scope?.computerId);
-  const isRemote = isRemoteComputerId(computerId);
-  const computers = useComputers({ enabled: isRemote });
-  const remoteComputer = isRemote ? findComputerById(computers.computers, computerId) : undefined;
-  const canOperateTerminal =
-    !isRemote || Boolean(remoteComputer?.scopes.includes("terminal:operate"));
+  const { computerId, open } = useOpenRowTerminal({
+    terminalId: facts.terminalId,
+    workspaceId: scope?.workspaceId ?? workspaceId,
+    computerId: scope?.computerId,
+    siblingIds,
+  });
   const { run, status, running, request, title, verb, statText, live } = terminalRowPresentation(
     message,
     facts,
@@ -197,19 +198,6 @@ function TerminalToolRowView({
     locale
   );
   const terminalTitle = title ?? m.transcript_cards_terminal({}, { locale });
-  const openTerminal = useOpenSessionTerminal();
-  const open =
-    openTerminal && canOperateTerminal
-      ? () => {
-          openTerminal({
-            // The session's project: it binds the window so All projects resolves it, live or reaped.
-            workspaceId: scope?.workspaceId ?? workspaceId,
-            computerId,
-            terminalId: facts.terminalId,
-            siblingIds,
-          }).catch(() => toast.error(m.transcript_cards_terminal_open_failed({}, { locale })));
-        }
-      : undefined;
   const stops = open !== undefined && running && catalog?.state === "running";
   const expanded = ownExpanded || revealOpen;
   // An open screen that streamed stays a screen when the run ends — its bytes
@@ -233,7 +221,11 @@ function TerminalToolRowView({
         status={status}
         // The row's actions wait for the pointer, except beside a run that can be stopped.
         className={stops ? "[&_[data-slot=tool-call-row-actions]]:opacity-100" : undefined}
-        badges={request ? <TerminalInputMark onOpen={open} requestId={request.id} /> : undefined}
+        badges={
+          request ? (
+            <TerminalInputMark onOpen={open} requestId={request.id} sessionId={sessionId} />
+          ) : undefined
+        }
         bodyVariant={hasScreen ? "plain" : "card"}
         expanded={expanded}
         onExpandedChange={next => {

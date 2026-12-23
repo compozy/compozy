@@ -42,7 +42,7 @@ export function useSessionTerminalRow(
     terminalCatalogQuery(terminalScope(scope.workspaceId, scope.profile, false, scope.computerId))
   ).data?.find(terminal => terminal.id === terminalId);
   const { terminals } = useSessionTerminals(scope, sessionId, {
-    enabled: catalog?.state === "running" && catalog.owner !== undefined,
+    enabled: catalog?.state === "running" && Boolean(catalog.owner),
   });
   return {
     catalog,

@@ -14,6 +14,7 @@ import {
   type TerminalInfo,
 } from "@/systems/terminal/parts";
 
+import { requestSessionTerminalInputFocus } from "../lib/session-terminal-input-focus";
 import { stopTerminal, type SessionTerminalScope } from "../lib/session-terminal-stop";
 
 /** The jump from a transcript row to its terminal, beside the session. */
@@ -108,23 +109,19 @@ export function StopTerminalAction({
   );
 }
 
-/** Puts the caret in the card that asks this question, in the window that holds the row. */
-function focusInputCard(from: HTMLElement, requestId: string): boolean {
-  const root = from.closest('[data-slot="os-window-surface"]') ?? from.ownerDocument;
-  const card = [...root.querySelectorAll<HTMLElement>("[data-terminal-input-card]")].find(
-    element => element.dataset.terminalInputCard === requestId
-  );
-  if (!card) return false;
-  (card.querySelector<HTMLElement>("[data-terminal-answer]") ?? card).focus();
-  card.scrollIntoView?.({ block: "nearest" });
-  return true;
+/** Whether the window that holds this element asks its terminal questions above the composer. */
+function questionsAreBeside(element: HTMLElement): boolean {
+  const root = element.closest('[data-slot="os-window-surface"]') ?? element.ownerDocument;
+  return root.querySelector('[data-slot="session-terminal-input-list"]') !== null;
 }
 
 /** The terminal waits for the operator. The mark leads to the card, else to the terminal. */
 export function TerminalInputMark({
+  sessionId,
   requestId,
   onOpen,
 }: {
+  sessionId: string;
   requestId: string;
   onOpen: (() => void) | undefined;
 }) {
@@ -133,9 +130,11 @@ export function TerminalInputMark({
     <Button
       // Above the row's own trigger, which covers the whole line.
       className="relative z-10 h-5 px-1.5"
-      data-testid={`session-terminal-input-${requestId}`}
+      data-testid={`session-terminal-input-mark-${requestId}`}
       onClick={event => {
-        if (!focusInputCard(event.currentTarget, requestId)) onOpen?.();
+        if (questionsAreBeside(event.currentTarget)) {
+          requestSessionTerminalInputFocus(sessionId, requestId);
+        } else onOpen?.();
       }}
       size="xs"
       type="button"
