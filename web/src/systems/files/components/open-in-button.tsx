@@ -1,14 +1,8 @@
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
 import { createElement, type ReactNode } from "react";
-import {
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-  SplitButton,
-} from "@compozy/ui";
-import { ChevronDown } from "@compozy/ui/icons";
+import { SplitButton } from "@compozy/ui";
+import { AppWindow } from "@compozy/ui/icons";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -78,45 +72,27 @@ function OpenTargetButton({
       shortcuts={copyPathShortcuts()}
     />
   );
-  if (primary) {
-    return (
-      <SplitButton
-        size="sm"
-        variant="outline"
-        icon={createElement(openTargetIcon(primary), {
-          "aria-hidden": "true",
-          className: "size-3.5",
-        })}
-        label={openTargetActionLabel(primary, locale)}
-        disabled={openIn.busy}
-        menuLabel={menuLabel}
-        menuProps={{ className: "w-auto max-w-none" }}
-        onAction={() => void openIn.open(primary, request)}
-        data-testid="open-in-split-button"
-      >
-        {items}
-      </SplitButton>
-    );
-  }
+  // One tree before and after the first detection: a menu opened while the list loads stays open
+  // and fills in place.
   return (
-    <div data-testid="open-in-split-button">
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              size="icon-sm"
-              variant="outline"
-              aria-label={menuLabel}
-              disabled={openIn.busy}
-            />
-          }
-        >
-          <ChevronDown />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-auto">
-          {items}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+    <SplitButton
+      size="sm"
+      variant="outline"
+      icon={createElement(primary ? openTargetIcon(primary) : AppWindow, {
+        "aria-hidden": "true",
+        className: "size-3.5",
+      })}
+      label={primary ? openTargetActionLabel(primary, locale) : m.files_open_in({}, { locale })}
+      actionProps={{ disabled: !primary }}
+      disabled={openIn.busy}
+      menuLabel={menuLabel}
+      menuProps={{ className: "w-auto max-w-none" }}
+      onAction={() => {
+        if (primary) void openIn.open(primary, request);
+      }}
+      data-testid="open-in-split-button"
+    >
+      {items}
+    </SplitButton>
   );
 }
