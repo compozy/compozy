@@ -1,10 +1,12 @@
 -- One import source per CompozyOS profile. The codes are fixed and never contain a site or an account.
+-- chosen_sites is the choice of the operator. A lost key and a clear keep it, because the site rows can end.
 CREATE TABLE browser_login_imports (
   profile_id TEXT NOT NULL PRIMARY KEY,
   source TEXT NOT NULL DEFAULT '',
   source_profile TEXT NOT NULL DEFAULT '',
   source_profile_name TEXT NOT NULL DEFAULT '',
   all_sites INTEGER NOT NULL DEFAULT 0 CHECK (all_sites IN (0, 1)),
+  chosen_sites TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(chosen_sites)),
   keep_in_sync INTEGER NOT NULL DEFAULT 0 CHECK (keep_in_sync IN (0, 1)),
   state TEXT NOT NULL DEFAULT 'none' CHECK (state IN ('none', 'imported', 'active', 'paused')),
   paused_reason TEXT NOT NULL DEFAULT '' CHECK (paused_reason IN (

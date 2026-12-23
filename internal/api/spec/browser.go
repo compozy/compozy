@@ -73,7 +73,9 @@ func browserOperations() []OperationSpec {
 				browserWorkspacePath+"/browser-vault-policies",
 			) || entry.id == browserVisitsID {
 			alias := spec
-			alias.Summary += " (deprecated, remove in v0.8.15)"
+			if !strings.HasSuffix(alias.Summary, browserImportRetired) {
+				alias.Summary += " (deprecated, remove in v0.8.15)"
+			}
 			result = append(result, alias)
 			spec.Path = strings.Replace(entry.path, browserWorkspacePath, "/api", 1)
 			spec.Path = strings.Replace(spec.Path, "/{id}/import", "/{id}/cookies/import", 1)

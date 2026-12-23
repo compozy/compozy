@@ -362,6 +362,7 @@ type LoginImportStatus struct {
 	KeptCount           int                       `json:"kept_count"`
 	LastSyncedAt        *time.Time                `json:"last_synced_at,omitempty"`
 	PausedReason        LoginPausedReason         `json:"paused_reason"`
+	AllSites            *bool                     `json:"all_sites,omitempty"`
 	Offer               bool                      `json:"offer"`
 	NeedsMacOSPrompt    bool                      `json:"needs_macos_prompt"`
 	UnsupportedReason   ErrorCode                 `json:"unsupported_reason,omitempty"`
@@ -442,9 +443,3 @@ type LogsResult struct {
 
 // LookupState is a daemon API value.
 type LookupState string
-
-// LoopAmendmentValueSummary is a daemon API value.
-type LoopAmendmentValueSummary struct {
-	ByteSize    int    `json:"byte_size"`
-	ContentHash string `json:"content_hash"`
-}

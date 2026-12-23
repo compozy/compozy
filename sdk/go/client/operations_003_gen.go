@@ -335,7 +335,7 @@ type BrowserCookieBatchParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// BrowserCookieBatch Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins. (deprecated, remove in v0.8.15)
+// BrowserCookieBatch Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
 func (c *Client) BrowserCookieBatch(ctx context.Context, params BrowserCookieBatchParams, body BrowserImportRequest) (*CookieImportReport, error) {
 	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/cookies/import-batch"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))

@@ -687,6 +687,16 @@ jobs:
         env:
           CGO_ENABLED: 0
 
+      # These tests load the Security framework. They never create or read a keychain item.
+      - name: Verify the Darwin keychain binding and the Chrome reader
+        run: |
+          mkdir -p /tmp/gotest-json
+          gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 \
+            --jsonfile /tmp/gotest-json/gotest-darwin-macsec.json \
+            --packages "./internal/macsec ./internal/browser/importer/chrome" -- -count=1
+        env:
+          CGO_ENABLED: 0
+
       - uses: ./.github/actions/report-flakes
         if: always()
         with:

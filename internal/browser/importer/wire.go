@@ -67,6 +67,8 @@ type LoginImportDetails struct {
 	KeptCount     int                           `json:"kept_count"`
 	LastSyncedAt  *time.Time                    `json:"last_synced_at,omitempty"`
 	PausedReason  browserdata.LoginPausedReason `json:"paused_reason"`
+	// AllSites is false if the operator limited the last import. It is absent without an import.
+	AllSites *bool `json:"all_sites,omitempty"`
 	// Offer says if the Browser start view shows the import card.
 	Offer            bool `json:"offer"`
 	NeedsMacOSPrompt bool `json:"needs_macos_prompt"`
