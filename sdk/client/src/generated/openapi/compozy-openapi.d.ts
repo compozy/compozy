@@ -12014,6 +12014,7 @@ export interface components {
       ttl_seconds?: number;
     };
     AttentionNotificationPayload: {
+      action?: string;
       agent_name?: string;
       badge?: string;
       detail: string;
@@ -12030,6 +12031,7 @@ export interface components {
       occurred_at: string;
       redacted: boolean;
       request_kind?: string;
+      resource?: string;
       run_id?: string;
       session_type?: string;
       source_id: string;
