@@ -44,33 +44,59 @@ func TestLiveConfig(t *testing.T) {
 		}
 	})
 
-	// Invariant: live mode starts sessions on a host with no provider CLI and no provider account.
+	// Invariant: live mode starts sessions on a host with no provider CLI and no provider account,
+	// and hands back the sign-in settings of the home.
 	t.Run("Should need no provider sign-in while the mock runs", func(t *testing.T) {
 		t.Parallel()
 
-		home := t.TempDir()
-		path := filepath.Join(home, "config.toml")
-		run := &liveRun{options: liveOptions{home: home, configFile: path, compozy: "compozy", mockDriver: "driver"}}
+		paths, err := config.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+		}
+		original := `[providers.claude]
+auth_status_command = "claude auth status"
+auth_login_command = "claude auth login"
+
+[providers.codex]
+auth_mode = "bound_secret"
+
+[[providers.codex.credential_slots]]
+name = "api_key"
+target_env = "OPENAI_API_KEY"
+secret_ref = "env:OPENAI_API_KEY"
+`
+		if err := os.WriteFile(paths.ConfigFile, []byte(original), 0o600); err != nil {
+			t.Fatalf("WriteFile() error = %v", err)
+		}
+		run := &liveRun{options: liveOptions{
+			home: paths.HomeDir, configFile: paths.ConfigFile, compozy: "compozy", mockDriver: "driver",
+		}}
 		restore, err := run.configureMockProviders()
 		if err != nil {
 			t.Fatalf("configureMockProviders() error = %v", err)
 		}
-		raw, err := os.ReadFile(path)
+		loaded, err := config.LoadForHome(paths)
 		if err != nil {
-			t.Fatalf("ReadFile() error = %v", err)
-		}
-		values, err := decodeConfig(raw)
-		if err != nil {
-			t.Fatalf("decodeConfig() error = %v", err)
+			t.Fatalf("LoadForHome() error = %v", err)
 		}
 		for _, name := range []string{"claude", "codex"} {
-			provider, _ := lookupTable(values, "providers", name)
-			if provider["auth_mode"] != string(config.ProviderAuthModeNone) {
-				t.Errorf("providers.%s = %v, want auth_mode none", name, provider)
+			provider, err := loaded.ResolveProvider(name)
+			if err != nil {
+				t.Fatalf("ResolveProvider(%q) error = %v", name, err)
+			}
+			if mode := provider.EffectiveAuthMode(); mode != config.ProviderAuthModeNone {
+				t.Errorf("providers.%s auth mode = %q, want none", name, mode)
 			}
 		}
 		if err := restore(); err != nil {
 			t.Fatalf("restore() error = %v", err)
+		}
+		got, err := os.ReadFile(paths.ConfigFile)
+		if err != nil {
+			t.Fatalf("ReadFile() error = %v", err)
+		}
+		if string(got) != original {
+			t.Fatalf("config = %q, want the original bytes", got)
 		}
 	})
 

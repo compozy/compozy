@@ -144,7 +144,12 @@ func (r *liveRun) configureMockProviders() (func() error, error) {
 				injected: mockProviderCommand(r.options.mockDriver, fixturePath, agent, provider),
 			},
 			// The mock has no account. Without this, each session start needs the real CLI signed in.
+			// The config refuses sign-in settings beside this mode, so live mode clears the home's own.
 			liveOverride{table: table, key: "auth_mode", injected: string(config.ProviderAuthModeNone)},
+			liveOverride{table: table, key: "auth_status_command", injected: ""},
+			liveOverride{table: table, key: "auth_login_command", injected: ""},
+			liveOverride{table: table, key: "auth_acp_method", injected: ""},
+			liveOverride{table: table, key: "credential_slots", injected: []any{}},
 		)
 	}
 	return applyLiveConfig(r.options.configFile, append(overrides, liveDefaults(r.options.configFile)...))
