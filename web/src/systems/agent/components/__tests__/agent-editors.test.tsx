@@ -433,6 +433,10 @@ describe("Heartbeat", () => {
           tools_status: "enabled",
           read_evidence: [],
           unsatisfied_reads: [],
+          sources: [],
+          quiet_reason: "",
+          evidence: "recorded",
+          called_model: true,
         },
       ],
       [{ key: "session:1", summary: "Migrate tokens session is stuck" }]

@@ -541,6 +541,10 @@ describe("check-in activity", () => {
     | "proposals"
     | "read_evidence"
     | "unsatisfied_reads"
+    | "sources"
+    | "quiet_reason"
+    | "evidence"
+    | "called_model"
   > &
     Partial<AgentInstanceCheckIn>;
   const rows = (items: readonly Row[]): AgentInstanceCheckIn[] =>
@@ -551,6 +555,10 @@ describe("check-in activity", () => {
       tools_status: "enabled",
       read_evidence: [],
       unsatisfied_reads: [],
+      sources: [],
+      quiet_reason: "",
+      evidence: "recorded",
+      called_model: false,
       ...item,
     }));
 
