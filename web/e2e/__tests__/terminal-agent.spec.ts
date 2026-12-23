@@ -502,6 +502,66 @@ test("E2E-005: hidden input is delivered by length and can be rejected cleanly",
   }
 });
 
+test("E2E-021: a password prompt is answered in the conversation and its terminal opens beside it", async ({
+  appPage,
+  runtime,
+}) => {
+  const harness = await startAgentHarness(appPage, runtime);
+  let activeCall: ReturnType<Client["callTool"]> | undefined;
+  try {
+    const script = [
+      "stty -echo",
+      "printf 'Password:'",
+      "IFS= read -r secret",
+      "stty echo",
+      "printf '\\n<redacted:%s>\\n' \"${#secret}\"",
+      "IFS= read -r line",
+    ].join("; ");
+    const pending = harness.client.callTool({
+      name: "compozy__terminal_exec",
+      arguments: { command: "/bin/sh", args: ["-c", script], visible: true, yield_ms: 250 },
+      _meta: { toolCallId: "e2e-terminal-detected-password" },
+    });
+    activeCall = pending;
+    await approveOnce(harness, appPage);
+    const execution = readToolResult<TerminalToolResult>(await pending);
+    activeCall = undefined;
+    expect(execution).toMatchObject({ still_running: true });
+    const terminalId = execution.terminal_id;
+    const terminalWindow = terminalWindowFor(appPage, terminalId);
+
+    // The agent asked nothing. The daemon saw a program that reads with the echo off.
+    const field = harness.sessionWin.locator('[data-terminal-input-card] input[type="password"]');
+    await expect(field).toBeVisible({ timeout: 20_000 });
+    await expect(terminalWindow).toHaveCount(0);
+    const card = harness.sessionWin.locator("[data-terminal-input-card]");
+    await expect(card).toContainText("Password:");
+    const secret = "s3cret-value";
+    await field.fill(secret);
+    await card.getByRole("button", { name: "Send" }).click();
+    await expect
+      .poll(async () => (await terminalScreen(runtime, harness.workspace.id, terminalId)).content)
+      .toContain(`<redacted:${secret.length}>`);
+    expect((await terminalScreen(runtime, harness.workspace.id, terminalId)).content).not.toContain(
+      secret
+    );
+    await expect(card).toHaveCount(0);
+
+    // The header button shows the terminal beside the chat, then hides only the view.
+    const toggle = harness.sessionWin.getByRole("button", { name: /^Terminal, 1 open/ });
+    await toggle.click();
+    await expect(terminalWindow.getByTestId(`terminal-pane-${terminalId}`)).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(harness.sessionWin).toBeVisible();
+    await toggle.click();
+    await expect(terminalWindow).toHaveCount(0);
+    await expect(toggle).toBeVisible();
+  } finally {
+    await teardownHostedMcp(harness.connection, activeCall);
+  }
+});
+
 test("E2E-006: terminal writes stay promptless across terminal generations", async ({
   appPage,
   runtime,
