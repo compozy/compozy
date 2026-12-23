@@ -70,7 +70,7 @@ func diffTerminalSettings(current, desired compozyconfig.TerminalConfig) []strin
 	if current == desired {
 		return nil
 	}
-	paths := make([]string, 0, 14)
+	paths := make([]string, 0, 15)
 	currentFields := terminalSettingUpdates(current)
 	desiredFields := terminalSettingUpdates(desired)
 	for index, field := range desiredFields {
@@ -161,6 +161,7 @@ func terminalSettingUpdates(settings compozyconfig.TerminalConfig) []struct {
 		{path: []string{sectionsTerminalKey, "scrollback_bytes"}, value: settings.ScrollbackBytes},
 		{path: []string{sectionsTerminalKey, "detached_ttl"}, value: settings.DetachedTTL.String()},
 		{path: []string{sectionsTerminalKey, "exit_retention"}, value: settings.ExitRetention.String()},
+		{path: []string{sectionsTerminalKey, "agent_idle_ttl"}, value: settings.AgentIdleTTL.String()},
 		{path: []string{sectionsTerminalKey, "recording"}, value: settings.Recording},
 		{path: []string{sectionsTerminalKey, "recording_retention_days"}, value: settings.RecordingRetentionDays},
 		{path: []string{sectionsTerminalKey, "max_per_workspace"}, value: settings.MaxPerWorkspace},

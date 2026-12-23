@@ -257,6 +257,7 @@ func defaultServiceOptions(service *Service) {
 	service.entropy = rand.Reader
 	service.inputRequestTTL = inputRequestTTL
 	service.accountShell = procutil.AccountLoginShell
+	service.inspectProcess = procutil.InspectProcess
 }
 
 // AccountShellResolver returns the login shell recorded for the daemon user's account.

@@ -7,6 +7,26 @@ import (
 	"time"
 )
 
+// ToolsetPayload is a daemon API value.
+type ToolsetPayload struct {
+	ID            ToolsetID    `json:"id"`
+	Tools         []string     `json:"tools,omitempty"`
+	Toolsets      []ToolsetID  `json:"toolsets,omitempty"`
+	ExpandedTools []ToolID     `json:"expanded_tools,omitempty"`
+	Status        string       `json:"status"`
+	ReasonCodes   []ReasonCode `json:"reason_codes,omitempty"`
+}
+
+// ToolsetResponse is a daemon API value.
+type ToolsetResponse struct {
+	Toolset ToolsetPayload `json:"toolset"`
+}
+
+// ToolsetsResponse is a daemon API value.
+type ToolsetsResponse struct {
+	Toolsets []ToolsetPayload `json:"toolsets"`
+}
+
 // TranscriptDeltaPayload is a daemon API value.
 type TranscriptDeltaPayload struct {
 	SessionID     string  `json:"session_id"`
@@ -422,29 +442,3 @@ type ViewCollection struct {
 
 // ViewCollectionOp is a daemon API value.
 type ViewCollectionOp string
-
-// ViewFrame is a daemon API value.
-type ViewFrame struct {
-	ViewSession string          `json:"view_session"`
-	Revision    string          `json:"revision"`
-	InReplyTo   int64           `json:"in_reply_to,omitempty"`
-	Generation  uint64          `json:"generation"`
-	Payload     *ViewPayload    `json:"payload,omitempty"`
-	Patch       *ViewPatch      `json:"patch,omitempty"`
-	Collection  *ViewCollection `json:"collection,omitempty"`
-	Resync      bool            `json:"resync,omitempty"`
-	Effects     []Effect        `json:"effects,omitempty"`
-	Handlers    []string        `json:"handlers"`
-	Block       *Block          `json:"block,omitempty"`
-}
-
-// ViewKind is a daemon API value.
-type ViewKind string
-
-// ViewPatch is a daemon API value.
-type ViewPatch struct {
-	ViewID string    `json:"view_id"`
-	From   string    `json:"from"`
-	To     string    `json:"to"`
-	Ops    []PatchOp `json:"ops"`
-}

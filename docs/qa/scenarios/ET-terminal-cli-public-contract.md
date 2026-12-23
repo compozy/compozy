@@ -101,3 +101,7 @@ An absolute external worktree cwd without `worktree` must return `invalid_cwd` n
 the worktree option. Hold a yielded exec open and confirm removal stays fenced until
 process exit, for both pipe and visible modes. Verification of this addition is CI-only;
 no local runtime walk was run under the parallel execution restriction.
+
+2026-12-23 qa-impact (terminal UX): `compozy terminal open --session <id>` gives the terminal to a session. A session
+of another workspace or profile fails with `profile_session_conflict`. `compozy terminal list` adds the SESSION and
+PROGRAM columns. Check the text and JSON output.

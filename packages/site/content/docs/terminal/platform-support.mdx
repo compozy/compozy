@@ -15,6 +15,9 @@ support from the route, operating-system label, or presence of a Terminal launch
 macOS, Linux, and Windows use the full local terminal path. Windows runs through ConPTY, with the
 process tree owned by a Job Object so closing a terminal also ends its descendants.
 
+On macOS and Linux, an `INT` signal goes to the program in the foreground, as Ctrl-C does. Windows does not detect
+prompts by itself. Agents there must send an explicit input request.
+
 ## Default shell
 
 A terminal opened without a shell runs `[terminal].default_shell` when it is set. Otherwise macOS

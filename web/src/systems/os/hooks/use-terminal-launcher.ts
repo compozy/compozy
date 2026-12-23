@@ -15,12 +15,7 @@ import {
   type TerminalInfo,
   type TerminalViewerIdentity,
 } from "@/systems/terminal";
-import {
-  ownerDataScope,
-  useActiveWorkspace,
-  useWorktreeAggregate,
-  useWorktrees,
-} from "@/systems/workspace";
+import { useActiveWorkspace, useWorktreeAggregate, useWorktrees } from "@/systems/workspace";
 
 import {
   defaultTerminalLauncherDestination,
@@ -32,16 +27,13 @@ import {
   type TerminalLauncherDestination,
 } from "../lib/terminal-launcher-model";
 import { useDesktop } from "./use-desktop";
+import type { DockPreload } from "./use-desktop-dock";
 import { useOpenTarget } from "./use-open-target";
-
-function terminalOpenTarget(terminal: TerminalInfo) {
-  return {
-    app: "terminal" as const,
-    instanceKey: terminal.id,
-    binding: ownerDataScope(terminal.workspace_id),
-    route: { pathname: `/terminal/${encodeURIComponent(terminal.id)}`, search: {} },
-  };
-}
+import {
+  terminalOpenTarget,
+  useTerminalLauncherAttach,
+  useTerminalLauncherContext,
+} from "./use-terminal-launcher-sessions";
 
 /**
  * One project's new-terminal destinations: its root, then its ready worktrees
@@ -81,8 +73,9 @@ export function useTerminalProjectDestinations(
 /**
  * The Terminal launcher: every place a new terminal can start, the running
  * terminals to go back to, and the opens that land each one in its own window
- * bound to its scope. Under All projects that is every project and User. In a
- * single project it is that project, its worktrees, and its running terminals.
+ * bound to its scope. A terminal of a session that is on screen opens beside it.
+ * Under All projects that is every project and User. In a single project it is
+ * that project, its worktrees, and its running terminals.
  */
 export function useTerminalLauncher({
   enabled,
@@ -105,8 +98,7 @@ export function useTerminalLauncher({
     viewerId && viewerToken && viewerWorkspaceId
       ? { id: viewerId, attachmentToken: viewerToken, workspaceId: viewerWorkspaceId }
       : null;
-  // Under All projects, the same scope the dock's live mark reads, so the launcher opens on a
-  // warm cache. In a single project, the server lists only that project's terminals.
+  // Under All projects, every project's terminals. In a single project, the server lists only its own.
   const scope = terminalAggregateScope(
     projectId === null ? [] : [projectId],
     profile.destination,
@@ -114,6 +106,13 @@ export function useTerminalLauncher({
   );
   const catalog = useQuery({ ...terminalAggregateQuery(scope), enabled });
   useTerminalAggregateStream({ scope, enabled });
+  const running = runningTerminals(catalog.data ?? []);
+  const { requests, sessionTitles } = useTerminalLauncherContext({
+    enabled,
+    dataScope,
+    terminals: running,
+  });
+  const attach = useTerminalLauncherAttach(running);
   // Every project's worktrees in one store read; the catalog stream keeps it fresh.
   const worktrees = useWorktreeAggregate([], { enabled: enabled && projectId === null });
   const projectDestinations = useTerminalProjectDestinations(projectId, { enabled }).destinations;
@@ -173,7 +172,9 @@ export function useTerminalLauncher({
       destinations,
       projectId ?? workspace.rememberedWorkspace?.id
     ),
-    running: runningTerminals(catalog.data ?? []),
+    running,
+    requests,
+    sessionTitles,
     projectNames: new Map(workspace.workspaces.map(item => [item.id, item.name])),
     readOnly: profile.aggregate,
     busy: create.isPending || viewer === null,
@@ -185,10 +186,7 @@ export function useTerminalLauncher({
       create.mutate({ destination, identity: viewer });
     },
     onAttach: (terminal: TerminalInfo) => {
-      openItem(
-        terminalOpenTarget(terminal),
-        m.shell_commands_couldnt_open_the_terminal_try_again({}, { locale })
-      );
+      attach(terminal);
       onOpened();
     },
   };
@@ -226,5 +224,27 @@ export function useTerminalLauncherEntry() {
     open,
     setOpen,
     onOpen: launches ? () => setOpen(true) : undefined,
+  };
+}
+
+/**
+ * Adds the launcher's terminals to the reads of the rail's intent. A question comes
+ * first in the list, so a warm read keeps the rows below it in place when the launcher opens.
+ */
+export function useTerminalLauncherPreload(preload: DockPreload, launches: boolean): DockPreload {
+  const queryClient = useQueryClient();
+  const { dataScope } = useActiveWorkspace();
+  const { destination, aggregate } = useProfileReadScope();
+  const projectId = dataScope?.kind === "project" ? dataScope.workspaceId : null;
+  return (app, session) => {
+    const reads = preload(app, session);
+    // No read starts before the scope settles, nor for an app that opens a window.
+    if (reads === undefined || app !== "terminal" || !launches) return reads;
+    const scope = terminalAggregateScope(
+      projectId === null ? [] : [projectId],
+      destination,
+      aggregate
+    );
+    return Promise.all([reads, queryClient.prefetchQuery(terminalAggregateQuery(scope))]);
   };
 }

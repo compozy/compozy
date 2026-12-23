@@ -51,6 +51,7 @@ export function useTerminalDirectory({
               terminalId: terminal.id,
               cwd: target ? cwd : terminal.cwd,
               worktreeId: root?.worktreeId ?? null,
+              ...(terminal.owner ? { sessionId: terminal.owner.session_id } : {}),
             })
         : undefined,
   };

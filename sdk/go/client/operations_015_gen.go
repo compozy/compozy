@@ -10,6 +10,30 @@ import (
 	"strings"
 )
 
+// GetAgentSkillReview Read exact proposed skill contents (experimental)
+func (c *Client) GetAgentSkillReview(ctx context.Context, params GetAgentSkillReviewParams) (*AgentSkillReviewResponse, error) {
+	path := "/api/agent-skill-reviews/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentSkillReviewResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetAgentSoulParams carries the path, query, and header parameters.
+type GetAgentSoulParams struct {
+	XCompozySessionID string `url:"X-Compozy-Session-ID"`
+	XCompozyAgent     string `url:"X-Compozy-Agent"`
+}
+
 // GetAgentSoul Inspect the resolved Soul read model for the calling agent
 func (c *Client) GetAgentSoul(ctx context.Context, params GetAgentSoulParams) (*AgentSoulPayload, error) {
 	path := "/api/agent/soul"
@@ -414,21 +438,4 @@ func (c *Client) GetDoctor(ctx context.Context, params GetDoctorParams) (*Doctor
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetDrainStatus Get daemon drain status without changing admission
-func (c *Client) GetDrainStatus(ctx context.Context) (*DrainStatusResponse, error) {
-	path := "/api/drain"
-	var out DrainStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetExtensionParams carries the path, query, and header parameters.
-type GetExtensionParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
 }

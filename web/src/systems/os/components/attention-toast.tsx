@@ -11,7 +11,7 @@ import { SessionBadgeGlyph } from "@/systems/session/components/session-badge-ma
 
 import type { AttentionDelivery } from "../lib/attention-delivery";
 import { mcpAuthNoticeContent } from "../lib/attention-notification-content";
-import { McpAuthMark } from "./attention-bell-row";
+import { McpAuthMark, TerminalInputMark } from "./attention-bell-row";
 
 import { ToastFrame } from "./attention-toast-frame";
 
@@ -22,6 +22,7 @@ export interface AttentionToastProps {
 
 function attentionDeliveryWorkspace(delivery: AttentionDelivery) {
   if (delivery.kind === "mcp-auth") return delivery.notice.workspace_id || undefined;
+  if (delivery.kind === "terminal-input") return delivery.row.workspaceId || undefined;
   return delivery.target?.workspaceId;
 }
 
@@ -125,6 +126,23 @@ function McpAuthToast({
   );
 }
 
+function TerminalInputToast({
+  delivery,
+  onActivate,
+}: Omit<DeliveryToastProps<"terminal-input">, "identityOf">) {
+  const { row } = delivery;
+  return (
+    <ToastFrame
+      testId="os-attention-toast-terminal-input"
+      mark={<TerminalInputMark redacted={row.redacted} />}
+      title={row.title}
+      body={row.reason}
+      meta={row.workspaceLabel}
+      onActivate={onActivate}
+    />
+  );
+}
+
 export function AttentionToast({ delivery, onActivate }: AttentionToastProps) {
   const identityOf = useAgentIdentityResolverView({
     workspace: attentionDeliveryWorkspace(delivery),
@@ -133,5 +151,7 @@ export function AttentionToast({ delivery, onActivate }: AttentionToastProps) {
   if (delivery.kind === "needs-you") return <NeedsYouToast delivery={delivery} {...shared} />;
   if (delivery.kind === "mcp-auth")
     return <McpAuthToast delivery={delivery} onActivate={onActivate} />;
+  if (delivery.kind === "terminal-input")
+    return <TerminalInputToast delivery={delivery} onActivate={onActivate} />;
   return <AgentNoticeToast delivery={delivery} {...shared} />;
 }

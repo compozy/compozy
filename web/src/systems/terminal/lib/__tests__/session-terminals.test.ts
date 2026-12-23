@@ -1,0 +1,58 @@
+// Invariant: a session owns the terminals that it or its subagents opened, and the one that needs
+// a person comes first. Owner: session terminal projection; canonical suite: this file.
+import { describe, expect, it } from "vitest";
+
+import {
+  AGENT_IDLE_TERMINAL,
+  AGENT_RUNNING_TERMINAL,
+  AGENT_SUDO_TERMINAL,
+  DETECTED_PASSWORD_REQUEST,
+  DEV_SERVER_TERMINAL,
+  TERMINAL_FIXTURE_SESSION,
+  TERMINAL_FIXTURE_SUBAGENT_SESSION,
+} from "../../mocks/terminal-fixtures";
+import { sessionTerminals, sessionTerminalTitle } from "../session-terminals";
+
+const CATALOG = [
+  DEV_SERVER_TERMINAL,
+  AGENT_IDLE_TERMINAL,
+  AGENT_RUNNING_TERMINAL,
+  AGENT_SUDO_TERMINAL,
+];
+
+describe("sessionTerminals", () => {
+  it("Should list own and subagent terminals with the open question first", () => {
+    const model = sessionTerminals(CATALOG, [DETECTED_PASSWORD_REQUEST], TERMINAL_FIXTURE_SESSION);
+    expect(model.terminals.map(row => [row.terminal.id, row.state])).toEqual([
+      [AGENT_SUDO_TERMINAL.id, "input"],
+      [AGENT_RUNNING_TERMINAL.id, "running"],
+      [AGENT_IDLE_TERMINAL.id, "idle"],
+    ]);
+    expect(model).toMatchObject({ liveCount: 3, mark: "input" });
+  });
+
+  it("Should keep a subagent's list to its own terminals", () => {
+    const model = sessionTerminals(CATALOG, [], TERMINAL_FIXTURE_SUBAGENT_SESSION);
+    expect(model.terminals.map(row => row.terminal.id)).toEqual([AGENT_SUDO_TERMINAL.id]);
+    expect(model.mark).toBe("running");
+  });
+
+  it("Should give an idle shell no mark and an exited terminal no count", () => {
+    const exited = { ...AGENT_RUNNING_TERMINAL, state: "exited" as const, foreground: undefined };
+    const model = sessionTerminals([exited, AGENT_IDLE_TERMINAL], [], TERMINAL_FIXTURE_SESSION);
+    expect(model).toMatchObject({ liveCount: 1, mark: null });
+    expect(model.terminals.map(row => row.state)).toEqual(["idle", "exited"]);
+  });
+
+  it("Should claim nothing from a daemon that names no owner", () => {
+    expect(sessionTerminals([DEV_SERVER_TERMINAL], [], TERMINAL_FIXTURE_SESSION).terminals).toEqual(
+      []
+    );
+  });
+
+  it("Should name a terminal by its program, then its title, then its folder", () => {
+    expect(sessionTerminalTitle(AGENT_RUNNING_TERMINAL, "en")).toBe("vitest");
+    expect(sessionTerminalTitle(DEV_SERVER_TERMINAL, "en")).toBe("dev server");
+    expect(sessionTerminalTitle(AGENT_IDLE_TERMINAL, "en")).toBe("atlas-api");
+  });
+});

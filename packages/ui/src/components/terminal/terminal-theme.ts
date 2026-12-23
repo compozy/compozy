@@ -14,6 +14,10 @@ export interface TerminalThemeColors {
   cursor?: string;
   cursorAccent?: string;
   selectionBackground?: string;
+  scrollbarSliderBackground?: string;
+  scrollbarSliderHoverBackground?: string;
+  scrollbarSliderActiveBackground?: string;
+  overviewRulerBorder?: string;
   black?: string;
   red?: string;
   green?: string;
@@ -40,6 +44,10 @@ const TERMINAL_THEME_TOKENS: ReadonlyArray<readonly [keyof TerminalThemeColors, 
   // xterm needs the color beneath its cursor; the canonical ramp deliberately reuses the background.
   ["cursorAccent", "--terminal-bg"],
   ["selectionBackground", "--terminal-selection"],
+  ["scrollbarSliderBackground", "--terminal-scrollbar"],
+  ["scrollbarSliderHoverBackground", "--terminal-scrollbar-hover"],
+  ["scrollbarSliderActiveBackground", "--terminal-scrollbar-hover"],
+  ["overviewRulerBorder", "--terminal-scrollbar-track"],
   ["black", "--terminal-ansi-0"],
   ["red", "--terminal-ansi-1"],
   ["green", "--terminal-ansi-2"],

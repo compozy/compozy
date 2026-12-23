@@ -1471,5 +1471,7 @@
     "Push service result for each phone": "Resultado do serviço de push para cada celular",
     "Compozy Cloud is unreachable": "O Compozy Cloud está inacessível",
     "Provider request id or interaction id": "ID da solicitação do provider ou ID da interação",
-    "Session not found, or interaction_not_found for an unknown request or one settled more than 24 hours ago": "Sessão não encontrada, ou interaction_not_found para uma solicitação desconhecida ou resolvida há mais de 24 horas"
+    "Session not found, or interaction_not_found for an unknown request or one settled more than 24 hours ago": "Sessão não encontrada, ou interaction_not_found para uma solicitação desconhecida ou resolvida há mais de 24 horas",
+    "Include the owner session, the foreground program and the input request source": "Incluir a sessão dona do terminal, o programa em primeiro plano e a origem da solicitação de entrada",
+    "Session in this workspace and profile that owns the terminal": "Sessão deste workspace e perfil que é dona do terminal"
 }

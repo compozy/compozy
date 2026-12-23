@@ -4,6 +4,37 @@ package client
 
 import "time"
 
+// WorkspaceDetailPayload is a daemon API value.
+type WorkspaceDetailPayload struct {
+	Workspace                   WorkspacePayload                `json:"workspace"`
+	Sessions                    []SessionPayload                `json:"sessions,omitempty"`
+	Agents                      []AgentPayload                  `json:"agents,omitempty"`
+	Skills                      []WorkspaceSkillPayload         `json:"skills,omitempty"`
+	Providers                   []SessionProviderOptionPayload  `json:"providers,omitempty"`
+	ProfileProviders            *[]SessionProviderOptionPayload `json:"profile_providers,omitzero"`
+	ProfileProvidersUnavailable bool                            `json:"profile_providers_unavailable,omitempty"`
+	ProfileHints                []WorkspaceProfileHintPayload   `json:"profile_hints,omitempty"`
+}
+
+// WorkspaceFolderPayload is a daemon API value.
+type WorkspaceFolderPayload struct {
+	ID             string    `json:"id"`
+	ProfileID      string    `json:"profile_id"`
+	Name           string    `json:"name"`
+	Position       int       `json:"position"`
+	WorkspaceCount int       `json:"workspace_count"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// WorkspaceFolderResponse is a daemon API value.
+type WorkspaceFolderResponse struct {
+	Folder WorkspaceFolderPayload `json:"folder"`
+}
+
+// WorkspaceID is a daemon API value.
+type WorkspaceID string
+
 // WorkspaceLayoutResponse is a daemon API value.
 type WorkspaceLayoutResponse struct {
 	Folders    []WorkspaceFolderPayload    `json:"folders"`

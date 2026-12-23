@@ -64,6 +64,10 @@ func (d *Daemon) bootRuntimeServices(
 	}
 	// Login recovery publishes attention changes through the session manager.
 	d.reconcileBrowserTabs(ctx, state)
+	state.runtimeWorkers.archivedTerminals = attachArchivedSessionTerminals(ctx, state)
+	cleanup.add(func(cleanupCtx context.Context) error {
+		return stopOwnedWorker(cleanupCtx, archivedTerminalsLabel, state.runtimeWorkers.archivedTerminals)
+	})
 	d.bootComputers(ctx, state, cleanup)
 	return d.bootRemoteHost(ctx, state, cleanup)
 }

@@ -25,6 +25,11 @@ func (d *Daemon) initializeHookObservers(
 			monitors: state.sessionMonitors, restarting: d.restartInProgress,
 		})
 	}
+	if state.terminals != nil {
+		state.lifecycleObservers.Add(terminalSessionObserver{
+			terminals: state.terminals, logger: state.logger, restarting: d.restartInProgress,
+		})
+	}
 	if state.accessConsent != nil {
 		state.lifecycleObservers.Add(state.accessConsent)
 	}

@@ -581,17 +581,15 @@ describe("OsDock", () => {
     expect(dockShell.coordinator.userActivateWindow).toHaveBeenCalledExactlyOnceWith(session.id);
   });
 
-  it("Should ignore stale focus history and keep a live tab distinct from a running terminal", () => {
+  it("Should ignore stale focus history and mark each app from its own windows", () => {
     const first = windowFixture("window:a", "loops");
     const last = windowFixture("window:z", "loops");
     const terminal = windowFixture("window:t", "terminal");
     const windows = { [last.id]: last, [first.id]: first, [terminal.id]: terminal };
     setDockState(desktopState(windows, terminal.id, ["closed", terminal.id]));
-    const { result, rerender } = renderHook(() =>
-      useDesktopDock({}, { onNewSession: vi.fn(), terminalLive: false })
-    );
+    const { result, rerender } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn() }));
     const entry = (id: string) => result.current.entries.find(item => item.id === id);
-    expect(entry("terminal")).toMatchObject({ running: false, active: false });
+    expect(entry("terminal")).toMatchObject({ running: true, active: true });
     expect(entry("loops")).toMatchObject({ running: true, active: false });
     act(() => result.current.handleSelect("loops"));
     expect(dockShell.coordinator.userActivateWindow).toHaveBeenLastCalledWith(first.id);
@@ -1234,31 +1232,24 @@ describe("OsDock", () => {
     }
   );
 
-  it("Should mark Terminal running from catalog truth rather than an open window", () => {
+  // Invariant (terminal-ux S3): Terminal is marked by its open windows like every other app. What
+  // waits inside a terminal is the badge's to say, so a question never lights the mark.
+  it("Should mark Terminal from its open windows and keep its badge apart", () => {
     const open = windowFixture("window:terminal", "terminal");
-    const { result, rerender } = renderHook(
-      (live?: boolean) => useDesktopDock({}, { onNewSession: vi.fn(), terminalLive: live }),
-      { initialProps: true }
-    );
     setDockState(desktopState());
-    rerender(true);
+    const { result, rerender } = renderHook(() =>
+      useDesktopDock({ terminal: 2 }, { onNewSession: vi.fn() })
+    );
+    const terminal = () => result.current.entries.find(entry => entry.id === "terminal");
+    expect(terminal()).toMatchObject({ running: false, active: false, badge: 2 });
 
-    expect(result.current.entries.find(entry => entry.id === "terminal")).toMatchObject({
-      running: true,
-    });
+    setDockState(desktopState({ [open.id]: open }, null, [open.id]));
+    rerender();
+    expect(terminal()).toMatchObject({ running: true, active: false, badge: 2 });
 
     setDockState(desktopState({ [open.id]: open }, open.id, [open.id]));
-    rerender(false);
-
-    expect(result.current.entries.find(entry => entry.id === "terminal")).toMatchObject({
-      running: false,
-      active: false,
-    });
-    rerender(undefined);
-    expect(result.current.entries.find(entry => entry.id === "terminal")).toMatchObject({
-      running: false,
-      active: false,
-    });
+    rerender();
+    expect(terminal()).toMatchObject({ running: true, active: true, badge: 2 });
   });
 
   it("Should open the Terminal launcher instead of a window only while no Terminal window exists", () => {

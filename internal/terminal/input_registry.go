@@ -26,12 +26,20 @@ type pendingInput struct {
 	timerGeneration    uint64
 	resolving          bool
 	terminalResolution *inputTerminalResolution
+	// group is the foreground process group that a detected request belongs to.
+	group int
+	// outputs is the output counter of the session when a detected request opened.
+	outputs uint64
+	// reported is true after a wait returned early for this detected request.
+	reported bool
 }
 
 type inputTerminalResolution struct {
 	outcome InputResolutionOutcome
 	actor   Actor
 	reason  string
+	// agentOnly leaves a detected request open, because its program still waits after the turn.
+	agentOnly bool
 }
 
 type inputRegistry struct {
@@ -47,18 +55,28 @@ func newInputRegistry() *inputRegistry {
 	}
 }
 
+// create opens an agent request. It also returns the detected request that the agent request
+// replaced. The caller finishes that one outside the registry lock.
 func (r *inputRegistry) create(
 	session *session,
 	request InputRequest,
 	redacted bool,
 	requester Actor,
 	generateID func() (InputRequestID, error),
-) (*pendingInput, error) {
+) (*pendingInput, *pendingInput, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	info := session.Info()
+	replaced := r.detectedLocked(session)
+	if replaced != nil && replaced.resolving {
+		// An answer is on its way to the program. Let it finish.
+		replaced = nil
+	}
 	terminalCount, scopeCount := 0, 0
 	for _, candidate := range r.pending {
+		if candidate == replaced {
+			continue
+		}
 		if candidate.projection.TerminalID == info.ID && candidate.projection.ProfileID == info.ProfileID &&
 			candidate.projection.WorkspaceID == info.WS {
 			terminalCount++
@@ -68,39 +86,62 @@ func (r *inputRegistry) create(
 		}
 	}
 	if terminalCount >= maxInputRequestsPerTerminal {
-		return nil, &Error{
+		return nil, nil, &Error{
 			Code: ErrorCodeInputRequestLimitReached, Message: "terminal input request limit reached",
 			Current: terminalCount, Max: maxInputRequestsPerTerminal, Err: ErrInputLimit,
 		}
 	}
 	if scopeCount >= maxInputRequestsPerScope {
-		return nil, &Error{
-			Code: ErrorCodeInputRequestLimitReached, Message: "workspace input request limit reached",
-			Current: scopeCount, Max: maxInputRequestsPerScope, Err: ErrInputLimit,
-		}
+		return nil, nil, scopeInputLimitError(scopeCount)
 	}
 	id, err := generateID()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	now := session.manager.now()
-	pending := &pendingInput{
-		projection: PendingInputRequest{
-			ID: id, TerminalID: info.ID, WorkspaceID: info.WS, ProfileID: info.ProfileID,
-			ProfileName: session.profileName, Reason: strings.TrimSpace(request.Reason),
-			PromptExcerpt: strings.TrimSpace(request.PromptExcerpt), Redacted: redacted,
-			RequestedAt: now, Requester: inputActorProjection(requester),
-		},
-		session:   session,
-		result:    make(chan InputOutcome, 1),
-		expiresAt: now.Add(session.manager.inputRequestTTL),
-	}
+	pending := newPendingInput(session, info, id, request, redacted, requester, InputSourceAgent)
+	pending.expiresAt = pending.projection.RequestedAt.Add(session.manager.inputRequestTTL)
+	pending.projection.ExpiresAt = new(pending.expiresAt)
 	if err := session.admitActivityStart(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	r.pending[id] = pending
 	r.armExpiryLocked(pending, session.manager.inputRequestTTL)
-	return pending, nil
+	if replaced != nil {
+		r.resolveLocked(replaced, InputOutcome{
+			Outcome: InputResolutionOutcomeSuperseded, Redacted: replaced.projection.Redacted,
+		}, requester, "")
+	}
+	return pending, replaced, nil
+}
+
+// newPendingInput fills the facts that both sources share. A detected request has no expiry,
+// because the watcher retracts it when its prompt ends.
+func newPendingInput(
+	session *session,
+	info Info,
+	id InputRequestID,
+	request InputRequest,
+	redacted bool,
+	requester Actor,
+	source InputSource,
+) *pendingInput {
+	projection := PendingInputRequest{
+		ID: id, TerminalID: info.ID, WorkspaceID: info.WS, ProfileID: info.ProfileID,
+		ProfileName: session.profileName, Reason: strings.TrimSpace(request.Reason),
+		PromptExcerpt: strings.TrimSpace(request.PromptExcerpt), Redacted: redacted,
+		RequestedAt: session.manager.now(), Requester: inputActorProjection(requester), Source: source,
+	}
+	if info.Owner != nil {
+		projection.SessionID, projection.HomeSessionID = info.Owner.SessionID, info.Owner.HomeSessionID
+	}
+	return &pendingInput{projection: projection, session: session, result: make(chan InputOutcome, 1)}
+}
+
+func scopeInputLimitError(current int) error {
+	return &Error{
+		Code: ErrorCodeInputRequestLimitReached, Message: "workspace input request limit reached",
+		Current: current, Max: maxInputRequestsPerScope, Err: ErrInputLimit,
+	}
 }
 
 func (r *inputRegistry) armExpiryLocked(pending *pendingInput, remaining time.Duration) {
@@ -231,6 +272,10 @@ func (r *inputRegistry) release(pending *pendingInput) {
 		return
 	}
 	pending.resolving = false
+	if pending.expiresAt.IsZero() {
+		r.mu.Unlock()
+		return
+	}
 	remaining := pending.expiresAt.Sub(pending.session.manager.now())
 	if remaining > 0 {
 		r.armExpiryLocked(pending, remaining)
@@ -299,7 +344,8 @@ func (r *inputRegistry) resolveTerminal(session *session, resolution inputTermin
 	r.mu.Lock()
 	resolved := make([]*pendingInput, 0)
 	for _, pending := range r.pending {
-		if pending.session != session {
+		if pending.session != session ||
+			resolution.agentOnly && pending.projection.Source == InputSourceDetected {
 			continue
 		}
 		if pending.resolving {

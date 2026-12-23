@@ -7,6 +7,32 @@ import (
 	"time"
 )
 
+// ViewFrame is a daemon API value.
+type ViewFrame struct {
+	ViewSession string          `json:"view_session"`
+	Revision    string          `json:"revision"`
+	InReplyTo   int64           `json:"in_reply_to,omitempty"`
+	Generation  uint64          `json:"generation"`
+	Payload     *ViewPayload    `json:"payload,omitempty"`
+	Patch       *ViewPatch      `json:"patch,omitempty"`
+	Collection  *ViewCollection `json:"collection,omitempty"`
+	Resync      bool            `json:"resync,omitempty"`
+	Effects     []Effect        `json:"effects,omitempty"`
+	Handlers    []string        `json:"handlers"`
+	Block       *Block          `json:"block,omitempty"`
+}
+
+// ViewKind is a daemon API value.
+type ViewKind string
+
+// ViewPatch is a daemon API value.
+type ViewPatch struct {
+	ViewID string    `json:"view_id"`
+	From   string    `json:"from"`
+	To     string    `json:"to"`
+	Ops    []PatchOp `json:"ops"`
+}
+
 // ViewPayload is a daemon API value.
 type ViewPayload struct {
 	Panel    *Panel      `json:"panel,omitempty"`
@@ -412,34 +438,3 @@ type WorkspaceConfig struct {
 	Bindings            *BindingsConfig      `json:"bindings,omitzero"`
 	Shortcuts           map[string][]string  `json:"shortcuts,omitempty"`
 }
-
-// WorkspaceDetailPayload is a daemon API value.
-type WorkspaceDetailPayload struct {
-	Workspace                   WorkspacePayload                `json:"workspace"`
-	Sessions                    []SessionPayload                `json:"sessions,omitempty"`
-	Agents                      []AgentPayload                  `json:"agents,omitempty"`
-	Skills                      []WorkspaceSkillPayload         `json:"skills,omitempty"`
-	Providers                   []SessionProviderOptionPayload  `json:"providers,omitempty"`
-	ProfileProviders            *[]SessionProviderOptionPayload `json:"profile_providers,omitzero"`
-	ProfileProvidersUnavailable bool                            `json:"profile_providers_unavailable,omitempty"`
-	ProfileHints                []WorkspaceProfileHintPayload   `json:"profile_hints,omitempty"`
-}
-
-// WorkspaceFolderPayload is a daemon API value.
-type WorkspaceFolderPayload struct {
-	ID             string    `json:"id"`
-	ProfileID      string    `json:"profile_id"`
-	Name           string    `json:"name"`
-	Position       int       `json:"position"`
-	WorkspaceCount int       `json:"workspace_count"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
-}
-
-// WorkspaceFolderResponse is a daemon API value.
-type WorkspaceFolderResponse struct {
-	Folder WorkspaceFolderPayload `json:"folder"`
-}
-
-// WorkspaceID is a daemon API value.
-type WorkspaceID string

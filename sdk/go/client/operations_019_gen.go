@@ -9,6 +9,12 @@ import (
 	"strings"
 )
 
+// GetResourceParams carries the path, query, and header parameters.
+type GetResourceParams struct {
+	Kind string `url:"kind"`
+	ID   string `url:"id"`
+}
+
 // GetResource Read one desired-state resource on the local operator control plane
 func (c *Client) GetResource(ctx context.Context, params GetResourceParams) (*ResourceResponse, error) {
 	path := "/api/resources/{kind}/{id}"

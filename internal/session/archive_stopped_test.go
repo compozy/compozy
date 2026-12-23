@@ -210,6 +210,24 @@ func TestArchiveStopped(t *testing.T) {
 		if len(actual.Archived) == 0 || !reflect.DeepEqual(dry, actual) {
 			t.Fatalf("dry run report = %+v, real run report = %+v", dry, actual)
 		}
+		// The terminal service closes the shells of a session when its event says that it is archived.
+		announced := make(map[string]bool)
+		for draining := true; draining; {
+			select {
+			case event, open := <-events:
+				if !open {
+					t.Fatal("catalog subscriber was dropped")
+				}
+				if event.SideSessionID == "" {
+					announced[event.SessionID] = announced[event.SessionID] || event.Archived
+				}
+			default:
+				draining = false
+			}
+		}
+		if !announced[f.source] || !announced[f.child] || announced[f.busy] {
+			t.Fatalf("archived catalog events = %v, want %s and %s only", announced, f.source, f.child)
+		}
 	})
 
 	// Invariant: a request that ends early does not stop the run partway, so the

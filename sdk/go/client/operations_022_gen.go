@@ -45,10 +45,11 @@ func (c *Client) GetSupportBundle(ctx context.Context, params GetSupportBundlePa
 
 // GetTerminalParams carries the path, query, and header parameters.
 type GetTerminalParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
+	WorkspaceID    string  `url:"workspace_id"`
+	ID             string  `url:"id"`
+	IncludeContext *bool   `url:"include_context"`
+	Profile        *string `url:"profile"`
+	AllProfiles    *bool   `url:"all_profiles"`
 }
 
 // GetTerminal Read one terminal
@@ -57,6 +58,9 @@ func (c *Client) GetTerminal(ctx context.Context, params GetTerminalParams) (*Te
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
+	if params.IncludeContext != nil {
+		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}

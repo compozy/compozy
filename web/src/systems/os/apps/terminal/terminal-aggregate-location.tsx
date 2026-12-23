@@ -13,6 +13,7 @@ import {
   TerminalNotFoundState,
   terminalKeys,
   type TerminalInfo,
+  type TerminalInputRequest,
   type TerminalViewerIdentity,
 } from "@/systems/terminal";
 import { ownerDataScope, WINDOW_BINDING_SEARCH_KEY, windowBindingValue } from "@/systems/workspace";
@@ -43,6 +44,10 @@ export interface TerminalAggregateLocationProps {
   workspaces: readonly { id: string; name: string; root_missing?: boolean }[];
   /** Every project's managed worktrees; ready ones owned by `profile` become destinations. */
   worktrees?: readonly TerminalLauncherWorktree[];
+  /** The open questions of the live terminals. */
+  requests?: readonly TerminalInputRequest[];
+  /** Session id → title, for the place of each terminal. */
+  sessionTitles?: ReadonlyMap<string, string>;
   /** The project a new terminal starts in unless the operator picks another. */
   rememberedWorkspaceId?: string | null;
   /** The profile a new terminal opens in. */
@@ -65,6 +70,8 @@ export function TerminalAggregateLocation({
   requestedId,
   workspaces,
   worktrees,
+  requests,
+  sessionTitles,
   rememberedWorkspaceId,
   profile,
   readOnly,
@@ -205,6 +212,8 @@ export function TerminalAggregateLocation({
         onOpenNew={startNew}
         projectNames={new Map(workspaces.map(workspace => [workspace.id, workspace.name]))}
         readOnly={readOnly}
+        requests={requests}
+        sessionTitles={sessionTitles}
         running={runningTerminals(terminals)}
         runningError={
           catalog.error ? m.shell_apps_couldnt_load_running_terminals({}, { locale }) : null

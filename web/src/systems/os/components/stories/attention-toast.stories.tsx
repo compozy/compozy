@@ -8,6 +8,7 @@ import { CenteredSurface } from "@/storybook/story-layout";
 
 import { AttentionToast } from "../attention-toast";
 import type { AttentionDelivery, AttentionDeliveryTarget } from "../../lib/attention-delivery";
+import type { OsTerminalInputAttentionRow } from "../../lib/attention-model";
 
 function target(overrides: Partial<AttentionDeliveryTarget> = {}): AttentionDeliveryTarget {
   return {
@@ -89,6 +90,41 @@ export const McpSignInEnded: Story = {
             http_status: 400,
             oauth_error: "invalid_grant",
           },
+        },
+      },
+    ],
+  },
+};
+
+const TERMINAL_REQUEST: OsTerminalInputAttentionRow = {
+  kind: "terminal-input",
+  id: "req-5d02",
+  sessionId: "sess-atlas",
+  title: "Atlas migration",
+  agentName: "claude",
+  terminalId: "term-5d02",
+  workspaceId: "ws-compozy",
+  workspaceLabel: "compozy",
+  reason: "Password requested: [sudo] password for pedro:",
+  requestedAt: "2026-08-25T12:47:31Z",
+  redacted: true,
+  stale: false,
+};
+
+/** A program waits in a terminal: the session leads, then the line on which the program waits. */
+export const TerminalRequest: Story = {
+  args: {
+    deliveries: [
+      { kind: "terminal-input", key: "terminal-input:password", row: TERMINAL_REQUEST },
+      {
+        kind: "terminal-input",
+        key: "terminal-input:question",
+        row: {
+          ...TERMINAL_REQUEST,
+          id: "req-9c11",
+          title: "Rollout checks",
+          reason: "Answer requested: Overwrite 00078_terminal_journal.sql? [y/N]",
+          redacted: false,
         },
       },
     ],

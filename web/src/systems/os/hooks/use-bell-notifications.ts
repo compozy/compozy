@@ -16,14 +16,25 @@ import {
 import { useProfileReadScope } from "@/systems/profiles";
 import { mcpAuthNoticeFailure } from "@/systems/settings";
 import { getSessionDisplayTitle, toSessionBadge, useSessionAgentLabelOf } from "@/systems/session";
+import { terminalInputAttentionTitle } from "@/systems/terminal";
 import {
   hasBulkClearableNotifications,
   type OsAttentionRow,
   type OsAttentionSections,
+  type OsTerminalInputAttentionRow,
 } from "../lib/attention-model";
+import {
+  useTerminalInputOwners,
+  type TerminalInputAsk,
+  type TerminalInputOwner,
+} from "./use-terminal-input-owners";
 
 const BELL_REFETCH_INTERVAL_MS = 5_000;
 const BELL_HIDDEN_OR_ERROR_REFETCH_INTERVAL_MS = 30_000;
+/** The daemon's own watcher opens a request for a prompt that it finds. It is not an agent. */
+const TERMINAL_WATCH_REQUESTER = "terminal-watch";
+
+type TerminalInputOwnerOf = (ask: TerminalInputAsk) => TerminalInputOwner;
 
 export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
   const locale = useLocale();
@@ -57,11 +68,18 @@ export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
   });
   const agentLabelOf = useSessionAgentLabelOf();
   const stale = query.isError || query.data === undefined;
+  const ownerOf = useTerminalInputOwners(
+    terminalInputAsks(query.data?.items),
+    destination,
+    agentLabelOf,
+    locale
+  );
   const sections = buildBellSections(
     query.data?.items,
     mutedWorkspaceIds,
     stale,
     agentLabelOf,
+    ownerOf,
     locale
   );
   const clearable = hasBulkClearableNotifications(sections);
@@ -93,17 +111,59 @@ function isBellListComplete(
   return !stale && data !== undefined && data.items.length >= data.total;
 }
 
+function terminalInputAsk(item: AttentionNotification): TerminalInputAsk {
+  return { requestId: item.source_id, workspaceId: item.workspace_id };
+}
+
+function terminalInputAsks(
+  items: readonly AttentionNotification[] | undefined
+): TerminalInputAsk[] {
+  return (items ?? []).flatMap(item =>
+    item.kind === "terminal-input" ? [terminalInputAsk(item)] : []
+  );
+}
+
+/** The session leads the row when it is known. Without one, the row says what is asked. */
+function terminalInputRow(
+  item: AttentionNotification,
+  owner: TerminalInputOwner,
+  stale: boolean,
+  locale: Locale
+): OsTerminalInputAttentionRow {
+  const asked = terminalInputAttentionTitle(item.redacted, locale);
+  const prompt = owner.prompt || item.detail;
+  const requester = item.agent_name === TERMINAL_WATCH_REQUESTER ? "" : (item.agent_name ?? "");
+  return {
+    kind: "terminal-input",
+    id: item.source_id,
+    notificationId: item.id,
+    title: owner.title ?? asked,
+    workspaceId: item.workspace_id,
+    workspaceLabel: item.workspace_label,
+    agentName: owner.agentName ?? requester,
+    terminalId: item.terminal_id ?? "",
+    reason: owner.title && prompt ? `${asked}: ${prompt}` : prompt || asked,
+    requestedAt: item.occurred_at,
+    redacted: item.redacted,
+    stale,
+    ...(owner.sessionId ? { sessionId: owner.sessionId } : {}),
+    ...(owner.waitingSessionIds ? { waitingSessionIds: owner.waitingSessionIds } : {}),
+    ...(owner.pending ? { ownerPending: true } : {}),
+  };
+}
+
 function buildBellSections(
   items: readonly AttentionNotification[] | undefined,
   mutedWorkspaceIds: ReadonlySet<string>,
   stale: boolean,
   agentLabelOf: SessionAgentLabelOf,
+  ownerOf: TerminalInputOwnerOf,
   locale: Locale
 ): OsAttentionSections {
   const sections: OsAttentionSections = { needsYou: [], finished: [] };
   if (!items) return sections;
   for (const item of items) {
-    const row = notificationRow(item, mutedWorkspaceIds, stale, agentLabelOf, locale);
+    const row = notificationRow(item, mutedWorkspaceIds, stale, agentLabelOf, ownerOf, locale);
     if (row === null) continue;
     // The daemon marks what asks nothing of the operator finished; only those kinds go there.
     if (item.finished && (row.kind === "session" || row.kind === "layout-upgrade")) {
@@ -118,6 +178,7 @@ function notificationRow(
   muted: ReadonlySet<string>,
   stale: boolean,
   agentLabelOf: SessionAgentLabelOf,
+  ownerOf: TerminalInputOwnerOf,
   locale: Locale = getLocale()
 ): OsAttentionRow | null {
   const common = {
@@ -213,16 +274,7 @@ function notificationRow(
         stale,
       };
     case "terminal-input":
-      return {
-        ...common,
-        kind: "terminal-input",
-        agentName: item.agent_name ?? "",
-        terminalId: item.terminal_id ?? "",
-        reason: item.detail,
-        requestedAt: item.occurred_at,
-        redacted: item.redacted,
-        stale,
-      };
+      return terminalInputRow(item, ownerOf(terminalInputAsk(item)), stale, locale);
     case "layout-upgrade":
       return {
         ...common,

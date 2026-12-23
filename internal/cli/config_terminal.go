@@ -7,6 +7,7 @@ func terminalConfigSetPathKinds() map[string]configSetValueKind {
 		"terminal.scrollback_bytes":                  configSetInt,
 		"terminal.detached_ttl":                      configSetDuration,
 		"terminal.exit_retention":                    configSetDuration,
+		"terminal.agent_idle_ttl":                    configSetDuration,
 		"terminal.recording":                         configSetBool,
 		"terminal.recording_retention_days":          configSetInt,
 		"terminal.max_per_workspace":                 configSetInt,

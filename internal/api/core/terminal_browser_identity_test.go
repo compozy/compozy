@@ -168,6 +168,28 @@ func TestTerminalBrowserIdentityShouldBindAuthorizedClient(t *testing.T) {
 		}
 	})
 
+	t.Run("Should open a terminal for the session that the operator names", func(t *testing.T) {
+		t.Parallel()
+		terminalManager := &terminalOpenManagerStub{}
+		handlers := NewBaseHandlers(&BaseHandlerConfig{
+			TransportName: "udsapi",
+			Terminal:      &terminalProviderStub{Manager: terminalManager},
+		})
+		router := gin.New()
+		router.POST("/api/workspaces/:workspace_id/terminals", handlers.CreateTerminal)
+		request := httptest.NewRequestWithContext(testutil.Context(t), http.MethodPost,
+			"/api/workspaces/workspace-a/terminals?profile=default&session_id=%20sess-a%20", strings.NewReader(`{}`))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		// The session is the owner. The actor stays the operator.
+		if response.Code != http.StatusCreated || terminalManager.request.SessionID != "sess-a" ||
+			terminalManager.request.Actor.Kind != terminalpkg.ActorKindHuman ||
+			terminalManager.request.Actor.SessionID != "" {
+			t.Fatalf("create = %d/%s, request = %#v", response.Code, response.Body.String(), terminalManager.request)
+		}
+	})
+
 	t.Run("Should mint a ticket under the authorized browser identity and reject a forgery", func(t *testing.T) {
 		t.Parallel()
 		manager := &terminalWindowManagerServiceStub{}

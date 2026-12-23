@@ -34,10 +34,13 @@ func (s *session) waitProcess(outputDone <-chan struct{}) {
 
 func (s *session) finalize(exit Exit) {
 	s.closeOnce.Do(func() {
+		// Lock order: eventMu, then mu. A running row in delivery ends before the exit is visible.
+		s.eventMu.Lock()
 		s.mu.Lock()
 		s.exit = cloneExit(&exit)
 		s.info.Exit = cloneExit(&exit)
 		s.info.State = "exited"
+		s.info.Foreground = nil
 		s.bumpRevisionLocked()
 		subscribers := make([]*subscription, 0, len(s.subscribers))
 		for _, subscriber := range s.subscribers {
@@ -48,17 +51,12 @@ func (s *session) finalize(exit Exit) {
 		if reason == "" {
 			reason = exit.Cause
 		}
-		actor := s.closeActor
-		if actor.ProfileID == "" {
-			actor = s.origin
-		}
-		if actor.ProfileID == "" {
-			actor = Actor{Kind: ActorKindSystem, ID: "terminal-process", ProfileID: s.info.ProfileID}
-		}
+		actor := s.closingActorLocked()
 		emitClosed := !s.closedEmitted
 		s.closedEmitted = true
 		info := s.infoSnapshotLocked()
 		s.mu.Unlock()
+		s.eventMu.Unlock()
 		s.recordingMu.Lock()
 		s.recordingSealed = true
 		s.recordingMu.Unlock()
@@ -113,6 +111,16 @@ func (s *session) finalize(exit Exit) {
 		close(s.done)
 		s.cancel()
 	})
+}
+
+func (s *session) closingActorLocked() Actor {
+	if s.closeActor.ProfileID != "" {
+		return s.closeActor
+	}
+	if s.origin.ProfileID != "" {
+		return s.origin
+	}
+	return Actor{Kind: ActorKindSystem, ID: "terminal-process", ProfileID: s.info.ProfileID}
 }
 
 func (s *session) close(ctx context.Context, signal Signal, reason string, actor Actor) (*Exit, error) {

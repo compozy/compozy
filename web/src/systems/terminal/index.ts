@@ -24,6 +24,7 @@ export {
   type UseTerminalAttachmentOptions,
 } from "./hooks/use-terminal-attachment";
 export { useTerminalReplay } from "./hooks/use-terminal-replay";
+export { useTerminalCatalogLive } from "./hooks/use-terminal-catalog-live";
 export { useTerminalStore } from "./hooks/use-terminal-store";
 
 export {
@@ -36,7 +37,6 @@ export {
 } from "./lib/asciicast";
 export {
   projectTerminalBadge,
-  terminalsRunning,
   type TerminalBadgeInput,
   type TerminalBadgeProjection,
 } from "./lib/terminal-badge";
@@ -113,6 +113,22 @@ export {
   terminalAggregateStreamPath,
   type TerminalAggregateScope,
 } from "./lib/aggregate-query";
+export {
+  useSessionTerminals,
+  type SessionTerminalsResult,
+  type SessionTerminalsScope,
+} from "./hooks/use-session-terminals";
+export {
+  projectTerminals,
+  sessionTerminals,
+  sessionTerminalState,
+  sessionTerminalTitle,
+  terminalBelongsToSession,
+  terminalFolderName,
+  type SessionTerminal,
+  type SessionTerminals,
+  type SessionTerminalState,
+} from "./lib/session-terminals";
 export { terminalAttentionLocation } from "./lib/terminal-attention-location";
 export {
   terminalInputAttentionTitle,
@@ -145,6 +161,12 @@ export {
   TerminalNotFoundState,
 } from "./components/terminal-empty-states";
 export { TerminalGrantRow } from "./components/terminal-grant-row";
+export {
+  TerminalListRow,
+  TerminalListRowLabel,
+  type TerminalListRowLabelProps,
+  type TerminalListRowProps,
+} from "./components/terminal-list-row";
 export {
   isTerminalBroaderDecisionForbidden,
   terminalGrantFromToolGrant,
@@ -208,7 +230,7 @@ export {
   type UseTerminalAggregateStreamOptions,
 } from "./hooks/use-terminal-aggregate-stream";
 export { useTerminalRecordings } from "./hooks/use-terminal-recordings";
-export type { TerminalRestart } from "./lib/terminal-window-actions";
+export type { TerminalOwnerSession, TerminalRestart } from "./lib/terminal-window-actions";
 export {
   applyRecordingStopSuccess,
   type TerminalRecordingMap,

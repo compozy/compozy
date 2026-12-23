@@ -1485,14 +1485,21 @@ export type TerminalExitPayload = {
   signal?: "INT" | "TERM" | "KILL" | "HUP";
 };
 
+export type TerminalForegroundPayload = {
+  command: string;
+  started_at: string;
+};
+
 export type TerminalInfoPayload = {
   bound_run: TerminalRunPayload | null;
   capabilities: TerminalCapabilitiesPayload;
   created_at: string;
   cwd: string;
   exit?: TerminalExitPayload | null;
+  foreground?: TerminalForegroundPayload | null;
   id: string;
   mode: "pty" | "pipe";
+  owner?: TerminalOwnerPayload | null;
   profile_id: string;
   profile_name: string;
   shell: string;
@@ -1500,6 +1507,12 @@ export type TerminalInfoPayload = {
   title: string;
   viewers: number;
   workspace_id: string;
+};
+
+export type TerminalOwnerPayload = {
+  home_session_id: string;
+  opened_by: "human" | "agent" | "system";
+  session_id: string;
 };
 
 export type TerminalRunPayload = {
@@ -2529,6 +2542,10 @@ export type StreamTerminalsAggregateData = {
      */
     last_event_id?: string;
     /**
+     * Include the owner session, the foreground program and the input request source
+     */
+    include_context?: boolean;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -2761,6 +2778,10 @@ export type StreamTerminalCatalogData = {
      * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
      */
     last_event_id?: string;
+    /**
+     * Include the owner session, the foreground program and the input request source
+     */
+    include_context?: boolean;
     /**
      * Read one profile's rows by name
      */

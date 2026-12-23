@@ -70,6 +70,8 @@ type fakeProc struct {
 	echoWrites      atomic.Bool
 	echoEnabled     bool
 	lineEditing     bool
+	foregroundGroup int
+	stateErr        error
 	visibilitySeen  chan struct{}
 	visibilityWait  <-chan struct{}
 	writeStarted    chan struct{}
@@ -197,6 +199,28 @@ func (p *fakeProc) WriteRedacted(input []byte) (terminalpty.RedactedWriteResult,
 	return terminalpty.RedactedWriteResult{BytesDelivered: written}, err
 }
 
+func (p *fakeProc) TerminalState() (terminalpty.TerminalState, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return terminalpty.TerminalState{
+		Foreground: p.foregroundGroup > 0, ForegroundGroup: p.foregroundGroup,
+		LineModeKnown: true, Canonical: !p.lineEditing, Echo: p.echoEnabled,
+	}, p.stateErr
+}
+
+func (p *fakeProc) setForeground(group int) {
+	p.mu.Lock()
+	p.foregroundGroup = group
+	p.processActivity.Foreground = group > 0
+	p.mu.Unlock()
+}
+
+func (p *fakeProc) failTerminalState(err error) {
+	p.mu.Lock()
+	p.stateErr = err
+	p.mu.Unlock()
+}
+
 func (p *fakeProc) enableWriteEcho() { p.echoWrites.Store(true) }
 
 func (p *fakeProc) blockWrites(started chan struct{}, release <-chan struct{}, err error) {
@@ -222,6 +246,13 @@ func (p *fakeProc) failKill(err error) {
 func (p *fakeProc) hideInputEcho() {
 	p.mu.Lock()
 	p.echoEnabled = false
+	p.mu.Unlock()
+}
+
+// startLineEditing puts the terminal in the mode of a shell prompt: no echo and no line mode.
+func (p *fakeProc) startLineEditing() {
+	p.mu.Lock()
+	p.echoEnabled, p.lineEditing = false, true
 	p.mu.Unlock()
 }
 
@@ -846,6 +877,81 @@ func withShortInputRequestTTL() Option {
 	return func(service *Service) error {
 		service.inputRequestTTL = 100 * time.Millisecond
 		return nil
+	}
+}
+
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func newTestClock() *testClock {
+	return &testClock{now: time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)}
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *testClock) advance(step time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(step)
+	c.mu.Unlock()
+}
+
+func testAgentActor() Actor {
+	return Actor{
+		Kind: ActorKindAgent, ID: "agent", ProfileID: "profile-a",
+		SessionID: "session-child", RunID: "run-a", Generation: 1,
+	}
+}
+
+// openAgentShell opens the shell of a subagent whose run is still open.
+func openAgentShell(t *testing.T, manager *Service, starter *fakePTY) (*session, *fakeProc) {
+	t.Helper()
+	handle, err := manager.Open(t.Context(), OpenRequest{
+		WS: "workspace-a", Shell: "sh", Actor: testAgentActor(),
+		Capabilities: Capabilities{Interactive: true}, Cols: 80, Rows: 24,
+	})
+	if err != nil {
+		t.Fatalf("Open(agent) error = %v", err)
+	}
+	return handle.(*session), starter.latest()
+}
+
+func withTestSessionHome(home string, err error) Option {
+	return WithSessionHomeResolver(func(context.Context, string, string, string) (string, error) {
+		return home, err
+	})
+}
+
+// emitPrompt prints text and waits until the emulator shows it on the cursor line.
+func emitPrompt(t *testing.T, target *session, proc *fakeProc, text, line string) {
+	t.Helper()
+	target.mu.RLock()
+	before := target.outputs
+	target.mu.RUnlock()
+	if err := proc.emit([]byte(text)); err != nil {
+		t.Fatalf("emit(%q) error = %v", text, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		snapshot, err := target.vt.CursorLine(t.Context())
+		if err != nil {
+			t.Fatalf("CursorLine() error = %v", err)
+		}
+		target.mu.RLock()
+		printed := target.outputs > before
+		target.mu.RUnlock()
+		if printed && !snapshot.Busy && snapshot.Content == line {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("cursor line = %q, want %q", snapshot.Content, line)
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 

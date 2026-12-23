@@ -342,6 +342,7 @@ type SettingsTerminalPayload struct {
 	ScrollbackBytes        int                                `json:"scrollback_bytes"`
 	DetachedTTL            string                             `json:"detached_ttl"`
 	ExitRetention          string                             `json:"exit_retention"`
+	AgentIdleTTL           string                             `json:"agent_idle_ttl,omitempty"`
 	Recording              bool                               `json:"recording"`
 	RecordingRetentionDays int                                `json:"recording_retention_days"`
 	MaxPerWorkspace        int                                `json:"max_per_workspace"`

@@ -64,6 +64,19 @@ describe("parseTerminalCatalogEvent", () => {
     expect(reconcileTerminalCatalog([DEV_SERVER_TERMINAL], snapshot!)).toEqual([PSQL_TERMINAL]);
   });
 
+  it("Should replace a row on update without reviving a deleted one", () => {
+    const running = {
+      ...DEV_SERVER_TERMINAL,
+      foreground: { command: "vitest", started_at: "2026-08-25T12:46:10Z" },
+    };
+    const updated = parseTerminalCatalogEvent("terminal.updated", { terminal: running });
+    expect(reconcileTerminalCatalog([DEV_SERVER_TERMINAL, PSQL_TERMINAL], updated!)).toEqual([
+      running,
+      PSQL_TERMINAL,
+    ]);
+    expect(reconcileTerminalCatalog([PSQL_TERMINAL], updated!)).toEqual([PSQL_TERMINAL]);
+  });
+
   it("Should ignore an unregistered event name", () => {
     expect(parseTerminalCatalogEvent("terminal.future", { anything: true })).toBeNull();
   });

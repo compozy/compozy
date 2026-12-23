@@ -11,6 +11,12 @@ export {
   type TerminalApprovalDetailProps,
 } from "./components/terminal-approval-detail";
 export { TerminalGrantRow } from "./components/terminal-grant-row";
+export {
+  TerminalListRow,
+  TerminalListRowLabel,
+  type TerminalListRowLabelProps,
+  type TerminalListRowProps,
+} from "./components/terminal-list-row";
 export { useKnownTerminalTitle } from "./hooks/use-known-terminal-title";
 export {
   isTerminalBroaderDecisionForbidden,
@@ -68,7 +74,6 @@ export {
 // belongs on the emulator-free entry alongside the other mention-only surfaces.
 export {
   projectTerminalBadge,
-  terminalsRunning,
   type TerminalBadgeInput,
   type TerminalBadgeProjection,
 } from "./lib/terminal-badge";
@@ -79,8 +84,54 @@ export {
   holdPendingTerminalCommand,
   takePendingTerminalCommand,
 } from "./lib/terminal-pending-command";
-export { createTerminal, TerminalApiError } from "./adapters/terminal-api";
+export {
+  closeTerminal,
+  createTerminal,
+  fetchTerminalActivity,
+  signalTerminal,
+  TerminalApiError,
+  TerminalProtocolError,
+  waitTerminal,
+} from "./adapters/terminal-api";
 export { useTerminalReplay } from "./hooks/use-terminal-replay";
 export { useTerminalCatalogStream } from "./hooks/use-terminal-catalog-stream";
+export {
+  useSessionTerminals,
+  type SessionTerminalsResult,
+  type SessionTerminalsScope,
+} from "./hooks/use-session-terminals";
+export {
+  projectTerminals,
+  sessionTerminals,
+  sessionTerminalState,
+  sessionTerminalTitle,
+  terminalBelongsToSession,
+  terminalFolderName,
+  type SessionTerminal,
+  type SessionTerminals,
+  type SessionTerminalState,
+} from "./lib/session-terminals";
 export { terminalCatalogQuery, terminalScope } from "./lib/catalog-query";
-export type { TerminalExit, TerminalInfo, TerminalRunState, TerminalSignal } from "./types";
+export { terminalKeys } from "./lib/query-keys";
+// The conversation answers a terminal without the emulator: the same field, the same rules.
+export {
+  TerminalInputRequestForm,
+  type TerminalInputRequestFormProps,
+} from "./components/terminal-input-request-form";
+export { TerminalInputRequestGlyph } from "./components/terminal-input-request";
+export { useTerminalInputAnswer } from "./hooks/use-terminal-input-answer";
+export { useTerminalInputExpiry } from "./hooks/use-terminal-input-expiry";
+export { rejectTerminalInputRequest } from "./adapters/terminal-api";
+export { terminalInputRequestTitle } from "./lib/terminal-input-identity";
+export { terminalInputLateOutcome } from "./lib/terminal-input-settled";
+export { terminalInputRequestsQuery } from "./lib/query-options";
+export type {
+  TerminalActivity,
+  TerminalExit,
+  TerminalInfo,
+  TerminalInputOutcome,
+  TerminalInputRequest,
+  TerminalResolvedInputRequest,
+  TerminalSignal,
+  TerminalViewerIdentity,
+} from "./types";

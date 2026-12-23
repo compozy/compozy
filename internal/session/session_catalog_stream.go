@@ -104,6 +104,7 @@ type CatalogEvent struct {
 	InstanceID               string
 	NameChanged              bool
 	ActivityOnly             bool
+	Archived                 bool
 	ExecutionLocationChanged bool
 	Sequence                 int64
 	Name                     CatalogEventName
@@ -333,7 +334,7 @@ func sessionCatalogEventFromInfo(kind CatalogEventKind, info *Info) CatalogEvent
 	if info != nil && isSideLineage(info.Lineage) {
 		return CatalogEvent{
 			Name: CatalogEventNameSide, Kind: kind, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID,
-			SessionID: info.Lineage.ParentSessionID, SideSessionID: info.ID,
+			SessionID: info.Lineage.ParentSessionID, SideSessionID: info.ID, Archived: info.ArchivedAt != nil,
 		}
 	}
 	if !isPublicSessionCatalogInfo(info) {
@@ -345,6 +346,7 @@ func sessionCatalogEventFromInfo(kind CatalogEventKind, info *Info) CatalogEvent
 		ProfileID:   strings.TrimSpace(info.ProfileID),
 		WorkspaceID: strings.TrimSpace(info.WorkspaceID),
 		SessionID:   strings.TrimSpace(info.ID),
+		Archived:    info.ArchivedAt != nil,
 	}
 }
 

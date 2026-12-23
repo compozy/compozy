@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import type { TerminalSelectionRange } from "@compozy/ui";
 
 import { terminalQuoteFromSelection } from "../lib/terminal-quote";
-import type { TerminalDirectoryActions } from "../lib/terminal-window-actions";
 import type { TerminalExitNotice, TerminalInfo } from "../types";
 import { TerminalExitBar } from "./terminal-exit-bar";
 import { TerminalSelectionActions } from "./terminal-quote-block";
@@ -18,7 +17,8 @@ export interface TerminalPipeLogPaneProps {
   /** Line number of the first line shown, so the gutter stays truthful. */
   firstLineNumber: number;
   exit?: TerminalExitNotice | null;
-  directory?: TerminalDirectoryActions;
+  /** Closes the window of an ended command. */
+  onClose?: () => void;
   selectionActions?: TerminalPaneSelectionActions;
 }
 
@@ -35,7 +35,7 @@ export function TerminalPipeLogPane({
   lines,
   firstLineNumber,
   exit,
-  directory,
+  onClose,
   selectionActions,
 }: TerminalPipeLogPaneProps) {
   const locale = useLocale();
@@ -63,7 +63,7 @@ export function TerminalPipeLogPane({
           { value: terminalDisplayTitle(terminal, locale) },
           { locale }
         )}
-        className="min-h-0 flex-1 overflow-auto px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono text-terminal-ansi-7 focus-visible:shadow-focus-inset focus-visible:outline-none"
+        className="min-h-0 flex-1 overflow-auto p-3 font-mono text-terminal tracking-mono text-terminal-ansi-7 focus-visible:shadow-focus-inset focus-visible:outline-none"
         ref={logRef}
         role="log"
         tabIndex={0}
@@ -91,7 +91,7 @@ export function TerminalPipeLogPane({
           quote={terminalQuoteFromSelection(terminal.id, selection)}
         />
       ) : null}
-      {exit ? <TerminalExitBar directory={directory} exit={exit} terminal={terminal} /> : null}
+      {exit ? <TerminalExitBar exit={exit} onClose={onClose} terminal={terminal} /> : null}
     </div>
   );
 }

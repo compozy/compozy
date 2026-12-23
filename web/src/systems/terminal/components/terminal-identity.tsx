@@ -20,9 +20,12 @@ import type { TerminalDirectoryActions } from "../lib/terminal-window-actions";
 /** The tab gets the same label through the window's slot, including in a split. */
 export function TerminalActivityStatus({
   indicator,
+  named = false,
   onFocusRequest,
 }: {
   indicator: TerminalIndicator;
+  /** The head already names the program, so the mark alone says that it runs. */
+  named?: boolean;
   onFocusRequest?: () => void;
 }) {
   const locale = useLocale();
@@ -55,7 +58,9 @@ export function TerminalActivityStatus({
       ) : (
         <StateGlyph size="sm" state={indicator.state} />
       )}
-      <span className="max-w-32 truncate">{indicator.command ?? indicator.label}</span>
+      {named && indicator.kind === "running" ? null : (
+        <span className="max-w-32 truncate">{indicator.command ?? indicator.label}</span>
+      )}
     </Pill>
   );
 }
