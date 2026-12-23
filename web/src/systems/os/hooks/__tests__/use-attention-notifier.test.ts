@@ -3,11 +3,19 @@
 // even before the attention catalog resolves the sending session, and every notification jump
 // asks to reuse an existing Session window instead of opening a tab per session (#1927).
 // A layout upgrade is offered to the toast once per occurrence per client, across reloads.
+// A terminal request is told once, when it arrives after the first list and its session is known.
 // Owning layer: OS notifier. No prior suite owned this delivery-to-jump mapping.
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OsAttentionRow, OsLayoutUpgradeAttentionRow } from "../../lib/attention-model";
+import { toast } from "@compozy/ui";
+
+import type { AttentionDelivery } from "../../lib/attention-delivery";
+import type {
+  OsAttentionRow,
+  OsLayoutUpgradeAttentionRow,
+  OsTerminalInputAttentionRow,
+} from "../../lib/attention-model";
 import type { PresentAttentionToast } from "../../lib/attention-toast-request";
 import {
   takeUntoldLayoutUpgrades,
@@ -15,6 +23,10 @@ import {
 } from "../../lib/layout-upgrade-toasts";
 import { attentionJumpTargetFor } from "../use-attention-notifier";
 import { useLayoutUpgradeToast, type LayoutUpgradeToastOptions } from "../use-layout-upgrade-toast";
+import {
+  useTerminalInputNotices,
+  type TerminalInputNoticesOptions,
+} from "../use-terminal-input-notices";
 
 function needsYouDelivery(id: string) {
   return {
@@ -232,5 +244,100 @@ describe("useLayoutUpgradeToast", () => {
       body: "Floating and minimized windows are tabs now.",
       meta: "atlas · beta",
     });
+  });
+});
+
+function terminalInput(
+  id: string,
+  overrides: Partial<OsTerminalInputAttentionRow> = {}
+): OsTerminalInputAttentionRow {
+  return {
+    kind: "terminal-input",
+    id,
+    sessionId: "sess-atlas",
+    title: "Atlas migration",
+    agentName: "claude",
+    terminalId: "term-1",
+    workspaceId: "ws-atlas",
+    workspaceLabel: "atlas",
+    reason: "Password requested: [sudo] password for pedro:",
+    requestedAt: "2026-11-13T09:00:00Z",
+    redacted: true,
+    stale: false,
+    ...overrides,
+  };
+}
+
+describe("useTerminalInputNotices", () => {
+  function render(rows: OsTerminalInputAttentionRow[], context: { focused?: string } = {}) {
+    const deliver = vi.fn<(batch: AttentionDelivery[]) => void>();
+    const options = (needsYou: OsAttentionRow[]): TerminalInputNoticesOptions => ({
+      sections: { needsYou, finished: [] },
+      current: true,
+      complete: true,
+      context: {
+        mutedWorkspaceIds: new Set(["ws-muted"]),
+        focusedSessionId: context.focused ?? null,
+        appActive: true,
+        resolve: () => null,
+      },
+      deliver,
+    });
+    const hook = renderHook(
+      (props: TerminalInputNoticesOptions) => useTerminalInputNotices(props),
+      {
+        initialProps: options(rows),
+      }
+    );
+    return { deliver, list: (next: OsAttentionRow[]) => hook.rerender(options(next)) };
+  }
+
+  it("Should tell a request once, and not one that was open at the start", () => {
+    const open = terminalInput("req-open");
+    const { deliver, list } = render([open]);
+    expect(deliver).not.toHaveBeenCalled();
+
+    const fresh = terminalInput("req-new");
+    list([open, fresh]);
+    list([open, { ...fresh }]);
+    expect(deliver).toHaveBeenCalledExactlyOnceWith([
+      { kind: "terminal-input", key: "terminal-input:req-new", row: fresh },
+    ]);
+  });
+
+  it("Should wait for the session so that the notice can name it", () => {
+    const { deliver, list } = render([]);
+
+    list([terminalInput("req-1", { ownerPending: true, title: "Password requested" })]);
+    expect(deliver).not.toHaveBeenCalled();
+
+    list([terminalInput("req-1")]);
+    expect(deliver.mock.calls[0]?.[0]).toMatchObject([{ row: { title: "Atlas migration" } }]);
+  });
+
+  it("Should not tell a request of a muted project or of the session on screen", () => {
+    const { deliver, list } = render([], { focused: "sess-atlas" });
+
+    list([
+      terminalInput("req-seen"),
+      terminalInput("req-muted", { sessionId: "sess-other", workspaceId: "ws-muted" }),
+    ]);
+
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("Should take the toast away when the request ends", () => {
+    const active = vi
+      .spyOn(toast, "activeIds")
+      .mockReturnValue(["terminal-input:req-1", "needs-you:sess-atlas"]);
+    const dismiss = vi.spyOn(toast, "dismiss").mockImplementation(() => undefined);
+    const { list } = render([terminalInput("req-1")]);
+    expect(dismiss).not.toHaveBeenCalled();
+
+    list([]);
+
+    expect(dismiss).toHaveBeenCalledExactlyOnceWith("terminal-input:req-1");
+    active.mockRestore();
+    dismiss.mockRestore();
   });
 });

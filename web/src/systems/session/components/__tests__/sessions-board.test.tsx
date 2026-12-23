@@ -74,6 +74,7 @@ import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-l
 import { SessionBoardCardView } from "../session-board/session-board-card-view";
 import { SessionsBoard } from "../session-board/sessions-board";
 import { SessionsBoardSelection } from "../session-board/sessions-board-selection";
+import { publishSessionTerminalInputWaiting } from "../../lib/session-terminal-input-waiting";
 import { SessionsBoardSkeleton } from "../session-board/sessions-board-skeleton";
 import * as agentApi from "@/systems/agent/adapters/agent-api";
 import * as sessionApi from "../../adapters/session-api";
@@ -267,6 +268,18 @@ describe("SessionsBoard", () => {
     expect(screen.getByRole("region", { name: "Needs you, 0 sessions" })).toHaveTextContent(
       "Nothing needs you"
     );
+  });
+
+  // Invariant: an open terminal request marks the card of its session where the card already is.
+  it("Should mark a working card while its terminal waits for an answer", () => {
+    onTestFinished(() => act(() => publishSessionTerminalInputWaiting([])));
+    renderBoard(board({ working: { sessions: [card("one"), card("two")], count: 2 } }));
+    expect(screen.queryByTestId("session-board-card-status-one")).not.toBeInTheDocument();
+
+    act(() => publishSessionTerminalInputWaiting(["one"]));
+
+    expect(screen.getByTestId("session-board-card-status-one")).toHaveTextContent("Input");
+    expect(screen.queryByTestId("session-board-card-status-two")).not.toBeInTheDocument();
   });
 
   it("Should explain an early stop alongside a Later return on the session card", () => {

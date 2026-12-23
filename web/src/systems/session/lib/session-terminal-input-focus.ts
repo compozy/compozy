@@ -85,6 +85,12 @@ const OS_WINDOW_SELECTOR = '[data-slot="os-window-surface"]';
 const OVERLAY_SELECTOR =
   '[role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"], [role="listbox"]';
 
+/** Whether an open menu, list or dialog that does not hold the card has the focus. */
+function focusIsInOtherOverlay(card: HTMLElement): boolean {
+  const overlay = card.ownerDocument.activeElement?.closest(OVERLAY_SELECTOR) ?? null;
+  return overlay !== null && !overlay.contains(card);
+}
+
 /** The answer field, else the card itself when it has no field. */
 function focusTarget(card: HTMLElement): HTMLElement {
   return card.querySelector<HTMLElement>("[data-terminal-answer]") ?? card;
@@ -107,6 +113,8 @@ export function claimSessionTerminalInputFocus(
   }
   const frame = card.closest(OS_WINDOW_SELECTOR);
   if (frame !== null && !frame.hasAttribute("data-focused")) return false;
+  // The bell that starts the jump gives its focus back when it closes, so the card goes last.
+  if (focusIsInOtherOverlay(card)) return false;
   const target = focusTarget(card);
   target.focus({ preventScroll: true });
   if (target.ownerDocument.activeElement !== target) return false;
@@ -128,8 +136,7 @@ export function sessionTerminalInputMayTakeFocus(card: HTMLElement): boolean {
   if (composer !== null && (composer.textContent ?? "").trim() !== "") return false;
   const active = page.activeElement;
   if (active === null || active === page.body) return true;
-  const overlay = active.closest(OVERLAY_SELECTOR);
-  if (overlay !== null && !overlay.contains(card)) return false;
+  if (focusIsInOtherOverlay(card)) return false;
   return composer?.contains(active) === true || !isEditableTarget(active);
 }
 

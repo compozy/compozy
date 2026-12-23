@@ -99,6 +99,35 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("terminal request notification", () => {
+  it("Should name the session and quote the prompt", () => {
+    expect(
+      systemNotificationContent({
+        kind: "terminal-input",
+        key: "terminal-input:req-1",
+        row: {
+          kind: "terminal-input",
+          id: "req-1",
+          sessionId: "sess-atlas",
+          title: "Atlas migration",
+          agentName: "claude",
+          terminalId: "term-1",
+          workspaceId: "ws-atlas",
+          workspaceLabel: "atlas",
+          reason: "Password requested: [sudo] password for pedro:",
+          requestedAt: "2026-11-13T09:00:00Z",
+          redacted: true,
+          stale: false,
+        },
+      })
+    ).toEqual({
+      title: "Atlas migration",
+      body: "Password requested: [sudo] password for pedro:",
+      tag: "terminal-input:req-1",
+    });
+  });
+});
+
 describe("needs-you delivery (UT-055)", () => {
   it("Should micro-batch near-simultaneous transitions in chronological order", () => {
     const targets = ["a", "b", "c", "d", "e"].map(id => target({ id: `sess-${id}` }));

@@ -5,7 +5,7 @@ import {
   type SessionAttentionEventPayload,
 } from "@/systems/session";
 
-import type { OsSessionAttentionRow } from "./attention-model";
+import type { OsSessionAttentionRow, OsTerminalInputAttentionRow } from "./attention-model";
 
 /**
  * The delivery engine: it decides *whether* an attention edge or operator
@@ -42,6 +42,13 @@ export function needsYouToastKey(sessionId: string): string {
   return `${NEEDS_YOU_TOAST_PREFIX}${sessionId}`;
 }
 
+/** Stable toast id prefix for terminal request alerts. */
+export const TERMINAL_INPUT_TOAST_PREFIX = "terminal-input:";
+
+export function terminalInputToastKey(requestId: string): string {
+  return `${TERMINAL_INPUT_TOAST_PREFIX}${requestId}`;
+}
+
 export type AttentionDeliveryTarget = Pick<
   OsSessionAttentionRow,
   "id" | "title" | "agentName" | "workspaceId" | "workspaceLabel" | "badge" | "reason"
@@ -70,7 +77,18 @@ export interface MCPAuthDelivery {
   notice: MCPAuthGrantRejectedEventPayload;
 }
 
-export type AttentionDelivery = NeedsYouDelivery | AgentDelivery | MCPAuthDelivery;
+/** A program waits for the operator in a terminal. The bell row says who asks, and for what. */
+export interface TerminalInputDelivery {
+  kind: "terminal-input";
+  key: string;
+  row: OsTerminalInputAttentionRow;
+}
+
+export type AttentionDelivery =
+  | NeedsYouDelivery
+  | AgentDelivery
+  | MCPAuthDelivery
+  | TerminalInputDelivery;
 
 /**
  * The live notice for one ended MCP sign-in, at most once per occurrence. The occurrence id is the

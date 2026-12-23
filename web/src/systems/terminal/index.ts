@@ -24,6 +24,7 @@ export {
   type UseTerminalAttachmentOptions,
 } from "./hooks/use-terminal-attachment";
 export { useTerminalReplay } from "./hooks/use-terminal-replay";
+export { useTerminalCatalogLive } from "./hooks/use-terminal-catalog-live";
 export { useTerminalStore } from "./hooks/use-terminal-store";
 
 export {

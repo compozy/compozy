@@ -4,9 +4,9 @@
 //            never render marks.
 // Owning layer: component (systems/session/components/session-list & session-labels)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@compozy/ui";
 
 import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
@@ -17,6 +17,10 @@ import {
 import { SessionListRow } from "../session-list/session-list-row";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionPayload } from "../../types";
+import {
+  publishSessionTerminalInputWaiting,
+  withTerminalInputWaiting,
+} from "../../lib/session-terminal-input-waiting";
 import { sessionLifecycleActionsFixture } from "../../mocks/session-row-fixtures";
 import type { SessionLabelGroupPayload, SessionLabelPayload } from "../../lib/session-labels-types";
 
@@ -107,6 +111,34 @@ function renderRow(
 
   return { view, openPicker, qc };
 }
+
+// Invariant: a session row shows the needs-you mark while a terminal of its session waits, keeps
+// the reason of a session that already needs the operator, and never marks another computer's row.
+describe("SessionListRow terminal attention", () => {
+  afterEach(() => act(() => publishSessionTerminalInputWaiting([])));
+
+  const badge = () =>
+    screen.getByTestId("parity-session-sess-root-1").querySelector("[data-badge]");
+
+  it("Should show and clear the mark with the request", () => {
+    renderRow({ sessionOverrides: { badge: "running" } });
+    expect(badge()).not.toHaveAttribute("data-badge", "waiting-for-input");
+
+    act(() => publishSessionTerminalInputWaiting(["sess-root-1"]));
+    expect(badge()).toHaveAttribute("data-badge", "waiting-for-input");
+
+    act(() => publishSessionTerminalInputWaiting([]));
+    expect(badge()).not.toHaveAttribute("data-badge", "waiting-for-input");
+  });
+
+  it("Should keep the session's own reason and leave a remote session alone", () => {
+    const waiting = new Set(["sess-root-1"]);
+    const failed = { ...primarySessionFixture, id: "sess-root-1", badge: "failed" };
+    const remote = { ...failed, badge: "running", computerId: "cmp_devbox" };
+    expect(withTerminalInputWaiting(failed, waiting)).toBe(failed);
+    expect(withTerminalInputWaiting(remote, waiting)).toBe(remote);
+  });
+});
 
 describe("SessionListRow inline label marks parity", () => {
   it("Should open the root label picker with full accessible names and row-actions fallback anchor", async () => {

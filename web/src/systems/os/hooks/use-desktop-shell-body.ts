@@ -206,6 +206,7 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
   useAttentionNotifier({
     sections: attention.sections,
     sectionsComplete: attention.notificationsComplete,
+    sectionsCurrent: !attention.attentionSessionsDisconnected,
     streamLive: model.sessionCatalogStreamStatus === "live",
     focusedSessionId: useFocusedSessionId(),
     onOpenBell: () => overlays.setOverlayOpen("bell", true),
