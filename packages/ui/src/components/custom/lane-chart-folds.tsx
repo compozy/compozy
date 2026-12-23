@@ -53,22 +53,26 @@ export function LaneChartFoldBands({
   fromMs: number;
   toMs: number;
 }) {
-  return folds.map(({ fold, start }) => (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "pointer-events-none absolute inset-y-0 border-x border-line-strong",
-        fold.uncertain
-          ? "border-dotted"
-          : "border-dashed bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_3px,transparent_3px_9px)]"
-      )}
-      data-slot="lane-chart-fold"
-      data-uncertain={fold.uncertain ? "true" : undefined}
-      key={fold.id}
-      style={{
-        left: laneAxisCssAt(placeOnLaneAxis(start, fromMs, toMs, folds), folds.length),
-        width: LANE_AXIS_BREAK_PX,
-      }}
-    />
-  ));
+  return (
+    <>
+      {folds.map(({ fold, start }) => (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute inset-y-0 border-x border-line-strong",
+            fold.uncertain
+              ? "border-dotted"
+              : "border-dashed bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_3px,transparent_3px_9px)]"
+          )}
+          data-slot="lane-chart-fold"
+          data-uncertain={fold.uncertain ? "true" : undefined}
+          key={fold.id}
+          style={{
+            left: laneAxisCssAt(placeOnLaneAxis(start, fromMs, toMs, folds), folds.length),
+            width: LANE_AXIS_BREAK_PX,
+          }}
+        />
+      ))}
+    </>
+  );
 }

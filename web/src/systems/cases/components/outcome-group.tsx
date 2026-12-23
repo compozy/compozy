@@ -219,7 +219,7 @@ export function OutcomeGroup({
   preview?: ReactNode;
 }) {
   const open = model.openGroups.has(id);
-  const pager = usePagerFocus(
+  const { region, remember } = usePagerFocus(
     rows,
     steps.some(step => step.next_cursor)
   );
@@ -241,13 +241,13 @@ export function OutcomeGroup({
         </span>
       </CollapsibleTrigger>
       {open ? null : preview}
-      <CollapsibleContent className="pt-1 pl-1.75" ref={pager.region}>
+      <CollapsibleContent className="pt-1 pl-1.75" ref={region}>
         <TreeBranch>
           {rows.map(row => (
             <AttemptRow groupId={`group-${id}`} key={row.attempt.id} model={model} row={row} />
           ))}
         </TreeBranch>
-        <PageNote groupId={`group-${id}`} model={model} onLoad={pager.remember} steps={steps} />
+        <PageNote groupId={`group-${id}`} model={model} onLoad={remember} steps={steps} />
       </CollapsibleContent>
     </Collapsible>
   );

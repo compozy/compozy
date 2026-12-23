@@ -3,7 +3,7 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useRef, type RefObject } from "react";
 
 import { toast } from "@compozy/ui";
 
@@ -63,6 +63,20 @@ async function withdrawStatement(
   }
 }
 
+/** Runs one write. A call while another runs does nothing and resolves to false. */
+async function oneAtATime(
+  busy: RefObject<boolean>,
+  write: () => Promise<boolean>
+): Promise<boolean> {
+  if (busy.current) return false;
+  busy.current = true;
+  try {
+    return await write();
+  } finally {
+    busy.current = false;
+  }
+}
+
 export function useStateResult(caseId: string) {
   const locale = useLocale();
   const client = useQueryClient();
@@ -76,25 +90,26 @@ export function useStateResult(caseId: string) {
   });
 
   /** Resolves to true when the statement stands. A second call while one runs sends nothing. */
-  async function state(kind: StatementKind, note: string): Promise<boolean> {
-    if (busy.current) return false;
-    busy.current = true;
-    const text = note.trim();
-    const kept = intention.current;
-    const next =
-      kept && kept.kind === kind && kept.note === text
-        ? kept
-        : { kind, note: text, idempotency_key: createClientId(), sent: false };
-    intention.current = next;
-    const retried = next.sent;
-    next.sent = true;
-    try {
-      const { created, outcome } = await mutation.mutateAsync({
-        kind,
-        note: text,
-        idempotency_key: next.idempotency_key,
-      });
+  const state = (kind: StatementKind, note: string) =>
+    oneAtATime(busy, async () => {
+      const text = note.trim();
+      const kept = intention.current;
+      const next =
+        kept && kept.kind === kind && kept.note === text
+          ? kept
+          : { kind, note: text, idempotency_key: createClientId(), sent: false };
+      const retried = next.sent;
+      intention.current = { ...next, sent: true };
+      const saved = await mutation
+        .mutateAsync({ kind, note: text, idempotency_key: next.idempotency_key })
+        .catch((error: unknown) => {
+          // A used key can never carry this content, so the next try needs another one.
+          if (error instanceof CasesApiError && error.status === 409) intention.current = null;
+          return null;
+        });
+      if (!saved) return false;
       intention.current = null;
+      const { created, outcome } = saved;
       if (!outcome || (!created && !retried)) {
         toast.info(m.cases_result_already({}, { locale }));
         return true;
@@ -106,24 +121,10 @@ export function useStateResult(caseId: string) {
         },
       });
       return true;
-    } catch (error) {
-      // A used key can never carry this content, so the next try needs another one.
-      if (error instanceof CasesApiError && error.status === 409) intention.current = null;
-      return false;
-    } finally {
-      busy.current = false;
-    }
-  }
+    });
 
-  async function withdraw(stated: CaseOutcome): Promise<boolean> {
-    if (busy.current) return false;
-    busy.current = true;
-    try {
-      return await withdrawStatement(client, caseId, stated, locale);
-    } finally {
-      busy.current = false;
-    }
-  }
+  const withdraw = (stated: CaseOutcome) =>
+    oneAtATime(busy, () => withdrawStatement(client, caseId, stated, locale));
 
   const error = mutation.isError
     ? refusalText(mutation.error, m.cases_result_failed({}, { locale }), locale)

@@ -201,6 +201,83 @@ function Legend({ items }: { items: readonly LaneChartLegendItem[] }) {
   );
 }
 
+function Scrubber({
+  label,
+  leading,
+  trailing,
+  ratio,
+  onCursorChange,
+}: {
+  label: string | undefined;
+  leading: ReactNode;
+  trailing: ReactNode;
+  ratio: number;
+  onCursorChange: (nextCursor: number) => void;
+}) {
+  const locale = useLocale();
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2 border-b border-line pb-2.5"
+      data-slot="lane-chart-scrubber"
+    >
+      {leading}
+      <div className="min-w-20 flex-1 px-1">
+        <Slider
+          aria-label={label ?? m.ui_content_timeline_cursor({}, { locale })}
+          max={100}
+          min={0}
+          onValueChange={next => {
+            const numeric = Array.isArray(next) ? (next[0] ?? 100) : next;
+            onCursorChange(numeric / 100);
+          }}
+          value={Math.round(ratio * 100)}
+        />
+      </div>
+      {trailing}
+    </div>
+  );
+}
+
+function inspectionOf(
+  spanId: string | null,
+  spans: readonly LaneChartSpan[],
+  lanes: readonly LaneChartLane[]
+): LaneChartInspection | null {
+  const span = spanId ? spans.find(item => item.id === spanId) : undefined;
+  if (!span) return null;
+  const lane = lanes.find(item => item.id === span.lane);
+  const label = span.label ?? span.tone;
+  return { id: span.id, laneTitle: lane?.title ?? span.lane, label, detail: span.note ?? label };
+}
+
+/** An open span covers time up to the range end, so no gap collapses inside live work. */
+const ownBreaks = (
+  spans: readonly LaneChartSpan[],
+  fromMs: number,
+  toMs: number,
+  cursorMs: number
+) =>
+  computeLaneAxisBreaks(
+    spans.map(span => ({
+      from: Date.parse(span.from),
+      to: span.open ? toMs : Date.parse(span.to),
+    })),
+    fromMs,
+    toMs,
+    cursorMs
+  );
+
+function axisTicks(
+  fromMs: number,
+  toMs: number,
+  breaks: Parameters<typeof buildLaneAxisTicks>[2],
+  locale: ReturnType<typeof useLocale>,
+  formatTick: LaneChartProps["formatTick"]
+): LaneAxisTick[] {
+  const ticks = buildLaneAxisTicks(fromMs, toMs, breaks, 5, locale);
+  return formatTick ? ticks.map(tick => ({ ...tick, label: formatTick(tick.at) })) : ticks;
+}
+
 /**
  * Horizontal lanes over one time axis: spans with a tone, point marks and a playhead. Open spans
  * run to the playhead with a working glyph. Long idle stretches collapse into fixed gaps. Spans
@@ -216,7 +293,7 @@ export function LaneChart({
   range,
   cursor = 1,
   onCursorChange,
-  scrubberLabel: providedScrubberLabel,
+  scrubberLabel,
   scrubberLeading,
   scrubberTrailing,
   axisCaption,
@@ -236,42 +313,16 @@ export function LaneChart({
   formatTick,
 }: LaneChartProps) {
   const locale = useLocale();
-  const scrubberLabel =
-    providedScrubberLabel === undefined
-      ? m.ui_content_timeline_cursor({}, { locale })
-      : providedScrubberLabel;
-  const [inspected, setInspected] = useState<LaneChartInspection | null>(() => {
-    if (!defaultInspectedSpanId) return null;
-    const span = spans.find(item => item.id === defaultInspectedSpanId);
-    if (!span) return null;
-    const lane = lanes.find(item => item.id === span.lane);
-    const label = span.label ?? span.tone;
-    return {
-      id: span.id,
-      laneTitle: lane?.title ?? span.lane,
-      label,
-      detail: span.note ?? label,
-    };
-  });
+  const [inspected, setInspected] = useState(() =>
+    inspectionOf(defaultInspectedSpanId, spans, lanes)
+  );
   const fromMs = Date.parse(range.from);
   const toMs = Date.parse(range.to);
   const ratio = Math.max(0, Math.min(1, cursor));
   const cursorMs = Math.round(fromMs + (toMs - fromMs) * ratio);
   const placedFolds = folds ? placeLaneFolds(folds, fromMs, toMs) : null;
-  // An open span covers time up to the range end, so no gap collapses inside live work.
-  const breaks =
-    placedFolds ??
-    computeLaneAxisBreaks(
-      spans.map(span => ({
-        from: Date.parse(span.from),
-        to: span.open ? toMs : Date.parse(span.to),
-      })),
-      fromMs,
-      toMs,
-      cursorMs
-    );
-  const built = buildLaneAxisTicks(fromMs, toMs, breaks, 5, locale);
-  const ticks = formatTick ? built.map(tick => ({ ...tick, label: formatTick(tick.at) })) : built;
+  const breaks = placedFolds ?? ownBreaks(spans, fromMs, toMs, cursorMs);
+  const ticks = axisTicks(fromMs, toMs, breaks, locale, formatTick);
   const rows = laneChartRows(lanes, openLanes);
   const hosted = <T extends { lane: string }>(items: readonly T[]) =>
     items.map(item => ({ ...item, lane: rows.hostOf(item.lane) }));
@@ -301,25 +352,13 @@ export function LaneChart({
       data-slot="lane-chart"
     >
       {onCursorChange ? (
-        <div
-          className="flex flex-wrap items-center gap-2 border-b border-line pb-2.5"
-          data-slot="lane-chart-scrubber"
-        >
-          {scrubberLeading}
-          <div className="min-w-20 flex-1 px-1">
-            <Slider
-              aria-label={scrubberLabel}
-              max={100}
-              min={0}
-              onValueChange={next => {
-                const numeric = Array.isArray(next) ? (next[0] ?? 100) : next;
-                onCursorChange(numeric / 100);
-              }}
-              value={Math.round(ratio * 100)}
-            />
-          </div>
-          {scrubberTrailing}
-        </div>
+        <Scrubber
+          label={scrubberLabel}
+          leading={scrubberLeading}
+          onCursorChange={onCursorChange}
+          ratio={ratio}
+          trailing={scrubberTrailing}
+        />
       ) : null}
 
       {/* The label column is one variable, so the axis, the lanes and the overlays stay aligned. */}

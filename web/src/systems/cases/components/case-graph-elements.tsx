@@ -95,12 +95,45 @@ function NodeOutcomes({ node, marksOnly }: { node: GraphNode; marksOnly: boolean
 
 const holdsAttempts = (node: GraphNode) => node.kind === "agent" || node.kind === "no_access";
 
-function CardNode({ view }: { view: CaseNodeData }) {
+function CardText({ view, asked }: { view: CaseNodeData; asked: readonly string[] }) {
   const locale = useLocale();
-  const { data, node, dimmed, selected } = view;
+  const { data, node, dimmed } = view;
   const agent = holdsAttempts(node);
   const [fact] = nodeFacts(data, node, locale);
   const role = node.role ? roleLabel(node.role, locale) : null;
+  return (
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span
+        className={cn(
+          "truncate text-meta font-medium",
+          dimmed ? "text-muted-foreground" : "text-fg-strong"
+        )}
+      >
+        {role ? node.label : nodeName(data, node, locale)}
+      </span>
+      {role ? <span className="truncate text-micro text-muted-foreground">{role}</span> : null}
+      {agent || fact ? (
+        <span className="truncate text-micro text-muted-foreground">
+          {agent
+            ? plural(node.attempts_total, m.cases_attempts_one, m.cases_attempts_other, locale)
+            : fact}
+        </span>
+      ) : null}
+      {agent && asked.length > 0 ? (
+        <span className="truncate text-micro text-muted-foreground">{asked.join(", ")}</span>
+      ) : null}
+      {agent ? (
+        <span className="flex min-w-0 items-center gap-2 text-micro text-muted-foreground">
+          <NodeOutcomes marksOnly={false} node={node} />
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function CardNode({ view }: { view: CaseNodeData }) {
+  const locale = useLocale();
+  const { data, node, dimmed, selected } = view;
   const asked = callerFacts({ ...node, unknown_callers: 0 }, locale);
   return (
     <div
@@ -120,32 +153,7 @@ function CardNode({ view }: { view: CaseNodeData }) {
       <span className={cn("shrink-0", dimmed && "opacity-75")}>
         <NodeFace node={node} size={24} />
       </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span
-          className={cn(
-            "truncate text-meta font-medium",
-            dimmed ? "text-muted-foreground" : "text-fg-strong"
-          )}
-        >
-          {role ? node.label : nodeName(data, node, locale)}
-        </span>
-        {role ? <span className="truncate text-micro text-muted-foreground">{role}</span> : null}
-        {agent || fact ? (
-          <span className="truncate text-micro text-muted-foreground">
-            {agent
-              ? plural(node.attempts_total, m.cases_attempts_one, m.cases_attempts_other, locale)
-              : fact}
-          </span>
-        ) : null}
-        {agent && asked.length > 0 ? (
-          <span className="truncate text-micro text-muted-foreground">{asked.join(", ")}</span>
-        ) : null}
-        {agent ? (
-          <span className="flex min-w-0 items-center gap-2 text-micro text-muted-foreground">
-            <NodeOutcomes marksOnly={false} node={node} />
-          </span>
-        ) : null}
-      </span>
+      <CardText asked={asked} view={view} />
     </div>
   );
 }
