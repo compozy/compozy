@@ -7,6 +7,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"time"
 	"unicode/utf8"
@@ -31,9 +32,11 @@ type WorkspaceRef struct {
 	RootDir string `json:"root_dir"`
 }
 type Request struct {
-	Version   int            `json:"version"`
-	SourceID  string         `json:"source_id"`
-	Kind      string         `json:"kind,omitempty"`
+	Features []string `json:"features,omitempty"`
+	Version  int      `json:"version"`
+	SourceID string   `json:"source_id"`
+	// Extensions always receive a kind; preserve the existing TypeScript SDK contract.
+	Kind      string         `json:"kind,omitempty" typescript:"required"`
 	Params    jsontext.Value `json:"params"`
 	State     jsontext.Value `json:"state"`
 	Limits    Limits         `json:"limits"`
@@ -42,6 +45,9 @@ type Request struct {
 	DryRun    bool           `json:"dry_run"`
 }
 type Item struct {
+	Warnings   []string       `json:"-"`
+	CaseKey    string         `json:"case_key,omitempty"`
+	Status     string         `json:"status,omitempty"`
 	Key        string         `json:"key"`
 	Title      string         `json:"title"`
 	Summary    string         `json:"summary,omitempty"`
@@ -54,6 +60,17 @@ type Result struct {
 	More  bool           `json:"more,omitzero"`
 }
 type ErrorCode string
+
+func (r Result) OpenItemCount() int {
+	count := 0
+	for _, item := range r.Items {
+		if item.Status != "resolved" {
+			count++
+		}
+	}
+	return count
+}
+
 type Error struct {
 	Code   ErrorCode `json:"code"`
 	Detail string    `json:"detail"`
@@ -139,6 +156,16 @@ func ValidateResult(r Result, l Limits) error {
 	seen := map[string]bool{}
 	for i := range r.Items {
 		item := &r.Items[i]
+		if item.CaseKey != "" && !itemKeyPattern.MatchString(item.CaseKey) {
+			slog.Warn("case_key_invalid", "item_key", SanitizeText(item.Key, 200))
+			item.Warnings = append(item.Warnings, "case_key_invalid")
+			item.CaseKey = ""
+		}
+		if item.Status != "" && item.Status != "open" && item.Status != "resolved" {
+			slog.Warn("item_status_invalid", "item_key", SanitizeText(item.Key, 200))
+			item.Warnings = append(item.Warnings, "item_status_invalid")
+			item.Status = "open"
+		}
 		item.Summary = boundUTF8(item.Summary, 1024)
 		if !itemKeyPattern.MatchString(item.Key) || seen[item.Key] || item.Title == "" ||
 			utf8.RuneCountInString(item.Title) > 200 ||

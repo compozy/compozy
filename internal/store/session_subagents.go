@@ -160,6 +160,8 @@ type SubagentUsage struct {
 
 // SessionSubagent is the durable parent-side record of one subagent.
 type SessionSubagent struct {
+	SignalKeys []string `json:"-"`
+	Warnings   []string `json:"-"`
 	// NativeResumeSeq starts replay at the latest resume or its subsequent run binding.
 	// Zero means the row has no recorded resume boundary.
 	NativeResumeSeq int64 `json:"-"`

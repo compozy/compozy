@@ -29,7 +29,7 @@ func currentOutcomes(records []OutcomeRecord) []OutcomeRecord {
 	return result
 }
 
-func assembleSignals(snapshot Snapshot) ([]Signal, []OutcomeRecord) {
+func assembleSignals(snapshot Snapshot, attemptPeriods map[string]int, period Period) ([]Signal, []OutcomeRecord) {
 	signals := slices.Clone(snapshot.Summary.Origin.Signals)
 	slices.SortFunc(signals, func(a, b Signal) int {
 		return cmp.Or(cmp.Compare(a.FirstSeenAt, b.FirstSeenAt), cmp.Compare(a.Key, b.Key))
@@ -52,14 +52,26 @@ func assembleSignals(snapshot Snapshot) ([]Signal, []OutcomeRecord) {
 		attempts := []AttemptRecord{}
 		byID := map[string]int{}
 		for _, a := range snapshot.Attempts {
-			if !a.Shared && slices.Contains(a.SignalKeys, signal.Key) {
+			if attemptPeriods[a.ID] == period.Index && !a.Shared && slices.Contains(a.SignalKeys, signal.Key) {
 				byID[a.ID] = len(attempts)
 				attempts = append(attempts, a)
 			}
 		}
 		selected := []OutcomeRecord{}
 		var resolution *OutcomeRecord
+		lastOccurrence := ""
+		for _, sighting := range snapshot.Sightings {
+			if sighting.SignalKey == signal.Key && sighting.At > lastOccurrence {
+				lastOccurrence = sighting.At
+			}
+		}
 		for _, o := range outcomes {
+			if o.StatedBy != "origin" && o.At < period.StartedAt {
+				continue
+			}
+			if o.StatedBy == "origin" && o.At < lastOccurrence {
+				continue
+			}
 			_, hasAttempt := byID[o.AttemptID]
 			if o.SignalKey == signal.Key || o.AttemptID != "" && hasAttempt || o.AttemptID == "" && o.SignalID == "" {
 				o.Strength = outcomeStrength(o.Outcome)
@@ -95,10 +107,14 @@ func assembleSignals(snapshot Snapshot) ([]Signal, []OutcomeRecord) {
 			signal.State = "unknown"
 			signal.StateEvidence = "unknown"
 			if slices.ContainsFunc(snapshot.Attempts, func(a AttemptRecord) bool {
-				return a.Shared && slices.Contains(a.SignalKeys, signal.Key)
+				return attemptPeriods[a.ID] == period.Index && a.Shared && slices.Contains(a.SignalKeys, signal.Key)
 			}) {
 				signal.State = ""
 			}
+		}
+		if period.Index > 1 && lastOccurrence >= period.StartedAt && signal.Outcome == nil &&
+			signal.State != "needs_operator" && signal.State != "in_progress" && signal.State != "stalled" {
+			signal.State, signal.StateEvidence = "regressed", "recorded"
 		}
 	}
 	if allConfirmed && confirmed != nil {

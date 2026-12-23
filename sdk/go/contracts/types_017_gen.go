@@ -4,6 +4,41 @@ package contracts
 
 import "encoding/json"
 
+type PanelConfirmation struct {
+	Title       string `json:"title"`
+	Body        string `json:"body"`
+	ActionLabel string `json:"action_label"`
+}
+
+type PanelEdge struct {
+	From     string  `json:"from"`
+	To       string  `json:"to"`
+	Weight   float64 `json:"weight"`
+	Critical bool    `json:"critical,omitzero"`
+}
+
+type PanelField struct {
+	ID       string          `json:"id"`
+	Type     string          `json:"type"`
+	Label    string          `json:"label"`
+	Required bool            `json:"required,omitzero"`
+	Options  []string        `json:"options,omitempty"`
+	Default  json.RawMessage `json:"default,omitempty"`
+}
+
+type PanelFileEdit struct {
+	ColumnID string     `json:"column_id"`
+	Lines    PanelRange `json:"lines"`
+	Summary  string     `json:"summary,omitempty"`
+}
+
+type PanelFileEdits struct {
+	Path       string          `json:"path"`
+	Edits      []PanelFileEdit `json:"edits"`
+	ResolvedBy string          `json:"resolved_by,omitempty"`
+	Recorded   bool            `json:"recorded,omitzero"`
+}
+
 type PanelFilter struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
@@ -184,50 +219,4 @@ type PanelRowSession struct {
 	Model        string `json:"model,omitempty"`
 	WorktreeID   string `json:"worktree_id,omitempty"`
 	LastActivity string `json:"last_activity,omitempty"`
-}
-
-type PanelSegment struct {
-	Value     float64 `json:"value"`
-	Tone      string  `json:"tone"`
-	Label     string  `json:"label"`
-	ID        string  `json:"id,omitempty"`
-	Formatted string  `json:"formatted,omitempty"`
-	Secondary string  `json:"secondary,omitempty"`
-}
-
-type PanelSessionContext struct {
-	ID         string          `json:"id"`
-	Workspace  string          `json:"workspace"`
-	ProfileID  string          `json:"profile_id"`
-	Annotation PanelAnnotation `json:"annotation"`
-}
-
-type PanelSource struct {
-	Tool string `json:"tool"`
-}
-
-type PanelSourceResult struct {
-	Tree *Panel `json:"tree"`
-	More bool   `json:"more"`
-}
-
-type PanelSpan struct {
-	Type       string   `json:"type,omitempty"`
-	Text       string   `json:"text,omitempty"`
-	Name       string   `json:"name,omitempty"`
-	Ref        string   `json:"ref,omitempty"`
-	ID         string   `json:"id,omitempty"`
-	URL        string   `json:"url,omitempty"`
-	Lane       string   `json:"lane,omitempty"`
-	From       int64    `json:"from,omitzero"`
-	To         int64    `json:"to,omitzero"`
-	Tone       string   `json:"tone,omitempty"`
-	Label      string   `json:"label,omitempty"`
-	ShortLabel string   `json:"short_label,omitempty"`
-	Status     string   `json:"status,omitempty"`
-	DurationMS *int64   `json:"duration_ms,omitempty"`
-	Deps       []string `json:"deps,omitempty"`
-	Owner      string   `json:"owner,omitempty"`
-	Detail     string   `json:"detail,omitempty"`
-	Rounds     *int     `json:"rounds,omitempty"`
 }

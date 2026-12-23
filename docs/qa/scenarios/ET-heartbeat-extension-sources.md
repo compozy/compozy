@@ -28,6 +28,17 @@ and `TestDaemonE2EHeartbeatSourceCatalog` run in CI/integration QA.
 
 ## Case history from a source signal
 
+Source case fields and attribution (S6):
+
+1. Verify the script receives `features: ["case_key", "status"]`. Leave the new fields absent and confirm the same digest and proposals as before.
+2. Return two signal keys with one `case_key`. Confirm one case with two signals. Resolve one, then both: only the second resolution resolves the case.
+3. Return only resolved items with a new cursor. Confirm no model call, the next poll receives that cursor, and an unknown resolved key opens no case, even with a known `case_key`.
+4. Repeat the same resolution and a conflicting case key. Confirm no additional history rows or case revisions for unchanged observations. Invalid optional fields warn without failing the poll.
+5. Return an open signal after resolution. Confirm a new period and “Came back”; returning after delivery alone shows “Seen again”.
+6. Delegate a batch with explicit `signal_keys`, including one unknown key. Confirm recorded attribution and a warning. Retry the idempotency key with different signal keys: no additional attempt or attribution is created.
+
+Execution of this S6 extension remains pending on the integrated feature.
+
 1. Poll a synthetic keyed alert and run `compozy case list --search <key> -o json`,
    then `compozy case show <id> -o json`. Compare the HTTP and UDS detail.
 2. Poll the unchanged alert repeatedly without proposals. Only `last_seen_at` changes;

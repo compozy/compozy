@@ -184,6 +184,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING;
 -- name: GetCaseSignal :one
 SELECT * FROM case_signals WHERE case_id = ? AND signal_key = ?;
 
+-- name: ResolveCaseSignal :exec
+UPDATE case_signals SET status = 'resolved', present = 0 WHERE id = ?;
+
 -- name: UpsertCaseSignal :exec
 INSERT INTO case_signals (id, case_id, signal_key, title, summary, url, attributes, first_seen_at, last_seen_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)

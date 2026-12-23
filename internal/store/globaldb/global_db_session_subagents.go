@@ -63,8 +63,12 @@ func (g *SessionRepo) ReserveSubagent(
 		if existing.RequestFingerprint != reserved.RequestFingerprint {
 			return store.ErrSubagentIdempotencyConflict
 		}
-		recordCaseDelegation(ctx, exec, existing)
+		var warnings []string
+		if created {
+			warnings = recordCaseDelegation(ctx, exec, existing, reserved.SignalKeys...)
+		}
 		out, e = subagentFromSQL(&existing)
+		out.Warnings = warnings
 		return e
 	})
 	return out, created, err

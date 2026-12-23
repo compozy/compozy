@@ -160,16 +160,22 @@ func attachGroups(c *Case, attempts []AttemptRecord, byID, stepIndexes map[strin
 	}
 }
 
-func caseState(attempts []AttemptRecord, outcome *Outcome, end string, byID map[string]int) string {
-	for _, a := range attempts {
-		if a.WaitingOn == "operator" {
-			return "needs_operator"
-		}
+// liveState returns the state that live work gives to a case, or an empty string without live work.
+func liveState(attempts []AttemptRecord) string {
+	if slices.ContainsFunc(attempts, func(a AttemptRecord) bool { return a.WaitingOn == "operator" }) {
+		return "needs_operator"
 	}
-	for _, a := range attempts {
-		if a.Status == "queued" || a.Status == "running" || a.Status == "waiting" {
-			return "in_progress"
-		}
+	if slices.ContainsFunc(attempts, func(a AttemptRecord) bool {
+		return a.Status == "queued" || a.Status == "running" || a.Status == "waiting"
+	}) {
+		return "in_progress"
+	}
+	return ""
+}
+
+func caseState(attempts []AttemptRecord, outcome *Outcome, end string, byID map[string]int) string {
+	if state := liveState(attempts); state != "" {
+		return state
 	}
 	for _, a := range attempts {
 		if a.Status != "stalled" {

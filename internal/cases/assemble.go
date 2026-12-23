@@ -31,15 +31,16 @@ func Assemble(snapshot Snapshot) Case {
 	slices.SortFunc(attempts, func(a, b AttemptRecord) int {
 		return cmp.Or(cmp.Compare(a.StartedAt, b.StartedAt), cmp.Compare(a.ID, b.ID))
 	})
-	signals, outcomes := assembleSignals(snapshot)
+	periodSnapshot := snapshot
+	periodSnapshot.Outcomes = currentOutcomes(snapshot.Outcomes)
+	periods, attemptPeriods, seenAgain := casePeriods(periodSnapshot, attempts)
+	c.Periods, c.SeenAgain = periods, seenAgain
+	currentPeriod := periods[len(periods)-1]
+	signals, outcomes := assembleSignals(snapshot, attemptPeriods, currentPeriod)
 	c.Origin.Signals = signals
-	snapshot.Outcomes = outcomes
 	for i := range outcomes {
 		outcomes[i].Strength = outcomeStrength(outcomes[i].Outcome)
 	}
-	periods, attemptPeriods, seenAgain := casePeriods(snapshot, attempts)
-	c.Periods, c.SeenAgain = periods, seenAgain
-	currentPeriod := periods[len(periods)-1]
 	outcomes = slices.DeleteFunc(outcomes, func(o OutcomeRecord) bool { return o.At < currentPeriod.StartedAt })
 	slices.SortFunc(outcomes, func(a, b OutcomeRecord) int {
 		return cmp.Or(cmp.Compare(b.Strength, a.Strength), cmp.Compare(b.At, a.At), cmp.Compare(a.ID, b.ID))
@@ -59,6 +60,10 @@ func Assemble(snapshot Snapshot) Case {
 		slices.Clone(attempts),
 		func(a AttemptRecord) bool { return attemptPeriods[a.ID] != currentPeriod.Index },
 	)
+	currentByID := make(map[string]int, len(currentAttempts))
+	for i := range currentAttempts {
+		currentByID[currentAttempts[i].ID] = i
+	}
 	end, pathKind := pathEnd(currentAttempts, outcomes)
 	c.PathKind = pathKind
 	path := readingPath(end, attempts, byID)
@@ -184,8 +189,16 @@ func Assemble(snapshot Snapshot) Case {
 		}
 	}
 	c.Counts.Attempts, c.Counts.Sessions, c.Counts.Gaps = len(attempts), len(sessions), len(c.Gaps)
-	c.NeedsOperator = c.Counts.WaitingOperator > 0
-	c.State = caseState(attempts, c.Outcome, end, byID)
+	c.NeedsOperator = slices.ContainsFunc(
+		attempts,
+		func(a AttemptRecord) bool { return a.WaitingOn == "operator" },
+	)
+	c.State = caseState(currentAttempts, c.Outcome, end, currentByID)
+	// Live work counts in every period: a returned signal must not hide a session that still waits.
+	liveWork := liveState(attempts)
+	if liveWork != "" {
+		c.State = liveWork
+	}
 	if c.State == "settled" {
 		for _, o := range outcomes {
 			if o.Kind == "failed" || o.Kind == "pull_request" && o.Artifact != nil && o.Artifact.State == "closed" {
@@ -200,10 +213,20 @@ func Assemble(snapshot Snapshot) Case {
 	}
 	last := end
 	liveSelected := false
-	for _, a := range attempts {
+	for _, a := range currentAttempts {
 		if live(a.Status) && (!liveSelected || laterAttempt(a, attempts[byID[last]])) {
 			last = a.ID
 			liveSelected = true
+		}
+	}
+	// Only an attempt of an earlier period explains the state, so the current agent must match it.
+	if liveWork != "" && liveState(currentAttempts) == "" {
+		liveSelected = false
+		for _, a := range attempts {
+			if liveState([]AttemptRecord{a}) == liveWork && (!liveSelected || laterAttempt(a, attempts[byID[last]])) {
+				last = a.ID
+				liveSelected = true
+			}
 		}
 	}
 	if last != "" {

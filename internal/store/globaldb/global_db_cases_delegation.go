@@ -4,16 +4,23 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/cases"
+	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-func recordCaseDelegation(ctx context.Context, exec globalSQLExecutor, row sqlcgen.SessionSubagent) {
+func recordCaseDelegation(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	row sqlcgen.SessionSubagent,
+	signalKeys ...string,
+) (warnings []string) {
 	if row.Origin != "delegated" {
 		return
 	}
@@ -49,8 +56,19 @@ func recordCaseDelegation(ctx context.Context, exec globalSQLExecutor, row sqlcg
 		}
 	}
 	attribution := cases.Attribute(
-		cases.AttributionInput{PickKeys: keys, CallerKeys: keys, Title: row.Title, IdempotencyKey: row.IdempotencyKey},
+		cases.AttributionInput{
+			SignalKeys:     signalKeys,
+			PickKeys:       keys,
+			CallerKeys:     keys,
+			Title:          row.Title,
+			IdempotencyKey: row.IdempotencyKey,
+		},
 	)
+	for _, key := range attribution.UnknownKeys {
+		key = source.SanitizeText(key, 200)
+		slog.WarnContext(ctx, "signal_keys entry ignored", "signal_key", key, "subagent_id", row.ID)
+		warnings = append(warnings, fmt.Sprintf("signal_keys: %s is not in this proposal and was ignored", key))
+	}
 	for _, caller := range callers {
 		selected := []sqlcgen.CaseSignal{}
 		for _, signal := range byCaller[caller.ID] {
@@ -116,6 +134,7 @@ func recordCaseDelegation(ctx context.Context, exec globalSQLExecutor, row sqlcg
 			return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: row.CreatedAt})
 		})
 	}
+	return warnings
 }
 
 func recordCaseChild(ctx context.Context, exec globalSQLExecutor, id, childID string, at time.Time) {

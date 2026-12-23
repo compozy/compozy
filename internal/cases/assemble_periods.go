@@ -11,13 +11,18 @@ func casePeriods(snapshot Snapshot, attempts []AttemptRecord) ([]Period, map[str
 	type event struct {
 		at, id, kind string
 		strength     int
+		signal       string
 	}
 	events := make([]event, 0, len(snapshot.Outcomes)+len(snapshot.Sightings))
 	for _, o := range snapshot.Outcomes {
-		events = append(events, event{o.At, o.ID, o.Kind, outcomeStrength(o.Outcome)})
+		signal := ""
+		if o.StatedBy == "origin" {
+			signal = o.SignalKey
+		}
+		events = append(events, event{o.At, o.ID, o.Kind, outcomeStrength(o.Outcome), signal})
 	}
 	for _, s := range snapshot.Sightings {
-		events = append(events, event{s.At, s.SignalKey, "sighting", 0})
+		events = append(events, event{s.At, s.SignalKey, "sighting", 0, s.SignalKey})
 	}
 	slices.SortFunc(events, func(a, b event) int {
 		return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.kind, b.kind), cmp.Compare(a.id, b.id))
@@ -25,8 +30,21 @@ func casePeriods(snapshot Snapshot, attempts []AttemptRecord) ([]Period, map[str
 	strength := 0
 	resultAt := ""
 	var again *SeenAgain
+	resolved := map[string]bool{}
 	for _, e := range events {
 		if e.kind != "sighting" {
+			if e.signal != "" && e.strength == 3 {
+				resolved[e.signal] = true
+				complete := true
+				for _, signal := range snapshot.Summary.Origin.Signals {
+					if signal.FirstSeenAt <= e.at && !resolved[signal.Key] {
+						complete = false
+					}
+				}
+				if !complete {
+					continue
+				}
+			}
 			if e.strength >= strength && e.strength > 0 {
 				strength = e.strength
 				resultAt = e.at
@@ -37,6 +55,7 @@ func casePeriods(snapshot Snapshot, attempts []AttemptRecord) ([]Period, map[str
 		if e.at <= resultAt {
 			continue
 		}
+		delete(resolved, e.signal)
 		if strength == 3 {
 			periods[len(periods)-1].EndedAt = e.at
 			periods = append(periods, Period{Index: len(periods) + 1, StartedAt: e.at})

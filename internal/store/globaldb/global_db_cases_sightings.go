@@ -2,9 +2,11 @@ package globaldb
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -66,6 +68,8 @@ func recordCaseSightings(
 					origin,
 					cases.SignalSighting{
 						Key:        item.Key,
+						CaseKey:    item.CaseKey,
+						Resolved:   item.Status == "resolved",
 						Title:      item.Title,
 						Summary:    item.Summary,
 						URL:        item.URL,
@@ -76,7 +80,7 @@ func recordCaseSightings(
 				)
 				return err
 			})
-			if caseID == "" && checkID != "" {
+			if caseID == "" && checkID != "" && item.Status != "resolved" {
 				if err := RaiseHeartbeatSourceItemsMissing(ctx, exec, instanceID, checkID, poll.Ref.ID, 1); err != nil {
 					slog.WarnContext(
 						ctx,
@@ -149,6 +153,9 @@ func recordCaseSighting(
 	if err == nil {
 		bySignal = &cases.CaseRef{ID: caseID}
 	}
+	if item.Resolved && bySignal == nil {
+		return "", nil
+	}
 	if item.CaseKey != "" {
 		explicitAlias := alias
 		explicitAlias.KeyKind, explicitAlias.Key = "explicit", item.CaseKey
@@ -163,14 +170,23 @@ func recordCaseSighting(
 	decision, identityErr := cases.ResolveIdentity(byExplicit, bySignal)
 	if identityErr != nil {
 		slog.WarnContext(ctx, "case key conflict", "case_id", decision.CaseID)
+		if err := q.WarnHeartbeatSourceCaseConflict(ctx, sqlcgen.WarnHeartbeatSourceCaseConflictParams{
+			InstanceID: origin.AgentInstance, SourceID: origin.SourceID,
+		}); err != nil {
+			return decision.CaseID, err
+		}
 	}
 	caseID = decision.CaseID
 	stamp := store.FormatTimestamp(now)
+	newConflict := false
 	if identityErr != nil {
-		id, err := store.NewID("fact")
+		sum := sha256.Sum256([]byte(caseID + "\x00" + item.Key + "\x00" + item.CaseKey))
+		id := fmt.Sprintf("fact_%x", sum[:12])
+		count, err := q.CaseFactCount(ctx, id)
 		if err != nil {
 			return caseID, err
 		}
+		newConflict = count == 0
 		if err := q.InsertCaseFact(
 			ctx,
 			sqlcgen.InsertCaseFactParams{ID: id, CaseID: caseID, Kind: "key_conflict", At: stamp, Detail: "{}"},
@@ -179,9 +195,6 @@ func recordCaseSighting(
 		}
 	}
 	if decision.Create {
-		if item.Resolved {
-			return "", nil
-		}
 		caseID, err = store.NewID("case")
 		if err != nil {
 			return "", err
@@ -236,6 +249,15 @@ func recordCaseSighting(
 		); err != nil {
 			return caseID, err
 		}
+	}
+	if item.Resolved {
+		if err := recordCaseSourceResolution(ctx, q, caseID, item.Key, now); err != nil {
+			return caseID, err
+		}
+		if newConflict || (decision.AttachExplicit && item.CaseKey != "" && byExplicit == nil) {
+			return caseID, q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: stamp})
+		}
+		return caseID, nil
 	}
 	previous, err := q.GetCaseSignal(ctx, sqlcgen.GetCaseSignalParams{CaseID: caseID, SignalKey: item.Key})
 	newSignal := errors.Is(err, sql.ErrNoRows)
@@ -298,7 +320,7 @@ func recordCaseSighting(
 			return caseID, err
 		}
 	}
-	if changed || identityErr != nil || (decision.AttachExplicit && item.CaseKey != "" && byExplicit == nil) {
+	if changed || newConflict || (decision.AttachExplicit && item.CaseKey != "" && byExplicit == nil) {
 		return caseID, q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: stamp})
 	}
 	return caseID, nil

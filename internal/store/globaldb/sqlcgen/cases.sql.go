@@ -1838,6 +1838,15 @@ func (q *Queries) MarkOneCaseSignalsAbsent(ctx context.Context, arg MarkOneCaseS
 	return err
 }
 
+const resolveCaseSignal = `-- name: ResolveCaseSignal :exec
+UPDATE case_signals SET status = 'resolved', present = 0 WHERE id = ?
+`
+
+func (q *Queries) ResolveCaseSignal(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, resolveCaseSignal, id)
+	return err
+}
+
 const saveCaseSummary = `-- name: SaveCaseSummary :exec
 UPDATE cases SET state = ?, worked = ?, needs_operator = ?, sessions = ?, attempts = ?, failures = ?, retries = ?, again = ?, stalls = ?, waiting_operator = ?, gaps = ?, last_agent = ?, last_agent_role = ?, outcome_kind = ?, closed_at = ?, summarized_revision = ?, updated_at = MAX(updated_at, ?19)
 WHERE id = ? AND revision = ?

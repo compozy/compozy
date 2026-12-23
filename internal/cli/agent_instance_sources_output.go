@@ -36,6 +36,9 @@ func instanceSourcesText(instance contract.AgentInstancePayload) string {
 				fmt.Fprintf(&b, humanLabel("  polled %s"), polled.Format("15:04"))
 			}
 		}
+		for _, warning := range source.Warnings {
+			fmt.Fprintf(&b, "  %s", warning)
+		}
 		b.WriteByte('\n')
 	}
 	return b.String()

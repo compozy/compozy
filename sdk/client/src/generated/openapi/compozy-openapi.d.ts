@@ -15697,6 +15697,7 @@ export interface components {
       script_path?: string;
       script_sha256?: string;
       status: string;
+      warnings?: string[];
     };
     HeartbeatStatusResponse: {
       active: boolean;

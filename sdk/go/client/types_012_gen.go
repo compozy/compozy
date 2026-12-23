@@ -282,19 +282,20 @@ type HeartbeatSourceScriptPayload struct {
 
 // HeartbeatSourceStatus is a daemon API value.
 type HeartbeatSourceStatus struct {
-	ID               string `json:"id"`
-	Kind             string `json:"kind,omitempty"`
-	Script           string `json:"script,omitempty"`
-	Status           string `json:"status"`
-	LastPolledAt     string `json:"last_polled_at,omitempty"`
-	LastSuccessAt    string `json:"last_success_at,omitempty"`
-	LastItemCount    int64  `json:"last_item_count"`
-	FailureStreak    int64  `json:"failure_streak"`
-	Error            *Error `json:"error,omitempty"`
-	NextPollAt       string `json:"next_poll_at,omitempty"`
-	ScriptSHA256     string `json:"script_sha256,omitempty"`
-	ScriptPath       string `json:"script_path,omitempty"`
-	AwaitingApproval bool   `json:"awaiting_approval,omitempty"`
+	Warnings         []string `json:"warnings,omitempty"`
+	ID               string   `json:"id"`
+	Kind             string   `json:"kind,omitempty"`
+	Script           string   `json:"script,omitempty"`
+	Status           string   `json:"status"`
+	LastPolledAt     string   `json:"last_polled_at,omitempty"`
+	LastSuccessAt    string   `json:"last_success_at,omitempty"`
+	LastItemCount    int64    `json:"last_item_count"`
+	FailureStreak    int64    `json:"failure_streak"`
+	Error            *Error   `json:"error,omitempty"`
+	NextPollAt       string   `json:"next_poll_at,omitempty"`
+	ScriptSHA256     string   `json:"script_sha256,omitempty"`
+	ScriptPath       string   `json:"script_path,omitempty"`
+	AwaitingApproval bool     `json:"awaiting_approval,omitempty"`
 }
 
 // HeartbeatStatusResponse is a daemon API value.

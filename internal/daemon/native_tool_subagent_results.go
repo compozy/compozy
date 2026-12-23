@@ -113,6 +113,9 @@ func subagentPayload(s *session.Subagent) map[string]any {
 		"settled_at":       s.SettledAt,
 	}
 	full := contract.SubagentFromDomain(s)
+	if len(s.Warnings) > 0 {
+		p["warnings"] = s.Warnings
+	}
 	p["isolation"] = full.Isolation
 	if full.ChildActivity != "" {
 		p["child_activity"] = string(full.ChildActivity)

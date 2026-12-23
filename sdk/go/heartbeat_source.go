@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
-	"time"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -17,38 +16,11 @@ const CapabilityProvideHeartbeatSource = "heartbeat.source"
 const ExtensionServiceMethodHeartbeatSourcePoll = "heartbeat/source_poll"
 
 type HeartbeatSourceKind = contracts.HeartbeatSourceKind
-type HeartbeatSourceLimits struct {
-	MaxItems        int `json:"max_items"`
-	MaxSummaryBytes int `json:"max_summary_bytes"`
-	MaxStateBytes   int `json:"max_state_bytes"`
-}
-type WorkspaceRef struct {
-	ID      string `json:"id"`
-	RootDir string `json:"root_dir"`
-}
-type HeartbeatSourceRequest struct {
-	Version   int                   `json:"version"`
-	SourceID  string                `json:"source_id"`
-	Kind      string                `json:"kind,omitempty"`
-	Params    json.RawMessage       `json:"params"`
-	State     json.RawMessage       `json:"state"`
-	Limits    HeartbeatSourceLimits `json:"limits"`
-	Workspace WorkspaceRef          `json:"workspace"`
-	Now       time.Time             `json:"now"`
-	DryRun    bool                  `json:"dry_run"`
-}
-type HeartbeatSourceItem struct {
-	Key        string          `json:"key"`
-	Title      string          `json:"title"`
-	Summary    string          `json:"summary,omitempty"`
-	URL        string          `json:"url,omitempty"`
-	Attributes json.RawMessage `json:"attributes,omitempty"`
-}
-type HeartbeatSourceResult struct {
-	Items []HeartbeatSourceItem `json:"items"`
-	State json.RawMessage       `json:"state,omitempty"`
-	More  bool                  `json:"more,omitzero"`
-}
+type HeartbeatSourceLimits = contracts.HeartbeatSourceLimits
+type WorkspaceRef = contracts.HeartbeatSourceWorkspaceRef
+type HeartbeatSourceRequest = contracts.HeartbeatSourceRequest
+type HeartbeatSourceItem = contracts.HeartbeatSourceItem
+type HeartbeatSourceResult = contracts.HeartbeatSourceResult
 
 type registeredHeartbeatSource struct {
 	descriptor HeartbeatSourceKind

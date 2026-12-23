@@ -168,7 +168,9 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (Su
 	if err := s.prepareIsolationOpts(ctx, req, snap.Info, &row, &opts); err != nil {
 		return s.failIsolatedDelegation(ctx, &row, "", err)
 	}
-	return s.startDelegation(ctx, req, &row, &opts, finishFlight)
+	result, err := s.startDelegation(ctx, req, &row, &opts, finishFlight)
+	result.Warnings = row.Warnings
+	return result, err
 }
 
 func (s *subagentService) startDelegation(
@@ -441,7 +443,8 @@ func (s *subagentService) reserveDelegation(
 	}
 	taskChars := int32(utf8.RuneCountInString(req.Task)) //nolint:gosec // a task is far below 2^31 runes
 	row := store.SessionSubagent{
-		Isolation: req.Isolation, ID: id, WorkspaceID: req.Caller.WorkspaceID, ParentSessionID: req.Caller.SessionID,
+		SignalKeys: req.SignalKeys,
+		Isolation:  req.Isolation, ID: id, WorkspaceID: req.Caller.WorkspaceID, ParentSessionID: req.Caller.SessionID,
 		ParentTurnID: req.Caller.TurnID, ParentToolCallID: req.Caller.ToolCallID,
 		Origin: store.SubagentOriginDelegated, IdempotencyKey: req.IdempotencyKey, RequestFingerprint: fingerprint,
 		Title: req.Title, Role: req.Role, TaskChars: taskChars, PendingTask: &req.Task,
