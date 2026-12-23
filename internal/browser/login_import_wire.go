@@ -33,6 +33,13 @@ const (
 	LoginCompletedByImport   LoginCompletedBy = "import"
 )
 
+// LoginImportTarget is what an import can change for an open sign-in request.
+type LoginImportTarget struct {
+	BrowserProfile string
+	// Site is the registrable domain of the page of the request.
+	Site string
+}
+
 // LoginImportSummary is the coarse state that an agent can read. It names no site and no account.
 type LoginImportSummary struct {
 	Supported bool   `json:"supported"`
