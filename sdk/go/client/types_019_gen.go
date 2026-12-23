@@ -4,6 +4,115 @@ package client
 
 import "encoding/json"
 
+// OverviewProfileUsagePayload is a daemon API value.
+type OverviewProfileUsagePayload struct {
+	ProfileID   string `json:"profile_id"`
+	ProfileName string `json:"profile_name"`
+	Color       string `json:"profile_color"`
+	Icon        string `json:"profile_icon,omitempty"`
+	Emoji       string `json:"profile_emoji,omitempty"`
+	Archived    bool   `json:"profile_archived"`
+	Tokens      int64  `json:"tokens"`
+}
+
+// OverviewPulseBucketPayload is a daemon API value.
+type OverviewPulseBucketPayload struct {
+	Weekday int `json:"weekday"`
+	Hour    int `json:"hour"`
+	Events  int `json:"events"`
+}
+
+// OverviewPulsePayload is a daemon API value.
+type OverviewPulsePayload struct {
+	WindowDays     int                            `json:"window_days"`
+	Buckets        []OverviewPulseBucketPayload   `json:"buckets"`
+	Busiest        *OverviewPulseBucketPayload    `json:"busiest,omitzero"`
+	LongestSession *OverviewLongestSessionPayload `json:"longest_session,omitzero"`
+}
+
+// OverviewSystemPayload is a daemon API value.
+type OverviewSystemPayload struct {
+	HookRunsToday     int `json:"hook_runs_today"`
+	HookFailuresToday int `json:"hook_failures_today"`
+	RetentionDays     int `json:"retention_days"`
+}
+
+// OverviewTodayPayload is a daemon API value.
+type OverviewTodayPayload struct {
+	RunsCompleted    int `json:"runs_completed"`
+	RunsFailed       int `json:"runs_failed"`
+	SessionsFinished int `json:"sessions_finished"`
+}
+
+// OverviewUsageDayPayload is a daemon API value.
+type OverviewUsageDayPayload struct {
+	Date   string `json:"date"`
+	Tokens int64  `json:"tokens"`
+}
+
+// OverviewUsagePayload is a daemon API value.
+type OverviewUsagePayload struct {
+	WindowDays    int                           `json:"window_days"`
+	RetentionDays int                           `json:"retention_days"`
+	Truncated     bool                          `json:"truncated"`
+	TotalTokens   int64                         `json:"total_tokens"`
+	EstimatedCost *float64                      `json:"estimated_cost,omitzero"`
+	CostCurrency  string                        `json:"cost_currency,omitempty"`
+	CostStatus    string                        `json:"cost_status,omitempty"`
+	Days          []OverviewUsageDayPayload     `json:"days"`
+	AgentShare    []OverviewAgentSharePayload   `json:"agent_share"`
+	Profiles      []OverviewProfileUsagePayload `json:"profiles"`
+}
+
+// Page is a daemon API value.
+type Page struct {
+	Total      int64  `json:"total"`
+	Limit      int    `json:"limit"`
+	HasMore    bool   `json:"has_more"`
+	NextCursor string `json:"next_cursor"`
+}
+
+// Pagination is a daemon API value.
+type Pagination struct {
+	HasMore  bool `json:"has_more"`
+	PageSize int  `json:"page_size,omitempty"`
+}
+
+// Panel is a daemon API value.
+type Panel struct {
+	ProtocolVersion int          `json:"protocol_version,omitzero"`
+	Requires        []string     `json:"requires,omitempty"`
+	Header          *PanelBlock  `json:"header,omitempty"`
+	Tabs            []PanelTab   `json:"tabs,omitempty"`
+	Blocks          []PanelBlock `json:"blocks,omitempty"`
+	Focus           *PanelFocus  `json:"focus,omitempty"`
+}
+
+// PanelAction is a daemon API value.
+type PanelAction struct {
+	ID      string                     `json:"id"`
+	Label   string                     `json:"label"`
+	Tool    string                     `json:"tool"`
+	Input   map[string]json.RawMessage `json:"input"`
+	Fields  []string                   `json:"fields,omitempty"`
+	Confirm *PanelConfirmation         `json:"confirm,omitempty"`
+	Tone    string                     `json:"tone,omitempty"`
+}
+
+// PanelActionRequest is a daemon API value.
+type PanelActionRequest struct {
+	Revision       string                     `json:"revision"`
+	ActionID       string                     `json:"action_id"`
+	Fields         map[string]json.RawMessage `json:"fields,omitempty"`
+	Confirmed      bool                       `json:"confirmed,omitzero"`
+	IdempotencyKey string                     `json:"idempotency_key"`
+}
+
+// PanelActionResponse is a daemon API value.
+type PanelActionResponse struct {
+	Result ToolResult `json:"result"`
+}
+
 // PanelActor is a daemon API value.
 type PanelActor struct {
 	ID        string `json:"id"`
@@ -336,107 +445,4 @@ type PanelMetric struct {
 	Label string          `json:"label"`
 	Value json.RawMessage `json:"value"`
 	Hint  string          `json:"hint,omitempty"`
-}
-
-// PanelMilestone is a daemon API value.
-type PanelMilestone struct {
-	ID    string `json:"id"`
-	Lane  string `json:"lane"`
-	At    int64  `json:"at"`
-	Label string `json:"label"`
-	Code  string `json:"code,omitempty"`
-}
-
-// PanelNode is a daemon API value.
-type PanelNode struct {
-	ID         string     `json:"id"`
-	Title      string     `json:"title"`
-	ShortLabel string     `json:"short_label,omitempty"`
-	SessionID  string     `json:"session_id,omitempty"`
-	Subtitle   string     `json:"subtitle,omitempty"`
-	Group      string     `json:"group,omitempty"`
-	Status     string     `json:"status,omitempty"`
-	Owner      string     `json:"owner,omitempty"`
-	Badge      *int       `json:"badge,omitempty"`
-	Critical   bool       `json:"critical,omitzero"`
-	Meta       string     `json:"meta,omitempty"`
-	Detail     string     `json:"detail,omitempty"`
-	Link       *PanelLink `json:"link,omitempty"`
-}
-
-// PanelOpenRequest is a daemon API value.
-type PanelOpenRequest struct {
-	AttachmentToken string   `json:"attachment_token"`
-	HostID          string   `json:"host_id,omitempty"`
-	ProtocolVersion int      `json:"protocol_version,omitzero"`
-	Capabilities    []string `json:"capabilities,omitempty"`
-	Blocks          []string `json:"blocks,omitempty"`
-}
-
-// PanelOpenResponse is a daemon API value.
-type PanelOpenResponse struct {
-	ViewSession  string                `json:"view_session"`
-	StreamToken  string                `json:"stream_token"`
-	LastEventSeq int64                 `json:"last_event_seq,omitempty"`
-	Revision     string                `json:"revision"`
-	FirstFrame   ViewFrame             `json:"first_frame"`
-	Capabilities PanelHostCapabilities `json:"capabilities"`
-	Missing      []string              `json:"missing,omitempty"`
-}
-
-// PanelRange is a daemon API value.
-type PanelRange struct {
-	From int64 `json:"from"`
-	To   int64 `json:"to"`
-}
-
-// PanelReadResponse is a daemon API value.
-type PanelReadResponse struct {
-	Panel    string `json:"panel"`
-	Revision string `json:"revision"`
-	Tree     *Panel `json:"tree"`
-	Text     string `json:"text"`
-	More     bool   `json:"more"`
-}
-
-// PanelRow is a daemon API value.
-type PanelRow struct {
-	ID             string           `json:"id"`
-	Title          string           `json:"title"`
-	Subtitle       string           `json:"subtitle,omitempty"`
-	Tags           []string         `json:"tags,omitempty"`
-	SessionID      string           `json:"session_id,omitempty"`
-	SecondaryState string           `json:"secondary_state,omitempty"`
-	Children       []PanelRow       `json:"children,omitempty"`
-	Actions        []PanelAction    `json:"actions,omitempty"`
-	Detail         []PanelBlock     `json:"detail,omitempty"`
-	Session        *PanelRowSession `json:"session,omitempty"`
-}
-
-// PanelRowGroup is a daemon API value.
-type PanelRowGroup struct {
-	Title     string     `json:"title"`
-	Count     int        `json:"count"`
-	Collapsed bool       `json:"collapsed,omitzero"`
-	Rows      []PanelRow `json:"rows"`
-}
-
-// PanelRowSession is a daemon API value.
-type PanelRowSession struct {
-	Available    bool   `json:"available"`
-	State        string `json:"state,omitempty"`
-	Provider     string `json:"provider,omitempty"`
-	Model        string `json:"model,omitempty"`
-	WorktreeID   string `json:"worktree_id,omitempty"`
-	LastActivity string `json:"last_activity,omitempty"`
-}
-
-// PanelSegment is a daemon API value.
-type PanelSegment struct {
-	Value     float64 `json:"value"`
-	Tone      string  `json:"tone"`
-	Label     string  `json:"label"`
-	ID        string  `json:"id,omitempty"`
-	Formatted string  `json:"formatted,omitempty"`
-	Secondary string  `json:"secondary,omitempty"`
 }

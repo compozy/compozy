@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// FileSearchTotals is a daemon API value.
+type FileSearchTotals struct {
+	Files   int `json:"files"`
+	Matches int `json:"matches"`
+}
+
+// FindRequest is a daemon API value.
+type FindRequest struct {
+	Query     string `json:"query,omitempty"`
+	Direction string `json:"direction,omitempty"`
+}
+
 // FindResult is a daemon API value.
 type FindResult struct {
 	Count       int  `json:"count"`

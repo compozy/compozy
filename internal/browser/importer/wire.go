@@ -110,14 +110,15 @@ type LoginImportSites struct {
 	Sites []LoginImportSite `json:"sites"`
 }
 
-// LoginImportRequest starts an import. Nil sites means every site of the source profile.
+// LoginImportRequest starts an import. Nil sites means every site of the source profile. An empty list is invalid,
+// so omitzero keeps it on the wire.
 type LoginImportRequest struct {
 	SourceProfile string   `json:"source_profile"`
-	Sites         []string `json:"sites"`
+	Sites         []string `json:"sites,omitzero"`
 	// KeepInSync is null to keep the current choice.
-	KeepInSync *bool `json:"keep_in_sync"`
+	KeepInSync *bool `json:"keep_in_sync,omitempty"`
 	// PromptAnnounced says that the app showed the macOS notice before the click.
-	PromptAnnounced bool                    `json:"prompt_announced"`
+	PromptAnnounced bool                    `json:"prompt_announced,omitempty"`
 	LoginRequest    *LoginImportRequestLink `json:"login_request,omitempty"`
 }
 

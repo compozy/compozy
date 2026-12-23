@@ -4,7 +4,6 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 	"strconv"
 	"strings"
@@ -218,6 +217,164 @@ func (c *Client) BrowserLoginGet(ctx context.Context, params BrowserLoginGetPara
 	return &out, nil
 }
 
+// BrowserLoginImportOperationParams carries the path, query, and header parameters.
+type BrowserLoginImportOperationParams struct {
+	OperationID string  `url:"operation_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserLoginImportOperation Read the result of an import. The daemon keeps results until it stops.
+func (c *Client) BrowserLoginImportOperation(ctx context.Context, params BrowserLoginImportOperationParams) (*LoginImportOperation, error) {
+	path := "/api/browser/logins/operations/{operation_id}"
+	path = strings.ReplaceAll(path, "{operation_id}", url.PathEscape(params.OperationID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportOperation
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportRemoveParams carries the path, query, and header parameters.
+type BrowserLoginImportRemoveParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserLoginImportRemove Remove the imported logins from CompozyOS. Chrome does not change.
+func (c *Client) BrowserLoginImportRemove(ctx context.Context, params BrowserLoginImportRemoveParams) (*LoginImportRemoval, error) {
+	path := "/api/browser/logins"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportRemoval
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportSitesParams carries the path, query, and header parameters.
+type BrowserLoginImportSitesParams struct {
+	SourceProfile string  `url:"source_profile"`
+	Profile       *string `url:"profile"`
+}
+
+// BrowserLoginImportSites List the sites with logins in a Chrome profile
+func (c *Client) BrowserLoginImportSites(ctx context.Context, params BrowserLoginImportSitesParams) (*LoginImportSites, error) {
+	path := "/api/browser/logins/sites"
+	query := url.Values{}
+	query.Set("source_profile", params.SourceProfile)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportSites
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportSourceProfilesParams carries the path, query, and header parameters.
+type BrowserLoginImportSourceProfilesParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserLoginImportSourceProfiles List the Chrome profiles of this Mac
+func (c *Client) BrowserLoginImportSourceProfiles(ctx context.Context, params BrowserLoginImportSourceProfilesParams) (*LoginImportProfiles, error) {
+	path := "/api/browser/logins/source-profiles"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportProfiles
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportStartParams carries the path, query, and header parameters.
+type BrowserLoginImportStartParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserLoginImportStart Import logins from Chrome. Only an app window can start it.
+func (c *Client) BrowserLoginImportStart(ctx context.Context, params BrowserLoginImportStartParams, body LoginImportRequest) (*LoginImportStatus, error) {
+	path := "/api/browser/logins/import"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportStatus
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportStatusParams carries the path, query, and header parameters.
+type BrowserLoginImportStatusParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserLoginImportStatus Read the state of the imported logins. An agent reads only the coarse state.
+func (c *Client) BrowserLoginImportStatus(ctx context.Context, params BrowserLoginImportStatusParams) (*LoginImportStatus, error) {
+	path := "/api/browser/logins"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportStatus
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportUpdateParams carries the path, query, and header parameters.
+type BrowserLoginImportUpdateParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserLoginImportUpdate Change the sync of the imported logins or dismiss the offer
+func (c *Client) BrowserLoginImportUpdate(ctx context.Context, params BrowserLoginImportUpdateParams, body LoginImportUpdate) (*LoginImportStatus, error) {
+	path := "/api/browser/logins"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportStatus
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // BrowserLoginListParams carries the path, query, and header parameters.
 type BrowserLoginListParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -281,166 +438,5 @@ type BrowserLogsParams struct {
 	FailedOnly  *bool   `url:"failed_only"`
 	AfterSeq    *string `url:"after_seq"`
 	Limit       *int    `url:"limit"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserLogs Browser logs
-func (c *Client) BrowserLogs(ctx context.Context, params BrowserLogsParams) (*LogsResult, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/logs"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Kind != nil {
-		query.Set("kind", *params.Kind)
-	}
-	if params.Level != nil {
-		query.Set("level", *params.Level)
-	}
-	if params.FailedOnly != nil {
-		query.Set("failed_only", strconv.FormatBool(*params.FailedOnly))
-	}
-	if params.AfterSeq != nil {
-		query.Set("after_seq", *params.AfterSeq)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LogsResult
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserNavigateParams carries the path, query, and header parameters.
-type BrowserNavigateParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserNavigate Browser navigate
-func (c *Client) BrowserNavigate(ctx context.Context, params BrowserNavigateParams, body NavigateRequest) (*NavigateResult, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/navigate"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out NavigateResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserOpenParams carries the path, query, and header parameters.
-type BrowserOpenParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserOpenFrame preserves each response payload; select its variant using the event name or HTTP status.
-type BrowserOpenFrame struct {
-	Raw        json.RawMessage
-	StatusCode int `json:"-"`
-}
-
-var _ json.Unmarshaler = (*BrowserOpenFrame)(nil)
-
-var _ json.Marshaler = BrowserOpenFrame{}
-
-// UnmarshalJSON retains the complete event payload.
-func (f *BrowserOpenFrame) UnmarshalJSON(data []byte) error {
-	return json.Unmarshal(data, &f.Raw)
-}
-
-// MarshalJSON returns the original event payload.
-func (f BrowserOpenFrame) MarshalJSON() ([]byte, error) {
-	return json.Marshal(f.Raw)
-}
-
-func (f *BrowserOpenFrame) setResponseStatus(status int) {
-	f.StatusCode = status
-}
-
-// AsTabSnapshot decodes this payload as TabSnapshot.
-func (f BrowserOpenFrame) AsTabSnapshot() (*TabSnapshot, error) {
-	var out TabSnapshot
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsBrowserInstallingResponse decodes this payload as BrowserInstallingResponse.
-func (f BrowserOpenFrame) AsBrowserInstallingResponse() (*BrowserInstallingResponse, error) {
-	var out BrowserInstallingResponse
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserOpen Browser open
-func (c *Client) BrowserOpen(ctx context.Context, params BrowserOpenParams, body OpenRequest) (*BrowserOpenFrame, error) {
-	path := "/api/workspaces/{workspace_id}/browsers"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserOpenFrame
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserPdfParams carries the path, query, and header parameters.
-type BrowserPdfParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	DocID       string  `url:"doc_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserPdf Browser pdf
-func (c *Client) BrowserPdf(ctx context.Context, params BrowserPdfParams) (*[]byte, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/pdf"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	query.Set("doc_id", params.DocID)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out []byte
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/pdf"); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserPickParams carries the path, query, and header parameters.
-type BrowserPickParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
 	Profile     *string `url:"profile"`
 }

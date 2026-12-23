@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// ExtensionEnablePreviewPayload is a daemon API value.
+type ExtensionEnablePreviewPayload struct {
+	MissingInputs      []string                    `json:"missing_inputs"`
+	Extension          string                      `json:"extension"`
+	Changes            []ExtensionKitChangePayload `json:"changes"`
+	AgentConflicts     []string                    `json:"agent_conflicts"`
+	MissingEnv         []string                    `json:"missing_env"`
+	AutomationStarting []string                    `json:"automation_starting"`
+}
+
 // ExtensionEnablementPayload is a daemon API value.
 type ExtensionEnablementPayload struct {
 	Profile string `json:"profile"`
@@ -434,16 +444,4 @@ type FileSearchResponse struct {
 	Truncated         bool             `json:"truncated"`
 	TimedOut          bool             `json:"timed_out"`
 	SensitiveExcluded int              `json:"sensitive_excluded"`
-}
-
-// FileSearchTotals is a daemon API value.
-type FileSearchTotals struct {
-	Files   int `json:"files"`
-	Matches int `json:"matches"`
-}
-
-// FindRequest is a daemon API value.
-type FindRequest struct {
-	Query     string `json:"query,omitempty"`
-	Direction string `json:"direction,omitempty"`
 }

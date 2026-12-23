@@ -39,6 +39,16 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 		setStringEnum(cause, []string{browser.AttachCauseOpen})
 		cause.Description = "Only a new desktop tab that the operator opens reports open while the guest attaches."
 	},
+	reflect.TypeFor[browser.LoginImportSummary](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["state"].Value, importer.StateValues())
+	},
+	reflect.TypeFor[importer.LoginImportStatus](): func(schema *openapi3.Schema) {
+		schema.Description = "An agent gets only supported, enabled and state."
+		setStringEnum(schema.Properties["unsupported_reason"].Value, []string{
+			string(browser.ErrorCodeUnsupportedPlatform), string(browser.ErrorCodeLoginImportUnprotected),
+			string(browser.ErrorCodeLoginImportCustomBrowser),
+		})
+	},
 	reflect.TypeFor[importer.LoginImportRequest](): func(schema *openapi3.Schema) {
 		sites := schema.Properties["sites"].Value
 		sites.Nullable = true

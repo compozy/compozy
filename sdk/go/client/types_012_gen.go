@@ -388,8 +388,8 @@ type Image struct {
 	Emoji string `json:"emoji,omitempty"`
 }
 
-// ImporterStatus is a daemon API value.
-type ImporterStatus string
+// ImporterState is a daemon API value.
+type ImporterState string
 
 // IngressBindRequest is a daemon API value.
 type IngressBindRequest struct {

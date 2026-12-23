@@ -5547,6 +5547,117 @@ export type LogTailStatusPayload = {
   status: string;
 };
 
+export type LoginImportDestination = {
+  browser_profile: string;
+  runtime: "desktop" | "headless";
+};
+
+export type LoginImportFailure = {
+  code: string;
+  message: string;
+};
+
+export type LoginImportOperation = {
+  error?: LoginImportFailure | null;
+  operation_id: string;
+  result: "running" | "done" | "failed" | "unknown";
+};
+
+export type LoginImportProfile = {
+  id: string;
+  last_used: boolean;
+  name: string;
+};
+
+export type LoginImportProfiles = {
+  source_profiles: Array<LoginImportProfile>;
+};
+
+export type LoginImportRemoval = {
+  failed_destinations: Array<LoginImportDestination>;
+  removed_sites: number;
+  waiting_destinations: Array<LoginImportDestination>;
+};
+
+export type LoginImportRequest = {
+  /**
+   * Null keeps the current choice.
+   */
+  keep_in_sync?: boolean | null;
+  login_request?: LoginImportRequestLink | null;
+  prompt_announced?: boolean;
+  /**
+   * Null imports every site. A list replaces the current login of these sites.
+   */
+  sites?: Array<string> | null;
+  source_profile: string;
+};
+
+export type LoginImportRequestLink = {
+  request_id: string;
+  tab_id: string;
+  workspace_id: string;
+};
+
+export type LoginImportSite = {
+  cookie_count: number;
+  selected: boolean;
+  site: string;
+};
+
+export type LoginImportSites = {
+  sites: Array<LoginImportSite>;
+};
+
+export type LoginImportSourceProfile = {
+  id: string;
+  name: string;
+};
+
+/**
+ * An agent gets only supported, enabled and state.
+ */
+export type LoginImportStatus = {
+  enabled: boolean;
+  failed_destinations?: Array<LoginImportDestination>;
+  keep_in_sync?: boolean;
+  kept_count?: number;
+  last_synced_at?: string | null;
+  needs_macos_prompt?: boolean;
+  offer?: boolean;
+  operation_id?: string;
+  paused_reason?:
+    | ""
+    | "key_access"
+    | "key_locked"
+    | "key_lost"
+    | "protection_missing"
+    | "source_missing"
+    | "format_unknown"
+    | "file_access";
+  site_count?: number;
+  source?: string;
+  source_profile?: LoginImportSourceProfile | null;
+  state: "none" | "importing" | "imported" | "active" | "paused";
+  supported: boolean;
+  unsupported_reason?:
+    | "browser_unsupported_platform"
+    | "browser_login_import_unprotected"
+    | "browser_login_import_custom_browser";
+  waiting_destinations?: Array<LoginImportDestination>;
+};
+
+export type LoginImportSummary = {
+  state: "none" | "importing" | "imported" | "active" | "paused";
+  supported: boolean;
+};
+
+export type LoginImportUpdate = {
+  keep_in_sync?: boolean | null;
+  offer_dismissed?: boolean | null;
+  prompt_announced?: boolean;
+};
+
 export type LoginPage = {
   requests: Array<PendingLogin>;
 };
@@ -5575,10 +5686,12 @@ export type LoginResult = {
     | "crashed"
     | "session_archived"
     | "session_deleted";
+  completed_by?: "operator" | "import";
   deadline_at: string;
   delivery_mode: string;
   delivery_state: string;
   expected_url_pattern: string;
+  login_import?: "available" | "imported" | "unavailable";
   outcome?: string;
   reason: string;
   request_id: string;
@@ -8304,11 +8417,13 @@ export type PendingLogin = {
     | "crashed"
     | "session_archived"
     | "session_deleted";
+  completed_by?: "operator" | "import";
   deadline_at: string;
   delivery_mode: string;
   delivery_state: string;
   expected_url_pattern: string;
   home_session_id: string;
+  login_import?: "available" | "imported" | "unavailable";
   reason: string;
   request_id: string;
   session_id: string;
@@ -13883,6 +13998,7 @@ export type StatusResult = {
   dev_servers: Array<DevServerInfo>;
   engine: EngineStatus;
   limit: number;
+  login_import?: LoginImportSummary | null;
 };
 
 export type SteerPromptRequest = {
@@ -24754,6 +24870,469 @@ export type BrowserImportSourcesResponses = {
 
 export type BrowserImportSourcesResponse =
   BrowserImportSourcesResponses[keyof BrowserImportSourcesResponses];
+
+export type BrowserLoginImportRemoveData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browser/logins";
+};
+
+export type BrowserLoginImportRemoveErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserLoginImportRemoveError =
+  BrowserLoginImportRemoveErrors[keyof BrowserLoginImportRemoveErrors];
+
+export type BrowserLoginImportRemoveResponses = {
+  /**
+   * OK
+   */
+  200: LoginImportRemoval;
+};
+
+export type BrowserLoginImportRemoveResponse =
+  BrowserLoginImportRemoveResponses[keyof BrowserLoginImportRemoveResponses];
+
+export type BrowserLoginImportStatusData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browser/logins";
+};
+
+export type BrowserLoginImportStatusErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserLoginImportStatusError =
+  BrowserLoginImportStatusErrors[keyof BrowserLoginImportStatusErrors];
+
+export type BrowserLoginImportStatusResponses = {
+  /**
+   * OK
+   */
+  200: LoginImportStatus;
+};
+
+export type BrowserLoginImportStatusResponse =
+  BrowserLoginImportStatusResponses[keyof BrowserLoginImportStatusResponses];
+
+export type BrowserLoginImportUpdateData = {
+  /**
+   * JSON request body
+   */
+  body: LoginImportUpdate;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browser/logins";
+};
+
+export type BrowserLoginImportUpdateErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserLoginImportUpdateError =
+  BrowserLoginImportUpdateErrors[keyof BrowserLoginImportUpdateErrors];
+
+export type BrowserLoginImportUpdateResponses = {
+  /**
+   * OK
+   */
+  200: LoginImportStatus;
+};
+
+export type BrowserLoginImportUpdateResponse =
+  BrowserLoginImportUpdateResponses[keyof BrowserLoginImportUpdateResponses];
+
+export type BrowserLoginImportStartData = {
+  /**
+   * JSON request body
+   */
+  body: LoginImportRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browser/logins/import";
+};
+
+export type BrowserLoginImportStartErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserLoginImportStartError =
+  BrowserLoginImportStartErrors[keyof BrowserLoginImportStartErrors];
+
+export type BrowserLoginImportStartResponses = {
+  /**
+   * The daemon owns the import. Read its result with operation_id.
+   */
+  202: LoginImportStatus;
+};
+
+export type BrowserLoginImportStartResponse =
+  BrowserLoginImportStartResponses[keyof BrowserLoginImportStartResponses];
+
+export type BrowserLoginImportOperationData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    operation_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browser/logins/operations/{operation_id}";
+};
+
+export type BrowserLoginImportOperationErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserLoginImportOperationError =
+  BrowserLoginImportOperationErrors[keyof BrowserLoginImportOperationErrors];
+
+export type BrowserLoginImportOperationResponses = {
+  /**
+   * OK
+   */
+  200: LoginImportOperation;
+};
+
+export type BrowserLoginImportOperationResponse =
+  BrowserLoginImportOperationResponses[keyof BrowserLoginImportOperationResponses];
+
+export type BrowserLoginImportSitesData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Chrome profile identifier
+     */
+    source_profile: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browser/logins/sites";
+};
+
+export type BrowserLoginImportSitesErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserLoginImportSitesError =
+  BrowserLoginImportSitesErrors[keyof BrowserLoginImportSitesErrors];
+
+export type BrowserLoginImportSitesResponses = {
+  /**
+   * OK
+   */
+  200: LoginImportSites;
+};
+
+export type BrowserLoginImportSitesResponse =
+  BrowserLoginImportSitesResponses[keyof BrowserLoginImportSitesResponses];
+
+export type BrowserLoginImportSourceProfilesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browser/logins/source-profiles";
+};
+
+export type BrowserLoginImportSourceProfilesErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserLoginImportSourceProfilesError =
+  BrowserLoginImportSourceProfilesErrors[keyof BrowserLoginImportSourceProfilesErrors];
+
+export type BrowserLoginImportSourceProfilesResponses = {
+  /**
+   * OK
+   */
+  200: LoginImportProfiles;
+};
+
+export type BrowserLoginImportSourceProfilesResponse =
+  BrowserLoginImportSourceProfilesResponses[keyof BrowserLoginImportSourceProfilesResponses];
 
 export type BrowserListAllData = {
   body?: never;

@@ -138,6 +138,10 @@ type LogEntry struct {
 	DurationMS int64     `json:"duration_ms,omitempty"`
 }
 
+type LoginCompletedBy string
+
+type LoginImportAvailability string
+
 type LoopContext struct {
 	ExecutionID     string `json:"execution_id,omitempty"`
 	ProfileID       string `json:"profile_id,omitempty"`
@@ -310,17 +314,4 @@ type LoopExecutionLeaseRecoveredPayload struct {
 	RecoveryAction     string    `json:"recovery_action,omitempty"`
 	RecoveryReason     string    `json:"recovery_reason,omitempty"`
 	RecoveryCount      int64     `json:"recovery_count"`
-}
-
-type LoopExecutionPage struct {
-	Total      int64  `json:"total"`
-	Limit      int    `json:"limit"`
-	HasMore    bool   `json:"has_more"`
-	NextCursor string `json:"next_cursor"`
-}
-
-type LoopExecutionParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	RunID       string `json:"run_id"`
-	ExecutionID string `json:"execution_id"`
 }

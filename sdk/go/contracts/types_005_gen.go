@@ -116,20 +116,22 @@ type BrowserListParams struct {
 }
 
 type BrowserLoginRequestRecord struct {
-	CloseReason        CloseReason `json:"close_reason,omitempty"`
-	ID                 string      `json:"request_id"`
-	TabID              string      `json:"tab_id"`
-	SessionID          string      `json:"session_id"`
-	Status             string      `json:"status"`
-	DeliveryMode       string      `json:"delivery_mode"`
-	DeliveryState      string      `json:"delivery_state"`
-	DeadlineAt         time.Time   `json:"deadline_at"`
-	Reason             string      `json:"reason"`
-	ExpectedURLPattern string      `json:"expected_url_pattern"`
-	TimeoutSeconds     int         `json:"timeout_seconds"`
-	Outcome            string      `json:"outcome,omitempty"`
-	URL                string      `json:"url"`
-	Title              string      `json:"title"`
+	CloseReason        CloseReason             `json:"close_reason,omitempty"`
+	ID                 string                  `json:"request_id"`
+	TabID              string                  `json:"tab_id"`
+	SessionID          string                  `json:"session_id"`
+	Status             string                  `json:"status"`
+	DeliveryMode       string                  `json:"delivery_mode"`
+	DeliveryState      string                  `json:"delivery_state"`
+	DeadlineAt         time.Time               `json:"deadline_at"`
+	LoginImport        LoginImportAvailability `json:"login_import,omitempty"`
+	CompletedBy        LoginCompletedBy        `json:"completed_by,omitempty"`
+	Reason             string                  `json:"reason"`
+	ExpectedURLPattern string                  `json:"expected_url_pattern"`
+	TimeoutSeconds     int                     `json:"timeout_seconds"`
+	Outcome            string                  `json:"outcome,omitempty"`
+	URL                string                  `json:"url"`
+	Title              string                  `json:"title"`
 }
 
 type BrowserLogsParams struct {
