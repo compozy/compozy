@@ -166,6 +166,10 @@ describe("BrowserWorkspaceJournal", () => {
         { value: "closed", label: "Checkout · shop.example", count: 47 },
         { value: "browser_logins", label: "browser_logins", count: 2 },
       ],
+      sessions: [],
+      actors: [],
+      kinds: [],
+      outcomes: [],
     });
     client.setQueryData(browserKeys.tab({ workspaceId: "one" }, "closed"), {
       control: { epoch: 2 },
