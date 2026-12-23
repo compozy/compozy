@@ -5184,6 +5184,9 @@
       },
       "AttentionNotificationPayload": {
         "properties": {
+          "action": {
+            "type": "string"
+          },
           "agent_name": {
             "type": "string"
           },
@@ -5238,6 +5241,9 @@
             "type": "boolean"
           },
           "request_kind": {
+            "type": "string"
+          },
+          "resource": {
             "type": "string"
           },
           "run_id": {

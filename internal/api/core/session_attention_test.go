@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/api/testutil"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/notifications"
 	"github.com/compozy/compozy/internal/observe/attention"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
@@ -1642,6 +1643,70 @@ func TestAttentionNotificationMCPAuthGrantRejection(t *testing.T) {
 		}
 		if after := readBellMigrationNotifications(t, f, query); after.Total != 0 {
 			t.Fatalf("logout left an unread grant: %+v", after)
+		}
+	})
+}
+
+// operatorNoticeSessions reads the queued notices from the real outbox, as the session manager does.
+type operatorNoticeSessions struct {
+	core.SessionManager
+	outbox *globaldb.GlobalDB
+}
+
+func (s operatorNoticeSessions) ListUnreadOperatorNotices(
+	ctx context.Context,
+	scope attention.Scope,
+) ([]notifications.OperatorNotice, error) {
+	return s.outbox.ListUnreadOperatorNotices(ctx, scope)
+}
+
+func TestAttentionNotificationOperatorNotices(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should send the subject of a notice and omit it for a notice without one", func(t *testing.T) {
+		t.Parallel()
+		f, db := newBellNotificationFixture(t, &bellMigrationSource{})
+		f.Handlers.Sessions = operatorNoticeSessions{SessionManager: f.Handlers.Sessions, outbox: db}
+		at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+		for _, notice := range []notifications.OperatorNotice{
+			{NotificationID: "notice-plain", Title: "Needs help", At: at},
+			{
+				NotificationID: "notice-logins", Kind: "browser_login_import", Action: "source_change",
+				Resource: "browser_logins", Title: "Logins imported from a different Chrome profile", At: at,
+			},
+		} {
+			notice.ProfileID = store.DefaultProfileID
+			if err := db.EnqueueOperatorNotice(t.Context(), notice); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		response := performRequest(t, f.Engine, http.MethodGet, "/notifications/attention?profile=default", nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("read status=%d body=%s", response.Code, response.Body.String())
+		}
+		var bell struct {
+			Items []map[string]any `json:"items"`
+		}
+		testutil.DecodeJSONResponse(t, response, &bell)
+		if len(bell.Items) != 2 {
+			t.Fatalf("bell items = %+v, want two notices", bell.Items)
+		}
+		for _, item := range bell.Items {
+			if item["kind"] != "operator-notice" || item["source_id"] != "" {
+				t.Errorf("notice = %+v, want an operator notice without a session", item)
+			}
+			action, hasAction := item["action"]
+			resource, hasResource := item["resource"]
+			if item["id"] == "notice-plain" {
+				if hasAction || hasResource {
+					t.Errorf("plain notice = %+v, want no action and no resource", item)
+				}
+				continue
+			}
+			if action != "source_change" || resource != "browser_logins" {
+				t.Errorf("login notice = %+v, want its action and its resource", item)
+			}
 		}
 	})
 }
