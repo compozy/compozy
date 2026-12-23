@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 
 /**
  * Draws the notifications of the app (US-020, US-022, US-023). One notification shows for each
@@ -32,11 +33,19 @@ object PushNotifications {
   /** The kind in the link of a summary: `needs_you_list` or `finished_list`. */
   private const val LIST_SUFFIX = "_list"
 
+  /** Android applies a change much sooner than this. */
+  private const val SETTLE_MS = 5_000L
+
+  /** A change of one notification. [group] is null after a removal. */
+  private class Change(val group: String?) {
+    val at = SystemClock.elapsedRealtime()
+  }
+
   /**
-   * The group of each notification after the last change, by tag. Null after a removal. Android
-   * applies a change later, so its own list can still show the old state.
+   * The last changes by tag. Android applies a change later. Until then its own list can hold a
+   * removed notification, and can miss a new one.
    */
-  private val groups = HashMap<String, String?>()
+  private val changes = HashMap<String, Change>()
 
   /**
    * Android keeps the user's settings of a channel. A repeated call changes only the names, so it
@@ -66,7 +75,7 @@ object PushNotifications {
     createChannels(context, words)
     val channel = if (data["kind"] == "finished") CHANNEL_FINISHED else CHANNEL_NEEDS_YOU
     manager(context).notify(tag, NOTIFICATION_ID, build(context, channel, seq, data, words))
-    groups[tag] = channel
+    changes[tag] = Change(channel)
     manager(context).notify(channel, SUMMARY_ID, summary(context, channel, data["event_id"], words))
     // A session that finished its turn left the group of the requests.
     if (previous != null && previous.group != channel) removeEmptySummary(context, previous.group)
@@ -78,16 +87,20 @@ object PushNotifications {
     val current = shown(context, tag) ?: return
     if (current.extras.getString(EXTRA_REQUEST) != requestId) return
     manager(context).cancel(tag, NOTIFICATION_ID)
-    groups[tag] = null
+    changes[tag] = Change(null)
     removeEmptySummary(context, current.group)
   }
 
-  /** Android shows a summary without notifications as a notification. */
+  /**
+   * Android shows a summary without notifications as a notification. The removal of a summary also
+   * removes its notifications, so a new one that Android did not list yet must count.
+   */
   private fun removeEmptySummary(context: Context, group: String?) {
     if (group == null) return
-    val active = manager(context).activeNotifications.filter { it.id == NOTIFICATION_ID && it.tag != null }
-    groups.keys.retainAll(active.map { it.tag }.toSet())
-    val used = active.any { (if (it.tag in groups) groups[it.tag] else it.notification.group) == group }
+    val now = SystemClock.elapsedRealtime()
+    changes.values.removeAll { now - it.at > SETTLE_MS }
+    val settled = manager(context).activeNotifications.filter { it.id == NOTIFICATION_ID && it.tag !in changes }
+    val used = settled.any { it.notification.group == group } || changes.values.any { it.group == group }
     if (!used) manager(context).cancel(group, SUMMARY_ID)
   }
 
