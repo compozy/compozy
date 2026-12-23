@@ -385,8 +385,8 @@ describe("TerminalWindowApp — S1 states", () => {
     expect(screen.queryByRole("menuitem", { name: "Start recording" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "New shell" })).toBeNull();
     await userEvent.click(screen.getByRole("menuitem", { name: "Reset font size" }));
-    const target = grid.closest('[data-slot="context-menu-trigger"]');
-    await waitFor(() => expect(target).toHaveFocus());
+    // The grid had the focus before the menu, so the menu gives it back and shortcuts still work.
+    await waitFor(() => expect(grid).toHaveFocus());
     await userEvent.keyboard("{Control>}{Shift>}f{/Shift}{/Control}");
     expect(await screen.findByRole("searchbox", { name: "Find in terminal" })).toHaveFocus();
   });
