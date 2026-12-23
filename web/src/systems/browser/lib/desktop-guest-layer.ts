@@ -172,7 +172,19 @@ class DesktopGuest {
       });
   };
 
-  present() {
+  /** Takes the keyboard from a page that accepts no input. */
+  readonly #releaseKeyboard = () => {
+    if (!this.#stage.inert) return;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && this.#stage.contains(focused)) focused.blur();
+    // A hidden webview can retain native keyboard focus after DOM blur.
+    void this.#bridge.releaseFocus?.(this.#id).catch(() => {
+      // The window can close before Electron receives the request.
+    });
+  };
+
+  /** `committing` is set when React can be in the middle of a commit. */
+  present(committing = false) {
     const active = Array.from(this.slots)
       .reverse()
       .find(
@@ -190,28 +202,23 @@ class DesktopGuest {
       !!this.#failure ||
       active.element.inert ||
       !!active.element.closest("[inert]");
-    const focused = document.activeElement;
     const lostInput = this.#ready && !stage.inert;
-    const ownsFocus = focused instanceof HTMLElement && stage.contains(focused);
+    const ownsFocus = stage.contains(document.activeElement);
     stage.inert = locked;
-    // A hidden webview can retain native keyboard focus after DOM blur.
-    if (locked && ownsFocus) focused.blur();
     if (locked && (lostInput || ownsFocus)) {
-      void this.#bridge.releaseFocus?.(this.#id).catch(() => {
-        // The window can close before Electron receives the request.
-      });
+      // React focuses the element that lost the focus during its commit again. Electron confirms
+      // that focus of the webview later, and takes the keyboard from the field that got it next.
+      if (committing) queueMicrotask(this.#releaseKeyboard);
+      else this.#releaseKeyboard();
     }
     stage.style.pointerEvents = locked ? "none" : "auto";
     if (!active || this.#failure) {
       if (document.fullscreenElement && stage.contains(document.fullscreenElement)) {
         void document.exitFullscreen().catch(() => undefined);
       }
-      Object.assign(stage.style, {
-        visibility: "hidden",
-        left: "-100000px",
-        top: "0px",
-        opacity: "0",
-      });
+      // Keep the place of the page. After a move out of the screen and back, Chromium can send the
+      // pointer to the main document only, and a frame of another site gets no input.
+      stage.style.visibility = "hidden";
       return;
     }
     const el = active.element;
@@ -252,7 +259,6 @@ class DesktopGuest {
           ? "none"
           : `scale(${scaleX}, ${scaleY})`,
       clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px)`,
-      opacity: "1",
     });
   }
 
@@ -276,7 +282,8 @@ class DesktopGuest {
         }
       }
     }
-    this.present();
+    // A slot comes and goes in the layout effects of its window.
+    this.present(true);
   }
 
   lease(slot: Slot) {

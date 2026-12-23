@@ -17,8 +17,12 @@ export const STORE_SUBSCRIPTION_URL = {
 
 export const SUPPORT_EMAIL = "support@compozy.com";
 
-/** Opens a compozy.com page in the in-app browser sheet. */
+/**
+ * Opens a web page in the in-app browser sheet. The URL of a pull request comes from the computer, so
+ * a URL that is not `http` or `https` opens nothing.
+ */
 export function openLink(url: string): void {
+  if (!/^https?:\/\//i.test(url)) return;
   void WebBrowser.openBrowserAsync(url).catch(() => {
     // The sheet can fail while another one is open. The system browser still works.
     void Linking.openURL(url).catch(() => undefined);

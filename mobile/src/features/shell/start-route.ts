@@ -14,7 +14,7 @@ export const SHELL_FEATURES: ShellFeatures = { needsYou: true };
 export type StartRoute = "/sign-in" | "/paywall" | "/computers" | null;
 
 /**
- * Where the app goes at launch and after each auth change (M3, Q3=a: the app is
+ * Where `index` sends the app, at launch and after a sign-in or a purchase (M3, Q3=a: the app is
  * Pro-only). Null while the stored session loads.
  */
 export function startRoute(state: SessionState): StartRoute {

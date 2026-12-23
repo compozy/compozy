@@ -28,6 +28,7 @@ Verify that such a key does nothing new.
 2. Press Command+T. Verify that Start opens in the same Browser and the desktop tab count stays the same.
    - Type `orders` without a click. Verify that the address field contains `orders`.
    - Verify that the previous page received no text.
+   - Return to the page. Click in an iframe from another site and repeat this step.
 3. Press Command+T again on Start. Verify that the address field keeps the focus and its text.
 4. Return to the page and click it. Press Command+W, then Command+Shift+T. Verify that the page closes and returns.
 5. On a Mac, press Option+Command+Right and Option+Command+Left. Verify the next and the previous page, also from Start.
@@ -44,6 +45,7 @@ Verify that such a key does nothing new.
 9. Repeat steps 7 and 8 with a text field in an iframe from another site.
    Verify that the first click puts the cursor in the field.
    Verify that the palette opens once only when the frame does not use Command+K.
+   Select another page and return. Verify that the frame responds to the pointer and to the first click.
 10. Press Command+K and navigate the page at once. Verify that no command runs on the new page.
 11. Show the same streamed page in a second client. Check for **This page is in another window**.
     Press Command+K in the first one. Verify that the palette opens only there.

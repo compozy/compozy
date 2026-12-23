@@ -1,8 +1,32 @@
-import type { NativeSessionState, SessionChangeEvent } from "compozy-bridge";
+import { CompozyBridge, type NativeSessionState, type SessionChangeEvent } from "compozy-bridge";
 
 import { createMemoryStore } from "@/data/key-value-store";
 
 import { createCloudAuth, type CloudAuthDeps } from "../auth/cloud-auth";
+import { deleteSecureStorage, openSecureStorage } from "../secure-storage";
+
+/** The native store behind the encrypted storage. `freed`: its memory is gone. */
+const mockNative = { key: "", values: new Map<string, unknown>(), open: false, freed: false };
+
+jest.mock("react-native-mmkv", () => ({
+  createMMKV: ({ encryptionKey }: { encryptionKey: string }) => {
+    mockNative.key = encryptionKey;
+    mockNative.open = true;
+    return {
+      getString: (key: string) => mockNative.values.get(key),
+      set: (key: string, value: unknown) => mockNative.values.set(key, value),
+      clearAll: () => mockNative.values.clear(),
+      encrypt: (key: string) => {
+        mockNative.key = key;
+      },
+    };
+  },
+  deleteMMKV: () => {
+    mockNative.values.clear();
+    mockNative.freed = mockNative.open;
+    return true;
+  },
+}));
 
 const SIGNED_IN: NativeSessionState = {
   signedIn: true,
@@ -144,7 +168,7 @@ describe("sign-in", () => {
         },
       });
       await expect(auth.signIn("google")).resolves.toMatchObject({ kind: "signed_in" });
-      // The deletion closes the store, so the new account is written after it opens again.
+      // The store takes its new key before the write, so the next launch can read the account.
       expect(steps).toEqual(["delete", "open", "write"]);
       expect(JSON.parse(store.getString("session.account")!)).toMatchObject({ id: "acc_02" });
     });
@@ -205,6 +229,29 @@ describe("sign-out (UT-053)", () => {
     const unknown = setup({ getSession: () => Promise.reject(nativeError("keychain_failed")) });
     await expect(unknown.auth.restore()).resolves.toBeNull();
     expect(unknown.deps.deleteLocalData).not.toHaveBeenCalled();
+  });
+
+  // The library calls a native store that opened each time the app becomes active. So a deletion
+  // must not free it. The mock has no native memory: only a real phone proves the absence of a crash.
+  test("the deletion empties the encrypted store, keeps it open, and gives it the new key", async () => {
+    const storageKey = jest.fn(async () => "key-1");
+    Object.assign(CompozyBridge, { storageKey });
+    // Nothing opened yet, so the file of an earlier launch can go.
+    mockNative.values.set("session.account", "from an earlier launch");
+    expect(deleteSecureStorage()).toBeNull();
+    expect(mockNative.values.size).toBe(0);
+
+    const store = await openSecureStorage();
+    store.set("session.account", "former");
+    // Native code deleted the key first, so the next read makes a new one.
+    storageKey.mockResolvedValue("key-2");
+    const emptied = deleteSecureStorage();
+    expect(store.getString("session.account")).toBeUndefined();
+
+    const reopened = openSecureStorage();
+    emptied?.set("session.account", "next");
+    expect((await reopened).getString("session.account")).toBe("next");
+    expect(mockNative).toMatchObject({ key: "key-2", freed: false });
   });
 
   test("US-007.AC-2: a remote revocation deletes local data and tells the app", async () => {

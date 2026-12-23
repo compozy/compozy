@@ -67,8 +67,8 @@ function createStoreHandle() {
       () => undefined
     );
   const reset = () => {
-    deleteSecureStorage();
-    current = createMemoryStore();
+    // The open store stays in use, so a value written before it takes the new key is not lost.
+    current = deleteSecureStorage() ?? createMemoryStore();
     void open();
   };
   return { store, open, reset };
