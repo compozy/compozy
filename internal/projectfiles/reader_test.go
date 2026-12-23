@@ -463,6 +463,26 @@ func TestReader(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should name the real path of a file opened through a symlink", func(t *testing.T) {
+		t.Parallel()
+		root := readerRoot(t)
+		writeReaderFile(t, root, "real/data.json", "{}")
+		if err := os.Symlink("real", filepath.Join(root.AbsPath, "alias")); err != nil {
+			t.Fatalf("os.Symlink() error = %v", err)
+		}
+		opened, err := NewReader().Open(t.Context(), root, "alias/data.json")
+		if err != nil {
+			t.Fatalf("Open() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := opened.Content.Close(); err != nil {
+				t.Errorf("Content.Close() error = %v", err)
+			}
+		})
+		if opened.Path != "alias/data.json" || opened.ResolvedPath != "real/data.json" {
+			t.Fatalf("Open() = %q behind %q", opened.Path, opened.ResolvedPath)
+		}
+	})
 
 	t.Run("Should read text with language size and revision", func(t *testing.T) {
 		t.Parallel()

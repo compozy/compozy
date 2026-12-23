@@ -1,0 +1,212 @@
+package core
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/compozy/compozy/internal/projectfiles"
+	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
+)
+
+const (
+	// filePreviewScanBytes bounds the search for the insertion point; markup before it is tiny.
+	filePreviewScanBytes = 64 << 10
+	// filePreviewCharsetBytes is how far a browser looks for a declared encoding.
+	filePreviewCharsetBytes = 1024
+
+	utf8ByteOrderMark = "\xef\xbb\xbf"
+)
+
+// filePreviewStorageScript replaces the storage that an opaque origin denies with in-memory storage.
+// Many pages stop at the first access otherwise. It removes its own element.
+const filePreviewStorageScript = `<script>(function(){` +
+	`function create(){var items=new Map();var api={` +
+	`getItem:function(k){k=String(k);return items.has(k)?items.get(k):null},` +
+	`setItem:function(k,v){items.set(String(k),String(v))},` +
+	`removeItem:function(k){items.delete(String(k))},` +
+	`clear:function(){items.clear()},` +
+	`key:function(i){var keys=Array.from(items.keys());return i in keys?keys[i]:null}};` +
+	`return new Proxy(api,{` +
+	`get:function(t,k){if(k==="length")return items.size;if(typeof k==="symbol"||k in t)return t[k];return items.get(k)},` +
+	`set:function(t,k,v){items.set(String(k),String(v));return true},` +
+	`has:function(t,k){return k==="length"||k in t||items.has(k)},` +
+	`deleteProperty:function(t,k){items.delete(k);return true},` +
+	`ownKeys:function(){return Array.from(items.keys())},` +
+	`getOwnPropertyDescriptor:function(t,k){return items.has(k)?` +
+	`{value:items.get(k),writable:true,enumerable:true,configurable:true}:undefined}})}` +
+	`["localStorage","sessionStorage"].forEach(function(name){` +
+	`try{if(window[name])return}catch(e){}` +
+	`try{Object.defineProperty(window,name,{value:create(),configurable:true,enumerable:true})}catch(e){}});` +
+	`if(document.currentScript)document.currentScript.remove()})()</script>`
+
+var declaredCharset = regexp.MustCompile(`(?i)<meta[^>]*?charset\s*=\s*["']?\s*([a-z0-9_:.-]+)`)
+
+type filePreviewDocument struct {
+	body        io.Reader
+	contentType string
+	// size is negative when the length is only known after the body is converted.
+	size int64
+}
+
+// newFilePreviewDocument adds the storage script ahead of the page's own scripts. The declared
+// encoding moves to the header because the script can push its meta element out of a browser's reach.
+func newFilePreviewDocument(file projectfiles.OpenedFile) (filePreviewDocument, error) {
+	source, size := io.LimitReader(file.Content, file.Size), file.Size
+	head, err := readPreviewHead(source)
+	if err != nil {
+		return filePreviewDocument{}, err
+	}
+	utf16 := bytes.HasPrefix(head, []byte("\xff\xfe")) || bytes.HasPrefix(head, []byte("\xfe\xff"))
+	if utf16 {
+		decoder := unicode.UTF16(unicode.BigEndian, unicode.UseBOM).NewDecoder()
+		source, size = transform.NewReader(io.MultiReader(bytes.NewReader(head), source), decoder), -1
+		if head, err = readPreviewHead(source); err != nil {
+			return filePreviewDocument{}, err
+		}
+	}
+	contentType := "text/html; charset=utf-8"
+	if !utf16 {
+		contentType = previewDocumentContentType(head)
+	}
+	at := storageScriptOffset(head)
+	if size >= 0 {
+		size += int64(len(filePreviewStorageScript))
+	}
+	return filePreviewDocument{
+		body: io.MultiReader(
+			bytes.NewReader(head[:at]), strings.NewReader(filePreviewStorageScript), bytes.NewReader(head[at:]), source,
+		),
+		contentType: contentType,
+		size:        size,
+	}, nil
+}
+
+func readPreviewHead(source io.Reader) ([]byte, error) {
+	head := make([]byte, filePreviewScanBytes)
+	n, err := io.ReadFull(source, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, fmt.Errorf("api: read preview document: %w", err)
+	}
+	return head[:n], nil
+}
+
+func previewDocumentContentType(head []byte) string {
+	if bytes.HasPrefix(head, []byte(utf8ByteOrderMark)) {
+		return "text/html; charset=utf-8"
+	}
+	if match := declaredCharset.FindSubmatch(head[:min(len(head), filePreviewCharsetBytes)]); match != nil {
+		charset := strings.ToLower(string(match[1]))
+		// A page that declares UTF-16 in readable markup is not UTF-16; browsers read it as UTF-8.
+		if strings.HasPrefix(charset, "utf-16") {
+			charset = "utf-8"
+		}
+		return "text/html; charset=" + charset
+	}
+	sample := head
+	if len(head) == filePreviewScanBytes {
+		// The scan limit can cut the last character.
+		for cut := 0; cut < utf8.UTFMax-1 && !utf8.Valid(sample); cut++ {
+			sample = sample[:len(sample)-1]
+		}
+	}
+	if utf8.Valid(sample) {
+		return "text/html; charset=utf-8"
+	}
+	return "text/html"
+}
+
+// storageScriptOffset finds the first position after the doctype, which must stay first to keep
+// standards mode, and inside the html and head elements when the page writes them.
+func storageScriptOffset(doc []byte) int {
+	at := 0
+	if bytes.HasPrefix(doc, []byte(utf8ByteOrderMark)) {
+		at = len(utf8ByteOrderMark)
+	}
+	at = skipMarkupPreamble(doc, at)
+	if end, ok := skipOpenTag(doc, at, "html"); ok {
+		at = skipMarkupPreamble(doc, end)
+	}
+	if end, ok := skipOpenTag(doc, at, "head"); ok {
+		at = end
+	}
+	return at
+}
+
+// skipMarkupPreamble passes whitespace, comments, the doctype and processing instructions.
+func skipMarkupPreamble(doc []byte, at int) int {
+	for {
+		for at < len(doc) && isMarkupSpace(doc[at]) {
+			at++
+		}
+		rest := doc[at:]
+		var length int
+		switch {
+		case bytes.HasPrefix(rest, []byte("<!--")):
+			length = markupCommentLength(rest)
+		case bytes.HasPrefix(rest, []byte("<!")), bytes.HasPrefix(rest, []byte("<?")):
+			length = bytes.IndexByte(rest, '>') + 1
+		}
+		if length == 0 {
+			return at
+		}
+		at += length
+	}
+}
+
+// markupCommentLength returns 0 for a comment that does not end in rest.
+func markupCommentLength(rest []byte) int {
+	const open = len("<!--")
+	body := rest[open:]
+	// "<!-->" and "<!--->" are complete, empty comments.
+	for _, end := range []string{">", "->"} {
+		if bytes.HasPrefix(body, []byte(end)) {
+			return open + len(end)
+		}
+	}
+	length := 0
+	for _, end := range []string{"-->", "--!>"} {
+		if index := bytes.Index(body, []byte(end)); index >= 0 {
+			if total := open + index + len(end); length == 0 || total < length {
+				length = total
+			}
+		}
+	}
+	return length
+}
+
+// skipOpenTag returns the position after the start tag of name when doc has one at at.
+func skipOpenTag(doc []byte, at int, name string) (int, bool) {
+	next := at + 1 + len(name)
+	if next >= len(doc) || doc[at] != '<' || !strings.EqualFold(string(doc[at+1:next]), name) ||
+		(!isMarkupSpace(doc[next]) && doc[next] != '>' && doc[next] != '/') {
+		return 0, false
+	}
+	var quote, previous byte
+	for ; next < len(doc); next++ {
+		char := doc[next]
+		switch {
+		case quote != 0:
+			if char == quote {
+				quote = 0
+			}
+		case char == '>':
+			return next + 1, true
+		case (char == '"' || char == '\'') && previous == '=':
+			quote = char
+		}
+		if !isMarkupSpace(char) {
+			previous = char
+		}
+	}
+	return 0, false
+}
+
+func isMarkupSpace(char byte) bool {
+	return char == ' ' || char == '\t' || char == '\n' || char == '\r' || char == '\f'
+}

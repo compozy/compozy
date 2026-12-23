@@ -389,6 +389,22 @@ type FileFindResponse struct {
 // FileParseKind is a daemon API value.
 type FileParseKind string
 
+// FilePreviewPayload is a daemon API value.
+type FilePreviewPayload struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// FilePreviewRequest is a daemon API value.
+type FilePreviewRequest struct {
+	Path string `json:"path"`
+}
+
+// FilePreviewResponse is a daemon API value.
+type FilePreviewResponse struct {
+	Preview FilePreviewPayload `json:"preview"`
+}
+
 // FileRootPayload is a daemon API value.
 type FileRootPayload struct {
 	Kind        string `json:"kind"`
@@ -422,28 +438,4 @@ type FileSearchQuery struct {
 	WholeWord     bool     `json:"whole_word"`
 	Include       []string `json:"include"`
 	Exclude       []string `json:"exclude"`
-}
-
-// FileSearchResponse is a daemon API value.
-type FileSearchResponse struct {
-	Root              FileRootPayload  `json:"root"`
-	Query             FileSearchQuery  `json:"query"`
-	Engine            string           `json:"engine"`
-	Files             []FileSearchFile `json:"files"`
-	Totals            FileSearchTotals `json:"totals"`
-	Truncated         bool             `json:"truncated"`
-	TimedOut          bool             `json:"timed_out"`
-	SensitiveExcluded int              `json:"sensitive_excluded"`
-}
-
-// FileSearchTotals is a daemon API value.
-type FileSearchTotals struct {
-	Files   int `json:"files"`
-	Matches int `json:"matches"`
-}
-
-// FindRequest is a daemon API value.
-type FindRequest struct {
-	Query     string `json:"query,omitempty"`
-	Direction string `json:"direction,omitempty"`
 }

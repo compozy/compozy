@@ -103,16 +103,18 @@ func (r *FileReader) Open(ctx context.Context, root Root, path string) (OpenedFi
 		return OpenedFile{}, errors.Join(ErrSensitive, opened.file.Close())
 	}
 	return OpenedFile{
-		Content: opened.file,
-		Path:    path,
-		Size:    opened.info.Size(),
-		ModTime: opened.info.ModTime(),
+		Content:      opened.file,
+		Path:         path,
+		ResolvedPath: filepath.ToSlash(opened.rel),
+		Size:         opened.info.Size(),
+		ModTime:      opened.info.ModTime(),
 	}, nil
 }
 
 type confinedFile struct {
 	file      *os.File
 	info      os.FileInfo
+	rel       string
 	sensitive bool
 }
 
@@ -180,7 +182,7 @@ func verifyOpened(confined *os.Root, root Root, path string, file *os.File) (con
 	if err != nil || !os.SameFile(info, current) {
 		return confinedFile{}, ErrPathOutsideRoot
 	}
-	return confinedFile{file: file, info: info, sensitive: currentSensitive}, nil
+	return confinedFile{file: file, info: info, rel: currentRel, sensitive: currentSensitive}, nil
 }
 func classifyContent(result Content, data []byte, path string) Content {
 	mime := http.DetectContentType(data[:min(len(data), 8192)])

@@ -68,11 +68,13 @@ type Reader interface {
 }
 
 // OpenedFile is a confined regular file opened for streaming; the caller closes Content.
+// ResolvedPath is the root-relative slash path of the file behind any symlink in Path.
 type OpenedFile struct {
-	Content io.ReadSeekCloser
-	Path    string
-	Size    int64
-	ModTime time.Time
+	Content      io.ReadSeekCloser
+	Path         string
+	ResolvedPath string
+	Size         int64
+	ModTime      time.Time
 }
 type ListOptions struct{ ShowIgnored, Refresh bool }
 type ReadOptions struct{ Reveal bool }

@@ -80,7 +80,11 @@ func registryProjectFileBytesOperations() []OperationSpec {
 	operations := make([]OperationSpec, 0, len(forms))
 	for _, form := range forms {
 		params := append([]ParameterSpec{pathParam("workspace_id", "Workspace id")}, form.scope...)
-		params = append(params, pathParam("path", "Root-relative file path; its slashes are path segments"))
+		params = append(
+			params,
+			pathParam("path", "Root-relative file path; its slashes are path segments"),
+			boolQueryParam("download", "Send the file as an attachment whatever its type"),
+		)
 		responses := []ResponseSpec{
 			{Status: 200, Description: "File bytes", Body: binaryResponse{}, ContentType: specBinaryContentType},
 			{
@@ -114,4 +118,69 @@ func registryProjectFileBytesOperations() []OperationSpec {
 		)
 	}
 	return operations
+}
+
+// registryFilePreviewOperations documents isolated HTML previews. They are HTTP only: a browser
+// opens the URL, and the URL is a local capability that neither an app token nor a tunnel can mint.
+func registryFilePreviewOperations() []OperationSpec {
+	const workspace = "/api/workspaces/{workspace_id}"
+	failures := func(statuses ...int) []ResponseSpec {
+		responses := make([]ResponseSpec, 0, len(statuses))
+		for _, status := range statuses {
+			responses = append(
+				responses,
+				ResponseSpec{Status: status, Description: "File preview failed", Body: contract.ErrorPayload{}},
+			)
+		}
+		return responses
+	}
+	create := func(route, id, summary string, params ...ParameterSpec) OperationSpec {
+		return OperationSpec{
+			Method:      httpMethodPost,
+			Path:        route + "/files/previews",
+			OperationID: id,
+			Summary:     summary,
+			AppAccess:   AppAccessDenied,
+			Tags:        []string{specWorkspacesKey},
+			Transports:  []Transport{TransportHTTP},
+			Parameters:  withProfileScope(params...),
+			RequestBody: contract.FilePreviewRequest{},
+			Responses: append(
+				[]ResponseSpec{{Status: 200, Description: "OK", Body: contract.FilePreviewResponse{}}},
+				failures(400, 403, 404, 409, 422, 500)...,
+			),
+		}
+	}
+	bytes := []ResponseSpec{
+		{Status: 200, Description: "File bytes", Body: binaryResponse{}, ContentType: specBinaryContentType},
+		{Status: 206, Description: "Requested byte range", Body: binaryResponse{}, ContentType: specBinaryContentType},
+		{Status: 304, Description: "File unchanged since the supplied date"},
+	}
+	bytes = append(bytes, failures(403, 404, 409, 422, 500)...)
+	bytes = append(bytes, ResponseSpec{Status: 416, Description: "Requested range not satisfiable"})
+	return []OperationSpec{
+		create(
+			workspace, "createFilePreview", "Create or renew the isolated preview of a project HTML file",
+			pathParam("workspace_id", "Workspace id"),
+		),
+		create(
+			workspace+"/worktrees/{worktree_id}", "createWorktreeFilePreview",
+			"Create or renew the isolated preview of a worktree HTML file",
+			pathParam("workspace_id", "Workspace id"), pathParam("worktree_id", "Worktree id"),
+		),
+		{
+			Method:      httpMethodGet,
+			Path:        "/api/file-previews/{token}/{path}",
+			OperationID: "readFilePreview",
+			Summary:     "Serve one file of an isolated HTML preview; HEAD is also accepted",
+			AppAccess:   AppAccessDenied,
+			Tags:        []string{specWorkspacesKey},
+			Transports:  []Transport{TransportHTTP},
+			Parameters: []ParameterSpec{
+				pathParam("token", "Preview token from the preview URL; it is the only credential"),
+				pathParam("path", "Root-relative file path; its slashes are path segments"),
+			},
+			Responses: bytes,
+		},
+	}
 }

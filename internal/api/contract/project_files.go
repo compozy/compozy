@@ -1,5 +1,10 @@
 package contract
 
+import "time"
+
+// FilePreviewPathPrefix starts every preview URL. The next segment is a secret, so traces skip it.
+const FilePreviewPathPrefix = "/api/file-previews/"
+
 type FileRootPayload struct {
 	Kind        string `json:"kind"`
 	WorkspaceID string `json:"workspace_id"`
@@ -37,4 +42,18 @@ type FileContentResponse struct {
 	Sensitive   bool            `json:"sensitive,omitzero"`
 	Truncated   bool            `json:"truncated"`
 	Revision    string          `json:"revision,omitempty"`
+}
+
+// FilePreviewRequest names the HTML file to preview, relative to the project root.
+type FilePreviewRequest struct {
+	Path string `json:"path"`
+}
+
+// FilePreviewPayload carries a root-relative URL that a browser opens without other credentials.
+type FilePreviewPayload struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+type FilePreviewResponse struct {
+	Preview FilePreviewPayload `json:"preview"`
 }
