@@ -170,6 +170,8 @@ the daemon's address, such as `http://localhost:2123`. Open it in a browser on t
   the scripts, styles, fonts, images, and media of the root. Do not share it.
 - The URL expires one hour after the last `POST`. The same `POST` renews it and returns the same URL.
   The URL also stops when the daemon restarts, or when the project or worktree is removed or moved.
+  If a symlink in the path now leads to another folder, the `POST` returns a new URL and the old one
+  stops.
 - `revision` changes when a file that the page loaded changes.
 - A file that is not HTML fails with `422 not_html`. An unknown or expired URL returns
   `404 preview_not_found`.

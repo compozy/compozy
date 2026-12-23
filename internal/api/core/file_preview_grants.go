@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"maps"
+	"path"
 	"strconv"
 	"sync"
 	"time"
@@ -36,6 +37,7 @@ type filePreviewGrant struct {
 	key  filePreviewKey
 	root projectfiles.Root
 	// target is the entry behind any symlink; confinement to the entry folder compares real paths.
+	// Its folder never changes, because a page that already runs holds the token.
 	target    string
 	expiresAt time.Time
 	// revision starts at the creation time, so a later grant of the same page never repeats a value.
@@ -69,7 +71,8 @@ type filePreviewIssue struct {
 	files     map[string]projectfiles.FileFacts
 }
 
-// issue renews the live grant of an equal request or creates one, evicting the oldest at the cap.
+// issue renews the live grant of an equal request or creates one, evicting the oldest at the cap. It
+// replaces a grant whose entry now resolves to another folder.
 func (g *filePreviewGrants) issue(
 	scope profilepkg.ReadScope, root projectfiles.Root, entry string, facts projectfiles.FileFacts,
 ) (filePreviewIssue, error) {
@@ -82,6 +85,10 @@ func (g *filePreviewGrants) issue(
 	now := g.now()
 	g.dropExpired(now)
 	token, live := g.tokens[key]
+	if live && path.Dir(g.byToken[token].target) != path.Dir(facts.ResolvedPath) {
+		g.drop(token, key)
+		live = false
+	}
 	if !live {
 		raw := make([]byte, filePreviewTokenBytes)
 		if _, err := rand.Read(raw); err != nil {

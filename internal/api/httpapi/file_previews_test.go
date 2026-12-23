@@ -445,6 +445,46 @@ func TestFilePreviewGrants(t *testing.T) {
 		}
 	})
 
+	t.Run("Should replace the URL when the entry resolves to another folder", func(t *testing.T) {
+		t.Parallel()
+		fixture := newFilePreviewFixture(t, map[string]string{
+			"one/a.html": "<p>one", "one/data.json": "1", "two/a.html": "<p>two", "two/data.json": "2",
+		})
+		link := filepath.Join(fixture.root, "site")
+		point := func(folder string) {
+			t.Helper()
+			if err := os.Symlink(filepath.Join(fixture.root, folder), link); err != nil {
+				t.Fatalf("os.Symlink(%q) error = %v", folder, err)
+			}
+		}
+		read := func(preview contract.FilePreviewPayload, status int, want string) {
+			t.Helper()
+			base, _ := previewBase(t, preview)
+			response := fixture.load(t, http.MethodGet, base+"site/data.json", "empty")
+			if response.Code != status || (status == http.StatusOK && response.Body.String() != want) {
+				t.Fatalf("data = %d %s, want %d %s", response.Code, response.Body, status, want)
+			}
+		}
+		point("one")
+		first := fixture.mint(t, previewMintRoute, "site/a.html")
+		read(first, http.StatusOK, "1")
+		if err := os.Remove(link); err != nil {
+			t.Fatalf("os.Remove() error = %v", err)
+		}
+		point("two")
+		read(first, http.StatusForbidden, "")
+		moved := fixture.mint(t, previewMintRoute, "site/a.html")
+		if moved.URL == first.URL {
+			t.Fatal("the running page got the data of another folder")
+		}
+		assertPreviewGone(t, fixture, first.URL)
+		read(first, http.StatusNotFound, "")
+		read(moved, http.StatusOK, "2")
+		if again := fixture.mint(t, previewMintRoute, "site/a.html"); again.URL != moved.URL {
+			t.Fatalf("renewal = %q, want %q", again.URL, moved.URL)
+		}
+	})
+
 	t.Run("Should refuse an unknown token", func(t *testing.T) {
 		t.Parallel()
 		fixture := newFilePreviewFixture(t, map[string]string{"docs/a.html": "<p>a"})
@@ -726,6 +766,17 @@ func TestFilePreviewDocument(t *testing.T) {
 			name:        "Should not take a quoted attribute value for a comment",
 			before:      `<head>`,
 			after:       `<meta name="example" content="<!--"><meta charset="windows-1252">` + page + "\xe9",
+			contentType: "text/html; charset=windows-1252",
+		},
+		{
+			name:   "Should ignore an encoding inside the value of another attribute",
+			before: `<head>`,
+			after:  `<meta name="description" content="> charset=windows-1252"><meta charset="utf-8">` + page,
+		},
+		{
+			name:        "Should read the encoding of an http-equiv element",
+			before:      `<head>`,
+			after:       `<META content='text/html; charset=windows-1252' HTTP-EQUIV=Content-Type>` + page + "\xe9",
 			contentType: "text/html; charset=windows-1252",
 		},
 		{

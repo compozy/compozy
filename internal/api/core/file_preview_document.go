@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/projectfiles"
+	"golang.org/x/text/encoding/htmlindex"
 	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/transform"
 )
@@ -80,8 +81,11 @@ const filePreviewLinkScript = `(function(){var app=window.parent;if(app===window
 const filePreviewScript = `<script>` + filePreviewStorageScript + filePreviewLinkScript +
 	`if(document.currentScript)document.currentScript.remove()</script>`
 
-// declaredCharset matches one complete meta tag.
-var declaredCharset = regexp.MustCompile(`(?is)^<meta[\s/].*?charset\s*=\s*["']?\s*([a-z0-9_:.-]+)`)
+var (
+	// markupAttribute matches one attribute of a start tag, with its quoted or unquoted value.
+	markupAttribute    = regexp.MustCompile(`([^\s/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"']\S*))?`)
+	contentTypeCharset = regexp.MustCompile(`(?i)charset\s*=\s*["']?([^\s;"']+)`)
+)
 
 type filePreviewDocument struct {
 	body        io.Reader
@@ -164,7 +168,7 @@ func previewDocumentContentType(head []byte) string {
 	return "text/html"
 }
 
-// previewDeclaredCharset returns the encoding of the first meta element outside a comment.
+// previewDeclaredCharset returns the encoding of the first meta element that declares a known one.
 func previewDeclaredCharset(doc []byte) string {
 	for {
 		start := bytes.IndexByte(doc, '<')
@@ -182,11 +186,39 @@ func previewDeclaredCharset(doc []byte) string {
 		if length == 0 {
 			return ""
 		}
-		if match := declaredCharset.FindSubmatch(doc[:length]); match != nil {
-			return strings.ToLower(string(match[1]))
+		if _, meta := skipOpenTag(doc, 0, "meta"); meta {
+			if charset := metaCharset(doc[len("<meta") : length-1]); charset != "" {
+				return charset
+			}
 		}
 		doc = doc[length:]
 	}
+}
+
+// metaCharset returns the name of the encoding that the attributes of a meta element declare.
+func metaCharset(markup []byte) string {
+	attributes := map[string]string{}
+	for _, match := range markupAttribute.FindAllSubmatch(markup, -1) {
+		name := strings.ToLower(string(match[1]))
+		if _, repeated := attributes[name]; !repeated {
+			attributes[name] = strings.Trim(string(match[2]), `"'`)
+		}
+	}
+	label, declared := attributes["charset"]
+	if !declared && strings.EqualFold(attributes["http-equiv"], "content-type") {
+		if match := contentTypeCharset.FindStringSubmatch(attributes["content"]); match != nil {
+			label = match[1]
+		}
+	}
+	known, err := htmlindex.Get(label)
+	if err != nil {
+		return ""
+	}
+	name, err := htmlindex.Name(known)
+	if err != nil {
+		return ""
+	}
+	return name
 }
 
 // previewScriptOffset finds the first position after the doctype, which must stay first to keep

@@ -121,7 +121,7 @@ As prévias carregam os bytes do arquivo em `GET /api/workspaces/{workspace_id}/
 `POST /api/workspaces/{workspace_id}/files/previews` com `{"path": "report/index.html"}` retorna `preview.url`, `preview.expires_at` e `preview.revision`. Para uma worktree, use `/worktrees/{worktree_id}/files/previews`. `preview.url` é um caminho no endereço do daemon, como `http://localhost:2123`. Abra-o em um navegador no mesmo computador.
 
 - A URL é um segredo temporário. Quem tiver a URL pode ler a página, os arquivos de dados da pasta dela e os scripts, estilos, fontes, imagens e mídias da raiz. Não compartilhe a URL.
-- A URL expira uma hora após o último `POST`. O mesmo `POST` renova o prazo e retorna a mesma URL. Ela também deixa de funcionar quando o daemon reinicia ou quando o projeto ou a worktree é removido ou movido.
+- A URL expira uma hora após o último `POST`. O mesmo `POST` renova o prazo e retorna a mesma URL. Ela também deixa de funcionar quando o daemon reinicia ou quando o projeto ou a worktree é removido ou movido. Se um link simbólico do caminho passar a levar a outra pasta, o `POST` retorna uma URL nova e a antiga deixa de funcionar.
 - `revision` muda quando um arquivo carregado pela página muda.
 - Um arquivo que não é HTML falha com `422 not_html`. Uma URL desconhecida ou expirada retorna `404 preview_not_found`.
 - Tokens de app não podem usar essas rotas. Elas respondem apenas por HTTP local, não por UDS nem por meio de um computador remoto.
