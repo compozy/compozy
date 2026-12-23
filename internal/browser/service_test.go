@@ -2901,7 +2901,10 @@ func TestBrowserService(t *testing.T) {
 		view, err := m.Open(ctx, a, OpenRequest{})
 		requireOK(t, err)
 		for i := range cap(continued) {
-			params := fmt.Sprintf(`{"requestId":"%d","resourceType":"Fetch","request":{"url":"https://example.org/"}}`, i)
+			params := fmt.Sprintf(
+				`{"requestId":"%d","resourceType":"Fetch","request":{"url":"https://example.org/"}}`,
+				i,
+			)
 			select {
 			case page.events <- CDPEvent{Method: cdpFetchRequestPaused, Params: json.RawMessage(params)}:
 			case <-ctx.Done():
@@ -2951,7 +2954,9 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		event := CDPEvent{
 			Method: cdpFetchRequestPaused,
-			Params: json.RawMessage(`{"requestId":"1","resourceType":"Fetch","request":{"url":"https://example.org/"}}`),
+			Params: json.RawMessage(
+				`{"requestId":"1","resourceType":"Fetch","request":{"url":"https://example.org/"}}`,
+			),
 		}
 		pages[0].events <- event
 		<-stalled

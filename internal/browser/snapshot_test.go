@@ -325,7 +325,8 @@ func TestFormatSnapshot(t *testing.T) {
 		if len(out.Tree) > SnapshotBudget || !slices.Equal(out.Omitted, []string{"tree"}) {
 			t.Fatalf("Tree has %d bytes and omits %v", len(out.Tree), out.Omitted)
 		}
-		if !maps.Equal(refs, want) || !strings.HasPrefix(out.Tree, "- RootWebArea \"News\"\n  - link \"Story 000\" [ref=1:10]\n") {
+		if !maps.Equal(refs, want) ||
+			!strings.HasPrefix(out.Tree, "- RootWebArea \"News\"\n  - link \"Story 000\" [ref=1:10]\n") {
 			t.Fatalf("Kept %d of %d links:\n%.300s", len(refs), len(want), out.Tree)
 		}
 	})
