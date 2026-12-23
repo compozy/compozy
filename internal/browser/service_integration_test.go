@@ -821,6 +821,9 @@ func TestBrowserInteractions(t *testing.T) {
 				rest = after
 			}
 		}
+		if !strings.Contains(snap.Tree, "29 points by author29") {
+			t.Fatalf("The cut removed text that fits the budget:\n%s", snap.Tree)
+		}
 	})
 	t.Run("Should copy selected form text without disclosing a password", func(t *testing.T) {
 		t.Parallel()

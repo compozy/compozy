@@ -14,12 +14,16 @@ const (
 	detailWrapper
 )
 
-// These roles take their name from their content. Their child text repeats it.
+// Controls and cells take their name from their content. Their child text repeats it.
 var controlRoles = map[string]bool{
 	"button": true, "link": true, "checkbox": true, "radio": true, "switch": true, "option": true,
 	"menuitem": true, "menuitemcheckbox": true, "menuitemradio": true, "tab": true, "treeitem": true,
 	"slider": true, "spinbutton": true, "combobox": true, "textbox": true, "searchbox": true,
 	"listbox": true, "heading": true,
+}
+
+var cellRoles = map[string]bool{
+	"cell": true, "gridcell": true, "columnheader": true, "rowheader": true, "LayoutTableCell": true,
 }
 
 var regionRoles = map[string]bool{
@@ -48,18 +52,19 @@ func treeSize(lines []snapshotLine) int {
 }
 
 func classifyLines(lines []snapshotLine) {
-	var controls []*snapshotLine
+	var named []*snapshotLine
 	for i := range lines {
 		line := &lines[i]
-		for len(controls) != 0 && controls[len(controls)-1].depth >= line.depth {
-			controls = controls[:len(controls)-1]
+		for len(named) != 0 && named[len(named)-1].depth >= line.depth {
+			named = named[:len(named)-1]
 		}
-		repeated := len(controls) != 0 && strings.Contains(controls[len(controls)-1].node.Name, line.node.Name)
-		switch role := line.node.Role; {
-		case controlRoles[role]:
-			line.detail = detailControl
-			controls = append(controls, line)
-		case line.depth == 0 || regionRoles[role]:
+		repeated := len(named) != 0 && strings.Contains(named[len(named)-1].node.Name, line.node.Name)
+		role := line.node.Role
+		if controlRoles[role] || cellRoles[role] {
+			named = append(named, line)
+		}
+		switch {
+		case line.depth == 0 || controlRoles[role] || regionRoles[role]:
 			line.detail = detailControl
 		case line.node.Value == "" && (line.node.Name == "" || repeated || role == "InlineTextBox"):
 			line.detail = detailWrapper
