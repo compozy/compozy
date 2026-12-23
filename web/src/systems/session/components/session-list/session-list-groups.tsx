@@ -12,7 +12,7 @@ import {
   matchedSessionListGroups,
   type SessionListGroupMatches,
 } from "../../lib/session-list-group-matches";
-import { projectGroupTreeGroups } from "../../lib/workspace-folders";
+import { projectGroupTreeGroups, type ProjectGroupTree } from "../../lib/workspace-folders";
 import { useSessionListGroupMatches } from "../../hooks/use-session-list-group-matches";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import { SessionListGroupBody, type GroupRowProps } from "./session-list-group-body";
@@ -87,8 +87,14 @@ export interface SessionListProjectFoldersHost {
   onProjectFolderDialog: (state: SessionFolderDialogState<WorkspaceFolderPayload>) => void;
 }
 
-function everyGroup(view: SessionListViewModel): readonly SessionListGroupSpec[] {
-  return view.projectFolders ? projectGroupTreeGroups(view.projectFolders.tree) : view.groups;
+function everyGroup({
+  groups,
+  projectFolders,
+}: {
+  groups: readonly SessionListGroupSpec[];
+  projectFolders?: { tree: ProjectGroupTree };
+}): readonly SessionListGroupSpec[] {
+  return projectFolders ? projectGroupTreeGroups(projectFolders.tree) : groups;
 }
 
 /** The groups, and the project folders around them, that a text leaves in the list. */
@@ -97,11 +103,11 @@ function groupsWithMatches(view: SessionListViewModel, matches: SessionListGroup
     ...view.projectFolders,
     tree: matchedProjectGroupTree(view.projectFolders.tree, matches),
   };
-  const shown = { ...view, groups: matchedSessionListGroups(view.groups, matches), projectFolders };
+  const groups = matchedSessionListGroups(view.groups, matches);
   return {
-    groups: shown.groups,
+    groups,
     projectFolders,
-    unmatched: matches !== null && everyGroup(shown).length === 0,
+    unmatched: matches !== null && everyGroup({ groups, projectFolders }).length === 0,
   };
 }
 
