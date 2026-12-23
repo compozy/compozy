@@ -22,6 +22,7 @@ const node = (rest: Pick<GraphNode, "id" | "kind"> & Partial<GraphNode>): GraphN
   self_requests: 0,
   operator_requests: 0,
   unknown_callers: 0,
+  waiting_operator: 0,
   ...rest,
 });
 
@@ -97,6 +98,7 @@ export function graphOf(input: GraphInput): Case["graph"] {
       );
       owner.set(attempt.id, { nodeId: target.id, stepId: step.id });
       target.attempts_total += 1;
+      if (attempt.waiting_on === "operator") target.waiting_operator += 1;
       const status = rank(attempt);
       target.status_totals[status] = (target.status_totals[status] ?? 0) + 1;
       if (target.step_ids.includes(step.id)) continue;

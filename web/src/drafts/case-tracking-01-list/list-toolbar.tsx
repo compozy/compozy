@@ -15,7 +15,8 @@ import {
 } from "@compozy/ui";
 
 import { ActivitySwitch } from "../case-tracking-shared/activity-switch";
-import { AGENTS, PROJECTS, SOURCES } from "../case-tracking-shared/fixtures/cases";
+import { AGENTS } from "../case-tracking-shared/fixtures/agents";
+import { PROJECTS, SOURCES } from "../case-tracking-shared/fixtures/cases";
 import { number, plural } from "../case-tracking-shared/format";
 import { caseStateLabel } from "../case-tracking-shared/labels";
 import type { CaseState } from "../case-tracking-shared/model";

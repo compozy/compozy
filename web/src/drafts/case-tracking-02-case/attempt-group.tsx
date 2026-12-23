@@ -104,7 +104,7 @@ export function AttemptRow({
           />
           {attemptLabel(attempt, locale)}
         </span>
-        <span className="hidden w-10 shrink-0 text-right text-xs text-subtle tabular-nums @2xl/case:block">
+        <span className="hidden min-w-10 shrink-0 text-right text-xs text-subtle tabular-nums @2xl/case:block">
           {attempt.started_at ? clock(attempt.started_at, locale) : null}
         </span>
         <ChevronRight aria-hidden="true" className={cn(CHEVRON, open && "rotate-90")} />

@@ -5,7 +5,8 @@ import { useEffect } from "react";
 
 import { Button, useVirtualList, VirtualList } from "@compozy/ui";
 
-import { AGENTS, PROJECTS } from "../case-tracking-shared/fixtures/cases";
+import { AGENTS } from "../case-tracking-shared/fixtures/agents";
+import { PROJECTS } from "../case-tracking-shared/fixtures/cases";
 import { number, plural } from "../case-tracking-shared/format";
 import { CaseRow } from "./case-row";
 import { ListEmpty, ListLoading, ListNotices } from "./list-states";

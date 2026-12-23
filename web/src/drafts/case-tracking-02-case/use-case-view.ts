@@ -1,6 +1,7 @@
 /** The state that the three views share, so a change of view keeps the place of the reader. */
 import { useState } from "react";
 
+import { pageOf } from "../case-tracking-shared/fixtures/build";
 import type { Attempt, Case, CaseEvent } from "../case-tracking-shared/model";
 import { findRow, pathStops, periodSteps, unlinkedSteps } from "../case-tracking-shared/selectors";
 import {
@@ -79,11 +80,9 @@ function withPages(
     const count = loaded[step.id];
     const all = pages?.[step.id];
     if (!count || !all) return step;
-    const page = all.slice(0, count);
-    const chosen = all.find(item => item.id === step.chosen_attempt_id);
     return {
       ...step,
-      attempts: chosen && !page.includes(chosen) ? [...page, chosen] : page,
+      attempts: pageOf(all, count, step.chosen_attempt_id),
       next_cursor: count < all.length ? String(count) : undefined,
     };
   });

@@ -38,7 +38,7 @@ function selectionOf(data: Case, picked: string | null, locale: ReturnType<typeo
     return {
       title: nodeName(data, node, locale),
       facts: facts(nodeFacts(data, node, locale)),
-      outcomes: nodeOutcomes(data, node),
+      outcomes: nodeOutcomes(node),
       rows: nodeRows(data, node),
       stepIds: new Set(node.step_ids),
     };

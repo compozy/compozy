@@ -15,6 +15,8 @@ export const meta = definePrototype({
   states: [
     { id: "default", label: "Flow 1 · Quiet day" },
     { id: "group-open", label: "Flow 1 · One reason open" },
+    { id: "group-loading", label: "One reason open, loading" },
+    { id: "group-error", label: "One reason open, read failed" },
     { id: "source-failed", label: "Flow 9 · A source failed" },
     { id: "source-failed-week", label: "Flow 9 · Failed earlier in the week" },
     { id: "called-model", label: "Some heartbeats called a model" },

@@ -12,6 +12,7 @@ import {
   gapHelp,
   gapLabel,
   linkText,
+  questionText,
   relationLabel,
   ruleLabel,
   stepLabel,
@@ -117,6 +118,7 @@ export function AttemptDetail({
   const links = inboundLinks(data, attempt.id);
   const signals = signalsOf(data, attempt);
   const { relation } = attempt;
+  const question = questionText(attempt, locale);
   const time = attemptTime(attempt, locale);
   const shared = attempt.shared_with_case_ids?.length;
   return (
@@ -138,15 +140,12 @@ export function AttemptDetail({
           <MetadataList.Row label={m.cases_asked({}, { locale })}>{attempt.asked}</MetadataList.Row>
         ) : null}
         {attempt.returned && !brief ? (
-          <MetadataList.Row
-            label={
-              attempt.waiting_on === "operator"
-                ? m.cases_asks_you({}, { locale })
-                : m.cases_replied({}, { locale })
-            }
-          >
+          <MetadataList.Row label={m.cases_replied({}, { locale })}>
             {attempt.returned}
           </MetadataList.Row>
+        ) : null}
+        {question && !brief ? (
+          <MetadataList.Row label={m.cases_asks_you({}, { locale })}>{question}</MetadataList.Row>
         ) : null}
         {attempt.stated?.note ? (
           <MetadataList.Row label={m.cases_refused_because({}, { locale })}>

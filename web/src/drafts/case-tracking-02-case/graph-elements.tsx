@@ -92,9 +92,9 @@ function PathPosition({ node }: { node: GraphNode }) {
 }
 
 /** "Needs you" comes with the worst outcome, never in its place (BR-06). Only the last one has room for its words. */
-function NodeOutcomes({ data, node, marksOnly }: NodeOutcomesProps) {
+function NodeOutcomes({ node, marksOnly }: NodeOutcomesProps) {
   const locale = useLocale();
-  const shown = headOutcomes(data, node);
+  const shown = headOutcomes(node);
   return shown.map(({ status, count }, index) => {
     const text = outcomeCount(status, count, locale);
     const short = marksOnly || index < shown.length - 1;
@@ -114,7 +114,6 @@ function NodeOutcomes({ data, node, marksOnly }: NodeOutcomesProps) {
 }
 
 interface NodeOutcomesProps {
-  data: Case;
   node: GraphNode;
   marksOnly: boolean;
 }
@@ -162,7 +161,7 @@ function CardNode({ data: view }: { data: CaseNodeData }) {
         ) : null}
         {agent ? (
           <span className="flex min-w-0 items-center gap-2 text-micro text-muted-foreground">
-            <NodeOutcomes data={data} marksOnly={false} node={node} />
+            <NodeOutcomes marksOnly={false} node={node} />
           </span>
         ) : null}
       </span>
@@ -187,7 +186,7 @@ function AvatarNode({ data: view }: { data: CaseNodeData }) {
       <PathPosition node={node} />
       <NodeFace node={node} size={24} />
       <span className="absolute -right-1.5 -bottom-1.5 flex gap-0.5 rounded-pill bg-canvas empty:hidden">
-        <NodeOutcomes data={data} marksOnly node={node} />
+        <NodeOutcomes marksOnly node={node} />
       </span>
     </div>
   );

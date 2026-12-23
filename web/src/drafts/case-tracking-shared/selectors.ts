@@ -69,14 +69,12 @@ const chosenOf = (step: Step) =>
 
 /** Every outcome behind a stop with its count, worst first. Nothing is left out of the sum. */
 export function outcomesOf(
-  steps: readonly Pick<Step, "attempts" | "status_totals">[],
+  steps: readonly Pick<Step, "status_totals" | "waiting_operator">[],
   except: Attempt | null
 ): OutcomeCount[] {
-  const asking = steps.reduce(
-    (sum, step) =>
-      sum + step.attempts.filter(item => item.waiting_on === "operator" && item !== except).length,
-    0
-  );
+  const asking =
+    steps.reduce((sum, step) => sum + step.waiting_operator, 0) -
+    (except?.waiting_on === "operator" ? 1 : 0);
   const counts = SEVERITY.flatMap((status): OutcomeCount[] => {
     const all = steps.reduce((sum, step) => sum + (step.status_totals[status] ?? 0), 0);
     const own = except && rankOf(except) === status ? 1 : 0;
@@ -203,6 +201,18 @@ export function startEvidence(data: Case, attempt: Attempt): Evidence {
   return links.some(link => link.evidence === "derived") ? "derived" : "recorded";
 }
 
-/** Requests that a caller made again after an attempt that ended normally. */
-export const askedAgain = (data: Case) =>
-  data.steps.reduce((sum, step) => sum + (step.relation_counts?.again ?? 0), 0);
+const LIVE: readonly AttemptStatus[] = ["queued", "running", "waiting"];
+
+/** Agents with live work, without the one that `last_agent` names. A role counts as an agent of its own. */
+export function otherLiveAgents(data: Case): { live: boolean; others: number } {
+  const key = ({ agent_name, role }: Pick<Step, "agent_name" | "role">) =>
+    `${agent_name}/${role ?? ""}`;
+  const working = new Set(
+    data.steps.flatMap(step =>
+      LIVE.some(status => (step.status_totals[status] ?? 0) > 0) ? [key(step)] : []
+    )
+  );
+  const live = working.size > 0;
+  if (data.last_agent) working.delete(key(data.last_agent));
+  return { live, others: working.size };
+}

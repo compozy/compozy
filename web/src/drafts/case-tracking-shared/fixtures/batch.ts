@@ -61,7 +61,11 @@ const ALARMS: Alarm[] = [
     attempt: {
       status: "waiting",
       waiting_on: "operator",
-      returned: "The volume will be full in about 2 days. Can I increase it from 200 GB to 400 GB?",
+      waiting_for: {
+        kind: "clarify",
+        title: "The volume will be full in about 2 days. Can I increase it from 200 GB to 400 GB?",
+        since: "02:29:18",
+      },
     },
   },
   {

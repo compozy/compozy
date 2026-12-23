@@ -10,7 +10,6 @@ import {
   Moon,
   SkipForward,
 } from "@compozy/ui/icons";
-import { useState } from "react";
 
 import {
   Button,
@@ -21,15 +20,15 @@ import {
   toast,
 } from "@compozy/ui";
 
-import type { QuietAgent, QuietGroup } from "../case-tracking-shared/fixtures/quiet";
-import { clock, day, number, plural } from "../case-tracking-shared/format";
-import type { QuietSource } from "../case-tracking-shared/model";
+import type { QuietFacts } from "../case-tracking-shared/fixtures/quiet";
+import { plural } from "../case-tracking-shared/format";
+import type { QuietAgentState, QuietCheckGroup, QuietSource } from "../case-tracking-shared/model";
+import { QuietCheckIns } from "./quiet-check-ins";
 import { isUnproven, rangeText, reasonHelp, reasonLabel, stamp } from "./quiet-text";
 
-const PAGE = 72;
 const ICON = "h-[1lh] w-3.5 shrink-0";
 
-function ReasonIcon({ group }: { group: QuietGroup }) {
+function ReasonIcon({ group }: { group: QuietCheckGroup }) {
   if (group.reason === "source_failed") {
     return <CircleAlert aria-hidden="true" className={cn(ICON, "text-destructive")} />;
   }
@@ -70,73 +69,23 @@ function SourceRow({ source }: { source: QuietSource }) {
   );
 }
 
-/** Times under their day, newest first. */
-function byDay(times: readonly string[]): [string, string[]][] {
-  const days = new Map<string, string[]>();
-  for (const at of times) {
-    const key = at.slice(0, 10);
-    const items = days.get(key);
-    if (items) items.push(at);
-    else days.set(key, [at]);
-  }
-  return [...days];
-}
-
-function Times({ group }: { group: QuietGroup }) {
-  const locale = useLocale();
-  const [shown, setShown] = useState(PAGE);
-  const days = byDay(group.times.slice(0, shown));
-  const left = group.count - shown;
-  return (
-    <div className="flex flex-col gap-3">
-      {days.map(([key, times]) => (
-        <div className="flex flex-col gap-1" key={key}>
-          <span className="text-xs font-medium text-fg-2">{day(key, locale)}</span>
-          <ol
-            aria-label={`${m.cases_quiet_times({}, { locale })}, ${day(key, locale)}`}
-            className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(3em,1fr))] gap-x-2 gap-y-1 p-0 text-xs text-muted-foreground tabular-nums"
-          >
-            {times.map(at => (
-              <li key={at}>
-                <time dateTime={at}>{clock(at, locale)}</time>
-              </li>
-            ))}
-          </ol>
-        </div>
-      ))}
-      {left > 0 ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <Button
-            onClick={() => setShown(shown + PAGE)}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {m.cases_load_more({ count: number(Math.min(PAGE, left), locale) }, { locale })}
-          </Button>
-          <span role="status">
-            {m.cases_loaded_of(
-              { loaded: number(shown, locale), total: number(group.count, locale) },
-              { locale }
-            )}
-          </span>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 export function QuietGroupRow({
   agent,
   group,
+  facts,
+  checkIns,
   defaultOpen,
 }: {
-  agent: QuietAgent;
-  group: QuietGroup;
+  agent: QuietAgentState;
+  group: QuietCheckGroup;
+  facts: QuietFacts;
+  /** What the read of the open group does. */
+  checkIns?: "loading" | "error";
   defaultOpen: boolean;
 }) {
   const locale = useLocale();
   const failed = group.reason === "source_failed";
+  const help = reasonHelp(agent, group, locale);
   const openSources = m.cases_quiet_show_source({}, { locale });
   return (
     <Collapsible className="border-t border-line-soft" defaultOpen={defaultOpen}>
@@ -147,9 +96,9 @@ export function QuietGroupRow({
             <span className="text-small-body font-medium text-fg">
               {reasonLabel(group, locale)}
             </span>
-            <span className="text-small-body wrap-anywhere text-muted-foreground">
-              {reasonHelp(agent, group, locale)}
-            </span>
+            {help ? (
+              <span className="text-small-body wrap-anywhere text-muted-foreground">{help}</span>
+            ) : null}
           </span>
           <span className="flex shrink-0 flex-wrap gap-x-4 text-small-body tabular-nums @2xl/case:justify-end">
             <span className="text-fg-2">
@@ -173,7 +122,7 @@ export function QuietGroupRow({
             ))}
           </ul>
         ) : null}
-        <Times group={group} />
+        <QuietCheckIns facts={facts} group={group} read={checkIns} />
         {failed ? (
           <Button
             className="h-auto min-h-7 max-w-full self-start py-1 whitespace-normal"

@@ -182,10 +182,7 @@ export function GraphCanvas({
   const [hovered, setHovered] = useState<string | null>(null);
   const { nodes: agents, edges: requests } = data.graph;
   const extraLines = new Map(
-    agents.map(node => [
-      node.id,
-      (node.role ? 1 : 0) + (headOutcomes(data, node).length > 0 ? 1 : 0),
-    ])
+    agents.map(node => [node.id, (node.role ? 1 : 0) + (headOutcomes(node).length > 0 ? 1 : 0)])
   );
   const placement = placeGraph(agents, requests, width - PADDING * 2, scale, extraLines);
   const { nodes, edges } = elementsOf(data, placement, picked, hovered, locale);

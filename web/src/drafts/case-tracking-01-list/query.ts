@@ -35,11 +35,14 @@ export interface ListResult {
 const DAY_MS = 86_400_000;
 export const PERIOD_DAYS: Readonly<Record<string, number>> = { day: 1, week: 7, month: 30 };
 
-export const hasWork = (data: CaseSummary) => data.counts.attempts > 0;
+export const hasWork = (data: CaseSummary) => data.worked;
 export const NO_WORK = "no_work";
 
+/** A result that someone stated still shows on a signal without work. */
+export const isUntouched = (data: CaseSummary) => !data.worked && data.state === "settled";
+
 const stateKey = (data: CaseSummary): CaseState | typeof NO_WORK =>
-  hasWork(data) ? data.state : NO_WORK;
+  isUntouched(data) ? NO_WORK : data.state;
 
 function fieldOf(data: CaseSummary, field: string): string | undefined {
   switch (field) {
@@ -48,7 +51,7 @@ function fieldOf(data: CaseSummary, field: string): string | undefined {
     case "source":
       return data.origin.label || undefined;
     case "agent":
-      return data.last_agent?.name;
+      return data.last_agent?.agent_name;
     default:
       return data.workspace_ids[0];
   }

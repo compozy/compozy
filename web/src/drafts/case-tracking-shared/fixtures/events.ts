@@ -1,0 +1,101 @@
+/** The events of a case, from the same attempts and results as the rest of the fixture. */
+import type { AttemptStatus, CaseEvent, CaseOutcome, LinkKind } from "../model";
+import type { AttemptSeed, CaseSeed } from "./build";
+
+/** A clock on the day of the case, or a full ISO time. */
+export const time = (day: string, clock: string) =>
+  clock.includes("T") ? clock : `${day}T${clock}Z`;
+
+const START_EVENT: Partial<Record<LinkKind, CaseEvent["kind"]>> = {
+  collected: "signal_collected",
+  picked: "picked",
+  prompted: "prompted",
+};
+
+function startKind(item: AttemptSeed): CaseEvent["kind"] {
+  if (item.relation?.kind === "retry") return "retried";
+  if (item.relation?.kind === "resumed") return "resumed";
+  return START_EVENT[item.cause?.kind ?? "delegated"] ?? "delegated";
+}
+
+const END_EVENT: Partial<Record<AttemptStatus, CaseEvent["kind"]>> = {
+  failed: "failed",
+  stalled: "stalled",
+  completed: "returned",
+  interrupted: "interrupted",
+  canceled: "canceled",
+};
+
+/** An event with its place in the list. Without a recorded time it follows its cause. */
+interface PlacedEvent {
+  event: CaseEvent;
+  place: number;
+}
+
+export function eventsOf(seed: CaseSeed, outcomes: readonly CaseOutcome[]): CaseEvent[] {
+  const events = seed.steps.flatMap(step =>
+    step.attempts.flatMap((item): PlacedEvent[] => {
+      const base = { step_id: step.id, attempt_id: item.id };
+      const own: PlacedEvent[] = [];
+      const started = Date.parse(item.started_at ? time(seed.day, item.started_at) : "");
+      const push = (event: CaseEvent) =>
+        own.push({ event, place: event.at ? Date.parse(event.at) : started });
+      if (item.started_at) {
+        push({
+          ...base,
+          id: `e_${item.id}_start`,
+          at: time(seed.day, item.started_at),
+          kind: startKind(item),
+          summary: item.asked,
+          evidence: item.cause?.evidence ?? "recorded",
+        });
+      }
+      const kind = item.proposes
+        ? "proposed"
+        : item.stated?.kind === "rejected"
+          ? "rejected"
+          : END_EVENT[item.status];
+      if (kind) {
+        push({
+          ...base,
+          id: `e_${item.id}_end`,
+          at: item.ended_at ? time(seed.day, item.ended_at) : undefined,
+          kind,
+          summary: item.error?.detail ?? item.returned,
+          stated_by: item.stated?.by,
+          evidence: "recorded",
+        });
+      }
+      if (item.waiting_for) {
+        push({
+          ...base,
+          id: `e_${item.id}_wait`,
+          at: time(seed.day, item.waiting_for.since),
+          kind: "waiting_operator",
+          summary: item.waiting_for.title,
+          evidence: "recorded",
+        });
+      }
+      return own;
+    })
+  );
+  const results = outcomes.flatMap((outcome, index): PlacedEvent[] =>
+    outcome.at
+      ? [
+          {
+            place: Date.parse(outcome.at),
+            event: {
+              id: `e_outcome_${index}`,
+              at: outcome.at,
+              kind: "outcome",
+              step_id: "outcome",
+              stated_by: outcome.stated_by,
+              outcome,
+              evidence: outcome.evidence,
+            },
+          },
+        ]
+      : []
+  );
+  return [...events, ...results].sort((a, b) => a.place - b.place).map(item => item.event);
+}

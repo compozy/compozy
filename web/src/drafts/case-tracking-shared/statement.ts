@@ -119,6 +119,7 @@ export function withStatements(data: Case, { current, withdrawn }: StatementLog)
         attempts: [],
         attempts_total: 0,
         status_totals: {},
+        waiting_operator: 0,
         worst_status: "completed",
       },
     ],

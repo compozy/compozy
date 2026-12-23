@@ -197,7 +197,7 @@ export function GraphAgents({
               {nodeFacts(data, node, locale).map(fact => (
                 <span key={fact}>{fact}</span>
               ))}
-              <OutcomeCounts outcomes={nodeOutcomes(data, node)} />
+              <OutcomeCounts outcomes={nodeOutcomes(node)} />
             </span>
           </span>
           <span className="pt-0.5 text-xs text-subtle tabular-nums">

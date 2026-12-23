@@ -9,16 +9,13 @@ import { Alert, AlertDescription, AlertTitle, PillGroup } from "@compozy/ui";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
 import { ActivitySwitch } from "../case-tracking-shared/activity-switch";
-import {
-  readQuiet,
-  type QuietAgent,
-  type QuietPeriod,
-  type QuietRead,
-} from "../case-tracking-shared/fixtures/quiet";
+import { agentName } from "../case-tracking-shared/fixtures/agents";
+import { readQuiet, type QuietPeriod } from "../case-tracking-shared/fixtures/quiet";
 import { day, number, plural } from "../case-tracking-shared/format";
+import type { QuietAgentState, QuietCheckGroup, QuietRead } from "../case-tracking-shared/model";
 import { QuietGroupRow } from "./quiet-group";
 import { QuietEmpty, QuietError, QuietLoading } from "./quiet-placeholders";
-import { failedSources } from "./quiet-text";
+import { failedSources, standingText } from "./quiet-text";
 import type { QuietScenario } from "./scenarios";
 
 function summaryOf(read: QuietRead, locale: Locale): string {
@@ -33,10 +30,8 @@ function summaryOf(read: QuietRead, locale: Locale): string {
 }
 
 function failedCount(read: QuietRead): number {
-  const names = read.agents.flatMap(agent =>
-    agent.groups.flatMap(group =>
-      failedSources(group).map(source => `${agent.id}:${source.source_id}`)
-    )
+  const names = read.groups.flatMap(group =>
+    failedSources(group).map(source => `${group.agent_instance_id}:${source.source_id}`)
   );
   return new Set(names).size;
 }
@@ -55,16 +50,23 @@ function FailedAlert({ count }: { count: number }) {
   );
 }
 
-function standingText(agent: QuietAgent, locale: Locale): string | null {
-  if (agent.standing === "paused") return m.cases_quiet_paused({ agent: agent.label }, { locale });
-  if (agent.standing === "off") return m.cases_quiet_off({ agent: agent.label }, { locale });
-  return null;
-}
-
-function AgentBlock({ agent, open }: { agent: QuietAgent; open?: string }) {
+function AgentBlock({
+  agent,
+  groups,
+  scenario,
+}: {
+  agent: QuietAgentState;
+  groups: readonly QuietCheckGroup[];
+  scenario: QuietScenario;
+}) {
   const locale = useLocale();
-  const heading = `quiet-${agent.id}`;
-  const standing = standingText(agent, locale);
+  const { open } = scenario;
+  const heading = `quiet-${agent.agent_instance_id}`;
+  const label = agentName(agent.agent_name);
+  const notes = [
+    standingText(agent, locale),
+    groups.length === 0 ? m.cases_quiet_none({}, { locale }) : null,
+  ].filter(note => note !== null);
   return (
     <section aria-labelledby={heading} className="flex flex-col">
       <h2
@@ -72,31 +74,34 @@ function AgentBlock({ agent, open }: { agent: QuietAgent; open?: string }) {
         id={heading}
       >
         <AgentAvatar
-          appearance={{ avatar: "generated", seed: agent.name }}
-          label={agent.label}
+          appearance={{ avatar: "generated", seed: agent.agent_name }}
+          label={label}
           quietIdle
           size={20}
           state="unknown"
         />
-        {agent.label}
+        {label}
       </h2>
-      {standing ? (
+      {notes.length > 0 ? (
         <p className="m-0 border-t border-line-soft px-3 py-3 text-small-body text-muted-foreground">
-          {standing}
+          {notes.join(" ")}
         </p>
-      ) : (
+      ) : null}
+      {groups.length > 0 ? (
         <ul className="m-0 list-none p-0">
-          {agent.groups.map(group => (
+          {groups.map(group => (
             <li key={group.id}>
               <QuietGroupRow
                 agent={agent}
+                checkIns={scenario.checkIns}
                 defaultOpen={open !== undefined && group.id.startsWith(open)}
+                facts={scenario.facts}
                 group={group}
               />
             </li>
           ))}
         </ul>
-      )}
+      ) : null}
     </section>
   );
 }
@@ -125,7 +130,7 @@ function PeriodSwitch({
   );
 }
 
-function Read({ read, open }: { read: QuietRead; open?: string }) {
+function Read({ read, scenario }: { read: QuietRead; scenario: QuietScenario }) {
   const locale = useLocale();
   return (
     <>
@@ -141,7 +146,12 @@ function Read({ read, open }: { read: QuietRead; open?: string }) {
       </div>
       <FailedAlert count={failedCount(read)} />
       {read.agents.map(agent => (
-        <AgentBlock agent={agent} key={agent.id} open={open} />
+        <AgentBlock
+          agent={agent}
+          groups={read.groups.filter(group => group.agent_instance_id === agent.agent_instance_id)}
+          key={agent.agent_instance_id}
+          scenario={scenario}
+        />
       ))}
     </>
   );
@@ -165,7 +175,7 @@ export function QuietHeartbeats({ scenario }: { scenario: QuietScenario }) {
         {empty ? <QuietEmpty /> : null}
         {failed ? <QuietError onRetry={() => setRetried(true)} /> : null}
         {waiting || empty || failed ? null : (
-          <Read key={period} open={scenario.open} read={readQuiet(period, scenario.facts)} />
+          <Read key={period} read={readQuiet(period, scenario.facts)} scenario={scenario} />
         )}
       </div>
     </div>

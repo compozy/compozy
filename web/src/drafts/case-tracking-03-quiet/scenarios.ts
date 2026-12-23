@@ -11,6 +11,8 @@ export interface QuietScenario {
   /** Prefix of the group that starts open. */
   open?: string;
   read?: "loading" | "error" | "empty";
+  /** The read of the open group. */
+  checkIns?: "loading" | "error";
 }
 
 const TODAY = QUIET_NOW.slice(0, 10);
@@ -18,6 +20,18 @@ const TODAY = QUIET_NOW.slice(0, 10);
 const SCENARIOS: Record<string, QuietScenario> = {
   default: { facts: {}, period: "today" },
   "group-open": { facts: {}, period: "today", open: "inst_demo_triage:nothing_found" },
+  "group-loading": {
+    facts: {},
+    period: "today",
+    open: "inst_demo_triage:nothing_found",
+    checkIns: "loading",
+  },
+  "group-error": {
+    facts: {},
+    period: "today",
+    open: "inst_demo_triage:nothing_found",
+    checkIns: "error",
+  },
   "source-failed": {
     facts: { failedDay: TODAY },
     period: "today",

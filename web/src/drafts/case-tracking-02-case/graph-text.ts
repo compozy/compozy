@@ -45,14 +45,11 @@ export function nodeRows(data: Case, node: GraphNode): GroupRow[] {
   );
 }
 
-export function nodeOutcomes(data: Case, node: GraphNode): OutcomeCount[] {
-  const attempts = nodeRows(data, node).map(row => row.attempt);
-  return outcomesOf([{ attempts, status_totals: node.status_totals }], null);
-}
+export const nodeOutcomes = (node: GraphNode): OutcomeCount[] => outcomesOf([node], null);
 
 /** What a node shows without a selection: "needs you", if any, and the worst of the other outcomes. */
-export function headOutcomes(data: Case, node: GraphNode): OutcomeCount[] {
-  const bad = badOutcomes(nodeOutcomes(data, node));
+export function headOutcomes(node: GraphNode): OutcomeCount[] {
+  const bad = badOutcomes(nodeOutcomes(node));
   return bad.slice(0, bad[0]?.status === "needs_you" ? 2 : 1);
 }
 
@@ -131,7 +128,7 @@ export function nodeLabel(data: Case, node: GraphNode, locale: Locale): string {
       nodeName(data, node, locale),
       ...(position ? [m.cases_graph_position({ position }, { locale })] : []),
       ...nodeFacts(data, node, locale),
-      ...nodeOutcomes(data, node).map(item => outcomeCount(item.status, item.count, locale)),
+      ...nodeOutcomes(node).map(item => outcomeCount(item.status, item.count, locale)),
     ],
     locale
   );

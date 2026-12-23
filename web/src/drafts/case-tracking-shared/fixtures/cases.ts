@@ -1,5 +1,6 @@
 /** Rows of the case list: every case of the other fixtures, and thousands of synthetic ones. */
 import type { Case, CaseOutcome, CaseState, CaseSummary } from "../model";
+import { AGENTS } from "./agents";
 import { BATCH_CASE, BATCH_SIGNAL_CASE } from "./batch";
 import { pullRequest, signal, source } from "./build";
 import { CAME_BACK_CASE, ORIGIN_DENIED_CASE, OWN_SESSION_CASE } from "./edges";
@@ -19,26 +20,12 @@ export const PROJECTS: Record<string, string> = {
   ws_demo_books: "back-office",
 };
 
-export const AGENTS: Record<string, string> = {
-  triage: "Triage",
-  investigator: "Investigator",
-  orchestrator: "Orchestrator",
-  implementer: "Implementer",
-  "letter-writer": "Letter Writer",
-  translator: "Translator",
-};
-
 export const SOURCES = [
   "Storefront errors",
   "Platform alarms",
   "Support inbox",
   "Accounts receivable",
 ] as const;
-
-function lastAgent(data: Case): CaseSummary["last_agent"] {
-  const step = data.steps.findLast(item => item.kind === "agent" && item.on_main_path);
-  return step?.agent_name ? { name: step.agent_name, label: step.label } : undefined;
-}
 
 /** What the list read returns for a case. Only the first signal comes with it. */
 function toSummary(data: Case, workspace = "ws_demo"): CaseSummary {
@@ -55,7 +42,6 @@ function toSummary(data: Case, workspace = "ws_demo"): CaseSummary {
     workspace_ids: [workspace],
     origin: { ...data.origin, signals: data.origin.signals.slice(0, 1) },
     signals_total: data.origin.signals.length,
-    last_agent: lastAgent(data),
   };
 }
 
@@ -64,6 +50,7 @@ const NO_COUNTS: CaseSummary["counts"] = {
   attempts: 0,
   failures: 0,
   retries: 0,
+  again: 0,
   stalls: 0,
   waiting_operator: 0,
   gaps: 0,
@@ -148,7 +135,8 @@ const SUBJECTS: Record<(typeof SOURCES)[number], { prefix: string; titles: reado
   },
 };
 
-const NAMES = Object.keys(AGENTS);
+/** The first six agents, so the rows keep the same names on every load. */
+const NAMES = Object.keys(AGENTS).slice(0, 6);
 const WORKSPACES = Object.keys(PROJECTS);
 const SPREAD: readonly CaseState[] = [
   "delivered",
@@ -196,7 +184,7 @@ function synthetic(index: number, next: () => number, worked: boolean): CaseSumm
   const opened = updated - Math.floor(next() * 220 + 6) * 60_000;
   const updated_at = new Date(updated).toISOString();
   const opened_at = new Date(opened).toISOString();
-  const state = worked ? stateOf(index, next) : "unknown";
+  const state = worked ? stateOf(index, next) : "settled";
   const failures = worked && next() > 0.8 ? 1 + Math.floor(next() * 3) : 0;
   const attempts = 2 + Math.floor(next() * 7) + failures;
   const name = NAMES[Math.floor(next() * NAMES.length)] ?? "triage";
@@ -212,6 +200,8 @@ function synthetic(index: number, next: () => number, worked: boolean): CaseSumm
     opened_at,
     updated_at,
     closed_at: LIVE.has(state) ? undefined : updated_at,
+    last_agent: worked ? { agent_name: name } : undefined,
+    worked,
     path_kind: "main",
     main_path: [],
     outcome: worked ? resultOf(state, index, updated_at) : undefined,
@@ -225,7 +215,6 @@ function synthetic(index: number, next: () => number, worked: boolean): CaseSumm
         }
       : NO_COUNTS,
     signals_total: 1,
-    last_agent: worked ? { name, label: AGENTS[name] ?? name } : undefined,
   };
 }
 

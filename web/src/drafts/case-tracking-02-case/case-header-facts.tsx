@@ -5,10 +5,13 @@ import { ArrowUpRight, Layers, RotateCcw } from "@compozy/ui/icons";
 
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
 
-import { clock, day, plural } from "../case-tracking-shared/format";
-import { outcomeLabel, seenAgainText, statedBy } from "../case-tracking-shared/labels";
+import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
+import { agentName } from "../case-tracking-shared/fixtures/agents";
+import { clock, day, number, plural } from "../case-tracking-shared/format";
+import { agentText, outcomeLabel, seenAgainText, statedBy } from "../case-tracking-shared/labels";
 import { CaseStateLabel } from "../case-tracking-shared/marks";
 import type { Case } from "../case-tracking-shared/model";
+import { otherLiveAgents } from "../case-tracking-shared/selectors";
 
 const TRIGGER =
   "h-auto min-h-6 max-w-full px-1.5 py-0.5 text-left whitespace-normal text-muted-foreground";
@@ -53,6 +56,38 @@ export function OtherResults({ data }: { data: Case }) {
         </ul>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Who works on the case now, or who worked last (US-003). With several, the one that started last. */
+export function LastAgent({ data }: { data: Case }) {
+  const locale = useLocale();
+  const { last_agent: agent } = data;
+  if (!agent) return null;
+  const { live, others } = otherLiveAgents(data);
+  const label = agentText({ label: agentName(agent.agent_name), role: agent.role }, locale);
+  const kind = live ? m.cases_agent_current({}, { locale }) : m.cases_agent_last({}, { locale });
+  const more = plural(others, m.cases_agents_others_one, m.cases_agents_others_other, locale);
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5" title={kind}>
+      <AgentAvatar
+        appearance={{ avatar: "generated", seed: agent.agent_name }}
+        label={label}
+        quietIdle
+        size={16}
+        state="unknown"
+      />
+      <span className="min-w-0 wrap-anywhere">
+        <span className="sr-only">{kind}: </span>
+        {label}
+      </span>
+      {others > 0 ? (
+        <span className="text-muted-foreground tabular-nums" title={more}>
+          <span aria-hidden="true">+{number(others, locale)}</span>
+          <span className="sr-only">{more}</span>
+        </span>
+      ) : null}
+    </span>
   );
 }
 

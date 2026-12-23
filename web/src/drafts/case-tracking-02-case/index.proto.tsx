@@ -35,6 +35,7 @@ export const meta = definePrototype({
     { id: "flow-6", label: "Flow 6 · One recovered, one needs you" },
     { id: "flow-6-lanes", label: "Flow 6 · Lanes" },
     { id: "flow-6-graph", label: "Flow 6 · Graph" },
+    { id: "permission", label: "Needs you · Permission without a title" },
     { id: "flow-7", label: "Flow 7 · One of six cases in a batch" },
     { id: "flow-7-lanes", label: "Flow 7 · One of six cases, Lanes" },
     { id: "flow-7-key", label: "Flow 7 · Shared key: one case, six signals" },

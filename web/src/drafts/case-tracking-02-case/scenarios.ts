@@ -17,7 +17,7 @@ import {
   RETRY_CASE,
   SEEN_AGAIN_CASE,
 } from "../case-tracking-shared/fixtures/straight";
-import { WAITING_CASE } from "../case-tracking-shared/fixtures/waiting";
+import { PERMISSION_CASE, WAITING_CASE } from "../case-tracking-shared/fixtures/waiting";
 import type { Attempt, Case, CaseEvent } from "../case-tracking-shared/model";
 
 import type { Statement, StatementKind } from "../case-tracking-shared/statement";
@@ -61,6 +61,7 @@ const SCENARIOS: Record<string, CaseScenario> = {
   "graph-edge": { data: BATCH_CASE, picked: "n_triage_general>n_investigator_research" },
   options: { data: HANDOFF_CASE, optionsOpen: true },
   "flow-6": { data: WAITING_CASE },
+  permission: { data: PERMISSION_CASE },
   "flow-7": { data: BATCH_SIGNAL_CASE },
   "flow-7-key": { data: BATCH_CASE },
   "flow-8": { data: SLICES_CASE },

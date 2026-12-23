@@ -77,6 +77,15 @@ export function attemptLabel(attempt: Attempt, locale: Locale): string {
   return ATTEMPT[attempt.status]({}, { locale });
 }
 
+/** What the operator is asked. A request without a title still says what kind it is. */
+export function questionText({ waiting_for: request }: Attempt, locale: Locale): string | null {
+  if (!request) return null;
+  if (request.title) return request.title;
+  return request.kind === "permission"
+    ? m.cases_asks_permission({}, { locale })
+    : m.cases_asks_question({}, { locale });
+}
+
 /** The words of the caller. A denied session keeps its place and shows no text. */
 export function attemptTitle(attempt: Attempt, locale: Locale): string {
   if (attempt.session?.accessible === false) return m.cases_gap_access_denied({}, { locale });
@@ -300,6 +309,9 @@ const EVENT: Record<CaseEvent["kind"], Message> = {
   stalled: m.cases_event_stalled,
   resumed: m.cases_event_resumed,
   waiting_operator: m.cases_event_waiting_operator,
+  interrupted: m.cases_event_interrupted,
+  canceled: m.cases_event_canceled,
+  prompted: m.cases_event_prompted,
   rejected: m.cases_attempt_rejected,
   withdrawn: m.cases_event_withdrawn,
   outcome: m.cases_event_outcome,

@@ -1,6 +1,6 @@
 /**
- * The shared read-model shape of the case-tracking spec (`_fixture-shape.md`, v7), field for field. The two
- * fields marked PLACEHOLDER are not in that shape yet.
+ * The shared read-model shape of the case-tracking spec (`_fixture-shape.md`, v8), field for field. The
+ * envelope of a paged read is not part of a `Case`; the two fields that come from one say so.
  */
 export type Evidence = "recorded" | "derived" | "unknown";
 
@@ -77,6 +77,8 @@ export interface Attempt {
   title: string;
   status: AttemptStatus;
   waiting_on?: "child" | "operator";
+  /** What the operator is asked. An attempt that waits has not returned, so `returned` is not the question. */
+  waiting_for?: { kind: "permission" | "clarify"; title?: string; since: string };
   started_at?: string;
   ended_at?: string;
   asked?: string;
@@ -110,6 +112,8 @@ export interface Step {
   relation_counts?: Partial<Record<RelationKind, number>>;
   /** Over all pages, so a group is complete before its attempts load. */
   status_totals: Partial<Record<AttemptStatus, number>>;
+  /** Over all pages too. Each of these attempts is also in the first page. */
+  waiting_operator: number;
   first_started_at?: string;
   /** Absent while an attempt is live, or when the end is unknown. */
   last_ended_at?: string;
@@ -159,7 +163,8 @@ export interface Gap {
 
 export interface CaseEvent {
   id: string;
-  at: string;
+  /** Absent: no time was recorded. The event follows its cause in the list. */
+  at?: string;
   kind:
     | "signal_collected"
     | "proposed"
@@ -171,6 +176,9 @@ export interface CaseEvent {
     | "stalled"
     | "resumed"
     | "waiting_operator"
+    | "interrupted"
+    | "canceled"
+    | "prompted"
     | "rejected"
     | "withdrawn"
     | "outcome";
@@ -179,7 +187,7 @@ export interface CaseEvent {
   /** Verbatim text only. The client writes the sentence from `kind`. */
   summary?: string;
   stated_by?: CaseOutcome["stated_by"];
-  /** PLACEHOLDER: which result an `outcome` or `withdrawn` event is about. */
+  /** The result that an `outcome` or `withdrawn` event is about. */
   outcome?: CaseOutcome;
   evidence: Evidence;
 }
@@ -203,6 +211,8 @@ export interface CaseCounts {
   attempts: number;
   failures: number;
   retries: number;
+  /** Attempts asked again after a normal end. */
+  again: number;
   stalls: number;
   waiting_operator: number;
   gaps: number;
@@ -226,6 +236,8 @@ export interface GraphNode {
   operator_requests: number;
   /** Attempts with no recorded caller. They draw a loose end. */
   unknown_callers: number;
+  /** Over all pages. */
+  waiting_operator: number;
   outcome?: CaseOutcome;
 }
 
@@ -242,6 +254,11 @@ export interface GraphEdge {
   rules?: string[];
   on_main_path: boolean;
   step_ids: string[];
+}
+
+export interface AgentRef {
+  agent_name: string;
+  role?: Step["role"];
 }
 
 export interface CasePeriod {
@@ -264,6 +281,10 @@ export interface Case {
   updated_at: string;
   closed_at?: string;
   current_step_id?: string;
+  /** The live attempt that started last. Without live work, the agent at the end of the path. */
+  last_agent?: AgentRef;
+  /** `false`: signals were collected and no work started. A heartbeat that ran a model is not work. */
+  worked: boolean;
   path_kind: "main" | "current" | "last_tried";
   main_path: string[];
   outcome?: CaseOutcome;
@@ -278,9 +299,9 @@ export interface Case {
   graph: { nodes: GraphNode[]; edges: GraphEdge[] };
   links: Link[];
   events: CaseEvent[];
-  /** Event totals of the paged read. Absent: `events` is complete. */
+  /** `total_unfiltered` in the envelope of the events read. Absent: `events` is complete. */
   events_total?: number;
-  /** The date before which events expired. */
+  /** `complete_from` in the same envelope: older events expired. */
   events_complete_from?: string;
   gaps: Gap[];
 }
@@ -290,8 +311,6 @@ export type CaseSummary = Omit<Case, "steps" | "graph" | "links" | "events" | "g
   signals_total?: number;
   /** The signal that a search matched. */
   matched_signal?: { key: string; title: string };
-  /** PLACEHOLDER: a row has no steps, so nothing in the shape names its last agent. */
-  last_agent?: { name: string; label: string };
 };
 
 export type QuietReason =
@@ -305,7 +324,6 @@ export interface QuietSource {
   source_id: string;
   items: number;
   error?: { code: string; detail: string };
-  /** PLACEHOLDER: stored for each outcome in the spec, absent from the group of the fixture shape. */
   last_success_at?: string;
 }
 
@@ -323,4 +341,36 @@ export interface QuietCheckGroup {
   sources?: QuietSource[];
   /** `unknown`: the result of each source was not recorded. */
   evidence: Evidence;
+}
+
+/** An always-on agent as it is now. Its past pauses and past hours are not stored. */
+export interface QuietAgentState {
+  agent_instance_id: string;
+  agent_name: string;
+  state: "active" | "paused";
+  checks_enabled: boolean;
+  active_hours?: { start: string; end: string; timezone: string }[];
+}
+
+/** One heartbeat of the check-ins read, with the two fields that the quiet read adds. */
+export interface CheckInRow {
+  id: string;
+  created_at: string;
+  reason?: string;
+  quiet_reason?: QuietReason;
+  sources?: QuietSource[];
+}
+
+export interface CheckInsRead {
+  check_ins: CheckInRow[];
+  next_cursor?: string;
+}
+
+export interface QuietRead {
+  groups: QuietCheckGroup[];
+  agents: QuietAgentState[];
+  recorded_total: number;
+  called_model_total: number;
+  /** Set when the period starts before the oldest record. */
+  history_from?: string;
 }

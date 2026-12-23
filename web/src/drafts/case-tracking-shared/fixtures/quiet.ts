@@ -1,5 +1,13 @@
 /** Heartbeats of two always-on agents. Every total comes from the same list, so no count can differ. */
-import type { QuietCheckGroup, QuietReason, QuietSource } from "../model";
+import type {
+  CheckInRow,
+  CheckInsRead,
+  QuietAgentState,
+  QuietCheckGroup,
+  QuietRead,
+  QuietReason,
+  QuietSource,
+} from "../model";
 
 export const QUIET_NOW = "2026-12-20T23:55:00Z";
 
@@ -7,29 +15,6 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
 export type QuietPeriod = "today" | "24h" | "7d";
-
-export interface QuietGroup extends QuietCheckGroup {
-  /** Newest first. */
-  times: readonly string[];
-}
-
-export interface QuietAgent {
-  id: string;
-  name: string;
-  label: string;
-  hours: { from: string; to: string };
-  /** The agent did not check anything in the period, and the reason is its own setting. */
-  standing?: "paused" | "off";
-  groups: readonly QuietGroup[];
-}
-
-export interface QuietRead {
-  agents: readonly QuietAgent[];
-  recorded_total: number;
-  called_model_total: number;
-  /** Set when the period starts before the oldest record. */
-  history_from?: string;
-}
 
 export interface QuietFacts {
   /** A source of Triage failed on this day, from 09:10 to 11:40. */
@@ -39,13 +24,13 @@ export interface QuietFacts {
   historyFrom?: string;
   /** Some heartbeats found work and called a model. */
   calledModel?: boolean;
+  /** Letter Writer is paused now, and Translator has Heartbeat off. */
   paused?: boolean;
 }
 
 interface Schedule {
   id: string;
   name: string;
-  label: string;
   every: number;
   open: number;
   close: number;
@@ -55,7 +40,6 @@ interface Schedule {
 const TRIAGE: Schedule = {
   id: "inst_demo_triage",
   name: "triage",
-  label: "Triage",
   every: 10,
   open: 6,
   close: 22,
@@ -65,12 +49,23 @@ const TRIAGE: Schedule = {
 const LETTERS: Schedule = {
   id: "inst_demo_letters",
   name: "letter-writer",
-  label: "Letter Writer",
   every: 60,
   open: 8,
   close: 18,
   sources: ["Accounts receivable"],
 };
+
+const TRANSLATOR: Schedule = {
+  id: "inst_demo_translator",
+  name: "translator",
+  every: 60,
+  open: 8,
+  close: 18,
+  sources: [],
+};
+
+/** The last heartbeat of Letter Writer when it is paused now. */
+const LAST_BEFORE_PAUSE = "2026-12-20T12:00:00Z";
 
 const NOT_RUN: Readonly<Record<string, string>> = {
   "10:20": "session_prompt_active",
@@ -123,14 +118,14 @@ function sourcesOf(schedule: Schedule, reason: QuietReason, at: string): QuietSo
 }
 
 /** "Source failed" first, then the largest group. */
-const byUrgency = (a: QuietGroup, b: QuietGroup) =>
+const byUrgency = (a: QuietCheckGroup, b: QuietCheckGroup) =>
   Number(b.reason === "source_failed") - Number(a.reason === "source_failed") || b.count - a.count;
 
-function groupsOf(schedule: Schedule, checks: readonly Check[]): QuietGroup[] {
+function groupsOf(schedule: Schedule, checks: readonly Check[]): QuietCheckGroup[] {
   const groups = new Map<string, Check[]>();
   for (const check of checks) {
     if (check.reason === "called_model") continue;
-    const key = check.recorded ? `${check.reason}:${check.raw ?? ""}` : "not_recorded";
+    const key = `${check.recorded ? "" : "not_recorded:"}${check.reason}:${check.raw ?? ""}`;
     const group = groups.get(key);
     if (group) group.push(check);
     else groups.set(key, [check]);
@@ -151,8 +146,7 @@ function groupsOf(schedule: Schedule, checks: readonly Check[]): QuietGroup[] {
         last_at: newest.at,
         sources: newest.recorded ? sourcesOf(schedule, newest.reason, newest.at) : undefined,
         evidence: newest.recorded ? "recorded" : "unknown",
-        times: items.map(item => item.at),
-      } satisfies QuietGroup;
+      } satisfies QuietCheckGroup;
     })
     .sort(byUrgency);
 }
@@ -168,46 +162,81 @@ function startOf(period: QuietPeriod, facts: QuietFacts): number {
 }
 
 function checksOf(schedule: Schedule, start: number, facts: QuietFacts): Check[] {
+  if (schedule === TRANSLATOR) return [];
   const step = schedule.every * MINUTE;
-  const newest = Math.floor(Date.parse(QUIET_NOW) / step) * step;
+  const end = facts.paused && schedule === LETTERS ? LAST_BEFORE_PAUSE : QUIET_NOW;
+  const newest = Math.floor(Date.parse(end) / step) * step;
   const length = Math.max(0, Math.floor((newest - start) / step) + 1);
   return Array.from({ length }, (_, index) =>
     classify(schedule, new Date(newest - index * step).toISOString(), facts)
   );
 }
 
+const clockOf = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
+
+function agentOf(schedule: Schedule, facts: QuietFacts): QuietAgentState {
+  return {
+    agent_instance_id: schedule.id,
+    agent_name: schedule.name,
+    state: facts.paused && schedule === LETTERS ? "paused" : "active",
+    checks_enabled: schedule !== TRANSLATOR,
+    active_hours: [
+      { start: clockOf(schedule.open), end: clockOf(schedule.close), timezone: "UTC" },
+    ],
+  };
+}
+
 export function readQuiet(period: QuietPeriod, facts: QuietFacts): QuietRead {
   const start = startOf(period, facts);
-  const off = facts.paused === true;
-  const reads = [TRIAGE, LETTERS].map(schedule => ({
+  const schedules = facts.paused ? [TRIAGE, LETTERS, TRANSLATOR] : [TRIAGE, LETTERS];
+  const reads = schedules.map(schedule => ({
     schedule,
-    checks: off && schedule === LETTERS ? [] : checksOf(schedule, start, facts),
+    checks: checksOf(schedule, start, facts),
   }));
   const all = reads.flatMap(read => read.checks);
-  const agents: QuietAgent[] = reads.map(({ schedule, checks }) => ({
-    id: schedule.id,
-    name: schedule.name,
-    label: schedule.label,
-    hours: { from: clockOf(schedule.open), to: clockOf(schedule.close) },
-    standing: off && schedule === LETTERS ? "paused" : undefined,
-    groups: groupsOf(schedule, checks),
-  }));
-  if (off) {
-    agents.push({
-      id: "inst_demo_translator",
-      name: "translator",
-      label: "Translator",
-      hours: { from: "08:00", to: "18:00" },
-      standing: "off",
-      groups: [],
-    });
-  }
   return {
-    agents,
+    groups: reads.flatMap(({ schedule, checks }) => groupsOf(schedule, checks)),
+    agents: schedules.map(schedule => agentOf(schedule, facts)),
     recorded_total: all.length,
     called_model_total: all.filter(check => check.reason === "called_model").length,
     history_from: period === "7d" ? facts.historyFrom : undefined,
   };
 }
 
-const clockOf = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
+/** Filters of the check-ins read. It takes one reason, so a group has one reason too. */
+export interface CheckInsFilter {
+  agent_instance_id: string;
+  quiet_reason: QuietReason;
+  raw_reason?: string;
+  since: string;
+  until: string;
+  cursor?: string;
+  limit: number;
+}
+
+/** The heartbeats of one group in pages, newest first. */
+export function readCheckIns(filter: CheckInsFilter, facts: QuietFacts): CheckInsRead {
+  const schedule = [TRIAGE, LETTERS].find(item => item.id === filter.agent_instance_id);
+  if (!schedule) return { check_ins: [] };
+  const rows = checksOf(schedule, Date.parse(filter.since), facts).flatMap(
+    (check): CheckInRow[] => {
+      if (check.reason === "called_model" || check.reason !== filter.quiet_reason) return [];
+      if (check.raw !== filter.raw_reason || check.at > filter.until) return [];
+      return [
+        {
+          id: `${schedule.id}:${check.at}`,
+          created_at: check.at,
+          reason: check.raw,
+          quiet_reason: check.reason,
+          sources: check.recorded ? sourcesOf(schedule, check.reason, check.at) : undefined,
+        },
+      ];
+    }
+  );
+  const from = Number(filter.cursor ?? 0);
+  const end = from + filter.limit;
+  return {
+    check_ins: rows.slice(from, end),
+    next_cursor: end < rows.length ? String(end) : undefined,
+  };
+}

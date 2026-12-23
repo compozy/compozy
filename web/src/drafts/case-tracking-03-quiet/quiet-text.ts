@@ -3,17 +3,15 @@ import type { Locale } from "@compozy/i18n";
 import * as editors from "@compozy/i18n/messages/agent_editors";
 import * as m from "@compozy/i18n/messages/cases";
 
-import {
-  QUIET_NOW,
-  type QuietAgent,
-  type QuietGroup,
-} from "../case-tracking-shared/fixtures/quiet";
+import { agentName } from "../case-tracking-shared/fixtures/agents";
+import { QUIET_NOW } from "../case-tracking-shared/fixtures/quiet";
 import { clock, day } from "../case-tracking-shared/format";
+import type { QuietAgentState, QuietCheckGroup } from "../case-tracking-shared/model";
 
 /** The record of each source is missing, so "Nothing found" would claim too much. */
-export const isUnproven = (group: QuietGroup) => group.evidence === "unknown";
+export const isUnproven = (group: QuietCheckGroup) => group.evidence === "unknown";
 
-export function reasonLabel(group: QuietGroup, locale: Locale): string {
+export function reasonLabel(group: QuietCheckGroup, locale: Locale): string {
   if (isUnproven(group)) return m.cases_quiet_not_recorded({}, { locale });
   switch (group.reason) {
     case "source_failed":
@@ -40,11 +38,32 @@ function notRunText(raw: string | undefined, locale: Locale): string {
   }
 }
 
-export const failedSources = (group: QuietGroup) =>
+export const failedSources = (group: QuietCheckGroup) =>
   (group.sources ?? []).filter(source => source.error);
 
-export function reasonHelp(agent: QuietAgent, group: QuietGroup, locale: Locale): string {
-  if (isUnproven(group)) return m.cases_quiet_not_recorded_help({}, { locale });
+/** Only the present is stored, so nothing here says when a pause began. */
+export function standingText(agent: QuietAgentState, locale: Locale): string | null {
+  const name = agentName(agent.agent_name);
+  if (agent.state === "paused") return m.cases_quiet_paused({ agent: name }, { locale });
+  if (!agent.checks_enabled) return m.cases_quiet_off({ agent: name }, { locale });
+  return null;
+}
+
+function hoursText(agent: QuietAgentState, locale: Locale): string | null {
+  const [hours, ...others] = agent.active_hours ?? [];
+  if (!hours || others.length > 0) return null;
+  return m.cases_quiet_outside_help({ from: hours.start, to: hours.end }, { locale });
+}
+
+export function reasonHelp(
+  agent: QuietAgentState,
+  group: QuietCheckGroup,
+  locale: Locale
+): string | null {
+  if (isUnproven(group)) {
+    const reason = group.raw_reason ?? group.reason;
+    return m.cases_quiet_not_recorded_help({ reason }, { locale });
+  }
   switch (group.reason) {
     case "source_failed": {
       const names = failedSources(group).map(source => source.source_id);
@@ -52,7 +71,7 @@ export function reasonHelp(agent: QuietAgent, group: QuietGroup, locale: Locale)
       return m.cases_quiet_source_failed_help({ source }, { locale });
     }
     case "outside_active_window":
-      return m.cases_quiet_outside_help(agent.hours, { locale });
+      return hoursText(agent, locale);
     case "not_run":
       return notRunText(group.raw_reason, locale);
     case "nothing_changed":
@@ -69,7 +88,7 @@ export function stamp(iso: string, locale: Locale): string {
 }
 
 /** Days when the group spans more than one, so a range never mixes a day with a time of another. */
-export function rangeText(group: QuietGroup, locale: Locale): string {
+export function rangeText(group: QuietCheckGroup, locale: Locale): string {
   const { first_at: first, last_at: last } = group;
   if (group.count === 1) return stamp(last, locale);
   const oneDay = first.slice(0, 10) === last.slice(0, 10);

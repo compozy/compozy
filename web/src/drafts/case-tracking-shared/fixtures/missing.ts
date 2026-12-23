@@ -71,8 +71,8 @@ export const MISSING_CASE: Case = buildCase({
           id: "a_implementer_1",
           title: "Return updates the stock twice",
           status: "interrupted",
+          // The daemon stored the interruption without its time.
           started_at: "15:50:00",
-          ended_at: "15:58:00",
           asked: "Update the stock only once for each return.",
           cause: askedBy("a_orchestrator"),
         },

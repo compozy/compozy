@@ -114,7 +114,8 @@ function ticksOf(from: number, to: number, workMs: number, axis: Omit<TimeAxis, 
 
 /** Work keeps its true length. Each span that the read marks as idle folds to one fixed width. */
 export function buildAxis(data: Case): TimeAxis {
-  const from = Math.min(ms(data.opened_at), ...data.events.map(event => ms(event.at)));
+  const times = data.events.flatMap(event => (event.at ? [ms(event.at)] : []));
+  const from = Math.min(ms(data.opened_at), ...times);
   const to = ms(data.updated_at);
   const idle = (data.idle ?? []).map(span => ({
     start: ms(span.from),

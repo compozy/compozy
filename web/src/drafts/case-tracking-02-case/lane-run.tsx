@@ -94,8 +94,9 @@ function Bar({
               "absolute z-10 flex items-center gap-1.5 overflow-hidden border text-micro font-medium text-fg outline-none transition-colors duration-fast hover:border-fg-strong focus-visible:shadow-focus-ring motion-reduce:transition-none",
               thin ? "rounded-xxs" : "rounded-xs",
               thin || size < 28 ? "justify-center px-0" : "px-1.5",
-              end === null && "border-r-0",
               toneOf(row),
+              // Without a recorded end the bar stays open, so it claims no end.
+              end === null && "rounded-r-none border-r-0 border-dotted bg-transparent",
               selected && "border-fg-strong shadow-focus-ring"
             )}
             data-attempt={attempt.id}

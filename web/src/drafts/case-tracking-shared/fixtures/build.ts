@@ -7,7 +7,6 @@ import type {
   AttemptRelation,
   AttemptStatus,
   Case,
-  CaseEvent,
   CaseOutcome,
   Evidence,
   Link,
@@ -17,6 +16,7 @@ import type {
   Signal,
   Step,
 } from "../model";
+import { eventsOf, time } from "./events";
 import { graphOf } from "./graph";
 
 const WORKSPACE = "ws_demo";
@@ -145,11 +145,12 @@ export function pullRequest(
   };
 }
 
-const time = (day: string, clock: Clock) => (clock.includes("T") ? clock : `${day}T${clock}Z`);
-
 /** A stated refusal ranks as a failure; without the statement it stays a completed attempt. */
 const rank = (attempt: Pick<Attempt, "status" | "stated">): AttemptStatus =>
   attempt.stated?.kind === "rejected" ? "failed" : attempt.status;
+
+const waitsForOperator = (attempt: Pick<Attempt, "waiting_on">) =>
+  attempt.waiting_on === "operator";
 
 const WORST: readonly AttemptStatus[] = [
   "failed",
@@ -182,6 +183,10 @@ function toAttempt(seed: AttemptSeed, step: StepSeed, day: string): Attempt {
     session: sessionOf(seed, step.agent),
     started_at: seed.started_at ? time(day, seed.started_at) : undefined,
     ended_at: seed.ended_at ? time(day, seed.ended_at) : undefined,
+    waiting_for: seed.waiting_for && {
+      ...seed.waiting_for,
+      since: time(day, seed.waiting_for.since),
+    },
   };
 }
 
@@ -215,6 +220,7 @@ function toStep(seed: StepSeed, main: ReadonlySet<string>, day: string): Step {
     relation_counts: relationCounts(attempts),
     worst_status: WORST.find(status => ranks.has(status)) ?? "unknown",
     status_totals: statusTotals(attempts),
+    waiting_operator: attempts.filter(waitsForOperator).length,
     first_started_at: attempts[0]?.started_at,
     last_ended_at: attempts.every(item => item.ended_at)
       ? attempts
@@ -237,6 +243,7 @@ function pointStep(id: "origin" | "outcome", label: string, main: ReadonlySet<st
     attempts: [],
     attempts_total: 0,
     status_totals: {},
+    waiting_operator: 0,
     worst_status: "completed",
   };
 }
@@ -285,85 +292,6 @@ function linksOf(seed: CaseSeed): Link[] {
   ];
 }
 
-const START_EVENT: Partial<Record<LinkKind, CaseEvent["kind"]>> = {
-  collected: "signal_collected",
-  picked: "picked",
-};
-
-function startKind(item: AttemptSeed): CaseEvent["kind"] {
-  if (item.relation?.kind === "retry") return "retried";
-  if (item.relation?.kind === "resumed") return "resumed";
-  return START_EVENT[item.cause?.kind ?? "delegated"] ?? "delegated";
-}
-
-const END_EVENT: Partial<Record<AttemptStatus, CaseEvent["kind"]>> = {
-  failed: "failed",
-  stalled: "stalled",
-  completed: "returned",
-};
-
-function eventsOf(seed: CaseSeed, outcomes: readonly CaseOutcome[]): CaseEvent[] {
-  const events = seed.steps.flatMap(step =>
-    step.attempts.flatMap((item): CaseEvent[] => {
-      const base = { step_id: step.id, attempt_id: item.id };
-      const own: CaseEvent[] = [];
-      if (item.started_at) {
-        own.push({
-          ...base,
-          id: `e_${item.id}_start`,
-          at: time(seed.day, item.started_at),
-          kind: startKind(item),
-          summary: item.asked,
-          evidence: item.cause?.evidence ?? "recorded",
-        });
-      }
-      const kind = item.proposes
-        ? "proposed"
-        : item.stated?.kind === "rejected"
-          ? "rejected"
-          : END_EVENT[item.status];
-      if (item.ended_at && kind) {
-        own.push({
-          ...base,
-          id: `e_${item.id}_end`,
-          at: time(seed.day, item.ended_at),
-          kind,
-          summary: item.error?.detail ?? item.returned,
-          stated_by: item.stated?.by,
-          evidence: "recorded",
-        });
-      }
-      if (item.waiting_on === "operator" && item.started_at) {
-        own.push({
-          ...base,
-          id: `e_${item.id}_wait`,
-          at: new Date(Date.parse(time(seed.day, item.started_at)) + 16 * 60_000).toISOString(),
-          kind: "waiting_operator",
-          summary: item.returned,
-          evidence: "recorded",
-        });
-      }
-      return own;
-    })
-  );
-  const results = outcomes.flatMap((outcome, index): CaseEvent[] =>
-    outcome.at
-      ? [
-          {
-            id: `e_outcome_${index}`,
-            at: outcome.at,
-            kind: "outcome",
-            step_id: "outcome",
-            stated_by: outcome.stated_by,
-            outcome,
-            evidence: outcome.evidence,
-          },
-        ]
-      : []
-  );
-  return [...events, ...results].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-}
-
 const LIVE = new Set<AttemptStatus>(["queued", "running"]);
 
 /** Spans with no recorded work. A missing end leaves the length of its span unknown. */
@@ -407,18 +335,36 @@ function countsOf(steps: readonly Step[], gaps: number): Case["counts"] {
     attempts: attempts.length,
     failures: count(item => rank(item) === "failed"),
     retries: count(item => item.relation?.kind === "retry"),
+    again: count(item => item.relation?.kind === "again"),
     stalls: count(item => item.status === "stalled"),
-    waiting_operator: count(item => item.waiting_on === "operator"),
+    waiting_operator: count(waitsForOperator),
     gaps,
   };
 }
 
-/** Cuts a step to its first page, always with the attempt that the path shows. */
+const isLive = ({ status }: Attempt) => LIVE.has(status) || status === "waiting";
+
+/** The live attempt that started last. Without live work, the end of the path and not its caller. */
+function lastAgentOf(steps: readonly Step[], path: readonly string[]): Case["last_agent"] {
+  const [live] = steps
+    .flatMap(step => step.attempts.map(attempt => ({ step, attempt })))
+    .filter(({ attempt }) => isLive(attempt) && attempt.session?.accessible !== false)
+    .sort((a, b) => (b.attempt.started_at ?? "").localeCompare(a.attempt.started_at ?? ""));
+  const last = live?.step ?? steps.find(step => step.id === path.findLast(id => id !== "outcome"));
+  return last?.agent_name ? { agent_name: last.agent_name, role: last.role } : undefined;
+}
+
+/** The first page and the attempts that are always in it: the chosen one, and each that asks you. */
+export function pageOf(all: readonly Attempt[], count: number, chosen?: string): Attempt[] {
+  const page = all.slice(0, count);
+  const extra = all.slice(count).filter(item => item.id === chosen || waitsForOperator(item));
+  return [...page, ...extra];
+}
+
+/** Cuts a step to its first page. */
 function firstPage(step: Step): Step {
   if (step.attempts.length <= PAGE_SIZE) return step;
-  const chosen = step.attempts.find(item => item.id === step.chosen_attempt_id);
-  const page = step.attempts.slice(0, PAGE_SIZE);
-  return { ...step, attempts: chosen && !page.includes(chosen) ? [...page, chosen] : page };
+  return { ...step, attempts: pageOf(step.attempts, PAGE_SIZE, step.chosen_attempt_id) };
 }
 
 export function buildCase(seed: CaseSeed): Case {
@@ -441,6 +387,8 @@ export function buildCase(seed: CaseSeed): Case {
     opened_at,
     updated_at,
     closed_at: seed.closed ? time(day, seed.closed) : undefined,
+    last_agent: lastAgentOf(steps, seed.main_path),
+    worked: seed.steps.some(step => step.attempts.some(item => !item.proposes)),
     path_kind: seed.outcome ? "main" : seed.closed ? "last_tried" : "current",
     main_path: seed.main_path,
     outcome: seed.outcome,

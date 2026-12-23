@@ -7,15 +7,24 @@ import { protoHref } from "@protohq/cli";
 import { ListingRow } from "@compozy/ui";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
+import { agentName } from "../case-tracking-shared/fixtures/agents";
 import { LIST_NOW, screenOf } from "../case-tracking-shared/fixtures/cases";
 import { clock, day, duration, list, number, plural } from "../case-tracking-shared/format";
-import { caseStateLabel, outcomeCount, seenAgainText } from "../case-tracking-shared/labels";
+import {
+  agentText,
+  caseStateLabel,
+  outcomeCount,
+  seenAgainText,
+} from "../case-tracking-shared/labels";
 import { CaseStateMark, OutcomeMark } from "../case-tracking-shared/marks";
-import type { CaseSummary } from "../case-tracking-shared/model";
-import { hasWork } from "./query";
+import type { AgentRef, CaseSummary } from "../case-tracking-shared/model";
+import { hasWork, isUntouched } from "./query";
 
 const stateText = (data: CaseSummary, locale: Locale) =>
-  hasWork(data) ? caseStateLabel(data.state, locale) : m.cases_no_work_state({}, { locale });
+  isUntouched(data) ? m.cases_no_work_state({}, { locale }) : caseStateLabel(data.state, locale);
+
+const agentLabel = ({ agent_name, role }: AgentRef, locale: Locale) =>
+  agentText({ label: agentName(agent_name), role }, locale);
 
 const updatedText = (at: string, locale: Locale) =>
   at.slice(0, 10) === LIST_NOW.slice(0, 10) ? clock(at, locale) : day(at, locale);
@@ -48,7 +57,7 @@ function rowName(data: CaseSummary, locale: Locale): string {
       m.cases_row_open({ title: titleOf(data, locale) }, { locale }),
       stateText(data, locale),
       ...(failures ? [failures.text] : []),
-      ...(data.last_agent ? [data.last_agent.label] : []),
+      ...(data.last_agent ? [agentLabel(data.last_agent, locale)] : []),
       ...(hasWork(data) ? [`${time.value} ${time.label}`] : []),
     ],
     locale
@@ -77,13 +86,13 @@ function Facts({ data }: { data: CaseSummary }) {
       {agent ? (
         <span className="inline-flex items-center gap-1.5">
           <AgentAvatar
-            appearance={{ avatar: "generated", seed: agent.name }}
-            label={agent.label}
+            appearance={{ avatar: "generated", seed: agent.agent_name }}
+            label={agentLabel(agent, locale)}
             quietIdle
             size={14}
             state="unknown"
           />
-          {agent.label}
+          {agentLabel(agent, locale)}
         </span>
       ) : null}
       {data.seen_again ? <span>{seenAgainText(data.seen_again, locale)}</span> : null}

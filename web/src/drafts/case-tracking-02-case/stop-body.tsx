@@ -6,7 +6,7 @@ import { ArrowUpRight } from "@compozy/ui/icons";
 import { buttonVariants } from "@compozy/ui";
 
 import { duration } from "../case-tracking-shared/format";
-import { outcomeLabel, statedBy } from "../case-tracking-shared/labels";
+import { outcomeLabel, questionText, statedBy } from "../case-tracking-shared/labels";
 import { CaseStateLabel } from "../case-tracking-shared/marks";
 import type { Attempt, Case, Step } from "../case-tracking-shared/model";
 import { resumeOf, type PathStop } from "../case-tracking-shared/selectors";
@@ -86,6 +86,7 @@ function Exchange({ data, attempt, last }: { data: Case; attempt: Attempt; last:
   const locale = useLocale();
   const resume = resumeOf(data, attempt);
   const paused = resume ? duration(resume.pausedMs, locale) : "";
+  const question = questionText(attempt, locale);
   const delegated = data.links.some(link => link.kind === "delegated");
   return (
     <div className="flex flex-col gap-2.5">
@@ -107,6 +108,12 @@ function Exchange({ data, attempt, last }: { data: Case; attempt: Attempt; last:
         <p className="m-0 max-w-[68ch] text-body wrap-anywhere text-fg">
           <span className="sr-only">{m.cases_replied({}, { locale })}: </span>
           {attempt.returned}
+        </p>
+      ) : null}
+      {question ? (
+        <p className="m-0 max-w-[68ch] text-body wrap-anywhere text-fg">
+          <span className="sr-only">{m.cases_asks_you({}, { locale })}: </span>
+          {question}
         </p>
       ) : null}
       {last && !delegated ? (

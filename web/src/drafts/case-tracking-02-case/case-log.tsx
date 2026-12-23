@@ -26,6 +26,7 @@ const EVENT_MARK: Partial<Record<CaseEvent["kind"], CountedStatus>> = {
   failed: "failed",
   rejected: "failed",
   stalled: "stalled",
+  interrupted: "interrupted",
   waiting_operator: "needs_you",
 };
 
@@ -77,7 +78,7 @@ function EventRow({
       <button
         aria-expanded={row ? open : undefined}
         className={cn(
-          "grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 rounded-md px-2 py-3 text-left outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring disabled:cursor-default @md/case:grid-cols-[3rem_1.5rem_minmax(0,1fr)_auto]",
+          "grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 rounded-md px-2 py-3 text-left text-small-body outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring disabled:cursor-default @md/case:grid-cols-[max(3rem,3.6em)_1.5rem_minmax(0,1fr)_auto]",
           active && "bg-selected"
         )}
         data-attempt={event.attempt_id}
@@ -86,12 +87,16 @@ function EventRow({
         onClick={onToggle}
         type="button"
       >
-        <time
-          className="hidden pt-0.5 text-xs text-subtle tabular-nums @md/case:block"
-          dateTime={event.at}
-        >
-          {clock(event.at, locale)}
-        </time>
+        {event.at ? (
+          <time
+            className="hidden pt-0.5 text-xs text-subtle tabular-nums @md/case:block"
+            dateTime={event.at}
+          >
+            {clock(event.at, locale)}
+          </time>
+        ) : (
+          <span aria-hidden="true" className="hidden @md/case:block" />
+        )}
         <span className="hidden @md/case:block">
           {step || event.outcome ? (
             <StepFace result={event.outcome} size={20} step={step ?? RESULT} />
@@ -99,9 +104,11 @@ function EventRow({
         </span>
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-x-2 text-small-body">
-            <span className="text-xs text-subtle tabular-nums @md/case:hidden">
-              {clock(event.at, locale)}
-            </span>
+            {event.at ? (
+              <span className="text-xs text-subtle tabular-nums @md/case:hidden">
+                {clock(event.at, locale)}
+              </span>
+            ) : null}
             {step ? (
               <span className="font-medium text-fg-strong">{stepLabel(data, step, locale)}</span>
             ) : null}
@@ -109,6 +116,9 @@ function EventRow({
               {mark ? <OutcomeMark className="size-3" status={mark} /> : null}
               {eventLabel(event.kind, locale)}
             </span>
+            {event.at ? null : (
+              <span className="text-xs text-subtle">{m.cases_event_no_time({}, { locale })}</span>
+            )}
           </span>
           {text ? <span className="text-small-body wrap-anywhere text-fg-2">{text}</span> : null}
         </span>
@@ -122,7 +132,7 @@ function EventRow({
         />
       </button>
       {event.evidence === "recorded" || open ? null : (
-        <div className="-mt-1.5 pb-2.5 pl-2 @md/case:pl-26">
+        <div className="-mt-1.5 pb-2.5 pl-2 text-small-body @md/case:pl-[calc(max(3rem,3.6em)+3.5rem)]">
           <EvidenceTag evidence={event.evidence} />
         </div>
       )}
@@ -140,10 +150,21 @@ function EventRow({
 
 type EventFilter = "all" | "problems";
 
-function byDay(events: readonly CaseEvent[], locale: Locale) {
+/** The time that places an event: its own, or the one of the event before it. */
+function placesOf(events: readonly CaseEvent[]): ReadonlyMap<string, string> {
+  let last = "";
+  return new Map(
+    events.map(event => {
+      last = event.at ?? last;
+      return [event.id, last];
+    })
+  );
+}
+
+function byDay(events: readonly CaseEvent[], places: ReadonlyMap<string, string>, locale: Locale) {
   const days = new Map<string, CaseEvent[]>();
   for (const event of events) {
-    const key = day(event.at, locale);
+    const key = day(places.get(event.id) ?? "", locale);
     days.set(key, [...(days.get(key) ?? []), event]);
   }
   return [...days];
@@ -160,7 +181,8 @@ export function CaseLog({ model }: { model: CaseViewModel }) {
   const { ref, onKeyDown } = useRovingRegion<HTMLElement>(() => setOpenId(null));
   // Records that expired are not events, so the read starts at the date that the server gives.
   const from = data.events_complete_from;
-  const since = (event: CaseEvent) => !from || event.at >= from;
+  const places = placesOf(model.full.events);
+  const since = (event: CaseEvent) => !from || (places.get(event.id) ?? "") >= from;
   const events = data.events.filter(since);
   const total = data.events_total ?? events.length;
   const shown =
@@ -205,7 +227,7 @@ export function CaseLog({ model }: { model: CaseViewModel }) {
           {m.cases_events_history({ date: day(from, locale) }, { locale })}
         </p>
       ) : null}
-      {byDay(shown, locale).map(([label, items]) => (
+      {byDay(shown, places, locale).map(([label, items]) => (
         <section aria-label={label} key={label}>
           <h3 className="m-0 px-2 pb-1 text-xs font-medium text-muted-foreground">{label}</h3>
           <ol className="m-0 flex list-none flex-col p-0">

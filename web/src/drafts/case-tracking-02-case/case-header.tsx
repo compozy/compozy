@@ -10,8 +10,7 @@ import { clock, duration, plural, type CountMessage } from "../case-tracking-sha
 import { outcomeLabel, statedBy } from "../case-tracking-shared/labels";
 import { CaseStateLabel, OutcomeMark } from "../case-tracking-shared/marks";
 import type { AttemptStatus, Case } from "../case-tracking-shared/model";
-import { askedAgain } from "../case-tracking-shared/selectors";
-import { BatchLink, CaseNotes, OtherResults } from "./case-header-facts";
+import { BatchLink, CaseNotes, LastAgent, OtherResults } from "./case-header-facts";
 import { CaseOptions } from "./case-options";
 import { NeedsYou } from "./needs-you";
 import type { CaseView } from "./scenarios";
@@ -27,7 +26,7 @@ interface CountLine {
 }
 
 function countLines(data: Case): CountLine[] {
-  const { failures, stalls, retries, gaps } = data.counts;
+  const { failures, stalls, retries, again, gaps } = data.counts;
   const lines: CountLine[] = [
     {
       id: "failures",
@@ -51,7 +50,7 @@ function countLines(data: Case): CountLine[] {
     },
     {
       id: "again",
-      count: askedAgain(data),
+      count: again,
       one: m.cases_way_again_one,
       other: m.cases_way_again_other,
     },
@@ -223,6 +222,7 @@ export function CaseHeader({ model }: { model: CaseViewModel }) {
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small-body text-fg-2">
         <CaseStateLabel className="font-medium text-fg-strong" state={data.state} />
+        <LastAgent data={data} />
         <Outcome data={data} />
         <StateResult model={model} />
         <Fact>
