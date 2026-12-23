@@ -21,7 +21,7 @@ import type { SessionListTarget } from "../../types";
 import { AlwaysOnScopeRow } from "../always-on/always-on-signals";
 import { SessionListAlwaysOnDrawerToggle } from "./session-list-always-on-drawer-toggle";
 import type { GroupRowProps } from "./session-list-group-body";
-import { AlwaysOnReadFailure, GroupLoadFailure, GroupPager } from "./session-list-group-note";
+import { AlwaysOnReadStatus, GroupLoadFailure, GroupPager } from "./session-list-group-note";
 import { SessionGroupRowsSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
 
@@ -136,34 +136,33 @@ function SessionListAlwaysOnTopDrawer({
   const remote = isRemoteComputerId(view.computerId);
   const testId = `${rows.testIdPrefix}-top${remote ? `-${view.computerId}` : ""}`;
   const drawer = useSessionListAlwaysOnDrawer(view, target, rows.currentSessionId);
-  if (!drawer) return null;
-  if (drawer.failure) {
-    return (
-      <AlwaysOnReadFailure
-        retry={drawer.failure.retry}
-        testId={`${testId}-always-on-drawer-failed`}
-      />
-    );
-  }
+  // Mounted with the drawer placement, so a read failure only fills its status text.
+  const status = (
+    <AlwaysOnReadStatus failure={drawer?.failure} testId={`${testId}-always-on-drawer-read`} />
+  );
+  if (!drawer || drawer.failure) return status;
   return (
-    <section data-slot="always-on-top-drawer">
-      <div className="flex min-h-7 items-center gap-1.5 ps-2">
-        <Eyebrow className="min-w-0 flex-1 truncate text-subtle">
-          {m.session_sidebar_always_on_agents({}, { locale })}
-        </Eyebrow>
-        {computerName ? <ComputerTag bare name={computerName} /> : null}
-        <SessionListAlwaysOnDrawerToggle {...drawer} testId={`${testId}-always-on-drawer`} />
-      </div>
-      {drawer.open ? (
-        <SessionListBadgeContext value={view.badgeOf}>
-          <SessionListAlwaysOnDrawerBlock
-            {...rows}
-            id={drawer.controlsId}
-            target={target}
-            testId={`${testId}-always-on-drawer-block`}
-          />
-        </SessionListBadgeContext>
-      ) : null}
-    </section>
+    <>
+      {status}
+      <section data-slot="always-on-top-drawer">
+        <div className="flex min-h-7 items-center gap-1.5 ps-2">
+          <Eyebrow className="min-w-0 flex-1 truncate text-subtle">
+            {m.session_sidebar_always_on_agents({}, { locale })}
+          </Eyebrow>
+          {computerName ? <ComputerTag bare name={computerName} /> : null}
+          <SessionListAlwaysOnDrawerToggle {...drawer} testId={`${testId}-always-on-drawer`} />
+        </div>
+        {drawer.open ? (
+          <SessionListBadgeContext value={view.badgeOf}>
+            <SessionListAlwaysOnDrawerBlock
+              {...rows}
+              id={drawer.controlsId}
+              target={target}
+              testId={`${testId}-always-on-drawer-block`}
+            />
+          </SessionListBadgeContext>
+        ) : null}
+      </section>
+    </>
   );
 }

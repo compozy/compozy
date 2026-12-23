@@ -7925,28 +7925,36 @@ describe("Always-on drawer (#2471)", () => {
   });
 
   it("Should say the agents failed to load, and retry, instead of dropping the drawer", async () => {
-    mockListAgentInstances.mockRejectedValue(new Error("down"));
+    const pending: ((reason: Error) => void)[] = [];
+    mockListAgentInstances.mockImplementation(
+      () => new Promise((_resolve, reject) => pending.push(reject))
+    );
     const user = userEvent.setup();
     renderList({ sessions: [], view: drawerView() });
 
-    const failed = await screen.findByTestId(
-      "session-sidebar-group-project:ws-alpha-always-on-drawer-failed"
-    );
-    expect(failed).toHaveTextContent("Couldn’t load always-on agents");
-    // Screen readers hear the failure as a status message.
-    expect(failed).toHaveAttribute("role", "status");
+    // The status region is mounted, and empty, before the read settles, so the failure only fills
+    // its text and screen readers announce it.
+    const prefix = "session-sidebar-group-project:ws-alpha-always-on-drawer-read";
+    const status = await screen.findByTestId(`${prefix}-status`);
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toBeEmptyDOMElement();
+    expect(screen.queryByTestId(`${prefix}-retry`)).not.toBeInTheDocument();
+
+    await act(async () => pending.forEach(reject => reject(new Error("down"))));
+    await waitFor(() => expect(status).toHaveTextContent("Couldn’t load always-on agents"));
+    expect(screen.getByTestId(`${prefix}-status`)).toBe(status);
     expect(screen.queryByRole("button", { name: /^Always-on agents, / })).not.toBeInTheDocument();
-    const calls = mockListAgentInstances.mock.calls.length;
-    mockListAgentInstances.mockResolvedValue(agents(2));
-    await user.click(
-      within(failed).getByTestId(
-        "session-sidebar-group-project:ws-alpha-always-on-drawer-failed-retry"
-      )
-    );
+    // Retry sits beside the region, not inside it.
+    const retry = screen.getByTestId(`${prefix}-retry`);
+    expect(status).not.toContainElement(retry);
+    mockListAgentInstances.mockReset().mockResolvedValue(agents(2));
+    await user.click(retry);
     expect(
       await screen.findByRole("button", { name: "Always-on agents, 2, collapsed" })
     ).toBeInTheDocument();
-    expect(mockListAgentInstances.mock.calls.length).toBeGreaterThan(calls);
+    expect(mockListAgentInstances).toHaveBeenCalled();
+    // Recovered: the region stays mounted and empties again.
+    expect(status).toBeEmptyDOMElement();
   });
 
   it("UT-026: Should show no toggle for a project without agents, and Inline shows none either", async () => {
@@ -8211,14 +8219,24 @@ describe("Always-on strip (#2471)", () => {
   });
 
   it("Should say the agents failed to load, and retry, instead of dropping the strip", async () => {
-    mockListAgentInstances.mockRejectedValue(new Error("down"));
+    const pending: ((reason: Error) => void)[] = [];
+    mockListAgentInstances.mockImplementation(
+      () => new Promise((_resolve, reject) => pending.push(reject))
+    );
     renderList({ sessions: [], view: stripView() });
 
-    const failed = await screen.findByTestId("always-on-strip-project:ws-alpha-failed");
-    expect(failed).toHaveTextContent("Couldn’t load always-on agents");
-    expect(
-      within(failed).getByTestId("always-on-strip-project:ws-alpha-failed-retry")
-    ).toBeVisible();
+    // Mounted and empty before the read settles; the failure only fills its text.
+    const prefix = "always-on-strip-project:ws-alpha-read";
+    const status = await screen.findByTestId(`${prefix}-status`);
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toBeEmptyDOMElement();
+
+    await act(async () => pending.forEach(reject => reject(new Error("down"))));
+    await waitFor(() => expect(status).toHaveTextContent("Couldn’t load always-on agents"));
+    expect(screen.getByTestId(`${prefix}-status`)).toBe(status);
+    const retry = screen.getByTestId(`${prefix}-retry`);
+    expect(retry).toBeVisible();
+    expect(status).not.toContainElement(retry);
     expect(screen.queryByRole("toolbar", { name: "Always-on agents" })).not.toBeInTheDocument();
   });
 

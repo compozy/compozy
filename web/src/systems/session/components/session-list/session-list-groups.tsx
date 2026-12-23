@@ -16,7 +16,7 @@ import { AlwaysOnScopeRow } from "../always-on/always-on-signals";
 import { SessionListAlwaysOnDrawerBlock } from "./session-list-always-on-placement";
 import { SessionListAlwaysOnDrawerToggle } from "./session-list-always-on-drawer-toggle";
 import { SessionListGroupBody, type GroupRowProps } from "./session-list-group-body";
-import { AlwaysOnReadFailure, GroupLoadFailure } from "./session-list-group-note";
+import { AlwaysOnReadStatus, GroupLoadFailure } from "./session-list-group-note";
 import { SessionListGroupHeader, type SessionListGroupArrange } from "./session-list-group-header";
 import { SessionListProjectFolders } from "./session-list-project-folders";
 import { SessionGroupsSkeleton } from "./session-list-skeleton";
@@ -43,7 +43,7 @@ export function SessionListGroupSection(props: GroupSectionProps) {
   return drawerShown ? (
     <SessionListGroupWithDrawer {...props} />
   ) : (
-    <SessionListGroupView {...props} drawer={null} />
+    <SessionListGroupView {...props} drawer={null} drawerShown={false} />
   );
 }
 
@@ -53,7 +53,7 @@ function SessionListGroupWithDrawer(props: GroupSectionProps) {
     groupAlwaysOnDrawerTarget(props.group),
     props.currentSessionId
   );
-  return <SessionListGroupView {...props} drawer={drawer} />;
+  return <SessionListGroupView {...props} drawer={drawer} drawerShown />;
 }
 
 function SessionListGroupView({
@@ -63,8 +63,9 @@ function SessionListGroupView({
   arrange,
   readOnly,
   drawer,
+  drawerShown,
   ...props
-}: GroupSectionProps & { drawer: AlwaysOnDrawerState | null }) {
+}: GroupSectionProps & { drawer: AlwaysOnDrawerState | null; drawerShown: boolean }) {
   const { view, testIdPrefix } = props;
   const collapsed = view.collapsedGroupKeys.has(group.key);
   const target = groupAlwaysOnDrawerTarget(group);
@@ -85,13 +86,18 @@ function SessionListGroupView({
           ) : null
         }
       />
+      {/* Mounted with the drawer placement, so a read failure only fills its status text. */}
+      {drawerShown ? (
+        <AlwaysOnReadStatus
+          failure={collapsed ? null : drawer?.failure}
+          testId={`${testId}-read`}
+        />
+      ) : null}
       {collapsed ? null : (
         <SessionListBadgeContext
           value={nested || group.kind === "project" ? undefined : view.badgeOf}
         >
-          {drawer?.failure ? (
-            <AlwaysOnReadFailure retry={drawer.failure.retry} testId={`${testId}-failed`} />
-          ) : drawer?.open ? (
+          {drawer?.open && !drawer.failure ? (
             <SessionListAlwaysOnDrawerBlock
               {...props}
               id={drawer.controlsId}

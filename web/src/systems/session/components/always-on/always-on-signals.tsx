@@ -4,7 +4,7 @@ import { useAgentInstancesState } from "@/systems/agent";
 import type { SessionListViewModel } from "../../hooks/session-list-view-types";
 import type { AlwaysOnDrawerTarget } from "../../lib/always-on-drawer-target";
 import { alwaysOnCounted } from "../../lib/always-on-scope";
-import { AlwaysOnReadFailure } from "../session-list/session-list-group-note";
+import { AlwaysOnReadStatus } from "../session-list/session-list-group-note";
 import { AlwaysOnRow, type AlwaysOnRowProps } from "./always-on-row";
 
 /**
@@ -27,18 +27,21 @@ type AlwaysOnScopeRowProps = Omit<AlwaysOnRowProps, "instances" | "computerId"> 
 function AlwaysOnScopeStrip({ target, ...props }: Omit<AlwaysOnScopeRowProps, "view">) {
   const remote = isRemoteComputerId(target.computerId);
   const read = useAgentInstancesState(remote ? target.computerId : undefined);
-  if (!read.settled) return null;
-  // A failed read is not "no agents": the rows exclude them, so offer a retry.
-  if (read.failed) {
-    return (
-      <AlwaysOnReadFailure retry={read.retry} testId={`always-on-strip-${target.key}-failed`} />
-    );
-  }
+  // A failed read is not "no agents": the rows exclude them, so the mounted status reports it.
+  const failed = read.settled && read.failed;
   return (
-    <AlwaysOnRow
-      {...props}
-      computerId={remote ? target.computerId : undefined}
-      instances={alwaysOnCounted(target.select(read.instances))}
-    />
+    <>
+      <AlwaysOnReadStatus
+        failure={failed ? { retry: read.retry } : null}
+        testId={`always-on-strip-${target.key}-read`}
+      />
+      {read.settled && !failed ? (
+        <AlwaysOnRow
+          {...props}
+          computerId={remote ? target.computerId : undefined}
+          instances={alwaysOnCounted(target.select(read.instances))}
+        />
+      ) : null}
+    </>
   );
 }

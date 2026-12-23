@@ -90,18 +90,42 @@ export function GroupPager({
 }
 
 /**
- * A drawer or strip whose instance read failed: its agents are unknown, and the list's threads
- * exclude them, so the list says so and offers a retry instead of dropping them silently.
+ * Where a drawer or strip reports a failed instance read: its agents are unknown, and the list's
+ * threads exclude them, so the list says so and offers a retry instead of dropping them silently.
+ * Its callers mount it whenever a drawer or strip could show, so the status region exists, empty
+ * and visually hidden, before the read settles; a failure only fills its text, which screen readers
+ * announce. Retry sits beside the region, not inside it.
  */
-export function AlwaysOnReadFailure({ retry, testId }: { retry: () => void; testId: string }) {
+export function AlwaysOnReadStatus({
+  failure,
+  testId,
+}: {
+  failure: { retry: () => void } | null | undefined;
+  testId: string;
+}) {
   const locale = useLocale();
   return (
-    <div role="status" data-testid={testId}>
-      <GroupLoadFailure
-        message={m.session_sidebar_always_on_read_failed({}, { locale })}
-        retryTestId={`${testId}-retry`}
-        onRetry={retry}
-      />
+    <div className={failure ? undefined : "sr-only"} data-testid={testId}>
+      <GroupNote>
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            {failure ? <Icon as={TriangleAlert} size="sm" className="text-warning" /> : null}
+            <span role="status" data-testid={`${testId}-status`}>
+              {failure ? m.session_sidebar_always_on_read_failed({}, { locale }) : null}
+            </span>
+          </span>
+          {failure ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid={`${testId}-retry`}
+              onClick={failure.retry}
+            >
+              {m.session_sidebar_retry({}, { locale })}
+            </Button>
+          ) : null}
+        </div>
+      </GroupNote>
     </div>
   );
 }
