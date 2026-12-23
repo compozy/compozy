@@ -462,6 +462,10 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/workspaces/:workspace_id/files/content",
 		"GET /api/workspaces/:workspace_id/files/raw/*path",
 		"GET /api/workspaces/:workspace_id/worktrees/:worktree_id/files/raw/*path",
+		"POST /api/workspaces/:workspace_id/files/previews",
+		"POST /api/workspaces/:workspace_id/worktrees/:worktree_id/files/previews",
+		"GET /api/file-previews/:token/*path",
+		"HEAD /api/file-previews/:token/*path",
 		"GET /api/workspaces/:workspace_id/files/find",
 		"GET /api/workspaces/:workspace_id/files/search",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/files/find",
@@ -975,7 +979,12 @@ func TestWorktreeRoutesMatchTransportParityContractIT033(t *testing.T) {
 	handlers := newTestHandlers(t, &stubSessionManager{}, stubObserver{}, homePaths)
 	engine := newTestRouter(t, handlers)
 
-	apitestutil.AssertWorktreeRouteParity(t, apitestutil.WorktreeRouteKeysFromGin(engine.Routes()))
+	// A browser opens previews, so their routes are HTTP only.
+	apitestutil.AssertWorktreeRouteParity(
+		t,
+		apitestutil.WorktreeRouteKeysFromGin(engine.Routes()),
+		"POST /api/workspaces/:workspace_id/worktrees/:worktree_id/files/previews",
+	)
 }
 
 func TestRegisterRoutesSkipsNilHandlers(t *testing.T) {

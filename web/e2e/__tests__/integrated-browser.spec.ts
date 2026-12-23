@@ -16,6 +16,7 @@ import {
   type BrowserAgentSession,
   type BrowserTestSite,
 } from "../fixtures/browser-agent";
+import { denyNextKeychainPrompt } from "../fixtures/login-import";
 import { appWindow, sessionWindow } from "../fixtures/os-navigation";
 import { createNamedSessionForAgent } from "../fixtures/os-shell-helpers";
 import {
@@ -921,6 +922,142 @@ test.describe("Browser of a session", () => {
       await expect(activeTab(browser)).toHaveCount(1);
       await appPage.keyboard.press("ControlOrMeta+Shift+T");
       await expect(tab(search)).toHaveAttribute("aria-selected", "true");
+    });
+  });
+
+  // The reader, the record key, the store and Chromium are real. Chrome and the Keychain are synthetic.
+  test.describe("login import from Chrome", () => {
+    const signedIn = "#15803d";
+    const signedOut = "#b91c1c";
+    const account = (host: string) => site.url("/account").replace("127.0.0.1", host);
+
+    test.use({
+      runtimeOptions: {
+        ...browserAgentRuntimeOptions(shopper),
+        chromeLogins: [
+          { host: "127.0.0.1", name: "session", value: "shop" },
+          { host: "localhost", name: "session", value: "mail" },
+        ],
+      },
+    });
+    test.beforeEach(() => {
+      site.serve("/account", cookies =>
+        /(?:^|; )session=(?:shop|mail)(?:;|$)/.test(cookies)
+          ? browserRowPage(signedIn, "<p>Your orders</p>")
+          : browserRowPage(signedOut, "<p>Sign in</p>")
+      );
+    });
+
+    async function openStart(page: Page, runtime: BrowserRuntime) {
+      await page.goto(runtime.url("/browser"), { waitUntil: "domcontentloaded" });
+      await completeOnboardingIfPrompted(page);
+      const browser = appWindow(page, "browser");
+      return {
+        browser,
+        card: browser.getByRole("region", { name: "Stay signed in to your sites" }),
+      };
+    }
+
+    async function visit(browser: Locator, url: string) {
+      const address = browser.getByRole("combobox", { name: "Address" });
+      await address.fill(url);
+      await address.press("Enter");
+    }
+
+    // Login import E2E-001
+    test("signs the operator in with the Chrome logins after one click", async ({
+      appPage,
+      runtime,
+    }) => {
+      await openProject(appPage, runtime);
+      const { browser, card } = await openStart(appPage, runtime);
+      await expect(card).toContainText("macOS will ask once for access to Chrome.");
+      await card.getByRole("button", { name: "Import from Chrome" }).click();
+      await expect(card.getByRole("status")).toHaveText("2 sites imported");
+
+      await visit(browser, account("127.0.0.1"));
+      await browserPageOnScreen(browser, signedIn);
+    });
+
+    // Login import E2E-002
+    test("imports after a denied macOS prompt when the operator tries again", async ({
+      appPage,
+      runtime,
+    }) => {
+      if (!runtime.paths) throw new Error("The login import E2E requires a launch-mode runtime.");
+      await openProject(appPage, runtime);
+      await denyNextKeychainPrompt(runtime.paths.homeDir);
+      const { card } = await openStart(appPage, runtime);
+      await card.getByRole("button", { name: "Import from Chrome" }).click();
+      await expect(card).toContainText(
+        "macOS did not allow access to Chrome. Nothing was imported."
+      );
+
+      await card.getByRole("button", { name: "Try again" }).click();
+      await expect(card.getByRole("status")).toHaveText("2 sites imported");
+    });
+
+    // Login import E2E-003
+    test("imports only the selected sites and signs out after a removal", async ({
+      appPage,
+      runtime,
+    }) => {
+      await openProject(appPage, runtime);
+      const start = await openStart(appPage, runtime);
+      await start.card.getByRole("button", { name: "Choose sites" }).click();
+      const sites = appPage.getByRole("dialog", { name: "Choose sites" });
+      await sites.getByRole("checkbox", { name: "localhost" }).click();
+      await sites.getByRole("button", { name: "Import 1 site" }).click();
+      await expect(start.card.getByRole("status")).toHaveText("1 site imported");
+      await visit(start.browser, account("127.0.0.1"));
+      await browserPageOnScreen(start.browser, signedIn);
+      await visit(start.browser, account("localhost"));
+      await browserPageOnScreen(start.browser, signedOut);
+
+      await appPage.goto(runtime.url("/settings/browser"), { waitUntil: "domcontentloaded" });
+      const settings = appWindow(appPage, "settings");
+      await expect(settings.getByText(/^Chrome \/ Person 1 · 1 site(?: ·|$)/)).toBeVisible();
+      await settings.getByRole("button", { name: "Remove imported logins" }).click();
+      const confirm = appPage.getByRole("dialog", { name: "Remove imported logins?" });
+      await confirm.getByRole("button", { name: "Remove imported logins" }).click();
+      await expect(confirm).toHaveCount(0);
+      await expect(settings.getByRole("button", { name: "Import from Chrome" })).toBeVisible();
+
+      const { browser } = await openStart(appPage, runtime);
+      await visit(browser, account("127.0.0.1"));
+      await browserPageOnScreen(browser, signedOut);
+    });
+
+    // Login import E2E-004
+    test("lets the agent continue when the operator answers a sign-in with Chrome", async ({
+      appPage,
+      runtime,
+    }) => {
+      const workspaceId = await openProject(appPage, runtime);
+      const agent = await startAgent(appPage, runtime, workspaceId, shopper);
+      const tabId = await agent.open(account("127.0.0.1"));
+      const signIn = await agent.call("wait", {
+        tab_id: tabId,
+        text: "Sign in",
+        timeout_ms: 8_000,
+      });
+      expect(toolOutput(signIn)).toMatchObject({ matched: true });
+
+      const answer = agent.call("request_login", {
+        tab_id: tabId,
+        reason: "It checks the last order",
+      });
+      const request = agent.window.getByRole("region", {
+        name: /needs you to sign in to 127\.0\.0\.1/,
+      });
+      await request.getByRole("button", { name: "Import from Chrome" }).click();
+      expect(toolOutput<{ outcome: string }>(await answer).outcome).toBe("completed");
+      const work = await agent.call("wait", {
+        tab_id: tabId,
+        text: "Your orders",
+        timeout_ms: 8_000,
+      });
+      expect(toolOutput(work)).toMatchObject({ matched: true });
     });
   });
 });

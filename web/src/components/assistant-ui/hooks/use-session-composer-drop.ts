@@ -1,22 +1,37 @@
 import { useAui } from "@assistant-ui/react";
 import { useState, type DragEvent } from "react";
 
-function transferHasFiles(event: DragEvent): boolean {
-  return Array.from(event.dataTransfer?.types ?? []).includes("Files");
-}
+import { hasFileReferenceDrag, readFileReferenceDrag, type FileReference } from "@/systems/files";
+
+/** What a drag brings: files to attach, or a row of the Files tree to mention. */
+export type ComposerDropKind = "files" | "reference";
 
 /**
- * Dropping files on a composer. Files go to the assistant-ui composer, or to `onFiles` when the
- * composer stages its own files (a side chat draft).
+ * Dropping on a composer. Files go to the assistant-ui composer, or to `onFiles` when the
+ * composer stages its own files (a side chat draft). A row of the Files tree goes to `onReference`;
+ * a composer without it leaves that drag alone. `disabled` is about files only: a composer without
+ * attachments still takes a mention.
  */
 export function useSessionComposerDrop({
   disabled = false,
   onFiles,
-}: { disabled?: boolean; onFiles?: (files: readonly File[]) => void } = {}) {
+  onReference,
+}: {
+  disabled?: boolean;
+  onFiles?: (files: readonly File[]) => void;
+  onReference?: (reference: FileReference) => void;
+} = {}) {
   const aui = useAui();
-  const [dragDepth, setDragDepth] = useState(0);
-  if (disabled && dragDepth !== 0) setDragDepth(0);
-  const isDragging = dragDepth > 0;
+  const [drag, setDrag] = useState<{ kind: ComposerDropKind; depth: number } | null>(null);
+  const accepts = (kind: ComposerDropKind) =>
+    kind === "files" ? !disabled : onReference !== undefined;
+  if (drag && !accepts(drag.kind)) setDrag(null);
+
+  const kindOf = (event: DragEvent): ComposerDropKind | null => {
+    const types = Array.from(event.dataTransfer?.types ?? []);
+    if (types.includes("Files")) return "files";
+    return onReference && hasFileReferenceDrag(types) ? "reference" : null;
+  };
 
   const addFiles = (files: File[]) => {
     if (onFiles) {
@@ -29,34 +44,45 @@ export function useSessionComposerDrop({
   };
 
   const onDragEnter = (event: DragEvent<HTMLElement>) => {
-    if (!transferHasFiles(event)) return;
+    const kind = kindOf(event);
+    if (!kind) return;
     event.preventDefault();
-    if (disabled) return;
-    setDragDepth(depth => depth + 1);
+    if (!accepts(kind)) return;
+    setDrag(current => ({ kind, depth: (current?.depth ?? 0) + 1 }));
   };
 
   const onDragOver = (event: DragEvent<HTMLElement>) => {
-    if (!transferHasFiles(event)) return;
+    const kind = kindOf(event);
+    if (!kind) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = disabled ? "none" : "copy";
+    event.dataTransfer.dropEffect = accepts(kind) ? "copy" : "none";
   };
 
   const onDragLeave = (event: DragEvent<HTMLElement>) => {
-    if (!transferHasFiles(event)) return;
+    if (!kindOf(event)) return;
     event.preventDefault();
-    setDragDepth(depth => Math.max(0, depth - 1));
+    setDrag(current =>
+      current && current.depth > 1 ? { ...current, depth: current.depth - 1 } : null
+    );
   };
 
   const onDrop = (event: DragEvent<HTMLElement>) => {
-    if (!transferHasFiles(event)) return;
+    const kind = kindOf(event);
+    if (!kind) return;
     event.preventDefault();
-    setDragDepth(0);
-    if (disabled) return;
-    addFiles(Array.from(event.dataTransfer.files));
+    setDrag(null);
+    if (!accepts(kind)) return;
+    if (kind === "files") {
+      addFiles(Array.from(event.dataTransfer.files));
+      return;
+    }
+    const reference = readFileReferenceDrag(event.dataTransfer);
+    if (reference) onReference?.(reference);
   };
 
   return {
-    isDragging: !disabled && isDragging,
+    /** What is over the composer now; null for no drag, or one it does not take. */
+    dragging: drag && accepts(drag.kind) ? drag.kind : null,
     dropProps: { onDragEnter, onDragOver, onDragLeave, onDrop },
   };
 }

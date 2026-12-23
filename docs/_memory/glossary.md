@@ -630,6 +630,15 @@ Send and steer requests carry these records in `BrowserAnnotations`. A **Mention
 
 An agent pauses with `compozy__browser_request_login`. The request appears in **Needs you**.
 The operator can sign in, complete MFA or solve a CAPTCHA in the browser tab and return control.
+The operator can also answer with a **Login import** for the site of the request.
+
+### Login import
+
+A copy of the operator's Chrome logins in the browser profiles **Default** and **Agents** of one CompozyOS profile.
+A login is one site (registrable domain) with its cookies. The copy goes from Chrome to CompozyOS only.
+**Keep in sync** copies later changes from Chrome. It never removes a login.
+Say that a login is "imported". Do not say "signed in", because a site can refuse a copied login.
+Say "login import", not "cookie import". The config key `browser.cookie_import_enabled` keeps its name.
 
 ### Browser runtime
 

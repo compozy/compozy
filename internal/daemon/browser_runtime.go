@@ -11,11 +11,12 @@ import (
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 	"github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/macsec"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
-func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) {
+func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) *browserLogins {
 	r := &cfg.Runtime
 	// The browser starts before the daemon installs the hook dispatcher.
 	r.Policy = func(profile, workspace string) (int64, browser.NavigationHook) {
@@ -34,7 +35,7 @@ func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) {
 	r.Remote = func(ctx context.Context) bool { _, ok := remotehost.PrincipalFromContext(ctx); return ok }
 	db, ok := s.registry.(*globaldb.GlobalDB)
 	if !ok {
-		return
+		return nil
 	}
 	if r.Cipher == nil {
 		r.Cipher = newBrowserCookieCipher(filepath.Dir(db.Path()))
@@ -70,12 +71,20 @@ func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	desktop := &browserDesktop{sessions: make(map[string]*browserRelaySession)}
+	system := macsec.Default()
+	disableKeychainPrompts(ctx, system, s.logger)
+	logins := newBrowserLogins(ctx, db, system, &desktop.hub,
+		func() string { return s.browserConfig().ExecutablePath }, s.logger)
+	desktop.appConnected = logins.gate.AppConnected
+	r.Logins = logins.config()
 	profiles := browser.ProfileManager{Purges: purges}
 	if err := profiles.RecoverPurges(ctx, purges.workspaceExists); err != nil {
 		s.logger.WarnContext(ctx, "Cannot recover desktop partition purges. Desktop access is disabled.", "error", err)
-		return
+		return logins
 	}
-	r.Desktop = &browserDesktop{sessions: make(map[string]*browserRelaySession)}
+	r.Desktop = desktop
+	return logins
 }
 
 type browserDesktopPage struct {

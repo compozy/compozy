@@ -466,6 +466,24 @@ func TestProjectFileBytes(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should force an attachment on request", func(t *testing.T) {
+		t.Parallel()
+		root := newRoot(t)
+		engine, _ := newSessionFilesHandlerEngine(t, root, workspacefiles.New(nil))
+		const route = "/api/workspaces/workspace/files/raw/docs/logo.svg?download="
+		for value, want := range map[string]string{
+			"1": `attachment; filename=logo.svg`, "0": `inline; filename=logo.svg`,
+		} {
+			response := serveSessionFilesRequest(t, engine, route+value)
+			if got := response.Header().Get("Content-Disposition"); response.Code != http.StatusOK || got != want {
+				t.Fatalf("download=%s: %d %q, want %q", value, response.Code, got, want)
+			}
+		}
+		if response := serveSessionFilesRequest(t, engine, route+"x"); response.Code != http.StatusBadRequest ||
+			!strings.Contains(response.Body.String(), "invalid_download") {
+			t.Fatalf("download=x: %d %s", response.Code, response.Body.String())
+		}
+	})
 	t.Run("Should honor ranges and validators", func(t *testing.T) {
 		t.Parallel()
 		root := newRoot(t)

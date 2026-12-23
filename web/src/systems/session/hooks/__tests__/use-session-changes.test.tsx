@@ -25,6 +25,7 @@ import { SessionChangesTab } from "../../components/session-changes/session-chan
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionChangeItems } from "../../lib/session-changes";
 import type { SessionTranscriptData } from "../../lib/session-transcript-query";
+import { useRootTurnSettled, type SessionTurnRoot } from "../use-root-turn-settled";
 import { useSessionChanges } from "../use-session-changes";
 import { useSessionChangesLiveRefresh } from "../use-session-changes-live-refresh";
 import { useSessionChangeSelection } from "../use-session-change-selection";
@@ -277,6 +278,152 @@ describe("useSessionChangesLiveRefresh", () => {
 
     act(() => projection.set({ activeDesktopId: "d1", focusedId: "w-session", windows }));
     await waitFor(() => expect(getSessionChanges).toHaveBeenCalledTimes(2));
+  });
+});
+
+// Files app UX D4. Invariant: the end of a turn in a root's session is one signal for that root,
+// read from the session reads the shell already holds; a session of another checkout, a turn that
+// starts and a read that changes nothing are no signal. Owner: the shared turn signal.
+describe("useRootTurnSettled", () => {
+  const row = (id: string, turn: string | null, worktree?: string) => ({
+    id,
+    workspace_id: WORKSPACE_ID,
+    worktree_id: worktree,
+    activity: turn ? { turn_id: turn } : undefined,
+  });
+
+  async function settle(before: unknown[], after: unknown[], root: SessionTurnRoot) {
+    vi.useFakeTimers();
+    const queryClient = newQueryClient();
+    const key = [...sessionKeys.lists(), "test"];
+    queryClient.setQueryData(key, { sessions: before });
+    const onSettled = vi.fn();
+    renderHook(() => useRootTurnSettled(root, onSettled), {
+      wrapper: createWrapper(queryClient),
+    });
+    act(() => {
+      queryClient.setQueryData(key, { sessions: after });
+      queryClient.setQueryData(key, { sessions: [...after] });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    return onSettled;
+  }
+
+  const CHECKOUT: SessionTurnRoot = { kind: "workspace", workspaceId: WORKSPACE_ID };
+
+  it("Should signal once when turns of the root end together", async () => {
+    const onSettled = await settle(
+      [row("s1", "t1"), row("s2", "t2")],
+      [row("s1", null), row("s2", null)],
+      CHECKOUT
+    );
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a session of another worktree ends", row("s1", "t1", "wt_1"), row("s1", null, "wt_1")],
+    ["a turn starts", row("s1", null), row("s1", "t1")],
+    ["a running turn is read again", row("s1", "t1"), row("s1", "t1")],
+  ])("Should stay silent when %s", async (_case, before, after) => {
+    const onSettled = await settle([before], [after], CHECKOUT);
+    expect(onSettled).not.toHaveBeenCalled();
+  });
+
+  // Two reads hold one session, and their answers can arrive out of order. `second` is when the
+  // daemon made the answer; turn `t1` starts at second 10 and turn `t2` at second 30.
+  const STARTS: Record<string, number> = { t1: 10, t2: 30 };
+  const at = (second: number) => `2026-11-07T12:00:${String(second).padStart(2, "0")}Z`;
+  const answer = (turn: string | null, second: number) => ({
+    ...row("s1", turn),
+    activity: turn ? { turn_id: turn, turn_started_at: at(STARTS[turn] ?? 0) } : undefined,
+    updated_at: at(second),
+  });
+
+  function twoReads() {
+    vi.useFakeTimers();
+    const queryClient = newQueryClient();
+    const onSettled = vi.fn();
+    const write = (key: readonly unknown[], data: unknown) =>
+      act(async () => {
+        queryClient.setQueryData(key, data);
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+    return {
+      onSettled,
+      start: () =>
+        renderHook(() => useRootTurnSettled(CHECKOUT, onSettled), {
+          wrapper: createWrapper(queryClient),
+        }),
+      list: (turn: string | null, second: number) =>
+        write([...sessionKeys.lists(), "test"], { sessions: [answer(turn, second)] }),
+      detail: (turn: string | null, second: number) =>
+        write(sessionKeys.detail(WORKSPACE_ID, "s1"), answer(turn, second)),
+    };
+  }
+
+  it("Should signal the real end of a turn after a late idle answer of another read", async () => {
+    const { onSettled, start, list, detail } = twoReads();
+    await list(null, 5);
+    await detail(null, 5);
+    start();
+    await detail("t1", 10);
+    // The list was asked before the turn started, and answers now.
+    await list(null, 5);
+    expect(onSettled).not.toHaveBeenCalled();
+    await detail(null, 20);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    // The list now reports the same end.
+    await list(null, 20);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should signal the end reported by a read that was idle before the turn and never held it", async () => {
+    const { onSettled, start, list, detail } = twoReads();
+    await list(null, 5);
+    start();
+    // The session's window closes after this answer: its own read reports no more.
+    await detail("t1", 12);
+    await list(null, 20);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should signal a turn that another one replaced, and ignore a late answer of the first", async () => {
+    const { onSettled, start, list, detail } = twoReads();
+    await detail("t1", 12);
+    start();
+    await detail("t2", 30);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    await list("t1", 15);
+    await list(null, 20);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    await list(null, 40);
+    expect(onSettled).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should signal one ended turn once when another read still shows it running", async () => {
+    const { onSettled, start, list, detail } = twoReads();
+    await list("t1", 12);
+    await detail("t1", 12);
+    start();
+    await detail(null, 20);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    // The list was asked before the end, and answers now.
+    await list("t1", 15);
+    await list(null, 20);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    await list("t2", 30);
+    await detail(null, 40);
+    expect(onSettled).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should signal the end that only a new read reports", async () => {
+    const { onSettled, start, list, detail } = twoReads();
+    await detail("t1", 12);
+    start();
+    await list(null, 20);
+    expect(onSettled).toHaveBeenCalledTimes(1);
   });
 });
 

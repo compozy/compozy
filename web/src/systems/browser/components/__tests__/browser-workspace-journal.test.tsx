@@ -8,7 +8,7 @@ import { browserKeys } from "../../lib/query-keys";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import type { BrowserJournalEntry } from "../../types";
-import { journalTitle } from "../browser-journal-rows";
+import { journalTitle, tabLabel } from "../browser-journal-rows";
 import { journalFixture } from "../../mocks/browser-journal";
 import { browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import { BrowserJournalPage } from "../browser-journal-page";
@@ -141,6 +141,51 @@ describe("BrowserWorkspaceJournal", () => {
     expect(facets).toHaveBeenCalledTimes(2);
     expect(client.getQueryState(other)?.isInvalidated).toBe(false);
     expect(client.getQueryState(image)?.isInvalidated).toBe(false);
+  });
+  it("shows a login import and its removal without a tab", async () => {
+    const { client, list, facets } = journal();
+    await screen.findByText("Previous page");
+    const login: BrowserJournalEntry = {
+      ...row,
+      tab_id: "browser_logins",
+      tab_title: "",
+      url: "",
+      summary: "",
+      actor_kind: "human",
+      session_id: "",
+    };
+    list.mockResolvedValue({
+      entries: [
+        { ...login, id: "removal", kind: "login-remove" },
+        { ...login, id: "import", kind: "login-import" },
+      ],
+      next_cursor: "",
+    });
+    facets.mockResolvedValue({
+      tabs: [
+        { value: "closed", label: "Checkout · shop.example", count: 47 },
+        { value: "browser_logins", label: "browser_logins", count: 2 },
+      ],
+      sessions: [],
+      actors: [],
+      kinds: [],
+      outcomes: [],
+    });
+    client.setQueryData(browserKeys.tab({ workspaceId: "one" }, "closed"), {
+      control: { epoch: 2 },
+    });
+    expect(
+      await screen.findByRole("button", { name: "Removed the imported logins" })
+    ).toBeVisible();
+    expect(screen.queryByText(tabLabel(""))).not.toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Tab"));
+    expect(await screen.findByRole("option", { name: /Checkout/ })).toBeVisible();
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Imported Chrome logins" }));
+    const drawer = await screen.findByRole("dialog", { name: "Entry details" });
+    expect(within(drawer).getByText("Completed")).toBeVisible();
+    expect(within(drawer).queryByText("Tab")).not.toBeInTheDocument();
   });
   it("cancels a queued refresh and stops listening when the Journal closes", async () => {
     const { client, unmount } = journal();

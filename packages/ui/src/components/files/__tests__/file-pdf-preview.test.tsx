@@ -27,6 +27,30 @@ function preview(blob: Blob, zoom?: number) {
   );
 }
 
+/** A pane 648 px wide, where no page comes near enough to draw. */
+function stubPane() {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly notify: ResizeObserverCallback) {}
+      observe() {
+        // The content box of a pane 648 px wide, without its padding.
+        const entry = { contentRect: new DOMRect(24, 24, 600, 480) } as ResizeObserverEntry;
+        this.notify([entry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  );
+}
+
 describe("FilePdfPreview", () => {
   beforeEach(() => {
     getDocument.mockReset();
@@ -55,27 +79,56 @@ describe("FilePdfPreview", () => {
     expect(second.destroy).toHaveBeenCalledOnce();
   });
 
+  // Invariant: a new version of one document never takes the reader's pages away before it is ready.
+  it("Should keep the pages of a keyed document until its next version is ready", async () => {
+    stubPane();
+    const first = loadTask(2);
+    const second = loadTask(3);
+    let ready!: () => void;
+    const gate = new Promise<void>(resolve => {
+      ready = resolve;
+    });
+    getDocument
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce({ ...second, promise: gate.then(() => second.promise) })
+      .mockImplementationOnce(() => ({
+        destroy: vi.fn(),
+        promise: Promise.reject(new Error("not a PDF")),
+      }));
+    const version = (url: string) => (
+      <FilePdfPreview
+        url={url}
+        documentKey="docs/report.pdf"
+        title="report.pdf"
+        workerFactory={workerFactory}
+        fallback={<p>No preview</p>}
+      />
+    );
+    const { rerender } = render(version("/raw/report.pdf?v=1"));
+    const page = await screen.findByRole("region", { name: "Page 2" });
+    const region = screen.getByRole("document", { name: "report.pdf" });
+
+    // The same source again asks for nothing.
+    rerender(version("/raw/report.pdf?v=1"));
+    expect(getDocument).toHaveBeenCalledOnce();
+
+    rerender(version("/raw/report.pdf?v=2"));
+    await waitFor(() => expect(getDocument).toHaveBeenCalledTimes(2));
+    expect(page).toBeInTheDocument();
+    expect(first.destroy).not.toHaveBeenCalled();
+    await act(async () => ready());
+    await waitFor(() => expect(region).toHaveAttribute("data-page-count", "3"));
+    // The scrolled element and its pages stay mounted, so the reader keeps the place.
+    expect(page).toBeInTheDocument();
+    expect(first.destroy).toHaveBeenCalledOnce();
+
+    rerender(version("/raw/report.pdf?v=3"));
+    expect(await screen.findByText("No preview")).toBeInTheDocument();
+    expect(second.destroy).toHaveBeenCalledOnce();
+  });
+
   it("Should scale each page from the width that fits the pane", async () => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(private readonly notify: ResizeObserverCallback) {}
-        observe() {
-          // The content box of a pane 648 px wide, without its padding.
-          const entry = { contentRect: new DOMRect(24, 24, 600, 480) } as ResizeObserverEntry;
-          this.notify([entry], this as unknown as ResizeObserver);
-        }
-        unobserve() {}
-        disconnect() {}
-      }
-    );
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        observe() {}
-        disconnect() {}
-      }
-    );
+    stubPane();
     getDocument.mockReturnValue(loadTask(1));
     const blob = new Blob(["zoom"]);
     const { rerender } = render(preview(blob));

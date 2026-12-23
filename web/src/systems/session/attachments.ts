@@ -15,6 +15,8 @@ export {
   recordComposerDraftAttachments,
 } from "./lib/session-composer-attachment-drafts";
 export { attachToSessionComposer, quotePageText } from "./lib/session-composer-append";
+export { pathMentionToken } from "./lib/path-mention-token";
+export { sessionFileReferenceText } from "./lib/session-file-reference";
 export { pageContentTarget, type PageContentSource } from "./lib/session-page-content-target";
 export {
   sessionComposerArrivalsStore,

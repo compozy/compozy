@@ -23,7 +23,9 @@ type importPlan struct {
 	keep      *bool
 	announced bool
 	signIn    *LoginImportRequestLink
-	targets   []string
+	// signInProfile is the browser profile of the tab that asked for the sign-in.
+	signInProfile string
+	targets       []string
 }
 
 func newImportPlan(caller Caller, request LoginImportRequest) (importPlan, error) {
@@ -131,7 +133,7 @@ func (s *Service) prepare(ctx context.Context, plan *importPlan) error {
 			return failure(browser.ErrorCodeInvalidRequest, "Import only the site of the sign-in request.")
 		}
 		// Null means the site of the request here. The click named one host, so it never means every site.
-		plan.sites = site
+		plan.sites, plan.signInProfile = site, target.BrowserProfile
 		if !slices.Contains(plan.targets, target.BrowserProfile) {
 			// A named browser profile keeps its login for itself.
 			plan.targets = []string{target.BrowserProfile}
@@ -154,7 +156,8 @@ func (s *Service) announced(ctx context.Context, announced bool) error {
 
 func (p importPlan) actor() browser.Actor {
 	return browser.Actor{
-		Kind: browser.ActorHuman, ID: p.caller.ID, ProfileID: p.caller.ProfileID, WorkspaceID: p.signIn.WorkspaceID,
+		Kind: browser.ActorHuman, IsOperator: true, ID: p.caller.ID,
+		ProfileID: p.caller.ProfileID, WorkspaceID: p.signIn.WorkspaceID,
 	}
 }
 
@@ -172,7 +175,7 @@ func (s *Service) runImport(ctx context.Context, plan importPlan) error {
 	s.Report(ctx, Event{
 		Kind: kind, ProfileID: plan.caller.ProfileID, CallerID: plan.caller.ID, Sites: len(outcome.logins),
 	})
-	if link := plan.signIn; link != nil {
+	if link := plan.signIn; link != nil && !outcome.missed(plan.signInProfile) {
 		if err := s.SignIns.CompleteLoginImport(ctx, plan.actor(), link.TabID, link.RequestID); err != nil {
 			// The logins are in CompozyOS, so the import is done.
 			s.Logger.WarnContext(ctx, "Cannot complete the sign-in request after the import.", "error", err)
@@ -184,6 +187,15 @@ func (s *Service) runImport(ctx context.Context, plan importPlan) error {
 type importOutcome struct {
 	logins        []browser.LoginSiteCookies
 	sourceChanged bool
+	// failed has the open jars that did not take the logins.
+	failed []browserdata.LoginJar
+}
+
+// missed says if an open page of the browser profile still has the old login. A reload would not help it.
+func (o importOutcome) missed(browserProfile string) bool {
+	return slices.ContainsFunc(o.failed, func(jar browserdata.LoginJar) bool {
+		return jar.BrowserProfile == browserProfile
+	})
 }
 
 func (s *Service) importLogins(ctx context.Context, plan importPlan) (importOutcome, error) {
@@ -211,7 +223,7 @@ func (s *Service) importLogins(ctx context.Context, plan importPlan) (importOutc
 	if plan.sites == nil {
 		kind = browser.LoginChangeImportAll
 	}
-	_, err = s.Destinations.ApplyLogins(ctx, plan.caller.ProfileID, browser.LoginChange{
+	result, err := s.Destinations.ApplyLogins(ctx, plan.caller.ProfileID, browser.LoginChange{
 		Targets: plan.targets, Kind: kind, Set: logins,
 		Import: func(row browserdata.LoginImport) (browserdata.LoginImport, error) {
 			if !s.Enabled() {
@@ -224,7 +236,7 @@ func (s *Service) importLogins(ctx context.Context, plan importPlan) (importOutc
 	if err != nil {
 		return outcome, fmt.Errorf("apply the imported logins: %w", err)
 	}
-	outcome.logins = logins
+	outcome.logins, outcome.failed = logins, result.Failed
 	return outcome, nil
 }
 

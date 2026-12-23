@@ -334,7 +334,8 @@ var completionCommandOptOut = map[string]struct{}{
 	"worktree adopt":     {}, // linked worktree path
 
 	// Commands with built-in ValidArgs
-	"daemon profile": {}, // defines static ValidArgs
+	"browser logins sync": {}, // defines static ValidArgs
+	"daemon profile":      {}, // defines static ValidArgs
 
 	// Operation IDs, un-listable run IDs, and other non-entity IDs
 	"layout-profile delete":                {}, // window layout profile ID, not an agent profile

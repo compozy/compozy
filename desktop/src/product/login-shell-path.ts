@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { access, constants, stat } from "node:fs/promises";
+import { access, constants, lstat, stat } from "node:fs/promises";
 import { posix } from "node:path";
 
 /** Bounds the login-shell PATH resolution; mirrors `internal/procutil/login_shell_path.go`. */
@@ -79,11 +79,22 @@ export async function lookPath(
   return null;
 }
 
-/** True for an executable regular file. */
+/** True for an executable regular file, or a Windows Store app alias such as `wt.exe`. */
 export async function isExecutableFile(path: string): Promise<boolean> {
   try {
     await access(path, constants.X_OK);
     return (await stat(path)).isFile();
+  } catch {
+    return process.platform === "win32" && (await isStoreAppAlias(path));
+  }
+}
+
+/** `stat` cannot follow a Store app alias; `lstat` reports the reparse point itself. */
+async function isStoreAppAlias(path: string): Promise<boolean> {
+  if (!/[\\/]Microsoft[\\/]WindowsApps[\\/][^\\/]+\.exe$/i.test(path)) return false;
+  try {
+    const entry = await lstat(path);
+    return entry.isSymbolicLink() || entry.isFile();
   } catch {
     return false;
   }

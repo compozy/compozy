@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { use, useState } from "react";
+import { use, useId, useState } from "react";
 import { isAutoComputerId, isRemoteComputerId } from "@/lib/computer-scope";
 // The public barrel of the shell loads the apps, and they load this system.
 import { OsShellContext } from "@/systems/os/contexts/os-shell-context";
@@ -98,195 +98,281 @@ function importPhase(input: PhaseInput): BrowserLoginImportPhase {
   return input.asksForSource ? "source" : "idle";
 }
 
+const busyPhases: ReadonlySet<BrowserLoginImportPhase> = new Set([
+  "starting",
+  "prompt",
+  "importing",
+]);
+
+type ReadProof = () => BrowserWindowProof;
+
+interface LoginImportOptions {
+  enabled?: boolean;
+  interval?: number | false;
+}
+
+function useLoginStatus(scope: BrowserProfileScope, options: LoginImportOptions) {
+  const { enabled = true, interval = false } = options;
+  const local = !isRemoteComputerId(scope.computerId) && !isAutoComputerId(scope.computerId);
+  const query = useQuery({
+    ...browserLoginQueries.status(scope, interval),
+    enabled: enabled && local,
+  });
+  return {
+    current: query.data,
+    /** Why there is no status. A different computer owns its own logins. */
+    unavailable: local ? loginImportFailure(query.error) : remoteFailure,
+    reload: () => void query.refetch(),
+  };
+}
+
+/**
+ * The Chrome profiles of this Mac. Nothing reads them before a click of the operator on this surface.
+ * The result of a read that failed ends with the action that `asked` for it.
+ */
+function useLoginSource(
+  scope: BrowserProfileScope,
+  status: BrowserLoginImportStatus | undefined,
+  proof: ReadProof,
+  asked: boolean
+) {
+  const surface = useId();
+  const [chosen, setChosen] = useState<string>();
+  const query = useQuery(browserLoginQueries.sources(scope, surface, proof));
+  const found: readonly BrowserLoginSource[] = query.data ?? [];
+  const settled = asked && !query.isFetching;
+  return {
+    found,
+    /** The operator chooses only if there is more than one. */
+    choice: found.length > 1 ? found : undefined,
+    id: found.some(item => item.id === chosen) ? chosen : defaultLoginSource(found, status),
+    choose: setChosen,
+    empty: settled && query.data?.length === 0,
+    failure: settled ? loginImportFailure(query.error) : undefined,
+    loading: query.isFetching,
+    async read(): Promise<readonly BrowserLoginSource[]> {
+      const { data, isSuccess } = await query.refetch({ cancelRefetch: false });
+      return isSuccess ? data : [];
+    },
+  };
+}
+
+/** The dialog that limits an import. The names of the sites stay unknown until it opens. */
+function useLoginSites(
+  scope: BrowserProfileScope,
+  source: ReturnType<typeof useLoginSource>,
+  proof: ReadProof,
+  open: boolean
+) {
+  const query = useQuery({
+    ...browserLoginQueries.sites(scope, source.id ?? "", proof),
+    enabled: open && source.id !== undefined,
+  });
+  return {
+    items: source.empty ? [] : query.data,
+    error: source.failure ?? loginImportFailure(query.error),
+    read: () => void (source.found.length ? query.refetch() : source.read()),
+  };
+}
+
+/** The import that this surface started, and the changes of the current import. */
+function useLoginRun(scope: BrowserProfileScope, proof: ReadProof) {
+  const client = useQueryClient();
+  const key = browserKeys.loginImport(scope);
+  const [operationId, setOperationId] = useState("");
+  const operation = useQuery(browserLoginQueries.operation(scope, operationId, proof));
+  function follow({ operation_id }: BrowserLoginImportStatus) {
+    if (operation_id) setOperationId(operation_id);
+  }
+  const start = useMutation({
+    mutationFn: (input: StartInput) => browserLoginsApi.start(scope, startBody(input), proof()),
+    onSuccess(next) {
+      client.setQueryData(key, next);
+      follow(next);
+    },
+    onError: () => client.invalidateQueries({ queryKey: key, exact: true }),
+  });
+  const change = useMutation({
+    mutationFn: (body: BrowserLoginImportChange) => browserLoginsApi.change(scope, body, proof()),
+    onSuccess(next) {
+      client.setQueryData(key, next);
+      follow(next);
+    },
+    onError: () => client.invalidateQueries({ queryKey: key, exact: true }),
+  });
+  const running = operationId !== "" && operationWaits(operation.data?.result, operation.error);
+  return {
+    start: start.mutate,
+    starting: start.isPending,
+    change: change.mutate,
+    changing: change.isPending,
+    /** **Allow sync** opens the macOS prompt. No other change does. */
+    allowing: change.isPending && change.variables.prompt_announced === true,
+    changeFailure: loginImportFailure(change.error),
+    known: operationId !== "",
+    running,
+    result: operation.data?.result,
+    failure:
+      loginImportFailure(start.error) ??
+      (running ? undefined : (operation.data?.error ?? loginImportFailure(operation.error))),
+    clear() {
+      start.reset();
+      setOperationId("");
+    },
+  };
+}
+
+function useLoginRemoval(
+  scope: BrowserProfileScope,
+  status: BrowserLoginImportStatus | undefined,
+  proof: ReadProof
+) {
+  const client = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => browserLoginsApi.remove(scope, proof()),
+    onSettled: () =>
+      client.invalidateQueries({ queryKey: browserKeys.loginImport(scope), exact: true }),
+  });
+  return {
+    pending: remove.isPending,
+    failure: loginImportFailure(remove.error),
+    failed: status?.failed_destinations ?? remove.data?.failed_destinations ?? [],
+    run: (onRemoved?: (result: BrowserLoginRemoval) => void) =>
+      remove.mutate(undefined, { onSuccess: onRemoved }),
+    clear: () => remove.reset(),
+  };
+}
+
+/** The operator reads the notice before each click that can open the macOS prompt. */
+function needsNotice(
+  status: BrowserLoginImportStatus | undefined,
+  failure: BrowserLoginImportFailure | undefined,
+  changeFailure: BrowserLoginImportFailure | undefined
+) {
+  return (
+    status?.needs_macos_prompt === true ||
+    needsPromptNotice(failure) ||
+    needsPromptNotice(changeFailure) ||
+    promptWasDenied(failure)
+  );
+}
+
 /**
  * The import of the Chrome logins of one CompozyOS profile: its status, and the one action that this
  * surface started. Each surface has its own action, so a surface never shows the result of another.
  */
 export function useBrowserLoginImport(
   scope: BrowserProfileScope,
-  { enabled = true, interval = false }: { enabled?: boolean; interval?: number | false } = {}
+  options: LoginImportOptions = {}
 ) {
-  const client = useQueryClient();
-  const proof = useWindowProof();
-  const local = !isRemoteComputerId(scope.computerId) && !isAutoComputerId(scope.computerId);
-  const key = browserKeys.loginImport(scope);
-  const query = useQuery({
-    ...browserLoginQueries.status(scope, interval),
-    enabled: enabled && local,
-  });
-  const status = query.data;
-  const imported = hasLoginImport(status);
-
   const [target, setTarget] = useState<BrowserLoginImportTarget | null>(null);
-  const [chosen, setChosen] = useState<string>();
+  const [sitesOpen, setSitesOpen] = useState(false);
   const [keepInSync, setKeepInSync] = useState(true);
-  const [choosingSites, setChoosingSites] = useState(false);
-  const [operationId, setOperationId] = useState("");
+  const proof = useWindowProof();
+  const { current: status, unavailable, reload } = useLoginStatus(scope, options);
+  const imported = hasLoginImport(status);
+  const asked = target !== null || sitesOpen;
+  const source = useLoginSource(scope, status, proof, asked);
+  const sites = useLoginSites(scope, source, proof, sitesOpen);
+  const run = useLoginRun(scope, proof);
+  const removal = useLoginRemoval(scope, status, proof);
 
-  const refresh = () => client.invalidateQueries({ queryKey: key, exact: true });
-  function accept(next: BrowserLoginImportStatus) {
-    client.setQueryData(key, next);
-    if (next.operation_id) setOperationId(next.operation_id);
-  }
-  const sources = useMutation({
-    mutationFn: () => browserLoginsApi.sources(scope, proof()),
-    gcTime: 0,
-  });
-  const start = useMutation({
-    mutationFn: (input: StartInput) => browserLoginsApi.start(scope, startBody(input), proof()),
-    onSuccess: next => {
-      accept(next);
-      setChoosingSites(false);
-    },
-    onError: refresh,
-  });
-  const change = useMutation({
-    mutationFn: (body: BrowserLoginImportChange) => browserLoginsApi.change(scope, body, proof()),
-    onSuccess: accept,
-    onError: refresh,
-  });
-  const remove = useMutation({
-    mutationFn: () => browserLoginsApi.remove(scope, proof()),
-    onSettled: refresh,
-  });
-  const operation = useQuery(browserLoginQueries.operation(scope, operationId, proof));
-
-  const found: readonly BrowserLoginSource[] = sources.data ?? [];
-  const source = found.some(item => item.id === chosen)
-    ? chosen
-    : defaultLoginSource(found, status);
-  const siteQuery = useQuery({
-    ...browserLoginQueries.sites(scope, source ?? "", proof),
-    enabled: choosingSites && Boolean(source),
-  });
-
-  const running = Boolean(operationId) && operationWaits(operation.data?.result, operation.error);
+  const starting = run.starting || source.loading;
   const failure =
-    loginImportFailure(start.error ?? sources.error) ??
-    (target && sources.data?.length === 0 ? emptyLoginSource : undefined) ??
-    (operationId && !running
-      ? (operation.data?.error ?? loginImportFailure(operation.error))
-      : undefined);
-  const changeFailure = loginImportFailure(change.error);
+    run.failure ?? source.failure ?? (target && source.empty ? emptyLoginSource : undefined);
   const phase = importPhase({
-    starting: sources.isPending || start.isPending,
-    running,
-    allowing: change.isPending && change.variables.prompt_announced === true,
-    result: operation.data?.result,
+    starting,
+    running: run.running,
+    allowing: run.allowing,
+    result: run.result,
     failure,
-    asksForSource: target !== null && found.length > 1 && !operationId,
+    asksForSource: target !== null && source.choice !== undefined && !run.known,
     status,
   });
-  const busy = phase === "starting" || phase === "prompt" || phase === "importing";
-  /** The operator reads it before a click that can open the macOS prompt. */
-  const notice = Boolean(
-    status?.needs_macos_prompt ||
-    needsPromptNotice(failure) ||
-    needsPromptNotice(changeFailure) ||
-    promptWasDenied(failure)
-  );
+  const notice = needsNotice(status, failure, run.changeFailure);
 
-  function clearResult() {
-    start.reset();
-    setOperationId("");
-  }
   function reset() {
-    clearResult();
-    if (sources.isError) sources.reset();
+    run.clear();
     setTarget(null);
-    setChoosingSites(false);
+    setSitesOpen(false);
   }
 
-  async function readSources() {
-    try {
-      return await sources.mutateAsync();
-    } catch {
-      // The mutation holds the error, and the surface shows it.
-      return [];
-    }
+  /** Nothing if Chrome has no profile, or if the operator must choose between several first. */
+  async function sourceOf(next: BrowserLoginImportTarget) {
+    const current = imported && next.kind !== "sites" ? status?.source_profile?.id : undefined;
+    if (current || source.id) return current ?? source.id;
+    const found = await source.read();
+    return found.length === 1 ? found[0]?.id : undefined;
   }
   async function begin(next: BrowserLoginImportTarget) {
     // The daemon refuses an import while another surface runs one.
-    if (sources.isPending || start.isPending || running || change.isPending) return;
-    clearResult();
+    if (starting || run.running || run.changing) return;
+    run.clear();
     setTarget(next);
-    let from = imported && next.kind !== "sites" ? status?.source_profile?.id : undefined;
-    if (!from) {
-      const list = found.length ? found : await readSources();
-      // The operator chooses between several Chrome profiles before a macOS prompt can open.
-      if (list.length > 1 && !found.length) return;
-      from = source ?? defaultLoginSource(list, status);
-    }
+    const from = await sourceOf(next);
     if (!from) return;
-    start.mutate({
-      target: next,
-      source: from,
-      keepInSync: imported ? null : keepInSync,
-      announced: notice,
-    });
+    run.start(
+      {
+        target: next,
+        source: from,
+        keepInSync: imported ? null : keepInSync,
+        announced: notice,
+      },
+      { onSuccess: () => setSitesOpen(false) }
+    );
   }
 
   return {
     status,
-    /** Why there is no status. A different computer owns its own logins. */
-    unavailable: local ? loginImportFailure(query.error) : remoteFailure,
-    reload: () => void query.refetch(),
+    unavailable,
+    reload,
     imported,
     /** This surface started an action, and its result is still on screen. */
-    active: target !== null || operationId !== "" || choosingSites,
+    active: asked || run.known,
     phase,
-    busy,
+    busy: busyPhases.has(phase),
     failure: needsPromptNotice(failure) ? undefined : failure,
     notice,
     target,
     keepInSync,
     setKeepInSync,
     /** The choice of the Chrome profile. It appears only after a click, and only if there is one. */
-    sources: found.length > 1 ? found : undefined,
-    source,
+    sources: source.choice,
+    source: source.id,
     chooseSource(id: string) {
-      clearResult();
-      setChosen(id);
+      run.clear();
+      source.choose(id);
     },
     begin,
     retry: () => (target ? begin(target) : undefined),
-    reset,
     sites: {
-      open: choosingSites,
+      open: sitesOpen,
       /** The import starts now, and the dialog closes itself. */
-      locked: start.isPending,
-      items: sources.data?.length === 0 ? [] : siteQuery.data,
-      error: loginImportFailure(sources.error ?? siteQuery.error),
+      locked: run.starting,
+      items: sites.items,
+      error: sites.error,
       show() {
         reset();
-        setChoosingSites(true);
-        if (!sources.data?.length) sources.mutate();
+        setSitesOpen(true);
+        if (!source.found.length) void source.read();
       },
       close: reset,
-      retry() {
-        if (sources.data?.length) void siteQuery.refetch();
-        else sources.mutate();
-      },
+      retry: sites.read,
     },
-    changing: change.isPending,
-    changeFailure,
-    dismiss: () => change.mutate({ offer_dismissed: true }, { onSuccess: reset }),
+    changing: run.changing,
+    changeFailure: run.changeFailure,
+    dismiss: () => run.change({ offer_dismissed: true }, { onSuccess: reset }),
     /** It opens no prompt. Without access to the Chrome key the sync pauses with `key_access`. */
-    setSync: (keep_in_sync: boolean) => change.mutate({ keep_in_sync }),
+    setSync: (keep_in_sync: boolean) => run.change({ keep_in_sync }),
     /** Call it only from a control beside the macOS notice. */
-    allowSync: () => change.mutate({ keep_in_sync: true, prompt_announced: true }),
+    allowSync: () => run.change({ keep_in_sync: true, prompt_announced: true }),
     removal: {
-      pending: remove.isPending,
-      failure: loginImportFailure(remove.error),
-      failed: status?.failed_destinations ?? remove.data?.failed_destinations ?? [],
+      ...removal,
       run: (onRemoved?: (result: BrowserLoginRemoval) => void) =>
-        remove.mutate(undefined, {
-          onSuccess(result) {
-            reset();
-            onRemoved?.(result);
-          },
+        removal.run(result => {
+          reset();
+          onRemoved?.(result);
         }),
-      clear: () => remove.reset(),
     },
   };
 }

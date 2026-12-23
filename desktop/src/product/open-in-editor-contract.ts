@@ -16,6 +16,7 @@ export const OPEN_IN_EDITOR_ERROR_CODES = [
   "target_unavailable",
   "not_found",
   "not_a_file",
+  "unsafe_file",
   "editor_invalid",
   "editor_unavailable",
   "editor_not_configured",
@@ -114,10 +115,14 @@ export function validOpenInEditorResult(value: unknown): value is OpenInEditorRe
   );
 }
 
+/** What a target does: `default` takes files only, and `terminal` opens a folder. */
+const OPEN_TARGET_KINDS = ["editor", "default", "terminal", "reveal"] as const;
+const TARGET_KINDS = new Set<unknown>(OPEN_TARGET_KINDS);
+
 export interface OpenTarget {
   id: string;
   label: string;
-  kind: "editor" | "reveal";
+  kind: (typeof OPEN_TARGET_KINDS)[number];
   supportsLine: boolean;
 }
 export interface OpenWithParams extends OpenInEditorParams {
@@ -138,7 +143,7 @@ export function validOpenTargets(value: unknown): value is OpenTarget[] {
         Object.keys(item).length === 4 &&
         typeof item.id === "string" &&
         typeof item.label === "string" &&
-        (item.kind === "editor" || item.kind === "reveal") &&
+        TARGET_KINDS.has(item.kind) &&
         typeof item.supportsLine === "boolean"
     )
   );
