@@ -43,6 +43,11 @@ export function useMenubarAttentionSelection(
         });
         return;
       case "operator-notice":
+        // Only the import of Chrome logins sends a notice without a session.
+        if (!row.sessionId) {
+          open({ app: "settings", route: { pathname: "/settings/browser", search: {} } });
+          return;
+        }
         jumpToSession({
           sessionId: row.sessionId,
           workspaceId: row.workspaceId,

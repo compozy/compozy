@@ -418,6 +418,8 @@
     "browser_requested_sign_in": "Requested sign-in",
     "browser_acknowledged_sign_in": "Acknowledged sign-in",
     "browser_answered_the_sign_in_request": "Answered the sign-in request",
+    "browser_imported_chrome_logins": "Imported Chrome logins",
+    "browser_removed_imported_logins": "Removed the imported logins",
     "browser_an_action_failed": "An action failed",
     "browser_other_activity": "Other activity",
     "browser_this_computer_does_not_support_the_selected_filters": "This computer does not support the selected filters.",

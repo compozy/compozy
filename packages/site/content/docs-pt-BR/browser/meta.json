@@ -1,5 +1,5 @@
 {
     "title": "Navegador integrado",
     "icon": "AppWindow",
-    "pages": ["index", "automation", "settings"]
+    "pages": ["index", "automation", "chrome-logins", "settings"]
 }
