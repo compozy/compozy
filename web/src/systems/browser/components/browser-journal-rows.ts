@@ -11,6 +11,7 @@ export interface JournalItem {
   session?: string;
   sessionId?: string;
   title: string;
+  /** Empty if the event has no tab. */
   tab: string;
   open?: boolean;
   icon?: string;
@@ -60,6 +61,7 @@ function sameRun(first: JournalItem, next: JournalItem) {
     b = next.entry;
   return (
     first.day === next.day &&
+    first.tab !== "" &&
     a.tab_id === b.tab_id &&
     first.actor === next.actor &&
     first.sessionId === next.sessionId &&
