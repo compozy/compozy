@@ -32,9 +32,9 @@ export function sessionTerminalSummary(
   locale: Locale
 ): SessionTerminalSummary {
   const titles = (state: SessionTerminal["state"]) =>
-    terminals
-      .filter(row => row.state === state)
-      .map(row => sessionTerminalTitle(row.terminal, locale));
+    terminals.flatMap(row =>
+      row.state === state ? [sessionTerminalTitle(row.terminal, locale)] : []
+    );
   return {
     count: liveCount,
     mark,
