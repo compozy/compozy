@@ -25,6 +25,28 @@ func (m *Manager) ListPendingLogins(ctx context.Context, a Actor, req LoginListR
 	if err != nil {
 		return LoginPage{}, err
 	}
+	page, err := m.pendingLoginPage(ctx, a, req, receipts, facts)
+	if err != nil {
+		return LoginPage{}, err
+	}
+	requests := make([]*LoginRequestRecord, len(page.Requests))
+	for i := range page.Requests {
+		requests[i] = &page.Requests[i].LoginRequestRecord
+	}
+	// The page lock is free here, because this reads the store.
+	if err := m.setLoginImports(ctx, a, requests...); err != nil {
+		return LoginPage{}, err
+	}
+	return page, ctx.Err()
+}
+
+func (m *Manager) pendingLoginPage(
+	ctx context.Context,
+	a Actor,
+	req LoginListRequest,
+	receipts []LoginReceipt,
+	facts map[string]SessionFact,
+) (LoginPage, error) {
 	if err := m.lockIndexed(ctx, a); err != nil {
 		return LoginPage{}, err
 	}
@@ -53,7 +75,7 @@ func (m *Manager) ListPendingLogins(ctx context.Context, a Actor, req LoginListR
 			HomeSessionID:      req.SessionID, Tab: v,
 		})
 	}
-	return page, ctx.Err()
+	return page, nil
 }
 
 // Resolve requester identities before taking the page lock. The session manager
