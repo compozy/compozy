@@ -1,4 +1,5 @@
 /** Deterministic reads over one `Case`: the path, its collapsed groups and every link end. */
+import type { CountedStatus } from "./labels";
 import type { Attempt, AttemptStatus, Case, Evidence, Gap, Link, Signal, Step } from "./model";
 
 export interface GroupRow {
@@ -6,13 +7,19 @@ export interface GroupRow {
   attempt: Attempt;
 }
 
+export interface OutcomeCount {
+  status: CountedStatus;
+  count: number;
+}
+
 export interface PathStop {
   step: Step;
   attempt: Attempt | null;
-  /** How the work reached this stop from the one before it. */
+  /** The entry of this step: what first brought its session into the case. */
   inbound: Link | null;
-  /** Everything else that happened at this stop, collapsed by default. */
+  /** Loaded attempts of the collapsed group. `total` also counts the ones that are not loaded. */
   group: GroupRow[];
+  total: number;
 }
 
 /** Worst first, in the order of BR-06. "Needs you" always has its own count beside the worst one. */
@@ -28,72 +35,119 @@ const SEVERITY: readonly AttemptStatus[] = [
   "completed",
 ];
 
-/** Every outcome in a group with its count, worst first. Nothing is left out of the sum. */
-export function outcomesOf(rows: readonly GroupRow[]): { status: AttemptStatus; count: number }[] {
-  return SEVERITY.map(status => ({
-    status,
-    count: rows.filter(row => row.attempt.status === status).length,
-  })).filter(item => item.count > 0);
-}
+/** A refusal that the agent stated ranks as a failure. */
+export const rankOf = (attempt: Attempt): AttemptStatus =>
+  attempt.stated?.kind === "rejected" ? "failed" : attempt.status;
+
+const byStart = (a: GroupRow, b: GroupRow) =>
+  (a.attempt.started_at ?? "").localeCompare(b.attempt.started_at ?? "");
 
 export function allRows(data: Case): GroupRow[] {
   return data.steps
     .flatMap(step => step.attempts.map(attempt => ({ step, attempt })))
-    .sort((a, b) => (a.attempt.started_at ?? "").localeCompare(b.attempt.started_at ?? ""));
+    .sort(byStart);
 }
 
-export function findRow(data: Case, attemptId: string | null): GroupRow | null {
-  return allRows(data).find(row => row.attempt.id === attemptId) ?? null;
+export function findRow(data: Case, attemptId: string | null | undefined): GroupRow | null {
+  if (!attemptId) return null;
+  for (const step of data.steps) {
+    const attempt = step.attempts.find(item => item.id === attemptId);
+    if (attempt) return { step, attempt };
+  }
+  return null;
 }
 
-/** The step id that owns a link end: a step id, or the step of an attempt id. */
-export function stepOf(data: Case, end: string): string | null {
+/** The step that owns a link end: a step id, or the step of an attempt id. */
+export function stepOf(data: Case, end: string): Step | null {
   return (
-    data.steps.find(step => step.id === end || step.attempts.some(item => item.id === end))?.id ??
-    null
+    data.steps.find(step => step.id === end || step.attempts.some(item => item.id === end)) ?? null
   );
 }
 
-function chosen(step: Step): Attempt | null {
-  return step.attempts.find(item => item.id === step.chosen_attempt_id) ?? null;
+const chosenOf = (step: Step) =>
+  step.attempts.find(item => item.id === step.chosen_attempt_id) ?? null;
+
+/** Every outcome behind a stop with its count, worst first. Nothing is left out of the sum. */
+export function outcomesOf(steps: readonly Step[], except: Attempt | null): OutcomeCount[] {
+  const asking = steps.reduce(
+    (sum, step) =>
+      sum + step.attempts.filter(item => item.waiting_on === "operator" && item !== except).length,
+    0
+  );
+  const counts = SEVERITY.flatMap((status): OutcomeCount[] => {
+    const all = steps.reduce((sum, step) => sum + (step.status_totals[status] ?? 0), 0);
+    const own = except && rankOf(except) === status ? 1 : 0;
+    const count = all - own - (status === "waiting" ? asking : 0);
+    return count > 0 ? [{ status, count }] : [];
+  });
+  return asking > 0 ? [{ status: "needs_you", count: asking }, ...counts] : counts;
 }
 
+const attachedTo = (data: Case, step: Step) =>
+  data.steps.filter(item => item.attached_to === step.id);
+
+export const stopOutcomes = (data: Case, stop: PathStop) =>
+  outcomesOf([stop.step, ...attachedTo(data, stop.step)], stop.attempt);
+
+/** Outcomes that a reader must not miss on a closed group. */
+export const badOutcomes = (outcomes: readonly OutcomeCount[]) =>
+  outcomes.filter(item => item.status !== "completed" && item.status !== "running");
+
 export function pathStops(data: Case): PathStop[] {
-  const path = data.main_path
-    .map(id => data.steps.find(step => step.id === id))
-    .filter(step => step !== undefined);
-  const rows = allRows(data);
-  return path.map((step, index) => {
-    const previous = path[index - 1];
-    const attempt = chosen(step);
-    return {
-      step,
-      attempt,
-      inbound: previous ? pathLink(data, previous, step) : null,
-      group: rows.filter(
-        row =>
-          (row.step.id === step.id && row.attempt.id !== step.chosen_attempt_id) ||
-          row.step.attached_to === step.id
-      ),
-    };
+  return data.main_path.flatMap(id => {
+    const step = data.steps.find(item => item.id === id);
+    if (!step) return [];
+    const attempt = chosenOf(step);
+    const extra = attachedTo(data, step);
+    const group = [
+      ...step.attempts.flatMap(item => (item === attempt ? [] : [{ step, attempt: item }])),
+      ...extra.flatMap(item => item.attempts.map(row => ({ step: item, attempt: row }))),
+    ].sort(byStart);
+    const total =
+      step.attempts_total -
+      (attempt ? 1 : 0) +
+      extra.reduce((sum, item) => sum + item.attempts_total, 0);
+    return [{ step, attempt, inbound: entryOf(data, step, attempt), group, total }];
   });
 }
 
-/** The first link that brought work to `to`; a path step may be fed by an earlier step. */
-function pathLink(data: Case, from: Step, to: Step): Link | null {
+/** Steps with no known place on the path (BR-07). */
+export const unlinkedSteps = (data: Case) =>
+  data.steps.filter(
+    step =>
+      step.kind === "agent" &&
+      !step.on_main_path &&
+      step.attached_to === null &&
+      step.period === undefined
+  );
+
+export const periodSteps = (data: Case, index: number) =>
+  data.steps.filter(step => step.period === index);
+
+/** A later message to the same session is a resume. It never replaces the entry (BR-02, rule 3). */
+function entryOf(data: Case, step: Step, attempt: Attempt | null): Link | null {
   const inbound = data.links.filter(
     link =>
-      link.kind !== "returned" &&
-      link.kind !== "resumed" &&
-      stepOf(data, link.to) === to.id &&
-      stepOf(data, link.from) !== to.id
+      stepOf(data, link.to)?.id === step.id &&
+      stepOf(data, link.from)?.id !== step.id &&
+      (link.kind !== "returned" || step.kind === "outcome")
   );
-  const direct = inbound.find(link => stepOf(data, link.from) === from.id);
-  const outcome = data.links.find(link => link.to === to.id && stepOf(data, link.from) === from.id);
-  return direct ?? inbound[0] ?? outcome ?? null;
+  const relation = attempt?.relation;
+  const entry = relation?.kind === "resumed" ? relation.to : attempt?.id;
+  const own = inbound.find(link => link.to === entry);
+  return own ?? inbound[0] ?? null;
 }
 
-/** Links that explain how one attempt started. A gap shows as an `unknown` link. */
+/** The reply that made the caller ask again. It stays readable on a closed group. */
+export function repliesAskedAgain(stop: PathStop): GroupRow[] {
+  const followed = new Set(
+    stop.step.attempts.flatMap(item =>
+      item.relation?.kind === "again" || item.relation?.kind === "retry" ? [item.relation.to] : []
+    )
+  );
+  return stop.group.filter(row => followed.has(row.attempt.id) && row.attempt.returned);
+}
+
 export function inboundLinks(data: Case, attemptId: string): Link[] {
   return data.links.filter(link => link.to === attemptId && link.kind !== "returned");
 }
@@ -104,28 +158,25 @@ export function signalsOf(data: Case, attempt: Attempt): Signal[] {
   return data.origin.signals.filter(signal => keys.has(signal.key));
 }
 
-export function gapFor(data: Case, attemptId: string): Gap | null {
-  return data.gaps.find(gap => gap.between?.[1] === attemptId) ?? null;
-}
+export const gapsFor = (data: Case, attemptId: string): Gap[] =>
+  data.gaps.filter(gap => gap.between?.[1] === attemptId);
 
 export interface Resume {
-  /** Idle time between the two turns of the same session. */
+  /** Time between the two turns of the same session. */
   pausedMs: number;
-  /** Who sent the message that resumed it, when a record says so. */
-  by: Step | null;
+  /** Who sent the message that continued it. It can be a session outside the case. */
+  sender: string | null;
 }
 
-/** How a session that stopped came back: how long it waited and who sent the message. */
-export function resumeOf(data: Case, attemptId: string): Resume | null {
-  const inbound = data.links.filter(link => link.to === attemptId);
-  const resume = inbound.find(link => link.kind === "resumed");
-  const before = resume ? findRow(data, resume.from)?.attempt.ended_at : undefined;
-  const after = findRow(data, attemptId)?.attempt.started_at;
-  if (!before || !after) return null;
-  const prompt = inbound.find(link => link.kind === "prompted" && link.evidence === "recorded");
+export function resumeOf(data: Case, attempt: Attempt): Resume | null {
+  if (attempt.relation?.kind !== "resumed" || !attempt.started_at) return null;
+  const before = findRow(data, attempt.relation.to)?.attempt.ended_at;
+  if (!before) return null;
+  const message = data.links.find(link => link.to === attempt.id && link.kind === "prompted");
+  const sender = message ? (message.sender?.title ?? stepOf(data, message.from)?.label) : null;
   return {
-    pausedMs: Date.parse(after) - Date.parse(before),
-    by: prompt ? (findRow(data, prompt.from)?.step ?? null) : null,
+    pausedMs: Date.parse(attempt.started_at) - Date.parse(before),
+    sender: sender ?? null,
   };
 }
 
@@ -142,8 +193,13 @@ export function looseEnds(data: Case): { attemptId: string; at?: string }[] {
 }
 
 /** The weakest evidence behind the start of an attempt. */
-export function startEvidence(data: Case, attemptId: string): Evidence {
-  if (looseEnds(data).some(end => end.attemptId === attemptId)) return "unknown";
-  const links = inboundLinks(data, attemptId).filter(link => link.kind !== "retried");
+export function startEvidence(data: Case, attempt: Attempt): Evidence {
+  const links = inboundLinks(data, attempt.id);
+  if (links.length === 0 && attempt.relation?.kind !== "resumed") return "unknown";
+  if (links.some(link => link.evidence === "unknown")) return "unknown";
   return links.some(link => link.evidence === "derived") ? "derived" : "recorded";
 }
+
+/** Requests that a caller made again after an attempt that ended normally. */
+export const askedAgain = (data: Case) =>
+  data.steps.reduce((sum, step) => sum + (step.relation_counts?.again ?? 0), 0);

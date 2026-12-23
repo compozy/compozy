@@ -1,55 +1,141 @@
-/** Small marks shared by the directions: outcome glyphs, agent faces and evidence lines. */
+/** Small marks shared by the screens: outcome glyphs, agent faces and evidence lines. */
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/cases";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Activity,
   Check,
   CircleHelp,
+  Clock,
+  ClipboardCheck,
   GitPullRequest,
+  Lock,
   Radar,
+  RotateCcw,
   TriangleAlert,
-  type LucideIcon,
 } from "@compozy/ui/icons";
 
 import { cn, StateGlyph, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
 import { EVIDENCE_DASH, EVIDENCE_STROKE } from "./evidence-style";
-import { ATTEMPT_GLYPH, EVIDENCE } from "./labels";
-import type { AttemptStatus, Evidence, Step } from "./model";
+import {
+  ATTEMPT_GLYPH,
+  caseStateLabel,
+  evidenceText,
+  outcomeCount,
+  type CountedStatus,
+} from "./labels";
+import type { CaseOutcome, CaseState, Evidence, Step } from "./model";
+import type { OutcomeCount } from "./selectors";
 
 /** Finished work stays neutral, so failures and waits are the only colored marks. */
-export function OutcomeMark({ status, className }: { status: AttemptStatus; className?: string }) {
-  if (status === "completed") {
-    return <Check aria-hidden="true" className={cn("size-3.5 shrink-0 text-fg-2", className)} />;
+export function OutcomeMark({ status, className }: { status: CountedStatus; className?: string }) {
+  const size = cn("size-3.5 shrink-0", className);
+  switch (status) {
+    case "completed":
+      return <Check aria-hidden="true" className={cn(size, "text-fg-2")} />;
+    case "unknown":
+      return <CircleHelp aria-hidden="true" className={cn(size, "text-subtle")} />;
+    case "waiting":
+      return <Clock aria-hidden="true" className={cn(size, "text-subtle")} />;
+    case "needs_you":
+      return <StateGlyph className={className} state="attention" />;
+    // Same hue as "Needs you" in the token set, so the shape carries the difference.
+    case "stalled":
+      return <TriangleAlert aria-hidden="true" className={cn(size, "text-warning")} />;
+    default:
+      return <StateGlyph className={className} state={ATTEMPT_GLYPH[status]} />;
   }
-  if (status === "unknown") {
-    return (
-      <CircleHelp aria-hidden="true" className={cn("size-3.5 shrink-0 text-subtle", className)} />
-    );
-  }
-  // Same hue as "Needs you" in the token set, so the shape carries the difference.
-  if (status === "stalled") {
-    return (
-      <TriangleAlert
-        aria-hidden="true"
-        className={cn("size-3.5 shrink-0 text-warning", className)}
-      />
-    );
-  }
-  return <StateGlyph className={className} state={ATTEMPT_GLYPH[status]} />;
 }
 
-const STEP_ICON: Partial<Record<Step["kind"], LucideIcon>> = {
-  origin: Radar,
-  outcome: GitPullRequest,
-};
+/** A merged pull request delivers a change. It does not prove that the problem stopped. */
+export function CaseStateMark({ state, className }: { state: CaseState; className?: string }) {
+  switch (state) {
+    case "in_progress":
+      return <OutcomeMark className={className} status="running" />;
+    case "needs_operator":
+      return <OutcomeMark className={className} status="needs_you" />;
+    case "stalled":
+      return <OutcomeMark className={className} status="stalled" />;
+    case "regressed":
+      return (
+        <RotateCcw aria-hidden="true" className={cn("size-3.5 shrink-0 text-warning", className)} />
+      );
+    case "failed":
+      return <OutcomeMark className={className} status="failed" />;
+    case "resolved":
+      return <StateGlyph className={className} state="done" />;
+    case "settled":
+      return <StateGlyph className={className} state="idle" />;
+    case "unknown":
+      return <OutcomeMark className={className} status="unknown" />;
+    default:
+      return <OutcomeMark className={className} status="completed" />;
+  }
+}
 
-/** An agent shows its avatar; the origin and the outcome show a plain icon plate. */
-export function StepFace({ step, size = 28 }: { step: Step; size?: number }) {
-  if (step.kind === "agent") {
-    const seed = step.agent_name ?? step.label;
+export function CaseStateLabel({ state, className }: { state: CaseState; className?: string }) {
+  const locale = useLocale();
+  return (
+    <span className={cn("inline-flex items-baseline gap-1.5", className)}>
+      <CaseStateMark className="self-center" state={state} />
+      {caseStateLabel(state, locale)}
+    </span>
+  );
+}
+
+/** `2 failed`, `1 got stuck`: every outcome with its count, worst first. */
+export function OutcomeCounts({ outcomes }: { outcomes: readonly OutcomeCount[] }) {
+  const locale = useLocale();
+  return outcomes.map(({ status, count }) => (
+    <span className="inline-flex items-center gap-1.5 text-muted-foreground" key={status}>
+      <OutcomeMark className="size-3" status={status} />
+      {outcomeCount(status, count, locale)}
+    </span>
+  ));
+}
+
+type StepLook = Pick<Step, "kind" | "label" | "agent_name">;
+
+function StepIcon({
+  step,
+  result,
+  denied,
+  className,
+}: {
+  step: StepLook;
+  result?: CaseOutcome | null;
+  denied: boolean;
+  className: string;
+}) {
+  if (denied) return <Lock className={className} />;
+  if (step.kind === "origin") return <Radar className={className} />;
+  if (step.kind !== "outcome") return <Activity className={className} />;
+  return result?.kind === "pull_request" ? (
+    <GitPullRequest className={className} />
+  ) : (
+    <ClipboardCheck className={className} />
+  );
+}
+
+/** An agent shows its avatar; the origin and the result show a plain icon plate. */
+export function StepFace({
+  step,
+  size = 28,
+  denied = false,
+  result,
+}: {
+  step: StepLook;
+  /** What a result entry shows. */
+  result?: CaseOutcome | null;
+  size?: number;
+  denied?: boolean;
+}) {
+  if (step.kind === "agent" && !denied) {
     return (
       <AgentAvatar
-        appearance={{ avatar: "generated", seed }}
+        appearance={{ avatar: "generated", seed: step.agent_name ?? step.label }}
         label={step.label}
         quietIdle
         size={size}
@@ -57,14 +143,18 @@ export function StepFace({ step, size = 28 }: { step: Step; size?: number }) {
       />
     );
   }
-  const Glyph = STEP_ICON[step.kind] ?? Activity;
   return (
     <span
       aria-hidden="true"
       className="grid shrink-0 place-items-center rounded-md bg-surface-2 text-fg-2"
       style={{ height: size, width: size }}
     >
-      <Glyph className={size < 24 ? "size-3" : "size-4"} />
+      <StepIcon
+        className={size < 24 ? "size-3" : "size-4"}
+        denied={denied}
+        result={result}
+        step={step}
+      />
     </span>
   );
 }
@@ -88,7 +178,9 @@ export function EvidenceLine({ evidence }: { evidence: Evidence }) {
 
 /** Names a link that is not a stored fact. A recorded link stays silent. */
 export function EvidenceTag({ evidence }: { evidence: Evidence }) {
+  const locale = useLocale();
   if (evidence === "recorded") return null;
+  const text = evidenceText(evidence, locale);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -100,34 +192,33 @@ export function EvidenceTag({ evidence }: { evidence: Evidence }) {
         }
       >
         <EvidenceLine evidence={evidence} />
-        {EVIDENCE[evidence].label}
+        {text.label}
       </TooltipTrigger>
-      <TooltipContent className="max-w-64 whitespace-normal">
-        {EVIDENCE[evidence].help}
-      </TooltipContent>
+      <TooltipContent className="max-w-64 whitespace-normal">{text.help}</TooltipContent>
     </Tooltip>
   );
 }
 
 const LEGEND: readonly Evidence[] = ["recorded", "derived", "unknown"];
 
+function legend(locale: Locale) {
+  return LEGEND.map(evidence => ({ evidence, ...evidenceText(evidence, locale) }));
+}
+
 export function EvidenceLegend({ className }: { className?: string }) {
+  const locale = useLocale();
   return (
     <ul
-      aria-label="How each link is known"
+      aria-label={m.cases_evidence_legend({}, { locale })}
       className={cn(
         "m-0 flex list-none flex-wrap items-center gap-x-5 gap-y-1.5 p-0 text-xs text-muted-foreground",
         className
       )}
     >
-      {LEGEND.map(evidence => (
-        <li
-          className="inline-flex items-center gap-2"
-          key={evidence}
-          title={EVIDENCE[evidence].help}
-        >
+      {legend(locale).map(({ evidence, label, help }) => (
+        <li className="inline-flex items-center gap-2" key={evidence} title={help}>
           <EvidenceLine evidence={evidence} />
-          {EVIDENCE[evidence].label}
+          {label}
         </li>
       ))}
     </ul>

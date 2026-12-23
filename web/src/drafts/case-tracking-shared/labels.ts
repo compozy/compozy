@@ -1,9 +1,9 @@
-/**
- * Every fixed word of the directions, in one place. Phase 3 moves the chosen direction to the
- * message catalog in every locale.
- */
+/** Every closed set of the read model in the language of the reader. */
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/cases";
 import type { StateGlyphState } from "@compozy/ui";
 
+import { clock, duration, list, plural, type CountMessage } from "./format";
 import type {
   Attempt,
   AttemptStatus,
@@ -12,47 +12,44 @@ import type {
   CaseOutcome,
   CaseState,
   Evidence,
-  LinkKind,
+  Gap,
+  Link,
+  RelationKind,
+  Step,
 } from "./model";
+import { outcomeOf } from "./statement";
 
-/**
- * `mark` borrows an attempt mark where the case state must not look like a success: a merged pull
- * request delivers a change, it does not prove that the problem stopped.
- */
-export const CASE_STATE: Record<
-  CaseState,
-  { label: string; glyph?: StateGlyphState; mark?: AttemptStatus }
-> = {
-  in_progress: { label: "In progress", glyph: "running" },
-  needs_operator: { label: "Needs you", glyph: "attention" },
-  stalled: { label: "Stuck", mark: "stalled" },
-  delivered: { label: "Delivered", mark: "completed" },
-  resolved: { label: "Resolved", glyph: "done" },
-  no_action: { label: "No action needed", mark: "completed" },
-  failed: { label: "Failed", glyph: "failed" },
-  regressed: { label: "Came back", mark: "stalled" },
-  settled: { label: "Ended, no result recorded", glyph: "idle" },
-  unknown: { label: "Unknown", mark: "unknown" },
+type Message = (inputs: Record<string, never>, options: { locale: Locale }) => string;
+
+const CASE_STATE: Record<CaseState, Message> = {
+  in_progress: m.cases_state_in_progress,
+  needs_operator: m.cases_state_needs_operator,
+  stalled: m.cases_state_stalled,
+  delivered: m.cases_state_delivered,
+  resolved: m.cases_state_resolved,
+  no_action: m.cases_state_no_action,
+  failed: m.cases_state_failed,
+  regressed: m.cases_state_regressed,
+  settled: m.cases_state_settled,
+  unknown: m.cases_state_unknown,
+};
+
+export const caseStateLabel = (state: CaseState, locale: Locale) =>
+  CASE_STATE[state]({}, { locale });
+
+const PATH: Record<Case["path_kind"], Message> = {
+  main: m.cases_path_main,
+  current: m.cases_path_current,
+  last_tried: m.cases_path_last_tried,
 };
 
 /** What the path proves: a result, live work, or only the last try (BR-02). */
-export const PATH_TITLE: Record<Case["path_kind"], string> = {
-  main: "Main path",
-  current: "Current path",
-  last_tried: "Last path tried",
-};
-
-export const STATED_BY: Record<CaseOutcome["stated_by"], string> = {
-  agent: "Stated by an agent",
-  operator: "Stated by you",
-  forge: "Stated by the code host",
-  origin: "Stated by the source of the signal",
-};
+export const pathTitle = (kind: Case["path_kind"], locale: Locale) => PATH[kind]({}, { locale });
 
 export const ATTEMPT_GLYPH: Record<AttemptStatus, StateGlyphState> = {
   queued: "queued",
   running: "running",
-  waiting: "attention",
+  waiting: "idle",
   completed: "done",
   failed: "failed",
   canceled: "stopped",
@@ -61,100 +58,246 @@ export const ATTEMPT_GLYPH: Record<AttemptStatus, StateGlyphState> = {
   unknown: "idle",
 };
 
-const ATTEMPT_LABEL: Record<AttemptStatus, string> = {
-  queued: "Queued",
-  running: "Running",
-  waiting: "Waiting",
-  completed: "Done",
-  failed: "Failed",
-  canceled: "Canceled",
-  interrupted: "Stopped",
-  stalled: "Stuck",
-  unknown: "Unknown",
+const ATTEMPT: Record<AttemptStatus, Message> = {
+  queued: m.cases_attempt_queued,
+  running: m.cases_attempt_running,
+  waiting: m.cases_attempt_waiting,
+  completed: m.cases_attempt_completed,
+  failed: m.cases_attempt_failed,
+  canceled: m.cases_attempt_canceled,
+  interrupted: m.cases_attempt_interrupted,
+  stalled: m.cases_attempt_stalled,
+  unknown: m.cases_attempt_unknown,
 };
 
-const ERROR_LABEL: Record<string, string> = {
-  task_rejected: "Rejected the task",
-  provider_capacity: "No provider capacity",
-};
-
-export function attemptLabel(attempt: Attempt): string {
-  if (attempt.status === "waiting" && attempt.waiting_on === "operator") return "Needs you";
-  const code = attempt.error?.code;
-  if (code && ERROR_LABEL[code]) return ERROR_LABEL[code];
-  return ATTEMPT_LABEL[attempt.status];
+export function attemptLabel(attempt: Attempt, locale: Locale): string {
+  if (attempt.waiting_on === "operator") return m.cases_attempt_needs_you({}, { locale });
+  if (attempt.stated?.kind === "rejected") return m.cases_attempt_rejected({}, { locale });
+  return ATTEMPT[attempt.status]({}, { locale });
 }
 
-/** Counted outcomes of a collapsed group: `2 failed`, `1 needs you`. */
-export function outcomeCount(status: AttemptStatus, count: number): string {
-  const total = count.toLocaleString("en");
-  if (status === "waiting") return count === 1 ? `${total} needs you` : `${total} need you`;
-  return `${total} ${ATTEMPT_LABEL[status].toLowerCase()}`;
+/** The words of the caller. A denied session keeps its place and shows no text. */
+export function attemptTitle(attempt: Attempt, locale: Locale): string {
+  if (attempt.session?.accessible === false) return m.cases_gap_access_denied({}, { locale });
+  return attempt.title;
 }
 
-export const EVIDENCE: Record<Evidence, { label: string; help: string }> = {
-  recorded: { label: "Recorded", help: "CompozyOS stored this link." },
-  derived: { label: "Derived", help: "A fixed rule found this link. No record confirms it." },
-  unknown: { label: "Missing record", help: "The record is missing, deleted or expired." },
+export type CountedStatus = AttemptStatus | "needs_you";
+
+const COUNT: Record<CountedStatus, [CountMessage, CountMessage]> = {
+  queued: [m.cases_count_queued_one, m.cases_count_queued_other],
+  running: [m.cases_count_running_one, m.cases_count_running_other],
+  waiting: [m.cases_count_waiting_one, m.cases_count_waiting_other],
+  completed: [m.cases_count_completed_one, m.cases_count_completed_other],
+  failed: [m.cases_count_failed_one, m.cases_count_failed_other],
+  canceled: [m.cases_count_canceled_one, m.cases_count_canceled_other],
+  interrupted: [m.cases_count_interrupted_one, m.cases_count_interrupted_other],
+  stalled: [m.cases_count_stalled_one, m.cases_count_stalled_other],
+  unknown: [m.cases_count_unknown_one, m.cases_count_unknown_other],
+  needs_you: [m.cases_count_needs_you_one, m.cases_count_needs_you_other],
 };
+
+export const outcomeCount = (status: CountedStatus, count: number, locale: Locale) =>
+  plural(count, ...COUNT[status], locale);
+
+const PART: Record<RelationKind, [CountMessage, CountMessage]> = {
+  retry: [m.cases_part_retry_one, m.cases_part_retry_other],
+  again: [m.cases_part_again_one, m.cases_part_again_other],
+  resumed: [m.cases_part_resumed_one, m.cases_part_resumed_other],
+  separate: [m.cases_part_separate_one, m.cases_part_separate_other],
+};
+const PARTS = Object.keys(PART) as RelationKind[];
+
+/** How the attempts of a whole step relate. It is right before any page of attempts loads. */
+export function attemptsLabel(steps: readonly Step[], locale: Locale): string {
+  const total = steps.reduce((sum, step) => sum + step.attempts_total, 0);
+  const counted = PARTS.flatMap(kind => {
+    const count = steps.reduce((sum, step) => sum + (step.relation_counts?.[kind] ?? 0), 0);
+    return count > 0 ? [{ kind, count }] : [];
+  });
+  const [only] = counted;
+  if (!only) return plural(total, m.cases_attempts_one, m.cases_attempts_other, locale);
+  if (only.kind === "separate" && only.count === total - 1) {
+    return plural(total, m.cases_attempts_separate_one, m.cases_attempts_separate_other, locale);
+  }
+  const parts = list(
+    counted.map(part => plural(part.count, ...PART[part.kind], locale)),
+    locale
+  );
+  return plural(
+    total,
+    (input, options) => m.cases_attempts_parts_one({ ...input, parts }, options),
+    (input, options) => m.cases_attempts_parts_other({ ...input, parts }, options),
+    locale
+  );
+}
+
+const RELATION: Record<RelationKind, Message> = {
+  retry: m.cases_relation_retry,
+  again: m.cases_relation_again,
+  resumed: m.cases_relation_resumed,
+  separate: m.cases_relation_separate,
+};
+
+export const relationLabel = (kind: RelationKind, locale: Locale) => RELATION[kind]({}, { locale });
+
+const PULL_REQUEST = {
+  draft: m.cases_pr_draft,
+  open: m.cases_pr_open,
+  merged: m.cases_pr_merged,
+  closed: m.cases_pr_closed,
+  unknown: m.cases_pr_unknown,
+};
+
+const OUTCOME: Record<string, Message> = {
+  resolved: m.cases_state_resolved,
+  no_action: m.cases_outcome_no_action,
+  spec_recommended: m.cases_outcome_spec,
+  failed: m.cases_outcome_failed,
+};
+
+/** A known kind has a translated label. An unknown kind keeps the words of its origin (US-021). */
+export function outcomeLabel(outcome: CaseOutcome, locale: Locale): string {
+  const { artifact, kind, label } = outcome;
+  if (kind === "pull_request" && artifact) {
+    return PULL_REQUEST[artifact.state]({ ref: artifact.ref }, { locale });
+  }
+  return OUTCOME[kind]?.({}, { locale }) ?? label ?? kind;
+}
+
+export function stepLabel(data: Case, step: Step, locale: Locale): string {
+  if (step.kind === "origin") {
+    return data.origin.accessible ? step.label : m.cases_origin_denied({}, { locale });
+  }
+  if (step.kind !== "outcome") return step.label;
+  const kind = outcomeOf(data, step)?.kind;
+  if (kind === "pull_request") return m.cases_step_pull_request({}, { locale });
+  if (kind === "spec_recommended") return m.cases_step_spec_cycle({}, { locale });
+  return m.cases_step_result({}, { locale });
+}
+
+export function statedBy(data: Case, outcome: CaseOutcome, locale: Locale): string {
+  if (outcome.stated_by === "operator") return m.cases_stated_operator({}, { locale });
+  if (outcome.stated_by === "forge") return m.cases_stated_forge({}, { locale });
+  if (outcome.stated_by === "origin") {
+    return m.cases_stated_origin({ source: data.origin.label }, { locale });
+  }
+  const agent = data.steps.find(step =>
+    step.attempts.some(item => item.id === outcome.attempt_id)
+  )?.label;
+  return m.cases_stated_agent({ agent: agent ?? "" }, { locale });
+}
+
+const EVIDENCE: Record<Evidence, { label: Message; help: Message }> = {
+  recorded: { label: m.cases_evidence_recorded, help: m.cases_evidence_recorded_help },
+  derived: { label: m.cases_evidence_derived, help: m.cases_evidence_derived_help },
+  unknown: { label: m.cases_evidence_unknown, help: m.cases_evidence_unknown_help },
+};
+
+export const evidenceText = (evidence: Evidence, locale: Locale) => ({
+  label: EVIDENCE[evidence].label({}, { locale }),
+  help: EVIDENCE[evidence].help({}, { locale }),
+});
+
+const RULE: Record<string, Message> = {
+  follows_failed_attempt: m.cases_rule_follows_failed_attempt,
+  follows_completed_attempt: m.cases_rule_follows_completed_attempt,
+  overlaps_earlier: m.cases_rule_overlaps_earlier,
+  session_branch: m.cases_rule_session_branch,
+  unique_signal_key: m.cases_rule_unique_signal_key,
+};
+
+/** A known rule has a sentence. The name of any other rule is an identifier and stays as it is. */
+export const ruleLabel = (rule: string, locale: Locale) => RULE[rule]?.({}, { locale }) ?? rule;
 
 /** Whole sentences, so a translation can reorder both names. */
-const LINK_TEXT: Record<LinkKind, (from: string, to: string) => string> = {
-  collected: from => `Collected from ${from}`,
-  proposed: from => `${from} proposed this`,
-  picked: from => `Proposed by ${from}, then accepted`,
-  queued: from => `${from} queued this`,
-  delegated: (from, to) => `${from} asked ${to}`,
-  prompted: (from, to) => `${from} sent a message to ${to}`,
-  returned: from => `${from} replied`,
-  retried: () => "Another attempt after the one that failed",
-  resumed: () => "Same session, continued",
-};
-
-export const linkText = (kind: LinkKind, from: string, to: string) => LINK_TEXT[kind](from, to);
-
-export const RULE_LABEL: Record<string, string> = {
-  same_parent_later_turn: "Same Triage session, in a later turn",
-  session_branch_pull_request: "Pull request on the branch of this session",
-  same_caller_same_agent: "Same caller and same agent, after a failure",
-};
-
-export const EVENT_LABEL: Record<CaseEvent["kind"], string> = {
-  signal_collected: "Signal found",
-  proposed: "Proposed",
-  picked: "Accepted",
-  delegated: "Asked",
-  returned: "Replied",
-  failed: "Failed",
-  retried: "Tried again",
-  stalled: "Stuck",
-  resumed: "Continued",
-  waiting_operator: "Needs you",
-  outcome: "Result",
-};
-
-export function plural(count: number, one: string, many: string): string {
-  return `${count.toLocaleString("en")} ${count === 1 ? one : many}`;
+export function linkText(kind: Link["kind"], from: string, to: string, locale: Locale): string {
+  switch (kind) {
+    case "collected":
+      return m.cases_link_collected({ from }, { locale });
+    case "proposed":
+      return m.cases_link_proposed({ from }, { locale });
+    case "picked":
+      return m.cases_link_picked({ from }, { locale });
+    case "queued":
+      return m.cases_link_queued({ from }, { locale });
+    case "prompted":
+      return m.cases_link_prompted({ from, to }, { locale });
+    default:
+      return m.cases_link_delegated({ from, to }, { locale });
+  }
 }
 
-const CLOCK = new Intl.DateTimeFormat("en", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-  timeZone: "UTC",
-});
-const DAY = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" });
-
-export const clock = (iso: string) => CLOCK.format(new Date(iso));
-export const day = (iso: string) => DAY.format(new Date(iso));
-
-export function duration(ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 60) return `${minutes}m`;
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+export function gapLabel(gap: Gap, agent: string, locale: Locale): string {
+  switch (gap.kind) {
+    case "session_deleted":
+      return m.cases_gap_session_deleted({}, { locale });
+    case "journal_cleared":
+      return m.cases_gap_journal_cleared({}, { locale });
+    case "link_missing":
+      return m.cases_gap_link_missing({ agent }, { locale });
+    case "creator_missing":
+      return m.cases_gap_creator_missing({}, { locale });
+    case "event_expired":
+      return m.cases_gap_event_expired({}, { locale });
+    case "access_denied":
+      return m.cases_gap_access_denied({}, { locale });
+    default:
+      return m.cases_gap_not_recorded({}, { locale });
+  }
 }
 
-export function attemptDuration(attempt: Attempt): string | null {
+const GAP_HELP: Partial<Record<Gap["kind"], Message>> = {
+  session_deleted: m.cases_gap_session_deleted_help,
+  journal_cleared: m.cases_gap_journal_cleared_help,
+  access_denied: m.cases_gap_access_denied_help,
+};
+
+export const gapHelp = (kind: Gap["kind"], locale: Locale) =>
+  GAP_HELP[kind]?.({}, { locale }) ?? null;
+
+const EVENT: Record<CaseEvent["kind"], Message> = {
+  signal_collected: m.cases_event_signal_collected,
+  proposed: m.cases_event_proposed,
+  picked: m.cases_event_picked,
+  delegated: m.cases_event_delegated,
+  returned: m.cases_event_returned,
+  failed: m.cases_event_failed,
+  retried: m.cases_event_retried,
+  stalled: m.cases_event_stalled,
+  resumed: m.cases_event_resumed,
+  waiting_operator: m.cases_event_waiting_operator,
+  rejected: m.cases_attempt_rejected,
+  withdrawn: m.cases_event_withdrawn,
+  outcome: m.cases_event_outcome,
+};
+
+export const eventLabel = (kind: CaseEvent["kind"], locale: Locale) => EVENT[kind]({}, { locale });
+
+export function attemptDuration(attempt: Attempt, locale: Locale): string | null {
   if (!attempt.started_at || !attempt.ended_at) return null;
-  return duration(Date.parse(attempt.ended_at) - Date.parse(attempt.started_at));
+  return duration(Date.parse(attempt.ended_at) - Date.parse(attempt.started_at), locale);
+}
+
+const ENDED = new Set<AttemptStatus>([
+  "completed",
+  "failed",
+  "canceled",
+  "interrupted",
+  "stalled",
+  "unknown",
+]);
+
+/** An ended attempt with no recorded end says so. It never gets a length. */
+export function attemptTime(attempt: Attempt, locale: Locale): string | null {
+  if (!attempt.started_at) return null;
+  const from = clock(attempt.started_at, locale);
+  const length = attemptDuration(attempt, locale);
+  if (attempt.ended_at && length) {
+    const to = clock(attempt.ended_at, locale);
+    return m.cases_time_range({ from, to, duration: length }, { locale });
+  }
+  return ENDED.has(attempt.status)
+    ? m.cases_time_no_end({ from }, { locale })
+    : m.cases_time_live({ from }, { locale });
 }

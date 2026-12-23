@@ -1,82 +1,63 @@
 /**
- * Flow 7: one batch, six signals, six parallel investigations, mixed outcomes. The daemon records
- * which turn started each investigation, but not which signal each one handles, so every
- * `signal_evidence` is derived. Synthetic data only.
+ * Flow 7: one heartbeat finds six alarms and Triage starts six investigations. Synthetic data only.
+ *
+ * `BATCH_SIGNAL_CASE` is what every source gives today: no shared key, so each alarm is its own case
+ * and names the other five. `BATCH_CASE` is the same work when the source gives all six alarms one
+ * explicit case key.
  */
-import type { Attempt, Case, CaseEvent, Link, Signal, Step } from "../model";
-import { agentStep, pointStep, session } from "./build";
+import type { Case, CaseState, Signal } from "../model";
+import {
+  after,
+  askedBy,
+  buildCase,
+  collected,
+  picked,
+  pullRequest,
+  signal,
+  source,
+  type AttemptSeed,
+  type StepSeed,
+} from "./build";
 
-const at = (clock: string) => `2026-12-22T${clock}Z`;
+const DAY = "2026-12-22";
+const PULL_REQUEST = pullRequest(207, "merged", `${DAY}T03:41:12Z`, "a_implementer");
 
-function alarm(key: string, title: string, summary: string): Signal {
-  return {
-    key,
-    title,
-    summary,
-    url: `https://alarms.example.com/${key}`,
-    first_seen_at: at("02:06:00"),
-    last_seen_at: at("02:58:00"),
-  };
-}
-
-const SIGNALS: Signal[] = [
-  alarm(
-    "import-timeout",
-    "Nightly import: job timeout",
-    "The import job passed its 20 minute limit."
-  ),
-  alarm(
-    "queue-depth",
-    "Import queue: 18,400 messages waiting",
-    "Usual depth at this hour is under 500."
-  ),
-  alarm("volume-usage", "Import volume: 91% full", "Growth of 6% per day for the last 3 days."),
-  alarm(
-    "certificate-expiry",
-    "Partner certificate expires in 9 days",
-    "Renewal did not run on schedule."
-  ),
-  alarm("sign-in-latency", "Sign-in latency: p95 at 2.4 s", "Back to normal after 11 minutes."),
-  alarm(
-    "webhook-errors",
-    "Partner webhook: 5% of calls fail",
-    "HTTP 502 from the partner address."
-  ),
-];
-
-interface Investigation {
+interface Alarm {
   id: string;
-  signal: string;
+  key: string;
   title: string;
-  attempt: Partial<Attempt> & Pick<Attempt, "status">;
-  end?: string;
+  state?: CaseState;
+  attempt: Pick<AttemptSeed, "status"> & Partial<AttemptSeed>;
 }
 
-const INVESTIGATIONS: Investigation[] = [
+const ALARMS: Alarm[] = [
   {
     id: "timeout",
-    signal: "import-timeout",
-    title: "Import job timeout",
+    key: "import-timeout",
+    title: "Nightly import: job timeout",
+    state: "delivered",
     attempt: {
       status: "completed",
+      ended_at: "02:31:40",
       returned: "One query reads the full order table. An index fixes it.",
     },
-    end: "02:31:40",
   },
   {
     id: "queue",
-    signal: "queue-depth",
-    title: "Import queue depth",
+    key: "queue-depth",
+    title: "Import queue: 18,400 messages waiting",
+    state: "settled",
     attempt: {
       status: "completed",
+      ended_at: "02:24:15",
       returned: "No change needed. The queue grew because the import job was slow.",
     },
-    end: "02:24:15",
   },
   {
     id: "volume",
-    signal: "volume-usage",
-    title: "Import volume usage",
+    key: "volume-usage",
+    title: "Import volume: 91% full",
+    state: "needs_operator",
     attempt: {
       status: "waiting",
       waiting_on: "operator",
@@ -85,367 +66,212 @@ const INVESTIGATIONS: Investigation[] = [
   },
   {
     id: "certificate",
-    signal: "certificate-expiry",
-    title: "Partner certificate renewal",
+    key: "certificate-expiry",
+    title: "Partner certificate expires in 9 days",
+    state: "failed",
     attempt: {
       status: "failed",
-      error: {
-        code: "provider_capacity",
-        detail: "The model provider had no capacity. Nothing retried this work.",
-      },
+      ended_at: "02:16:02",
+      error: { detail: "The model provider had no capacity." },
     },
-    end: "02:16:02",
   },
   {
     id: "latency",
-    signal: "sign-in-latency",
-    title: "Sign-in latency",
+    key: "sign-in-latency",
+    title: "Sign-in latency: p95 at 2.4 s",
+    state: "settled",
     attempt: {
       status: "completed",
+      ended_at: "02:27:33",
       returned: "No change needed. A deploy restarted the service and latency recovered.",
     },
-    end: "02:27:33",
   },
   {
     id: "webhook",
-    signal: "webhook-errors",
-    title: "Partner webhook errors",
+    key: "webhook-errors",
+    title: "Partner webhook: 5% of calls fail",
     attempt: { status: "unknown", session: null },
   },
 ];
 
-const signalTitle = (key: string) => SIGNALS.find(signal => signal.key === key)?.title ?? key;
+const alarmSignal = ({ key, title, state }: Alarm, own: boolean): Signal =>
+  signal(key, title, `${DAY}T02:06:00Z`, {
+    last_seen_at: `${DAY}T02:58:00Z`,
+    ...(own ? { state, state_evidence: state ? ("derived" as const) : undefined } : {}),
+    outcome: own && state === "delivered" ? PULL_REQUEST : undefined,
+  });
 
-/** Same case, same caller and same agent: one step with six attempts (BR-03). */
-const investigatorStep: Step = agentStep(
-  {
-    id: "investigator",
-    label: "Investigator",
-    agent_name: "investigator",
-    on_main_path: true,
-    chosen_attempt_id: "a_inv_timeout",
-    worst_status: "failed",
-  },
-  INVESTIGATIONS.map((item, index) => ({
-    id: `a_inv_${item.id}`,
-    session: session(`ses_demo_inv_${item.id}`, item.title, "investigator"),
-    idempotency_key: `nightly-${item.signal}`,
-    title: item.title,
-    started_at: at(`02:13:${String(10 + index * 4)}`),
-    ended_at: item.end ? at(item.end) : undefined,
-    asked: `Look into this alarm: ${signalTitle(item.signal)}.`,
-    signal_keys: [item.signal],
+function investigation(alarm: Alarm, index: number): AttemptSeed {
+  return {
+    id: `a_inv_${alarm.id}`,
+    idempotency_key: `nightly-${alarm.key}`,
+    title: alarm.title,
+    started_at: `02:13:${String(10 + index * 4)}`,
+    asked: `Look into this alarm: ${alarm.title}.`,
+    signal_keys: [alarm.key],
     signal_evidence: "derived",
-    ...item.attempt,
-  }))
-);
+    cause: askedBy("a_triage"),
+    relation: index > 0 ? after("a_inv_timeout", "separate") : undefined,
+    ...alarm.attempt,
+  };
+}
 
-const investigationLinks: Link[] = INVESTIGATIONS.flatMap((item, index): Link[] => [
-  {
-    id: `l_inv_${item.id}`,
-    from: "a_triage",
-    to: `a_inv_${item.id}`,
-    kind: "delegated",
-    // The deleted session leaves one end of this link empty.
-    evidence: item.attempt.session === null ? "unknown" : "recorded",
-    source_field: item.attempt.session === null ? undefined : "session_subagents.parent_turn_id",
-    at: at(`02:13:${String(10 + index * 4)}`),
-  },
-]);
-
-const investigationEvents: CaseEvent[] = INVESTIGATIONS.flatMap((item, index): CaseEvent[] => {
-  const base = { step_id: "investigator", attempt_id: `a_inv_${item.id}` };
-  const events: CaseEvent[] = [
+const triage = (shared_with_case_ids?: string[]): StepSeed => ({
+  id: "triage",
+  label: "Triage",
+  agent: "triage",
+  attempts: [
     {
-      ...base,
-      id: `e_start_${item.id}`,
-      at: at(`02:13:${String(10 + index * 4)}`),
-      kind: "delegated",
-      summary: `Triage asked about: ${item.title}.`,
-      evidence: "recorded",
+      id: "a_checkin",
+      title: "Heartbeat, 02:10",
+      status: "completed",
+      started_at: "02:10:03",
+      ended_at: "02:11:40",
+      returned: "6 new signals. Proposed: look into all of them.",
+      proposes: true,
+      shared_with_case_ids,
+      cause: collected(),
     },
-  ];
-  if (item.end) {
-    events.push({
-      ...base,
-      id: `e_end_${item.id}`,
-      at: at(item.end),
-      kind: item.attempt.status === "failed" ? "failed" : "returned",
-      summary: item.attempt.error?.detail ?? item.attempt.returned ?? "",
-      evidence: "recorded",
-    });
-  }
-  return events;
+    {
+      id: "a_triage",
+      title: "Look into the 6 alarms of the nightly import",
+      status: "completed",
+      started_at: "02:12:20",
+      ended_at: "02:34:05",
+      asked: "Look into the 6 alarms from the nightly import.",
+      returned: "Started 6 investigations. The import timeout needs a fix.",
+      shared_with_case_ids,
+      cause: picked("a_checkin"),
+    },
+  ],
 });
 
-export const BATCH_CASE: Case = {
+const FIX: StepSeed[] = [
+  {
+    id: "orchestrator",
+    label: "Orchestrator",
+    agent: "orchestrator",
+    attempts: [
+      {
+        id: "a_orchestrator",
+        title: "Add the missing order index",
+        status: "completed",
+        started_at: "02:33:12",
+        ended_at: "03:22:47",
+        asked: "Add the missing index to the order table.",
+        returned: "The fix is ready in pull request #207.",
+        cause: askedBy("a_triage"),
+      },
+    ],
+  },
+  {
+    id: "implementer",
+    label: "Implementer",
+    agent: "implementer",
+    attempts: [
+      {
+        id: "a_implementer",
+        title: "Order table index",
+        status: "completed",
+        started_at: "02:35:01",
+        ended_at: "03:20:30",
+        asked: "Add an index for the import query. Measure the time before and after.",
+        returned: "The import query went from 21 minutes to 40 seconds.",
+        cause: askedBy("a_orchestrator"),
+      },
+    ],
+  },
+];
+
+const PATH = ["origin", "triage", "investigator", "orchestrator", "implementer", "outcome"];
+const caseId = (alarm: Alarm) => `case_demo_batch_${alarm.id}`;
+const [TIMEOUT, ...OTHERS] = ALARMS as [Alarm, ...Alarm[]];
+
+/** One explicit key from the source: a single case with six signals. */
+export const BATCH_CASE: Case = buildCase({
   id: "case_demo_batch",
-  case_key: "nightly-import",
-  key_evidence: "explicit",
   title: "Nightly import: 6 alarms in one heartbeat",
   state: "needs_operator",
-  needs_operator: true,
-  origin: {
-    kind: "heartbeat_source",
-    source_id: "platform-alarms",
-    label: "CloudWatch, platform-alarms",
-    accessible: true,
-    source_ref: "script:platform-alarms",
-    agent_instance_id: "agi_demo_triage",
-    signals: SIGNALS,
-  },
-  workspace_ids: ["ws_demo_platform"],
-  opened_at: at("02:10:03"),
-  updated_at: at("03:41:12"),
-  current_step_id: "investigator",
-  path_kind: "main",
-  periods: [{ index: 1, started_at: at("02:10:03"), outcome_kind: "pull_request" }],
-  main_path: ["origin", "triage", "investigator", "orchestrator", "implementer", "outcome"],
-  outcome: {
-    kind: "pull_request",
-    label: "Pull request #207 merged",
-    url: "https://code.example.com/platform/pull/207",
-    at: at("03:41:12"),
-    stated_by: "forge",
-    evidence: "derived",
-  },
-  counts: {
-    sessions: 10,
-    attempts: 10,
-    failures: 1,
-    retries: 0,
-    stalls: 0,
-    waiting_operator: 1,
-    gaps: 1,
-  },
+  day: DAY,
+  opened: "02:10:03",
+  updated: "03:41:12",
+  origin: source(
+    "Platform alarms",
+    ALARMS.map(alarm => alarmSignal(alarm, true))
+  ),
+  main_path: PATH,
+  outcome: PULL_REQUEST,
   steps: [
-    pointStep("origin", "origin", "CloudWatch", true),
-    agentStep(
-      {
-        id: "triage",
-        label: "Triage",
-        agent_name: "triage",
-        on_main_path: true,
-        worst_status: "completed",
-      },
-      [
-        {
-          id: "a_checkin",
-          session: session("ses_demo_checkin_2", "Heartbeat, 02:10", "triage"),
-          title: "Heartbeat that found the signals",
-          status: "completed",
-          started_at: at("02:10:03"),
-          ended_at: at("02:11:40"),
-          returned: "6 new signals. Proposed: look into all of them.",
-        },
-        {
-          id: "a_triage",
-          session: session("ses_demo_triage_2", "Triage", "triage"),
-          title: "Look into 6 alarms",
-          status: "completed",
-          started_at: at("02:12:20"),
-          ended_at: at("02:34:05"),
-          asked: "Look into the 6 alarms from the nightly import.",
-          returned: "Started 6 investigations. The import timeout needs a fix.",
-        },
-      ]
-    ),
-    investigatorStep,
-    agentStep(
-      {
-        id: "orchestrator",
-        label: "Orchestrator",
-        agent_name: "orchestrator",
-        on_main_path: true,
-        worst_status: "completed",
-      },
-      [
-        {
-          id: "a_orchestrator",
-          session: session(
-            "ses_demo_orchestrator_2",
-            "Add the missing order index",
-            "orchestrator"
-          ),
-          title: "Fix the import timeout",
-          status: "completed",
-          started_at: at("02:33:12"),
-          ended_at: at("03:22:47"),
-          asked: "Add the missing index to the order table.",
-          returned: "The fix is ready in pull request #207.",
-        },
-      ]
-    ),
-    agentStep(
-      {
-        id: "implementer",
-        label: "Implementer",
-        agent_name: "implementer",
-        on_main_path: true,
-        worst_status: "completed",
-      },
-      [
-        {
-          id: "a_implementer",
-          session: session("ses_demo_implementer_3", "Order table index", "implementer"),
-          title: "Add the index",
-          status: "completed",
-          started_at: at("02:35:01"),
-          ended_at: at("03:20:30"),
-          asked: "Add an index for the import query. Measure the time before and after.",
-          returned: "The import query went from 21 minutes to 40 seconds.",
-        },
-      ]
-    ),
-    pointStep("outcome", "outcome", "Pull request", true),
+    triage(),
+    {
+      id: "investigator",
+      label: "Investigator",
+      agent: "investigator",
+      chosen_attempt_id: "a_inv_timeout",
+      attempts: ALARMS.map(investigation),
+    },
+    ...FIX,
   ],
-  links: [
+  extra: {
+    case_key: "nightly-import",
+    key_evidence: "explicit",
+    gaps: [
+      {
+        id: "g_webhook",
+        kind: "session_deleted",
+        between: ["a_triage", "a_inv_webhook"],
+        at: `${DAY}T02:13:30Z`,
+      },
+    ],
+  },
+});
+
+/** No shared key: the case of one alarm. The other five are cases of their own. */
+export const BATCH_SIGNAL_CASE: Case = buildCase({
+  id: caseId(TIMEOUT),
+  title: TIMEOUT.title,
+  state: "delivered",
+  day: DAY,
+  opened: "02:10:03",
+  updated: "03:41:12",
+  closed: "03:41:12",
+  origin: source("Platform alarms", [alarmSignal(TIMEOUT, false)]),
+  main_path: PATH,
+  outcome: PULL_REQUEST,
+  steps: [
+    triage(OTHERS.map(caseId)),
     {
-      id: "l_collect",
-      from: "origin",
-      to: "a_checkin",
-      kind: "collected",
-      evidence: "recorded",
-      source_field: "agent_instance_reports.payload",
-      at: at("02:10:30"),
+      id: "investigator",
+      label: "Investigator",
+      agent: "investigator",
+      chosen_attempt_id: "a_inv_timeout",
+      attempts: [
+        investigation(TIMEOUT, 0),
+        {
+          id: "a_inv_overview",
+          title: "What changed on the platform last night?",
+          status: "completed",
+          started_at: "02:13:40",
+          ended_at: "02:19:02",
+          asked: "List every deploy and configuration change since yesterday.",
+          returned: "One deploy at 01:52 and no configuration change.",
+          signal_evidence: "unknown",
+          shared_with_case_ids: OTHERS.map(caseId),
+          cause: askedBy("a_triage"),
+          relation: after("a_inv_timeout", "separate"),
+        },
+      ],
     },
-    {
-      id: "l_pick",
-      from: "a_checkin",
-      to: "a_triage",
-      kind: "picked",
-      evidence: "recorded",
-      source_field: "agent_instance_proposal_picks.queue_entry_id",
-      at: at("02:12:20"),
-    },
-    ...investigationLinks,
-    {
-      id: "l_orchestrate",
-      from: "a_triage",
-      to: "a_orchestrator",
-      kind: "delegated",
-      evidence: "recorded",
-      source_field: "session_subagents.parent_turn_id",
-      at: at("02:33:12"),
-    },
-    {
-      id: "l_implement",
-      from: "a_orchestrator",
-      to: "a_implementer",
-      kind: "delegated",
-      evidence: "recorded",
-      source_field: "session_subagents.parent_turn_id",
-      at: at("02:35:01"),
-    },
-    {
-      id: "l_implement_r",
-      from: "a_implementer",
-      to: "a_orchestrator",
-      kind: "returned",
-      evidence: "recorded",
-      source_field: "session_subagents.result",
-      at: at("03:20:30"),
-    },
-    {
-      id: "l_pr",
-      from: "a_implementer",
-      to: "outcome",
-      kind: "returned",
-      evidence: "derived",
-      rule: "session_branch_pull_request",
-      at: at("03:41:12"),
-    },
+    ...FIX,
   ],
-  events: [
-    {
-      id: "e1",
-      at: at("02:10:30"),
-      kind: "signal_collected",
-      step_id: "triage",
-      attempt_id: "a_checkin",
-      summary: "Found 6 new signals in CloudWatch.",
-      evidence: "recorded",
+  extra: {
+    batch: {
+      signal_count: ALARMS.length,
+      cases: OTHERS.map(alarm => ({
+        case_id: caseId(alarm),
+        title: alarm.title,
+        state: alarm.state ?? "unknown",
+      })),
     },
-    {
-      id: "e2",
-      at: at("02:11:40"),
-      kind: "proposed",
-      step_id: "triage",
-      attempt_id: "a_checkin",
-      summary: "Proposed: look into all 6 alarms.",
-      evidence: "recorded",
-    },
-    {
-      id: "e3",
-      at: at("02:12:20"),
-      kind: "picked",
-      step_id: "triage",
-      attempt_id: "a_triage",
-      summary: "The proposal was accepted and queued.",
-      evidence: "recorded",
-    },
-    ...investigationEvents,
-    {
-      id: "e_wait",
-      at: at("02:29:50"),
-      kind: "waiting_operator",
-      step_id: "investigator",
-      attempt_id: "a_inv_volume",
-      summary: "Asked to increase the volume from 200 GB to 400 GB.",
-      evidence: "recorded",
-    },
-    {
-      id: "e_orc",
-      at: at("02:33:12"),
-      kind: "delegated",
-      step_id: "orchestrator",
-      attempt_id: "a_orchestrator",
-      summary: "Triage asked for the missing index.",
-      evidence: "recorded",
-    },
-    {
-      id: "e_impl",
-      at: at("02:35:01"),
-      kind: "delegated",
-      step_id: "implementer",
-      attempt_id: "a_implementer",
-      summary: "Orchestrator asked for the index and a measurement.",
-      evidence: "recorded",
-    },
-    {
-      id: "e_impl_r",
-      at: at("03:20:30"),
-      kind: "returned",
-      step_id: "implementer",
-      attempt_id: "a_implementer",
-      summary: "The import query went from 21 minutes to 40 seconds.",
-      evidence: "recorded",
-    },
-    {
-      id: "e_orc_r",
-      at: at("03:22:47"),
-      kind: "returned",
-      step_id: "orchestrator",
-      attempt_id: "a_orchestrator",
-      summary: "The fix is ready in pull request #207.",
-      evidence: "recorded",
-    },
-    {
-      id: "e_pr",
-      at: at("03:41:12"),
-      kind: "outcome",
-      step_id: "outcome",
-      summary: "Pull request #207 merged.",
-      evidence: "derived",
-    },
-  ].sort((a, b) => a.at.localeCompare(b.at)) as CaseEvent[],
-  gaps: [
-    {
-      id: "g_webhook",
-      kind: "session_deleted",
-      between: ["a_triage", "a_inv_webhook"],
-      at: at("02:13:30"),
-      detail: "This session was deleted. Its result is not known.",
-    },
-  ],
-};
+  },
+});
