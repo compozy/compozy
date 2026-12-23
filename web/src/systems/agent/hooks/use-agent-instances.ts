@@ -126,7 +126,13 @@ function remoteProfileListState(profiles: { data: unknown; isError: boolean }): 
 
 function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
   const remote = isRemoteComputerId(computerId);
-  const { key, names: localNames, listPending, listFailed } = useProfilePerProfileScope();
+  const {
+    key,
+    names: localNames,
+    listPending,
+    listFailed,
+    retryList: retryLocalList,
+  } = useProfilePerProfileScope();
   const remoteProfiles = useProfiles(enabled && remote, remote ? computerId : undefined);
   // An archived profile refuses the instance read, as the local selection already skips it.
   const names = remote
@@ -143,9 +149,12 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
     query,
     names,
     ...instancesReadState(query, { enabled, empty: names.length === 0, profileList }),
-    // A failed remote profile list rereads first: the instances read needs its names.
-    retry: () =>
-      void (remote && remoteProfiles.isError ? remoteProfiles.refetch() : query.refetch()),
+    // A failed profile list rereads first: the instances read needs its names.
+    retry: () => {
+      if (remote && remoteProfiles.isError) void remoteProfiles.refetch();
+      else if (!remote && listFailed) retryLocalList();
+      else void query.refetch();
+    },
   };
 }
 

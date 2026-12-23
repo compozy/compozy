@@ -347,6 +347,29 @@ describe("instance routes and the selected profile", () => {
     expect(result.current.settled).toBe(true);
   });
 
+  // Invariant (#2471): retrying a failed aggregate read rereads the profile list it needs first;
+  // rereading the instances with no profile names would settle on an empty, wrong answer.
+  it("Should retry the failed aggregate profile list, then read the agents", async () => {
+    setProfileView({ kind: "aggregate" });
+    serveProfiles({ default: [agentInstanceFixture({ id: "recovered" })] });
+    server.use(
+      http.get(
+        "*/api/profiles",
+        () => HttpResponse.json({ error: "profiles unavailable" }, { status: 500 }),
+        { once: true }
+      )
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+
+    act(() => result.current.retry());
+
+    await waitFor(() =>
+      expect(result.current.instances.map(instance => instance.id)).toContain("recovered")
+    );
+    expect(result.current.failed).toBe(false);
+  });
+
   // Invariant: a profile whose read failed is reported unread, so its instances are unknown.
   // Owner: instance read state; canonical agent instance route suite.
   it("Should report a profile whose instance read failed under the aggregate", async () => {

@@ -1,5 +1,4 @@
-import type { AgentInstancePayload } from "@/systems/agent";
-import { GLOBAL_SCOPE } from "@/systems/agent/lib/agent-instance";
+import { GLOBAL_SCOPE, type AgentInstancePayload } from "@/systems/agent";
 
 /** One scope's instances: a workspace id, or `@user` for User scope. */
 export function instancesInScope(instances: readonly AgentInstancePayload[], scope: string) {

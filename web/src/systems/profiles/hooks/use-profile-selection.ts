@@ -111,6 +111,8 @@ export interface ProfilePerProfileScope {
   listPending: boolean;
   /** The aggregate's profile list failed; `names` is empty for that reason. */
   listFailed: boolean;
+  /** Reads the aggregate's profile list again. */
+  retryList: () => void;
 }
 
 /**
@@ -136,6 +138,7 @@ export function useProfilePerProfileScope(): ProfilePerProfileScope {
     destination: actingProfile(view, remembered),
     listPending: aggregate && profiles.isPending,
     listFailed: aggregate && profiles.isError && profiles.data === undefined,
+    retryList: () => void profiles.refetch(),
   };
 }
 

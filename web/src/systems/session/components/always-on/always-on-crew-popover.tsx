@@ -17,8 +17,8 @@ import {
 } from "@compozy/ui";
 
 import type { ComputerId } from "@/lib/computer-scope";
-import { AgentMark } from "@/systems/agent/components/agent-mark";
 import {
+  AgentMark,
   agentAvatarAppearance,
   agentInstanceAvatarState,
   agentInstancesByUrgency,
