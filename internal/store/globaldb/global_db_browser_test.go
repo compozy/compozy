@@ -542,7 +542,8 @@ func TestBrowserLogins(t *testing.T) {
 			t.Fatalf("import after the update = %+v", after.Import)
 		}
 		for id, rows := range after.Rows {
-			if len(rows.Records) != 1 || rows.Records[0].Revision != "r2" || string(rows.Records[0].Sealed) != "newer" ||
+			if len(rows.Records) != 1 || rows.Records[0].Revision != "r2" ||
+				string(rows.Records[0].Sealed) != "newer" ||
 				string(rows.Records[0].Fingerprint) != "state-1" {
 				t.Fatalf("records of %s = %+v", id, rows.Records)
 			}

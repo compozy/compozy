@@ -1159,9 +1159,13 @@ printf 'CompozyOS %s\n' "${FAKE_COMPOZY_VERSION:?}"
 				"            '{\"name\":\"macOS arm64\"")
 		assertContainsText(t, "signing checks exclude macOS x64 and Linux", matrix,
 			"!inputs.windows_signing_check && !inputs.macos_signing_check &&\n            ',{\"name\":\"macOS x64\"")
-		assertContainsText(t, "Windows signing check ignores the release gate, and the macOS check excludes Windows", matrix,
+		assertContainsText(
+			t,
+			"Windows signing check ignores the release gate, and the macOS check excludes Windows",
+			matrix,
 			"!inputs.macos_signing_check && "+
-				"(inputs.windows_signing_check || vars.WINDOWS_DESKTOP_RELEASE == 'true') &&")
+				"(inputs.windows_signing_check || vars.WINDOWS_DESKTOP_RELEASE == 'true') &&",
+		)
 		plan := workflowJobSection(t, workflow, "release-plan", "release-preflight")
 		assertContainsText(t, "signing checks skip branch synchronization", plan,
 			"if: github.event_name == 'workflow_dispatch' && "+
