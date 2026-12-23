@@ -57,14 +57,16 @@ type Capabilities struct {
 }
 
 type OpenRequest struct {
-	WS           string
-	Worktree     string
-	Cwd          string
-	Shell        string
-	Title        string
-	Cols         uint16
-	Rows         uint16
-	Actor        Actor
+	WS       string
+	Worktree string
+	Cwd      string
+	Shell    string
+	Title    string
+	Cols     uint16
+	Rows     uint16
+	Actor    Actor
+	// SessionID binds an operator terminal to the session it was opened from. An agent uses its own session.
+	SessionID    string
 	Capabilities Capabilities
 }
 
@@ -99,6 +101,7 @@ type ExecResult struct {
 	DurationMs   int64     `json:"duration_ms"`
 	CommandID    string    `json:"command_id"`
 	StillRunning bool      `json:"still_running,omitzero"`
+	InputPending bool      `json:"input_pending,omitzero"`
 	TerminalID   *ID       `json:"terminal_id"`
 }
 
@@ -113,6 +116,20 @@ type RunRef struct {
 	SessionID  string `json:"session_id"`
 	RunID      string `json:"run_id"`
 	Generation int64  `json:"generation"`
+}
+
+// Owner names the session that opened a terminal. It outlives the run.
+type Owner struct {
+	SessionID string `json:"session_id"`
+	// HomeSessionID is the topmost parent session. It equals SessionID when there is no parent.
+	HomeSessionID string    `json:"home_session_id"`
+	OpenedBy      ActorKind `json:"opened_by"`
+}
+
+// Foreground is the program that holds the terminal. It is absent at an idle prompt and after exit.
+type Foreground struct {
+	Command   string    `json:"command"`
+	StartedAt time.Time `json:"started_at"`
 }
 
 type Exit struct {
@@ -133,6 +150,8 @@ type Info struct {
 	State        string       `json:"state"`
 	Viewers      int          `json:"viewers"`
 	BoundRun     *RunRef      `json:"bound_run,omitzero"`
+	Owner        *Owner       `json:"owner,omitzero"`
+	Foreground   *Foreground  `json:"foreground,omitzero"`
 	Capabilities Capabilities `json:"capabilities"`
 	CreatedAt    time.Time    `json:"created_at"`
 	Exit         *Exit        `json:"exit,omitzero"`
@@ -182,6 +201,7 @@ type ReadResult struct {
 	Busy         bool            `json:"busy"`
 	Untrusted    bool            `json:"untrusted"`
 	Spill        *SpillRef       `json:"spill,omitzero"`
+	InputPending bool            `json:"input_pending,omitzero"`
 }
 
 type WaitCondition struct {
@@ -191,10 +211,11 @@ type WaitCondition struct {
 }
 
 type WaitResult struct {
-	Reason    string `json:"reason"`
-	ExitCode  *int   `json:"exit_code,omitzero"`
-	Screen    string `json:"screen"`
-	Untrusted bool   `json:"untrusted"`
+	Reason       string `json:"reason"`
+	ExitCode     *int   `json:"exit_code,omitzero"`
+	Screen       string `json:"screen"`
+	Untrusted    bool   `json:"untrusted"`
+	InputPending bool   `json:"input_pending,omitzero"`
 }
 
 type InputRequest struct {
@@ -216,6 +237,16 @@ type InputActorProjection struct {
 	ID   string    `json:"id"`
 }
 
+// InputSource names what raised an input request.
+type InputSource string
+
+const (
+	// InputSourceAgent is a request that an agent made with the request-input tool.
+	InputSourceAgent InputSource = "agent"
+	// InputSourceDetected is a request that the daemon raised for a prompt it found.
+	InputSourceDetected InputSource = "detected"
+)
+
 type InputAnswer struct {
 	Input []byte
 }
@@ -232,6 +263,10 @@ type PendingInputRequest struct {
 	Redacted      bool                 `json:"redacted"`
 	RequestedAt   time.Time            `json:"requested_at"`
 	Requester     InputActorProjection `json:"requester"`
+	Source        InputSource          `json:"source,omitempty"`
+	ExpiresAt     *time.Time           `json:"expires_at,omitzero"`
+	SessionID     string               `json:"session_id,omitempty"`
+	HomeSessionID string               `json:"home_session_id,omitempty"`
 }
 
 // ResolvedInputRequest is the bounded, secret-free outcome projection of an input request.

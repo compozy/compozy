@@ -82,5 +82,20 @@ export {
 export { createTerminal, TerminalApiError } from "./adapters/terminal-api";
 export { useTerminalReplay } from "./hooks/use-terminal-replay";
 export { useTerminalCatalogStream } from "./hooks/use-terminal-catalog-stream";
+export {
+  useSessionTerminals,
+  type SessionTerminalsResult,
+  type SessionTerminalsScope,
+} from "./hooks/use-session-terminals";
+export {
+  projectTerminals,
+  sessionTerminals,
+  sessionTerminalState,
+  sessionTerminalTitle,
+  terminalBelongsToSession,
+  type SessionTerminal,
+  type SessionTerminals,
+  type SessionTerminalState,
+} from "./lib/session-terminals";
 export { terminalCatalogQuery, terminalScope } from "./lib/catalog-query";
 export type { TerminalExit, TerminalInfo, TerminalRunState, TerminalSignal } from "./types";

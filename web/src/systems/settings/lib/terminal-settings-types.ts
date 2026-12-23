@@ -9,6 +9,7 @@ export const TERMINAL_SETTINGS_KEYS = [
   "scrollback_bytes",
   "detached_ttl",
   "exit_retention",
+  "agent_idle_ttl",
   "recording",
   "recording_retention_days",
   "max_per_workspace",
@@ -25,6 +26,8 @@ export interface TerminalSettingsConfig {
   scrollback_bytes: number;
   detached_ttl: string;
   exit_retention: string;
+  /** Absent from an older daemon. */
+  agent_idle_ttl?: string;
   recording: boolean;
   recording_retention_days: number;
   max_per_workspace: number;

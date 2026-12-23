@@ -169,6 +169,9 @@ func catalogEventKind(kind terminalpkg.EventKind) bool {
 		terminalpkg.EventKindClosed,
 		terminalpkg.EventKindTitleChanged,
 		terminalpkg.EventKindModeChanged,
+		terminalpkg.EventKindActivityChanged,
+		terminalpkg.EventKindInputRequested,
+		terminalpkg.EventKindInputProvided,
 		terminalpkg.EventKindRecordingStarted,
 		terminalpkg.EventKindRecordingStopped:
 		return true

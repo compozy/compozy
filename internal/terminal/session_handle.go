@@ -20,6 +20,12 @@ func (s *session) Info() Info {
 func (s *session) infoSnapshotLocked() Info {
 	info := s.info
 	info.Exit = cloneExit(s.info.Exit)
+	if s.info.Owner != nil {
+		info.Owner = new(*s.info.Owner)
+	}
+	if s.info.Foreground != nil {
+		info.Foreground = new(*s.info.Foreground)
+	}
 	return info
 }
 

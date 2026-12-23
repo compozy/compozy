@@ -27,6 +27,7 @@ func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.Se
 			ScrollbackBytes:        value.Terminal.ScrollbackBytes,
 			DetachedTTL:            value.Terminal.DetachedTTL.String(),
 			ExitRetention:          value.Terminal.ExitRetention.String(),
+			AgentIdleTTL:           value.Terminal.AgentIdleTTL.String(),
 			Recording:              value.Terminal.Recording,
 			RecordingRetentionDays: value.Terminal.RecordingRetentionDays,
 			MaxPerWorkspace:        value.Terminal.MaxPerWorkspace,

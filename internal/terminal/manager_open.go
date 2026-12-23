@@ -337,5 +337,8 @@ func validateSettings(settings Settings) error {
 		settings.MaxPerWorkspace <= 0 || settings.MaxPerDaemon <= 0 || settings.MaxSubscribers <= 0 {
 		return errors.New("terminal: settings must contain positive limits and retention durations")
 	}
+	if settings.AgentIdleTTL < 0 {
+		return errors.New("terminal: agent idle ttl must not be negative")
+	}
 	return nil
 }

@@ -113,6 +113,21 @@ export {
   terminalAggregateStreamPath,
   type TerminalAggregateScope,
 } from "./lib/aggregate-query";
+export {
+  useSessionTerminals,
+  type SessionTerminalsResult,
+  type SessionTerminalsScope,
+} from "./hooks/use-session-terminals";
+export {
+  projectTerminals,
+  sessionTerminals,
+  sessionTerminalState,
+  sessionTerminalTitle,
+  terminalBelongsToSession,
+  type SessionTerminal,
+  type SessionTerminals,
+  type SessionTerminalState,
+} from "./lib/session-terminals";
 export { terminalAttentionLocation } from "./lib/terminal-attention-location";
 export {
   terminalInputAttentionTitle,

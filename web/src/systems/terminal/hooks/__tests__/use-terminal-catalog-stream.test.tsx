@@ -617,7 +617,7 @@ describe("useTerminalAggregateStream", () => {
     const every = terminalAggregateScope([], "work", false);
     const { opened, client, rerender } = renderSelection(every);
     expect(opened.map(entry => entry.url)).toEqual([
-      "/api/terminals/catalog-stream?all_workspaces=true&profile=work",
+      "/api/terminals/catalog-stream?all_workspaces=true&profile=work&include_context=true",
     ]);
 
     opened[0].fake.emit("terminal.snapshot", { terminals: [DEV_SERVER_TERMINAL], reset: true });
@@ -633,7 +633,7 @@ describe("useTerminalAggregateStream", () => {
 
     expect(opened[0].fake.closed).toBe(true);
     expect(opened[1].url).toBe(
-      "/api/terminals/catalog-stream?all_workspaces=true&workspace_ids=%40user&workspace_ids=ws-b&profile=work"
+      "/api/terminals/catalog-stream?all_workspaces=true&workspace_ids=%40user&workspace_ids=ws-b&profile=work&include_context=true"
     );
     expect(client.getQueryData(terminalKeys.aggregate(narrowed.selection, "work"))).toBeUndefined();
   });

@@ -47869,6 +47869,9 @@
       },
       "SettingsTerminalPayload": {
         "properties": {
+          "agent_idle_ttl": {
+            "type": "string"
+          },
           "appearance": {
             "oneOf": [
               {
@@ -51947,6 +51950,9 @@
             "nullable": true,
             "type": "integer"
           },
+          "input_pending": {
+            "type": "boolean"
+          },
           "output": {
             "type": "string"
           },
@@ -52055,6 +52061,22 @@
         ],
         "type": "object"
       },
+      "TerminalForegroundPayload": {
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "started_at"
+        ],
+        "type": "object"
+      },
       "TerminalInfoPayload": {
         "properties": {
           "bound_run": {
@@ -52093,6 +52115,19 @@
               }
             ]
           },
+          "foreground": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TerminalForegroundPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -52102,6 +52137,19 @@
               "pipe"
             ],
             "type": "string"
+          },
+          "owner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TerminalOwnerPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "profile_id": {
             "type": "string"
@@ -52282,8 +52330,40 @@
         },
         "type": "object"
       },
+      "TerminalOwnerPayload": {
+        "properties": {
+          "home_session_id": {
+            "type": "string"
+          },
+          "opened_by": {
+            "enum": [
+              "human",
+              "agent",
+              "system"
+            ],
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "home_session_id",
+          "opened_by",
+          "session_id"
+        ],
+        "type": "object"
+      },
       "TerminalPendingInputRequest": {
         "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "home_session_id": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -52308,6 +52388,16 @@
           },
           "requester": {
             "$ref": "#/components/schemas/TerminalInputActorPayload"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "agent",
+              "detected"
+            ],
+            "type": "string"
           },
           "terminal_id": {
             "type": "string"
@@ -52336,6 +52426,9 @@
           },
           "content": {
             "type": "string"
+          },
+          "input_pending": {
+            "type": "boolean"
           },
           "mode_preamble": {
             "type": "string"
@@ -52613,6 +52706,9 @@
           "exit_code": {
             "nullable": true,
             "type": "integer"
+          },
+          "input_pending": {
+            "type": "boolean"
           },
           "reason": {
             "type": "string"
@@ -106792,6 +106888,14 @@
             "style": "form"
           },
           {
+            "description": "Include the owner session, the foreground program and the input request source",
+            "in": "query",
+            "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -106940,6 +107044,14 @@
             "name": "last_event_id",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Include the owner session, the foreground program and the input request source",
+            "in": "query",
+            "name": "include_context",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -140131,6 +140243,14 @@
             }
           },
           {
+            "description": "Include the owner session, the foreground program and the input request source",
+            "in": "query",
+            "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -140265,6 +140385,22 @@
             "name": "X-Compozy-Client-Workspace",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Session in this workspace and profile that owns the terminal",
+            "in": "query",
+            "name": "session_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include the owner session, the foreground program and the input request source",
+            "in": "query",
+            "name": "include_context",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -140678,6 +140814,14 @@
             "name": "terminal_id",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Include the owner session, the foreground program and the input request source",
+            "in": "query",
+            "name": "include_context",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -141253,6 +141397,14 @@
             }
           },
           {
+            "description": "Include the owner session, the foreground program and the input request source",
+            "in": "query",
+            "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -141527,6 +141679,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Include the owner session, the foreground program and the input request source",
+            "in": "query",
+            "name": "include_context",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -142321,6 +142481,14 @@
             }
           },
           {
+            "description": "Include the owner session, the foreground program and the input request source",
+            "in": "query",
+            "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -142912,6 +143080,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Include the owner session, the foreground program and the input request source",
+            "in": "query",
+            "name": "include_context",
+            "schema": {
+              "type": "boolean"
             }
           },
           {

@@ -85,6 +85,11 @@ func (h *BaseHandlers) ReadTerminal(c *gin.Context) {
 		h.respondTerminalError(c, terminalRequestError(err))
 		return
 	}
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
 	result, err := handle.Screen(c.Request.Context(), terminalpkg.ReadOptions{
 		IncludeModes: includeModes,
 		View:         c.Query("view"), MaxBytes: maxBytes, SinceSeq: sinceSeq,
@@ -94,7 +99,9 @@ func (h *BaseHandlers) ReadTerminal(c *gin.Context) {
 		h.respondTerminalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, contract.TerminalReadResponseFromDomain(*result))
+	response := contract.TerminalReadResponseFromDomain(*result)
+	response.InputPending = response.InputPending && withContext
+	c.JSON(http.StatusOK, response)
 }
 
 func (h *BaseHandlers) WaitTerminal(c *gin.Context) {
@@ -118,6 +125,11 @@ func (h *BaseHandlers) WaitTerminal(c *gin.Context) {
 		)
 		return
 	}
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
 	result, err := handle.Wait(
 		c.Request.Context(),
 		terminalpkg.WaitCondition{Until: request.Until, Pattern: request.Pattern, TimeoutMs: request.TimeoutMs},
@@ -126,7 +138,9 @@ func (h *BaseHandlers) WaitTerminal(c *gin.Context) {
 		h.respondTerminalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, contract.TerminalWaitResponseFromDomain(*result))
+	response := contract.TerminalWaitResponseFromDomain(*result)
+	response.InputPending = response.InputPending && withContext
+	c.JSON(http.StatusOK, response)
 }
 
 func (h *BaseHandlers) SignalTerminal(c *gin.Context) {
@@ -155,6 +169,11 @@ func (h *BaseHandlers) ListTerminalInputRequests(c *gin.Context) {
 	if !ok {
 		return
 	}
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
 	requests, err := service.InputRequests(
 		c.Request.Context(),
 		strings.TrimSpace(c.Param("workspace_id")),
@@ -179,6 +198,11 @@ func (h *BaseHandlers) ListTerminalInputRequests(c *gin.Context) {
 	if err != nil {
 		h.respondTerminalMappedError(c, http.StatusInternalServerError, err)
 		return
+	}
+	if !withContext {
+		for index, request := range response.Pending {
+			response.Pending[index] = request.WithoutContext()
+		}
 	}
 	c.JSON(http.StatusOK, response)
 }

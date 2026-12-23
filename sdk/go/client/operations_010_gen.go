@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -180,6 +181,8 @@ type CreateTerminalParams struct {
 	WorkspaceID             string  `url:"workspace_id"`
 	XCompozyClientToken     *string `url:"X-Compozy-Client-Token"`
 	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
+	SessionID               *string `url:"session_id"`
+	IncludeContext          *bool   `url:"include_context"`
 	Profile                 *string `url:"profile"`
 }
 
@@ -195,6 +198,12 @@ func (c *Client) CreateTerminal(ctx context.Context, params CreateTerminalParams
 		headers.Set("X-Compozy-Client-Workspace", *params.XCompozyClientWorkspace)
 	}
 	query := url.Values{}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.IncludeContext != nil {
+		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -424,26 +433,6 @@ func (c *Client) DeleteAgentSoul(ctx context.Context, params DeleteAgentSoulPara
 
 // DeleteAutomationJobParams carries the path, query, and header parameters.
 type DeleteAutomationJobParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// DeleteAutomationJob Delete one automation job
-func (c *Client) DeleteAutomationJob(ctx context.Context, params DeleteAutomationJobParams) error {
-	path := "/api/automation/jobs/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteAutomationTriggerParams carries the path, query, and header parameters.
-type DeleteAutomationTriggerParams struct {
 	ID      string  `url:"id"`
 	Profile *string `url:"profile"`
 }

@@ -101,7 +101,7 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 		}
 		for _, testCase := range testCases {
 			t.Run("Should project "+testCase.name, func(t *testing.T) {
-				name, payload, err := terminalCatalogPayload(testCase.event)
+				name, payload, err := terminalCatalogPayload(testCase.event, true)
 				if err != nil {
 					t.Fatalf("terminalCatalogPayload() error = %v", err)
 				}

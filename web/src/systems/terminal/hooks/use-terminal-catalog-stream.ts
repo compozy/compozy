@@ -12,6 +12,7 @@ import {
   reconcileTerminalProfileSnapshot,
   TerminalCatalogProtocolError,
   terminalCatalogStreamPath,
+  TERMINAL_INPUT_CHANGED_EVENT,
   TERMINAL_STREAM_EVENTS,
 } from "../lib/terminal-catalog-stream";
 import { terminalKeys } from "../lib/query-keys";
@@ -150,7 +151,13 @@ function openTerminalCatalogStream(
     refreshFromREST();
   };
 
-  const listeners = TERMINAL_STREAM_EVENTS.map(name => ({ name, listener: handleFrame(name) }));
+  const refreshInputRequests: EventListener = () => {
+    if (!closed) void queryClient.invalidateQueries({ queryKey: inputQueryKey, exact: true });
+  };
+  const listeners: { name: string; listener: EventListener }[] = [
+    ...TERMINAL_STREAM_EVENTS.map(name => ({ name, listener: handleFrame(name) })),
+    { name: TERMINAL_INPUT_CHANGED_EVENT, listener: refreshInputRequests },
+  ];
   const source = eventSourceFactory(
     terminalCatalogStreamPath(workspaceId, streamProfile, computerId)
   );
