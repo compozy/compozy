@@ -76,9 +76,9 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 	}
 	interval := toolruntime.SweepInterval
 	for _, bound := range []time.Duration{
-		state.cfg.Session.Supervision.ActivityHeartbeatInterval,
-		state.cfg.Session.Supervision.QuietAfter,
-		state.cfg.Session.Supervision.StopGrace,
+		state.currentConfig().Session.Supervision.ActivityHeartbeatInterval,
+		state.currentConfig().Session.Supervision.QuietAfter,
+		state.currentConfig().Session.Supervision.StopGrace,
 	} {
 		if bound > 0 && bound < interval {
 			interval = bound
@@ -100,7 +100,7 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 		now := d.currentTime()
 		supervisionErr := manager.Supervise(ctx, now)
 		var sweepErr, triageErr error
-		retentionWindow := state.cfg.Agents.Heartbeat.WakeEventRetention
+		retentionWindow := state.currentConfig().Agents.Heartbeat.WakeEventRetention
 		if lastRetentionSweep.IsZero() || now.Sub(lastRetentionSweep) >= retentionCadence(retentionWindow) {
 			if sweeper, ok := state.registry.(heartbeatWakeSweeper); ok {
 				_, sweepErr = sweeper.SweepHeartbeatWakeEvents(ctx, now, 1000)
@@ -158,7 +158,7 @@ func (d *Daemon) bootInstanceMaintenance(
 		}
 		now := d.currentTime()
 		var retentionErr error
-		reportRetention := state.cfg.Agents.Heartbeat.WakeEventRetention
+		reportRetention := state.currentConfig().Agents.Heartbeat.WakeEventRetention
 		reportCadence := time.Minute
 		if reportRetention > 0 && reportRetention/4 < reportCadence {
 			reportCadence = reportRetention / 4
@@ -176,7 +176,7 @@ func (d *Daemon) bootInstanceMaintenance(
 		if provider, ok := state.registry.(instanceRepositoryProvider); ok && provider.Instances() != nil {
 			if now.Sub(lastAuditSweep) >= 24*time.Hour {
 				auditErr = provider.Instances().
-					SweepCheckInToolCalls(ctx, now.Add(-state.cfg.Agents.AlwaysOn.CheckInAuditRetention))
+					SweepCheckInToolCalls(ctx, now.Add(-state.currentConfig().Agents.AlwaysOn.CheckInAuditRetention))
 				if auditErr == nil {
 					lastAuditSweep = now
 				}

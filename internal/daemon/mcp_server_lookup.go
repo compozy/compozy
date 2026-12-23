@@ -100,7 +100,8 @@ func (s *mcpSourceSelection) consider(record resources.Record[compozyconfig.MCPS
 
 func daemonConfigDeclaresMCPServer(state *bootState, name string) bool {
 	matches := func(server compozyconfig.MCPServer) bool { return strings.TrimSpace(server.Name) == name }
-	for _, server := range state.cfg.MCPServers {
+	cfg := state.currentConfig()
+	for _, server := range cfg.MCPServers {
 		if state.toolMCPResources != nil && strings.TrimSpace(server.DefinitionSource) != "" {
 			continue
 		}
@@ -108,7 +109,7 @@ func daemonConfigDeclaresMCPServer(state *bootState, name string) bool {
 			return true
 		}
 	}
-	for _, provider := range state.cfg.Providers {
+	for _, provider := range cfg.Providers {
 		if slices.ContainsFunc(provider.MCPServers, matches) {
 			return true
 		}

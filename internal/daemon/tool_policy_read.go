@@ -95,6 +95,9 @@ func (r *nativeToolPolicyResolver) loadWorkspaceConfig(
 	scope toolspkg.Scope,
 ) (*workspacepkg.ResolvedAgentConfig, *compozyconfig.Config, error) {
 	cfg := r.cfg
+	if r.activeConfig != nil {
+		cfg = r.activeConfig()
+	}
 	workspaceID := strings.TrimSpace(scope.WorkspaceID)
 	if workspaceID == "" {
 		if r.workspaceResolver == nil {

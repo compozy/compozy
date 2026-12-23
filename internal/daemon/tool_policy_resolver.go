@@ -65,6 +65,7 @@ type nativeToolPolicyResolver struct {
 	approvalProjection       mcpProjectionGrantReader
 	instanceCallers          agentinstance.CallerReader
 	cfg                      *compozyconfig.Config
+	activeConfig             func() *compozyconfig.Config // Overrides cfg when the daemon can apply a new one.
 	sessions                 nativeToolPolicySessionReader
 	workspaceResolver        nativeToolPolicyWorkspaceResolver
 	profileNames             session.ProfileNameResolver
@@ -125,6 +126,7 @@ func newNativeToolPolicyResolverForBoot(state *bootState) (*nativeToolPolicyReso
 	if grants, ok := state.registry.(store.SessionToolGrantStore); ok {
 		resolver.toolGrants = grants
 	}
+	resolver.activeConfig = state.currentConfig
 	resolver.readFence = state.sessionMCPReadFence
 	resolver.heartbeatCatalogRevision = state.heartbeatCatalog.Revision
 	if provider, ok := state.registry.(instanceRepositoryProvider); ok {

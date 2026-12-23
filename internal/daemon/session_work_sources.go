@@ -123,7 +123,7 @@ func (s sessionWorkSources) children(ctx context.Context, id string) ([]session.
 			if !ok {
 				return nil, errors.New("stopping child has no live stop episode")
 			}
-			until = child.StoppingDeadline(s.state.cfg.Session.Stop.CooperativeGrace)
+			until = child.StoppingDeadline(s.state.currentConfig().Session.Stop.CooperativeGrace)
 			if until.IsZero() {
 				return nil, errors.New("stopping child has no stop deadline")
 			}

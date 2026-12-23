@@ -94,7 +94,7 @@ func mcpDefinitionConsent(
 	if scope.WorkspaceID != "" && scope.WorkspaceID != workspaceID {
 		return decision, nil
 	}
-	externalDefault := state.cfg.Tools.Policy.ExternalDefault
+	externalDefault := state.currentConfig().Tools.Policy.ExternalDefault
 	var resolvedRootDir string
 	if state.workspaceResolver != nil && scope.WorkspaceID != "" {
 		profileName := daemonDefaultProfileName

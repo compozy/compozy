@@ -31,7 +31,7 @@ func (d *Daemon) bootTranscriptComponents(ctx context.Context, state *bootState,
 		}, state.logger, components.WithActions(func() components.ActionDependencies {
 			return components.ActionDependencies{
 				Sessions: state.sessions, Tools: state.toolRegistry, Approvals: state.approvalCoordinator,
-				Tokens: state.toolApprovals, Now: d.now, ApprovalTTL: state.cfg.Tools.Policy.ApprovalTimeout(),
+				Tokens: state.toolApprovals, Now: d.now, ApprovalTTL: state.currentConfig().Tools.Policy.ApprovalTimeout(),
 			}
 		}), components.WithLiveViews(func() components.LiveViews {
 			if views, ok := state.cmdPalette.(components.LiveViews); ok {

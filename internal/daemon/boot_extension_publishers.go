@@ -71,9 +71,9 @@ func (d *Daemon) bootServers(ctx context.Context, state *bootState, cleanup *boo
 	})
 
 	info := Info{
-		HTTPHost:       state.cfg.HTTP.Host,
+		HTTPHost:       state.currentConfig().HTTP.Host,
 		PID:            d.pid(),
-		Port:           resolveDaemonPort(state.cfg.HTTP.Port, httpServer),
+		Port:           resolveDaemonPort(state.currentConfig().HTTP.Port, httpServer),
 		StartedAt:      state.startedAt,
 		ServiceRestart: true,
 	}
