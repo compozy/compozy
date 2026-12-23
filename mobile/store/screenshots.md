@@ -13,14 +13,15 @@ time 9:41.
 
 | Store       | Device class      | Size (portrait, px)      | Count  | Required                                                    |
 | ----------- | ----------------- | ------------------------ | ------ | ----------------------------------------------------------- |
-| App Store   | iPhone 6.9"       | 1320 × 2868              | 8      | Yes                                                         |
-| App Store   | iPad 13"          | 2064 × 2752              | 8      | Yes. The iOS build sets `supportsTablet: true`.             |
+| App Store   | iPhone 6.3"       | 1206 × 2622              | 7      | Yes                                                         |
+| App Store   | iPhone 6.9"       | 1320 × 2868              | 7      | Optional. Without it, the 6.3" set scales up.               |
 | Google Play | Phone             | 1080 × 1920              | 8      | Yes (2–8). Frame the capture at 9:16.                       |
 | Google Play | 7" and 10" tablet | 1200 × 1920, 1600 × 2560 | 4 each | Optional                                                    |
 | Google Play | Feature graphic   | 1024 × 500               | 1      | Yes. Brand mark and the caption of shot 1. No device frame. |
 | Google Play | App icon          | 512 × 512                | 1      | Yes. Same artwork as the app icon.                          |
 
-App Store shots for smaller iPhones scale down from the 6.9" set.
+App Store shots for all other iPhones scale from the 6.3" set. The app is for iPhone only, so App
+Store Connect needs no iPad shots.
 
 ## Shots
 

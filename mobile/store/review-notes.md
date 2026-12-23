@@ -12,8 +12,12 @@ The app has two review accounts (user story US-025):
 
 ## Owner setup before each submission
 
-1. **Demo computer**: the staging demo computer (acpmock and demo-seed, from slice S3) runs and
-   is online. It is signed in to account A, its hosted route is on, and it accepts phones.
+1. **Demo computer**: the store review computer runs and is online. It is signed in to account A,
+   its hosted route is on, and it accepts phones. The store build uses the production cloud, so
+   this computer is not the staging demo computer. Use a separate Linux host with no other data on
+   it, because account A can open a terminal there. Follow section 4 of
+   `docs/runbooks/cloud/mobile-e2e-staging.md` with `COMPOZY_CLOUD_URL=https://cloud.compozy.com`
+   and `DEMO_STORE_REVIEW=true` in `demo.env`. Sign in with account A, not with a fixture account.
 2. **Account A**: a dedicated Google account `{{DEMO_GOOGLE_EMAIL}}` that only App Review and
    Play review use. Turn off 2-step verification prompts for new devices where Google allows
    it. Grant complimentary Pro with the cloud admin tools.
