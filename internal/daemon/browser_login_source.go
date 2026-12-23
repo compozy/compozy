@@ -30,9 +30,8 @@ const (
 
 // browserLoginSource gives the logins of the installed Chrome to the import service.
 type browserLoginSource struct {
-	reader *chrome.Reader
-	// userHome is empty if the user has no home folder. Nothing is installed then.
-	userHome string
+	reader    *chrome.Reader
+	installed func() bool
 
 	mu      sync.Mutex
 	cleaned bool
@@ -46,21 +45,32 @@ func newBrowserLoginSource(compozyHome string, logger *slog.Logger) importer.Sou
 	if err != nil {
 		logger.Warn("Cannot find the home folder of the user. The Chrome import is not available.", "error", err)
 	}
+	folder := os.Getenv(browserChromeFolderEnv)
+	installed := func() bool { return userHome != "" && chrome.Installed(userHome) }
+	if folder != "" {
+		installed = func() bool { return browserChromeFolderExists(folder) }
+	}
 	keys := config.NewVaultKeyProvider(compozyHome, os.LookupEnv)
 	source := openBrowserLoginSource(chrome.Config{
-		UserDataDir:    cmp.Or(os.Getenv(browserChromeFolderEnv), chrome.UserDataDir(userHome)),
+		UserDataDir:    cmp.Or(folder, chrome.UserDataDir(userHome)),
 		PrivateDir:     filepath.Join(compozyHome, browserLoginCopyFolder),
 		Keychain:       macsec.Default(),
 		FingerprintKey: func() ([]byte, error) { return browserLoginFingerprintKey(keys) },
-	}, userHome)
+	}, installed)
 	if err := source.clean(); err != nil {
 		logger.Warn("Cannot delete the old copies of the Chrome import. The next read tries again.", "error", err)
 	}
 	return source
 }
 
-func openBrowserLoginSource(reader chrome.Config, userHome string) *browserLoginSource {
-	return &browserLoginSource{reader: chrome.New(reader), userHome: userHome}
+func openBrowserLoginSource(reader chrome.Config, installed func() bool) *browserLoginSource {
+	return &browserLoginSource{reader: chrome.New(reader), installed: installed}
+}
+
+// browserChromeFolderExists answers for a given folder, which does not need the Chrome app.
+func browserChromeFolderExists(folder string) bool {
+	info, err := os.Stat(folder)
+	return err == nil && info.IsDir()
 }
 
 // browserLoginFingerprintKey derives a key of this CompozyOS home, so a stored fingerprint tells nothing without it.
@@ -87,9 +97,7 @@ func (s *browserLoginSource) clean() error {
 	return nil
 }
 
-func (s *browserLoginSource) Installed() bool {
-	return s.userHome != "" && chrome.Installed(s.userHome)
-}
+func (s *browserLoginSource) Installed() bool { return s.installed() }
 
 func (s *browserLoginSource) Profiles(ctx context.Context) ([]importer.SourceProfile, error) {
 	found, err := s.reader.Profiles(ctx)
