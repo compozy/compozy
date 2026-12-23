@@ -641,7 +641,7 @@ test("shares an app page with a web client and keeps the size of the app", async
 });
 
 // TEMPORARY: records who owns the keyboard after the new-page chord. Removed before review.
-for (const variant of ["page", "same-site", "frame", "frame-no-release", "frame-no-blur"] as const)
+for (const variant of ["page", "same-site", "frame"] as const)
   test(`focus diagnostics ${variant}`, async ({ launchDesktop }) => {
     const report = `<script>
       addEventListener("mousedown", () => top.postMessage("mousedown", "*"));
@@ -649,7 +649,7 @@ for (const variant of ["page", "same-site", "frame", "frame-no-release", "frame-
     </script>`;
     const observe = `<script>const seen = []; onmessage = ({ data }) => seen.push(data);</script>`;
     const target = new URL(site.url("/inner"));
-    if (variant !== "same-site") target.hostname = "localhost";
+    if (variant === "frame") target.hostname = "localhost";
     site.serve("/inner", browserRowPage(blue, `<p>Inner</p>`, observe, report));
     site.serve(
       "/outer",
@@ -698,7 +698,7 @@ for (const variant of ["page", "same-site", "frame", "frame-no-release", "frame-
           log.push([Date.now(), "main", "release after", state()]);
         });
       },
-      { contents, noRelease: variant === "frame-no-release" }
+      { contents, noRelease: false }
     );
     await product.evaluate(noBlur => {
       const log: unknown[] = [];
@@ -737,7 +737,7 @@ for (const variant of ["page", "same-site", "frame", "frame-no-release", "frame-
         requestAnimationFrame(watch);
       };
       watch();
-    }, variant === "frame-no-blur");
+    }, false);
     const frames = () =>
       desktop.app.evaluate(async ({ webContents }, contentsId) => {
         const page = webContents.fromId(contentsId);
@@ -765,6 +765,19 @@ for (const variant of ["page", "same-site", "frame", "frame-no-release", "frame-
     await expect(addressOf(browser)).toBeVisible();
     await product.waitForTimeout(2_500);
     output.after = [await shell(), await frames()];
+    output.windows = desktop.app.windows().map(page => new URL(page.url()).pathname);
+    const emulateFocus = (enabled: boolean) =>
+      desktop.app.evaluate(
+        ({ webContents }, options) =>
+          webContents
+            .fromId(options.contents)
+            ?.debugger.sendCommand("Emulation.setFocusEmulationEnabled", {
+              enabled: options.enabled,
+            })
+            .then(() => "sent"),
+        { contents, enabled }
+      );
+    output.emulationOff = [await emulateFocus(false), await shell(), await frames()];
     await product.keyboard.type("x");
     await product.waitForTimeout(300);
     output.typed = [await shell(), await addressOf(browser).inputValue(), await seen()];
@@ -776,6 +789,11 @@ for (const variant of ["page", "same-site", "frame", "frame-no-release", "frame-
     await product.keyboard.type("y");
     await product.waitForTimeout(300);
     output.retyped = [await shell(), await addressOf(browser).inputValue(), await seen()];
+    await browserStripTab(browser, id).getByRole("tab").click();
+    await desktopPageOnScreen(product, id, path);
+    await guest.click();
+    await product.waitForTimeout(500);
+    output.clickedAgain = [await shell(), await frames()];
     for (const [key, value] of Object.entries(output))
       if (Array.isArray(value) && key.endsWith("Log"))
         for (const entry of value) console.log("FOCUSDIAG", variant, key, JSON.stringify(entry));
