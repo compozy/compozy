@@ -85,14 +85,20 @@ func (p *unixProc) TerminalState() (TerminalState, error) {
 }
 
 // interruptForeground sends INT to the program that holds the terminal, as Ctrl-C does. A job
-// control shell gives that program its own group. It returns false when the group is unknown or
-// belongs to the shell.
+// control shell gives that program its own group. It returns false when the group is unknown,
+// belongs to the shell, or refuses the signal.
 func (p *unixProc) interruptForeground() (bool, error) {
 	state, err := p.TerminalState()
 	if err != nil || state.ForegroundGroup <= 0 {
 		return false, nil
 	}
-	if err := procutil.SignalProcessGroupID(state.ForegroundGroup, syscall.SIGINT); err != nil {
+	err = procutil.SignalProcessGroupID(state.ForegroundGroup, syscall.SIGINT)
+	if errors.Is(err, syscall.EPERM) {
+		// A program of another user, for example under sudo, refuses the signal. The caller then
+		// keeps the target it had, so a stop can still end the terminal.
+		return false, nil
+	}
+	if err != nil {
 		return true, fmt.Errorf("terminal pty: interrupt foreground process group: %w", err)
 	}
 	return true, nil
