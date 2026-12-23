@@ -12,11 +12,12 @@ import { useSessionCatalog } from "../../hooks/use-session-catalog";
 import { useSessionListAlwaysOnDrawer } from "../../hooks/use-session-list-always-on-drawer";
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
 import {
-  alwaysOnUnreadUnreported,
+  alwaysOnReadUnreported,
   topAlwaysOnDrawerTarget,
   type AlwaysOnDrawerTarget,
 } from "../../lib/always-on-drawer-target";
 import type { SessionListViewModel } from "../../hooks/session-list-view-types";
+import type { SessionListGroupSpec } from "../../lib/session-list-groups";
 import { sessionListGroupFilters } from "../../lib/session-list-groups";
 import { SESSION_LIST_MIN_THREADS } from "../../lib/session-list-view-helpers";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
@@ -94,42 +95,39 @@ export function SessionListAlwaysOnDrawerBlock({
   );
 }
 
-/**
- * A grouped list's read notice for unread profiles no shown group reports (#2471): a project
- * group with no rows and no read resident is hidden, so its drawer or strip never says that a
- * profile's agents, whose threads the list leaves out, could not be read. Mounted only under
- * Drawer or Strip, the placements that leave those threads out; Retry rereads every profile.
- */
-export function SessionListAlwaysOnUnreadStatus({
-  view,
-  testIdPrefix,
-}: {
-  view: Pick<
-    SessionListViewModel,
-    "alwaysOnPlacement" | "computerId" | "groups" | "collapsedGroupKeys" | "groupsLoading"
-  >;
-  testIdPrefix: string;
-}) {
-  if (view.alwaysOnPlacement !== "drawer" && view.alwaysOnPlacement !== "strip") return null;
-  return <SessionListAlwaysOnUnreadNotice view={view} testIdPrefix={testIdPrefix} />;
+interface AlwaysOnReadFallbackProps {
+  /** One computer's view: its placement, computer and folds. */
+  view: Pick<SessionListViewModel, "alwaysOnPlacement" | "computerId" | "collapsedGroupKeys">;
+  /** That computer's groups, never another computer's. */
+  groups: readonly SessionListGroupSpec[];
+  loading?: boolean;
+  testId: string;
 }
 
-function SessionListAlwaysOnUnreadNotice({
+/**
+ * A grouped list's read notice for a read state no shown group reports (#2471): a failed read
+ * with no group shown, or a profile whose project group is hidden (no rows, no read resident), so
+ * no drawer or strip says that agents whose threads the list leaves out could not be read.
+ * Mounted only under Drawer or Strip, the placements that leave those threads out; Retry rereads
+ * every profile. Each computer reads and reports only its own.
+ */
+export function SessionListAlwaysOnReadFallback(props: AlwaysOnReadFallbackProps) {
+  const placement = props.view.alwaysOnPlacement;
+  if (placement !== "drawer" && placement !== "strip") return null;
+  return <SessionListAlwaysOnReadFallbackNotice {...props} />;
+}
+
+function SessionListAlwaysOnReadFallbackNotice({
   view,
-  testIdPrefix,
-}: Parameters<typeof SessionListAlwaysOnUnreadStatus>[0]) {
+  groups,
+  loading = false,
+  testId,
+}: AlwaysOnReadFallbackProps) {
   const remote = isRemoteComputerId(view.computerId);
   const read = useAgentInstancesState(remote ? view.computerId : undefined);
   const unreported =
-    read.settled &&
-    !view.groupsLoading &&
-    alwaysOnUnreadUnreported(view.groups, view.collapsedGroupKeys, read.unreadProfiles);
-  return (
-    <AlwaysOnReadStatus
-      failure={unreported ? { retry: read.retry } : null}
-      testId={`${testIdPrefix}-always-on-read`}
-    />
-  );
+    read.settled && !loading && alwaysOnReadUnreported(groups, view.collapsedGroupKeys, read);
+  return <AlwaysOnReadStatus failure={unreported ? { retry: read.retry } : null} testId={testId} />;
 }
 
 /**

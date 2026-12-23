@@ -408,6 +408,47 @@ describe("instance routes and the selected profile", () => {
     expect(result.current.failed).toBe(false);
   });
 
+  // Invariant (#2471): a second Retry while the first one's agents still read keeps the hold, so
+  // the failure and its focused Retry stay until the agents answer.
+  it("Should keep the failure when Retry is pressed again while the agents read", async () => {
+    setProfileView({ kind: "aggregate" });
+    const answer = createDeferred<void>();
+    let instanceReads = 0;
+    server.use(
+      http.get(
+        "*/api/profiles",
+        () => HttpResponse.json({ error: "profiles unavailable" }, { status: 500 }),
+        { once: true }
+      ),
+      http.get("*/api/agent-instances", async () => {
+        instanceReads += 1;
+        await answer.promise;
+        return HttpResponse.json({
+          instances: [agentInstanceFixture({ id: "recovered" })],
+          next_cursor: "",
+          max_active_instances: 10,
+          active_count: 1,
+        });
+      })
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+
+    act(() => result.current.retry());
+    // The profile list recovered; the agents are still being read.
+    await waitFor(() => expect(instanceReads).toBeGreaterThan(0));
+    expect(result.current).toMatchObject({ settled: true, failed: true });
+
+    act(() => result.current.retry());
+    expect(result.current).toMatchObject({ settled: true, failed: true });
+
+    answer.resolve();
+    await waitFor(() =>
+      expect(result.current.instances.map(instance => instance.id)).toContain("recovered")
+    );
+    expect(result.current.failed).toBe(false);
+  });
+
   // Invariant (#2471): a retry that fails again ends its hold, so a later profile switch's pending
   // read reports no failure of its own.
   it("Should not carry a failed retry into the next profile's pending read", async () => {

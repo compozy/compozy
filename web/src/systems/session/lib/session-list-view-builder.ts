@@ -123,7 +123,7 @@ export function buildSessionListViewModel(
   } = input;
   const searching = remoteSearch.trim() !== "";
   const hiddenGroupKeys = new Set(
-    hiddenProjectGroupKeys(arranged.projectFolders?.tree, sidebar.folderFolds)
+    hiddenProjectGroupKeys(arranged.projectFolders?.tree, sidebar.folderFolds, computerId)
   );
   const manualBlocked = flat && pair === null;
   const flatLayout = flat && pair !== null;

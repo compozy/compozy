@@ -10,6 +10,7 @@ import type { AgentInstancePayload } from "@/systems/agent";
 
 import {
   alwaysOnResidentProfileIds,
+  alwaysOnReadUnreported,
   alwaysOnTargetUnread,
   groupAlwaysOnDrawerTarget,
 } from "../always-on-drawer-target";
@@ -287,6 +288,24 @@ describe("profile group drawer target", () => {
         residentProfileIds: alwaysOnResidentProfileIds(residents, { kind: "user" }, undefined),
       }).map(group => group.key)
     ).toEqual(["profile:alice"]);
+  });
+
+  it("Should leave a read state to the list only when no shown group reports it [#2471]", () => {
+    const [alice] = profileSessionGroups(facets, { profiles: owners, scope: { kind: "all" } });
+    const none = new Set<string>();
+    const failed = { failed: true, unreadProfiles: [] };
+    // A failed read: any shown group reports it; a collapsed or offline one does not.
+    expect(alwaysOnReadUnreported([], none, failed)).toBe(true);
+    expect(alwaysOnReadUnreported([alice!], none, failed)).toBe(false);
+    expect(alwaysOnReadUnreported([alice!], new Set([alice!.key]), failed)).toBe(true);
+    expect(alwaysOnReadUnreported([{ ...alice!, offline: true }], none, failed)).toBe(true);
+    // An unread profile: only a shown group whose profile it is reports it.
+    const unread = (profile: string) => ({ failed: false, unreadProfiles: [profile] });
+    expect(alwaysOnReadUnreported([alice!], none, unread("alice"))).toBe(false);
+    expect(alwaysOnReadUnreported([alice!], none, unread("bob"))).toBe(true);
+    expect(alwaysOnReadUnreported([alice!], none, { failed: false, unreadProfiles: [] })).toBe(
+      false
+    );
   });
 
   it("Should flag an unread profile only where its agents could sit [#2471]", () => {

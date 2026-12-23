@@ -27,7 +27,7 @@ import {
   type SessionListFilterState,
 } from "../session-list-filter";
 import { normalizeSessionListFilters } from "../session-list-query";
-import { sessionListGroupFiltersFor } from "../session-list-view-helpers";
+import { hiddenProjectGroupKeys, sessionListGroupFiltersFor } from "../session-list-view-helpers";
 
 const filters = (patch: Partial<SessionListFilterState>): SessionListFilterState => ({
   ...DEFAULT_SESSION_LIST_FILTERS,
@@ -368,5 +368,25 @@ describe("session list Filter", () => {
         {}
       );
     });
+  });
+});
+
+// Invariant (#2471): a collapsed project folder hides its groups under the fold key its header
+// uses, so a remote computer's folder folds on its computer-qualified key, never the bare id.
+describe("hiddenProjectGroupKeys", () => {
+  const tree = {
+    folders: [{ folder: { id: "fold-1" }, groups: [{ key: "project:ws-alpha" }] }],
+    root: [],
+  } as never;
+
+  it("Should hide a local folder's groups under its bare id", () => {
+    expect(hiddenProjectGroupKeys(tree, new Set(["fold-1"]))).toEqual(["project:ws-alpha"]);
+  });
+
+  it("Should hide a remote folder's groups only under its computer-qualified key", () => {
+    expect(hiddenProjectGroupKeys(tree, new Set(["fold-1"]), "cmp_devbox")).toEqual([]);
+    expect(
+      hiddenProjectGroupKeys(tree, new Set(["folder:cmp_devbox:fold-1"]), "cmp_devbox")
+    ).toEqual(["project:ws-alpha"]);
   });
 });

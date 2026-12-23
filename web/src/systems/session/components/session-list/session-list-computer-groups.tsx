@@ -27,7 +27,10 @@ import {
 } from "../../lib/session-list-together";
 import { sessionComputerOf } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
-import { SessionListAlwaysOnTop } from "./session-list-always-on-placement";
+import {
+  SessionListAlwaysOnReadFallback,
+  SessionListAlwaysOnTop,
+} from "./session-list-always-on-placement";
 import { SessionListComputerNote } from "./session-list-computer-note";
 import type { GroupRowProps } from "./session-list-group-body";
 import { SessionListGroupSection } from "./session-list-groups";
@@ -59,6 +62,12 @@ function TogetherGroupList({
 
   return (
     <div className="flex flex-col gap-1" data-testid={`${props.testIdPrefix}-together-groups`}>
+      <TogetherAlwaysOnReadFallbacks
+        groups={groups}
+        sources={sources}
+        testIdPrefix={props.testIdPrefix}
+        view={view}
+      />
       {groups.map((group, index) => {
         const source = sourcesById.get(group.computerId ?? LOCAL_COMPUTER_ID);
         const groupView = source ? togetherSourceView(view, source, locale) : view;
@@ -87,6 +96,34 @@ function TogetherGroupList({
         testIdPrefix={props.testIdPrefix}
       />
     </div>
+  );
+}
+
+/**
+ * One list-level always-on read notice per answered computer (#2471), over that computer's own
+ * read and groups, so a computer never reports another's state.
+ */
+function TogetherAlwaysOnReadFallbacks({
+  groups,
+  sources,
+  testIdPrefix,
+  view,
+}: {
+  groups: readonly SessionListGroupSpec[];
+  sources: readonly ComputerSessionsSource[];
+  testIdPrefix: string;
+  view: GroupRowProps["view"];
+}) {
+  const locale = useLocale();
+  return sources.map(source =>
+    source.read === "ok" ? (
+      <SessionListAlwaysOnReadFallback
+        key={source.key}
+        view={togetherSourceView(view, source, locale)}
+        groups={groups.filter(group => (group.computerId ?? LOCAL_COMPUTER_ID) === source.key)}
+        testId={`${testIdPrefix}-${source.key}-always-on-read`}
+      />
+    ) : null
   );
 }
 

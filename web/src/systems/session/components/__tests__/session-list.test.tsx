@@ -142,13 +142,12 @@ const mockUnarchiveAgentInstance = vi.hoisted(() =>
 // The instance row isn't under test in legacy suites, and these suites count catalog reads.
 vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/agent/adapters/agent-instance-api")>()),
-  fetchAgentInstances: async () => ({
-    instances: await mockListAgentInstances(),
-    capacity: {},
-    ...(mockUnreadAgentProfiles.profiles.length > 0
-      ? { unreadProfiles: mockUnreadAgentProfiles.profiles }
-      : {}),
-  }),
+  fetchAgentInstances: async (profiles: readonly string[]) => {
+    const instances = await mockListAgentInstances();
+    // Like the per-profile read, only a requested profile can come back unread.
+    const unreadProfiles = mockUnreadAgentProfiles.profiles.filter(name => profiles.includes(name));
+    return { instances, capacity: {}, ...(unreadProfiles.length > 0 ? { unreadProfiles } : {}) };
+  },
   ensureAgentInstanceMain: (...args: [{ id: string; profile_name: string }]) =>
     mockEnsureAgentInstanceMain(...args),
   unarchiveAgentInstance: (...args: [{ id: string; profile_name: string }]) =>
@@ -7750,6 +7749,14 @@ describe("Always-on drawer (#2471)", () => {
     }) as SessionPayload;
   const MAIN = row("sess-main-0", { name: "Triage main", instance_id: "ainst-0" });
   const OWN = row("own-1", { name: "My own work" });
+  const DRAWER_PROFILES = ["default", "marketing"].map(name => ({
+    id: name,
+    name,
+    color: "",
+    icon: "",
+    emoji: "",
+    archived_at: null,
+  }));
 
   let opened: Set<string>;
   let onlyStatus: number;
@@ -7794,6 +7801,7 @@ describe("Always-on drawer (#2471)", () => {
         });
       if (url.pathname.endsWith("/session-folders")) return json({ folders: [] });
       if (url.pathname === "/api/workspaces") return json({ workspaces: [] });
+      if (url.pathname === "/api/profiles") return json(DRAWER_PROFILES);
       const detail = details[url.pathname.replace("/api/sessions/", "")];
       if (detail) return json({ session: detail });
       if (url.pathname !== "/api/sessions") return json({ error: "not found" }, 404);
@@ -7810,6 +7818,7 @@ describe("Always-on drawer (#2471)", () => {
   afterEach(() => {
     fetcher.mockRestore();
     mockListAgentInstances.mockReset().mockResolvedValue([]);
+    resetProfileViews();
   });
 
   it("UT-020/UT-022/UT-034: Should place the toggle after the group toggle and open a block of agent rows above the project's own", async () => {
@@ -8014,25 +8023,48 @@ describe("Always-on drawer (#2471)", () => {
   });
 
   it("Should report once, at list level, an unread profile whose project group is hidden [#2471]", async () => {
-    mockListAgentInstances.mockResolvedValue(agents(2));
-    // Marketing's agents went unread, so its empty project group is hidden: no group covers it.
+    // All profiles reads default and marketing; marketing's agents went unread, so its agent-only
+    // project has no rows and no read resident, and its group is hidden.
+    setProfileView({ kind: "aggregate" });
+    mockListAgentInstances.mockResolvedValue([]);
     mockUnreadAgentProfiles.profiles = ["marketing"];
     const user = userEvent.setup();
-    renderList({ sessions: [], view: drawerView() });
+    renderList({ sessions: [], view: drawerView({ groups: [] }) });
 
     const status = await screen.findByTestId("session-sidebar-always-on-read-status");
     await waitFor(() => expect(status).toHaveTextContent("Couldn’t load always-on agents"));
     expect(screen.getAllByText("Couldn’t load always-on agents")).toHaveLength(1);
-    // The default profile's group keeps its drawer with no notice of its own.
-    expect(
-      await screen.findByRole("button", { name: "Always-on agents, 2, collapsed" })
-    ).toBeInTheDocument();
 
     const reads = mockListAgentInstances.mock.calls.length;
     mockUnreadAgentProfiles.profiles = [];
     await user.click(screen.getByTestId("session-sidebar-always-on-read-retry"));
     await waitFor(() => expect(mockListAgentInstances.mock.calls.length).toBeGreaterThan(reads));
     await waitFor(() => expect(status).toBeEmptyDOMElement());
+  });
+
+  it("Should report a failed read at list level when no group is shown, and retry [#2471]", async () => {
+    mockListAgentInstances.mockRejectedValue(new Error("down"));
+    const user = userEvent.setup();
+    renderList({ sessions: [], view: drawerView({ groups: [] }) });
+
+    const status = await screen.findByTestId("session-sidebar-always-on-read-status");
+    await waitFor(() => expect(status).toHaveTextContent("Couldn’t load always-on agents"));
+    mockListAgentInstances.mockReset().mockResolvedValue(agents(1));
+    await user.click(screen.getByTestId("session-sidebar-always-on-read-retry"));
+    await waitFor(() => expect(mockListAgentInstances).toHaveBeenCalled());
+    await waitFor(() => expect(status).toBeEmptyDOMElement());
+  });
+
+  it("Should leave a failed read to the shown group that reports it, never twice [#2471]", async () => {
+    mockListAgentInstances.mockRejectedValue(new Error("down"));
+    renderList({ sessions: [], view: drawerView() });
+
+    const group = "session-sidebar-group-project:ws-alpha-always-on-drawer-read-status";
+    await waitFor(() =>
+      expect(screen.getByTestId(group)).toHaveTextContent("Couldn’t load always-on agents")
+    );
+    expect(screen.getByTestId("session-sidebar-always-on-read-status")).toBeEmptyDOMElement();
+    expect(screen.getAllByText("Couldn’t load always-on agents")).toHaveLength(1);
   });
 
   it("Should leave an unread profile to the shown group that reports it, never twice [#2471]", async () => {
