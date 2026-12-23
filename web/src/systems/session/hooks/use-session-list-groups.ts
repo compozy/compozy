@@ -123,31 +123,16 @@ export function useSessionListGroups(input: SessionListGroupsInput): SessionList
     shelf,
     search,
     enabled,
-    refetchInterval,
     computerId = LOCAL_COMPUTER_ID,
     matchedWorkspaceIds,
-    multiProfileLabel,
   } = input;
   const remote = isRemoteComputerId(computerId);
   const grouped = shouldReadSessionListGroups(
     { enabled, groupBy, scope, matchedWorkspaceIds },
     remote
   );
-  const useMultiProfile = grouped && multiProfileLabel?.enabled === true;
   const facetFilters = buildGroupFacetFilters(input, computerId);
-  const singleFacets = useQuery({
-    ...sessionFacetsOptions(facetFilters, computerId),
-    enabled: grouped && !useMultiProfile,
-    ...(refetchInterval ? { refetchInterval } : {}),
-  });
-  const multiFacets = useMultiProfileLabelFacets({
-    baseFilters: facetFilters,
-    computerId,
-    labelView: multiProfileLabel?.labelView,
-    labelSources: multiProfileLabel?.labelSources,
-    enabled: useMultiProfile,
-  });
-  const facets = useMultiProfile ? multiFacets : singleFacets;
+  const facets = useGroupFacets(grouped, facetFilters, input, computerId);
   const byProfile = grouped && groupBy === "profile";
   const profiles = useProfiles(byProfile, remote ? computerId : undefined);
   const instances = useAgentInstances(remote ? computerId : undefined);
@@ -164,12 +149,48 @@ export function useSessionListGroups(input: SessionListGroupsInput): SessionList
     residents: shelf === "active" && !search ? instances : [],
     profiles: profiles.data,
   });
+  return groupsModel(groups, grouped, facets, byProfile ? profiles : null);
+}
+
+/**
+ * The facets read behind a list's groups: one read, or one per profile while label constraints
+ * are active on a multi-profile computer. Both hooks always run; only the chosen one reads.
+ */
+function useGroupFacets(
+  grouped: boolean,
+  facetFilters: SessionListFilters,
+  { refetchInterval, multiProfileLabel }: SessionListGroupsInput,
+  computerId: ComputerId
+) {
+  const useMultiProfile = grouped && multiProfileLabel?.enabled === true;
+  const singleFacets = useQuery({
+    ...sessionFacetsOptions(facetFilters, computerId),
+    enabled: grouped && !useMultiProfile,
+    ...(refetchInterval ? { refetchInterval } : {}),
+  });
+  const multiFacets = useMultiProfileLabelFacets({
+    baseFilters: facetFilters,
+    computerId,
+    labelView: multiProfileLabel?.labelView,
+    labelSources: multiProfileLabel?.labelSources,
+    enabled: useMultiProfile,
+  });
+  return useMultiProfile ? multiFacets : singleFacets;
+}
+
+/** The groups model: its groups, the applied `instance_threads`, loading and failure. */
+function groupsModel(
+  groups: SessionListGroupSpec[],
+  grouped: boolean,
+  facets: ReturnType<typeof useGroupFacets>,
+  profiles: { isLoading: boolean; isError: boolean; refetch: () => unknown } | null
+): SessionListGroupsModel {
   const instanceThreads = grouped ? facets.data?.instance_threads : undefined;
   return {
     groups,
     ...(instanceThreads ? { instanceThreads } : {}),
-    loading: grouped && (facets.isLoading || (byProfile && profiles.isLoading)),
-    error: groupsFailure(grouped, facets, byProfile ? profiles : null),
+    loading: grouped && (facets.isLoading || (profiles !== null && profiles.isLoading)),
+    error: groupsFailure(grouped, facets, profiles),
   };
 }
 

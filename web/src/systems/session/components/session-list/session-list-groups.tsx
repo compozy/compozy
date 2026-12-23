@@ -68,7 +68,6 @@ function SessionListGroupView({
 }: GroupSectionProps & { drawer: AlwaysOnDrawerState | null; drawerShown: boolean }) {
   const { view, testIdPrefix } = props;
   const collapsed = view.collapsedGroupKeys.has(group.key);
-  const target = groupAlwaysOnDrawerTarget(group);
   const testId = `${testIdPrefix}-group-${group.key}-always-on-drawer`;
   return (
     <section data-collapsed={collapsed ? "true" : undefined} data-group-key={group.key}>
@@ -94,46 +93,72 @@ function SessionListGroupView({
         />
       ) : null}
       {collapsed ? null : (
-        <SessionListBadgeContext
-          value={nested || group.kind === "project" ? undefined : view.badgeOf}
-        >
-          {drawer?.open && !drawer.failure ? (
-            <SessionListAlwaysOnDrawerBlock
-              {...props}
-              id={drawer.controlsId}
-              target={target}
-              testId={`${testId}-block`}
-            />
-          ) : null}
-          {nested || group.offline ? null : (
-            <AlwaysOnScopeRow
-              view={view}
-              target={target}
-              onOpenSession={props.onSelectSession}
-              currentSessionId={props.currentSessionId}
-              scopeName={sessionListGroupName(group)}
-              className="ps-2.5 pb-1"
-            />
-          )}
-          <SessionListGroupBody
-            {...props}
-            group={group}
-            path={path}
-            nested={nested}
-            renderSubgroup={(subgroup, subPath) => (
-              <SessionListGroupSection
-                key={subgroup.key}
-                {...props}
-                group={subgroup}
-                path={subPath}
-                nested
-                readOnly={readOnly}
-              />
-            )}
-          />
-        </SessionListBadgeContext>
+        <SessionListGroupOpenBody
+          {...props}
+          group={group}
+          path={path}
+          nested={nested}
+          readOnly={readOnly}
+          drawer={drawer}
+          testId={testId}
+        />
       )}
     </section>
+  );
+}
+
+/**
+ * An open group's rows: the always-on drawer block while the drawer is open, the scope's always-on
+ * row, and the group body with its split subgroups.
+ */
+function SessionListGroupOpenBody({
+  group,
+  path,
+  nested,
+  readOnly,
+  drawer,
+  testId,
+  ...props
+}: GroupSectionProps & { nested: boolean; drawer: AlwaysOnDrawerState | null; testId: string }) {
+  const { view } = props;
+  const target = groupAlwaysOnDrawerTarget(group);
+  return (
+    <SessionListBadgeContext value={nested || group.kind === "project" ? undefined : view.badgeOf}>
+      {drawer?.open && !drawer.failure ? (
+        <SessionListAlwaysOnDrawerBlock
+          {...props}
+          id={drawer.controlsId}
+          target={target}
+          testId={`${testId}-block`}
+        />
+      ) : null}
+      {nested || group.offline ? null : (
+        <AlwaysOnScopeRow
+          view={view}
+          target={target}
+          onOpenSession={props.onSelectSession}
+          currentSessionId={props.currentSessionId}
+          scopeName={sessionListGroupName(group)}
+          className="ps-2.5 pb-1"
+        />
+      )}
+      <SessionListGroupBody
+        {...props}
+        group={group}
+        path={path}
+        nested={nested}
+        renderSubgroup={(subgroup, subPath) => (
+          <SessionListGroupSection
+            key={subgroup.key}
+            {...props}
+            group={subgroup}
+            path={subPath}
+            nested
+            readOnly={readOnly}
+          />
+        )}
+      />
+    </SessionListBadgeContext>
   );
 }
 

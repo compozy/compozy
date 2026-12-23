@@ -1,7 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
 import {
   Archive,
   Bookmark,
@@ -25,6 +24,7 @@ import {
 
 import { workspaceWorkingLabel } from "@/systems/workspace";
 
+import { useToggleAnnouncement } from "../../hooks/use-toggle-announcement";
 import type { AlwaysOnScopeSignal } from "../../lib/always-on-scope";
 import {
   SESSION_ALWAYS_ON_COPY,
@@ -64,10 +64,43 @@ interface ToolbarToggleProps {
   signal?: { tone: "needs_you" | "working"; label: string } | null;
 }
 
-/** The words a toggle's change announces: its on words, its off words, or none while another shelf took over. */
-function toggleAnnouncement(copy: ToolbarToggleCopy, on: boolean, announceOff: boolean): string {
-  if (on) return copy.liveOn;
-  return announceOff ? copy.liveOff : "";
+/** The quiet population count beside a toggle's icon: none at zero or while unknown, capped at 99+. */
+function toolbarToggleCount(count: number | undefined): string | null {
+  if (count === undefined || !(count > 0)) return null;
+  return count > 99 ? "99+" : String(count);
+}
+
+/** The signal dot and count a toggle shows beside its icon. */
+function ToolbarToggleMarks({
+  count,
+  signal,
+  slot,
+  testId,
+}: {
+  count: string | null;
+  signal: ToolbarToggleProps["signal"];
+  slot: string;
+  testId: string;
+}) {
+  return (
+    <>
+      {signal ? (
+        <StatusDot
+          data-slot={`${slot}-${signal.tone}`}
+          size="sm"
+          tone={signal.tone === "needs_you" ? "attn" : "success"}
+        />
+      ) : null}
+      {count ? (
+        <span
+          className="text-eyebrow tabular-nums @max-[285px]/sessions:hidden"
+          data-testid={`${testId}-count`}
+        >
+          {count}
+        </span>
+      ) : null}
+    </>
+  );
 }
 
 /**
@@ -88,17 +121,12 @@ function ToolbarToggle({
   announceOff,
   signal,
 }: ToolbarToggleProps) {
-  const shownCount = count !== undefined && count > 0 ? (count > 99 ? "99+" : String(count)) : null;
+  const shownCount = toolbarToggleCount(count);
   const shownSignal = on ? null : (signal ?? null);
   const controlName = [copy.controlName, shownCount, shownSignal?.label]
     .filter(part => part)
     .join(", ");
-  const [prevOn, setPrevOn] = useState(on);
-  const [announcement, setAnnouncement] = useState("");
-  if (on !== prevOn) {
-    setPrevOn(on);
-    setAnnouncement(toggleAnnouncement(copy, on, announceOff !== false));
-  }
+  const announcement = useToggleAnnouncement(copy, on, announceOff);
 
   const handlePressedChange = (next: boolean) => {
     if (busy) return;
@@ -128,21 +156,12 @@ function ToolbarToggle({
               pressed={on}
             >
               <Icon as={icon} size="lg" />
-              {shownSignal ? (
-                <StatusDot
-                  data-slot={`${slot}-${shownSignal.tone}`}
-                  size="sm"
-                  tone={shownSignal.tone === "needs_you" ? "attn" : "success"}
-                />
-              ) : null}
-              {shownCount ? (
-                <span
-                  className="text-eyebrow tabular-nums @max-[285px]/sessions:hidden"
-                  data-testid={`${testId}-count`}
-                >
-                  {shownCount}
-                </span>
-              ) : null}
+              <ToolbarToggleMarks
+                count={shownCount}
+                signal={shownSignal}
+                slot={slot}
+                testId={testId}
+              />
             </Toggle>
           }
         />

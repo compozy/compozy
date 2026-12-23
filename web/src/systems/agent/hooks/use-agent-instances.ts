@@ -125,35 +125,72 @@ function remoteProfileListState(profiles: { data: unknown; isError: boolean }): 
   return { settled: answered || profiles.isError, failed: !answered && profiles.isError };
 }
 
+type RemoteProfilesRead = ReturnType<typeof useProfiles>;
+type LocalProfilesRead = ReturnType<typeof useProfilePerProfileScope>;
+
+/**
+ * The profile names an instance read covers. An archived profile refuses the instance read, as the
+ * local selection already skips it.
+ */
+function instanceProfileNames(
+  remote: boolean,
+  remoteProfiles: RemoteProfilesRead,
+  localNames: LocalProfilesRead["names"]
+) {
+  if (!remote) return localNames;
+  return (remoteProfiles.data ?? []).flatMap(row => (isArchived(row) ? [] : [row.name]));
+}
+
+/** Whether the profile list behind an instance read settled, failed, or is rereading. */
+function instanceProfileListState(
+  remote: boolean,
+  remoteProfiles: RemoteProfilesRead,
+  local: LocalProfilesRead
+): ProfileListState & { fetching: boolean } {
+  if (remote) {
+    return { ...remoteProfileListState(remoteProfiles), fetching: remoteProfiles.isFetching };
+  }
+  return { settled: !local.listPending, failed: local.listFailed, fetching: local.listFetching };
+}
+
+/** Rereads what a failed instance read needs: a failed profile list first, else the instances. */
+function retryInstancesRead(input: {
+  remote: boolean;
+  remoteProfiles: RemoteProfilesRead;
+  local: LocalProfilesRead;
+  refetchInstances: () => unknown;
+  queryClient: QueryClient;
+  computerId?: ComputerId;
+}) {
+  const { remote, remoteProfiles, local, queryClient, computerId } = input;
+  if (remote && remoteProfiles.isError) {
+    // The instances read needs the list's names first. When the list already had names, they
+    // may come back the same, so the failed instances read rereads too.
+    const hadNames = remoteProfiles.data !== undefined;
+    void remoteProfiles.refetch().then(result => {
+      if (hadNames && result.isSuccess) void invalidateAgentInstances(queryClient, computerId);
+    });
+  } else if (!remote && local.listFailed) local.retryList();
+  else void input.refetchInstances();
+}
+
 function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
   const queryClient = useQueryClient();
   const remote = isRemoteComputerId(computerId);
-  const {
-    key,
-    names: localNames,
-    listPending,
-    listFailed,
-    retryList: retryLocalList,
-    listFetching,
-  } = useProfilePerProfileScope();
+  const local = useProfilePerProfileScope();
   const [retrying, setRetrying] = useState(false);
   const remoteProfiles = useProfiles(enabled && remote, remote ? computerId : undefined);
-  // An archived profile refuses the instance read, as the local selection already skips it.
-  const names = remote
-    ? (remoteProfiles.data ?? []).flatMap(row => (isArchived(row) ? [] : [row.name]))
-    : localNames;
+  const names = instanceProfileNames(remote, remoteProfiles, local.names);
   const query = useQuery({
-    ...agentInstancesOptions(remote ? "remote-all" : key, names, computerId),
+    ...agentInstancesOptions(remote ? "remote-all" : local.key, names, computerId),
     enabled: enabled && names.length > 0,
   });
-  const profileList = remote
-    ? remoteProfileListState(remoteProfiles)
-    : { settled: !listPending, failed: listFailed };
+  const profileList = instanceProfileListState(remote, remoteProfiles, local);
   const state = instancesReadState(query, { enabled, empty: names.length === 0, profileList });
   // A retry keeps the failure until its rereads answer: the profile list's new names give the
   // instances a new, pending key, and a settled-then-pending read would drop the surface showing
   // the failure and its focused Retry.
-  const inFlight = query.isFetching || (remote ? remoteProfiles.isFetching : listFetching);
+  const inFlight = query.isFetching || profileList.fetching;
   // The hold ends once the retry's rereads stop, whether they recovered or failed again, so a later
   // profile switch's pending read never inherits an old failure.
   if (retrying && !(enabled && inFlight)) setRetrying(false);
@@ -165,15 +202,14 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
     failed: state.failed || holding,
     retry: () => {
       setRetrying(true);
-      if (remote && remoteProfiles.isError) {
-        // The instances read needs the list's names first. When the list already had names, they
-        // may come back the same, so the failed instances read rereads too.
-        const hadNames = remoteProfiles.data !== undefined;
-        void remoteProfiles.refetch().then(result => {
-          if (hadNames && result.isSuccess) void invalidateAgentInstances(queryClient, computerId);
-        });
-      } else if (!remote && listFailed) retryLocalList();
-      else void query.refetch();
+      retryInstancesRead({
+        remote,
+        remoteProfiles,
+        local,
+        refetchInstances: () => query.refetch(),
+        queryClient,
+        computerId,
+      });
     },
   };
 }
