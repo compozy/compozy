@@ -7,6 +7,7 @@ const ERROR_MESSAGES: Record<
 > = {
   target_unknown: m.desktop_dialog_target_unknown,
   target_unavailable: m.desktop_dialog_target_unavailable,
+  unsafe_file: m.desktop_dialog_unsafe_file,
   editor_invalid: m.desktop_dialog_editor_invalid,
   editor_unavailable: m.desktop_dialog_editor_unavailable,
   editor_not_configured: m.desktop_dialog_editor_not_configured,

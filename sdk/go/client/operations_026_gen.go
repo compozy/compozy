@@ -4,10 +4,44 @@ package client
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// ListBrowserPeersParams carries the path, query, and header parameters.
+type ListBrowserPeersParams struct {
+	DPoP string `url:"DPoP"`
+}
+
+// ListBrowserPeers List other hosted computers on this account
+func (c *Client) ListBrowserPeers(ctx context.Context, params ListBrowserPeersParams) (*BrowserPeersResponse, error) {
+	path := "/remote/v1/browser/peers"
+	headers := http.Header{}
+	headers.Set("DPoP", params.DPoP)
+	var out BrowserPeersResponse
+	if err := c.doContent(ctx, "GET", path, headers, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListCasesParams carries the path, query, and header parameters.
+type ListCasesParams struct {
+	Q            *string   `url:"q"`
+	SessionID    *string   `url:"session_id"`
+	Stage        *string   `url:"stage"`
+	Since        *string   `url:"since"`
+	Until        *string   `url:"until"`
+	Cursor       *string   `url:"cursor"`
+	Limit        *int      `url:"limit"`
+	State        *[]string `url:"state"`
+	Source       *[]string `url:"source"`
+	Agent        *[]string `url:"agent"`
+	WorkspaceIds *[]string `url:"workspace_ids"`
+	Profile      *string   `url:"profile"`
+}
 
 // ListCases Find cases by their signals and work
 func (c *Client) ListCases(ctx context.Context, params ListCasesParams) (*Page, error) {
@@ -413,14 +447,4 @@ func (c *Client) ListGlobalSessionEvents(ctx context.Context, params ListGlobalS
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListGoalTurnsParams carries the path, query, and header parameters.
-type ListGoalTurnsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	RunID       string  `url:"run_id"`
-	Node        *string `url:"node"`
-	Item        *int    `url:"item"`
-	AfterSeq    *int    `url:"after_seq"`
-	Limit       *int    `url:"limit"`
 }

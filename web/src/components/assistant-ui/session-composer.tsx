@@ -49,6 +49,7 @@ import {
 import type { SessionBusyInputHandler } from "./hooks/use-session-busy-input-actions";
 import type { SessionComposerState } from "./hooks/use-session-composer-state";
 import { useMentionWorkspaceId } from "./hooks/use-mention-workspace-id";
+import { useSessionComposerMentions } from "./hooks/use-session-composer-mentions";
 import { ThreadContentRail, type SessionThreadContentInset } from "./session-thread-content-rail";
 import { SESSION_THREAD_CONTENT_INSET_DEFAULT } from "./session-thread-content-rail-constants";
 import { SessionComposerProvider } from "./session-composer-provider";
@@ -231,7 +232,7 @@ function SessionComposerEditor() {
   const edit = use(SessionMessageEditContext);
   const state = useSessionComposerStateContext();
   const meta = useSessionComposerMetaContext();
-  const mentionWorkspaceId = useMentionWorkspaceId();
+  const mentions = useSessionComposerMentions(meta.sessionId, meta.canPrompt);
   const refusal = useSessionPromptRefusal(meta.sessionId);
   return (
     <ComposerPrimitive.Unstable_TriggerPopoverRoot>
@@ -241,15 +242,18 @@ function SessionComposerEditor() {
         isCatalogLoading={meta.commandCatalogStatus === "loading"}
         onOpen={meta.onCommandCatalogOpen}
       />
-      {mentionWorkspaceId ? (
+      {mentions.workspaceId ? (
         <SessionComposerMentionMenu
-          workspaceId={mentionWorkspaceId}
+          workspaceId={mentions.workspaceId}
           sessionId={meta.sessionId}
           trigger={meta.canPrompt ? state.mentionTrigger : null}
           recents={state.mentionRecents}
         />
       ) : null}
-      <SessionComposerDropRoot disabled={!meta.canPrompt || !meta.attachments}>
+      <SessionComposerDropRoot
+        disabled={!meta.canPrompt || !meta.attachments}
+        fileReferences={mentions.fileReferences}
+      >
         <InputGroup variant="composer">
           <ComposerPrimitive.Root
             className="flex min-w-0 flex-col gap-transcript-inline-gap"

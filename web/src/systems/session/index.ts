@@ -472,6 +472,7 @@ export * from "./processes";
 export * from "./board-drawer";
 export * from "./always-on";
 export { useRemoteSessionsFanout } from "./hooks/use-remote-sessions-fanout";
+export { useRootTurnSettled, type SessionTurnRoot } from "./hooks/use-root-turn-settled";
 export { markSessionDraftSent, setSessionDraftComputer } from "./lib/session-create-draft";
 export { RemoteOfflineComposerBanner } from "./components/remote-offline-composer-banner";
 export * from "./transcript-components";

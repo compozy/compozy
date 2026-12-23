@@ -19,4 +19,9 @@ export {
 
 // One menu tree rendered by both the right-click and the `…` dropdown.
 export { MenuTreeItems } from "../components/menu-tree";
-export { tidyMenuTree, type MenuTreeHost, type MenuTreeNode } from "../lib/menu-tree";
+export {
+  tidyMenuTree,
+  type MenuTreeHost,
+  type MenuTreeIcon,
+  type MenuTreeNode,
+} from "../lib/menu-tree";

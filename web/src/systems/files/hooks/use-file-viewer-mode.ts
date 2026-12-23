@@ -3,6 +3,11 @@ import { persist, rehydrateStore } from "@xstate/store/persist";
 import { useSelector } from "@xstate/store-react";
 
 import type { FileViewerMode, TextPreviewKind } from "../lib/file-preview";
+import {
+  DEFAULT_HTML_PREVIEW_WIDTH,
+  isHtmlPreviewWidth,
+  type HtmlPreviewWidth,
+} from "../lib/html-preview";
 
 export const FILE_VIEWER_MODE_STORAGE_KEY = "compozy:files:viewer-mode:v1";
 
@@ -13,6 +18,8 @@ const MODES: ReadonlySet<string> = new Set<FileViewerMode>(["source", "preview",
 
 interface FileViewerModeContext {
   byKind: Partial<Record<TextPreviewKind, FileViewerMode>>;
+  /** Layout width of the live HTML preview. */
+  htmlWidth: HtmlPreviewWidth;
 }
 
 function mergeModes(
@@ -28,14 +35,22 @@ function mergeModes(
       }
     }
   }
-  return { byKind };
+  const htmlWidth = isHtmlPreviewWidth(persisted.htmlWidth)
+    ? persisted.htmlWidth
+    : current.htmlWidth;
+  return { byKind, htmlWidth };
 }
 
 const fileViewerModeLogic = createStoreLogic({
-  context: (): FileViewerModeContext => ({ byKind: {} }),
+  context: (): FileViewerModeContext => ({ byKind: {}, htmlWidth: DEFAULT_HTML_PREVIEW_WIDTH }),
   on: {
     modeChosen: (context, event: { kind: TextPreviewKind; mode: FileViewerMode }) => ({
+      ...context,
       byKind: { ...context.byKind, [event.kind]: event.mode },
+    }),
+    htmlWidthChosen: (context, event: { width: HtmlPreviewWidth }) => ({
+      ...context,
+      htmlWidth: event.width,
     }),
   },
 });
@@ -61,4 +76,10 @@ export function useFileViewerMode(
     if (kind) fileViewerModeStore.trigger.modeChosen({ kind, mode: next });
   };
   return [mode, setMode];
+}
+
+/** The remembered layout width of the live HTML preview, and its setter. */
+export function useHtmlPreviewWidth(): [HtmlPreviewWidth, (width: HtmlPreviewWidth) => void] {
+  const width = useSelector(fileViewerModeStore, snapshot => snapshot.context.htmlWidth);
+  return [width, next => fileViewerModeStore.trigger.htmlWidthChosen({ width: next })];
 }

@@ -118,5 +118,7 @@
     "ui_content_tone_waiting": "aguardando",
     "ui_content_tone_attention": "requer atenção",
     "ui_content_tone_done": "concluído",
-    "ui_content_tone_failed": "falhou"
+    "ui_content_tone_failed": "falhou",
+    "ui_content_image_viewer": "Visualizador de imagem: {name}",
+    "ui_content_image_fit": "Ajustar"
 }

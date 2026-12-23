@@ -249,6 +249,9 @@ func TestAppAccessPolicy(t *testing.T) {
 		AppAccessDenied: {
 			"listCases", "getCase", "getCaseAttempts", "getCaseEvents", "streamCases",
 			"stateCaseOutcome", "withdrawCaseOutcome",
+			"createFilePreview",
+			"createWorktreeFilePreview",
+			"readFilePreview",
 			"browserCatalogStream",
 			"browserLoginList",
 			"browserListAll",

@@ -141,6 +141,23 @@ type FileFindResponse struct {
 // FileParseKind is a daemon API value.
 type FileParseKind string
 
+// FilePreviewPayload is a daemon API value.
+type FilePreviewPayload struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Revision  string    `json:"revision"`
+}
+
+// FilePreviewRequest is a daemon API value.
+type FilePreviewRequest struct {
+	Path string `json:"path"`
+}
+
+// FilePreviewResponse is a daemon API value.
+type FilePreviewResponse struct {
+	Preview FilePreviewPayload `json:"preview"`
+}
+
 // FileRootPayload is a daemon API value.
 type FileRootPayload struct {
 	Kind        string `json:"kind"`
@@ -419,25 +436,3 @@ type GoalPromptMeta struct {
 
 // GoalReasonCode is a daemon API value.
 type GoalReasonCode string
-
-// GoalSnapshot is a daemon API value.
-type GoalSnapshot struct {
-	RunID           string              `json:"run_id"`
-	NodeID          string              `json:"node_id"`
-	Objective       string              `json:"objective"`
-	OriginSessionID string              `json:"origin_session_id"`
-	BoundSessionID  string              `json:"bound_session_id"`
-	Status          GoalStatus          `json:"status"`
-	RunStatus       LoopRunStatus       `json:"run_status"`
-	Cause           *GoalReasonCode     `json:"cause"`
-	TurnsUsed       int                 `json:"turns_used"`
-	TurnLimit       int                 `json:"turn_limit"`
-	Live            bool                `json:"live"`
-	PauseRequested  bool                `json:"pause_requested,omitzero"`
-	ContractSummary string              `json:"contract_summary"`
-	LastVerdict     *GoalVerdictSummary `json:"last_verdict"`
-	Context         GoalContextSnapshot `json:"context"`
-}
-
-// GoalSnapshotChangeCause is a daemon API value.
-type GoalSnapshotChangeCause string

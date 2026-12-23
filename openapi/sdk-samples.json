@@ -1072,6 +1072,13 @@
             "resource": "automation",
             "app_access": "allowed"
         },
+        "createFilePreview": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.createFilePreview({ path: { \"workspace_id\": \"workspace_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.CreateFilePreview(ctx, client.CreateFilePreviewParams{WorkspaceID: \"workspace_id\"}, client.FilePreviewRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
+        },
         "createLoop": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.loops.createLoop({ path: { \"workspace_id\": \"workspace_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.CreateLoop(ctx, client.CreateLoopParams{WorkspaceID: \"workspace_id\"}, client.CreateLoopRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -1140,6 +1147,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.CreateWorktree(ctx, client.CreateWorktreeParams{WorkspaceID: \"workspace_id\"}, client.CreateWorktreeRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "worktrees",
+            "app_access": "denied"
+        },
+        "createWorktreeFilePreview": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.createWorktreeFilePreview({ path: { \"workspace_id\": \"workspace_id\", \"worktree_id\": \"worktree_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.CreateWorktreeFilePreview(ctx, client.CreateWorktreeFilePreviewParams{WorkspaceID: \"workspace_id\", WorktreeID: \"worktree_id\"}, client.FilePreviewRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
             "app_access": "denied"
         },
         "curateProviderModel": {
@@ -3892,6 +3906,13 @@
             "kind": "json",
             "resource": "workspaces",
             "app_access": "allowed"
+        },
+        "readFilePreview": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.readFilePreview({ path: { \"token\": \"token\", \"path\": \"path\" } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.ReadFilePreview(ctx, client.ReadFilePreviewParams{Token: \"token\", Path: \"path\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
         },
         "readLoopExecutionResult": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.loops.readLoopExecutionResult({ path: { \"workspace_id\": \"workspace_id\", \"run_id\": \"run_id\", \"execution_id\": \"execution_id\" } });",

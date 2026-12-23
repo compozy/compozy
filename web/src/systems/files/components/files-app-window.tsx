@@ -5,7 +5,6 @@ import {
   CodeHighlightPoolProvider,
   Empty,
   SkeletonRegion,
-  SkeletonRows,
   useTopbarSlot,
 } from "@compozy/ui";
 import { Archive, FolderTree, FolderX, Plus } from "@compozy/ui/icons";
@@ -16,8 +15,11 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { ComputerChip, findComputerById, toComputerView, useComputers } from "@/systems/computers";
 
 import { useFilesAppWindow } from "../hooks/use-files-app-window";
+import { useFilesHistoryInput } from "../hooks/use-files-history-input";
 import { FilesProjectSwitcher, FilesRootPicker } from "./files-app-pickers";
 import { FilesExplorer } from "./files-explorer";
+import { FilesHistoryButtons } from "./files-history-buttons";
+import { FilesTreeSkeleton } from "./files-tree-skeleton";
 
 export interface FilesAppWindowProps {
   /** The window's project; one Files window per project (US-002.AC-5). */
@@ -47,8 +49,12 @@ export function FilesAppWindow({
   const isRemote = isRemoteComputerId(computerId);
   const computers = useComputers({ enabled: isRemote });
   const remoteComputer = isRemote ? findComputerById(computers.computers, computerId) : undefined;
-  const { status, projects, workspaceName, rootOptions, place, target, openFile } =
-    useFilesAppWindow(workspaceId, computerId);
+  const { status, projects, workspaceName, rootOptions, place } = useFilesAppWindow(
+    workspaceId,
+    computerId
+  );
+  const { target } = place;
+  const historyInput = useFilesHistoryInput(place);
 
   // The head keeps the app's identity ("Files"); only the tab names the open file, else the project.
   const named = status === "ready" || status === "archived";
@@ -60,7 +66,7 @@ export function FilesAppWindow({
     ) : undefined,
     // The project and root follow the app identity in the head row.
     context: named ? (
-      <div className="flex min-w-0 items-center gap-1.5" data-testid="files-app-pickers">
+      <div className="flex min-w-0 items-center gap-0.5" data-testid="files-app-pickers">
         <FilesProjectSwitcher
           workspaceId={workspaceId}
           workspaceName={workspaceName}
@@ -82,10 +88,10 @@ export function FilesAppWindow({
     return (
       <SkeletonRegion
         label={m.files_loading_files_2({}, { locale })}
-        className="p-3"
+        className="px-2"
         data-testid="files-app-loading"
       >
-        <SkeletonRows count={8} />
+        <FilesTreeSkeleton />
       </SkeletonRegion>
     );
   }
@@ -117,12 +123,23 @@ export function FilesAppWindow({
   };
   return (
     <CodeHighlightPoolProvider workerFactory={createCodeHighlightWorker}>
-      <div className="flex h-full min-h-0 flex-col" data-testid="files-app">
+      <div className="flex h-full min-h-0 flex-col" data-testid="files-app" {...historyInput}>
         <FilesExplorer
           key={place.worktreeId ?? ""}
           root={root}
           target={target}
-          onOpenFile={openFile}
+          // Go to file and Search open at a line, and Search seeds Find in file.
+          onOpenFile={(path, line, find) => place.openFile({ path, line, find })}
+          tabs={{
+            tabs: place.tabs,
+            restoreTop: place.restoreTop,
+            onSelect: place.selectTab,
+            onKeep: place.keepTab,
+            onOpenInNewTab: path => place.openFile({ path, keep: true }),
+            onClose: place.closeTabs,
+            onScrolled: place.recordScroll,
+          }}
+          history={<FilesHistoryButtons place={place} />}
           unavailableAction={
             <Button
               type="button"

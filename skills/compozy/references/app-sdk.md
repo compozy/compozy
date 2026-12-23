@@ -112,7 +112,12 @@ document's relative assets resolve in the same root. They support `Range` and `I
 content by extension only (HTML, JS, and XML download as `application/octet-stream`), send a
 sandboxing `Content-Security-Policy`, and always refuse sensitive files with `403 sensitive_file`.
 Over HTTP, a browser request whose `Sec-Fetch-Site` is `cross-site` or `same-site` is refused unless
-it carries an app token, so an app reads bytes with an authenticated `fetch`, not a bare `<img src>`.
+it carries an app token, so an app reads bytes with an authenticated `fetch`, not a bare `<img src>`. `?download=1` returns any
+of these files as an attachment.
+
+App tokens cannot use the HTML live preview routes (`createFilePreview`, `createWorktreeFilePreview`,
+`readFilePreview`). They serve the operator's own browser over local HTTP only. They are absent over UDS,
+and a remote computer returns `404 route_not_remote`.
 
 Revocation rejects authentication with `app_token_revoked` and closes its open streams within five
 seconds. A foreign browser can read that 401 only while another active token still allows its origin.

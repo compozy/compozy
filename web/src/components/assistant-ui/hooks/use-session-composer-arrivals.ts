@@ -8,9 +8,12 @@ import {
   takeSessionComposerArrivals,
 } from "@/systems/session";
 
-/** Whole lines only: the address of a page can start with the address of another page. */
+/**
+ * Whole lines only: the address of a page can start with the address of another page. A mention
+ * in the draft ends with a space, which is not part of the text.
+ */
 function hasLines(draft: string, text: string): boolean {
-  return `\n${draft}\n`.includes(`\n${text}\n`);
+  return `\n${draft.replace(/[ \t]+$/gmu, "")}\n`.includes(`\n${text}\n`);
 }
 
 /**

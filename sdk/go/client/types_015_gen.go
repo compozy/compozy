@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+// LoopGateCriterion is a daemon API value.
+type LoopGateCriterion struct {
+	ID       string          `json:"id"`
+	Type     string          `json:"type"`
+	Check    string          `json:"check,omitempty"`
+	Expect   string          `json:"expect,omitempty"`
+	Contains string          `json:"contains,omitempty"`
+	Agent    string          `json:"agent,omitempty"`
+	Runtime  LoopRuntimeSpec `json:"runtime,omitempty,omitzero"`
+	Rubric   string          `json:"rubric,omitempty"`
+	Prompt   string          `json:"prompt,omitempty"`
+	Tool     string          `json:"tool,omitempty"`
+	Inputs   map[string]any  `json:"inputs,omitempty"`
+	Metric   *LoopMetricSpec `json:"metric,omitzero"`
+}
+
 // LoopGateCriterionDetailPayload is a daemon API value.
 type LoopGateCriterionDetailPayload struct {
 	ID             string                         `json:"id"`
@@ -421,20 +437,4 @@ type LoopResolvedLifecycleConfig struct {
 	WaitAdmissionInterval  string            `json:"wait_admission_interval"`
 	AdmissionHorizon       string            `json:"admission_horizon"`
 	Sources                map[string]string `json:"sources"`
-}
-
-// LoopResolvedRuntime is a daemon API value.
-type LoopResolvedRuntime struct {
-	Provider        string                    `json:"provider,omitempty"`
-	Model           string                    `json:"model,omitempty"`
-	Reasoning       string                    `json:"reasoning,omitempty"`
-	Speed           Speed                     `json:"speed,omitempty"`
-	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
-	SpeedResolution *Resolution               `json:"speed_resolution,omitzero"`
-	Source          LoopRuntimeProvenance     `json:"source"`
-}
-
-// LoopResponse is a daemon API value.
-type LoopResponse struct {
-	Loop LoopDefinitionPayload `json:"loop"`
 }

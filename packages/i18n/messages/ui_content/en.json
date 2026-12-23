@@ -118,5 +118,7 @@
     "ui_content_tone_waiting": "waiting",
     "ui_content_tone_attention": "attention",
     "ui_content_tone_done": "done",
-    "ui_content_tone_failed": "failed"
+    "ui_content_tone_failed": "failed",
+    "ui_content_image_viewer": "Image viewer: {name}",
+    "ui_content_image_fit": "Fit"
 }

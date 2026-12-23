@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -272,6 +274,85 @@ func TestFormatSnapshot(t *testing.T) {
 			if node != wantNode {
 				t.Fatalf("ref %s = %+v, want %+v", ref, node, wantNode)
 			}
+		}
+	})
+	t.Run("Should place each node once under its parent when Chromium replies level by level", func(t *testing.T) {
+		t.Parallel()
+		source := &DriverSnapshotSource{
+			State: func(context.Context) (SnapshotPage, error) { return SnapshotPage{}, nil },
+			Driver: mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, result any) error {
+				if method == "Page.getFrameTree" {
+					return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"top"}}}`), result)
+				}
+				return json.Unmarshal([]byte(`{"nodes":[
+					{"nodeId":"1","role":{"value":"RootWebArea"},"backendDOMNodeId":1},
+					{"nodeId":"2","parentId":"1","role":{"value":"listitem"},"name":{"value":"One"},"backendDOMNodeId":2},
+					{"nodeId":"3","parentId":"1","ignored":true},
+					{"nodeId":"4","parentId":"3","role":{"value":"listitem"},"name":{"value":"Two"},"backendDOMNodeId":4},
+					{"nodeId":"5","parentId":"2","role":{"value":"link"},"name":{"value":"First"},"backendDOMNodeId":5},
+					{"nodeId":"6","parentId":"4","role":{"value":"link"},"name":{"value":"Second"},"backendDOMNodeId":6},
+					{"nodeId":"6","parentId":"4","role":{"value":"link"},"name":{"value":"Second"},"backendDOMNodeId":6}
+				]}`), result)
+			}},
+		}
+		out, err := NewRefRegistry().Snapshot(t.Context(), Actor{}, source, SnapshotRequest{}, nil)
+		requireOK(t, err)
+		want := strings.Join([]string{
+			`- RootWebArea [ref=1:1]`,
+			`  - listitem "One" [ref=1:2]`,
+			`    - link "First" [ref=1:3]`,
+			`  - listitem "Two" [ref=1:4]`,
+			`    - link "Second" [ref=1:5]`,
+		}, "\n")
+		if out.Tree != want {
+			t.Fatalf("Tree = \n%s\nwant\n%s", out.Tree, want)
+		}
+	})
+	t.Run("Should keep deep links and drop wrappers and repeated text over the budget", func(t *testing.T) {
+		t.Parallel()
+		page := SnapshotPage{Nodes: []AXNode{{Role: "RootWebArea", Name: "News"}}}
+		want := make(map[int]NodeRef)
+		for i := range 100 {
+			for depth := 1; depth < 9; depth++ {
+				page.Nodes = append(page.Nodes, AXNode{Role: "generic", Depth: depth})
+			}
+			name, ref := fmt.Sprintf("Story %03d", i), NodeRef{BackendNodeID: int64(i + 1)}
+			page.Nodes = append(page.Nodes, AXNode{Role: "link", Name: name, Depth: 9, NodeRef: ref})
+			want[len(page.Nodes)] = ref
+			page.Nodes = append(page.Nodes, AXNode{Role: "StaticText", Name: name, Depth: 10})
+		}
+		for i, role := range []string{"Date", "DateTime", "InputTime", "ColorWell", "DisclosureTriangle"} {
+			ref := NodeRef{BackendNodeID: int64(i + 1000)}
+			page.Nodes = append(page.Nodes, AXNode{Role: role, Depth: 1, NodeRef: ref})
+			want[len(page.Nodes)] = ref
+		}
+		out, refs := FormatSnapshot(page, 1, 0, nil)
+		if len(out.Tree) > SnapshotBudget || !slices.Equal(out.Omitted, []string{"tree"}) {
+			t.Fatalf("Tree has %d bytes and omits %v", len(out.Tree), out.Omitted)
+		}
+		if !maps.Equal(refs, want) ||
+			!strings.HasPrefix(out.Tree, "- RootWebArea \"News\"\n  - link \"Story 000\" [ref=1:10]\n") {
+			t.Fatalf("Kept %d of %d links:\n%.300s", len(refs), len(want), out.Tree)
+		}
+	})
+	t.Run("Should fill the budget from shallow controls and drop the children of an omitted link", func(t *testing.T) {
+		t.Parallel()
+		page := SnapshotPage{Nodes: []AXNode{{Role: "RootWebArea"}, {Role: "navigation", Name: "Site", Depth: 1}}}
+		for i := range 1000 {
+			page.Nodes = append(page.Nodes, AXNode{Role: "link", Name: fmt.Sprintf("Section %04d", i), Depth: 2})
+		}
+		page.Nodes = append(
+			page.Nodes,
+			AXNode{Role: "dialog", Name: "Consent", Depth: 1},
+			AXNode{Role: "link", Name: strings.Repeat("x", SnapshotBudget), Depth: 1},
+			AXNode{Role: "button", Name: "Orphan", Depth: 2},
+		)
+		out, _ := FormatSnapshot(page, 1, 0, nil)
+		if len(out.Tree) > SnapshotBudget || len(out.Tree) < SnapshotBudget-100 {
+			t.Fatalf("Tree has %d bytes", len(out.Tree))
+		}
+		if !strings.Contains(out.Tree, `link "Section 0000"`) || !strings.HasSuffix(out.Tree, `- dialog "Consent"`) {
+			t.Fatalf("The cut lost a whole level or a later shallow control: %.200s", out.Tree)
 		}
 	})
 	t.Run("Should report unfinished stages after ten seconds", func(t *testing.T) {

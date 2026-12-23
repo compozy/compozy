@@ -153,6 +153,7 @@ const sessionTree: MenuTreeNode[] = [
       },
     ],
   },
+  { kind: "item", id: "unread", label: "Show unread first", icon: Hash, toggled: true },
   { kind: "separator", id: "end" },
   { kind: "item", id: "delete", label: "Delete session", icon: Trash2, destructive: true },
 ];
@@ -162,7 +163,7 @@ export const MenuTree: Story = {
     docs: {
       description: {
         story:
-          "One `MenuTreeNode` tree renders the same rows in a dropdown or a context menu: frequent verbs at the top, related verbs behind a submenu, a group label inside a submenu, destructive last.",
+          "One `MenuTreeNode` tree renders the same rows in a dropdown or a context menu: frequent verbs at the top, related verbs behind a submenu, a group label inside a submenu, an on/off option whose check takes the glyph lane, destructive last.",
       },
     },
   },
