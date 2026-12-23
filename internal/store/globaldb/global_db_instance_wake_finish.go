@@ -74,7 +74,7 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 				return err
 			}
 			req.NextWakeAt = nextInstanceWake(&req, quiet, failures)
-			result.Changed, err = finishInstanceOccurrence(ctx, q, &req, completed, quiet, failures)
+			result.Changed, err = finishInstanceOccurrence(ctx, tx, q, &req, completed, quiet, failures)
 			if err != nil {
 				return err
 			}
@@ -251,7 +251,22 @@ func finishedInstancePause(
 	return &instance, nil
 }
 
-func recordFinishedWakeEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest) error {
+func recordFinishedWakeEvent(
+	ctx context.Context,
+	tx *store.WriteTx,
+	q *sqlcgen.Queries,
+	req *heartbeat.FinishRequest,
+) error {
+	outcomesRecorded := writeHeartbeatSourceOutcomes(ctx, tx, req.InstanceID, func() error {
+		return q.FinishHeartbeatSourceOutcomes(
+			ctx,
+			sqlcgen.FinishHeartbeatSourceOutcomesParams{
+				InstanceID: req.InstanceID,
+				CheckID:    req.OccurrenceID,
+				ExpiresAt:  store.FormatTimestamp(req.ExpiresAt),
+			},
+		)
+	})
 	eventID, err := store.NewID("hwe")
 	if err != nil {
 		return err
@@ -261,7 +276,8 @@ func recordFinishedWakeEvent(ctx context.Context, q *sqlcgen.Queries, req *heart
 		return err
 	}
 	if err := q.InsertInstanceWakeEvent(ctx, sqlcgen.InsertInstanceWakeEventParams{
-		ReadStatus: req.ReadStatus, UnsatisfiedReads: missing, ReadEvidence: evidence,
+		SourceOutcomesFailed: boolInt64(!outcomesRecorded),
+		ReadStatus:           req.ReadStatus, UnsatisfiedReads: missing, ReadEvidence: evidence,
 		ID:           eventID,
 		InstanceID:   req.InstanceID,
 		Source:       req.Source,
@@ -355,6 +371,7 @@ func finalizeCheckInActivity(
 
 func finishInstanceOccurrence(
 	ctx context.Context,
+	tx *store.WriteTx,
 	q *sqlcgen.Queries,
 	req *heartbeat.FinishRequest,
 	completed int,
@@ -377,7 +394,7 @@ func finishInstanceOccurrence(
 	if err := finishHeartbeatSources(ctx, q, req, ambientCompleted); err != nil {
 		return false, err
 	}
-	if err := recordFinishedWakeEvent(ctx, q, req); err != nil {
+	if err := recordFinishedWakeEvent(ctx, tx, q, req); err != nil {
 		return false, err
 	}
 	count, err := finishInstanceWakeState(ctx, q, req, ambientCompleted, quiet, failures)

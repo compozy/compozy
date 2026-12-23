@@ -390,6 +390,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/agent-instances/:id",
 		"GET /api/agent-instances/:id/away",
 		"GET /api/agent-instances/:id/check-ins",
+		"GET /api/agent-instances/quiet-check-ins",
 		"GET /api/agent-instances/:id/occurrences/:occurrence",
 		"GET /api/agent-instances/:id/reports",
 		"GET /api/permissions/rollup",

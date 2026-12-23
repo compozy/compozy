@@ -299,6 +299,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent-instances/quiet-check-ins": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read quiet groups and failed sources across recorded check-ins */
+    get: operations["listAgentInstanceQuietCheckIns"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agent-instances/{id}": {
     parameters: {
       query?: never;
@@ -11024,17 +11041,21 @@ export interface components {
       summary: string;
     };
     AgentInstanceCheckInPayload: {
+      called_model: boolean;
       /** Format: date-time */
       created_at: string;
       detail?: string;
+      evidence: string;
       id: string;
       occurrence_id: string;
       proposals: components["schemas"]["CheckInProposalSummary"];
+      quiet_reason: string;
       read_evidence: components["schemas"]["ReadEvidence"][];
       /** @enum {string} */
       read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
       reason: string;
       result: string;
+      sources: components["schemas"]["CheckInSource"][];
       tool_calls: components["schemas"]["CheckInToolCall"][];
       tools_status: string;
       unsatisfied_reads: components["schemas"]["UnsatisfiedRead"][];
@@ -12395,6 +12416,17 @@ export interface components {
       dispositions?: components["schemas"]["AgentInstanceProposalDisposition"][];
       /** Format: int64 */
       waiting: number;
+    };
+    CheckInSource: {
+      error?: components["schemas"]["Error"] | null;
+      /** Format: int64 */
+      items: number;
+      /** Format: int64 */
+      items_missing: number;
+      last_success_at?: string;
+      polled: boolean;
+      result: string;
+      source_id: string;
     };
     CheckInToolCall: {
       access: string;
@@ -19560,6 +19592,58 @@ export interface components {
       /** Format: double */
       weight: number;
     };
+    QuietCheckAgent: {
+      active_hours?: components["schemas"]["TimeWindow"][];
+      agent_instance_id: string;
+      agent_name: string;
+      checks_enabled: boolean;
+      state: string;
+    };
+    QuietCheckGroup: {
+      agent_instance_id: string;
+      agent_name: string;
+      /** Format: int64 */
+      count: number;
+      evidence: string;
+      first_at: string;
+      id: string;
+      last_at: string;
+      raw_reason?: string;
+      reason: string;
+      sources: components["schemas"]["QuietCheckSource"][];
+    };
+    QuietCheckInsResponse: {
+      agents: components["schemas"]["QuietCheckAgent"][];
+      /** Format: int64 */
+      called_model_total: number;
+      groups: components["schemas"]["QuietCheckGroup"][];
+      history_from: string;
+      /** Format: int64 */
+      recorded_total: number;
+      source_failures: components["schemas"]["QuietSourceFailure"][];
+      /** Format: int64 */
+      unknown_total: number;
+    };
+    QuietCheckSource: {
+      error?: components["schemas"]["Error"] | null;
+      /** Format: int64 */
+      items: number;
+      last_success_at?: string;
+      source_id: string;
+    };
+    QuietSourceFailure: {
+      agent_instance_id: string;
+      agent_name: string;
+      /** Format: int64 */
+      called_model_count: number;
+      /** Format: int64 */
+      count: number;
+      error?: components["schemas"]["Error"] | null;
+      first_at: string;
+      last_at: string;
+      last_success_at?: string;
+      source_id: string;
+    };
     QuietWarning: {
       /** Format: date-time */
       quiet_since: string;
@@ -25181,6 +25265,12 @@ export interface components {
       mode: string;
       ticket: string;
     };
+    TimeWindow: {
+      days?: string[];
+      end: string;
+      start: string;
+      timezone: string;
+    };
     TimelineEntry: {
       /** Format: date-time */
       at: string;
@@ -29859,6 +29949,113 @@ export interface operations {
       };
     };
   };
+  listAgentInstanceQuietCheckIns: {
+    parameters: {
+      query?: {
+        /** @description Instance ID */
+        instance?: string;
+        /** @description Workspace selector */
+        workspace?: string;
+        /** @description Inclusive RFC3339 start */
+        since?: string;
+        /** @description Exclusive RFC3339 end */
+        until?: string;
+        /** @description Quiet reason; totals and source failures ignore this filter */
+        reason?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Recorded check-in groups and source failures */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QuietCheckInsResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getAgentInstance: {
     parameters: {
       query?: {
@@ -30471,6 +30668,20 @@ export interface operations {
   listAgentInstanceCheckIns: {
     parameters: {
       query?: {
+        /** @description Filter recorded check-ins by occurrence */
+        occurrence?: string;
+        /** @description Filter recorded check-ins by quiet_reason */
+        quiet_reason?: string;
+        /** @description Filter recorded check-ins by raw_reason */
+        raw_reason?: string;
+        /** @description Filter recorded check-ins by evidence */
+        evidence?: string;
+        /** @description Filter recorded check-ins by failed_source */
+        failed_source?: string;
+        /** @description Filter recorded check-ins by since */
+        since?: string;
+        /** @description Filter recorded check-ins by until */
+        until?: string;
         /** @description Pagination cursor */
         cursor?: string;
         /** @description Page size from 1 to 100; defaults to 50 */

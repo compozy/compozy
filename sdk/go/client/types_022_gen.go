@@ -7,6 +7,61 @@ import (
 	"time"
 )
 
+// QuietCheckAgent is a daemon API value.
+type QuietCheckAgent struct {
+	AgentInstanceID string       `json:"agent_instance_id"`
+	AgentName       string       `json:"agent_name"`
+	State           string       `json:"state"`
+	ChecksEnabled   bool         `json:"checks_enabled"`
+	ActiveHours     []TimeWindow `json:"active_hours,omitempty"`
+}
+
+// QuietCheckGroup is a daemon API value.
+type QuietCheckGroup struct {
+	ID              string             `json:"id"`
+	AgentInstanceID string             `json:"agent_instance_id"`
+	AgentName       string             `json:"agent_name"`
+	Reason          string             `json:"reason"`
+	RawReason       string             `json:"raw_reason,omitempty"`
+	Evidence        string             `json:"evidence"`
+	Count           int64              `json:"count"`
+	FirstAt         string             `json:"first_at"`
+	LastAt          string             `json:"last_at"`
+	Sources         []QuietCheckSource `json:"sources"`
+}
+
+// QuietCheckInsResponse is a daemon API value.
+type QuietCheckInsResponse struct {
+	Groups           []QuietCheckGroup    `json:"groups"`
+	SourceFailures   []QuietSourceFailure `json:"source_failures"`
+	HistoryFrom      string               `json:"history_from"`
+	RecordedTotal    int64                `json:"recorded_total"`
+	CalledModelTotal int64                `json:"called_model_total"`
+	UnknownTotal     int64                `json:"unknown_total"`
+	Agents           []QuietCheckAgent    `json:"agents"`
+}
+
+// QuietCheckSource is a daemon API value.
+type QuietCheckSource struct {
+	SourceID      string `json:"source_id"`
+	Items         int64  `json:"items"`
+	Error         *Error `json:"error,omitempty"`
+	LastSuccessAt string `json:"last_success_at,omitempty"`
+}
+
+// QuietSourceFailure is a daemon API value.
+type QuietSourceFailure struct {
+	AgentInstanceID  string `json:"agent_instance_id"`
+	AgentName        string `json:"agent_name"`
+	SourceID         string `json:"source_id"`
+	Count            int64  `json:"count"`
+	CalledModelCount int64  `json:"called_model_count"`
+	FirstAt          string `json:"first_at"`
+	LastAt           string `json:"last_at"`
+	Error            *Error `json:"error,omitempty"`
+	LastSuccessAt    string `json:"last_success_at,omitempty"`
+}
+
 // QuietWarning is a daemon API value.
 type QuietWarning struct {
 	QuietSince time.Time  `json:"quiet_since"`
@@ -392,57 +447,4 @@ type ReplyWatchPayload struct {
 type ReplyWatchRefPayload struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
-}
-
-// RequiredReadSpec is a daemon API value.
-type RequiredReadSpec struct {
-	ID              string            `json:"id"`
-	Tool            string            `json:"tool"`
-	ExpectedArgs    map[string]string `json:"expected_args,omitempty"`
-	RequireComplete *bool             `json:"require_complete,omitempty"`
-}
-
-// RerunLoopRequest is a daemon API value.
-type RerunLoopRequest struct {
-	FromNode  string `json:"from_node"`
-	ItemIndex *int   `json:"item_index,omitzero"`
-	Reason    string `json:"reason,omitempty"`
-	RequestID string `json:"request_id,omitempty"`
-}
-
-// RerunLoopResponse is a daemon API value.
-type RerunLoopResponse struct {
-	RunID            string   `json:"run_id"`
-	Generation       int64    `json:"generation"`
-	ParentGeneration int64    `json:"parent_generation"`
-	RerunNodes       []string `json:"rerun_nodes"`
-	Carried          int      `json:"carried"`
-	Replayed         bool     `json:"replayed,omitzero"`
-}
-
-// Resolution is a daemon API value.
-type Resolution struct {
-	Requested Speed            `json:"requested"`
-	Status    ResolutionStatus `json:"status"`
-	Reason    ResolutionReason `json:"reason,omitempty"`
-}
-
-// ResolutionReason is a daemon API value.
-type ResolutionReason string
-
-// ResolutionStatus is a daemon API value.
-type ResolutionStatus string
-
-// ResolveSessionComponentRequest is a daemon API value.
-type ResolveSessionComponentRequest struct {
-	EntryKey   string          `json:"entry_key"`
-	FenceIndex int64           `json:"fence_index"`
-	NodePath   string          `json:"node_path"`
-	Component  string          `json:"component"`
-	Props      json.RawMessage `json:"props"`
-}
-
-// ResolveSessionComponentResponse is a daemon API value.
-type ResolveSessionComponentResponse struct {
-	Record SessionComponentRecord `json:"record"`
 }

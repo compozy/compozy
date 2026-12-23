@@ -234,6 +234,10 @@ type AgentInstanceSeenResponse struct {
 }
 
 type AgentInstanceCheckInPayload struct {
+	Sources     []agentinstance.CheckInSource `json:"sources"`
+	QuietReason string                        `json:"quiet_reason"`
+	Evidence    string                        `json:"evidence"`
+	CalledModel bool                          `json:"called_model"`
 	agentinstance.ReadAudit
 	Proposals    agentinstance.CheckInProposalSummary `json:"proposals"`
 	OccurrenceID string                               `json:"occurrence_id"`

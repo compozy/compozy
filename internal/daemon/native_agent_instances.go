@@ -17,6 +17,7 @@ import (
 )
 
 type nativeInstanceInput struct {
+	agentinstance.CheckInFilter
 	Peers         bool                         `json:"peers"`
 	DryRun        bool                         `json:"dry_run"`
 	Mode          string                       `json:"mode"`
@@ -182,7 +183,10 @@ func executeNativeInstanceAction(
 	case "mark_seen":
 		return nativeInstanceMarkSeen(ctx, api, instance.ID)
 	case nativeInstanceActionCheckIns:
-		result, err := api.CheckIns(ctx, instance.ID, input.Cursor, input.Limit)
+		if err := input.CheckInFilter.Normalize(); err != nil {
+			return toolspkg.ToolResult{}, err
+		}
+		result, err := api.CheckIns(ctx, instance.ID, input.Cursor, input.Limit, input.CheckInFilter)
 		if err != nil {
 			return toolspkg.ToolResult{}, err
 		}

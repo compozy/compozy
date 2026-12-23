@@ -238,6 +238,7 @@ func (s *CheckService) admitCheck(
 		return CheckResult{}, err
 	}
 	request.OccurrenceID = occurrence
+	request.ExpiresAt = request.Now.Add(s.config.Retention)
 	request.EventIDs = digest.EventIDs
 	request.Scheduled = target.Scheduled != nil
 	s.mu.Lock()

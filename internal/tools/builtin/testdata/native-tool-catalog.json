@@ -184,7 +184,7 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "fca05d23b18d9de2ef26cbd106e09116aff3cceaf0c7af2ccf7054833bf8eb69",
+    "input_schema_digest": "e20a4e48449fdeafd1fe1f5bf87fcfbf7f1f5df82f67146d6f7ffc01ec4eeac9",
     "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
     "result_contract": "single",
     "single_result_reason": "caller_bounded"

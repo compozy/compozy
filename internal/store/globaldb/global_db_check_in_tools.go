@@ -238,7 +238,7 @@ func (r *InstanceRepo) CheckInOccurrence(
 	if err != nil {
 		return agentinstance.CheckIn{}, err
 	}
-	return agentinstance.CheckIn{
+	check := agentinstance.CheckIn{
 		ReadAudit: audit, ID: row.ID,
 		Proposals:    proposals,
 		OccurrenceID: row.OccurrenceID,
@@ -248,7 +248,9 @@ func (r *InstanceRepo) CheckInOccurrence(
 		CreatedAt:    at,
 		ToolsStatus:  row.ToolsStatus,
 		ToolCalls:    calls,
-	}, nil
+	}
+	err = r.enrichCheckInSources(ctx, instance, &check)
+	return check, err
 }
 
 func (r *InstanceRepo) MarkAuthorityNotice(ctx context.Context, profile, dir, digest string) (bool, error) {

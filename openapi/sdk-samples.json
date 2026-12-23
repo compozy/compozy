@@ -2682,6 +2682,13 @@
             "resource": "agents",
             "app_access": "denied"
         },
+        "listAgentInstanceQuietCheckIns": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceQuietCheckIns();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceQuietCheckIns(ctx, client.ListAgentInstanceQuietCheckInsParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "listAgentInstanceReports": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceReports({ path: { \"id\": \"id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceReports(ctx, client.ListAgentInstanceReportsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",

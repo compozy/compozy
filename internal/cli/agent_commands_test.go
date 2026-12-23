@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -1903,6 +1904,28 @@ func TestAgentProposalReportLanguage(t *testing.T) {
 }
 
 func TestAgentCheckInLanguage(t *testing.T) {
+	testQuietFooter(t)
+	t.Run("Should localize quiet evidence without hiding source failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		result := contract.QuietCheckInsResponse{QuietCheckSummary: agentinstance.QuietCheckSummary{
+			Groups: []agentinstance.QuietCheckGroup{
+				{AgentName: "sample-agent", Reason: "nothing_found", Count: 1000, Evidence: "unknown"},
+			},
+			SourceFailures: []agentinstance.QuietSourceFailure{{SourceID: "alarms"}},
+			UnknownTotal:   1000,
+		}}
+		got := instanceQuietText(result)
+		for _, want := range []string{"sample-agent", "Nada encontrado", "Resultados das origens não registrados", "1.000", "1 origem falhou neste período."} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		t.Setenv("COMPOZY_LANG", "en")
+		got = instanceQuietText(result)
+		if !strings.Contains(got, "Nothing found") || !strings.Contains(got, "1 source failed in this period.") {
+			t.Fatalf("English output: %s", got)
+		}
+	})
 	t.Run("Should format check-in dates, counts and proposal states for the operator", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		check := contract.AgentInstanceCheckInPayload{
@@ -1943,6 +1966,7 @@ func TestAgentCheckInLanguage(t *testing.T) {
 }
 
 func TestAgentReadCommands(t *testing.T) {
+	testQuietTimeFilters(t)
 	t.Run("Should render proposal state and tool summaries in CLI text", func(t *testing.T) {
 		t.Parallel()
 		reports := instanceReportsText(
@@ -1987,6 +2011,8 @@ func TestAgentReadCommands(t *testing.T) {
 		{"Should read away reports", "GET", "/api/agent-instances/ainst-test/away", `{"last_seen_at":null,"quiet_check_ins":2,"reports":[]}`, []string{"agent", "instance", "away", "ainst-test", "--global", "-o", "json"}},
 		{"Should mark an instance seen", "POST", "/api/agent-instances/ainst-test/away", `{"last_seen_at":"2026-11-01T12:00:00Z"}`, []string{"agent", "instance", "mark-seen", "ainst-test", "--global", "-o", "json"}},
 		{"Should page check-ins", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "-o", "json"}},
+		{"Should read quiet groups as JSON", "GET", "/api/agent-instances/quiet-check-ins", `{"groups":[],"source_failures":[],"agents":[],"history_from":"","recorded_total":0,"called_model_total":0,"unknown_total":0}`, []string{"agent", "instance", "quiet", "--since", "24h", "--until", "1h", "--reason", "nothing_found", "-o", "json"}},
+		{"Should forward check-in evidence filters", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "--quiet-reason", "source_failed", "--evidence", "recorded", "--failed-source", "alarms", "--since", "2026-11-01T00:00:00Z", "--until", "2h", "-o", "json"}},
 		{"Should read agent activity", "GET", "/api/agents/coder/activity", `{"reports_by_day":[],"cost_by_project":[],"busy_by_hour":[]}`, []string{"agent", "activity", "coder", "--days", "7", "-o", "json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1997,11 +2023,27 @@ func TestAgentReadCommands(t *testing.T) {
 					w.WriteHeader(404)
 					return
 				}
-				if strings.HasSuffix(tc.path, "check-ins") && r.URL.Query().Get("limit") != "10" {
+				if strings.HasSuffix(tc.path, "/check-ins") && r.URL.Query().Get("limit") != "10" {
 					t.Error("missing page limit")
+				}
+				if tc.name == "Should read quiet groups as JSON" &&
+					(r.URL.Query().Get("since") == "" || r.URL.Query().Get("reason") != "nothing_found") {
+					t.Error("missing quiet filters")
+				}
+				if tc.name == "Should forward check-in evidence filters" &&
+					(r.URL.Query().Get("quiet_reason") != "source_failed" || r.URL.Query().Get("evidence") != "recorded" || r.URL.Query().Get("failed_source") != "alarms") {
+					t.Error("missing evidence filters")
 				}
 				if strings.HasSuffix(tc.path, "activity") && r.URL.Query().Get("days") != "7" {
 					t.Error("missing time window")
+				}
+				if tc.name == "Should read quiet groups as JSON" ||
+					tc.name == "Should forward check-in evidence filters" {
+					for _, name := range []string{"since", "until"} {
+						if _, err := time.Parse(time.RFC3339Nano, r.URL.Query().Get(name)); err != nil {
+							t.Errorf("%s was not normalized: %v", name, err)
+						}
+					}
 				}
 				w.Header().Set("Content-Type", "application/json")
 				if _, err := io.WriteString(w, tc.body); err != nil {

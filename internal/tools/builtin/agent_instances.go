@@ -94,6 +94,8 @@ func instanceOperationSchema(id toolspkg.ToolID) string {
 		required = "enabled"
 	case toolspkg.ToolIDAgentInstanceCheck:
 		return instanceCheckInputSchema
+	case toolspkg.ToolIDAgentInstanceCheckIns:
+		return instanceInputStart + `"quiet_reason":{"type":"string","enum":["source_failed","outside_active_window","not_run","nothing_changed","nothing_found"]},"raw_reason":{"type":"string"},"evidence":{"type":"string","enum":["recorded","unknown"]},"failed_source":{"type":"string"},"since":{"type":"string"},"until":{"type":"string"},` + instanceInputFields
 	case toolspkg.ToolIDAgentInstanceOccurrence:
 		required = "occurrence_id"
 	}

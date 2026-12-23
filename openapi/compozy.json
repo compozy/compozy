@@ -1749,11 +1749,17 @@
       },
       "AgentInstanceCheckInPayload": {
         "properties": {
+          "called_model": {
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
           },
           "detail": {
+            "type": "string"
+          },
+          "evidence": {
             "type": "string"
           },
           "id": {
@@ -1764,6 +1770,9 @@
           },
           "proposals": {
             "$ref": "#/components/schemas/CheckInProposalSummary"
+          },
+          "quiet_reason": {
+            "type": "string"
           },
           "read_evidence": {
             "items": {
@@ -1786,6 +1795,12 @@
           "result": {
             "type": "string"
           },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CheckInSource"
+            },
+            "type": "array"
+          },
           "tool_calls": {
             "items": {
               "$ref": "#/components/schemas/CheckInToolCall"
@@ -1803,13 +1818,17 @@
           }
         },
         "required": [
+          "called_model",
           "created_at",
+          "evidence",
           "id",
           "occurrence_id",
           "proposals",
+          "quiet_reason",
           "read_evidence",
           "reason",
           "result",
+          "sources",
           "tool_calls",
           "tools_status",
           "unsatisfied_reads"
@@ -6815,6 +6834,51 @@
         "required": [
           "auto_accepted",
           "waiting"
+        ],
+        "type": "object"
+      },
+      "CheckInSource": {
+        "properties": {
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Error"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "items_missing": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_success_at": {
+            "type": "string"
+          },
+          "polled": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "items_missing",
+          "polled",
+          "result",
+          "source_id"
         ],
         "type": "object"
       },
@@ -32702,6 +32766,217 @@
         ],
         "type": "object"
       },
+      "QuietCheckAgent": {
+        "properties": {
+          "active_hours": {
+            "items": {
+              "$ref": "#/components/schemas/TimeWindow"
+            },
+            "type": "array"
+          },
+          "agent_instance_id": {
+            "type": "string"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "checks_enabled": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_instance_id",
+          "agent_name",
+          "checks_enabled",
+          "state"
+        ],
+        "type": "object"
+      },
+      "QuietCheckGroup": {
+        "properties": {
+          "agent_instance_id": {
+            "type": "string"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "first_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_at": {
+            "type": "string"
+          },
+          "raw_reason": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/QuietCheckSource"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "agent_instance_id",
+          "agent_name",
+          "count",
+          "evidence",
+          "first_at",
+          "id",
+          "last_at",
+          "reason",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "QuietCheckInsResponse": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/QuietCheckAgent"
+            },
+            "type": "array"
+          },
+          "called_model_total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/QuietCheckGroup"
+            },
+            "type": "array"
+          },
+          "history_from": {
+            "type": "string"
+          },
+          "recorded_total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source_failures": {
+            "items": {
+              "$ref": "#/components/schemas/QuietSourceFailure"
+            },
+            "type": "array"
+          },
+          "unknown_total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agents",
+          "called_model_total",
+          "groups",
+          "history_from",
+          "recorded_total",
+          "source_failures",
+          "unknown_total"
+        ],
+        "type": "object"
+      },
+      "QuietCheckSource": {
+        "properties": {
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Error"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_success_at": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "source_id"
+        ],
+        "type": "object"
+      },
+      "QuietSourceFailure": {
+        "properties": {
+          "agent_instance_id": {
+            "type": "string"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "called_model_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Error"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "first_at": {
+            "type": "string"
+          },
+          "last_at": {
+            "type": "string"
+          },
+          "last_success_at": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_instance_id",
+          "agent_name",
+          "called_model_count",
+          "count",
+          "first_at",
+          "last_at",
+          "source_id"
+        ],
+        "type": "object"
+      },
       "QuietWarning": {
         "properties": {
           "quiet_since": {
@@ -52714,6 +52989,31 @@
         ],
         "type": "object"
       },
+      "TimeWindow": {
+        "properties": {
+          "days": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "end": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "end",
+          "start",
+          "timezone"
+        ],
+        "type": "object"
+      },
       "TimelineEntry": {
         "properties": {
           "at": {
@@ -63515,6 +63815,170 @@
         ]
       }
     },
+    "/api/agent-instances/quiet-check-ins": {
+      "get": {
+        "operationId": "listAgentInstanceQuietCheckIns",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "query",
+            "name": "instance",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Workspace selector",
+            "in": "query",
+            "name": "workspace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive RFC3339 start",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exclusive RFC3339 end",
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Quiet reason; totals and source failures ignore this filter",
+            "in": "query",
+            "name": "reason",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuietCheckInsResponse"
+                }
+              }
+            },
+            "description": "Recorded check-in groups and source failures"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "Read quiet groups and failed sources across recorded check-ins",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/agent-instances/{id}": {
       "delete": {
         "operationId": "archiveAgentInstance",
@@ -64309,6 +64773,62 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by occurrence",
+            "in": "query",
+            "name": "occurrence",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by quiet_reason",
+            "in": "query",
+            "name": "quiet_reason",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by raw_reason",
+            "in": "query",
+            "name": "raw_reason",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by evidence",
+            "in": "query",
+            "name": "evidence",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by failed_source",
+            "in": "query",
+            "name": "failed_source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by since",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by until",
+            "in": "query",
+            "name": "until",
             "schema": {
               "type": "string"
             }

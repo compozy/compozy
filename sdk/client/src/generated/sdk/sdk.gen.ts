@@ -1147,6 +1147,9 @@ import type {
   ListAgentInstanceCheckInsData,
   ListAgentInstanceCheckInsErrors,
   ListAgentInstanceCheckInsResponses,
+  ListAgentInstanceQuietCheckInsData,
+  ListAgentInstanceQuietCheckInsErrors,
+  ListAgentInstanceQuietCheckInsResponses,
   ListAgentInstanceReportsData,
   ListAgentInstanceReportsErrors,
   ListAgentInstanceReportsResponses,
@@ -2651,6 +2654,29 @@ export class agents extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * Read quiet groups and failed sources across recorded check-ins
+   */
+  public listAgentInstanceQuietCheckIns<ThrowOnError extends boolean = true>(
+    options?: Options<ListAgentInstanceQuietCheckInsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceQuietCheckInsResponses,
+    ListAgentInstanceQuietCheckInsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListAgentInstanceQuietCheckInsResponses,
+      ListAgentInstanceQuietCheckInsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/quiet-check-ins",
+      ...options,
     });
   }
 

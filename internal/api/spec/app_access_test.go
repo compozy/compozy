@@ -435,6 +435,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"getAgentInstanceAway",
 			"markAgentInstanceSeen",
 			"listAgentInstanceCheckIns",
+			"listAgentInstanceQuietCheckIns",
 			"getAgentMemory",
 			"putAgentMemory",
 			"addAgentMemory",

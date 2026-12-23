@@ -25,6 +25,7 @@ type PolledSource struct {
 	DurationMS    int64
 }
 type PollBatch struct {
+	Asked   int
 	Token   string
 	Sources []PolledSource
 }

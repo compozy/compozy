@@ -1051,6 +1051,64 @@ func TestInstanceRotationDeferral(t *testing.T) {
 }
 
 func TestNativeInstanceCheckIns(t *testing.T) {
+	t.Run("Should apply evidence and time filters before the native page limit", func(t *testing.T) {
+		t.Parallel()
+		db := openDaemonTestGlobalDB(t)
+		instance, _, err := db.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
+			AgentName:         "quiet-filter",
+			ProfileID:         store.DefaultProfileID,
+			CreatedByKind:     "human",
+			PermissionCeiling: "{}",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range []struct{ id, reason, at string }{
+			{"older-match", "digest_empty", "2026-11-01T00:00:00.000000000Z"},
+			{"newer-other", "digest_unchanged", "2026-11-02T00:00:00.000000000Z"},
+		} {
+			if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO agent_heartbeat_wake_events
+			(id,workspace_id,agent_name,instance_id,source,result,reason,created_at,expires_at,sources_asked)
+			VALUES (?,'','quiet-filter',?,'timer','skipped',?,?,'2026-11-03T00:00:00.000000000Z',1)`, row.id, instance.ID, row.reason, row.at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		api := &core.AgentInstanceAPI{
+			Store:     db.Instances(),
+			Authority: agentinstance.Authority{Callers: db.Instances()},
+		}
+		native := &daemonNativeTools{
+			deps: &daemonNativeToolsDeps{AgentInstances: func() *core.AgentInstanceAPI { return api }},
+		}
+		input, err := json.Marshal(
+			nativeInstanceInput{ID: instance.ID, Limit: 1, CheckInFilter: agentinstance.CheckInFilter{
+				QuietReason: "nothing_found",
+				Evidence:    "unknown",
+				Since:       "2026-11-01T00:00:00Z",
+				Until:       "2026-11-02T00:00:00Z",
+			}},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := native.agentInstanceCall(
+			t.Context(),
+			toolspkg.Scope{Operator: true, ProfileID: store.DefaultProfileID},
+			toolspkg.CallRequest{ToolID: toolspkg.ToolIDAgentInstanceCheckIns, Input: input},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body contract.AgentInstanceCheckInsResponse
+		if err := json.Unmarshal(result.Structured, &body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.CheckIns) != 1 || body.CheckIns[0].ID != "older-match" || body.CheckIns[0].Evidence != "unknown" ||
+			body.CheckIns[0].CalledModel ||
+			body.NextCursor != "" {
+			t.Fatalf("native filtered checks: %#v", body)
+		}
+	})
 	t.Run(
 		"Should page persisted wake events through the native tool without leaking another instance",
 		func(t *testing.T) {

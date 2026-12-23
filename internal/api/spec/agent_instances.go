@@ -10,6 +10,7 @@ func agentInstanceOperations() []OperationSpec {
 	operations := append(agentInstanceCheckOperations(), agentInstanceCatalogOperations()...)
 	operations = append(operations, agentInstanceProposalOperations()...)
 	operations = append(operations, agentInstanceDetailOperations()...)
+	operations = append(operations, agentInstanceQuietOperation())
 	operations = append(operations, agentSkillReviewOperations()...)
 	operations = append(operations, agentSkillInstallConflictOperations()...)
 	for i := range operations {
@@ -231,6 +232,12 @@ func agentInstanceDetailOperations() []OperationSpec {
 			operation.Responses = []ResponseSpec{{Status: 200, Description: "OK", Body: body}}
 		}
 		if verb.path == "/check-ins" {
+			for _, name := range []string{"occurrence", "quiet_reason", "raw_reason", "evidence", "failed_source", "since", "until"} {
+				operation.Parameters = append(
+					operation.Parameters,
+					queryParam(name, "Filter recorded check-ins by "+name, false),
+				)
+			}
 			operation.Parameters = append(
 				operation.Parameters,
 				queryParam("cursor", "Pagination cursor", false),

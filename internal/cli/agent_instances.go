@@ -45,7 +45,12 @@ func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
 		newAgentInstanceProposalCommand(deps, proposalSnooze, "Snooze a proposal"),
 		newAgentInstanceProposalCommand(deps, proposalUnsnooze, "Clear a proposal snooze"),
 	)
-	parent.AddCommand(checks, newAgentInstanceOccurrenceCommand(deps), newAgentInstanceSkillAutoApproveCommand(deps))
+	parent.AddCommand(
+		checks,
+		newAgentInstanceOccurrenceCommand(deps),
+		newAgentInstanceSkillAutoApproveCommand(deps),
+		newAgentInstanceQuietCommand(deps),
+	)
 	return parent
 }
 
@@ -76,6 +81,10 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 	}
 	if action == agentInstanceCheckInsAction {
 		cmd.Flags().StringVar(&options.occurrence, "occurrence", "", "Read one occurrence and its tool calls")
+		for _, name := range []string{"quiet-reason", "raw-reason", "evidence", "failed-source", "since", "until"} {
+			cmd.Flags().String(name, "", "Filter recorded check-ins by "+name)
+			cmd.MarkFlagsMutuallyExclusive("occurrence", name)
+		}
 	}
 	if action == agentListKey {
 		cmd.Flags().BoolVar(&options.peers, "peers", false, "List reachable always-on peers")
@@ -327,6 +336,19 @@ func (options agentInstanceOptions) query(
 		query.Set("cursor", options.cursor)
 		if action == agentInstanceCheckInsAction {
 			query.Set("occurrence", options.occurrence)
+			for _, name := range []string{"quiet-reason", "raw-reason", "evidence", "failed-source", "since", "until"} {
+				value, err := cmd.Flags().GetString(name)
+				if err != nil {
+					return nil, err
+				}
+				value, err = checkInTimeFilter(name, value, deps.now)
+				if err != nil {
+					return nil, err
+				}
+				if value != "" {
+					query.Set(strings.ReplaceAll(name, "-", "_"), value)
+				}
+			}
 		}
 	}
 	return query, nil

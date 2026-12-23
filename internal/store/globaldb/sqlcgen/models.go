@@ -9,6 +9,35 @@ import (
 	"time"
 )
 
+type AgentHeartbeatClassifiedCheck struct {
+	SourcesAsked         sql.NullInt64  `json:"sources_asked"`
+	SourceOutcomesFailed int64          `json:"source_outcomes_failed"`
+	ID                   string         `json:"id"`
+	WorkspaceID          string         `json:"workspace_id"`
+	AgentName            string         `json:"agent_name"`
+	SessionID            sql.NullString `json:"session_id"`
+	PolicySnapshotID     sql.NullString `json:"policy_snapshot_id"`
+	Source               string         `json:"source"`
+	Result               string         `json:"result"`
+	Reason               string         `json:"reason"`
+	Detail               string         `json:"detail"`
+	DeniedCalls          int64          `json:"denied_calls"`
+	OccurrenceID         string         `json:"occurrence_id"`
+	ToolsStatus          string         `json:"tools_status"`
+	InstanceID           string         `json:"instance_id"`
+	SyntheticPromptID    sql.NullString `json:"synthetic_prompt_id"`
+	CreatedAt            string         `json:"created_at"`
+	ExpiresAt            string         `json:"expires_at"`
+	ReadStatus           string         `json:"read_status"`
+	UnsatisfiedReads     string         `json:"unsatisfied_reads"`
+	ReadEvidence         string         `json:"read_evidence"`
+	CalledModel          int64          `json:"called_model"`
+	SourceFailed         bool           `json:"source_failed"`
+	Evidence             string         `json:"evidence"`
+	QuietReason          string         `json:"quiet_reason"`
+	RawReason            string         `json:"raw_reason"`
+}
+
 type AgentHeartbeatRevision struct {
 	ID             string         `json:"id"`
 	WorkspaceID    string         `json:"workspace_id"`
@@ -41,26 +70,43 @@ type AgentHeartbeatSnapshot struct {
 	CreatedAt       string `json:"created_at"`
 }
 
+type AgentHeartbeatSourceOutcome struct {
+	CheckID       string `json:"check_id"`
+	InstanceID    string `json:"instance_id"`
+	SourceID      string `json:"source_id"`
+	Polled        int64  `json:"polled"`
+	Result        string `json:"result"`
+	Items         int64  `json:"items"`
+	ItemsMissing  int64  `json:"items_missing"`
+	ErrorCode     string `json:"error_code"`
+	ErrorDetail   string `json:"error_detail"`
+	LastSuccessAt string `json:"last_success_at"`
+	CreatedAt     string `json:"created_at"`
+	ExpiresAt     string `json:"expires_at"`
+}
+
 type AgentHeartbeatWakeEvent struct {
-	ID                string         `json:"id"`
-	WorkspaceID       string         `json:"workspace_id"`
-	AgentName         string         `json:"agent_name"`
-	SessionID         sql.NullString `json:"session_id"`
-	PolicySnapshotID  sql.NullString `json:"policy_snapshot_id"`
-	Source            string         `json:"source"`
-	Result            string         `json:"result"`
-	Reason            string         `json:"reason"`
-	Detail            string         `json:"detail"`
-	DeniedCalls       int64          `json:"denied_calls"`
-	OccurrenceID      string         `json:"occurrence_id"`
-	ToolsStatus       string         `json:"tools_status"`
-	InstanceID        string         `json:"instance_id"`
-	SyntheticPromptID sql.NullString `json:"synthetic_prompt_id"`
-	CreatedAt         string         `json:"created_at"`
-	ExpiresAt         string         `json:"expires_at"`
-	ReadStatus        string         `json:"read_status"`
-	UnsatisfiedReads  string         `json:"unsatisfied_reads"`
-	ReadEvidence      string         `json:"read_evidence"`
+	SourcesAsked         sql.NullInt64  `json:"sources_asked"`
+	SourceOutcomesFailed int64          `json:"source_outcomes_failed"`
+	ID                   string         `json:"id"`
+	WorkspaceID          string         `json:"workspace_id"`
+	AgentName            string         `json:"agent_name"`
+	SessionID            sql.NullString `json:"session_id"`
+	PolicySnapshotID     sql.NullString `json:"policy_snapshot_id"`
+	Source               string         `json:"source"`
+	Result               string         `json:"result"`
+	Reason               string         `json:"reason"`
+	Detail               string         `json:"detail"`
+	DeniedCalls          int64          `json:"denied_calls"`
+	OccurrenceID         string         `json:"occurrence_id"`
+	ToolsStatus          string         `json:"tools_status"`
+	InstanceID           string         `json:"instance_id"`
+	SyntheticPromptID    sql.NullString `json:"synthetic_prompt_id"`
+	CreatedAt            string         `json:"created_at"`
+	ExpiresAt            string         `json:"expires_at"`
+	ReadStatus           string         `json:"read_status"`
+	UnsatisfiedReads     string         `json:"unsatisfied_reads"`
+	ReadEvidence         string         `json:"read_evidence"`
 }
 
 type AgentHeartbeatWakeState struct {
@@ -279,22 +325,24 @@ type AgentInstanceSourceState struct {
 }
 
 type AgentInstanceWakeState struct {
-	InstanceID          string `json:"instance_id"`
-	NextWakeAt          string `json:"next_wake_at"`
-	LastWakeAt          string `json:"last_wake_at"`
-	LastDigest          string `json:"last_digest"`
-	LastDigestAt        string `json:"last_digest_at"`
-	AutomationCursor    string `json:"automation_cursor"`
-	UnattendedTurns     int64  `json:"unattended_turns"`
-	EngagedAt           string `json:"engaged_at"`
-	EventsOmitted       int64  `json:"events_omitted"`
-	QuietStreak         int64  `json:"quiet_streak"`
-	FailureStreak       int64  `json:"failure_streak"`
-	OccurrenceID        string `json:"occurrence_id"`
-	TriageSessionID     string `json:"triage_session_id"`
-	OccurrenceStartedAt string `json:"occurrence_started_at"`
-	RotationDueSession  string `json:"rotation_due_session"`
-	OccurrenceCancelled int64  `json:"occurrence_cancelled"`
+	SourcesAsked         sql.NullInt64 `json:"sources_asked"`
+	SourceOutcomesFailed int64         `json:"source_outcomes_failed"`
+	InstanceID           string        `json:"instance_id"`
+	NextWakeAt           string        `json:"next_wake_at"`
+	LastWakeAt           string        `json:"last_wake_at"`
+	LastDigest           string        `json:"last_digest"`
+	LastDigestAt         string        `json:"last_digest_at"`
+	AutomationCursor     string        `json:"automation_cursor"`
+	UnattendedTurns      int64         `json:"unattended_turns"`
+	EngagedAt            string        `json:"engaged_at"`
+	EventsOmitted        int64         `json:"events_omitted"`
+	QuietStreak          int64         `json:"quiet_streak"`
+	FailureStreak        int64         `json:"failure_streak"`
+	OccurrenceID         string        `json:"occurrence_id"`
+	TriageSessionID      string        `json:"triage_session_id"`
+	OccurrenceStartedAt  string        `json:"occurrence_started_at"`
+	RotationDueSession   string        `json:"rotation_due_session"`
+	OccurrenceCancelled  int64         `json:"occurrence_cancelled"`
 }
 
 type AgentSkillReview struct {

@@ -14,12 +14,18 @@ compozy agent instance check-ins <agent-or-instance-id> [flags]
 ### Options
 
 ```
-      --cursor string       Continue from next_cursor
-      --global              Use the global scope
-  -h, --help                help for check-ins
-      --limit int           Page size (1-100) (default 50)
-      --occurrence string   Read one occurrence and its tool calls
-      --workspace string    Workspace ID, name, or path
+      --cursor string          Continue from next_cursor
+      --evidence string        Filter recorded check-ins by evidence
+      --failed-source string   Filter recorded check-ins by failed-source
+      --global                 Use the global scope
+  -h, --help                   help for check-ins
+      --limit int              Page size (1-100) (default 50)
+      --occurrence string      Read one occurrence and its tool calls
+      --quiet-reason string    Filter recorded check-ins by quiet-reason
+      --raw-reason string      Filter recorded check-ins by raw-reason
+      --since string           Filter recorded check-ins by since
+      --until string           Filter recorded check-ins by until
+      --workspace string       Workspace ID, name, or path
 ```
 
 ### Options inherited from parent commands

@@ -110,6 +110,8 @@ BEGIN
 END;
 
 CREATE TABLE agent_instance_wake_state (
+	 sources_asked INTEGER CHECK (sources_asked >= 0),
+	 source_outcomes_failed INTEGER NOT NULL DEFAULT 0 CHECK (source_outcomes_failed IN (0, 1)),
     instance_id TEXT PRIMARY KEY REFERENCES agent_instances(id) ON DELETE CASCADE,
     next_wake_at TEXT NOT NULL DEFAULT '',
     last_wake_at TEXT NOT NULL DEFAULT '',

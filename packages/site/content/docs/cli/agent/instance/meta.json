@@ -17,6 +17,7 @@
         "occurrence",
         "pause",
         "pick",
+        "quiet",
         "reports",
         "resume",
         "show",

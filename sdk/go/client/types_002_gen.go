@@ -130,6 +130,10 @@ type AgentInstanceCheckDigest struct {
 
 // AgentInstanceCheckInPayload is a daemon API value.
 type AgentInstanceCheckInPayload struct {
+	Sources          []CheckInSource        `json:"sources"`
+	QuietReason      string                 `json:"quiet_reason"`
+	Evidence         string                 `json:"evidence"`
+	CalledModel      bool                   `json:"called_model"`
 	ReadStatus       string                 `json:"read_status,omitempty"`
 	UnsatisfiedReads []UnsatisfiedRead      `json:"unsatisfied_reads"`
 	ReadEvidence     []ReadEvidence         `json:"read_evidence"`

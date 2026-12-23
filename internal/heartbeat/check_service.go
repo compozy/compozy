@@ -195,6 +195,7 @@ func (s *CheckService) check(ctx context.Context, state InstanceWakeState, manua
 			s.config.Interval,
 			s.hasSourcesAfterResolveFailure(ctx, &target),
 			err,
+			PollBatch{},
 		)
 	}
 	if manual && !dryRun && target.Instance.State == "paused" {
@@ -252,7 +253,7 @@ func (s *CheckService) checkTarget(
 			ReconcileSourcePolicy(context.Context, *CheckTarget) error
 		}); ok {
 			if err := env.ReconcileSourcePolicy(ctx, target); err != nil {
-				return CheckResult{}, s.rescheduleCheckFailure(ctx, state, manual, cadence, false, err)
+				return CheckResult{}, s.rescheduleCheckFailure(ctx, state, manual, cadence, false, err, PollBatch{})
 			}
 		}
 		reason, err := s.environment.BeforeCheck(ctx, target, source)
@@ -264,6 +265,7 @@ func (s *CheckService) checkTarget(
 				cadence,
 				len(target.Policy.Preferences.Context.Sources) > 0,
 				err,
+				PollBatch{},
 			)
 		}
 		if reason != "" {
@@ -314,6 +316,7 @@ func (s *CheckService) collectTarget(
 			cadence,
 			len(target.Policy.Preferences.Context.Sources) > 0,
 			err,
+			batch,
 		)
 	}
 	if len(batch.Sources) > 0 {
@@ -331,7 +334,8 @@ func (s *CheckService) collectTarget(
 		cadence = s.config.MinInterval
 	}
 	return s.admitCheck(ctx, target, digest, AdmitRequest{
-		ExpectedDue: state.NextWakeAt, Sources: batch.Sources, InstanceID: state.InstanceID, Now: now,
+		SourcesAsked: batch.Asked,
+		ExpectedDue:  state.NextWakeAt, Sources: batch.Sources, InstanceID: state.InstanceID, Now: now,
 		NextWakeAt:  NextAllowedCheckTime(now, cadence, state.InstanceID, target.Policy.Preferences),
 		ManualCheck: manual, MaxConcurrent: s.config.MaxConcurrent,
 	}, source)
@@ -362,6 +366,7 @@ func (s *CheckService) rescheduleCheckFailure(
 	cadence time.Duration,
 	hasSources bool,
 	cause error,
+	batch PollBatch,
 ) error {
 	if passive {
 		return cause
@@ -370,14 +375,16 @@ func (s *CheckService) rescheduleCheckFailure(
 	defer cancel()
 	now := s.now()
 	_, err := s.store.Skip(cleanupCtx, SkipRequest{
-		Deferred:    state.Deferred,
-		InstanceID:  state.InstanceID,
-		ExpectedDue: state.NextWakeAt,
-		Reason:      "triage_failed",
-		Detail:      "The check could not be prepared; retry scheduled.",
-		Now:         now,
-		NextWakeAt:  NextCheckTime(now, s.checkBackoff(cadence, state, hasSources), state.InstanceID),
-		ExpiresAt:   now.Add(s.config.Retention),
+		SourcesAsked: batch.Asked,
+		Sources:      batch.Sources,
+		Deferred:     state.Deferred,
+		InstanceID:   state.InstanceID,
+		ExpectedDue:  state.NextWakeAt,
+		Reason:       "triage_failed",
+		Detail:       "The check could not be prepared; retry scheduled.",
+		Now:          now,
+		NextWakeAt:   NextCheckTime(now, s.checkBackoff(cadence, state, hasSources), state.InstanceID),
+		ExpiresAt:    now.Add(s.config.Retention),
 	})
 	return errors.Join(cause, err)
 }
@@ -463,15 +470,16 @@ func (s *CheckService) skipCollectedTarget(
 	_, err := s.store.Skip(
 		ctx,
 		SkipRequest{
-			Deferred:    state.Deferred,
-			ManualCheck: manual,
-			InstanceID:  state.InstanceID,
-			ExpectedDue: state.NextWakeAt,
-			Reason:      reason,
-			Now:         now,
-			NextWakeAt:  NextAllowedCheckTime(now, delay, state.InstanceID, target.Policy.Preferences),
-			ExpiresAt:   now.Add(s.config.Retention),
-			Sources:     batch.Sources,
+			Deferred:     state.Deferred,
+			ManualCheck:  manual,
+			InstanceID:   state.InstanceID,
+			ExpectedDue:  state.NextWakeAt,
+			Reason:       reason,
+			Now:          now,
+			NextWakeAt:   NextAllowedCheckTime(now, delay, state.InstanceID, target.Policy.Preferences),
+			ExpiresAt:    now.Add(s.config.Retention),
+			Sources:      batch.Sources,
+			SourcesAsked: batch.Asked,
 		},
 	)
 	return result, err

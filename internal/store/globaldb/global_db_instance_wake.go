@@ -70,13 +70,15 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 		manual = 1
 	}
 	params := sqlcgen.AdmitInstanceWakeParams{
-		ExpectedDue:   req.ExpectedDue,
-		InstanceID:    req.InstanceID,
-		OccurrenceID:  req.OccurrenceID,
-		Now:           store.FormatTimestamp(req.Now),
-		NextWakeAt:    store.FormatTimestamp(req.NextWakeAt),
-		ManualCheck:   manual,
-		MaxConcurrent: int64(req.MaxConcurrent),
+		SourceOutcomesFailed: boolInt64(len(req.Sources) > 0),
+		SourcesAsked:         sql.NullInt64{Int64: int64(max(req.SourcesAsked, len(req.Sources))), Valid: true},
+		ExpectedDue:          req.ExpectedDue,
+		InstanceID:           req.InstanceID,
+		OccurrenceID:         req.OccurrenceID,
+		Now:                  store.FormatTimestamp(req.Now),
+		NextWakeAt:           store.FormatTimestamp(req.NextWakeAt),
+		ManualCheck:          manual,
+		MaxConcurrent:        int64(req.MaxConcurrent),
 	}
 	ids, err := json.Marshal(req.EventIDs)
 	if err != nil {
@@ -120,6 +122,15 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 			if req.Scheduled && bound != 1 {
 				return errors.New("scheduled event admission lost its job")
 			}
+			recordHeartbeatSourceOutcomes(
+				ctx,
+				tx,
+				req.InstanceID,
+				req.OccurrenceID,
+				req.Sources,
+				req.Now,
+				req.ExpiresAt,
+			)
 			admitted = true
 			return nil
 		},
@@ -181,18 +192,27 @@ func (r *InstanceRepo) Skip(ctx context.Context, req heartbeat.SkipRequest) (boo
 			if err := q.InsertInstanceWakeEvent(
 				ctx,
 				sqlcgen.InsertInstanceWakeEventParams{
-					ID:         id,
-					InstanceID: req.InstanceID,
-					Source:     source,
-					Result:     "skipped", ReadStatus: "skipped", UnsatisfiedReads: "[]", ReadEvidence: "[]",
-					Reason:    req.Reason,
-					Detail:    req.Detail,
-					CreatedAt: store.FormatTimestamp(req.Now),
-					ExpiresAt: store.FormatTimestamp(req.ExpiresAt),
+					SourceOutcomesFailed: boolInt64(len(req.Sources) > 0),
+					SourcesAsked: sql.NullInt64{
+						Int64: int64(max(req.SourcesAsked, len(req.Sources))),
+						Valid: true,
+					},
+					ID:               id,
+					InstanceID:       req.InstanceID,
+					Source:           source,
+					Result:           "skipped",
+					ReadStatus:       "skipped",
+					UnsatisfiedReads: "[]",
+					ReadEvidence:     "[]",
+					Reason:           req.Reason,
+					Detail:           req.Detail,
+					CreatedAt:        store.FormatTimestamp(req.Now),
+					ExpiresAt:        store.FormatTimestamp(req.ExpiresAt),
 				},
 			); err != nil {
 				return err
 			}
+			recordHeartbeatSourceOutcomes(ctx, tx, req.InstanceID, id, req.Sources, req.Now, req.ExpiresAt)
 			changed = true
 			return nil
 		},

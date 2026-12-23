@@ -134,7 +134,16 @@ func (h *BaseHandlers) ListAgentInstanceCheckIns(c *gin.Context) {
 	if !ok {
 		return
 	}
+	filter := checkInFilterFromRequest(c)
+	if err := filter.Normalize(); err != nil {
+		h.respondError(c, 422, err)
+		return
+	}
 	if occurrence := c.Query("occurrence"); occurrence != "" {
+		if filter != (agentinstance.CheckInFilter{}) {
+			h.respondError(c, 422, errors.New("occurrence cannot be combined with check-in filters"))
+			return
+		}
 		reader, ok := h.AgentInstances.Store.(agentinstance.CheckInToolReader)
 		if !ok {
 			h.respondError(c, 503, errors.New("check-in tool storage unavailable"))
@@ -162,7 +171,7 @@ func (h *BaseHandlers) ListAgentInstanceCheckIns(c *gin.Context) {
 		}
 		limit = value
 	}
-	response, err := h.AgentInstances.CheckIns(c.Request.Context(), instance.ID, c.Query("cursor"), limit)
+	response, err := h.AgentInstances.CheckIns(c.Request.Context(), instance.ID, c.Query("cursor"), limit, filter)
 	if err != nil {
 		h.instanceError(c, err)
 		return
@@ -174,6 +183,7 @@ func (api *AgentInstanceAPI) CheckIns(
 	ctx context.Context,
 	id, cursor string,
 	limit int,
+	filters ...agentinstance.CheckInFilter,
 ) (contract.AgentInstanceCheckInsResponse, error) {
 	response := contract.AgentInstanceCheckInsResponse{CheckIns: []contract.AgentInstanceCheckInPayload{}}
 	if limit == 0 {
@@ -186,7 +196,17 @@ func (api *AgentInstanceAPI) CheckIns(
 	if !ok {
 		return response, errors.New("instance check-in storage unavailable")
 	}
-	rows, err := reader.ListCheckIns(ctx, id, cursor, limit+1)
+	var rows []agentinstance.CheckIn
+	var err error
+	if len(filters) > 0 && filters[0] != (agentinstance.CheckInFilter{}) {
+		filtered, ok := api.Store.(agentinstance.QuietCheckInReader)
+		if !ok {
+			return response, errors.New("filtered check-in storage unavailable")
+		}
+		rows, err = filtered.ListFilteredCheckIns(ctx, id, cursor, limit+1, filters[0])
+	} else {
+		rows, err = reader.ListCheckIns(ctx, id, cursor, limit+1)
+	}
 	if err != nil {
 		return response, err
 	}
@@ -202,6 +222,7 @@ func (api *AgentInstanceAPI) CheckIns(
 
 func checkInPayload(row agentinstance.CheckIn) contract.AgentInstanceCheckInPayload {
 	return contract.AgentInstanceCheckInPayload{
+		Sources: row.Sources, QuietReason: row.QuietReason, Evidence: row.Evidence, CalledModel: row.CalledModel,
 		ID:           row.ID,
 		ReadAudit:    readAuditPayload(row.ReadAudit),
 		OccurrenceID: row.OccurrenceID,

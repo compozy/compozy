@@ -482,15 +482,19 @@ export type AgentInstanceCheckDigest = {
 };
 
 export type AgentInstanceCheckInPayload = {
+  called_model: boolean;
   created_at: string;
   detail?: string;
+  evidence: string;
   id: string;
   occurrence_id: string;
   proposals: CheckInProposalSummary;
+  quiet_reason: string;
   read_evidence: Array<ReadEvidence>;
   read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
   reason: string;
   result: string;
+  sources: Array<CheckInSource>;
   tool_calls: Array<CheckInToolCall>;
   tools_status: string;
   unsatisfied_reads: Array<UnsatisfiedRead>;
@@ -1860,6 +1864,16 @@ export type CheckInProposalSummary = {
   auto_accepted: number;
   dispositions?: Array<AgentInstanceProposalDisposition>;
   waiting: number;
+};
+
+export type CheckInSource = {
+  error?: Error | null;
+  items: number;
+  items_missing: number;
+  last_success_at?: string;
+  polled: boolean;
+  result: string;
+  source_id: string;
 };
 
 export type CheckInToolCall = {
@@ -8935,6 +8949,56 @@ export type QueryHit = {
   weight: number;
 };
 
+export type QuietCheckAgent = {
+  active_hours?: Array<TimeWindow>;
+  agent_instance_id: string;
+  agent_name: string;
+  checks_enabled: boolean;
+  state: string;
+};
+
+export type QuietCheckGroup = {
+  agent_instance_id: string;
+  agent_name: string;
+  count: number;
+  evidence: string;
+  first_at: string;
+  id: string;
+  last_at: string;
+  raw_reason?: string;
+  reason: string;
+  sources: Array<QuietCheckSource>;
+};
+
+export type QuietCheckInsResponse = {
+  agents: Array<QuietCheckAgent>;
+  called_model_total: number;
+  groups: Array<QuietCheckGroup>;
+  history_from: string;
+  recorded_total: number;
+  source_failures: Array<QuietSourceFailure>;
+  unknown_total: number;
+};
+
+export type QuietCheckSource = {
+  error?: Error | null;
+  items: number;
+  last_success_at?: string;
+  source_id: string;
+};
+
+export type QuietSourceFailure = {
+  agent_instance_id: string;
+  agent_name: string;
+  called_model_count: number;
+  count: number;
+  error?: Error | null;
+  first_at: string;
+  last_at: string;
+  last_success_at?: string;
+  source_id: string;
+};
+
 export type QuietWarning = {
   quiet_since: string;
   stop_at: string | null;
@@ -14517,6 +14581,13 @@ export type TicketResult = {
   ticket: string;
 };
 
+export type TimeWindow = {
+  days?: Array<string>;
+  end: string;
+  start: string;
+  timezone: string;
+};
+
 export type TimelineEntry = {
   at: string;
   attempt?: number;
@@ -17782,6 +17853,90 @@ export type AdoptAgentInstanceResponses = {
 export type AdoptAgentInstanceResponse =
   AdoptAgentInstanceResponses[keyof AdoptAgentInstanceResponses];
 
+export type ListAgentInstanceQuietCheckInsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Instance ID
+     */
+    instance?: string;
+    /**
+     * Workspace selector
+     */
+    workspace?: string;
+    /**
+     * Inclusive RFC3339 start
+     */
+    since?: string;
+    /**
+     * Exclusive RFC3339 end
+     */
+    until?: string;
+    /**
+     * Quiet reason; totals and source failures ignore this filter
+     */
+    reason?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/quiet-check-ins";
+};
+
+export type ListAgentInstanceQuietCheckInsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceQuietCheckInsError =
+  ListAgentInstanceQuietCheckInsErrors[keyof ListAgentInstanceQuietCheckInsErrors];
+
+export type ListAgentInstanceQuietCheckInsResponses = {
+  /**
+   * Recorded check-in groups and source failures
+   */
+  200: QuietCheckInsResponse;
+};
+
+export type ListAgentInstanceQuietCheckInsResponse =
+  ListAgentInstanceQuietCheckInsResponses[keyof ListAgentInstanceQuietCheckInsResponses];
+
 export type ArchiveAgentInstanceData = {
   body?: never;
   path: {
@@ -18195,6 +18350,34 @@ export type ListAgentInstanceCheckInsData = {
     id: string;
   };
   query?: {
+    /**
+     * Filter recorded check-ins by occurrence
+     */
+    occurrence?: string;
+    /**
+     * Filter recorded check-ins by quiet_reason
+     */
+    quiet_reason?: string;
+    /**
+     * Filter recorded check-ins by raw_reason
+     */
+    raw_reason?: string;
+    /**
+     * Filter recorded check-ins by evidence
+     */
+    evidence?: string;
+    /**
+     * Filter recorded check-ins by failed_source
+     */
+    failed_source?: string;
+    /**
+     * Filter recorded check-ins by since
+     */
+    since?: string;
+    /**
+     * Filter recorded check-ins by until
+     */
+    until?: string;
     /**
      * Pagination cursor
      */

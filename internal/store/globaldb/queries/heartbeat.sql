@@ -121,7 +121,8 @@ INSERT INTO agent_heartbeat_wake_events (
 SELECT * FROM agent_heartbeat_wake_events WHERE id = sqlc.arg(id);
 
 -- name: HasExpiredHeartbeatWakeEvents :one
-SELECT EXISTS (SELECT 1 FROM agent_heartbeat_wake_events WHERE expires_at < sqlc.arg(cutoff));
+SELECT EXISTS (SELECT 1 FROM agent_heartbeat_wake_events w WHERE w.expires_at < sqlc.arg(cutoff))
+ OR EXISTS (SELECT 1 FROM agent_heartbeat_source_outcomes o WHERE o.expires_at < sqlc.arg(cutoff));
 
 -- name: SweepHeartbeatWakeEvents :execrows
 DELETE FROM agent_heartbeat_wake_events

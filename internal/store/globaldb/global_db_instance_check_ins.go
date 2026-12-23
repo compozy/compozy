@@ -23,6 +23,44 @@ func (r *InstanceRepo) ListCheckIns(
 	if err != nil {
 		return nil, err
 	}
+	return r.checkInsFromRows(ctx, id, rows)
+}
+
+func (r *InstanceRepo) ListFilteredCheckIns(
+	ctx context.Context,
+	id, cursor string,
+	limit int,
+	filter agentinstance.CheckInFilter,
+) ([]agentinstance.CheckIn, error) {
+	if err := filter.Normalize(); err != nil {
+		return nil, err
+	}
+	filtered, err := r.readQueries.ListFilteredInstanceCheckIns(ctx, sqlcgen.ListFilteredInstanceCheckInsParams{
+		InstanceID:   id,
+		Cursor:       cursor,
+		PageLimit:    int64(limit),
+		QuietReason:  filter.QuietReason,
+		RawReason:    filter.RawReason,
+		Evidence:     filter.Evidence,
+		FailedSource: filter.FailedSource,
+		Since:        filter.Since,
+		Until:        filter.Until,
+	})
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]sqlcgen.ListInstanceCheckInsRow, 0, len(filtered))
+	for _, row := range filtered {
+		rows = append(rows, sqlcgen.ListInstanceCheckInsRow(row))
+	}
+	return r.checkInsFromRows(ctx, id, rows)
+}
+
+func (r *InstanceRepo) checkInsFromRows(
+	ctx context.Context,
+	id string,
+	rows []sqlcgen.ListInstanceCheckInsRow,
+) ([]agentinstance.CheckIn, error) {
 	result := make([]agentinstance.CheckIn, 0, len(rows))
 	for _, row := range rows {
 		audit, err := decodeReadAudit(row.ReadStatus, row.UnsatisfiedReads, row.ReadEvidence)
@@ -55,6 +93,9 @@ func (r *InstanceRepo) ListCheckIns(
 				CreatedAt:    at,
 			},
 		)
+		if err := r.enrichCheckInSources(ctx, id, &result[len(result)-1]); err != nil {
+			return nil, err
+		}
 	}
 	return result, nil
 }

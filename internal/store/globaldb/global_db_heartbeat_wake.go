@@ -344,7 +344,7 @@ func (g *HeartbeatRepo) SweepHeartbeatWakeEvents(ctx context.Context, cutoff tim
 	if err != nil {
 		return 0, fmt.Errorf("store: find expired heartbeat wake events: %w", err)
 	}
-	if !expired {
+	if !expired.Bool {
 		return 0, nil
 	}
 	var affected int64
@@ -357,7 +357,10 @@ func (g *HeartbeatRepo) SweepHeartbeatWakeEvents(ctx context.Context, cutoff tim
 			affected, sweepErr = sqlcgen.New(tx).SweepHeartbeatWakeEvents(ctx, sqlcgen.SweepHeartbeatWakeEventsParams{
 				Cutoff: store.FormatTimestamp(cutoff), RowLimit: int64(limit),
 			})
-			return sweepErr
+			if sweepErr != nil {
+				return sweepErr
+			}
+			return sqlcgen.New(tx).SweepHeartbeatSourceOutcomes(ctx, store.FormatTimestamp(cutoff))
 		},
 	)
 	if err != nil {

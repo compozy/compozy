@@ -343,6 +343,17 @@ type CheckInProposalSummary struct {
 	Waiting      int64                 `json:"waiting"`
 }
 
+// CheckInSource is a daemon API value.
+type CheckInSource struct {
+	SourceID      string `json:"source_id"`
+	Polled        bool   `json:"polled"`
+	Result        string `json:"result"`
+	Items         int64  `json:"items"`
+	ItemsMissing  int64  `json:"items_missing"`
+	Error         *Error `json:"error,omitempty"`
+	LastSuccessAt string `json:"last_success_at,omitempty"`
+}
+
 // CheckInToolCall is a daemon API value.
 type CheckInToolCall struct {
 	MatchedReadIDs []string `json:"matched_read_ids"`
@@ -429,13 +440,4 @@ type Chip struct {
 	Count    *int              `json:"count,omitempty"`
 	Requires map[string]string `json:"requires,omitempty"`
 	Fallback string            `json:"fallback,omitempty"`
-}
-
-// ClarificationAnswerRequest is a daemon API value.
-type ClarificationAnswerRequest struct {
-	Cancel        bool                       `json:"cancel,omitempty"`
-	Answers       []ClarifyItemAnswerRequest `json:"answers,omitempty"`
-	ChoiceIndices []int                      `json:"choice_indices,omitempty"`
-	ChoiceIndex   *int                       `json:"choice_index,omitzero"`
-	Text          string                     `json:"text,omitempty"`
 }
