@@ -52,11 +52,7 @@ func (s *session) Wait(ctx context.Context, condition WaitCondition) (*WaitResul
 			if until == terminalWaitExit {
 				select {
 				case <-waitCtx.Done():
-					cause := context.Cause(waitCtx)
-					if errors.Is(cause, ErrWaitTimeout) {
-						return s.waitTimeoutResult(waitCtx, cause)
-					}
-					return nil, cause
+					return s.waitInterruptedResult(waitCtx)
 				case <-s.done:
 				}
 				s.mu.RLock()
@@ -76,11 +72,7 @@ func (s *session) Wait(ctx context.Context, condition WaitCondition) (*WaitResul
 		}
 		select {
 		case <-waitCtx.Done():
-			cause := context.Cause(waitCtx)
-			if errors.Is(cause, ErrWaitTimeout) {
-				return s.waitTimeoutResult(waitCtx, cause)
-			}
-			return nil, cause
+			return s.waitInterruptedResult(waitCtx)
 		case <-revisionReady:
 		}
 	}
@@ -119,11 +111,7 @@ func (s *session) waitIdle(ctx context.Context) (*WaitResult, error) {
 	for {
 		select {
 		case <-ctx.Done():
-			cause := context.Cause(ctx)
-			if errors.Is(cause, ErrWaitTimeout) {
-				return s.waitTimeoutResult(ctx, cause)
-			}
-			return nil, cause
+			return s.waitInterruptedResult(ctx)
 		case <-deadline.C:
 			return s.waitStateResult(ctx, terminalWaitStillRunning)
 		case <-ticker.C:
@@ -149,6 +137,15 @@ func (s *session) waitIdle(ctx context.Context) (*WaitResult, error) {
 			}
 		}
 	}
+}
+
+// waitInterruptedResult ends a wait whose context ended. Only the timeout of the wait has a result.
+func (s *session) waitInterruptedResult(ctx context.Context) (*WaitResult, error) {
+	cause := context.Cause(ctx)
+	if errors.Is(cause, ErrWaitTimeout) {
+		return s.waitTimeoutResult(ctx, cause)
+	}
+	return nil, cause
 }
 
 func (s *session) waitTimeoutResult(ctx context.Context, cause error) (*WaitResult, error) {

@@ -402,16 +402,14 @@ func (m *terminalContextManagerStub) Open(
 	context.Context, terminalpkg.OpenRequest,
 ) (terminalpkg.Handle, error) {
 	m.opened++
-	return &terminalContextHandleStub{terminalHandleStub: terminalHandleStub{info: m.info}, manager: m}, nil
+	return &terminalContextHandleStub{info: m.info, manager: m}, nil
 }
 
 func (m *terminalContextManagerStub) Handle(
 	context.Context, string, string, terminalpkg.ID,
 ) (terminalpkg.Handle, error) {
 	return &terminalContextHandleStub{
-		terminalHandleStub: terminalHandleStub{
-			info: m.info, screenResult: &terminalpkg.ReadResult{Content: "term-a", InputPending: true},
-		},
+		info: m.info, screenResult: &terminalpkg.ReadResult{Content: "term-a", InputPending: true},
 		manager: m,
 	}, nil
 }
