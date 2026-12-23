@@ -186,6 +186,750 @@ func TestProfileLease(t *testing.T) {
 	})
 }
 
+const (
+	alphaSite = "alpha.example"
+	betaSite  = "beta.example"
+	gammaSite = "gamma.example"
+
+	ownOne     = "own-1"
+	ownTwo     = "own-2"
+	visitorOne = "visitor-1"
+	chromeOne  = "chrome-1"
+	chromeTwo  = "chrome-2"
+
+	jarDesktop  = browserdata.LoginRuntimeDesktop
+	jarHeadless = browserdata.LoginRuntimeHeadless
+
+	siteWaiting  = browserdata.LoginSiteWaiting
+	siteApplying = browserdata.LoginSiteApplying
+	siteImported = browserdata.LoginSiteImported
+	siteKept     = browserdata.LoginSiteKept
+	siteExcluded = browserdata.LoginSiteExcluded
+	siteRemoving = browserdata.LoginSiteRemoving
+
+	loginExpiry   float64 = 4102444800
+	renewedExpiry float64 = 4102531200
+	inMemory      float64 = -1
+)
+
+// testLogin is the session cookie of an account. The cookie of a visitor is not HttpOnly, so it is no account.
+func testLogin(site, value string) Cookie {
+	return Cookie{
+		Name: "sid", Value: value, Domain: "." + site, Path: "/", SameSite: "Lax", Expires: loginExpiry,
+		HTTPOnly: value != visitorOne, Secure: true,
+	}
+}
+
+func chromeLogin(site, value string, more ...Cookie) LoginSiteCookies {
+	return LoginSiteCookies{
+		Site: site, Cookies: append([]Cookie{testLogin(site, value)}, more...), Fingerprint: []byte(value),
+	}
+}
+
+// testJar is the cookie store of one browser profile in one runtime. Its file outlives the browser process.
+type testJar struct {
+	runtime LoginRuntime
+	mu      sync.Mutex
+	cookies []Cookie
+	process chan struct{}
+	// accept is the count of cookies that each write sets before it fails. A negative count never fails.
+	accept int
+	// deaf pages do not see the end of their browser process.
+	deaf bool
+}
+
+func (j *testJar) connect() testJarClient {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.process == nil {
+		j.process = make(chan struct{})
+	}
+	return testJarClient{jar: j, process: j.process}
+}
+
+// end stops the browser process. A browser keeps a session cookie in memory only.
+func (j *testJar) end() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.process != nil {
+		close(j.process)
+		j.process = nil
+	}
+	j.cookies = slices.DeleteFunc(j.cookies, sessionCookie)
+}
+
+func (j *testJar) refuse(accept int) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.accept = accept
+}
+
+func (j *testJar) put(cookies ...Cookie) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, c := range cookies {
+		j.putLocked(c)
+	}
+}
+
+func (j *testJar) putLocked(c Cookie) {
+	j.cookies = slices.DeleteFunc(j.cookies, func(old Cookie) bool { return old.ID() == c.ID() })
+	if sessionCookie(c) {
+		c.Session, c.Expires = true, inMemory
+	}
+	if c.Session || c.Expires > float64(time.Now().Unix()) {
+		j.cookies = append(j.cookies, c)
+	}
+}
+
+// drop is a sign-out: the site deletes its login.
+func (j *testJar) drop(site string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.cookies = slices.DeleteFunc(j.cookies, func(c Cookie) bool { return c.Site() == site })
+}
+
+func (j *testJar) cookie(site, name string) Cookie {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, c := range j.cookies {
+		if c.Site() == site && c.Name == name {
+			return c
+		}
+	}
+	return Cookie{}
+}
+
+func (j *testJar) logins() map[string]string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return loginValues(j.cookies)
+}
+
+func loginValues(cookies []Cookie) map[string]string {
+	logins := make(map[string]string)
+	for _, c := range cookies {
+		if c.Name == "sid" {
+			logins[c.Site()] = c.Value
+		}
+	}
+	return logins
+}
+
+// testJarClient reaches a jar through one browser process. The cookie rules are the rules of the real drivers.
+type testJarClient struct {
+	jar     *testJar
+	process chan struct{}
+}
+
+func (c testJarClient) store() driver.CookieStore {
+	return driver.CookieStore{
+		Read: c.read, Set: c.set, Clear: c.clear, SessionOnly: c.jar.runtime == jarHeadless,
+	}
+}
+
+func (c testJarClient) alive() error {
+	select {
+	case <-c.process:
+		return os.ErrClosed
+	default:
+		return nil
+	}
+}
+
+func (c testJarClient) read(_ context.Context, list *driver.CookieList) error {
+	if err := c.alive(); err != nil {
+		return err
+	}
+	c.jar.mu.Lock()
+	defer c.jar.mu.Unlock()
+	list.Cookies = slices.Grow(list.Cookies, len(c.jar.cookies))[:len(c.jar.cookies)]
+	for i, cookie := range c.jar.cookies {
+		w := &list.Cookies[i]
+		w.Name, w.Value, w.Domain, w.Path = cookie.Name, cookie.Value, cookie.Domain, cookie.Path
+		w.SameSite, w.Expires, w.Session = cookie.SameSite, cookie.Expires, cookie.Session
+		w.HTTPOnly, w.Secure = cookie.HTTPOnly, cookie.Secure
+	}
+	return nil
+}
+
+func (c testJarClient) set(_ context.Context, params []driver.CookieParam) error {
+	if err := c.alive(); err != nil {
+		return err
+	}
+	c.jar.mu.Lock()
+	defer c.jar.mu.Unlock()
+	for i, p := range params {
+		if i == c.jar.accept {
+			return errors.New("the browser refused a cookie")
+		}
+		c.jar.putLocked(Cookie{
+			Name: p.Name, Value: p.Value, Domain: p.Domain, Path: p.Path, SameSite: p.SameSite,
+			Expires: p.Expires, HTTPOnly: p.HTTPOnly, Secure: p.Secure,
+		})
+	}
+	return nil
+}
+
+func (c testJarClient) clear(context.Context) error {
+	if err := c.alive(); err != nil {
+		return err
+	}
+	c.jar.mu.Lock()
+	defer c.jar.mu.Unlock()
+	c.jar.cookies = nil
+	return nil
+}
+
+func (c testJarClient) ExportCookies(ctx context.Context) ([]Cookie, error) {
+	return c.store().Export(ctx)
+}
+
+func (c testJarClient) ImportCookies(ctx context.Context, cookies []Cookie) (CookieImportReport, error) {
+	return CookieImportReport{ImportedCount: len(cookies)}, c.store().Import(ctx, cookies)
+}
+
+func (c testJarClient) MergeCookies(ctx context.Context, set []Cookie, removeSites []string) error {
+	return c.store().Merge(ctx, set, removeSites)
+}
+
+func (c testJarClient) ReplaceCookies(ctx context.Context, cookies []Cookie, keepSites []string) error {
+	return c.store().Replace(ctx, cookies, keepSites)
+}
+
+func (c testJarClient) RemoveCookies(ctx context.Context, cookies []Cookie) error {
+	return c.store().Remove(ctx, cookies)
+}
+
+func (c testJarClient) ProcessDone() <-chan struct{} { return c.process }
+
+func (c testJarClient) Release() {}
+
+// loginTestPage is a page on a jar of the lab.
+type loginTestPage struct {
+	servicePage
+	testJarClient
+	deaf    bool
+	address string
+	// loaded has the logins of the jar at the first request of the page, and at each new address.
+	loaded map[string]string
+	ended  <-chan struct{}
+}
+
+func (p *loginTestPage) Runtime() RuntimeKind { return RuntimeKind(p.jar.runtime) }
+
+func (p *loginTestPage) Call(
+	ctx context.Context, sid string, epoch uint64, method string, params, out any,
+) error {
+	p.mu.Lock()
+	if target, ok := params.(map[string]string); ok && method == "Page.navigate" {
+		p.address, p.loaded = target[fieldURL], nil
+	}
+	if p.loaded == nil {
+		p.loaded = p.jar.logins()
+	}
+	address := p.address
+	p.mu.Unlock()
+	reply, ok := out.(*evaluateReply)
+	if !ok || method != cdpEvaluate {
+		return p.servicePage.Call(ctx, sid, epoch, method, params, out)
+	}
+	var err error
+	reply.Result.Value, err = json.Marshal(map[string]string{"url": address})
+	return err
+}
+
+func (p *loginTestPage) SubscribeEvents(ctx context.Context) (<-chan CDPEvent, error) {
+	p.mu.Lock()
+	p.ended = ctx.Done()
+	p.mu.Unlock()
+	crash := p.process
+	if p.deaf {
+		crash = nil
+	}
+	events := make(chan CDPEvent)
+	go func() {
+		defer close(events)
+		select {
+		case <-crash:
+		case <-ctx.Done():
+		}
+	}()
+	return events, nil
+}
+
+func (p *loginTestPage) loadedLogins() map[string]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return maps.Clone(p.loaded)
+}
+
+// testLoginKey is the record key. A second value of it reads the records while this one is locked or lost.
+type testLoginKey struct {
+	testCipher
+	lose  func(context.Context) ([]string, error)
+	mu    sync.Mutex
+	state LoginKeyState
+}
+
+func (k *testLoginKey) set(state LoginKeyState) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.state = state
+}
+
+func (k *testLoginKey) current() LoginKeyState {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.state
+}
+
+func (k *testLoginKey) State(ctx context.Context) LoginKeyState {
+	state := k.current()
+	if state == LoginKeyLost {
+		if _, err := k.lose(ctx); err != nil {
+			return LoginKeyLocked
+		}
+	}
+	return state
+}
+
+func (k *testLoginKey) missing() error {
+	switch k.current() {
+	case LoginKeyLocked:
+		return ErrLoginKeyLocked
+	case LoginKeyLost:
+		return ErrLoginKeyLost
+	}
+	return nil
+}
+
+func (k *testLoginKey) Seal(plain, aad []byte) ([]byte, error) {
+	if err := k.missing(); err != nil {
+		return nil, err
+	}
+	return k.testCipher.Seal(plain, aad)
+}
+
+func (k *testLoginKey) Open(sealed, aad []byte) ([]byte, error) {
+	if err := k.missing(); err != nil {
+		return nil, err
+	}
+	return k.testCipher.Open(sealed, aad)
+}
+
+// testLoginStore is the real store. It fails after a count of transactions. A negative count never fails.
+type testLoginStore struct {
+	*globaldb.BrowserLogins
+	left atomic.Int64
+}
+
+func (s *testLoginStore) UpdateLogins(
+	ctx context.Context, profile string, browserProfiles []string,
+	change func(browserdata.LoginState) (browserdata.LoginUpdate, error),
+) error {
+	switch left := s.left.Load(); {
+	case left == 0:
+		return errors.New("the database is not available")
+	case left > 0:
+		s.left.Add(-1)
+	}
+	return s.BrowserLogins.UpdateLogins(ctx, profile, browserProfiles, change)
+}
+
+// checkpointCipher finds an imported login in a checkpoint. No step can put one there.
+type checkpointCipher struct {
+	CookieCipher
+	leaked *atomic.Bool
+}
+
+func (c checkpointCipher) Seal(plain, aad []byte) ([]byte, error) {
+	if bytes.Contains(plain, []byte("chrome-")) {
+		c.leaked.Store(true)
+	}
+	return c.CookieCipher.Seal(plain, aad)
+}
+
+type labDesktop struct {
+	*runtimeTestDesktop
+	open func(partition string) (PageDriver, error)
+}
+
+func (d labDesktop) Open(_ context.Context, tab DesktopTab) (PageDriver, error) {
+	return d.open(tab.Partition)
+}
+
+// jarState is what one jar has for one site.
+type jarState struct {
+	status LoginSiteStatus
+	login  string
+}
+
+// loginLab runs the real Manager on real stores. Only the browsers and the record key are fakes. A test with a
+// real headless browser sets the pool.
+type loginLab struct {
+	t          *testing.T
+	ctx        context.Context
+	actor      Actor
+	base, m    *Manager
+	desktop    *runtimeTestDesktop
+	store      *testLoginStore
+	key        *testLoginKey
+	reader     *testLoginKey
+	leaked     atomic.Bool
+	mu         sync.Mutex
+	exposed    map[LoginRuntime]bool
+	jars       map[LoginJar]*testJar
+	pages      []*loginTestPage
+	signInDone int
+	// pool replaces the fake headless browsers with real ones.
+	pool func() *headless.Pool
+}
+
+func newLoginLab(t *testing.T) *loginLab {
+	t.Helper()
+	base, actor, desktop, _ := runtimeService(t)
+	catalog, ok := base.cfg.Runtime.Catalog.(*globaldb.BrowserCatalog)
+	if !ok {
+		t.Fatal("The runtime fixture has no browser catalog.")
+	}
+	seal, ok := base.cfg.Runtime.Cipher.(testCipher)
+	if !ok {
+		t.Fatal("The runtime fixture has no cipher.")
+	}
+	logins := &globaldb.BrowserLogins{DB: catalog.DB, ReadDB: catalog.DB}
+	l := &loginLab{
+		t: t, ctx: context.WithoutCancel(t.Context()), actor: actor, base: base, desktop: desktop,
+		store:   &testLoginStore{BrowserLogins: logins},
+		key:     &testLoginKey{testCipher: seal, lose: logins.LoseLoginRecords, state: LoginKeyReady},
+		reader:  &testLoginKey{testCipher: seal, state: LoginKeyReady},
+		exposed: make(map[LoginRuntime]bool),
+		jars:    make(map[LoginJar]*testJar),
+	}
+	l.store.left.Store(-1)
+	l.start()
+	t.Cleanup(func() {
+		l.stop()
+		if l.leaked.Load() {
+			t.Error("A checkpoint has an imported login.")
+		}
+	})
+	// Default and Agents exist before the first import.
+	_, err := l.m.cfg.Runtime.state.profiles.loginTargets(l.ctx, actor.ProfileID, []string{profileAgents})
+	requireOK(t, err)
+	return l
+}
+
+func (l *loginLab) start() {
+	r := l.base.cfg.Runtime
+	cfg := ServiceConfig{
+		Runtime: RuntimeConfig{
+			Catalog: r.Catalog, Purges: r.Purges, ProfileIDs: r.ProfileIDs,
+			Cipher:  checkpointCipher{r.Cipher, &l.leaked},
+			Desktop: labDesktop{l.desktop, l.openDesktop},
+			Logins: LoginImportConfig{
+				Store: l.store, Cipher: l.key,
+				Protected: func(_ context.Context, runtime LoginRuntime) bool {
+					l.mu.Lock()
+					defer l.mu.Unlock()
+					return !l.exposed[runtime]
+				},
+			},
+		},
+		Database: l.base.cfg.Database,
+		OpenPage: func(_ context.Context, p headless.Profile) (PageDriver, error) {
+			return l.newPage(l.jar(p.BrowserProfile, jarHeadless)), nil
+		},
+		OpenIdleJar: func(p headless.Profile) (IdleJar, bool) {
+			jar := l.jar(p.BrowserProfile, jarHeadless)
+			jar.mu.Lock()
+			defer jar.mu.Unlock()
+			return testJarClient{jar: jar, process: jar.process}, jar.process != nil
+		},
+	}
+	if l.pool != nil {
+		cfg.Pool, cfg.OpenPage, cfg.OpenIdleJar = l.pool(), nil, nil
+	}
+	l.m = NewService(&cfg)
+}
+
+func (l *loginLab) stop() {
+	l.t.Helper()
+	if err := l.m.Shutdown(l.ctx); err != nil {
+		l.t.Error("The daemon did not stop:", err)
+	}
+}
+
+// restart stops the daemon in the correct order, and then each browser.
+func (l *loginLab) restart() {
+	l.t.Helper()
+	l.stop()
+	l.endAll()
+	l.start()
+}
+
+// kill stops each browser first, so no step after that can reach a jar.
+func (l *loginLab) kill() {
+	l.t.Helper()
+	l.endAll()
+	l.mu.Lock()
+	pages := slices.Clone(l.pages)
+	l.mu.Unlock()
+	for _, page := range pages {
+		page.mu.Lock()
+		ended := page.ended
+		page.mu.Unlock()
+		if ended == nil {
+			continue
+		}
+		select {
+		case <-ended:
+		case <-time.After(5 * time.Second):
+			l.t.Fatal("A page did not see the end of its browser.")
+		}
+	}
+	l.m.cleanup.Wait()
+	l.stop()
+	l.start()
+}
+
+func (l *loginLab) endAll() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, jar := range l.jars {
+		jar.end()
+	}
+}
+
+func (l *loginLab) expose(runtime LoginRuntime, exposed bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.exposed[runtime] = exposed
+}
+
+func (l *loginLab) jar(profile string, runtime LoginRuntime) *testJar {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	key := LoginJar{BrowserProfile: profile, Runtime: runtime}
+	if l.jars[key] == nil {
+		l.jars[key] = &testJar{runtime: runtime, accept: -1}
+	}
+	return l.jars[key]
+}
+
+func (l *loginLab) newPage(jar *testJar) *loginTestPage {
+	page := &loginTestPage{testJarClient: jar.connect(), deaf: jar.deaf}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.pages = append(l.pages, page)
+	return page
+}
+
+func (l *loginLab) openDesktop(partition string) (PageDriver, error) {
+	rows, err := l.m.cfg.Runtime.state.store.Profiles(l.ctx, l.actor.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.Partition() == partition {
+			return l.newPage(l.jar(row.BrowserProfile, jarDesktop)), nil
+		}
+	}
+	return nil, errors.New("the partition has no browser profile")
+}
+
+// run is one case on a shared lab. The cases run one after the other.
+func (l *loginLab) run(name string, test func()) {
+	parent := l.t
+	parent.Run(name, func(t *testing.T) {
+		l.t = t
+		defer func() { l.t = parent }()
+		test()
+	})
+}
+
+func (l *loginLab) createProfile(id string) {
+	l.t.Helper()
+	_, err := l.m.CreateProfile(l.ctx, l.actor, CreateProfileRequest{ID: id, Name: id})
+	requireOK(l.t, err)
+}
+
+func (l *loginLab) open(profile string, runtime LoginRuntime) string {
+	l.t.Helper()
+	tab, err := l.m.Open(l.ctx, l.actor, OpenRequest{BrowserProfile: profile, Runtime: RuntimeKind(runtime)})
+	requireOK(l.t, err)
+	return tab.TabID
+}
+
+// close waits for the end of the driver and its lease.
+func (l *loginLab) close(tab string) {
+	l.t.Helper()
+	requireOK(l.t, l.m.Close(l.ctx, l.actor, tab))
+	l.m.cleanup.Wait()
+}
+
+func (l *loginLab) page(tab string) *loginTestPage {
+	l.t.Helper()
+	live, err := l.m.lookup(l.ctx, l.actor, tab)
+	requireOK(l.t, err)
+	page, ok := live.driver.(*loginTestPage)
+	if !ok {
+		l.t.Fatal("The tab has no page of the lab.")
+	}
+	return page
+}
+
+// show puts the page on a site. A runtime switch loads the same address again.
+func (l *loginLab) show(tab, site string) {
+	l.t.Helper()
+	address := "https://" + site + "/"
+	page := l.page(tab)
+	page.mu.Lock()
+	page.address = address
+	page.mu.Unlock()
+	live, err := l.m.lookup(l.ctx, l.actor, tab)
+	requireOK(l.t, err)
+	live.mu.Lock()
+	live.info.URL = address
+	live.mu.Unlock()
+}
+
+func (l *loginLab) switchTo(tab string, runtime LoginRuntime) error {
+	_, err := l.m.SwitchRuntime(l.ctx, l.actor, tab, SwitchRuntimeRequest{
+		Runtime: RuntimeKind(runtime), Scope: switchProfileScope,
+	})
+	return err
+}
+
+func (l *loginLab) checkpointTab(tab string) {
+	l.t.Helper()
+	requireOK(l.t, l.m.CheckpointTab(l.ctx, l.actor, tab))
+}
+
+// signIn is Done signing in on the page of the tab.
+func (l *loginLab) signIn(tab, site string, by LoginCompletedBy) {
+	l.t.Helper()
+	l.show(tab, site)
+	l.signInDone++
+	receipt := LoginReceipt{
+		ID: fmt.Sprintf("request-%d", l.signInDone), TabID: tab, Status: loginCompleted, CompletedBy: by,
+		Requester: l.actor,
+	}
+	requireOK(l.t, l.m.PinLogin(l.ctx, receipt))
+	requireOK(l.t, l.m.FinishLogin(l.ctx, receipt))
+}
+
+func (l *loginLab) apply(change LoginChange) LoginApplyResult {
+	l.t.Helper()
+	result, err := l.m.ApplyLogins(l.ctx, l.actor.ProfileID, change)
+	requireOK(l.t, err)
+	return result
+}
+
+func (l *loginLab) importAll(profile string, set ...LoginSiteCookies) LoginApplyResult {
+	l.t.Helper()
+	return l.apply(LoginChange{Targets: []string{profile}, Kind: LoginChangeImportAll, Set: set})
+}
+
+func (l *loginLab) sync(profile string, set ...LoginSiteCookies) LoginApplyResult {
+	l.t.Helper()
+	return l.apply(LoginChange{Targets: []string{profile}, Kind: LoginChangeSync, Set: set})
+}
+
+// seed stores what the jars of a browser profile have for one site, and the login of its record.
+func (l *loginLab) seed(profile, site string, jars map[LoginRuntime]jarState, record string) {
+	l.t.Helper()
+	var writes browserdata.LoginWrites
+	for runtime, have := range jars {
+		if have.login != "" {
+			l.jar(profile, runtime).put(testLogin(site, have.login))
+		}
+		if have.status != "" {
+			writes.PutSites = append(writes.PutSites, browserdata.LoginSite{
+				BrowserProfile: profile, Runtime: runtime, Site: site, Status: have.status,
+			})
+		}
+	}
+	if record != "" {
+		revision := newLoginRevision()
+		cookies := recordCookies([]Cookie{testLogin(site, record)}, time.Now())
+		sealed, err := sealLogin(l.reader, ProcessKey{l.actor.ProfileID, profile}, site, revision, cookies)
+		requireOK(l.t, err)
+		writes.PutRecords = []browserdata.LoginRecordWrite{{
+			Site: site, Revision: revision, Sealed: sealed, Fingerprint: []byte(record),
+		}}
+	}
+	requireOK(l.t, l.store.BrowserLogins.UpdateLogins(l.ctx, l.actor.ProfileID, []string{profile},
+		func(state browserdata.LoginState) (browserdata.LoginUpdate, error) {
+			writes.Generation = state.Profiles[profile].Generation
+			return browserdata.LoginUpdate{Profiles: map[string]browserdata.LoginWrites{profile: writes}}, nil
+		}))
+}
+
+func (l *loginLab) status(profile string, runtime LoginRuntime, site string) LoginSiteStatus {
+	l.t.Helper()
+	rows, err := l.store.LoginSites(l.ctx, l.actor.ProfileID, profile)
+	requireOK(l.t, err)
+	for _, row := range rows {
+		if row.Runtime == runtime && row.Site == site {
+			return row.Status
+		}
+	}
+	return ""
+}
+
+func (l *loginLab) require(step, profile string, runtime LoginRuntime, site string, want jarState) {
+	l.t.Helper()
+	got := jarState{l.status(profile, runtime, site), l.jar(profile, runtime).logins()[site]}
+	if got != want {
+		l.t.Errorf("%s: the %s jar has the status %q, want %q. Its login is correct: %t.",
+			step, runtime, got.status, want.status, got.login == want.login)
+	}
+}
+
+func (l *loginLab) requireLoaded(step, tab string, want map[string]string) {
+	l.t.Helper()
+	if got := l.page(tab).loadedLogins(); !maps.Equal(got, want) {
+		l.t.Errorf("%s: the page had %d logins at its first request, want the given %d.", step, len(got), len(want))
+	}
+}
+
+// record returns the stored login of a site and its revision.
+func (l *loginLab) record(profile, site string) (cookies []Cookie, revision string) {
+	l.t.Helper()
+	rows, err := l.store.Logins(l.ctx, l.actor.ProfileID, profile)
+	requireOK(l.t, err)
+	for i := range rows.Records {
+		if rows.Records[i].Site == site {
+			cookies, err = openLogin(l.reader, ProcessKey{l.actor.ProfileID, profile}, &rows.Records[i])
+			requireOK(l.t, err)
+			return cookies, rows.Records[i].Revision
+		}
+	}
+	return nil, ""
+}
+
+func (l *loginLab) requireRecord(step, profile, site, want string) {
+	l.t.Helper()
+	cookies, _ := l.record(profile, site)
+	if got := loginValues(cookies)[site]; got != want {
+		l.t.Errorf("%s: the record has a login: %t, want one: %t.", step, got != "", want != "")
+	}
+}
+
+func (l *loginLab) checkpoint(profile string) map[string]string {
+	l.t.Helper()
+	s, key := l.m.cfg.Runtime.state, ProcessKey{l.actor.ProfileID, profile}
+	row, err := s.store.checkpoint(l.ctx, key)
+	requireOK(l.t, err)
+	if len(row.CookieSyncBlob) == 0 {
+		return nil
+	}
+	cookies, err := s.cookies.Open(key, uint64(row.ProfileGen), row.CookieSyncBlob)
+	requireOK(l.t, err)
+	return loginValues(cookies)
+}
+
 func TestLoginRules(t *testing.T) {
 	t.Parallel()
 	from := []LoginSiteStatus{
@@ -1312,748 +2056,4 @@ func (l *loginLab) requireRenewedInFile() {
 	if c.Value != chromeTwo || c.Expires != renewedExpiry {
 		l.t.Error("A failure changed the renewed login in the browser.")
 	}
-}
-
-const (
-	alphaSite = "alpha.example"
-	betaSite  = "beta.example"
-	gammaSite = "gamma.example"
-
-	ownOne     = "own-1"
-	ownTwo     = "own-2"
-	visitorOne = "visitor-1"
-	chromeOne  = "chrome-1"
-	chromeTwo  = "chrome-2"
-
-	jarDesktop  = browserdata.LoginRuntimeDesktop
-	jarHeadless = browserdata.LoginRuntimeHeadless
-
-	siteWaiting  = browserdata.LoginSiteWaiting
-	siteApplying = browserdata.LoginSiteApplying
-	siteImported = browserdata.LoginSiteImported
-	siteKept     = browserdata.LoginSiteKept
-	siteExcluded = browserdata.LoginSiteExcluded
-	siteRemoving = browserdata.LoginSiteRemoving
-
-	loginExpiry   float64 = 4102444800
-	renewedExpiry float64 = 4102531200
-	inMemory      float64 = -1
-)
-
-// testLogin is the session cookie of an account. The cookie of a visitor is not HttpOnly, so it is no account.
-func testLogin(site, value string) Cookie {
-	return Cookie{
-		Name: "sid", Value: value, Domain: "." + site, Path: "/", SameSite: "Lax", Expires: loginExpiry,
-		HTTPOnly: value != visitorOne, Secure: true,
-	}
-}
-
-func chromeLogin(site, value string, more ...Cookie) LoginSiteCookies {
-	return LoginSiteCookies{
-		Site: site, Cookies: append([]Cookie{testLogin(site, value)}, more...), Fingerprint: []byte(value),
-	}
-}
-
-// testJar is the cookie store of one browser profile in one runtime. Its file outlives the browser process.
-type testJar struct {
-	runtime LoginRuntime
-	mu      sync.Mutex
-	cookies []Cookie
-	process chan struct{}
-	// accept is the count of cookies that each write sets before it fails. A negative count never fails.
-	accept int
-	// deaf pages do not see the end of their browser process.
-	deaf bool
-}
-
-func (j *testJar) connect() testJarClient {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if j.process == nil {
-		j.process = make(chan struct{})
-	}
-	return testJarClient{jar: j, process: j.process}
-}
-
-// end stops the browser process. A browser keeps a session cookie in memory only.
-func (j *testJar) end() {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if j.process != nil {
-		close(j.process)
-		j.process = nil
-	}
-	j.cookies = slices.DeleteFunc(j.cookies, sessionCookie)
-}
-
-func (j *testJar) refuse(accept int) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.accept = accept
-}
-
-func (j *testJar) put(cookies ...Cookie) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	for _, c := range cookies {
-		j.putLocked(c)
-	}
-}
-
-func (j *testJar) putLocked(c Cookie) {
-	j.cookies = slices.DeleteFunc(j.cookies, func(old Cookie) bool { return old.ID() == c.ID() })
-	if sessionCookie(c) {
-		c.Session, c.Expires = true, inMemory
-	}
-	if c.Session || c.Expires > float64(time.Now().Unix()) {
-		j.cookies = append(j.cookies, c)
-	}
-}
-
-// drop is a sign-out: the site deletes its login.
-func (j *testJar) drop(site string) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.cookies = slices.DeleteFunc(j.cookies, func(c Cookie) bool { return c.Site() == site })
-}
-
-func (j *testJar) cookie(site, name string) Cookie {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	for _, c := range j.cookies {
-		if c.Site() == site && c.Name == name {
-			return c
-		}
-	}
-	return Cookie{}
-}
-
-func (j *testJar) logins() map[string]string {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return loginValues(j.cookies)
-}
-
-func loginValues(cookies []Cookie) map[string]string {
-	logins := make(map[string]string)
-	for _, c := range cookies {
-		if c.Name == "sid" {
-			logins[c.Site()] = c.Value
-		}
-	}
-	return logins
-}
-
-// testJarClient reaches a jar through one browser process. The cookie rules are the rules of the real drivers.
-type testJarClient struct {
-	jar     *testJar
-	process chan struct{}
-}
-
-func (c testJarClient) store() driver.CookieStore {
-	return driver.CookieStore{
-		Read: c.read, Set: c.set, Clear: c.clear, SessionOnly: c.jar.runtime == jarHeadless,
-	}
-}
-
-func (c testJarClient) alive() error {
-	select {
-	case <-c.process:
-		return os.ErrClosed
-	default:
-		return nil
-	}
-}
-
-func (c testJarClient) read(_ context.Context, list *driver.CookieList) error {
-	if err := c.alive(); err != nil {
-		return err
-	}
-	c.jar.mu.Lock()
-	defer c.jar.mu.Unlock()
-	list.Cookies = slices.Grow(list.Cookies, len(c.jar.cookies))[:len(c.jar.cookies)]
-	for i, cookie := range c.jar.cookies {
-		w := &list.Cookies[i]
-		w.Name, w.Value, w.Domain, w.Path = cookie.Name, cookie.Value, cookie.Domain, cookie.Path
-		w.SameSite, w.Expires, w.Session = cookie.SameSite, cookie.Expires, cookie.Session
-		w.HTTPOnly, w.Secure = cookie.HTTPOnly, cookie.Secure
-	}
-	return nil
-}
-
-func (c testJarClient) set(_ context.Context, params []driver.CookieParam) error {
-	if err := c.alive(); err != nil {
-		return err
-	}
-	c.jar.mu.Lock()
-	defer c.jar.mu.Unlock()
-	for i, p := range params {
-		if i == c.jar.accept {
-			return errors.New("the browser refused a cookie")
-		}
-		c.jar.putLocked(Cookie{
-			Name: p.Name, Value: p.Value, Domain: p.Domain, Path: p.Path, SameSite: p.SameSite,
-			Expires: p.Expires, HTTPOnly: p.HTTPOnly, Secure: p.Secure,
-		})
-	}
-	return nil
-}
-
-func (c testJarClient) clear(context.Context) error {
-	if err := c.alive(); err != nil {
-		return err
-	}
-	c.jar.mu.Lock()
-	defer c.jar.mu.Unlock()
-	c.jar.cookies = nil
-	return nil
-}
-
-func (c testJarClient) ExportCookies(ctx context.Context) ([]Cookie, error) {
-	return c.store().Export(ctx)
-}
-
-func (c testJarClient) ImportCookies(ctx context.Context, cookies []Cookie) (CookieImportReport, error) {
-	return CookieImportReport{ImportedCount: len(cookies)}, c.store().Import(ctx, cookies)
-}
-
-func (c testJarClient) MergeCookies(ctx context.Context, set []Cookie, removeSites []string) error {
-	return c.store().Merge(ctx, set, removeSites)
-}
-
-func (c testJarClient) ReplaceCookies(ctx context.Context, cookies []Cookie, keepSites []string) error {
-	return c.store().Replace(ctx, cookies, keepSites)
-}
-
-func (c testJarClient) RemoveCookies(ctx context.Context, cookies []Cookie) error {
-	return c.store().Remove(ctx, cookies)
-}
-
-func (c testJarClient) ProcessDone() <-chan struct{} { return c.process }
-
-func (c testJarClient) Release() {}
-
-// loginTestPage is a page on a jar of the lab.
-type loginTestPage struct {
-	servicePage
-	testJarClient
-	deaf    bool
-	address string
-	// loaded has the logins of the jar at the first request of the page, and at each new address.
-	loaded map[string]string
-	ended  <-chan struct{}
-}
-
-func (p *loginTestPage) Runtime() RuntimeKind { return RuntimeKind(p.jar.runtime) }
-
-func (p *loginTestPage) Call(
-	ctx context.Context, sid string, epoch uint64, method string, params, out any,
-) error {
-	p.mu.Lock()
-	if target, ok := params.(map[string]string); ok && method == "Page.navigate" {
-		p.address, p.loaded = target[fieldURL], nil
-	}
-	if p.loaded == nil {
-		p.loaded = p.jar.logins()
-	}
-	address := p.address
-	p.mu.Unlock()
-	reply, ok := out.(*evaluateReply)
-	if !ok || method != cdpEvaluate {
-		return p.servicePage.Call(ctx, sid, epoch, method, params, out)
-	}
-	var err error
-	reply.Result.Value, err = json.Marshal(map[string]string{"url": address})
-	return err
-}
-
-func (p *loginTestPage) SubscribeEvents(ctx context.Context) (<-chan CDPEvent, error) {
-	p.mu.Lock()
-	p.ended = ctx.Done()
-	p.mu.Unlock()
-	crash := p.process
-	if p.deaf {
-		crash = nil
-	}
-	events := make(chan CDPEvent)
-	go func() {
-		defer close(events)
-		select {
-		case <-crash:
-		case <-ctx.Done():
-		}
-	}()
-	return events, nil
-}
-
-func (p *loginTestPage) loadedLogins() map[string]string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return maps.Clone(p.loaded)
-}
-
-// testLoginKey is the record key. A second value of it reads the records while this one is locked or lost.
-type testLoginKey struct {
-	testCipher
-	lose  func(context.Context) ([]string, error)
-	mu    sync.Mutex
-	state LoginKeyState
-}
-
-func (k *testLoginKey) set(state LoginKeyState) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.state = state
-}
-
-func (k *testLoginKey) current() LoginKeyState {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	return k.state
-}
-
-func (k *testLoginKey) State(ctx context.Context) LoginKeyState {
-	state := k.current()
-	if state == LoginKeyLost {
-		if _, err := k.lose(ctx); err != nil {
-			return LoginKeyLocked
-		}
-	}
-	return state
-}
-
-func (k *testLoginKey) missing() error {
-	switch k.current() {
-	case LoginKeyLocked:
-		return ErrLoginKeyLocked
-	case LoginKeyLost:
-		return ErrLoginKeyLost
-	}
-	return nil
-}
-
-func (k *testLoginKey) Seal(plain, aad []byte) ([]byte, error) {
-	if err := k.missing(); err != nil {
-		return nil, err
-	}
-	return k.testCipher.Seal(plain, aad)
-}
-
-func (k *testLoginKey) Open(sealed, aad []byte) ([]byte, error) {
-	if err := k.missing(); err != nil {
-		return nil, err
-	}
-	return k.testCipher.Open(sealed, aad)
-}
-
-// testLoginStore is the real store. It fails after a count of transactions. A negative count never fails.
-type testLoginStore struct {
-	*globaldb.BrowserLogins
-	left atomic.Int64
-}
-
-func (s *testLoginStore) UpdateLogins(
-	ctx context.Context, profile string, browserProfiles []string,
-	change func(browserdata.LoginState) (browserdata.LoginUpdate, error),
-) error {
-	switch left := s.left.Load(); {
-	case left == 0:
-		return errors.New("the database is not available")
-	case left > 0:
-		s.left.Add(-1)
-	}
-	return s.BrowserLogins.UpdateLogins(ctx, profile, browserProfiles, change)
-}
-
-// checkpointCipher finds an imported login in a checkpoint. No step can put one there.
-type checkpointCipher struct {
-	CookieCipher
-	leaked *atomic.Bool
-}
-
-func (c checkpointCipher) Seal(plain, aad []byte) ([]byte, error) {
-	if bytes.Contains(plain, []byte("chrome-")) {
-		c.leaked.Store(true)
-	}
-	return c.CookieCipher.Seal(plain, aad)
-}
-
-type labDesktop struct {
-	*runtimeTestDesktop
-	open func(partition string) (PageDriver, error)
-}
-
-func (d labDesktop) Open(_ context.Context, tab DesktopTab) (PageDriver, error) {
-	return d.open(tab.Partition)
-}
-
-// jarState is what one jar has for one site.
-type jarState struct {
-	status LoginSiteStatus
-	login  string
-}
-
-// loginLab runs the real Manager on real stores. Only the browsers and the record key are fakes. A test with a
-// real headless browser sets the pool.
-type loginLab struct {
-	t          *testing.T
-	ctx        context.Context
-	actor      Actor
-	base, m    *Manager
-	desktop    *runtimeTestDesktop
-	store      *testLoginStore
-	key        *testLoginKey
-	reader     *testLoginKey
-	leaked     atomic.Bool
-	mu         sync.Mutex
-	exposed    map[LoginRuntime]bool
-	jars       map[LoginJar]*testJar
-	pages      []*loginTestPage
-	signInDone int
-	// pool replaces the fake headless browsers with real ones.
-	pool func() *headless.Pool
-}
-
-func newLoginLab(t *testing.T) *loginLab {
-	t.Helper()
-	base, actor, desktop, _ := runtimeService(t)
-	catalog, ok := base.cfg.Runtime.Catalog.(*globaldb.BrowserCatalog)
-	if !ok {
-		t.Fatal("The runtime fixture has no browser catalog.")
-	}
-	seal, ok := base.cfg.Runtime.Cipher.(testCipher)
-	if !ok {
-		t.Fatal("The runtime fixture has no cipher.")
-	}
-	logins := &globaldb.BrowserLogins{DB: catalog.DB, ReadDB: catalog.DB}
-	l := &loginLab{
-		t: t, ctx: context.WithoutCancel(t.Context()), actor: actor, base: base, desktop: desktop,
-		store:   &testLoginStore{BrowserLogins: logins},
-		key:     &testLoginKey{testCipher: seal, lose: logins.LoseLoginRecords, state: LoginKeyReady},
-		reader:  &testLoginKey{testCipher: seal, state: LoginKeyReady},
-		exposed: make(map[LoginRuntime]bool),
-		jars:    make(map[LoginJar]*testJar),
-	}
-	l.store.left.Store(-1)
-	l.start()
-	t.Cleanup(func() {
-		l.stop()
-		if l.leaked.Load() {
-			t.Error("A checkpoint has an imported login.")
-		}
-	})
-	// Default and Agents exist before the first import.
-	_, err := l.m.cfg.Runtime.state.profiles.loginTargets(l.ctx, actor.ProfileID, []string{profileAgents})
-	requireOK(t, err)
-	return l
-}
-
-func (l *loginLab) start() {
-	r := l.base.cfg.Runtime
-	cfg := ServiceConfig{
-		Runtime: RuntimeConfig{
-			Catalog: r.Catalog, Purges: r.Purges, ProfileIDs: r.ProfileIDs,
-			Cipher:  checkpointCipher{r.Cipher, &l.leaked},
-			Desktop: labDesktop{l.desktop, l.openDesktop},
-			Logins: LoginImportConfig{
-				Store: l.store, Cipher: l.key,
-				Protected: func(_ context.Context, runtime LoginRuntime) bool {
-					l.mu.Lock()
-					defer l.mu.Unlock()
-					return !l.exposed[runtime]
-				},
-			},
-		},
-		Database: l.base.cfg.Database,
-		OpenPage: func(_ context.Context, p headless.Profile) (PageDriver, error) {
-			return l.newPage(l.jar(p.BrowserProfile, jarHeadless)), nil
-		},
-		OpenIdleJar: func(p headless.Profile) (IdleJar, bool) {
-			jar := l.jar(p.BrowserProfile, jarHeadless)
-			jar.mu.Lock()
-			defer jar.mu.Unlock()
-			return testJarClient{jar: jar, process: jar.process}, jar.process != nil
-		},
-	}
-	if l.pool != nil {
-		cfg.Pool, cfg.OpenPage, cfg.OpenIdleJar = l.pool(), nil, nil
-	}
-	l.m = NewService(&cfg)
-}
-
-func (l *loginLab) stop() {
-	l.t.Helper()
-	if err := l.m.Shutdown(l.ctx); err != nil {
-		l.t.Error("The daemon did not stop:", err)
-	}
-}
-
-// restart stops the daemon in the correct order, and then each browser.
-func (l *loginLab) restart() {
-	l.t.Helper()
-	l.stop()
-	l.endAll()
-	l.start()
-}
-
-// kill stops each browser first, so no step after that can reach a jar.
-func (l *loginLab) kill() {
-	l.t.Helper()
-	l.endAll()
-	l.mu.Lock()
-	pages := slices.Clone(l.pages)
-	l.mu.Unlock()
-	for _, page := range pages {
-		page.mu.Lock()
-		ended := page.ended
-		page.mu.Unlock()
-		if ended == nil {
-			continue
-		}
-		select {
-		case <-ended:
-		case <-time.After(5 * time.Second):
-			l.t.Fatal("A page did not see the end of its browser.")
-		}
-	}
-	l.m.cleanup.Wait()
-	l.stop()
-	l.start()
-}
-
-func (l *loginLab) endAll() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, jar := range l.jars {
-		jar.end()
-	}
-}
-
-func (l *loginLab) expose(runtime LoginRuntime, exposed bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.exposed[runtime] = exposed
-}
-
-func (l *loginLab) jar(profile string, runtime LoginRuntime) *testJar {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	key := LoginJar{BrowserProfile: profile, Runtime: runtime}
-	if l.jars[key] == nil {
-		l.jars[key] = &testJar{runtime: runtime, accept: -1}
-	}
-	return l.jars[key]
-}
-
-func (l *loginLab) newPage(jar *testJar) *loginTestPage {
-	page := &loginTestPage{testJarClient: jar.connect(), deaf: jar.deaf}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.pages = append(l.pages, page)
-	return page
-}
-
-func (l *loginLab) openDesktop(partition string) (PageDriver, error) {
-	rows, err := l.m.cfg.Runtime.state.store.Profiles(l.ctx, l.actor.ProfileID)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		if row.Partition() == partition {
-			return l.newPage(l.jar(row.BrowserProfile, jarDesktop)), nil
-		}
-	}
-	return nil, errors.New("the partition has no browser profile")
-}
-
-// run is one case on a shared lab. The cases run one after the other.
-func (l *loginLab) run(name string, test func()) {
-	parent := l.t
-	parent.Run(name, func(t *testing.T) {
-		l.t = t
-		defer func() { l.t = parent }()
-		test()
-	})
-}
-
-func (l *loginLab) createProfile(id string) {
-	l.t.Helper()
-	_, err := l.m.CreateProfile(l.ctx, l.actor, CreateProfileRequest{ID: id, Name: id})
-	requireOK(l.t, err)
-}
-
-func (l *loginLab) open(profile string, runtime LoginRuntime) string {
-	l.t.Helper()
-	tab, err := l.m.Open(l.ctx, l.actor, OpenRequest{BrowserProfile: profile, Runtime: RuntimeKind(runtime)})
-	requireOK(l.t, err)
-	return tab.TabID
-}
-
-// close waits for the end of the driver and its lease.
-func (l *loginLab) close(tab string) {
-	l.t.Helper()
-	requireOK(l.t, l.m.Close(l.ctx, l.actor, tab))
-	l.m.cleanup.Wait()
-}
-
-func (l *loginLab) page(tab string) *loginTestPage {
-	l.t.Helper()
-	live, err := l.m.lookup(l.ctx, l.actor, tab)
-	requireOK(l.t, err)
-	page, ok := live.driver.(*loginTestPage)
-	if !ok {
-		l.t.Fatal("The tab has no page of the lab.")
-	}
-	return page
-}
-
-// show puts the page on a site. A runtime switch loads the same address again.
-func (l *loginLab) show(tab, site string) {
-	l.t.Helper()
-	address := "https://" + site + "/"
-	page := l.page(tab)
-	page.mu.Lock()
-	page.address = address
-	page.mu.Unlock()
-	live, err := l.m.lookup(l.ctx, l.actor, tab)
-	requireOK(l.t, err)
-	live.mu.Lock()
-	live.info.URL = address
-	live.mu.Unlock()
-}
-
-func (l *loginLab) switchTo(tab string, runtime LoginRuntime) error {
-	_, err := l.m.SwitchRuntime(l.ctx, l.actor, tab, SwitchRuntimeRequest{
-		Runtime: RuntimeKind(runtime), Scope: switchProfileScope,
-	})
-	return err
-}
-
-func (l *loginLab) checkpointTab(tab string) {
-	l.t.Helper()
-	requireOK(l.t, l.m.CheckpointTab(l.ctx, l.actor, tab))
-}
-
-// signIn is Done signing in on the page of the tab.
-func (l *loginLab) signIn(tab, site string, by LoginCompletedBy) {
-	l.t.Helper()
-	l.show(tab, site)
-	l.signInDone++
-	receipt := LoginReceipt{
-		ID: fmt.Sprintf("request-%d", l.signInDone), TabID: tab, Status: loginCompleted, CompletedBy: by,
-		Requester: l.actor,
-	}
-	requireOK(l.t, l.m.PinLogin(l.ctx, receipt))
-	requireOK(l.t, l.m.FinishLogin(l.ctx, receipt))
-}
-
-func (l *loginLab) apply(change LoginChange) LoginApplyResult {
-	l.t.Helper()
-	result, err := l.m.ApplyLogins(l.ctx, l.actor.ProfileID, change)
-	requireOK(l.t, err)
-	return result
-}
-
-func (l *loginLab) importAll(profile string, set ...LoginSiteCookies) LoginApplyResult {
-	l.t.Helper()
-	return l.apply(LoginChange{Targets: []string{profile}, Kind: LoginChangeImportAll, Set: set})
-}
-
-func (l *loginLab) sync(profile string, set ...LoginSiteCookies) LoginApplyResult {
-	l.t.Helper()
-	return l.apply(LoginChange{Targets: []string{profile}, Kind: LoginChangeSync, Set: set})
-}
-
-// seed stores what the jars of a browser profile have for one site, and the login of its record.
-func (l *loginLab) seed(profile, site string, jars map[LoginRuntime]jarState, record string) {
-	l.t.Helper()
-	var writes browserdata.LoginWrites
-	for runtime, have := range jars {
-		if have.login != "" {
-			l.jar(profile, runtime).put(testLogin(site, have.login))
-		}
-		if have.status != "" {
-			writes.PutSites = append(writes.PutSites, browserdata.LoginSite{
-				BrowserProfile: profile, Runtime: runtime, Site: site, Status: have.status,
-			})
-		}
-	}
-	if record != "" {
-		revision := newLoginRevision()
-		cookies := recordCookies([]Cookie{testLogin(site, record)}, time.Now())
-		sealed, err := sealLogin(l.reader, ProcessKey{l.actor.ProfileID, profile}, site, revision, cookies)
-		requireOK(l.t, err)
-		writes.PutRecords = []browserdata.LoginRecordWrite{{
-			Site: site, Revision: revision, Sealed: sealed, Fingerprint: []byte(record),
-		}}
-	}
-	requireOK(l.t, l.store.BrowserLogins.UpdateLogins(l.ctx, l.actor.ProfileID, []string{profile},
-		func(state browserdata.LoginState) (browserdata.LoginUpdate, error) {
-			writes.Generation = state.Profiles[profile].Generation
-			return browserdata.LoginUpdate{Profiles: map[string]browserdata.LoginWrites{profile: writes}}, nil
-		}))
-}
-
-func (l *loginLab) status(profile string, runtime LoginRuntime, site string) LoginSiteStatus {
-	l.t.Helper()
-	rows, err := l.store.LoginSites(l.ctx, l.actor.ProfileID, profile)
-	requireOK(l.t, err)
-	for _, row := range rows {
-		if row.Runtime == runtime && row.Site == site {
-			return row.Status
-		}
-	}
-	return ""
-}
-
-func (l *loginLab) require(step, profile string, runtime LoginRuntime, site string, want jarState) {
-	l.t.Helper()
-	got := jarState{l.status(profile, runtime, site), l.jar(profile, runtime).logins()[site]}
-	if got != want {
-		l.t.Errorf("%s: the %s jar has the status %q, want %q. Its login is correct: %t.",
-			step, runtime, got.status, want.status, got.login == want.login)
-	}
-}
-
-func (l *loginLab) requireLoaded(step, tab string, want map[string]string) {
-	l.t.Helper()
-	if got := l.page(tab).loadedLogins(); !maps.Equal(got, want) {
-		l.t.Errorf("%s: the page had %d logins at its first request, want the given %d.", step, len(got), len(want))
-	}
-}
-
-// record returns the stored login of a site and its revision.
-func (l *loginLab) record(profile, site string) (cookies []Cookie, revision string) {
-	l.t.Helper()
-	rows, err := l.store.Logins(l.ctx, l.actor.ProfileID, profile)
-	requireOK(l.t, err)
-	for i := range rows.Records {
-		if rows.Records[i].Site == site {
-			cookies, err = openLogin(l.reader, ProcessKey{l.actor.ProfileID, profile}, &rows.Records[i])
-			requireOK(l.t, err)
-			return cookies, rows.Records[i].Revision
-		}
-	}
-	return nil, ""
-}
-
-func (l *loginLab) requireRecord(step, profile, site, want string) {
-	l.t.Helper()
-	cookies, _ := l.record(profile, site)
-	if got := loginValues(cookies)[site]; got != want {
-		l.t.Errorf("%s: the record has a login: %t, want one: %t.", step, got != "", want != "")
-	}
-}
-
-func (l *loginLab) checkpoint(profile string) map[string]string {
-	l.t.Helper()
-	s, key := l.m.cfg.Runtime.state, ProcessKey{l.actor.ProfileID, profile}
-	row, err := s.store.checkpoint(l.ctx, key)
-	requireOK(l.t, err)
-	if len(row.CookieSyncBlob) == 0 {
-		return nil
-	}
-	cookies, err := s.cookies.Open(key, uint64(row.ProfileGen), row.CookieSyncBlob)
-	requireOK(l.t, err)
-	return loginValues(cookies)
 }
