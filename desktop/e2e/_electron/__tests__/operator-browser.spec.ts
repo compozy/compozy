@@ -275,9 +275,36 @@ test("pointer diagnostics", async ({ launchDesktop }) => {
     `<script>const tags = []; addEventListener("mousemove", event => tags.push(event.target.tagName), true);</script>
     <iframe src="${target}" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`
   );
+  const busy = `<canvas width="640" height="360"></canvas><video muted autoplay playsinline></video>
+    <div style="width:200px;height:200px;background:red;animation:turn 1s linear infinite"></div>
+    <style>@keyframes turn { to { transform: rotate(1turn); } }</style>
+    <script>
+      const work = { frames: 0, video: 0, turns: 0 };
+      const canvas = document.querySelector("canvas"), video = document.querySelector("video");
+      const paint = canvas.getContext("2d");
+      const tick = () => {
+        paint.fillStyle = "hsl(" + (work.frames++ % 360) + " 90% 50%)";
+        paint.fillRect(0, 0, 640, 360);
+        requestAnimationFrame(tick);
+      };
+      tick();
+      video.srcObject = canvas.captureStream(30);
+      const shown = () => { work.video++; video.requestVideoFrameCallback(shown); };
+      video.requestVideoFrameCallback(shown);
+      addEventListener("animationiteration", () => work.turns++);
+    </script>`;
+  const busyTarget = new URL(site.url("/busy-inner"));
+  busyTarget.hostname = "localhost";
+  site.serve("/busy-inner", busy);
+  site.serve("/busy", busy + `<iframe src="${busyTarget}" width="700" height="400"></iframe>`);
   const desktop = await launchDesktop({ environment: foreground });
-  const { browser, product, pages } = await openWorkspacePages(desktop, "/outer", "/plain");
-  const [outer = "", plain = ""] = pages;
+  const { browser, product, pages } = await openWorkspacePages(
+    desktop,
+    "/outer",
+    "/plain",
+    "/busy"
+  );
+  const [outer = "", plain = "", busyPage = ""] = pages;
   const guestFor = (id: string) => product.locator(`[data-browser-guest="${id}"] webview`);
   const say = (...entry: unknown[]) => console.log("POINTERDIAG", JSON.stringify(entry));
   const emulate = (contents: number, enabled: boolean) =>
@@ -370,14 +397,62 @@ test("pointer diagnostics", async ({ launchDesktop }) => {
     sheet.id = "pointer-diagnostics";
     document.head.append(sheet);
   });
+  const useStyle = (css: string) =>
+    product.evaluate(text => {
+      const sheet = document.getElementById("pointer-diagnostics");
+      if (sheet) sheet.textContent = text;
+    }, css);
+  const busyContents = await showDesktopPage(product, browser, busyPage, "/busy");
+  await emulate(busyContents, false);
+  const measure = () =>
+    desktop.app.evaluate(async ({ app, webContents }, id) => {
+      const frames = webContents.fromId(id)?.mainFrame.framesInSubtree ?? [];
+      const pids = new Set(frames.map(frame => frame.osProcessId));
+      const read = async () => ({
+        at: performance.now(),
+        cpu: app
+          .getAppMetrics()
+          .filter(({ pid, type }) => pids.has(pid) || type === "GPU")
+          .map(({ pid, type, cpu }) => ({ pid, type, seconds: cpu.cumulativeCPUUsage ?? 0 })),
+        work: await Promise.all(
+          frames.map(frame =>
+            frame.executeJavaScript("({ ...work, visible: document.visibilityState })")
+          )
+        ),
+      });
+      const first = await read();
+      await new Promise(done => setTimeout(done, 3_000));
+      const last = await read();
+      const seconds = (last.at - first.at) / 1_000;
+      const rate = (value: number) => Math.round((value / seconds) * 10) / 10;
+      return {
+        frames: last.work.map((now, index) => ({
+          visible: now.visible,
+          frames: rate(now.frames - first.work[index].frames),
+          video: rate(now.video - first.work[index].video),
+          turns: rate(now.turns - first.work[index].turns),
+        })),
+        cpuPercent: last.cpu.map(({ pid, type, seconds: used }) => [
+          type,
+          rate((used - (first.cpu.find(entry => entry.pid === pid)?.seconds ?? 0)) * 100),
+        ]),
+      };
+    }, busyContents);
+  for (let round = 0; round < 2; round++)
+    for (const [name, css] of Object.entries({ shown: undefined, ...styles })) {
+      await useStyle(css ?? "");
+      await showDesktopPage(product, browser, busyPage, "/busy");
+      await product.waitForTimeout(500);
+      if (css !== undefined) await showDesktopPage(product, browser, plain, "/plain");
+      await product.waitForTimeout(1_000);
+      say("work", round, name, await measure());
+    }
+
   for (let round = 0; round < 2; round++)
     for (const [name, css] of Object.entries(styles)) {
-      await product.evaluate(text => {
-        const sheet = document.getElementById("pointer-diagnostics");
-        if (sheet) sheet.textContent = text;
-      }, css);
+      await useStyle(css);
       const results: string[] = [];
-      for (let turn = 0; turn < 8; turn++) {
+      for (let turn = 0; turn < 5; turn++) {
         await showDesktopPage(product, browser, plain, "/plain");
         await product.waitForTimeout(400);
         await showDesktopPage(product, browser, outer, "/outer");
