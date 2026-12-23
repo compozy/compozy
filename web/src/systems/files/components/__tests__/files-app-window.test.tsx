@@ -30,18 +30,6 @@ import { FilesExplorer } from "../files-explorer";
 import { filesAppProjectStatus, filesSwitcherProjects } from "../../lib/files-app-roots";
 import { FilesAppWindow } from "../files-app-window";
 
-// The highlight worker is a Vite `?worker` bundle that jsdom cannot construct: an inert worker
-// stands in at that boundary, since no test here renders highlighted text.
-vi.mock("@compozy/ui/lib/code-highlight-worker", () => ({
-  createCodeHighlightWorker: () =>
-    ({
-      postMessage: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      terminate: () => {},
-    }) as unknown as Worker,
-}));
-
 // Suite: Files OS app window (file-explorer US-002; UT-047).
 // Invariant: the window never strands the operator: a gone worktree offers "Switch to project
 // root", and archived projects leave the switcher while an open window says so. The explorer's
