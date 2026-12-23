@@ -97,7 +97,7 @@ export function createCloudAuth(deps: CloudAuthDeps): AuthApi {
   /** The local data belongs to one account, so it goes before another account opens the app. */
   async function forgetFormerAccount(): Promise<void> {
     forget();
-    // The deletion also closes the store. A value written before it opens again is lost.
+    // The next launch reads the store with the current key, so the store takes it before a write.
     await deps.openStore();
   }
 
