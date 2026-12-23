@@ -252,8 +252,8 @@ var targetVerbs = map[string]string{
 func describeJournalTarget(entry *JournalEntry, target axRecord, values *RedactedValues) {
 	role := target.Role.text()
 	switch role {
-	case "button", "link", "checkbox", "radio", "switch", "option", "menuitem", "tab", "slider",
-		"combobox", "textbox", "searchbox", "listbox", "spinbutton":
+	case roleButton, roleLink, "checkbox", "radio", "switch", "option", "menuitem", roleTab, "slider",
+		"combobox", roleTextbox, "searchbox", "listbox", "spinbutton":
 	default:
 		return
 	}

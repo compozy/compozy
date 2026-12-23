@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -106,6 +107,40 @@ func (s *DriverSnapshotSource) snapshotFrames(ctx context.Context) ([]FrameSessi
 	return frames, nil
 }
 
+// documentOrder puts each node before its children. Chromium replies level by
+// level, keeps the page order of siblings and can repeat a node without an element.
+func documentOrder(nodes []axRecord) []*axRecord {
+	known := make(map[string]bool, len(nodes))
+	for i := range nodes {
+		known[nodes[i].NodeID] = true
+	}
+	children := make(map[string][]*axRecord)
+	var stack []*axRecord
+	for i := range nodes {
+		n := &nodes[i]
+		if known[n.ParentID] {
+			children[n.ParentID] = append(children[n.ParentID], n)
+		} else {
+			stack = append(stack, n)
+		}
+	}
+	slices.Reverse(stack)
+	ordered := make([]*axRecord, 0, len(nodes))
+	for len(stack) != 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if !known[n.NodeID] {
+			continue
+		}
+		delete(known, n.NodeID)
+		ordered = append(ordered, n)
+		for _, child := range slices.Backward(children[n.NodeID]) {
+			stack = append(stack, child)
+		}
+	}
+	return ordered
+}
+
 func (s *DriverSnapshotSource) AXTree(ctx context.Context) ([]AXNode, error) {
 	frames, err := s.snapshotFrames(ctx)
 	if err != nil {
@@ -122,7 +157,7 @@ func (s *DriverSnapshotSource) AXTree(ctx context.Context) ([]AXNode, error) {
 			return nil, err
 		}
 		depths := make(map[string]int, len(tree.Nodes))
-		for _, raw := range tree.Nodes {
+		for _, raw := range documentOrder(tree.Nodes) {
 			depth := depths[raw.ParentID]
 			if raw.Ignored {
 				depths[raw.NodeID] = depth
@@ -151,7 +186,7 @@ func (s *DriverSnapshotSource) AXTree(ctx context.Context) ([]AXNode, error) {
 					n.Password = p.Value.text() == cdpTrue
 				}
 			}
-			if n.Role == "textbox" && n.Value != "" && !n.Password {
+			if n.Role == roleTextbox && n.Value != "" && !n.Password {
 				n.Password = s.passwordField(ctx, n.NodeRef)
 			}
 			nodes = append(nodes, n)
