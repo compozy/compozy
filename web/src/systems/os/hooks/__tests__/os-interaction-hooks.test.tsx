@@ -38,12 +38,14 @@ import {
   browserTabPageFixture,
 } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import { WindowScopeContext } from "@/hooks/use-window-scope";
 import { statusKeys } from "@/systems/status";
 import { workspaceKeys } from "@/systems/workspace";
 import { ensureWindowSlotStore, pruneWindowSlotStores } from "../../lib/window-slot-registry";
 import { useCmdPaletteContext } from "../use-cmd-palette-context";
 import { usePaletteFocus, usePaletteTabs } from "../use-os-palette-entities";
 import { useOpenDesktopBrowser } from "../use-open-browser-home";
+import { useCurrentWindowVisible } from "../use-focused-session-id";
 import { useOsWindowMember } from "../use-os-window-member";
 import { useAnimationFrameLatest } from "../use-animation-frame-latest";
 import {
@@ -1226,6 +1228,48 @@ describe("useWindowLiveDataEnabled", () => {
     visibilityState = "visible";
     fireEvent(document, new Event("visibilitychange"));
     expect(result.current).toBe(true);
+  });
+});
+
+// Invariant: a window counts as visible exactly while the operator can see it. Every window of a
+// split counts, also the ones that hold no live-data lease.
+describe("useCurrentWindowVisible", () => {
+  function visibleIn(shell: ReturnType<typeof createShell>, windowId: string) {
+    return renderHook(() => useCurrentWindowVisible(), {
+      wrapper: ({ children }) => (
+        <shell.wrapper>
+          <WindowScopeContext value={windowId}>{children}</WindowScopeContext>
+        </shell.wrapper>
+      ),
+    }).result;
+  }
+
+  it("Should count each window on screen and follow the tab, the split and the desktop", () => {
+    const shell = createShell();
+    const third = windowFixture("window:third", { tabId: "tab:main", inSplit: true });
+    const windows = { ...shell.state.windows, [third.id]: third };
+    act(() => shell.setRuntimeState({ windows }));
+    const results = Object.keys(windows).map(id => visibleIn(shell, id));
+    const visible = () => results.map(result => result.current);
+    expect(visible()).toEqual([true, true, true]);
+
+    act(() =>
+      shell.setRuntimeState({ windows: { ...windows, [third.id]: { ...third, shown: false } } })
+    );
+    expect(visible()).toEqual([true, true, false]);
+
+    act(() => shell.setRuntimeState({ windows, activeDesktopId: "desktop:other" }));
+    expect(visible()).toEqual([false, false, false]);
+  });
+
+  it("Should be visible outside the shell until the browser document is hidden", () => {
+    let visibilityState: DocumentVisibilityState = "visible";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibilityState);
+    const { result } = renderHook(() => useCurrentWindowVisible());
+    expect(result.current).toBe(true);
+    visibilityState = "hidden";
+    fireEvent(document, new Event("visibilitychange"));
+    expect(result.current).toBe(false);
   });
 });
 

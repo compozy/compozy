@@ -1,9 +1,12 @@
 import { sessionWindowRouteComputer } from "../lib/session-window-identity";
 import { use, useSyncExternalStore } from "react";
 
+import { useDocumentVisible } from "@/hooks/use-document-visible";
+import { WindowScopeContext } from "@/hooks/use-window-scope";
+
 import { OsShellContext } from "../contexts/os-shell-context";
-import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-import { matchFilesInstance, matchSessionInstance } from "../lib/app-catalog";
+import { matchSessionInstance } from "../lib/app-catalog";
+import { isWindowOnScreen } from "../lib/live-data-lease";
 import type { OsDesktopRuntimeStore } from "../lib/os-types";
 import { useDesktop } from "./use-desktop";
 
@@ -49,17 +52,26 @@ export function useShellFocusedSessionId(): string | null {
   return useShellSelection(selectFocusedSessionId, null);
 }
 
-/** Whether the focused window is the Files window of this project; false outside the OS shell. */
-export function useShellFocusedFilesProject(workspaceId: string, computerId?: ComputerId): boolean {
-  return useShellSelection(state => {
-    const route = selectFocusedSessionRoute(state);
-    if (route === null || matchFilesInstance(route.pathname) !== workspaceId) return false;
-    const { computer } = route.search;
-    return (
-      normalizeComputerId(typeof computer === "string" ? computer : undefined) ===
-      normalizeComputerId(computerId)
-    );
-  }, false);
+/** Whether the window this surface is in has the shell's focus; false outside an OS window. */
+export function useCurrentWindowFocused(): boolean {
+  const windowId = use(WindowScopeContext);
+  return useShellSelection(state => windowId !== null && state.focusedId === windowId, false);
+}
+
+/**
+ * Whether the operator can see the window this surface is in. Every window of a split counts,
+ * unlike the live-data lease, which only two windows hold. Always true outside an OS window, while
+ * the browser document is visible.
+ */
+export function useCurrentWindowVisible(): boolean {
+  const documentVisible = useDocumentVisible();
+  const windowId = use(WindowScopeContext);
+  const onScreen = useShellSelection(state => {
+    if (windowId === null) return true;
+    const window = state.windows[windowId];
+    return window !== undefined && isWindowOnScreen(window, state.activeDesktopId);
+  }, true);
+  return documentVisible && onScreen;
 }
 
 function useShellSelection<T extends string | boolean | null>(

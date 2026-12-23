@@ -20,7 +20,8 @@ export { browserHomeWindows, type BrowserHome } from "./lib/browser-window-ident
 export { browserWindowsStore, localBrowserSelection } from "./stores/browser-windows-store";
 export { useOpenOsApp } from "./hooks/use-open-os-app";
 export {
-  useShellFocusedFilesProject,
+  useCurrentWindowFocused,
+  useCurrentWindowVisible,
   useShellFocusedSessionId,
 } from "./hooks/use-focused-session-id";
 export { useDesktop } from "./hooks/use-desktop";

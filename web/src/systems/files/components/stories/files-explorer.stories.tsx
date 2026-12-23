@@ -306,6 +306,40 @@ export const TreeError: Story = {
   }),
 };
 
+let refreshFails = false;
+
+/** A refresh that failed: the last loaded tree stays, with a note under it. */
+export const TreeStale: Story = {
+  tags: ["play-fn"],
+  parameters: storybookMswParameters({
+    files: [
+      compozyApiMock.get("/api/workspaces/{workspace_id}/sessions/{session_id}/files/entries", () =>
+        refreshFails
+          ? HttpResponse.json(
+              { code: "files_internal", error: "The folder could not be read." },
+              { status: 500 }
+            )
+          : undefined
+      ),
+      ...sessionFilesHandlers,
+    ],
+  }),
+  beforeEach: () => {
+    refreshFails = false;
+    treePrefs(CHANGED_FOLDERS);
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => treeRow(canvasElement, "internal/projectfiles/reader.go"));
+    refreshFails = true;
+    const body = await openViewMenu(canvasElement);
+    await userEvent.click(body.getByTestId("files-refresh"));
+    await expect(await within(canvasElement).findByTestId("files-tree-stale")).toBeVisible();
+    await expect(treeRow(canvasElement, "README.md")).toBeVisible();
+  },
+};
+
+export const TreeStaleLight: Story = { ...TreeStale, globals: { theme: "light" } };
+
 export const TextAtLine: Story = { args: { initial: fileViewerTarget("web/src/main.tsx", 12) } };
 
 export const LinePastEnd: Story = {

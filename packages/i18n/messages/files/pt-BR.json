@@ -31,6 +31,7 @@
     "files_couldnt_open_the_file_try_again": "Não foi possível abrir o arquivo. Tente novamente.",
     "files_couldnt_open_the_preview": "Não foi possível abrir a prévia",
     "files_couldnt_read_this_file": "Não foi possível ler este arquivo",
+    "files_couldnt_refresh_the_files_showing_the_last_loaded": "Não foi possível atualizar os arquivos. Mostrando a última lista carregada.",
     "files_couldnt_refresh_this_file_showing_the_last_loaded": "Não foi possível atualizar este arquivo. Mostrando a última versão carregada.",
     "files_couldnt_reload_the_preview": "Não foi possível recarregar a prévia",
     "files_couldnt_search_file_contents": "Não foi possível buscar no conteúdo dos arquivos",

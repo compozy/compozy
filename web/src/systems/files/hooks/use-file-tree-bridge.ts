@@ -23,7 +23,13 @@ export type FileTreeRootState =
   | { status: "loading" }
   | { status: "unavailable" }
   | { status: "error"; message: string; retry: () => void }
-  | { status: "ready"; root: FileRootPayload; statusUnavailable: boolean };
+  | {
+      status: "ready";
+      root: FileRootPayload;
+      statusUnavailable: boolean;
+      /** The latest read of a folder on screen failed: its rows are the last loaded ones. */
+      stale: boolean;
+    };
 
 export interface FileTreeBridge {
   root: FileTreeRootState;
@@ -120,6 +126,7 @@ export function useFileTreeBridge(
   const truncated: string[] = [];
   const empty: string[] = [];
   const failed: FileTreeFolderFailure[] = [];
+  const outdated: string[] = [];
   let statusUnavailable = false;
   shown.forEach((path, index) => {
     const result = results[index];
@@ -139,6 +146,7 @@ export function useFileTreeBridge(
       });
     }
     if (!result.data) return;
+    if (result.isError) outdated.push(path);
     entries.push(...result.data.entries);
     if (result.data.truncated) truncated.push(path);
     if (result.data.entries.length === 0 && path !== "") empty.push(path);
@@ -152,23 +160,6 @@ export function useFileTreeBridge(
     if (cached) entries.push(...cached.entries);
   }
 
-  const rootResult = results[0];
-  let rootState: FileTreeRootState;
-  if (!rootResult || rootResult.isPending) {
-    rootState = { status: "loading" };
-  } else if (rootResult.isError) {
-    rootState =
-      filesErrorCode(rootResult.error) === "root_unavailable"
-        ? { status: "unavailable" }
-        : {
-            status: "error",
-            message: rootResult.error.message,
-            retry: () => void rootResult.refetch(),
-          };
-  } else {
-    rootState = { status: "ready", root: rootResult.data.root, statusUnavailable };
-  }
-
   const paths = entries.map(treePath);
   // A saved or open folder that its parent no longer lists was deleted: nothing to retry.
   const listed = new Set(paths);
@@ -177,6 +168,25 @@ export function useFileTreeBridge(
     const answered = results[shown.indexOf(parent)]?.data !== undefined;
     return answered && !truncated.includes(parent) && !listed.has(`${path}/`);
   };
+  const rootResult = results[0];
+  const rootGone = filesErrorCode(rootResult?.error) === "root_unavailable";
+  let rootState: FileTreeRootState;
+  if (!rootResult || rootResult.isPending) {
+    rootState = { status: "loading" };
+  } else if (rootGone) {
+    rootState = { status: "unavailable" };
+  } else if (rootResult.data) {
+    // A failed refresh keeps the tree, and with it the scroll and the open folders.
+    const stale = outdated.some(path => path === "" || !isDeleted(path));
+    rootState = { status: "ready", root: rootResult.data.root, statusUnavailable, stale };
+  } else {
+    rootState = {
+      status: "error",
+      message: rootResult.error?.message ?? "",
+      retry: () => void rootResult.refetch(),
+    };
+  }
+
   const expanded = [...open].map(path => `${path}/`);
   return {
     root: rootState,

@@ -1,10 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createAtom } from "@xstate/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Topbar, TopbarSlotProvider, UIProvider, useTopbarSlotValue } from "@compozy/ui";
 
+import { WindowScopeContext } from "@/hooks/use-window-scope";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { OsShellContext, type OsShellHandle } from "@/systems/os";
+import { sessionKeys } from "@/systems/session";
 import { workspaceDetailOptions } from "@/systems/workspace";
 
 import {
@@ -724,6 +728,166 @@ describe("FilesAppWindow", () => {
     fireEvent.focus(window);
     fireEvent.focus(window);
     await waitFor(() => expect(listed).toEqual(["", ""]));
+  });
+
+  // Files app UX D4. Invariant: only a window on screen reads the disk again. The shell keeps the
+  // others mounted: a hidden one misses the trigger, and makes up for it once when it is shown.
+  describe("Automatic refresh in the shell", () => {
+    const SESSIONS = [...sessionKeys.lists(), "test"];
+    const session = (project: string, turn: string | null) => ({
+      id: `s-${project}`,
+      workspace_id: project,
+      activity: turn ? { turn_id: turn } : undefined,
+    });
+
+    /** One Files window for each entry, `id: project`, all on one desktop. */
+    async function openWindows(projects: Record<string, string>, hidden: string[] = []) {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+      const listed: string[] = [];
+      const daemon = { fails: false };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          const project = /workspaces\/([^/]+)\/files\/entries$/.exec(url.pathname)?.[1];
+          if (!project) return new Response("{}", { status: 404 });
+          listed.push(project);
+          if (daemon.fails) {
+            return Response.json({ code: "internal", error: "read failed" }, { status: 500 });
+          }
+          const root = { kind: "workspace", workspace_id: project, name: project };
+          return Response.json({ root, entries: [file(`${project}.md`)], truncated: false });
+        })
+      );
+      const ids = Object.keys(projects);
+      const layout = (off: string[], focusedId: string | null = null) => ({
+        activeDesktopId: "d1",
+        focusedId,
+        windows: Object.fromEntries(
+          ids.map(id => [
+            id,
+            {
+              desktopId: "d1",
+              shown: !off.includes(id),
+              route: { pathname: `/files/${projects[id]}`, search: {} },
+            },
+          ])
+        ),
+      });
+      const projection = createAtom(layout(hidden));
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const turns = (turn: string | null) =>
+        client.setQueryData(SESSIONS, {
+          sessions: [...new Set(Object.values(projects))].map(project => session(project, turn)),
+        });
+      turns("t1");
+      const { container } = render(
+        <OsShellContext.Provider value={{ projection } as unknown as OsShellHandle}>
+          <QueryClientProvider client={client}>
+            <UIProvider>
+              {ids.map(id => (
+                <WindowScopeContext key={id} value={id}>
+                  <div style={{ height: 500 }} data-testid={id}>
+                    <FilesExplorer
+                      root={{ kind: "workspace", workspaceId: projects[id]! }}
+                      target={null}
+                      onOpenFile={() => {}}
+                    />
+                  </div>
+                </WindowScopeContext>
+              ))}
+            </UIProvider>
+          </QueryClientProvider>
+        </OsShellContext.Provider>
+      );
+      await waitFor(() => expect(listed).toHaveLength(new Set(Object.values(projects)).size));
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      listed.length = 0;
+      /** Lets a debounced turn, the reads it starts and the focus interval pass. */
+      const settle = async () => {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(3_000);
+        });
+        await waitFor(() => expect(client.isFetching()).toBe(0));
+      };
+      return {
+        container,
+        daemon,
+        listed,
+        settle,
+        endTurn: () => act(() => void turns(null)),
+        show: (off: string[], focusedId?: string) =>
+          act(() => projection.set(layout(off, focusedId))),
+      };
+    }
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("Should leave a hidden window idle and refresh it once when it is shown", async () => {
+      const { endTurn, listed, settle, show } = await openWindows({ a: "ws_1", b: "ws_2" }, ["b"]);
+      endTurn();
+      await settle();
+      fireEvent.focus(window);
+      await settle();
+      expect(listed).toEqual(["ws_1", "ws_1"]);
+
+      listed.length = 0;
+      show(["a"], "b");
+      await settle();
+      expect(listed).toEqual(["ws_2"]);
+    });
+
+    it("Should not refresh a window that comes back with nothing missed", async () => {
+      const { listed, settle, show } = await openWindows({ a: "ws_1", b: "ws_2" }, ["b"]);
+      show(["a"]);
+      // The shell can report the focus after it shows the window.
+      show(["a"], "b");
+      await settle();
+      show(["b"], "a");
+      await settle();
+      expect(listed).toEqual([]);
+    });
+
+    it("Should refresh every window of a three-way split", async () => {
+      const { endTurn, listed, settle } = await openWindows({ a: "ws_1", b: "ws_2", c: "ws_3" });
+      endTurn();
+      await settle();
+      expect([...listed].sort()).toEqual(["ws_1", "ws_2", "ws_3"]);
+    });
+
+    it("Should read a root once for all its windows, also for one that was hidden", async () => {
+      const windows = { a: "ws_1", b: "ws_1", c: "ws_1" };
+      const { endTurn, listed, settle, show } = await openWindows(windows, ["c"]);
+      endTurn();
+      await settle();
+      fireEvent.focus(window);
+      await settle();
+      expect(listed).toEqual(["ws_1", "ws_1"]);
+      show([], "c");
+      await settle();
+      expect(listed).toEqual(["ws_1", "ws_1"]);
+    });
+
+    // Invariant: a failed refresh never takes a loaded tree away; it says that the list is old.
+    it("Should keep the tree when a refresh fails and clear the note after a good one", async () => {
+      const { container, daemon, listed, settle } = await openWindows({ a: "ws_1" });
+      await waitFor(() => expect(treeRow(container, "ws_1.md")).not.toBeNull());
+      // The same element: a tree that mounts again starts from the top.
+      const tree = container.querySelector("file-tree-container");
+      daemon.fails = true;
+      fireEvent.focus(window);
+      expect(await screen.findByTestId("files-tree-stale")).toBeInTheDocument();
+      expect(treeRow(container, "ws_1.md")).not.toBeNull();
+      expect(container.querySelector("file-tree-container")).toBe(tree);
+
+      await settle();
+      daemon.fails = false;
+      fireEvent.focus(window);
+      await waitFor(() => expect(screen.queryByTestId("files-tree-stale")).toBeNull());
+      expect(container.querySelector("file-tree-container")).toBe(tree);
+      expect(listed).toHaveLength(2);
+    });
   });
 
   describe("Open HTML page", () => {

@@ -13,7 +13,8 @@ function folderLabel(path: string, locale: Locale): string {
 /**
  * Quiet notes under the tree for what the rows themselves cannot carry: capped listings
  * (US-001.EC-3), expanded empty folders (EC-4), folders that failed to list (with Retry), a
- * git status that timed out (EC-7), and a filter whose other folders failed or answered too much.
+ * git status that timed out (EC-7), a failed refresh that keeps the last loaded rows, and a filter
+ * whose other folders failed or answered too much.
  */
 export function FileTreeNotes({
   bridge,
@@ -25,15 +26,23 @@ export function FileTreeNotes({
   const locale = useLocale();
 
   const statusUnavailable = bridge.root.status === "ready" && bridge.root.statusUnavailable;
+  const stale = bridge.root.status === "ready" && bridge.root.stale;
   const quiet =
     bridge.truncated.length === 0 && bridge.empty.length === 0 && bridge.failed.length === 0;
   const findFailed = view.search === "failed";
-  if (quiet && !statusUnavailable && !findFailed && !view.capped) return null;
+  if (quiet && !stale && !statusUnavailable && !findFailed && !view.capped) return null;
   return (
     <ul
       className="flex shrink-0 flex-col gap-0.5 border-t border-line-soft px-3 py-1.5 text-xs text-muted-foreground"
       data-testid="files-tree-notes"
     >
+      {stale ? (
+        <li>
+          <span role="status" data-testid="files-tree-stale">
+            {m.files_couldnt_refresh_the_files_showing_the_last_loaded({}, { locale })}
+          </span>
+        </li>
+      ) : null}
       {bridge.truncated.map(path => (
         <li key={`truncated:${path}`}>
           <bdi dir="ltr">{folderLabel(path, locale)}</bdi>

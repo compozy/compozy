@@ -31,6 +31,7 @@
     "files_couldnt_open_the_file_try_again": "Couldn't open the file. Try again.",
     "files_couldnt_open_the_preview": "Couldn't open the preview",
     "files_couldnt_read_this_file": "Couldn't read this file",
+    "files_couldnt_refresh_the_files_showing_the_last_loaded": "Couldn't refresh the files. Showing the last loaded list.",
     "files_couldnt_refresh_this_file_showing_the_last_loaded": "Couldn't refresh this file. Showing the last loaded version.",
     "files_couldnt_reload_the_preview": "Couldn't reload the preview",
     "files_couldnt_search_file_contents": "Couldn't search file contents",
