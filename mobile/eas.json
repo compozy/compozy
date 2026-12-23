@@ -48,7 +48,10 @@
                 "APP_VARIANT": "production"
             },
             "environment": "production",
-            "autoIncrement": true
+            "autoIncrement": true,
+            "android": {
+                "gradleCommand": ":app:bundleRelease --max-workers=2 -PreactNativeArchitectures=arm64-v8a,armeabi-v7a"
+            }
         }
     },
     "submit": {
