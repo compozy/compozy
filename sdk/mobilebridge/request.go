@@ -38,7 +38,7 @@ type bridgeResponse struct {
 	Body    []byte            `json:"body"`
 }
 
-// droppedHeaders never cross the bridge: the bridge owns authentication, and the computer
+// droppedHeaders never cross the bridge: the bridge owns authentication and encoding, and the computer
 // must not receive local controller or agent identity headers from the phone.
 var droppedHeaders = map[string]bool{
 	"Authorization": true, "Dpop": true, "Cookie": true, "Set-Cookie": true, "Host": true,
@@ -48,6 +48,8 @@ var droppedHeaders = map[string]bool{
 	"X-Compozy-Claim-Token": true, "X-Compozy-Session-Id": true, "X-Compozy-Agent": true,
 	"X-Compozy-Client-Token": true, "X-Compozy-Client-Workspace": true,
 	"X-Compozy-Gateway-Session": true, "X-Compozy-Gateway-Device": true,
+	// The transport negotiates compression. A value from the phone would turn its decoding off.
+	"Accept-Encoding": true,
 }
 
 var allowedMethods = map[string]bool{

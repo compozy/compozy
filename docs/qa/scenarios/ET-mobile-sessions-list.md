@@ -65,6 +65,11 @@ Walk (E2E-003, US-012):
     subagents. **Automation runs** adds the sessions of automations.
 15. Close the app and open it again. The sort, the group, the computers, and the fold depth stay.
     The filters do not. The view of the desktop list did not change.
+16. Use a computer with 50 or more sessions whose agents publish slash commands. Open **Sessions**, then
+    open one session and type `/` in the field. The list shows every row, and the field offers the
+    commands of the agent. Start a turn. The new text shows while the agent writes it.
+
+QA impact 2026-12-22: step 16 added for smaller phone responses. Not walked.
 
 QA impact 2026-12-22: the cached rows now also show while the phone connects (step 9), and the reads
 for the changes of a busy computer have a minimum time between them (step 2). Not walked.

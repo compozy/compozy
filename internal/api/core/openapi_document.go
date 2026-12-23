@@ -76,14 +76,15 @@ func (h *BaseHandlers) GetOpenAPIDocument(c *gin.Context) {
 		}
 	}
 	data := document.data
-	if acceptsGzip(c.GetHeader("Accept-Encoding")) {
+	if AcceptsGzip(c.GetHeader("Accept-Encoding")) {
 		c.Header("Content-Encoding", "gzip")
 		data = document.compressed
 	}
 	c.Data(http.StatusOK, "application/json", data)
 }
 
-func acceptsGzip(value string) bool {
+// AcceptsGzip reports whether an Accept-Encoding header admits a gzip response.
+func AcceptsGzip(value string) bool {
 	for encoding := range strings.SplitSeq(value, ",") {
 		parts := strings.Split(encoding, ";")
 		if !strings.EqualFold(strings.TrimSpace(parts[0]), "gzip") {

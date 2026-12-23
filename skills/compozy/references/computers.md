@@ -144,6 +144,8 @@ On this computer a phone reaches only the mobile operation set: session lists an
 
 Phone reads of a transcript, a turn history, or a session stream omit the bytes of inline images in tool output. The image block and its media type stay. Every other caller gets the bytes.
 
+In a session list for a phone, `available_commands` and the lists of `lineage.permission_policy` are empty, and `runtime.acp_caps` is absent. The read of one session keeps `available_commands`. Every other caller gets the full rows.
+
 Phone session management covers the default profile only. A phone can rename, pin, archive, fork, delete, move to Later, and label a session, edit, steer, and remove one queued message, select the runtime, and read changes, patches, and usage. These requests are refused:
 
 | Phone request                                                                                              | Answer                                      |
