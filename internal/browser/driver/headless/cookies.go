@@ -2,101 +2,94 @@ package headless
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
+
+	"github.com/compozy/compozy/internal/browser/driver"
 )
 
-type Cookie struct {
-	Name         string  `json:"name"`
-	Value        string  `json:"value"`
-	Domain       string  `json:"domain"`
-	Path         string  `json:"path"`
-	SameSite     string  `json:"sameSite,omitempty"`
-	PartitionKey string  `json:"-"`
-	Expires      float64 `json:"expires,omitempty"`
-	HTTPOnly     bool    `json:"httpOnly"`
-	Secure       bool    `json:"secure"`
-	Session      bool    `json:"session,omitempty"`
+// Jar is the cookie store of one browser context. It needs the browser process, but no page.
+type Jar struct {
+	proc      *process
+	contextID string
+	page      string
+	release   func()
 }
 
-type CookieImportReport struct {
-	ImportedCount, SkippedCount int
-	SkippedHosts                []string
-}
-
-type cookieWire struct {
-	Cookie
-	Partition json.RawMessage `json:"partitionKey,omitempty"`
-	Opaque    bool            `json:"partitionKeyOpaque,omitempty"`
-}
-
-func (d *Driver) cookieParams() map[string]any {
-	p := map[string]any{}
-	if d.contextID != "" {
-		p["browserContextId"] = d.contextID
-	}
-	return p
-}
-
-func (d *Driver) ExportCookies(ctx context.Context) ([]Cookie, error) {
-	d.proc.cookies.Lock()
-	defer d.proc.cookies.Unlock()
-	if _, err := d.session(""); err != nil {
+// Jar returns the cookie store of the page. It fails after the page closes.
+func (d *Driver) Jar() (*Jar, error) {
+	root, err := d.session("")
+	if err != nil {
 		return nil, err
 	}
-	var result struct {
-		Cookies []cookieWire `json:"cookies"`
-	}
-	if err := d.proc.client.Call(ctx, "", 0, "Storage.getCookies", d.cookieParams(), &result); err != nil {
-		return nil, err
-	}
-	cookies := make([]Cookie, 0, len(result.Cookies))
-	for _, w := range result.Cookies {
-		if w.Opaque {
-			return nil, errors.New("cannot export an opaque cookie partition")
-		}
-		c := w.Cookie
-		c.PartitionKey = string(w.Partition)
-		cookies = append(cookies, c)
-	}
-	return cookies, nil
+	return &Jar{proc: d.proc, contextID: d.contextID, page: root}, nil
 }
 
-func (d *Driver) ImportCookies(ctx context.Context, cookies []Cookie) (CookieImportReport, error) {
-	d.proc.cookies.Lock()
-	defer d.proc.cookies.Unlock()
-	var report CookieImportReport
-	if _, err := d.session(""); err != nil {
-		return report, err
+// ProcessDone closes when the browser process ends. It identifies the process.
+func (j *Jar) ProcessDone() <-chan struct{} { return j.proc.exited }
+
+// Release lets the pool stop an idle browser again. The jar of a page needs no release.
+func (j *Jar) Release() {
+	if j.release != nil {
+		j.release()
 	}
-	values := make([]cookieWire, 0, len(cookies))
-	for _, c := range cookies {
-		if c.Session {
-			c.Expires = 0
-			c.Session = false
+}
+
+func (j *Jar) call(ctx context.Context, method, field string, value, result any) error {
+	params := map[string]any{}
+	if j.contextID != "" {
+		params["browserContextId"] = j.contextID
+	}
+	if field != "" {
+		params[field] = value
+	}
+	return j.proc.client.Call(ctx, "", 0, method, params, result)
+}
+
+func (j *Jar) store() driver.CookieStore {
+	s := driver.CookieStore{
+		// ADR-005 of the login import: Chromium keeps a session cookie in memory, never in its file.
+		SessionOnly: true,
+		Read: func(ctx context.Context, list *driver.CookieList) error {
+			return j.call(ctx, "Storage.getCookies", "", nil, list)
+		},
+		Set: func(ctx context.Context, cookies []driver.CookieParam) error {
+			return j.call(ctx, "Storage.setCookies", "cookies", cookies, nil)
+		},
+		Clear: func(ctx context.Context) error { return j.call(ctx, "Storage.clearCookies", "", nil, nil) },
+	}
+	if j.page != "" {
+		s.Delete = func(ctx context.Context, params map[string]any) error {
+			return j.proc.client.Call(ctx, j.page, 0, "Network.deleteCookies", params, nil)
 		}
-		w := cookieWire{Cookie: c}
-		if c.PartitionKey != "" {
-			var partition struct {
-				Site string `json:"topLevelSite"`
-			}
-			if err := json.Unmarshal([]byte(c.PartitionKey), &partition); err != nil || partition.Site == "" {
-				return report, errors.New("invalid cookie partition")
-			}
-			w.Partition = json.RawMessage(c.PartitionKey)
-		}
-		values = append(values, w)
 	}
-	params := d.cookieParams()
-	if err := d.proc.client.Call(ctx, "", 0, "Storage.clearCookies", params, nil); err != nil {
-		return report, err
-	}
-	if len(values) > 0 {
-		params["cookies"] = values
-		if err := d.proc.client.Call(ctx, "", 0, "Storage.setCookies", params, nil); err != nil {
-			return report, err
-		}
-	}
-	report.ImportedCount = len(values)
-	return report, nil
+	return s
+}
+
+func (j *Jar) ExportCookies(ctx context.Context) ([]driver.Cookie, error) {
+	j.proc.cookies.Lock()
+	defer j.proc.cookies.Unlock()
+	return j.store().Export(ctx)
+}
+
+func (j *Jar) ImportCookies(ctx context.Context, cookies []driver.Cookie) error {
+	j.proc.cookies.Lock()
+	defer j.proc.cookies.Unlock()
+	return j.store().Import(ctx, cookies)
+}
+
+func (j *Jar) MergeCookies(ctx context.Context, set []driver.Cookie, removeSites []string) error {
+	j.proc.cookies.Lock()
+	defer j.proc.cookies.Unlock()
+	return j.store().Merge(ctx, set, removeSites)
+}
+
+func (j *Jar) ReplaceCookies(ctx context.Context, cookies []driver.Cookie, keepSites []string) error {
+	j.proc.cookies.Lock()
+	defer j.proc.cookies.Unlock()
+	return j.store().Replace(ctx, cookies, keepSites)
+}
+
+func (j *Jar) RemoveCookies(ctx context.Context, cookies []driver.Cookie) error {
+	j.proc.cookies.Lock()
+	defer j.proc.cookies.Unlock()
+	return j.store().Remove(ctx, cookies)
 }

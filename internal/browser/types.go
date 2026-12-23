@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/driver"
 )
 
 type FocusedReceiverBinding struct {
@@ -20,11 +22,7 @@ type PointerEvent struct {
 	Epoch         uint64
 }
 
-type Cookie struct {
-	Name, Value, Domain, Path, SameSite, PartitionKey string
-	Expires                                           float64
-	HTTPOnly, Secure, Session                         bool
-}
+type Cookie = driver.Cookie
 
 type CookieImportReport struct {
 	ImportedCount int      `json:"imported_count"`

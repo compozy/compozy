@@ -53,6 +53,22 @@ type CDPEvent struct {
 	Params    json.RawMessage
 }
 
+// CookieJar is the cookie store of one browser profile in one runtime. The caller holds the profile lease.
+type CookieJar interface {
+	// ExportCookies returns each cookie, also one with an opaque partition, which no call can set again.
+	ExportCookies(ctx context.Context) ([]Cookie, error)
+	// ImportCookies clears the store first. Only the restore of a checkpoint into an empty jar uses it.
+	ImportCookies(ctx context.Context, cookies []Cookie) (CookieImportReport, error)
+	// MergeCookies sets cookies from the login record and deletes the other cookies of the given sites. It
+	// never clears the store. The headless driver sets the given cookies without an expiry.
+	MergeCookies(ctx context.Context, set []Cookie, removeSites []string) error
+	// ReplaceCookies moves a jar in a runtime switch. Cookies keep their expiry. It replaces every site
+	// that is not in keepSites, and never clears the store.
+	ReplaceCookies(ctx context.Context, cookies []Cookie, keepSites []string) error
+	// RemoveCookies deletes the given cookies if the browser did not change them after their export.
+	RemoveCookies(ctx context.Context, cookies []Cookie) error
+}
+
 // PageDriver abstracts one browser page across headless Chromium (--remote-debugging-pipe)
 // and Electron <webview> (UDS desktop relay).
 type PageDriver interface {
@@ -75,9 +91,7 @@ type PageDriver interface {
 		plaintext string,
 	) error
 	SubscribeEvents(ctx context.Context) (<-chan CDPEvent, error)
-	ExportCookies(ctx context.Context) ([]Cookie, error)
-	// ImportCookies clears the target profile cookie store first (full-replace) before importing.
-	ImportCookies(ctx context.Context, cookies []Cookie) (CookieImportReport, error)
+	CookieJar
 	NotifyPointer(ctx context.Context, event PointerEvent) error
 	SetAgentTurnActive(ctx context.Context, active bool) error
 	Close(ctx context.Context) error
