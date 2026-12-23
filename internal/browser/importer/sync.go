@@ -65,6 +65,10 @@ func (s *Service) storedState(ctx context.Context, profileID string) (SourceStat
 	var state SourceState
 	for i, target := range destinationProfiles() {
 		rows, err := s.Records.Logins(ctx, profileID, target)
+		if errors.Is(err, browserdata.ErrBrowserProfileConflict) {
+			// An import for a named browser profile does not create the two destinations, so this one is empty.
+			return SourceState{}, nil
+		}
 		if err != nil {
 			return SourceState{}, err
 		}
