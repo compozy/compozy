@@ -30,14 +30,19 @@ export function sourceLines(text: string, start: number, end: number): string {
     .join("\n");
 }
 
-/** Whole lines that fit in the bound, then `…`. One line that is too long is cut inside. */
+/** The mark of a cut, on its own line. */
+const CUT_MARK = "\n…";
+const CUT_MARK_BYTES = new TextEncoder().encode(CUT_MARK).length;
+
+/** Whole lines, then `…`, all within the bound. One line that is too long is cut inside. */
 function boundedExcerpt(text: string): string {
   const bytes = new TextEncoder().encode(text);
   if (bytes.length <= FILE_EXCERPT_LIMIT) return text;
+  const room = bytes.subarray(0, FILE_EXCERPT_LIMIT - CUT_MARK_BYTES);
   // `stream` holds back a character that the cut splits.
-  const head = new TextDecoder().decode(bytes.subarray(0, FILE_EXCERPT_LIMIT), { stream: true });
+  const head = new TextDecoder().decode(room, { stream: true });
   const lastBreak = head.lastIndexOf("\n");
-  return lastBreak > 0 ? `${head.slice(0, lastBreak)}\n…` : `${head}…`;
+  return lastBreak > 0 ? `${head.slice(0, lastBreak)}${CUT_MARK}` : `${head}…`;
 }
 
 /** The fence language: the file's extension, or the name of a file without one (`Makefile`). */

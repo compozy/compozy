@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import {
+  hasCodeSelection,
   lineNumber,
   readCodeSelection,
   type CodeViewerSelection,
@@ -29,6 +30,14 @@ function isOnAction(event: Event): boolean {
     event.target instanceof Element &&
     event.target.closest(`[data-slot="${SELECTION_ACTION_SLOT}"]`) !== null
   );
+}
+
+const SELECTION_KEY = /^(?:Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/;
+
+/** Shift with a movement key, or Select all. */
+function selectsWithKeyboard(event: KeyboardEvent): "extend" | "all" | null {
+  if (event.shiftKey && SELECTION_KEY.test(event.key)) return "extend";
+  return (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a" ? "all" : null;
 }
 
 function samePlace(left: ShownSelection | null, right: ShownSelection | null): boolean {
@@ -97,6 +106,11 @@ export function useCodeViewerSelection(enabled: boolean, contentKey: string) {
       // The browser settles the selection after the event that ends it.
       settle(0);
     };
+    /** A new selection from the keyboard does not start at the line of an earlier click. */
+    const onSelectionKey = (event: KeyboardEvent) => {
+      const kind = selectsWithKeyboard(event);
+      if (kind === "all" || (kind === "extend" && !hasCodeSelection(source))) anchorLine = null;
+    };
     const onSelectionChange = () => {
       if (selecting) return;
       dismissedRef.current = false;
@@ -108,6 +122,7 @@ export function useCodeViewerSelection(enabled: boolean, contentKey: string) {
     source.addEventListener("scroll", follow, true);
     doc.addEventListener("pointerup", onPointerEnd, true);
     doc.addEventListener("pointercancel", onPointerEnd, true);
+    doc.addEventListener("keydown", onSelectionKey, true);
     doc.addEventListener("selectionchange", onSelectionChange);
     return () => {
       clearTimeout(settling);
@@ -117,6 +132,7 @@ export function useCodeViewerSelection(enabled: boolean, contentKey: string) {
       source.removeEventListener("scroll", follow, true);
       doc.removeEventListener("pointerup", onPointerEnd, true);
       doc.removeEventListener("pointercancel", onPointerEnd, true);
+      doc.removeEventListener("keydown", onSelectionKey, true);
       doc.removeEventListener("selectionchange", onSelectionChange);
     };
   }, [source, enabled, contentKey]);

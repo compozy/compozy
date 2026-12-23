@@ -64,18 +64,26 @@ function selectedRange(container: HTMLElement): Range | null {
   return range ? liveRange(doc, range) : null;
 }
 
-/** Whether the range only touches an end of `line`, without a character of it. */
+/**
+ * Whether the range only touches an end of `line`, without a character of it. A blank line has no
+ * character: it counts as selected unless the range stops in it, before its line break.
+ */
 function touchesOnly(range: Range, line: Element): boolean {
   const part = line.ownerDocument.createRange();
   part.selectNodeContents(line);
-  if (part.toString().replaceAll("\n", "") === "") return false;
+  const blank = part.toString().replaceAll("\n", "") === "";
+  const endsHere = part.comparePoint(range.endContainer, range.endOffset) === 0;
   if (part.comparePoint(range.startContainer, range.startOffset) === 0) {
     part.setStart(range.startContainer, range.startOffset);
   }
-  if (part.comparePoint(range.endContainer, range.endOffset) === 0) {
-    part.setEnd(range.endContainer, range.endOffset);
-  }
+  if (endsHere) part.setEnd(range.endContainer, range.endOffset);
+  if (blank) return endsHere && part.toString() === "";
   return part.toString().replaceAll("\n", "") === "";
+}
+
+/** Whether any text in the viewer is selected, on screen or not. */
+export function hasCodeSelection(source: HTMLElement): boolean {
+  return selectedRange(source) !== null;
 }
 
 /**

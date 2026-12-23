@@ -28,6 +28,9 @@ const harness = vi.hoisted(() => ({
     loading: false,
     placeholder: false,
     failed: false,
+    hasMore: false,
+    paging: false,
+    loadMore: vi.fn(),
     retry: vi.fn(),
   },
   activate: vi.fn(async () => undefined),
@@ -127,7 +130,13 @@ const arrivals = (id: string) =>
 describe("FilesAddToChatProvider", () => {
   beforeEach(() => {
     harness.sessions = {};
-    harness.catalog = { ...harness.catalog, sessions: [], loading: false, failed: false };
+    harness.catalog = {
+      ...harness.catalog,
+      sessions: [],
+      loading: false,
+      failed: false,
+      hasMore: false,
+    };
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -219,17 +228,51 @@ describe("FilesAddToChatProvider", () => {
       session("in-worktree", { worktree_id: "wt_1" }),
       session("archived", { archived_at: "2026-11-07T00:00:00Z" }),
     ];
+    harness.catalog.hasMore = true;
     harness.sessions.older = session("older");
     renderWindow();
     const row = await screen.findByTestId("files-chat-session-older");
     expect(screen.queryByTestId("files-chat-session-in-worktree")).toBeNull();
     expect(screen.queryByTestId("files-chat-session-archived")).toBeNull();
+    // One row is enough: the rest of the project's sessions stay unread.
+    expect(harness.catalog.loadMore).not.toHaveBeenCalled();
     fireEvent.click(row);
     await waitFor(() =>
       expect(harness.jump).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "older" }))
     );
     expect(arrivals("older")).toEqual(["@src/a.ts"]);
     await waitFor(() => expect(screen.queryByTestId("files-chat-sessions")).toBeNull());
+  });
+
+  it("Should read the next page while the list has only sessions of worktrees", async () => {
+    open();
+    harness.catalog.hasMore = true;
+    harness.catalog.sessions = [session("in-worktree", { worktree_id: "wt_1" })];
+    renderWindow();
+    await waitFor(() => expect(harness.catalog.loadMore).toHaveBeenCalled());
+    expect(screen.getByTestId("files-chat-new-session")).toBeInTheDocument();
+    expect(screen.queryByText("No sessions here")).toBeNull();
+  });
+
+  it("Should write the path of a file that a mention cannot name", async () => {
+    open(sessionWindow("beside", "tab-files"));
+    harness.sessions.beside = session("beside");
+    renderWindow({ ...FILE, path: 'src/my "a".ts' });
+    await waitFor(() => expect(harness.activate).toHaveBeenCalledOnce());
+    expect(arrivals("beside")).toEqual(['/repo/src/my "a".ts']);
+  });
+
+  it("Should write the path when the session cannot be read, since it may be in a worktree", async () => {
+    open();
+    renderWindow();
+    fireEvent.click(await screen.findByTestId("files-chat-new-session"));
+    const [, options] = harness.openForAgent.mock.calls[0] as [
+      string,
+      { onCreated: SessionCreatedListener },
+    ];
+    options.onCreated(session("recent"), "local");
+    await waitFor(() => expect(harness.notifyUser).toHaveBeenCalledOnce());
+    expect(arrivals("recent")).toEqual(["/repo/src/a.ts"]);
   });
 
   it("Should fill the composer of a new session without a prompt to send", async () => {

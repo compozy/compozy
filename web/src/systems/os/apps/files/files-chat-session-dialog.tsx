@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
+import { useEffect } from "react";
 
 import {
   Button,
@@ -83,8 +84,16 @@ function FilesChatSessions({
   const sessions = catalog.sessions.filter(
     session => canPromptSession(session) && (worktreeId || !session.worktree_id)
   );
-  const failed = catalog.failed && sessions.length === 0;
-  const loading = catalog.loading || (catalog.placeholder && sessions.length === 0);
+  const empty = sessions.length === 0;
+  const { hasMore, paging, loadMore } = catalog;
+  const failed = catalog.failed && empty;
+  // A page can hold only sessions that this list leaves out, so an empty list reads on to the end.
+  const readOn = empty && hasMore && !paging && !catalog.failed;
+  useEffect(() => {
+    if (readOn) loadMore();
+  }, [readOn, loadMore]);
+  const loading =
+    catalog.loading || (empty && !failed && (catalog.placeholder || paging || hasMore));
   const startSession = () => {
     const created = (session: SessionPayload, sessionComputer: ComputerId) =>
       onCreated(reference, session, sessionComputer);

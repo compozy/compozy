@@ -45,7 +45,15 @@ describe("lineReferenceText", () => {
     expect(kept).toHaveLength(Math.floor(FILE_EXCERPT_LIMIT / 100) + 1);
 
     const long = lineReferenceText("a.txt", { start: 1, end: 1, text: `x${"é".repeat(5000)}` });
-    expect(long).toBe(`a.txt:1\n\`\`\`txt\nx${"é".repeat(FILE_EXCERPT_LIMIT / 2 - 1)}…\n\`\`\``);
+    const excerpt = long.split("\n")[2] ?? "";
+    expect(excerpt).toMatch(/^xé+…$/);
+    // The mark of the cut is part of the bound, and the cut takes no more than it must.
+    const size = new TextEncoder().encode(excerpt).length;
+    expect(size).toBeLessThanOrEqual(FILE_EXCERPT_LIMIT);
+    expect(size).toBeGreaterThan(FILE_EXCERPT_LIMIT - 4);
+
+    const fits = "x".repeat(FILE_EXCERPT_LIMIT);
+    expect(lineReferenceText("a.txt", { start: 1, end: 1, text: fits })).toContain(`\n${fits}\n`);
   });
 });
 

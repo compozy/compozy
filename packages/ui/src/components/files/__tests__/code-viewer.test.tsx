@@ -134,7 +134,7 @@ describe("CodeViewer", () => {
   // the end of the selection, never covers it, and goes away with Escape. Boundary: jsdom has no
   // layout and no shadow selection, so both are stubbed.
   describe("Selection action", () => {
-    async function renderSelectable(viewHeight = 400) {
+    async function renderSelectable(viewHeight = 400, text = sourceText(40)) {
       const onAdd = vi.fn();
       // The viewer reads its height once, when it mounts, and renders only the rows near the view.
       // The layout must be in place before that: without a height, only lines 1 to 10 exist.
@@ -150,7 +150,7 @@ describe("CodeViewer", () => {
       const { container } = render(
         <CodeViewer
           path="internal/a.go"
-          text={sourceText(40)}
+          text={text}
           selectionAction={(selection, dismiss) => (
             <button
               type="button"
@@ -180,11 +180,11 @@ describe("CodeViewer", () => {
           }
         );
       };
-      const press = (type: "pointerdown" | "pointerup") =>
+      const press = (type: "pointerdown" | "pointerup", target: Element = source) =>
         act(() => {
-          source.dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true, button: 0 }));
+          target.dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true, button: 0 }));
         });
-      return { onAdd, press, select, source };
+      return { container, onAdd, press, select, source };
     }
 
     it("Should offer the selected lines once the selection ends, and end it with its use", async () => {
@@ -199,6 +199,46 @@ describe("CodeViewer", () => {
       // The selection stops before the first character of line 8.
       expect(onAdd).toHaveBeenCalledExactlyOnceWith({ startLine: 5, endLine: 7 });
       expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    });
+
+    it("Should count a blank line only when the selection goes past it", async () => {
+      const text = sourceText(40).replace("const line8 = 8;", "");
+      const { onAdd, press, select } = await renderSelectable(400, text);
+      for (const [to, endLine] of [
+        [8, 7],
+        [9, 8],
+      ] as const) {
+        press("pointerdown");
+        select(5, to);
+        press("pointerup");
+        fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+        expect(onAdd).toHaveBeenLastCalledWith({ startLine: 5, endLine });
+      }
+    });
+
+    it("Should keep the line where a drag started, but not the line of a click before a keyboard selection", async () => {
+      const { container, onAdd, press, select, source } = await renderSelectable();
+      /** Presses on a line, then takes its row away as the viewer does when it scrolls far. */
+      const pressAndLeave = (line: number) => {
+        const row = renderedLine(container, line)!;
+        press("pointerdown", row);
+        row.removeAttribute("data-line");
+      };
+      pressAndLeave(12);
+      press("pointerup");
+      fireEvent.keyDown(source, { key: "ArrowDown", shiftKey: true });
+      select(5, 8);
+      fireEvent(document, new Event("selectionchange"));
+      fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+      expect(onAdd).toHaveBeenLastCalledWith({ startLine: 5, endLine: 7 });
+
+      pressAndLeave(11);
+      select(5, 8);
+      press("pointerup");
+      // The keyboard extends this selection: it still starts at line 11.
+      fireEvent.keyDown(source, { key: "ArrowDown", shiftKey: true });
+      fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+      expect(onAdd).toHaveBeenLastCalledWith({ startLine: 5, endLine: 11 });
     });
 
     it("Should sit above the selection, below it at the top, and under the code when it fills the view", async () => {

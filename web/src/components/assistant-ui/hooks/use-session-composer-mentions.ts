@@ -1,5 +1,5 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { appendToSessionComposer } from "@/systems/session/lib/session-composer-append";
+import { attachToSessionComposer } from "@/systems/session/lib/session-composer-append";
 
 import type { ComposerFileReferenceTarget } from "./use-composer-file-references";
 import { useMentionWorkspaceId } from "./use-mention-workspace-id";
@@ -25,7 +25,8 @@ export function useSessionComposerMentions(
         ? {
             sessionId,
             workspaceId,
-            onText: text => appendToSessionComposer(sessionId, computerId, text),
+            // The lookup can end after the operator opens another session: the text waits here.
+            onText: text => attachToSessionComposer(sessionId, computerId, { text }),
           }
         : undefined,
   };
