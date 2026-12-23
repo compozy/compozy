@@ -1,0 +1,186 @@
+---
+title: Chrome logins
+description: Import your Chrome logins into Browser, keep them in sync and remove them.
+---
+
+Import your Chrome logins to open sites in **Browser** with the accounts that you already use.
+Your agents can use these accounts too. To share only some accounts, [choose the sites](#import-only-some-sites).
+
+## Check the requirements
+
+- Use a Mac with Google Chrome.
+- Install the CompozyOS [desktop app](/docs/getting-started/desktop-app) and open it one time. It does not have to stay open.
+- Run the daemon that comes with the app. A daemon from npm, Homebrew or the install script cannot import logins.
+- Leave [`executable_path`](/docs/browser/settings#daemon-settings) empty, so Browser uses its own Chromium.
+
+If the import is not possible, **Settings → Browser** shows the reason.
+On a Remote Computer, start the import on the Mac that runs CompozyOS.
+
+## Import your logins
+
+1. Open **Browser** from the dock. Find **Stay signed in to your sites** in the start view.
+2. Read where the logins go. To receive later changes from Chrome, keep **Keep in sync** selected.
+3. Select **Import from Chrome**. If Chrome has more than one profile, choose one and select **Import from Chrome** again.
+4. In the macOS prompt, select **Always Allow**.
+
+The card shows the number of imported sites. Open one of them to check the result.
+A site can refuse a copied login and ask you to sign in.
+
+macOS protects the Chrome cookies with a key in your keychain, **Chrome Safe Storage**. The prompt gives CompozyOS access to this key.
+After **Always Allow**, macOS does not ask again. If you select **Allow**, the import finishes, but the sync stays paused.
+CompozyOS opens this prompt only after you select an action that announces it.
+
+If you select **Not now**, the card does not return.
+To import later, open **Settings → Browser → Profiles and sign-ins** and find **Chrome logins**.
+
+### Import only some sites
+
+1. Select **Choose sites** on the card. After an import, find this action in **Settings → Browser**.
+2. Search the list. Select each site that you want to import.
+3. Select **Import N sites**.
+
+An import of chosen sites replaces the accounts in use on these sites.
+An import of all sites keeps each account that you or your agents already use in CompozyOS.
+If you later clear a site and import again, its login stays in CompozyOS. The sync no longer updates it.
+
+## See where the logins go
+
+Each CompozyOS profile has its own import. Projects and User share the imported logins, as with other sign-ins.
+
+| Browser profile | Imported logins                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| **Default**     | Receives each import and each sync.                                                               |
+| **Agents**      | Receives each import and each sync.                                                               |
+| A named profile | Receives one login from [its own sign-in request](#answer-a-sign-in-request). The sync skips it. |
+| **Incognito**   | Never receives a login.                                                                           |
+
+A browser profile that is not in use receives the logins before its next page loads.
+
+## Keep the logins in sync
+
+With **Keep in sync** on, CompozyOS checks Chrome every 30 seconds and copies the sites that changed.
+
+- The sync goes from Chrome to CompozyOS. CompozyOS never changes Chrome.
+- After an import of all sites, the sync also adds new sites. After **Choose sites**, it adds none.
+- The sync removes no login. If you sign out in Chrome, the site can stay signed in to CompozyOS.
+- If you sign in by hand for an agent and select **Done signing in**, that browser profile keeps this account.
+- If you clear or delete a browser profile with imported logins, the sync turns off. Import again to restore them.
+
+To stop the sync, turn off **Keep in sync** in **Settings → Browser**. The imported logins stay.
+
+You can also use the CLI. You can start an import only in the app.
+
+```bash
+compozy browser logins status
+compozy browser logins sync off
+```
+
+## Answer a sign-in request
+
+When an agent [requests a sign-in](/docs/browser/automation#login-handoff-and-vault), the card can offer **Import from Chrome**.
+
+1. Check the agent, the site and the reason on the card.
+2. Select **Import from Chrome**. This imports only the site of the request and replaces the account in use there.
+3. Wait for the page to load again. The agent receives `completed` and continues with your Chrome login.
+
+The login goes to **Default** and **Agents**. If the page uses a named browser profile, the login goes only to that profile.
+
+The request stays open if Chrome has no login for the site or the page moved to a different site.
+Select **Open tab** and sign in by hand.
+The card does not offer the import for a site that is already imported, or in an Incognito tab.
+
+## Resume a paused sync
+
+**Settings → Browser** shows why the sync stopped. The CLI shows the code.
+
+| Code                 | Cause                                                             | Action                                                                                            |
+| -------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `key_access`         | macOS does not give CompozyOS the Chrome key.                     | Select **Allow sync**. In the macOS prompt, select **Always Allow**.                              |
+| `key_locked`         | The macOS keychain is locked.                                     | Unlock the keychain. The sync continues in less than one minute.                                  |
+| `key_lost`           | The keychain no longer has the key of the imported logins.        | Select **Import from Chrome** to import them again.                                               |
+| `protection_missing` | The desktop app is too old, or `executable_path` has a value.     | Update and open the app, or clear the setting. The sync then continues.                           |
+| `source_missing`     | The Chrome profile no longer exists.                              | Select **Choose sites** and a different Chrome profile, or remove the imported logins.            |
+| `format_unknown`     | This CompozyOS version cannot read this version of Chrome.        | Update CompozyOS. Then select **Try again**.                                                      |
+| `file_access`        | macOS does not let CompozyOS read the Chrome folder.              | Check the permissions of `~/Library/Application Support/Google/Chrome`. Then select **Try again**. |
+
+While the keychain is locked, pages in Chromium open without the imported logins. They return after the unlock.
+Pages that run in the desktop app keep their logins.
+
+If `key_locked` stays after you unlock the keychain, open **Keychain Access** and delete **CompozyOS browser logins**.
+The code changes to `key_lost`, and you can import again.
+
+## Remove the imported logins
+
+1. Open **Settings → Browser → Profiles and sign-ins** and find **Chrome logins**.
+2. Select **Remove imported logins** and confirm.
+
+You can also use `compozy browser logins remove --yes`.
+
+Each browser profile that received these logins loses them, and the sync ends. Chrome does not change.
+A browser profile that is not in use loses them before its next page loads.
+A site can keep other data outside its cookies. To remove it, use **Clear cookies and cache**.
+
+macOS remembers your **Always Allow** after the removal. To end this access, open **Keychain Access** and find **Chrome Safe Storage**.
+In **Access Control**, remove `compozy` from the list. Do not delete the item, because Chrome needs it.
+
+## Know the limits of the protection
+
+CompozyOS encrypts the imported logins that it stores. The keys are in your macOS keychain.
+This protects copied files, backups and a stolen disk image. It does not protect you from other programs of your macOS user.
+
+- After **Always Allow**, a program can start `compozy` with a different home and import your Chrome logins without a prompt.
+- After any import, a program can start `compozy` with a copy of your CompozyOS home and use the stored logins.
+- A program that does not identify itself as an agent acts as the operator. It can use the Browser API to open pages with your accounts.
+- A program can replace the Chromium that Browser uses.
+- If a site renews a cookie in Chromium, that cookie is readable on disk until the last page of the browser profile closes.
+  After a crash or with a locked keychain, it stays longer. A backup from that time can contain it.
+
+These limits apply to the way agents use your accounts:
+
+- A web page can try to mislead an agent that is signed in as you. Import only the sites that your agents need.
+- An agent that runs JavaScript with `compozy__browser_evaluate` can read the cookies that a site exposes to scripts. This tool requires approval by default.
+
+Each import sends you a notice. Each import and removal adds a Journal entry with the number of sites.
+
+Two limits can lose a recent change:
+
+- After a crash, an imported login can return to its state from up to ten seconds before.
+- If you sign in to an imported site while the keychain is locked, the imported login replaces yours after the unlock.
+  To keep your account, sign in from a sign-in request and select **Done signing in**.
+
+After you update the desktop app on a Mac, do not go back to a version without this protection.
+The older app cannot read the encrypted cookies and can damage its cookie store.
+
+## Use the CLI and the API
+
+| Caller                                 | Access                                                                              |
+| -------------------------------------- | ----------------------------------------------------------------------------------- |
+| You, in a CompozyOS window on the Mac  | All actions.                                                                        |
+| You, in the CLI or the API on the Mac  | Status, Chrome profiles, site list, sync and removal. An import requires a window.  |
+| An agent                               | `supported`, `enabled` and `state` only.                                            |
+| An extension, an app token or a remote client | None.                                                                        |
+
+`GET /api/browser/logins` returns the status. `state` is `none`, `importing`, `imported`, `active` or `paused`.
+
+| Error                                  | Action                                                                     |
+| -------------------------------------- | -------------------------------------------------------------------------- |
+| `browser_cookie_import_disabled`       | Turn on the import in **Settings → Browser**.                              |
+| `browser_operator_only`                | Ask the operator. Agents, extensions and apps cannot manage the logins.    |
+| `browser_login_import_local_only`      | Use the Mac that runs CompozyOS.                                           |
+| `browser_unsupported_platform`         | Use a Mac with Google Chrome.                                              |
+| `browser_login_import_unprotected`     | Install or update the desktop app and open it.                             |
+| `browser_login_import_custom_browser`  | Clear `browser.executable_path`.                                           |
+| `browser_login_import_needs_app`       | Use **Browser** or **Settings** in a CompozyOS window.                     |
+| `browser_login_import_prompt_required` | Read the notice about the macOS prompt. Then select the action again.      |
+| `browser_login_import_missing`         | Import your logins first.                                                  |
+| `browser_login_import_busy`            | Wait until the other import ends.                                          |
+| `browser_import_keychain_denied`       | Try again and select **Always Allow** in the macOS prompt.                 |
+| `browser_import_empty`                 | Choose a different Chrome profile or a different site.                     |
+| `browser_import_format_unknown`        | Update CompozyOS.                                                          |
+| `browser_import_file_access`           | Check the permissions of the Chrome folder.                                |
+
+### Replace the earlier cookie import
+
+`compozy browser profiles import` and `compozy browser profiles import-sources` are deprecated. CompozyOS removes them and their API routes in v0.10.0.
+No released version could complete an import with them.
+Import your logins in **Browser**, and use `compozy browser logins` to manage them.
