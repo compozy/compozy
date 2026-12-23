@@ -94,6 +94,14 @@
             "dependsOn": ["//#codegen-check", "transit", "^build"],
             "outputs": []
         },
+        "@compozy/client#build": {
+            "dependsOn": ["^build"],
+            "outputs": ["dist/**"]
+        },
+        "@compozy/client-core#build": {
+            "dependsOn": ["^build"],
+            "outputs": []
+        },
         "@compozy/client-core#typecheck": {
             "dependsOn": ["//#codegen-check", "^build"],
             "outputs": []
