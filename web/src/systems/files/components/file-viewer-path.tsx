@@ -23,7 +23,7 @@ interface PathFolder {
 const VISIBLE_FOLDERS = 3;
 
 const CRUMB =
-  "min-w-0 cursor-pointer truncate rounded-xs px-1 py-0.5 outline-none hover:bg-hover hover:text-fg focus-visible:shadow-focus-inset";
+  "min-w-0 cursor-pointer truncate rounded-xs px-1 py-0.5 outline-none hover:bg-hover hover:text-fg focus-visible:shadow-focus-ring";
 
 function pathFolders(path: string): PathFolder[] {
   const names = path.split("/").slice(0, -1);
@@ -100,7 +100,7 @@ export function FileViewerPath({ path, onCopyPath, onRevealFolder }: FileViewerP
       dir="ltr"
       aria-label={m.files_path({}, { locale })}
       title={path}
-      className="-ms-1 min-w-0 text-small-body"
+      className="min-w-0 text-small-body"
     >
       <ol className="flex min-w-0 items-center">
         {folders.length > 0 && onRevealFolder ? (

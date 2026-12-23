@@ -32,6 +32,25 @@ export function tabStripTabId(panelId: string, value: string): string {
   return `${panelId}-${encodeURIComponent(value)}`;
 }
 
+/** A tab names itself when the pointer rests on it, not while it passes. */
+export const TOOLTIP_DELAY = 600;
+
+/** Opens the item's context menu from the keyboard. macOS has no native event for the shortcut. */
+export function openMenuFromKeyboard(event: React.KeyboardEvent<HTMLElement>): boolean {
+  if (event.key !== "F10" || !event.shiftKey) return false;
+  event.preventDefault();
+  const { left, bottom } = event.currentTarget.getBoundingClientRect();
+  event.currentTarget.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: left,
+      clientY: bottom,
+    })
+  );
+  return true;
+}
+
 const STOP_SELECTOR = "[data-tab-strip-stop]";
 const ITEM_SELECTOR = "[data-tab-strip-item]";
 /** How long the menu of a closed tab may keep focus before the strip stops waiting for it. */

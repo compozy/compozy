@@ -11,7 +11,7 @@ export interface CodeViewerSelectionPlace {
   top: number | null;
 }
 
-/** An action row and its gap. The first line has 20 px above it, so its action goes below. */
+/** An action row and its gap. The first line has 8 px above it, so its action goes below. */
 export const SELECTION_ACTION_SPACE = 40;
 const SELECTION_ACTION_GAP = 6;
 

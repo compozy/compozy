@@ -30,6 +30,7 @@ export function OpenInButton({
   line,
   selectedLine,
   computerId,
+  quiet,
   children,
 }: {
   root?: FilesRootRef;
@@ -41,6 +42,8 @@ export function OpenInButton({
   /** The line selected in the viewer: adds Copy path with line. */
   selectedLine?: number;
   computerId?: ComputerId;
+  /** Muted ink for a band, where the file name leads. */
+  quiet?: boolean;
   children?: ReactNode;
 }) {
   const effectiveComputerId = useCurrentComputerId(computerId ?? root?.computerId);
@@ -49,18 +52,29 @@ export function OpenInButton({
   if (!root || !path) return <>{children}</>;
   if (!canOpenInTargets()) return null;
   return (
-    <OpenTargetButton root={root} request={{ path, external, line }} selectedLine={selectedLine} />
+    <OpenTargetButton
+      root={root}
+      request={{ path, external, line }}
+      selectedLine={selectedLine}
+      quiet={quiet}
+    />
   );
 }
+
+/** Both halves, their borders and the chevron step back until the pointer or the menu uses them. */
+const QUIET =
+  "[&>button]:border-line-soft [&>button:enabled]:text-muted-foreground [&>button:enabled]:hover:text-fg [&>button:enabled]:aria-expanded:text-fg [&>button:first-child]:ps-2 [&>[data-slot=split-button-trigger]>svg]:size-3";
 
 function OpenTargetButton({
   root,
   request,
   selectedLine,
+  quiet,
 }: {
   root: FilesRootRef;
   request: OpenInRequest;
   selectedLine?: number;
+  quiet?: boolean;
 }) {
   const locale = useLocale();
 
@@ -83,6 +97,7 @@ function OpenTargetButton({
     <SplitButton
       size="sm"
       variant="outline"
+      className={quiet ? QUIET : undefined}
       icon={createElement(primary ? openTargetIcon(primary) : AppWindow, {
         "aria-hidden": "true",
         className: "size-3.5",

@@ -1,17 +1,7 @@
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
-import type { ReactNode } from "react";
 
-import {
-  Button,
-  FileHtmlLivePreview,
-  FileHtmlPreview,
-  ToggleGroup,
-  ToggleGroupItem,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@compozy/ui";
+import { FileHtmlLivePreview, FileHtmlPreview, ToggleGroup, ToggleGroupItem } from "@compozy/ui";
 import { ExternalLink, Info, RotateCw } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
@@ -35,6 +25,7 @@ import {
 } from "../lib/html-preview";
 import { openPreviewLink, recoverBlockedPage } from "../lib/preview-activation";
 import { FileViewerMessageState } from "./file-viewer-states";
+import { FilesIconButton } from "./files-icon-button";
 
 export interface FileHtmlViewProps {
   root: FilesRootRef;
@@ -47,41 +38,6 @@ export interface FileHtmlViewProps {
   refreshes: number;
   /** Opens another file of the same root, such as a relative link in the static form. */
   onOpenFile?: (path: string) => void;
-}
-
-function ToolbarAction({
-  label,
-  onClick,
-  disabled,
-  testId,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  testId: string;
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-sm"
-            aria-label={label}
-            data-testid={testId}
-            disabled={disabled}
-            onClick={onClick}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
 }
 
 function PreviewToolbar({
@@ -106,7 +62,7 @@ function PreviewToolbar({
   return (
     <div
       data-testid="file-html-toolbar"
-      className="flex min-h-9 shrink-0 items-center gap-2 border-b border-line-soft px-3 py-1"
+      className="@container/toolbar flex min-h-9 shrink-0 items-center gap-2 border-b border-line-soft px-2 py-1"
     >
       <ToggleGroup
         size="sm"
@@ -123,7 +79,7 @@ function PreviewToolbar({
             aria-label={
               option === "fit" ? undefined : m.files_value_px_wide({ value: option }, { locale })
             }
-            className="tabular-nums"
+            className="tabular-nums aria-pressed:bg-selected"
             data-testid={`file-html-width-${option}`}
           >
             {option === "fit" ? m.files_fit({}, { locale }) : option}
@@ -132,32 +88,30 @@ function PreviewToolbar({
       </ToggleGroup>
       {scale < 1 ? (
         <span
-          className="text-xs text-muted-foreground tabular-nums"
+          // In a narrow pane the actions need the room, and the pressed width tells enough.
+          className="hidden text-xs text-muted-foreground tabular-nums @2xs/toolbar:inline"
           title={m.files_shown_at_value_of_its_size({ value: percent }, { locale })}
         >
           {percent}
         </span>
       ) : null}
       <div className="ms-auto flex shrink-0 items-center gap-0.5">
-        <ToolbarAction
+        <FilesIconButton
           label={m.files_reload_preview({}, { locale })}
-          testId="file-html-reload"
+          data-testid="file-html-reload"
           disabled={!onReload}
           onClick={() => onReload?.()}
         >
-          <RotateCw
-            aria-hidden
-            className={cn("size-3.5", loading && "app-motion-safe:animate-spin")}
-          />
-        </ToolbarAction>
+          <RotateCw aria-hidden className={cn(loading && "app-motion-safe:animate-spin")} />
+        </FilesIconButton>
         {onOpen ? (
-          <ToolbarAction
+          <FilesIconButton
             label={m.files_open_preview_in_browser({}, { locale })}
-            testId="file-html-open"
+            data-testid="file-html-open"
             onClick={onOpen}
           >
-            <ExternalLink aria-hidden className="size-3.5" />
-          </ToolbarAction>
+            <ExternalLink aria-hidden />
+          </FilesIconButton>
         ) : null}
       </div>
     </div>

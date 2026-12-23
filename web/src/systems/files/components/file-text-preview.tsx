@@ -11,6 +11,8 @@ import {
   StreamMarkdown,
 } from "@compozy/ui";
 
+import { cn } from "@/lib/utils";
+
 import type { FilesRootRef } from "../adapters/files-api";
 import { filesRootKey } from "../hooks/use-files-search-prefs";
 import { type MarkdownLinkScope, useMarkdownLinkScope } from "../hooks/use-markdown-link-scope";
@@ -30,6 +32,9 @@ export interface FileTextPreviewProps {
   /** Opens another file of the same root in the viewer (a relative link). */
   onOpenFile?: (path: string) => void;
 }
+
+/** One inset for each document: a first code block or diagram keeps no margin of its own. */
+const DOCUMENT = "px-3 py-4 [&>:first-child>:first-child>[data-slot]]:mt-0 @md/document:px-8";
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
@@ -129,7 +134,7 @@ function MarkdownPreview({
     >
       <MarkdownLinkScopeContext value={scope}>
         <StreamMarkdown
-          className="mx-auto max-w-3xl px-3 py-4 @md/document:px-8 @md/document:py-6"
+          className={cn("mx-auto max-w-3xl", DOCUMENT)}
           components={PREVIEW_COMPONENTS}
           localLinkComponent={PreviewLocalLink}
           linkBase={dirname(path)}
@@ -187,7 +192,7 @@ export function FileTextPreview({
           className="@container/document min-h-0 min-w-0 flex-1 overflow-auto bg-canvas"
           data-testid="file-viewer-mermaid-preview"
         >
-          <StreamMarkdown className="px-3 py-4 @md/document:px-8 @md/document:py-6">{`\`\`\`mermaid\n${text}\n\`\`\``}</StreamMarkdown>
+          <StreamMarkdown className={DOCUMENT}>{`\`\`\`mermaid\n${text}\n\`\`\``}</StreamMarkdown>
         </div>
       );
     case "html":

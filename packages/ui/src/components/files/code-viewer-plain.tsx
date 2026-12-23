@@ -45,13 +45,14 @@ function CodeViewerPlainText({ text, lineCount, targetLine, wrap }: CodeViewerPl
       ? 1
       : Math.max(1, Math.min(targetLine - PLAIN_LEAD, lineCount - PLAIN_WINDOW + 1));
   const lines = React.useMemo(() => sliceLines(text, first, PLAIN_WINDOW), [text, first]);
-  // The highlighted gutter's own geometry, so nothing moves when it replaces these lines.
-  const numberWidth = `${Math.max(3, String(lineCount).length)}ch`;
+  // Pierre's own gutter (one column per digit, then a 2 px gap), so nothing moves when it
+  // replaces these lines.
+  const numberWidth = `${String(lineCount).length}ch`;
   return (
     <div
       data-slot="code-viewer-plain"
       aria-busy="true"
-      className="absolute inset-0 overflow-hidden bg-canvas pt-5 font-mono text-code-block leading-5 tracking-normal text-fg-2"
+      className="absolute inset-0 overflow-hidden bg-canvas pt-2 font-mono text-code-block leading-5 tracking-normal text-fg-2"
     >
       {lines.map((line, index) => {
         const number = first + index;
@@ -66,7 +67,7 @@ function CodeViewerPlainText({ text, lineCount, targetLine, wrap }: CodeViewerPl
             )}
           >
             <span
-              className="box-content shrink-0 ps-[2ch] pe-[1ch] text-right text-indicator tabular-nums select-none"
+              className="me-0.5 box-content shrink-0 ps-[2ch] pe-[1ch] text-right text-indicator tabular-nums select-none"
               style={{ width: numberWidth }}
             >
               {number}

@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { createAtom } from "@xstate/store";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -1492,8 +1491,9 @@ describe("FilesAppWindow tabs and history", () => {
     await screen.findByTestId("file-viewer-binary");
     expect(tabs()).toEqual([".env", "a.bin"]);
     gone.add(".env");
-    await userEvent.click(screen.getByTestId("file-viewer-more"));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Refresh" }));
+    // jsdom has no layout, so the splitter takes each real pointer press in this window as its own.
+    fireEvent.click(screen.getByTestId("file-viewer-more"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Refresh" }));
     expect(await screen.findByTestId("file-viewer-not-found")).toBeInTheDocument();
     await waitFor(() => expect(tabs()).toEqual([".env, File not found", "a.bin"]));
     // The mark does not leave with the revealed view.

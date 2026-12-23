@@ -89,7 +89,7 @@ function FileHtmlLivePreview({
       <div
         ref={stageRef}
         data-slot="file-html-live-preview-stage"
-        className="group/stage flex min-h-0 flex-1 bg-sunken p-2 @md/html-stage:p-3"
+        className="group/stage flex min-h-0 flex-1 bg-sunken p-2"
       >
         <div ref={areaRef} className="flex min-w-0 flex-1 justify-center">
           <div

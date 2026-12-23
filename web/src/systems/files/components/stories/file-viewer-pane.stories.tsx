@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HttpResponse } from "msw";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
-import { Button, CodeHighlightPoolProvider } from "@compozy/ui";
+import { CodeHighlightPoolProvider } from "@compozy/ui";
 import { ArrowLeft, ArrowRight } from "@compozy/ui/icons";
 import { createCodeHighlightWorker } from "@compozy/ui/lib/code-highlight-worker";
 
@@ -20,6 +20,7 @@ import {
   sessionFilesHandlers,
 } from "../../mocks/files-handlers";
 import { FileViewerPane } from "../file-viewer-pane";
+import { FilesIconButton } from "../files-icon-button";
 
 const ROOT: FilesRootRef = { kind: "session", workspaceId: "ws_alpha", sessionId: "sess-files" };
 const DEEP_PATH = "web/src/systems/session/components/session-review-panel.tsx";
@@ -95,12 +96,12 @@ function withDesktopTargets() {
 function HistoryButtons() {
   return (
     <>
-      <Button type="button" variant="quiet" size="icon-sm" aria-label="Back">
+      <FilesIconButton label="Back">
         <ArrowLeft aria-hidden />
-      </Button>
-      <Button type="button" variant="quiet" size="icon-sm" aria-label="Forward" disabled>
+      </FilesIconButton>
+      <FilesIconButton label="Forward" disabled>
         <ArrowRight aria-hidden />
-      </Button>
+      </FilesIconButton>
     </>
   );
 }

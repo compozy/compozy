@@ -25,9 +25,10 @@ const NO_MATCHES: readonly CodeViewerMatch[] = [];
 
 /**
  * Air above the first line and below the last one. Pierre adds its own 8 px above the code, so
- * the first line sits 20 px down; `CodeViewerPlainText` starts at the same place.
+ * the first line starts close to the header, as the first row of a file tree does;
+ * `CodeViewerPlainText` starts at the same place.
  */
-const CODE_LAYOUT = { paddingTop: 12, paddingBottom: 48, gap: 8 };
+const CODE_LAYOUT = { paddingTop: 0, paddingBottom: 48, gap: 8 };
 
 /** What Pierre leaves to its host: the mark of the target line and the colour of a selection. */
 const VIEWER_CSS = [

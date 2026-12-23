@@ -11,6 +11,7 @@ import {
 } from "@compozy/ui";
 
 import { formatFileSize } from "@/lib/format-file-size";
+import { cn } from "@/lib/utils";
 
 import type { FilesRootRef } from "../adapters/files-api";
 import type { FileViewerMode } from "../lib/file-preview";
@@ -55,7 +56,12 @@ function FileViewerModeToggle({
       data-testid="file-viewer-mode"
     >
       {FILE_VIEWER_MODES.map(value => (
-        <ToggleGroupItem key={value} value={value} data-testid={`file-viewer-mode-${value}`}>
+        <ToggleGroupItem
+          key={value}
+          value={value}
+          className="aria-pressed:bg-selected"
+          data-testid={`file-viewer-mode-${value}`}
+        >
           {fileViewerModeLabel(value, locale)}
         </ToggleGroupItem>
       ))}
@@ -104,9 +110,10 @@ export function FileViewerHeader({
       data-testid="file-viewer-header"
       className="@container/head min-w-0 shrink-0 border-b border-line-soft"
     >
-      <div className="flex min-h-9 min-w-0 items-center gap-2 px-3 py-1">
-        {history ? <div className="-ms-1.5 flex shrink-0 items-center">{history}</div> : null}
-        <div className="flex min-w-0 flex-1 items-baseline gap-2">
+      <div className="flex min-h-9 min-w-0 items-center gap-2 px-2 py-1">
+        {history ? <div className="flex shrink-0 items-center gap-0.5">{history}</div> : null}
+        {/* A folder name has its own padding, so the space after the history looks the same. */}
+        <div className={cn("flex min-w-0 flex-1 items-baseline gap-2", history && "-ms-1")}>
           <ContextMenu>
             <ContextMenuTrigger className="min-w-0">
               <FileViewerPath path={path} onCopyPath={onCopyPath} onRevealFolder={onRevealFolder} />
@@ -135,7 +142,7 @@ export function FileViewerHeader({
             <FileViewerModeToggle mode={mode} onModeChange={onModeChange} />
           </div>
         ) : null}
-        {openIn ? <div className="hidden shrink-0 @xl/head:flex">{openIn}</div> : null}
+        {openIn ? <div className="hidden shrink-0 @xl/head:not-empty:flex">{openIn}</div> : null}
         <FileViewerActionsMenu
           root={root}
           path={path}

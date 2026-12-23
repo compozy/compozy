@@ -6,7 +6,7 @@ import { InputGroup, InputGroupInput } from "@compozy/ui";
 import { ArrowRight, X } from "@compozy/ui/icons";
 
 import { parseLineTarget, type LineTarget } from "../lib/line-target";
-import { BarAction } from "./viewer-find-bar";
+import { FilesIconButton } from "./files-icon-button";
 
 export interface ViewerLineBarProps {
   /** Bumps on every explicit open, so the bar takes focus again. */
@@ -35,7 +35,7 @@ export function ViewerLineBar({ focusToken, onGo, onClose }: ViewerLineBarProps)
         role="group"
         aria-label={m.files_go_to_line({}, { locale })}
         data-testid="viewer-line-bar"
-        className="flex w-full items-center gap-0.5 border-b border-line bg-popover p-1 @md/viewer:absolute @md/viewer:end-3 @md/viewer:top-2 @md/viewer:w-72 @md/viewer:rounded-md @md/viewer:border @md/viewer:shadow-pop"
+        className="flex min-h-9 w-full items-center gap-0.5 border-b border-line-soft bg-popover px-2 py-1 @md/viewer:absolute @md/viewer:end-2 @md/viewer:top-2 @md/viewer:min-h-0 @md/viewer:w-72 @md/viewer:rounded-md @md/viewer:border @md/viewer:border-line @md/viewer:p-1 @md/viewer:shadow-pop"
       >
         <InputGroup className="h-control-compact min-w-0 flex-1">
           <InputGroupInput
@@ -60,21 +60,21 @@ export function ViewerLineBar({ focusToken, onGo, onClose }: ViewerLineBarProps)
             data-testid="viewer-line-input"
           />
         </InputGroup>
-        <BarAction
+        <FilesIconButton
           label={m.files_go_to_line({}, { locale })}
           shortcut="Enter"
           onClick={go}
           disabled={!target}
         >
-          <ArrowRight aria-hidden className="size-3.5" />
-        </BarAction>
-        <BarAction
+          <ArrowRight aria-hidden />
+        </FilesIconButton>
+        <FilesIconButton
           label={m.files_close_go_to_line({}, { locale })}
           shortcut="Esc"
           onClick={onClose}
         >
-          <X aria-hidden className="size-3.5" />
-        </BarAction>
+          <X aria-hidden />
+        </FilesIconButton>
       </div>
     </div>
   );

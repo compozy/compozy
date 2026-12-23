@@ -8,6 +8,8 @@ import * as React from "react";
 import { ZoomIn, ZoomOut } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
+import { Kbd } from "../kbd";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { useImageZoom } from "./hooks/use-image-zoom";
 import { imageDataUrl } from "./image-data-url";
 
@@ -149,6 +151,39 @@ function ImageStage({
   );
 }
 
+function ZoomStep({
+  label,
+  shortcut,
+  children,
+  ...props
+}: Pick<React.ComponentProps<typeof Button>, "disabled" | "onClick"> & {
+  label: string;
+  shortcut: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="quiet"
+            size="icon-xs"
+            aria-label={label}
+            className="[&_svg:not([class*='size-'])]:size-3.5"
+            {...props}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>
+        {label} <Kbd>{shortcut}</Kbd>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** Floats over the stage: on hover, on keyboard focus, and always for a coarse pointer. */
 function ImageZoomControls({ view }: { view: ReturnType<typeof useImageZoom> }) {
   const locale = useLocale();
@@ -162,34 +197,30 @@ function ImageZoomControls({ view }: { view: ReturnType<typeof useImageZoom> }) 
         data-slot="file-image-preview-zoom"
         className="pointer-events-auto flex max-w-full items-center gap-0.5 rounded-pill bg-popover p-1 opacity-0 shadow-pop transition-opacity duration-base ease-out group-hover/stage:opacity-100 group-has-[:focus-visible]/stage:opacity-100 motion-reduce:transition-none pointer-coarse:opacity-100"
       >
-        <Button
-          type="button"
-          variant="quiet"
-          size="icon-sm"
-          aria-label={controls.ui_controls_zoom_out({}, { locale })}
+        <ZoomStep
+          label={controls.ui_controls_zoom_out({}, { locale })}
+          shortcut="-"
           disabled={view.atMin}
           onClick={view.zoomOut}
         >
           <ZoomOut aria-hidden />
-        </Button>
+        </ZoomStep>
         <output className="min-w-11 text-center text-xs text-fg-2 tabular-nums">
           {scale === null ? null : percent(scale)}
         </output>
-        <Button
-          type="button"
-          variant="quiet"
-          size="icon-sm"
-          aria-label={controls.ui_controls_zoom_in({}, { locale })}
+        <ZoomStep
+          label={controls.ui_controls_zoom_in({}, { locale })}
+          shortcut="+"
           disabled={view.atMax}
           onClick={view.zoomIn}
         >
           <ZoomIn aria-hidden />
-        </Button>
+        </ZoomStep>
         <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line" />
         <Button
           type="button"
           variant="quiet"
-          size="sm"
+          size="xs"
           aria-pressed={zoom === "fit"}
           onClick={() => view.zoomTo("fit")}
         >
@@ -198,7 +229,7 @@ function ImageZoomControls({ view }: { view: ReturnType<typeof useImageZoom> }) 
         <Button
           type="button"
           variant="quiet"
-          size="sm"
+          size="xs"
           aria-pressed={zoom === 1}
           onClick={() => view.zoomTo(1)}
         >

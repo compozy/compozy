@@ -167,7 +167,7 @@ function FileNotebookPreview({
       )}
       {...props}
     >
-      <div className="mx-auto flex max-w-5xl flex-col gap-4 px-3 py-4 @md/notebook:py-6 @md/notebook:pe-6 @md/notebook:ps-2">
+      <div className="mx-auto flex max-w-5xl flex-col gap-4 px-3 py-4 @md/notebook:pe-6 @md/notebook:ps-2">
         {notebook.cells.map(cell => (
           <Cell key={cell.id} cell={cell} language={notebook.language} markdown={markdown} />
         ))}

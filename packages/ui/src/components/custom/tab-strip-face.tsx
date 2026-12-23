@@ -35,7 +35,8 @@ export function TabFace({ title, icon, detail, preview, missing, mark, pinned }:
         <span
           className={cn(
             "min-w-0 truncate",
-            preview && "italic",
+            // The room lets the last slanted letter lean out without a cut.
+            preview && "pe-0.5 italic",
             missing && "text-muted-foreground line-through"
           )}
         >

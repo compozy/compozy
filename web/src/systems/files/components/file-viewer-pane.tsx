@@ -68,7 +68,7 @@ function TruncationNotice({ size, exits }: { size: number; exits: ReactNode }) {
   const locale = useLocale();
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-soft px-3 py-1">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-soft ps-3 pe-2 py-1">
       <p
         role="status"
         data-testid="file-viewer-truncated"
@@ -170,7 +170,9 @@ function OpenFileView({
         onRevealFolder={onRevealFolder}
         onRevealInTree={onRevealInTree ? () => onRevealInTree(path) : undefined}
         onRefresh={() => void file.refresh()}
-        openIn={<OpenInButton root={root} path={path} line={shownLine} selectedLine={shownLine} />}
+        openIn={
+          <OpenInButton root={root} path={path} line={shownLine} selectedLine={shownLine} quiet />
+        }
         controls={{ ...controls, line: shownLine }}
       />
     );
@@ -211,8 +213,7 @@ function OpenFileView({
  */
 function mediaBody(
   content: FileContentResponse,
-  props: { root: FilesRootRef; path: string; file: OpenFile },
-  locale: Locale
+  props: { root: FilesRootRef; path: string; file: OpenFile }
 ) {
   const kind = mediaPreviewKind(props.path);
   if (kind === null) return null;
@@ -241,7 +242,6 @@ function mediaBody(
       kind={kind}
       src={url}
       title={basename(props.path)}
-      meta={formatFileSize(content.size, locale)}
       fallback={fallback}
       data-testid={`file-viewer-${kind}`}
     />
@@ -310,7 +310,6 @@ function stateBody(
           data={state.content.image_base64 ?? ""}
           mimeType={state.content.image_mime ?? ""}
           alt={basename(props.path)}
-          meta={formatFileSize(state.content.size, locale)}
           fallback={<FileViewerBinaryState name={name} size={state.content.size} action={exits} />}
           data-testid="file-viewer-image"
         />
@@ -321,7 +320,6 @@ function stateBody(
         <FileImagePreview
           src={rawFileUrl(props.root, props.path, props.file.version)}
           alt={basename(props.path)}
-          meta={formatFileSize(state.content.size, locale)}
           fallback={
             <FileViewerImageTooLargeState name={name} size={state.content.size} action={exits} />
           }
@@ -338,12 +336,12 @@ function stateBody(
       );
     case "binary":
       return (
-        mediaBody(state.content, props, locale) ?? (
+        mediaBody(state.content, props) ?? (
           <FileViewerBinaryState name={name} size={state.content.size} action={exits} />
         )
       );
     case "text":
-      return mediaBody(state.content, props, locale);
+      return mediaBody(state.content, props);
   }
 }
 
