@@ -68,6 +68,7 @@ describe("plan in the account card", () => {
   it.each([
     ["apple", /^Renews .*2027$/],
     ["appleCanceled", /^Ends .*2027$/],
+    ["complimentary", /^Ends .*2027$/],
   ] as const)("Should show the period of the %s subscription", async (key, period) => {
     await renderCard(fixtureOverviews[key]);
     expect(screen.getByText("Compozy Pro")).toBeOnTheScreen();

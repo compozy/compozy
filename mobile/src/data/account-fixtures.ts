@@ -43,7 +43,7 @@ export const fixtureOverviews = {
   complimentary: pro({
     source: "complimentary",
     interval: null,
-    currentPeriodEnd: null,
+    currentPeriodEnd: "2027-12-21T15:00:00Z",
     manage: "none",
   }),
 } satisfies Record<string, AccountOverview>;
