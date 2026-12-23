@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/sessionmove"
 
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -66,7 +67,8 @@ type bootState struct {
 	sessionMCPReadModel  *sessionMCPReadModel
 	agentInstances       *core.AgentInstanceAPI
 	subagents            session.SubagentService
-	cfg                  compozyconfig.Config
+	cfg                  compozyconfig.Config // Boot configuration; read it through currentConfig.
+	activeCfg            atomic.Pointer[compozyconfig.Config]
 	logger               *slog.Logger
 	closeLogger          func() error
 	lock                 *Lock
@@ -449,7 +451,7 @@ func (d *Daemon) buildSituationContext(state *bootState) *situation.Service {
 			return provider
 		},
 		Now:      d.now,
-		Timezone: d.userTimezone(state),
+		Timezone: state.userTimezone,
 		WorkspaceResolverFunc: func() situation.WorkspaceResolver {
 			return state.workspaceResolver
 		},

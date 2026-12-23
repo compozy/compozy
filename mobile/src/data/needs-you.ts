@@ -60,11 +60,16 @@ export type QuestionAnswerBody = Pick<ClarificationAnswerRequest, "choice_index"
 
 /** Pending permission requests and agent questions (US-017 to US-019). Calls reject with `ComputerApiError`. */
 export interface NeedsYouApi {
-  /** Every computer the phone can use, with its pending requests. */
-  list(): Promise<NeedsYouComputer[]>;
   /**
-   * Calls `onChange` when a request appears or leaves on any computer, so an answer on the
-   * desktop leaves the queue within 5 seconds (US-017.EC-1). Returns the unsubscribe function.
+   * Every computer the phone can use, with its pending requests. Request details that the computer
+   * did not have yet wait for a later read. `readMissing` reads them now, for a user who refreshes.
+   */
+  list(options?: { readMissing?: boolean }): Promise<NeedsYouComputer[]>;
+  /**
+   * Calls `onChange` when a request appears or leaves on any computer. The call comes at most
+   * 2 seconds after the change, and the caller then reads the list. So an answer on the desktop
+   * leaves the queue within 5 seconds (US-017.EC-1), but a slow network adds its own time.
+   * Returns the unsubscribe function.
    */
   watch(onChange: () => void): () => void;
   /** `POST …/sessions/:session_id/approve`. */

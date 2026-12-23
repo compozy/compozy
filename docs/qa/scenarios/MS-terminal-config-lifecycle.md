@@ -38,3 +38,6 @@ Walk:
 2. Set each key to a valid value at every allowed scope, apply it sequentially, and open a new terminal after each change to verify next-operation and hot-apply behavior.
 3. Submit one invalid value for every validation path and attempt a profile override that raises `max_per_daemon`; verify the typed refusal and unchanged effective value.
 4. Read structured config and settings projections after every apply; verify precedence, restart truth, and that profile overlays cannot raise the daemon-wide cap.
+
+2026-12-23 qa-impact (terminal UX): `[terminal].agent_idle_ttl` defaults to `10m`, and `0s` turns it off. Set, read and
+unset it through the CLI and Settings. A client that does not send the key must keep the saved value.

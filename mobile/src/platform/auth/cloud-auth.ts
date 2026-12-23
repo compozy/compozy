@@ -81,10 +81,9 @@ export function createCloudAuth(deps: CloudAuthDeps): AuthApi {
   }
 
   /** The account of the last cloud read. The native copy is from enrollment, so its plan is old. */
-  function storedAccount(accountId: string): RawAccount | null {
+  function storedAccount(): RawAccount | null {
     try {
-      const saved = JSON.parse(deps.store.getString(KEY_ACCOUNT) ?? "null") as RawAccount | null;
-      return saved?.id === accountId ? saved : null;
+      return JSON.parse(deps.store.getString(KEY_ACCOUNT) ?? "null") as RawAccount | null;
     } catch {
       return null;
     }
@@ -93,6 +92,13 @@ export function createCloudAuth(deps: CloudAuthDeps): AuthApi {
   function forget(): void {
     current = null;
     deps.deleteLocalData();
+  }
+
+  /** The local data belongs to one account, so it goes before another account opens the app. */
+  async function forgetFormerAccount(): Promise<void> {
+    forget();
+    // The next launch reads the store with the current key, so the store takes it before a write.
+    await deps.openStore();
   }
 
   /**
@@ -122,11 +128,21 @@ export function createCloudAuth(deps: CloudAuthDeps): AuthApi {
     // It makes no cloud call, so the app also opens offline (US-001.AC-4).
     async restore() {
       const native = await readNativeSession();
+      // The app can stop between the two parts of a sign-out. Native code deletes the credentials
+      // first, so a start without an account finishes the cleanup before another one signs in.
+      if (native && !native.signedIn) {
+        forget();
+        return null;
+      }
       const accountId = native?.accountId ?? native?.account?.id;
       if (!native?.signedIn || !native.deviceId || !accountId) return null;
-      const account = storedAccount(accountId) ?? native.account ?? {};
-      current = toSession(native.deviceId, accountId, account);
-      return current;
+      const stored = storedAccount();
+      const known = stored?.id === accountId;
+      // The app can stop after an enrollment and before the cleanup of the former account.
+      if (stored && !known) await forgetFormerAccount();
+      const account = (known ? stored : native.account) ?? {};
+      // The store keeps the owner of the local data also when the next cloud read fails.
+      return adopt(toSession(native.deviceId, accountId, account));
     },
 
     async refresh() {
@@ -151,6 +167,8 @@ export function createCloudAuth(deps: CloudAuthDeps): AuthApi {
         });
         if (outcome.type === "cancel") return { kind: "cancelled" };
         const { deviceId, account } = outcome;
+        // Without a readable owner, the data can belong to another account.
+        if (storedAccount()?.id !== account.id) await forgetFormerAccount();
         // The enrollment answer does not name the provider.
         return {
           kind: "signed_in",

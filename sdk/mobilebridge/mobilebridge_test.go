@@ -1,6 +1,7 @@
 package mobilebridge
 
 import (
+	"compress/gzip"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -135,6 +136,41 @@ func TestClientRequest(t *testing.T) {
 		}
 		if got := countInner(fixture, "/api/sessions"); got != 3 {
 			t.Fatalf("session list arrivals = %d, want 3 (first, expired, one retry)", got)
+		}
+	})
+
+	t.Run("Should decode a compressed response and own the encoding header", func(t *testing.T) {
+		t.Parallel()
+		app := http.NewServeMux()
+		app.HandleFunc("GET /api/packed", func(w http.ResponseWriter, req *http.Request) {
+			if got := req.Header.Get("Accept-Encoding"); got != "gzip" {
+				t.Errorf("Accept-Encoding = %q, want the value of the transport", got)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Encoding", "gzip")
+			writer := gzip.NewWriter(w)
+			if _, err := writer.Write([]byte(`{"packed":true}`)); err != nil {
+				t.Errorf("write packed body: %v", err)
+			}
+			if err := writer.Close(); err != nil {
+				t.Errorf("close packed body: %v", err)
+			}
+		})
+		client, fixture, _ := connectFixture(t, tunnelfixture.Options{App: app})
+		request, err := json.Marshal(bridgeRequest{
+			Method: http.MethodGet, Path: "/api/packed", Headers: map[string]string{"accept-encoding": "identity"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := client.Request(string(fixture.ComputerID), request)
+		if err != nil {
+			t.Fatalf("Request() error = %v", err)
+		}
+		result := decodeResult(t, data)
+		if result.Status != http.StatusOK || string(result.Body) != `{"packed":true}` ||
+			result.Headers["Content-Encoding"] != "" {
+			t.Fatalf("Request() = %d %v %s, want the decoded body", result.Status, result.Headers, result.Body)
 		}
 	})
 

@@ -28,3 +28,7 @@ cheatsheet row. Reset to verify unique rows against the live command catalog.
 session panel" (⌘⌥P, Ctrl+Alt+P off macOS) from the daemon catalog. Retest: the row shows once with
 both chords, and the chord toggles the extension panel of the focused session window only. Reset to
 untested.
+
+2026-12-23 terminal UX impact flag: the Sessions section gains `session.terminal.toggle` "Toggle session
+terminal" (⌘⌥T, Ctrl+Alt+T off macOS). Retest: the row shows once with both chords, and the chord shows or hides
+the terminal of the focused session window only. Status stays untested.

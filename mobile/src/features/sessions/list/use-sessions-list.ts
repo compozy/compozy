@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useDataSource } from "@/data/data-source-context";
 
 import { useComputers } from "../../computers/use-computers";
+import { useSessionView } from "./session-view-store";
 import { sessionsListStoreFor } from "./sessions-list-store";
 
 /** Loads the sessions of every computer and keeps them fresh while the screen shows. */
@@ -13,6 +14,10 @@ export function useSessionsList() {
   const { list, loadingMore } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [refreshing, setRefreshing] = useState(false);
 
+  const { sort, labelSort } = useSessionView().view;
+
+  // The order goes first, so the first read of a computer already uses it.
+  useEffect(() => store.setOrder({ sort, labelSort }), [store, sort, labelSort]);
   useEffect(() => store.setComputers(computers), [store, computers]);
 
   const refresh = useCallback(async () => {

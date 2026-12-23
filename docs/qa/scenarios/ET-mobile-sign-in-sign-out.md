@@ -57,6 +57,34 @@ Walk (E2E-001, US-001, US-002, US-007):
     two links. It does not read the art.
 14. Select the language button at the top right, and select **Português (Brasil)**. The screen
     changes at once and fits a small phone. The choice stays after a restart.
+15. On a real iPhone and a real Android phone, install a release build and start it without an account.
+    Send the app to the background and return, three times. Sign in without a restart, wait five
+    minutes, and send the app to the background and return, three times. Open a session, so that the
+    app stores its list. Sign out from **Settings → Account**. The sign-in screen shows and answers
+    touches. Send the app to the background and return, three times. Close it from the app switcher.
+    Start it two times without an account, and send it to the background and return after each start.
+    The app does not crash and does not stop. Sign in with another account: no session, draft, or
+    setting of the former account shows. Start the app again: it opens signed in.
+16. On a real iPhone with iOS 27, set **Settings → Appearance** to light and sign out from the account
+    sheet. The sign-in screen shows and answers touches, with no blank screen. Select its language
+    button and close the sheet. Sign in without a restart: the computers show. Do this step three
+    times in light and three times in dark. Then revoke the phone from another device, one time with a
+    session sheet open and one time with no sheet open. The sign-in screen shows each time.
+
+QA impact 2026-12-22: a sign-out, a revocation, and a start without an account now empty the encrypted
+store and keep it open (step 15). Before, they freed native memory that the app still used. Two crash
+logs from a real iPhone match this defect: one 0.5 s after a start without an account, and one almost
+five minutes after the next start. A unit test does not prove this step. Not walked.
+
+QA impact 2026-12-22: a sign-out, a revocation, a deletion, and the end of the Pro plan now replace the
+open screens in one step, without the empty start screen between them (step 16). On iOS 27.2.1, a
+sign-out left a black screen in the first report, and a blank light screen in a second test with the
+light appearance. This proves only that the empty start screen stays. The cause in the native
+navigation is an inference. If a blank screen occurs, record the iOS version, the appearance, and the
+color of the screen. Not walked.
+
+QA impact 2026-12-22: the link rules of the app changed. Step 4 proves that the browser still returns
+to the app on Android. Not walked.
 
 QA impact 2026-12-22: the welcome screen has new art, a language button, and shorter errors (steps 4,
 6, and 12–14). Not walked.

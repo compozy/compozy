@@ -23,6 +23,7 @@ const (
 	EventKindSubscriberEvicted EventKind = "subscriber_evicted"
 	EventKindLimitRejected     EventKind = "limit_rejected"
 	EventKindAuditChanged      EventKind = "audit_changed"
+	EventKindActivityChanged   EventKind = "activity_changed"
 )
 
 type EventDetail struct {

@@ -248,6 +248,51 @@ func TestWaitEngineContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should return once when the terminal starts to wait for the operator", func(t *testing.T) {
+		t.Parallel()
+		clock := newTestClock()
+		manager, starter, _ := newTestManager(t, DefaultSettings(), WithClock(clock.Now))
+		target, proc := openAgentShell(t, manager, starter)
+		type waitOutcome struct {
+			result *WaitResult
+			err    error
+		}
+		waited := make(chan waitOutcome, 1)
+		go func() {
+			result, err := target.Wait(t.Context(), WaitCondition{Until: "exit", ReturnOnInput: true})
+			waited <- waitOutcome{result: result, err: err}
+		}()
+		proc.setForeground(42)
+		proc.hideInputEcho()
+		emitPrompt(t, target, proc, "Password: ", "Password:")
+		for range hiddenPromptSamples {
+			clock.advance(hiddenPromptQuiet)
+			manager.watchTerminals(t.Context(), nil)
+		}
+		select {
+		case early := <-waited:
+			if early.err != nil || early.result.Reason != terminalWaitStillRunning || !early.result.InputPending ||
+				early.result.ExitCode != nil {
+				t.Fatalf("Wait() = %#v error=%v, want an early return with pending input", early.result, early.err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Wait() did not return for the detected request")
+		}
+		read, err := target.Screen(t.Context(), ReadOptions{View: terminalViewScreen})
+		if err != nil || !read.InputPending {
+			t.Fatalf("Screen() = %#v error=%v, want pending input", read, err)
+		}
+		// The agent already knows this request, so another wait must not spin.
+		again, err := target.Wait(t.Context(), WaitCondition{Until: "exit", TimeoutMs: 25, ReturnOnInput: true})
+		if err != nil || again.Reason != "timeout" || !again.InputPending {
+			t.Fatalf("Wait(again) = %#v error=%v, want a timeout with pending input", again, err)
+		}
+		plain, err := target.Wait(t.Context(), WaitCondition{Until: "exit", TimeoutMs: 25})
+		if err != nil || plain.Reason != "timeout" {
+			t.Fatalf("Wait(without ReturnOnInput) = %#v error=%v, want a timeout", plain, err)
+		}
+	})
+
 	t.Run("Should preserve the caller cancellation cause", func(t *testing.T) {
 		t.Parallel()
 		manager, _, _ := newTestManager(t, DefaultSettings())

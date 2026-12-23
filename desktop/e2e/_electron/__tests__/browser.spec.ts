@@ -12,7 +12,7 @@ import {
   prepareBrowserAgents,
   typeAtFocus,
 } from "../browser-agents";
-import { clickPage } from "../browser-guest";
+import { choosePageMenuItem, clickPage } from "../browser-guest";
 import { expect, test } from "../fixtures";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
 import {
@@ -88,7 +88,7 @@ for (const scale of [1, 2])
         .locator('[data-slot="os-dock"]')
         .getByRole("button", { name: "Loops", exact: true });
       await loops.click({ button: "right" });
-      await product.getByTestId("os-dock-app-menu-loops-tab").click();
+      await choosePageMenuItem(product.getByTestId("os-dock-app-menu-loops-tab"));
       await expect(windowTab).toHaveAttribute("aria-selected", "false");
       await expect(product.locator("[data-browser-guest]")).toHaveAttribute("inert", "");
       await windowTab.click();

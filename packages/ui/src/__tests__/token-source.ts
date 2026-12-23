@@ -31,8 +31,9 @@ function firstDeclaration(css: string, name: string): string | undefined {
 function readRaw(name: string, theme: Theme): string {
   const value =
     (theme === "light" ? firstDeclaration(LIGHT_BLOCK, name) : undefined) ??
-    firstDeclaration(TOKENS_CSS, name);
-  if (value === undefined) throw new Error(`token --${name} not found in tokens.css`);
+    firstDeclaration(TOKENS_CSS, name) ??
+    firstDeclaration(TERMINAL_TOKENS_CSS, name);
+  if (value === undefined) throw new Error(`token --${name} not found in the token files`);
   return value;
 }
 

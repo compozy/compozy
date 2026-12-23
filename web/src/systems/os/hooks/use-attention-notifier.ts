@@ -41,6 +41,8 @@ import {
 import { useAttentionPolicy } from "./use-attention-policy";
 import { useLayoutUpgradeToast } from "./use-layout-upgrade-toast";
 import { useOsShell } from "./use-os-shell";
+import { useTerminalInputJump, type TerminalInputJump } from "./use-terminal-input-jump";
+import { useTerminalInputNotices } from "./use-terminal-input-notices";
 import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-identity-view";
 
 function targetsFromSections(sections: OsAttentionSections): Map<string, AttentionDeliveryTarget> {
@@ -59,6 +61,8 @@ function targetsFromSections(sections: OsAttentionSections): Map<string, Attenti
 export function attentionJumpTargetFor(delivery: AttentionDelivery): AttentionJumpTarget | null {
   // An ended MCP sign-in names no session: it opens Settings instead.
   if (delivery.kind === "mcp-auth") return null;
+  // A terminal request lands on its card, or on its terminal (`useTerminalInputJump`).
+  if (delivery.kind === "terminal-input") return null;
   if (delivery.kind === "agent") {
     return {
       sessionId: delivery.notification.session_id,
@@ -84,8 +88,13 @@ function activate(
   openBell: () => void,
   resolve: AttentionDeliveryContext["resolve"],
   openMCPAuth: (target: MCPAuthNoticeTarget, noticeId: string) => void,
+  jumpToTerminalInput: TerminalInputJump,
   locale: Locale = getLocale()
 ): void {
+  if (delivery.kind === "terminal-input") {
+    jumpToTerminalInput(delivery.row);
+    return;
+  }
   if (delivery.kind === "mcp-auth") {
     openMCPAuth(delivery.notice.mcp_auth.target, delivery.notice.occurrence_id);
     return;
@@ -111,9 +120,12 @@ export interface UseAttentionNotifierOptions {
   sections: OsAttentionSections;
   /** True only when the bell query returned every item without server-side truncation. */
   sectionsComplete?: boolean;
+  /** True while the bell list is loaded and its last read did not fail. */
+  sectionsCurrent?: boolean;
   /** No notification ever fires from a stale stream. */
   streamLive: boolean;
   focusedSessionId: string | null;
+  focusedTerminalId?: string | null;
   onOpenBell: () => void;
   bellOpen: boolean;
   /** The components layer's toast entry; this hook hands it plain toast requests. */
@@ -134,8 +146,10 @@ export interface UseAttentionNotifierOptions {
 export function useAttentionNotifier({
   sections,
   sectionsComplete = false,
+  sectionsCurrent = false,
   streamLive,
   focusedSessionId,
+  focusedTerminalId = null,
   onOpenBell,
   bellOpen,
   presentToast,
@@ -144,6 +158,7 @@ export function useAttentionNotifier({
   const policy = useAttentionPolicy();
   const appActive = useDocumentActive();
   const jump = useAttentionJump();
+  const jumpToTerminalInput = useTerminalInputJump();
   const { coordinator } = useOsShell();
   // The same Settings row the bell item opens, with Reauthorize on it.
   const openMCPAuth = (target: MCPAuthNoticeTarget, noticeId: string) => {
@@ -181,6 +196,7 @@ export function useAttentionNotifier({
   const context: AttentionDeliveryContext = {
     mutedWorkspaceIds: policy.mutedWorkspaceIds,
     focusedSessionId,
+    focusedTerminalId,
     appActive,
     resolve: sessionId => targets.get(sessionId) ?? null,
   };
@@ -189,7 +205,7 @@ export function useAttentionNotifier({
   useEffect(() => {
     if (!bellOpen) return;
     for (const id of toast.activeIds()) {
-      if (/^(needs-you|agent|mcp-auth|layout-upgrade):/.test(String(id))) {
+      if (/^(needs-you|agent|mcp-auth|layout-upgrade|terminal-input):/.test(String(id))) {
         toast.dismiss(id);
       }
     }
@@ -230,6 +246,17 @@ export function useAttentionNotifier({
     presentToast,
   });
 
+  const activateDelivery = (delivery: AttentionDelivery) =>
+    activate(
+      delivery,
+      jump,
+      onOpenBell,
+      contextRef.current.resolve,
+      openMCPAuth,
+      jumpToTerminalInput,
+      locale
+    );
+
   const render = (batch: AttentionDelivery[]) => {
     if (batch.length === 0) return;
     if (policy.toasts && !bellOpen) {
@@ -237,8 +264,7 @@ export function useAttentionNotifier({
         presentToast({
           kind: "delivery",
           delivery,
-          onActivate: () =>
-            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth, locale),
+          onActivate: () => activateDelivery(delivery),
         });
       }
     }
@@ -255,8 +281,7 @@ export function useAttentionNotifier({
         const shown = showSystemNotification({
           ...systemNotificationContent(delivery, name => identityOfRef.current(name).label, locale),
           silent: !wantSound,
-          onActivate: () =>
-            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth, locale),
+          onActivate: () => activateDelivery(delivery),
         });
         if (shown) {
           anyShown = true;
@@ -273,6 +298,14 @@ export function useAttentionNotifier({
       sound.play();
     }
   };
+
+  useTerminalInputNotices({
+    sections,
+    current: sectionsCurrent,
+    complete: sectionsComplete,
+    context,
+    deliver: render,
+  });
 
   // The engine's lifetime is the live stream's lifetime. That is the rule, not
   // a convenience: when the stream goes stale its pending windows die with it,

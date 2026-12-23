@@ -26,6 +26,7 @@ import type { SessionRef, SessionsApi, SessionSummary, StreamHandle } from "@/da
 import type { ComputerSnapshot } from "@/data/types";
 import { deriveComputerStatus } from "@/features/computers/computer-status";
 import { computerListAccess } from "@/features/sessions/list/session-list-model";
+import { pacedRuns } from "@/lib/paced-runs";
 
 type Schemas = components["schemas"];
 
@@ -33,6 +34,15 @@ type Schemas = components["schemas"];
 export const WATCH_FALLBACK_MS = 4_000;
 /** One turn can change a session many times in a second. One report covers them. */
 const CHANGE_DELAY_MS = 300;
+/**
+ * The least time between two reports. A computer with agents at work reports changes all the time,
+ * and each report reads the requests of every computer. So the phone starts the read for a change
+ * within this time. The read itself is not in it, and a slow network can pass the 5 seconds.
+ */
+export const REPORT_GAP_MS = 2_000;
+/** The wait before a second read of a transcript that did not have the request. It doubles. */
+const DETAILS_RETRY_MS = 1_000;
+const DETAILS_RETRY_MAX_MS = 30_000;
 /** The age at which a load reads the computers of the account again. */
 const COMPUTERS_MAX_AGE_MS = 8_000;
 const SESSION_LIMIT = 100;
@@ -72,6 +82,8 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
   const watchers = new Set<() => void>();
   /** A request never changes, so its transcript is read once. */
   const permissions = new Map<string, PermissionRequest>();
+  /** Requests that the newest transcript page did not have. The timer runs until their next read. */
+  const missing = new Map<string, { wait: number; timer: ReturnType<typeof setTimeout> | null }>();
   let active: Watch | null = null;
   let endWatch: () => void = () => undefined;
 
@@ -112,6 +124,32 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     }
   }
 
+  /**
+   * `permissionOf` for the list. A transcript page is large, so a request without details waits for
+   * its next read, and the watch reports a change when that read is due. `readNow` does not wait.
+   */
+  async function listedPermission(
+    ref: SessionRef,
+    interaction: PendingInteraction,
+    readNow: boolean
+  ) {
+    const key = needsYouItemKey(ref.computerId, interaction);
+    if (!readNow && missing.get(key)?.timer) return permissions.get(key) ?? null;
+    const watch = active;
+    const request = await permissionOf(ref, interaction);
+    if (request || interaction.kind !== PERMISSION_INTERACTION_KIND) return request;
+    const last = missing.get(key);
+    // Without a watch nothing reads the list again and again. Another read can also be first.
+    if (!watch || watch !== active || last?.timer) return null;
+    const wait = last ? Math.min(last.wait * 2, DETAILS_RETRY_MAX_MS) : DETAILS_RETRY_MS;
+    const timer = setTimeout(() => {
+      missing.set(key, { wait, timer: null });
+      reports.request();
+    }, wait);
+    missing.set(key, { wait, timer });
+    return null;
+  }
+
   async function waitingSessions(computerId: string): Promise<SessionSummary[]> {
     const rows = new Map<string, SessionSummary>();
     let cursor: string | null = null;
@@ -123,7 +161,10 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     return [...rows.values()];
   }
 
-  async function readComputer({ computer }: ComputerSnapshot): Promise<NeedsYouComputer> {
+  async function readComputer(
+    { computer }: ComputerSnapshot,
+    readMissing: boolean
+  ): Promise<NeedsYouComputer> {
     const { id, name } = computer;
     try {
       const rows = await withinLimit(waitingSessions(id));
@@ -141,7 +182,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
             workspaceId: session.workspace_id,
             sessionId: interaction.session_id,
           };
-          const request = await permissionOf(ref, interaction);
+          const request = await listedPermission(ref, interaction, readMissing);
           if (request) requests.set(needsYouItemKey(id, interaction), request);
         })
       );
@@ -185,7 +226,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       handle.close();
     };
     const handle: StreamHandle = sessions.watchList(computerId, {
-      onEvent: changed,
+      onEvent: reports.request,
       // The stream reports nothing while it is down, so the timer reads and opens a new one.
       onError: error => {
         if (!isSuspended(error)) drop();
@@ -195,14 +236,12 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     watch.streams.set(computerId, handle);
   }
 
-  let changeTimer: ReturnType<typeof setTimeout> | null = null;
-
-  function changed() {
-    changeTimer ??= setTimeout(() => {
-      changeTimer = null;
+  const reports = pacedRuns(
+    () => {
       for (const watcher of watchers) watcher();
-    }, CHANGE_DELAY_MS);
-  }
+    },
+    { delayMs: CHANGE_DELAY_MS, intervalMs: REPORT_GAP_MS }
+  );
 
   function startWatch() {
     const watch: Watch = { snapshots: [], readAt: Number.NEGATIVE_INFINITY, streams: new Map() };
@@ -211,22 +250,23 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       watch.snapshots = snapshots;
       watch.readAt = Date.now();
       syncStreams(watch);
-      changed();
+      reports.request();
     });
     const timer = setInterval(() => {
       const before = watch.streams.size;
       syncStreams(watch);
-      if (watch.streams.size !== before) changed();
+      if (watch.streams.size !== before) reports.request();
     }, WATCH_FALLBACK_MS);
     endWatch = () => {
       active = null;
       stopChanges();
       clearInterval(timer);
-      if (changeTimer) clearTimeout(changeTimer);
-      changeTimer = null;
+      reports.cancel();
+      for (const { timer: retry } of missing.values()) if (retry) clearTimeout(retry);
       for (const stream of watch.streams.values()) stream.close();
       watch.streams.clear();
       permissions.clear();
+      missing.clear();
     };
   }
 
@@ -245,17 +285,19 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
   }
 
   return {
-    async list() {
+    async list({ readMissing = false } = {}) {
       const snapshots = await readComputers();
       const read = await Promise.all(
         snapshots.map(snapshot => {
           const access = computerListAccess(snapshot);
-          if (access === "live") return readComputer(snapshot);
-          if (access === "last_known") return unread(snapshot.computer, OFFLINE_COMPUTER_STATUS);
+          if (access === "live") return readComputer(snapshot, readMissing);
           // A computer that refuses this phone is not offline, and the Computers tab says why.
-          return deriveComputerStatus(snapshot) === CONNECTING_COMPUTER_STATUS
-            ? unread(snapshot.computer, CONNECTING_COMPUTER_STATUS)
-            : null;
+          if (access === "none") return null;
+          const connecting = deriveComputerStatus(snapshot) === CONNECTING_COMPUTER_STATUS;
+          return unread(
+            snapshot.computer,
+            connecting ? CONNECTING_COMPUTER_STATUS : OFFLINE_COMPUTER_STATUS
+          );
         })
       );
       return read.filter(entry => entry !== null);

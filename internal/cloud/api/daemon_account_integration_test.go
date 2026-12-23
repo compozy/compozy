@@ -1486,6 +1486,8 @@ func prepareDetachedAccountHost(t *testing.T, home, cloud string) detachedAccoun
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A new home runs every migration. Under the race detector that takes most of the start budget.
+	seedFreshDaemonAccountDB(t, paths.DatabaseFile)
 	if _, _, err := config.EnsureBootstrapAgent(paths); err != nil {
 		t.Fatal(err)
 	}
@@ -1526,7 +1528,7 @@ func (d detachedAccountHost) stop(t *testing.T) {
 
 func startDetachedAccountHosts(t *testing.T, hosts []detachedAccountHost, token string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, 30*time.Second))
 	defer cancel()
 	type result struct {
 		output []byte

@@ -262,7 +262,8 @@ func (d Dialer) multiplex(inner net.Conn, socket *websocket.Conn, computer remot
 		descriptor: remoteproto.Descriptor{ComputerID: computer},
 	}
 	t.transport = &http.Transport{
-		DialContext: t.DialContext, DisableKeepAlives: true, DisableCompression: true,
+		// The transport asks for gzip and decodes it, so only the bytes in the tunnel are compressed.
+		DialContext: t.DialContext, DisableKeepAlives: true,
 		ResponseHeaderTimeout: d.headerTimeout(),
 		MaxConnsPerHost:       128, MaxResponseHeaderBytes: maxTunnelResponse,
 	}

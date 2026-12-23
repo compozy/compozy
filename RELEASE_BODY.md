@@ -1,37 +1,20 @@
-## 0.8.14 - 2026-12-21
+## 0.8.16 - 2026-12-23
 
 ### Bug Fixes
 
-- Replace rail language menu with country flags and custom combobox (#2386)
-- Normalize vertical spacing across agent session messages (#2387)
-- Stop notification storm, stack toasts, and add parent escalation (#2383)
-- Recover interrupted Antigravity swarm setup (#2391)
-- Report session label manage denial as workspace access denied (#2381)
-- Resolve @user scope for subagent routes (#2377)
-- Align integrated browser flows with current prototype states
-- Keep prototypes and drafts free of data hooks
-- Keep API adapters out of prototype imports
-- Import API error classes from their new modules
-- Keep the session message receiver free of hosted native tools
-- Format the API error class imports
-- Stop Cobra completion callbacks from retaining CLI command trees
-- Keep CompozyOS tools reachable above the Codex 2,048-tool limit (#2395)
-- Reconcile terminal input and preserve idle close safety
-- Preserve terminal preview sources and recover hidden output safely
-- Resolve terminal lint findings, activity query typing, and exit frame seq
-- Format terminal appearance setting keys
-- Replace CSI strip regex with parser and fix Uint8Array assertion
+- Keep session images in memory and behind the app lock (#2477)
+- Align phone request limits and sign-in quotas (#2478)
+- Omit the bytes of tool images from phone reads (#2476)
+- Accept only our links in the phone app and turn remote updates off (#2487)
+- Stop the crash and the blank screen of the phone app after a sign-out (#2488)
+- Keep the keyboard and the pointer in the correct place in desktop Browser pages (#2483)
+- Remove the daemon configuration race and stabilize cloud integration tests (#2486)
 
 ### Features
 
-- Make the session spawn max_children default configurable (#2378)
-- Scope browser data to the CompozyOS profile and unpin All Projects (#2384)
-- Unified cross-harness tool calls, inspectors, and quiet permission audit (#2388)
-- Mark assistant answers sent to other sessions (#2392)
-- Close idle terminals safely and improve navigation, recovery and agent handoff (#2394)
+- Add view options and filters to the phone session list (#2475)
 
-### Testing
+### Performance Improvements
 
-- Drive the language perf census through the rail combobox
-- Isolate checkpoint tests from global git excludes and macOS temp symlinks
-- Stabilize desktop zoom refit and dismiss close-conflict toast in terminal e2e
+- Keep the mobile app responsive in live sessions (#2479)
+- Reduce the size of the session reads that serve a phone (#2480)

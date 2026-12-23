@@ -458,25 +458,28 @@ describe("ink on the brand gradients", () => {
 });
 
 /**
- * Light terminal foreground readability. Programs print any ANSI lane as copy —
- * SGR 30 (ANSI 0, "black") included — so on the light well every lane clears
- * AA text contrast. ANSI 8 is the one deliberately dim metadata lane.
+ * Terminal foreground readability. Programs print any ANSI lane as copy, so
+ * every lane clears AA text contrast on its well: SGR 30 (ANSI 0, "black") on
+ * the light one, and SGR 90 (ANSI 8), which shells use for suggestions and
+ * timestamps, on both. Dark ANSI 0 is a surface and stays outside the rule.
  */
-const TERMINAL_TEXT_LANES = Array.from({ length: 16 }, (_, lane) => lane).filter(
-  lane => lane !== 8
+const TERMINAL_TEXT_LANES = (["dark", "light"] as const).flatMap(theme =>
+  Array.from({ length: 16 }, (_, lane) => ({ lane, theme })).filter(
+    entry => entry.theme === "light" || entry.lane !== 0
+  )
 );
 
-describe("light terminal foreground readability", () => {
+describe("terminal foreground readability", () => {
   it.each(TERMINAL_TEXT_LANES)(
-    `Should hold ≥${AA_TEXT_CONTRAST}:1 for ANSI %i on the light well`,
-    lane => {
+    `Should hold ≥${AA_TEXT_CONTRAST}:1 for ANSI $lane on the $theme well`,
+    ({ lane, theme }) => {
       const ratio = contrastRatio(
-        readHex(`terminal-ansi-${lane}`, "light"),
-        readHex("terminal-bg", "light")
+        readHex(`terminal-ansi-${lane}`, theme),
+        readHex("terminal-bg", theme)
       );
       expect(
         ratio,
-        `--terminal-ansi-${lane} on --terminal-bg (light) = ${ratio.toFixed(2)}:1`
+        `--terminal-ansi-${lane} on --terminal-bg (${theme}) = ${ratio.toFixed(2)}:1`
       ).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
     }
   );

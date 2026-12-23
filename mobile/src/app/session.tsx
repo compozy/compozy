@@ -1,6 +1,7 @@
 import * as m from "@compozy/i18n/messages/mobile_shell";
 import { useLocale } from "@compozy/i18n/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback } from "react";
 
 import type { SessionRef } from "@/data/sessions";
 import {
@@ -32,9 +33,17 @@ function Session({ session, title }: { session: SessionRef; title?: string }) {
     onClosed: toSessions,
   });
   const params = sessionParams(session);
-  const openChanges = menu?.live
-    ? () => router.push({ pathname: "/session-changes", params })
-    : undefined;
+  const { computer, workspace, session: sessionId } = params;
+  // The rows of the transcript get this function. A new one draws all of them again.
+  const pushChanges = useCallback(
+    () =>
+      router.push({
+        pathname: "/session-changes",
+        params: { computer, workspace, session: sessionId },
+      }),
+    [computer, router, sessionId, workspace]
+  );
+  const openChanges = menu?.live ? pushChanges : undefined;
   return (
     <SessionScreen
       {...screen}

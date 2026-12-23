@@ -1,38 +1,41 @@
 import * as m from "@compozy/i18n/messages/mobile_list";
 import { useLocale } from "@compozy/i18n/react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, View } from "react-native";
 import { Easing, LinearTransition } from "react-native-reanimated";
 
-import { SectionHeader } from "@/components/ui";
 import { useThemeColor } from "@/theme/use-theme-color";
 
 import { SessionFilterStrip } from "./session-filter-strip";
+import { filterGroups } from "./session-filter-options";
+import { SessionGroupHeader } from "./session-group-header";
 import {
   NO_FILTER,
-  filterGroups,
   filteredComputers,
   sessionMatcher,
-  type FilterFacet,
   type SessionListFilter,
 } from "./session-list-filter";
 import {
-  NO_FOLDS,
+  DEFAULT_FOLDS,
   sessionListItems,
+  toggleFold,
   toggleMore,
-  toggleThread,
   type SessionFolds,
   type SessionListItem,
 } from "./session-list-items";
 import type { SessionsListState } from "./session-list-model";
 import type { SessionAction } from "./session-menu";
 import { MoreChildrenRow, SessionRow } from "./session-row";
-import { listedSessions, sessionSections, type ListedSession } from "./session-threads";
+import { sessionLayout } from "./session-sections";
+import type { ListedSession } from "./session-threads";
+import { DEFAULT_VIEW, type SessionView } from "./session-view";
 import { SessionsEmpty } from "./sessions-empty";
 
 export interface SessionsListProps {
   state: SessionsListState;
+  view?: SessionView;
+  folds?: SessionFolds;
   filter?: SessionListFilter;
   /** Text of the search field. */
   search?: string;
@@ -43,15 +46,14 @@ export interface SessionsListProps {
   refreshing?: boolean;
   /** An older page is on its way. */
   loadingMore?: boolean;
-  initialFolds?: SessionFolds;
   onRefresh?(): void;
   onEndReached?(): void;
   onOpen?(row: ListedSession): void;
   /** Long press on a row. */
   onMenu?(row: ListedSession): void;
   onAction?(action: SessionAction, row: ListedSession): void;
-  onToggleFilter?(facet: FilterFacet, value: string): void;
-  onClearFilter?(): void;
+  onFilterChange?(filter: SessionListFilter): void;
+  onFoldsChange?(folds: SessionFolds): void;
   onNewSession?(): void;
   onShowComputers?(): void;
 }
@@ -61,21 +63,23 @@ const CONTENT_PADDING = { paddingBottom: 32 } as const;
 /** Rows move to their new place when a thread folds or a session changes its section. */
 const MOVE = LinearTransition.duration(180).easing(Easing.bezier(0.22, 1, 0.36, 1));
 
-/** The sessions of every computer, in threads, with what needs the user first. */
+/** The sessions of every computer, in threads, in the order and the groups of the view. */
 export function SessionsList(props: SessionsListProps) {
   const { state, filter = NO_FILTER, search = "", now, refreshing = false } = props;
-  const { loadingMore = false, searching = false, initialFolds = NO_FOLDS } = props;
-  const { onRefresh, onEndReached } = props;
+  const { loadingMore = false, searching = false } = props;
+  const { view = DEFAULT_VIEW, folds = DEFAULT_FOLDS } = props;
+  const { onRefresh, onEndReached, onFoldsChange } = props;
   const locale = useLocale();
-  const [folds, setFolds] = useState(initialFolds);
   const background = useThemeColor("background");
   const spinner = useThemeColor("muted-foreground");
-  const items = useMemo(() => {
+  const sections = useMemo(() => {
     if (state.status !== "ready") return [];
-    const listed = listedSessions(filteredComputers(state.computers, filter), now, locale);
-    const matches = sessionMatcher(filter, search, locale);
-    return sessionListItems(sessionSections(listed, matches, locale), folds);
-  }, [state, filter, search, now, folds, locale]);
+    const computers = filteredComputers(state.computers, filter);
+    const match = sessionMatcher(filter, search, locale);
+    return sessionLayout({ computers, match, view, now, locale });
+  }, [state, filter, search, view, now, locale]);
+  const typed = search.trim() !== "";
+  const items = useMemo(() => sessionListItems(sections, folds, typed), [sections, folds, typed]);
   const groups = useMemo(
     () => (state.status === "ready" ? filterGroups(state.computers, filter, locale) : []),
     [state, filter, locale]
@@ -89,12 +93,7 @@ export function SessionsList(props: SessionsListProps) {
     />
   ) : undefined;
   const strip = (
-    <SessionFilterStrip
-      groups={groups}
-      filter={filter}
-      onToggleFilter={props.onToggleFilter}
-      onClearFilter={props.onClearFilter}
-    />
+    <SessionFilterStrip groups={groups} filter={filter} onFilterChange={props.onFilterChange} />
   );
 
   if (items.length === 0) {
@@ -116,7 +115,7 @@ export function SessionsList(props: SessionsListProps) {
           now={now}
           refreshing={refreshing}
           onRefresh={onRefresh}
-          onClearFilter={props.onClearFilter}
+          onClearFilter={() => props.onFilterChange?.(NO_FILTER)}
           onNewSession={props.onNewSession}
           onShowComputers={props.onShowComputers}
         />
@@ -125,12 +124,20 @@ export function SessionsList(props: SessionsListProps) {
   }
 
   const renderItem = ({ item }: { item: SessionListItem }) => {
-    if (item.kind === "header") return <SectionHeader title={item.title} count={item.count} />;
+    if (item.kind === "header") {
+      const { section, open } = item;
+      return (
+        <SessionGroupHeader
+          item={item}
+          onToggle={() => onFoldsChange?.(toggleFold(folds, section.key, open === true))}
+        />
+      );
+    }
     if (item.kind === "more") {
       return (
         <MoreChildrenRow
           hidden={item.hidden}
-          onPress={() => setFolds(current => toggleMore(current, item.threadKey))}
+          onPress={() => onFoldsChange?.(toggleMore(folds, item.threadKey))}
         />
       );
     }
@@ -143,7 +150,9 @@ export function SessionsList(props: SessionsListProps) {
         onOpen={props.onOpen}
         onMenu={props.onMenu}
         onAction={props.onAction}
-        onToggle={() => setFolds(current => toggleThread(current, item.threadKey))}
+        onToggle={() =>
+          onFoldsChange?.(toggleFold(folds, item.threadKey, item.branch?.open === true))
+        }
       />
     );
   };

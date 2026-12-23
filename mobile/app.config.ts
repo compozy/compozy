@@ -57,7 +57,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name: variant.name,
     slug: "compozy",
     owner: "compozy",
-    version: "0.1.0",
+    version: "1.0.0",
     scheme: variant.scheme,
     orientation: "portrait",
     userInterfaceStyle: "automatic",
@@ -67,7 +67,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     locales: { en, "pt-BR": ptBR },
     icon: "./assets/icon.png",
     runtimeVersion: { policy: "fingerprint" },
-    updates: env.easProjectId ? { url: `https://u.expo.dev/${env.easProjectId}` } : undefined,
+    // The app runs only the JavaScript of its build, and sends no request to an update server. An
+    // update would need a signature of our own first.
+    updates: { enabled: false },
     ios: {
       bundleIdentifier: bundleId,
       appleTeamId: env.appleTeamId,

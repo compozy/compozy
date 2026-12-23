@@ -154,3 +154,101 @@ func addTerminalAppearance(t *testing.T, baseline map[string]any) {
 		props["appearance"] = appearance
 	}
 }
+
+// addTerminalOwnershipContext declares the approved opt-in terminal context: every addition is an
+// optional query parameter or an optional response field. No historical field becomes required.
+func addTerminalOwnershipContext(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	optionalString := map[string]any{"type": "string"}
+	optionalBool := map[string]any{"type": "boolean"}
+	context := map[string]any{
+		"description": "Include the owner session, the foreground program and the input request source",
+		"in":          "query", "name": "include_context", "schema": optionalBool,
+	}
+	owner := map[string]any{
+		"description": "Session in this workspace and profile that owns the terminal",
+		"in":          "query", "name": "session_id", "schema": optionalString,
+	}
+	for _, addition := range []struct {
+		path, method string
+		parameters   []any
+	}{
+		{path: terminalPath, method: "get", parameters: []any{context}},
+		{path: terminalPath, method: "post", parameters: []any{owner, context}},
+		{path: terminalPath + "/stream", method: "get", parameters: []any{context}},
+		{path: terminalPath + "/input-requests", method: "get", parameters: []any{context}},
+		{path: terminalPath + "/{id}", method: "get", parameters: []any{context}},
+		{path: terminalPath + "/{id}/read", method: "get", parameters: []any{context}},
+		{path: terminalPath + "/{id}/wait", method: "post", parameters: []any{context}},
+	} {
+		operation := nodeAt(t, baseline, "paths", addition.path, addition.method)
+		parameters := operation["parameters"].([]any)
+		at := slices.IndexFunc(parameters, func(parameter any) bool {
+			return parameter.(map[string]any)["name"] == "profile"
+		})
+		if at < 0 {
+			t.Fatalf("approved terminal context: %s %s has no profile selector", addition.method, addition.path)
+		}
+		operation["parameters"] = slices.Insert(slices.Clone(parameters), at, addition.parameters...)
+	}
+
+	// Terminal rows are identified by the run binding that sits beside the viewer count.
+	rows := walkSchemaProperties(baseline, func(properties map[string]any) int {
+		if properties["bound_run"] == nil || properties["viewers"] == nil {
+			return 0
+		}
+		properties["owner"] = map[string]any{
+			"type": "object", "nullable": true,
+			"properties": map[string]any{
+				"home_session_id": optionalString,
+				"opened_by":       map[string]any{"type": "string", "enum": []any{"human", "agent", "system"}},
+				"session_id":      optionalString,
+			},
+			"required": []any{"home_session_id", "opened_by", "session_id"},
+		}
+		properties["foreground"] = map[string]any{
+			"type": "object", "nullable": true,
+			"properties": map[string]any{
+				"command":    optionalString,
+				"started_at": map[string]any{"type": "string", "format": "date-time"},
+			},
+			"required": []any{"command", "started_at"},
+		}
+		return 1
+	})
+	if rows == 0 {
+		t.Fatal("approved terminal context: no historical terminal rows found")
+	}
+	requests := walkSchemaProperties(baseline, func(properties map[string]any) int {
+		if properties["prompt_excerpt"] == nil || properties["terminal_id"] == nil || properties["requester"] == nil {
+			return 0
+		}
+		properties["expires_at"] = map[string]any{"type": "string", "format": "date-time", "nullable": true}
+		properties["home_session_id"] = optionalString
+		properties["session_id"] = optionalString
+		properties["source"] = map[string]any{"type": "string", "enum": []any{"agent", "detected"}}
+		return 1
+	})
+	if requests == 0 {
+		t.Fatal("approved terminal context: no historical pending input requests found")
+	}
+
+	for _, response := range [][3]string{
+		{terminalPath + "/{id}/read", "get", "200"},
+		{terminalPath + "/{id}/wait", "post", "200"},
+		{terminalPath + "/exec", "post", "200"},
+		{terminalPath + "/exec", "post", "202"},
+	} {
+		nodeAt(t, baseline, "paths", response[0], response[1], "responses", response[2],
+			"content", "application/json", "schema", "properties")["input_pending"] = optionalBool
+	}
+
+	general := nodeAt(t, baseline, "paths", "/api/settings/general")
+	for _, schema := range []map[string]any{
+		nodeAt(t, general, "get", "responses", "200", "content", "application/json", "schema"),
+		nodeAt(t, general, "patch", "requestBody", "content", "application/json", "schema"),
+	} {
+		nodeAt(t, schema, "properties", "config", "properties", "terminal", "properties")["agent_idle_ttl"] =
+			optionalString
+	}
+}

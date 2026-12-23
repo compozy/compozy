@@ -234,6 +234,7 @@ shell_integration = true
 scrollback_bytes = 1048576
 detached_ttl = "24h"
 exit_retention = "15m"
+agent_idle_ttl = "10m"
 recording = false
 recording_retention_days = 30
 max_per_workspace = 8
@@ -944,16 +945,29 @@ mutation surface does not expose these paths.
 | `scrollback_bytes`         | integer  | `1048576` | Positive.                                           | Bounded in-memory scrollback bytes per terminal.                                                                             |
 | `detached_ttl`             | duration | `24h`     | Positive.                                           | Reclaims an idle terminal with no viewers.                                                                                   |
 | `exit_retention`           | duration | `15m`     | Positive.                                           | Keeps an exited terminal readable before expiry.                                                                             |
+| `agent_idle_ttl` | duration | `10m` | Zero or positive. | Closes an idle shell that an agent opened. `0s` turns the rule off. |
 | `recording`                | boolean  | `false`   | `true` or `false`                                   | Starts recording for new terminals created by terminal open operations through supported CLI, API, and native-tool surfaces. |
 | `recording_retention_days` | integer  | `30`      | Positive.                                           | Retains saved recordings for this many days.                                                                                 |
 | `max_per_workspace`        | integer  | `8`       | Positive.                                           | Per-profile, per-workspace live-terminal cap.                                                                                |
 | `max_per_daemon`           | integer  | `32`      | Positive.                                           | Daemon-global live-terminal cap.                                                                                             |
 | `max_subscribers`          | integer  | `16`      | Positive.                                           | Concurrent viewer cap per terminal.                                                                                          |
 
-Workspace overlays may set all ten keys. Profile overlays may set nine; they reject
+Workspace overlays may set all eleven keys. Profile overlays may set ten; they reject
 `terminal.max_per_daemon` with `profile_config_key_denied` because one daemon owns that global cap.
 Changing `recording` affects new terminals created by later terminal open operations and does not
 start recording an existing terminal.
+
+`agent_idle_ttl` applies to a shell that an agent opened. CompozyOS closes the shell when all these
+conditions are true:
+
+- The run that opened the shell ended.
+- No viewer is attached.
+- No input request and no recording is active.
+- A process check shows that the shell is idle.
+- The time passed since the end of the run and since the last output.
+
+CompozyOS never closes a busy shell or a terminal that an operator opened by this rule. The closed
+terminal stays readable for `exit_retention`.
 
 ## `[shell.sessions]`
 

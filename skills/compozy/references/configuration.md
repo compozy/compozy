@@ -740,7 +740,7 @@ on and is not a config key.
 
 ## Terminal
 
-Every `[terminal]` path applies live. The ten keys are:
+Every `[terminal]` path applies live. The eleven keys are:
 
 | Key                        | Default   | Validation                                                                                                               |
 | -------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -749,6 +749,7 @@ Every `[terminal]` path applies live. The ten keys are:
 | `scrollback_bytes`         | `1048576` | Positive integer.                                                                                                        |
 | `detached_ttl`             | `"24h"`   | Positive duration.                                                                                                       |
 | `exit_retention`           | `"15m"`   | Positive duration.                                                                                                       |
+| `agent_idle_ttl`           | `"10m"`   | Zero or a positive duration. `"0s"` turns the rule off.                                                                  |
 | `recording`                | `false`   | Boolean; records new terminals created by terminal open operations through supported CLI, API, and native-tool surfaces. |
 | `recording_retention_days` | `30`      | Positive integer.                                                                                                        |
 | `max_per_workspace`        | `8`       | Positive integer, counted per profile and workspace.                                                                     |
@@ -756,9 +757,13 @@ Every `[terminal]` path applies live. The ten keys are:
 | `max_subscribers`          | `16`      | Positive integer per terminal.                                                                                           |
 
 Use `compozy config get|set|unset terminal.<key> -o json`, then read the same path back. The native
-`compozy__config_*` mutation surface does not expose these paths. Profile overlays may set the nine
+`compozy__config_*` mutation surface does not expose these paths. Profile overlays may set the ten
 profile-scoped keys, but reject `terminal.max_per_daemon` with `profile_config_key_denied` because it
 governs one daemon. Workspace overlays remain valid.
+
+`agent_idle_ttl` closes an idle shell that an agent opened. The time starts at the end of the run or at
+the last output, whichever is later. The rule never closes a busy shell or a terminal that an operator
+opened. See `terminal.md` for the full conditions.
 
 ## Shell Session Preferences
 

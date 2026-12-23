@@ -4,6 +4,7 @@ import { AppState, Linking, Platform } from "react-native";
 
 import {
   CompozyBridge,
+  bridgeDataUriFetch,
   bridgeFetch,
   cloudFetch,
   connectComputer,
@@ -29,6 +30,7 @@ import { createRevenueCatStore } from "./billing/revenuecat-store";
 import { ComputersService } from "./computers/computers-service";
 import { createE2EClock } from "./e2e-clock";
 import { createE2EPush } from "./e2e-push";
+import { deleteImageFiles } from "./image-files";
 import { createComputerNeedsYouApi } from "./needs-you/computer-needs-you";
 import { createNativeNotifications } from "./notifications/native-notifications";
 import { openPreferences } from "./preferences-storage";
@@ -65,8 +67,8 @@ function createStoreHandle() {
       () => undefined
     );
   const reset = () => {
-    deleteSecureStorage();
-    current = createMemoryStore();
+    // The open store stays in use, so a value written before it takes the new key is not lost.
+    current = deleteSecureStorage() ?? createMemoryStore();
     void open();
   };
   return { store, open, reset };
@@ -97,6 +99,7 @@ function nextForeground(): Promise<void> {
  */
 export function createNativeDataSource(): CompozyDataSource {
   const { store, open, reset } = createStoreHandle();
+  void deleteImageFiles(nextForeground).catch(() => undefined);
   const clock = createE2EClock();
   const computers = new ComputersService({ cloudFetch, connectComputer });
   const notifications = createNativeNotifications({ cloudFetch, store });
@@ -104,6 +107,7 @@ export function createNativeDataSource(): CompozyDataSource {
   const sessions = createComputerSessionsApi(
     {
       fetchFor: bridgeFetch,
+      dataUriFetchFor: bridgeDataUriFetch,
       openStream: openBridgeStream,
       encodeMultipart,
       readFile: uri => new File(uri).bytes(),

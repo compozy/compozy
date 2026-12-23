@@ -362,7 +362,7 @@ func (s *bootState) sessionMCPReadFence() sessionMCPReadFence {
 }
 
 func (r *sessionMCPReadModel) summaryIdleTTL() time.Duration {
-	return r.state.cfg.Skills.EffectivePollInterval()
+	return r.state.currentConfig().Skills.EffectivePollInterval()
 }
 
 func (r *sessionMCPReadModel) summaryIdentity(

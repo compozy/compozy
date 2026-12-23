@@ -1805,6 +1805,104 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 	})
 }
 
+// Invariant: a phone gets no bytes of inline tool images on any session read, and every other
+// caller still gets them from the same shared entries and events.
+func TestBaseHandlersSessionReadsOmitToolImagesForPhones(t *testing.T) {
+	t.Parallel()
+
+	const (
+		imageBytes = "c2NyZWVuc2hvdC1ieXRlcw=="
+		keptBlock  = `"media_type":"image/png"`
+		rawOutput  = `[{"type":"text","text":"captured"},{"type":"image","source":` +
+			`{"type":"base64","media_type":"image/png","data":"` + imageBytes + `"}}]`
+	)
+	entries := []transcript.Entry{{
+		StartSequence: 4,
+		Sequence:      6,
+		Message: transcript.UIMessage{
+			ID:   "turn-1",
+			Role: transcript.UIRoleAssistant,
+			Parts: []transcript.UIMessagePart{{
+				Type:       "tool-Read",
+				ToolCallID: "call-1",
+				State:      "output-available",
+				Output:     json.RawMessage(`{"type":"tool_result","raw":{"raw_output":` + rawOutput + `}}`),
+			}},
+		},
+	}}
+	events := []store.SessionEvent{{
+		ID: "ev-6", SessionID: "sess-a", Sequence: 6, TurnID: "turn-1", Type: acp.EventTypeToolResult,
+		Content: `{"schema":"` + transcript.CanonicalSchema + `","type":"tool_result","tool_call_id":"call-1",` +
+			`"tool_name":"Read","tool_result":{"raw_output":` + rawOutput + `}}`,
+	}}
+	manager := &testutil.StubSessionManager{
+		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+			info := testutil.NewSessionInfo(id)
+			info.State, info.TranscriptEpoch = session.StateStopped, 2
+			return info, nil
+		},
+		EventsFn: func(context.Context, string, store.EventQuery) ([]store.SessionEvent, error) {
+			return events, nil
+		},
+		HistoryFn: func(context.Context, string, store.EventQuery) ([]store.TurnHistory, error) {
+			return []store.TurnHistory{{TurnID: "turn-1", Events: events}}, nil
+		},
+		TranscriptPageFn: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
+			return transcript.Page{Entries: entries, Generation: 4, MaxSequence: 6}, nil
+		},
+		TranscriptChangesFn: func(context.Context, string, transcript.ChangeQuery) (transcript.ChangePage, error) {
+			return transcript.ChangePage{Entries: entries, Generation: 4, MaxSequence: 6, NextAfter: 6}, nil
+		},
+	}
+	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+	desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+	phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+
+	for _, tc := range []struct{ name, path, frame string }{
+		{"Should filter the transcript page", "transcript?limit=20", `"entries":[`},
+		{"Should filter the turn history", "history?limit=20", `"history":[`},
+		{"Should filter the snapshot frame", "stream?limit=20", "event: transcript_snapshot"},
+		{
+			"Should filter the delta frame",
+			"stream?limit=20&after_sequence=3&epoch=2&generation=4",
+			"event: transcript_delta",
+		},
+		{"Should filter the raw frames", "stream?frames=raw&limit=20", "event: tool_result"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			read := func(ctx context.Context) string {
+				t.Helper()
+				reply := httptest.NewRecorder()
+				fixture.Engine.ServeHTTP(reply, httptest.NewRequestWithContext(
+					ctx, http.MethodGet, "/workspaces/ws-workspace/sessions/sess-a/"+tc.path, http.NoBody,
+				))
+				body := reply.Body.String()
+				if reply.Code != http.StatusOK || !strings.Contains(body, tc.frame) {
+					t.Fatalf("GET %s = %d %s, want %s", tc.path, reply.Code, body, tc.frame)
+				}
+				return body
+			}
+			local := read(t.Context())
+			if !strings.Contains(local, imageBytes) {
+				t.Fatalf("local read lost the image bytes: %s", local)
+			}
+			filtered := read(phone)
+			if strings.Contains(filtered, imageBytes) {
+				t.Fatalf("phone read holds the image bytes: %s", filtered)
+			}
+			for _, kept := range []string{keptBlock, `"type":"image"`, "captured"} {
+				if !strings.Contains(filtered, kept) {
+					t.Fatalf("phone read lost %s: %s", kept, filtered)
+				}
+			}
+			if after := read(desktop); after != local {
+				t.Fatalf("desktop read after the phone read = %s, want %s", after, local)
+			}
+		})
+	}
+}
+
 // The routed session's profile is authoritative on every workspace session route (#1193).
 func TestWorkspaceSessionRoutesFollowTheSessionProfile(t *testing.T) {
 	t.Parallel()
@@ -2747,6 +2845,93 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Invariant: a phone gets no permission atoms or provider capabilities on a session read, and it gets
+// the command catalog only from the detail read. Every other caller keeps every field.
+func TestSessionReadsLeaveOutCatalogsForPhones(t *testing.T) {
+	t.Parallel()
+
+	info := testutil.NewSessionInfo("sess-phone")
+	info.WorkspaceID = "ws-phone"
+	info.Type = session.SessionTypeUser
+	info.AdvertisedCommands = []store.SessionAdvertisedCommand{{Name: "compact", Description: "Compact"}}
+	info.ACPCapsKnown = true
+	info.ACPCaps = acp.Caps{SupportsLoadSession: true}
+	info.Lineage = &store.SessionLineage{
+		RootSessionID: "sess-root", ParentSessionID: "sess-root", SpawnDepth: 1,
+		PermissionPolicy: store.SessionPermissionPolicy{
+			Tools: []string{"read_file"}, Skills: []string{"review"},
+			MCPServers: []string{"docs"}, WorkspacePaths: []string{"/workspace"},
+		},
+	}
+	manager := &testutil.StubSessionManager{
+		ListAllFn: func(context.Context) ([]*session.Info, error) { return []*session.Info{info}, nil },
+	}
+	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+	desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+	phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+
+	list := func(t *testing.T, body []byte) contract.SessionPayload {
+		t.Helper()
+		var payload contract.SessionsResponse
+		if err := json.Unmarshal(body, &payload); err != nil || len(payload.Sessions) != 1 {
+			t.Fatalf("list = %s, error %v, want one session", body, err)
+		}
+		return payload.Sessions[0]
+	}
+	detail := func(t *testing.T, body []byte) contract.SessionPayload {
+		t.Helper()
+		var payload contract.SessionResponse
+		if err := json.Unmarshal(body, &payload); err != nil {
+			t.Fatalf("json.Unmarshal(detail) error = %v", err)
+		}
+		return payload.Session
+	}
+
+	for _, tc := range []struct {
+		name, path    string
+		decode        func(*testing.T, []byte) contract.SessionPayload
+		phoneCommands int
+	}{
+		{"Should slim the session list", "/sessions?all_workspaces=true", list, 0},
+		{"Should keep the commands on the detail read", "/workspaces/ws-phone/sessions/sess-phone", detail, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			read := func(ctx context.Context) (string, contract.SessionPayload) {
+				t.Helper()
+				reply := httptest.NewRecorder()
+				request := httptest.NewRequestWithContext(ctx, http.MethodGet, tc.path, http.NoBody)
+				fixture.Engine.ServeHTTP(reply, request)
+				if reply.Code != http.StatusOK {
+					t.Fatalf("GET %s = %d %s, want 200", tc.path, reply.Code, reply.Body)
+				}
+				return reply.Body.String(), tc.decode(t, reply.Body.Bytes())
+			}
+			_, before := read(desktop)
+			body, slim := read(phone)
+			_, after := read(desktop)
+			for _, full := range []contract.SessionPayload{before, after} {
+				if len(full.AvailableCommands) != 1 || full.Runtime.ACPCaps == nil || full.Lineage == nil ||
+					!slices.Equal(full.Lineage.PermissionPolicy.Tools, []string{"read_file"}) {
+					t.Fatalf("desktop session = %#v, want every field", full)
+				}
+			}
+			if len(slim.AvailableCommands) != tc.phoneCommands || slim.Runtime.ACPCaps != nil {
+				t.Fatalf("phone session = %s, want %d commands and no capabilities", body, tc.phoneCommands)
+			}
+			if slim.Lineage == nil || slim.Lineage.ParentSessionID != "sess-root" ||
+				!strings.Contains(
+					body, `"permission_policy":{"tools":[],"skills":[],"mcp_servers":[],"workspace_paths":[]}`,
+				) {
+				t.Fatalf("phone lineage = %s, want the parent and an empty policy", body)
+			}
+			if tc.phoneCommands == 0 && !strings.Contains(body, `"available_commands":[]`) {
+				t.Fatalf("phone list = %s, want an empty command array", body)
+			}
+		})
+	}
 }
 
 func TestSessionParentHandlers(t *testing.T) {

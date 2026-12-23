@@ -13,6 +13,7 @@ import { zoomTerminal, type TerminalCursorStyle } from "./terminal-appearance";
 import type { TerminalNavigationHandle } from "./terminal-navigation";
 import type { TerminalInstance } from "./terminal-registry";
 import type { TerminalRendererKind } from "./terminal-renderer";
+import { TERMINAL_SCROLLBAR_CLASS } from "./terminal-scrollbar";
 import { useTerminalInstance } from "./use-terminal-instance";
 
 export type { TerminalDimensions, TerminalEngine, TerminalEngineLoader } from "./terminal-engine";
@@ -112,6 +113,10 @@ const DEFAULT_SCROLLBACK_LINES = 5000;
  * The view owns rendering and lifetime; it owns no protocol. Bytes arrive
  * through the handle, size is proposed but never self-applied, and read-only is
  * a local courtesy rather than a claim about who may write.
+ *
+ * The view owns its padding, because the fit depends on it: 12px on every side,
+ * with the right side kept by the scrollbar gutter. A caller that needs another
+ * inset sets the left and vertical padding only, and the gutter follows the left.
  */
 export function TerminalView({
   instanceId,
@@ -180,22 +185,37 @@ export function TerminalView({
 
   React.useEffect(() => {
     const container = containerRef.current;
-    if (!container || !readOnly) return undefined;
-    const declineFocus = () => {
-      instanceRef.current?.terminal.blur();
+    if (!container) return undefined;
+    // One owner for the keyboard: the container while the grid only shows
+    // output, the emulator as soon as it can take input.
+    const settleFocus = (event: FocusEvent) => {
+      const terminal = instanceRef.current?.terminal;
+      const onContainer = event.target === container;
+      if (!readOnly) {
+        if (onContainer) terminal?.focus();
+        return;
+      }
+      terminal?.blur();
+      if (!onContainer) container.focus({ preventScroll: true });
     };
-    container.addEventListener("focusin", declineFocus);
-    return () => container.removeEventListener("focusin", declineFocus);
+    container.addEventListener("focusin", settleFocus);
+    return () => container.removeEventListener("focusin", settleFocus);
   }, [containerRef, instanceRef, readOnly]);
 
   return (
     <div
-      className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", className)}
+      className={cn(
+        "relative min-h-0 min-w-0 flex-1 overflow-hidden py-3 pl-3 focus-visible:shadow-focus-inset focus-visible:outline-none",
+        TERMINAL_SCROLLBAR_CLASS,
+        className,
+        "data-[screen=alternate]:p-0"
+      )}
       data-readonly={readOnly ? "true" : "false"}
       data-renderer={renderer ?? undefined}
       data-slot="terminal-view"
       ref={containerRef}
       role="log"
+      tabIndex={readOnly ? 0 : -1}
       {...props}
     />
   );

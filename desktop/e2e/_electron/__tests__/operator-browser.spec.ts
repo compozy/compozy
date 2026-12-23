@@ -265,16 +265,24 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   launchDesktop,
 }) => {
   const reportInput = `<script>
-    addEventListener("click", () => top.postMessage({ clicked: true }, "*"));
+    addEventListener("mousemove", () => top.postMessage({ moved: true }, "*"));
+    for (const type of ["mousedown", "mouseup", "click"])
+      addEventListener(type, () => top.postMessage({ mouse: type }, "*"));
     addEventListener("keydown", event => {
       if (event.key.length === 1 && !event.ctrlKey && !event.metaKey)
         top.postMessage({ typed: event.key }, "*");
     });
   </script>`;
   const observeInput = `<script>
-    let clicks = 0, typed = "";
+    let moves = 0, typed = "";
+    const received = [];
+    for (const type of ["mousedown", "mouseup", "click"])
+      addEventListener(type, event => {
+        if (event.target instanceof HTMLIFrameElement) received.push("iframe element: " + type);
+      });
     onmessage = ({ data }) => {
-      if (data.clicked) clicks++;
+      if (data.moved) moves++;
+      if (data.mouse) received.push(data.mouse);
       if (data.typed) typed += data.typed;
       if (data === "Own search") document.title = data;
     };
@@ -311,21 +319,36 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   const osTabs = product.locator('[data-slot="os-tab"]');
   const target = { desktop, product };
   const guestFor = (id: string) => product.locator(`[data-browser-guest="${id}"] webview`);
-  // The native click can reach the cross-site frame after Playwright releases the mouse.
   const clickIn = async (id: string) => {
     const guest = guestFor(id);
-    const clicks = () =>
-      guest.evaluate(node => (node as Electron.WebviewTag).executeJavaScript("clicks"));
-    const before: number = await clicks();
+    const read = (expression: string) =>
+      guest.evaluate(
+        (node, code) => (node as Electron.WebviewTag).executeJavaScript(code),
+        expression
+      );
+    const contentsId = await guest.evaluate(node =>
+      (node as Electron.WebviewTag).getWebContentsId()
+    );
+    // Playwright emulates focus in each guest, and `document.hasFocus()` is then always true.
+    await desktop.app.evaluate(async ({ webContents }, id) => {
+      const page = webContents.fromId(id);
+      if (!page) throw new Error("The page has no contents.");
+      await page.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false });
+    }, contentsId);
+    // The document can finish loading before Chromium routes the pointer to its child frame.
+    // Wait for a move in the target document. Only the click can request control.
+    const moves: number = await read("moves");
+    await expect(async () => {
+      await guest.hover({ position: { x: 12, y: 12 } });
+      await guest.hover();
+      await expect.poll(() => read("moves"), { timeout: 500 }).toBeGreaterThan(moves);
+    }).toPass({ timeout: 10_000 });
+    const before: number = await read("received.length");
     await guest.click();
-    await expect.poll(clicks).toBe(before + 1);
     await expect
-      .poll(() =>
-        guest.evaluate(node =>
-          (node as Electron.WebviewTag).executeJavaScript("document.hasFocus()")
-        )
-      )
-      .toBe(true);
+      .poll(() => read(`received.slice(${before})`))
+      .toEqual(["mousedown", "mouseup", "click"]);
+    await expect.poll(() => read("document.hasFocus()")).toBe(true);
   };
 
   for (const [id, pathname] of [

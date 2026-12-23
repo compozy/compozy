@@ -33,7 +33,11 @@ vi.mock("@/systems/session/adapters/session-attention-api", async importOriginal
   fetchSessionAttentionSummary: vi.fn(),
 }));
 
-vi.mock("@/systems/profiles", () => ({ useProfileReadScope: vi.fn() }));
+// The module itself, not the barrel: the barrel imports this hook's own module in a cycle, and a
+// mock that loads the original barrel would hand the real scope to the hook under test.
+vi.mock("@/systems/profiles/hooks/use-profile-read-scope", () => ({
+  useProfileReadScope: vi.fn(),
+}));
 vi.mock("@/systems/session/hooks/use-session-catalog", () => ({ useSessionCatalog: vi.fn() }));
 // The daemon seed decides the order the modal query asks for while the followed window has
 // no choice of its own; the per-window state is covered where it lives.
@@ -98,6 +102,7 @@ import { fetchSessionAttentionSummary } from "@/systems/session/adapters/session
 import { useOsAttention } from "../use-os-attention";
 import {
   sessionAttentionSummaryOptions,
+  sessionScopedDetailOptions,
   useSessionCatalog,
   type SessionCatalogStreamStatus,
   type SessionPayload,
@@ -107,7 +112,10 @@ import {
   useScopedWorktreeFilter,
   type WorkspacePayload,
 } from "@/systems/workspace";
-import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
+import { primarySessionFixture, sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
+import { sessionTerminalInputWaitingStore } from "@/systems/session/lib/session-terminal-input-waiting";
+import { terminalInputRequestsQuery, terminalScope } from "@/systems/terminal";
+import { DETECTED_PASSWORD_REQUEST } from "@/systems/terminal/mocks/terminal-fixtures";
 
 const workspace: WorkspacePayload = {
   id: "ws_alpha",
@@ -656,6 +664,94 @@ describe("useOsAttention", () => {
       expect.objectContaining({ kind: "session", title: "New session" }),
       expect.objectContaining({ kind: "session", title: "issue-triage" }),
     ]);
+  });
+
+  function terminalInputResponse(): AttentionNotifications {
+    return {
+      snapshot: "snapshot",
+      total: 1,
+      needs_you: 1,
+      finished: 0,
+      items: [
+        {
+          id: "terminal-occurrence",
+          kind: "terminal-input",
+          source_id: DETECTED_PASSWORD_REQUEST.id,
+          terminal_id: DETECTED_PASSWORD_REQUEST.terminal_id,
+          workspace_id: "ws-atlas",
+          workspace_label: "atlas",
+          title: "Private terminal input requested",
+          detail: "",
+          agent_name: "terminal-watch",
+          occurred_at: "2026-11-18T11:30:00Z",
+          item_index: 0,
+          generation: 0,
+          redacted: true,
+          finished: false,
+        },
+      ],
+    };
+  }
+
+  // Invariant: a terminal request leads to the conversation that shows it. The bell item carries
+  // no session, so the request projection of its workspace, across every profile, supplies it.
+  it("Should name the conversation behind a terminal request and mark its sessions", () => {
+    notificationResponse = terminalInputResponse();
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    const homeId = DETECTED_PASSWORD_REQUEST.home_session_id ?? "";
+    client.setQueryData(
+      terminalInputRequestsQuery(terminalScope("ws-atlas", "work", true)).queryKey,
+      { pending: [DETECTED_PASSWORD_REQUEST], resolved: [] }
+    );
+    client.setQueryData(sessionScopedDetailOptions(homeId, { all_profiles: true }).queryKey, {
+      ...primarySessionFixture,
+      id: homeId,
+      name: "Atlas migration",
+      agent_name: "claude",
+    });
+
+    const { result, unmount } = renderHook(() => useOsAttention(workspace, "live", false), client);
+
+    expect(result.current.sections.needsYou).toEqual([
+      expect.objectContaining({
+        kind: "terminal-input",
+        sessionId: homeId,
+        title: "Atlas migration",
+        agentName: "claude",
+        reason: "Password requested: [sudo] password for pedro:",
+      }),
+    ]);
+    expect(result.current.sections.needsYou[0]).not.toHaveProperty("ownerPending");
+    const marked = () => [...sessionTerminalInputWaitingStore.getSnapshot().context.sessionIds];
+    expect(marked()).toEqual([homeId, DETECTED_PASSWORD_REQUEST.session_id]);
+    unmount();
+    expect(marked()).toEqual([]);
+  });
+
+  it("Should keep a terminal request without a session as a row for its terminal", () => {
+    notificationResponse = terminalInputResponse();
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    client.setQueryData(
+      terminalInputRequestsQuery(terminalScope("ws-atlas", "work", true)).queryKey,
+      {
+        pending: [
+          { ...DETECTED_PASSWORD_REQUEST, session_id: undefined, home_session_id: undefined },
+        ],
+        resolved: [],
+      }
+    );
+
+    const { result } = renderHook(() => useOsAttention(workspace, "live", false), client);
+
+    const [row] = result.current.sections.needsYou;
+    expect(row).toMatchObject({
+      kind: "terminal-input",
+      title: "Password requested",
+      agentName: "",
+      reason: "[sudo] password for pedro:",
+      terminalId: DETECTED_PASSWORD_REQUEST.terminal_id,
+    });
+    expect(row).not.toHaveProperty("sessionId");
   });
 
   it("Should compose exact healthy loop totals and rows without changing session counts", () => {

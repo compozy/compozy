@@ -57,5 +57,10 @@
     "transcript_cards_deletion": "deletion",
     "transcript_cards_deletions": "deletions",
     "transcript_cards_failed_state": "failed",
-    "transcript_cards_stopped_state": "stopped"
+    "transcript_cards_stopped_state": "stopped",
+    "transcript_cards_terminal_open_failed": "Could not open the terminal",
+    "transcript_cards_terminal_stop_failed": "Could not stop the terminal",
+    "transcript_cards_terminal_stop": "Stop {title}",
+    "transcript_cards_terminal_stopping": "Stopping {title}",
+    "transcript_cards_terminal_needs_input": "Needs your input"
 }

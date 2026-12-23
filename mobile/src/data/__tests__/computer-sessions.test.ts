@@ -1,6 +1,6 @@
 import { createPromptSend } from "@compozy/client-core";
 
-import { createComputerSessionsApi } from "../computer-sessions";
+import { createComputerSessionsApi, type ComputerTransport } from "../computer-sessions";
 import { fixtureLabelCatalog } from "../fixture-session-details";
 
 const REF = { computerId: "cmp_studio", workspaceId: "ws_platform", sessionId: "ses_replay" };
@@ -18,7 +18,10 @@ const session = {
 type Answer = { status?: number; body: unknown };
 
 /** A computer that answers each route with one body, and records what the phone sent. */
-function setup(routes: Record<string, Answer | ((url: URL) => Answer)>) {
+function setup(
+  routes: Record<string, Answer | ((url: URL) => Answer)>,
+  transport: Partial<ComputerTransport> = {}
+) {
   const answers: Record<string, Answer | ((url: URL) => Answer)> = {
     "GET /api/workspaces": { body: { workspaces: [{ id: "ws_platform", name: "platform" }] } },
     [`GET ${SESSION}`]: { body: { session } },
@@ -39,7 +42,14 @@ function setup(routes: Record<string, Answer | ((url: URL) => Answer)>) {
     throw new Error("The test does not use this call.");
   };
   const api = createComputerSessionsApi(
-    { fetchFor, openStream: unused, encodeMultipart: unused, readFile: unused },
+    {
+      fetchFor,
+      dataUriFetchFor: unused,
+      openStream: unused,
+      encodeMultipart: unused,
+      readFile: unused,
+      ...transport,
+    },
     { read: async () => [], write: async () => undefined }
   );
   const sent = (route: string) => requests.filter(request => request.route === route);
@@ -78,6 +88,43 @@ describe("createComputerSessionsApi", () => {
     answers["GET /api/session-labels"] = { status: 503, body: {} };
     await expect(api.changeLabels(REF, change)).resolves.toMatchObject({ revision: "r2" });
     expect((await api.get(REF)).session_labels).toBeUndefined();
+  });
+
+  it("Should send the order and each facet as the computer reads them", async () => {
+    const { api, sent } = setup({
+      "GET /api/sessions": {
+        body: { sessions: [], page: { has_more: false } },
+      },
+    });
+    const query = async (options: Parameters<typeof api.list>[1]) => {
+      await api.list(REF.computerId, options);
+      return sent("GET /api/sessions").at(-1)!.url.searchParams;
+    };
+    const filtered = await query({
+      order: { sort: "name" },
+      query: {
+        projects: { match: "is_not", values: ["ws_platform", "ws_docs"] },
+        kinds: { match: "is", values: ["subagent"] },
+        models: { match: "is", values: ["claude/*"] },
+        excludedLabelIds: [urgent!.id],
+        automation: true,
+      },
+    });
+    expect(filtered.get("sort")).toBe("name");
+    expect(filtered.getAll("workspace_ids")).toEqual(["ws_platform", "ws_docs"]);
+    expect(filtered.get("workspace_match")).toBe("is_not");
+    expect(filtered.getAll("kind")).toEqual(["subagent"]);
+    expect(filtered.has("kind_match")).toBe(false);
+    expect(filtered.getAll("model")).toEqual(["claude/*"]);
+    expect(filtered.getAll("exclude_label")).toEqual([urgent!.id]);
+    // The list leaves both out until a facet asks for them.
+    expect(filtered.get("subagents")).toBe("include");
+    expect(filtered.get("exclude_automation")).toBe("false");
+
+    const byLabel = await query({ order: { labelGroupId: "grp_priority" } });
+    expect(byLabel.get("sort")).toBe("label");
+    expect(byLabel.get("label_sort_group")).toBe("grp_priority");
+    expect(byLabel.get("subagents")).toBe("exclude");
   });
 
   it("Should send only the runtime fields that a phone can set", async () => {
@@ -164,6 +211,30 @@ describe("createComputerSessionsApi", () => {
     // Both lists pair by position, so a file that kept its name sends an empty old path.
     expect(queries.map(query => query.getAll("old_path"))).toEqual([[], ["", "docs/old.md"], []]);
     expect(queries.every(query => query.get("revision") === "c1")).toBe(true);
+  });
+
+  it("Should name the sessions of a list change", () => {
+    let send: Parameters<ComputerTransport["openStream"]>[3] | undefined;
+    const openStream: ComputerTransport["openStream"] = (_id, _path, _cursor, onEvent) => {
+      send = onEvent;
+      return { close: () => undefined };
+    };
+    const { api } = setup({}, { openStream });
+    const onEvent = jest.fn();
+    api.watchList(REF.computerId, { onEvent, onError: jest.fn(), onClose: jest.fn() });
+
+    const report = (event: string, data: unknown) =>
+      send!({ id: "1", event, data: JSON.stringify(data) });
+    report("session_catalog_changed", { kind: "upserted", session_id: "ses_replay" });
+    // A request of a subagent names its parent and the subagent.
+    report("session_attention_changed", { session_id: "ses_parent", source_session_id: "ses_sub" });
+    report("session_catalog_changed", { kind: "label_catalog", session_id: "" });
+    report("heartbeat", {});
+    expect(onEvent.mock.calls).toEqual([
+      [{ sessionIds: ["ses_replay"] }],
+      [{ sessionIds: ["ses_parent", "ses_sub"] }],
+      [{ sessionIds: [] }],
+    ]);
   });
 
   it("Should unwrap the result of a prompt and of a queued message", async () => {

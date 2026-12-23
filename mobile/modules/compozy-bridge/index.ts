@@ -1,6 +1,7 @@
 export * from "./src/CompozyBridge.types";
 export { default as CompozyBridge } from "./src/CompozyBridgeModule";
 export {
+  bridgeDataUriFetch,
   bridgeFetch,
   cloudFetch,
   connectComputer,

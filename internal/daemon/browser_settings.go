@@ -72,5 +72,5 @@ func (s *bootState) browserConfig() compozyconfig.BrowserConfig {
 			return snapshot.config
 		}
 	}
-	return s.cfg.Browser
+	return s.currentConfig().Browser
 }

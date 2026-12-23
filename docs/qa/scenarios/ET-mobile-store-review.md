@@ -47,7 +47,11 @@ Walk (E2E-010, US-025):
    no analytics SDK, no ad identifier, camera permission text present, photo picker without a
    library permission.
 8. Repeat steps 1–7 on Android from Play internal testing with a Play license tester and FCM.
-9. Submit for review. Record the submission IDs and the review outcome in the report.
+9. Record the DNS queries or the proxy log of each phone while the store build starts two times. No
+   request goes to `u.expo.dev`.
+10. Submit for review. Record the submission IDs and the review outcome in the report.
+
+QA impact 2026-12-22: step 9 added, because remote updates are off. Not walked.
 
 QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not walked. The walk
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging

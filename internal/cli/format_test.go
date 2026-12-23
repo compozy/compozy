@@ -296,7 +296,7 @@ func TestHumanOutputLanguage(t *testing.T) {
 			CreatedAt: fixed.Add(-2 * time.Minute),
 		}}, func() time.Time { return fixed })
 		rendered, err := bundle.human()
-		if err != nil || !strings.Contains(rendered, "term-test\trunning\tem execução\thá 2m") {
+		if err != nil || !strings.Contains(rendered, "term-test\trunning\tem execução\t--\t--\thá 2m") {
 			t.Fatalf("terminal list = %q, %v", rendered, err)
 		}
 		if err := writeCommandOutput(command, bundle); err != nil {

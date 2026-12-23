@@ -38,39 +38,55 @@ export function toBridgeError(cause: unknown): BridgeError {
   return new BridgeError("bridge_failed", message);
 }
 
-const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const BASE64_INDEX = new Map([...BASE64].map((char, index) => [char, index]));
+/** `String.fromCharCode` takes its characters as arguments, and their number has a limit. */
+const BINARY_BLOCK = 0x8000;
+
+const BASE64_TEXT = /^[A-Za-z0-9+/]*$/;
+
+// `atob` and `btoa` are native in Hermes. A loop over each character in JavaScript holds the
+// thread of the app for a time that the user can see on a transcript page.
 
 export function encodeBase64(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const [a = 0, b = 0, c = 0] = bytes.subarray(i, i + 3);
-    const triple = (a << 16) | (b << 8) | c;
-    out += BASE64.charAt((triple >> 18) & 63) + BASE64.charAt((triple >> 12) & 63);
-    out += i + 1 < bytes.length ? BASE64.charAt((triple >> 6) & 63) : "=";
-    out += i + 2 < bytes.length ? BASE64.charAt(triple & 63) : "=";
+  let binary = "";
+  for (let start = 0; start < bytes.length; start += BINARY_BLOCK) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + BINARY_BLOCK));
   }
-  return out;
+  return btoa(binary);
+}
+
+/** The bytes of base64 text as a string with one character for each byte. */
+function decodeBinary(text: string): string {
+  try {
+    return atob(text);
+  } catch {
+    // `atob` also refuses misplaced padding and one spare character. They hold no data.
+    const clean = text.replace(/[\s=]/g, "");
+    if (!BASE64_TEXT.test(clean))
+      throw new BridgeError("invalid_response", "The response body is not base64.");
+    return atob(clean.length % 4 === 1 ? clean.slice(0, -1) : clean);
+  }
+}
+
+function binaryToBytes(binary: string): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
 }
 
 export function decodeBase64(text: string): Uint8Array<ArrayBuffer> {
-  const clean = text.replace(/[\s=]/g, "");
-  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
-  let buffer = 0;
-  let bits = 0;
-  let index = 0;
-  for (const char of clean) {
-    const value = BASE64_INDEX.get(char);
-    if (value === undefined)
-      throw new BridgeError("invalid_response", "The response body is not base64.");
-    buffer = (buffer << 6) | value;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out[index++] = (buffer >> bits) & 0xff;
-    }
-  }
-  return out.subarray(0, index);
+  return binaryToBytes(decodeBinary(text));
+}
+
+/**
+ * Reads base64 of UTF-8 text. ASCII needs no work after `atob`. Each other character is a run of
+ * bytes above 0x7F, and such a run holds whole characters, so only the runs go through the decoder.
+ */
+export function decodeBase64Text(text: string): string {
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const decoded = decodeBinary(text).replace(/[\x80-\xff]+/g, run =>
+    decoder.decode(binaryToBytes(run))
+  );
+  return decoded.startsWith("\uFEFF") ? decoded.slice(1) : decoded;
 }
 
 export function encodeUtf8(text: string): Uint8Array {
@@ -184,20 +200,35 @@ export function decodeBridgeResponse(json: string): BridgeResponseWire {
 
 const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
 
-/**
- * Builds the `fetch` response. React Native reads the text of a byte body as Latin-1, which breaks
- * every character outside ASCII. So a text body goes in as a string that is already decoded.
- */
+/** The `fetch` response for a body that is ready to read. */
 export function toResponse(
   status: number,
   headers: WireHeaders,
   body: Uint8Array<ArrayBuffer> | string
 ): Response {
-  const init: ResponseInit = { status, headers };
-  if (NULL_BODY_STATUSES.has(status)) return new Response(null, init);
-  if (typeof body === "string") return new Response(body, init);
+  return new Response(NULL_BODY_STATUSES.has(status) ? null : body, { status, headers });
+}
+
+/**
+ * Builds the `fetch` response of a computer. React Native reads the text of a byte body as Latin-1,
+ * which breaks every character outside ASCII. So a text body goes in as a string that is already
+ * decoded.
+ */
+export function computerResponse({ status, headers, body }: BridgeResponseWire): Response {
   const type = new Headers(headers).get("content-type") ?? "";
-  return new Response(TEXT_CONTENT.test(type) ? decodeUtf8(body) : body, init);
+  const decode = TEXT_CONTENT.test(type) ? decodeBase64Text : decodeBase64;
+  return toResponse(status, headers, decode(body));
+}
+
+/**
+ * As `computerResponse`, but the text of a good answer is its body as a `data:` URI. The body is
+ * already base64, so an image needs no decoding. A refusal keeps its own text.
+ */
+export function dataUriResponse(wire: BridgeResponseWire): Response {
+  const { status, headers, body } = wire;
+  if (status < 200 || status > 299) return computerResponse(wire);
+  const type = new Headers(headers).get("content-type")?.split(";", 1)[0] || "image/jpeg";
+  return toResponse(status, {}, `data:${type};base64,${body}`);
 }
 
 export interface MultipartPart {

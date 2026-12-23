@@ -106,7 +106,7 @@ func activeConfigSource(state *bootState) func(context.Context) (config.Config, 
 	}); ok {
 		return source.ActiveConfig
 	}
-	snapshot := config.CloneConfig(&state.cfg)
+	snapshot := config.CloneConfig(state.currentConfig())
 	return func(context.Context) (config.Config, error) { return config.CloneConfig(&snapshot), nil }
 }
 

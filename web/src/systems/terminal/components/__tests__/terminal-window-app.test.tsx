@@ -25,8 +25,9 @@ import {
   TERMINAL_FIXTURE_PROFILE,
   TERMINAL_FIXTURE_VIEWER,
 } from "../../mocks/terminal-fixtures";
+import { TerminalHeader } from "../terminal-header";
 import { TerminalWindowApp, type TerminalWindowAppProps } from "../terminal-window-app";
-import { TERMINAL_SERVER_OP } from "../../lib/terminal-wire";
+import { TERMINAL_CLIENT_OP, TERMINAL_SERVER_OP } from "../../lib/terminal-wire";
 import type { TerminalExit, TerminalInfo } from "../../types";
 import {
   recordingSocketFactory,
@@ -103,6 +104,28 @@ function renderWindow(overrides: Partial<TerminalWindowAppProps> = {}) {
     />
   );
   return { ...view, actions };
+}
+
+/** The journal lives in the head's menu. */
+async function openJournal() {
+  await userEvent.click(screen.getByTestId("terminal-more"));
+  await userEvent.click(await screen.findByTestId("terminal-journal-toggle"));
+}
+
+/** An emulator that a test can type into and read the focus of. */
+async function typingEngine() {
+  const engine = await stubEngineLoader();
+  const renderer = engine.createTerminal({});
+  const onData = vi.spyOn(renderer, "onData");
+  engine.createTerminal = () => renderer;
+  return {
+    renderer,
+    engineLoader: async () => engine,
+    type: (data: string) =>
+      act(() => {
+        onData.mock.calls[0]![0](data);
+      }),
+  };
 }
 
 describe("TerminalWindowApp — S1 states", () => {
@@ -251,7 +274,16 @@ describe("TerminalWindowApp — S1 states", () => {
   ])(
     "Should restart inside the original checkout after a cd to $cwd",
     async ({ cwd, expected, path }) => {
-      const terminal = { ...SSH_STAGING_TERMINAL, cwd: "/work/feature", shell: "ssh" };
+      const terminal = {
+        ...SSH_STAGING_TERMINAL,
+        cwd: "/work/feature",
+        shell: "ssh",
+        owner: {
+          session_id: "sess-atlas",
+          home_session_id: "sess-atlas",
+          opened_by: "agent" as const,
+        },
+      };
       vi.spyOn(terminalAPI, "fetchTerminalActivity").mockResolvedValue({
         state: "unknown",
         reasons: ["unverified"],
@@ -273,20 +305,24 @@ describe("TerminalWindowApp — S1 states", () => {
         )
       );
       const bar = within(screen.getByTestId("terminal-exit-bar"));
+      await userEvent.click(screen.getByTestId("terminal-directory"));
+      await screen.findByRole("menuitem", { name: "Copy directory path" });
       if (path) {
-        await userEvent.click(bar.getByRole("button", { name: "Open in Files" }));
+        await userEvent.click(screen.getByRole("menuitem", { name: "Open in Files" }));
         expect(actions.onOpenDirectory).toHaveBeenCalledExactlyOnceWith({
           worktreeId: "wt-api",
           path,
         });
       } else {
-        expect(bar.queryByRole("button", { name: "Open in Files" })).toBeNull();
+        expect(screen.queryByRole("menuitem", { name: "Open in Files" })).toBeNull();
+        await userEvent.keyboard("{Escape}");
       }
-      await userEvent.click(bar.getByRole("button", { name: "Restart shell" }));
+      await userEvent.click(await bar.findByRole("button", { name: "Restart shell" }));
       expect(actions.onRestartTerminal).toHaveBeenCalledExactlyOnceWith({
         terminalId: terminal.id,
         worktreeId: "wt-api",
         cwd: expected,
+        sessionId: "sess-atlas",
       });
     }
   );
@@ -349,8 +385,8 @@ describe("TerminalWindowApp — S1 states", () => {
     expect(screen.queryByRole("menuitem", { name: "Start recording" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "New shell" })).toBeNull();
     await userEvent.click(screen.getByRole("menuitem", { name: "Reset font size" }));
-    const target = grid.closest('[data-slot="context-menu-trigger"]');
-    await waitFor(() => expect(target).toHaveFocus());
+    // The grid had the focus before the menu, so the menu gives it back and shortcuts still work.
+    await waitFor(() => expect(grid).toHaveFocus());
     await userEvent.keyboard("{Control>}{Shift>}f{/Shift}{/Control}");
     expect(await screen.findByRole("searchbox", { name: "Find in terminal" })).toHaveFocus();
   });
@@ -481,16 +517,18 @@ describe("TerminalWindowApp — S1 states", () => {
     expect(screen.getByTestId("terminal-wait")).toBeInTheDocument();
     expect(screen.queryByTestId("terminal-close")).not.toBeInTheDocument();
     expect(screen.queryByTestId("terminal-signal")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByTestId("terminal-pipe-overflow"));
+    await userEvent.click(screen.getByTestId("terminal-more"));
     expect(await screen.findByTestId("terminal-signal")).toBeInTheDocument();
     expect(screen.queryByTestId("terminal-stop")).not.toBeInTheDocument();
   });
 
   it("Should offer opening the first terminal when the project has none", async () => {
-    const actions = stubWindowActions();
+    const actions = stubWindowActions({ focused: true });
     renderWindow({ actions, terminals: [] });
 
     expect(screen.getByTestId("terminal-empty")).toBeInTheDocument();
+    // The button holds the keyboard, so Enter opens one at once.
+    expect(screen.getByTestId("terminal-empty-open")).toHaveFocus();
     await userEvent.click(screen.getByTestId("terminal-empty-open"));
     expect(actions.onOpenTerminal).toHaveBeenCalledOnce();
   });
@@ -612,16 +650,18 @@ describe("TerminalWindowApp — S1 states", () => {
     const socket = recordingSocketFactory();
     renderWindow({ socketFactory: socket.factory, terminals: [DEV_SERVER_TERMINAL] });
 
-    // Waiting is stated in one line over an invisible grid — socket open is not attached.
+    // A connection that settles at once says nothing, so the first frame has no line.
+    expect(screen.queryByTestId("terminal-connecting")).toBeNull();
+    // Waiting is stated in one line over an unpainted grid — socket open is not attached.
     const connecting = await screen.findByTestId("terminal-connecting");
     expect(connecting).toHaveTextContent("Connecting…");
     expect(connecting).toHaveAttribute("data-status", "connecting");
-    expect(screen.getByRole("log", { name: DEV_SERVER_TERMINAL.title })).toHaveClass("invisible");
+    expect(screen.getByRole("log", { name: DEV_SERVER_TERMINAL.title })).toHaveClass("opacity-0");
 
     await socket.deliver(TERMINAL_SERVER_OP.attached, attachedPayload());
     await waitFor(() => expect(screen.queryByTestId("terminal-connecting")).toBeNull());
     expect(screen.getByRole("log", { name: DEV_SERVER_TERMINAL.title })).not.toHaveClass(
-      "invisible"
+      "opacity-0"
     );
 
     const passesBeforeDrop = socket.connectionCount();
@@ -630,7 +670,7 @@ describe("TerminalWindowApp — S1 states", () => {
     expect(reconnecting).toHaveTextContent("Reconnecting…");
     expect(reconnecting).toHaveAttribute("data-status", "reconnecting");
     expect(screen.getByRole("log", { name: DEV_SERVER_TERMINAL.title })).not.toHaveClass(
-      "invisible"
+      "opacity-0"
     );
     expect(screen.getByTestId(`terminal-pane-${DEV_SERVER_TERMINAL.id}`)).toBeInTheDocument();
     await socket.readyForConnectionCount(passesBeforeDrop + 1);
@@ -1177,7 +1217,8 @@ describe("TerminalWindowApp — S1 states", () => {
     );
     expect(screen.queryByTestId("terminal-recording-chip")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop recording" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Start recording" }));
+    await userEvent.click(screen.getByTestId("terminal-more"));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Start recording" }));
     expect(view.actions.onStartRecording).toHaveBeenCalledExactlyOnceWith(DEV_SERVER_TERMINAL.id);
 
     view.rerender(
@@ -1204,7 +1245,7 @@ describe("TerminalWindowApp — S1 states", () => {
     const onLeaveJournal = vi.fn();
     renderWindow({ onLeaveJournal, onViewJournal });
 
-    await userEvent.click(screen.getByTestId("terminal-journal-toggle"));
+    await openJournal();
 
     expect(screen.getByTestId("journal-slot")).toBeVisible();
     expect(onViewJournal).toHaveBeenCalledOnce();
@@ -1212,6 +1253,174 @@ describe("TerminalWindowApp — S1 states", () => {
     await userEvent.click(screen.getByTestId("terminal-journal-back"));
     expect(screen.getByTestId("journal-slot")).not.toBeVisible();
     expect(onLeaveJournal).toHaveBeenCalledOnce();
+  });
+});
+
+/**
+ * Invariant: a person can type as soon as the window shows, and nothing typed reaches the shell
+ * twice, out of order, or where a hidden answer is asked for.
+ */
+describe("TerminalWindowApp — keyboard", () => {
+  const inputs = (socket: ReturnType<typeof recordingSocketFactory>) =>
+    socket.sentWithOp(TERMINAL_CLIENT_OP.input).map(frame => frame.payload);
+
+  async function connect(socket: ReturnType<typeof recordingSocketFactory>) {
+    await socket.ready();
+    await socket.deliver(TERMINAL_SERVER_OP.attached, attachedPayload());
+    await waitFor(() => expect(screen.getByRole("log")).toHaveAttribute("data-readonly", "false"));
+  }
+
+  it("Should send the keys typed before the connection once and in order", async () => {
+    const socket = recordingSocketFactory();
+    const { engineLoader, type } = await typingEngine();
+    renderWindow({ engineLoader, socketFactory: socket.factory, terminals: [DEV_SERVER_TERMINAL] });
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+
+    type("l");
+    // The emulator's own report is no key: the shell already had its answer.
+    type("\u001b[?1;2c");
+    type("s\r");
+    expect(inputs(socket)).toEqual([]);
+    await connect(socket);
+    expect(inputs(socket)).toEqual(["ls\r"]);
+    type("q");
+    expect(inputs(socket)).toEqual(["ls\r", "q"]);
+  });
+
+  it("Should hold at most 4 KB and drop what comes after the limit", async () => {
+    const socket = recordingSocketFactory();
+    const { engineLoader, type } = await typingEngine();
+    renderWindow({ engineLoader, socketFactory: socket.factory, terminals: [DEV_SERVER_TERMINAL] });
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+
+    const line = "a".repeat(4095);
+    type(line);
+    type("bc");
+    type("d");
+    await connect(socket);
+    expect(inputs(socket)).toEqual([line]);
+  });
+
+  it.each([
+    {
+      cause: "a hidden answer is asked for",
+      interruption: {
+        inputRequests: [{ ...PASSWORD_REQUEST, terminal_id: DEV_SERVER_TERMINAL.id }],
+      },
+    },
+    {
+      cause: "the terminal exits first",
+      interruption: {
+        terminals: [
+          {
+            ...DEV_SERVER_TERMINAL,
+            state: "exited" as const,
+            exit: SSH_STAGING_TERMINAL.exit,
+          },
+        ],
+      },
+    },
+  ])("Should drop the held keys when $cause", async ({ interruption }) => {
+    const socket = recordingSocketFactory();
+    const { engineLoader, type } = await typingEngine();
+    const props: TerminalWindowAppProps = {
+      actions: stubWindowActions(),
+      engineLoader,
+      inputRequests: [],
+      journal: null,
+      profile: TERMINAL_FIXTURE_PROFILE,
+      socketFactory: socket.factory,
+      terminals: [DEV_SERVER_TERMINAL],
+      viewerId: TERMINAL_FIXTURE_VIEWER,
+      workspaceId: "ws-atlas",
+    };
+    const view = renderWindow(props);
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+
+    type("before");
+    view.rerender(<TerminalWindowApp {...props} {...interruption} />);
+    type("during");
+    view.rerender(<TerminalWindowApp {...props} />);
+    await connect(socket);
+    expect(inputs(socket)).toEqual([]);
+  });
+
+  it("Should give the keyboard to the grid of the focused window, but not take it from a field", async () => {
+    const actions = stubWindowActions({ focused: true });
+    const first = await typingEngine();
+    const focus = vi.spyOn(first.renderer, "focus");
+    const view = renderWindow({ actions, engineLoader: first.engineLoader });
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+    await waitFor(() => expect(focus).toHaveBeenCalled());
+    view.unmount();
+    destroyTerminalInstances(() => true);
+    restoreFetch?.();
+
+    const second = await typingEngine();
+    const stolen = vi.spyOn(second.renderer, "focus");
+    const socket = recordingSocketFactory();
+    const field = document.createElement("input");
+    document.body.append(field);
+    try {
+      field.focus();
+      renderWindow({
+        actions,
+        engineLoader: second.engineLoader,
+        socketFactory: socket.factory,
+        terminals: [DEV_SERVER_TERMINAL],
+      });
+      await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+      await connect(socket);
+      expect(stolen).not.toHaveBeenCalled();
+      expect(field).toHaveFocus();
+    } finally {
+      field.remove();
+    }
+  });
+
+  it("Should restart an ended shell on a plain Enter in its grid, and close from the bar", async () => {
+    const { engineLoader, renderer } = await typingEngine();
+    const selection = vi.spyOn(renderer, "getSelection").mockReturnValue("logout");
+    const actions = stubWindowActions({ onCloseWindow: vi.fn(), onRestartTerminal: vi.fn() });
+    renderWindow({ actions, engineLoader, terminals: [SSH_STAGING_TERMINAL] });
+    await waitForTerminalRenderer(SSH_STAGING_TERMINAL.id);
+    const grid = screen.getByRole("log");
+
+    // Enter belongs to the selection while there is one, and to the shortcut with a modifier.
+    fireEvent.keyDown(grid, { key: "Enter" });
+    selection.mockReturnValue("");
+    fireEvent.keyDown(grid, { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(screen.getByTestId("terminal-exit-bar"), { key: "Enter" });
+    expect(actions.onRestartTerminal).not.toHaveBeenCalled();
+    fireEvent.keyDown(grid, { key: "Enter" });
+    expect(actions.onRestartTerminal).toHaveBeenCalledOnce();
+
+    await userEvent.click(screen.getByTestId("terminal-exit-close"));
+    expect(actions.onCloseWindow).toHaveBeenCalledOnce();
+  });
+});
+
+describe("TerminalWindowApp — owner", () => {
+  it("Should lead back to the session that opened the terminal and yield the folder first", async () => {
+    const onOpen = vi.fn();
+    const head = {
+      directory: { cwd: "/work/atlas/src", label: "src", onCopy: vi.fn() },
+      owner: { title: "Check the journal migration", mark: null, onOpen },
+      terminal: DEV_SERVER_TERMINAL,
+    };
+    const view = renderTerminalWindow(<TerminalHeader {...head} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open session Check the journal migration" })
+    );
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("terminal-directory")).toBeInTheDocument();
+
+    view.rerender(<TerminalHeader {...head} narrow />);
+    expect(screen.getByTestId("terminal-owner")).toBeInTheDocument();
+    expect(screen.queryByTestId("terminal-directory")).toBeNull();
+    // Without an owner the folder has the room.
+    view.rerender(<TerminalHeader {...head} narrow owner={undefined} />);
+    expect(screen.getByTestId("terminal-directory")).toBeInTheDocument();
   });
 });
 
@@ -1407,7 +1616,7 @@ describe("TerminalWindowApp — stream states", () => {
   it("Should keep the journal mounted while the terminal is the surface again", async () => {
     renderWindow();
 
-    await userEvent.click(screen.getByTestId("terminal-journal-toggle"));
+    await openJournal();
     expect(screen.getByTestId("journal-slot")).toBeVisible();
 
     await userEvent.click(screen.getByTestId("terminal-journal-back"));

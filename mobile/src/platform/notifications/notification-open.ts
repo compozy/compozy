@@ -31,6 +31,9 @@ export function readNotificationOpen(fields: Record<string, unknown>): Notificat
 }
 
 function readTarget(fields: Record<string, unknown>): NotificationTarget | null {
+  if (fields.kind === "needs_you_list" || fields.kind === "finished_list") {
+    return { kind: fields.kind };
+  }
   const computerId = readId(fields.computer_id);
   const workspaceId = readId(fields.workspace_id);
   const sessionId = readId(fields.session_id);
@@ -39,10 +42,6 @@ function readTarget(fields: Record<string, unknown>): NotificationTarget | null 
   const requestId = readId(fields.request_id);
   if (fields.kind !== "needs_you" || !requestId) return null;
   return { kind: "needs_you", computerId, workspaceId, sessionId, requestId };
-}
-
-export function isNotificationLink(url: string): boolean {
-  return NOTIFICATION_LINK.test(url);
 }
 
 /** Reads the link that the Android notification opens. Null for every other link. */

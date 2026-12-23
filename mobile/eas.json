@@ -9,7 +9,6 @@
             "env": {
                 "APP_VARIANT": "development"
             },
-            "channel": "development",
             "developmentClient": true,
             "distribution": "internal"
         },
@@ -23,9 +22,11 @@
             "env": {
                 "APP_VARIANT": "preview"
             },
-            "channel": "preview",
             "environment": "preview",
-            "distribution": "internal"
+            "distribution": "internal",
+            "android": {
+                "gradleCommand": ":app:assembleRelease --max-workers=2 -PreactNativeArchitectures=arm64-v8a,armeabi-v7a"
+            }
         },
         "e2e": {
             "env": {
@@ -46,13 +47,18 @@
             "env": {
                 "APP_VARIANT": "production"
             },
-            "channel": "production",
             "environment": "production",
-            "autoIncrement": true
+            "autoIncrement": true,
+            "android": {
+                "gradleCommand": ":app:bundleRelease --max-workers=2 -PreactNativeArchitectures=arm64-v8a,armeabi-v7a"
+            }
         }
     },
     "submit": {
         "production": {
+            "ios": {
+                "ascAppId": "6850792407"
+            },
             "android": {
                 "track": "internal"
             }

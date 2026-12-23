@@ -25,6 +25,7 @@ import {
   connectTerminalWatcher,
   watcherGrid,
 } from "../fixtures/terminal-watcher";
+import { openTerminalJournal } from "../fixtures/terminal-window";
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
 import { TERMINAL_SUBPROTOCOL } from "../../src/generated/terminal-wire";
@@ -893,7 +894,7 @@ test("E2E-007: journal filters update the real browser query", async ({ appPage,
   // loading region while the first read is offline, then resumes without reopening.
   await appPage.context().setOffline(true);
   try {
-    await window.getByTestId("terminal-journal-toggle").click();
+    await openTerminalJournal(window);
     await expect(window.getByTestId("terminal-journal")).toBeVisible();
     await expect(window.getByRole("status")).toContainText("Loading the journal");
   } finally {
@@ -1144,9 +1145,9 @@ test("E2E-019 / E2E-018: keyboard activation lazily loads a working terminal fro
     // terminal, with no launcher step in between.
     const terminalId = await visibleTerminalPaneID(terminalWindow);
 
-    const journalToggle = terminalWindow.getByTestId("terminal-journal-toggle");
-    await journalToggle.focus();
-    await expect(journalToggle).toBeFocused();
+    const more = terminalWindow.getByTestId("terminal-more");
+    await more.focus();
+    await expect(more).toBeFocused();
 
     const log = await interactiveTerminalLog(terminalWindow);
     const input = log.getByRole("textbox", { name: "Terminal input", exact: true });

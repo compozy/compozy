@@ -62,8 +62,7 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	if nextLoopTargetHealth != nil {
 		a.state.loopTargetHealth.Swap(nextLoopTargetHealth)
 	}
-	a.state.deps.Config = next
-	a.state.cfg = next
+	a.state.activeCfg.Store(&next)
 	a.daemon.config = next
 	a.daemon.localComputers.Store(new(next.Computers))
 	preStarter := a.daemon.providerPreStarter
@@ -105,9 +104,7 @@ func (a daemonSettingsRuntimeApplier) previousActiveConfig(ctx context.Context) 
 	}); ok {
 		return active.ActiveConfig(ctx)
 	}
-	a.daemon.mu.Lock()
-	defer a.daemon.mu.Unlock()
-	return a.state.cfg, nil
+	return *a.state.currentConfig(), nil
 }
 
 func (a daemonSettingsRuntimeApplier) prepareLoopTargetHealthConfigChange(

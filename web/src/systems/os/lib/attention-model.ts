@@ -107,6 +107,13 @@ export interface OsTerminalInputAttentionSource {
 export interface OsTerminalInputAttentionRow {
   kind: "terminal-input";
   id: string;
+  notificationId?: string;
+  /** The session that waits. Absent for a terminal that no session started. */
+  sessionId?: string;
+  /** `sessionId`, and the subagent session that asks when it is another one. */
+  waitingSessionIds?: string[];
+  /** The session is not known yet, so a notice cannot name it. */
+  ownerPending?: boolean;
   title: string;
   agentName: string;
   terminalId: string;

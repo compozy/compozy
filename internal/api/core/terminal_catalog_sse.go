@@ -36,6 +36,11 @@ func (h *BaseHandlers) StreamTerminalCatalog(c *gin.Context) {
 		h.respondTerminalError(c, err)
 		return
 	}
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
 	workspaceID := strings.TrimSpace(c.Param(workspaceIDKey))
 	replay, reset, fence, changed := h.terminalCatalog.read(workspaceID, scope, after)
 	stop, done, accepting := h.terminalStreams.begin()
@@ -56,20 +61,20 @@ func (h *BaseHandlers) StreamTerminalCatalog(c *gin.Context) {
 		after = fence
 	} else {
 		for _, event := range replay {
-			if err := writeTerminalCatalogEvent(writer, event); err != nil {
+			if err := writeTerminalCatalogEvent(writer, event, withContext); err != nil {
 				return
 			}
 			after = event.Sequence
 		}
 	}
 	after, changed, err = h.writeTerminalCatalogRecordingRecovery(
-		c, writer, service, workspaceID, scope, after, changed, replay,
+		c, writer, service, workspaceID, scope, after, changed, replay, withContext,
 	)
 	if err != nil {
 		h.logSSEWriteFailure("terminal.recording_started", err)
 		return
 	}
-	h.streamTerminalCatalog(c, writer, service, workspaceID, scope, after, changed, stop)
+	h.streamTerminalCatalog(c, writer, service, workspaceID, scope, after, changed, stop, withContext)
 }
 
 func (h *BaseHandlers) streamTerminalCatalog(
@@ -81,6 +86,7 @@ func (h *BaseHandlers) streamTerminalCatalog(
 	after uint64,
 	changed <-chan struct{},
 	stop <-chan struct{},
+	withContext bool,
 ) {
 	keepAlive := time.NewTicker(20 * time.Second)
 	defer keepAlive.Stop()
@@ -102,7 +108,7 @@ func (h *BaseHandlers) streamTerminalCatalog(
 				}
 				after = fence
 				recoveredAfter, recoveredChanged, recoveryErr := h.writeTerminalCatalogRecordingRecovery(
-					c, writer, service, workspaceID, scope, after, changed, nil,
+					c, writer, service, workspaceID, scope, after, changed, nil, withContext,
 				)
 				if recoveryErr != nil {
 					h.logSSEWriteFailure("terminal.recording_started", recoveryErr)
@@ -112,7 +118,7 @@ func (h *BaseHandlers) streamTerminalCatalog(
 				continue
 			}
 			for _, event := range replay {
-				if err := writeTerminalCatalogEvent(writer, event); err != nil {
+				if err := writeTerminalCatalogEvent(writer, event, withContext); err != nil {
 					return
 				}
 				after = event.Sequence
@@ -162,8 +168,11 @@ func terminalCatalogCursor(raw string) (uint64, error) {
 	return value, nil
 }
 
-func writeTerminalCatalogEvent(writer FlushWriter, event terminalCatalogEvent) error {
-	name, payload, err := terminalCatalogPayload(event.Event)
+func writeTerminalCatalogEvent(writer FlushWriter, event terminalCatalogEvent, withContext bool) error {
+	if !withContext && terminalContextEvent(event.Event.Kind) {
+		return nil
+	}
+	name, payload, err := terminalCatalogPayload(event.Event, withContext)
 	if err != nil {
 		return err
 	}
@@ -179,6 +188,7 @@ func (h *BaseHandlers) writeTerminalCatalogRecordingRecovery(
 	after uint64,
 	changed <-chan struct{},
 	alreadyWritten []terminalCatalogEvent,
+	withContext bool,
 ) (uint64, <-chan struct{}, error) {
 	writtenRecordings := terminalCatalogRecordingEventIDs(alreadyWritten)
 	for {
@@ -202,7 +212,7 @@ func (h *BaseHandlers) writeTerminalCatalogRecordingRecovery(
 			continue
 		}
 		for _, event := range catchUp {
-			if err := writeTerminalCatalogEvent(writer, event); err != nil {
+			if err := writeTerminalCatalogEvent(writer, event, withContext); err != nil {
 				return after, changed, err
 			}
 			after = event.Sequence
@@ -243,14 +253,39 @@ func addTerminalCatalogRecordingEventID(ids map[string]struct{}, event terminalC
 	}
 }
 
-func terminalCatalogPayload(event terminalpkg.Event) (string, any, error) {
+// terminalContextEvent reports the event kinds that only an include_context stream receives.
+func terminalContextEvent(kind terminalpkg.EventKind) bool {
+	switch kind {
+	case terminalpkg.EventKindActivityChanged,
+		terminalpkg.EventKindInputRequested,
+		terminalpkg.EventKindInputProvided:
+		return true
+	default:
+		return false
+	}
+}
+
+func terminalCatalogPayload(event terminalpkg.Event, withContext bool) (string, any, error) {
 	switch event.Kind {
 	case terminalpkg.EventKindOpened:
 		if event.Info == nil {
 			return "", nil, errors.New("terminal catalog: opened event has no terminal info")
 		}
 		return "terminal.created", gin.H{
-			terminalPayloadKey: terminalInfoFromDomain(*event.Info, event.ProfileName),
+			terminalPayloadKey: terminalInfoForClient(*event.Info, event.ProfileName, withContext),
+		}, nil
+	case terminalpkg.EventKindActivityChanged:
+		if event.Info == nil {
+			return "", nil, errors.New("terminal catalog: activity event has no terminal info")
+		}
+		return "terminal.updated", gin.H{
+			terminalPayloadKey: terminalInfoForClient(*event.Info, event.ProfileName, withContext),
+		}, nil
+	case terminalpkg.EventKindInputRequested, terminalpkg.EventKindInputProvided:
+		return "terminal.input_changed", gin.H{
+			terminalIDPayloadKey: event.TerminalID,
+			workspaceIDKey:       event.WorkspaceID,
+			profileIDKey:         event.ProfileID,
 		}, nil
 	case terminalpkg.EventKindDeleted:
 		return "terminal.deleted", gin.H{

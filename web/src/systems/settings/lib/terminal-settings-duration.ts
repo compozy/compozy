@@ -13,9 +13,9 @@ const DURATION_UNITS_MS: Readonly<Record<string, number>> = {
 
 const DURATION_SEGMENT = /(?:\d+(?:\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h)/gy;
 
-/** Parses the positive Go duration syntax accepted by terminal settings. */
-export function parsePositiveDurationMilliseconds(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
+/** Parses the Go duration syntax accepted by terminal settings. Zero is a duration. */
+function parseDurationMilliseconds(value: string): number | undefined {
+  if (value === "") return undefined;
   let offset = 0;
   let total = 0;
   DURATION_SEGMENT.lastIndex = 0;
@@ -24,7 +24,12 @@ export function parsePositiveDurationMilliseconds(value: string | undefined): nu
     offset += match[0].length;
     total += Number.parseFloat(match[0]) * DURATION_UNITS_MS[match[1]];
   }
-  return offset === value.length && total > 0 ? total : undefined;
+  return offset === value.length ? total : undefined;
+}
+
+export function parsePositiveDurationMilliseconds(value: string | undefined): number | undefined {
+  const parsed = value === undefined ? undefined : parseDurationMilliseconds(value);
+  return parsed === undefined || parsed === 0 ? undefined : parsed;
 }
 
 export function validatePositiveDuration(
@@ -33,5 +38,12 @@ export function validatePositiveDuration(
 ): string | null {
   return parsePositiveDurationMilliseconds(value) === undefined
     ? m.settings_forms_enter_a_positive_duration_such_as_15m_or({}, { locale })
+    : null;
+}
+
+/** For a key where zero turns the behavior off. */
+export function validateDurationOrZero(value: string, locale: Locale = getLocale()): string | null {
+  return parseDurationMilliseconds(value) === undefined
+    ? m.settings_forms_enter_a_duration_or_zero({}, { locale })
     : null;
 }

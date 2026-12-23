@@ -93,6 +93,7 @@ func (h *BaseHandlers) sessionCatalogPageResponse(
 				return nil, err
 			}
 			ApplySessionPlacements(rows, page.Placements)
+			slimMobileSessionRows(ctx, rows)
 			result = append(result, rows...)
 		}
 		return result, nil

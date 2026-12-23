@@ -103,6 +103,7 @@ func generalSettingsFromPayload(
 	}
 	if terminalProvided {
 		value.PreserveTerminalAppearance = payload.Terminal.Appearance == nil
+		value.PreserveTerminalAgentIdleTTL = strings.TrimSpace(payload.Terminal.AgentIdleTTL) == ""
 		value.Terminal, err = terminalSettingsFromPayload(payload.Terminal)
 		if err != nil {
 			return settingspkg.GeneralSettings{}, err
@@ -162,6 +163,15 @@ func terminalSettingsFromPayload(payload contract.SettingsTerminalPayload) (comp
 			fmt.Errorf("general.config.terminal.exit_retention: %w", err),
 		)
 	}
+	agentIdleTTL := compozyconfig.DefaultTerminalAgentIdleTTL
+	if raw := strings.TrimSpace(payload.AgentIdleTTL); raw != "" {
+		agentIdleTTL, err = time.ParseDuration(raw)
+		if err != nil {
+			return compozyconfig.TerminalConfig{}, NewSettingsValidationError(
+				fmt.Errorf("general.config.terminal.agent_idle_ttl: %w", err),
+			)
+		}
+	}
 	appearance := compozyconfig.DefaultTerminalConfig().Appearance
 	if input := payload.Appearance; input != nil {
 		appearance = compozyconfig.TerminalAppearanceConfig{
@@ -176,6 +186,7 @@ func terminalSettingsFromPayload(payload contract.SettingsTerminalPayload) (comp
 		ScrollbackBytes:        payload.ScrollbackBytes,
 		DetachedTTL:            detachedTTL,
 		ExitRetention:          exitRetention,
+		AgentIdleTTL:           agentIdleTTL,
 		Recording:              payload.Recording,
 		RecordingRetentionDays: payload.RecordingRetentionDays,
 		MaxPerWorkspace:        payload.MaxPerWorkspace,

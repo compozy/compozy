@@ -1,3 +1,53 @@
+## Phone app links and remote updates — 2026-12-22
+
+- **Links.** A link from another app or a web page no longer opens a screen of the phone app. A link that launches the app shows the first
+  screen, and a link to the open app changes nothing. The app still reads the sign-in callback, the Android notification link and the links of
+  E2E builds. Navigation in the app and notification taps do not change. `openLink` opens only `http` and `https` URLs.
+- **Remote updates (operator decision).** `updates.enabled` is `false` in every build variant, with no update URL and no channel. The app runs
+  only the JavaScript of its build. No update was ever published. Each fix now needs a store build. A later version can turn updates on again,
+  with a code signature of our own.
+- **Compatibility (SD-013).** No release documented a link to a screen of the app, and no CompozyOS surface makes one. The app has no public
+  store release yet. A test build from before this change keeps its old settings until a new native build replaces it.
+- **Build.** `eas submit` gets the public App Store ID from `eas.json`. The `runtimeVersion` policy does not change.
+- **User state (L-040), native tools, extensibility, hooks, config, skill and isolation.** Not affected.
+- **Web and docs.** The web client and the site do not change. `mobile/README.md` lists the links and the update rule.
+- **QA.** `ET-mobile-app-lock` gets step 10, and `ET-mobile-store-review` gets step 9. `ET-mobile-push-notifications` and
+  `ET-mobile-sign-in-sign-out` name the steps to walk again. They are not walked.
+
+## Smaller phone responses — 2026-12-22
+
+- **Behavior.** A session list for a phone has an empty `available_commands` and an empty `lineage.permission_policy` in each row, and no
+  `runtime.acp_caps`. The detail read of one session keeps `available_commands`. The app reads none of these fields from the list.
+- **Compression.** The computer compresses JSON and event-stream responses with gzip for a phone that sends `Accept-Encoding: gzip`.
+  The bridge asks for gzip and decodes it, so the app needs a new native build for this part. The events of a stream do not change.
+- **Public surfaces.** No new field, route or query. Desktop, web, CLI, SDK and native tool reads return the same bytes as before.
+- **Compatibility (SD-013).** The fields stay present with their documented types, except the optional `runtime.acp_caps`. An installed app
+  asks for no encoding and gets plain bytes. A new app works with an older computer, which ignores the request header.
+- **User state (L-040), native tools, extensibility, hooks, config and isolation.** Not affected.
+- **Web and docs.** The web client and the site do not change. The official skill updates `computers.md`.
+- **QA.** `ET-mobile-sessions-list` gets step 16. It is not walked.
+
+## Tool images in phone reads — 2026-12-22
+
+- **Behavior.** A phone gets no bytes of inline images in tool output. Each image block keeps its fields and its media type, and the bytes
+  field is empty. The rule covers the transcript page, the turn history and the session stream (snapshot, delta and raw frames).
+- **Public surfaces.** No new field, route or query. Desktop, local, CLI and native tool reads return the same bytes as before.
+- **User state (SD-013, L-040).** None. Stored events and shared transcript entries do not change: the response copies before it edits.
+- **Native tools, extensibility, hooks, config and isolation.** Not affected.
+- **Web and docs.** The web client and the site do not change. The official skill updates `computers.md`.
+- **QA.** `ET-mobile-transcript-prompt-stop` gets step 35. It is not walked.
+
+## Phone request limits — 2026-12-22
+
+- **Public surfaces.** A phone request that changes data accepts no query parameter, except those that its operation lists.
+  `GET /api/workspaces/{workspace_id}` answers a phone with the workspace registration only. The payload keeps its shape, and the other fields stay absent.
+  Desktops, browsers, CLI, UDS and SSH clients do not change.
+- **Cloud.** The sign-in quotas count one IPv6 /64 network as one client. IPv4 does not change, and no stored row needs a migration.
+- **Released apps (SD-013).** No released app build sends these query parameters or reads the workspace detail.
+- **User state, native tools, hooks, extensions, config, skill, Web and docs.** No change.
+- **Isolation.** A phone starts sessions in the default profile only.
+- **QA.** No visible behavior changes. The gate, handler and cloud integration suites own the checks.
+
 ## CompozyOS mobile app (PR #2470) — 2026-12-22
 
 - **Release order.** Deploy the production cloud first, then release the computer, then build the app. The push payload changed.
@@ -8366,3 +8416,26 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   Each computer decides alone. The session move protocol does not change.
 - **Web, docs, skill and QA.** No Web change. Both site locales and the official `worktrees.md`, `configuration.md` and `swarm.md` references describe the behavior.
   `ET-swarm`, `MS-worktree-config-bootstrap` and `RT-worktree-reconcile-branch-safety` contain the walk. Linux reflink was not measured.
+
+## Terminals beside the session (`terminal-ux`) — 2026-12-23
+
+- **User state / SQLite:** No SQLite change. `config.toml` gains the optional `[terminal].agent_idle_ttl` (default `10m`, `0s`
+  turns it off). A settings write from an older client keeps the saved value.
+- **HTTP and UDS:** The terminal reads and both catalog streams accept `include_context=true`. Only then do they return the
+  owner session, the foreground program, the input request source, `input_pending`, `terminal.updated` and
+  `terminal.input_changed`. Released Web clients validate rows strictly, so the default payload does not change.
+  Terminal create accepts the `session_id` query parameter. An older daemon ignores it.
+- **Native tools and CLI:** `compozy__terminal_list` returns the owner and the program. Read, wait and a running exec return
+  `input_pending`. `compozy terminal open --session` and the SESSION and PROGRAM columns are new. INT now reaches the
+  foreground program on Unix.
+- **Hooks, extensions and keymap:** No hook changes its shape. The keymap gains `session.terminal.toggle`, with a palette
+  command of the same name.
+- **Workspace and profile isolation:** A `session_id` outside the workspace or profile of the terminal fails with
+  `profile_session_conflict`. Terminal and request reads keep their present scope.
+- **Safety:** Prompt detection covers only terminals that an agent opened. It stores the prompt line, never the answer. The
+  idle rule closes only a shell that a complete process scan proves idle.
+- **Web and docs:** The session header, the conversation, the bell, the session mark, the dock, the launcher and the Terminal
+  window change. Text uses English and Brazilian Portuguese. The terminal, shortcut and configuration pages change in
+  both languages.
+- **Official skill:** `skills/compozy/references/{terminal,configuration,runtime-operations}.md`.
+- **QA:** `docs/qa/scenarios/ET-session-terminals-beside-chat.md` owns the new walk.

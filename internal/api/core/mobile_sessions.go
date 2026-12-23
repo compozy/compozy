@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
 )
@@ -34,6 +35,23 @@ var interactionOutcomeStatuses = []string{
 func MobileRequest(ctx context.Context) bool {
 	principal, remote := remotehost.PrincipalFromContext(ctx)
 	return remote && principal.Mobile()
+}
+
+// transcriptEntriesFor leaves out the bytes of inline tool images for a phone. The app does not
+// show them, and one screenshot can make a page too large to load. Other callers get every byte.
+func transcriptEntriesFor(ctx context.Context, entries []transcript.Entry) []transcript.Entry {
+	if !MobileRequest(ctx) {
+		return entries
+	}
+	return transcript.OmitToolImages(entries)
+}
+
+// sessionEventFor applies the rule of transcriptEntriesFor to one stored event.
+func sessionEventFor(ctx context.Context, event store.SessionEvent) store.SessionEvent {
+	if MobileRequest(ctx) {
+		event.Content = transcript.OmitEventToolImages(event.Type, event.Content)
+	}
+	return event
 }
 
 // GetMobileSessionOptions returns the workspaces and agents a phone can pick for a new session.

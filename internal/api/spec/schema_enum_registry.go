@@ -125,6 +125,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[contract.TerminalRecordingState]():         contract.TerminalRecordingStateValues(),
 		reflect.TypeFor[contract.TerminalInputRejectOutcome]():     contract.TerminalInputRejectOutcomeValues(),
 		reflect.TypeFor[contract.TerminalInputResolutionOutcome](): contract.TerminalInputResolutionOutcomeValues(),
+		reflect.TypeFor[contract.TerminalInputSource]():            contract.TerminalInputSourceValues(),
 		reflect.TypeFor[contract.TerminalErrorCode]():              contract.TerminalErrorCodeValues(),
 		reflect.TypeFor[contract.ExtensionComponentStatus]():       contract.ExtensionComponentStatusValues(),
 		reflect.TypeFor[contract.IssueSeverity]():                  contract.IssueSeverityValues(),

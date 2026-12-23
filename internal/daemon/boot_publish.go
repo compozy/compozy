@@ -6,7 +6,7 @@ func (d *Daemon) publishBootState(state *bootState) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	d.config = state.cfg
+	d.config = *state.currentConfig()
 	d.logger = state.logger
 	d.closeLogger = state.closeLogger
 	d.booting = false

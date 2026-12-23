@@ -110,10 +110,10 @@ func (p *unixProc) ProcessActivity(ctx context.Context) ProcessActivity {
 	var foreground int
 	err = p.controlTerminal(func(fd int) error {
 		var readErr error
-		foreground, readErr = unix.IoctlGetInt(fd, unix.TIOCGPGRP)
+		foreground, readErr = foregroundGroup(fd)
 		return readErr
 	})
-	if err != nil || foreground <= 0 {
+	if err != nil {
 		return ProcessActivity{}
 	}
 	return p.classifyProcesses(tree.Processes, foreground)

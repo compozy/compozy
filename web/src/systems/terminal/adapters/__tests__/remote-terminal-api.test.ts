@@ -60,9 +60,17 @@ describe("remote terminal adapter & protocol client", () => {
     );
 
     respond({ terminal: DEV_SERVER_TERMINAL });
-    await createTerminal(WORKSPACE_ID, { title: "remote" }, PROFILE, null, undefined, COMPUTER_ID);
+    // The session travels in the query. An older remote daemon rejects an unknown body field.
+    await createTerminal(
+      WORKSPACE_ID,
+      { title: "remote", session_id: "sess-1" },
+      PROFILE,
+      null,
+      undefined,
+      COMPUTER_ID
+    );
     expect(lastRequest().url).toContain(
-      `/c/${COMPUTER_ID}/api/workspaces/${WORKSPACE_ID}/terminals?profile=default`
+      `/c/${COMPUTER_ID}/api/workspaces/${WORKSPACE_ID}/terminals?profile=default&include_context=true&session_id=sess-1`
     );
     expect(lastRequest().init?.body).toBe(JSON.stringify({ title: "remote" }));
 

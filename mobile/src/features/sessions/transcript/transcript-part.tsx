@@ -4,6 +4,7 @@ import { memo } from "react";
 import { Markdown } from "@/components/ui";
 import type { SessionRef } from "@/data/sessions";
 
+import { isEqual } from "../share-equal";
 import { ActivityLine } from "./activity-line";
 import type { LoadAttachment } from "./attachment-thumbnail";
 import { ChangesCard } from "./changes-card";
@@ -37,6 +38,10 @@ export interface TranscriptPartProps {
   row: TranscriptRow;
   view: TranscriptView;
 }
+
+/** A live turn builds its rows again for each token, so an equal row is often a new object. */
+const drawsTheSame = (previous: TranscriptPartProps, next: TranscriptPartProps) =>
+  previous.view === next.view && isEqual(previous.row, next.row);
 
 /** One row of the transcript, by its kind. */
 // react-doctor-disable-next-line react-doctor/no-high-complexity-react-function -- One flat case for each kind of row. A split would hide a kind that has no case from the compiler.
@@ -107,4 +112,4 @@ export const TranscriptPart = memo(function TranscriptPart({ row, view }: Transc
     case "actions":
       return <MessageActions text={row.text} sentAt={row.sentAt} onQuote={view.onQuote} />;
   }
-});
+}, drawsTheSame);

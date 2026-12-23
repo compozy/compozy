@@ -1,8 +1,7 @@
 import * as m from "@compozy/i18n/messages/mobile_transcript";
 import { useLocale } from "@compozy/i18n/react";
-import { Image } from "expo-image";
 import X from "lucide-react-native/icons/x";
-import { Modal, StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   GestureDetector,
   GestureHandlerRootView,
@@ -23,14 +22,15 @@ import { scheduleOnRN } from "react-native-worklets";
 
 import { IconButton } from "@/components/ui";
 import type { AttachmentImage } from "@/data/sessions";
+import { ContentModal } from "@/features/lock/app-lock-provider";
+
+import { SessionImage } from "../session-image";
 
 const MAX_SCALE = 5;
 const TAP_SCALE = 2.5;
 /** A drag this far, or this fast, puts the image away. */
 const CLOSE_DISTANCE = 120;
 const CLOSE_VELOCITY = 900;
-
-const FILL = { width: "100%", height: "100%" } as const;
 
 export interface ImageViewerProps {
   image: AttachmentImage;
@@ -45,8 +45,7 @@ export interface ImageViewerProps {
 export function ImageViewer({ image, name, onClose }: ImageViewerProps) {
   const reduceMotion = useReducedMotion();
   return (
-    <Modal
-      visible
+    <ContentModal
       transparent
       statusBarTranslucent
       navigationBarTranslucent
@@ -57,7 +56,7 @@ export function ImageViewer({ image, name, onClose }: ImageViewerProps) {
       <GestureHandlerRootView style={{ flex: 1 }}>
         <ZoomableImage image={image} name={name} reduceMotion={reduceMotion} onClose={onClose} />
       </GestureHandlerRootView>
-    </Modal>
+    </ContentModal>
   );
 }
 
@@ -152,9 +151,8 @@ function ZoomableImage({
       </Animated.View>
       <GestureDetector gesture={gesture}>
         <Animated.View style={[{ flex: 1 }, placed]}>
-          <Image
+          <SessionImage
             source={image}
-            style={FILL}
             contentFit="contain"
             accessible
             accessibilityRole="image"

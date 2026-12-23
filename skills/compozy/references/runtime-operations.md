@@ -2492,3 +2492,6 @@ The Web keymap action `session.side.toggle` defaults to `meta+alt+KeyS` and `con
 The Web keymap action `session.panel.toggle` defaults to `meta+alt+KeyP` and `control+alt+KeyP`. It
 toggles the extension panel of the focused session window. The session's right region shows one
 surface at a time: Review, the Inspector or one extension panel.
+The Web keymap action `session.terminal.toggle` defaults to `meta+alt+KeyT` and `control+alt+KeyT`. It
+shows or hides the terminals of the focused session beside its chat. Hide closes the view only: the
+process keeps running, and the terminal stays in `compozy terminal list`.

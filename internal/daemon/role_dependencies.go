@@ -19,5 +19,6 @@ func initializeRoleResolver(state *bootState) {
 		}),
 		state.registry,
 	)
+	state.roleResolver.activeConfig = state.currentConfig
 	state.roleResolver.profileNames = bootProfileNameResolver{state: state}
 }

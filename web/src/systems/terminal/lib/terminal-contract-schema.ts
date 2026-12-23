@@ -139,6 +139,17 @@ export const terminalExitSchema = z.strictObject({
   signal: terminalSignalSchema.nullable().optional(),
 });
 
+// Context fields are optional: a remote daemon on an older release omits them.
+const terminalOwnerSchema = z.object({
+  session_id: z.string(),
+  home_session_id: z.string(),
+  opened_by: terminalActorKindSchema,
+});
+const terminalForegroundSchema = z.object({
+  command: z.string(),
+  started_at: dateTimeSchema,
+});
+
 export const terminalInfoSchema: z.ZodType<TerminalInfo> = z.strictObject({
   id: z.string(),
   workspace_id: z.string(),
@@ -157,6 +168,8 @@ export const terminalInfoSchema: z.ZodType<TerminalInfo> = z.strictObject({
       generation: z.number().int().nonnegative(),
     })
     .nullable(),
+  owner: terminalOwnerSchema.optional(),
+  foreground: terminalForegroundSchema.optional(),
   capabilities: z.strictObject({ interactive: z.boolean() }),
   created_at: dateTimeSchema,
   exit: terminalExitSchema.nullable().optional(),
@@ -221,6 +234,7 @@ export const terminalReadResponseSchema = z.strictObject({
     .optional(),
   truncated: z.boolean(),
   untrusted: z.boolean(),
+  input_pending: z.boolean().optional(),
 });
 export const terminalSignalResponseSchema: z.ZodType<TerminalSignalResponse> = z.strictObject({
   delivered: z.boolean(),
@@ -240,6 +254,10 @@ const terminalPendingInputRequestSchema = z.strictObject({
   requester: terminalInputActorSchema,
   terminal_id: z.string(),
   workspace_id: z.string().optional(),
+  source: z.enum(["agent", "detected"]).optional(),
+  expires_at: dateTimeSchema.optional(),
+  session_id: z.string().optional(),
+  home_session_id: z.string().optional(),
 });
 const terminalResolvedInputRequestSchema = z.strictObject({
   id: z.string(),
@@ -321,6 +339,7 @@ export const terminalWaitResponseSchema: z.ZodType<TerminalWaitResponse> = z.str
   reason: z.string(),
   screen: z.string(),
   untrusted: z.boolean(),
+  input_pending: z.boolean().optional(),
 });
 export const terminalErrorDetailsSchema = z.strictObject({
   current: z.number().int().nonnegative().optional(),

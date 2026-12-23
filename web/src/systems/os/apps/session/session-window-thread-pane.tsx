@@ -1,4 +1,5 @@
 import { SessionBrowserNeedsYouBanner } from "@/systems/session/components/session-browser-needs-you-banner";
+import { SessionTerminalInputDock } from "@/systems/session/components/session-terminal-input-dock";
 import type { RefObject } from "react";
 
 import type { SessionComposerSubmitInterceptor } from "@/components/assistant-ui/session-composer";
@@ -183,6 +184,12 @@ export function SessionWindowThreadPane({
             renderEmptyState={renderEmptyState}
             moveDock={
               <>
+                <SessionTerminalInputDock
+                  key={`${computerId}:${sessionId}`}
+                  computerId={computerId}
+                  enabled={threadAccess.liveDataEnabled}
+                  session={session}
+                />
                 {page.browser && (
                   <SessionBrowserNeedsYouBanner
                     key={page.browser.sessionId}

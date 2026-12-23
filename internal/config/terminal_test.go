@@ -19,7 +19,8 @@ func TestTerminalConfigLifecycle(t *testing.T) {
 		t.Parallel()
 		got := DefaultTerminalConfig()
 		if got.DefaultShell != "" || !got.ShellIntegration || got.ScrollbackBytes != 1<<20 ||
-			got.DetachedTTL != 24*time.Hour || got.ExitRetention != 15*time.Minute || got.Recording ||
+			got.DetachedTTL != 24*time.Hour || got.ExitRetention != 15*time.Minute ||
+			got.AgentIdleTTL != 10*time.Minute || got.Recording ||
 			got.RecordingRetentionDays != 30 || got.MaxPerWorkspace != 8 || got.MaxPerDaemon != 32 ||
 			got.MaxSubscribers != 16 || got.Appearance.CursorStyle != "block" || !got.Appearance.CursorBlink ||
 			got.Appearance.ScrollbackLines != 5000 || got.Appearance.MinimumContrastRatio != 0 {
@@ -65,6 +66,11 @@ func TestTerminalConfigLifecycle(t *testing.T) {
 					edit: func(c *TerminalConfig) { c.DetachedTTL = -time.Second },
 				},
 				{
+					name: "Should reject negative agent idle ttl",
+					path: "terminal.agent_idle_ttl",
+					edit: func(c *TerminalConfig) { c.AgentIdleTTL = -time.Second },
+				},
+				{
 					name: "Should reject a relative shell path",
 					path: "terminal.default_shell",
 					edit: func(c *TerminalConfig) { c.DefaultShell = "bin/sh" },
@@ -82,6 +88,11 @@ func TestTerminalConfigLifecycle(t *testing.T) {
 					testCase.edit(&config)
 					assertTerminalValidationPath(t, config.Validate(), testCase.path)
 				})
+			}
+			agentIdleOff := DefaultTerminalConfig()
+			agentIdleOff.AgentIdleTTL = 0
+			if err := agentIdleOff.Validate(); err != nil {
+				t.Fatalf("Validate(agent idle rule off) error = %v", err)
 			}
 			validMissing := DefaultTerminalConfig()
 			validMissing.DefaultShell = "/not/installed/but/well-formed"
@@ -129,7 +140,7 @@ func TestTerminalConfigLifecycle(t *testing.T) {
 		writeFile(
 			t,
 			path,
-			"[terminal]\ndetached_ttl = \"2h\"\n[terminal.appearance]\ncursor_blink = false\nminimum_contrast_ratio = 4.5\n",
+			"[terminal]\ndetached_ttl = \"2h\"\nagent_idle_ttl = \"0s\"\n[terminal.appearance]\ncursor_blink = false\nminimum_contrast_ratio = 4.5\n",
 		)
 		if err := ApplyConfigOverlayFile(path, &config); err != nil {
 			t.Fatalf("ApplyConfigOverlayFile() error = %v", err)
@@ -138,7 +149,8 @@ func TestTerminalConfigLifecycle(t *testing.T) {
 			got.ScrollbackLines != 5000 || got.CursorStyle != "block" {
 			t.Fatalf("terminal appearance = %#v", got)
 		}
-		if config.Terminal.DetachedTTL != 2*time.Hour || config.Terminal.MaxSubscribers != 9 ||
+		if config.Terminal.DetachedTTL != 2*time.Hour || config.Terminal.AgentIdleTTL != 0 ||
+			config.Terminal.MaxSubscribers != 9 ||
 			config.Terminal.MaxPerWorkspace != 8 {
 			t.Fatalf("merged Terminal = %#v", config.Terminal)
 		}
