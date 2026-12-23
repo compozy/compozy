@@ -13,7 +13,10 @@ import {
 } from "../../hooks/use-session-list-always-on-drawer";
 import { groupAlwaysOnDrawerTarget } from "../../lib/always-on-drawer-target";
 import { AlwaysOnScopeRow } from "../always-on/always-on-signals";
-import { SessionListAlwaysOnDrawerBlock } from "./session-list-always-on-placement";
+import {
+  SessionListAlwaysOnDrawerBlock,
+  SessionListAlwaysOnUnreadStatus,
+} from "./session-list-always-on-placement";
 import { SessionListAlwaysOnDrawerToggle } from "./session-list-always-on-drawer-toggle";
 import { SessionListGroupBody, type GroupRowProps } from "./session-list-group-body";
 import { AlwaysOnReadStatus, GroupLoadFailure } from "./session-list-group-note";
@@ -172,11 +175,22 @@ export interface SessionListProjectFoldersHost {
  * needs-you or working dot come from server facets, so an off-page group is never
  * missing. Every expanded group reads and pages its own query; a failed group
  * retries in place. Inside a project group rows omit the project badge; inside a
- * profile group they omit the profile tag.
+ * profile group they omit the profile tag. Under Drawer or Strip, an unread profile no shown
+ * group reports gets one list-level read notice.
  */
-export function SessionListGroups(
-  props: GroupRowProps & SessionListProjectFoldersHost & { rankPrefix?: readonly number[] }
-) {
+export function SessionListGroups(props: SessionListGroupsProps) {
+  return (
+    <>
+      <SessionListAlwaysOnUnreadStatus view={props.view} testIdPrefix={props.testIdPrefix} />
+      <SessionListGroupsContent {...props} />
+    </>
+  );
+}
+
+type SessionListGroupsProps = GroupRowProps &
+  SessionListProjectFoldersHost & { rankPrefix?: readonly number[] };
+
+function SessionListGroupsContent(props: SessionListGroupsProps) {
   const locale = useLocale();
 
   const { view, testIdPrefix, rankPrefix = [] } = props;

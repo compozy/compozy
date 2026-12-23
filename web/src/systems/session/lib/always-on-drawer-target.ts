@@ -53,6 +53,23 @@ export function alwaysOnTargetUnread(
 }
 
 /**
+ * Whether an unread profile goes unreported by a grouped list: no shown group (online and
+ * expanded, so its drawer or strip mounts its read notice) covers it. A group hidden for having
+ * no rows and no read resident leaves its unread profile to the list (#2471).
+ */
+export function alwaysOnUnreadUnreported(
+  groups: readonly SessionListGroupSpec[],
+  collapsedGroupKeys: Pick<ReadonlySet<string>, "has">,
+  unreadProfiles: readonly string[]
+): boolean {
+  const reporting = groups.filter(group => !group.offline && !collapsedGroupKeys.has(group.key));
+  return unreadProfiles.some(
+    profile =>
+      !reporting.some(group => alwaysOnTargetUnread(groupAlwaysOnDrawerTarget(group), [profile]))
+  );
+}
+
+/**
  * The instances inside a list's workspace scope: on a remote computer the workspaces matched to
  * it, else the focused project or User scope, or every scope under All projects (BR-3).
  */

@@ -201,7 +201,9 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
     settled: state.settled || holding,
     failed: state.failed || holding,
     retry: () => {
-      setRetrying(true);
+      // Only a failed read holds: a partial read's agents and unread profiles stay cached through
+      // the reread, so its retry must not hide them behind a failure.
+      setRetrying(state.failed);
       retryInstancesRead({
         remote,
         remoteProfiles,

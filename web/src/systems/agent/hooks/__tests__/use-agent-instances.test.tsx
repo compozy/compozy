@@ -508,6 +508,46 @@ describe("instance routes and the selected profile", () => {
     expect(result.current).toMatchObject({ failed: false, unreadProfiles: ["marketing"] });
   });
 
+  // Invariant (#2471): retrying a partial read keeps its loaded agents and unread profiles, never
+  // a failure, while the reread is in flight.
+  it("Should not report a failure while a partial read's retry is in flight", async () => {
+    setProfileView({ kind: "aggregate" });
+    serveProfiles({ default: [agentInstanceFixture({ id: "mine" })] });
+    const answer = createDeferred<void>();
+    let marketingReads = 0;
+    server.use(
+      http.get("*/api/agent-instances", async ({ request }) => {
+        if (new URL(request.url).searchParams.get("profile") !== "marketing") return undefined;
+        marketingReads += 1;
+        if (marketingReads === 1) {
+          return HttpResponse.json({ error: "profile unavailable" }, { status: 500 });
+        }
+        await answer.promise;
+        return HttpResponse.json({
+          instances: [agentInstanceFixture({ id: "theirs" })],
+          next_cursor: "",
+          max_active_instances: 10,
+          active_count: 1,
+        });
+      })
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+    await waitFor(() => expect(result.current.unreadProfiles).toEqual(["marketing"]));
+
+    act(() => result.current.retry());
+    await waitFor(() => expect(marketingReads).toBe(2));
+    expect(result.current).toMatchObject({
+      settled: true,
+      failed: false,
+      unreadProfiles: ["marketing"],
+    });
+    expect(result.current.instances.map(instance => instance.id)).toContain("mine");
+
+    answer.resolve();
+    await waitFor(() => expect(result.current.unreadProfiles).toEqual([]));
+    expect(result.current.instances.map(instance => instance.id)).toContain("theirs");
+  });
+
   it("Should read every profile under the aggregate and act on a row in its own", async () => {
     setProfileView({ kind: "aggregate" });
     const seen = serveProfiles({

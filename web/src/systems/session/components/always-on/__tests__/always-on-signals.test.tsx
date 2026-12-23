@@ -109,6 +109,31 @@ describe("AlwaysOnScopeRow", () => {
     await waitFor(() => expect(screen.getByTestId(`${prefix}-status`)).toBeEmptyDOMElement());
   });
 
+  it("Should keep the loaded agents seated while an unread profile's retry reads", async () => {
+    mockInstances.mockResolvedValue([PROJECT_AGENT]);
+    mockUnread.profiles = ["default"];
+    const user = userEvent.setup();
+    renderStrip("ws-compozy");
+
+    const prefix = "always-on-strip-project:ws-compozy-read";
+    const retry = await screen.findByTestId(`${prefix}-retry`);
+    let recover: (rows: AgentInstancePayload[]) => void = () => undefined;
+    mockInstances.mockImplementation(() => new Promise(resolve => (recover = resolve)));
+    await user.click(retry);
+    await waitFor(() => expect(mockInstances).toHaveBeenCalledTimes(2));
+
+    // The reread is in flight: the seats and the notice stay.
+    const strip = screen.getByRole("toolbar", { name: "Always-on agents" });
+    expect(within(strip).getByTestId("always-on-seat-project-agent")).toBeInTheDocument();
+    expect(screen.getByTestId(`${prefix}-status`)).toHaveTextContent(
+      "Couldn’t load always-on agents"
+    );
+
+    mockUnread.profiles = [];
+    recover([PROJECT_AGENT]);
+    await waitFor(() => expect(screen.getByTestId(`${prefix}-status`)).toBeEmptyDOMElement());
+  });
+
   it("Should not report an unread profile outside the strip's profile", async () => {
     mockInstances.mockResolvedValue([PROJECT_AGENT]);
     mockUnread.profiles = ["other"];

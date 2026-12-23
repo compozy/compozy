@@ -8013,6 +8013,41 @@ describe("Always-on drawer (#2471)", () => {
     expect(screen.queryByRole("button", { name: /^Always-on agents, / })).not.toBeInTheDocument();
   });
 
+  it("Should report once, at list level, an unread profile whose project group is hidden [#2471]", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(2));
+    // Marketing's agents went unread, so its empty project group is hidden: no group covers it.
+    mockUnreadAgentProfiles.profiles = ["marketing"];
+    const user = userEvent.setup();
+    renderList({ sessions: [], view: drawerView() });
+
+    const status = await screen.findByTestId("session-sidebar-always-on-read-status");
+    await waitFor(() => expect(status).toHaveTextContent("Couldn’t load always-on agents"));
+    expect(screen.getAllByText("Couldn’t load always-on agents")).toHaveLength(1);
+    // The default profile's group keeps its drawer with no notice of its own.
+    expect(
+      await screen.findByRole("button", { name: "Always-on agents, 2, collapsed" })
+    ).toBeInTheDocument();
+
+    const reads = mockListAgentInstances.mock.calls.length;
+    mockUnreadAgentProfiles.profiles = [];
+    await user.click(screen.getByTestId("session-sidebar-always-on-read-retry"));
+    await waitFor(() => expect(mockListAgentInstances.mock.calls.length).toBeGreaterThan(reads));
+    await waitFor(() => expect(status).toBeEmptyDOMElement());
+  });
+
+  it("Should leave an unread profile to the shown group that reports it, never twice [#2471]", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(2));
+    mockUnreadAgentProfiles.profiles = ["default"];
+    renderList({ sessions: [], view: drawerView() });
+
+    const group = "session-sidebar-group-project:ws-alpha-always-on-drawer-read-status";
+    await waitFor(() =>
+      expect(screen.getByTestId(group)).toHaveTextContent("Couldn’t load always-on agents")
+    );
+    expect(screen.getByTestId("session-sidebar-always-on-read-status")).toBeEmptyDOMElement();
+    expect(screen.getAllByText("Couldn’t load always-on agents")).toHaveLength(1);
+  });
+
   it("UT-026: Should show no toggle for a project without agents, and Inline shows none either", async () => {
     mockListAgentInstances.mockResolvedValue(agents(2, () => ({ workspace_id: "ws-other" })));
     const { update } = renderList({ sessions: [], view: drawerView() });

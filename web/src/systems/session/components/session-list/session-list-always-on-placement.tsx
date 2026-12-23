@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
+import { useAgentInstancesState } from "@/systems/agent";
 import type { ReactNode } from "react";
 
 import { Eyebrow } from "@compozy/ui";
@@ -11,9 +12,11 @@ import { useSessionCatalog } from "../../hooks/use-session-catalog";
 import { useSessionListAlwaysOnDrawer } from "../../hooks/use-session-list-always-on-drawer";
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
 import {
+  alwaysOnUnreadUnreported,
   topAlwaysOnDrawerTarget,
   type AlwaysOnDrawerTarget,
 } from "../../lib/always-on-drawer-target";
+import type { SessionListViewModel } from "../../hooks/session-list-view-types";
 import { sessionListGroupFilters } from "../../lib/session-list-groups";
 import { SESSION_LIST_MIN_THREADS } from "../../lib/session-list-view-helpers";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
@@ -88,6 +91,44 @@ export function SessionListAlwaysOnDrawerBlock({
     <div className="pl-2.5" data-testid={testId} id={id}>
       {body}
     </div>
+  );
+}
+
+/**
+ * A grouped list's read notice for unread profiles no shown group reports (#2471): a project
+ * group with no rows and no read resident is hidden, so its drawer or strip never says that a
+ * profile's agents, whose threads the list leaves out, could not be read. Mounted only under
+ * Drawer or Strip, the placements that leave those threads out; Retry rereads every profile.
+ */
+export function SessionListAlwaysOnUnreadStatus({
+  view,
+  testIdPrefix,
+}: {
+  view: Pick<
+    SessionListViewModel,
+    "alwaysOnPlacement" | "computerId" | "groups" | "collapsedGroupKeys" | "groupsLoading"
+  >;
+  testIdPrefix: string;
+}) {
+  if (view.alwaysOnPlacement !== "drawer" && view.alwaysOnPlacement !== "strip") return null;
+  return <SessionListAlwaysOnUnreadNotice view={view} testIdPrefix={testIdPrefix} />;
+}
+
+function SessionListAlwaysOnUnreadNotice({
+  view,
+  testIdPrefix,
+}: Parameters<typeof SessionListAlwaysOnUnreadStatus>[0]) {
+  const remote = isRemoteComputerId(view.computerId);
+  const read = useAgentInstancesState(remote ? view.computerId : undefined);
+  const unreported =
+    read.settled &&
+    !view.groupsLoading &&
+    alwaysOnUnreadUnreported(view.groups, view.collapsedGroupKeys, read.unreadProfiles);
+  return (
+    <AlwaysOnReadStatus
+      failure={unreported ? { retry: read.retry } : null}
+      testId={`${testIdPrefix}-always-on-read`}
+    />
   );
 }
 
