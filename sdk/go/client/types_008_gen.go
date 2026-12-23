@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// CountedCursorPagePayload is a daemon API value.
+type CountedCursorPagePayload struct {
+	NextCursor string `json:"next_cursor,omitempty"`
+	HasMore    bool   `json:"has_more"`
+	Total      int    `json:"total"`
+	Limit      int    `json:"limit"`
+}
+
 // CreateAgentPayload is a daemon API value.
 type CreateAgentPayload struct {
 	MCPServers         []AgentMCPServerInput               `json:"mcp_servers,omitempty"`
@@ -435,13 +443,3 @@ const (
 	DispositionInterrupting Disposition = "interrupting"
 	DispositionLater        Disposition = "later"
 )
-
-// DoctorPayload is a daemon API value.
-type DoctorPayload struct {
-	SchemaVersion string               `json:"schema_version"`
-	GeneratedAt   time.Time            `json:"generated_at"`
-	DurationMS    int64                `json:"duration_ms"`
-	Status        string               `json:"status"`
-	Summary       DoctorSummaryPayload `json:"summary"`
-	Items         []DiagnosticItem     `json:"items"`
-}

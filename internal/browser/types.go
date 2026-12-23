@@ -401,6 +401,9 @@ type LoginRequestRecord struct {
 	DeliveryMode  string      `json:"delivery_mode"`
 	DeliveryState string      `json:"delivery_state"`
 	DeadlineAt    time.Time   `json:"deadline_at"`
+	// LoginImport is present only for the local operator.
+	LoginImport LoginImportAvailability `json:"login_import,omitempty"`
+	CompletedBy LoginCompletedBy        `json:"completed_by,omitempty"`
 	LoginRequest
 }
 type LoginResolution struct {
@@ -415,16 +418,6 @@ type ProfileSummary struct {
 type CreateProfileRequest struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-}
-type CookieImportSource struct {
-	Browser      string `json:"browser"`
-	Profile      string `json:"profile"`
-	Availability string `json:"availability"`
-}
-type ImportCookiesRequest struct {
-	Source          CookieImportSource `json:"source"`
-	HostFilter      string             `json:"host_filter"`
-	ImportConsentID string             `json:"import_consent_id"`
 }
 type SetVaultPolicyRequest struct {
 	Ref            string   `json:"ref"`

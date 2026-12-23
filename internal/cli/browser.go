@@ -92,7 +92,7 @@ var browserCommands = []browserCommandSpec{
 	{
 		browserImportSourcesOp,
 		browserImportSourcesOp,
-		"List available browser import sources.",
+		"Deprecated: import logins in the Browser app; removed in v0.10.0",
 		http.MethodGet,
 		"/api/browser/import-sources",
 		"",
@@ -100,7 +100,7 @@ var browserCommands = []browserCommandSpec{
 	{
 		browserProfileImportOp,
 		"import",
-		"Confirm a browser cookie selection or redeem its consent.",
+		"Deprecated: import logins in the Browser app; removed in v0.10.0",
 		http.MethodPost,
 		"/api/browser-profiles/:id/cookies/import",
 		"browser_profile source source_profile host_filter confirm import_consent_id",

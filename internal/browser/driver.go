@@ -139,13 +139,6 @@ type Service interface {
 	CreateProfile(ctx context.Context, actor Actor, req CreateProfileRequest) (ProfileSummary, error)
 	ClearProfile(ctx context.Context, actor Actor, browserProfileID string) error
 	DeleteProfile(ctx context.Context, actor Actor, browserProfileID string) error
-	ListImportSources(ctx context.Context, actor Actor) ([]CookieImportSource, error)
-	ImportProfileCookies(
-		ctx context.Context,
-		actor Actor,
-		browserProfileID string,
-		req ImportCookiesRequest,
-	) (CookieImportReport, error)
 	ListVaultPolicies(ctx context.Context, actor Actor) ([]VaultBrowserPolicy, error)
 	SetVaultPolicy(ctx context.Context, actor Actor, req SetVaultPolicyRequest) (VaultBrowserPolicy, error)
 	DeleteVaultPolicy(ctx context.Context, actor Actor, ref string) error

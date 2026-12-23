@@ -45,12 +45,6 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 	)
 	admin.POST("/workspaces/:workspace_id/browser-profiles/:id/clear", handlers.BrowserOperation("profile-clear"))
 	admin.DELETE("/workspaces/:workspace_id/browser-profiles/:id", handlers.BrowserOperation("profile-delete"))
-	admin.GET("/browser/import-sources", handlers.BrowserOperation("import-sources"))
-	admin.POST("/workspaces/:workspace_id/browser-profiles/:id/import", handlers.BrowserOperation("profile-import"))
-	admin.POST(
-		"/workspaces/:workspace_id/browser-profiles/:id/cookies/import-batch",
-		handlers.BrowserOperation("cookie-batch"),
-	)
 	registerBrowserAnnotationRoutes(w, handlers)
 	r.GET("/workspaces/:workspace_id/browser-servers", handlers.BrowserOperation("servers"))
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/uploads", handlers.BrowserMedia("uploads"))
@@ -80,6 +74,7 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 	)
 
 	registerProfileBrowserRoutes(r, admin, handlers)
+	registerBrowserLoginRoutes(r, admin, handlers)
 }
 
 func registerProfileBrowserRoutes(r, admin gin.IRouter, handlers *Handlers) {
@@ -89,8 +84,6 @@ func registerProfileBrowserRoutes(r, admin gin.IRouter, handlers *Handlers) {
 	admin.GET("/browser-profiles/:id/clear-preview", handlers.BrowserOperation("profile-clear"))
 	admin.POST("/browser-profiles/:id/clear", handlers.BrowserOperation("profile-clear"))
 	admin.DELETE("/browser-profiles/:id", handlers.BrowserOperation("profile-delete"))
-	admin.POST("/browser-profiles/:id/cookies/import", handlers.BrowserOperation("profile-import"))
-	admin.POST("/browser-profiles/:id/cookies/import-batch", handlers.BrowserOperation("cookie-batch"))
 	r.GET("/browser-servers", handlers.BrowserOperation("all-servers"))
 	admin.GET("/browser-vault-policies", handlers.BrowserOperation("vault-policies"))
 	admin.PUT("/browser-vault-policies", handlers.BrowserOperation("vault-put"))
